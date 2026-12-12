@@ -1,7 +1,8 @@
-# 0053: The stream contract as an exchange of owned buffers
+# 0053: The stream contract: stream-owned operations, buffers given on receive, bytes lent on send
 
 - Status: proposed (not built, not measured; to be accepted or dropped on the
-  prototype's numbers, see Evidence)
+  prototype's numbers, see Evidence). The write half is the owner's specification of
+  2026-12-11; the read half and the rest are the proposal.
 - Date: 2026-12-11
 - Phase: ad-hoc branch `gap-review`; would replace `io::byte_stream` of decision 0011
   and the stream parts of decision 0052
@@ -9,89 +10,132 @@
 ## Context
 The owner (2026-12-11) asked for a best-in-class stream API that need not resemble
 the project's current one: one contract the HTTP client is written against, that TCP
-sockets, TLS and QUIC streams implement, at maximum performance.
+sockets, TLS and QUIC streams implement, at maximum performance. Then, on writing:
+"when i write a buffer to a stream, i'd like to continue owning the [buffer].
+basically, it is my responsibility to keep it alive until the write is done. when the
+await is done, it means the buffer is reusable. i'd like to be able to have multiple
+outstanding writes at once on a single stream. i'd like buffers to be sliceable --
+imagine holding onto a very large buffer treating it as a ring buffer, and issuing
+writes as they come in, slicing off of it."
 
-`io::byte_stream` has the caller bring the buffer (`read(lease)`) and ties each
-operation to the awaiting coroutine. `plan/reviews/2026-12-11-gaps.md` section J shows
-that every implementer except the kernel-socket wrappers is a stateful object that
-already holds a queue of received buffers and must keep sent bytes for a time only it
-knows (until sent, until acknowledged). The current contract makes them copy out of
-those queues, pins a buffer per idle connection on kernel sockets, makes a timed-out
-read cancel a kernel operation (and lets it lose data), makes a zero-copy send delay
-its caller until the kernel's notification, and needs three write calls.
-
-Decision 0052 answered part of this by adding a capability (`read_buffer`) beside the
-existing calls. This record proposes the contract that results from starting over.
+`io::byte_stream` has the caller bring the buffer for a read (`read(lease)`), takes
+ownership of a lease for every write, and ties each operation to the awaiting
+coroutine. `plan/reviews/2026-12-11-gaps.md` section J shows that every implementer
+except the kernel-socket wrappers is a stateful object that already holds a queue of
+received buffers and must keep sent bytes for a time only it knows. The current
+contract makes them copy out of those queues, pins a buffer per idle connection on
+kernel sockets, makes a timed-out read cancel a kernel operation (and lets it lose
+data), and needs three write calls.
 
 ## Alternatives
 - A. Keep `byte_stream`; add capabilities (decision 0052). Smallest change; keeps
   operation-per-call, its cancellation hazards and three writes.
 - B. Fill and consume: the stream exposes a view of its buffered bytes, the reader
   says how much it used (.NET pipelines, Rust's buffered read). Good for parsing, but
-  a view dies at the next call, so any layer that keeps bytes must copy them, and
-  ownership cannot move down a stack.
-- C. Returned buffers with one operation per call (Seastar's streams). Zero-copy, but
-  cancellation still reaches the kernel and a write still waits for its completion.
-- D. The stream is two bounded queues of owned buffers: `read()` pops the receive
-  queue, `write()` pushes the send queue, and the stream, not the awaiter, owns the
-  operations underneath. Parsing convenience is a helper over it.
+  a view dies at the next call, so a layer that keeps received bytes must copy them.
+- C. Returned buffers on read, owned buffers on write, one operation per call
+  (Seastar's streams). Zero-copy, but cancellation still reaches the kernel, and a
+  writer must give its memory away, which rules out writing slices of a buffer it
+  keeps.
+- D. The stream owns the operations. Reading takes a buffer from the stream's receive
+  queue. Writing lends the caller's bytes until the await completes, with any number
+  of writes outstanding. Parsing convenience and the send ring are helpers.
 
 ## Decision
 D, subject to the prototype.
 
 ```cpp
 template <class S>
-concept stream = requires(S& s, vtr::lease b, write_option o, cancel_token t) {
+concept stream = requires(S& s, std::span<const std::byte> bytes, write_option o,
+                          cancel_token t) {
   { s.read(t) } -> awaiter_of<result<vtr::lease>>;
-  { s.write(std::move(b), o, t) } -> awaiter_of<result<void>>;
+  { s.write(bytes, o, t) } -> awaiter_of<result<void>>;
   { s.buffers() } -> buffer_source;
   { s.close() } -> std::same_as<void>;
+  { s.closed() } -> awaiter_of<void>;
 };
 ```
 
+The principle behind the asymmetry: whoever knows the size and the moment owns the
+memory. A receiver knows neither, so the stream supplies the buffer and gives it
+away. A sender knows both, so it supplies the bytes and lends them.
+
+**Reading**
 - `read(token)`: the next received bytes as the active region of a lease that becomes
   the caller's. An empty lease is the end of the stream. It waits while the receive
   queue is empty. Canceling it is local: no bytes are lost, they stay queued.
-- `write(lease, option, token)`: the stream takes the lease and releases it when it
-  no longer needs the bytes. It completes when the lease is accepted, in order, and
-  waits while the send queue is full. `write_option` keeps decision 0027's meaning:
-  buffers written with `none` may be held; `flush` sends what is queued, as one
-  operation where the system can; `flush_and_shutdown_write` also finishes the
-  stream's output. On failure the stream releases the lease; its output is not
-  resumable.
-- A failure after acceptance is reported by the next `read`, `write` or `drained`.
-- `buffers()`: a `buffer_source` (decision 0052) whose leases carry the headroom and
-  tailroom of every layer below and are sized to one unit of the layer below (a TLS
-  record, a QUIC packet payload, a segment on the native stack), so each layer
-  transforms in place and passes the same buffer on. Any other lease is accepted; a
-  layer that cannot use it in place makes its one pass into a buffer of its own.
-- Flow control is the queues: a reader that stops reading stops the stream receiving
-  (TCP window, no re-armed receive, withheld QUIC or HTTP/2 credit).
+- Flow control is the receive queue: a reader that stops reading stops the stream
+  receiving (TCP window, no re-armed receive, withheld QUIC or HTTP/2 credit).
+- A received lease is sliced by decision 0052's windows, views and counted parts.
+
+**Writing**
+- `write(bytes, option, token)`: sends all of `bytes` or fails. The bytes remain the
+  caller's. They must stay valid and unchanged until the await completes.
+- Completion means the stream holds no reference to the bytes: the memory is
+  reusable. It is as early as the stream can make it (the kernel copied them; a
+  zero-copy send's notification; sealed, for TLS; acknowledged, where a transport
+  sends straight from the caller's memory; at once, where a stream copied a small
+  write). It does not mean delivered.
+- A write is issued when `write()` is called and takes its place in the stream's
+  order then. Any number may be outstanding, from one coroutine or several. They are
+  sent, and they complete, in the order issued. Writes outstanding together are sent
+  as one operation where the system can.
+- A pending write is its own awaiter, linked into a list on the stream: the stream
+  stores nothing per write and imposes no limit on how many are outstanding.
+- `write_option` keeps decision 0027's meaning, per write.
+- Cancellation is a request. A write not yet started completes `canceled` with
+  nothing sent. One in progress completes when the stream has let go of its bytes:
+  fully sent, or failed with the stream's output not resumable.
+- Destroying a write that is still suspended does not release its bytes: they must
+  stay valid until `close()` has been called and `co_await s.closed()` has returned,
+  after which no operation of the stream touches caller memory. Lent bytes therefore
+  belong in memory that outlives the stream's operations, not in a coroutine frame
+  that can be destroyed while a write is outstanding.
+- A failure after a write completed (the kernel had copied it; the wire failed) is
+  reported by the next `read`, `write` or `drained`.
+- A slice to write is a span. Nothing is split or counted.
+- `buffers()`: the source of memory the stream sends best (a region registered with
+  the ring, DMA-capable memory for a driver). The stream recognises it by address.
+  Bytes from anywhere else are accepted at that backend's cost for foreign memory (a
+  kernel copy; a copy into a registered buffer where the system requires one).
+
+**Beside the concept**
 - Optional capabilities, as concepts with helpers: `abort(code)` (QUIC and HTTP/2
   streams; a reset on TCP), `read_into(lease)` (bytes at an address the caller chose),
   `drained()` (everything written has left).
-- Shared helpers in `async-io`, over any `stream`: `io::reader` (contiguous views
-  with `need`, `until`, `consume`, and `take` to split off a part without copying),
-  `io::write_all` (from a span, by copy), `io::acquire` (waits for a buffer),
-  `io::any_stream` (type erasure, its own target), and adapters to and from
-  `byte_stream` for migration.
-- Slicing is decision 0052's (windows, views, parts). Datagram sockets take the same
-  shape in a later record. Block devices keep their request-per-call contract.
+- Helpers in `async-io`, over any `stream`: `io::reader` (contiguous views with
+  `need`, `until`, `consume`, and `take` to split off a part without copying),
+  `io::send_ring` (`reserve`, `commit`, `release` over one large lease from
+  `buffers()`; releases are a head pointer, since writes complete in order),
+  `io::acquire` and `io::acquire_region` (wait for memory), `io::any_stream` (type
+  erasure, its own target), and adapters to and from `byte_stream` for migration.
+- Datagram sockets take the same shape in a later record. Block devices keep their
+  request-per-call contract (decision 0052).
 
 ## Consequences
-- The kernel-socket streams become stateful: two small queues and two waiters per
-  stream in a table the backend owns, one receive armed per stream, queued sends
-  batched per loop pass. A few hundred bytes per connection that is not there today.
-- The abandoned-operation and cancel-by-key machinery leaves the stream path (it
-  stays for accept, connect, datagrams and block I/O until they are revisited).
+- The architectural rule "the in-flight operation, not the caller's coroutine frame,
+  owns I/O buffers" (CLAUDE.md) changes for writes: received buffers are owned
+  leases; written bytes are lent until completion, and keeping them alive is the
+  caller's duty, as stated above. Nothing checks it at run time. The contract suite
+  checks the stream's side: no byte of a write is touched after its completion. The
+  rule's wording is changed in the commit that accepts this record.
+- The kernel-socket streams become stateful: a small receive queue, a waiter, the
+  pending-write list and the descriptors of the send in flight, in a table the
+  backend owns. One receive armed per stream; pending writes batched per loop pass.
 - `write`, `write_owned` and `write_gather` become one call; `io::gather` is no
-  longer needed for streams.
+  longer needed for streams. A gather write is two writes issued back to back.
+- TLS and QUIC seal out of the caller's bytes into buffers of their own, one pass.
+  They cannot seal in place, since lent bytes are immutable. On the native TCP
+  without TLS, segments carry a slice of the caller's memory as their payload, and a
+  write completes at the peer's acknowledgement: a round trip, which is why many
+  writes may be outstanding and why callers release memory on completion instead of
+  awaiting each write before producing the next.
 - The consumer does not choose receive buffer sizes; `io::reader` compacts what a
   parser holds across reads.
-- `http`, the stream contract suite and every stream implementation change. The
+- `http`, the stream contract suite and every stream implementation change; the
   adapters let them move one at a time. `http`, `uring`, `netstack` and `simulation`
-  are preview libraries with declared milestones on the old contract: this is a
-  breaking change to all four, recorded in their CHANGELOGs.
+  are preview libraries with declared milestones on the old contract: a breaking
+  change to all four, recorded in their CHANGELOGs.
 - A template client is instantiated once per stream type; `io::any_stream` trades
   that for an indirect call.
 - TLS (phase 10) and QUIC (phase 11) should be written against this contract if it is

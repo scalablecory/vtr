@@ -62,7 +62,8 @@ GAP-23).
   capability's shape; the additions made for the Windows and epoll backends are not
   yet seen. No code follows it on this branch.
 
-- 0053, the stream contract as an exchange of owned buffers: proposed, to be accepted
+- 0053, the stream contract (stream-owned operations; buffers given on receive, bytes
+  lent on send, the write half as the owner specified): proposed, to be accepted
   or dropped on a prototype's numbers. Would replace `io::byte_stream` and the stream
   parts of 0052.
 
@@ -163,3 +164,16 @@ whether third-party co-processor firmware and test peers are acceptable for them
   the stream owning the operations. It supersedes the stream parts of 0052 if
   accepted, and is to be decided on a prototype, since it replaces the contract M1
   to M3 were declared on.
+- 2026-12-11: the owner on writes: "when i write a buffer to a stream, i'd like to
+  continue owning the stream [the buffer]. basically, it is my responsibility to keep
+  it alive until the write is done. when the await is done, it means the buffer is
+  reusable. i'd like to be able to have multiple outstanding writes at once on a
+  single stream. i'd like buffers to be sliceable -- imagine holding onto a very
+  large buffer treating it as a ring buffer, and issuing writes as they come in,
+  slicing off of it." Section J's write half and decision 0053 rewritten to that:
+  `write(span)` lends bytes, completion means reusable, writes are issued when
+  called and complete in order, pending writes are their own awaiters. Effects
+  recorded: slices to write are plain spans with no counting (section I's parts are
+  for the receive side only); TLS and QUIC seal out of the caller's bytes instead of
+  in place; CLAUDE.md's rule that the operation owns I/O buffers changes for writes
+  if the record is accepted.
