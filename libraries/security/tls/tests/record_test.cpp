@@ -409,6 +409,35 @@ TEST_CASE("a record at the wrong sequence number (replayed or reordered) is refu
   CHECK(rx.open(r1, rules).has_value());
 }
 
+TEST_CASE("an unprotected alert under a read key: the peer's until its first record opens") {
+  const auto sec = test_secret<aes128>(8);
+  record_protection<aes128> tx(sec), rx(sec);
+  std::vector<std::byte> plain_alert = {std::byte{21}, std::byte{3}, std::byte{3}, std::byte{0},
+                                        std::byte{2},  std::byte{2}, std::byte{47}};
+  receive_rules strict;
+  auto a0 = plain_alert;
+  CHECK(rx.open(a0, strict).error() == alert::unexpected_message);
+  receive_rules rules;
+  rules.plain_alert_allowed = true;
+  auto a1 = plain_alert;
+  const auto r = rx.open(a1, rules);
+  REQUIRE(r.has_value());
+  CHECK(r->type == content_type::alert);
+  CHECK(!r->dropped);
+  CHECK((r->content.size() == 2 && r->content[1] == std::byte{47}));
+  auto three = plain_alert; // still exactly two bytes
+  three.push_back(std::byte{0});
+  three[4] = std::byte{3};
+  CHECK(rx.open(three, rules).error() == alert::decode_error);
+  const auto content = bytes_of("x");
+  std::vector<std::byte> rec(record_protection<aes128>::sealed_size(1));
+  REQUIRE(tx.seal(content_type::application_data, content, 0, rec).has_value());
+  REQUIRE(rx.open(rec, rules).has_value());
+  CHECK(!rules.plain_alert_allowed); // the peer has switched to its keys
+  auto a2 = plain_alert;
+  CHECK(rx.open(a2, rules).error() == alert::unexpected_message);
+}
+
 TEST_CASE("the nonce is the iv xor the 64-bit sequence number, big-endian") {
   const auto sec = test_secret<chacha20_poly1305_sha256>(7);
   record_protection<chacha20_poly1305_sha256> tx(sec);

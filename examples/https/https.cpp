@@ -6,10 +6,11 @@
 //                               credentials (tls/examples/credentials.hpp, at their fixed
 //                               clock), fetch from it twice on one connection, check the
 //                               answers and the close_notify
-//   https serve --chain LEAF.der --key HEX [--connections N]
+//   https serve --chain LEAF.der --key-file KEY [--connections N]
 //                               serve HTTPS on a loopback port (printed first) with this
-//                               P-256 credential at the wall clock; exit after N
-//                               connections (default 1)
+//                               P-256 credential (KEY: the private key's 32 bytes,
+//                               big-endian) at the wall clock; exit after N connections
+//                               (default 1)
 //   https get PORT --anchor CA.der [--host NAME] [--path P]
 //                               GET https://NAME/P from 127.0.0.1:PORT (default server.test,
 //                               /), verifying the chain against the anchor at the wall
@@ -30,6 +31,7 @@
 #include <string>
 #include <vector>
 #include <vtr/crypto/hmac_drbg.hpp>
+#include <vtr/crypto/secret.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/uring/net.hpp>
@@ -69,6 +71,25 @@ const char* option(int argc, char** argv, const char* name, const char* fallback
     if (std::strcmp(argv[i], name) == 0)
       return argv[i + 1];
   return fallback;
+}
+
+// The P-256 private key from a file of its 32 bytes (big-endian): read unbuffered into a
+// secret, which is wiped when it goes, so the only copy left is the signer's. A key on
+// the command line would be in /proc/PID/cmdline for every local user to read.
+std::optional<https_app::signer> load_key(const char* path) {
+  std::FILE* f = std::fopen(path, "rb");
+  if (f == nullptr)
+    return std::nullopt;
+  (void)std::setvbuf(f, nullptr, _IONBF, 0);
+  crypto::secret<33> raw; // one more than a key: a longer file is refused
+  const std::size_t n = std::fread(raw.data(), 1, raw.size(), f);
+  (void)std::fclose(f);
+  if (n != 32)
+    return std::nullopt;
+  auto key = https_app::signer::from_private(raw.view().first<32>());
+  if (!key)
+    return std::nullopt;
+  return std::move(*key);
 }
 
 std::optional<crypto::hmac_drbg> drbg(random::getrandom_source& src) {
@@ -145,16 +166,13 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
 
 int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   const char* chain_path = option(argc, argv, "--chain");
-  const char* key_hex = option(argc, argv, "--key");
-  if (!chain_path || !key_hex || std::strlen(key_hex) != 64)
+  const char* key_path = option(argc, argv, "--key-file");
+  if (!chain_path || !key_path)
     return 2;
   auto leaf = read_file(chain_path);
   if (!leaf)
     return 2;
-  std::array<std::byte, 32> k{};
-  const bytes kb = example::unhex(key_hex);
-  std::memcpy(k.data(), kb.data(), 32);
-  auto key = https_app::signer::from_private(k);
+  auto key = load_key(key_path);
   random::getrandom_source entropy;
   auto server_drbg = drbg(entropy);
   if (!key || !server_drbg)
@@ -261,7 +279,7 @@ int main(int argc, char** argv) {
   if (argc >= 3 && std::strcmp(argv[1], "get") == 0)
     return run_get(ring, ex, argc, argv);
   std::fprintf(stderr,
-               "usage: %s --self-test | serve --chain D --key HEX [--connections N] | "
+               "usage: %s --self-test | serve --chain D --key-file K [--connections N] | "
                "get PORT --anchor D [--host H] [--path P]\n",
                argv[0]);
   return 2;

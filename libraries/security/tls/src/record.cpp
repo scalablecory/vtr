@@ -108,6 +108,10 @@ result<record> classify_protected(std::span<std::byte> rec, receive_rules& rules
     return record{content_type::application_data, body, false};
   case content_type::change_cipher_spec:
     return change_cipher_spec(body, rules);
+  case content_type::alert:
+    if (rules.plain_alert_allowed) // the peer has not switched to its keys yet
+      return open_plaintext(rec, rules);
+    return std::unexpected(alert::unexpected_message);
   default: // an unprotected handshake or alert once keys are in use, or an unknown type
     return std::unexpected(alert::unexpected_message);
   }

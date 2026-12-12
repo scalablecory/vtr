@@ -47,6 +47,12 @@
 // A read canceled by its token returns canceled with its lease untouched and the stream
 // usable; destroying a read's awaiter while it waits on the transport abandons the
 // transport read (the transport may still write into `in`), so later reads fail.
+// A read or handshake that waits for room in `out` (the transport has not taken what the
+// connection must send first, such as the answers to a peer's KeyUpdates while that peer
+// does not read) observes its token as a waiting write does: a cancellation cancels the
+// transport write in flight, the operation completes with canceled, and the stream's
+// output ends. The handshake's failure path, waiting for its alert to go out, ends the
+// same way and returns the failure.
 //
 // close() closes the transport at once: operations in flight complete with errors, and
 // without a prior shutdown the peer sees the transport end without close_notify (an
@@ -243,11 +249,12 @@ public:
       case next::progressed:
       case next::data:
         continue;
-      case next::need_room: {
-        detail::slot_wait w{&reader_wait_};
-        co_await w;
+      case next::need_room:
+        if (!t.requested())
+          co_await wait_for_pump(t, reader_wait_);
+        if (t.requested())
+          co_return std::unexpected(io::error::canceled);
         continue;
-      }
       case next::need_input:
         if (auto r = co_await fill_input(t); !r)
           co_return std::unexpected(r.error());
@@ -255,10 +262,10 @@ public:
       case next::closed:
         co_return std::unexpected(io::error::connection_reset);
       case next::failed:
-        while (pump_running_) { // the alert goes out before the caller closes
-          detail::slot_wait w{&drain_wait_};
-          co_await w;
-        }
+        // The alert goes out before the caller closes; a cancellation meanwhile cancels
+        // the transport write (the pump then stops).
+        while (pump_running_)
+          co_await wait_for_pump(t, drain_wait_);
         co_return std::unexpected(*in_error_);
       }
     }
@@ -303,11 +310,12 @@ public:
       case next::closed:
       case next::failed:
         continue; // handled at the top
-      case next::need_room: {
-        detail::slot_wait w{&reader_wait_};
-        co_await w;
+      case next::need_room:
+        if (!t.requested())
+          co_await wait_for_pump(t, reader_wait_);
+        if (t.requested())
+          co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
         continue;
-      }
       case next::need_input:
         if (auto r = co_await fill_input(t); !r) {
           if (in_error_)
@@ -344,7 +352,7 @@ public:
       if (out_error_ || t.requested())
         break;
       if (pump_running_)
-        co_await wait_for_pump(t);
+        co_await wait_for_pump(t, writer_wait_);
       if (out_error_ || t.requested())
         break;
     }
@@ -361,7 +369,7 @@ public:
     ensure_pump();
     if (o != io::write_option::none) {
       while (pump_running_ && !out_error_ && !t.requested())
-        co_await wait_for_pump(t);
+        co_await wait_for_pump(t, writer_wait_);
       if (out_error_)
         co_return io::completion<std::size_t>{std::unexpected(*out_error_), std::move(l)};
       if (pump_running_) // canceled; the bytes are queued, the shutdown asked for
@@ -420,16 +428,20 @@ private:
     stream_state* s = nullptr;
   };
 
-  // Waits for the pump to make progress; a cancellation of `t` meanwhile cancels the
-  // pump's transport write (the callback may not resume anything: the transport
-  // completes the write from its poll, and the pump then wakes us).
-  vtr::task<void> wait_for_pump(io::cancel_token t) {
+  // Waits in `slot` for the pump to make progress; a cancellation of `t` meanwhile cancels
+  // the pump's transport write (the callback may not resume anything: the transport
+  // completes the write from its poll, and the pump then wakes us). A token canceled
+  // already cancels it at once.
+  vtr::task<void> wait_for_pump(io::cancel_token t, std::coroutine_handle<>& slot) {
     cancel_link link;
     link.s = this;
-    (void)t.register_callback(link, [](io::cancel_registration* r) noexcept {
-      static_cast<cancel_link*>(r)->s->pump_cancel_.request_cancel();
-    });
-    detail::slot_wait w{&writer_wait_};
+    if (t.requested())
+      pump_cancel_.request_cancel();
+    else
+      (void)t.register_callback(link, [](io::cancel_registration* r) noexcept {
+        static_cast<cancel_link*>(r)->s->pump_cancel_.request_cancel();
+      });
+    detail::slot_wait w{&slot};
     co_await w;
   }
 

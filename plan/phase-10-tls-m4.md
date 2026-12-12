@@ -83,23 +83,45 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
   - [x] Adversarial review of `tls`, `tls-stream` and `examples/https` (fresh session;
         `plan/reviews/2026-12-11-p10-tls.md`, 2026-12-11): 4 confirmed bugs, 2 hazards;
         24 of 27 mutations killed.
-  - [ ] Fixes for that review, each with the test that failed first (placed by Claude
-        under the delegation, 2026-12-11):
+  - [x] Fixes for that review, each with the test that failed first (placed by Claude
+        under the delegation, 2026-12-11; done 2026-12-12, each fix's test killed by a
+        mutation of it, 16 of 16; gates `tls` and `tls-stream` pass):
     - P10T-1: `tls-stream` ignores cancellation while waiting for room in `out`
       (`read`, `handshake` and its failure path); a peer sending KeyUpdates and never
       reading holds an HTTPS slot for good. The tls-stream cancellation claim is
-      partial until then.
+      partial until then. Fixed (2026-12-11): the wait cancels the pump's transport
+      write and the operation completes (`tls_stream_test`, "a read waiting for room in
+      `out` observes its cancel token", "a handshake waiting for its flight to leave ...",
+      "a failed handshake waiting for its alert to leave ...").
     - P10T-2: the client keeps `master_` and its X25519 share after the handshake; wipe
       them as the server does. Decision 0047's "secrets wiped" is partial until then.
+      Fixed (2026-12-11): the share is dropped once agreed, `master_` wiped with the
+      handshake secrets (`tls_connection_test`, "the client wipes its handshake and
+      master secrets and its ECDHE key after the handshake").
     - P10T-3: with record_size_limit, a rejected 0-RTT record over the limit ends the
       handshake; skip it first (RFC 8446 4.2.10). `rfc8449.md` row 4 and `rfc8446.md`
-      row 36 partial until then.
+      row 36 partial until then. Fixed (2026-12-11): the limit is checked before
+      opening only when no early data is being skipped, and after opening otherwise
+      (`tls_peer_test`, "server: rejected early data larger than its record_size_limit
+      is skipped ...").
     - P10T-4: the server reports a client's plaintext alert after a refused ServerHello
-      as its own unexpected_message. `rfc8446.md` row 75 partial until then.
+      as its own unexpected_message. `rfc8446.md` row 75 partial until then. Fixed
+      (2026-12-11): from installing the client's handshake key until a record opens
+      under it, an unprotected alert is the client's (`receive_rules::
+      plain_alert_allowed`; `tls_connection_test`, "a client's plaintext alert after a
+      refused ServerHello is the peer's alert at the server"; `tls_record_test`, "an
+      unprotected alert under a read key ...").
     - P10T-5: tests that fail when a secret is not wiped (client `c_hs_`, server
-      `master_`).
+      `master_`). Done (2026-12-11): the secrets are read through pointers to member of
+      a test-only derived class (no accessor in the library), the ECDHE key found by
+      scanning the object; every wipe (client `c_hs_`, `s_hs_`, `master_`, share;
+      server `c_hs_`, `s_hs_`, `master_`) killed by a mutation. The server's `c_ap_`
+      wipe is not tested: the same secret stays in its read key until a KeyUpdate.
     - P10T-6: `examples/https` takes its private key on the command line and does not
-      wipe its copies; read it from a file and wipe.
+      wipe its copies; read it from a file and wipe. Fixed (2026-12-11): `serve
+      --key-file K` reads the key's 32 bytes unbuffered into a `crypto::secret`, wiped
+      once the signer holds it; `interop_test.py` writes the file mode 0600
+      (`https_interop`).
 - [ ] Interoperability testing, fuzzing and an independent security review before any
       production claim.
 - [x] Write options through TLS (phase 7 contract): `flush` seals buffered plaintext

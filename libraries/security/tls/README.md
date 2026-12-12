@@ -87,7 +87,12 @@ with a 16 KiB chain). The reassembly storage given to the constructor bounds the
 message split across records (a ClientHello on the server, the Certificate on the
 client). A `session` holds a PSK (wiped when it dies), the hash of its server name and a
 view of ticket bytes the caller copied; the caller uses each once (C.4). Secrets are
-move-only and wiped on destruction and move. Sizes on x86-64 with the default provider:
+move-only and wiped on destruction and move. Once the handshake completes, both sides
+have wiped their handshake traffic secrets and master secret, and the client its (EC)DHE
+private key (the server's dies with the ServerHello); what remains are the traffic keys,
+the resumption and exporter secrets (tested by inspecting the objects:
+`tls_connection_test`, "the client wipes ...", "the server wipes ..."). Sizes on x86-64
+with the default provider:
 see `tls_footprint`. No coroutines, no cancellation state: dropping an endpoint drops the
 connection (send `close` first for a clean close).
 

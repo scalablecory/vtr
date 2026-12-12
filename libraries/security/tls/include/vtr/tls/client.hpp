@@ -436,6 +436,7 @@ private:
       this->template derive_handshake_secrets<S>(psk, shared->view());
       r = {};
     });
+    share_.template emplace<std::monostate>(); // the private key is wiped (its secret dies)
     if (!r)
       return r;
     using H = typename S::hash;
@@ -681,6 +682,7 @@ private:
       return r;
     this->c_hs_ = {};
     this->s_hs_ = {};
+    this->master_ = {};
     return {};
   }
 
