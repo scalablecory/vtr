@@ -20,6 +20,9 @@
 // `serve` and `get` against openssl s_server -www.
 #include "credentials.hpp"
 #include "https_app.hpp"
+#ifdef HTTPS_H2
+#include "https_h2.hpp"
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -45,8 +48,30 @@ fixed_buffer_pool<16384, 8> client_pool;
 // A request's head and body fit in one connection buffer (http's rule): 64 KiB bodies.
 fixed_buffer_pool<65536 + 4096, 4> conn_pool;
 fixed_buffer_pool<4096, 8> resp_pool;
+#ifdef HTTPS_H2
+// h2spec opens a connection per test, and a connection it ends with an error lingers
+// for a second (http2's linger) before it frees its TLS slot.
+https_app::slots<16> server_slots;
+#else
 https_app::slots<4> server_slots;
+#endif
 https_app::slot client_slot;
+
+#ifdef HTTPS_H2
+// HTTP/2 (the https_h2 build): ALPN offers "h2" first; its connections take two buffers of
+// a frame and its header each, and a response holds one 4096-octet buffer while it is
+// written. As many response buffers as http2_hello has, so up to 100 streams of one
+// connection (SETTINGS_MAX_CONCURRENT_STREAMS) are open at once instead of answered 503.
+fixed_buffer_pool<32768, 32> h2_conn_pool;
+fixed_buffer_pool<4096, 128> h2_resp_pool;
+fixed_buffer_pool<32768, 2> h2_client_pool;
+https_app::h2_server h2{.conn_pool = &h2_conn_pool, .resp_pool = &h2_resp_pool};
+https_app::h2_server* h2_ptr = &h2;
+void offer_h2(https_app::server_context& ctx) { ctx.tls.alpn = https_app::server_alpn_h2; }
+#else
+https_app::no_h2* h2_ptr = nullptr;
+void offer_h2(https_app::server_context&) {}
+#endif
 
 struct wall_clock {
   std::uint64_t unix_ms() const noexcept {
@@ -102,7 +127,7 @@ std::optional<crypto::hmac_drbg> drbg(random::getrandom_source& src) {
 // Serves until `connections` have been handshaken or refused, then stops.
 task<void> serve_for(uring::tcp_listener& l, exec::executor& ex, https_app::server_context& ctx,
                      io::cancel_source& stop, std::uint64_t connections) {
-  ex.spawn(https_app::serve(l, ex, ex, server_slots, ctx, stop.token()));
+  ex.spawn(https_app::serve(l, ex, ex, server_slots, ctx, stop.token(), h2_ptr));
   while (ctx.handshakes + ctx.handshake_failures + ctx.refused < connections ||
          server_slots.in_use() != 0)
     (void)co_await io::pause_until(ex, ex.now() + time::milliseconds(20), {});
@@ -118,6 +143,36 @@ task<void> self_test(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint se
   co_await https_app::exchange(std::move(*s), client_slot, ex, client_pool, cfg, "server.test",
                                "twelve bytes", r);
 }
+
+#ifdef HTTPS_H2
+task<void> self_test_h2(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint server,
+                        const tls::client_config<https_app::provider, https_app::auth_t>& cfg,
+                        https_app::exchange_result* r, std::string* alpn) {
+  auto s = co_await uring::connect(ring, server);
+  if (!s)
+    co_return;
+  co_await https_app::exchange_h2(std::move(*s), client_slot, ex, h2_client_pool, cfg,
+                                  "server.test", "twelve bytes", r, alpn);
+}
+
+// The HTTP/2 half of the self test: a client offering "h2" gets HTTP/2 (both requests on
+// one connection, as two streams); the HTTP/1.1 exchange before it offered no ALPN and
+// got HTTP/1.1 from the same server.
+bool self_test_h2_part(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint server,
+                       tls::client_config<https_app::provider, https_app::auth_t> cfg,
+                       const https_app::server_context& ctx) {
+  cfg.alpn = https_app::client_alpn_h2;
+  https_app::exchange_result r;
+  std::string alpn;
+  exec::run(ex, self_test_h2(ring, ex, server, cfg, &r, &alpn), ring);
+  std::printf("h2: alpn %s, handshake %d, %d %s, %d %s\n", alpn.c_str(), r.handshake,
+              r.first_status, r.first.c_str(), r.second_status, r.second.c_str());
+  return alpn == "h2" && r.handshake && r.ok && r.first_status == 200 &&
+         r.first == "hello GET /first 0" && r.second_status == 200 &&
+         r.second == "hello POST /second 12" && ctx.h2_connections == 1 &&
+         h2.stats.connections == 1;
+}
+#endif
 
 int run_self_test(uring::ring& ring, exec::executor& ex) {
   random::getrandom_source entropy;
@@ -149,17 +204,23 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
   auto l = uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!l)
     return 2;
+  offer_h2(ctx);
   io::cancel_source stop;
-  ex.spawn(https_app::serve(*l, ex, ex, server_slots, ctx, stop.token()));
+  ex.spawn(https_app::serve(*l, ex, ex, server_slots, ctx, stop.token(), h2_ptr));
   https_app::exchange_result r;
   exec::run(ex, self_test(ring, ex, l->local_endpoint(), ccfg, &r), ring);
+  bool h2_ok = true;
+#ifdef HTTPS_H2
+  h2_ok = self_test_h2_part(ring, ex, l->local_endpoint(), ccfg, ctx);
+#endif
   stop.request_cancel(); // the server's tasks end before their state goes
   exec::drain(ex, ring);
   std::printf("handshake %d, %d %s, %d %s, close_notify %d\n", r.handshake, r.first_status,
               r.first.c_str(), r.second_status, r.second.c_str(), r.clean_close);
   return r.handshake && r.ok && r.first_status == 200 && r.first == "hello GET /first 0" &&
                  r.second_status == 200 && r.second == "hello POST /second 12" && r.clean_close &&
-                 ctx.handshakes == 1 && ctx.stats.connections == 1
+                 ctx.stats.connections == 1 && h2_ok &&
+                 ctx.handshakes == (h2_ptr != nullptr ? 2u : 1u)
              ? 0
              : 1;
 }
@@ -187,6 +248,7 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
                                 .stats = {},
                                 .conn_pool = &conn_pool,
                                 .resp_pool = &resp_pool};
+  offer_h2(ctx);
   auto l = uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!l)
     return 2;
@@ -196,10 +258,12 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   const auto n = static_cast<std::uint64_t>(std::atoi(option(argc, argv, "--connections", "1")));
   exec::run(ex, serve_for(*l, ex, ctx, stop, n), ring);
   exec::drain(ex, ring);
-  std::printf("handshakes=%llu failures=%llu requests=%llu\n",
+  std::printf("handshakes=%llu failures=%llu requests=%llu h2=%llu refused=%llu\n",
               static_cast<unsigned long long>(ctx.handshakes),
               static_cast<unsigned long long>(ctx.handshake_failures),
-              static_cast<unsigned long long>(ctx.stats.requests));
+              static_cast<unsigned long long>(ctx.stats.requests),
+              static_cast<unsigned long long>(ctx.h2_connections),
+              static_cast<unsigned long long>(ctx.refused));
   return ctx.handshake_failures == 0 ? 0 : 1;
 }
 

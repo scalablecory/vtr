@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/http/server.hpp>
@@ -85,11 +86,18 @@ struct server_context {
   greeter g{};
   vtr::time::duration handshake_timeout = vtr::time::seconds(10);
   std::uint64_t handshakes = 0, handshake_failures = 0, refused = 0;
+  std::uint64_t h2_connections = 0; // served by HTTP/2 (ALPN "h2")
 };
 
-template <vtr::io::byte_stream Transport, vtr::io::timer_service Timers>
+// Without HTTP/2: every connection is HTTP/1.1, and nothing of http2 is linked.
+struct no_h2 {};
+
+// With an HTTP/2 server H2 (a callable `task<void>(Stream, Timers&, greeter&,
+// cancel_token)`, https_h2.hpp), a connection whose ALPN protocol is "h2" (RFC 9113 3.2,
+// RFC 7301) is served by it; ctx.tls.alpn lists "h2" then.
+template <vtr::io::byte_stream Transport, vtr::io::timer_service Timers, class H2 = no_h2>
 vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context& ctx,
-                          vtr::io::cancel_token stop) {
+                          vtr::io::cancel_token stop, H2* h2 = nullptr) {
   {
     vtr::tls::server<provider, signer> conn(ctx.tls, sl.storage);
     vtr::tls::stream_state<vtr::tls::server<provider, signer>, Transport> st(conn, std::move(t),
@@ -102,8 +110,17 @@ vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context&
     }
     if (ok) {
       ++ctx.handshakes;
-      co_await vtr::http::serve_connection(st.handle(), timers, *ctx.conn_pool, *ctx.resp_pool,
-                                           ctx.g, ctx.http, ctx.stats, stop);
+      bool served = false;
+      if constexpr (!std::is_same_v<H2, no_h2>) {
+        if (conn.alpn() == "h2") {
+          ++ctx.h2_connections;
+          co_await (*h2)(st.handle(), timers, ctx.g, stop);
+          served = true;
+        }
+      }
+      if (!served)
+        co_await vtr::http::serve_connection(st.handle(), timers, *ctx.conn_pool,
+                                             *ctx.resp_pool, ctx.g, ctx.http, ctx.stats, stop);
     } else {
       ++ctx.handshake_failures;
     }
@@ -114,9 +131,9 @@ vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context&
 }
 
 template <vtr::io::stream_listener Listener, vtr::io::timer_service Timers, class Spawner,
-          std::size_t N>
+          std::size_t N, class H2 = no_h2>
 vtr::task<void> serve(Listener& l, Timers& timers, Spawner& sp, slots<N>& slots,
-                      server_context& ctx, vtr::io::cancel_token stop) {
+                      server_context& ctx, vtr::io::cancel_token stop, H2* h2 = nullptr) {
   while (!stop.requested()) {
     auto s = co_await l.accept(stop);
     if (!s) {
@@ -136,7 +153,7 @@ vtr::task<void> serve(Listener& l, Timers& timers, Spawner& sp, slots<N>& slots,
     }
     if constexpr (requires { s->set_nodelay(true); })
       s->set_nodelay(true);
-    sp.spawn(serve_one(std::move(*s), *sl, timers, ctx, stop));
+    sp.spawn(serve_one(std::move(*s), *sl, timers, ctx, stop, h2));
   }
 }
 

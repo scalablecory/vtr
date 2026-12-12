@@ -5,12 +5,28 @@ vtr_example(NAME https SOURCES https.cpp DEPS http tls tls-stream uring executor
 if(TARGET https)
   target_include_directories(https PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
 endif()
+# HTTP/2 over TLS (RFC 9113 3.2): the same program, offering "h2" by ALPN first and serving
+# those connections with the http2 library; the HTTP/1.1 build above links none of it.
+vtr_example(NAME https_h2 SOURCES https.cpp DEPS http http2 tls tls-stream uring executor
+  random-linux RUN ARGS --self-test)
+if(TARGET https_h2)
+  target_compile_definitions(https_h2 PRIVATE HTTPS_H2=1)
+  target_include_directories(https_h2 PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
+endif()
 # The simulated twin: the same composition (https_app.hpp) over the native stack on two
 # simulated hosts, fixed seeds, loss, duplication and reordering.
 vtr_test(NAME https_sim SOURCES sim.cpp LABELS "sim" TIMEOUT 900
   DEPS http tls tls-stream netstack simulation executor pools random)
 if(TARGET https_sim)
   target_include_directories(https_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
+    ${VTR_ROOT}/libraries/security/tls/examples)
+endif()
+# The HTTP/2 build's twin: ALPN "h2", both requests as streams of one connection.
+vtr_test(NAME https_h2_sim SOURCES sim.cpp LABELS "sim" TIMEOUT 900
+  DEPS http http2 tls tls-stream netstack simulation executor pools random)
+if(TARGET https_h2_sim)
+  target_compile_definitions(https_h2_sim PRIVATE HTTPS_H2=1)
+  target_include_directories(https_h2_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
     ${VTR_ROOT}/libraries/security/tls/examples)
 endif()
 if(VTR_BUILD_TESTS AND TARGET https)
@@ -20,6 +36,17 @@ if(VTR_BUILD_TESTS AND TARGET https)
   add_test(NAME https_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/interop_test.py $<TARGET_FILE:https>)
   set_tests_properties(https_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  if(TARGET https_h2)
+    # curl (nghttp2) over TLS with ALPN, and h2spec 2.6.0 over TLS (-t), against https_h2.
+    add_test(NAME https_h2_interop COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/h2_interop_test.py $<TARGET_FILE:https_h2>)
+    set_tests_properties(https_h2_interop PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+    # The HTTP/1.1 build carries no HTTP/2.
+    add_test(NAME https_footprint_no_h2 COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:https>
+      --forbid "vtr::http2::" --forbid "hpack" --require "vtr::tls::server<")
+    set_tests_properties(https_footprint_no_h2 PROPERTIES LABELS footprint TIMEOUT 60)
+  endif()
   # Pay-for-use: the plaintext HTTP client and server (hosted-http-client, the same HTTP
   # library on the same transport) link no TLS: no state machine, record layer, stream
   # adapter or their state.
