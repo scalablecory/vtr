@@ -126,6 +126,61 @@ made).
 - Written as 0050 and renumbered 0051 at the merge with main, where 0046 to 0050 were
   taken (0050: the kernel-image platform).
 
+## Amendment: the NVMe driver (2026-12-11)
+
+Proposed; decided by Claude under the delegation. `hal/nvme` drives one namespace over
+one polled I/O queue pair, reaching the controller through a small `nvme::registers`
+concept (32-bit register access and turning the controller's bus mastering on and off)
+so a simulated controller can stand in for BAR0.
+- **Stopping a controller that will not stop.** virtio-blk panics when the device does
+  not reset, since its buffers may still be written. NVMe's disable (CC.EN 0, CSTS.RDY
+  0) can likewise never finish; instead of a panic the driver then turns off the
+  function's bus mastering (`stop_dma`), which the PCI fabric enforces whatever the
+  controller does, and only after that returns the buffers in flight. It does so on
+  every stop, not only after a timeout, so a controller that reports RDY 0 falsely
+  cannot write a returned buffer either. Rejected: panicking (a dead disk would take the
+  image down), or keeping the buffers forever (a leak per stuck request).
+- **Completions are matched by tag and generation** in the 16-bit command identifier,
+  as `op_table` matches its slots, so a repeated or forged completion cannot complete a
+  later command that reused the tag; the submission-queue head pointer is taken only
+  when it lies between the old head and the tail.
+- **One queue pair, polled, no Abort** for now: the contract needs no more, and the
+  per-core pairs, MSI-X and Abort are recorded in the README as not supported. Native
+  FUA (bit 30) is used, so `native_fua` is true; without a volatile write cache a flush
+  completes without a command.
+- On QEMU the driver runs inside `storage_demo_uefi` on x86-64 (KVM) and AArch64 (TCG,
+  `virt` has PCI), beside virtio-blk.
+
+## Amendment (2026-12-11): exFAT
+
+Proposed; decided by Claude under the delegation. `exfat` follows `fat`'s model (a fixed
+sector cache in caller memory, writes in three flushed groups: data, then allocation, then
+directories), with these choices where exFAT differs:
+- **The allocation bitmap is the allocation state**, written in the allocation group with
+  the FAT; freeing (remove, shrinking truncate) waits for the directory change to be
+  durable, as FAT's does. FAT entries of freed clusters are left as they are (the bitmap
+  decides; a chain is only followed as far as its data length).
+- **NoFatChain first.** A file whose clusters are consecutive has no chain; it becomes one
+  (its FAT entries written in the allocation group, before the set drops the flag) when
+  it cannot grow in place. Alternative rejected: always chaining (every file pays FAT
+  writes and a walk per access).
+- **Entry sets never cross a sector boundary when they fit in one**, so an update is one
+  sector write. A torn sector still invalidates the set being changed (its checksum), so
+  the README states that loss for the file being changed; it is not avoidable without
+  copying sets (a sync per update), rejected as too costly.
+- **rename writes the new set, syncs, then deletes the old (and syncs)**: a cut leaves
+  one name or both (reported as duplicates), never neither. The alternative order can lose
+  the file.
+- **A growing directory's set is copied, not updated in place** (new copy synced, old
+  deleted and synced): in place, a torn sector would lose the directory and its subtree,
+  which the crash sweep showed (a synced file vanished). Two syncs per directory growth.
+- **The up-case table is held as the list of characters it changes**, in caller memory
+  (874 for mkfs.exfat's table; `upcase_room` 2,048, 8 KiB), not as a 128 KiB array. A
+  table that does not fit fails the mount with `unsupported`. `format` writes a small
+  table (ASCII and Latin-1).
+- **Growing truncate moves only the data length**; the bytes past the valid data length
+  read as zeros, so no clusters are written.
+
 ## Evidence
 - VIRTIO 1.2 (2022-07-01) section 5.2: request layout, `capacity` in 512-byte sectors,
   `VIRTIO_BLK_F_FLUSH` and the cache mode (5.2.5: "the cache will be in writeback mode
@@ -133,3 +188,6 @@ made).
 - NVM Express Base 2.0: FUA, Flush, AWUN/AWUPF.
 - io_uring_enter(2) and statx(2) (`STATX_DIOALIGN`, Linux 6.1), RWF_DSYNC (pwritev2(2)).
 - Microsoft FAT specification (2005-08-30): no journal; the volume dirty flag in FAT[1].
+- Microsoft exFAT File System Specification (2019): VolumeFlags and PercentInUse outside
+  the boot checksum (3.4), the allocation bitmap (7.1), the compressed up-case table
+  (7.2.5), SetChecksum (6.3.3), NoFatChain (7.6.2), ValidDataLength (7.6.5).

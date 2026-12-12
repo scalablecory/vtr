@@ -4,10 +4,12 @@
 usage: storage_test.py <image> [--arch x86_64|aarch64] [--timeout S]
 
 Makes a 64 MiB test disk (GPT by sgdisk: partition 1 FAT16 made by mkfs.fat holding
-HELLO.TXT written by mtools, partition 2 empty), boots the image with the disk as a
-second virtio-blk device, and checks that the image passed every stage. Then it checks
-the disk on the host: the GPT with sgdisk -v, partition 1 with fsck.fat -n, and the file
-the guest wrote read back with mtools. Exits 77 (a skip) without the host tools.
+HELLO.TXT written by mtools, partition 2 empty) and a blank 32 MiB NVMe disk, boots the
+image with the first as a second virtio-blk device and the second as the namespace of an
+NVMe controller, and checks that the image passed every stage. Then it checks the disks
+on the host: the GPT with sgdisk -v, partition 1 and the NVMe disk (which the guest
+formatted) with fsck.fat -n, and the files the guest wrote read back with mtools. Exits
+77 (a skip) without the host tools.
 """
 import argparse
 import os
@@ -24,6 +26,7 @@ import qemu_run  # noqa: E402
 
 SKIP = 77
 DISK_MIB = 64
+NVME_MIB = 32
 P1_FIRST, P1_LAST = 2048, 2048 + 32 * 2048 - 1  # 32 MiB from 1 MiB
 GUEST_FILE = '::/Written by the guest/A file with a long name.txt'
 
@@ -69,8 +72,11 @@ def main():
     try:
         disk = os.path.join(tmp, 'disk.img')
         make_disk(disk, tools)
+        nvme = os.path.join(tmp, 'nvme.img')
+        with open(nvme, 'wb') as f:
+            f.truncate(NVME_MIB << 20)
         g = qemu_run.Guest(args.image, arch=args.arch, cpu='host' if args.arch == 'x86_64' else 'max',
-                           drives=[disk])
+                           drives=[disk], nvme_drives=[nvme])
         try:
             status = g.wait_exit(args.timeout)
             g.reader.join(2)
@@ -82,7 +88,10 @@ def main():
             ok = False
         for want in ('esp: FAT.*a PE image', 'partition: GPT, primary valid, backup valid',
                      'contract: every block case passed', 'fat: HELLO.TXT says "hello from the host"',
-                     'clean', 'storage demo: ok'):
+                     'clean', r'nvme: namespace 1, \d+ blocks of 512 bytes',
+                     'nvme: every block case passed on the namespace',
+                     r'nvme: FAT16 formatted, NVME.TXT written \(12345 bytes\); clean',
+                     'storage demo: ok'):
             if not re.search(want, g.output):
                 print('storage_test: missing %r' % want)
                 ok = False
@@ -109,6 +118,19 @@ def main():
         want = bytes(ord('a') + i % 26 for i in range(40000))
         if text != want:
             print('storage_test: the guest\'s file reads back as %d bytes, not the 40000 written'
+                  % len(text))
+            ok = False
+        # The NVMe namespace: a FAT volume the guest formatted, with its file.
+        fsck = subprocess.run([tools['fsck.fat'], '-n', nvme], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+        if fsck.returncode != 0:
+            print('storage_test: fsck.fat -n on the NVMe disk found problems:\n' + fsck.stdout)
+            ok = False
+        text = subprocess.run([tools['mtype'], '-i', nvme, '::/NVME.TXT'], stdout=subprocess.PIPE,
+                              env=env).stdout
+        want = bytes(ord('0') + i % 10 for i in range(12345))
+        if text != want:
+            print('storage_test: NVME.TXT reads back as %d bytes, not the 12345 written'
                   % len(text))
             ok = False
         print('storage_test: %s' % ('ok' if ok else 'FAILED'))

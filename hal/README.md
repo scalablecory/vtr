@@ -17,7 +17,8 @@ only here.
 | Backend | Components | Kind |
 |---|---|---|
 | `linux/` | `uring` (io_uring sockets, TAP), `random-linux` (getrandom), `allocators-hosted` (mmap), `topology-linux` (sysfs) | hosted |
-| `virtio/` | the virtio driver: PCI transport, feature negotiation, net | driver |
+| `virtio/` | the virtio driver: PCI transport, feature negotiation, net, blk | driver |
+| `nvme/` | NVMe: one namespace over a polled I/O queue pair, the PCI register window | driver |
 | `x86_64/` | CPU setup, paging, x2APIC and MSI, interrupt entry, TSC clock, RDSEED/RDRAND, COM1, MMIO, PCI port access | machine |
 | `aarch64/` | translation tables, vectors, GICv2 and v2m MSIs, generic timer, FEAT_RNG, PL011, PSCI and semihosting | machine |
 | `cortex_m/` | NVIC, CMSDK timers (clock and idle deadline), MSPLIM stack limit, fault reports, CMSDK UART, semihosting | machine |
@@ -39,8 +40,7 @@ Planned (phase numbers refer to [PLAN.md](../PLAN.md)):
 |---|---|---|
 | `aarch64/` | GICv3 and ITS, ACPI on Arm, an entropy fallback (decision 0036's open items) | 13b |
 | `arm/` | IP-block drivers shared by Arm boards (`pl011`, `gicv2` move here from `aarch64/`) | 13b |
-| `virtio/` | later blk | 12 |
-| `nvme` | Controller, queues, namespaces (QEMU's emulated device first) | 12 |
+| `nvme/` | MSI-X, a queue pair per core, Abort | later |
 | `vmbus` | Hyper-V VMBus, NetVSC, StorVSC | 13 |
 | `ena`, `mana` | AWS and Azure accelerated NICs | 13 |
 | `rpi/`, `rp2350/`, `esp32/`, `hyperv/` | Second architecture and boards | 8, 14 |

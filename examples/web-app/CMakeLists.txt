@@ -45,9 +45,10 @@ if(VTR_FREESTANDING)
       --forbid "format_http_date" --forbid "response_stream" --forbid "body_reader"
       --forbid "serve_bulk" --forbid "bulk_session"
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag" --forbid "pipelined_client"
-      # Storage is not selected (decision 0051): no block, partition, FAT or virtio-blk code.
+      # Storage is not selected (decision 0051): no block, partition, FAT, exFAT, virtio-blk
+      # or NVMe code.
       --forbid "vtr::block::" --forbid "vtr::partition::" --forbid "vtr::fat::"
-      --forbid "blk_device"
+      --forbid "vtr::exfat::" --forbid "blk_device" --forbid "vtr::nvme::"
       --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::"
       --require "stack::on_tcp" ${m1_forbid_ipv6})
     add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
@@ -128,11 +129,13 @@ else()
       --forbid "vtr::ethernet::" --forbid "vtr::dhcp::" --forbid "vtr::virtio::" --forbid "vtr::platform::"
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag" --forbid "uring::doorbell"
       --forbid "pipelined_client" --forbid "scripted_stream"
+      --forbid "vtr::nvme::" --forbid "vtr::exfat::" --forbid "vtr::fat::" --forbid "block_file"
       --require "vtr::uring::" --require "vtr::mdns::" --require "vtr::http::")
     add_test(NAME m1_footprint_tap COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_tap> --forbid "vtr::virtio::" --forbid "vtr::platform::"
       --forbid "response_stream" --forbid "body_reader" --forbid "serve_bulk" --forbid "bulk_session"
       --forbid "spsc_ring" --forbid "mpsc_ring" --forbid "wake_flag" --forbid "uring::doorbell"
+      --forbid "vtr::nvme::" --forbid "vtr::exfat::" --forbid "vtr::fat::" --forbid "block_file"
       --require "vtr::net::stack" --require "vtr::dhcp::" --require "vtr::uring::"
       --require "stack::on_tcp" ${m1_forbid_ipv6})
     add_test(NAME m1_footprint_tap_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
