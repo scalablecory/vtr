@@ -38,8 +38,8 @@ PASSIVES = {
     ("R", "0402", "27"): (_UR, "0402WGF270JTCE", "C25100"),
     ("R", "0402", "33"): (_UR, "0402WGF330JTCE", "C25105"),
     ("R", "0402", "100"): (_UR, "0402WGF1000TCE", "C25076"),
-    ("R", "0402", "120"): (_UR, "0402WGF1200TCE", "C25079"),
     ("R", "0402", "140"): (_UR, "0402WGF1400TCE", "C25081"),
+    ("R", "0402", "180"): (_UR, "0402WGF1800TCE", "C38941"),
     ("R", "0402", "270"): (_UR, "0402WGF2700TCE", "C25099"),
     ("R", "0402", "820"): (_UR, "0402WGF8200TCE", "C25135"),
     ("R", "0402", "2.2k"): (_UR, "0402WGF2201TCE", "C25879"),
@@ -52,6 +52,7 @@ PASSIVES = {
     ("R", "0603", "100k"): (_YAGEO, "RT0603BRD07100KL", "C122538"),
     # Capacitors
     ("C", "0402", "6p"): (_FH, "0402CG6R0C500NT", "C1575"),
+    ("C", "0402", "91p"): (_FH, "0402CG910J500NT", "C44548"),
     ("C", "0402", "100p"): (_FH, "0402CG101J500NT", "C1546"),
     ("C", "0402", "390p"): ("Murata", "GRM1555C1H391JA01D", "C76967"),
     ("C", "0402", "100n"): (_SAM, "CL05B104KO5NNNC", "C1525"),
@@ -66,9 +67,9 @@ PASSIVES = {
     ("FB", "0603", "120R"): ("Murata", "BLM18PG121SN1D", "C14709"),
 }
 
-_DIELECTRIC = {"6p": "C0G", "100p": "C0G", "390p": "C0G", "10n": "C0G", "220n": "C0G",
-               "100n": "X7R", "1u": "X5R", "10u": "X5R"}
-_VOLTAGE = {"6p": "50V", "100p": "50V", "390p": "50V", "10n": "50V", "220n": "50V",
+_DIELECTRIC = {"6p": "C0G", "91p": "C0G", "100p": "C0G", "390p": "C0G", "10n": "C0G",
+               "220n": "C0G", "100n": "X7R", "1u": "X5R", "10u": "X5R"}
+_VOLTAGE = {"6p": "50V", "91p": "50V", "100p": "50V", "390p": "50V", "10n": "50V", "220n": "50V",
             "100n": "16V", "1u": "25V", "10u": "10V"}
 
 
@@ -115,32 +116,15 @@ def supply_flags(s, nets):
             s.pwr_flag(n)
 
 
-# 74LVC1G125 / 74AHCT1G125 / 74LVC1G74: KiCad's 74xGxx symbols. Their pin numbers were
-# checked against TI's tables (cited where used).
-def _buf_symbol(d, name):
-    if name == "LVC":
-        # SN74LVC1G125 SCES223U (rev. Aug 2026), "Pin Functions", DBV: 1 OE, 2 A, 3 GND,
-        # 4 Y, 5 VCC. KiCad's SN74LVC1G125DBV matches.
-        return kicad_symbol(d, "74xGxx", "SN74LVC1G125DBV")
-    # SN74AHCT1G125 SCLS378P (rev. Mar 2024), Table 4-1: 1 OE, 2 A, 3 GND, 4 Y, 5 VCC.
-    # KiCad's 74AHCT1G125 matches.
-    return kicad_symbol(d, "74xGxx", "74AHCT1G125")
-
-
+# 74LVC1G125 / 74LVC1G74: KiCad's 74xGxx symbols. Their pin numbers were checked
+# against TI's tables (cited where used).
 def lvc125(s, a, y, *, vcc="+3V3_CLK", oe="GND"):
-    sym = _buf_symbol(s.design, "LVC")
+    # SN74LVC1G125 SCES223U (rev. Aug 2026), "Pin Functions", DBV: 1 OE, 2 A, 3 GND,
+    # 4 Y, 5 VCC. KiCad's SN74LVC1G125DBV matches.
+    sym = kicad_symbol(s.design, "74xGxx", "SN74LVC1G125DBV")
     u = s.part("U", sym, footprint("Package_TO_SOT_SMD", "SOT-23-5"), "SN74LVC1G125",
                Manufacturer=TI, MPN="SN74LVC1G125DBVR", LCSC="C23654", Datasheet=ti("sn74lvc1g125"))
     u.connect(**{"1": oe, "2": a, "3": "GND", "4": y, "5": vcc})
-    bypass(s, vcc)
-    return u
-
-
-def ahct125(s, a, y, *, vcc="+5V_SYS"):
-    sym = _buf_symbol(s.design, "AHCT")
-    u = s.part("U", sym, footprint("Package_TO_SOT_SMD", "SOT-23-5"), "SN74AHCT1G125",
-               Manufacturer=TI, MPN="SN74AHCT1G125DBVR", LCSC="C7484", Datasheet=ti("sn74ahct1g125"))
-    u.connect(**{"1": "GND", "2": a, "3": "GND", "4": y, "5": vcc})
     bypass(s, vcc)
     return u
 
