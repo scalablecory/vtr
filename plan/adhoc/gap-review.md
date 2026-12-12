@@ -232,3 +232,12 @@ whether third-party co-processor firmware and test peers are acceptable for them
   mbuf(9) (`m_pullup`), nginx `ngx_http_alloc_large_header_buffer` history,
   learn.microsoft.com `PipeReader.AdvanceTo`, the `IOU_PBUF_RING_INC` patches and
   io_uring_provided_buffers(7).
+- 2026-12-11: the owner on System.IO.Pipelines: aligned with ring-style I/O but
+  "very challenging to use efficiently. It is simple to use a simple sequential
+  buffer to read into, and you can get very excellent performance ... I would look
+  at it for both what works an[d] what doesn't." Section L gained that analysis and
+  three adjustments: whole tokens by default (pieces opt-in), the reader's refill
+  as a policy (carry, append into one sequential buffer, adjacent), and no sequence
+  type in any public API. Sources read: learn.microsoft.com/dotnet/standard/io/buffers
+  and /pipelines, Kestrel `HttpParser.cs` on source.dot.net; several points are from
+  memory and marked (m) in the section.
