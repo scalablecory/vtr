@@ -24,6 +24,19 @@ import pcbnew as P
 MM = P.FromMM
 
 
+_IO = None
+
+
+def load_footprint(lib, name):
+    """One KiCad-format plugin for every load. pcbnew.FootprintLoad guesses the library
+    type and builds a plugin per call; after a few hundred calls KiCad 10.0.9 corrupts its
+    heap (malloc abort in GuessPluginTypeFromLibPath)."""
+    global _IO
+    if _IO is None:
+        _IO = P.PCB_IO_MGR.FindPlugin(P.PCB_IO_MGR.KICAD_SEXP)
+    return _IO.FootprintLoad(lib, name)
+
+
 def V(x, y):
     return P.VECTOR2I(MM(x), MM(y))
 
@@ -54,7 +67,12 @@ def courtyard(fp) -> Rect:
     for item in fp.GraphicalItems():
         if item.GetLayer() in (P.F_CrtYd, P.B_CrtYd):
             bb = item.GetBoundingBox()
-            box = bb if box is None else box.Merge(bb) or box
+            # Merge in place and keep the first box: Merge returns a reference that SWIG
+            # wraps as an owned object, and dropping either proxy frees the box twice.
+            if box is None:
+                box = bb
+            else:
+                box.Merge(bb)
     if box is None:
         box = fp.GetBoundingBox(False)
     return Rect(P.ToMM(box.GetX()), P.ToMM(box.GetY()),
@@ -207,7 +225,7 @@ def main():
     # Board-only footprints (holes, logos): not in the schematic. build.py copies them
     # into the project library first.
     for i, (_lib, name, x, y) in enumerate(pl.BOARD_ONLY):
-        fp = P.FootprintLoad(lib, name)
+        fp = load_footprint(lib, name)
         fp.SetReference(f"H{i + 1}")
         fp.Reference().SetVisible(False)
         fp.SetPosition(V(x, y))
@@ -219,7 +237,7 @@ def main():
 
     def make(p):
         lib_name = p["footprint"].split(":", 1)[1]
-        fp = P.FootprintLoad(lib, lib_name)
+        fp = load_footprint(lib, lib_name)
         if fp is None:
             raise SystemExit(f"{p['ref']}: footprint {p['footprint']} not in {lib}")
         fp.SetFPID(P.LIB_ID("gpsdo-hat", lib_name))
@@ -245,103 +263,179 @@ def main():
     missing = [r for r in pl.ANCHORS if r not in parts]
     if missing:
         print("placement: anchors not in the design:", missing)
-    for ref, (x, y, rot) in pl.ANCHORS.items():
+    errors = []
+    for ref, a in pl.ANCHORS.items():
         if ref not in parts:
             continue
+        if not isinstance(a, dict):
+            a = {"at": (a[0], a[1]), "rot": a[2]}
         fp = make(parts[ref])
-        fp.SetOrientationDegrees(rot)
-        fp.SetPosition(V(x, y))
+        fp.SetPosition(V(0, 0))
+        if a.get("side") == "B":
+            fp.Flip(V(0, 0), P.FLIP_DIRECTION_LEFT_RIGHT)
+        fp.SetOrientationDegrees(a.get("rot", 0))
+        x, y = a["at"]
+        if "pad" in a:  # place by a pad's position, not the footprint's origin
+            pad = fp.FindPadByNumber(a["pad"])
+            off = pad.GetPosition()
+            fp.SetPosition(V(x - P.ToMM(off.x), y - P.ToMM(off.y)))
+        else:
+            fp.SetPosition(V(x, y))
+        for num, (cx, cy) in a.get("check", {}).items():
+            got = fp.FindPadByNumber(num).GetPosition()
+            gx, gy = P.ToMM(got.x), P.ToMM(got.y)
+            if abs(gx - cx) > 0.01 or abs(gy - cy) > 0.01:
+                errors.append(f"{ref} pad {num} at ({gx:.2f}, {gy:.2f}), wanted ({cx}, {cy})")
         placed.append((ref, courtyard(fp)))
+    if errors:
+        raise SystemExit("placement: " + "; ".join(errors))
 
-    area = Rect(0, 0, pl.WIDTH, pl.HEIGHT)
-    keepouts = [Rect(*k) for k in pl.PLACEMENT_KEEPOUTS]
+    # Packing on an occupancy grid: a candidate is checked with one bytearray scan per
+    # row, so the search stays fast for hundreds of parts.
+    CELL = 0.25
+    gw, gh = int(math.ceil(pl.WIDTH / CELL)), int(math.ceil(pl.HEIGHT / CELL))
+    occ = [bytearray(gw) for _ in range(gh)]
 
-    def pad_center(fp, netname):
-        pts = [pd.GetPosition() for pd in fp.Pads() if pd.GetNetname() == netname]
-        if not pts:
-            return None
-        return (sum(P.ToMM(q.x) for q in pts) / len(pts), sum(P.ToMM(q.y) for q in pts) / len(pts))
+    def span(r: Rect, grow=0.0):
+        return (int(math.floor((r.x0 - grow) / CELL)), int(math.ceil((r.x1 + grow) / CELL)),
+                int(math.floor((r.y0 - grow) / CELL)), int(math.ceil((r.y1 + grow) / CELL)))
+
+    def mark(r: Rect, grow=0.0):
+        x0, x1, y0, y1 = span(r, grow)
+        x0, x1, y0, y1 = max(0, x0), min(gw, x1), max(0, y0), min(gh, y1)
+        if x1 > x0:
+            for y in range(y0, y1):
+                occ[y][x0:x1] = b"\x01" * (x1 - x0)
+
+    margin = int(math.ceil(pl.EDGE_MARGIN / CELL))
+    for y in range(gh):
+        for x in list(range(margin)) + list(range(gw - margin, gw)):
+            occ[y][x] = 1
+        if y < margin or y >= gh - margin:
+            occ[y][:] = b"\x01" * gw
+    for k in pl.PLACEMENT_KEEPOUTS:
+        mark(Rect(*k))
+    for _, r in placed:
+        mark(r, pl.GAP)
+
+    # Pad positions of everything placed so far, by net.
+    net_pts: dict[str, list] = {}
+
+    def record(fp):
+        for pd in fp.Pads():
+            n = pd.GetNetname()
+            if n:
+                q = pd.GetPosition()
+                net_pts.setdefault(n, []).append((P.ToMM(q.x), P.ToMM(q.y), fp.GetReference()))
+
+    for ref in fps:
+        record(fps[ref])
 
     ground = set(pl.GROUND_NETS)
     rails = set(pl.RAIL_NETS)
 
+    # A part on rails and ground only (a decoupling capacitor) belongs to the IC drawn
+    # just before it on its sheet: the sheets call decouple() right after the IC.
+    owner: dict[str, str] = {}
+    last_ic: dict[str, str] = {}
+    for p in net["parts"]:
+        nets_ = {n for n in p["pads"].values() if n}
+        if p["ref"].startswith("U") or p["ref"].startswith("Y"):
+            last_ic[p["sheet"]] = p["ref"]
+        elif nets_ and all(n in rails or n in ground or n.split("/")[-1].startswith("+")
+                           for n in nets_):
+            if p["sheet"] in last_ic:
+                owner[p["ref"]] = pl.NEAR.get(p["ref"], last_ic[p["sheet"]])
+
     def home(p):
-        """Where the part wants to be: next to the anchored pads it shares a signal with
-        (or, for a part on rails only, the nearest anchored pin on its rail)."""
+        """Where the part wants to be: by the placed pads it shares a signal with; a
+        rail-only part by its IC's pins on that rail."""
+        me = p["ref"]
         sig = [n for n in p["pads"].values() if n and n not in ground and n not in rails]
-        pwr = [n for n in p["pads"].values() if n and n in rails]
-        pts = []
-        for ref, fp in fps.items():
-            for n in sig:
-                c = pad_center(fp, n)
-                if c:
-                    pts.append(c)
-        if not pts and p["ref"] in pl.NEAR:
-            fp = fps.get(pl.NEAR[p["ref"]])
-            if fp:
-                for n in pwr:
-                    c = pad_center(fp, n)
-                    if c:
-                        pts.append(c)
+        pts = [(x, y) for n in sig for (x, y, r) in net_pts.get(n, []) if r != me]
+        if not pts and me in owner:
+            ic = owner[me]
+            pwr = [n for n in p["pads"].values() if n and n not in ground]
+            pts = [(x, y) for n in pwr for (x, y, r) in net_pts.get(n, []) if r == ic]
+            if not pts and ic in fps and ic in placed_refs:
+                c = fps[ic].GetPosition()
+                pts = [(P.ToMM(c.x), P.ToMM(c.y))]
         if not pts:
-            for ref, fp in fps.items():
-                for n in pwr:
-                    c = pad_center(fp, n)
-                    if c:
-                        pts.append(c)
-                        break
+            pwr = [n for n in p["pads"].values() if n and n not in ground]
+            pts = [(x, y) for n in pwr for (x, y, r) in net_pts.get(n, [])[:1]]
         if not pts:
             return (pl.WIDTH / 2, pl.HEIGHT / 2)
         return (sum(a for a, _ in pts) / len(pts), sum(b for _, b in pts) / len(pts))
 
+    def fits(x0, y0, cw, ch):
+        if x0 < 0 or y0 < 0 or x0 + cw > gw or y0 + ch > gh:
+            return False
+        for y in range(y0, y0 + ch):
+            if occ[y].find(1, x0, x0 + cw) != -1:
+                return False
+        return True
+
+    placed_refs = {r for r, _ in placed}
     todo = [p for r, p in parts.items() if r not in pl.ANCHORS]
-    # Larger parts first, then by how many signals tie them to anchors.
-    for p in todo:
+    for i, p in enumerate(todo):
         p["_fp"] = make(p)
+        p["_fp"].SetPosition(V(pl.WIDTH + 20, 5 + (i % 50)))
         c = courtyard(p["_fp"])
         p["_area"] = (c.x1 - c.x0) * (c.y1 - c.y0)
+    # ICs and other large parts first, so their passives find their pins placed.
     todo.sort(key=lambda p: -p["_area"])
     unplaced = []
+    gap = int(math.ceil(pl.GAP / CELL))
     for p in todo:
         fp = p["_fp"]
         hx, hy = home(p)
+        hcx, hcy = int(hx / CELL), int(hy / CELL)
         best = None
         for rot in (0, 90):
             fp.SetOrientationDegrees(rot)
             fp.SetPosition(V(0, 0))
             c0 = courtyard(fp)
-            w, h = c0.x1 - c0.x0, c0.y1 - c0.y0
-            cx, cy = (c0.x0 + c0.x1) / 2, (c0.y0 + c0.y1) / 2
-            step = 0.25
+            cw = int(math.ceil((c0.x1 - c0.x0) / CELL))
+            ch = int(math.ceil((c0.y1 - c0.y0) / CELL))
             found = None
-            for ring in range(0, 240):
-                r = ring * step
-                n = max(1, int(2 * math.pi * r / step))
-                for k in range(n):
-                    a = 2 * math.pi * k / n
-                    x, y = hx + r * math.cos(a), hy + r * math.sin(a)
-                    cand = Rect(x - w / 2, y - h / 2, x + w / 2, y + h / 2)
-                    if not cand.inside(area, pl.EDGE_MARGIN):
-                        continue
-                    if any(cand.overlaps(k2, 0.0) for k2 in keepouts):
-                        continue
-                    if any(cand.overlaps(o, pl.GAP) for _, o in placed):
-                        continue
-                    found = (r, x - cx, y - cy, cand)
+            for d in range(0, max(gw, gh)):
+                if best is not None and d * CELL > best[0]:
                     break
+                # The square ring of cells at Chebyshev distance d, nearest first.
+                if d == 0:
+                    ring = [(hcx, hcy)]
+                else:
+                    ring = ([(hcx + k, hcy - d) for k in range(-d, d + 1)] +
+                            [(hcx + k, hcy + d) for k in range(-d, d + 1)] +
+                            [(hcx - d, hcy + k) for k in range(-d + 1, d)] +
+                            [(hcx + d, hcy + k) for k in range(-d + 1, d)])
+                cands = [(math.hypot(cx - hcx, cy - hcy), cx, cy) for cx, cy in ring]
+                for dist, cx, cy in sorted(cands):
+                    if fits(cx - cw // 2, cy - ch // 2, cw, ch):
+                        found = (dist * CELL, cx, cy)
+                        break
                 if found:
                     break
             if found and (best is None or found[0] < best[0]):
-                best = (found[0], rot, found[1], found[2], found[3])
+                best = (found[0], rot, found[1], found[2], cw, ch,
+                        (c0.x0 + c0.x1) / 2, (c0.y0 + c0.y1) / 2)
         if best is None:
             unplaced.append(p["ref"])
             fp.SetPosition(V(pl.WIDTH + 10, 10 + len(unplaced) * 3))
             continue
-        _, rot, x, y, cand = best
+        _, rot, cx, cy, cw, ch, ox, oy = best
+        x0, y0 = cx - cw // 2, cy - ch // 2
+        mx, my = (x0 + cw / 2) * CELL, (y0 + ch / 2) * CELL
         fp.SetOrientationDegrees(rot)
-        fp.SetPosition(V(x, y))
+        fp.SetPosition(V(mx - ox, my - oy))
+        cand = Rect(x0 * CELL, y0 * CELL, (x0 + cw) * CELL, (y0 + ch) * CELL)
+        for y in range(max(0, y0 - gap), min(gh, y0 + ch + gap)):
+            a, b = max(0, x0 - gap), min(gw, x0 + cw + gap)
+            occ[y][a:b] = b"\x01" * (b - a)
         placed.append((p["ref"], cand))
-    print(f"placement: {len(placed)} placed, {len(unplaced)} did not fit: {unplaced}")
+        placed_refs.add(p["ref"])
+        record(fp)
+    print(f"placement: {len(placed)} placed, {len(unplaced)} did not fit: {unplaced}", flush=True)
 
     # Zones and keep-outs.
     gnd = netinfo("GND")

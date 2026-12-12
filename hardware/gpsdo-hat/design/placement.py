@@ -19,9 +19,42 @@ HOLES = [(3.5, 3.5), (61.5, 3.5), (3.5, 52.5), (61.5, 52.5)]
 # Footprints placed on the board only (not in the schematic): (library, name, x, y).
 BOARD_ONLY = [("MountingHole", "MountingHole_2.7mm_M2.5", x, y) for x, y in HOLES]
 
-# Parts fixed by the mechanics or the signal plan: ref -> (x, y, rotation degrees).
-# Filled when the sheets are merged (the references are assigned by the sheets).
-ANCHORS: dict[str, tuple[float, float, float]] = {}
+# Parts fixed by the mechanics or the signal plan: ref -> (x, y, rotation degrees), or a
+# dict: "at", "rot", "side" ("B" flips to the bottom), "pad" (place that pad at "at"
+# instead of the origin) and "check" (pads that must land at given points).
+#
+# Rotation is KiCad's (counter-clockwise on screen, y down). The edge-launch SMA
+# (Amphenol 132289) points +x with the board edge at local x = 2.54, so 180 puts it on
+# the left edge at x = 2.54 and 270 on the bottom edge at y = 56 - 2.54. The USB4105's
+# drawing puts the board edge at local y = 3.1.
+EDGE_SMA = 2.54
+_SMA_BOTTOM_Y = HEIGHT - EDGE_SMA
+
+# The LC99T turned 180 degrees puts RF_IN (pad 16, local (8.5, 7.25)) on its left side,
+# facing the antenna connector.
+_GNSS = (24.0, 19.5)
+_RF_IN_Y = _GNSS[1] - 7.25
+
+ANCHORS: dict = {
+    # The 40-pin socket hangs under the HAT (on the bottom side, pins through). HAT+:
+    # pin 1 at (8.37, 4.77) from the corner by the SD card, odd pins on the inner row.
+    "J201": {"at": (8.37, 4.77), "pad": "1", "rot": 270, "side": "B",
+             "check": {"2": (8.37, 2.23), "3": (10.91, 4.77), "40": (56.63, 2.23)}},
+    # Left edge: the antenna, level with the receiver's RF input; the GNSS PPS below it.
+    "J501": (EDGE_SMA, _RF_IN_Y, 180),
+    "U501": (_GNSS[0], _GNSS[1], 180),
+    "J703": (EDGE_SMA, 33.0, 180),
+    # Bottom edge: USB-C in the power corner, then OCXO 10 MHz, ensemble 10 MHz, ensemble PPS.
+    "J101": (13.0, HEIGHT - 3.1, 0),
+    "J701": (27.0, _SMA_BOTTOM_Y, 270),
+    "J702": (40.0, _SMA_BOTTOM_Y, 270),
+    "J704": (53.0, _SMA_BOTTOM_Y, 270),
+    # The OCXO, centre right, turned so its EFC pin (3) faces the control-voltage
+    # chain below-left of it and its output (1) faces the fan-out above-left.
+    "Y401": (51.5, 27.5, 180),
+    # The RP2350 between the receiver, the power corner and the measurement block.
+    "U301": (25.0, 38.5, 0),
+}
 
 # A part with no signal tie to an anchor (a decoupling capacitor) is placed near the
 # named anchor's pins on its rail.
