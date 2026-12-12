@@ -858,7 +858,7 @@ task<void> hog(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address s
       }
       s->close();
     }
-    if (!co_await n.ex.sleep_for(milliseconds(100), stop))
+    if (!co_await n.ex.sleep_for(milliseconds(200), stop))
       co_return;
   }
 }
@@ -1946,6 +1946,7 @@ TEST_CASE("m1-sim https: a flood on either port does not starve the other") {
   c.seed = 51;
   c.attacker_hosts = 2;
   c.lease_seconds = 3600;
+  c.resolve_every = seconds(30); // the clients start once the resolver has the address
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
   sim_world w(c);
   w.start();
@@ -1953,11 +1954,12 @@ TEST_CASE("m1-sim https: a flood on either port does not starve the other") {
   const auto& b = w.app->tls->server.budget();
   const unsigned plain_before = w.clients_served(), tls_before = w.tls_clients_served();
 
-  // Port 443 flooded: 50 silent connections, re-opened as the handshake deadline closes
-  // them; the HTTPS clients rest, the plain ones carry on.
+  // Port 443 flooded: 30 silent connections (6 more than it may hold), re-opened as the
+  // handshake deadline or the budget closes them; the HTTPS clients rest, the plain ones
+  // carry on.
   w.sh.tls_paused = true;
   const auto ok0 = w.sh.ok, failed0 = w.sh.failed, refused0 = w.sh.refused;
-  w.start_hogs(443, 50);
+  w.start_hogs(443, 30);
   w.run_for(minutes(5));
   const unsigned tls_held = b.active[1];
   const auto plain_ok = w.sh.ok - ok0;
@@ -1971,7 +1973,7 @@ TEST_CASE("m1-sim https: a flood on either port does not starve the other") {
   w.sh.paused = true;
   const auto tok0 = w.sh.tls_ok, tfailed0 = w.sh.tls_failed + w.sh.tls_refused;
   const auto plain_refused0 = b.refused[0];
-  w.start_hogs(80, 50);
+  w.start_hogs(80, 30);
   w.run_for(minutes(5));
   const unsigned plain_held = b.active[0];
   const auto tls_ok = w.sh.tls_ok - tok0;

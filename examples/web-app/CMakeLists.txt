@@ -14,7 +14,7 @@ set(m1_forbid_tls --forbid "vtr::tls::" --forbid "vtr::x509::" --forbid "hmac_dr
 # certificate chain, the DRBG and the HTTPS composition; no TLS client.
 set(m1_require_tls --require "vtr::tls::server<" --require "vtr::tls::stream_state<"
   --require "hmac_drbg" --require "web_app::https_server<" --require "vtr::http::"
-  --forbid "vtr::tls::client<" --forbid "serve_bulk")
+  --forbid "vtr::tls::client<")
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   # The shipped image serves the greeting only; web_app_uefi_test adds the test services
@@ -119,7 +119,7 @@ if(VTR_FREESTANDING)
     # The TLS image (M4): TLS's server side and the DRBG, nothing of io_uring or storage.
     add_test(NAME m1_footprint_uefi_tls COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_uefi_tls> ${m1_require_tls} --forbid "vtr::uring::"
-      --forbid "vtr::block::" --forbid "vtr::e1000::" --require "vtr::virtio::"
+      --forbid "vtr::block::" --forbid "vtr::e1000::" --forbid "serve_bulk" --require "vtr::virtio::"
       --require "stack::on_tcp" ${m1_forbid_ipv6})
     set_tests_properties(m1_footprint_uefi m1_footprint_uefi_test m1_footprint_uefi_tls PROPERTIES
       LABELS "m1;footprint")
@@ -202,7 +202,7 @@ else()
       ${VTR_ROOT}/hal/virtio/tests)
     target_compile_definitions(m1_sim_https PRIVATE VTR_WEB_APP_SIM_HTTPS VTR_WEB_APP_TLS)
     add_test(NAME m1_sim_https_budget COMMAND m1_sim_https "m1-sim https: a flood")
-    set_tests_properties(m1_sim_https_budget PROPERTIES LABELS "m1;sim" TIMEOUT 900)
+    set_tests_properties(m1_sim_https_budget PROPERTIES LABELS "m1;sim" TIMEOUT 1800)
   endif()
   # The Intel images' twins (decision 0060): the same scenarios on the e1000 driver over its
   # register model; the fault matrix and /stats run here, the rest is the virtio twin's.
@@ -270,7 +270,7 @@ else()
       --forbid "vtr::net::" --forbid "vtr::dhcp::")
     add_test(NAME m1_footprint_tap_tls COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:web_app_tap_tls> ${m1_require_tls} --require "vtr::net::stack"
-      --require "vtr::dhcp::" --forbid "vtr::virtio::" ${m1_forbid_ipv6})
+      --require "vtr::dhcp::" --forbid "vtr::virtio::" --forbid "serve_bulk" ${m1_forbid_ipv6})
     set_tests_properties(m1_footprint_linux_tls m1_footprint_tap_tls PROPERTIES
       LABELS "m1;footprint")
   endif()

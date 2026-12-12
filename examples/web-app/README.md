@@ -45,7 +45,8 @@ The plaintext builds are unchanged and their footprint gates forbid `vtr::tls::`
 `vtr::x509::`, `hmac_drbg` and the HTTPS composition (`https_server`,
 `connection_budget`); the TLS builds' gates (`m1_footprint_*_tls`) require the TLS server,
 the stream adapter, the DRBG and `https_server`, and forbid the TLS client. The TLS builds
-serve `/stats` (with an `https.` group) and none of the bulk services. DNS-SD advertises
+serve `/stats` (with an `https.` group); the TAP and UEFI ones serve none of the bulk
+services (the Linux sockets build has them, as `web_app_linux` does). DNS-SD advertises
 `_https._tcp` beside `_http._tcp`.
 
 - **Configuration, no defaults.** `https_config` holds the DRBG, the clock and
@@ -70,19 +71,27 @@ serve `/stats` (with an `https.` group) and none of the bulk services. DNS-SD ad
   `handshake_failures`. The native stack's table has 48 connections in the TLS builds (32
   for the budget, 16 for connections a flood opens past it while they are refused and
   closing).
-- **Per-connection cost.** A TLS connection holds a slot (`tls_slot`) of 37,4xx bytes while
-  it is served: received records 16,645 (`max_record`), records to send 8,192 (the first
-  flight; the chain may be up to 7 KiB), plaintext held while the transport is busy 4,096,
-  ClientHello reassembly 8,192, the `tls::server` 3,616 and the stream state 192. There are
-  24 slots (the budget's most at once on port 443), inside `https_server`, static in the
-  image (`.bss`): SLOTTOTAL. With the 16 extra TCP connections (16 x 144 KiB = 2.25 MiB) the
-  TLS image needs about 3.1 MiB more than the plaintext one, of the 256 MiB QEMU gives it.
+- **Per-connection cost.** A TLS connection holds a slot (`tls_slot`,
+  `https_server::slot_bytes`) of 40,992 bytes on x86-64 while it is served: received
+  records 16,645 (`max_record`), records to send 8,192 (the first flight; the chain may be
+  up to 7 KiB, `max_chain_bytes`, checked at construction), plaintext held while the
+  transport is busy 4,096, ClientHello reassembly 8,192, the `tls::server` 3,616, the
+  stream state 192, and alignment. There are 24 slots (the budget's most at once on port
+  443), inside `https_server` (984,016 bytes in all), static in the image (`.bss`). With the
+  16 extra TCP connections (16 x 144 KiB = 2,359,296 bytes) the TLS image's `.bss` is
+  3,375,104 bytes larger than the plaintext one's (11.8 MB against 8.4 MB), of the 256 MiB
+  QEMU gives it (about 202 MiB of conventional memory left to the image).
   The handshake runs under a 10 s deadline (`https_config::handshake_timeout`), then
   `http::connection` over the TLS stream; the slot is free again once the stream's last
   send completed. Coroutine frames come from the app's `frame_pools`, as plain
   connections' do (no fallback in the tests); the stream's pump takes its starter frame
   from the platform default.
-- **Image sizes** (`kvm-x86_64`, clang 20 -O2): SIZES.
+- **Image sizes** (`kvm-x86_64`, clang 20 -O2, 2026-12-11): `web_app_uefi` (plaintext)
+  307,200 bytes of PE image, `.text` 277,387, `.rodata` 19,280, `.data` 3,680, `.bss`
+  8,445,986; `web_app_uefi_tls` 574,464 bytes of PE image, `.text` 526,279, `.rodata`
+  36,656, `.data` 4,000, `.bss` 11,821,090. The TLS 1.3 server (the default provider's
+  three AEAD suites and three key-exchange groups, P-256 signing, the DRBG and the stream
+  adapter) adds 249 KB of code.
 
 Tests: `m1_linux_sockets_https`, `m1_linux_tap_https`, `m1_uefi_https` run
 `tests/m1_test.py --https`: mDNS resolution (and DHCP on the native and UEFI builds), two
@@ -92,7 +101,7 @@ connections while the other answers, the budget counters in `/stats` (each flood
 24 and was refused past it), and on the image an HTTPS GET after a link flap. The twin:
 `m1_sim_https` (1,000 HTTP and 40 HTTPS clients through the link fault matrix with fixed
 seeds and a link flap; DHCP renews, mDNS answers, every client of both kinds served, no
-frame fallback) and `m1_sim_https_budget` (50 silent connections on 443, then on 80: the
+frame fallback) and `m1_sim_https_budget` (30 silent connections on 443, then on 80: the
 flood holds exactly 24, the other port's clients are all served).
 
 Run by hand inside a namespace, for example:
