@@ -249,3 +249,8 @@ whether third-party co-processor firmware and test peers are acceptable for them
   fast path, a seam iterator for the one token at a seam), replacing the carry rule
   and the headroom contract. A scratch probe (not committed) confirmed the mechanism
   on 990 three-buffer splits of a field block; no performance measured.
+- 2026-12-11: the owner: "we aren't even limited to one approach. the wrapper type
+  could be a copy-to-sequential-and-recall. it can be parses-with-a-special-iterator-
+  and-copy-the-minimum-atom-to-sequential". Section L: the seam strategy is a
+  template argument of the wrapper (copy and recall, seam iterator, carry, or a
+  refill policy with no seams); the kernel's contract is the only fixed part.
