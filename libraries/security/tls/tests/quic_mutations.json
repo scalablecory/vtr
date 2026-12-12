@@ -1,0 +1,122 @@
+[
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "      return false;\n    else\n      return cfg_.middlebox_compat;",
+  "to": "      return cfg_.middlebox_compat;\n    else\n      return cfg_.middlebox_compat;",
+  "test": "tls_quic_test",
+  "why": "no middlebox compatibility mode in QUIC (RFC 9001 8.4)",
+  "filter": "compatibility mode"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "      if (ee.extensions.find(ext::quic_transport_parameters) == nullptr)",
+  "to": "      if (false)",
+  "test": "tls_quic_test",
+  "why": "the client requires the server's transport parameters (RFC 9001 8.2)",
+  "filter": "missing_extension (8.2)"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "      if (alpn_index_ >= cfg_.alpn.size())\n        return std::unexpected(alert::no_application_protocol); // RFC 9001 8.1",
+  "to": "      if (false)\n        return std::unexpected(alert::no_application_protocol); // RFC 9001 8.1",
+  "test": "tls_quic_test",
+  "why": "the client requires a selected ALPN protocol (RFC 9001 8.1)",
+  "filter": "ALPN is required"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "      if (this->quic_.handler == nullptr || cfg_.alpn.empty())",
+  "to": "      if (this->quic_.handler == nullptr)",
+  "test": "tls_quic_test",
+  "why": "a QUIC client offers ALPN (RFC 9001 8.1)",
+  "filter": "ALPN is required"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/server.hpp",
+  "from": "        this->quic_.violation = true;",
+  "to": "        this->quic_.violation = false;",
+  "test": "tls_quic_test",
+  "why": "a legacy_session_id is PROTOCOL_VIOLATION (RFC 9001 8.4)",
+  "filter": "legacy_session_id"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/server.hpp",
+  "from": "      if (!ch.legacy_session_id.empty()) {\n        this->quic_.violation = true;",
+  "to": "      if (false) {\n        this->quic_.violation = true;",
+  "test": "tls_quic_test",
+  "why": "the server refuses a legacy_session_id in QUIC (RFC 9001 8.4)",
+  "filter": "legacy_session_id"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/server.hpp",
+  "from": "      if (alpn_index_ >= cfg_.alpn.size())\n        return std::unexpected(alert::no_application_protocol);\n      // 8.2",
+  "to": "      if (false)\n        return std::unexpected(alert::no_application_protocol);\n      // 8.2",
+  "test": "tls_quic_test",
+  "why": "the server requires an ALPN protocol in common (RFC 9001 8.1)",
+  "filter": "ALPN is required"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/server.hpp",
+  "from": "      if (tp == nullptr)\n        return std::unexpected(alert::missing_extension);",
+  "to": "      if (tp == nullptr)\n        return std::unexpected(alert::decode_error);",
+  "test": "tls_quic_test",
+  "why": "the server's missing transport parameters are missing_extension (RFC 9001 8.2)",
+  "filter": "missing_extension (8.2)"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/server.hpp",
+  "from": "    } else if (exts.find(ext::quic_transport_parameters) != nullptr) {",
+  "to": "    } else if (false) {",
+  "test": "tls_quic_test",
+  "why": "over TCP, quic_transport_parameters is unsupported_extension (RFC 9001 8.2)",
+  "filter": "over TCP"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "            return std::unexpected(alert::unexpected_message); // RFC 9001 6",
+  "to": "            continue; // RFC 9001 6",
+  "test": "tls_quic_test",
+  "why": "a KeyUpdate in QUIC is unexpected_message (RFC 9001 6)",
+  "filter": "KeyUpdate"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      quic_.violation = level < quic_.read;",
+  "to": "      quic_.violation = false;",
+  "test": "tls_quic_test",
+  "why": "bytes at a level TLS has left are PROTOCOL_VIOLATION (RFC 9001 4.1.3)",
+  "filter": "wrong level"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "              quic_.violation = quic_.read != before;",
+  "to": "              quic_.violation = false;",
+  "test": "tls_quic_test",
+  "why": "bytes left unread at a key change are PROTOCOL_VIOLATION (RFC 9001 4.1.3)",
+  "filter": "wrong level"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "    if (level != quic_.read) {",
+  "to": "    if (level > quic_.read) {",
+  "test": "tls_quic_test",
+  "why": "bytes at an earlier level are refused (RFC 9001 4.1.3)",
+  "filter": "wrong level"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/connection.hpp",
+  "from": "      if (!quic_.handler->handshake_data(quic_.write, msg))",
+  "to": "      if (!quic_.handler->handshake_data(quic_level::initial, msg))",
+  "test": "tls_quic_test",
+  "why": "each message goes out at its encryption level (RFC 9001 4.1)",
+  "filter": "messages travel"
+ },
+ {
+  "file": "libraries/security/tls/src/handshake.cpp",
+  "from": "    w.vector(1, std::as_bytes(std::span(n.data(), n.size())), 1, 0xff);",
+  "to": "    w.vector(1, std::as_bytes(std::span(n.data(), n.size())), 0, 0xff);",
+  "test": "tls_connection_test",
+  "why": "an empty ALPN name is never sent (RFC 7301 3.1)",
+  "filter": "cannot be sent"
+ }
+]

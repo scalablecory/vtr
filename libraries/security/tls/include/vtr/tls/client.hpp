@@ -41,6 +41,9 @@
 //   a Finished that does not verify                                     decrypt_error
 //   a NewSessionTicket lifetime over 7 days (4.6.1)                     illegal_parameter
 // The codec's own checks (handshake.hpp) and the record layer's (record.hpp) come first.
+// In QUIC mode (quic.hpp): no compatibility mode, the transport parameters in the
+// ClientHello, and EncryptedExtensions without quic_transport_parameters is
+// missing_extension, without ALPN no_application_protocol.
 //
 // A server that requests a client certificate gets an empty Certificate message (4.4.2:
 // the client has none, decision 0045); post-handshake authentication is not offered, so a
@@ -162,7 +165,12 @@ public:
     }
     if (!cfg_.random.generate(random_))
       return std::unexpected(alert::internal_error);
-    if (cfg_.middlebox_compat) {
+    if constexpr (is_quic<P>) {
+      // RFC 9001 8.1: QUIC needs an application protocol from ALPN.
+      if (this->quic_.handler == nullptr || cfg_.alpn.empty())
+        return std::unexpected(alert::internal_error);
+    }
+    if (compat()) {
       if (!cfg_.random.generate(session_id_))
         return std::unexpected(alert::internal_error);
       session_id_size_ = 32;
@@ -269,6 +277,10 @@ private:
         write_alpn(w, cfg_.alpn);
       if constexpr (record_size_limit_of<P> != 0)
         write_record_size_limit(w, record_size_limit_of<P>);
+      if constexpr (is_quic<P>) {
+        w.u16(ext::quic_transport_parameters); // RFC 9001 8.2
+        w.vector(2, this->quic_.local_params, 0, 0xffff);
+      }
       if (!cookie.empty())
         write_cookie(w, cookie);
       if (cfg_.request_tickets || offer_psk_) {
@@ -309,6 +321,14 @@ private:
             sent_ |= std::uint64_t{1} << e.type;
     };
     return this->emit(handshake_type::client_hello, body, patch, after);
+  }
+
+  // Middlebox compatibility mode (D.4): never with QUIC (RFC 9001 8.4).
+  [[nodiscard]] bool compat() const noexcept {
+    if constexpr (is_quic<P>)
+      return false;
+    else
+      return cfg_.middlebox_compat;
   }
 
   [[nodiscard]] bool sent(std::uint16_t type) const noexcept {
@@ -440,11 +460,12 @@ private:
     if (!r)
       return r;
     using H = typename S::hash;
-    this->template set_read_key<S>(base::template get<H>(this->s_hs_));
+    if (auto rk = this->template set_read_key<S>(base::template get<H>(this->s_hs_)); !rk)
+      return rk;
     if (auto w = this->template set_write_key<S>(base::template get<H>(this->c_hs_)); !w)
       return w;
     // D.4: a change_cipher_spec before our first protected record.
-    this->ccs_pending_ = cfg_.middlebox_compat && !ccs_sent_;
+    this->ccs_pending_ = compat() && !ccs_sent_;
     ccs_sent_ = true;
     return {};
   }
@@ -490,7 +511,7 @@ private:
     if (group != share_group_)
       if (auto r = make_share(group); !r)
         return std::unexpected(r.error());
-    if (cfg_.middlebox_compat && !ccs_sent_) {
+    if (compat() && !ccs_sent_) {
       if (auto r = this->write_change_cipher_spec(); !r)
         return std::unexpected(r.error());
       ccs_sent_ = true;
@@ -530,7 +551,19 @@ private:
         this->set_peer_limit(*v);
         if constexpr (record_size_limit_of<P> != 0)
           this->limit_.enforce = true; // the server knows ours from now on
+      } else if (e.type == ext::quic_transport_parameters) {
+        // Sent only in QUIC mode, so received only then (the check above).
+        if constexpr (is_quic<P>) {
+          if (!this->quic_.handler->peer_parameters(e.data))
+            return std::unexpected(alert::internal_error);
+        }
       }
+    }
+    if constexpr (is_quic<P>) {
+      if (ee.extensions.find(ext::quic_transport_parameters) == nullptr)
+        return std::unexpected(alert::missing_extension); // RFC 9001 8.2
+      if (alpn_index_ >= cfg_.alpn.size())
+        return std::unexpected(alert::no_application_protocol); // RFC 9001 8.1
     }
     this->hash_message(m.raw);
     state_ = psk_accepted_ ? state::wait_finished : state::wait_cert_cr;
@@ -660,7 +693,8 @@ private:
     this->template keep_exporter<H>(th);
     const auto c_ap = derive_secret<H>(base::template get<H>(this->master_), "c ap traffic", th);
     const auto s_ap = derive_secret<H>(base::template get<H>(this->master_), "s ap traffic", th);
-    this->template set_read_key<S>(s_ap.view());
+    if (auto rk = this->template set_read_key<S>(s_ap.view()); !rk)
+      return rk;
     this->app_read_ = true;
     this->rules_.ccs_allowed = false;
     if (certificate_requested_) {

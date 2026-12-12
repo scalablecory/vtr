@@ -22,7 +22,8 @@ which the caller seeds from the platform entropy source; nothing has a default s
   compiled otherwise): `with_exporter<P>` (RFC 8446 7.5:
   `export_keying_material(label, context, out)` on either side once connected) and
   `with_record_size_limit<P, N>` (RFC 8449: offers or answers N, 64 to 2^14 + 1, enforces
-  it, and seals to the peer's limit; `peer_record_size_limit()`).
+  it, and seals to the peer's limit; `peer_record_size_limit()`), and `with_quic<P>` (the
+  handshake for QUIC, RFC 9001, below).
 - `vtr/tls/client.hpp`: `client<P, Authenticator>` with `client_config` (generator, clock,
   authenticator, server name, ALPN list, a `session` to resume, middlebox compatibility,
   whether to ask for tickets). `start(out)` writes the ClientHello. `ticket()` is the
@@ -53,6 +54,19 @@ which the caller seeds from the platform entropy source; nothing has a default s
   `suite_list`), `record.hpp` (5: framing, `record_protection<Suite>`, `receive_rules`),
   `handshake.hpp` (4: `parse_*` and `write_*` for every message and extension in scope,
   `handshake_reader` for reassembly), `wire.hpp`, `alert.hpp`.
+
+QUIC mode (`vtr/tls/quic.hpp`, decision 0075): with a provider wrapped in `with_quic<P>`
+the same client and server run without records. `set_quic(handler, transport_parameters)`
+then `start` (client) and `provide(level, bytes, scratch)` replace `receive`; each
+handshake message goes to the `quic_handler` with its encryption level, each traffic
+secret with its level and direction, the peer's quic_transport_parameters (0x39) as it
+arrives, and a client's tickets. No middlebox compatibility mode (a server refuses a
+ClientHello with a legacy_session_id: `protocol_violation()`), ALPN required
+(no_application_protocol), transport parameters required (missing_extension), a KeyUpdate
+is unexpected_message, bytes at a level TLS has left are PROTOCOL_VIOLATION (RFC 9001
+4.1.3, 6, 8.1 to 8.4). `write`, `update_key`, `close` and `receive` do not exist in the
+mode. Over TCP, a ClientHello carrying quic_transport_parameters is unsupported_extension
+(8.2). QUIC's adapter is `vtr/quic/tls_adapter.hpp` in `quic`.
 
 Examples: `examples/handshake.cpp` (a client and server in memory: handshake, a ticket,
 data both ways, close_notify both ways), `examples/server_only.cpp` and
@@ -138,7 +152,7 @@ compression.
   trace's server rejects 0-RTT and skips the early data; a ticket that does not open
   falls back to a full handshake. The client cases verify the trace's RSA-PSS
   signature with OpenSSL's libcrypto when it is installed (SKIP otherwise).
-- `tls_connection_test` (34): client against server in memory: every suite with every
+- `tls_connection_test` (37): client against server in memory: every suite with every
   group (27 combinations), P-384 and Ed25519 credentials, an RSA-signed chain, suite
   preference, ALPN, SNI with names, wildcards and IP literals, resumption (several
   tickets, a lifetime clamp, psk_ke only, the identity bound, tampered, changed, replayed
@@ -147,6 +161,13 @@ compression.
   exporters (both sides agree; label, context and length change the output; refused
   before and during the handshake), KeyUpdate both ways and when due, byte-at-a-time
   delivery, a flipped bit, buffers and storage too small, failing generators and signers.
+- `tls_quic_test` (13): QUIC mode, client against server through a recording
+  `quic_handler`: each message at its level (no records, no compatibility mode), the same
+  secrets on both sides per level and suite, the transport parameters both ways, bytes
+  delivered one at a time, ALPN required both ways, transport parameters missing either
+  way, a legacy_session_id (PROTOCOL_VIOLATION), a KeyUpdate, bytes at a later level, at
+  a level left behind and left unread at a key change, a refusing handler, a
+  HelloRetryRequest at Initial, resumption, and a TCP server refusing the extension.
 - `tls_peer_test` (44): a hand-played peer (`tests/rogue.hpp`) that sends each wrong
   order, extension, value, signature or Finished the RFC names, against both sides;
   each case checks the alert and that nothing more is sent. record_size_limit on both
