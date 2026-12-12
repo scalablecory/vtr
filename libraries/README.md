@@ -14,11 +14,11 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 | `core/` | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, http2, quic, ntp |
-| `platform/` | acpi, devicetree, pci, topology, machine, regs (firmware, bus and machine description; HAL concepts) |
+| `platform/` | acpi, devicetree, pci, topology, machine, regs, usb (firmware, bus and machine description; HAL concepts; the portable USB host core) |
 | `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator (clock statistics, representation, estimation and control; PTP to come). Added by decision 0031, extended by 0032 and 0049 |
 | `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats, Y'CbCr video signals, BT.2100 HDR; images to come). Added by decision 0033 |
 | `security/` | crypto (hashes, MACs, KDFs, AEADs, key exchange, signatures, HMAC-DRBG), x509 (certificates, path validation; decision 0046), x509-crypto (x509's signature verifier on crypto), tls (TLS 1.3 client and server, sans-I/O, decision 0047), tls-stream (TLS over any byte stream, as a byte stream; decision 0047 amendment 2). Added by decision 0045 |
-| `storage/` | block (memory and fault-injecting devices, slices), partition (MBR, GPT), fat (FAT12/16/32 with long names), exfat. Added by decision 0051 |
+| `storage/` | block (memory and fault-injecting devices, slices), partition (MBR, GPT), fat (FAT12/16/32 with long names), exfat, sd (SD memory cards as block devices over a host-controller concept; decision 0080). Added by decision 0051 |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
 0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.
@@ -114,4 +114,6 @@ first is the subset needed for M1.
 | `block`, `partition`, `fat`, `exfat` | Storage and filesystems | 12 |
 | `web` | Routing, middleware, service lifecycle | 12 |
 | `iocp` | Windows completion-port backend | 13 |
-| `usb`, `flash` | USB host and device classes; raw flash | 14 |
+| `usb` | USB host core (chapter 9, transfers, enumeration) and the CDC-ECM class driver (decision 0070); controllers in `hal/` (`hal/dwc2`), the LAN95xx in `hal/lan95xx` (decision 0081) | 13b |
+| `sd` | SD memory card protocol as a block device (decision 0080); controllers in `hal/` (`hal/sdhci`) | 13b |
+| `flash` | Raw flash | 14 |

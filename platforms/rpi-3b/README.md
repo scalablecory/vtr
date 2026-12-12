@@ -1,0 +1,72 @@
+# rpi-3b
+
+Status: experimental (0.1.0). Decision 0070.
+
+The Raspberry Pi 3 Model B as a board composition: the M1 web application (DHCPv4,
+mDNS, HTTP/1.1 with a greeting and uptime) as an arm64 kernel image on the aarch64-kernel
+platform, its network a USB CDC-ECM function behind the hub on the BCM2837's DWC2 root
+port. On the board the hub is the LAN9514's and the Ethernet is the LAN9514's own
+(not CDC-ECM); QEMU's `raspi3b` models neither, so on QEMU a `usb-hub` with `usb-net` on
+its first port stands in. The image enumerates the hub, powers its ports and brings up
+the first CDC-ECM function it finds on them.
+
+- One source with the Zero 2 W: `examples/web-app/rpi.cpp` (`VTR_WEB_APP_BOARD_RPI_3B`).
+- `web_app_rpi_3b`: the shipped image (the greeting only).
+- `web_app_rpi_3b_test`: with the test services (TCP discard, chargen, `/stats`).
+- `rpi_3b_bench`: ARP exchanges through the hub and the function, timed in the guest.
+- `rpi_3b_sd`: the SD card through the Arasan SDHCI (`hal/sdhci`, `libraries/storage/sd`,
+  decision 0080), the card pins (GPIO 48 to 53) set to ALT3 as the `mmc` overlay does;
+  it identifies the card, reads and checks blocks, writes two and reads them back.
+
+Build and run with the `qemu-aarch64-kernel` preset (`tools/check.py test -p
+qemu-aarch64-kernel m1_rpi_3b`).
+
+Untrusted input: none of its own (the network, USB and SD input is parsed by netstack, dhcp, mdns, http, usb, dwc2, sd and sdhci, each fuzzed by its own targets)
+Footprint gate: `rpi_3b_footprint`
+
+## Ownership, interrupts, allocation
+
+As `platforms/rpi-zero-2w`: fixed pools in `.bss`, frames from the platform's default
+pool, the DWC2 interrupt polled from the event loop and re-armed, DMA through a
+non-coherent domain over the tree's `dma-ranges`. The hub's state and its device records
+live for the image's lifetime.
+
+## Known hazards
+
+- **The board's Ethernet is not driven by the web application.** The LAN9514's LAN95xx
+  Ethernet (a vendor protocol, not CDC-ECM) has a driver (`hal/lan95xx`), but the image
+  does not select it, since QEMU cannot run it: on a real 3B this image finds no
+  network function unless a CDC-ECM adapter is plugged into the hub.
+- **Hub changes are not watched.** A function plugged in after start-up is not found;
+  the hub's status-change endpoint is not read.
+- **QEMU's usb-net reports no link changes** (as on the Zero 2 W).
+
+## Not supported
+
+The LAN95xx Ethernet in the web application (the driver is `hal/lan95xx`; QEMU has no
+LAN95xx to run it against), the SD card in the web application (the card is read by
+`rpi_3b_sd`, below), Wi-Fi and Bluetooth, split transactions (a high-speed hub with a full-speed
+function), hot-plug behind the hub, TLS, IPv6.
+
+## Verification
+
+- `m1_rpi_3b`, `m1_rpi_3b_shipped` (netns, QEMU raspi3b, usb-hub and usb-net on a tap):
+  DHCP, mDNS, HTTP, ping, as `m1_rpi_zero_2w`.
+- `rpi_3b_no_function_qemu`, `rpi_3b_empty_hub_qemu`: without a hub, or with a hub and
+  nothing on it, the image reports that no function was found and stops.
+- `rpi_3b_footprint`: the hub driver present; no GEM, virtio or Intel NIC code.
+- `rpi_3b_sd_qemu` (QEMU raspi3b with a 4 MiB patterned card from `qemu_run.py
+  --sd-pattern`): an SDSC v2 card of 8192 blocks at 25 MHz on a 4-bit bus, 337 blocks
+  read one, eight and 128 at a time and checked, two written and read back;
+  `rpi_3b_no_card_qemu`: without a card the image says so and stops. The pin routing is
+  shown to matter: with the pins at ALT0 QEMU gives the card to SDHOST and the test
+  fails (`tools/mutate.py`).
+- Simulated twin (`examples/web-app/sim_rpi.cpp`, as `platforms/rpi-zero-2w`'s, with a
+  four-port hub model between the DWC2 model and the function, another device on its
+  first port and the ECM function on its third): `m1_sim_rpi_3b_usb`, `m1_sim_rpi_3b`,
+  `m1_sim_rpi_3b_stats`. Partial in the same way (a separate source mirroring `rpi.cpp`).
+
+## Benchmarks
+
+`rpi_3b_bench_qemu`: mean ARP round trip through usb-hub and usb-net (TCG; a ceiling,
+not a board's figure). Numbers to be recorded on a quiet machine.

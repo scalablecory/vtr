@@ -1,0 +1,1017 @@
+// USB core and CDC-ECM against the simulated host and functions (testing/sim_host.hpp):
+// the descriptor parsers on good and hostile input; the transfer queue (per-pipe order,
+// channels exhausted, cancellation waiting and running); root-port reset and enumeration
+// with each way a device can fail; find_ecm; the ECM driver's bring-up, the shared packet
+// contract, framing (zero-length packets both ways, runts, over-long frames), back
+// pressure and link notifications.
+//
+// Sections: descriptors; transfers; enumeration; ECM. `tools/check.py list "usb: <words>"`
+// finds a case.
+#include <vtr/coro/detached.hpp>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/io/testing/packet_contract.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/usb/cdc_ecm.hpp>
+#include <vtr/usb/enumerate.hpp>
+#include <vtr/usb/testing/sim_host.hpp>
+
+#include <cstring>
+#include <vector>
+
+using namespace vtr;
+using namespace vtr::usb;
+using testing_bytes = usb::testing::bytes;
+using usb::testing::ecm_model;
+using usb::testing::sim_host;
+
+namespace {
+
+using pipe = vtr::usb::pipe; // not POSIX pipe(), which <unistd.h> may declare
+
+std::span<const std::byte> view(const testing_bytes& b) { return {b.data(), b.size()}; }
+testing_bytes make(std::initializer_list<unsigned> v) {
+  testing_bytes b;
+  usb::testing::put(b, v);
+  return b;
+}
+
+// A simulated bus: virtual time, an executor, the host, an ECM function on its port.
+struct bench {
+  explicit bench(ecm_model::options o = {}, unsigned channels = 4) : hc(channels), fn(o) {
+    hc.attach(&fn);
+  }
+  ~bench() { hc.shutdown(); }
+  sim::world w;
+  sim::virtual_clock clock{w};
+  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  sim_host hc;
+  ecm_model fn;
+  fixed_buffer_pool<2048, 32> pool;
+
+  // Runs until `t` finishes; false on a stall (nothing to do, no timer) or after `limit`
+  // of virtual time.
+  bool run(task<void> t, time::duration limit = time::seconds(60)) {
+    struct hook_t : detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+    start_detached(std::move(t), &hook);
+    const time::instant end = w.now() + limit;
+    for (int spins = 0; !hook.done; ++spins) {
+      if (spins > 1'000'000)
+        return false;
+      bool progress = ex.fire_timers() > 0;
+      progress |= ex.run_ready(64) > 0;
+      progress |= hc.poll();
+      if (progress)
+        continue;
+      const time::instant d = ex.next_timer();
+      if (d == time::instant::max() || d > end)
+        return false;
+      w.wait(d);
+    }
+    return true;
+  }
+};
+
+// --- descriptors ----------------------------------------------------------------------------
+
+TEST_CASE("usb: setup packets encode little-endian and decode back") {
+  const auto s = get_descriptor(descriptor::string, 4, 0x1234, lang_en_us);
+  std::array<std::byte, 8> b{};
+  s.encode(b);
+  CHECK_EQ(std::to_integer<int>(b[0]), 0x80);
+  CHECK_EQ(std::to_integer<int>(b[1]), 6);
+  CHECK_EQ(std::to_integer<int>(b[2]), 4);
+  CHECK_EQ(std::to_integer<int>(b[3]), 3);
+  CHECK_EQ(std::to_integer<int>(b[4]), 0x09);
+  CHECK_EQ(std::to_integer<int>(b[5]), 0x04);
+  CHECK_EQ(std::to_integer<int>(b[6]), 0x34);
+  CHECK_EQ(std::to_integer<int>(b[7]), 0x12);
+  CHECK(setup_packet::decode(b) == s);
+  CHECK(s.in());
+  CHECK(!set_address(5).in());
+}
+
+TEST_CASE("usb: device descriptor parses and refuses bad packet sizes and lengths") {
+  ecm_model m;
+  const auto d = parse_device_descriptor(view(m.device_descriptor));
+  REQUIRE(d.has_value());
+  CHECK_EQ(d->max_packet0, 64);
+  CHECK_EQ(d->vendor, 0x0525);
+  CHECK_EQ(d->configurations, 2);
+  CHECK(!parse_device_descriptor(view(m.device_descriptor).first(17)));
+  auto bad = m.device_descriptor;
+  bad[7] = std::byte{12}; // not 8, 16, 32 or 64
+  CHECK(!parse_max_packet0(view(bad)));
+  CHECK(!parse_device_descriptor(view(bad)));
+  bad = m.device_descriptor;
+  bad[1] = std::byte{2}; // not a device descriptor
+  CHECK(!parse_max_packet0(view(bad)));
+  bad = m.device_descriptor;
+  bad[0] = std::byte{17}; // bLength short of 18
+  CHECK(!parse_max_packet0(view(bad)));
+  bad = m.device_descriptor;
+  bad[17] = std::byte{0}; // no configuration
+  CHECK(!parse_device_descriptor(view(bad)));
+  CHECK_EQ(*parse_max_packet0(view(m.device_descriptor).first(8)), 64);
+}
+
+TEST_CASE("usb: configuration header refuses a total length below the header") {
+  ecm_model m;
+  const auto h = parse_configuration_header(view(m.configurations[1]));
+  REQUIRE(h.has_value());
+  CHECK_EQ(h->value, 2);
+  CHECK_EQ(h->total_length, m.configurations[1].size());
+  auto bad = m.configurations[1];
+  bad[2] = std::byte{8};
+  bad[3] = std::byte{0};
+  CHECK(!parse_configuration_header(view(bad)));
+  CHECK(!parse_configuration_header(view(bad).first(8)));
+}
+
+TEST_CASE("usb: descriptor walker stops at a short or overrunning descriptor") {
+  ecm_model m;
+  descriptor_walker ok(view(m.configurations[1]));
+  int n = 0;
+  while (ok.next())
+    ++n;
+  CHECK(!ok.malformed());
+  CHECK_EQ(n, 10);
+  for (unsigned len : {0u, 1u, 200u}) {
+    auto bad = m.configurations[1];
+    bad[9] = std::byte(len); // the first interface descriptor's bLength
+    descriptor_walker w(view(bad));
+    int k = 0;
+    while (w.next())
+      ++k;
+    CHECK(w.malformed());
+    CHECK_EQ(k, 1);
+  }
+  auto odd = make({9, 2, 10, 0, 1, 1, 0, 0, 0, 5}); // one stray byte after the header
+  descriptor_walker w(view(odd));
+  CHECK(w.next().has_value());
+  CHECK(!w.next());
+  CHECK(w.malformed());
+}
+
+TEST_CASE("usb: endpoint parser refuses endpoint 0, size 0, reserved bits and isochronous") {
+  auto ep = [](std::initializer_list<unsigned> v) {
+    static testing_bytes b;
+    b = make(v);
+    return descriptor_view{descriptor::endpoint, view(b)};
+  };
+  const auto good = parse_endpoint(ep({7, 5, 0x82, 2, 0x00, 0x02, 0}));
+  REQUIRE(good.has_value());
+  CHECK_EQ(good->number(), 2);
+  CHECK(good->dir() == direction::in);
+  CHECK_EQ(good->max_packet, 512);
+  CHECK(!parse_endpoint(ep({7, 5, 0x80, 2, 64, 0, 0}))); // endpoint 0
+  CHECK(!parse_endpoint(ep({7, 5, 0x81, 2, 0, 0, 0})));  // size 0
+  CHECK(!parse_endpoint(ep({7, 5, 0x91, 2, 64, 0, 0}))); // reserved address bits
+  CHECK(!parse_endpoint(ep({7, 5, 0x81, 1, 64, 0, 1}))); // isochronous
+  CHECK(!parse_endpoint(ep({6, 5, 0x81, 2, 64, 0})));    // short
+  CHECK_EQ(parse_endpoint(ep({7, 5, 0x81, 3, 0x40, 0x18, 4}))->max_packet, 64); // mult bits off
+}
+
+TEST_CASE("usb: MAC string parses hex digits only, twelve of them, unicast") {
+  using sf = usb::testing::standard_function;
+  const auto m = parse_mac_string(view(sf::string_descriptor("0276747200aB")));
+  REQUIRE(m.has_value());
+  CHECK(*m == (io::mac_address{{0x02, 0x76, 0x74, 0x72, 0x00, 0xab}}));
+  CHECK(!parse_mac_string(view(sf::string_descriptor("0276747200a"))));   // eleven
+  CHECK(!parse_mac_string(view(sf::string_descriptor("0276747200abc")))); // thirteen
+  CHECK(!parse_mac_string(view(sf::string_descriptor("02767472g0ab"))));  // not hex
+  CHECK(!parse_mac_string(view(sf::string_descriptor("037674720001"))));  // multicast
+  CHECK(!parse_mac_string(view(sf::string_descriptor("000000000000"))));  // zero
+  auto wide = sf::string_descriptor("027674720002");
+  wide[3] = std::byte{0x01}; // U+0130, not an ASCII digit
+  CHECK(!parse_mac_string(view(wide)));
+  auto longer = sf::string_descriptor("027674720002");
+  longer[0] = std::byte{40}; // bLength past the bytes received
+  CHECK(!parse_mac_string(view(longer)));
+  CHECK(!parse_first_language(view(make({2, 3}))));
+  CHECK_EQ(*parse_first_language(view(make({4, 3, 0x09, 0x04}))), 0x0409);
+}
+
+TEST_CASE("usb: find_ecm finds the function and its endpoints") {
+  ecm_model m;
+  CHECK(!cdc::find_ecm(view(m.configurations[0])));
+  const auto f = cdc::find_ecm(view(m.configurations[1]));
+  REQUIRE(f.has_value());
+  CHECK_EQ(f->configuration, 2);
+  CHECK_EQ(f->control_interface, 0);
+  CHECK_EQ(f->data_interface, 1);
+  CHECK_EQ(f->data_alternate, 1);
+  CHECK_EQ(f->mac_string, 4);
+  CHECK_EQ(f->max_segment, 1514);
+  CHECK_EQ(f->bulk_in.address, 0x82);
+  CHECK_EQ(f->bulk_out.address, 0x02);
+  REQUIRE(f->notify.has_value());
+  CHECK_EQ(f->notify->address, 0x81);
+}
+
+TEST_CASE("usb: find_ecm refuses a function missing its union, Ethernet or bulk endpoints") {
+  ecm_model m;
+  const auto& c = m.configurations[1];
+  auto without = [&](std::size_t at, std::size_t len) {
+    testing_bytes b(c.begin(), c.begin() + static_cast<std::ptrdiff_t>(at));
+    b.insert(b.end(), c.begin() + static_cast<std::ptrdiff_t>(at + len), c.end());
+    b[2] = static_cast<std::byte>(b.size());
+    b[3] = std::byte{0};
+    return b;
+  };
+  // Offsets in the ECM configuration: header 0, interface 9, header fd 18, union 23,
+  // Ethernet 28, interrupt endpoint 41, data alt 0 48, data alt 1 57, bulk IN 66, OUT 73.
+  CHECK(!cdc::find_ecm(view(without(23, 5))));  // no union
+  CHECK(!cdc::find_ecm(view(without(28, 13)))); // no Ethernet descriptor
+  CHECK(!cdc::find_ecm(view(without(73, 7))));  // no bulk OUT
+  CHECK(!cdc::find_ecm(view(without(66, 7))));  // no bulk IN
+  CHECK(cdc::find_ecm(view(without(41, 7))));   // no notification endpoint: fine
+  CHECK(!cdc::find_ecm(view(without(41, 7)))->notify);
+  auto b = c;
+  b[26] = std::byte{3}; // the union's master is not the communications interface
+  CHECK(!cdc::find_ecm(view(b)));
+  b = c;
+  b[36] = std::byte{63};
+  b[37] = std::byte{0}; // wMaxSegmentSize 63: below 64
+  CHECK(!cdc::find_ecm(view(b)));
+  b = c;
+  b[36] = std::byte{0xea};
+  b[37] = std::byte{0x05}; // 1514 + 0x100: taken as 1514
+  CHECK_EQ(cdc::find_ecm(view(b))->max_segment, 1514);
+  b = c;
+  b[31] = std::byte{0}; // no MAC string
+  CHECK(!cdc::find_ecm(view(b)));
+  b = c;
+  b[2] = std::byte{static_cast<unsigned char>(c.size() + 1)}; // total past the bytes
+  CHECK(!cdc::find_ecm(view(b)));
+}
+
+TEST_CASE("usb: notifications parse and refuse bad headers") {
+  const auto n = cdc::parse_notification(view(make({0xa1, 0, 1, 0, 0, 0, 0, 0})));
+  REQUIRE(n.has_value());
+  CHECK_EQ(n->code, cdc::notify_network_connection);
+  CHECK_EQ(n->value, 1);
+  CHECK(!cdc::parse_notification(view(make({0xa1, 0, 1, 0, 0, 0, 0}))));       // short
+  CHECK(!cdc::parse_notification(view(make({0x21, 0, 1, 0, 0, 0, 0, 0}))));    // direction
+  CHECK(!cdc::parse_notification(view(make({0xa1, 0x2a, 0, 0, 0, 0, 8, 0})))); // no data
+  CHECK(cdc::parse_notification(view(make({0xa1, 0x2a, 0, 0, 0, 0, 1, 0, 9}))));
+}
+
+// --- transfers -------------------------------------------------------------------------------
+
+task<void> one(sim_host& h, pipe& p, lease l, io::cancel_token t, io::completion<std::size_t>& o) {
+  o = co_await submit(h, p, std::move(l), t);
+}
+
+task<void> all3(task<void> a, task<void> b, task<void> c) {
+  co_await when_all(std::move(a), std::move(b), std::move(c));
+}
+
+task<void> send_three(sim_host& h, pipe& out, lease a, lease b, lease c,
+                      io::completion<std::size_t>& r1, io::completion<std::size_t>& r2,
+                      io::completion<std::size_t>& r3) {
+  co_await all3(one(h, out, std::move(a), {}, r1), one(h, out, std::move(b), {}, r2),
+                one(h, out, std::move(c), {}, r3));
+}
+
+// Cancels `first` after 5 ms and `second` 5 ms later.
+task<void> cancel_later(exec::executor& ex, io::cancel_source& first, io::cancel_source& second) {
+  co_await ex.sleep_for(time::milliseconds(5));
+  first.request_cancel();
+  co_await ex.sleep_for(time::milliseconds(5));
+  second.request_cancel();
+}
+
+task<void> request(sim_host& h, pipe& ep0, setup_packet s, lease l,
+                   io::completion<std::size_t>& o) {
+  o = co_await submit(h, ep0, s, std::move(l));
+}
+
+TEST_CASE("usb: transfers on one pipe run in order, one at a time") {
+  bench b;
+  b.hc.set_port_reset(true);
+  b.hc.set_port_reset(false);
+  b.fn.address = 3;
+  b.fn.configuration = 2;
+  b.fn.alternates[1] = 1;
+  pipe out{3, 2, direction::out, transfer_type::bulk, 64, 0, speed::full};
+  io::completion<std::size_t> r1{}, r2{}, r3{};
+  auto frame = [&](std::uint8_t k) {
+    lease l = b.pool.try_acquire();
+    auto s = l.append(100);
+    std::memset(s.data(), k, s.size());
+    return l;
+  };
+  REQUIRE(b.run(send_three(b.hc, out, frame(1), frame(2), frame(3), r1, r2, r3)));
+  CHECK_EQ(*r1.status, 100u);
+  CHECK_EQ(*r3.status, 100u);
+  REQUIRE(b.fn.from_host.size() == 3u);
+  for (int i = 0; i < 3; ++i)
+    CHECK_EQ(std::to_integer<int>(b.fn.from_host[i][0]), i + 1);
+  CHECK_EQ(b.hc.max_running, 1u); // one pipe: never two at once
+  CHECK(!out.busy);
+}
+
+TEST_CASE("usb: transfers wait for a free channel and cancel while waiting or running") {
+  bench b({}, 1);
+  b.hc.set_port_reset(true);
+  b.hc.set_port_reset(false);
+  b.fn.configuration = 2;
+  b.fn.alternates[1] = 1;
+  pipe in{0, 2, direction::in, transfer_type::bulk, 64, 0, speed::full};
+  pipe out{0, 2, direction::out, transfer_type::bulk, 64, 0, speed::full};
+  io::cancel_source stop_in, stop_out;
+  io::completion<std::size_t> rin{}, rout{};
+  lease o = b.pool.try_acquire();
+  o.append(10);
+  // The OUT is canceled first, waiting behind the running IN (never started); then the
+  // IN, running (NAKed): halted.
+  REQUIRE(b.run(all3(one(b.hc, in, b.pool.try_acquire(), stop_in.token(), rin),
+                     one(b.hc, out, std::move(o), stop_out.token(), rout),
+                     cancel_later(b.ex, stop_out, stop_in))));
+  CHECK(!rin.status && rin.status.error() == io::error::canceled);
+  CHECK(!rout.status && rout.status.error() == io::error::canceled);
+  CHECK(!rin.buffer.empty());
+  CHECK(!rout.buffer.empty());
+  CHECK_EQ(b.hc.started, 1u); // the OUT never ran
+  CHECK(b.fn.from_host.empty());
+  CHECK(!in.busy && !out.busy);
+}
+
+TEST_CASE("usb: an IN transfer with less room than one packet is refused") {
+  bench b;
+  b.hc.set_port_reset(true);
+  b.hc.set_port_reset(false);
+  b.fn.configuration = 2;
+  b.fn.alternates[1] = 1;
+  pipe in{0, 2, direction::in, transfer_type::bulk, 64, 0, speed::full};
+  fixed_buffer_pool<32, 1> tiny;
+  io::completion<std::size_t> r{};
+  REQUIRE(b.run(one(b.hc, in, tiny.try_acquire(), {}, r)));
+  CHECK(!r.status && r.status.error() == io::error::invalid_argument);
+  CHECK_EQ(in_request_size(in, 200), 192u);
+  CHECK_EQ(in_request_size(in, 63), 0u);
+}
+
+TEST_CASE("usb: an interrupt endpoint's NAK completes with timed_out, a STALL with unsupported") {
+  bench b;
+  b.hc.set_port_reset(true);
+  b.hc.set_port_reset(false);
+  b.fn.configuration = 2;
+  pipe irq{0, 1, direction::in, transfer_type::interrupt, 16, 5, speed::full};
+  io::completion<std::size_t> r{};
+  REQUIRE(b.run(one(b.hc, irq, b.pool.try_acquire(), {}, r)));
+  CHECK(!r.status && r.status.error() == io::error::timed_out);
+  b.fn.stall_bulk_in = true;
+  b.fn.alternates[1] = 1;
+  pipe in{0, 2, direction::in, transfer_type::bulk, 64, 0, speed::full};
+  REQUIRE(b.run(one(b.hc, in, b.pool.try_acquire(), {}, r)));
+  CHECK(!r.status && r.status.error() == io::error::unsupported);
+}
+
+TEST_CASE("usb: a transfer to an address nobody has fails with not_connected") {
+  bench b;
+  b.hc.set_port_reset(true);
+  b.hc.set_port_reset(false);
+  pipe ep0 = control_pipe(9, 64, speed::full);
+  io::completion<std::size_t> r{};
+  REQUIRE(b.run(
+      request(b.hc, ep0, get_descriptor(descriptor::device, 0, 18), b.pool.try_acquire(), r)));
+  CHECK(!r.status && r.status.error() == io::error::not_connected);
+}
+
+// --- enumeration -----------------------------------------------------------------------------
+
+task<void> control_into(bench& b, pipe& ep0, setup_packet s, io::completion<std::size_t>& o) {
+  o = co_await control(b.hc, b.ex, ep0, s, b.pool.try_acquire(), {});
+}
+
+task<void> do_enumerate(bench& b, std::uint8_t address, device& d, io::result<void>& out) {
+  auto s = co_await reset_root_port(b.hc, b.ex, {});
+  if (!s) {
+    out = std::unexpected(s.error());
+    co_return;
+  }
+  lease scratch = b.pool.try_acquire();
+  out = co_await enumerate(b.hc, b.ex, *s, address, scratch, d, {});
+}
+
+TEST_CASE("usb: root port reset and enumeration give the device its address") {
+  bench b;
+  device d;
+  io::result<void> r = std::unexpected(io::error::closed);
+  const auto t0 = b.w.now();
+  REQUIRE(b.run(do_enumerate(b, 7, d, r)));
+  REQUIRE(r.has_value());
+  CHECK_EQ(d.address, 7);
+  CHECK_EQ(b.fn.address, 7);
+  CHECK_EQ(d.ep0.max_packet, 64);
+  CHECK_EQ(d.descriptor.configurations, 2);
+  CHECK(d.speed == speed::full);
+  // The reset held 50 ms, 10 ms of recovery, 2 ms after SET_ADDRESS.
+  CHECK((b.w.now() - t0).ns >= time::milliseconds(62).ns);
+}
+
+TEST_CASE("usb: enumeration with no device fails with not_connected") {
+  bench b;
+  b.hc.detach();
+  device d;
+  io::result<void> r{};
+  REQUIRE(b.run(do_enumerate(b, 1, d, r)));
+  CHECK(!r && r.error() == io::error::not_connected);
+}
+
+TEST_CASE("usb: enumeration refuses address 0 and 128") {
+  bench b;
+  for (std::uint8_t a : {std::uint8_t{0}, std::uint8_t{128}}) {
+    device d;
+    io::result<void> r{};
+    REQUIRE(b.run(do_enumerate(b, a, d, r)));
+    CHECK(!r && r.error() == io::error::invalid_argument);
+  }
+}
+
+TEST_CASE("usb: enumeration reports a stalled descriptor request") {
+  bench b;
+  b.fn.stall_descriptor_type = descriptor::device;
+  device d;
+  io::result<void> r{};
+  REQUIRE(b.run(do_enumerate(b, 1, d, r)));
+  CHECK(!r && r.error() == io::error::unsupported);
+}
+
+TEST_CASE("usb: enumeration refuses a device descriptor that does not parse") {
+  bench b;
+  b.fn.device_descriptor[7] = std::byte{7};
+  device d;
+  io::result<void> r{};
+  REQUIRE(b.run(do_enumerate(b, 1, d, r)));
+  CHECK(!r && r.error() == io::error::io_failure);
+}
+
+TEST_CASE("usb: a device that never answers is given up at the request limit") {
+  bench b;
+  b.hc.hang = true;
+  device d;
+  io::result<void> r{};
+  const auto t0 = b.w.now();
+  REQUIRE(b.run(do_enumerate(b, 1, d, r)));
+  CHECK(!r && r.error() == io::error::canceled);
+  CHECK((b.w.now() - t0).ns >= request_limit.ns);
+  CHECK_EQ(b.hc.running(), 0u);
+}
+
+TEST_CASE("usb: a request limit that cannot be armed fails the request") {
+  bench b;
+  // Fill the executor's 64 timers.
+  io::cancel_source fill_src;
+  std::vector<std::unique_ptr<exec::executor::deadline>> fill;
+  for (;;) {
+    auto dl = std::make_unique<exec::executor::deadline>(b.ex, fill_src, time::instant::max());
+    if (!dl->active())
+      break;
+    fill.push_back(std::move(dl));
+  }
+  pipe ep0 = control_pipe(0, 8, speed::full);
+  io::completion<std::size_t> r{};
+  REQUIRE(b.run(control_into(b, ep0, get_descriptor(descriptor::device, 0, 8), r)));
+  CHECK(!r.status && r.status.error() == io::error::no_buffer_space);
+  CHECK(!r.buffer.empty());
+  CHECK_EQ(b.hc.started, 0u);
+  fill.clear();
+}
+
+task<void> configs(bench& b, device& d, std::uint8_t index, lease& buf,
+                   io::result<configuration_header>& out) {
+  io::result<void> r{};
+  co_await do_enumerate(b, 1, d, r);
+  if (!r) {
+    out = std::unexpected(r.error());
+    co_return;
+  }
+  out = co_await read_configuration(b.hc, b.ex, d, index, buf, {});
+}
+
+TEST_CASE("usb: read_configuration reads each configuration whole") {
+  bench b;
+  device d;
+  lease buf = b.pool.try_acquire();
+  io::result<configuration_header> h = std::unexpected(io::error::closed);
+  REQUIRE(b.run(configs(b, d, 1, buf, h)));
+  REQUIRE(h.has_value());
+  CHECK_EQ(h->value, 2);
+  CHECK_EQ(buf.size(), b.fn.configurations[1].size());
+  CHECK(cdc::find_ecm(buf.bytes()).has_value());
+}
+
+TEST_CASE("usb: read_configuration refuses one larger than the buffer, or cut short") {
+  bench b;
+  device d;
+  fixed_buffer_pool<64, 1> small;
+  lease buf = small.try_acquire();
+  io::result<configuration_header> h{};
+  REQUIRE(b.run(configs(b, d, 1, buf, h)));
+  CHECK(!h && h.error() == io::error::message_too_long);
+  // The header claims more than the device then returns.
+  bench c;
+  auto& cfg = c.fn.configurations[1];
+  cfg[2] = std::byte{static_cast<unsigned char>(cfg.size() + 4)};
+  lease buf2 = c.pool.try_acquire();
+  REQUIRE(c.run(configs(c, d, 1, buf2, h)));
+  CHECK(!h && h.error() == io::error::io_failure);
+}
+
+// --- ECM -------------------------------------------------------------------------------------
+
+using ecm = cdc::ecm_device<sim_host, exec::executor, 8>;
+
+task<void> bring_up(bench& b, device& d, ecm& e, io::result<void>& out) {
+  io::result<void> r{};
+  co_await do_enumerate(b, 1, d, r);
+  if (!r) {
+    out = r;
+    co_return;
+  }
+  lease buf = b.pool.try_acquire();
+  std::optional<cdc::ecm_function> f;
+  for (std::uint8_t i = 0; i < d.descriptor.configurations && !f; ++i) {
+    auto h = co_await read_configuration(b.hc, b.ex, d, i, buf, {});
+    if (h)
+      f = cdc::find_ecm(buf.bytes());
+  }
+  if (!f) {
+    out = std::unexpected(io::error::unsupported);
+    co_return;
+  }
+  out = co_await e.start(d, *f, std::move(buf), {});
+}
+
+struct ecm_fixture {
+  explicit ecm_fixture(ecm_model::options o = {}) : b(o), e(b.hc, b.ex) {
+    io::result<void> r = std::unexpected(io::error::closed);
+    ok = b.run(bring_up(b, d, e, r)) && r.has_value();
+    if (!r)
+      err = r.error();
+  }
+  bench b;
+  usb::device d;
+  ecm e;
+  bool ok = false;
+  io::error err{};
+
+  // packet contract
+  using device_type = ecm;
+  ecm& device() { return e; }
+  task<void> inject(std::span<const std::byte> f) {
+    b.fn.to_host.emplace_back(f.begin(), f.end());
+    co_return;
+  }
+  task<std::size_t> capture(std::span<std::byte> out) {
+    for (int i = 0; i < 1000 && b.fn.from_host.empty(); ++i)
+      co_await b.ex.sleep_for(time::milliseconds(1));
+    if (b.fn.from_host.empty())
+      co_return 0;
+    auto f = b.fn.from_host.front();
+    b.fn.from_host.erase(b.fn.from_host.begin());
+    std::memcpy(out.data(), f.data(), f.size());
+    co_return f.size();
+  }
+  lease buffer() { return b.pool.try_acquire(); }
+  bool run(task<void> t) { return b.run(std::move(t)); }
+
+  io::completion<std::size_t> receive_now(time::duration limit = time::milliseconds(50)) {
+    io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
+    REQUIRE(b.run(receive_for(b.ex, e, b.pool.try_acquire(), limit, out)));
+    return out;
+  }
+  static task<void> receive_for(exec::executor& ex, ecm& dev, lease l, time::duration limit,
+                                io::completion<std::size_t>& out) {
+    io::cancel_source src;
+    exec::executor::deadline dl(ex, src, ex.now() + limit);
+    out = co_await dev.receive(std::move(l), src.token());
+  }
+  static task<void> idle(exec::executor& ex) { co_await ex.sleep_for(time::milliseconds(20)); }
+  testing_bytes frame(std::size_t n, std::uint8_t k) {
+    testing_bytes f(n);
+    for (std::size_t i = 0; i < n; ++i)
+      f[i] = static_cast<std::byte>(k + i);
+    return f;
+  }
+  bool send(std::size_t n, std::uint8_t k) {
+    lease l = b.pool.try_acquire();
+    auto f = frame(n, k);
+    std::memcpy(l.append(static_cast<std::uint32_t>(n)).data(), f.data(), n);
+    return e.try_transmit(std::move(l)).has_value();
+  }
+  void settle() { REQUIRE(b.run(idle(b.ex))); }
+};
+
+TEST_CASE("usb: ECM comes up on the second configuration with the MAC from its string") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  CHECK(f.e.ready());
+  CHECK(f.e.mac() == (io::mac_address{{0x02, 0x76, 0x74, 0x72, 0x00, 0x02}}));
+  CHECK_EQ(f.b.fn.configuration, 2);
+  CHECK_EQ(f.b.fn.alternates[1], 1);
+  CHECK_EQ(f.b.fn.filter, cdc::filter_directed | cdc::filter_broadcast | cdc::filter_all_multicast);
+  CHECK_EQ(f.e.capabilities().mtu, 1500);
+  CHECK_EQ(f.e.receive_room(), 1600u);
+}
+
+TEST_CASE("usb: ECM uses a device that refuses the packet filter") {
+  ecm_model::options o;
+  o.refuse_filter = true;
+  ecm_fixture f(o);
+  REQUIRE(f.ok);
+  CHECK_EQ(f.e.stats().filter_refused, 1u);
+}
+
+TEST_CASE("usb: ECM refuses a MAC string that does not parse") {
+  ecm_model::options o;
+  o.mac_string = "not-a-mac!!!";
+  ecm_fixture f(o);
+  CHECK(!f.ok);
+  CHECK(f.err == io::error::io_failure);
+  CHECK(!f.e.ready());
+}
+
+TEST_CASE("usb: ECM passes the packet contract") {
+  for (const char* name : io::testing::packet_case_names) {
+    ecm_fixture f;
+    REQUIRE(f.ok);
+    const auto r = io::testing::run_packet_case(f, name);
+    if (!r.ok())
+      std::fprintf(stderr, "  %s: %s\n", r.suite_case, r.expr);
+    CHECK(r.ok());
+  }
+}
+
+TEST_CASE("usb: ECM sends a zero-length packet after a frame of whole packets") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  REQUIRE(f.send(128, 1));
+  REQUIRE(f.send(60, 2));
+  f.settle();
+  REQUIRE(f.b.fn.from_host.size() == 2u); // without the ZLP the two would run together
+  CHECK_EQ(f.b.fn.from_host[0].size(), 128u);
+  CHECK_EQ(f.b.fn.from_host[1].size(), 60u);
+  CHECK_EQ(f.b.fn.zero_length_out, 1u);
+  CHECK_EQ(f.e.stats().tx_zero_length, 1u);
+  CHECK_EQ(f.e.tx_in_flight(), 0u);
+}
+
+TEST_CASE("usb: ECM receives a frame of whole packets ended by a zero-length packet") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.fn.to_host.push_back(f.frame(128, 3));
+  f.b.fn.to_host.push_back(f.frame(70, 4));
+  auto r = f.receive_now();
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 128u);
+  r = f.receive_now();
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 70u);
+  CHECK_EQ(std::to_integer<int>(r.buffer.bytes()[0]), 4);
+  CHECK_EQ(f.e.stats().rx_empty, 0u);
+}
+
+TEST_CASE("usb: ECM drops runts, empty transfers and over-long frames, then delivers") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.fn.raw_to_host.push_back(f.frame(10, 0)); // a runt (short packet)
+  f.b.fn.raw_to_host.push_back({});             // an empty transfer
+  for (int i = 0; i < 25; ++i)                  // 1600 bytes without a short packet
+    f.b.fn.raw_to_host.push_back(f.frame(64, 0));
+  f.b.fn.raw_to_host.push_back(f.frame(64, 0)); // still the same over-long frame
+  f.b.fn.raw_to_host.push_back(f.frame(5, 0));  // its end
+  f.b.fn.to_host.push_back(f.frame(100, 9));
+  auto r = f.receive_now();
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 100u);
+  CHECK_EQ(std::to_integer<int>(r.buffer.bytes()[0]), 9);
+  CHECK_EQ(f.e.stats().rx_runts, 1u);
+  CHECK_EQ(f.e.stats().rx_empty, 1u);
+  CHECK_EQ(f.e.stats().rx_too_long, 1u);
+  CHECK_EQ(f.e.stats().rx_frames, 1u);
+}
+
+TEST_CASE("usb: ECM refuses a receive lease too small for a frame") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  fixed_buffer_pool<1536, 1> small;
+  io::completion<std::size_t> r{};
+  REQUIRE(f.b.run(
+      ecm_fixture::receive_for(f.b.ex, f.e, small.try_acquire(), time::milliseconds(50), r)));
+  CHECK(!r.status && r.status.error() == io::error::invalid_argument);
+  CHECK(!r.buffer.empty());
+}
+
+TEST_CASE("usb: ECM refuses frames when every slot is in flight, and sizes out of range") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.hc.hang = true;
+  int sent = 0;
+  while (f.send(100, 1))
+    ++sent;
+  CHECK_EQ(sent, 8);
+  CHECK_EQ(f.e.stats().tx_full, 1u);
+  CHECK(!f.send(1515, 1));
+  lease empty = f.b.pool.try_acquire();
+  CHECK(f.e.try_transmit(std::move(empty)).error() == io::error::message_too_long);
+  f.b.hc.hang = false;
+  f.settle();
+  CHECK_EQ(f.e.tx_in_flight(), 0u);
+  CHECK_EQ(f.b.fn.from_host.size(), 8u);
+  // A frame of whole packets needs two slots: with one left it is refused.
+  f.b.hc.hang = true;
+  for (int i = 0; i < 7; ++i)
+    REQUIRE(f.send(100, 1));
+  CHECK(!f.send(128, 1));
+  CHECK(f.send(100, 1));
+  f.b.hc.hang = false;
+  f.settle();
+}
+
+TEST_CASE("usb: ECM counts failed sends and frees their slots") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.fn.error_bulk_out = true;
+  REQUIRE(f.send(100, 1));
+  f.settle();
+  CHECK_EQ(f.e.stats().tx_errors, 1u);
+  CHECK_EQ(f.e.tx_in_flight(), 0u);
+  CHECK_EQ(f.b.pool.available(), f.b.pool.count()); // the lease went back
+}
+
+TEST_CASE("usb: ECM receive fails with the transfer's error, and cancels") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.fn.stall_bulk_in = true;
+  auto r = f.receive_now();
+  CHECK(!r.status && r.status.error() == io::error::unsupported);
+  CHECK_EQ(f.e.stats().rx_errors, 1u);
+  f.b.fn.stall_bulk_in = false;
+  r = f.receive_now(); // nothing comes: the deadline cancels it
+  CHECK(!r.status && r.status.error() == io::error::canceled);
+  CHECK(!r.buffer.empty());
+}
+
+// The link script: the notifications queued before it are read, `connected` is queued at
+// 350 ms, the reader is stopped at 700 ms; every 10 ms what link_changed() reports is
+// recorded.
+task<void> link_reconnect(ecm_fixture& f, io::cancel_source& stop) {
+  co_await f.b.ex.sleep_for(time::milliseconds(350));
+  f.b.fn.notify_connection(true);
+  co_await f.b.ex.sleep_for(time::milliseconds(350));
+  stop.request_cancel();
+}
+task<void> link_watch(ecm_fixture& f, std::vector<bool>& seen) {
+  for (int i = 0; i < 75; ++i) {
+    co_await f.b.ex.sleep_for(time::milliseconds(10));
+    if (auto c = f.e.link_changed())
+      seen.push_back(*c);
+  }
+}
+task<void> link_script(ecm_fixture& f, io::cancel_source& stop, std::vector<bool>& seen) {
+  co_await when_all(f.e.run(stop.token()), link_reconnect(f, stop), link_watch(f, seen));
+}
+
+TEST_CASE("usb: ECM link notifications report each change once") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  CHECK(f.e.link_up());
+  CHECK(!f.e.link_changed());
+  io::cancel_source stop;
+  f.b.fn.notify_connection(false);
+  f.b.fn.notify_connection(false); // the same state again: no change
+  std::vector<bool> seen;
+  REQUIRE(f.b.run(link_script(f, stop, seen)));
+  REQUIRE(seen.size() == 2u);
+  CHECK(!seen[0]);
+  CHECK(seen[1]);
+  CHECK(f.e.link_up());
+  CHECK_EQ(f.e.stats().link_changes, 2u);
+  CHECK_EQ(f.e.stats().notify_errors, 0u);
+}
+
+TEST_CASE("usb: ECM counts a notification that does not parse and keeps reading") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.fn.notifications.push_back(make({0x21, 0, 0, 0, 0, 0, 0, 0}));
+  f.b.fn.notify_connection(false);
+  io::cancel_source stop;
+  std::vector<bool> seen;
+  REQUIRE(f.b.run(link_script(f, stop, seen)));
+  CHECK_EQ(f.e.stats().notify_errors, 1u);
+  CHECK_EQ(f.e.stats().link_changes, 2u);
+}
+
+TEST_CASE("usb: ECM without a notification endpoint stays up and run returns") {
+  ecm_model::options o;
+  o.notify_endpoint = false;
+  ecm_fixture f(o);
+  REQUIRE(f.ok);
+  REQUIRE(f.b.run(f.e.run({})));
+  CHECK(f.e.link_up());
+}
+
+// --- hubs -----------------------------------------------------------------------------------
+
+using usb::testing::hub_model;
+using hub = hub_device<sim_host, exec::executor>;
+
+TEST_CASE("usb: hub descriptor and port status parse, and refuse what they cannot use") {
+  CHECK(!parse_hub_descriptor(view(make({9, 0x29, 4, 9, 0, 10}))));     // short
+  CHECK(!parse_hub_descriptor(view(make({9, 0x29, 4, 9, 0, 10, 0}))));  // bLength past the end
+  CHECK(!parse_hub_descriptor(view(make({7, 0x02, 4, 9, 0, 10, 0}))));  // not a hub's
+  CHECK(!parse_hub_descriptor(view(make({7, 0x29, 0, 9, 0, 10, 0}))));  // no ports
+  CHECK(!parse_hub_descriptor(view(make({7, 0x29, 16, 9, 0, 10, 0})))); // past 15
+  const auto d = parse_hub_descriptor(view(make({9, 0x29, 4, 0x09, 0, 10, 0, 0, 0xff})));
+  REQUIRE(d.has_value());
+  CHECK_EQ(d->ports, 4);
+  CHECK_EQ(d->power_on_2ms, 10);
+  CHECK(!parse_port_status(view(make({1, 0, 0}))));
+  const auto s = parse_port_status(view(make({0x03, 0x03, 0x11, 0x00})));
+  REQUIRE(s.has_value());
+  CHECK(s->connected());
+  CHECK(s->enabled());
+  CHECK(s->powered());
+  CHECK(s->speed() == usb::speed::low);
+  CHECK(s->reset_changed());
+  CHECK(s->connection_changed());
+  CHECK(parse_port_status(view(make({0x03, 0x04, 0, 0})))->speed() == usb::speed::high);
+}
+
+// The hub on the root port (address 1), the function on hub port `port` (address 2).
+struct hub_bench {
+  explicit hub_bench(std::uint8_t port = 2) : b(), h(b.hc, b.ex) {
+    b.hc.attach(&hm);
+    hm.plug(port, &b.fn);
+  }
+  bench b;
+  hub_model hm;
+  hub h;
+  device hd, d;
+};
+
+task<void> hub_up(hub_bench& x, io::result<void>& out) {
+  co_await do_enumerate(x.b, 1, x.hd, out);
+  if (!out)
+    co_return;
+  out = co_await x.h.start(x.hd, x.b.pool.try_acquire(), {});
+}
+
+task<void> behind_hub(hub_bench& x, std::uint8_t port, io::result<void>& out) {
+  co_await hub_up(x, out);
+  if (!out)
+    co_return;
+  auto s = co_await x.h.reset_port(port, {});
+  if (!s) {
+    out = std::unexpected(s.error());
+    co_return;
+  }
+  lease scratch = x.b.pool.try_acquire();
+  out = co_await enumerate(x.b.hc, x.b.ex, *s, 2, scratch, x.d, {});
+}
+
+TEST_CASE("usb: a hub powers its ports and a device behind it enumerates") {
+  hub_bench x;
+  io::result<void> r = std::unexpected(io::error::closed);
+  const auto t0 = x.b.w.now();
+  REQUIRE(x.b.run(behind_hub(x, 2, r)));
+  REQUIRE(r.has_value());
+  CHECK_EQ(x.h.ports(), 4);
+  for (std::uint8_t p = 1; p <= 4; ++p)
+    CHECK(x.hm.port_[p].powered);
+  CHECK_EQ(x.hm.resets, 1u);
+  CHECK_EQ(x.hm.address, 1);
+  CHECK_EQ(x.b.fn.address, 2);
+  CHECK_EQ(x.d.descriptor.vendor, 0x0525);
+  CHECK(!x.hm.port_[2].c_reset); // acknowledged
+  // Power-on (10 x 2 ms) and the device's 100 ms were waited for.
+  CHECK(x.b.w.now() - t0 >= time::milliseconds(120));
+}
+
+TEST_CASE("usb: ECM behind a hub passes the packet contract's transmit and receive") {
+  hub_bench x;
+  io::result<void> r = std::unexpected(io::error::closed);
+  REQUIRE(x.b.run(behind_hub(x, 2, r)));
+  REQUIRE(r.has_value());
+  ecm e(x.b.hc, x.b.ex);
+  lease buf = x.b.pool.try_acquire();
+  std::optional<cdc::ecm_function> f;
+  auto find = [](hub_bench& hb, lease& l, std::optional<cdc::ecm_function>& out) -> task<void> {
+    for (std::uint8_t i = 0; i < hb.d.descriptor.configurations && !out; ++i)
+      if (co_await read_configuration(hb.b.hc, hb.b.ex, hb.d, i, l, {}))
+        out = cdc::find_ecm(l.bytes());
+  };
+  REQUIRE(x.b.run(find(x, buf, f)));
+  REQUIRE(f.has_value());
+  io::result<void> up = std::unexpected(io::error::closed);
+  auto start = [](ecm& dev, device& d, cdc::ecm_function fn, lease l,
+                  io::result<void>& o) -> task<void> {
+    o = co_await dev.start(d, fn, std::move(l), {});
+  };
+  REQUIRE(x.b.run(start(e, x.d, *f, std::move(buf), up)));
+  REQUIRE(up.has_value());
+  lease out = x.b.pool.try_acquire();
+  std::memset(out.append(60).data(), 0x5a, 60);
+  REQUIRE(e.try_transmit(std::move(out)).has_value());
+  x.b.fn.to_host.push_back(testing_bytes(70, std::byte{0x33}));
+  io::completion<std::size_t> c{};
+  auto rx = [](ecm& dev, lease l, io::completion<std::size_t>& o) -> task<void> {
+    o = co_await dev.receive(std::move(l));
+  };
+  REQUIRE(x.b.run(rx(e, x.b.pool.try_acquire(), c)));
+  REQUIRE(c.status.has_value());
+  CHECK_EQ(*c.status, 70u);
+  REQUIRE(x.b.fn.from_host.size() == 1u);
+  CHECK_EQ(x.b.fn.from_host[0].size(), 60u);
+}
+
+task<void> reset_one(hub_bench& x, std::uint8_t port, io::result<speed>& out) {
+  io::result<void> r{};
+  co_await hub_up(x, r);
+  if (!r) {
+    out = std::unexpected(r.error());
+    co_return;
+  }
+  out = co_await x.h.reset_port(port, {});
+}
+
+TEST_CASE("usb: a hub port without a device, or out of range, is refused") {
+  hub_bench x;
+  io::result<speed> s = speed::full;
+  REQUIRE(x.b.run(reset_one(x, 3, s)));
+  CHECK(!s && s.error() == io::error::not_connected);
+  REQUIRE(x.b.run(reset_one(x, 5, s)));
+  CHECK(!s && s.error() == io::error::invalid_argument);
+  CHECK_EQ(x.hm.resets, 0u);
+}
+
+TEST_CASE("usb: a hub port reset that never finishes is given up") {
+  hub_bench x;
+  x.hm.reset_sticks = true;
+  io::result<speed> s = speed::full;
+  REQUIRE(x.b.run(reset_one(x, 2, s)));
+  CHECK(!s && s.error() == io::error::io_failure);
+  CHECK(x.hm.port_[2].resetting);
+  // Every poll was spent before giving up (not one look and out).
+  CHECK(x.hm.status_reads >= static_cast<unsigned>(hub_reset_polls));
+}
+
+TEST_CASE("usb: a hub port reset that takes several polls is waited for") {
+  hub_bench x;
+  x.hm.reset_polls = 4;
+  io::result<speed> s = std::unexpected(io::error::closed);
+  REQUIRE(x.b.run(reset_one(x, 2, s)));
+  REQUIRE(s.has_value());
+  CHECK(*s == speed::full);
+  CHECK(x.hm.port_[2].enabled);
+  CHECK(!x.hm.port_[2].c_reset);
+}
+
+TEST_CASE("usb: a hub port its reset leaves disabled is refused") {
+  hub_bench x;
+  x.hm.reset_disables = true;
+  io::result<speed> s = speed::full;
+  REQUIRE(x.b.run(reset_one(x, 2, s)));
+  CHECK(!s && s.error() == io::error::io_failure);
+  CHECK(!x.hm.port_[2].c_reset); // the change was still acknowledged
+}
+
+TEST_CASE("usb: a low-speed device behind a full-speed hub is unsupported") {
+  hub_bench x;
+  x.b.fn.speed = speed::low;
+  io::result<speed> s = speed::full;
+  REQUIRE(x.b.run(reset_one(x, 2, s)));
+  CHECK(!s && s.error() == io::error::unsupported);
+}
+
+TEST_CASE("usb: hub start refuses a device that is not a hub, and a stalled descriptor") {
+  bench b; // the ECM function on the root port
+  device d;
+  io::result<void> r{};
+  REQUIRE(b.run(do_enumerate(b, 1, d, r)));
+  REQUIRE(r.has_value());
+  hub h(b.hc, b.ex);
+  auto start = [](hub& hb, device& dv, lease l, io::result<void>& o) -> task<void> {
+    o = co_await hb.start(dv, std::move(l), {});
+  };
+  REQUIRE(b.run(start(h, d, b.pool.try_acquire(), r)));
+  CHECK(!r && r.error() == io::error::unsupported);
+  CHECK(!h.ready());
+  hub_bench x;
+  x.hm.stall_hub_descriptor = true;
+  io::result<void> r2{};
+  REQUIRE(x.b.run(hub_up(x, r2)));
+  CHECK(!r2 && r2.error() == io::error::unsupported);
+  CHECK(!x.h.ready());
+}
+
+} // namespace

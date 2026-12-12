@@ -83,6 +83,19 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_qemu_test(NAME kernel_bcm_raspi3b_qemu IMAGE kernel_bcm_demo TIMEOUT 60
     ARGS ${raspi3b} EXPECT "system timer: 5 of 5 matches by interrupt"
     "generic timer: woke [0-9]+ times" "entropy: bcm2835-rng, 64 bytes" "bcm demo ok")
+  # USB (phase 13b, decision 0070): the DWC2 host with QEMU's usb-net on its root port,
+  # enumerated and brought up as CDC-ECM; an ARP exchange with the user network's
+  # gateway proves both bulk directions, the DMA through dma-ranges and the interrupt.
+  vtr_kernel_image(NAME kernel_usb_demo SOURCES demo/usb_demo.cpp
+    DEPS aarch64-kernel dwc2 usb pools)
+  vtr_qemu_test(NAME kernel_usb_raspi3b_qemu IMAGE kernel_usb_demo TIMEOUT 120
+    # port=1: on the root port itself (QEMU chains a usb-hub in front of a device that
+    # would take the bus's last free port unless the port is named).
+    ARGS ${raspi3b} --netdev user,id=n0 --device usb-net,netdev=n0,port=1
+    EXPECT "usb: DWC2 host, 8 channels, bus address of RAM 0xc0000000"
+    "usb: device 0525:a4a2 at address 1, full speed, 2 configurations"
+    "usb: ECM configuration 1, MAC [0-9a-f]{2}(:[0-9a-f]{2}){5}, MTU 1500"
+    "usb: ARP reply from 10.0.2.2 at [0-9a-f]{2}(:[0-9a-f]{2}){5}" "usb demo ok")
   # The console UART's interrupt through bind_irq: a GIC SPI on raspi4b, virt and
   # xlnx-zcu102, a BCM2835 line on raspi3b. The PL011 as an interrupt-driven byte stream
   # (hal/arm pl011_stream.hpp) in loopback; then a line typed on the host read through the
