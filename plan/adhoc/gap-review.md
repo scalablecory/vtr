@@ -77,3 +77,8 @@ whether third-party co-processor firmware and test peers are acceptable for them
   rule therefore applies to the chosen setup; the section lists the routes (a browser
   setting on plain HTTP now, HTTPS after M4) and recommends the first. What remains
   of question 8 is whether that browser setting is acceptable.
+- 2026-12-11: the owner: "move to HTTPS with a self-signed cert." Recorded as decided,
+  over the review's recommendation of the browser flag. The goal now depends on M4
+  (TLS server, HTTPS integration) and on a source for the certificate, which no phase
+  plans; the first work item is a browser check that a self-signed page is offered
+  Web Bluetooth at all.
