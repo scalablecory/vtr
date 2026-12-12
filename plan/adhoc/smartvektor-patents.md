@@ -1202,3 +1202,11 @@ current research/design scope; they are not claimed complete by documentation.
   Add true two-level/later-child collision and observer rejection coverage.
   First freestanding gate also catches a local name shadow in its new smoke
   composition; fix and rerun both link profiles after current readers finish.
+- 2026-12-12: ART-RUN-R3 is reproduced with two compile failures (missing nested
+  conflict-fault protocol; invalid nested-to-leaf WAV assignment), then repaired.
+  True two-level serial/later-child collision/runtime path tests and selected
+  typed render failure trees pass. Three new observer tests verify rejection
+  before encoding/write and preserve malformed/corrupt/exhausted meter causes;
+  real CLI still emits identical metered/unmetered WAV bytes. Rename the shadowed
+  freestanding smoke variable and add the meter Ownership heading found by gates.
+  Fresh gate reruns and independent verification remain pending.

@@ -18,6 +18,14 @@ public:
 
 private:
   fault_detail fault_{};
+  static std::optional<typename Stage::fault_detail> conflict_pair(const Stage& a,
+                                                                   const Stage& b) noexcept {
+    if constexpr (requires { a.conflict_with(b); })
+      return a.conflict_with(b);
+    else if (a.conflicts(b))
+      return a.conflict_fault();
+    return std::nullopt;
+  }
 
 public:
   explicit serial_stage(std::array<Stage, N> stages) : stages_(stages) {}
@@ -27,8 +35,8 @@ public:
       if (auto r = stages_[i].validate(channels); !r)
         return std::unexpected(fault_detail{i, r.error()});
       for (std::size_t j = 0; j < i; ++j)
-        if (stages_[i].conflicts(stages_[j]))
-          return std::unexpected(fault_detail{i, stages_[i].conflict_fault()});
+        if (const auto cause = conflict_pair(stages_[i], stages_[j]))
+          return std::unexpected(fault_detail{i, *cause});
     }
     return {};
   }
@@ -54,11 +62,14 @@ public:
     return true;
   }
   bool conflicts(const serial_stage& other) const noexcept {
-    for (const auto& a : stages_)
+    return conflict_with(other).has_value();
+  }
+  std::optional<fault_detail> conflict_with(const serial_stage& other) const noexcept {
+    for (std::size_t i = 0; i < N; ++i)
       for (const auto& b : other.stages_)
-        if (a.conflicts(b))
-          return true;
-    return false;
+        if (const auto cause = conflict_pair(stages_[i], b))
+          return fault_detail{i, *cause};
+    return std::nullopt;
   }
   bool conflicts_region(const void* p, std::size_t n, bool exclusive) const noexcept {
     for (const auto& s : stages_)

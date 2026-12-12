@@ -5,6 +5,8 @@ Status: experimental (0.1.0).
 Untrusted input: none
 Footprint gate: `audio-meter_footprint`
 
+## Ownership
+
 Independent float32 streaming sample peak, signed DC, RMS, sample count and
 over-unity count. Include `vtr/audio_meter/meter.hpp`; link `vtr::audio-meter`.
 Query `requirements(channels)`, supply that many `channel_state` objects, and

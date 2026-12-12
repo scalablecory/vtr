@@ -56,6 +56,9 @@ positional bind overload remains supported. `serial.hpp` offers
 stage plus symmetric access-aware `conflicts(other)` before reset, allowing shared
 read-only plans/maps and rejecting exclusive-storage or processor conflicts.
 Its typed detail wraps the original cause with a zero-based stage index.
+Composite stages expose `conflict_with(other)` with an optional typed cause;
+serial-of-serial validation retains each child index recursively. Leaf stages
+may retain the earlier `conflicts`/`conflict_fault` protocol.
 Each serial child also supplies `conflict_fault()` for its typed alias cause;
 `conflicts(other)` compares exclusive-vs-all borrows in both directions.
 Serial processing may advance scratch/earlier stages on failure; the outer

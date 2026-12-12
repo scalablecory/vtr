@@ -36,6 +36,8 @@ const char* diagnostic(wav_app::error code) noexcept {
   return "unknown processing error";
 }
 const char* diagnostic(const wav_app::failure& failure) noexcept {
+  if (failure.source == wav_app::origin::observer)
+    return "audio metering failed";
   return diagnostic(failure.code);
 }
 const char* cause(vtr::audio_dynamics::error e) noexcept {

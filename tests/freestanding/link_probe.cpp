@@ -155,8 +155,8 @@ int vtr::platform::app_main() noexcept {
   audio_meter::processor meter;
   if (!meter.bind(1, meter_states))
     return 14;
-  for (float sample : transition_output)
-    if (!meter.process(std::span(&sample, 1)))
+  for (float meter_sample : transition_output)
+    if (!meter.process(std::span(&meter_sample, 1)))
       return 15;
   const auto reading = meter.read(0);
   if (!reading || reading->count != 6 || reading->rms <= 0)

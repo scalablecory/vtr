@@ -21,7 +21,7 @@ inline bool dynamics_enabled(settings cfg) noexcept {
 // and deterministic memory-source/sink tests. Zero-extension tail is explicit.
 template <class Source, class Sink, class Stage = vtr::audio_process::no_stage,
           class Observer = no_observer>
-std::expected<void, failure>
+std::expected<void, render_failure<Stage>>
 render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, settings cfg,
                   std::span<const vtr::signal_filter::section_coefficients> sections,
                   workspace work, Stage stage = {}, Observer observer = {}) {
@@ -42,10 +42,11 @@ render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, se
   if (const auto r = filter.bind(sections, channels, {work.states, work.scratch}, cfg.strength,
                                  vtr::fmath::pow(10, cfg.gain_db / 20), stage);
       !r) {
-    failure f{error::process};
+    render_failure<Stage> f{error::process};
     f.source = origin::filter_bind;
     if constexpr (vtr::audio_process::stage_contract<Stage>::detailed) {
       f.filter = vtr::audio_process::fault{r.error().code};
+      f.stage_detail = r.error().stage_detail;
       if (r.error().stage_detail)
         attach(f, *r.error().stage_detail);
     } else
@@ -69,12 +70,14 @@ render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, se
       std::fill(samples.begin(), samples.end(), 0.f);
     const auto result = filter.process(samples, samples, frames);
     if (result.why == vtr::audio_process::reason::failed || result.produced != frames) {
-      failure f{error::process};
+      render_failure<Stage> f{error::process};
       f.source = origin::filter_process;
       f.filter = result.detail;
-      if constexpr (vtr::audio_process::stage_contract<Stage>::detailed)
+      if constexpr (vtr::audio_process::stage_contract<Stage>::detailed) {
+        f.stage_detail = result.stage_detail;
         if (result.stage_detail)
           attach(f, *result.stage_detail);
+      }
       return std::unexpected(f);
     }
     if constexpr (!std::is_same_v<Observer, no_observer>) {

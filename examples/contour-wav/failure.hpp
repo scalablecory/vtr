@@ -21,6 +21,16 @@ struct failure {
   failure(error c) : code(c) {}
   friend bool operator==(const failure& f, error e) noexcept { return f.code == e; }
 };
+template <class Detail>
+struct typed_render_failure : failure {
+  std::optional<Detail> stage_detail{};
+  using failure::failure;
+  typed_render_failure(failure base) : failure(base) {}
+};
+template <class Stage>
+using render_failure = std::conditional_t<
+    vtr::audio_process::stage_contract<Stage>::detailed,
+    typed_render_failure<typename vtr::audio_process::stage_contract<Stage>::detail>, failure>;
 inline failure dynamics_failure(error code, origin source,
                                 vtr::audio_dynamics::fault cause) noexcept {
   failure f{code};
@@ -38,7 +48,7 @@ void attach(failure& f, const Detail& detail) noexcept {
                          detail.cause;
                          detail.stage;
                        }) {
-    f.dynamics = detail.cause;
+    attach(f, detail.cause);
     f.stage = detail.stage;
   }
 }

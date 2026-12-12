@@ -4,6 +4,7 @@
 #include <cstring>
 #include <limits>
 #include <vector>
+#include <vtr/audio_process/serial.hpp>
 #include <vtr/testing/testing.hpp>
 struct memory_source {
   std::span<const std::byte> bytes;
@@ -36,6 +37,16 @@ struct memory_sink {
     return n;
   }
 };
+TEST_CASE("contour-wav: recursive failure adaptation preserves leaf and outer diagnostic index") {
+  using inner = vtr::audio_process::serial_stage<vtr::contour::dynamics_stage, 2>;
+  using outer = vtr::audio_process::serial_stage<inner, 2>;
+  const outer::fault_detail detail{1, {1, {vtr::audio_dynamics::error::invalid_state, 1, 0}}};
+  wav_app::failure failure{wav_app::error::process};
+  wav_app::attach(failure, detail);
+  REQUIRE(failure.dynamics);
+  CHECK(failure.dynamics->code == vtr::audio_dynamics::error::invalid_state);
+  CHECK(failure.dynamics->channel == 1 && failure.stage == 1);
+}
 TEST_CASE("contour-wav: config accepts repeated bands and rejects every ambiguous setting") {
   std::array<wav_app::band, 4> bands{};
   auto c = wav_app::parse(

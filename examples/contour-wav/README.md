@@ -86,6 +86,11 @@ reconstructed true-peak or loudness meter. Integer encoding/clamping can change
 the final WAV's metrics. Metered and unmetered runs produce identical audio.
 The reusable implementation is the independent `audio-meter` library. The app's
 optional synchronous render observer compiles away for ordinary simulated callers.
+The generic `render_with_stage` helper preserves selected typed stage failures
+by value, including nested serial paths in `stage_detail`. Existing diagnostics
+show the leaf dynamics cause and outermost stage index; the no-stage error type
+and layout stay unchanged. Observer rejection stops before encoding/writing the
+current block; an already-written WAV header is not rolled back by the helper.
 
 Use [bass-dynamics.conf](bass-dynamics.conf) as an experimental starting point:
 

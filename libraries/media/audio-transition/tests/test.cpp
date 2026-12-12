@@ -67,6 +67,43 @@ struct dynamic_fixture {
     REQUIRE(node.bind(p, {2}, {states, groups, links, bands, energy}));
   }
 };
+TEST_CASE("transition: true two-level serial validation preserves later-child collision and "
+          "runtime cause") {
+  namespace ad = vtr::audio_dynamics;
+  ad::config cfg;
+  cfg.amount = 1;
+  auto plan = ad::prepare(48000, cfg);
+  REQUIRE(plan);
+  dynamic_fixture a, b, c, d;
+  a.bind(*plan);
+  b.bind(*plan);
+  c.bind(*plan);
+  d.bind(*plan);
+  using leaf = vtr::contour::dynamics_stage;
+  using inner = ap::serial_stage<leaf, 2>;
+  using outer = ap::serial_stage<inner, 2>;
+  outer good(std::array<inner, 2>{inner(std::array<leaf, 2>{{{&a.node}, {&b.node}}}),
+                                  inner(std::array<leaf, 2>{{{&c.node}, {&d.node}}})});
+  REQUIRE(good.validate(2));
+  CHECK(good.ready(2));
+  outer bad(std::array<inner, 2>{inner(std::array<leaf, 2>{{{&a.node}, {&b.node}}}),
+                                 inner(std::array<leaf, 2>{{{&c.node}, {&b.node}}})});
+  const auto rejected = bad.validate(2);
+  REQUIRE(!rejected);
+  CHECK(rejected.error().stage == 1 && rejected.error().cause.stage == 1 &&
+        rejected.error().cause.cause.code == ad::error::alias);
+  using bank = ap::basic_cascade<outer, double>;
+  bank filter;
+  std::array<double, 2> work{}, output{7, 7};
+  REQUIRE(filter.bind({}, 2, {}, work, 1, 1, good));
+  d.groups[0].body.value = -1;
+  const std::array<float, 2> input{.25f, .5f};
+  const auto failed = filter.process(input, output);
+  REQUIRE(failed.stage_detail);
+  CHECK(failed.produced == 0 && output == std::array<double, 2>{7, 7});
+  CHECK(failed.stage_detail->stage == 1 && failed.stage_detail->cause.stage == 1 &&
+        failed.stage_detail->cause.cause.code == ad::error::invalid_state);
+}
 TEST_CASE("transition: nested dynamics readiness live equivalence and later-child alias rights") {
   namespace ad = vtr::audio_dynamics;
   ad::config cfg;
