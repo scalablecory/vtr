@@ -183,3 +183,7 @@ whether third-party co-processor firmware and test peers are acceptable for them
   what "abandoned" means, and it was explained with the two candidate rules (bytes
   must outlive `closed()`, or destroying such a coroutine is a detected contract
   violation).
+- 2026-12-11: the owner: "i think this should be a usage error for a write to be
+  abandoned." Decision 0053 and section J now say so: the awaiter's destructor
+  detects it and panics; early stop is cancel, then await. `closed()` left the
+  concept, since nothing needs it any more.

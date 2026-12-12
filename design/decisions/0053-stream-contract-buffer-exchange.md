@@ -52,7 +52,6 @@ concept stream = requires(S& s, std::span<const std::byte> bytes, write_option o
   { s.write(bytes, o, t) } -> awaiter_of<result<void>>;
   { s.buffers() } -> buffer_source;
   { s.close() } -> std::same_as<void>;
-  { s.closed() } -> awaiter_of<void>;
 };
 ```
 
@@ -76,8 +75,8 @@ away. A sender knows both, so it supplies the bytes and lends them.
   zero-copy send's notification; sealed, for TLS; acknowledged, where a transport
   sends straight from the caller's memory; at once, where a stream copied a small
   write). It does not mean delivered.
-- A write is issued when `write()` is called and takes its place in the stream's
-  order then. Any number may be outstanding, from one coroutine or several. They are
+- A write is issued when `write()` is called (confirmed by the owner, 2026-12-11) and
+  takes its place in the stream's order then. Any number may be outstanding, from one coroutine or several. They are
   sent, and they complete, in the order issued. Writes outstanding together are sent
   as one operation where the system can.
 - A pending write is its own awaiter, linked into a list on the stream: the stream
@@ -86,11 +85,14 @@ away. A sender knows both, so it supplies the bytes and lends them.
 - Cancellation is a request. A write not yet started completes `canceled` with
   nothing sent. One in progress completes when the stream has let go of its bytes:
   fully sent, or failed with the stream's output not resumable.
-- Destroying a write that is still suspended does not release its bytes: they must
-  stay valid until `close()` has been called and `co_await s.closed()` has returned,
-  after which no operation of the stream touches caller memory. Lent bytes therefore
-  belong in memory that outlives the stream's operations, not in a coroutine frame
-  that can be destroyed while a write is outstanding.
+- Abandoning a write is a usage error (the owner, 2026-12-11). A write that was
+  issued must be awaited until it completes; destroying its awaiter while the write
+  is outstanding (the awaiting coroutine destroyed, or the awaiter dropped unawaited)
+  panics. The awaiter detects it in its destructor, since it is still linked into the
+  stream. To stop early, request cancellation and await the write: it completes once
+  the stream has let go of the bytes. `close()` completes every outstanding write
+  with an error, each still to be awaited. Shutdown code therefore cancels and awaits;
+  it does not destroy tasks that have writes outstanding.
 - A failure after a write completed (the kernel had copied it; the wire failed) is
   reported by the next `read`, `write` or `drained`.
 - A slice to write is a span. Nothing is split or counted.
@@ -116,8 +118,10 @@ away. A sender knows both, so it supplies the bytes and lends them.
 - The architectural rule "the in-flight operation, not the caller's coroutine frame,
   owns I/O buffers" (CLAUDE.md) changes for writes: received buffers are owned
   leases; written bytes are lent until completion, and keeping them alive is the
-  caller's duty, as stated above. Nothing checks it at run time. The contract suite
-  checks the stream's side: no byte of a write is touched after its completion. The
+  caller's duty. An abandoned write is caught (a panic); bytes freed or changed
+  while a write is properly awaited are not, as no dangling reference is. The
+  contract suite checks the stream's side: no byte of a write is touched after its
+  completion, and an abandoned write panics. The
   rule's wording is changed in the commit that accepts this record.
 - The kernel-socket streams become stateful: a small receive queue, a waiter, the
   pending-write list and the descriptors of the send in flight, in a table the
