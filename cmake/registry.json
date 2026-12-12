@@ -16,7 +16,7 @@
                  "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "dns", "mdns", "http", "http2", "ntp",
                  "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "color", "crypto",
-                 "x509", "tls"],
+                 "x509", "tls", "tls-stream"],
     "driver": ["virtio", "bcm2835", "cadence"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
@@ -32,7 +32,7 @@
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
     "shared": {"allocators-hosted": "allocators", "random-linux": "random",
-               "topology-linux": "topology"},
+               "topology-linux": "topology", "tls-stream": "tls"},
     "untracked": ["core", "buffer", "coro", "pools", "bench", "testing"]
   }
 }

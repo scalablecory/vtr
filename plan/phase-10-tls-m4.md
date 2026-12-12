@@ -50,12 +50,19 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
   - [ ] Adversarial review of `tls` (fresh session).
 - [ ] Interoperability testing, fuzzing and an independent security review before any
       production claim.
-- [ ] Write options through TLS (phase 7 contract): `flush` seals buffered plaintext
+- [x] Write options through TLS (phase 7 contract): `flush` seals buffered plaintext
       into records and flushes the transport; `flush_and_shutdown_write` also sends
       close_notify (TLS 1.3 half-close, RFC 8446 6.1), coalesced with the last record
-      and the TCP FIN where possible.
-- [ ] HTTPS integration; verification that a plaintext-only build contains no TLS code or
-      per-connection state.
+      and the TCP FIN where possible. `tls-stream`, a byte_stream over any byte_stream
+      (decision 0047 amendment 2), passing the stream contract suite
+      (`tls_stream_test`; 2026-12-11). With it, the RFC gaps the client and server had
+      left to the caller: session binding to the server name and ALPN (4.6.1), exporters
+      (7.5), record_size_limit (RFC 8449), the 2^32 tickets-per-key limit tested.
+- [x] HTTPS integration; verification that a plaintext-only build contains no TLS code or
+      per-connection state. `examples/https`: http over `tls-stream` on io_uring
+      (`https_runs`) and on the native stack in the simulator with link faults
+      (`https_sim`), curl and `openssl s_server` interop (`https_interop`),
+      `https_footprint_plaintext` (2026-12-11).
 
 - [ ] Carried from phase 9's review (Claude, under the delegation, 2026-12-11; ids in
       `plan/reviews/2026-12-11-p9-*.md`):

@@ -1,0 +1,206 @@
+// The HTTPS composition, generic over the transport, its listener and the timers: the
+// io_uring program (https.cpp) and its simulated twin on the native stack (sim.cpp) run
+// this code. HTTPS is the HTTP library unchanged over tls::stream (tls-stream), which is
+// an io::byte_stream over the transport's.
+//
+// Server: an accept loop that gives each connection a slot (its TLS buffers; a fixed set,
+// no heap: a connection that finds none is closed), then a task that runs the handshake
+// under a deadline, serves HTTP over the TLS stream, and waits for the stream's last send
+// before the slot is reused. Client: a connection, the handshake, one or more requests.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vtr/coro/task.hpp>
+#include <vtr/http/client.hpp>
+#include <vtr/http/server.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/error.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/tls/client.hpp>
+#include <vtr/tls/server.hpp>
+#include <vtr/tls_stream/stream.hpp>
+
+namespace https_app {
+
+using provider = vtr::tls::default_provider;
+using signer = vtr::crypto::ecdsa_p256_sha256::signer;
+using auth_t = vtr::tls::x509_authenticator<provider::schemes>;
+
+// One connection's TLS memory: received records, records to send, plaintext held while
+// the transport is busy, and the handshake's reassembly storage (a ClientHello split
+// across records on the server, the certificate chain on the client).
+struct slot {
+  std::array<std::byte, vtr::tls::max_record> in{};
+  std::array<std::byte, 2 * vtr::tls::max_record> out{};
+  std::array<std::byte, 16384> plain{};
+  std::array<std::byte, 16384> storage{};
+  bool busy = false;
+  vtr::tls::stream_buffers spans() noexcept { return {.in = in, .out = out, .plain = plain}; }
+};
+
+template <std::size_t N>
+struct slots {
+  std::array<slot, N> all;
+  slot* take() noexcept {
+    for (auto& s : all)
+      if (!s.busy) {
+        s.busy = true;
+        return &s;
+      }
+    return nullptr;
+  }
+  [[nodiscard]] std::size_t in_use() const noexcept {
+    std::size_t n = 0;
+    for (const auto& s : all)
+      n += s.busy;
+    return n;
+  }
+};
+
+// The origin: answers "hello METHOD PATH BODY-SIZE".
+struct greeter {
+  void operator()(const vtr::http::request& rq, vtr::http::response& rs) {
+    rs.write("hello ");
+    rs.write(rq.method());
+    rs.write(" ");
+    rs.write(rq.path());
+    rs.write(" ");
+    rs.write_number(rq.body.size());
+  }
+};
+
+// What the server's connections share; it outlives them.
+struct server_context {
+  vtr::tls::server_config<provider, signer> tls;
+  vtr::http::server_config http;
+  vtr::http::server_stats stats;
+  vtr::buffer_pool* conn_pool;
+  vtr::buffer_pool* resp_pool;
+  greeter g{};
+  vtr::time::duration handshake_timeout = vtr::time::seconds(10);
+  std::uint64_t handshakes = 0, handshake_failures = 0, refused = 0;
+};
+
+template <vtr::io::byte_stream Transport, vtr::io::timer_service Timers>
+vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context& ctx,
+                          vtr::io::cancel_token stop) {
+  {
+    vtr::tls::server<provider, signer> conn(ctx.tls, sl.storage);
+    vtr::tls::stream_state<vtr::tls::server<provider, signer>, Transport> st(conn, std::move(t),
+                                                                             sl.spans());
+    bool ok = false;
+    {
+      vtr::io::linked_cancel_source src(stop);
+      typename Timers::deadline dl(timers, src.source(), timers.now() + ctx.handshake_timeout);
+      ok = dl.active() && co_await st.handshake(src.token());
+    }
+    if (ok) {
+      ++ctx.handshakes;
+      co_await vtr::http::serve_connection(st.handle(), timers, *ctx.conn_pool, *ctx.resp_pool,
+                                           ctx.g, ctx.http, ctx.stats, stop);
+    } else {
+      ++ctx.handshake_failures;
+    }
+    st.close();
+    co_await st.quiesce(); // the last send is done with the slot's buffers
+  }
+  sl.busy = false;
+}
+
+template <vtr::io::stream_listener Listener, vtr::io::timer_service Timers, class Spawner,
+          std::size_t N>
+vtr::task<void> serve(Listener& l, Timers& timers, Spawner& sp, slots<N>& slots,
+                      server_context& ctx, vtr::io::cancel_token stop) {
+  while (!stop.requested()) {
+    auto s = co_await l.accept(stop);
+    if (!s) {
+      const auto action = vtr::io::after_failed_accept(s.error());
+      if (action == vtr::io::accept_action::stop)
+        co_return;
+      if (action == vtr::io::accept_action::back_off)
+        (void)co_await vtr::io::pause_until(timers, timers.now() + vtr::time::milliseconds(100),
+                                            stop);
+      continue;
+    }
+    slot* sl = slots.take();
+    if (!sl) { // no TLS memory for it: closed at once
+      ++ctx.refused;
+      s->close();
+      continue;
+    }
+    if constexpr (requires { s->set_nodelay(true); })
+      s->set_nodelay(true);
+    sp.spawn(serve_one(std::move(*s), *sl, timers, ctx, stop));
+  }
+}
+
+// One request on `c`; the body goes to `out`. False on any failure.
+template <class Client>
+vtr::task<bool> fetch(Client& c, std::string_view method, std::string_view path,
+                      std::string_view host, std::string_view body, std::string* out, int* status) {
+  if (!c.begin(method, path, host))
+    co_return false;
+  if (!body.empty() && !co_await c.write(body))
+    co_return false;
+  if (!co_await c.finish())
+    co_return false;
+  auto head = co_await c.receive();
+  if (!head)
+    co_return false;
+  *status = (*head)->status;
+  for (;;) {
+    auto piece = co_await c.read();
+    if (!piece)
+      co_return false;
+    if (piece->empty())
+      co_return true;
+    out->append(reinterpret_cast<const char*>(piece->data()), piece->size());
+  }
+}
+
+struct exchange_result {
+  bool handshake = false;
+  bool ok = false; // every request completed
+  int first_status = 0, second_status = 0;
+  std::string first, second;
+  bool clean_close = false; // our close_notify went out with the FIN
+};
+
+// The client's side of the self test on a connected transport: the handshake, GET /first,
+// POST /second with `body` on the same connection, then close_notify.
+template <vtr::io::byte_stream Transport, vtr::io::timer_service Timers>
+vtr::task<void> exchange(Transport t, slot& sl, Timers& timers, vtr::buffer_pool& pool,
+                         const vtr::tls::client_config<provider, auth_t>& cfg,
+                         std::string_view host, std::string_view body, exchange_result* out) {
+  using conn_t = vtr::tls::client<provider>;
+  conn_t conn(cfg, sl.storage);
+  vtr::tls::stream_state<conn_t, Transport> st(conn, std::move(t), sl.spans());
+  const vtr::io::result<void> shaken = co_await st.handshake();
+  out->handshake = shaken.has_value();
+  if (out->handshake) {
+    auto s = st.handle();
+    vtr::http::client_config ccfg;
+    vtr::http::client_stats cstats;
+    vtr::http::client<decltype(s), Timers> c(s, timers, pool, ccfg, cstats);
+    out->ok = co_await fetch(c, "GET", "/first", host, {}, &out->first, &out->first_status);
+    if (!body.empty() || out->ok)
+      out->ok = out->ok &&
+                co_await fetch(c, "POST", "/second", host, body, &out->second, &out->second_status);
+    // The graceful end: close_notify (and the FIN), then the transport closes.
+    std::array<std::byte, 1> none{};
+    auto w = co_await s.write(vtr::lease::borrow(std::span(none).first(0)), {},
+                              vtr::io::write_option::flush_and_shutdown_write);
+    out->clean_close = w.status.has_value();
+    s.close();
+  }
+  st.close();
+  co_await st.quiesce();
+}
+
+} // namespace https_app

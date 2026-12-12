@@ -1,0 +1,37 @@
+# HTTPS (phase 10): the HTTP server and client over tls::stream. The run test is hermetic:
+# --self-test serves on loopback in the same process and fetches from it.
+vtr_example(NAME https SOURCES https.cpp DEPS http tls tls-stream uring executor random-linux RUN
+  ARGS --self-test)
+if(TARGET https)
+  target_include_directories(https PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
+endif()
+# The simulated twin: the same composition (https_app.hpp) over the native stack on two
+# simulated hosts, fixed seeds, loss, duplication and reordering.
+vtr_test(NAME https_sim SOURCES sim.cpp LABELS "sim" TIMEOUT 900
+  DEPS http tls tls-stream netstack simulation executor pools random)
+if(TARGET https_sim)
+  target_include_directories(https_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
+    ${VTR_ROOT}/libraries/security/tls/examples)
+endif()
+if(VTR_BUILD_TESTS AND TARGET https)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  # curl against the HTTPS server, the HTTPS client against openssl s_server -www (exit
+  # 77, a skip, without curl or openssl).
+  add_test(NAME https_interop COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/interop_test.py $<TARGET_FILE:https>)
+  set_tests_properties(https_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  # Pay-for-use: the plaintext HTTP client and server (hosted-http-client, the same HTTP
+  # library on the same transport) link no TLS: no state machine, record layer, stream
+  # adapter or their state.
+  if(TARGET hosted_http_client)
+    set(fp ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check)
+    add_test(NAME https_footprint_plaintext COMMAND ${fp} $<TARGET_FILE:hosted_http_client>
+      --forbid "vtr::tls::" --forbid "vtr::x509::" --forbid "hmac_drbg"
+      --require "vtr::http::")
+    add_test(NAME https_footprint_tls COMMAND ${fp} $<TARGET_FILE:https>
+      --require "vtr::tls::stream_state<" --require "vtr::tls::server<"
+      --require "vtr::tls::client<")
+    set_tests_properties(https_footprint_plaintext https_footprint_tls PROPERTIES
+      LABELS footprint TIMEOUT 60)
+  endif()
+endif()
