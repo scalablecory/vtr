@@ -285,6 +285,11 @@ struct dither_config {
   int half_period = 60;        // s at each sign; well below the loop time constant
   int windows = 32;            // complete periods per gain estimate
   double max_gain_step = 0.05; // the most one estimate moves the model's gain (fraction)
+  // The estimate's memory, in estimates: each new one weighs the earlier sums by
+  // 1 - 1/memory, so a gain that changes (the EFC's aging, the varactor's temperature)
+  // is followed within a few times this many estimates (32 hours by default) instead
+  // of as 1/n. 0: every period since start() counts alike.
+  int memory = 16;
 };
 
 // The EFC gain measured while the loop runs (decision 0055): a square wave of +- A codes
@@ -299,8 +304,9 @@ struct dither_config {
 // line does not explain (D') counts: g = sum(D' . z) / sum(D' . D') over the periods. The
 // square wave makes D' large; the loop's slow steering adds little to it. A period with a
 // missing or unused sample is discarded whole. Every `windows` periods the model's gain at
-// the mean code is moved toward the estimate over all periods since start() (by at most
-// max_gain_step, with servo::efc_model::set_gain), and the dither is resized from it.
+// the mean code is moved toward the estimate over the periods since start(), the older
+// fading with `memory` (by at most max_gain_step, with servo::efc_model::set_gain), and
+// the dither is resized from it.
 class efc_dither {
 public:
   constexpr explicit efc_dither(const dither_config& c) noexcept : c_(sanitized(c)) {}
@@ -383,10 +389,12 @@ public:
     i_ = 0;
     reset_window();
     if (in_estimate_ >= c_.windows) {
-      // Every period since start() counts (the estimate does not depend on the model, so
-      // the model's changes in between do not matter).
-      num_all_ += num_;
-      den_all_ += den_;
+      // The periods since start(), the earlier ones fading by 1 - 1/memory per estimate
+      // (the estimate does not depend on the model, so the model's changes in between do
+      // not matter).
+      const double keep = c_.memory > 0 ? 1.0 - 1.0 / c_.memory : 1.0;
+      num_all_ = keep * num_all_ + num_;
+      den_all_ = keep * den_all_ + den_;
       gain_ = num_all_ / den_all_;
       const double at = code_sum_ / static_cast<double>(code_n_);
       if (fmath::isfinite(gain_)) {
@@ -410,9 +418,8 @@ public:
     return next_offset();
   }
 
-  // Model updates made, the estimate (frequency per code, over all periods since start),
-  // and
-  // the periods used and discarded.
+  // Model updates made, the estimate (frequency per code, over the periods since start
+  // within the memory), and the periods used and discarded.
   [[nodiscard]] constexpr int learned() const noexcept { return learned_; }
   [[nodiscard]] constexpr double last_gain() const noexcept { return gain_; }
   [[nodiscard]] constexpr std::int64_t periods_used() const noexcept { return used_; }
@@ -424,6 +431,7 @@ private:
   static constexpr dither_config sanitized(dither_config c) noexcept {
     c.half_period = c.half_period < 2 ? 2 : c.half_period; // a line fits 2 points exactly
     c.windows = c.windows < 1 ? 1 : c.windows;
+    c.memory = c.memory < 0 ? 0 : c.memory;
     c.amplitude = fmath::isfinite(c.amplitude) ? fmath::fabs(c.amplitude) : 0.0;
     c.max_gain_step =
         c.max_gain_step > 0.0 && fmath::isfinite(c.max_gain_step) ? c.max_gain_step : 0.05;
@@ -470,7 +478,7 @@ private:
   // The period's sums: i, i^2, D, iD, D^2, z, iz, Dz.
   std::array<double, 8> s_{};
   double num_ = 0, den_ = 0, code_sum_ = 0;
-  double num_all_ = 0, den_all_ = 0; // every period since start()
+  double num_all_ = 0, den_all_ = 0; // the periods since start(), fading with c_.memory
   std::int64_t code_n_ = 0;
   int in_estimate_ = 0;
   int learned_ = 0;

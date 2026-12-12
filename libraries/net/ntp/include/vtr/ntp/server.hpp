@@ -183,6 +183,14 @@ private:
     if (!interleaved) {
       const auto t3 = to_timestamp(now, *leaps_);
       r.transmit = t3.value_or(r.receive);
+      // A basic reply's transmit must differ from its receive in interleaved mode: an RFC
+      // 5905 client in basic mode echoes T3 as its next origin, and a T3 equal to the
+      // saved T2 (the clock read twice in one tick) would read as an interleaved request,
+      // whose reply that client discards as bogus. One unit (2^-32 s) later is within
+      // any clock's precision.
+      if constexpr (Interleaved)
+        if (r.transmit == r.receive)
+          r.transmit = timestamp::from_raw(r.transmit.raw() + 1);
     }
     ++stats_->replies;
     return encode(r, out);

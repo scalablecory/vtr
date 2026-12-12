@@ -44,30 +44,45 @@ HAL (phase 7) and are verified on real boards in phase 15.
 - [ ] The review of phase 13 (`plan/reviews/2026-12-11-p13-time.md`, 2026-12-11; 15
       findings). Until these are fixed, the full NTP client and the interleaved protocol
       above are partial. Each fix has a test that fails first:
-  - P13T-1: decision 0056's B6 (30% loss) holds on 5 of 12 seeds. Seed 12 reaches 2.47
-    ms, because the poll grows under loss before the frequency has converged. Liar seed
-    3 misses B3. Fix the poll rule, and assert each bound on many seeds (the review's
-    seed sweep goes into the tests).
-  - P13T-2: frequency convergence of 36 to 58 s against chrony's 8 to 12 s (40 s in
-    the twin, without host delay). `full_interop_test.py`'s "chrony plus 20 s" check is
-    documented and not asserted. The ctest `ntp_full_interop_chrony` fails on main
-    (frequency 26 to 40 ppm against 30) and is being bisected.
-  - P13T-3: equal receive and transmit stamps make a basic RFC 5905 client take our
-    interleaved replies as interleaved.
-  - P13T-4: the discipline is fed samples the clock filter rejected (the popcorn
-    suppressor is untested).
-  - P13T-6, P13T-7: unit tests for `clock_filter`, `select_sources` and
-    `clock_discipline`, and for every rule the review's mutations removed without a
-    failure: stepout, panic, hold, loop detection, unsynchronized servers, unreachable
-    backoff, and the interleaved resets.
-  - P13T-8 to P13T-11:
-    - the oscillator statistics past a PPS dropout;
-    - decision 0058's bounds, 12 to 28 times looser than measured;
-    - `efc_dither` and `oscillator::model` forgetting old data.
-  - P13T-12 to P13T-15: decision 0057's stated reason for rejecting SP 1065's MTOT
-    table, and the documentation items.
-  - Matrices: `rfc5905.md` rows 3, 7, 12 and 14, and `rfc9769.md` rows 1 and 5, are
-    `untested`; `rfc9769.md` row 2 is `partial`, until the tests exist.
+  - [x] P13T-1: decision 0056's B6 (30% loss) held on 5 of 12 seeds, liar seed 3
+    missed B3. Two causes, measured in the twin: each source's bias was learned from
+    the convergence transient, and the poll grew while the frequency was 2 ppm
+    uncertain. The bias is now learned once the frequency sigma is below 1e-6, the poll
+    grows once it is below 1e-7; every scenario runs seeds 1 to 12 in `ntp_full_test`.
+    B6 amended in decision 0056 with the 12-seed numbers (the step within 300 s, 1 ms
+    within 15 minutes, 600 us from 30 minutes, 1e-6 from 2000 s); B5's stepper is
+    "never a survivor on a stepped sample" (2026-12-11).
+  - [x] P13T-2: `ntp_full_interop_chrony` failed on main (26 to 40 ppm). Not a
+    regression (no ntp, sntp-tool or uring code changed since ca487769): `full_client`
+    read T1 after the send completed, late by the loaded host's completion delay, which
+    made the worst samples look like the best (least delay). T1 is now read before the
+    send (`ntp_full_client_test` "a late send completion does not bias T1"); the real
+    run ends within 0.5 ppm. The twin's 40 s at poll 1 is the least-squares limit of its
+    30 us queueing: at chrony's noise (2 us) it settles in 12 to 28 s, asserted against
+    chrony's 12 s plus 20 s ("at poll 1 with chrony's noise"). The interop test prints,
+    and no longer claims to assert, the settling times (2026-12-11).
+  - [x] P13T-3: a basic reply's transmit stamp now differs from its receive stamp in
+    an interleaved responder (2026-12-11).
+  - [x] P13T-4: only samples the clock filter took reach the discipline (2026-12-11).
+  - [x] P13T-5: recorded in `rfc9769.md` row 8 (a spoofed request degrades the next
+    exchange to basic, as RFC 9769 accepts).
+  - [x] P13T-6, P13T-7: unit tests for `clock_filter`, `select_sources`,
+    `clock_discipline` (stepout, panic, holds), loop detection, unsynchronized servers,
+    unreachable backoff, and the interleaved resets and move to now; each mutation of
+    the review's table is killed (2026-12-11).
+  - [x] P13T-8: the dropout limit is stated in decision 0058 and the README, and
+    tested (64 s at one pulse in 200 missing).
+  - [x] P13T-9: decision 0058's bounds tightened to four seeds' measurements (25
+    minutes, 1 ns, 8e-12).
+  - [x] P13T-10: `efc_dither` forgets (`dither_config::memory`, 16 estimates).
+  - [x] P13T-11: not changed, the reason in the README: a forgetting factor in
+    `oscillator::model` (30 days) broke the constant-temperature test (the unexcited
+    y0-tempco direction winds up to its prior).
+  - [x] P13T-12 to P13T-15: decision 0057's MTOT reason corrected; the interop test's
+    docstring; the interleaved reset after four unanswered polls (it was three);
+    `rfc9769.md` row 2.
+  - Matrices: `rfc5905.md` rows 3, 6, 7, 9, 12, 13 and 14 and `rfc9769.md` rows 1, 2, 5
+    and 8 cite the new tests.
 - [ ] Interleaved mode ("xleave", draft-ietf-ntp-interleaved-modes): transmit timestamps
       taken after the packet left (driver or NIC timestamps) and sent in the next packet,
       client and server.

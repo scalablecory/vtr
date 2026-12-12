@@ -50,6 +50,16 @@ object, so it is not copyable).
 - **Hysteresis delays a needed switch** by up to the time the windows take to show a
   1.2 ratio; a composition that must react to a failing oscillator at once should also
   watch the oscillator's own alarms.
+- **Dropouts bound the averaging time** (review P13T-8): a dropout restarts the windows,
+  and ADEV at factor 2^i needs 2^(i+1) + 1 consecutive pulses. With one pulse in 200
+  missing nothing past 64 s is reported and `selector::choose` returns -1 there.
+- **The model never forgets** (`model_config::lambda` = 1, review P13T-11): an
+  oscillator whose aging rate changes over months is fitted with one line through its
+  history. A forgetting factor is not the default because, measured, it breaks the
+  constant-temperature case: with a memory of 30 days the unexcited y0-tempco direction
+  winds up to its prior and the 6-day test's drift and prediction fail (drift off by
+  more than 5%, prediction by more than 2e-12). A composition that runs for months
+  sets `lambda` with a temperature that moves, or restarts the model on a schedule.
 
 ## Verification
 `tests/oscillator_test.cpp` (`oscillator_test`): the windowed ADEV of two simulated
@@ -60,8 +70,11 @@ same kind (one switch in 3400) and chooses none without 30 terms; a dropout rest
 windows (a 10 us jump across it is not seen); the telemetry export (24 metrics for 3
 factors); the model separates aging (2e-15/s) from a 3e-10/K tempco over a +-2 K swing,
 and at constant temperature learns the aging without a tempco; the PPS loop
-(`gpsdo::discipline`) on a simulated OCXO locks at 1147 s (bound 1800 s), holds 0.40 ns
-rms from 1 h to 4 h (bound 5 ns) with an output ADEV(128 s) of 3.6e-12 (bound 1e-10).
+(`gpsdo::discipline`) on a simulated OCXO, seeds 22 and 23 (the noisiest of 21 to 28),
+locks at 1140 and 1152 s (bound 1500 s), holds 0.58 and 0.69 ns rms from 1 h to 4 h
+(bound 1 ns) with an output ADEV(128 s) of 5.7e-12 and 3.4e-12 (bound 8e-12; decision
+0058 as amended); with one pulse in 200 missing, ADEV is reported up to 64 s and not at
+128 s (the limit decision 0058 states).
 
 ## Benchmarks
 `benchmarks/oscillator_bench.cpp` (`oscillator_bench`): not yet measured (the machine

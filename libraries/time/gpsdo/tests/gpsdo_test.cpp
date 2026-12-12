@@ -959,6 +959,23 @@ TEST_CASE("gpsdo: an EFC dither regresses on the whole code") {
   CHECK(std::fabs(dither.last_gain() - 1.2 * g) < 1e-6 * g);
 }
 
+// P13T-10: a gain that changes long after start (the EFC's aging) is followed within a
+// few memories, not diluted by every earlier period (with memory 0: 1.167 g here).
+TEST_CASE("gpsdo: an EFC dither forgets old periods and follows a changed gain") {
+  servo::efc_model model(0, (1 << 20) - 1, 1e-7);
+  efc_dither dither({.amplitude = 1e-10, .half_period = 4, .windows = 1, .memory = 4});
+  const double g = model.gain_per_code(1 << 19);
+  dither.start(1 << 19, model);
+  double phase = 0.0;
+  // 40 estimates (one period of 8 s each) at 1.1 g, then 20 at 1.3 g.
+  for (int s = 0; s < 60 * 8; ++s) {
+    phase += (s < 40 * 8 ? 1.1 : 1.3) * g * dither.offset();
+    dither.step(phase, 1 << 19, model);
+  }
+  CHECK_EQ(dither.learned(), 60);
+  CHECK(std::fabs(dither.last_gain() - 1.3 * g) < 0.01 * g);
+}
+
 // No usable gain in the model (a pull of 0): the dither does not start.
 TEST_CASE("gpsdo: an EFC dither does not start without a usable model gain") {
   servo::efc_model model(0, (1 << 20) - 1, 0.0);

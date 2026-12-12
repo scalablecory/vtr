@@ -4,8 +4,10 @@
 // misbehaviour must meet, with the alert RFC 8446 names for it.
 #include "harness.hpp"
 #include "rogue.hpp"
+#include <array>
 #include <cstring>
 #include <string>
+#include <vtr/crypto/x25519.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/tls/client.hpp>
 #include <vtr/tls/server.hpp>
@@ -1045,4 +1047,102 @@ TEST_CASE("connection: a generator that fails is internal_error on either side")
     CHECK(d.cs.from_peer);
     CHECK(d.cs.error == alert::internal_error);
   }
+}
+
+// --- Secrets wiped once used (review P10T-2, P10T-5) ------------------------------------------
+
+namespace {
+
+// The secrets are protected members of the connection: reached through pointers to member
+// of a derived class, so the library carries no accessor for the tests.
+struct peek_client : client<default_provider> {
+  static auto c_hs() { return &peek_client::c_hs_; }
+  static auto s_hs() { return &peek_client::s_hs_; }
+  static auto master() { return &peek_client::master_; }
+};
+struct peek_server : server<default_provider, p256_signer> {
+  static auto c_hs() { return &peek_server::c_hs_; }
+  static auto s_hs() { return &peek_server::s_hs_; }
+  static auto master() { return &peek_server::master_; }
+};
+
+template <std::size_t N>
+bool all_zero(std::span<const std::byte, N> s) {
+  for (auto b : s)
+    if (b != std::byte{0})
+      return false;
+  return true;
+}
+
+// Whether `obj` holds the X25519 private key of public key `pub`, at any offset.
+bool holds_x25519_key(std::span<const std::byte> obj, std::span<const std::byte> pub) {
+  const std::byte base[32] = {std::byte{9}};
+  for (std::size_t i = 0; i + 32 <= obj.size(); ++i) {
+    std::array<std::byte, 32> out;
+    crypto::x25519_function(out, std::span<const std::byte, 32>(obj.data() + i, 32), base);
+    if (std::memcmp(out.data(), pub.data(), 32) == 0)
+      return true;
+  }
+  return false;
+}
+
+} // namespace
+
+TEST_CASE("connection: the client wipes its handshake and master secrets and its ECDHE key "
+          "after the handshake") {
+  duo<> d;
+  d.make();
+  REQUIRE(d.start());
+  const bytes ch_record = d.ss.inbox;
+  auto f = frame_record(ch_record);
+  REQUIRE(f.has_value());
+  client_hello ch;
+  REQUIRE(parse_client_hello(std::span(ch_record).subspan(5 + 4, f->size - 9), ch).has_value());
+  key_share_list shares;
+  REQUIRE(parse_key_share_client(ch.extensions.find(ext::key_share)->data, shares).has_value());
+  const auto pub = shares.entries[0].key_exchange;
+  REQUIRE(pub.size() == 32);
+  const std::span<const std::byte> obj(reinterpret_cast<const std::byte*>(&*d.c), sizeof(*d.c));
+  REQUIRE(holds_x25519_key(obj, pub)); // the scan finds the key while it is in use
+  pump(*d.c, d.cs, *d.s, d.ss);
+  REQUIRE(d.connected());
+  CHECK(all_zero(((*d.c).*peek_client::c_hs()).view()));
+  CHECK(all_zero(((*d.c).*peek_client::s_hs()).view()));
+  CHECK(all_zero(((*d.c).*peek_client::master()).view()));
+  CHECK(!holds_x25519_key(obj, pub));
+}
+
+TEST_CASE("connection: the server wipes its handshake and master secrets after the handshake") {
+  duo<> d;
+  d.make();
+  REQUIRE(d.start());
+  feed(*d.s, d.ss, d.cs.inbox); // the ClientHello; the server's flight
+  REQUIRE(!d.ss.failed);
+  CHECK(all_zero(((*d.s).*peek_server::s_hs()).view()));  // its flight is out
+  CHECK(!all_zero(((*d.s).*peek_server::c_hs()).view())); // the client's Finished is due
+  CHECK(!all_zero(((*d.s).*peek_server::master()).view()));
+  pump(*d.c, d.cs, *d.s, d.ss);
+  REQUIRE(d.connected());
+  CHECK(all_zero(((*d.s).*peek_server::c_hs()).view()));
+  CHECK(all_zero(((*d.s).*peek_server::s_hs()).view()));
+  CHECK(all_zero(((*d.s).*peek_server::master()).view()));
+}
+
+// --- Alerts (review P10T-4) --------------------------------------------------------------------
+
+TEST_CASE("connection: a client's plaintext alert after a refused ServerHello is the peer's "
+          "alert at the server") {
+  duo<> d;
+  bool done = false;
+  d.run([&](bool to_client, bytes& b) {
+    if (to_client && !done && b.size() > 5 + 4 + 2 + 32 + 1) {
+      b[5 + 4 + 2 + 32 + 1] ^= std::byte{1}; // the session ID echo
+      done = true;
+    }
+  });
+  CHECK(d.cs.failed);
+  CHECK(d.cs.error == alert::illegal_parameter);
+  REQUIRE(d.ss.failed);
+  CHECK(d.ss.from_peer);
+  CHECK(d.ss.error == alert::illegal_parameter);
 }

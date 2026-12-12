@@ -12,3 +12,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   as connection_reset; KeyUpdate answered while reading. Passes the stream contract suite
   over simulated streams. Known hazards: a transport read abandoned, close() without a
   shutdown is an abort, not independently reviewed.
+- A read or handshake waiting for room in `out`, and a failed handshake waiting for its
+  alert to go out, observe their cancel token (review P10T-1): the pump's transport
+  write is canceled and the operation completes.

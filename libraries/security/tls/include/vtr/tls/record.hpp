@@ -91,6 +91,11 @@ struct receive_rules {
   // application_data record, with the handshake key those that fail to decrypt. The
   // first record that decrypts ends the skipping (the count drops to zero).
   std::uint32_t early_data_skip = 0;
+  // An unprotected alert is the peer's, read as before its keys: a peer sends its alerts
+  // under its current keys (RFC 8446 6), and a client that refuses the ServerHello has
+  // none yet. A server sets it when it installs the client's handshake key; the first
+  // record that opens under that key clears it.
+  bool plain_alert_allowed = false;
 };
 
 // A received record's content. `dropped`: nothing to deliver (a compatibility
@@ -191,8 +196,8 @@ public:
   // is refused. The content is a view into `rec`.
   [[nodiscard]] result<record> open(std::span<std::byte> rec, receive_rules& rules) noexcept {
     auto outer = detail::classify_protected(rec, rules);
-    if (!outer || outer->dropped)
-      return outer;
+    if (!outer || outer->dropped || outer->type != content_type::application_data)
+      return outer; // an error, a compatibility change_cipher_spec or an unprotected alert
     const std::span<std::byte> body = outer->content;
     if (seq_ >= sequence_limit)
       return std::unexpected(alert::unexpected_message);
@@ -215,6 +220,7 @@ public:
       return std::unexpected(alert::bad_record_mac);
     }
     rules.early_data_skip = 0;
+    rules.plain_alert_allowed = false;
     ++seq_;
     return detail::parse_inner(body.first(body.size() - tag_size));
   }
