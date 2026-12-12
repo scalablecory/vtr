@@ -3,8 +3,10 @@
 // (a client played by hand), with the alert RFC 8446 names for each. Every refusal is
 // checked on the wire too: the alert record the state machine wrote.
 #include "rogue.hpp"
+#include <array>
 #include <cstring>
 #include <string>
+#include <vtr/crypto/ecdh.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/tls/client.hpp>
 #include <vtr/tls/server.hpp>
@@ -40,9 +42,11 @@ struct client_rig {
   x509_authenticator<default_schemes> auth{trust.list};
   bytes store = bytes(16384);
   std::vector<std::string_view> alpn;
-  client_config<cp1, x509_authenticator<default_schemes>> cfg{
-      .random = rng.drbg, .clock = clock_ref(clock), .authenticator = auth,
-      .server_name = "server.test", .middlebox_compat = false};
+  client_config<cp1, x509_authenticator<default_schemes>> cfg{.random = rng.drbg,
+                                                              .clock = clock_ref(clock),
+                                                              .authenticator = auth,
+                                                              .server_name = "server.test",
+                                                              .middlebox_compat = false};
   std::optional<client<cp1>> c;
   side cs;
   rogue r{false};
@@ -365,9 +369,11 @@ TEST_CASE("client: after a HelloRetryRequest, the ServerHello keeps its suite an
     anchors trust{"root_p256"};
     x509_authenticator<default_schemes> auth{trust.list};
     bytes store(16384);
-    client_config<cp2, x509_authenticator<default_schemes>> cfg{
-        .random = rng.drbg, .clock = clock_ref(clock), .authenticator = auth,
-        .server_name = "server.test", .middlebox_compat = false};
+    client_config<cp2, x509_authenticator<default_schemes>> cfg{.random = rng.drbg,
+                                                                .clock = clock_ref(clock),
+                                                                .authenticator = auth,
+                                                                .server_name = "server.test",
+                                                                .middlebox_compat = false};
     client<cp2> c(cfg, store);
     side cs;
     bytes out(out_size);
@@ -380,15 +386,24 @@ TEST_CASE("client: after a HelloRetryRequest, the ServerHello keeps its suite an
     server_hello_spec h;
     h.hrr = true;
     h.hrr_group = group_code::secp256r1;
-    (void)deliver(c, cs, rogue::plain(content_type::handshake, server_hello_message(h, ch.legacy_session_id)));
+    (void)deliver(
+        c, cs,
+        rogue::plain(content_type::handshake, server_hello_message(h, ch.legacy_session_id)));
     REQUIRE(!cs.failed);
     server_hello_spec s;
-    s.key_share = {group_code::x25519, r.pub()};
+    // A valid share for the named group, so only the suite is wrong in variant 0.
+    std::array<std::byte, 32> d{};
+    d[31] = std::byte{7};
+    const auto p256 = crypto::ecdh_p256::from_private(d);
+    REQUIRE(p256.has_value());
+    s.key_share = {group_code::secp256r1, p256->public_key()};
     if (variant == 0)
       s.suite = aes_256_gcm_sha384::code; // not the HelloRetryRequest's suite
     else
       s.key_share = {group_code::x25519, r.pub()}; // not the group it named
-    (void)deliver(c, cs, rogue::plain(content_type::handshake, server_hello_message(s, ch.legacy_session_id)));
+    (void)deliver(
+        c, cs,
+        rogue::plain(content_type::handshake, server_hello_message(s, ch.legacy_session_id)));
     CHECK(cs.failed);
     CHECK(cs.error == alert::illegal_parameter);
   }
@@ -515,9 +530,11 @@ TEST_CASE("client: a provider without RSA refuses an RSA-signed chain") {
   anchors trust{"root_rsa"};
   x509_authenticator<norsa> auth{trust.list};
   bytes store(16384);
-  client_config<cp, x509_authenticator<norsa>> cfg{
-      .random = rng.drbg, .clock = clock_ref(clock), .authenticator = auth,
-      .server_name = "server.test", .middlebox_compat = false};
+  client_config<cp, x509_authenticator<norsa>> cfg{.random = rng.drbg,
+                                                   .clock = clock_ref(clock),
+                                                   .authenticator = auth,
+                                                   .server_name = "server.test",
+                                                   .middlebox_compat = false};
   client<cp, x509_authenticator<norsa>> c(cfg, store);
   bytes out(out_size);
   auto n = c.start(out);
@@ -1082,8 +1099,8 @@ TEST_CASE("server: missing extensions (9.2)") {
     const psk_identity id{identity, 0};
     const bytes binder(32);
     const std::span<const std::byte> b(binder);
-    h.extra.push_back(
-        ext_bytes([&](writer& w) { write_pre_shared_key_client(w, std::span(&id, 1), std::span(&b, 1)); }));
+    h.extra.push_back(ext_bytes(
+        [&](writer& w) { write_pre_shared_key_client(w, std::span(&id, 1), std::span(&b, 1)); }));
     (void)t.hello(h);
     t.expect_fail(alert::missing_extension);
   }
@@ -1334,7 +1351,8 @@ TEST_CASE("server: after the handshake only KeyUpdate is accepted from the clien
 TEST_CASE("server: alerts from the client end the handshake without an answer") {
   server_rig t;
   (void)t.read_flight(t.hello(t.spec()));
-  const bytes out = deliver(*t.s, t.ss, t.r.seal(content_type::alert, bytes{std::byte{2}, std::byte{48}}));
+  const bytes out =
+      deliver(*t.s, t.ss, t.r.seal(content_type::alert, bytes{std::byte{2}, std::byte{48}}));
   CHECK(t.ss.failed);
   CHECK(t.ss.from_peer);
   CHECK(t.ss.error == alert::unknown_ca);

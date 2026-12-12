@@ -57,9 +57,10 @@ struct duo {
   ticket_keys<> tickets;
   std::vector<std::string_view> client_alpn, server_alpn, names;
   bytes cstore = bytes(16384), sstore = bytes(4096);
-  client_config<CP, x509_authenticator<typename CP::schemes>> ccfg{
-      .random = crng.drbg, .clock = clock_ref(clock), .authenticator = auth,
-      .server_name = "server.test"};
+  client_config<CP, x509_authenticator<typename CP::schemes>> ccfg{.random = crng.drbg,
+                                                                   .clock = clock_ref(clock),
+                                                                   .authenticator = auth,
+                                                                   .server_name = "server.test"};
   server_config<SP, Signer> scfg{
       .random = srng.drbg, .clock = clock_ref(clock), .certificates = {}, .key = key};
   std::optional<client<CP>> c;
@@ -109,14 +110,16 @@ struct duo {
       auto w = c->write(std::span(msg).subspan(off), out);
       if (!w || w->consumed == 0)
         return false;
-      ss.inbox.insert(ss.inbox.end(), out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written));
+      ss.inbox.insert(ss.inbox.end(), out.begin(),
+                      out.begin() + static_cast<std::ptrdiff_t>(w->written));
       off += w->consumed;
     }
     for (std::size_t off = 0; off < n;) {
       auto w = s->write(std::span(msg).subspan(off), out);
       if (!w || w->consumed == 0)
         return false;
-      cs.inbox.insert(cs.inbox.end(), out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written));
+      cs.inbox.insert(cs.inbox.end(), out.begin(),
+                      out.begin() + static_cast<std::ptrdiff_t>(w->written));
       off += w->consumed;
     }
     pump(*c, cs, *s, ss);
@@ -151,7 +154,8 @@ TEST_CASE("connection: a full handshake, data both ways, close_notify both ways"
   // Half-close: the server still sends after the client's close_notify.
   auto w = d.s->write(as_bytes("after"), out);
   REQUIRE(w.has_value());
-  d.cs.inbox.insert(d.cs.inbox.end(), out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written));
+  d.cs.inbox.insert(d.cs.inbox.end(), out.begin(),
+                    out.begin() + static_cast<std::ptrdiff_t>(w->written));
   pump(*d.c, d.cs, *d.s, d.ss);
   CHECK_EQ(std::string(reinterpret_cast<const char*>(d.cs.app.data()) + d.cs.app.size() - 5, 5),
            "after");
@@ -398,6 +402,7 @@ TEST_CASE("connection: several tickets per handshake, each different") {
   // nonce in the NewSessionTicket, 4.6.1).
   REQUIRE(d.cs.tickets.size() == 3);
   std::vector<std::string> nonces, psks;
+  std::vector<std::uint32_t> age_adds;
   for (const bytes& t : d.cs.tickets) {
     nonces.push_back(to_hex(std::span(t).first(12)));
     std::byte plain[max_ticket_state];
@@ -405,11 +410,13 @@ TEST_CASE("connection: several tickets per handshake, each different") {
     auto st = decode_ticket_state(std::span(plain, pn));
     REQUIRE(st.has_value());
     psks.push_back(to_hex(st->psk.view().first(st->psk_size)));
+    age_adds.push_back(st->age_add);
   }
   for (std::size_t i = 0; i < 3; ++i)
     for (std::size_t j = i + 1; j < 3; ++j) {
       CHECK(nonces[i] != nonces[j]);
       CHECK(psks[i] != psks[j]);
+      CHECK(age_adds[i] != age_adds[j]); // a fresh ticket_age_add each (4.6.1)
     }
 }
 
@@ -434,11 +441,12 @@ bytes resumption_hello(const kept& k, std::span<const std::byte> share, bytes mo
   std::vector<bytes> junk(count, bytes(40, std::byte{0x77}));
   std::vector<psk_identity> ids;
   for (std::size_t i = 0; i < count; ++i)
-    ids.push_back({i == valid ? std::span<const std::byte>(k.ticket) : std::span<const std::byte>(junk[i]), 0});
+    ids.push_back(
+        {i == valid ? std::span<const std::byte>(k.ticket) : std::span<const std::byte>(junk[i]),
+         0});
   const bytes zero(32);
   std::vector<std::span<const std::byte>> binders(count, std::span<const std::byte>(zero));
-  h.extra.push_back(
-      ext_bytes([&](writer& w) { write_pre_shared_key_client(w, ids, binders); }));
+  h.extra.push_back(ext_bytes([&](writer& w) { write_pre_shared_key_client(w, ids, binders); }));
   bytes m = client_hello_message(h);
   using H = crypto::sha256;
   const std::size_t wire = 2 + count * 33;
@@ -463,14 +471,16 @@ TEST_CASE("connection: the server resumes only with psk_dhe_ke, within its ident
     std::size_t count, valid;
     bool resumes;
   };
-  for (const row& w : {row{{std::byte{1}}, 1, 0, true},              // the control
-                       row{{std::byte{0}}, 1, 0, false},             // psk_ke only: no
+  for (const row& w : {row{{std::byte{1}}, 1, 0, true},               // the control
+                       row{{std::byte{0}}, 1, 0, false},              // psk_ke only: no
                        row{{std::byte{0}, std::byte{1}}, 1, 0, true}, // both
-                       row{{std::byte{1}}, 4, 3, true},              // the fourth identity
-                       row{{std::byte{1}}, 5, 4, false}}) {          // past max_psk_identities
+                       row{{std::byte{1}}, 4, 3, true},               // the fourth identity
+                       row{{std::byte{1}}, 5, 4, false}}) {           // past max_psk_identities
     d.make();
-    const bytes out = deliver(*d.s, d.ss, rogue::plain(content_type::handshake,
-                                                        resumption_hello(k, r.pub(), w.modes, w.count, w.valid)));
+    const bytes out =
+        deliver(*d.s, d.ss,
+                rogue::plain(content_type::handshake,
+                             resumption_hello(k, r.pub(), w.modes, w.count, w.valid)));
     CHECK(!d.ss.failed);
     CHECK_EQ(d.s->resumed(), w.resumes);
     if (w.resumes) {
@@ -478,7 +488,8 @@ TEST_CASE("connection: the server resumes only with psk_dhe_ke, within its ident
       auto f = frame_record(out);
       REQUIRE(f.has_value());
       rogue reader(true);
-      const auto msgs = reader.read(bytes(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(f->size)));
+      const auto msgs =
+          reader.read(bytes(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(f->size)));
       REQUIRE(msgs.size() == 1);
       server_hello sh;
       REQUIRE(parse_server_hello(std::span(msgs[0]).subspan(4), sh).has_value());
@@ -704,6 +715,13 @@ TEST_CASE("connection: KeyUpdate each way; update_requested is answered") {
   CHECK_EQ(d.c->stats().key_updates_received, 2u);
   CHECK_EQ(d.c->stats().key_updates_sent, 1u); // not requested: no answer
   CHECK(d.exchange(5000));
+  // Neither side sends a KeyUpdate before its Finished (4.6.3).
+  duo<> e;
+  e.make();
+  REQUIRE(e.start());
+  CHECK(e.c->update_key(false, out).error() == alert::internal_error);
+  CHECK(e.s->update_key(false, out).error() == alert::internal_error);
+  CHECK_EQ(e.c->stats().key_updates_sent, 0u);
 }
 
 namespace {
@@ -828,7 +846,8 @@ TEST_CASE("connection: a write into a small buffer seals what fits, and resumes"
     REQUIRE(w.has_value());
     CHECK(w->consumed > 0);
     sent += w->consumed;
-    d.ss.inbox.insert(d.ss.inbox.end(), out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written));
+    d.ss.inbox.insert(d.ss.inbox.end(), out.begin(),
+                      out.begin() + static_cast<std::ptrdiff_t>(w->written));
   }
   CHECK_EQ(sent, msg.size());
   pump(*d.c, d.cs, *d.s, d.ss);
@@ -869,21 +888,23 @@ TEST_CASE("connection: a generator that fails is internal_error on either side")
   x509_authenticator<default_schemes> auth{trust.list};
   for (int allow = 0; allow < 3; ++allow) {
     failing_random r{allow};
-    client_config<fp, x509_authenticator<default_schemes>> cfg{
-        .random = r, .clock = clock_ref(clock), .authenticator = auth,
-        .server_name = "server.test"};
+    client_config<fp, x509_authenticator<default_schemes>> cfg{.random = r,
+                                                               .clock = clock_ref(clock),
+                                                               .authenticator = auth,
+                                                               .server_name = "server.test"};
     bytes store(16384), out(out_size);
     client<fp> c(cfg, store);
     auto n = c.start(out);
     CHECK(!n.has_value());
   }
-  // The server: its random, its key share, its signature.
-  for (int allow = 0; allow < 3; ++allow) {
+  // The server: its random, its key share, its signature (1000: the generator works and
+  // only the signer refuses).
+  for (const int allow : {0, 1, 2, 1000}) {
     duo<> d;
     failing_random r{allow};
     const refusing_signer key;
-    server_config<fp, refusing_signer> scfg{.random = r, .clock = clock_ref(d.clock),
-                                            .certificates = d.chain, .key = key};
+    server_config<fp, refusing_signer> scfg{
+        .random = r, .clock = clock_ref(d.clock), .certificates = d.chain, .key = key};
     server<fp, refusing_signer> s(scfg, d.sstore);
     d.make();
     REQUIRE(d.start());

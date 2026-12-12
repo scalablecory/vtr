@@ -91,6 +91,7 @@ with the test case where useful. Dated 2026-12-07 unless a row says otherwise.
 | RFC 7323 window scaling, timestamps and PAWS | [rfc7323.md](rfc7323.md) |
 | RFC 8200 IPv6, with fragmentation, RFC 8201 path MTU and the header-chain RFCs | [rfc8200.md](rfc8200.md) |
 | RFC 8415 DHCPv6 (client) | [rfc8415.md](rfc8415.md) |
+| RFC 8446 TLS 1.3 (client and server) | [rfc8446.md](rfc8446.md) |
 | RFC 8985 RACK-TLP loss detection | [rfc8985.md](rfc8985.md) |
 | RFC 9110 HTTP semantics (origin server) | [rfc9110.md](rfc9110.md) |
 | RFC 9438 CUBIC congestion control | [rfc9438.md](rfc9438.md) |

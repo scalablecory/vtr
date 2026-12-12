@@ -11,7 +11,9 @@
 //   handshake_done  the handshake completed
 //   data            `data` is received application data, a view into `in` (use it before
 //                   dropping the consumed bytes)
-//   ticket          (client) a NewSessionTicket arrived: client::ticket()
+//   ticket          (client) a NewSessionTicket arrived: `data` is the ticket's bytes (as
+//                   application data, valid until the bytes are dropped), client::ticket()
+//                   the session
 //   peer_closed     the peer sent close_notify: it sends nothing more; later records are
 //                   ignored. Our side may still send (TLS 1.3 half-close, RFC 8446 6.1)
 //   peer_canceled   the peer sent user_canceled (a warning; 6.1)
@@ -126,8 +128,9 @@ inline constexpr std::string_view server_signature_context = "TLS 1.3, server Ce
 inline constexpr std::size_t max_signed_content = 64 + 33 + 1 + 64;
 
 // Builds the content a server's CertificateVerify signs; its size.
-inline std::size_t certificate_verify_content(std::span<const std::byte> transcript_hash,
-                                              std::span<std::byte, max_signed_content> out) noexcept {
+inline std::size_t
+certificate_verify_content(std::span<const std::byte> transcript_hash,
+                           std::span<std::byte, max_signed_content> out) noexcept {
   std::size_t n = 0;
   for (; n < 64; ++n)
     out[n] = std::byte{0x20};
@@ -158,8 +161,8 @@ template <class L, class T>
 struct push_unique;
 template <class... Ts, class T>
 struct push_unique<type_list<Ts...>, T> {
-  using type = std::conditional_t<(std::is_same_v<Ts, T> || ...), type_list<Ts...>,
-                                  type_list<Ts..., T>>;
+  using type =
+      std::conditional_t<(std::is_same_v<Ts, T> || ...), type_list<Ts...>, type_list<Ts..., T>>;
 };
 template <class L, class... S>
 struct fold_hashes {
@@ -192,9 +195,8 @@ bool visit_active(V& v, F&& f) {
   }(std::make_index_sequence<std::variant_size_v<V> - 1>{});
 }
 
-inline constexpr std::byte change_cipher_spec_record[6] = {std::byte{20}, std::byte{3},
-                                                           std::byte{3},  std::byte{0},
-                                                           std::byte{1},  std::byte{1}};
+inline constexpr std::byte change_cipher_spec_record[6] = {
+    std::byte{20}, std::byte{3}, std::byte{3}, std::byte{0}, std::byte{1}, std::byte{1}};
 
 // The record and handshake machinery; Derived (the client or the server) implements
 //   result<bool> on_handshake_message(const handshake_message&, step&)  (true: a key
@@ -417,8 +419,9 @@ protected:
     if (auto r = before_protected(); !r)
       return r;
     result<std::size_t> sealed = std::unexpected(alert::internal_error);
-    visit_active(write_,
-                 [&](auto& p) { sealed = p.seal(content_type::alert, body, 0, out_.subspan(pos_)); });
+    visit_active(write_, [&](auto& p) {
+      sealed = p.seal(content_type::alert, body, 0, out_.subspan(pos_));
+    });
     if (!sealed)
       return std::unexpected(sealed.error());
     pos_ += *sealed;
@@ -489,8 +492,9 @@ protected:
 
   template <class Body>
   result<void> emit_hashed(handshake_type type, Body&& body) noexcept {
-    return emit(type, body, [](std::span<std::byte>) {},
-                [this](std::span<const std::byte> m) { hash_message(m); });
+    return emit(
+        type, body, [](std::span<std::byte>) {},
+        [this](std::span<const std::byte> m) { hash_message(m); });
   }
 
   // KeyUpdate (not in the transcript), then the next sending key.
@@ -624,9 +628,8 @@ protected:
   // Adds a message to the transcript: to every hash's until the suite is fixed.
   void hash_message(std::span<const std::byte> m) noexcept {
     if (suite_fixed_) {
-      suites::visit(suite_, [&](auto s) {
-        transcript_for<typename decltype(s)::hash>().update(m);
-      });
+      suites::visit(suite_,
+                    [&](auto s) { transcript_for<typename decltype(s)::hash>().update(m); });
       return;
     }
     std::apply([&](auto&... t) { (t.update(m), ...); }, transcripts_);

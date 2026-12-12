@@ -40,10 +40,13 @@ Libraries: `crypto`, `x509`, `tls`, in the `security` area (decision 0045).
   - [x] Handshake message codec and reassembly: the messages and extensions in scope,
         the 4.2 rules, every length at 0, 1, max, max + 1; RFC 8448's messages round
         trip (`tls_handshake_test`, `tls_handshake_fuzz`; 2026-12-11).
-  - [ ] Client and server state machines over a static provider (decision 0045):
+  - [x] Client and server state machines over a static provider (decision 0045):
         negotiation, HelloRetryRequest, SNI, ALPN, PSK tickets (sealed, rotated),
         KeyUpdate exchange (sent when `key_update_due()`), close_notify, alerts; waits
-        for key exchange, signatures, the DRBG and x509.
+        for key exchange, signatures, the DRBG and x509. Sans-I/O, no transport adapter;
+        decision 0047 amendment 1; RFC 8448 traces, client against server, a misbehaving
+        peer, `tls_connection_fuzz`, `tls_interop` (OpenSSL 3), footprint gates; matrix
+        `research/protocols/compliance/rfc8446.md` (2026-12-11).
   - [ ] Adversarial review of `tls` (fresh session).
 - [ ] Interoperability testing, fuzzing and an independent security review before any
       production claim.
