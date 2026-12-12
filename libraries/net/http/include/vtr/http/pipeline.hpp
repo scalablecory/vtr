@@ -794,8 +794,12 @@ private:
         }
       } else if constexpr (io::owned_write_stream<Stream>) {
         // The stream takes the buffer and releases it when acknowledged.
+        const std::size_t want = l.size();
         auto c = co_await s_->write_owned(std::move(l), src.token(), io::write_option::flush);
+        l = std::move(c.buffer); // empty on success; on error the bytes come back
         st = c.status;
+        if (st && *st != want) // the contract: all of it or an error
+          st = std::unexpected(io::error::io_failure);
       } else {
         auto c = co_await s_->write(std::move(l), src.token(), io::write_option::flush);
         l = std::move(c.buffer);
