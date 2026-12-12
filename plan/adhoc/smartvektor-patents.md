@@ -1164,3 +1164,12 @@ current research/design scope; they are not claimed complete by documentation.
   two-bank transitions and independent streaming metering, keeping additional
   protection/lookahead/oversampling conditional on measured need. No timing-load
   condition blocks sample-based artifact work.
+- 2026-12-12: Added independent offline DFT/reconstruction calibration and a native
+  deterministic artifact exporter, with pinned development-only NumPy/SciPy/
+  Matplotlib dependencies (decision 0034). All seven analyzer calibration cases
+  pass through check.py. Prototype re-enable search reproduces 18 stale-history
+  errors, maximum 0.028643202 FS; corrected exporter ownership and unsigned
+  threshold construction before collecting the authoritative baseline. Expanded
+  cases include impulses, steps, sweeps, noise and above-unity complete chains.
+  ART-API-R1..R6 contracts are now explicit; versioned budgets and full baseline
+  remain pending (R7). No readiness claim follows from these intermediate results.

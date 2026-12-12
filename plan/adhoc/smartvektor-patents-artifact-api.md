@@ -57,9 +57,11 @@ scratch is two C-double frame buffers, queried with checked byte arithmetic.
 Plans/state remain owned by the caller. Neither bank may be processed/reset/
 rebound/moved while borrowed; serialized live amount/punch setters remain allowed.
 Only source is borrowed when idle. Candidate preparation/bind happens externally
-before admission; target is borrowed only after acceptance and reset then.
+before admission; target is borrowed only after acceptance. Admission preserves
+its bound state and pending controls; callers choose cold binding or prewarming.
+Neither bank is reset by admission (ART-API-R2).
 
-Admission checks ready state/channels, frame counts, storage and symmetric bank/
+Admission checks recursively healthy/ready state/channels, frame counts, storage and symmetric bank/
 workspace/object conflicts. Add passive alias/conflict/channel queries to the
 underlying banks; serial stages support cross-bank conflict queries. Busy requests
 are rejected without mutation. Fade requires at least two frames; warm-up plus
@@ -70,7 +72,8 @@ the old bank/plan borrow ends then. No complete-stream dependency or added buffe
 latency: warm-up is admission-to-change time, not an audio delay.
 
 An equivalent-configuration request is a no-op when built-in banks can establish
-coefficient/gain/control/map equivalence and no control ramp is pending. It keeps
+coefficient/gain/settled-live-control/map/bypass-policy equivalence and no control
+ramp is pending in either bank. Histories are deliberately excluded. It keeps
 the existing active bank/plan, releases candidate immediately, and reports
 `unchanged` explicitly. It does not pretend to adopt a new plan while retaining
 the old pointer. Unsupported custom-stage equivalence conservatively returns false.
@@ -82,17 +85,25 @@ changes; arithmetic may advance either bank but publishes no partial output
 frame. Failures are sticky and retain base/stage/which-bank cause by value. Reset
 cancels the target borrow, resets only the current active bank and clears wrapper
 fault/timeline; unbind releases all borrows without processing/reset. Cancellation
-preserves the source histories and releases target; specify behavior during warm-up
-and during a fade. Output remains float32, allows finite headroom beyond unity,
+preserves source histories. During warm-up or before any interior fade weight is
+published, cancel releases target immediately. After an interior weight is
+published, cancel(N>=2) reverses from that last published weight to exact source
+over N frames, processing both banks and retaining target until zero is published.
+Repeated cancellation is busy. A sticky failure makes cancel fail too; reset is
+the explicit discontinuity/recovery operation (ART-API-R1). Output remains float32, allows finite headroom beyond unity,
 and rejects numeric overrange; no silent limiting/normalization.
 
 ## Metering / headroom
 
 Start with independent `audio-meter` streaming per-channel sample peak, signed
 mean/DC, RMS, count and over-unity count using caller-owned state. All inputs in
-a frame are checked before updating any channel; counts cannot wrap; stable
-scaled accumulation must avoid squaring overflow for valid float32 values and
-long streams. Meter errors are explicit and not hidden by protection. No audio
+a frame are checked before updating any channel; counts cannot wrap. Promote to
+double before squaring, and use Neumaier sums for values and squares: even
+FLT_MAX squared times UINT64_MAX fits double. Reject corrupted caller state and
+count overflow before mutating any channel. Errors are nonsticky explicit results.
+RMS relative error and signed-mean absolute error divided by sample peak must
+each be <=2e-12 against long-double references; zero-count/zero-peak readings are
+zero. Reported count/over-unity count are exact (ART-API-R6). No audio
 mutation, allocation, clock or latent input dependency. Query typed state counts.
 Reconstructed between-sample peaks initially use an independently converged
 offline reference, with its error reported; do not label a sample meter true-peak.
@@ -111,4 +122,15 @@ endpoint exactness, cancellation, busy/failed admission, phase/peak behavior and
 window/event invariance. Review the baseline before selecting final budgets or
 adding optional signal-processing features.
 
-Independent review pending; no runtime changes yet.
+Double-output banks admit any finite double and defer float-range checks to the
+final float publisher. Their non-template process signature preserves existing
+array-to-span calls. Default float banks retain their existing range checks and
+layout. Pointer-range comparisons are byte-based across sample types (ART-API-R4).
+Readiness recurses through selected stages; generic stages must expose readiness,
+aliasing and cross-bank conflict predicates or fail closed when used in transitions
+(ART-API-R3/R5). Existing ordinary cascade stage contracts stay compatible.
+
+Independent review: [ART-API-R1..R7](../reviews/2026-12-12-contour-artifact-api.md).
+R1..R6 contracts are resolved above; implementation and adversarial validation
+remain pending. R7 closes only when the baseline and versioned budgets are
+recorded before runtime tuning; no limits will be raised silently.
