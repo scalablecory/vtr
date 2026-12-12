@@ -254,3 +254,10 @@ whether third-party co-processor firmware and test peers are acceptable for them
   and-copy-the-minimum-atom-to-sequential". Section L: the seam strategy is a
   template argument of the wrapper (copy and recall, seam iterator, carry, or a
   refill policy with no seams); the kernel's contract is the only fixed part.
+- 2026-12-11: the owner on the "minimum atom": "the special seam-crossing iterator
+  will probably be VERY slow. so, the parser kernel should also have a mode where it
+  returns immediately upon finding the minimum atom it can parse ... it can be a
+  trait of the iterator, even." Section L corrected: the kernel runs on through
+  atoms with a fast iterator and returns after one with a slow one, selected by
+  `parse::stop_after_atom<It>` at compile time. My earlier text had one event per
+  call as the only behaviour.
