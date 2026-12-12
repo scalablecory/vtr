@@ -18,10 +18,27 @@ namespace https_app {
 inline constexpr std::string_view server_alpn_h2[] = {"h2", "http/1.1"};
 inline constexpr std::string_view client_alpn_h2[] = {"h2"};
 
+// Request bodies an HTTP/2 connection buffers at once (http2::server_config's
+// max_request_buffers; more streams with a body are refused, retryable).
+inline constexpr std::uint32_t h2_request_buffers = 2;
+
+// The conn_pool buffers `slots` HTTP/2 connections need when each holds its two frame
+// buffers and h2_request_buffers request bodies: with a pool this size, uploads on some
+// connections cannot take the buffers a new connection needs (review P11T-8).
+constexpr std::size_t h2_conn_buffers(std::size_t slots) noexcept {
+  return slots * (2 + h2_request_buffers);
+}
+
+inline vtr::http2::server_config h2_config() noexcept {
+  vtr::http2::server_config c;
+  c.max_request_buffers = h2_request_buffers;
+  return c;
+}
+
 // serve()'s H2: HTTP/2 connections, with their own buffers (a frame of 16384 octets and
-// its header per input and output buffer).
+// its header per input and output buffer, and per request body; h2_conn_buffers).
 struct h2_server {
-  vtr::http2::server_config cfg{};
+  vtr::http2::server_config cfg = h2_config();
   vtr::http2::server_stats stats{};
   vtr::buffer_pool* conn_pool = nullptr;
   vtr::buffer_pool* resp_pool = nullptr;

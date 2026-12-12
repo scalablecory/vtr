@@ -87,6 +87,10 @@ struct server_context {
   vtr::time::duration handshake_timeout = vtr::time::seconds(10);
   std::uint64_t handshakes = 0, handshake_failures = 0, refused = 0;
   std::uint64_t h2_connections = 0; // served by HTTP/2 (ALPN "h2")
+  // Connections, after their handshake, that ended with a TLS alert other than
+  // close_notify: one we sent (our TLS refused what arrived, or failed itself) or one the
+  // peer sent (it refused what we sent). A clean run has none (review P11T-9).
+  std::uint64_t tls_alerts_sent = 0, tls_alerts_received = 0;
 };
 
 // Without HTTP/2: every connection is HTTP/1.1, and nothing of http2 is linked.
@@ -121,6 +125,8 @@ vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context&
       if (!served)
         co_await vtr::http::serve_connection(st.handle(), timers, *ctx.conn_pool, *ctx.resp_pool,
                                              ctx.g, ctx.http, ctx.stats, stop);
+      if (const auto f = st.failure(); f && *f != vtr::tls::alert::close_notify)
+        ++(st.peer_failed() ? ctx.tls_alerts_received : ctx.tls_alerts_sent);
     } else {
       ++ctx.handshake_failures;
     }

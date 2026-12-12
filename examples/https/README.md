@@ -43,7 +43,22 @@ skip without curl with HTTP2, OpenSSL or the pinned h2spec 2.6.0): curl `--http2
 HTTP/2 (three requests on one connection, a POST), curl `--http1.1` gets HTTP/1.1 from the
 same server, and h2spec `-t` passes all 146 tests. h2spec's Go TLS client offers TLS 1.2
 at most and the server speaks only 1.3, so h2spec connects through a relay in the script
-(TLS 1.2 to h2spec, TLS 1.3 with ALPN h2 to the server) that copies the bytes unchanged.
+(TLS 1.2 to h2spec, TLS 1.3 with ALPN h2 to the server) that copies the bytes, gathering
+up to 16000 of them over 5 ms before each write (so the server's records do not follow
+h2spec's writes). What the h2spec run proves (review P11T-9): h2spec's frames reach the
+server's HTTP/2 through its TLS 1.3 stream, every relayed connection negotiated "h2" by
+ALPN at the server, the relay saw no TLS error on the server's side, and the server, sent
+SIGTERM at the end, exits 0 with no failed handshake and no TLS alert sent or received
+(`serve`'s last line: `alerts_sent=0 alerts_received=0`). It is evidence for the HTTP/2
+layer behind TLS 1.3, not for TLS conformance (the relay's Python TLS is the server's
+only peer there).
+
+Buffers (review P11T-8): `https.cpp` sizes its pools from its slot count, so every slot
+that takes a connection has its buffers: for HTTP/1.1 one connection buffer and two
+response buffers per slot; for HTTP/2 `https_app::h2_conn_buffers(slots)`, two frame
+buffers and `h2_request_buffers` (2) request bodies per connection, so uploads on some
+connections cannot leave a new one without its buffers (`https_h2_sim` "a connection
+holding request bodies leaves a new connection its buffers").
 
 Pay-for-use: `https_footprint_plaintext` checks that the plaintext HTTP example
 (`hosted_http_client`, the same HTTP library on the same transport) links nothing of

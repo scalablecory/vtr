@@ -88,12 +88,30 @@ fd = os.open(path('leaf.raw'), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 with os.fdopen(fd, 'wb') as f:
     f.write((b'\0' * (32 - len(raw)) + raw)[-32:])
 
-async def pump(reader, writer):
+# What the relay saw of the server's side (review P11T-9): connections whose TLS handshake
+# with the server failed, whose ALPN was not "h2", and TLS errors on the server's side
+# after the handshake (an alert from the server, a record it got wrong). h2spec counts a
+# closed connection as the outcome of every "connection error" test, so a TLS failure
+# underneath would pass there; these counters, and the server's own, say there was none.
+#
+# OpenSSL (3.x) fails a read with APPLICATION_DATA_AFTER_CLOSE_NOTIFY when the peer's data
+# arrives after its own side sent close_notify, though RFC 8446 6.1 lets the peer keep
+# sending until its close_notify. When h2spec's side ends first the relay closes its
+# side to the server (close_notify) while the server may still be writing its GOAWAY:
+# such an error is the relay's half-close, not the server's, and is counted apart.
+relay_stats = {'h2': 0, 'not_h2': 0, 'connect_failed': 0, 'server_tls_errors': [],
+               'after_relay_close': 0}
+
+
+async def pump(reader, writer, server_reads, closed):
     # What arrives together leaves together: TLS delivers record by record, so the relay
     # gathers for a few milliseconds and writes once, as one TCP write of the peer's would
-    # arrive (h2spec's tests of limits send their frames in one write).
+    # arrive (h2spec's tests of limits send their frames in one write). This re-chunks
+    # h2spec's bytes: the server's records do not follow h2spec's writes.
+    on_server = server_reads  # whether the operation in progress is on the server's side
     try:
         while True:
+            on_server = server_reads
             b = await reader.read(65536)
             if not b:
                 break
@@ -105,12 +123,20 @@ async def pump(reader, writer):
                 if not more:
                     break
                 b += more
+            on_server = not server_reads
             writer.write(b)
             await writer.drain()
             if reader.at_eof():
                 break
-    except (OSError, ssl.SSLError):
-        pass
+    except ssl.SSLError as e:
+        if on_server and closed['up'] and 'APPLICATION_DATA_AFTER_CLOSE_NOTIFY' in str(e):
+            relay_stats['after_relay_close'] += 1
+        elif on_server:
+            relay_stats['server_tls_errors'].append(str(e))
+    except OSError:
+        pass  # h2spec's side ended abruptly, or the server closed after its GOAWAY
+    if not server_reads:
+        closed['up'] = True  # the relay's close_notify to the server follows
     writer.close()
 
 
@@ -129,13 +155,17 @@ def start_relay(port):
             ur, uw = await asyncio.open_connection('127.0.0.1', port, ssl=up,
                                                    server_hostname='server.test')
         except (OSError, ssl.SSLError):
+            relay_stats['connect_failed'] += 1
             dw.close()
             return
         if uw.get_extra_info('ssl_object').selected_alpn_protocol() != 'h2':
+            relay_stats['not_h2'] += 1
             uw.close()
             dw.close()
             return
-        await asyncio.gather(pump(dr, uw), pump(ur, dw))
+        relay_stats['h2'] += 1
+        closed = {'up': False}
+        await asyncio.gather(pump(dr, uw, False, closed), pump(ur, dw, True, closed))
 
     async def main():
         server = await asyncio.start_server(serve, '127.0.0.1', 0, ssl=down)
@@ -172,13 +202,18 @@ try:
           '< HTTP/1.1 200' in h1.stderr, h1.stdout + h1.stderr[-3000:])
     # h2spec 2.6.0's Go TLS client offers TLS 1.2 at most and the server speaks only TLS
     # 1.3, so h2spec reaches it through a relay: TLS 1.2 with h2spec, TLS 1.3 with ALPN
-    # "h2" to the server, the bytes copied unchanged both ways and each side's close
-    # passed on. Every frame h2spec sends crosses the server's TLS and HTTP/2 as is.
+    # "h2" to the server, the bytes copied both ways (re-chunked: see pump) and each
+    # side's close passed on. What this proves: h2spec's frames reach the server's HTTP/2
+    # through its TLS 1.3 stream, every connection negotiated "h2" by ALPN at the server,
+    # and no TLS failure happened underneath (the relay's and the server's counters, the
+    # server's exit status). It is not evidence of TLS conformance (the relay's own TLS
+    # client talks to the server) nor of record boundaries h2spec chose.
     relay = start_relay(port)
     r = subprocess.run([H2SPEC, '-t', '-k', '-h', '127.0.0.1', '-p', str(relay), '-o', '5'],
                        capture_output=True, text=True, timeout=500)
     m = re.search(r'(\d+) tests, (\d+) passed, (\d+) skipped, (\d+) failed', r.stdout)
     detail = r.stdout[r.stdout.find('Failures:'):][:4000] if m else r.stdout[-3000:]
+    total = 0
     if m:
         total, passed, skipped, failed = map(int, m.groups())
         print('h2spec over TLS: %d tests, %d passed, %d skipped, %d failed' %
@@ -186,10 +221,27 @@ try:
     check('h2spec over TLS passes every test',
           m is not None and int(m.group(4)) == 0 and int(m.group(3)) == 0 and
           int(m.group(1)) >= 146 and int(m.group(2)) == int(m.group(1)), detail)
+    print('relay: %d connections with h2, %d without, %d handshakes failed, %d server TLS '
+          'errors (%d data after the relay\'s own close_notify)' %
+          (relay_stats['h2'], relay_stats['not_h2'], relay_stats['connect_failed'],
+           len(relay_stats['server_tls_errors']), relay_stats['after_relay_close']))
+    check('every relayed connection negotiated h2 with the server, with no TLS error on '
+          'the server\'s side',
+          relay_stats['h2'] >= total > 0 and relay_stats['not_h2'] == 0 and
+          relay_stats['connect_failed'] == 0 and not relay_stats['server_tls_errors'],
+          '; '.join(relay_stats['server_tls_errors'][:5]))
 finally:
+    # SIGTERM: the server ends its connections and reports its counters (run_serve).
     srv.terminate()
     out, _ = srv.communicate(timeout=60)
-print(out.strip().splitlines()[-1] if out.strip() else '')
+last = out.strip().splitlines()[-1] if out.strip() else ''
+print(last)
+counts = dict(kv.split('=') for kv in last.split() if '=' in kv)
+check('the server exits 0 after SIGTERM: no failed handshake, no TLS alert sent or received',
+      srv.returncode == 0 and counts.get('failures') == '0' and
+      counts.get('alerts_sent') == '0' and counts.get('alerts_received') == '0', last)
+check('the server served every relayed connection over HTTP/2 (ALPN h2)',
+      int(counts.get('h2', '0')) >= relay_stats['h2'] + 2, last)
 shutil.rmtree(work, ignore_errors=True)
 if failures:
     print('%d failed: %s' % (len(failures), ', '.join(failures)))

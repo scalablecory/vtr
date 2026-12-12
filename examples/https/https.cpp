@@ -25,6 +25,7 @@
 #endif
 
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -44,25 +45,32 @@ using bytes = std::vector<std::byte>;
 
 namespace {
 
-fixed_buffer_pool<16384, 8> client_pool;
-// A request's head and body fit in one connection buffer (http's rule): 64 KiB bodies.
-fixed_buffer_pool<65536 + 4096, 4> conn_pool;
-fixed_buffer_pool<4096, 8> resp_pool;
 #ifdef HTTPS_H2
 // h2spec opens a connection per test, and a connection it ends with an error lingers
 // for a second (http2's linger) before it frees its TLS slot.
-https_app::slots<16> server_slots;
+constexpr std::size_t slot_count = 16;
 #else
-https_app::slots<4> server_slots;
+constexpr std::size_t slot_count = 4;
 #endif
+https_app::slots<slot_count> server_slots;
 https_app::slot client_slot;
 
+fixed_buffer_pool<16384, 8> client_pool;
+// HTTP/1.1, per slot (review P11T-8): one connection buffer, as a request's head and body
+// fit in one (http's rule: 64 KiB bodies), and two response buffers. Every slot that
+// takes a connection has its buffers.
+fixed_buffer_pool<65536 + 4096, slot_count> conn_pool;
+fixed_buffer_pool<4096, 2 * slot_count> resp_pool;
+
 #ifdef HTTPS_H2
-// HTTP/2 (the https_h2 build): ALPN offers "h2" first; its connections take two buffers of
-// a frame and its header each, and a response holds one 4096-octet buffer while it is
-// written. As many response buffers as http2_hello has, so up to 100 streams of one
-// connection (SETTINGS_MAX_CONCURRENT_STREAMS) are open at once instead of answered 503.
-fixed_buffer_pool<32768, 32> h2_conn_pool;
+// HTTP/2 (the https_h2 build): ALPN offers "h2" first. Each connection takes two buffers
+// of a frame and its header, and one per request body it buffers (h2_request_buffers):
+// h2_conn_buffers counts them for every slot, so uploads on some connections cannot leave
+// a new one without its buffers (review P11T-8). A response holds one 4096-octet buffer
+// while it is written; as many response buffers as http2_hello has, so up to 100 streams
+// of one connection (SETTINGS_MAX_CONCURRENT_STREAMS) are open at once instead of
+// answered 503.
+fixed_buffer_pool<32768, https_app::h2_conn_buffers(slot_count)> h2_conn_pool;
 fixed_buffer_pool<4096, 128> h2_resp_pool;
 fixed_buffer_pool<32768, 2> h2_client_pool;
 https_app::h2_server h2{.conn_pool = &h2_conn_pool, .resp_pool = &h2_resp_pool};
@@ -124,12 +132,17 @@ std::optional<crypto::hmac_drbg> drbg(random::getrandom_source& src) {
   return std::move(*d);
 }
 
-// Serves until `connections` have been handshaken or refused, then stops.
+// SIGTERM or SIGINT: stop serving, end the open connections and report (serve's last line).
+volatile std::sig_atomic_t terminate_requested = 0;
+extern "C" void on_terminate(int) { terminate_requested = 1; }
+
+// Serves until `connections` have been handshaken or refused, or a SIGTERM, then stops.
 task<void> serve_for(uring::tcp_listener& l, exec::executor& ex, https_app::server_context& ctx,
                      io::cancel_source& stop, std::uint64_t connections) {
   ex.spawn(https_app::serve(l, ex, ex, server_slots, ctx, stop.token(), h2_ptr));
-  while (ctx.handshakes + ctx.handshake_failures + ctx.refused < connections ||
-         server_slots.in_use() != 0)
+  while ((ctx.handshakes + ctx.handshake_failures + ctx.refused < connections ||
+          server_slots.in_use() != 0) &&
+         terminate_requested == 0)
     (void)co_await io::pause_until(ex, ex.now() + time::milliseconds(20), {});
   stop.request_cancel();
 }
@@ -252,19 +265,28 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   auto l = uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!l)
     return 2;
+  (void)std::signal(SIGTERM, on_terminate);
+  (void)std::signal(SIGINT, on_terminate);
   std::printf("%u\n", static_cast<unsigned>(l->local_endpoint().port()));
   std::fflush(stdout);
   io::cancel_source stop;
   const auto n = static_cast<std::uint64_t>(std::atoi(option(argc, argv, "--connections", "1")));
   exec::run(ex, serve_for(*l, ex, ctx, stop, n), ring);
   exec::drain(ex, ring);
-  std::printf("handshakes=%llu failures=%llu requests=%llu h2=%llu refused=%llu\n",
+  // The exit status is 1 when any TLS handshake failed or any connection ended with a TLS
+  // alert other than close_notify (sent or received): what the interop tests check.
+  std::printf("handshakes=%llu failures=%llu requests=%llu h2=%llu refused=%llu "
+              "alerts_sent=%llu alerts_received=%llu\n",
               static_cast<unsigned long long>(ctx.handshakes),
               static_cast<unsigned long long>(ctx.handshake_failures),
               static_cast<unsigned long long>(ctx.stats.requests),
               static_cast<unsigned long long>(ctx.h2_connections),
-              static_cast<unsigned long long>(ctx.refused));
-  return ctx.handshake_failures == 0 ? 0 : 1;
+              static_cast<unsigned long long>(ctx.refused),
+              static_cast<unsigned long long>(ctx.tls_alerts_sent),
+              static_cast<unsigned long long>(ctx.tls_alerts_received));
+  return ctx.handshake_failures == 0 && ctx.tls_alerts_sent == 0 && ctx.tls_alerts_received == 0
+             ? 0
+             : 1;
 }
 
 task<void> get_once(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
