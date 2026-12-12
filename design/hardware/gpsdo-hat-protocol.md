@@ -95,11 +95,15 @@ the Pi's estimate of the PPS.
 
 The count is unlabelled: the HAT does not know which of the Pi's counter values a
 given Pi-clock edge belongs to. Two ways fix the label:
-- **Fixed ratio.** On the Pi 3B and 4B, the clock output is taken from the same crystal
-  as the Pi's system counter through an integer divider (to be confirmed, research item
-  R2). The two counts then differ by a constant offset times a known ratio, and the Pi
-  estimates the offset from many PPS interrupts. Interrupt latency is only ever
-  positive, so the minimum-latency edges bound the offset.
+- **Fixed ratio.** On the Pi 3B and 4B, GPCLK0 can be taken from the crystal (19.2 MHz
+  on the 3B, 54 MHz on the 4B) through the divider's integer mode (MASH 0); Linux's
+  clocksource, the Arm architected counter, counts the same crystal at the same rate
+  (research item R2, `r2-pi` sources in the hardware profile). The two counts then
+  differ by a constant offset at a known ratio. The Pi sets GPCLK0 to 100 kHz (divider
+  192 on the 3B, 540 on the 4B), so one cycle (10 us) is longer than the spread of its
+  interrupt latency: the PPS interrupt then names the cycle unambiguously, and the HAT's
+  fraction gives the phase within it. Fractional (MASH) modes drop pulses and are not
+  used.
 - **Marker.** The Pi reads its counter, raises the marker GPIO, and reads its counter
   again. The HAT timestamps the marker edge in ensemble time and in Pi-clock counts and
   reports both in the next `cross` frame. The Pi then knows the edge lies between its
@@ -108,6 +112,13 @@ given Pi-clock edge belongs to. Two ways fix the label:
   in RP1). With the fixed ratio, one marker labels every later count. Without it (the
   Pi 5, whose clock output comes from RP1's crystal), markers sent each second still
   tie the Pi's counter to ensemble time with an uncertainty the Pi measures itself.
+
+On the Pi 5 the header's clocks come from RP1's 50 MHz crystal, which also clocks its
+Ethernet timestamp unit (`/dev/ptp0`). So GPCLK0 (the crystal divided by an integer)
+measures the Pi 5's PTP hardware clock exactly: the HAT reports that clock's frequency
+and phase against ensemble time, which is what a PTP grandmaster on the Pi 5 needs. The
+Pi 5's system counter (the BCM2712's 54 MHz crystal) is reached only through the
+marker and through the kernel's PTP clock cross-timestamps.
 
 A `cross` frame holds:
 - the TAI second;
@@ -123,8 +134,29 @@ the latency the cross-timestamps measured removed, through chrony's socket refer
 clock; the receiver's time of day from NMEA labels the second. A PTP hardware clock
 driver in the kernel is the alternative; the choice is D-4's.
 
-## Open points, resolved by the research items
-- Whether the receiver's update protocol changes baud rate mid-update. If it does, a
-  byte pipe through the RP2350 cannot follow it without being told, and the update
-  bridge becomes an analog switch the RP2350 controls (item U2, decision D11).
-- The header pins for each link (item R2).
+## Header pins (the same on the Pi 3B, 4B and 5)
+| Signal | GPIO (header pin) | Notes |
+|---|---|---|
+| UART TX, RX | 14, 15 (8, 10) | The Pi 3B needs `disable-bt` for the full UART here |
+| SPI0 MOSI, MISO, SCLK, CE0 | 10, 9, 11, 8 (19, 21, 23, 24) | |
+| Attention | 22 (15) | HAT to Pi |
+| GNSS PPS | 18 (12) | `pps-gpio`'s default pin |
+| Ensemble PPS | 23 (16) | |
+| OCXO PPS | 27 (13) | |
+| Pi clock (GPCLK0) | 4 (7) | GPCLK1 and 2 are reserved by Linux on some boards |
+| Marker | 17 (11) | Pi to HAT |
+| OCXO 10 MHz | 5 (29) | Gated; off unless enabled |
+| Ensemble 10 MHz | 6 (31) | Gated; off unless enabled |
+| SWDIO, SWCLK | 24, 25 (18, 22) | OpenOCD `bcm2835gpio` (3B, 4B) and `linuxgpiod` (5) with these pins set in the config |
+| RP2350 RUN | 26 (37) | Open drain from the Pi |
+| ID EEPROM | 0, 1 (27, 28) | 24C32-class at 0x50, 3.9 kohm pull-ups, nothing else on these pins |
+
+Every signal the HAT drives into the Pi goes through a buffer powered from the Pi's
+3.3 V, so the HAT never drives a Pi pin that is unpowered: the HAT+ specification's
+standby state has 5 V on and 3.3 V off, and the HAT stays powered from 5 V.
+
+## Open points
+- The receiver's upgrade protocol is not public (its guide needs a Quectel account),
+  and Quectel's tools are Windows programs. The update path is therefore transparent:
+  an analog switch the RP2350 controls connects the receiver's UART to the Pi's UART
+  pins, so any tool at any baud rate works (decision D11 as revised).
