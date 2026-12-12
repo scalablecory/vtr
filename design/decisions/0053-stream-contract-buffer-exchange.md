@@ -20,7 +20,7 @@ writes as they come in, slicing off of it."
 
 `io::byte_stream` has the caller bring the buffer for a read (`read(lease)`), takes
 ownership of a lease for every write, and ties each operation to the awaiting
-coroutine. `plan/reviews/2026-12-11-gaps.md` section J shows that every implementer
+coroutine. `plan/reviews/2026-12-11-gaps/06-streams.md` shows that every implementer
 except the kernel-socket wrappers is a stateful object that already holds a queue of
 received buffers and must keep sent bytes for a time only it knows. The current
 contract makes them copy out of those queues, pins a buffer per idle connection on
@@ -161,7 +161,7 @@ away. A sender knows both, so it supplies the bytes and lends them.
   accepted, which is the reason to decide before their stream adapters exist.
 
 ## Evidence
-None yet. The record is accepted only on a prototype (review section J, "How to find
+None yet. The record is accepted only on a prototype (the review's `08-next-steps.md`, "The I/O prototype"; formerly section J, "How to find
 out whether it is right"): the concept, helpers and adapters; the simulator's and
 `uring`'s streams on it, the latter with a buffer ring; the `http` server ported;
 a TLS record adapter over it. Measured against main with `tools/perf/ab.py` on a quiet

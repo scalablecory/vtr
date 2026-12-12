@@ -11,7 +11,11 @@ there any protocols or features that are a natural fit but not in the plan yet?"
 thoughts well in it." Then: "add to it: Thread, Bluetooth, Meshtastic, MeshCore".
 
 ## Scope
-A review document, `plan/reviews/2026-12-11-gaps.md`: what the open phases, the
+A review, `plan/reviews/2026-12-11-gaps/` (start at its `README.md`; it was one file,
+`plan/reviews/2026-12-11-gaps.md`, until it was split on 2026-12-11, and the log
+below names sections A to L of that file: A to E are now `01-protocols.md`, F
+`02-radio.md`, G `03-io-uring.md`, H `04-io-backends.md`, I `05-buffers.md`, J
+`06-streams.md`, K and L `07-parsing.md`): what the open phases, the
 architecture proposal and the library READMEs imply or promise that no phase carries,
 with evidence, dependencies, a suggested home and an order. No code, one decision
 record (0052, proposed, added when the owner agreed with its shape), no edits to `PLAN.md` or the phase files: every finding is a proposal for the
@@ -275,3 +279,13 @@ whether third-party co-processor firmware and test peers are acceptable for them
 - 2026-12-11: the owner asked whether a coroutine could be used for the kernel;
   after the analysis (one iterator type per frame rules out the seam shim; frame and
   inlining costs): "lets skip the coroutine then." Recorded in section L.
+- 2026-12-11: the owner: "your review doc is very long, and we've discussed a lot. i
+  would split it into multiple files with a README.md at its root to navigate them.
+  the review is now done, so lets organize your thoughts and write it well. cohesive,
+  organized, navigable, readable." Done: `plan/reviews/2026-12-11-gaps/` with a
+  README and eight files. Sections A to H were moved verbatim (checked by diff; one
+  cross-reference and two reading notes added). Sections I to L were rewritten as
+  three files that state where the discussion ended, with what was superseded
+  listed under "Considered and not chosen". Corrected in the rewrite: the second
+  probe's input was 89 bytes, not 99 as section L and my report had said, and the
+  first probe's 43.

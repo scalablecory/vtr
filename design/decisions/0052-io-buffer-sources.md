@@ -17,7 +17,7 @@ received bytes to the lease's spare region, and writes send a lease the caller f
 from a `vtr::buffer_pool` passed to it by name (`http::serve` takes two).
 
 That shape blocks the fast path of every backend the project has or wants
-(`plan/reviews/2026-12-11-gaps.md`, sections G and H):
+(`plan/reviews/2026-12-11-gaps/`, `03-io-uring.md` and `04-io-backends.md`):
 
 - io_uring buffer rings, which the owner requires: the kernel chooses the receive
   buffer when data arrives. The `uring` README declined them because the buffer would
@@ -124,7 +124,7 @@ D.
   `invalid_argument`, not copied: block transfers are large and all-or-nothing.
 
 - **Slicing** (the owner, 2026-12-11: easy, and without the cost of shared-pointer
-  reference counting; analysis in the review's section I). Three kinds:
+  reference counting; analysis in the review's `05-buffers.md`). Three kinds:
   - a window: `trim_front`, `trim_back`, `set_region` on a lease one owns (exist);
   - a view: a span into a lease held elsewhere for at least as long (no cost);
   - a part: `l.split_front(n)` and `l.split_back(n)` return an independent lease
