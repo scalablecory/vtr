@@ -69,6 +69,8 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0050](0050-kernel-image-boot-platform.md) | The AArch64 kernel-image platform | proposed |
 | [0051](0051-block-devices-and-storage-model.md) | Block devices, durability and the storage area | proposed |
 | [0052](0052-http1-pipelining-and-gather-writes.md) | HTTP/1.1 pipelining, the shared send path and gather writes | proposed |
+| [0053](0053-io-buffer-sources.md) | Buffer sources in the I/O contracts | proposed |
+| [0054](0054-stream-contract-buffer-exchange.md) | The stream contract: stream-owned operations, buffers given on receive, bytes lent on send | proposed |
 | [0055](0055-temperature-and-gain-in-the-gpsdo-loop.md) | Temperature and EFC gain in the running GPSDO loop | proposed |
 | [0056](0056-full-ntp-client.md) | The full NTP client: filter, selection, Kalman discipline, convergence bounds | proposed |
 | [0057](0057-total-and-theo-edf.md) | EDF of the Total and Theo estimators, MTOT and HTOT bias factors | proposed |
