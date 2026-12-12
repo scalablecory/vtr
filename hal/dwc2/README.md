@@ -94,6 +94,11 @@ behind. The shared packet contract runs for CDC-ECM over the driver. The
 and checks that no transfer reports more than it asked for (a control read: wLength).
 The model also checks HCCHAR.LSPDDEV against the device's speed and restarts an
 endpoint's toggle at CLEAR_FEATURE(ENDPOINT_HALT), as a device does.
+Over the driver, the ECM transmit deadline (review P13BU-12: a function that NAKs its
+OUT data for good, the running send's channel halted at the deadline, and with CHDIS
+ignored the slot and the mapping kept until the channel completes) and recovery after a
+loss (P13BU-11: the device detached mid-transfer, the supervisor re-enumerating it; a
+teardown that waits for a channel that does not halt, and a restart refused meanwhile).
 On QEMU raspi3b: `kernel_usb_raspi3b_qemu` and the Pi compositions (`platforms/rpi-3b`,
 `platforms/rpi-zero-2w`).
 

@@ -40,10 +40,13 @@ Footprint gate: `rpi_zero_2w_footprint`
 - **The hardware has no USB host on its own.** On a real Zero 2 W the OTG port needs an
   OTG adapter and a powered function; the gadget-mode alternative (the Pi as the USB
   device) is not implemented.
-- **No recovery after a USB loss** (review P13BU-11, open). The image enumerates once: a
-  disconnect or a port disable leaves the network down until a reboot (the receive loop
-  retries `not_connected` at its back-off).
-- **No transmit deadline** (review P13BU-12, open; `libraries/platform/usb` README).
+- **Recovery after a USB loss** (review P13BU-11): the supervisor looks at the root port
+  every 250 ms; after a disconnect or a port disable it tears the ECM device down and,
+  every second, resets the port and enumerates until the function is up again (DHCP and
+  mDNS see the link go down and come up). A function with another MAC address is not
+  taken. Hazards: `libraries/platform/usb` README.
+- **Sends have a 2 s deadline** (review P13BU-12): a function that never takes data
+  does not keep the transmit slots (`ecm.tx_timeouts` in `/stats`).
 - **Untested on the board** (phase 15): the USB power domain is switched on through the
   firmware mailbox before the controller is touched (QEMU answers the call); the device's
   connect is waited for up to 2 s after power-on (`root_connect_limit`) and debounced

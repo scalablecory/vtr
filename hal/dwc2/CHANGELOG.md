@@ -16,3 +16,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   (`halt_timeouts`), the channel kept out of use while it reads enabled; the model checks
   LSPDDEV, resets toggles at CLEAR_FEATURE(ENDPOINT_HALT) and can disable the port or
   freeze a channel.
+- Tests for review P13BU-11 and 12 over the register model: sends a function NAKs for
+  good time out and their channel halts; a timed-out send keeps its slot until a channel
+  that never halts lets go; a teardown waits for the channel, and no restart before it;
+  a function unplugged mid-transfer is enumerated and up again under the supervisor.

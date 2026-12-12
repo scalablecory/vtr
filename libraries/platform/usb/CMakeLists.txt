@@ -6,7 +6,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # its transfer queue, enumeration, and the CDC-ECM class driver. Header-only; the
 # controllers are drivers (hal/dwc2).
 vtr_library(NAME usb KIND portable HEADER_ONLY DEPS core buffer coro time async-io)
-vtr_test(NAME usb_test SOURCES tests/usb_test.cpp DEPS usb executor pools simulation)
+vtr_test(NAME usb_test SOURCES tests/usb_test.cpp tests/recovery_test.cpp
+  DEPS usb executor pools simulation)
 vtr_fuzz(NAME usb_descriptor_fuzz SOURCES fuzz/descriptor_fuzz.cpp DEPS usb
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME usb_bench SOURCES benchmarks/usb_bench.cpp DEPS usb)

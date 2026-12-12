@@ -191,8 +191,10 @@ copied.
       transfer queue, and the hub class (`hub_device`: power, port status, port reset and
       disable; no status-change endpoint, so no hot-plug); `usb_test` over a simulated
       host, hub and functions, `dwc2_test`, `usb_descriptor_fuzz`, `rpi_3b_empty_hub_qemu`
-      and `rpi_3b_bench_qemu` on QEMU's usb-hub. Reviewed 2026-12-12 (P13BU-1, 3, 13
-      fixed). Gaps: no re-enumeration after a loss (P13BU-11).
+      and `rpi_3b_bench_qemu` on QEMU's usb-hub. Reviewed 2026-12-12 (P13BU-1, 3, 11, 13
+      fixed; recovery after a loss re-enumerates from the root port: `recovery.hpp`).
+      Gaps: the hub's status-change endpoint is not read (only the function's port is
+      polled).
 - [ ] xHCI on `qemu-xhci`. On hardware it is VL805 on 4B and RP1's two controllers on 5.
 - [ ] USB class drivers:
       - HID keyboard (`usb-kbd`), the first enumeration test;
@@ -202,8 +204,7 @@ copied.
       Partial: CDC-ECM is done as `usb::cdc::ecm_device`, an `io::packet_device` passing
       the shared packet contract over the simulated host and over the DWC2 model, and
       over usb-net on QEMU (`m1_rpi_zero_2w`, `m1_rpi_3b`). Reviewed 2026-12-12 (P13BU-2,
-      4, 5 fixed). Gaps: HID keyboard, mass storage and NCM not started; no transmit
-      deadline (P13BU-12).
+      4, 5, 11, 12 fixed). Gaps: HID keyboard, mass storage and NCM not started.
 - [ ] SD memory card protocol under `block`: initialization, speed modes and block I/O
       on `sdhci-pci` and on `raspi3b`. Errors are command timeout, bad response, CRC and
       card removed.
@@ -335,10 +336,22 @@ without it, shown with `tools/mutate.py` (linux-gcc).
       up stays unbounded (the device may still write): a README hazard.
 - [x] P13BU-10 (DWC2): a port disabled while connected fails running transfers
       (`dwc2_test` "review P13BU-10", the model's `disable_port`).
-- [ ] P13BU-11 (both boards): no re-enumeration after a USB loss. Open: recorded in the
-      boards' and the usb README's "Known hazards" and in decision 0070's open points.
-- [ ] P13BU-12 (CDC-ECM): no transmit deadline. Open: recorded in the usb README's
-      "Known hazards" and decision 0070.
+- [x] P13BU-11 (both boards): recovery after a USB loss. `ecm_device::detach` tears the
+      function down (every transfer in flight canceled and waited for), `start` brings it
+      back (same MAC and segment size only), and `cdc::ecm_supervisor` (`recovery.hpp`)
+      watches `gone()` and the path's `present()` every 250 ms and re-enumerates from the
+      root port's reset through `root_path` (Zero 2 W) or `hub_path` (3B) until the
+      function is up; the link goes down and up for DHCP and mDNS (`usb_test` "review
+      P13BU-11": a detach mid-transfer, repeated flaps, a function that comes back
+      different, port and hub losses behind a hub, a function that lost its address, a
+      loss with nothing in flight; `dwc2_test` "review P13BU-11" over the register model;
+      on QEMU, `m1_rpi_zero_2w` and `m1_rpi_3b` unplug usb-net through the monitor and
+      plug it in again).
+- [x] P13BU-12 (CDC-ECM): a transmit deadline: each send is canceled at `tx_limit` (2 s),
+      counted in `tx_timeouts`, its slot free at the terminal completion; a send whose
+      deadline cannot be armed is refused (`usb_test` "review P13BU-12", "deadline cannot
+      be armed"; `dwc2_test` "review P13BU-12", a channel that never halts keeping its
+      slot).
 - [x] P13BU-13 (hub class): overlapping requests no longer share the buffer: one made
       while another is in flight fails with `no_buffer_space` (`usb_test` "review
       P13BU-13"). Partial: a request is refused rather than given its own buffer; a

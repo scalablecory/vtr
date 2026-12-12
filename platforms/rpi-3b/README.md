@@ -33,12 +33,18 @@ live for the image's lifetime.
 - **The board's Ethernet is not driven.** The LAN9514's LAN95xx Ethernet (a vendor
   protocol, not CDC-ECM) has no driver yet: on a real 3B this image finds no network
   function unless a CDC-ECM adapter is plugged into the hub.
-- **Hub changes are not watched.** A function plugged in after start-up is not found;
-  the hub's status-change endpoint is not read.
-- **No recovery after a USB loss** (review P13BU-11, open). The image enumerates once: a
-  disconnect, a port disable or a hub port flap leaves the network down until a reboot
-  (the receive loop retries `not_connected` at its back-off).
-- **No transmit deadline** (review P13BU-12, open; `libraries/platform/usb` README).
+- **Hub changes are watched on the function's port only.** A function first plugged in
+  after start-up is not found (the image stops when the bring-up finds none); the hub's
+  status-change endpoint is not read.
+- **Recovery after a USB loss re-enumerates the whole bus** (review P13BU-11). The
+  supervisor looks every 250 ms (the root port, and the function's hub port status);
+  after a loss it tears the ECM device down and, every second, resets the root port and
+  enumerates the hub and its ports until the function is up again; DHCP and mDNS see the
+  link go down and come up. A function with another MAC address is not taken (the
+  network stays down until the original is back). Hazards: `libraries/platform/usb`
+  README.
+- **Sends have a 2 s deadline** (review P13BU-12): a function that never takes data
+  does not keep the transmit slots (`ecm.tx_timeouts` in `/stats`).
 - **A full-speed function behind the LAN9514 is refused.** The board's hub is high
   speed and split transactions are not supported, so only a high-speed CDC-ECM adapter
   works there (QEMU's hub is full speed, which is why `usb-net` works on raspi3b).
