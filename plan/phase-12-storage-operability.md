@@ -28,7 +28,33 @@ Storage is developed against QEMU's emulated devices.
         linked into a bootable image or run on QEMU (storage-demo uses fat; a freestanding
         instantiation compiles and needs only memcpy, memset, memcmp, memmove, strlen);
         benchmark not yet measured (the machine was loaded).
-  - [ ] The adversarial review of block, virtio-blk, nvme, partition, fat and exfat.
+  - [x] The adversarial review of block, virtio-blk, nvme, partition, fat and exfat:
+        `plan/reviews/2026-12-11-p12-storage.md` (2026-12-11). It found 9 confirmed
+        bugs, 6 plausible bugs, 8 hazards and test gaps, and 1 performance finding.
+        Until the item below is done, the items above are partial:
+        - `fat`: P12S-1, -5, -6, -40;
+        - `exfat`: P12S-2, -3;
+        - `partition`: P12S-4;
+        - the contract and `block`: P12S-7, -8, -33;
+        - `block_file`: P12S-34;
+        - virtio-blk: P12S-25;
+        - `nvme`: P12S-23, -24.
+  - [ ] Fix the storage review's findings, each with a test that fails first:
+    - P12S-1: FAT's FSInfo free count is a hint. A count of 0 must not refuse allocation.
+    - P12S-2: after a cut mid-rename, exFAT must not free clusters still in use under the
+      other name. The double name has to be detected and repaired, or prevented.
+    - P12S-3: the exFAT checker must report shared first clusters as cross-links.
+    - P12S-4: `partition` must recognise volume boot records (unpartitioned FAT and
+      exFAT media, and our own `exfat::format`).
+    - P12S-5: overflow of offset plus length in FAT `write`.
+    - P12S-6: `fat::format` must refuse cluster sizes that aren't a power of two.
+    - P12S-7, -8: the contract tests durability after flush, and writes from a lease
+      offset that isn't zero.
+    - P12S-20 to P12S-25: the plausible bugs, the NVMe doorbell stride, NVMe's maximum
+      transfer, and virtio-blk's `size_max` and `seg_max`.
+    - P12S-30 to P12S-36: the hazards and the surviving mutations.
+    - P12S-40: FAT appends without walking the whole chain.
+    - The seven places where the documentation disagrees with the code.
   - [x] Footprint: the M1 gates forbid NVMe and exFAT code (`m1_footprint_uefi`,
         `m1_footprint_linux`, `m1_footprint_tap`; the Linux ones also FAT and
         `block_file`).
@@ -42,7 +68,12 @@ Storage is developed against QEMU's emulated devices.
         tested: a power cut at every write of a workload and of a rename, the outcomes
         those the README allows; a growing directory's entry set copied, not updated in
         place (the sweep found the in-place update lost a directory on a torn sector).
-  - [ ] The adversarial review of the storage crash guarantees (fat and exfat).
+  - [x] The adversarial review of the storage crash guarantees (fat and exfat): the same
+        report. partial: the sweeps sample rather than prove. Each cut is one random
+        draw, with one workload and one cache size, and nothing is written after the
+        cut. The simulated device is gentler than decision 0051 allows (P12S-30, P12S-33).
+        Fix item: sweeps that are exhaustive or seeded over many draws, a small cache,
+        writes after the cut, and fault shapes that are as harsh as 0051 allows.
 - [ ] Raw flash and a power-loss-safe filesystem for it, compatible with littlefs. These
       are the storage for M3's constrained targets, which have flash and no block
       device. The flash contract has three implementations: memory with power cuts, 13b's
