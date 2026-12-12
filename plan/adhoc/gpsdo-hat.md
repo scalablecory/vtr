@@ -33,6 +33,7 @@ Settled in the same conversation (the owner's answers, 2026-12-12):
 - "lets put together an ad-hoc plan doc for this".
 - "as part of the plan, the agent will need to find the correct BOM and then draw the
   PCB."
+- "and the RP2350 will be running VTR."
 
 ## Scope
 The branch designs the HAT down to a board that can be ordered: the bill of materials,
@@ -212,8 +213,32 @@ phase 15 measures it.
       synthesizer, the temperature sensor.
 - [ ] L8. Simulated twin in `clocksim`: the HAT's clocks, converter noise, control
       voltage chain and temperature, closed loop, in ctest with fixed seeds.
-- [ ] L9. RP2350 composition on the constrained profiles (`qemu-cortex-m`,
-      `qemu-riscv32`); the chip is phase 15.
+
+### The RP2350 firmware is a vtr image (the owner's direction, 2026-12-12)
+The RP2350 runs vtr: no vendor SDK, no RTOS. The HAT's firmware is a vtr application
+composed in `platforms/`, like the M1 web application, on the constrained profile
+(decision 0038) and the single-core rule. QEMU has no RP2350 model, so the chip's
+peripherals are driven against register models written from the datasheet (the phase
+13b method); the chip itself is phase 15.
+- [ ] F1. RP2350 research, recorded in the hardware profile: the crystal oscillator
+      driven by an external 10 MHz clock and the PLLs from it (so the system clock and
+      every timer are in the OCXO's domain); edge timestamping by PIO at the system
+      clock; the double-precision coprocessor on the Arm cores; boot from flash and
+      the image format; the pins and peripherals the HAT uses.
+- [ ] F2. `hal/rp2350`: clocks and PLLs, the 64-bit timer, GPIO and pad control, PIO
+      (programs for edge capture, the PPS dividers and the coarse placement of the
+      ensemble PPS), SPI, I2C, UART and DMA, each with its contract tests against a
+      register model.
+- [ ] F3. The composition root `platforms/rp2350-gpsdo-hat`: boot, the measurement
+      loop (captures to the ensemble to the actuators and outputs), the host and
+      receiver protocols on their ports, the PPS-time cross-timestamp messages. Links
+      in the constrained profile's budget, with a footprint check.
+- [ ] F4. Its simulated twin: the same composition built against the simulator and the
+      L8 clock model, in ctest with fixed seeds and faults (GNSS outage, a jump in the
+      receiver's time, a converter fault, an OCXO step), as every composition has.
+- [ ] F5. The same image on QEMU: the board-independent part of the composition on
+      `qemu-cortex-m` (the constrained profile's preset), the chip's peripherals
+      replaced by their register models.
 
 ## Decisions
 Decided on the branch (the owner's standing delegation for ad-hoc work); none is a
@@ -235,6 +260,13 @@ decision record yet (D-2).
 - D7. Board projects live in a new top-level directory, `hardware/<board>/`.
   `design/hardware/` keeps the profiles (the documents); `hardware/` holds what a
   manufacturer needs. Generated outputs are not committed.
+- D8. The firmware runs on the RP2350's Cortex-M33 cores, not the Hazard3 cores. The
+  estimators work in double precision (decision 0032); the Arm cores have a
+  single-precision FPU and the chip's double-precision coprocessor, the Hazard3 cores
+  have no FPU at all. Both are vtr targets, so this is a choice of build, checked in F1;
+  the Hazard3 build stays a fallback.
+- D9. One core runs the firmware (the single-core rule). The second core stays free:
+  using it for measurement is a multicore question for later, not a v1 need.
 
 ## Changes to shared rules
 - A new top-level directory, `hardware/` (D7). `CLAUDE.md` and `README.md` gain a line
@@ -254,3 +286,7 @@ None.
   of materials, schematic and layout (items B1 to B8); KiCad chosen (D6; not installed
   on the development machine, the distribution offers 7.0.11) and `hardware/` added
   (D7). Ordering a board stays with the owner.
+- 2026-12-12: The owner: the RP2350 runs vtr. Items F1 to F5 replace L9 (the HAL, the
+  composition root, its simulated twin, the QEMU build); the Arm cores chosen for their
+  double-precision coprocessor (D8), one core used (D9). Phase 15's RP2350 item is the
+  roadmap overlap.
