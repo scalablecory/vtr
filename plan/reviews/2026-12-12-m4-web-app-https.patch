@@ -1,0 +1,205 @@
+diff --git a/examples/web-app/sim.cpp b/examples/web-app/sim.cpp
+index 181a2c92..4c0a2d98 100644
+--- a/examples/web-app/sim.cpp
++++ b/examples/web-app/sim.cpp
+@@ -512,7 +512,8 @@ struct shared_state {
+ #endif
+ };
+
+-task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uint16_t id);
++task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uint16_t id,
++                   const char* type_name = "_http._tcp.local", std::uint16_t want_port = 80);
+
+ // Legacy unicast query (as m1_test.py does) for vtr.local every `every`, and a DNS-SD browse
+ // after each answer.
+@@ -579,9 +580,10 @@ task<void> resolver(network& n, net::stack& st, app_host& app, shared_state& sh,
+ // One legacy unicast DNS-SD browse (RFC 6763 4): true if the answer holds the PTR for the
+ // web app's instance, its SRV (port 80, on vtr.local) and the A record as additional data.
+ // Up to three tries, a second apart.
+-task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uint16_t id) {
++task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uint16_t id,
++                   const char* type_name, std::uint16_t want_port) {
+   dns::name type, host;
+-  type.assign("_http._tcp.local");
++  type.assign(type_name);
+   host.assign("vtr.local");
+   for (int attempt = 0; attempt < 3; ++attempt) {
+     auto l = pool.try_acquire();
+@@ -613,7 +615,7 @@ task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uin
+         if (rr.type == dns::type_ptr && equal(rr.rname, type))
+           ptr = true;
+         if (rr.type == dns::type_srv && rr.rdata.size() == 6 + host.size &&
+-            load_be16(rr.rdata.data() + 4) == 80 &&
++            load_be16(rr.rdata.data() + 4) == want_port &&
+             std::memcmp(rr.rdata.data() + 6, host.bytes, host.size) == 0)
+           srv = true;
+         if (rr.type == dns::type_a && equal(rr.rname, host))
+@@ -1205,6 +1207,9 @@ struct sim_world {
+   // Pauses the clients, lets connections close and TIME-WAIT expire, then samples.
+   snapshot quiet_snapshot() {
+     sh.paused = true;
++#ifdef VTR_WEB_APP_SIM_HTTPS
++    sh.tls_paused = true;
++#endif
+     run_for(minutes(10));
+     snapshot s{};
+     s.conn = app->conn_pool.available();
+@@ -1224,6 +1229,9 @@ struct sim_world {
+     s.timers = n->ex.armed_timers() + app->own_ex.armed_timers();
+     s.tasks = live_tasks();
+     sh.paused = false;
++#ifdef VTR_WEB_APP_SIM_HTTPS
++    sh.tls_paused = false;
++#endif
+     return s;
+   }
+
+@@ -2017,4 +2025,148 @@ TEST_CASE("m1-sim https: a flood on either port does not starve the other") {
+                           "\nhttps.plain_refused ", "\nhttps.slots_in_use "})
+     CHECK(stats.find(key) != stats.npos);
+ }
++
++// --- review M4R (2026-12-12) repros ------------------------------------------------------
++namespace {
++// A peer that completes the handshake and then vanishes: its host stops receiving at once,
++// before the server's FIN (a refusal, or the handshake deadline) can arrive, so nothing the
++// server sends it is acknowledged again.
++task<void> vanishing_peer(network& n, network::host_type& h, io::ipv4_address server,
++                          std::uint16_t port, unsigned* opened, io::cancel_token stop) {
++  auto s = co_await h.net.tcp_connect({server, port}, stop);
++  if (!s)
++    co_return;
++  ++*opened;
++  h.stop.request_cancel(); // deaf from now on
++  (void)co_await n.ex.sleep_for(hours(1), stop);
++}
++task<void> browse_once(network& n, net::stack& st, const char* type, std::uint16_t port,
++                       int* result) {
++  auto sock = st.udp_bind(0);
++  VTR_ASSERT(sock.has_value());
++  fixed_buffer_pool<2048, 4> pool;
++  *result = co_await browse(n, *sock, pool, 0x4242, type, port) ? 1 : 0;
++}
++} // namespace
++
++TEST_CASE("review M4R-1: peers that vanish on 443 fill the TCP table against port 80") {
++  world_cfg c;
++  c.seed = 51;
++  c.attacker_hosts = 56;
++  c.lease_seconds = 3600;
++  c.resolve_every = seconds(30);
++  c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
++  sim_world w(c);
++  w.start();
++  w.run_for(minutes(4));
++  w.sh.tls_paused = true;
++  const auto server = w.app->st->interface().address;
++  unsigned opened = 0;
++  io::cancel_source peers;
++  for (unsigned i = 0; i < c.attacker_hosts; ++i) {
++    w.n->ex.spawn(vanishing_peer(*w.n, *w.n->hosts[2 + client_hosts + i], server, 443, &opened,
++                                 peers.token()));
++    w.run_for(milliseconds(200));
++  }
++  w.run_for(seconds(30));
++  const auto ok0 = w.sh.ok, failed0 = w.sh.failed + w.sh.refused;
++  w.run_for(minutes(3));
++  const auto plain_ok = w.sh.ok - ok0;
++  const auto plain_failed = w.sh.failed + w.sh.refused - failed0;
++  const auto& b = w.app->tls->server.budget();
++  std::fprintf(stderr,
++               "  vanishing peers opened %u; app table %zu of %zu; budget plain %u tls %u; "
++               "next 3 min plain ok %llu failed %llu; syn cookies sent %llu accepted %llu\n",
++               opened, w.app->st->connections_in_use(), native_limits.connections, b.active[0],
++               b.active[1], static_cast<unsigned long long>(plain_ok),
++               static_cast<unsigned long long>(plain_failed),
++               static_cast<unsigned long long>(w.app->st->stats().tcp_syn_cookies_sent),
++               static_cast<unsigned long long>(w.app->st->stats().tcp_syn_cookies_accepted));
++  w.report_connections();
++  // How long it lasts: plain sessions per minute from here on.
++  for (int m = 0; m < 10; ++m) {
++    const auto ok1 = w.sh.ok;
++    w.run_for(minutes(1));
++    std::fprintf(stderr, "    minute %d after: plain ok %llu, app table %zu\n", m + 4,
++                 static_cast<unsigned long long>(w.sh.ok - ok1), w.app->st->connections_in_use());
++  }
++  peers.request_cancel();
++  CHECK(plain_ok > 100u);
++  CHECK_EQ(plain_failed, 0u);
++}
++
++namespace {
++// One GET on port 80; *result: 1 a response read to the end, 2 the read failed (a reset).
++task<void> probe_reject(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
++                        int* result, std::string* got) {
++  io::cancel_source src;
++  exec::executor::deadline dl(n.ex, src, n.ex.now() + seconds(10));
++  auto s = co_await st.tcp_connect({server, 80}, src.token());
++  if (!s) {
++    *result = 3;
++    co_return;
++  }
++  static constexpr std::string_view req = "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n";
++  lease l = pool.try_acquire();
++  std::memcpy(l.append(static_cast<std::uint32_t>(req.size())).data(), req.data(), req.size());
++  (void)co_await io::write_all(*s, std::move(l), src.token());
++  for (;;) {
++    auto c = co_await s->read(pool.try_acquire(), src.token());
++    if (!c.status) {
++      *result = 2;
++      co_return;
++    }
++    if (*c.status == 0)
++      break;
++    got->append(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.size());
++  }
++  *result = 1;
++}
++} // namespace
++
++TEST_CASE("review M4R: a plain client over the budget gets its 503, not a reset") {
++  world_cfg c;
++  c.seed = 51;
++  c.attacker_hosts = 2;
++  c.resolve_every = seconds(30);
++  c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
++  sim_world w(c);
++  w.start();
++  w.run_for(minutes(4));
++  w.sh.paused = true;
++  w.sh.tls_paused = true;
++  w.run_for(minutes(1));
++  w.start_hogs(80, 30);
++  w.run_for(seconds(20));
++  int resets = 0, answered = 0;
++  for (int i = 0; i < 10; ++i) {
++    int r = 0;
++    std::string got;
++    w.n->ex.spawn(probe_reject(*w.n, w.n->hosts[2]->net, *w.client_pools[0],
++                               w.app->st->interface().address, &r, &got));
++    w.run_for(seconds(2));
++    resets += r == 2 ? 1 : 0;
++    answered += r == 1 && got.starts_with("HTTP/1.1 503") ? 1 : 0;
++  }
++  std::fprintf(stderr, "  plain over the budget: %d answered 503, %d reset; plain active %u\n",
++               answered, resets, w.app->tls->server.budget().active[0]);
++  w.stop_hogs();
++  CHECK_EQ(resets, 0);
++  CHECK_EQ(answered, 10);
++}
++
++TEST_CASE("review M4R: _https._tcp is advertised on port 443 beside _http._tcp") {
++  world_cfg c;
++  c.seed = 61;
++  sim_world w(c);
++  w.start();
++  w.run_for(minutes(1));
++  int http = -1, https = -1;
++  w.n->ex.spawn(browse_once(*w.n, w.n->hosts[2]->net, "_http._tcp.local", 80, &http));
++  w.run_for(seconds(5));
++  w.n->ex.spawn(browse_once(*w.n, w.n->hosts[2]->net, "_https._tcp.local", 443, &https));
++  w.run_for(seconds(5));
++  CHECK_EQ(http, 1);
++  CHECK_EQ(https, 1);
++}
+ #endif
