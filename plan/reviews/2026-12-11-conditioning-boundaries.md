@@ -30,6 +30,12 @@ underflow guard cannot support the exact power-of-two redistribution claim.
 RF-01/RF-02 follow-up found the table-adoption and EOF-borrow fixes correct on
 read. No build/mutation was run by the reviewer during the author's gate run.
 
+CB-01 follow-up: handling `ldexp` alone is insufficient. A permutation can
+overflow `abs(complex)` inside `tone_peaks` before its finiteness check. Finite
+stable rows `((.001,0,0,0,0),(2.7181167450087147e307,0,0,-1.3,.8),(1,0,0,0,0))`
+have finite baseline metrics but raise `OverflowError: absolute value too large`
+on an unattenuated permutation. Record and test metric-overflow rejection too.
+
 These are research-helper boundary defects, not demonstrated corruption of the
 current finite moderate hypothetical fixtures. Neither finding identifies ZO
 hardware behavior. Follow-up review of RF-01/RF-02 remains separate.
