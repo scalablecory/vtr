@@ -292,7 +292,9 @@ TEST_CASE("stability: Greenhall EDF's large-m sum matches the full sum") {
   CHECK(edf_greenhall(variance_kind::hvar, 800'000'001, 100'000'000, -4) > 1);
   const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   std::printf("EDF at m = 1e8: %.3g s\n", secs);
-  CHECK(secs < 1.0);
+  // Milliseconds natively; the bound only has to tell blocks from the full sum (minutes),
+  // and holds under qemu-user (linux-aarch64, 1.1 s there on a loaded host) and ASan.
+  CHECK(secs < 10.0);
 }
 
 TEST_CASE("stability: Total estimators' bias against simulation") {
