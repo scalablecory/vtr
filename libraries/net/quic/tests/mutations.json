@@ -81,8 +81,8 @@
  },
  {
   "file": "libraries/net/quic/src/connection.cpp",
-  "from": "        f.type != frame_type::connection_close) {",
-  "to": "        f.type != frame_type::connection_close && f.type != frame_type::stream) {",
+  "from": "f.type != frame_type::crypto && f.type != frame_type::connection_close) {",
+  "to": "f.type != frame_type::crypto && f.type != frame_type::connection_close &&\n        f.type != frame_type::stream) {",
   "test": "quic_misbehaviour_test",
   "why": "frames not allowed in Initial packets (12.4)",
   "filter": "Initial packet"
