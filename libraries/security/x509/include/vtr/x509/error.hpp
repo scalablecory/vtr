@@ -17,7 +17,8 @@ enum class error : std::uint8_t {
   trailing_data,  // bytes after the last element of a structure
   bad_integer,    // empty or non-minimal INTEGER, or a value out of the expected range
   bad_boolean,    // BOOLEAN other than 0x00 or 0xff, or one byte
-  bad_bit_string, // unused-bits count over 7, or unused bits not zero
+  bad_bit_string, // unused-bits count over 7, unused bits not zero, or a named bit list
+                  // (keyUsage) with trailing zero bits
   bad_oid,        // empty, non-minimal or unterminated OBJECT IDENTIFIER
   bad_time,       // not YYMMDDHHMMSSZ / YYYYMMDDHHMMSSZ, or an impossible date
   bad_string,     // a string with characters its type does not allow
@@ -50,7 +51,7 @@ enum class error : std::uint8_t {
   bad_signature,               // the verifier refused, or the key cannot verify the algorithm
   chain_too_long,              // over verify_options::max_intermediates
   too_many_certificates,       // the peer sent more certificates than the workspace holds
-  search_budget,               // over verify_options::max_signature_checks
+  search_budget,               // over verify_options::max_signature_checks or max_name_comparisons
   // Host-name matching (RFC 9525).
   host_mismatch,
   bad_reference_identity, // the expected name is not a host name or IP literal

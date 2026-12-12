@@ -376,6 +376,9 @@ result<void> parse_basic_constraints(certificate& c, bytes v) {
     c.is_ca = true;
   }
   if (seq->peek() == der::tag::integer) {
+    // RFC 5280 4.2.1.9: pathLenConstraint only with cA asserted.
+    if (!c.is_ca)
+      return std::unexpected(error::bad_extension);
     VTR_X509_TRY(n, seq->integer());
     VTR_X509_TRY(len, der::to_u64(*n));
     c.max_path_length = *len >= certificate::no_path_limit ? certificate::no_path_limit - 1
@@ -388,6 +391,10 @@ result<void> parse_key_usage(certificate& c, bytes v) {
   reader r{v};
   VTR_X509_TRY(bits, r.bits());
   VTR_X509_CHECK(r.finish());
+  // A named bit list in DER has no trailing zero bits (X.690 11.2.2): the last bit
+  // encoded is a one. An empty list is refused below.
+  if (!bits->data.empty() && ((u8(bits->data.back()) >> bits->unused_bits) & 1) == 0)
+    return std::unexpected(error::bad_bit_string);
   std::uint16_t ku = 0;
   for (std::size_t i = 0; i < bits->data.size() && i < 2; ++i)
     for (int b = 0; b < 8; ++b)

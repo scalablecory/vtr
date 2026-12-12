@@ -1,6 +1,7 @@
 // The x509-limbo suite (github.com/C2SP/x509-limbo, commit 0684186, 2026-12-08), trimmed by
 // tools/x509-certs/limbo.py into tests/limbo/limbo.txt: every case is run through
-// verify_chain with OpenSSL verifying the signatures, and its result printed by id. Cases
+// verify_chain with vtr::crypto verifying the signatures (x509-crypto; each check
+// cross-checked with OpenSSL when libcrypto is found), and its result printed by id. Cases
 // outside the profile carry a skip reason and are listed, not run. The test fails if any
 // case that runs disagrees with limbo's expected result.
 #include "support.hpp"
@@ -103,7 +104,7 @@ std::vector<limbo_case> load() {
 // "now"; a fixed time keeps the run reproducible).
 constexpr der::seconds limbo_now = der::days_from_civil(2026, 12, 8) * 86400;
 
-std::string run(const limbo_case& c) {
+std::string run(const limbo_case& c, checked_verifier& v) {
   std::vector<certificate> anchors;
   for (const auto& t : c.trusted) {
     auto a = parse_trust_anchor(t);
@@ -125,7 +126,6 @@ std::string run(const limbo_case& c) {
   o.leaf_key_usage = c.key_usage;
   if (c.max_depth >= 0)
     o.max_intermediates = static_cast<std::size_t>(c.max_depth);
-  openssl_verifier v;
   auto r = verify_chain<64>(chain, anchors, c.has_time ? c.time : limbo_now, id, v, o);
   return r ? "ok" : std::string(to_string(r.error()));
 }
@@ -133,8 +133,7 @@ std::string run(const limbo_case& c) {
 } // namespace
 
 TEST_CASE("limbo: every case in the profile gets limbo's expected result") {
-  if (!have_openssl)
-    SKIP("libcrypto (OpenSSL 3) not found: signatures cannot be verified");
+  checked_verifier v;
   const auto cases = load();
   REQUIRE(cases.size() > 500);
   std::size_t pass = 0, fail = 0, skip = 0;
@@ -146,7 +145,7 @@ TEST_CASE("limbo: every case in the profile gets limbo's expected result") {
       std::printf("limbo %s: skip (%s)\n", c.id.c_str(), c.skip.c_str());
       continue;
     }
-    const auto got = run(c);
+    const auto got = run(c, v);
     const bool ok = (got == "ok") == (c.expected == "SUCCESS");
     if (ok) {
       ++pass;
@@ -160,5 +159,10 @@ TEST_CASE("limbo: every case in the profile gets limbo's expected result") {
   std::printf("limbo: %zu pass, %zu fail, %zu skip\n", pass, fail, skip);
   for (const auto& [why, n] : reasons)
     std::printf("limbo: skipped %zu: %s\n", n, why.c_str());
+  std::printf("limbo: %zu signature checks by vtr::crypto, %zu accepted; %zu cross-checked "
+              "with OpenSSL, %zu disagreements\n",
+              v.calls, v.accepted, v.cross_checked, v.disagreements);
   CHECK_EQ(fail, 0u);
+  CHECK(v.accepted > 0);
+  CHECK_EQ(v.disagreements, 0u);
 }

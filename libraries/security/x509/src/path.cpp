@@ -1,8 +1,11 @@
+#include <vtr/x509/detail/oids.hpp>
 #include <vtr/x509/path.hpp>
 
 namespace vtr::x509 {
 
 namespace {
+
+namespace oid = detail::oid;
 
 char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 
@@ -50,17 +53,220 @@ bool ip_within(bytes ip, bytes c) {
   return true;
 }
 
-// Whether the RDNs of Name `c` are a prefix of those of Name `n` (both encodings).
-bool dn_within(bytes n, bytes c) {
+// Distinguished names compare per RFC 5280 7.1 (decision 0046, amended for review
+// P10C-2): attribute values in their RFC 4518 prepared form. This profile prepares the
+// values whose characters are all ASCII, in a PrintableString, UTF8String, IA5String,
+// BMPString or UniversalString; for those, RFC 4518's steps reduce to mapping controls
+// to nothing and the other white space to SPACE (2.2), folding case (2.2 with RFC 3454
+// B.2, which is A-Z to a-z on ASCII), and insignificant space handling (2.6.1: leading
+// and trailing spaces dropped, inner runs compared as one). NFKC (2.3), prohibition
+// (2.4) and bidi (2.5) leave ASCII unchanged. Any other value (non-ASCII, TeletexString,
+// a non-string) equals only a byte-identical value; otherwise the comparison is
+// `unknown`, and the caller fails closed: an unknown is outside a permitted subtree and
+// inside an excluded one.
+enum class match : std::uint8_t { no, yes, unknown };
+
+// The characters of a string value of one of the types above, as code points.
+struct string_value {
+  bytes data;
+  std::size_t unit = 0; // octets per character: 1, 2 (BMPString) or 4 (UniversalString)
+
+  std::size_t size() const { return data.size() / unit; }
+  std::uint32_t at(std::size_t i) const {
+    std::uint32_t c = 0;
+    for (std::size_t k = 0; k < unit; ++k)
+      c = (c << 8) | static_cast<std::uint32_t>(data[i * unit + k]);
+    return c;
+  }
+};
+
+// The value as ASCII characters, or unit 0 when this profile cannot prepare it.
+string_value ascii_value(const der::element& e) {
+  std::size_t unit = 0;
+  switch (e.tag) {
+  case der::tag::printable_string:
+  case der::tag::utf8_string:
+  case der::tag::ia5_string:
+    unit = 1;
+    break;
+  case 0x1e: // BMPString
+    unit = 2;
+    break;
+  case 0x1c: // UniversalString
+    unit = 4;
+    break;
+  default:
+    return {};
+  }
+  string_value v{e.content, unit};
+  if (e.content.size() % unit != 0)
+    return {};
+  for (std::size_t i = 0; i < v.size(); ++i)
+    if (v.at(i) >= 0x80)
+      return {};
+  return v;
+}
+
+// RFC 4518 2.2's map on ASCII: -1 for "mapped to nothing", else the character.
+int prep_map(std::uint32_t c) {
+  if (c <= 0x08 || (c >= 0x0e && c <= 0x1f) || c == 0x7f)
+    return -1;
+  if (c >= 0x09 && c <= 0x0d)
+    return ' ';
+  if (c >= 'A' && c <= 'Z')
+    return static_cast<int>(c - 'A' + 'a');
+  return static_cast<int>(c);
+}
+
+// Reads a value's prepared form a character at a time (-1 at the end).
+class prepared {
+public:
+  explicit prepared(string_value v) : v_(v) {}
+  int next() {
+    if (pending_ >= 0) {
+      const int c = pending_;
+      pending_ = -1;
+      return c;
+    }
+    bool space = false;
+    while (i_ < v_.size()) {
+      const int c = prep_map(v_.at(i_++));
+      if (c < 0)
+        continue;
+      if (c == ' ') {
+        space = true;
+        continue;
+      }
+      if (space && started_) { // an inner run of spaces: one
+        pending_ = c;
+        return ' ';
+      }
+      started_ = true;
+      return c;
+    }
+    return -1; // trailing spaces dropped
+  }
+
+private:
+  string_value v_;
+  std::size_t i_ = 0;
+  int pending_ = -1;
+  bool started_ = false;
+};
+
+bool prepared_equal(string_value a, string_value b) {
+  prepared x{a}, y{b};
+  for (;;) {
+    const int c = x.next();
+    if (c != y.next())
+      return false;
+    if (c < 0)
+      return true;
+  }
+}
+
+// RFC 5280 7.3 (with 7.2): domainComponent as a DNS label, ASCII case-insensitively.
+bool label_equal(string_value a, string_value b) {
+  if (a.size() != b.size())
+    return false;
+  auto fold = [](std::uint32_t c) { return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c; };
+  for (std::size_t i = 0; i < a.size(); ++i)
+    if (fold(a.at(i)) != fold(b.at(i)))
+      return false;
+  return true;
+}
+
+// One AttributeTypeAndValue against another (their SEQUENCE encodings).
+match atv_match(bytes a, bytes b) {
+  auto parse = [](bytes enc, bytes& type, der::element& value) {
+    der::reader outer{enc};
+    auto s = outer.enter(der::tag::sequence);
+    if (!s)
+      return false;
+    auto t = s->oid();
+    auto v = s->next();
+    if (!t || !v || !s->empty())
+      return false;
+    type = *t;
+    value = *v;
+    return true;
+  };
+  bytes ta, tb;
+  der::element va, vb;
+  if (!parse(a, ta, va) || !parse(b, tb, vb))
+    return match::unknown;
+  if (!der::equal(ta, tb))
+    return match::no;
+  if (der::equal(va.encoding, vb.encoding))
+    return match::yes;
+  const string_value sa = ascii_value(va), sb = ascii_value(vb);
+  if (sa.unit == 0 || sb.unit == 0)
+    return match::unknown;
+  const bool eq = oid::is(ta, oid::domain_component) ? label_equal(sa, sb) : prepared_equal(sa, sb);
+  return eq ? match::yes : match::no;
+}
+
+// Two RDNs (SET encodings): the same number of attributes, each of one matching one of
+// the other's.
+match rdn_match(bytes a, bytes b) {
+  auto content = [](bytes enc, der::reader& r) {
+    der::reader outer{enc};
+    auto s = outer.enter(der::tag::set);
+    if (!s)
+      return false;
+    r = *s;
+    return true;
+  };
+  der::reader ra, rb;
+  if (!content(a, ra) || !content(b, rb))
+    return match::unknown;
+  std::size_t na = 0, nb = 0;
+  for (der::reader r = ra; !r.empty(); ++na)
+    if (!r.next())
+      return match::unknown;
+  for (der::reader r = rb; !r.empty(); ++nb)
+    if (!r.next())
+      return match::unknown;
+  if (na != nb)
+    return match::no;
+  bool unknown = false;
+  while (!ra.empty()) {
+    const auto x = ra.next();
+    match best = match::no;
+    for (der::reader r = rb; !r.empty() && best != match::yes;) {
+      const auto y = r.next();
+      const match m = atv_match(x->encoding, y->encoding);
+      if (m != match::no)
+        best = m;
+    }
+    if (best == match::no)
+      return match::no;
+    unknown = unknown || best == match::unknown;
+  }
+  return unknown ? match::unknown : match::yes;
+}
+
+// Whether the RDNs of Name `c` are a prefix of those of Name `n` (both encodings), RDN
+// by RDN as rdn_match compares them.
+match dn_within(bytes n, bytes c) {
   der::reader nr{der::reader{n}.next().value_or(der::element{}).content};
   der::reader cr{der::reader{c}.next().value_or(der::element{}).content};
+  bool unknown = false;
   while (!cr.empty()) {
     auto a = cr.next();
+    if (!a)
+      return match::unknown;
+    if (nr.empty())
+      return match::no;
     auto b = nr.next();
-    if (!a || !b || !der::equal(a->encoding, b->encoding))
-      return false;
+    if (!b)
+      return match::unknown;
+    const match m = rdn_match(b->encoding, a->encoding);
+    if (m == match::no)
+      return match::no;
+    unknown = unknown || m == match::unknown;
   }
-  return true;
+  return unknown ? match::unknown : match::yes;
 }
 
 bool within(const general_name& name, const general_name& c, bool excluded) {
@@ -70,8 +276,10 @@ bool within(const general_name& name, const general_name& c, bool excluded) {
                     : dns_within(der::as_chars(name.value), der::as_chars(c.value));
   case name_type::ip_address:
     return ip_within(name.value, c.value);
-  case name_type::directory_name:
-    return dn_within(name.value, c.value);
+  case name_type::directory_name: {
+    const match m = dn_within(name.value, c.value);
+    return m == match::yes || (excluded && m == match::unknown);
+  }
   default:
     return false;
   }
@@ -92,22 +300,38 @@ void for_each_subject_name(const certificate& subject, F&& f) {
 
 } // namespace
 
-result<void> check_name_constraints(const certificate& ca, const certificate& subject) {
+namespace detail {
+
+result<void> check_name_constraints(const certificate& ca, const certificate& subject,
+                                    std::size_t& budget) {
   if (!ca.has_name_constraints)
     return {};
   error failure = error::name_constraints;
   bool ok = true;
+  // Every subtree visited for a name costs one unit of the budget.
+  auto spend = [&] {
+    if (budget == 0) {
+      failure = error::search_budget;
+      ok = false;
+      return false;
+    }
+    --budget;
+    return true;
+  };
   for_each_subject_name(subject, [&](const general_name& n) {
     // Constraints of a type this profile does not evaluate, on a name of that type.
     if (!supported(n.type)) {
       bool constrained = false;
       auto same_type = [&](const general_name& c) {
+        if (!spend())
+          return false;
         constrained = constrained || c.type == n.type;
         return !constrained;
       };
       for_each_subtree(ca.permitted, same_type);
-      for_each_subtree(ca.excluded, same_type);
-      if (constrained) {
+      if (ok)
+        for_each_subtree(ca.excluded, same_type);
+      if (ok && constrained) {
         failure = error::unsupported_name_constraint;
         ok = false;
       }
@@ -115,17 +339,23 @@ result<void> check_name_constraints(const certificate& ca, const certificate& su
     }
     bool any_permitted = false, permitted = false;
     for_each_subtree(ca.permitted, [&](const general_name& c) {
+      if (!spend())
+        return false;
       if (c.type != n.type)
         return true;
       any_permitted = true;
       permitted = within(n, c, false);
       return !permitted;
     });
+    if (!ok)
+      return false;
     if (any_permitted && !permitted) {
       ok = false;
       return false;
     }
     for_each_subtree(ca.excluded, [&](const general_name& c) {
+      if (!spend())
+        return false;
       if (c.type == n.type && within(n, c, true))
         ok = false;
       return ok;
@@ -135,6 +365,13 @@ result<void> check_name_constraints(const certificate& ca, const certificate& su
   if (!ok)
     return std::unexpected(failure);
   return {};
+}
+
+} // namespace detail
+
+result<void> check_name_constraints(const certificate& ca, const certificate& subject) {
+  std::size_t unlimited = SIZE_MAX;
+  return detail::check_name_constraints(ca, subject, unlimited);
 }
 
 namespace detail {
@@ -171,7 +408,8 @@ result<void> check_leaf(const search_input& in) {
 
 class search {
 public:
-  search(const search_input& in, std::span<std::uint8_t> path) : in_(in), path_(path) {}
+  search(const search_input& in, std::span<std::uint8_t> path)
+      : in_(in), path_(path), names_left_(in.options->max_name_comparisons) {}
 
   result<void> run(std::size_t& length, std::size_t& anchor) {
     path_[0] = 0;
@@ -250,8 +488,10 @@ private:
     for (std::size_t k = 0; k < len_; ++k) {
       if (k != 0 && at(k).self_issued())
         continue;
-      if (auto r = check_name_constraints(issuer, at(k)); !r)
+      if (auto r = check_name_constraints(issuer, at(k), names_left_); !r) {
+        fatal = r.error() == error::search_budget;
         return r;
+      }
     }
     return {};
   }
@@ -324,6 +564,7 @@ private:
   std::span<std::uint8_t> path_;
   std::size_t len_ = 0;
   std::size_t signatures_ = 0;
+  std::size_t names_left_;
   std::size_t anchor_ = 0;
   error best_ = error::unknown_issuer;
   std::size_t best_depth_ = 0;

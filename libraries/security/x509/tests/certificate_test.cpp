@@ -198,10 +198,29 @@ TEST_CASE("certificate: basicConstraints with an explicit FALSE is not DER") {
   CHECK(ca_leaf->is_ca);
 }
 
+// Review P10C-5.
+TEST_CASE("certificate: basicConstraints with pathLenConstraint needs cA") {
+  CHECK_EQ(err_name("bc_pathlen_not_ca"), "bad_extension");
+  auto ica = p("ica_pathlen0");
+  REQUIRE(ica.has_value());
+  CHECK_EQ(ica->max_path_length, 0u);
+}
+
 TEST_CASE("certificate: keyUsage needs a bit set, and keyCertSign needs cA") {
   CHECK_EQ(err_name("ku_empty"), "bad_extension");
   CHECK_EQ(err_name("ku_cert_sign_not_ca"), "bad_extension");
   CHECK(!p("leaf_no_ku")->has_key_usage);
+}
+
+// Review P10C-4: X.690 11.2.2, a named bit list without trailing zero bits.
+TEST_CASE("certificate: keyUsage is DER, without trailing zero bits") {
+  CHECK_EQ(err_name("ku_trailing_zero_bits"), "bad_bit_string");
+  CHECK_EQ(err_name("ku_trailing_zero_octet"), "bad_bit_string");
+  auto c = p("ku_decipher_only");
+  REQUIRE(c.has_value());
+  CHECK_EQ(c->key_usage,
+           key_usage::digital_signature | key_usage::key_agreement | key_usage::decipher_only);
+  CHECK_EQ(p("leaf")->key_usage, key_usage::digital_signature);
 }
 
 TEST_CASE("certificate: extKeyUsage purposes, and an empty one refused") {

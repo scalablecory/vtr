@@ -39,9 +39,12 @@ bool match_dns(std::string_view presented, std::string_view reference);
 // quad last; no zone) into 16. Returns the length written (4 or 16), or 0.
 std::size_t parse_ip(std::string_view text, std::span<std::byte, 16> out);
 
+// The identity holds a copy of the name (at most 253 octets), not a view of the caller's
+// string, so a temporary or a reused buffer passed to from_host is safe (review P10C-10).
 class reference_identity {
 public:
   enum class kind : std::uint8_t { none, dns, ip };
+  static constexpr std::size_t max_dns_length = 253;
 
   // No identity check (for a caller that checks the name itself).
   static constexpr reference_identity none() { return reference_identity{}; }
@@ -51,15 +54,17 @@ public:
   static result<reference_identity> from_ip(bytes address);
 
   kind type() const { return kind_; }
-  std::string_view dns() const { return dns_; }
+  // A view of this object: valid while it lives.
+  std::string_view dns() const { return {dns_.data(), dns_len_}; }
   bytes ip() const { return bytes(ip_).first(ip_len_); }
 
 private:
   constexpr reference_identity() = default;
   kind kind_ = kind::none;
-  std::string_view dns_;
-  std::array<std::byte, 16> ip_{};
+  std::uint8_t dns_len_ = 0;
   std::uint8_t ip_len_ = 0;
+  std::array<char, max_dns_length> dns_{};
+  std::array<std::byte, 16> ip_{};
 };
 
 // Whether the leaf's subjectAltName carries the identity: ok, or host_mismatch (also when

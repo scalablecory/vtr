@@ -24,15 +24,19 @@ and links none (decision 0045's pay-for-use).
 - `vtr/x509/path.hpp`: `verify_chain<MaxPeerCerts>(peer_chain, anchors, now, identity,
   verifier, options)` returning a `verified_path` (which peer certificates, which anchor)
   or the error of the deepest attempt; `check_name_constraints`; `verify_options`
-  (`purpose`, `max_intermediates`, `max_signature_checks`, `limits`).
-- `vtr/x509/hostname.hpp`: `reference_identity::from_host` (a DNS name or an IP literal),
-  `from_ip`, `none`; `match_host`, `match_dns`, `valid_dns_name`, `parse_ip`.
+  (`purpose`, `max_intermediates`, `max_signature_checks`, `max_name_comparisons`,
+  `limits`).
+- `vtr/x509/hostname.hpp`: `reference_identity::from_host` (a DNS name or an IP literal,
+  copied into the identity), `from_ip`, `none`; `match_host`, `match_dns`,
+  `valid_dns_name`, `parse_ip`.
 - `vtr/x509/error.hpp`: `error` (one enum for DER, profile and path errors), `to_string`,
   and `to_alert`, the TLS alert for each (decode_error, bad_certificate,
   unsupported_certificate, certificate_expired, unknown_ca, certificate_unknown).
 
 Example: `examples/validate.cpp` (an anchor parsed, a chain validated for two host names;
-its verifier accepts everything, so it shows the path logic only).
+its verifier accepts everything, so it shows the path logic only). The verifier on
+`vtr::crypto` is the separate library `x509-crypto` (`x509_crypto::verifier`), so x509
+links no crypto; its example validates the same chain with real signatures.
 
 Untrusted input: certificates from a peer's Certificate message (DER), fuzzed by `x509_parse_fuzz` (DER reader and parser) and `x509_path_fuzz` (chains and trust stores through path validation)
 Footprint gate: `x509_footprint`
@@ -51,7 +55,8 @@ Decided by Claude under the owner's delegation; decision 0046 has the alternativ
   non-empty; an empty subject needs a critical subjectAltName. Processed extensions:
   basicConstraints, keyUsage, extKeyUsage, subjectAltName, nameConstraints, authority and
   subject key identifiers, authorityInfoAccess (structure). Other critical extensions and
-  repeated OIDs are refused. keyCertSign needs cA; nameConstraints only in CAs; key
+  repeated OIDs are refused. keyCertSign needs cA, and so does pathLenConstraint;
+  keyUsage is DER (no trailing zero bits); nameConstraints only in CAs; key
   identifiers and AIA non-critical; subjectAltName dNSNames in preferred name syntax
   (a leftmost "*" label allowed).
 - **Algorithms**: EC P-256/P-384 (named curves, uncompressed points), Ed25519, RSA
@@ -71,7 +76,11 @@ Decided by Claude under the owner's delegation; decision 0046 has the alternativ
   cve-2024-0567 case anchors at a cross-signed root without one).
 - **Name constraints**: dNSName, iPAddress and directoryName (subject and SAN), permitted
   and excluded; non-critical ones applied too. A wildcard SAN is excluded if it could
-  name an excluded host. The common name is never a DNS name. Other constraint types
+  name an excluded host. Directory names compare per RFC 5280 7.1: ASCII values in their
+  RFC 4518 prepared form (case, string type and insignificant spaces ignored;
+  domainComponent as a DNS label); any other value equals only an identical encoding and
+  otherwise fails closed, outside a permitted subtree and inside an excluded one
+  (decision 0046's amendment, review P10C-2). The common name is never a DNS name. Other constraint types
   refuse a certificate with SANs of that type and are otherwise inert.
 - **Host names**: subjectAltName only; ASCII without case; A-labels as they are; one
   whole-leftmost-label wildcard matching one label, over at least two labels ("*.com"
@@ -98,9 +107,13 @@ the default 8) and searches recursively, one frame per intermediate (at most
   times names per pair of certificates.
 - `verify_options`: `max_intermediates` (6 logical intermediates, self-issued ones not
   counted; `chain_too_long`), `leaf_key_usage` (digitalSignature), `max_signature_checks`
-  (32 per call, over every path tried; `search_budget`). Every recursion step costs a
-  signature check, so the search does at most 32 steps, each scanning the anchors and
-  the peer's certificates.
+  (32 per call, over every path tried; `search_budget`), `max_name_comparisons` (16,384
+  per call, over every path tried, one per subtree visited for each name; also
+  `search_budget`). Every recursion step costs a signature check and the name-constraint
+  comparisons of the issuer over the certificates below it, so the search does at most
+  32 steps, each scanning the anchors and the peer's certificates, and at most 16,384
+  name comparisons of names bounded by the certificate (review P10C-11: before the
+  budget, 256 names under six CAs of 64 subtrees each took 11.9 ms of comparisons).
 - `verify_chain<MaxPeerCerts>` (8 by default, at most 255): more certificates from the
   peer is `too_many_certificates`.
 - DER lengths: at most four length octets (4 GiB); nothing in a certificate needs more.
@@ -111,19 +124,24 @@ the default 8) and searches recursively, one frame per intermediate (at most
 - Not independently reviewed: no production claim (decision 0045).
 - **No revocation.** A revoked certificate validates until it expires; CRLs and OCSP are
   out of scope (decision 0046).
-- **Names compare byte for byte.** A chain whose issuer name differs from its issuer's
-  subject only in case or string type (RFC 4518) does not build.
+- **Chain building compares names byte for byte.** A chain whose issuer name differs
+  from its issuer's subject only in case or string type (RFC 4518) does not build (it
+  fails closed). Name constraints compare per RFC 5280 7.1 for ASCII values; a non-ASCII
+  directory-name value under a directoryName constraint fails closed when not
+  byte-identical, so such a certificate can be refused where a full RFC 4518 validator
+  accepts it.
 - **Wildcards and public suffixes.** "*.co.uk" matches any name under co.uk: there is no
   public suffix list, only the two-label rule.
 - **Time is the caller's.** Validity is checked at the `now` passed in; a device without
   a trusted clock must not pass a guess.
-- The example's verifier accepts every signature; a real composition passes crypto's
-  verifiers (the adapter lands when crypto's signature verifiers do).
+- The example's verifier accepts every signature; a real composition passes
+  `x509_crypto::verifier` (library `x509-crypto`) or another real verifier.
 
 ## Not supported
 
 Certificate policies (policy mappings, policyConstraints, inhibitAnyPolicy: refused when
-critical); revocation; RFC 4518 name comparison; name constraints on rfc822Name, URI,
+critical); revocation; RFC 4518 name comparison beyond ASCII values, and in chain
+building at all; name constraints on rfc822Name, URI,
 otherName and the other GeneralName types (see the profile); client identities by
 email; RSASSA-PSS public keys (id-RSASSA-PSS SubjectPublicKeyInfo), compressed EC
 points, explicit curves, P-521, DSA, SHA-1 and MD5 signatures; the public suffix list;
@@ -143,14 +161,17 @@ the subject common name as a host name; BER, high tag numbers, version 2 certifi
 - `x509_hostname_test`: DNS name syntax, wildcard placement, matching (case, one label,
   two-label minimum), IPv4 and IPv6 literal parsing, reference identities, SAN-only
   matching.
-- `x509_path_test`: real signatures through OpenSSL's libcrypto (ECDSA P-256 and P-384,
-  RSA PKCS#1 v1.5 and PSS with each hash, Ed25519) and an accept-all verifier for the
-  path logic: unordered chains with extras, unknown issuers, validity of each
-  certificate at both boundaries, backtracking past failed candidates, basicConstraints,
-  keyUsage and extKeyUsage of issuers and leaf, key identifiers, pathLenConstraint and
-  self-issued certificates, v1 anchors, unsupported algorithms, a self-signed trusted
-  leaf, unparsable intermediates, the three search bounds, the identity, a name
-  constraints matrix (24 pairs) and constraints over intermediates.
+- `x509_path_test`: real signatures through `x509_crypto::verifier` on vtr::crypto
+  (ECDSA P-256 and P-384, RSA PKCS#1 v1.5 and PSS with each hash, Ed25519), each call
+  cross-checked with OpenSSL's libcrypto, and an accept-all verifier for the path logic:
+  unordered chains with extras, unknown issuers, validity of each certificate at both
+  boundaries, backtracking past failed candidates, basicConstraints, keyUsage and
+  extKeyUsage of issuers and leaf, key identifiers, pathLenConstraint and self-issued
+  certificates, v1 anchors, unsupported algorithms, a self-signed trusted leaf,
+  unparsable intermediates, the four search bounds, the identity, a name constraints
+  matrix (40 pairs: directory names across string types, case, spaces, BMPString, a
+  non-ASCII value failing closed, domainComponent; a self-issued leaf still constrained)
+  and constraints over intermediates.
 - `x509_limbo_test`: the x509-limbo suite (github.com/C2SP/x509-limbo at commit
   068418658109075319b041766881190bc9e0c813, 2026-12-08), trimmed by
   `tools/x509-certs/limbo.py` to every case but the BetterTLS name-constraint suite, of
@@ -162,9 +183,12 @@ the subject common name as a host name; BER, high tag numbers, version 2 certifi
   conflicting). A case without a validation time is checked at the suite's commit date.
 - `x509_parse_fuzz`, `x509_path_fuzz`: seed corpora of real certificates and chains
   (`tools/x509-certs/corpus.py`).
-- OpenSSL in tests only (decision 0045): `tests/support.hpp` declares the OpenSSL 3
-  functions it calls, so the test links libcrypto without its headers; without the
-  library the signature cases are skips.
+- Signatures in the tests are checked by vtr::crypto (`x509-crypto`; the tests depend
+  on it, the library does not). OpenSSL in tests only, as the cross-check (decision
+  0045): `tests/support.hpp` declares the OpenSSL 3 functions it calls, so the test
+  links libcrypto without its headers; every vtr::crypto answer is compared with
+  OpenSSL's and a disagreement fails the case. Without the library there is no
+  cross-check, and nothing is skipped.
 - Mutations (`tools/mutate.py`, 2026-12-11): 114 mutations, one per rule (each DER
   check, each profile rule, each path check, the host-name and constraint matching,
   the search order and bounds), all killed by a named test. One more survived because

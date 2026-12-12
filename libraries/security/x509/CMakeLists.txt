@@ -6,10 +6,12 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME x509 KIND portable DEPS core SOURCES src/der.cpp src/certificate.cpp
   src/hostname.cpp src/path.cpp)
 
-# The tests verify real signatures with OpenSSL's libcrypto (decision 0045: OpenSSL in
-# tests only). tests/openssl_verifier.hpp declares the few OpenSSL 3 functions it calls
-# itself, so only the library is needed (the development machine has no OpenSSL headers):
-# FindOpenSSL's, else libcrypto.so.3. Without it the cases that need it are skips.
+# The tests verify real signatures with the project's verifier (x509-crypto, on
+# vtr::crypto; only the tests depend on it) and cross-check each with OpenSSL's libcrypto
+# (decision 0045: OpenSSL in tests only). tests/support.hpp declares the few OpenSSL 3
+# functions it calls itself, so only the library is needed (the development machine has
+# no OpenSSL headers): FindOpenSSL's, else libcrypto.so.3. Without it there is no
+# cross-check.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   find_package(OpenSSL 3 QUIET COMPONENTS Crypto)
   if(OpenSSL_FOUND)
@@ -19,11 +21,11 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   endif()
 endif()
 foreach(t der certificate hostname path limbo)
-  vtr_test(NAME x509_${t}_test SOURCES tests/${t}_test.cpp DEPS x509)
+  vtr_test(NAME x509_${t}_test SOURCES tests/${t}_test.cpp DEPS x509 x509-crypto TIMEOUT 600)
   if(TARGET x509_${t}_test)
     target_compile_definitions(x509_${t}_test PRIVATE
       VTR_X509_CERTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/certs"
-      VTR_X509_LIMBO="${CMAKE_CURRENT_SOURCE_DIR}/tests/limbo")
+      VTR_X509_LIMBO="${CMAKE_CURRENT_SOURCE_DIR}/tests/limbo" VTR_X509_HAVE_CRYPTO=1)
     if(VTR_X509_LIBCRYPTO)
       target_link_libraries(x509_${t}_test PRIVATE ${VTR_X509_LIBCRYPTO})
       target_compile_definitions(x509_${t}_test PRIVATE VTR_X509_HAVE_OPENSSL=1)
