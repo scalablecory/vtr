@@ -147,7 +147,7 @@ struct fixture {
 
 // Each behaviour runs on both chips as its own test case.
 #define BOTH_CHIPS(name, fn)                                                                       \
-  TEST_CASE("e1000e: " name) { fn<e1000e_chip>(); }                                               \
+  TEST_CASE("e1000e: " name) { fn<e1000e_chip>(); }                                                \
   TEST_CASE("igb: " name) { fn<igb_chip>(); }
 
 template <class Chip>
@@ -161,9 +161,9 @@ void init_programs_the_device() {
   REQUIRE(f.ok);
   CHECK(f.drv.mac() == io::mac_address{{0x52, 0x54, 0x00, 0x12, 0x34, 0x56}});
   CHECK(f.drv.link_up());
-  CHECK_EQ(f.dev.reg32(e1000::reg::rctl::offset),
-           e1000::bits::rctl_en | e1000::bits::rctl_bam | e1000::bits::rctl_mpe |
-               e1000::bits::rctl_secrc);
+  CHECK_EQ(f.dev.reg32(e1000::reg::rctl::offset), e1000::bits::rctl_en | e1000::bits::rctl_bam |
+                                                      e1000::bits::rctl_mpe |
+                                                      e1000::bits::rctl_secrc);
   CHECK(f.dev.reg32(e1000::reg::tctl::offset) & e1000::bits::tctl_en);
   CHECK(f.dev.reg32(e1000::reg::ctrl::offset) & e1000::bits::ctrl_slu);
   CHECK(f.dev.reg32(e1000::reg::ctrl_ext::offset) & e1000::bits::ctrl_ext_drv_load);
@@ -183,7 +183,8 @@ void init_programs_the_device() {
     CHECK_EQ(f.dev.autoneg_restarts, 1u);
   } else {
     CHECK_EQ(f.dev.reg32(e1000e_chip::ivar::offset), 0x8u | (0x9u << 16));
-    CHECK_EQ(f.dev.reg32(e1000e_chip::eiac::offset), e1000e_chip::icr_rxq0 | e1000e_chip::icr_other);
+    CHECK_EQ(f.dev.reg32(e1000e_chip::eiac::offset),
+             e1000e_chip::icr_rxq0 | e1000e_chip::icr_other);
     CHECK_EQ(f.dev.ims(), e1000e_chip::icr_rxq0 | e1000e_chip::icr_other | e1000::bits::icr_lsc);
     CHECK_EQ(f.dev.autoneg_restarts, 0u);
   }
@@ -419,7 +420,8 @@ void receive_errors_dropped() {
   CHECK(r.status.has_value());
   CHECK_EQ(f.drv.stats().rx_errors, 1u);
 }
-BOTH_CHIPS("a frame with a receive error is dropped and its buffer reposted", receive_errors_dropped)
+BOTH_CHIPS("a frame with a receive error is dropped and its buffer reposted",
+           receive_errors_dropped)
 
 template <class Chip>
 void fragmented_frames_dropped() {
@@ -444,7 +446,8 @@ void fragmented_frames_dropped() {
   CHECK_EQ(f.drv.stats().rx_frames, 1u);
   CHECK_EQ(f.drv.rx_posted(), 31u);
 }
-BOTH_CHIPS("a frame spread over descriptors is dropped with all its parts", fragmented_frames_dropped)
+BOTH_CHIPS("a frame spread over descriptors is dropped with all its parts",
+           fragmented_frames_dropped)
 
 template <class Chip>
 void bad_lengths_dropped() {
@@ -784,17 +787,18 @@ TEST_CASE("e1000 pci: a BAR0 too small, or one the mapper refuses, fails the pro
   fake_config cfg;
   pci::device<fake_config> d2(cfg, {0, 2, 0});
   e1000::pci_function f2;
-  CHECK(!f2.probe(d2, pci::host_bridge::identity(),
-                  [](phys_addr, std::uint64_t) -> volatile void* { return nullptr; }));
+  CHECK(!f2.probe(
+      d2, pci::host_bridge::identity(),
+      [](phys_addr, std::uint64_t) -> volatile void* { return nullptr; }));
   // A table the mapper refuses: probed without MSI-X (the driver is polled).
   fake_config cfg3;
   pci::device<fake_config> d3(cfg3, {0, 2, 0});
   alignas(16) static std::uint32_t regs_mem[16];
   e1000::pci_function f3;
-  CHECK(f3.probe(d3, pci::host_bridge::identity(),
-                 [&](phys_addr p, std::uint64_t) -> volatile void* {
-                   return p.value == 0xfebc0000 ? regs_mem : nullptr;
-                 }));
+  CHECK(f3.probe(
+      d3, pci::host_bridge::identity(), [&](phys_addr p, std::uint64_t) -> volatile void* {
+        return p.value == 0xfebc0000 ? regs_mem : nullptr;
+      }));
   CHECK_EQ(f3.vectors(), 0u);
   CHECK(!f3.set_msix(0, machine::msi_message{dma_addr{0xfee00000}, 0x41}));
 }

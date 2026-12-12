@@ -61,7 +61,9 @@ void transmit(std::uint64_t n, std::size_t size) {
 
 BENCHMARK("e1000e: receive a 64-byte frame", n) { receive<e1000::e1000e_chip>(n, 64); }
 BENCHMARK("e1000e: receive a 1514-byte frame", n) { receive<e1000::e1000e_chip>(n, 1514); }
-BENCHMARK("e1000e: transmit a 64-byte frame and reclaim", n) { transmit<e1000::e1000e_chip>(n, 64); }
+BENCHMARK("e1000e: transmit a 64-byte frame and reclaim", n) {
+  transmit<e1000::e1000e_chip>(n, 64);
+}
 BENCHMARK("igb: receive a 64-byte frame", n) { receive<e1000::igb_chip>(n, 64); }
 BENCHMARK("igb: receive a 1514-byte frame", n) { receive<e1000::igb_chip>(n, 1514); }
 BENCHMARK("igb: transmit a 64-byte frame and reclaim", n) { transmit<e1000::igb_chip>(n, 64); }

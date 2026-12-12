@@ -115,7 +115,7 @@ public:
     bool reset_sticks = false;       // CTRL.RST never clears
     bool master_never_stops = false; // STATUS.GIO_MASTER_ENABLE stays set
     bool mdic_never_ready = false;
-    bool phy_error = false;          // every MDIC access answers ERROR
+    bool phy_error = false;           // every MDIC access answers ERROR
     bool queue_never_enables = false; // 82576: RXDCTL/TXDCTL.ENABLE never reads back
     bool cable = true;
     bool record_tx = true; // keep sent frames in `sent` (the benchmark does not)
@@ -485,13 +485,15 @@ private:
     raise_icr(bits::icr_lsc);
   }
   void mdic_write(std::uint32_t v) {
-    const std::uint32_t phy = v >> bits::mdic_phy_shift & 0x1f, r = v >> bits::mdic_reg_shift & 0x1f;
+    const std::uint32_t phy = v >> bits::mdic_phy_shift & 0x1f,
+                        r = v >> bits::mdic_reg_shift & 0x1f;
     const std::uint32_t op = v & (3u << 26);
     if (o_.mdic_never_ready) {
       s.poke(reg::mdic::offset, v & ~bits::mdic_ready);
       return;
     }
-    if (phy != bits::phy_address || o_.phy_error || (op != bits::mdic_op_read && op != bits::mdic_op_write)) {
+    if (phy != bits::phy_address || o_.phy_error ||
+        (op != bits::mdic_op_read && op != bits::mdic_op_write)) {
       s.poke(reg::mdic::offset, v | bits::mdic_ready | bits::mdic_error);
       return;
     }
@@ -517,13 +519,14 @@ private:
     frame_.clear();
     std::memset(phy_, 0, sizeof phy_);
     phy_[bits::phy_bmcr] = bits::bmcr_autoen | (1u << 6) | (1u << 8); // 1000 Mb/s, full duplex
-    s.poke(reg::ctrl::offset, igb ? (bits::ctrl_fd | bits::ctrl_lrst) : (bits::ctrl_fd | bits::ctrl_slu));
+    s.poke(reg::ctrl::offset,
+           igb ? (bits::ctrl_fd | bits::ctrl_lrst) : (bits::ctrl_fd | bits::ctrl_slu));
     for (std::uint32_t off : {reg::ctrl_ext::offset, reg::mdic::offset, reg::rctl::offset,
                               reg::tctl::offset, reg::tipg::offset})
       s.poke(off, 0);
-    for (std::uint32_t off : {Chip::rdbal::offset, Chip::rdbah::offset, Chip::rdlen::offset,
-                              Chip::rdt::offset, Chip::tdbal::offset, Chip::tdbah::offset,
-                              Chip::tdlen::offset, Chip::tdt::offset})
+    for (std::uint32_t off :
+         {Chip::rdbal::offset, Chip::rdbah::offset, Chip::rdlen::offset, Chip::rdt::offset,
+          Chip::tdbal::offset, Chip::tdbah::offset, Chip::tdlen::offset, Chip::tdt::offset})
       s.poke(off, 0);
     if constexpr (igb) {
       for (std::uint32_t off : {Chip::srrctl::offset, Chip::gpie::offset, Chip::eiac::offset,
@@ -637,7 +640,8 @@ private:
     add<typename Chip::tdh>([](void* c, slot&) noexcept -> std::uint64_t { return self(c).tdh_; },
                             [](void* c, slot&, std::uint64_t v) noexcept {
                               auto& m = self(c);
-                              if ((m.reg32(reg::tctl::offset) & bits::tctl_en) && m.tx_queue_enabled())
+                              if ((m.reg32(reg::tctl::offset) & bits::tctl_en) &&
+                                  m.tx_queue_enabled())
                                 m.violations.push_back("TDH written while transmit is enabled");
                               m.tdh_ = static_cast<std::uint32_t>(v);
                             });
@@ -658,18 +662,20 @@ private:
       add<typename Chip::rxdctl>(nullptr, qctl);
       add<typename Chip::txdctl>(nullptr, qctl);
       add<typename Chip::gpie>();
-      add<typename Chip::eims>([](void* c, slot&) noexcept -> std::uint64_t { return self(c).eims_; },
-                               [](void* c, slot&, std::uint64_t v) noexcept {
-                                 self(c).set_eims(static_cast<std::uint32_t>(v));
-                               });
+      add<typename Chip::eims>(
+          [](void* c, slot&) noexcept -> std::uint64_t { return self(c).eims_; },
+          [](void* c, slot&, std::uint64_t v) noexcept {
+            self(c).set_eims(static_cast<std::uint32_t>(v));
+          });
       add<typename Chip::eimc>(nullptr, [](void* c, slot&, std::uint64_t v) noexcept {
         self(c).eims_ &= ~static_cast<std::uint32_t>(v);
       });
       add<typename Chip::eiac>();
-      add<typename Chip::eicr>([](void* c, slot&) noexcept -> std::uint64_t { return self(c).eicr_; },
-                               [](void* c, slot&, std::uint64_t v) noexcept {
-                                 self(c).eicr_ &= ~static_cast<std::uint32_t>(v);
-                               });
+      add<typename Chip::eicr>(
+          [](void* c, slot&) noexcept -> std::uint64_t { return self(c).eicr_; },
+          [](void* c, slot&, std::uint64_t v) noexcept {
+            self(c).eicr_ &= ~static_cast<std::uint32_t>(v);
+          });
       add<typename Chip::ivar0>();
       add<typename Chip::ivar_misc>();
     } else {

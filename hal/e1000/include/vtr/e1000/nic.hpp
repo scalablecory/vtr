@@ -123,24 +123,24 @@ struct nic_config {
 
 struct nic_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0,
-                tx_full = 0,           // sends refused: every transmit descriptor in flight
-      rx_errors = 0,                   // frames the device marked with a receive error
-      rx_fragmented = 0,               // frames spread over descriptors (no EOP): dropped
-      rx_bad_length = 0,               // write-backs of length 0 or past the buffer
-      rx_copied = 0,                   // frames copied into a caller lease too small to post
-      rx_too_long = 0,                 // frames larger than that lease: dropped
-      dma_map_failures = 0,            // sends refused and receive buffers held back
+                tx_full = 0, // sends refused: every transmit descriptor in flight
+      rx_errors = 0,         // frames the device marked with a receive error
+      rx_fragmented = 0,     // frames spread over descriptors (no EOP): dropped
+      rx_bad_length = 0,     // write-backs of length 0 or past the buffer
+      rx_copied = 0,         // frames copied into a caller lease too small to post
+      rx_too_long = 0,       // frames larger than that lease: dropped
+      dma_map_failures = 0,  // sends refused and receive buffers held back
       link_changes = 0, master_disable_timeouts = 0, interrupt_rearms = 0;
 };
 
 enum class init_error : std::uint8_t {
-  bad_config,      // a ring size not a multiple of 8 in [8, max_ring], or a vector past the chip's
-  no_memory,       // `mem` too small or misaligned, or the domain cannot map it
-  reset_timeout,   // CTRL.RST never cleared
-  no_mac,          // receive address 0 not valid (RAH.AV clear, zero or multicast)
-  phy_timeout,     // an MDIC access never completed, or the PHY refused it
-  queue_timeout,   // a queue enable bit never read back set
-  no_buffers,      // the pool could not fill the receive ring
+  bad_config,    // a ring size not a multiple of 8 in [8, max_ring], or a vector past the chip's
+  no_memory,     // `mem` too small or misaligned, or the domain cannot map it
+  reset_timeout, // CTRL.RST never cleared
+  no_mac,        // receive address 0 not valid (RAH.AV clear, zero or multicast)
+  phy_timeout,   // an MDIC access never completed, or the PHY refused it
+  queue_timeout, // a queue enable bit never read back set
+  no_buffers,    // the pool could not fill the receive ring
 };
 
 // What a receive write-back says (Chip::read_rx); the fields are the device's word.
@@ -203,7 +203,8 @@ public:
   ~nic_device() { shutdown(); }
 
   // DMA bytes for both rings (descriptor memory; the buffers are leases).
-  static constexpr std::size_t memory_needed(std::uint16_t rx_ring, std::uint16_t tx_ring) noexcept {
+  static constexpr std::size_t memory_needed(std::uint16_t rx_ring,
+                                             std::uint16_t tx_ring) noexcept {
     return (std::size_t{rx_ring} + tx_ring) * desc_bytes;
   }
 
@@ -276,7 +277,8 @@ public:
       return fail(init_error::queue_timeout);
     // Multicast promiscuous (mDNS, IPv6 neighbour discovery) and broadcast; the CRC
     // stripped; 2048-byte buffers.
-    r_.template write<reg::rctl>(bits::rctl_en | bits::rctl_bam | bits::rctl_mpe | bits::rctl_secrc);
+    r_.template write<reg::rctl>(bits::rctl_en | bits::rctl_bam | bits::rctl_mpe |
+                                 bits::rctl_secrc);
     ready_ = true;
     refill(); // the buffers the domain refuses wait as spares for a later poll
     Chip::setup_interrupts(r_, cfg_);
@@ -291,7 +293,9 @@ public:
   [[nodiscard]] std::uint16_t rx_ring_size() const noexcept { return rxn_; }
   [[nodiscard]] std::uint16_t tx_ring_size() const noexcept { return txn_; }
   // Receive buffers posted to the device now (at most rx_ring_size() - 1).
-  [[nodiscard]] std::uint16_t rx_posted() const noexcept { return ring_count(rx_next_, rx_tail_, rxn_); }
+  [[nodiscard]] std::uint16_t rx_posted() const noexcept {
+    return ring_count(rx_next_, rx_tail_, rxn_);
+  }
   [[nodiscard]] std::uint16_t tx_in_flight() const noexcept {
     return ring_count(tx_clean_, tx_tail_, txn_);
   }
@@ -459,8 +463,12 @@ private:
                                             std::uint16_t n) noexcept {
     return n == 0 ? 0 : static_cast<std::uint16_t>(to >= from ? to - from : n - from + to);
   }
-  std::byte* rx_desc(std::uint16_t i) const noexcept { return rx_ring_ + std::size_t{i} * desc_bytes; }
-  std::byte* tx_desc(std::uint16_t i) const noexcept { return tx_ring_ + std::size_t{i} * desc_bytes; }
+  std::byte* rx_desc(std::uint16_t i) const noexcept {
+    return rx_ring_ + std::size_t{i} * desc_bytes;
+  }
+  std::byte* tx_desc(std::uint16_t i) const noexcept {
+    return tx_ring_ + std::size_t{i} * desc_bytes;
+  }
   [[nodiscard]] std::uint64_t static_dma(const std::byte* p) const noexcept {
     return mem_dma_.value + static_cast<std::uint64_t>(p - mem_.data());
   }
@@ -472,7 +480,8 @@ private:
     Chip::mask_interrupts(r_);
     r_.template write<reg::rctl>(0);
     r_.template write<reg::tctl>(0);
-    r_.template write<reg::ctrl>(r_.template read<reg::ctrl>().raw() | bits::ctrl_gio_master_disable);
+    r_.template write<reg::ctrl>(r_.template read<reg::ctrl>().raw() |
+                                 bits::ctrl_gio_master_disable);
     bool quiet = false;
     for (std::uint32_t i = 0; i < master_disable_polls && !quiet; ++i)
       quiet = !(r_.template read<reg::status>().raw() & bits::status_gio_master_enable);
@@ -489,7 +498,8 @@ private:
   }
 
   // One MDIC access to the internal PHY, bounded; nullopt on timeout or a PHY error.
-  std::optional<std::uint16_t> mdic(std::uint32_t op, std::uint32_t phy_reg, std::uint16_t data) noexcept {
+  std::optional<std::uint16_t> mdic(std::uint32_t op, std::uint32_t phy_reg,
+                                    std::uint16_t data) noexcept {
     r_.template write<reg::mdic>(op | (phy_reg << bits::mdic_reg_shift) |
                                  (bits::phy_address << bits::mdic_phy_shift) | data);
     for (std::uint32_t i = 0; i < mdic_polls; ++i) {
@@ -646,7 +656,7 @@ private:
   std::byte* rx_ring_ = nullptr;
   std::byte* tx_ring_ = nullptr;
   std::uint16_t rxn_ = 0, txn_ = 0;
-  std::uint16_t rx_next_ = 0, rx_tail_ = 0; // consumed up to / posted up to (RDT)
+  std::uint16_t rx_next_ = 0, rx_tail_ = 0;  // consumed up to / posted up to (RDT)
   std::uint16_t tx_clean_ = 0, tx_tail_ = 0; // reclaimed up to / queued up to (TDT)
   vtr::lease rx_lease_[max_ring];
   vtr::lease tx_lease_[max_ring];

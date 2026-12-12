@@ -165,4 +165,8 @@ The simulated twins `m1_sim_e1000e` and `m1_sim_igb` (and their `_stats` forms) 
 web application's link fault matrix on each chip over the same models.
 
 ## Benchmarks
-(to be filled in)
+`benchmarks/e1000_bench.cpp`: receive (64 and 1514 bytes) and transmit-and-reclaim (64
+bytes) per chip against the register models, the model's own work included. No numbers
+yet: on 2026-12-11 the shared machine stayed at a load of 25 to 40 with other sessions'
+builds, and `tools/bench/collect.py e1000_bench` refused to measure. Reproduce with that
+command on a quiet machine.

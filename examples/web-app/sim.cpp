@@ -89,7 +89,7 @@ void release_device_tx(device_model& d) {
   d.run_tx();
 }
 std::uint64_t device_gso_pieces(const device_model&) { return 0; }
-std::uint64_t device_gso_frames(const device_model&) { return 0; }
+[[maybe_unused]] std::uint64_t device_gso_frames(const device_model&) { return 0; }
 #else
 using device_model = virtio::testing::sim_net_device;
 using device_dma = virtio::testing::host_dma;
@@ -101,7 +101,7 @@ void set_device_link(device_model& d, bool up) { d.link = up; }
 void hold_device_tx(device_model& d) { d.hold_tx = true; }
 void release_device_tx(device_model& d) { d.release_tx(); }
 std::uint64_t device_gso_pieces(const device_model& d) { return d.gso_pieces; }
-std::uint64_t device_gso_frames(const device_model& d) { return d.gso_frames; }
+[[maybe_unused]] std::uint64_t device_gso_frames(const device_model& d) { return d.gso_frames; }
 #endif
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 
@@ -1133,10 +1133,9 @@ TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link fla
     duration spent{};
     const bool stats_whole = fetch_stats(w, stats, spent);
     // Without segmentation offload (the Intel twins): none used, nothing cut.
-    const bool segmented =
-        device_segments ? w.app->st->stats().tso_frames > tso0 &&
-                              device_gso_pieces(*w.app->dev) > gso0
-                        : w.app->st->stats().tso_frames == tso0;
+    const bool segmented = device_segments ? w.app->st->stats().tso_frames > tso0 &&
+                                                 device_gso_pieces(*w.app->dev) > gso0
+                                           : w.app->st->stats().tso_frames == tso0;
     w.flap(seconds(30));
     w.run_for(minutes(10) - spent); // the rows' timelines as before the fetch
     // Two more columns: every pool of the app empty for 10 s, then its timer heap full

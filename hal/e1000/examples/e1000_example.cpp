@@ -55,6 +55,4 @@ bool run(const char* name) {
 }
 } // namespace
 
-int main() {
-  return run<e1000::e1000e_chip>("82574L") && run<e1000::igb_chip>("82576") ? 0 : 1;
-}
+int main() { return run<e1000::e1000e_chip>("82574L") && run<e1000::igb_chip>("82576") ? 0 : 1; }
