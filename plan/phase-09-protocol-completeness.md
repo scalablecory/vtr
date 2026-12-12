@@ -140,6 +140,21 @@
       Every mutation killed (the start barrier by `mq_http_uefi`) but one equivalent:
       the inbox recheck before sleeping cannot race in the one-thread twin. Decided by Claude under the delegation: fragmented TCP is dropped rather
       than reassembled before steering (README of the example, top of `steering.hpp`).
+      Fixed 2026-12-12: `mq_http_uefi_more_pairs` failed about one run in six ("fetch:
+      no answer (ConnectionResetError) after 90 bytes", resets on one core). Not
+      steering: the host's 32 fetches at once, hashed over two cores of 16 HTTP
+      connections, put more than 16 on one core, whose accept loop wrote the 503 (90
+      bytes) and closed with the request unread, a reset (RFC 9293 3.10.4); with every
+      served connection writing, the response pool (one per connection) had no buffer
+      for the 503 either. Each core now closes up to 16 rejections at once gracefully
+      (`lingering_rejections`, a response buffer each, stack slots 48), the image
+      prints each core's rejections and the test retries a 503 after its Retry-After.
+      `mq_http_sim` "two cores, more fetches at once than they serve" (48 fetches on
+      two cores, seeds 11 and 12, and 13 and 15 over a reordering link against the
+      owner-queue control) fails without either part (`tools/mutate.py`, both killed).
+      The hypotheses of a steering or inbox-ordering fault were ruled out: the image's
+      served count equals the host's answered count (the cut-off fetches never reached
+      the handler), and the reordering runs reset exactly as the control does.
 - [x] Differential testing against Linux across the extended feature set (the M1 feature
       set is covered in phase 6c). Done 2026-12-11: `tcp_differential_netns` runs every
       scenario over IPv4 and IPv6 (fd00::/64 on vtrtap0, `run_in_netns.py --addr6`), and

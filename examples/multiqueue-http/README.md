@@ -58,7 +58,16 @@ datagram to port 9 stops every core, which then print their counts.
   connections 111,000 req/s over four cores, 675 frames handed to their owner, none
   dropped. AArch64 under TCG: 96 of 96, wrk 14,000 req/s.
 - `mq_http_uefi_more_pairs` (the same labels): two cores with a four-pair device; the
-  image must use two pairs and answer all 96 fetches (review P9D-1, P9D-11).
+  image must use two pairs and answer all 96 fetches (review P9D-1, P9D-11). The host's
+  32 fetches at once can put more than 16 connections on one of the two cores (the flow
+  hash spreads, it does not balance); that core answers the extra ones 503 with
+  Retry-After, which the test retries (counted on its "fetches:" line, and in each
+  core's "rejected" count).
+- `mq_http_sim` "two cores, more fetches at once than they serve": 48 fetches at once on
+  two cores (seeds 11 and 12; 13 and 15 over a reordering link): some are rejected,
+  every 503 arrives whole with a clean close, the retries are all answered, and no core
+  sends a reset (over the reordering link, exactly as many as the owner-queue control).
+  It fails with lingering rejections off and with one response buffer per connection.
 - `mq_http_sim` also checks the inbox's frame-length guard ("a frame longer than an
   inbox cell is counted, not handed on") and that a full inbox yields.
 
@@ -76,6 +85,17 @@ cores never drained their inbox). Killing the barrier fails `mq_http_uefi`.
   (`net_config::max_pairs`): the host spreads flows over every pair the guest enables,
   and before review P9D-1 the unstarted ones lost about half the connections of a
   two-core boot with four pairs (`mq_http_uefi_more_pairs` boots exactly that).
+- Each core serves 16 HTTP connections at once (`mq_http::http_connections`); the flow
+  hash does not balance, so a core may get more than its share while another idles.
+  Up to 16 more at once (`lingering_rejections`) are answered 503 and closed gracefully
+  (FIN, then the request drained), each holding a response buffer of its own
+  (`response_buffers`), a stack slot and a timer for up to 1.1 s; past that the 503 may
+  arrive as a reset (the http README's hazard). Until 2026-12-12 the image closed every
+  rejected connection at once, with the request unread, so the 503 was followed by a
+  reset and `mq_http_uefi_more_pairs` failed about one run in six with
+  "ConnectionResetError after 90 bytes" (the 503's length); and its response pool had
+  one buffer per served connection, so a burst could leave none for the 503 (a reset
+  with no 503, seen in `mq_http_sim`).
 - A static address: no DHCP (one client per core would be four leases), no mDNS.
 - IPv4 only in the image (the stacks have no IPv6 addresses); the classifier handles
   IPv6 and its tests cover it.

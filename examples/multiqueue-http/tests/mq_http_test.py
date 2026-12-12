@@ -13,7 +13,9 @@ stack with the one address
   - listens on port 7000, where each core connects once and says its index (a flow a
     core opened, which must come back to it);
   - fetches the page over many connections, each answered by some core ("hello from
-    core N"), and requires every core to have answered some;
+    core N"), and requires every core to have answered some (a 503 from a core over its
+    connection limit is retried after its Retry-After; it must arrive whole, with a
+    clean close, not a reset);
   - loads it with wrk (keep-alive connections) when wrk is installed, with no errors;
   - stops the image (a datagram to port 9) and checks its summary: every core served,
     reported in, the image served at least what the host counted, and it sent no reset
@@ -59,7 +61,10 @@ def listen_reports(sock, heard):
                 heard.append(int(b))
 
 
-def fetch(_):
+rejections = []  # fetches answered 503 (a core over its connection limit), then retried
+
+
+def fetch_once():
     data = b''
     try:
         with socket.create_connection((GUEST_ADDR, 80), timeout=FETCH_TIMEOUT) as s:
@@ -73,6 +78,21 @@ def fetch(_):
         # Not the exception's text: "timed out" reads as a hung run to tools/mutate.py.
         print('fetch: no answer (%s) after %d bytes' % (type(e).__name__, len(data)))
         return None
+    return data
+
+
+def fetch(_):
+    # 32 fetches at once may put more than a core's 16 connections on one core (the flow
+    # hash is not a balancer): that core answers 503 with Retry-After and closes cleanly
+    # (no reset), and the fetch tries again, as a client honouring Retry-After does.
+    for _ in range(5):
+        data = fetch_once()
+        if data is None:
+            return None
+        if not data.startswith(b'HTTP/1.1 503'):
+            break
+        rejections.append(1)
+        time.sleep(1)
     m = re.search(rb'\r\n\r\nhello from core (\d+)\n$', data)
     return int(m.group(1)) if m and data.startswith(b'HTTP/1.1 200') else None
 
@@ -118,8 +138,8 @@ def main():
         with ThreadPoolExecutor(max_workers=32) as pool:
             answers = list(pool.map(fetch, range(FETCHES)))
         per_core = [answers.count(i) for i in range(args.cores)]
-        print('fetches: %d of %d answered, per core %r' % (
-            sum(per_core), FETCHES, per_core))
+        print('fetches: %d of %d answered, per core %r, %d answered 503 and retried' % (
+            sum(per_core), FETCHES, per_core, len(rejections)))
         if None in answers or sum(per_core) != FETCHES:
             print('mq_http_test: a fetch failed')
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:

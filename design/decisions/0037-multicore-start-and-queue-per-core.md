@@ -102,6 +102,13 @@ before phase 14, so QEMU (KVM on x86-64, TCG on AArch64) is the test bed.
 - A core that does not answer: on x86-64 it is sent INIT again (back to waiting) and
   skipped; on AArch64 a core PSCI refused is skipped, but one PSCI turned on that stays
   silent cannot be stopped, so `start_cores` panics.
+- Flows reach their core by hash (the host's queue choice, then `vtr/net/steering.hpp`),
+  which spreads them but does not balance them: a core's share of a burst can exceed its
+  per-core limits while another core idles. A composition sizes each core for more than
+  an even share and makes the over-limit answer graceful (`examples/multiqueue-http`:
+  16 HTTP connections per core and 16 lingering 503s, each with a response buffer of its
+  own; before 2026-12-12 the 503 was followed by a reset, and `mq_http_uefi_more_pairs`
+  failed one run in six).
 - Revisit for GICv3 (redistributors per core, the ITS for MSIs: phase 13b), for more
   cores than the static limits, and if a composition needs cores to change page
   mappings at run time (then a shootdown IPI).
