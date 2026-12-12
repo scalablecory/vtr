@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `wait_list::waiter_type`, so code that may not name `sync` (the `http` pipelined client,
+  decision 0052) can be generic over it.
 - `mpsc_ring::try_push_with(fill)`: a producer default-initializes the value in the cell
   it claimed and fills it there (review P9D-13: the multiqueue example copied each
   1,514-byte frame cell twice).

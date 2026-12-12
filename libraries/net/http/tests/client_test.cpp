@@ -196,6 +196,56 @@ TEST_CASE("http client: request bodies copied, chunked, owned and borrowed reach
 }
 
 namespace {
+// Reads everything the client sent until `n` bytes have arrived.
+task<std::string> read_n(fixture& f, sim::stream& ss, std::size_t n) {
+  std::string out;
+  while (out.size() < n) {
+    auto r = co_await ss.read(f.conn_pool.try_acquire());
+    if (!r.status || *r.status == 0)
+      break;
+    out.append(reinterpret_cast<const char*>(r.buffer.bytes().data()), r.buffer.size());
+  }
+  co_return out;
+}
+// A borrowed body larger than a request buffer: the buffered prefix (head and copied
+// bytes), the chunk-size line, the caller's bytes and CR LF leave in one gather write.
+task<void> borrowed_gather(fixture& f, bool chunked, std::string* wire,
+                           sim::stream::option_counts* writes) {
+  auto [cs, ss] = sim::make_stream_pair(f.b);
+  client_t c(cs, f.ex, f.client_pool, f.ccfg, f.cstats);
+  static const std::string big(9000, 'z');
+  REQUIRE(c.begin("PUT", "/g", "h"));
+  if (!chunked)
+    REQUIRE(c.set_content_length(3 + big.size()));
+  REQUIRE(co_await c.write("abc")); // buffered behind the head
+  REQUIRE(co_await c.write_borrowed(std::as_bytes(std::span(big))));
+  *writes = cs.write_options(); // before finish
+  REQUIRE(co_await c.finish());
+  const std::string head = chunked
+                               ? "PUT /g HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n"
+                               : "PUT /g HTTP/1.1\r\nHost: h\r\nContent-Length: 9003\r\n\r\n";
+  const std::string want =
+      chunked ? head + "3\r\nabc\r\n2328\r\n" + big + "\r\n0\r\n\r\n" : head + "abc" + big;
+  *wire = co_await read_n(f, ss, want.size());
+  CHECK(*wire == want);
+}
+} // namespace
+
+TEST_CASE("http client: a borrowed body leaves with the buffered head and its framing in one "
+          "write") {
+  for (bool chunked : {true, false}) {
+    fixture f;
+    std::string wire;
+    sim::stream::option_counts w;
+    REQUIRE(f.run(borrowed_gather(f, chunked, &wire, &w)));
+    // One write for head, "abc", the chunk line, 9000 borrowed bytes and CR LF (it was
+    // four before gather writes: the buffered prefix, the line, the bytes, CR LF).
+    CHECK_EQ(w.none + w.flush, 1u);
+    CHECK_EQ(f.client_pool.available(), 8u); // the table and the prefix went back
+  }
+}
+
+namespace {
 constexpr auto api_fields = http::prepare_request_fields([] {
   return std::array{http::field{"Host", "api.example"}, http::field{"Accept", "text/plain"}};
 });

@@ -57,6 +57,9 @@ Footprint gate: `async-io_footprint`
   `stream_source_contract.hpp` for sources of TCP connections (`dns::stream_source`: a
   connection carries bytes both ways, a closed port refuses, a canceled token gives no
   stream; the same two tests).
+  `scripted_stream.hpp`: a byte-stream test double with no peer, for protocol tests that
+  must decide each write's fate (complete, cut short, fail, hold an owned lease) and feed
+  reads by hand; fixed capacity, no allocation. Not an implementation of the contract.
 
 ## Ownership and lifetime
 An operation owns the lease passed to it until terminal completion and returns it in the

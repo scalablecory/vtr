@@ -4,6 +4,25 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `pipeline.hpp`: `http::pipelined_client`, HTTP/1.1 pipelining for coroutines sharing a
+  connection (decision 0052): batched sends with handoffs, two send buffers, the flush
+  reservation, in-order receives with abandoned responses drained, no pipelining after a
+  non-idempotent request until its status, no retries (`retry_safe()`), `Expect:
+  100-continue` (`wait_continue`), early final responses stopping the upload, optional
+  `request_timing` (`Clock`). Tests (`http_pipeline_test`), fuzz target
+  (`http_pipeline_fuzz`), interop with Python's http.server (`http_pipeline_interop`,
+  example `http_pipeline_client`), benchmark (`http_pipeline_bench`, not yet measured).
+  New known hazards (README):
+  - Pipelined receives wait in order, without their own deadline.
+  - Request handles must not outlive their `pipelined_client`.
+  - A pipelined `finish()` may send.
+- The server holds a buffered response whose next request is already complete in the
+  connection buffer and sends it with the next (`server_stats::batched`): a run of
+  pipelined requests gets one send. The connection gains one lease member (`held_`).
+- `client`: a borrowed body larger than the buffer leaves with what is buffered (the head
+  too, when not yet sent) and its chunk framing as one gather write; request heads are
+  formatted by `detail/request_head.hpp`, shared with the pipelined client.
+
 - `parse_response_trailers_unfolding`: trailers parsed in a buffer the caller owns with
   each obs-fold replaced by SP (RFC 9112 5.2); the client uses it on its trailer buffer,
   so a folded trailer field is unfolded instead of refused (review P9A-6).

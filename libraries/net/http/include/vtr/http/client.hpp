@@ -30,6 +30,7 @@
 #include <string_view>
 #include <utility>
 #include <vtr/coro/task.hpp>
+#include <vtr/http/detail/request_head.hpp>
 #include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
@@ -219,24 +220,37 @@ private:
       co_return fail();
     if (data.size() <= pending_.tailroom() - chunk_tail)
       co_return co_await copy_in(data);
-    if (!co_await send_pending(io::write_option::none))
-      co_return false;
+    // One gather write (decision 0052): what is buffered (with the head, when it has not
+    // gone), the chunk-size line, the caller's bytes and CR LF. The buffered prefix is
+    // kept here until the write completes.
+    if (!head_sent_) {
+      choose_framing(false);
+      if (head_size() > pending_.headroom())
+        co_return fail(); // the head does not fit its room
+    }
+    vtr::lease prefix = std::move(pending_);
+    written_ += prefix.size();
+    if (kind_ == body_kind::chunked && prefix.size())
+      frame_chunk(prefix);
+    if (!head_sent_)
+      put_head(prefix);
+    vtr::lease g = pool_->try_acquire();
+    if (g.empty() || !io::gather::begin(g))
+      co_return fail();
+    bool ok = prefix.size() == 0 || io::gather::add_borrowed(g, prefix.bytes());
     written_ += data.size();
     if (kind_ == body_kind::chunked) {
-      vtr::lease h = pool_->try_acquire(chunk_head);
-      if (h.empty())
-        co_return fail();
-      frame_chunk_head(h, data.size());
-      if (!co_await send(std::move(h), io::write_option::none))
-        co_return fail();
+      std::byte line[detail::max_chunk_line];
+      const std::size_t n = detail::chunk_size_line(data.size(), line);
+      ok = ok && io::gather::add_copy(g, std::span<const std::byte>(line, n));
     }
-    if (!co_await send_borrowed(data))
+    ok = ok && io::gather::add_borrowed(g, data);
+    if (kind_ == body_kind::chunked)
+      ok = ok && io::gather::add_copy(g, detail::crlf_bytes);
+    if (!ok)
       co_return fail();
-    if (kind_ == body_kind::chunked) {
-      static constexpr char crlf[2] = {'\r', '\n'};
-      if (!co_await send_borrowed(std::as_bytes(std::span(crlf))))
-        co_return fail();
-    }
+    if (!co_await send_gather(std::move(g)))
+      co_return fail();
     co_return true;
   }
 
@@ -512,36 +526,13 @@ private:
   }
   template <class Put>
   void format_head(Put&& put) const noexcept {
-    put(method_);
-    put(" ");
-    put(target_);
-    put(" HTTP/1.1\r\n");
-    if (!prepared_.has(has_host)) {
-      put("Host: ");
-      put(host_);
-      put("\r\n");
-    }
-    put(prepared_.image);
-    for (unsigned i = 0; i < field_count_; ++i) {
-      put(fields_[i].name);
-      put(": ");
-      put(fields_[i].value);
-      put("\r\n");
-    }
-    if (kind_ == body_kind::length) {
-      char d[20];
-      int k = 20;
-      std::uint64_t v = content_length_;
-      do
-        d[--k] = static_cast<char>('0' + v % 10);
-      while (v /= 10);
-      put("Content-Length: ");
-      put(std::string_view(d + k, static_cast<std::size_t>(20 - k)));
-      put("\r\n");
-    } else if (kind_ == body_kind::chunked) {
-      put("Transfer-Encoding: chunked\r\n");
-    }
-    put("\r\n");
+    detail::request_head_parts p{method_, target_, host_, prepared_,
+                                 std::span<const field>(fields_, field_count_)};
+    p.body = kind_ == body_kind::length    ? detail::request_body::length
+             : kind_ == body_kind::chunked ? detail::request_body::chunked
+                                           : detail::request_body::none;
+    p.length = content_length_;
+    detail::format_request_head(p, put);
   }
   // Valid once choose_framing() ran.
   [[nodiscard]] std::size_t head_size() const noexcept { return head_bytes_; }
@@ -582,27 +573,10 @@ private:
       co_return fail();
     co_return true;
   }
-  static void frame_chunk_head(vtr::lease& l, std::size_t size) noexcept {
-    char hex[16];
-    int n = 0;
-    for (std::uint64_t v = size; v || n == 0; v >>= 4)
-      hex[n++] = "0123456789abcdef"[v & 15];
-    auto p = l.append(static_cast<std::uint32_t>(n + 2));
-    for (int i = 0; i < n; ++i)
-      p[static_cast<std::size_t>(i)] = std::byte(hex[n - 1 - i]);
-    p[static_cast<std::size_t>(n)] = std::byte{'\r'};
-    p[static_cast<std::size_t>(n) + 1] = std::byte{'\n'};
-  }
   static void frame_chunk(vtr::lease& l) noexcept {
-    char hex[16];
-    int n = 0;
-    for (std::uint64_t v = l.size(); v || n == 0; v >>= 4)
-      hex[n++] = "0123456789abcdef"[v & 15];
-    auto p = l.prepend(static_cast<std::uint32_t>(n + 2));
-    for (int i = 0; i < n; ++i)
-      p[static_cast<std::size_t>(i)] = std::byte(hex[n - 1 - i]);
-    p[static_cast<std::size_t>(n)] = std::byte{'\r'};
-    p[static_cast<std::size_t>(n) + 1] = std::byte{'\n'};
+    std::byte line[detail::max_chunk_line];
+    const std::size_t n = detail::chunk_size_line(l.size(), line);
+    std::memcpy(l.prepend(static_cast<std::uint32_t>(n)).data(), line, n);
     std::memcpy(l.append(2).data(), "\r\n", 2);
   }
 
@@ -619,18 +593,18 @@ private:
       ++stats_->timeouts;
     co_return c.status.has_value();
   }
-  vtr::task<bool> send_borrowed(std::span<const std::byte> data) {
+  // A gather table (io::write_all_gather: one write_gather on a stream that has it).
+  vtr::task<bool> send_gather(vtr::lease g) {
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
     if (!dl.active()) {
       ++stats_->timer_failures;
       co_return false;
     }
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read from
-    auto l = vtr::lease::borrow({const_cast<std::byte*>(data.data()), data.size()});
-    l.commit(static_cast<std::uint32_t>(data.size()));
     auto&& f = coroutine_frame_allocator();
-    auto c = co_await io::write_all(std::allocator_arg, f, *s_, std::move(l), src.token());
+    auto c = co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g), src.token());
+    if (!c.status && c.status.error() == io::error::canceled)
+      ++stats_->timeouts;
     co_return c.status.has_value();
   }
   // Reads more into the response buffer: the byte count, 0 at the end of the stream.

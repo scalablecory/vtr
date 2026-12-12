@@ -505,19 +505,39 @@ void connection<Stream, Timers, Handler, Frames>::format_head(
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l,
                                                                   io::write_option o) {
-  // Ended by the server's stop as well as by the write deadline: a send to a peer that
-  // does not read would otherwise hold shutdown for write_timeout.
-  io::linked_cancel_source src(stop_);
-  typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
-  if (!dl.active()) { // a send without its deadline could be held by a peer that never reads
-    ++stats_->timer_failures;
-    co_return false;
+  // A held response goes first: in front of these bytes when they fit behind it, else in
+  // a send of its own first (these bytes wait in held_ meanwhile). No other state: Clang
+  // merges this frame into the connection's at each call site, where every byte counts
+  // against the 16 KiB frame class the M1 composition provides.
+  if (!held_.empty()) {
+    if (held_.tailroom() >= l.size()) {
+      if (l.size())
+        std::memcpy(held_.append(l.size()).data(), l.bytes().data(), l.size());
+      l = std::move(held_);
+    } else {
+      std::swap(l, held_);
+    }
   }
-  // The response buffer is not needed afterwards: hand it over where the stream can
-  // send it without copying (io::owned_write_stream).
-  auto&& f = coroutine_frame_allocator();
-  auto c = co_await io::send_owned(std::allocator_arg, f, *s_, std::move(l), src.token(), o);
-  co_return c.status.has_value();
+  for (;;) {
+    // Ended by the server's stop as well as by the write deadline: a send to a peer that
+    // does not read would otherwise hold shutdown for write_timeout.
+    io::linked_cancel_source src(stop_);
+    typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
+    if (!dl.active()) { // a send without its deadline could be held by a peer that never reads
+      ++stats_->timer_failures;
+      co_return false;
+    }
+    // The response buffer is not needed afterwards: hand it over where the stream can
+    // send it without copying (io::owned_write_stream).
+    auto&& f = coroutine_frame_allocator();
+    auto c = co_await io::send_owned(std::allocator_arg, f, *s_, std::move(l), src.token(),
+                                     held_.empty() ? o : io::write_option::none);
+    if (!c.status.has_value())
+      co_return false;
+    if (held_.empty())
+      co_return true;
+    l = std::move(held_); // the bytes that did not fit behind the held response
+  }
 }
 
 // Borrowed bytes: sent from the caller's memory, which must stay valid until this
@@ -526,6 +546,7 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 vtr::task<bool>
 connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::byte> data,
                                                            io::write_option o) {
+  // (Streamed responses only: nothing is held on a streaming connection.)
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
   if (!dl.active()) {
@@ -554,6 +575,36 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::le
   auto&& f = coroutine_frame_allocator();
   auto c = co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g), src.token(), o);
   co_return c.status.has_value();
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
+    std::span<const char> rest) const noexcept {
+  if (rest.empty())
+    return false;
+  head_parser p;
+  request_head h;
+  if (p.feed(rest, cfg_->limits, h) != head_state::complete)
+    return false;
+  if (h.body == framing::none)
+    return true;
+  // A body already here in full (a client waiting for 100 Continue sent none).
+  return h.body == framing::length && !h.expect_continue &&
+         rest.size() - p.head_size() >= h.content_length;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+bool connection<Stream, Timers, Handler, Frames>::try_hold(vtr::lease& out) noexcept {
+  if (held_.empty()) {
+    held_ = std::move(out);
+  } else if (held_.tailroom() >= out.size()) {
+    std::memcpy(held_.append(out.size()).data(), out.bytes().data(), out.size());
+    out = {};
+  } else {
+    return false; // no room behind what is held: both go now (send() puts the held first)
+  }
+  ++stats_->batched;
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -594,6 +645,13 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_error(std::uin
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& scratch,
                                                                     io::cancel_token stop) {
+  // Nothing is held here: a response is held only when the next request is complete in
+  // the buffer and the server is not stopping, and that request's handling does not
+  // suspend before its own send (which carries the held bytes) or its error response
+  // (likewise). Only a failed send leaves it, and the connection is lost then. (A send
+  // from here would add a send frame to the connection's merged frame under Clang,
+  // beyond the 16 KiB class the M1 composition provides.)
+  held_ = {};
   (void)s_->shutdown_write();
   const time::instant until = t_->now() + cfg_->linger;
   if (scratch.empty())

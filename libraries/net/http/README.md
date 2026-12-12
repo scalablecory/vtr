@@ -27,10 +27,11 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   The fields come from a captureless lambda because the image's size must be a constant,
   which a function argument (decision 0028's sketch, `prepare({{...}})`) is not.
 - `vtr/http/client.hpp`: `http::client` over any `io::byte_stream` and
-  `io::timer_service`, one request at a time per connection (no pipelining), kept alive
-  when the server allows. The request head is buffered (no I/O) and sent with the first
-  content: copied writes, owned leases (the head in the first one's headroom: one send),
-  borrowed spans; Content-Length when declared or when the whole body was buffered,
+  `io::timer_service`, one request at a time per connection (`pipeline.hpp` pipelines),
+  kept alive when the server allows. The request head is buffered (no I/O) and sent with
+  the first content: copied writes, owned leases (the head in the first one's headroom:
+  one send), borrowed spans (what is buffered, the chunk framing and the caller's bytes as
+  one gather write, decision 0052); Content-Length when declared or when the whole body was buffered,
   chunked otherwise; `flush()` passes `write_option::flush`. `begin(prepared_request)`
   takes a request line and a prepared field set (decision 0028), `add_field` adds per
   request fields. Responses are parsed strictly by `response_parser` (`parser.hpp`:
@@ -43,6 +44,30 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   are refused before any is sent (they would be a second request to the server). A
   failure of the connection breaks the client (close the stream). Fuzzed by
   `http_response_fuzz`.
+- `vtr/http/pipeline.hpp` (decision 0052): `http::pipelined_client<Stream, Timers, Waits,
+  MaxOutstanding = 8, Clock = void>`, HTTP/1.1 pipelining (RFC 9112 9.3.2) for many
+  coroutines sharing one connection. `co_await begin(...)` returns a move-only `request`
+  handle (write, `write_borrowed`, `flush`, `finish`, `receive`, `read`, as in
+  `client`). Waiting is generic (`Waits`, a `wait_queue`: `sync::wait_list` satisfies it),
+  so `http` still needs no executor. Writers serialize into one connection buffer; a
+  request finished while other writers wait hands off instead of sending, until
+  `batch_target` bytes or `handoff_budget` handoffs, so queued requests leave in one send.
+  At most two send buffers: one in flight, one filling, the next send made by the
+  coroutine whose send completes. `wait_for_flush_ready()` reserves the next send for its
+  caller (the flush reservation). Borrowed bodies go in place, one gather write with what
+  is buffered. Responses are taken in request order; an abandoned request's response is
+  drained by the next receiver within `max_drain` and `drain_timeout`, else the
+  connection is retired. Eligibility: nothing starts after a non-idempotent request until
+  its final status; failed requests are never retried (`retry_safe()` says whether the
+  caller may, on a new connection). `begin_options::expect_continue` sends the head alone
+  and `wait_continue()` waits at most `continue_timeout` for 100 (`proceed`,
+  `timed_out`: send the body anyway, or `final_response`). A final response that arrives
+  while the body is still being written stops the upload (`upload_stopped()`); a chunked
+  one ends with its last chunk and the connection is kept. Every failure retires the
+  connection and settles every waiter with an error. With a `Clock`, each request carries
+  `request_timing` (12 instants from send requested to response done; partial writes
+  stamp only the requests whose bytes they carried); with `Clock = void` it adds nothing
+  (`static_assert`ed sizes). Fuzzed by `http_pipeline_fuzz`.
 - `vtr/http/server.hpp`: `http::connection` and `serve_connection` generic over any
   `io::byte_stream` (the transport adapter concept: simulated streams, io_uring TCP, native
   TCP) and any `io::timer_service`; `http::serve` is the accept loop over any
@@ -60,7 +85,14 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   absolute-form target's authority replaces Host. 204 and 304 responses go without
   content or framing fields, 205 with `Content-Length: 0`. A handler's final status
   outside 200 to 599 (a 1xx is interim, and no upgrade is implemented for 101) is answered
-  with 500, counted in `invalid_status`, and the connection closes. Requirement-level status:
+  with 500, counted in `invalid_status`, and the connection closes. Pipelined responses are
+  batched (decision 0052): a buffered response whose next request is already complete in
+  the connection buffer (no body, or all of a Content-Length body) is held and copied in
+  front of the next response, so a run of pipelined requests gets one send
+  (`server_stats::batched`); any other send goes after what is held, and a next response
+  with no room behind it is sent after it in a send of its own. Nothing is held while the
+  server stops, and the next request's handling does not suspend before its send, so a
+  held response cannot be left behind. Requirement-level status:
   `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
 
 Two handler kinds, chosen at compile time (only the chosen one is instantiated; the
@@ -93,7 +125,7 @@ A handler with `std::int64_t unix_time()` (a wall clock) gets a `Date` field on 
 response; without one, `Date` is omitted (RFC 9110 6.6.1). The Linux web apps have one,
 the bootable image does not.
 
-Untrusted input: request heads and bodies from clients, and response heads, bodies and trailers from servers, fuzzed by its own targets (`http_parser_fuzz`, `http_chunked_fuzz`, `http_scan_fuzz`, `http_response_fuzz`)
+Untrusted input: request heads and bodies from clients, and response heads, bodies and trailers from servers, fuzzed by its own targets (`http_parser_fuzz`, `http_chunked_fuzz`, `http_scan_fuzz`, `http_response_fuzz`, `http_pipeline_fuzz`)
 Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_footprint_uefi`
 
 ## Ownership and lifetime
@@ -204,9 +236,19 @@ scans, a table for token characters, a single pass for name and colon, and compa
 field names only when the length matches a framing field. A scratch probe with 12 extra
 fields measured 1351 ns before and 541 ns after (1105 ns with `VTR_HTTP_NO_SIMD`).
 
+Pipelining (decision 0052), not yet measured: the development machine was shared with
+other builds. `http_pipeline_bench` runs the sequential client and the pipelined one with
+one and with eight coroutines over an in-memory stream whose operations complete on the
+executor's next turn, and checks the sends per request (one each for the first two, fewer
+than one for eight coroutines); `http_bench` "eight pipelined GETs per read" checks the
+server's one send per eight responses. The interop test reports 60 requests from eight
+coroutines over loopback in 24 sends to Python's http.server and 18 to the vtr server
+(a count, not a timing; it varies with scheduling).
+
 ## Not supported
-HTTP/2 and HTTP/3 (phase 11), conditional and range requests. In the client: pipelining,
-`Expect: 100-continue` (interim responses are skipped, not awaited), redirects, cookies,
+HTTP/2 and HTTP/3 (phase 11), conditional and range requests. In the client: `Expect:
+100-continue` in the sequential `client` (interim responses are skipped, not awaited;
+`pipelined_client` implements it), redirects, cookies,
 transfer codings other than chunked, a tunnel after `CONNECT` or `101`, and connection
 pooling or name resolution (the composition connects the stream).
 
@@ -241,6 +283,15 @@ lifetime" above.
   option since 2026-12-08. The web app uses 2.)
 - **Trailers on an unflushed stream are dropped.** A streamed response finished before
   its first flush goes out with a Content-Length, so trailers added to it are not sent.
+- **Pipelined receives wait in order, without their own deadline.** A `receive()` waits
+  for every earlier response; each read has `read_timeout` and each head `head_timeout`,
+  so a stalled server retires the connection, but a caller that holds an earlier request
+  without reading it holds every later one (destroying the handle abandons it, and the
+  next receiver drains it). Read a response to its empty piece to free its slot.
+- **Request handles must not outlive their `pipelined_client`.** They point at it.
+- **A pipelined `finish()` may send.** When it does not hand off (no writer waiting, the
+  batch full, or it is the flush owner) it sends the batch and waits for that one send
+  (decision 0052's deviation from "finish never waits on I/O").
 
 ## Verification
 - `tests/http_test.cpp`: parser under every segmentation, a rejection table for framing
@@ -251,7 +302,24 @@ lifetime" above.
   forward against a budget, streamed uploads of 100 KB through a 16 KiB buffer (length and
   chunked with trailers), streamed responses (chunked with trailers, declared length,
   HTTP/1.0, HEAD), unread bodies drained, lazy 100-continue, one buffer held under a slow
-  handler, and zero-copy lease writes.
+  handler, zero-copy lease writes, and pipelined responses held and sent together (not
+  when the next request is incomplete).
+- `tests/pipeline_test.cpp` (`http_pipeline_test`): `pipelined_client` over a scripted
+  stream (`io::testing::scripted_stream`: each write completed, cut short or failed by
+  the test) and the simulator: batching, budgets, the second buffer, borrowed bodies in
+  place, backpressure (two buffers, one send), the flush reservation (and its canceled
+  wait), partial writes and their timing stamps, abandoned and cut-short responses,
+  Connection: close, eligibility after a non-idempotent request, MaxOutstanding,
+  Expect: 100-continue accepted once or twice, refused, never answered and late, an
+  early 413 stopping a chunked upload, no buffer, failing streams and sends, excess body
+  bytes, and a simulated twin against the vtr server. Mutations:
+  `tests/pipeline_mutations.json` (`tools/mutate.py --spec`).
+- `http_pipeline_fuzz`: the pipelined receive side over fuzzed response streams in fuzzed
+  segments (no request left suspended, no spin, pools returned).
+- `tests/pipeline_interop_test.py` (`http_pipeline_interop`):
+  `examples/pipeline_client.cpp` (eight coroutines, one io_uring connection, 60 requests,
+  every fifth HEAD) against Python's http.server, nginx when installed, and the vtr
+  server; each response checked against its own request.
 - Fuzz targets (libFuzzer, `linux-fuzz` preset; corpora replay as tests elsewhere):
   `http_parser_fuzz` (head and decoder), `http_scan_fuzz` (the selected SIMD scans against portable ones; NEON in the
   `linux-aarch64` preset's replay,

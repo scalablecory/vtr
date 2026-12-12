@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/io/testing/scripted_stream.hpp`: a scripted byte-stream double (writes completed,
+  cut short or failed by the test; owned leases held until released; reads fed by hand),
+  used by `http_pipeline_test` and `http_pipeline_fuzz`.
 - `block_device` (decision 0051), replacing the reserved placeholder: `geometry()`,
   `read_blocks`, `write_blocks` with an optional FUA, `flush`; `vtr/io/block.hpp`
   (`block_geometry`, `block_write`, argument checks) and the contract suite

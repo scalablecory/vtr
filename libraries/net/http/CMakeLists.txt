@@ -6,6 +6,7 @@ vtr_library(NAME http KIND portable DEPS core allocators coro time async-io pool
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_prepared_test SOURCES tests/prepared_test.cpp DEPS http)
 vtr_test(NAME http_client_test SOURCES tests/client_test.cpp DEPS http executor simulation)
+vtr_test(NAME http_pipeline_test SOURCES tests/pipeline_test.cpp DEPS http executor simulation sync)
 # A prepared set with an invalid or owned field must not compile: each case is compiled
 # and must fail with prepare's own diagnostic (case 0, a valid set, must compile).
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
@@ -23,11 +24,20 @@ vtr_fuzz(NAME http_parser_fuzz SOURCES fuzz/parser_fuzz.cpp DEPS http CORPUS ${C
 vtr_fuzz(NAME http_scan_fuzz SOURCES fuzz/scan_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/scan_corpus)
 vtr_fuzz(NAME http_response_fuzz SOURCES fuzz/response_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/response_corpus)
 vtr_fuzz(NAME http_chunked_fuzz SOURCES fuzz/chunked_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/chunked_corpus)
+vtr_fuzz(NAME http_pipeline_fuzz SOURCES fuzz/pipeline_fuzz.cpp DEPS http executor sync async-io CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/pipeline_corpus)
 vtr_benchmark(NAME http_bench SOURCES benchmarks/http_bench.cpp DEPS http)
+vtr_benchmark(NAME http_pipeline_bench SOURCES benchmarks/pipeline_bench.cpp DEPS http executor sync)
 vtr_example(NAME http_hello SOURCES examples/hello.cpp DEPS http uring executor pools FOOTPRINT http)
 if(TARGET http_hello AND VTR_BUILD_TESTS)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME http_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_hello>)
   set_tests_properties(http_interop PROPERTIES TIMEOUT 60)
+endif()
+vtr_example(NAME http_pipeline_client SOURCES examples/pipeline_client.cpp DEPS http uring executor sync pools)
+if(TARGET http_pipeline_client AND TARGET http_hello AND VTR_BUILD_TESTS)
+  add_test(NAME http_pipeline_interop COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/pipeline_interop_test.py
+    $<TARGET_FILE:http_pipeline_client> $<TARGET_FILE:http_hello>)
+  set_tests_properties(http_pipeline_interop PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)
 endif()
