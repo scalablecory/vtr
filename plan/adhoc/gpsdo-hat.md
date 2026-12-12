@@ -137,35 +137,52 @@ sine output; the datasheet says HCMOS. Both are checked on the bench (phase 15).
 ## Work items
 
 ### Research (each ends in a section of the hardware profile, with its sources)
-- [ ] R1. LC99T protocol: per-pulse quantization error, position hold and survey,
+The research notes, with a source for every fact, are in
+`design/hardware/gpsdo-hat-research/`; the choices are in the hardware profile and
+decision 0064.
+- [x] R1. LC99T protocol: per-pulse quantization error, position hold and survey,
       T-RAIM, PPS configuration, what `CLK_OUT` is (disciplined or synthesized, its
-      jitter), raw measurements.
-- [ ] R2. Pi clock output: on the 3B and 4B, that it can be taken from the crystal with
+      jitter), raw measurements. `r1-lc99t.md`: `$PSTMPPSDATA` carries the quantization
+      error; `$PSTMPPS,2,...` sets timing mode, survey, T-RAIM and delays. Not
+      published: how `CLK_OUT` is made and its noise. The sawtooth's sign and which
+      pulse it belongs to are for the bench (phase 15).
+- [x] R2. Pi clock output: on the 3B and 4B, that it can be taken from the crystal with
       an integer divider and shares the crystal with the system timer; on the 5, which
       clock the RP1 output follows and whether the Ethernet timestamp clock is the same
-      one.
-- [ ] R3. Time-to-digital converter and channel plan: part, channels (GNSS PPS, GNSS
+      one. `r2-pi.md`: yes on the 3B and 4B (integer mode; the arch counter runs on the
+      same crystal); on the 5, GPCLK and the Ethernet PTP clock share RP1's 50 MHz
+      crystal.
+- [x] R3. Time-to-digital converter and channel plan: part, channels (GNSS PPS, GNSS
       10 MHz, ensemble PPS read-back, Pi clock, TCXO, two spare), multiplexing, and the
-      method for 10 MHz comparisons (edge averaging or a digital dual mixer).
-- [ ] R4. Synthesizer for the ensemble 10 MHz: candidates, step size, and close-in noise
-      against the OCXO's.
-- [ ] R5. Control-voltage chain: the two DACs, the reference, the summing network and
-      filter, with a noise budget in fractional frequency.
-- [ ] R6. Power: the OCXO rail, the budget on each Pi model, start-up current.
-- [ ] R7. TCXO: part and frequency, chosen on short-term stability and hysteresis.
-- [ ] R8. Signal conditioning: the buffer at the OCXO pin, fan-out, 50 ohm drivers, the
+      method for 10 MHz comparisons (edge averaging or a digital dual mixer). Two
+      AS6500s with edge pickers; the dual mixer is left for later.
+- [x] R4. Synthesizer for the ensemble 10 MHz: candidates, step size, and close-in noise
+      against the OCXO's. Si5340: its close-in noise follows the OCXO inside a 1 MHz
+      loop.
+- [x] R5. Control-voltage chain: the two DACs, the reference, the summing network and
+      filter, with a noise budget in fractional frequency. Two DAC8830s on one REF7040,
+      summed 1:100; about 6.6e-13 p-p at the pin.
+- [x] R6. Power: the OCXO rail, the budget on each Pi model, start-up current. Hardware
+      profile, "USB-C and power".
+- [x] R7. TCXO: part and frequency, chosen on short-term stability and hysteresis.
+      SiT5356 at 12 MHz (the XIN mux needs 12 MHz).
+- [x] R8. Signal conditioning: the buffer at the OCXO pin, fan-out, 50 ohm drivers, the
       delay trim for the ensemble PPS, gating of the header's 10 MHz, antenna bias and
-      short protection, the footprints for the external inputs.
+      short protection, the footprints for the external inputs. No delay line
+      (synthesizer phase and a flip-flop instead); U.FL footprints for the external
+      inputs.
 - [ ] R9. Floorplan on the HAT outline (65 x 56 mm): what fits, which connectors are SMA
       and which smaller, the height of the OCXO.
 
 ### Design documents
-- [ ] D-1. `design/hardware/gpsdo-hat.md`: the hardware profile.
-- [ ] D-2. Decision record (proposed): the three tiers, the measurement core, the
+- [x] D-1. `design/hardware/gpsdo-hat.md`: the hardware profile. The RP2350 pin
+      assignment follows in B4.
+- [x] D-2. Decision record (proposed): the three tiers, the measurement core, the
       two-DAC control, against the alternatives discussed (a free-running OCXO with a
-      synthesizer; an FPGA converter; one wide DAC).
-- [ ] D-3. The host protocol: the sentences added to NMEA, the binary channel, and the
+      synthesizer; an FPGA converter; one wide DAC). Decision 0064.
+- [x] D-3. The host protocol: the sentences added to NMEA, the binary channel, and the
       cross-timestamp message ("PPS n was at your clock cycle c plus fraction f").
+      `design/hardware/gpsdo-hat-protocol.md`; the codec is L2.
 - [ ] D-4. The Pi side: a PTP hardware clock driver or a daemon feeding chrony; decided
       after R2.
 
@@ -223,11 +240,14 @@ composed in `platforms/`, like the M1 web application, on the constrained profil
 (decision 0038) and the single-core rule. QEMU has no RP2350 model, so the chip's
 peripherals are driven against register models written from the datasheet (the phase
 13b method); the chip itself is phase 15.
-- [ ] F1. RP2350 research, recorded in the hardware profile: the crystal oscillator
+- [x] F1. RP2350 research, recorded in the hardware profile: the crystal oscillator
       driven by an external 10 MHz clock and the PLLs from it (so the system clock and
       every timer are in the OCXO's domain); edge timestamping by PIO at the system
       clock; the double-precision coprocessor on the Arm cores; boot from flash and
-      the image format; the pins and peripherals the HAT uses.
+      the image format; the pins and peripherals the HAT uses. `f1-rp2350.md`: XIN
+      takes a 10 MHz CMOS clock; PIO resolves 13.3 ns, so the TDCs carry the sub-ns;
+      compilers do not emit the DCP (doubles in software are enough at 1 Hz); RP2350B
+      for the pin count.
 - [ ] F2. `hal/rp2350`: clocks and PLLs, the 64-bit timer, GPIO and pad control, PIO
       (programs for edge capture, the PPS dividers and the coarse placement of the
       ensemble PPS), SPI, I2C, UART and DMA, each with its contract tests against a
@@ -266,14 +286,21 @@ The LC99T is flashable: its hardware guide says firmware is upgraded over its on
 entered by holding BOOT high for about 50 ms at reset (RESET_N, active low, at least
 100 ms). The protocol is in Quectel's "LG69T & LC29T & LC99T Firmware Upgrade Guide".
 The RP2350 drives RESET_N and BOOT and owns the receiver's UART (decision D11).
-- [ ] U1. RP2350 research, recorded in the hardware profile: the boot ROM's partition
+- [x] U1. RP2350 research, recorded in the hardware profile: the boot ROM's partition
       table, A/B slots and trial boot; image signing and whether v1 uses it; the debug
       port's electrical needs (levels, series resistors, reset); what the Pi 3B, 4B
       and 5 need to drive it (an SWD driver over GPIO in OpenOCD or another tool).
+      `f1-rp2350.md`: A/B partitions with try-before-you-buy (confirm within 16.7 s);
+      OpenOCD `bcm2835gpio` (3B, 4B) and `linuxgpiod` (5); signing not used in v1.
 - [ ] U2. LC99T upgrade protocol from Quectel's guide: framing, baud rates, how a failed
       upgrade is recovered, whether the module keeps its settings (survey position,
       PPS configuration) and what must be written back. The firmware files are
-      Quectel's: they are fetched by the owner, not committed.
+      Quectel's: they are fetched by the owner, not committed. partial: the Firmware
+      Upgrade Guide (V1.6) needs a Quectel account, and Quectel's tools (QGNSS,
+      GNSSFlashTool) are Windows programs. Entry (BOOT high about 50 ms from power-up)
+      and the risk that settings are erased are known (`r1-lc99t.md`). The board
+      therefore offers a transparent path (decision D11, revised), which any tool can
+      use.
 - [ ] U3. Board: the debug port and reset routed to header GPIOs with a jumper or
       switch to free them; the LC99T's RESET_N (open-drain driver, as the guide
       recommends) and BOOT on RP2350 pins; test pads on the receiver's UART, its BOOT
@@ -283,16 +310,20 @@ The RP2350 drives RESET_N and BOOT and owns the receiver's UART (decision D11).
       before the switch. Tested in the simulated twin and on register models: power
       lost at every step of a write, a corrupt image, a self-test failure.
 - [ ] U5. Firmware: a GNSS update mode. The GPSDO enters holdover, the RP2350 resets
-      the LC99T into download mode and bridges its UART to the host channel, then
-      restores the receiver's configuration and leaves holdover once the receiver is
-      healthy again. The bridge is a byte pipe; the upgrade protocol runs on the Pi.
+      the LC99T into download mode and switches the receiver's UART to the Pi's pins
+      (D11), then restores the receiver's configuration and leaves holdover once the
+      receiver is healthy again. The upgrade protocol runs on the Pi (or on a PC
+      reaching the Pi's serial port).
 - [ ] U6. The Pi's tool: one command for each path (update the RP2350, recover the
       RP2350 over SWD, update the LC99T), built as a hosted vtr program; it refuses an
       image for the wrong board or receiver and reports what it did.
-- [ ] U7. USB-C research, recorded in the hardware profile: the boot ROM's UF2 and
+- [x] U7. USB-C research, recorded in the hardware profile: the boot ROM's UF2 and
       PICOBOOT behaviour with the A/B partition table (which slot a copied UF2 lands
       in, the family ID), the RP2350's USB pins and series resistors, the CC
       resistors for a sink, and reading the source's current advertisement from CC.
+      `f1`, `r5`: a copied UF2 lands in the slot that is not preferred; 27 ohm series
+      resistors; CC read by the ADC (1.5 A shows as 0.70 to 1.16 V). The boot ROM
+      needs 12 MHz on XIN for USB, hence the XIN mux (0064).
 - [ ] U8. Board: the USB-C receptacle (USB 2.0 only) on the outline's edge, ESD
       protection on D+/D-, 5.1 kohm CC pull-downs, the BOOTSEL button; the power path
       of D12 (an ideal-diode or load-switch mux so USB never back-feeds the Pi's 5 V
@@ -303,13 +334,17 @@ The RP2350 drives RESET_N and BOOT and owns the receiver's UART (decision D11).
       for the host protocol over USB) is not in v1; it would be its own item.
 
 ## Decisions
-Decided on the branch (the owner's standing delegation for ad-hoc work); none is a
-decision record yet (D-2).
+Decided on the branch (the owner's standing delegation for ad-hoc work). The
+architecture is decision record 0064 (proposed); the items below are the smaller
+choices.
 - D1. The Pi 5 gets the RP1-clock measurement and the interrupt fallback, not a
-  different mechanism for the system clock. Revisit after R2 if the RP1 clock turns out
-  to be the Ethernet timestamp clock, which would make it the more useful one for PTP.
-- D2. The external PPS and 10 MHz inputs keep their measurement channels and get
-  unpopulated footprints in v1, so adding them is a population change.
+  different mechanism for the system clock. R2 found that RP1's crystal also clocks the
+  Pi 5's Ethernet PTP clock, so on the Pi 5 GPCLK0 measures the PTP hardware clock
+  exactly; the system counter is reached through the marker (protocol design).
+- D2. The external PPS and 10 MHz inputs keep their measurement channels (shared with
+  the marker and the OCXO PPS read-back through a 2:1 multiplexer) and get unpopulated
+  U.FL footprints in v1: the two board edges that can hold connectors are full with five
+  SMAs and USB-C (`b5-fab.md`).
 - D3. A plain OCXO PPS is added to the outputs: the divider exists anyway, and the
   frequency tier then has a PPS of its own.
 - D4. The outputs are named GNSS, OCXO and ensemble. "Raw" and "disciplined" are not
@@ -326,17 +361,24 @@ decision record yet (D-2).
   estimators work in double precision (decision 0032); the Arm cores have a
   single-precision FPU and the chip's double-precision coprocessor, the Hazard3 cores
   have no FPU at all. Both are vtr targets, so this is a choice of build, checked in F1;
-  the Hazard3 build stays a fallback.
+  the Hazard3 build stays a fallback. F1 found that compilers do not emit DCP code:
+  doubles are software (libgcc) in v1, enough at 1 Hz; DCP helpers are an optimization
+  for later. The boot ROM boots Arm images by default (`f1-rp2350.md`).
 - D9. One core runs the firmware (the single-core rule). The second core stays free:
   using it for measurement is a multicore question for later, not a v1 need.
 - D10. The RP2350 is updated in band (A/B slots with trial boot) and recovered out of
   band (SWD from the Pi's GPIO). The in-band path alone leaves a board that cannot be
   recovered once its firmware stops answering; SWD alone needs the Pi's pins and a
   debugger every time. The cost is three header pins.
-- D11. The LC99T's UART ends at the RP2350, not at the header. The RP2350 forwards its
-  NMEA (with its own sentences added) and bridges it for an upgrade, so the GPSDO knows
-  when the receiver goes away and enters holdover first. Test pads keep a direct path
-  for recovery by hand.
+- D11. The LC99T's UART ends at the RP2350 in normal operation. The RP2350 forwards its
+  NMEA (with its own sentences added), so the GPSDO knows when the receiver goes away
+  and enters holdover first. Revised after R1: the upgrade protocol is not public and
+  Quectel's tools are Windows programs, so the update path is an analog switch
+  (TS5A23157) the RP2350 controls, which connects the receiver's UART to the Pi's UART
+  pins. Any tool at any baud rate then works, from the Pi or from a PC that reaches the
+  Pi's serial port. Test pads keep a direct path for recovery by hand.
+- D13. Research notes are kept in the repository (`design/hardware/gpsdo-hat-research/`)
+  with a source for every fact, because the BOM and the review cite them.
 - D12. USB-C is for flashing in v1, through the RP2350's boot ROM. USB power runs the
   digital domain (RP2350, flash, EEPROM, LC99T) through a power mux that cannot
   back-feed the Pi. The OCXO rail (up to about 3 W at start) is enabled only when its
@@ -350,7 +392,11 @@ decision record yet (D-2).
   for it when its first file lands (B1).
 
 ## Open questions
-None.
+1. Quectel's LC99T Firmware Upgrade Guide (V1.6) and Protocol Specification (V1.2) need
+   a Quectel account (or a request to support@quectel.com). With them, U2 and the Pi
+   tool's receiver update (U6) can be written; without them the receiver is updated
+   with Quectel's Windows tool through the transparent switch. The branch carries on
+   either way.
 
 ## Log
 - 2026-12-12: The request and a design conversation. Settled the three tiers, the
@@ -374,3 +420,19 @@ None.
 - 2026-12-12: The owner: a USB-C port flashes the HAT without a Pi. Items U7 to U9;
   flashing through the boot ROM, the OCXO powered from USB only when the source
   advertises enough current, no back-feeding of the Pi (D12).
+- 2026-12-12: The owner set the goal "execute the GPSDO HAT plan". Six research agents
+  covered R1 to R8, F1, U1, U2 and U7. Their notes, with sources, are in
+  `design/hardware/gpsdo-hat-research/`. Found:
+  - The RP2350's boot ROM needs 12 MHz on XIN for USB boot, and the OCXO is off on a
+    weak USB port, so a TCXO-or-OCXO mux feeds XIN and the TCXO is 12 MHz.
+  - The RP2350's PIO resolves 13.3 ns, so two AS6500 TDCs carry the sub-ns.
+  - The Si5340 locked to the OCXO realizes both ensemble outputs, and no delay line is
+    needed.
+  - The HAT+ standby state (5 V on, 3.3 V off) requires Ioff translators on every Pi
+    line.
+  - Nothing can go on the HAT's underside with the Pi 5's cooler.
+  - The receiver's upgrade protocol is not public (D11 revised).
+
+  The hardware profile, decision 0064 and the host protocol were written. KiCad 10.0.9
+  was installed as a user Flatpak (B1, its README still to come). Sub-branches
+  `ghat-nmea` (L1), `ghat-ensemble` (L4) and `ghat-efc` (L5) are in progress.
