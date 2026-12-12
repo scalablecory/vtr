@@ -177,3 +177,9 @@ whether third-party co-processor firmware and test peers are acceptable for them
   for the receive side only); TLS and QUIC seal out of the caller's bytes instead of
   in place; CLAUDE.md's rule that the operation owns I/O buffers changes for writes
   if the record is accepted.
+- 2026-12-11: the owner confirmed that a write is issued at the call, not at the
+  await ("i'm fine with write issuing it, not the await"). The rule for a write whose
+  awaiting coroutine is destroyed before it completes is still open: the owner asked
+  what "abandoned" means, and it was explained with the two candidate rules (bytes
+  must outlive `closed()`, or destroying such a coroutine is a detected contract
+  violation).
