@@ -483,7 +483,8 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       builds and four QEMU runtime probes pass. Component gate, standalone,
       release/dependency/footprint checks and explicit final format/tidy pass.
       Only quiet measurement remains pending; a 600-second lock wait refused at
-      load 12.45 with other builds active (exit 75). Goal stays active. Evidence:
+      load 12.45 with other builds active (exit 75). After three consecutive
+      blocked checks the goal is blocked solely on external host contention. Evidence:
       `research/projects/smartvektor/code-refactor.md`. This does not complete
       the broader calibrated EQ or generic graph-runner plan.
 - [x] Complete the documented software-only time-domain/reference and native
@@ -799,3 +800,13 @@ current research/design scope; they are not claimed complete by documentation.
   same external quiet-machine blocker; the goal remains active pending a change
   in host load. No additional correctness test or code change is justified by
   this measurement-only failure.
+- 2026-12-11: Second continuation confirmed the same blocker for the third
+  consecutive goal turn: the performance lock is free, but current external
+  builders/tidy are active and an immediate guarded attempt refuses at load
+  14.62 (limit 1.00), exit 75. No benchmark ran; no own build or measurement
+  remains running. The code and correctness/gate/review work is committed and
+  verified, with only the required first quiet timing baseline missing. Marked
+  the goal blocked pending lower host load. Resume the recorded guarded command
+  when the machine is quiet, record its numbers/machine in the component README,
+  then close the last verification item and complete the goal. No code rework,
+  hardware capture or owner permission is needed for that remaining operation.

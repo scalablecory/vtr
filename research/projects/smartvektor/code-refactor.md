@@ -90,4 +90,7 @@ The first quiet benchmark attempt waited 600 seconds and refused with exit 75:
 load 12.45 (limit 1.00), with other builds active. It executed no benchmark.
 Host: cory-ThinkPad-W541, Intel i7-4810MQ at 2.80 GHz, x86-64. The mandatory first
 ns/op baseline remains open; all code, correctness, gate and review work above
-is committed. The owning goal remains active for this measurement requirement.
+is committed. After three consecutive goal turns confirmed external contention,
+the owning goal is blocked solely on this measurement requirement. The latest
+guarded attempt refused at load 14.62 with external builders active (exit 75).
+Resume the recorded command when the host is quiet; no benchmark has yet run.
