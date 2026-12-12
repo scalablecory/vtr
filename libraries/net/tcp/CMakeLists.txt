@@ -14,7 +14,12 @@ foreach(f TIMESTAMPS SACK ECN RACK CUBIC PACING)
   endif()
 endforeach()
 
-vtr_test(NAME tcp_test SOURCES tests/tcp_test.cpp DEPS tcp)
+# The cases, by section (tests/tcp_test.hpp lists which file holds which).
+set(tcp_test_sources
+  tests/tcp_test_basics.cpp tests/tcp_test_options.cpp tests/tcp_test_sack_rack.cpp
+  tests/tcp_test_congestion.cpp tests/tcp_test_acks_timers.cpp tests/tcp_test_pacing.cpp
+  tests/tcp_test_rfc9293.cpp tests/tcp_test_peers.cpp)
+vtr_test(NAME tcp_test SOURCES ${tcp_test_sources} DEPS tcp)
 # The same cases against other builds: the library's source compiled into the test with
 # other switch values, so neither links vtr::tcp (a case whose feature is out drops out).
 # tcp_test_no_timestamps: without timestamps (SACK, ECN, RACK); tcp_test_no_rack: SACK
@@ -28,7 +33,7 @@ foreach(variant IN ITEMS "no_timestamps:VTR_TCP_TIMESTAMPS=0" "no_rack:VTR_TCP_R
   list(GET parts 0 suffix)
   list(GET parts 1 defs)
   string(REPLACE "," ";" defs "${defs}")
-  vtr_test(NAME tcp_test_${suffix} SOURCES tests/tcp_test.cpp src/tcp.cpp
+  vtr_test(NAME tcp_test_${suffix} SOURCES ${tcp_test_sources} src/tcp.cpp
     DEPS core time async-io ip)
   if(TARGET tcp_test_${suffix})
     target_include_directories(tcp_test_${suffix} PRIVATE include)

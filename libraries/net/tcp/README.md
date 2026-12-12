@@ -230,8 +230,9 @@ Without timestamps the connection has none of those options.
   wait for the scoreboard to move up.
 
 ## Verification
-`tests/tcp_test.cpp`: two connections over a simulated wire with virtual time, loss,
-reordering, targeted drops, wraparound, zero windows, aborts and timeouts; window scale
+`tests/tcp_test_*.cpp` (one target, `tcp_test`; `tests/tcp_test.hpp` holds the harness
+and lists which file holds which section): two connections over a simulated wire with
+virtual time, loss, reordering, targeted drops, wraparound, zero windows, aborts and timeouts; window scale
 negotiation (both, one side) with a 600 kB transfer over 256 KiB windows; Nagle with and
 without nodelay; delayed, every-second and quick ACKs; immediate duplicate ACKs; the
 challenge ACK budget and unacceptable ACKs; urgent marks; keep-alive probing and abort;

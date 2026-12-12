@@ -148,7 +148,7 @@ Two phase 9 mechanisms of the netstack stay runtime choices, each for its reason
 - **Revisit** if a composition needs two TCP feature sets in one image.
 
 ## Evidence
-- `libraries/net/tcp/tests/tcp_test.cpp`, the timestamps section. Every behaviour above
+- `libraries/net/tcp/tests/tcp_test_options.cpp`, the timestamps section. Every behaviour above
   has a case whose mutation is killed: PAWS, the 24-day expiry, the dropped segment
   without the option, the TS.Recent rule, the TSecr RTT sample, the off-link window cap,
   the MSS reduction, the SYN-only offer and the simultaneous open. Lossy and reordering
