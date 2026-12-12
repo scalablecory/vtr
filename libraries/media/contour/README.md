@@ -10,7 +10,8 @@ Footprint gate: `contour_footprint`
 Contour is the project's evolving audio enhancement engine. Its initial default
 is inspired by DigiZoid's SmartVektor patents and the ZO product line (Paul Berg).
 The current implementation prepares the ideal Figure-3 topology for the WAV example;
-future texture and dynamics stages are separately planned.
+An optional fixed-band dynamics composition is documented below; texture and
+further dynamics extensions remain separately planned.
 `prepare(rate, controls)` returns four independently stable binary64 sections;
 `controls` exposes continuous bass and treble. Rate accepts 10,000–192,000
 frames/second, including fractional rates; default controls match the hypothetical

@@ -192,9 +192,10 @@ TEST_CASE("dynamics: frame atomic faults stay sticky and zero amount skips wet a
   CHECK(!f.node.process(x));
   CHECK(x == std::array<double, 2>{.25, .5});
   f.node.reset();
-  x = {1e300, 0};
+  x = {.25, 1e300};
   CHECK(!f.node.process(x));
-  CHECK(x[0] == 1e300 && x[1] == 0 && f.node.last_fault().code == error::overflow);
+  CHECK(x[0] == .25 && x[1] == 1e300 && f.node.last_fault().code == error::overflow &&
+        f.node.last_fault().channel == 1);
   f.node.reset();
   CHECK(!f.node.process(f.b));
   CHECK(f.node.last_fault().code == error::alias);

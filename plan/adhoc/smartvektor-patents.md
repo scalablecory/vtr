@@ -1007,3 +1007,7 @@ current research/design scope; they are not claimed complete by documentation.
   BD-R2 the independently identified late-channel atomicity regression gap.
   No production defect confirmed. Commit the report before documentation fixes;
   strengthened late-channel test and mutation proof follow as a separate change.
+- 2026-12-12: Corrected BD-R1 current API/test descriptions. BD-R2 now puts
+  arithmetic overflow on channel one after a valid channel zero, asserts both
+  output samples unchanged and names the failing channel. GCC six dynamics
+  cases and the selected 1-TU tidy pass; mutation proof remains required.

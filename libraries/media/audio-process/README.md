@@ -61,10 +61,10 @@ Resampling, device/file I/O, automatic loudness, noise shaping and universal mov
 
 ## Verification
 
-All five `audio_process_test` cases pass GCC, optimized Clang and ASan, including
+Seven `audio_process_test` cases cover the static and optional-stage paths, including
 17-section independent gain, partition invariance, frame-atomic failure,
 overflowing-wet bypass, alias rejection and caller canaries. The full component
-gate and independent review pass; the standalone example is `audio_process_example`.
+gate and independent review are tracked for the current change; the standalone example is `audio_process_example`.
 FMA, mutation and allocation-watch evidence is recorded in the
 [validation report](../../../research/projects/smartvektor/wav-example.md).
 `audio_process_bench` provides the first benchmark target; quiet-machine baseline
