@@ -21,8 +21,6 @@
   "libraries/net/mdns/tests/mdns_test.cpp": 1558,
   "libraries/net/netstack/include/vtr/net/stack.hpp": 1637,
   "libraries/net/netstack/src/stack_ipv6.cpp": 1922,
-  "libraries/net/netstack/tests/ipv4_test.cpp": 3571,
-  "libraries/net/netstack/tests/ipv6_test.cpp": 4985,
   "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1092,
   "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 1957,
   "libraries/storage/fat/include/vtr/fat/fat.hpp": 1654
