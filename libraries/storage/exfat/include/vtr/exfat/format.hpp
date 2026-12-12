@@ -1,0 +1,282 @@
+// Making an exFAT file system on a block device (specification sections 3, 4, 7.1 to 7.3):
+// the FAT with the chains of the allocation bitmap, the up-case table and the root
+// directory; the bitmap with their clusters marked; a compressed up-case table; the root
+// directory with the label, bitmap and up-case entries; then the backup boot region and
+// the main one last (a format cut short leaves no volume that looks valid). The device is
+// flushed at the end.
+//
+// The cluster size, unless asked for, follows the specification's guidance (4 KiB up to
+// 256 MiB, 32 KiB up to 32 GiB, 128 KiB above); one FAT; the FAT starts at sector 24
+// rounded up to the alignment and the cluster heap at a cluster multiple after it.
+//
+// The up-case table this writes changes ASCII and Latin-1 letters only (a-z, U+00E0 to
+// U+00FE but U+00F7, and U+00FF to U+0178): names on a volume it made compare
+// case-insensitively for those. A volume made by mkfs.exfat carries the full recommended
+// table, which mount reads.
+#pragma once
+
+#include <bit>
+#include <cstring>
+#include <iterator>
+#include <span>
+#include <vtr/exfat/exfat.hpp>
+
+namespace vtr::exfat {
+
+struct format_options {
+  std::uint32_t sectors_per_cluster = 0; // 0: chosen by size
+  std::uint32_t align_sectors = 0;       // FAT and heap alignment; 0: the cluster size
+  std::uint32_t serial = 0x12345678;
+  const char* label = ""; // up to 11 UTF-16 units of UTF-8; "" writes an empty label entry
+};
+
+namespace detail {
+
+// The compressed up-case table (7.2.5) a format writes, as 16-bit values.
+inline constexpr std::uint16_t format_upcase[] = {
+    // 0x0000 to 0x0060: themselves
+    0xffff, 0x0061,
+    // a to z
+    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S',
+    'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+    // 0x007B to 0x00DF: themselves
+    0xffff, 0x00e0 - 0x007b,
+    // 0x00E0 to 0x00FF
+    0x00c0, 0x00c1, 0x00c2, 0x00c3, 0x00c4, 0x00c5, 0x00c6, 0x00c7, 0x00c8, 0x00c9, 0x00ca, 0x00cb,
+    0x00cc, 0x00cd, 0x00ce, 0x00cf, 0x00d0, 0x00d1, 0x00d2, 0x00d3, 0x00d4, 0x00d5, 0x00d6, 0x00f7,
+    0x00d8, 0x00d9, 0x00da, 0x00db, 0x00dc, 0x00dd, 0x00de, 0x0178,
+    // 0x0100 to 0xFFFF: themselves
+    0xffff, 0xff00};
+inline constexpr std::uint32_t format_upcase_bytes = sizeof format_upcase;
+
+constexpr std::uint32_t format_upcase_checksum() noexcept {
+  std::uint32_t s = 0;
+  for (std::uint16_t v : format_upcase) {
+    s = sum32(s, static_cast<std::uint8_t>(v & 0xff));
+    s = sum32(s, static_cast<std::uint8_t>(v >> 8));
+  }
+  return s;
+}
+
+// The layout for a device and options, or not ok.
+constexpr result<layout> plan(std::uint32_t bps, std::uint64_t total,
+                              const format_options& o) noexcept {
+  layout l;
+  if (bps < 512 || bps > 4096 || (bps & (bps - 1)))
+    return std::unexpected(error::unsupported);
+  l.sector_size = bps;
+  l.sector_shift = static_cast<std::uint32_t>(std::countr_zero(bps));
+  if (total < (std::uint64_t{1} << (20 - l.sector_shift)))
+    return std::unexpected(error::invalid_argument); // under 1 MiB (3.1.6)
+  const std::uint64_t bytes = total << l.sector_shift;
+  std::uint32_t cb = o.sectors_per_cluster != 0            ? o.sectors_per_cluster * bps
+                     : bytes <= (std::uint64_t{256} << 20) ? 4096
+                     : bytes <= (std::uint64_t{32} << 30)  ? 32768
+                                                           : 131072;
+  if (cb < bps)
+    cb = bps;
+  if ((cb & (cb - 1)) || cb > (32u << 20))
+    return std::unexpected(error::invalid_argument);
+  l.cluster_bytes = cb;
+  l.cluster_shift = static_cast<std::uint32_t>(std::countr_zero(cb));
+  l.sectors_per_cluster = cb / bps;
+  const std::uint64_t align = o.align_sectors != 0 ? o.align_sectors : l.sectors_per_cluster;
+  const auto up = [](std::uint64_t v, std::uint64_t a) { return (v + a - 1) / a * a; };
+  l.num_fats = 1;
+  l.fat_offset = static_cast<std::uint32_t>(up(24, align));
+  std::uint64_t fat = 1, clusters = 0, heap = 0;
+  for (int i = 0; i < 64; ++i) {
+    heap = up(l.fat_offset + fat, align);
+    if (heap >= total)
+      return std::unexpected(error::invalid_argument);
+    clusters = (total - heap) / l.sectors_per_cluster;
+    if (clusters > 0xfffffff5u)
+      clusters = 0xfffffff5u;
+    const std::uint64_t need = ((clusters + 2) * 4 + bps - 1) / bps;
+    if (need <= fat)
+      break;
+    fat = need;
+  }
+  if (clusters < 8 || heap > 0xffffffffu)
+    return std::unexpected(error::invalid_argument);
+  l.fat_length = static_cast<std::uint32_t>(fat);
+  l.heap_offset = static_cast<std::uint32_t>(heap);
+  l.cluster_count = static_cast<std::uint32_t>(clusters);
+  l.volume_length = total;
+  l.revision = 0x0100;
+  l.serial = o.serial;
+  return l;
+}
+
+template <class D>
+task<result<void>> put(D& dev, std::uint64_t lba, std::span<std::byte> s) {
+  vtr::lease w = vtr::lease::borrow(s);
+  w.commit(static_cast<std::uint32_t>(s.size()));
+  auto r = co_await dev.write_blocks(lba, std::move(w));
+  if (!r.status)
+    co_return std::unexpected(error::io);
+  co_return result<void>{};
+}
+
+// Writes `count` zero sectors from `lba`, as many a request as the scratch and the
+// device allow.
+template <class D>
+task<result<void>> zero(D& dev, std::span<std::byte> scratch, std::uint64_t lba,
+                        std::uint64_t count, std::uint32_t bps) {
+  const io::block_geometry g = dev.geometry();
+  std::uint64_t per = scratch.size() / bps;
+  if (per > g.max_transfer_blocks)
+    per = g.max_transfer_blocks;
+  std::memset(scratch.data(), 0, static_cast<std::size_t>(per) * bps);
+  while (count > 0) {
+    const std::uint64_t n = count < per ? count : per;
+    if (auto r = co_await put(dev, lba, scratch.first(static_cast<std::size_t>(n) * bps)); !r)
+      co_return r;
+    lba += n;
+    count -= n;
+  }
+  co_return result<void>{};
+}
+
+} // namespace detail
+
+// Formats `dev`. `scratch`: at least one sector, aligned to the device's buffer_alignment
+// (more makes the zeroing faster).
+template <io::block_device D>
+task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options o = {}) {
+  const io::block_geometry g = dev.geometry();
+  const std::uint32_t bps = g.block_size;
+  if (scratch.size() < bps || g.read_only)
+    co_return std::unexpected(g.read_only ? error::read_only : error::invalid_argument);
+  auto planned = detail::plan(bps, g.block_count, o);
+  if (!planned)
+    co_return std::unexpected(planned.error());
+  const layout l = *planned;
+  name16 label;
+  if (!to_utf16(o.label, label) || label.size > 11)
+    co_return std::unexpected(error::invalid_name);
+  std::byte* s = scratch.data();
+  const std::span<std::byte> one = scratch.first(bps);
+  // The system files: the bitmap from cluster 2, then the up-case table, then the root.
+  const std::uint64_t bitmap_bytes = (std::uint64_t{l.cluster_count} + 7) / 8;
+  const auto bitmap_clusters =
+      static_cast<std::uint32_t>((bitmap_bytes + l.cluster_bytes - 1) >> l.cluster_shift);
+  const std::uint32_t up_first = 2 + bitmap_clusters;
+  const std::uint32_t up_clusters =
+      (detail::format_upcase_bytes + l.cluster_bytes - 1) >> l.cluster_shift;
+  const std::uint32_t root = up_first + up_clusters;
+  if (root + 1 > l.cluster_count + 1)
+    co_return std::unexpected(error::invalid_argument);
+  // The FAT: zeroed, then its first sectors with the media entries and the three chains.
+  if (auto r = co_await detail::zero(dev, scratch, l.fat_offset, l.fat_length, bps); !r)
+    co_return std::unexpected(r.error());
+  const std::uint32_t used = root - 1; // clusters 2 .. root
+  for (std::uint32_t n = 0; n < used + 2;) {
+    const std::uint64_t lba = l.fat_offset + (std::uint64_t{n} * 4 >> l.sector_shift);
+    std::memset(s, 0, bps);
+    for (; n < used + 2 && (std::uint64_t{n} * 4 >> l.sector_shift) + l.fat_offset == lba; ++n) {
+      std::uint32_t v = 0;
+      if (n == 0)
+        v = 0xfffffff8u;
+      else if (n == 1)
+        v = fat_eoc;
+      else if (n + 1 == up_first || n + 1 == root || n == root)
+        v = fat_eoc;
+      else
+        v = n + 1;
+      store_le32(s + (std::size_t{n} * 4 & (bps - 1)), v);
+    }
+    if (auto r = co_await detail::put(dev, lba, one); !r)
+      co_return std::unexpected(r.error());
+  }
+  // The bitmap: zeroed, then its first sectors with the used clusters' bits.
+  const std::uint64_t bitmap_lba = l.cluster_sector(2);
+  if (auto r = co_await detail::zero(dev, scratch, bitmap_lba,
+                                     std::uint64_t{bitmap_clusters} * l.sectors_per_cluster, bps);
+      !r)
+    co_return std::unexpected(r.error());
+  for (std::uint32_t c = 0; c < used;) {
+    const std::uint64_t lba = bitmap_lba + (c / 8 >> l.sector_shift);
+    std::memset(s, 0, bps);
+    for (; c < used && bitmap_lba + (c / 8 >> l.sector_shift) == lba; ++c)
+      s[(c / 8) & (bps - 1)] |= std::byte{static_cast<std::uint8_t>(1u << (c % 8))};
+    if (auto r = co_await detail::put(dev, lba, one); !r)
+      co_return std::unexpected(r.error());
+  }
+  // The up-case table (it fits one sector).
+  if (auto r = co_await detail::zero(dev, scratch, l.cluster_sector(up_first),
+                                     std::uint64_t{up_clusters} * l.sectors_per_cluster, bps);
+      !r)
+    co_return std::unexpected(r.error());
+  std::memset(s, 0, bps);
+  for (std::size_t i = 0; i < std::size(detail::format_upcase); ++i)
+    store_le16(s + 2 * i, detail::format_upcase[i]);
+  if (auto r = co_await detail::put(dev, l.cluster_sector(up_first), one); !r)
+    co_return std::unexpected(r.error());
+  // The root directory: label, bitmap and up-case entries.
+  if (auto r =
+          co_await detail::zero(dev, scratch, l.cluster_sector(root), l.sectors_per_cluster, bps);
+      !r)
+    co_return std::unexpected(r.error());
+  std::memset(s, 0, bps);
+  s[0] = std::byte{entry_type::label};
+  s[1] = std::byte{static_cast<std::uint8_t>(label.size)};
+  for (std::size_t i = 0; i < label.size; ++i)
+    store_le16(s + 2 + 2 * i, label.units[i]);
+  s[32] = std::byte{entry_type::bitmap};
+  store_le32(s + 32 + 20, 2);
+  store_le64(s + 32 + 24, bitmap_bytes);
+  s[64] = std::byte{entry_type::upcase};
+  store_le32(s + 64 + 4, detail::format_upcase_checksum());
+  store_le32(s + 64 + 20, up_first);
+  store_le64(s + 64 + 24, detail::format_upcase_bytes);
+  if (auto r = co_await detail::put(dev, l.cluster_sector(root), one); !r)
+    co_return std::unexpected(r.error());
+  // The boot regions, the backup first: 0 the boot sector, 1 to 8 extended boot sectors,
+  // 9 OEM parameters, 10 reserved, 11 the checksum.
+  for (std::uint64_t base : {std::uint64_t{12}, std::uint64_t{0}}) {
+    std::uint32_t sum = 0;
+    for (std::uint32_t i = 0; i < 12; ++i) {
+      std::memset(s, 0, bps);
+      if (i == 0) {
+        s[0] = std::byte{0xeb};
+        s[1] = std::byte{0x76};
+        s[2] = std::byte{0x90};
+        std::memcpy(s + 3, "EXFAT   ", 8);
+        store_le64(s + 72, l.volume_length);
+        store_le32(s + 80, l.fat_offset);
+        store_le32(s + 84, l.fat_length);
+        store_le32(s + 88, l.heap_offset);
+        store_le32(s + 92, l.cluster_count);
+        store_le32(s + 96, root);
+        store_le32(s + 100, l.serial);
+        store_le16(s + 104, 0x0100);
+        s[108] = std::byte{static_cast<std::uint8_t>(l.sector_shift)};
+        s[109] = std::byte{static_cast<std::uint8_t>(l.cluster_shift - l.sector_shift)};
+        s[110] = std::byte{1};
+        s[111] = std::byte{0x80};
+        s[112] = std::byte{0xff}; // PercentInUse: not available
+        std::memset(s + 120, 0xf4, 390);
+        s[510] = std::byte{0x55};
+        s[511] = std::byte{0xaa};
+      } else if (i <= 8) {
+        store_le32(s + bps - 4, 0xaa550000u);
+      } else if (i == 11) {
+        for (std::uint32_t k = 0; k < bps; k += 4)
+          store_le32(s + k, sum);
+      }
+      if (i < 11)
+        sum = boot_checksum(sum, {s, bps}, i);
+      if (auto r = co_await detail::put(dev, base + i, one); !r)
+        co_return std::unexpected(r.error());
+    }
+  }
+  if (auto f = co_await dev.flush(); !f)
+    co_return std::unexpected(error::io);
+  layout out = l;
+  out.root_cluster = root;
+  out.percent_in_use = 0xff;
+  co_return out;
+}
+
+} // namespace vtr::exfat

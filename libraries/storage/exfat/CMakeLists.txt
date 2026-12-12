@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-exfat VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME exfat KIND portable HEADER_ONLY DEPS core buffer coro async-io)
+vtr_test(NAME exfat_test SOURCES tests/exfat_test.cpp DEPS exfat block)
+vtr_fuzz(NAME exfat_fuzz SOURCES fuzz/exfat_fuzz.cpp DEPS exfat block
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_example(NAME exfat_example SOURCES examples/exfat_example.cpp DEPS exfat block RUN FOOTPRINT exfat)
+vtr_benchmark(NAME exfat_bench SOURCES benchmarks/exfat_bench.cpp DEPS exfat block)
