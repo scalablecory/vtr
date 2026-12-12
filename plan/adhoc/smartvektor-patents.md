@@ -1210,3 +1210,9 @@ current research/design scope; they are not claimed complete by documentation.
   real CLI still emits identical metered/unmetered WAV bytes. Rename the shadowed
   freestanding smoke variable and add the meter Ownership heading found by gates.
   Fresh gate reruns and independent verification remain pending.
+- 2026-12-12: Independent analyzer review ART-AN-R1..R4 records four acceptance
+  defects before fixes: incomplete matrix/calibration acceptance, unwired budget
+  fields, missing Richardson doubling pairs, and peak validation without matching
+  independent real context. Preserve rendered data/binaries, harden the checker,
+  and rerun reports; earlier self-converged peak reports are intermediate evidence.
+  R3 runtime fixes and observer failure tests have independent repaired disposition.

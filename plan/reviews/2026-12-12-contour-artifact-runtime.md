@@ -148,6 +148,33 @@ equality additions in controller/curve configuration. WAV simulator test names
 were searched to establish the observer failure coverage gap; its unchanged
 existing bodies were not re-audited. No new jobs or source changes were made.
 
+## R3 verification disposition at `2bf5e3e7`
+
+Read the complete updated serial header and changed WAV failure/render paths,
+the new three-case observer test file, and the two-level serial acceptance,
+later-child collision and runtime-cause tests. `conflict_pair()` now uses a
+child's detailed `conflict_with()` when available, otherwise the legacy leaf
+protocol. Composite queries wrap each actual child index. The typed WAV error
+stores the selected nested tree by value; recursive `attach()` separately extracts
+the leaf and preserves the documented outer diagnostic index. The unselected
+render still returns the original application failure type. There is no imposed
+fixed nesting depth.
+
+Inspected author-produced logs `build/artifact-nested-failing-first.log` and
+`build/artifact-wav-nested-failing-first.log`, which demonstrate the two reported
+compile failures before repairs; `build/artifact-nested-fixed.log` and
+`build/artifact-observer-tests.log` show the repaired two-level and application
+cases pass. **R3 is repaired for its named repros.** No independent rerun was made.
+
+Observer tests now directly reject before encoding/writing the affected audio
+block and retain named origin, preserve full typed nested render failure, and
+cover malformed input, count exhaustion and corrupted meter state. The complete
+tree test uses a rejecting nested-detail adapter; the separate real two-level
+cascade test supplies actual nested processing/collision behavior. Source review
+found no additional defect in these repairs. Final gate/mutation/portable and
+artifact measurement obligations remain separate; see also the new
+[analyzer review](2026-12-12-contour-artifact-analyzers.md).
+
 ## Read scope and known draft limits
 
 Read in full for this pass: new `audio-meter` and `audio-transition` headers,
