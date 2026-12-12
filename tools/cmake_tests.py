@@ -609,6 +609,19 @@ class Interp:
         if a[0] == 'READ':
             with open(a[1], errors='replace') as f:
                 self.scope[a[2]] = f.read()
+        elif a[0] == 'STRINGS':
+            # file(STRINGS path var [REGEX r] [LIMIT_COUNT n]): the lines, as a list
+            # (crypto reads /proc/cpuinfo's flags this way).
+            opts = dict(zip(a[3::2], a[4::2]))
+            if set(opts) - {'REGEX', 'LIMIT_COUNT'}:
+                raise Unsupported('file(STRINGS %s)' % ' '.join(opts))
+            with open(a[1], errors='replace') as f:
+                lines = f.read().splitlines()
+            if 'REGEX' in opts:
+                lines = [s for s in lines if re.search(opts['REGEX'], s)]
+            if 'LIMIT_COUNT' in opts:
+                lines = lines[:int(opts['LIMIT_COUNT'])]
+            self.scope[a[2]] = ';'.join(s.replace(';', r'\;') for s in lines)
 
     def c_get_filename_component(self, a, raw):
         var, path, mode = a[0], a[1], a[2]
