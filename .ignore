@@ -1,0 +1,6 @@
+# Search tools (ripgrep and the agents' Grep and Glob) skip these; git does not read this
+# file. Fuzz corpora are about 85% of the tracked files and drown text searches
+# (plan/reviews/2026-12-11-navigability.md, finding 2). The fuzz tools name their corpus
+# directories explicitly, so they are unaffected. Search a corpus with --no-ignore.
+**/fuzz/*corpus*/
+build/

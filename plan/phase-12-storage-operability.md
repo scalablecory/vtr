@@ -161,9 +161,10 @@ From `plan/reviews/2026-12-11-navigability.md` (ad-hoc branch `nav-review`, merg
 7b194d2b). These are the eight recommendations, in the review's order of value for effort.
 Placed by Claude under the delegation, 2026-12-11.
 
-- [ ] A `.ignore` that excludes `**/fuzz/*corpus*/` and `build/`, so that corpus entries
-      (9,590 of about 11,100 tracked files) leave searches and globs. Check that every
-      fuzz tool names its corpus path explicitly (finding 2).
+- [x] A `.ignore` that excludes `**/fuzz/*corpus*/` and `build/`, so that corpus entries
+      (9,590 of about 11,100 tracked files) leave searches and globs (finding 2). Done
+      2026-12-11: `rg -l Content-Length` finds 44 files instead of 97, and `rg --files`
+      lists 1,496. Git and the fuzz tools don't read `.ignore`.
 - [ ] `tools/check.py list` without a configure. Print components, headers and test
       cases from the source tree at once, and take test names from the `CMakeLists.txt`
       files or a cached list. Configure only to build or run. In a fresh worktree, `list
