@@ -67,6 +67,87 @@ numerical tolerance), or explicitly narrow the validation promise to the actual
 checks offered and review that contract change. This is not a demand to prove
 the provenance of every possible externally forged state.
 
+## ART-RUN-R3 — Medium: serial stages do not satisfy their own recursive child fault protocol
+
+**Locations:** `libraries/media/audio-process/include/vtr/audio_process/serial.hpp:25`
+through `:31`; `examples/contour-wav/failure.hpp:30` through `:43`.
+
+Follow-up source review at `a685ffd5`: an outer
+`serial_stage<serial_stage<contour::dynamics_stage, 2>, 2>` cannot instantiate
+`validate()`, because it calls each child's `conflict_fault()` and `serial_stage`
+does not provide that method. The new test named “nested dynamics” exercises a
+single serial layer containing dynamics leaves; it does not establish recursive
+serial composition. The readiness, configuration and region predicates otherwise
+recurse, making the missing child-fault protocol easy to overlook.
+
+A related composition boundary is WAV `attach()`: for any nested detail with
+`cause` and `stage`, it assigns `detail.cause` directly to
+`optional<audio_dynamics::fault>`. At depth two the cause is another serial detail,
+so the application's generic render error path also fails to compile. One scalar
+stage index cannot retain the complete nested path without a declared flattening
+policy.
+
+**Proposed repro:** compile a two-level serial composition with four independent
+dynamics nodes through cascade binding and transition admission; exercise a
+later-child alias and a later-child runtime fault. Compile the same chosen stage
+shape through the generic WAV render path if recursive stages are supported
+there. No probe was run by this reviewer; this remains plausible pending compile
+repro under the skill's classification.
+
+**Fix direction:** make a serial stage conform to its own documented child fault
+protocol, preserving accurate nested cause/index data, and recursively adapt the
+application fault detail (or explicitly constrain the application to its offered
+stage shapes). If recursive serial composition is intentionally not offered,
+constrain it clearly and remove any recursive-composition claim rather than
+allowing a missing-member diagnostic deep in `validate()`.
+
+**Author response reviewed before fixes:** add
+`conflict_with(other) -> optional<fault_detail>` on composite stages, walk child
+pairs recursively and wrap the accurate this-child index at every level.
+`validate()` uses that detailed protocol when available, with the existing
+`conflicts()`/`conflict_fault()` fallback for leaves; composite `conflicts()`
+delegates to the detailed walk. This is a suitable resolution and avoids inventing
+an index-zero composite fault. Include a true two-level accepted composition,
+later-child collision and full nested runtime-cause regression. The application
+must recursively extract leaf causes and declare its human diagnostic indexing
+policy separately from the cascade/transition's complete typed nested cause.
+
+## Follow-up disposition at `a685ffd5`
+
+Read the author's retained `build/artifact-review-failing-first.log`: both R1 and
+R2 tests compile and fail on the original behavior. Read
+`build/artifact-integration-tests.log`: the repaired meter/transition cases pass,
+along with the selected runtime suites, CLI and new examples. These are existing
+author-produced logs, not reviewer reruns. Source now checks root coefficient
+regions against nested exclusive regions symmetrically while permitting immutable
+sharing; meter validation rejects the reported elementary contradictions and
+retains all-channel preflight. **R1 and R2 are repaired for their named repros**;
+the overall gate/independent measurement obligations remain open.
+
+Also read `build/artifact-reenable-failing-first.log`: the warm-reference
+re-enable case compiles and fails at all four tested rates before default
+tracking. The new processing path tracks at zero amount, retains exact dry
+output through the gain-one branch, and leaves explicit freeze/structural identity
+behavior intact. Ready/configuration queries inspect selected node health and
+settled live controls without changing histories; configuration comparison
+includes prepared settings, sample rate and effective group mapping. No new
+runtime fault was found in those paths in this source pass.
+
+Reviewed the WAV observer's synchronous lifetime/error flow. It borrows the meter
+and external fault slot for the render call, meters pre-encoding processed
+samples, returns errors before encoding/writing the affected block, and the CLI
+removes incomplete output after render/close failure. The CLI comparison tests
+meter values against decoded float output and require unchanged audio bytes.
+The observer error path itself is not directly exercised by that successful CLI
+test; functional failure testing remains part of completion validation.
+
+This follow-up read also covered the complete new transition/meter unit files,
+both complete dynamics unit files, the complete audio-process unit file, full
+WAV `app.hpp`, `main.cpp`, `meter.hpp`, `failure.hpp` and CLI test, and the changed
+equality additions in controller/curve configuration. WAV simulator test names
+were searched to establish the observer failure coverage gap; its unchanged
+existing bodies were not re-audited. No new jobs or source changes were made.
+
 ## Read scope and known draft limits
 
 Read in full for this pass: new `audio-meter` and `audio-transition` headers,

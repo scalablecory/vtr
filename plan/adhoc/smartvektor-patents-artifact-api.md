@@ -143,3 +143,12 @@ DC, RMS/count/over-unity plus a sample-peak gain recommendation. It never change
 gain or implies reconstructed-peak protection. Observer failures preserve typed
 meter cause in caller-owned observer status and return a named observer origin;
 no report is printed for failed/truncated rendering. No new config parser keys.
+
+Nested composition review (ART-RUN-R3): composite stages expose
+`conflict_with(other)->optional<fault_detail>` recursively; validation retains
+the this-child index at each level. Existing leaf `conflicts`/`conflict_fault`
+remains compatible. Do not invent an index-zero cause for a whole composite.
+The generic WAV render helper returns a compile-selected typed failure tree by
+value, with no fixed nesting limit. The default no-stage failure layout stays
+unchanged. Existing app diagnostics expose the leaf dynamics cause and outermost
+stage index; consumers needing full paths inspect the retained typed tree.

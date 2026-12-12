@@ -1195,3 +1195,10 @@ current research/design scope; they are not claimed complete by documentation.
   Default float cascade layout/aggregate compatibility checks remain unchanged.
   Full candidate artifact matrix, profiles/gates, mutations, additional convergence
   references and fresh final review remain active work; this is not completion.
+- 2026-12-12: Follow-up independent review records ART-RUN-R3 before fixes:
+  serial-of-serial conflict validation lacks a composable detail query and the
+  WAV adapter assumes a leaf cause. Resolve with recursive optional conflict
+  detail and a selected typed render failure tree; no fixed nesting/path limit.
+  Add true two-level/later-child collision and observer rejection coverage.
+  First freestanding gate also catches a local name shadow in its new smoke
+  composition; fix and rerun both link profiles after current readers finish.
