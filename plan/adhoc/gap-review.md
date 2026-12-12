@@ -272,3 +272,6 @@ whether third-party co-processor firmware and test peers are acceptable for them
   leave once past it; whole tokens are joined by the wrapper. Second scratch probe
   (not committed): 3828 splits agree; 10.7% of seams used the seam iterator, 2
   increments each.
+- 2026-12-11: the owner asked whether a coroutine could be used for the kernel;
+  after the analysis (one iterator type per frame rules out the seam shim; frame and
+  inlining costs): "lets skip the coroutine then." Recorded in section L.
