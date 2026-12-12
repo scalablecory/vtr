@@ -6,9 +6,11 @@
 // (hw/net/cadence_gem.c).
 //
 // gem_device is an io::packet_device and an io::event_source: poll() reclaims transmitted
-// buffers, posts receive buffers and completes the waiting receive. Its interrupt (one
-// level-triggered line for queue 0's causes) needs only `acknowledge()` (reading the
-// status clears it) and a poll.
+// buffers, starts the transmitter again where it went idle with frames queued, resets the
+// transmit ring after a transmit error, posts receive buffers and completes the waiting
+// receive. Its interrupt (one level-triggered line for queue 0's receive and transmit
+// causes) needs only `acknowledge()` (which clears the status: by reading it, or by
+// writing it back on a GEM built with a clear-on-write status) and a poll.
 //
 // Descriptors are the 64-bit-address form (DMA configuration bit 30, needed: init fails
 // with `unsupported` on a GEM built without 64-bit DMA), four words each: the buffer
@@ -21,10 +23,20 @@
 // always stops at the end of what was queued).
 //
 // The device stops at a receive descriptor it does not own and, as QEMU models it (and
-// as the TRM permits), does not look at it again by itself: when the driver posts a
-// buffer where the device stopped, it rewrites the network control register with receive
-// enabled, which makes the device read the descriptor again. Transmission starts with the
-// network control register's start bit after every frame queued.
+// as the TRM permits), does not look at it again by itself; it then sets the receive
+// status's "buffer not available" bit. The device runs concurrently with the driver (a
+// bus master on silicon, QEMU's main loop thread), so whether it stopped is decided after
+// the buffers are posted: if the bit is set then, the driver clears it and rewrites the
+// network control register with receive enabled, which makes the device read the
+// descriptor again (it stopped at the first one posted, or before it).
+//
+// Transmission starts with the network control register's start bit after every frame
+// queued. A start written while the transmitter is still busy is ignored on silicon
+// (UG1085), so poll() writes it again when frames are queued, the oldest is not done and
+// the transmit status says the transmitter is idle. A transmit error (retry limit, an
+// AXI error or response, an underrun) stops the transmitter with its queue pointer back
+// at the ring's base: poll() sees the error in the transmit status, disables transmit,
+// drops the frames still queued (counted), resets the ring and enables it again.
 //
 // A GEM may have priority queues besides queue 0 (design configuration 6). Each one the
 // device has is pointed at a parked descriptor pair (a used receive descriptor with wrap,
@@ -41,7 +53,9 @@
 //
 // The rings are shared with the device while it runs: the domain must be cache coherent
 // (QEMU is; on the ZynqMP the GEM is coherent only through the CCI with its AXI cache
-// attributes set, which phase 15 checks).
+// attributes set, which phase 15 checks). Coherent is not ordered: the device is a bus
+// master outside the CPUs' inner-shareable domain, so the descriptor words and the
+// doorbell are ordered with outer-shareable barriers (detail::dma_wmb and friends below).
 #pragma once
 
 #include <atomic>
@@ -119,23 +133,39 @@ inline constexpr std::uint32_t nwctrl_re = 1u << 2, nwctrl_te = 1u << 3, nwctrl_
                                nwctrl_clrstat = 1u << 5, nwctrl_tstart = 1u << 9;
 inline constexpr std::uint32_t nwcfg_speed100 = 1u << 0, nwcfg_fd = 1u << 1,
                                nwcfg_mcast_hash = 1u << 6, nwcfg_gige = 1u << 10,
-                               nwcfg_fcs_remove = 1u << 17, nwcfg_mdc_mask = 7u << 18,
-                               nwcfg_dbw_shift = 21, nwcfg_dbw_mask = 3u << 21;
+                               nwcfg_fcs_remove = 1u << 17, nwcfg_mdc_shift = 18,
+                               nwcfg_mdc_mask = 7u << 18, nwcfg_dbw_shift = 21,
+                               nwcfg_dbw_mask = 3u << 21;
 inline constexpr std::uint32_t nwstatus_mdio_idle = 1u << 2;
 inline constexpr std::uint32_t dmacfg_addr64 = 1u << 30, dmacfg_rxbuf_shift = 16,
                                dmacfg_rx_pbuf_full = 3u << 8, dmacfg_tx_pbuf_full = 1u << 10,
                                dmacfg_burst16 = 0x10;
-inline constexpr std::uint32_t txstatus_go = 1u << 3, txstatus_all = 0x1ff;
+// Transmit status: the errors that stop the transmitter with its queue pointer back at
+// the ring's base (retry limit exceeded, a frame corrupted by an AXI error, an underrun,
+// an AXI response not OK); a late collision (half duplex only) is not one of them.
+inline constexpr std::uint32_t txstatus_retry_limit = 1u << 2, txstatus_go = 1u << 3,
+                               txstatus_amba_error = 1u << 4, txstatus_underrun = 1u << 6,
+                               txstatus_resp_not_ok = 1u << 8, txstatus_all = 0x1ff,
+                               txstatus_errors = txstatus_retry_limit | txstatus_amba_error |
+                                                 txstatus_underrun | txstatus_resp_not_ok;
 inline constexpr std::uint32_t rxstatus_bna = 1u << 0, rxstatus_all = 0xf;
 inline constexpr std::uint32_t isr_rx_complete = 1u << 1, isr_rx_used = 1u << 2,
+                               isr_tx_used = 1u << 3, isr_tx_complete = 1u << 7,
                                isr_rx_overrun = 1u << 10, isr_resp_not_ok = 1u << 11,
                                isr_all = 0x07ffffff;
+// What init enables with cfg.interrupts: receive, the transmitter stopping (a used
+// descriptor read: the end of what was queued) and frames sent, and the errors counted.
+inline constexpr std::uint32_t isr_enabled = isr_rx_complete | isr_rx_used | isr_tx_used |
+                                             isr_tx_complete | isr_rx_overrun | isr_resp_not_ok;
 inline constexpr std::uint32_t mntnc_c22 = 1u << 30, mntnc_op_addr = 0u << 28,
                                mntnc_op_write = 1u << 28, mntnc_op_read = 2u << 28,
                                mntnc_op_read45 = 3u << 28, mntnc_phy_shift = 23,
                                mntnc_reg_shift = 18, mntnc_must = 2u << 16;
 inline constexpr std::uint32_t modid_shift = 16, modid_mask = 0xfff;
-inline constexpr std::uint32_t dcfg1_dbw_shift = 25, dcfg6_addr64 = 1u << 23, dcfg6_queues = 0xfe;
+// Design configuration 1 bit 23 (irq_read_clear): set, the interrupt status clears when
+// read; clear, it clears when its bits are written back.
+inline constexpr std::uint32_t dcfg1_dbw_shift = 25, dcfg1_irq_read_clear = 1u << 23,
+                               dcfg6_addr64 = 1u << 23, dcfg6_queues = 0xfe;
 // Descriptor words.
 inline constexpr std::uint32_t rx_used = 1u << 0, rx_wrap = 1u << 1, rx_len_mask = 0x1fff,
                                rx_sof = 1u << 14, rx_eof = 1u << 15;
@@ -144,13 +174,34 @@ inline constexpr std::uint32_t tx_used = 1u << 31, tx_wrap = 1u << 30, tx_last =
                                tx_errors = (1u << 29) | (1u << 27) | (1u << 26) | (7u << 20);
 } // namespace gem_bits
 
+// The MDC divider code (network configuration bits 20:18) for a GEM whose pclk runs at
+// `hz`: the smallest divisor that keeps MDC at or below 2.5 MHz (IEEE 802.3 22.2.2.11),
+// by the GEM's table (UG1085, network_config.mdc_clock_division: divisors 8, 16, 32, 48,
+// 64, 96, 128 and 224 for a pclk up to 20, 40, 80, 120, 160, 240, 320 and 540 MHz).
+// -1 for 0 Hz or a pclk above 540 MHz: no divisor fits.
+constexpr int gem_mdc_divider(std::uint32_t hz) noexcept {
+  constexpr std::uint32_t limit_mhz[] = {20, 40, 80, 120, 160, 240, 320, 540};
+  if (hz == 0)
+    return -1;
+  for (int code = 0; code < 8; ++code)
+    if (hz <= limit_mhz[code] * 1'000'000u)
+      return code;
+  return -1;
+}
+
 struct gem_config {
   std::uint16_t rx_ring = 256; // descriptors, 2 to gem_max_ring
   std::uint16_t tx_ring = 256;
-  bool interrupts = true; // enable queue 0's receive causes; false: the composition polls
+  // Enable queue 0's receive and transmit causes (isr_enabled); false: the composition
+  // polls.
+  bool interrupts = true;
   // The station address; all zeros: the one in specific address 1 (QEMU puts the -nic
   // mac there; on a board, the firmware or the device tree's local-mac-address).
   io::mac_address mac{};
+  // The GEM's pclk in Hz (the device tree's "pclk" clock), from which init sets the MDC
+  // divider (gem_mdc_divider; a rate past 540 MHz is bad_config). 0: the divider is kept
+  // as found (QEMU does not model MDC; on a board, firmware may have set it).
+  std::uint32_t pclk_hz = 0;
 };
 
 struct gem_stats {
@@ -164,11 +215,14 @@ struct gem_stats {
       rx_misaligned = 0,     // receive buffers whose address the GEM cannot take
       dma_map_failures = 0,  // sends refused and receive buffers held back
       rx_restarts = 0,       // receive re-enabled after the device stopped (ring full)
+      tx_restarts = 0,       // transmit started again: frames queued, transmitter idle
+      tx_resets = 0,         // transmit ring reset after a transmit error
+      tx_dropped = 0,        // frames queued when the ring was reset: not sent
       interrupts = 0, rx_overruns = 0, bus_errors = 0, link_changes = 0, tx_stop_timeouts = 0;
 };
 
 enum class gem_init_error : std::uint8_t {
-  bad_config,  // a ring size out of [gem_min_ring, gem_max_ring]
+  bad_config,  // a ring size out of [gem_min_ring, gem_max_ring], or a pclk with no divider
   no_memory,   // `mem` too small or misaligned, crossing 4 GiB, or the domain cannot map it
   not_gem,     // the module ID is not a GEM's (an older MACB)
   unsupported, // no 64-bit DMA addressing, or priority queues past 7
@@ -182,6 +236,48 @@ inline void store32(std::byte* p, std::uint32_t v) noexcept {
 }
 inline std::uint32_t load32(const std::byte* p) noexcept {
   return *reinterpret_cast<const volatile std::uint32_t*>(p);
+}
+
+// Ordering against the GEM, a bus master that reads and writes the rings in Normal
+// memory and is told about them through Device-memory registers. On AArch64 the device
+// is an observer in the outer-shareable domain, not the inner one the CPUs share, so a
+// C++ fence (dmb ish) does not order for it; the barriers are the outer-shareable ones
+// (in the Arm ARM a DMB orders Normal and Device accesses alike for the observers of the
+// shareability domain it names), as Linux's dma_wmb/dma_rmb/__iowmb on arm64 are:
+//  - dma_wmb (dmb oshst): descriptor words before the word that hands it to the device,
+//    and the ring's stores before a doorbell (a Device store);
+//  - dma_rmb (dmb oshld): a used bit read before the words and buffer it covers;
+//  - dma_mb (dmb osh): the stores posting receive buffers before the read of the receive
+//    status that decides whether the device stopped (a store, then a load: only a full
+//    barrier orders them).
+// x86-64 orders stores with stores and loads with loads (a compiler barrier is enough for
+// write-back memory and uncached registers); a store before a load needs mfence. Other
+// architectures get a sequentially consistent fence: correct for the CPUs, a phase 15
+// item for any device there.
+inline void dma_wmb() noexcept {
+#if defined(__aarch64__)
+  asm volatile("dmb oshst" ::: "memory");
+#elif defined(__x86_64__)
+  std::atomic_signal_fence(std::memory_order_seq_cst);
+#else
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+#endif
+}
+inline void dma_rmb() noexcept {
+#if defined(__aarch64__)
+  asm volatile("dmb oshld" ::: "memory");
+#elif defined(__x86_64__)
+  std::atomic_signal_fence(std::memory_order_seq_cst);
+#else
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+#endif
+}
+inline void dma_mb() noexcept {
+#if defined(__aarch64__)
+  asm volatile("dmb osh" ::: "memory");
+#else
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+#endif
 }
 } // namespace detail
 
@@ -279,13 +375,14 @@ public:
   // multicast through the hash, the data bus width the design has), DMA (2048-byte receive
   // buffers, 64-bit addressing), the rings, the parked priority queues, fills the receive
   // ring from `rx_pool` (rx_ring buffers of at least gem_rx_buffer_bytes), enables the
-  // management port, receiver and transmitter, then the receive interrupts if
-  // cfg.interrupts. `mem`: memory_needed bytes, gem_ring_align aligned, mapped for the
-  // device once (map_static) until shutdown, within one 4 GiB window.
+  // management port (MDC from cfg.pclk_hz), receiver and transmitter, then the interrupts
+  // (isr_enabled) if cfg.interrupts. `mem`: memory_needed bytes, gem_ring_align aligned, mapped for
+  // the device once (map_static) until shutdown, within one 4 GiB window.
   std::expected<void, gem_init_error> init(B bus, Dma& dma, std::span<std::byte> mem,
                                            buffer_pool& rx_pool, const gem_config& cfg) noexcept {
     shutdown();
-    if (!valid_ring(cfg.rx_ring) || !valid_ring(cfg.tx_ring))
+    if (!valid_ring(cfg.rx_ring) || !valid_ring(cfg.tx_ring) ||
+        (cfg.pclk_hz != 0 && gem_mdc_divider(cfg.pclk_hz) < 0))
       return std::unexpected(gem_init_error::bad_config);
     if (mem.size() < memory_needed(cfg.rx_ring, cfg.tx_ring) ||
         reinterpret_cast<std::uintptr_t>(mem.data()) % gem_ring_align != 0)
@@ -301,6 +398,8 @@ public:
     if (!(dcfg6 & gem_bits::dcfg6_addr64))
       return std::unexpected(gem_init_error::unsupported);
     queues_ = dcfg6 & gem_bits::dcfg6_queues;
+    const std::uint32_t dcfg1 = r_.template read<gem_reg::dcfg1>().raw();
+    isr_write_clear_ = !(dcfg1 & gem_bits::dcfg1_irq_read_clear);
     started_ = true;
     quiesce();
 
@@ -324,11 +423,14 @@ public:
     // Every multicast group (mDNS, IPv6 neighbour discovery): all 64 hash buckets.
     r_.template write<gem_reg::hashlo>(0xffffffffu);
     r_.template write<gem_reg::hashhi>(0xffffffffu);
-    const std::uint32_t dbw_def =
-        (r_.template read<gem_reg::dcfg1>().raw() >> gem_bits::dcfg1_dbw_shift) & 7;
+    const std::uint32_t dbw_def = (dcfg1 >> gem_bits::dcfg1_dbw_shift) & 7;
     const std::uint32_t dbw = dbw_def >= 4 ? 2 : dbw_def >= 2 ? 1 : 0; // 128, 64, 32 bits
-    nwcfg_ = (r_.template read<gem_reg::nwcfg>().raw() & gem_bits::nwcfg_mdc_mask) |
-             (dbw << gem_bits::nwcfg_dbw_shift) | gem_bits::nwcfg_fcs_remove |
+    // MDC at or below 2.5 MHz from the pclk given, else the divider as found.
+    const std::uint32_t mdc =
+        cfg.pclk_hz != 0
+            ? static_cast<std::uint32_t>(gem_mdc_divider(cfg.pclk_hz)) << gem_bits::nwcfg_mdc_shift
+            : r_.template read<gem_reg::nwcfg>().raw() & gem_bits::nwcfg_mdc_mask;
+    nwcfg_ = mdc | (dbw << gem_bits::nwcfg_dbw_shift) | gem_bits::nwcfg_fcs_remove |
              gem_bits::nwcfg_mcast_hash | gem_bits::nwcfg_fd | gem_bits::nwcfg_gige;
     r_.template write<gem_reg::nwcfg>(nwcfg_);
     r_.template write<gem_reg::dmacfg>(
@@ -387,11 +489,11 @@ public:
     }
     refill(); // before the receiver is on: the buffers the domain refuses wait as spares
     nwctrl_ = gem_bits::nwctrl_mpe | gem_bits::nwctrl_te | gem_bits::nwctrl_re;
+    detail::dma_wmb(); // the rings before the device reads them
     r_.template write<gem_reg::nwctrl>(nwctrl_);
     ready_ = true;
     if (cfg.interrupts)
-      r_.template write<gem_reg::ier>(gem_bits::isr_rx_complete | gem_bits::isr_rx_used |
-                                      gem_bits::isr_rx_overrun | gem_bits::isr_resp_not_ok);
+      r_.template write<gem_reg::ier>(gem_bits::isr_enabled);
     return {};
   }
 
@@ -436,12 +538,16 @@ public:
   }
   [[nodiscard]] std::uint32_t network_config() const noexcept { return nwcfg_; }
 
-  // The interrupt line's handler: reads queue 0's interrupt status, which clears it (the
-  // line drops), and counts the causes; the work is poll()'s. Returns the causes.
+  // The interrupt line's handler: reads queue 0's interrupt status and clears it (the
+  // read does on a GEM built read-to-clear, QEMU's; on one built clear-on-write, design
+  // configuration 1 bit 23 clear, the causes read are written back), so the line drops,
+  // and counts the causes; the work is poll()'s. Returns the causes.
   std::uint32_t acknowledge() noexcept {
     if (!started_)
       return 0;
     const std::uint32_t v = r_.template read<gem_reg::isr>().raw();
+    if (v != 0 && isr_write_clear_)
+      write_at(gem_reg::isr::offset, v);
     if (v != 0)
       ++stats_.interrupts;
     if (v & gem_bits::isr_rx_overrun)
@@ -490,12 +596,12 @@ public:
     std::byte* d = tx_desc(s);
     detail::store32(d, static_cast<std::uint32_t>(mapped->value));
     detail::store32(d + 8, static_cast<std::uint32_t>(mapped->value >> 32));
-    std::atomic_thread_fence(std::memory_order_release); // the address before ownership
+    detail::dma_wmb(); // the address before ownership
     detail::store32(d + 4, static_cast<std::uint32_t>(l.size()) | gem_bits::tx_last |
                                (s + 1 == txn_ ? gem_bits::tx_wrap : 0));
     tx_lease_[s] = std::move(l);
     tx_tail_ = next(s, txn_);
-    std::atomic_thread_fence(std::memory_order_release); // the descriptor before the start
+    detail::dma_wmb(); // the descriptor before the start
     r_.template write<gem_reg::nwctrl>(nwctrl_ | gem_bits::nwctrl_tstart);
     ++stats_.tx_frames;
     return {};
@@ -506,6 +612,8 @@ public:
     bool progress = false;
     if (ready_) {
       progress = reclaim_tx();
+      if (tx_clean_ != tx_tail_ && check_tx())
+        progress = true;
       if (spare_count_ > 0 && refill())
         progress = true;
     }
@@ -625,22 +733,72 @@ private:
   // statistics cleared. There is no reset bit: this is the TRM's initialization sequence.
   void quiesce() noexcept {
     r_.template write<gem_reg::nwctrl>(0);
-    bool stopped = false;
-    for (std::uint32_t i = 0; i < gem_tx_stop_polls && !stopped; ++i)
-      stopped = !(r_.template read<gem_reg::txstatus>().raw() & gem_bits::txstatus_go);
-    if (!stopped)
-      ++stats_.tx_stop_timeouts;
+    wait_tx_stopped();
     r_.template write<gem_reg::idr>(gem_bits::isr_all);
     for (unsigned q = 1; q < gem_max_queues; ++q)
       if (queues_ & (1u << q)) {
         write_at(gem_reg::q_idr + 4 * (q - 1), 0xffffffffu);
         (void)read_at(gem_reg::q_isr + 4 * (q - 1));
+        if (isr_write_clear_)
+          write_at(gem_reg::q_isr + 4 * (q - 1), 0xffffffffu);
       }
     r_.template write<gem_reg::txstatus>(gem_bits::txstatus_all);
     r_.template write<gem_reg::rxstatus>(gem_bits::rxstatus_all);
     (void)r_.template read<gem_reg::isr>();
+    if (isr_write_clear_)
+      write_at(gem_reg::isr::offset, gem_bits::isr_all);
     r_.template write<gem_reg::nwctrl>(gem_bits::nwctrl_clrstat);
     ready_ = false;
+  }
+  // Waits, bounded, for the transmitter to finish the frame it is sending once transmit
+  // is disabled; a timeout is counted.
+  void wait_tx_stopped() noexcept {
+    bool stopped = false;
+    for (std::uint32_t i = 0; i < gem_tx_stop_polls && !stopped; ++i)
+      stopped = !(r_.template read<gem_reg::txstatus>().raw() & gem_bits::txstatus_go);
+    if (!stopped)
+      ++stats_.tx_stop_timeouts;
+  }
+
+  // Frames are queued and the oldest is not done: the transmitter is still sending, has
+  // gone idle with the start lost, or stopped on an error. One status read decides.
+  // Returns whether the ring was reset (buffers went back); a start written again is not
+  // progress (the device may not have moved yet: no spin on it).
+  bool check_tx() noexcept {
+    const std::uint32_t st = r_.template read<gem_reg::txstatus>().raw();
+    if (st & gem_bits::txstatus_errors) {
+      reset_tx();
+      return true;
+    }
+    if (!(st & gem_bits::txstatus_go)) {
+      r_.template write<gem_reg::nwctrl>(nwctrl_ | gem_bits::nwctrl_tstart);
+      ++stats_.tx_restarts;
+    }
+    return false;
+  }
+  // After a transmit error: the device's queue pointer is back at the ring's base (or
+  // anywhere: it is not trusted). Transmit off (the frame in progress waited for), every
+  // queued frame dropped (one the device completed is reclaimed as usual), the ring all
+  // driver-owned again and its base rewritten, the status cleared, transmit on.
+  void reset_tx() noexcept {
+    ++stats_.tx_resets;
+    r_.template write<gem_reg::nwctrl>(nwctrl_ & ~gem_bits::nwctrl_te);
+    wait_tx_stopped();
+    (void)reclaim_tx();
+    for (; tx_clean_ != tx_tail_; tx_clean_ = next(tx_clean_, txn_)) {
+      ++stats_.tx_dropped;
+      release(tx_lease_[tx_clean_], machine::dma_direction::to_device);
+    }
+    for (std::uint16_t i = 0; i < txn_; ++i) {
+      detail::store32(tx_desc(i), 0);
+      detail::store32(tx_desc(i) + 8, 0);
+      detail::store32(tx_desc(i) + 4, gem_bits::tx_used | (i + 1 == txn_ ? gem_bits::tx_wrap : 0));
+    }
+    tx_clean_ = tx_tail_ = 0;
+    r_.template write<gem_reg::txstatus>(gem_bits::txstatus_all);
+    r_.template write<gem_reg::txqbase>(static_cast<std::uint32_t>(static_dma(tx_ring_)));
+    detail::dma_wmb(); // the ring before transmit is enabled again
+    r_.template write<gem_reg::nwctrl>(nwctrl_);
   }
 
   std::unexpected<gem_init_error> fail(gem_init_error e) noexcept {
@@ -673,11 +831,12 @@ private:
   // Posts spares at rx_tail_ while the ring has room; a lease the domain refuses stays a
   // spare for the next poll (one attempt per poll, never a loop); one the GEM cannot
   // address (not 8-byte aligned: the low bits of the word are flags) goes back to its
-  // pool. If the device had stopped at the first descriptor posted (every posted one
-  // completed, or none posted), receive is enabled again so it reads it.
+  // pool. Then, if the device has stopped (receive status "buffer not available": it read
+  // a descriptor it did not own, which can only be the first one posted here or the one
+  // before it), receive is enabled again so it reads it. The check comes after the posts:
+  // the device runs while they are made and may stop at the first one just before it is
+  // written (P13BG-1); a check made before posting would miss that stop for good.
   bool refill() noexcept {
-    const bool stopped =
-        rx_count_ == 0 || (detail::load32(rx_desc(prev(rx_tail_, rxn_))) & gem_bits::rx_used);
     bool posted = false;
     while (spare_count_ > 0 && rx_count_ < rxn_) {
       vtr::lease& l = spares_[spare_count_ - 1];
@@ -697,7 +856,7 @@ private:
       std::byte* d = rx_desc(rx_tail_);
       detail::store32(d + 8, static_cast<std::uint32_t>(mapped->value >> 32));
       detail::store32(d + 4, 0);
-      std::atomic_thread_fence(std::memory_order_release); // the rest before ownership
+      detail::dma_wmb(); // the rest before ownership
       detail::store32(d, static_cast<std::uint32_t>(mapped->value) |
                              (rx_tail_ + 1 == rxn_ ? gem_bits::rx_wrap : 0));
       rx_lease_[rx_tail_] = std::move(l);
@@ -706,11 +865,17 @@ private:
       ++rx_count_;
       posted = true;
     }
-    if (posted && stopped && ready_) {
-      std::atomic_thread_fence(std::memory_order_release); // descriptors before the restart
-      r_.template write<gem_reg::rxstatus>(gem_bits::rxstatus_bna);
-      r_.template write<gem_reg::nwctrl>(nwctrl_);
-      ++stats_.rx_restarts;
+    if (posted && ready_) {
+      // The posts visible before the status is read: if the device read the first one
+      // before it was written, the bit is set by then.
+      detail::dma_mb();
+      if (r_.template read<gem_reg::rxstatus>().raw() & gem_bits::rxstatus_bna) {
+        // Cleared first: a stop after the restart (the device found another descriptor
+        // it does not own) sets it again for the next refill.
+        r_.template write<gem_reg::rxstatus>(gem_bits::rxstatus_bna);
+        r_.template write<gem_reg::nwctrl>(nwctrl_);
+        ++stats_.rx_restarts;
+      }
     }
     return posted;
   }
@@ -720,6 +885,7 @@ private:
       const std::uint32_t w1 = detail::load32(tx_desc(tx_clean_) + 4);
       if (!(w1 & gem_bits::tx_used))
         break;
+      detail::dma_rmb(); // done with the buffer before it is handed on
       if (w1 & gem_bits::tx_errors)
         ++stats_.tx_errors;
       release(tx_lease_[tx_clean_], machine::dma_direction::to_device);
@@ -740,7 +906,7 @@ private:
     std::optional<io::completion<std::size_t>> out;
     bool consumed = false;
     while (!out && rx_available()) {
-      std::atomic_thread_fence(std::memory_order_acquire); // used before the other words
+      detail::dma_rmb(); // used before the other words and the buffer
       const std::uint16_t s = rx_next_;
       const std::uint32_t w1 = detail::load32(rx_desc(s) + 4);
       vtr::lease filled = std::move(rx_lease_[s]);
@@ -807,6 +973,7 @@ private:
   bool started_ = false; // init quiesced the device: shutdown quiesces it again
   bool ready_ = false;
   bool discarding_ = false;
+  bool isr_write_clear_ = false; // the interrupt status clears when written back
 };
 
 } // namespace vtr::cadence

@@ -3,12 +3,16 @@
 // device stops) with forged receive write-backs (any length, start and end of frame bits
 // in any combination), used bits set on descriptors in either ring, frames spread over
 // several buffers (the device's buffer size changed under the driver), a stalled transmit
-// ring, PHY loopback and a DMA domain that runs out of mappings. The first byte chooses
-// the ring sizes, whether interrupts are wired and the priority queues. The driver must
-// not crash or read past a buffer, every completed receive must hold the length it
-// reports (at most a buffer), the register model must see no access the hardware
-// refuses, and after shutdown every buffer is back in its pool and every mapping given
-// back.
+// ring, lost transmit starts, transmit errors, PHY loopback, a DMA domain that runs out of
+// mappings, and frames the device writes back in the middle of the driver's work (at its
+// next mapping: the device's thread running concurrently). The first byte chooses the
+// ring sizes, whether interrupts are wired, the priority queues and whether the interrupt
+// status clears on write. The driver must not crash or read past a buffer, every
+// completed receive must hold the length it reports (at most a buffer), the register
+// model must see no access the hardware refuses, the device must still take and the
+// driver deliver a frame after the program (liveness; unless forged used bits broke the
+// device's rules), and after shutdown every buffer is back in its pool and every mapping
+// given back.
 #include "sim_gem.hpp"
 
 #include <cstdint>
@@ -43,6 +47,20 @@ task<void> receive_loop(receiver& r) {
   }
 }
 
+// A frame the device writes back at the driver's next lease mapping (host_dma::on_map).
+struct concurrent {
+  cadence::testing::sim_gem* dev = nullptr;
+  std::byte frame[1514];
+  std::size_t n = 0;
+  static void step(void* c) noexcept {
+    auto& s = *static_cast<concurrent*>(c);
+    if (s.n == 0)
+      return;
+    const std::size_t n = std::exchange(s.n, 0);
+    s.dev->deliver(std::span<const std::byte>(s.frame, n));
+  }
+};
+
 struct reader {
   const std::uint8_t* p;
   std::size_t n;
@@ -64,6 +82,8 @@ void run(reader& in, std::uint8_t setup) {
   cadence::testing::host_dma dma;
   cadence::testing::sim_gem::options o;
   o.queues = (setup & 0x40) ? 8 : 2;
+  if (setup & 0x80)
+    o.dcfg1 &= ~cadence::gem_bits::dcfg1_irq_read_clear;
   cadence::testing::sim_gem dev(dma, o);
   driver drv;
   cadence::gem_config c;
@@ -81,11 +101,16 @@ void run(reader& in, std::uint8_t setup) {
   hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->r->done = true; };
   start_detached(receive_loop(r), &hook);
 
+  concurrent conc;
+  conc.dev = &dev;
+  dma.on_map = &concurrent::step;
+  dma.on_map_ctx = &conc;
+
   std::byte frame[4096];
   bool forged = false; // a forged completion lets the model's DMA miss the driver's mappings
   for (unsigned steps = 0; in.n > 0 && steps < 512; ++steps) {
     const std::uint8_t op = in.byte();
-    switch (op % 11) {
+    switch (op % 13) {
     case 0: { // a broadcast frame of 14 to 1514 bytes
       const std::size_t n = 14 + in.word() % 1501;
       std::memset(frame, 0xff, 6);
@@ -139,6 +164,24 @@ void run(reader& in, std::uint8_t setup) {
       (void)p.set_loopback(op & 0x10);
       break;
     }
+    case 10: { // a broadcast frame written back while the driver maps its next lease
+      conc.n = 14 + in.word() % 1501;
+      std::memset(conc.frame, 0xff, 6);
+      std::memset(conc.frame + 6, op, conc.n - 6);
+      break;
+    }
+    case 11: { // the next transmit starts lost, or the next frame sent failing
+      const std::uint8_t b = in.byte();
+      if (op & 0x10) {
+        constexpr std::uint32_t errors[] = {
+            cadence::gem_bits::txstatus_retry_limit, cadence::gem_bits::txstatus_amba_error,
+            cadence::gem_bits::txstatus_underrun, cadence::gem_bits::txstatus_resp_not_ok};
+        dev.opts().tx_fail_bits = errors[b % 4];
+      } else {
+        dev.opts().tx_ignore_starts = b % 3;
+      }
+      break;
+    }
     default:
       drv.poll();
       break;
@@ -146,9 +189,38 @@ void run(reader& in, std::uint8_t setup) {
   }
   dma.capacity = -1;
   dev.opts().tx_paused = false;
+  dev.opts().tx_ignore_starts = 0;
+  dev.opts().tx_fail_bits = 0;
+  conc.n = 0;
   dev.run_tx();
-  for (int i = 0; i < 8; ++i)
-    drv.poll();
+  for (int i = 0; i < 4096 && drv.poll(); ++i) {
+  }
+  if (!forged) {
+    // Liveness: the device takes two more frames (the first may end a frame the driver is
+    // discarding), the driver delivers at least one, and a frame sent is completed.
+    auto m = drv.mdio();
+    phy::c22_phy p(m, cadence::testing::sim_gem::phy_address);
+    (void)p.set_loopback(false);
+    const auto received = drv.stats().rx_frames;
+    std::memset(frame, 0xff, 64);
+    for (int k = 0; k < 2; ++k)
+      if (!dev.deliver(std::span<const std::byte>(frame, 64)))
+        __builtin_trap(); // the receiver stopped for good
+    for (int i = 0; i < 64; ++i)
+      drv.poll();
+    if (drv.stats().rx_frames == received)
+      __builtin_trap();
+    lease l = tx_pool.try_acquire();
+    if (l.empty())
+      __builtin_trap();
+    l.append(60);
+    if (!drv.try_transmit(std::move(l)))
+      __builtin_trap();
+    for (int i = 0; i < 4; ++i)
+      drv.poll();
+    if (drv.tx_in_flight() != 0)
+      __builtin_trap(); // the transmitter stopped for good
+  }
   r.stop.request_cancel();
   drv.poll();
   if (!r.done)

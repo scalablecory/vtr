@@ -160,8 +160,9 @@ TEST_CASE("init reads the MAC, programs the MAC and DMA and fills the receive ri
   CHECK_EQ(f.rx_pool.available(), rx_count - 16u);
   CHECK_EQ(f.drv.priority_queues(), 0x2u);
   CHECK(!f.dev.rx_stopped());
-  CHECK_EQ(f.dev.imr(), 0x07ffffffu & ~(bits::isr_rx_complete | bits::isr_rx_used |
-                                        bits::isr_rx_overrun | bits::isr_resp_not_ok));
+  CHECK_EQ(f.dev.imr(),
+           0x07ffffffu & ~(bits::isr_rx_complete | bits::isr_rx_used | bits::isr_tx_used |
+                           bits::isr_tx_complete | bits::isr_rx_overrun | bits::isr_resp_not_ok));
 }
 
 TEST_CASE("the data bus width is the design's") {
@@ -731,4 +732,226 @@ TEST_CASE("with the PHY in loopback, what is sent is received") {
   CHECK_EQ(*r.status, 300u);
   CHECK(r.buffer.bytes()[100] == static_cast<std::byte>(9 + 100));
   CHECK(f.dev.sent.empty());
+}
+
+// --- fixes for the review of 2026-12-12 (plan/reviews/2026-12-12-p13b-gem-phy.md) ------------
+
+namespace {
+// A frame the device writes back the next time the driver maps a lease: the device's
+// thread running between the driver's decisions (host_dma::on_map).
+struct concurrent_frame {
+  sim_gem* dev = nullptr;
+  std::vector<std::byte> pending;
+  unsigned delivered = 0;
+  void arm(host_dma& dma, sim_gem& d, std::vector<std::byte> f) {
+    dev = &d;
+    pending = std::move(f);
+    dma.on_map_ctx = this;
+    dma.on_map = [](void* c) noexcept {
+      auto& s = *static_cast<concurrent_frame*>(c);
+      if (s.pending.empty())
+        return;
+      if (s.dev->deliver(s.pending))
+        ++s.delivered;
+      s.pending.clear();
+    };
+  }
+};
+} // namespace
+
+// P13BG-1 (the review's repro, on the fixture): the device completes the last posted
+// descriptor and reads the next one, still used, while refill posts a buffer there. The
+// restart is decided after the posts, from the receive status, so the device reads the
+// descriptor again; a decision taken before posting left the receiver stopped for good.
+TEST_CASE("a frame completed while refill posts does not leave the receiver stopped") {
+  auto c = small_config();
+  c.rx_ring = 4;
+  c.tx_ring = 4;
+  fixture f({}, c);
+  REQUIRE(f.ok);
+  // Descriptors 0 to 2 completed; the device holds descriptor 3, the last one posted.
+  for (std::uint8_t k = 0; k < 3; ++k)
+    REQUIRE(f.dev.deliver(f.frame(64, k)));
+  CHECK(!f.dev.rx_stopped());
+  // The next frame lands while the driver reposts descriptor 0's buffer.
+  concurrent_frame race;
+  race.arm(f.dma, f.dev, f.frame(64, 3));
+  for (unsigned k = 0; k < 4; ++k) {
+    auto r = f.receive_now(f.pool.try_acquire());
+    REQUIRE(r.status.has_value());
+    CHECK(r.buffer.bytes()[14] == static_cast<std::byte>(k + 14)); // in order
+  }
+  CHECK_EQ(race.delivered, 1u);
+  f.dma.on_map = nullptr;
+  CHECK_EQ(f.drv.rx_posted(), 4u);
+  CHECK(!f.dev.rx_stopped());
+  CHECK_EQ(f.drv.stats().rx_restarts, 1u);
+  REQUIRE(f.dev.deliver(f.frame(64, 9)));
+  CHECK(f.receive_now(f.pool.try_acquire()).status.has_value());
+  CHECK_EQ(f.drv.stats().rx_restarts, 1u);
+}
+
+// P13BG-4: on silicon a start written while the transmitter is still busy is ignored.
+TEST_CASE("a lost transmit start is written again when the transmitter is idle") {
+  sim_gem::options o;
+  o.tx_ignore_starts = 1;
+  fixture f(o);
+  REQUIRE(f.ok);
+  REQUIRE(f.send(64, 1));
+  CHECK_EQ(f.dev.tx_starts_lost, 1u);
+  CHECK(f.dev.sent.empty());
+  CHECK_EQ(f.drv.tx_in_flight(), 1u);
+  f.drv.poll(); // queued, the oldest not done, go clear: started again
+  CHECK_EQ(f.drv.stats().tx_restarts, 1u);
+  REQUIRE(f.dev.sent.size() == 1u);
+  CHECK(f.dev.sent[0][14] == static_cast<std::byte>(1 + 14));
+  f.drv.poll();
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+  // A transmitter still busy (go set) is left alone, and nothing queued costs nothing.
+  f.dev.opts().tx_paused = true;
+  REQUIRE(f.send(64, 2));
+  for (int i = 0; i < 10; ++i)
+    f.drv.poll();
+  CHECK_EQ(f.drv.stats().tx_restarts, 1u);
+  f.dev.opts().tx_paused = false;
+  f.dev.run_tx();
+  f.drv.poll();
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+  CHECK_EQ(f.dev.sent.size(), 2u);
+  CHECK_EQ(f.drv.stats().tx_restarts, 1u);
+}
+
+// P13BG-5: a transmit error stops the transmitter with its queue pointer at the base.
+TEST_CASE("a transmit error resets the ring: queued frames are dropped, sending goes on") {
+  fixture f;
+  REQUIRE(f.ok);
+  REQUIRE(f.send(64, 1)); // descriptor 0, sent
+  f.drv.poll();
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+  f.dev.opts().tx_fail_bits = bits::txstatus_amba_error;
+  REQUIRE(f.send(64, 2)); // descriptor 1: fails, the pointer back at descriptor 0
+  REQUIRE(f.send(64, 3)); // descriptor 2: the device reads descriptor 0 (used) and stops
+  CHECK_EQ(f.dev.sent.size(), 1u);
+  CHECK_EQ(f.drv.tx_in_flight(), 2u);
+  CHECK(f.drv.poll());
+  CHECK_EQ(f.drv.stats().tx_resets, 1u);
+  CHECK_EQ(f.drv.stats().tx_dropped, 2u);
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+  CHECK_EQ(f.pool.available(), 64u);
+  CHECK_EQ(f.dev.reg32(reg::txstatus::offset) & bits::txstatus_errors, 0u);
+  CHECK_EQ(f.dev.reg32(reg::nwctrl::offset) & bits::nwctrl_te, bits::nwctrl_te);
+  for (std::uint8_t k = 4; k < 40; ++k) { // the ring wraps after the reset
+    REQUIRE(f.send(64, k));
+    f.drv.poll();
+  }
+  REQUIRE(f.dev.sent.size() == 37u);
+  CHECK(f.dev.sent[1][14] == static_cast<std::byte>(4 + 14));
+  CHECK(f.dev.sent[36][14] == static_cast<std::byte>(39 + 14));
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+  CHECK_EQ(f.drv.stats().tx_resets, 1u);
+}
+
+// P13BG-6: design configuration 1 bit 23 clear: the status clears when written back.
+TEST_CASE("a GEM with a clear-on-write interrupt status gets its causes written back") {
+  sim_gem::options o;
+  o.dcfg1 &= ~bits::dcfg1_irq_read_clear;
+  fixture f(o);
+  REQUIRE(f.ok);
+  REQUIRE(f.dev.deliver(f.frame(64, 1)));
+  CHECK(f.dev.line());
+  const auto causes = f.drv.acknowledge();
+  CHECK(causes & bits::isr_rx_complete);
+  CHECK(!f.dev.line()); // a read alone would leave the line up: a livelock in the handler
+  CHECK_EQ(f.drv.acknowledge(), 0u);
+  CHECK_EQ(f.drv.stats().interrupts, 1u);
+  // Shutdown clears what is left the same way.
+  REQUIRE(f.dev.deliver(f.frame(64, 2)));
+  f.drv.shutdown();
+  CHECK(!f.dev.line());
+}
+
+// P13BG-8: MDC at or below 2.5 MHz.
+TEST_CASE("the MDC divider follows the pclk; a pclk past the table is refused") {
+  CHECK_EQ(cadence::gem_mdc_divider(20'000'000), 0); // /8: 2.5 MHz
+  CHECK_EQ(cadence::gem_mdc_divider(20'000'001), 1);
+  CHECK_EQ(cadence::gem_mdc_divider(80'000'000), 2);
+  CHECK_EQ(cadence::gem_mdc_divider(100'000'000), 3); // /48: 2.08 MHz
+  CHECK_EQ(cadence::gem_mdc_divider(320'000'001), 7);
+  CHECK_EQ(cadence::gem_mdc_divider(540'000'000), 7);
+  CHECK_EQ(cadence::gem_mdc_divider(540'000'001), -1);
+  CHECK_EQ(cadence::gem_mdc_divider(0), -1);
+  auto c = small_config();
+  c.pclk_hz = 100'000'000;
+  fixture f({}, c);
+  REQUIRE(f.ok);
+  CHECK_EQ(f.dev.reg32(reg::nwcfg::offset) & bits::nwcfg_mdc_mask, 3u << 18);
+  CHECK(f.drv.mdio().read(23, 2).has_value());
+  c.pclk_hz = 600'000'000;
+  fixture g({}, c);
+  CHECK(!g.ok);
+  CHECK(g.err == cadence::gem_init_error::bad_config);
+  CHECK_EQ(g.dma.live_static, 0); // refused before anything was touched
+}
+
+// P13BG-9: transmit completions wake the loop, so leases come back without receive traffic.
+TEST_CASE("a sent frame raises the line: transmit complete and the used bit read") {
+  fixture f;
+  REQUIRE(f.ok);
+  CHECK(!f.dev.line());
+  REQUIRE(f.send(64, 1));
+  CHECK(f.dev.line());
+  const auto causes = f.drv.acknowledge();
+  CHECK(causes & bits::isr_tx_complete);
+  CHECK(causes & bits::isr_tx_used);
+  CHECK(f.drv.poll());
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+  CHECK_EQ(f.pool.available(), 64u);
+}
+
+// P13BG-16.
+TEST_CASE("receive overruns and bus errors are counted") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dev.raise_cause(bits::isr_rx_overrun);
+  (void)f.drv.acknowledge();
+  f.dev.raise_cause(bits::isr_resp_not_ok | bits::isr_rx_overrun);
+  (void)f.drv.acknowledge();
+  CHECK_EQ(f.drv.stats().rx_overruns, 2u);
+  CHECK_EQ(f.drv.stats().bus_errors, 1u);
+  CHECK_EQ(f.drv.stats().interrupts, 2u);
+}
+
+// P13BG-17: the device writes 2048 bytes from the address posted.
+TEST_CASE("a caller's lease with headroom and data is posted from its start") {
+  fixture f;
+  REQUIRE(f.ok);
+  REQUIRE(f.dev.deliver(f.frame(64, 1)));
+  lease l = f.pool.try_acquire();
+  l.clear(100);
+  l.append(10);
+  REQUIRE(f.receive_now(std::move(l)).status.has_value()); // `l` is now a spare, posted
+  // Sixteen full frames: the last lands in the buffer `l` became.
+  for (std::uint8_t k = 0; k < 16; ++k)
+    REQUIRE(f.dev.deliver(f.frame(1514, k)));
+  for (std::uint8_t k = 0; k < 16; ++k) {
+    auto r = f.receive_now(f.pool.try_acquire());
+    REQUIRE(r.status.has_value());
+    CHECK_EQ(*r.status, 1514u);
+    CHECK_EQ(r.buffer.headroom(), 0u);
+    CHECK(r.buffer.bytes()[1513] == static_cast<std::byte>(k + 1513));
+  }
+}
+
+// P13BG-18: on silicon a frame takes about 26 us; the data is there only at its end.
+TEST_CASE("an MDIO read takes its data only after the port is idle again") {
+  sim_gem::options o;
+  o.mdio_busy_reads = 5;
+  fixture f(o);
+  REQUIRE(f.ok);
+  auto m = f.drv.mdio();
+  CHECK_EQ(*m.read(23, 2), 0x0141u);
+  CHECK_EQ(*m.read(23, 3), 0x0cc2u);
+  REQUIRE(m.write45(23, 1, 0x10, 0x1234).has_value()); // address and write frames back to back
+  phy::c22_phy p(m, 23);
+  CHECK_EQ(p.identify()->raw, 0x01410cc2u);
 }

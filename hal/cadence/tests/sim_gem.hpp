@@ -15,18 +15,24 @@
 //    network control is written with receive enabled, as QEMU does;
 //  - transmit: network control's start bit sends every descriptor from the queue pointer
 //    whose used bit is clear (gathering to the last-buffer bit), sets used in the first
-//    descriptor of each frame, and stops at a used one;
+//    descriptor of each frame (transmit complete), and stops at a used one (the
+//    used-bit-read interrupt). As options: starts that are lost (written while the
+//    transmitter is busy on silicon), a paused transmitter (go set), and a frame that fails
+//    (the error in the transmit status, the queue pointer back at the base);
 //  - priority queue 1 (ZynqMP has one): its pointers are read when receive and transmit
 //    run; a queue whose descriptor is not a parked one the driver mapped is a violation
 //    (QEMU would read whatever is at address 0);
-//  - interrupts: the status register is read-to-clear, enable and disable set the mask,
-//    causes are latched only when unmasked (as QEMU), and the line is the status being
-//    non-zero;
+//  - interrupts: the status register is read-to-clear (or, with design configuration 1
+//    bit 23 clear, clear-on-write), enable and disable set the mask, causes are latched
+//    only when unmasked (as QEMU), and the line is the status being non-zero;
 //  - the MDIO port: the PHY maintenance register runs clause 22 frames (start 01) and
 //    clause 45 address/read/write frames (start 00) on a phy::testing::sim_mdio bus with a
-//    QEMU-like PHY at address 23; network status's idle bit (stuck busy as an option).
+//    QEMU-like PHY at address 23; network status's idle bit (stuck busy, or busy for some
+//    reads after each frame with the data arriving at the end, as options).
 // Device addresses are host pointers (host_dma). Every DMA the model makes is checked
-// against the mappings the driver holds; a broken rule is recorded in `violations`.
+// against the mappings the driver holds; a broken rule is recorded in `violations`. The
+// device runs inside the calls the test makes, and inside host_dma::map when the test
+// sets its on_map hook (a device running concurrently with the driver).
 #pragma once
 
 #include <algorithm>
@@ -60,11 +66,18 @@ struct host_dma {
   std::uint64_t lease_bias = 0;  // added to lease mappings' addresses
   std::map<const std::byte*, entry> held;
   std::map<const std::byte*, std::size_t> held_static;
+  // Called at the start of every lease mapping: the device's own thread getting a turn in
+  // the middle of the driver's work (a frame written back while the driver posts buffers),
+  // which the model cannot otherwise interleave with driver code.
+  void (*on_map)(void* ctx) = nullptr;
+  void* on_map_ctx = nullptr;
 
   static dma_addr address_of(const void* p) noexcept {
     return dma_addr{reinterpret_cast<std::uintptr_t>(p)};
   }
   std::expected<dma_addr, machine::dma_error> map(const lease& l, direction d) noexcept {
+    if (on_map != nullptr)
+      on_map(on_map_ctx);
     if (capacity >= 0 && live >= capacity) {
       ++refused;
       return std::unexpected(machine::dma_error::exhausted);
@@ -123,15 +136,25 @@ static_assert(machine::dma_domain<host_dma>);
 struct sim_gem_options {
   io::mac_address mac{{0x02, 0x76, 0x74, 0x72, 0x00, 0x02}};
   std::uint32_t modid = 0x40070106; // QEMU's xlnx-zynqmp revision: module ID 7
-  std::uint32_t dcfg1 = 0x02d00110; // data bus width default 1 (32 bits)
-  std::uint32_t queues = 2;         // queue 0 and priority queue 1, as ZynqMP
-  bool addr64 = true;               // design configuration 6 bit 23
-  bool mdio_stuck = false;          // network status never idle
-  bool tx_go_stuck = false;         // transmit status's go bit never clears
+  // Data bus width default 1 (32 bits); bit 23 set: the interrupt status is read-to-clear
+  // (clear: it clears when written back, the status registers are then read-write).
+  std::uint32_t dcfg1 = 0x02d00110;
+  std::uint32_t queues = 2; // queue 0 and priority queue 1, as ZynqMP
+  bool addr64 = true;       // design configuration 6 bit 23
+  bool mdio_stuck = false;  // network status never idle
+  // Each MDIO frame keeps the port busy for this many network status reads; the data of
+  // a read frame reaches the maintenance register only when it ends (silicon's 26 us).
+  unsigned mdio_busy_reads = 0;
+  bool tx_go_stuck = false; // transmit status's go bit never clears
   bool cable = true;
   bool loopback_local = false; // sent frames are received (as QEMU's PHY loopback)
   bool record_tx = true;
-  bool tx_paused = false; // start is recorded; the ring is not processed
+  bool tx_paused = false;        // start is recorded (go set: the transmitter is busy); the ring
+                                 // is not processed until run_tx
+  unsigned tx_ignore_starts = 0; // the next starts are lost (written while busy, on silicon)
+  // The next frame sent fails with these transmit status bits: not sent, its descriptor
+  // left as it was, the queue pointer back at the base, the transmitter stopped (UG1085).
+  std::uint32_t tx_fail_bits = 0;
 };
 
 class sim_gem {
@@ -239,7 +262,12 @@ public:
     o_.cable = in;
     mdio_.set_cable(phy_address, in);
   }
-  void run_tx() { process_tx(); }
+  void run_tx() {
+    tx_started_ = false;
+    process_tx();
+  }
+  // An interrupt cause the model does not otherwise produce (an overrun, a bus error).
+  void raise_cause(std::uint32_t cause) { raise(cause); }
 
   [[nodiscard]] bool line() const noexcept { return isr_ != 0; }
   [[nodiscard]] std::uint32_t isr() const noexcept { return isr_; }
@@ -359,13 +387,21 @@ private:
       if (d == nullptr)
         return;
       const std::uint32_t w1 = load32(d + 4);
-      if (w1 & gem_bits::tx_used)
+      if (w1 & gem_bits::tx_used) {
+        raise(gem_bits::isr_tx_used); // stopped at a used descriptor (QEMU: queue 0 only)
         break;
+      }
       const std::uint32_t len = w1 & gem_bits::tx_len_mask;
       auto* buf = reinterpret_cast<const std::byte*>(
           static_cast<std::uintptr_t>(load32(d) | (std::uint64_t{load32(d + 8)} << 32)));
       if (len == 0) {
         violations.push_back("transmit descriptor of length 0");
+        return;
+      }
+      if (o_.tx_fail_bits != 0) {
+        reg_or(gem_reg::txstatus::offset, std::exchange(o_.tx_fail_bits, 0u));
+        raise(1u << 6); // transmit frame corruption (the cause QEMU raises for an AXI error)
+        tx_ptr_ = tx_base();
         return;
       }
       if (frame.size() + len > 1518) {
@@ -384,7 +420,7 @@ private:
         tx_ptr_ = nextp;
         first = nextp;
         reg_or(gem_reg::txstatus::offset, 1u << 5);
-        raise(1u << 7);
+        raise(gem_bits::isr_tx_complete);
         if (o_.loopback_local || mdio_loop())
           deliver(frame);
         else if (o_.record_tx)
@@ -407,10 +443,20 @@ private:
       check_parked(true);
       read_rx_desc();
     }
-    if (!(v & gem_bits::nwctrl_te))
+    if (!(v & gem_bits::nwctrl_te)) {
       tx_ptr_ = tx_base();
-    if ((v & gem_bits::nwctrl_tstart) && !o_.tx_paused)
+      tx_started_ = false;
+    }
+    if (!(v & gem_bits::nwctrl_tstart))
+      return;
+    if (o_.tx_ignore_starts > 0) {
+      --o_.tx_ignore_starts;
+      ++tx_starts_lost;
+    } else if (o_.tx_paused) {
+      tx_started_ = (v & gem_bits::nwctrl_te) != 0;
+    } else {
       process_tx();
+    }
   }
   void mdio_frame(std::uint32_t v) {
     ++mdio_frames;
@@ -442,7 +488,27 @@ private:
     } else {
       violations.push_back("MDIO frame with a bad start");
     }
-    s.poke(gem_reg::phymntnc::offset, (v & 0xffff0000u) | out);
+    const std::uint32_t done = (v & 0xffff0000u) | out;
+    if (o_.mdio_busy_reads > 0) {
+      mdio_busy_ = o_.mdio_busy_reads; // the register keeps what was written until the end
+      mdio_result_ = done;
+      return;
+    }
+    s.poke(gem_reg::phymntnc::offset, done);
+  }
+  // Network status: the management port idle bit (bit 2) clear while a frame runs.
+  std::uint64_t read_nwstatus() {
+    if (o_.mdio_stuck)
+      return 0x2u;
+    if (mdio_busy_ > 0) {
+      if (--mdio_busy_ == 0)
+        s.poke(gem_reg::phymntnc::offset, mdio_result_);
+      return 0x2u;
+    }
+    return 0x6u;
+  }
+  [[nodiscard]] bool isr_read_clear() const noexcept {
+    return o_.dcfg1 & gem_bits::dcfg1_irq_read_clear;
   }
 
   void reset() {
@@ -481,12 +547,15 @@ private:
         m.violations.push_back("queue configuration changed while enabled");
     };
     add<gem_reg::nwcfg>();
-    add<gem_reg::nwstatus>([](void* c, slot&) noexcept -> std::uint64_t {
-      return self(c).o_.mdio_stuck ? 0x2u : 0x6u;
-    });
+    add<gem_reg::nwstatus>(
+        [](void* c, slot&) noexcept -> std::uint64_t { return self(c).read_nwstatus(); });
     add<gem_reg::dmacfg>(nullptr, ring_reg);
+    // Go: the transmitter busy (stuck, or paused with a start pending and transmit on).
     add<gem_reg::txstatus>([](void* c, slot& sl) noexcept -> std::uint64_t {
-      return sl.value | (self(c).o_.tx_go_stuck ? gem_bits::txstatus_go : 0);
+      auto& m = self(c);
+      const bool go = m.o_.tx_go_stuck ||
+                      (m.o_.tx_paused && m.tx_started_ && (m.nwctrl() & gem_bits::nwctrl_te));
+      return sl.value | (go ? gem_bits::txstatus_go : 0);
     });
     add<gem_reg::rxqbase>(
         [](void* c, slot&) noexcept -> std::uint64_t {
@@ -511,10 +580,20 @@ private:
           m.tx_ptr_ = m.tx_base();
         });
     add<gem_reg::rxstatus>();
-    add<gem_reg::isr>([](void* c, slot&) noexcept -> std::uint64_t {
-      auto& m = self(c);
-      return std::exchange(m.isr_, 0u);
-    });
+    if (isr_read_clear()) {
+      add<gem_reg::isr>([](void* c, slot&) noexcept -> std::uint64_t {
+        auto& m = self(c);
+        return std::exchange(m.isr_, 0u);
+      });
+    } else { // clear-on-write: read-write, a read leaves it, the bits written are cleared
+      s.add(
+          gem_reg::isr::offset, 4, regs::access::rw, 0,
+          [](void* c, slot&) noexcept -> std::uint64_t { return self(c).isr_; },
+          [](void* c, slot&, std::uint64_t v) noexcept {
+            self(c).isr_ &= ~static_cast<std::uint32_t>(v);
+          },
+          this);
+    }
     add<gem_reg::ier>(nullptr, [](void* c, slot&, std::uint64_t v) noexcept {
       self(c).imr_ &= ~static_cast<std::uint32_t>(v);
     });
@@ -548,7 +627,7 @@ private:
     for (std::uint32_t q = 1; q < 8; ++q) {
       if (q >= o_.queues)
         break;
-      add_at(gem_reg::q_isr + 4 * (q - 1), regs::access::rc);
+      add_at(gem_reg::q_isr + 4 * (q - 1), isr_read_clear() ? regs::access::rc : regs::access::w1c);
       add_at(gem_reg::q_idr + 4 * (q - 1), regs::access::wo);
       add_at(gem_reg::q_rxqbase + 4 * (q - 1), regs::access::rw, nullptr,
              [](void* c, slot& sl, std::uint64_t v) noexcept {
@@ -570,8 +649,14 @@ private:
   std::uint64_t rx_ptr_ = 0, tx_ptr_ = 0;
   std::uint32_t rxqbase_ = 0, txqbase_ = 0, q1_rx_ = 0, q1_tx_ = 0;
   std::uint16_t c45_addr_ = 0;
+  unsigned mdio_busy_ = 0;
+  std::uint32_t mdio_result_ = 0;
   bool rx_cached_used_ = true;
   bool sar_active_ = false;
+  bool tx_started_ = false; // a start recorded while paused
+
+public:
+  unsigned tx_starts_lost = 0; // starts ignored (tx_ignore_starts)
 };
 
 } // namespace vtr::cadence::testing

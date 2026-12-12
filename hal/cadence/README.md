@@ -17,11 +17,16 @@ Header-only templates over a `regs::block` bus (and, for the GEM, a DMA domain).
 - `vtr/cadence/gem.hpp`: the GEM (`cdns,gem`), `gem_device<Bus, Dma>`, an
   `io::packet_device` and `io::event_source`: one receive and one transmit queue with
   64-bit descriptors, 2048-byte receive buffers posted one per descriptor, the receive
-  interrupt (`acknowledge()` reads and clears the causes), transmit completions reclaimed
-  by `poll()`, broadcast and all multicast received (the hash filter all ones), the MAC
-  from specific address 1 or the configuration, `set_link()` with the mode the PHY
-  negotiated, and priority queues parked. `gem_mdio<Bus>` is its MDIO port (clause 22
-  and 45 frames), the bus the `phy` library's drivers take.
+  and transmit interrupts (`acknowledge()` reads and clears the causes: by the read, or
+  by writing them back on a GEM built clear-on-write), transmit completions reclaimed by
+  `poll()` (woken by the transmit-complete interrupt), the transmitter started again
+  when a start was lost and its ring reset after a transmit error, the receiver
+  restarted when it stopped at a full ring (decided after posting, from `RXSTATUS.BNA`),
+  broadcast and all multicast received (the hash filter all ones), the MAC from specific
+  address 1 or the configuration, the MDC divider from the pclk (`gem_config::pclk_hz`,
+  `gem_mdc_divider`), `set_link()` with the mode the PHY negotiated, and priority queues
+  parked. `gem_mdio<Bus>` is its MDIO port (clause 22 and 45 frames), the bus the `phy`
+  library's drivers take.
 
 Examples: `examples/uart_example.cpp` (the UART over a register model),
 `examples/gem_example.cpp` (the GEM over its register model: the PHY found and
@@ -37,7 +42,10 @@ Footprint gate: `cadence_footprint`; the composition's `m1_footprint_kernel`.
 - `include/vtr/cadence/gem.hpp`: the GEM's registers and bits, `gem_mdio`, `gem_device`.
 - `tests/sim_gem.hpp`: a register model of the GEM as QEMU 11.1.4 behaves (the cached
   receive descriptor and its stop, the address filter, priority queues that must be
-  parked, MDIO to the `phy` library's PHY model, PHY loopback), with a checking DMA domain.
+  parked, MDIO to the `phy` library's PHY model, PHY loopback) and as silicon may (lost
+  transmit starts, a frame that fails with the queue pointer reset, a clear-on-write
+  interrupt status, MDIO frames that take time), with a checking DMA domain whose
+  `on_map` hook lets the device run in the middle of the driver's work.
 
 ## Ownership and lifetime
 The UART owns no memory: one bus pointer and a dropped-byte counter. The GEM owns every
@@ -69,16 +77,30 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
 - The GEM needs a coherent DMA domain (`static_assert`): QEMU is; on the ZynqMP the GEM is
   coherent only through the CCI with its AXI cache attributes set, which phase 15 checks
   (or adds cache maintenance).
+- Ordering: descriptor words and doorbells are ordered with outer-shareable barriers on
+  AArch64 (`dmb oshst` before handing a descriptor over and before a doorbell, `dmb
+  oshld` after a used bit, `dmb osh` between posting receive buffers and reading the
+  receive status), as the device is not in the CPUs' inner-shareable domain; x86-64
+  needs a compiler barrier, and `mfence` for the store-then-load case. TCG does not
+  reorder, so only silicon (phase 15) shows whether they are enough.
 - The GEM's transmit clock must follow the link speed on silicon (the ZynqMP's
   `GEMx_REF_CTRL` in CRL_APB, which QEMU does not model): `set_link` sets only the MAC.
-- The receive restart (rewriting `NWCTRL` when the device stopped at a full ring) follows
-  QEMU's caching; the TRM allows the device to re-read on its own, in which case the
-  rewrite is harmless. Not yet seen on silicon.
+- The MDC divider is set only when the composition gives the pclk (the tree's `pclk`
+  clock); without it the divider is kept as found, which on silicon may run MDC over
+  2.5 MHz (QEMU does not model MDC).
+- The receive restart (rewriting `NWCTRL` when `RXSTATUS.BNA` says the device stopped)
+  follows QEMU's caching; the TRM has the device re-read on the next frame on its own, in
+  which case the rewrite is harmless. Not yet seen on silicon.
+- The transmit restart and error reset follow UG1085 (a start written while transmitting
+  is ignored; an error returns the queue pointer to the base); QEMU has neither (its
+  transmit runs inside the start write), so only the register model shows them.
+- A transmit error drops every frame queued at the time (counted in `tx_dropped`);
+  an AXI response error on the receive side is only counted (`bus_errors`).
 - A link change raises no interrupt (QEMU's PHY has none; a board's is on a GPIO): the
   composition polls the PHY.
 
 ## Not supported
-- The transmit interrupt, checksum and segmentation offload, jumbo frames, VLAN, PTP
+- Checksum and segmentation offload, jumbo frames, VLAN, PTP
   timestamps, priority queues for traffic (they are parked), the specific-address and
   hash filters beyond "all multicast", pause frame generation, the 32-bit descriptor
   form, non-coherent DMA.
@@ -109,7 +131,16 @@ refusals for send and receive, a buffer the GEM cannot address, the copy path an
 too small, a second concurrent receive, shutdown with buffers in flight and a waiting
 receive, a transmitter that never stops, the interrupt line and `acknowledge`, polled
 mode, the address filter, `set_link`, the PHY drivers on the MDIO port (clause 22 and
-45, frames out of range, a port that never goes idle), and PHY loopback. Every test
+45, frames out of range, a port that never goes idle), and PHY loopback; after the
+review of 2026-12-12 (`plan/reviews/2026-12-12-p13b-gem-phy.md`): a frame completed while
+refill posts (the device run from the DMA domain's `map`: the receiver restarted, P13BG-1),
+a lost transmit start written again (P13BG-4), a transmit error resetting the ring
+(P13BG-5), a clear-on-write interrupt status (P13BG-6), the MDC divider (P13BG-8), the
+transmit interrupts (P13BG-9), overruns and bus errors counted (P13BG-16), a caller's
+lease with headroom posted from its start (P13BG-17), MDIO data read only after the
+frame ends (P13BG-18). `cadence_gem_fuzz` adds concurrent write-backs, lost starts and
+failing frames, and checks liveness after its program (two frames taken and one
+delivered, a frame sent and completed). Every test
 checks the model saw no access the hardware refuses, no broken device rule, and every
 mapping returned. On QEMU: `kernel_gem_zcu102_qemu` runs the packet contract on QEMU's
 GEM (PHY loopback, frames by interrupt on GIC SPI 57, rings wrapped, and a ring filled
