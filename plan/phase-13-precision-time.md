@@ -41,6 +41,33 @@ HAL (phase 7) and are verified on real boards in phase 15.
             runs.
       - [ ] `engine::status` feeding the server's `server_status` (a stratum-2 server
             synchronized by the full client) in sntp-tool.
+- [ ] The review of phase 13 (`plan/reviews/2026-12-11-p13-time.md`, 2026-12-11; 15
+      findings). Until these are fixed, the full NTP client and the interleaved protocol
+      above are partial. Each fix has a test that fails first:
+  - P13T-1: decision 0056's B6 (30% loss) holds on 5 of 12 seeds. Seed 12 reaches 2.47
+    ms, because the poll grows under loss before the frequency has converged. Liar seed
+    3 misses B3. Fix the poll rule, and assert each bound on many seeds (the review's
+    seed sweep goes into the tests).
+  - P13T-2: frequency convergence of 36 to 58 s against chrony's 8 to 12 s (40 s in
+    the twin, without host delay). `full_interop_test.py`'s "chrony plus 20 s" check is
+    documented and not asserted. The ctest `ntp_full_interop_chrony` fails on main
+    (frequency 26 to 40 ppm against 30) and is being bisected.
+  - P13T-3: equal receive and transmit stamps make a basic RFC 5905 client take our
+    interleaved replies as interleaved.
+  - P13T-4: the discipline is fed samples the clock filter rejected (the popcorn
+    suppressor is untested).
+  - P13T-6, P13T-7: unit tests for `clock_filter`, `select_sources` and
+    `clock_discipline`, and for every rule the review's mutations removed without a
+    failure: stepout, panic, hold, loop detection, unsynchronized servers, unreachable
+    backoff, and the interleaved resets.
+  - P13T-8 to P13T-11:
+    - the oscillator statistics past a PPS dropout;
+    - decision 0058's bounds, 12 to 28 times looser than measured;
+    - `efc_dither` and `oscillator::model` forgetting old data.
+  - P13T-12 to P13T-15: decision 0057's stated reason for rejecting SP 1065's MTOT
+    table, and the documentation items.
+  - Matrices: `rfc5905.md` rows 3, 7, 12 and 14, and `rfc9769.md` rows 1 and 5, are
+    `untested`; `rfc9769.md` row 2 is `partial`, until the tests exist.
 - [ ] Interleaved mode ("xleave", draft-ietf-ntp-interleaved-modes): transmit timestamps
       taken after the packet left (driver or NIC timestamps) and sent in the next packet,
       client and server.
