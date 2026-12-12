@@ -77,14 +77,21 @@ syndrome and the registers, then panics.
   synchronized, so call them from the boot core. A core PSCI turned on that never
   reports in cannot be stopped: `start_cores` panics after 2 s. Weak memory ordering is
   untested: TCG on an x86 host is stronger than Arm hardware (phase 14's Arm hosts).
+- Entered with the data cache off (a kernel-image boot), `setup` invalidates the image's
+  lines to the point of coherency (DC IVAC over text to the end of bss, then the
+  instruction cache) before turning the caches on, so no line a previous stage left is
+  hit for what was written around the cache (relocations, bss, the page tables). QEMU
+  has no cache model: only a board shows it (phase 15, P13B-7).
 
 ## Several cores
 
 `start_cores(specs, count, entry, arg)` turns the cores named by MPIDR on at a small
 entry routine (MMU off): with PSCI CPU_ON, or, for a spec with a `release` address (the
 tree's `spin-table` method), by writing the entry there, cleaning it to the point of
-coherency and waking the spinning core with SEV. A core entered at EL2 drops to EL1 as
-the boot core does; one entered at EL3 parks. The routine loads the boot core's MAIR, TCR,
+coherency and waking the spinning core with SEV. A core entered at EL2 (PSCI starts
+cores at the highest non-secure EL, EL2 where the CPU has it; a spin table releases
+them where the firmware left them) drops to EL1 as the boot core does, on both paths;
+one entered at EL3 parks. The routine loads the boot core's MAIR, TCR,
 TTBR0, VBAR and SCTLR, then runs `entry(index, arg)` with interrupts enabled. Each core's
 stacks are mapped a second time in a window above the identity map
 (`aarch64::stack_window`, 1 MiB a core, an unmapped page below each stack), so no live
@@ -122,7 +129,8 @@ More than eight cores, a core stopping (PSCI CPU_OFF), running at EL2 (a core en
   (PSCI by SMC): `kernel_smp_*_qemu`, `kernel_doorbell_*_qemu` (SGI 0 on the GIC
   machines, the BCM2836 mailbox on raspi3b) and `kernel_coherence_*_qemu` (an atomic
   counter, a spinlock-protected counter and 300 barrier rounds over shared and per-core
-  lines on all four cores, no mismatch).
+  lines on all four cores, no mismatch). With EL2 (`virtualization=on`), PSCI starting
+  the cores at EL2: `kernel_smp_virt_el2_qemu`, `kernel_smp_zcu102_el2_qemu`.
 - Booted through `platforms/aarch64-uefi` (`qemu-aarch64` preset, TCG): `a64_boot_smoke_qemu`,
   `a64_tick_demo_qemu` (timer interrupts, GIC-raised lines handed to a task, entropy), the
   five fault images (`a64_null_deref_qemu`, `a64_write_text_qemu`, `a64_exec_data_qemu`,

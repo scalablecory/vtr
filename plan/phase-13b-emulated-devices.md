@@ -246,31 +246,36 @@ RP1's peripheral specification is public, so its blocks get models.
 ## Review of the merged 13b work (2026-12-11)
 
 `plan/reviews/2026-12-11-p13b-devices.md`: 4 confirmed bugs, 6 plausible bugs, 3 hazard
-groups, 1 performance finding, and 3 surviving mutations. Until each fix lands, these
-items are partial:
-- the secondary-core entry (P13B-2, -3, -7);
-- the PL011 stream (P13B-1);
-- the BCM2835/2836 interrupt controller (P13B-5, -8);
-- the system timer (P13B-10);
-- the mailbox (P13B-9).
+groups, 1 performance finding, and 3 surviving mutations.
 
-- [ ] Fix the review's findings, each with a test that fails first:
-  - P13B-1: the PL011's transmit stops after the receive ring fills (an interrupt mask
-    of 0 read as "closed"). Add a stream test driven by interrupts only, and writes
-    longer than the FIFO on QEMU.
-  - P13B-2: cores started by PSCI enter at EL2 where EL2 exists. Drop to EL1, and add a
-    QEMU test with `virtualization=on` on `virt` and `xlnx-zcu102`.
-  - P13B-3: exclude `/memreserve/` and `/reserved-memory` from free memory.
-  - P13B-4: `<<` and `>>` in `dts2dtb.py`.
-  - P13B-5 to P13B-10: a DSB before the doorbell; the Cadence RTRIG order; cache
-    invalidation after running with the MMU off; finding the BCM2835 shortcut
-    interrupts; mailbox timeouts and stale answers; a compare written after the counter
-    has already passed it.
-  - P13B-11 to P13B-14: spin-table release addresses checked; GIC init clearing the
-    state an earlier stage left; the e1000, `bind_irq` and console hazards; a BREAK that
-    doesn't block the core.
-  - The surviving mutations (`room_again`, the mini UART FIFO clear, the Cadence FIFO
-    reset) and `hal/arm/README.md`'s class names.
+- [x] Fix the review's findings, each with a test that fails first (each mutation
+      killed with `tools/mutate.py`):
+  - [x] P13B-1: the PL011's masks kept while open (`arm_test`: the contract polled by
+        interrupts only, a reply after a full ring; `kernel_uart_bulk_{raspi3b,raspi4b,
+        virt}_qemu`: 2000 bytes written after a full 512-byte ring, then the 600-byte
+        burst read). The QEMU test found a second stall: QEMU raises RX only on a
+        character into an empty FIFO, so `service` clears it before draining and the port
+        polls again after `room_again` (the model's `edge_rx`).
+  - [x] P13B-2: secondaries entered at EL2 drop to EL1 (`kernel_smp_virt_el2_qemu`,
+        `kernel_smp_zcu102_el2_qemu`, `virtualization=on`).
+  - [x] P13B-3: `/memreserve/` (`devicetree` `reservation`) and `/reserved-memory` kept
+        out of free memory (`board::each_free`, `aarch64_kernel_board_test`). Reserved
+        memory stays in the identity map (a hazard in the platform README).
+  - [x] P13B-4: `<<` and `>>` in `dts2dtb.py`, its errors without a traceback
+        (`dts2dtb_test`).
+  - [x] P13B-6, -8, -9, -10 fixed per the manuals against the register models (the
+        Cadence status cleared before draining; the BCM2835 shortcut bits; a timed-out
+        mailbox call's buffer left to the VideoCore until its answer; `compare::passed`).
+        P13B-5 (the doorbell's DSB) and P13B-7 (the image invalidated before the caches go
+        on) are fixed with no test that can fail on QEMU: phase 15 verifies them, with
+        RTRIG's semantics and the shortcut bits.
+  - [x] P13B-11: release addresses checked and duplicate cpu nodes started once;
+        P13B-12: GIC init clears active and pending SGI state; P13B-13: the e1000's
+        static mapping and second receive, `bind_irq`'s mark, `dma-ranges` composed over
+        every bus level, and the console/port hazard documented; P13B-14: the BREAK in
+        steps at polls.
+  - [x] The surviving mutations (`room_again`, the mini UART FIFO clear, the Cadence FIFO
+        reset) killed, and `hal/arm/README.md`'s class names fixed.
 
 ## Virtual machines (from the gap review; Claude, under the delegation, 2026-12-11)
 

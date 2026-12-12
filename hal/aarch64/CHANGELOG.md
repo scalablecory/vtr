@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- 13b review fixes: a core PSCI starts at EL2 drops to EL1 as a spin-table core does
+  (P13B-2); entered with the caches off, `setup` invalidates the image's lines before
+  turning them on (P13B-7).
 - Phase 13b (decision 0059): `gicv2.hpp` and `pl011.hpp` moved to `hal/arm`
   (`vtr::arm::gic`, `vtr::arm::pl011`; `aarch64::gic` stays as an alias). Cores started
   by the spin table (`core_spec::release`, entered at EL2) as well as PSCI;
