@@ -15,6 +15,7 @@
 #include "report_net.hpp"
 
 #include <optional>
+#include <vtr/bcm2835/firmware.hpp>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/dwc2/dwc2.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -216,6 +217,8 @@ task<io::result<usb::cdc::ecm_function>> find_function(exec::executor& ex, usb::
 
 task<io::result<usb::cdc::ecm_function>> bring_up_usb(exec::executor& ex, usb_tree& t,
                                                       lease& scratch) {
+  // The device connects some time after init powered the port: reset_root_port waits for
+  // it (root_connect_limit) and its debounce.
   auto spd = co_await usb::reset_root_port(hc, ex, {});
   if (!spd)
     co_return std::unexpected(spd.error());
@@ -230,13 +233,11 @@ task<io::result<usb::cdc::ecm_function>> bring_up_usb(exec::executor& ex, usb_tr
   platform::print("usb: hub %04x:%04x, %u ports\n", t.root.descriptor.vendor,
                   t.root.descriptor.product, t.hub->ports());
   for (std::uint8_t p = 1; p <= t.hub->ports(); ++p) {
-    auto s = co_await t.hub->reset_port(p, {});
-    if (!s)
-      continue;
     // Address 1 is the hub; a device on port p gets 1 + p (at most 16), so one left
-    // addressed on an earlier port (not ECM) never shares an address with the next.
+    // addressed on an earlier port (not ECM) never shares an address with the next, and
+    // one that failed enumeration is left behind a disabled port (enumerate_port).
     const auto address = static_cast<std::uint8_t>(1 + p);
-    if (!co_await usb::enumerate(hc, ex, *s, address, scratch, t.function, {}))
+    if (!co_await t.hub->enumerate_port(p, address, scratch, t.function, {}))
       continue;
     if (auto f = co_await find_function(ex, t.function, scratch)) {
       platform::print("usb: CDC-ECM on hub port %u\n", p);
@@ -288,6 +289,35 @@ task<void> serve(exec::executor& ex, net::stack& st, nic_type& nic, dhcp_client&
   co_await a.run(stop.token());
 }
 
+// The USB controller's power domain is the firmware's (the "USB HCD" power device): it is
+// switched on through the property mailbox before the core is touched, as bare-metal
+// stacks and Linux's raspberrypi-power domain do. A tree without the mailbox leaves it
+// as the firmware set it (both boards' trees, and QEMU's, have one). QEMU answers the
+// call; that the domain really comes up is checked on a board in phase 15.
+constexpr std::uint32_t usb_power_device = 3;
+alignas(16) std::uint32_t property_words[16];
+bool power_usb() {
+  const auto& b = platform::info().board;
+  if (!b.mailbox) {
+    platform::print("usb: no firmware mailbox; the USB power domain is left as it is\n");
+    return true;
+  }
+  if (!platform::map_mmio(phys_addr{b.mailbox}, 0x40)) {
+    platform::print("usb: the firmware mailbox cannot be mapped\n");
+    return false;
+  }
+  bcm2835::firmware<bus, aarch64::noncoherent_memory> fw(bus(b.mailbox), property_words,
+                                                         b.mailbox_dma_offset);
+  const auto r = fw.set_power(usb_power_device, true);
+  if (!r || (*r & 3) != 1) { // bit 0: on; bit 1: no such device
+    platform::print("usb: the firmware did not power the USB domain (%d)\n",
+                    r ? static_cast<int>(*r) : -1);
+    return false;
+  }
+  platform::print("usb: power domain on\n");
+  return true;
+}
+
 std::optional<devicetree::node> node_of(const char* compatible) {
   std::optional<devicetree::node> found;
   platform::tree().each_compatible(compatible, [&](const devicetree::node& n) {
@@ -314,6 +344,8 @@ int vtr::platform::app_main() noexcept {
     platform::print("usb: no DWC2 controller in the tree\n");
     return 1;
   }
+  if (!power_usb())
+    return 1;
   // The controller sees RAM through the tree's dma-ranges (the VideoCore bus: 0xc0000000).
   static dma_t dma(dma_t::window{phys_addr{0}, dma_addr{*bus_zero}, std::uint64_t{1} << 30});
   if (auto r = hc.init(bus(reg->address), dma); !r) {

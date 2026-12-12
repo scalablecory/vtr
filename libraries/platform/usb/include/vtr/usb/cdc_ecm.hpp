@@ -16,18 +16,35 @@
 // One frame ends with a short packet (or a zero-length one after a frame that is a
 // multiple of the packet size, ECM 3.3.1), so a transfer is one frame. What the device
 // sends is untrusted: a transfer that fills the request (more than max_segment bytes: no
-// frame is that long) is dropped with everything up to the next short packet; one
-// shorter than an Ethernet header (14 bytes), and an empty one, is dropped. Each is
-// counted and the transfer submitted again; the receive completes with the next frame.
+// frame is that long) is dropped with everything up to the next short packet (the frame
+// counted in rx_too_long, each transfer dropped for it in rx_discarded); one shorter than
+// an Ethernet header (14 bytes), and an empty one, is dropped and counted. The transfer is
+// then submitted again; the receive completes with the next frame. A device that never
+// ends an over-long frame does not hold the receive: after `discard_limit` transfers of
+// it the receive fails with message_too_long (the next one goes on discarding).
+//
+// Halted endpoints (USB 2.0 9.4.5): a bulk endpoint that answers STALL stays halted until
+// the host sends CLEAR_FEATURE(ENDPOINT_HALT), after which it starts again at DATA0. A
+// receive whose bulk IN stalls resets the pipe's toggle, clears the halt and receives
+// again, once per receive (a second STALL fails it with unsupported); a send that stalls
+// fails (tx_errors), and the first stalled send clears the OUT endpoint's halt the same
+// way, the sends queued behind it failing until that is done. The notification endpoint
+// is cleared by run() alike. Each clear is counted in `halts`. The clear has no time limit
+// of its own (a receive waits for its data without one either); the receive's token
+// cancels it.
 //
 // Transmit: try_transmit queues the frame as a bulk OUT transfer, followed by a
 // zero-length transfer when its length is a multiple of the packet size, on one of
 // `tx_slots` slots; with none free it fails with no_buffer_space (counted). The slot
-// releases the lease when the controller completes it.
+// releases the lease when the controller completes it. A send has no deadline: a function
+// that NAKs its bulk OUT forever (the controller retries NAKs) keeps its slots until the
+// device goes away (README "Known hazards").
 //
-// Notifications (run()): the interrupt endpoint is read every `notify_period`;
-// NETWORK_CONNECTION sets the link state (ECM 6.3.1), reported once per change through
-// link_changed(). A function without the endpoint is taken as always connected.
+// Notifications (run()): the interrupt endpoint is read every `notify_period` into a
+// buffer of whole cache lines (`dma_line`), so a non-coherent domain's maintenance of it
+// touches no field the CPU writes meanwhile; NETWORK_CONNECTION sets the link state (ECM
+// 6.3.1), reported once per change through link_changed(). A function without the
+// endpoint is taken as always connected.
 #pragma once
 
 #include <array>
@@ -61,6 +78,11 @@ inline constexpr std::uint8_t notify_network_connection = 0x00,
 inline constexpr std::uint16_t ethernet_header = 14;
 // The longest frame this driver delivers or sends (no FCS; no VLAN tag).
 inline constexpr std::uint16_t max_frame = 1514;
+// The cache line a DMA buffer the driver owns is aligned to and fills (the Cortex-A53's
+// and A72's 64 bytes): the notification buffer.
+inline constexpr std::size_t dma_line = 64;
+// Transfers of one over-long frame a receive drops before it fails with message_too_long.
+inline constexpr unsigned discard_limit = 64;
 
 // What find_ecm found.
 struct ecm_function {
@@ -181,7 +203,9 @@ struct ecm_stats {
   std::uint64_t rx_errors = 0;   // IN transfers that failed (then the receive fails)
   std::uint64_t rx_runts = 0;    // transfers of 1 to 13 bytes, dropped
   std::uint64_t rx_empty = 0;    // zero-length transfers, dropped
-  std::uint64_t rx_too_long = 0; // frames longer than max_segment, dropped
+  std::uint64_t rx_too_long = 0;  // frames longer than max_segment, dropped
+  std::uint64_t rx_discarded = 0; // transfers dropped as part of those frames
+  std::uint64_t halts = 0;        // halted endpoints cleared (CLEAR_FEATURE(ENDPOINT_HALT))
   std::uint64_t link_changes = 0;
   std::uint64_t notify_errors = 0;  // notification reads that failed, or did not parse
   std::uint64_t filter_refused = 0; // SET_ETHERNET_PACKET_FILTER stalled
@@ -297,6 +321,13 @@ public:
           set_link(n->value != 0);
       } else if (c.status.error() == io::error::canceled || c.status.error() == io::error::closed) {
         break;
+      } else if (c.status.error() == io::error::unsupported) { // halted: clear it (9.4.5)
+        ++stats_.notify_errors;
+        notify_.toggle = false;
+        auto r = co_await control(*h_, *timers_, dev_->ep0, clear_halt(f_.notify->address),
+                                  vtr::lease{}, stop);
+        if (r.status)
+          ++stats_.halts;
       } else if (c.status.error() != io::error::timed_out) {
         ++stats_.notify_errors;
       }
@@ -349,16 +380,46 @@ public:
     };
     static void done(transfer& t) noexcept {
       auto* a = static_cast<node&>(t).self;
-      if (a->d_->take(t)) {
+      ecm_device& d = *a->d_;
+      if (!t.status && t.status.error() == io::error::unsupported && !a->cleared_) {
+        // The bulk IN endpoint is halted: DATA0 next, and CLEAR_FEATURE(ENDPOINT_HALT).
+        a->cleared_ = true;
+        d.in_.toggle = false;
+        a->c_.self = a;
+        a->c_.p = &d.dev_->ep0;
+        a->c_.setup = clear_halt(d.f_.bulk_in.address);
+        a->c_.buffer = vtr::lease{};
+        a->c_.token = a->t_.token;
+        a->c_.on_complete = &cleared;
+        d.h_->submit(a->c_);
+        return;
+      }
+      if (d.take(t)) {
         a->result_ = std::move(t.status);
         a->waiter_.resume();
       } else {
         t.buffer.clear();
-        a->d_->h_->submit(t); // dropped: the next transfer
+        d.h_->submit(t); // dropped: the next transfer
       }
+    }
+    static void cleared(transfer& t) noexcept {
+      auto* a = static_cast<node&>(t).self;
+      ecm_device& d = *a->d_;
+      if (!t.status) { // the clear failed: so does the receive
+        if (t.status.error() != io::error::canceled)
+          ++d.stats_.rx_errors;
+        a->result_ = std::move(t.status);
+        a->waiter_.resume();
+        return;
+      }
+      ++d.stats_.halts;
+      a->t_.buffer.clear();
+      d.h_->submit(a->t_);
     }
     ecm_device* d_;
     node t_{};
+    node c_{}; // the CLEAR_FEATURE(ENDPOINT_HALT) of a stalled receive
+    bool cleared_ = false;
     std::coroutine_handle<> waiter_{};
     io::result<std::size_t> result_{std::size_t{0}};
   };
@@ -408,11 +469,32 @@ private:
   }
   static void sent(transfer& t) noexcept {
     auto& s = static_cast<tx_slot&>(t);
-    if (!t.status)
-      ++s.owner->stats_.tx_errors;
+    ecm_device& d = *s.owner;
+    if (!t.status) {
+      ++d.stats_.tx_errors;
+      if (t.status.error() == io::error::unsupported && !d.out_clearing_) {
+        // The bulk OUT endpoint is halted: no packet of this send moved, so DATA0 is next
+        // for every send from here on; and CLEAR_FEATURE(ENDPOINT_HALT).
+        d.out_clearing_ = true;
+        d.out_.toggle = false;
+        d.clear_out_.owner = &d;
+        d.clear_out_.p = &d.dev_->ep0;
+        d.clear_out_.setup = clear_halt(d.f_.bulk_out.address);
+        d.clear_out_.buffer = vtr::lease{};
+        d.clear_out_.token = {};
+        d.clear_out_.on_complete = &out_cleared;
+        d.h_->submit(d.clear_out_);
+      }
+    }
     t.buffer.reset();
     s.in_use = false;
-    --s.owner->busy_slots_;
+    --d.busy_slots_;
+  }
+  static void out_cleared(transfer& t) noexcept {
+    auto& d = *static_cast<tx_slot&>(t).owner;
+    d.out_clearing_ = false;
+    if (t.status)
+      ++d.stats_.halts;
   }
   // Whether a completed receive transfer is a frame to deliver (or an error to report);
   // false: dropped, submit again.
@@ -424,12 +506,21 @@ private:
     }
     const std::size_t n = *t.status;
     if (discarding_) { // inside an over-long frame: up to its short packet
+      ++stats_.rx_discarded;
       discarding_ = n == t.requested;
+      if (discarding_ && ++discard_run_ >= discard_limit) {
+        discard_run_ = 0; // this receive gives up; the next one goes on discarding
+        ++stats_.rx_errors;
+        t.status = std::unexpected(io::error::message_too_long);
+        return true;
+      }
       return false;
     }
     if (n == t.requested || n > f_.max_segment) {
       ++stats_.rx_too_long;
+      ++stats_.rx_discarded;
       discarding_ = n == t.requested;
+      discard_run_ = 1;
       return false;
     }
     if (n == 0) {
@@ -455,13 +546,18 @@ private:
   ecm_function f_{};
   pipe in_{}, out_{}, notify_{};
   std::array<tx_slot, Slots> tx_{};
+  tx_slot clear_out_{}; // the CLEAR_FEATURE(ENDPOINT_HALT) of a stalled send
   std::size_t busy_slots_ = 0;
-  static_storage<64, 8> notify_buf_{};
+  // A DMA target (the interrupt IN): whole cache lines of its own, so a non-coherent
+  // domain's clean-and-invalidate never meets a line the CPU dirtied meanwhile.
+  static_storage<dma_line, dma_line> notify_buf_{};
   io::mac_address mac_{};
   ecm_stats stats_{};
+  unsigned discard_run_ = 0; // transfers of the current over-long frame
   bool ready_ = false;
   bool link_up_ = false, reported_ = true;
   bool discarding_ = false;
+  bool out_clearing_ = false;
 };
 
 } // namespace vtr::usb::cdc

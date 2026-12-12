@@ -376,7 +376,9 @@ TEST_CASE("dwc2: device errors map to transfer errors") {
   f.fn.stall_bulk_in = true;
   auto r = f.receive_now();
   CHECK(!r.status && r.status.error() == io::error::unsupported);
-  CHECK_EQ(f.drv.stats().stalls, 1u);
+  // The stall, the ECM driver's CLEAR_FEATURE(ENDPOINT_HALT), the stall again.
+  CHECK_EQ(f.drv.stats().stalls, 2u);
+  CHECK_EQ(f.e.stats().halts, 1u);
   f.fn.stall_bulk_in = false;
   f.dev.xacterr_next = 1;
   f.fn.to_host.push_back(f.frame(80, 3));
@@ -556,6 +558,224 @@ TEST_CASE("dwc2: a halt on an idle channel is counted and ignored") {
   CHECK(f.drv.poll());
   CHECK_EQ(f.drv.stats().stray_halts, 1u);
   CHECK(!f.dev.irq());
+}
+
+// Review P13BU-3: rpi.cpp's sequence (init, then reset_root_port at once). A device that
+// connects 100 ms after the port is powered (USB 2.0 7.1.7.3: the host waits for the
+// connect and a 100 ms debounce) is never enumerated: the root port reset finds no device
+// and the composition gives up.
+task<void> attach_later(fixture& f, time::duration after) {
+  co_await f.ex.sleep_for(after);
+  f.dev.attach(&f.fn);
+}
+task<void> rpi_bring_up(fixture& f, usb::device& d, io::result<void>& out) {
+  auto s = co_await usb::reset_root_port(f.drv, f.ex, {});
+  if (!s) {
+    out = std::unexpected(s.error());
+    co_return;
+  }
+  lease scratch = f.pool.try_acquire();
+  out = co_await usb::enumerate(f.drv, f.ex, *s, 1, scratch, d, {});
+}
+task<void> late_device(fixture& f, usb::device& d, io::result<void>& out) {
+  co_await when_all(attach_later(f, time::milliseconds(100)), rpi_bring_up(f, d, out));
+}
+
+TEST_CASE("dwc2: review P13BU-3 a device that connects after power-on is enumerated") {
+  fixture f({}, {}, false);
+  f.dev.detach(); // not yet connected when the port is powered
+  REQUIRE(f.drv.init(f.dev.bus(), f.dma).has_value());
+  usb::device d;
+  io::result<void> r = std::unexpected(io::error::closed);
+  REQUIRE(f.run(late_device(f, d, r)));
+  if (!r)
+    std::fprintf(stderr, "  bring-up failed: %d\n", static_cast<int>(r.error()));
+  CHECK(r.has_value());
+}
+
+// Review P13BU-6: a control IN data stage is programmed as whole packets; a device that
+// answers past wLength (inside that last packet) is reported as success with more bytes
+// than were asked for, not as babble (host.hpp: the data stage is setup.length bytes).
+TEST_CASE("dwc2: review P13BU-6 a control IN reports at most wLength bytes") {
+  fixture f;
+  REQUIRE(f.ok);
+  usb::device d;
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(f.run(bring_up(f, d, up)));
+  REQUIRE(up.has_value());
+  f.dev.ignore_wlength = true;
+  usb::pipe& ep0 = d.ep0;
+  io::completion<std::size_t> c{};
+  auto ctl = [](driver& h, usb::pipe& p, lease l, io::completion<std::size_t>& o) -> task<void> {
+    o = co_await usb::submit(h, p, usb::get_descriptor(usb::descriptor::configuration, 1, 9),
+                             std::move(l));
+  };
+  REQUIRE(f.run(ctl(f.drv, ep0, f.pool.try_acquire(), c)));
+  REQUIRE(c.status.has_value());
+  CHECK_EQ(*c.status, 9u);
+  CHECK_EQ(c.buffer.size(), 9u);
+  CHECK_EQ(f.drv.stats().control_overruns, 1u);
+}
+
+// Review P13BU-7: host.hpp says an IN reads up to the lease's spare room in whole packets;
+// a lease past 1023 packets is refused with invalid_argument instead of being capped.
+TEST_CASE("dwc2: review P13BU-7 a bulk IN into a large lease is capped, not refused") {
+  ecm_fixture f;
+  REQUIRE(f.up);
+  static fixed_buffer_pool<70000, 1> big;
+  f.fn.to_host.push_back(f.frame(100, 5));
+  usb::pipe in{1, 2, usb::direction::in, usb::transfer_type::bulk, 64, 0, usb::speed::full};
+  io::completion<std::size_t> r{};
+  REQUIRE(f.fixture::run(one(f.drv, in, big.try_acquire(), {}, r)));
+  if (!r.status)
+    std::fprintf(stderr, "  bulk IN failed: %d\n", static_cast<int>(r.status.error()));
+  CHECK(r.status.has_value());
+}
+
+// Review P13BU-4 over the controller: a halted bulk IN is cleared and the pipe restarts at
+// DATA0, as the device does (the model checks every packet's PID).
+TEST_CASE("dwc2: a halted bulk IN is cleared and its toggle restarts at DATA0") {
+  ecm_fixture f;
+  REQUIRE(f.up);
+  f.fn.to_host.push_back(f.frame(20, 1)); // one packet: DATA1 is next
+  auto r = f.receive_now();
+  REQUIRE(r.status.has_value());
+  f.fn.halted_in = true;
+  f.fn.to_host.push_back(f.frame(30, 2));
+  r = f.receive_now();
+  REQUIRE(r.status.has_value());
+  CHECK_EQ(*r.status, 30u);
+  CHECK_EQ(f.fn.halts_cleared, 1u);
+  CHECK_EQ(f.e.stats().halts, 1u);
+  CHECK_EQ(f.dev.toggle_mismatches, 0u);
+}
+
+TEST_CASE("dwc2: a halted bulk OUT is cleared and the next send starts at DATA0") {
+  ecm_fixture f;
+  REQUIRE(f.up);
+  REQUIRE(f.send(20, 1)); // one packet: DATA1 is next
+  f.settle();
+  f.fn.halted_out = true;
+  REQUIRE(f.send(20, 2)); // stalls; the halt is cleared
+  f.settle();
+  CHECK_EQ(f.fn.halts_cleared, 1u);
+  REQUIRE(f.send(30, 3));
+  f.settle();
+  REQUIRE(f.fn.from_host.size() == 2u);
+  CHECK_EQ(f.fn.from_host[1].size(), 30u);
+  CHECK_EQ(f.dev.toggle_mismatches, 0u);
+}
+
+// Review P13BU-9: a channel that never reports its halt after the port went away is given
+// up (no transaction runs on a lost port), and not used again while it reads enabled.
+TEST_CASE("dwc2: review P13BU-9 a lost port does not wait for a halt that never comes") {
+  ecm_fixture f;
+  REQUIRE(f.up);
+  io::completion<std::size_t> r{};
+  watch w;
+  launch(ecm_fixture::receive_into(f.e, f.pool.try_acquire(), {}, r), w);
+  f.drv.poll(); // the receive's channel starts
+  unsigned busy = sim_dwc2::channels;
+  for (unsigned c = 0; c < sim_dwc2::channels; ++c)
+    if (f.dev.enabled(c))
+      busy = c;
+  REQUIRE(busy < sim_dwc2::channels);
+  f.dev.frozen = 1u << busy; // the core never halts it
+  f.dev.detach();
+  for (int i = 0; i < 16 && !w.done; ++i) {
+    f.drv.poll();
+    f.ex.run_ready(64);
+  }
+  REQUIRE(w.done);
+  CHECK(!r.status && r.status.error() == io::error::not_connected);
+  CHECK_EQ(f.drv.stats().halt_timeouts, 1u);
+  CHECK_EQ(f.dma.live, 0); // the buffer was unmapped and given back
+  // The device comes back: enumeration runs on the other channels.
+  f.dev.attach(&f.fn);
+  usb::device d;
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(f.run(bring_up(f, d, up)));
+  CHECK(up.has_value());
+  CHECK(f.dev.enabled(busy)); // still frozen, and never enabled again (the model records that)
+  f.dev.frozen = 0;
+}
+
+// Review P13BU-10: the port disabled with the device still attached (babble or
+// overcurrent on silicon) fails running transfers like a detach.
+task<void> disable_later(fixture& f) {
+  co_await f.ex.sleep_for(time::milliseconds(5));
+  f.dev.disable_port();
+}
+task<void> receive_while_disabled(ecm_fixture& f, io::completion<std::size_t>& r) {
+  co_await when_all(ecm_fixture::receive_into(f.e, f.pool.try_acquire(), {}, r), disable_later(f));
+}
+
+TEST_CASE("dwc2: review P13BU-10 a port disabled while connected fails running transfers") {
+  ecm_fixture f;
+  REQUIRE(f.up);
+  io::completion<std::size_t> r{};
+  REQUIRE(f.fixture::run(receive_while_disabled(f, r)));
+  CHECK(!r.status && r.status.error() == io::error::not_connected);
+  CHECK_EQ(f.drv.stats().port_losses, 1u);
+  CHECK(f.drv.port().connected);
+  CHECK(!f.drv.port().enabled);
+}
+
+// Review P13BU-15: a low-speed device hears only packets sent with HCCHAR.LSPDDEV.
+TEST_CASE("dwc2: a low-speed device on the root port is addressed at low speed") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.speed = usb::speed::low;
+  f.fn.max_packet0 = 8;
+  f.fn.device_descriptor[7] = std::byte{8};
+  usb::device d;
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(f.run(bring_up(f, d, up)));
+  REQUIRE(up.has_value());
+  CHECK(d.speed == usb::speed::low);
+  CHECK_EQ(f.fn.address, 1);
+}
+
+// Review P13BU-15: a transfer canceled while it waits for a channel, every channel busy,
+// completes at the next poll, not when a channel frees.
+task<void> cancel_waiting(fixture& f, io::cancel_source& ninth, io::cancel_source& rest,
+                          std::array<io::completion<std::size_t>, 9>& r, bool& early) {
+  co_await f.ex.sleep_for(time::milliseconds(10));
+  CHECK_EQ(f.drv.running(), 8u);
+  ninth.request_cancel();
+  co_await f.ex.sleep_for(time::milliseconds(5));
+  early = !r[8].status && r[8].status.error() == io::error::canceled && f.drv.running() == 8u;
+  rest.request_cancel();
+}
+task<void> eight_and_one(fixture& f, std::array<usb::pipe, 9>& pipes, io::cancel_source& ninth,
+                         io::cancel_source& rest, std::array<io::completion<std::size_t>, 9>& r,
+                         bool& early) {
+  co_await when_all(one(f.drv, pipes[0], f.pool.try_acquire(), rest.token(), r[0]),
+                    one(f.drv, pipes[1], f.pool.try_acquire(), rest.token(), r[1]),
+                    one(f.drv, pipes[2], f.pool.try_acquire(), rest.token(), r[2]),
+                    one(f.drv, pipes[3], f.pool.try_acquire(), rest.token(), r[3]),
+                    one(f.drv, pipes[4], f.pool.try_acquire(), rest.token(), r[4]),
+                    one(f.drv, pipes[5], f.pool.try_acquire(), rest.token(), r[5]),
+                    one(f.drv, pipes[6], f.pool.try_acquire(), rest.token(), r[6]),
+                    one(f.drv, pipes[7], f.pool.try_acquire(), rest.token(), r[7]),
+                    one(f.drv, pipes[8], f.pool.try_acquire(), ninth.token(), r[8]),
+                    cancel_waiting(f, ninth, rest, r, early));
+}
+
+TEST_CASE("dwc2: a transfer canceled while every channel is busy completes at once") {
+  ecm_fixture f;
+  REQUIRE(f.up);
+  std::array<usb::pipe, 9> pipes{};
+  for (auto& p : pipes)
+    p = usb::pipe{1, 2, usb::direction::in, usb::transfer_type::bulk, 64, 0, usb::speed::full};
+  std::array<io::completion<std::size_t>, 9> r{};
+  for (auto& c : r)
+    c.status = std::unexpected(io::error::closed);
+  io::cancel_source ninth, rest;
+  bool early = false;
+  REQUIRE(f.fixture::run(eight_and_one(f, pipes, ninth, rest, r, early)));
+  CHECK(early);
+  CHECK_EQ(f.drv.running(), 0u);
 }
 
 } // namespace

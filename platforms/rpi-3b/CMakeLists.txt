@@ -23,9 +23,10 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
 
   set(raspi3b --machine raspi3b --dtb ${VTR_DTB_raspi3b})
   set(hub --device usb-hub,port=1)
-  # With no hub on the root port the image says so and stops.
+  # With no hub on the root port the image powers the USB domain through the firmware,
+  # waits for a connect (root_connect_limit), says so and stops.
   vtr_qemu_test(NAME rpi_3b_no_function_qemu IMAGE web_app_rpi_3b TIMEOUT 60
-    ARGS ${raspi3b} --expect-status 35 EXPECT "usb: no CDC-ECM function")
+    ARGS ${raspi3b} --expect-status 35 EXPECT "usb: power domain on" "usb: no CDC-ECM function")
   # A hub with nothing on it: every port is tried, none has a function.
   vtr_qemu_test(NAME rpi_3b_empty_hub_qemu IMAGE web_app_rpi_3b TIMEOUT 60
     ARGS ${raspi3b} ${hub} --expect-status 35

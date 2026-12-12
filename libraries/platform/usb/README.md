@@ -18,7 +18,10 @@ behind a hub; it is not a device-side (gadget) stack.
 - `usb::cdc::ecm_device`: a CDC-ECM function as an `io::packet_device` (bring-up, packet
   filter, link notifications, zero-length packet framing both ways).
 - `usb::hub_device`: the hub class (USB 2.0 ch. 11): configuration, port power, port
-  status and port reset, so a function behind a hub enumerates like one on a root port.
+  status, port reset and disable, so a function behind a hub enumerates like one on a
+  root port (`enumerate_port` disables the port of a device that fails).
+- Halted endpoints: the ECM driver clears a STALLed bulk or notification endpoint
+  (CLEAR_FEATURE(ENDPOINT_HALT)) and restarts its toggle at DATA0.
 
 Untrusted input: descriptors, strings, notifications and hub status from a USB device, fuzzed by its own target (`usb_descriptor_fuzz`)
 Footprint gate: `usb_footprint`
@@ -34,7 +37,8 @@ Footprint gate: `usb_footprint`
 - `include/vtr/usb/enumerate.hpp`: `control`, `reset_root_port`, `enumerate`,
   `read_configuration`, `read_string`, and their timing constants.
 - `include/vtr/usb/hub.hpp`: the hub class: `parse_hub_descriptor`,
-  `parse_port_status`, port requests and `hub_device` (power, port status, port reset).
+  `parse_port_status`, port requests and `hub_device` (power, port status, port reset,
+  port disable, `enumerate_port`).
 - `include/vtr/usb/cdc_ecm.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`, `ecm_device`.
 - `include/vtr/usb/testing/sim_host.hpp`: hosted test doubles: a host controller over
@@ -49,7 +53,12 @@ it; the completion still comes, with `canceled`, once the controller no longer t
 the buffer (cancellation is not reclamation). Cancel callbacks only mark the transfer;
 completions are delivered from `poll()`, never from inside `submit` or a cancel callback.
 Nothing allocates: the queue is intrusive, the ECM driver has `Slots` fixed transmit
-slots (default 16) and borrows its notification buffer from itself.
+slots (default 16) and borrows its notification buffer from itself. That buffer is a DMA
+target: it is `dma_line` (64) bytes aligned to 64, so on a non-coherent controller its
+cache maintenance meets no field the CPU writes during the transfer (the object is then
+64-aligned too). Every other IN buffer is a pool slot (64-aligned, whole lines).
+`hub_device`'s requests share one buffer: a request made while another is in flight
+fails with `no_buffer_space` (it does not run without a buffer).
 
 ## Limits and frames
 
@@ -57,16 +66,26 @@ slots (default 16) and borrows its notification buffer from itself.
   (timer heap full) fails the request with `no_buffer_space` rather than waiting
   unbounded. The ECM notification poll counts a pause it could not time in
   `timer_failures`.
-- Enumeration waits 50 ms in reset, 10 ms of recovery and 2 ms after SET_ADDRESS (USB
-  2.0 7.1.7.3, 9.2.6.3); it needs a scratch lease of at least `scratch_bytes` (64).
+- `reset_root_port` waits up to `root_connect_limit` (2 s) for a device to connect
+  (looked for every 10 ms), then the 100 ms attach debounce (TATTDB) it must stay
+  connected through; then 50 ms in reset and 10 ms of recovery. Enumeration waits 2 ms
+  after SET_ADDRESS (USB 2.0 7.1.7.3, 9.2.6.3) and needs a scratch lease of at least
+  `scratch_bytes` (64).
 - IN transfers ask for whole packets (`in_request_size`); a control IN needs room for its
   length rounded up to packets (`control_in_room`): a controller may write a whole last
   packet. `read_string` needs `control_in_room(ep0, 255)`; ECM's `start` takes a scratch
   lease of 256 bytes or more.
 - ECM: frames up to the function's wMaxSegmentSize (clamped to 1514); a receive lease
   needs `receive_room()` (the segment rounded to packets plus one packet, 1600 with
-  64-byte packets). Frames of 1 to 13 bytes, empty transfers and over-long frames are
-  dropped and counted; the receive goes on with the next transfer.
+  64-byte packets). Frames of 1 to 13 bytes and empty transfers are dropped and counted;
+  an over-long frame is dropped up to its short packet, counted once in `rx_too_long`
+  and per transfer in `rx_discarded`; the receive goes on with the next transfer. A frame
+  that never ends fails the receive with `message_too_long` after `discard_limit` (64)
+  transfers, so a babbling function shows in the counters and the caller's back-off.
+- ECM halts: a STALL on the bulk IN is cleared and the receive tried again, once per
+  receive (`halts`); a stalled send fails (`tx_errors`) and clears the OUT endpoint's
+  halt, the sends queued behind it failing until the clear is done. The notification
+  endpoint is cleared by `run`.
 - Hub: up to `hub_max_ports` (15) ports; `start` waits twice the hub's power-on time
   plus 100 ms; a port reset is polled `hub_reset_polls` (10) times, 10 ms apart, then
   fails with `io_failure`; it needs a scratch lease of 64 bytes or more.
@@ -83,12 +102,23 @@ slots (default 16) and borrows its notification buffer from itself.
   sends one (QEMU's usb-net reports connected once) is taken as up from `start`.
 - The hub's status-change endpoint is not read: a function plugged in or removed after
   the ports were reset is not noticed (a removed one shows as `not_connected` failures).
+- No re-enumeration after a loss (review P13BU-11, open): nothing here resets the root
+  port or a hub port again after a disconnect or a port disable; the ECM device's
+  transfers then fail with `not_connected` for good (its receive at the caller's
+  back-off). A composition that wants the network back re-runs its bring-up.
+- No transmit deadline (review P13BU-12, open): a bulk OUT the function NAKs forever (the
+  controller retries NAKs) holds the OUT pipe; the slots fill and every later send is
+  `tx_full`. Nothing times the OUT pipe out.
+- The CLEAR_FEATURE(ENDPOINT_HALT) of a stalled receive has no time limit of its own;
+  the receive's token cancels it.
 
 ## Not supported
 
-Hot-plug behind a hub, hubs behind hubs in the compositions (the class driver allows
-it; nothing tests it), split transactions (a high-speed hub with a full- or low-speed
-function is refused with `unsupported`), low-speed functions behind a hub, isochronous
+Hot-plug on the root port or behind a hub, hubs behind hubs in the compositions (the
+class driver allows it; nothing tests it), split transactions (a high-speed hub with a
+full- or low-speed function is refused with `unsupported`: on a Pi 3B, whose LAN9514 hub
+is high speed, only a high-speed function behind it works), low-speed functions behind a
+hub, isochronous
 transfers, suspend and remote wake-up, device mode, RNDIS, NCM, multiple
 configurations in use at once, string languages other than the first offered.
 

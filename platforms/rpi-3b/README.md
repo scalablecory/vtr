@@ -35,6 +35,18 @@ live for the image's lifetime.
   function unless a CDC-ECM adapter is plugged into the hub.
 - **Hub changes are not watched.** A function plugged in after start-up is not found;
   the hub's status-change endpoint is not read.
+- **No recovery after a USB loss** (review P13BU-11, open). The image enumerates once: a
+  disconnect, a port disable or a hub port flap leaves the network down until a reboot
+  (the receive loop retries `not_connected` at its back-off).
+- **No transmit deadline** (review P13BU-12, open; `libraries/platform/usb` README).
+- **A full-speed function behind the LAN9514 is refused.** The board's hub is high
+  speed and split transactions are not supported, so only a high-speed CDC-ECM adapter
+  works there (QEMU's hub is full speed, which is why `usb-net` works on raspi3b).
+- **Untested on the board** (phase 15): the USB power domain is switched on through the
+  firmware mailbox before the controller is touched (QEMU answers the call); the device's
+  connect is waited for up to 2 s after power-on (`root_connect_limit`) and debounced
+  100 ms; a channel that never reports its halt after a port loss is given up after
+  `halt_polls` reads (`hal/dwc2` README "Known hazards").
 - **QEMU's usb-net reports no link changes** (as on the Zero 2 W).
 
 ## Not supported
@@ -48,7 +60,10 @@ function), hot-plug behind the hub, TLS, IPv6.
 - `m1_rpi_3b`, `m1_rpi_3b_shipped` (netns, QEMU raspi3b, usb-hub and usb-net on a tap):
   DHCP, mDNS, HTTP, ping, as `m1_rpi_zero_2w`.
 - `rpi_3b_no_function_qemu`, `rpi_3b_empty_hub_qemu`: without a hub, or with a hub and
-  nothing on it, the image reports that no function was found and stops.
+  nothing on it, the image reports that no function was found and stops (the first also
+  checks the firmware powered the USB domain).
+- The port loop (`hub_device::enumerate_port`, a failed device's port disabled so it
+  cannot hide the next one) is `usb_test` "review P13BU-1".
 - `rpi_3b_footprint`: the hub driver present; no GEM, virtio or Intel NIC code.
 - Simulated twin: partial (the hub and the USB path are simulated in `usb_test`; the
   whole composition has no simulated build yet).

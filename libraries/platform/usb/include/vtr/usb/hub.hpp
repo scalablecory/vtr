@@ -7,8 +7,13 @@
 // its first configuration, reads its hub descriptor, powers every port and waits the
 // descriptor's power-on time; reset_port() resets one port (11.24.2.13: SET_FEATURE
 // PORT_RESET, then GET_PORT_STATUS every 10 ms until C_PORT_RESET, at most
-// `hub_reset_polls` times) and returns the speed of the device on it. Port changes are
-// read by polling port_status(); the hub's status-change interrupt endpoint is not used.
+// `hub_reset_polls` times) and returns the speed of the device on it; enumerate_port()
+// resets a port and enumerates its device, disabling the port again (disable_port) if that
+// fails, so a device that never took its address cannot answer at address 0 beside the
+// next one. Port changes are read by polling port_status(); the hub's status-change
+// interrupt endpoint is not used. The hub's requests share one buffer: calls may overlap
+// (a port poll beside a reset), but a request made while another is in flight fails with
+// no_buffer_space; a caller that polls while it resets retries.
 //
 // Not supported: a high-speed hub with a full- or low-speed device behind it (split
 // transactions: unsupported), a low-speed device behind a full-speed hub (PRE packets:
@@ -216,13 +221,44 @@ public:
     co_return s;
   }
 
+  // Disables port `port` (ClearPortFeature(PORT_ENABLE), 11.24.2.2): its device no longer
+  // sees traffic, so it cannot answer at address 0 when the next port's device does.
+  task<io::result<void>> disable_port(std::uint8_t port, io::cancel_token stop) {
+    if (!ready_)
+      co_return std::unexpected(io::error::closed);
+    if (port == 0 || port > desc_.ports)
+      co_return std::unexpected(io::error::invalid_argument);
+    co_return co_await request(clear_port_feature(port, hub_feature::port_enable), stop);
+  }
+
+  // Resets port `port` and enumerates its device at `address` (enumerate's arguments). A
+  // device that fails enumeration is left behind a disabled port: one that failed before
+  // SET_ADDRESS would otherwise go on answering at address 0 beside the next port's.
+  // Errors: reset_port's and enumerate's (the disable's own failure is not reported over
+  // them).
+  task<io::result<void>> enumerate_port(std::uint8_t port, std::uint8_t address,
+                                        vtr::lease& scratch, device& d, io::cancel_token stop) {
+    auto s = co_await reset_port(port, stop);
+    if (!s)
+      co_return std::unexpected(s.error());
+    auto r = co_await enumerate(*h_, *timers_, *s, address, scratch, d, stop);
+    if (!r)
+      (void)co_await disable_port(port, stop);
+    co_return r;
+  }
+
 private:
   // One request on the hub's control pipe, with the hub's buffer (its active region: what
-  // an IN returned).
+  // an IN returned). One at a time: a request made while another is in flight (the
+  // buffer is with it) fails with no_buffer_space rather than run without a buffer.
   task<io::result<void>> request(setup_packet s, io::cancel_token stop) {
+    if (busy_)
+      co_return std::unexpected(io::error::no_buffer_space);
+    busy_ = true;
     buf_.clear();
     auto c = co_await control(*h_, *timers_, dev_->ep0, s, std::move(buf_), stop);
     buf_ = std::move(c.buffer);
+    busy_ = false;
     if (!c.status)
       co_return std::unexpected(c.status.error());
     co_return io::result<void>{};
@@ -234,6 +270,7 @@ private:
   vtr::lease buf_{};
   hub_descriptor desc_{};
   bool ready_ = false;
+  bool busy_ = false; // a request has buf_
 };
 
 } // namespace vtr::usb

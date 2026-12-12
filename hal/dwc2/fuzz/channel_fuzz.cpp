@@ -3,7 +3,8 @@
 // the input then supplies, per step, which channel halts and the HCINT and HCTSIZ values
 // it halts with (hostile: counters that went up, sizes past the request, every error bit).
 // Whatever the core says, the driver may not commit more bytes than a lease holds, report
-// more than it asked for, or keep a mapping after shutdown.
+// more than the transfer asked for (a control read: wLength), or keep a mapping after
+// shutdown.
 #include "sim_dwc2.hpp"
 
 #include <cstdlib>
@@ -60,13 +61,19 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         dev.s.raise(dwc2::reg::channel(c, dwc2::reg::hcint), hcint | dwc2::bits::hcint_chhltd);
       }
       drv.poll();
-      for (auto& w : t) {
+      // What each transfer asked for: the control read's wLength, the bulk IN's whole
+      // packets of the lease's room, the bulk OUT's 100 bytes.
+      const std::size_t asked[3] = {18, 2048, 100};
+      for (std::size_t i = 0; i < 3; ++i) {
+        const waiter& w = t[i];
         if (!w.done)
           continue;
         if (w.buffer.size() > w.buffer.capacity())
           std::abort();
-        if (w.status && *w.status > 2048)
+        if (w.status && *w.status > asked[i])
           std::abort();
+        if (i == 0 && w.status && w.buffer.size() != *w.status)
+          std::abort(); // a control read commits what it reports
       }
     }
     drv.shutdown();

@@ -62,16 +62,31 @@ bounce copy, or the lease with a per-channel bounce buffer only when the address
   a core that still services the stale request moves no data.
 - Errors: STALL is `unsupported`, an interrupt endpoint's NAK `timed_out`, babble
   `message_too_long`, transaction and AHB errors `io_failure`, no device or a lost port
-  `not_connected`, a refused mapping `no_buffer_space`.
+  `not_connected`, a refused mapping `no_buffer_space`. A control IN's data stage is
+  reported as at most wLength (a device that sends past it inside the last packet is cut).
+- Halted endpoints are the class driver's: the controller reports the STALL; the class
+  driver sends CLEAR_FEATURE(ENDPOINT_HALT) and sets the pipe's toggle back to DATA0
+  (9.4.5). `ecm_device` does it for its bulk endpoints (once per receive; a stalled send
+  clears the OUT endpoint) and its notification endpoint.
+- Port loss: the controller fails running transfers with `not_connected`; DWC2 does not
+  wait past a bounded number of reads for a channel's halt once the port is gone. The
+  root port's connect is waited for (up to 2 s, then the 100 ms attach debounce) before
+  the reset, since a device connects some time after the port is powered.
 - Hubs: `usb::hub_device<Host, Timers>` (`hub.hpp`) configures a hub, powers its ports
-  and resets one port at a time; a function behind it is then enumerated with the
-  ordinary `enumerate` (addresses are the composition's to hand out). Its status-change
-  endpoint is not read, so there is no hot-plug. The Pi 3B composition links it (the
-  board's LAN9514 hub; `usb-hub` on QEMU); the Zero 2 W composition does not, and its
-  footprint gate checks that.
+  and resets one port at a time; `enumerate_port` enumerates the function behind a port
+  and disables the port of one that fails, so it cannot answer at address 0 beside the
+  next (addresses are the composition's to hand out). Its status-change endpoint is not
+  read, so there is no hot-plug. The Pi 3B composition links it (the board's LAN9514
+  hub; `usb-hub` on QEMU); the Zero 2 W composition does not, and its footprint gate
+  checks that.
 - Split transactions, isochronous transfers and other classes are not in this decision:
   QEMU's raspi3b runs the bus at full speed, so a hub there needs no split transactions;
-  a high-speed hub with a full- or low-speed function is refused with `unsupported`.
+  a high-speed hub with a full- or low-speed function is refused with `unsupported`. On
+  a Pi 3B the LAN9514's hub is high speed, so the board path needs a high-speed function
+  behind it (or split transactions, not designed here).
+- Not decided yet (why this record stays proposed): recovery after a USB loss
+  (re-enumeration of the root port or a hub port; review P13BU-11) and a deadline for
+  bulk OUT transfers a function NAKs forever (P13BU-12). Both are open items of phase 13b.
 - QEMU chains a `usb-hub` in front of a device that would take the bus's last free port
   unless the device names its port; the Zero 2 W tests put usb-net on `port=1`, the 3B
   tests put a `usb-hub` on port 1 and usb-net on `port=1.1`.
@@ -92,3 +107,6 @@ bounce copy, or the lease with a per-channel bounce buffer only when the address
   channels, the function at 12 Mb/s on the root port (and behind `-device usb-hub`).
 - `usb_test`, `dwc2_test` and their mutation checks (each library's README,
   "Verification").
+- The adversarial review `plan/reviews/2026-12-12-p13b-usb-rpi.md` and its fixes (the
+  halt, connect, port-disable, wLength and cache-line rules above), each with a test that
+  fails without it.
