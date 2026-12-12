@@ -141,5 +141,36 @@
     "test": "smartvektor_wav_sim",
     "filter": "permanent IO failure",
     "why": "Zero-progress sink terminates immediately."
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "strength_ != 0 && s < coefficients_.size()",
+    "to": "strength_ != 0 && s < std::min<std::size_t>(3, coefficients_.size())",
+    "test": "audio_process_test",
+    "filter": "caller storage many sections",
+    "why": "All configured public cascade sections must affect output."
+  },
+  {
+    "file": "examples/smartvektor-wav/app.hpp",
+    "from": "if (s.empty() || s.front() == '+' || s.front() == '-')",
+    "to": "if (false)",
+    "test": "smartvektor_wav_sim",
+    "filter": "config accepts repeated",
+    "why": "WAV-R4 leading plus cannot enable doubled signs."
+  },
+  {
+    "file": "examples/smartvektor-wav/app.hpp",
+    "from": "i < cfg.bands.size()",
+    "to": "i < std::min<std::size_t>(2, cfg.bands.size())",
+    "test": "smartvektor_wav_sim",
+    "filter": "every extra band",
+    "why": "Prepare every independent extra band beyond the default two knobs."
+  },
+  {
+    "file": "examples/smartvektor-wav/main.cpp",
+    "from": "\"wbx\"",
+    "to": "\"wb\"",
+    "test": "smartvektor_wav_cli",
+    "why": "Exclusive output creation protects existing and aliased input files."
   }
 ]

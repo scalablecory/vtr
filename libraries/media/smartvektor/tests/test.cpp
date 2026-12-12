@@ -30,3 +30,19 @@ TEST_CASE("smartvektor: repeated default preparation and silence are determinist
   REQUIRE(filter.process(silence, out).produced == 32);
   CHECK(out == silence);
 }
+
+TEST_CASE("smartvektor: excited stereo channels match independent mono histories") {
+  const auto co=prepare(48000);REQUIRE(co);
+  std::array<vtr::signal_filter::section_state,8> stereo_state{};
+  std::array<vtr::signal_filter::section_state,4> mono_state{};
+  std::array<double,2> stereo_work{};std::array<double,1> mono_work{};
+  vtr::audio_process::cascade stereo,mono;
+  REQUIRE(stereo.bind(*co,2,stereo_state,stereo_work));REQUIRE(mono.bind(*co,1,mono_state,mono_work));
+  for(unsigned i=0;i<512;++i) {
+    const float value=i==0?1.f:static_cast<float>(static_cast<int>((i*73+19)%257)-128)/256.f;
+    std::array<float,2> input{value,0},output{};std::array<float,1> single{value},expected{};
+    REQUIRE(stereo.process(input,output).produced==1);REQUIRE(mono.process(single,expected).produced==1);
+    CHECK(std::abs(output[0]-expected[0])<1e-7f&&output[1]==0);
+  }
+  for(std::size_t i=4;i<stereo_state.size();++i)CHECK(stereo_state[i]==vtr::signal_filter::section_state{});
+}

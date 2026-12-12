@@ -41,7 +41,7 @@ No internal allocation or coroutine frames. Limits and rejected domains are stat
 Frozen numeric validity does not promise audible transparency or arbitrary-waveform headroom.
 Callers must preserve valid spans, exclusive writable storage and any immutable
 coefficient borrows; floating-point arithmetic assumes IEEE nearest rounding and
-gradual underflow. 
+gradual underflow.
 
 ## Not supported
 

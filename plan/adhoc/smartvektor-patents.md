@@ -857,3 +857,8 @@ current research/design scope; they are not claimed complete by documentation.
   fallback behavior. Six targeted driver tests pass, including a negative
   control that detects the old fallback. The app declares its sole generated
   prerequisite; rerun ASan validation through the corrected wrapper.
+- 2026-12-11: Corrected-wrapper ASan validation passes all 56 native cases,
+  the independent real-file CLI test and three corpus replays. Strengthened
+  R4/R5 regressions with exact multichannel/PCM payload checks, arbitrary
+  17-stage/band tests, excited allocation monitoring and bounded retry failure
+  checks. Retained 22 mutation specifications for the final serialized run.

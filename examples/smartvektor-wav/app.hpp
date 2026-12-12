@@ -46,8 +46,11 @@ inline std::string_view trim(std::string_view s) noexcept {
 }
 inline bool number(std::string_view s, double& v) noexcept {
   s = trim(s);
-  if (!s.empty() && s.front() == '+')
+  if (!s.empty() && s.front() == '+') {
     s.remove_prefix(1);
+    if (s.empty() || s.front() == '+' || s.front() == '-')
+      return false;
+  }
   const auto r = std::from_chars(s.data(), s.data() + s.size(), v);
   return r.ec == std::errc{} && r.ptr == s.data() + s.size() && vtr::fmath::isfinite(v);
 }

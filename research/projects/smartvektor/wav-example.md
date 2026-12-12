@@ -28,7 +28,8 @@ preferred analog texture is inferred from these hypothetical values.
 
 Output defaults to float32 so amplitudes above one survive without automatic
 clipping. Integer encoding rejects overrange unless hard clipping is explicitly
-selected. Nonfinite/overflow faults remain visible; no limiter, injected noise,+dither, subnormal flushing or global floating-point mode change is introduced.
+selected. Nonfinite/overflow faults remain visible; no limiter, injected noise,
+dither, subnormal flushing or global floating-point mode change is introduced.
 Metadata is skipped, not preserved; compressed/64-bit/big-endian containers and
 multiple data chunks are rejected. The app validates RIFF trailers and actual EOF,
 refuses an existing output and removes its own incomplete file on failure.

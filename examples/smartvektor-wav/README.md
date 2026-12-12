@@ -14,7 +14,8 @@ build/linux-gcc/vtr/smartvektor-wav/smartvektor_wav input.wav output.wav example
 
 The output path must be new. The app rejects an existing file, including aliases
 of the input. On read/write/processing/close failure it removes the incomplete
-output it created. Exit 0 means success; exit 1 reports an error; exit 2 shows usage.
+output it created (or reports the path if cleanup fails). Exit 0 means success;
+exit 1 reports a named error; exit 2 shows usage.
 
 Input accepts PCM8/16/24/32 and IEEE float32/64 RIFF/WAVE, including extensible
 PCM/float with valid bits equal to container bits. Channels are preserved;

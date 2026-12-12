@@ -4,6 +4,36 @@
 #include <memory>
 
 namespace {
+const char* diagnostic(wav_app::error code) noexcept {
+  using e = wav_app::error;
+  switch (code) {
+  case e::config:
+    return "invalid configuration";
+  case e::read:
+    return "input read failed";
+  case e::write:
+    return "output write failed";
+  case e::truncated:
+    return "input WAV is truncated";
+  case e::malformed_wav:
+    return "unsupported or malformed WAV layout";
+  case e::unsupported_rate:
+    return "sample rate must be between 10 kHz and 192 kHz";
+  case e::storage:
+    return "insufficient caller workspace";
+  case e::design:
+    return "invalid filter setting (check band frequency, Q and gain)";
+  case e::process:
+    return "filter result is nonfinite or outside float32 range";
+  case e::conversion:
+    return "sample conversion rejected a nonfinite value or output overrange";
+  case e::size_overflow:
+    return "output cannot be represented in classic RIFF/WAVE";
+  case e::trailing_data:
+    return "input has bytes beyond the declared RIFF extent";
+  }
+  return "unknown processing error";
+}
 struct io_file {
   std::FILE* file;
   std::expected<std::size_t, int> read(std::span<std::byte> bytes) {
@@ -65,7 +95,7 @@ int main(int argc, char** argv) {
   }
   auto config = wav_app::parse({text.data(), length}, {bands.get(), capacity});
   if (!config) {
-    std::fprintf(stderr, "invalid config (%u)\n", static_cast<unsigned>(config.error()));
+    std::fprintf(stderr, "%s\n", diagnostic(config.error()));
     return 1;
   }
   file_ptr input(std::fopen(argv[1], "rb"));
@@ -76,7 +106,7 @@ int main(int argc, char** argv) {
   io_file source{input.get()};
   auto reader = wav_app::inspect(source);
   if (!reader) {
-    std::fprintf(stderr, "invalid/truncated WAV (%u)\n", static_cast<unsigned>(reader.error()));
+    std::fprintf(stderr, "%s\n", diagnostic(reader.error()));
     return 1;
   }
   const auto channels = reader->info().channels;
@@ -87,8 +117,9 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "coefficient storage unavailable\n");
     return 1;
   }
-  if (!wav_app::prepare(reader->info(), *config, {co.get(), count})) {
-    std::fprintf(stderr, "unsupported rate or invalid filter setting\n");
+  const auto prepared = wav_app::prepare(reader->info(), *config, {co.get(), count});
+  if (!prepared) {
+    std::fprintf(stderr, "%s\n", diagnostic(prepared.error()));
     return 1;
   }
   auto states = allocate<vtr::signal_filter::section_state>(size->states);
@@ -114,9 +145,11 @@ int main(int argc, char** argv) {
                                        {bytes.get(), bytes_count}});
   const bool closed = std::fclose(output) == 0;
   if (!result || !closed) {
-    std::remove(argv[2]);
-    std::fprintf(stderr, "processing failed (%u); incomplete output removed\n",
-                 result ? 999u : static_cast<unsigned>(result.error()));
+    std::fprintf(stderr, "%s\n", result ? "output close failed" : diagnostic(result.error()));
+    if (std::remove(argv[2]) == 0)
+      std::fprintf(stderr, "incomplete output removed\n");
+    else
+      std::fprintf(stderr, "could not remove incomplete output: %s\n", argv[2]);
     return 1;
   }
   std::fprintf(stderr,

@@ -59,9 +59,14 @@ with tempfile.TemporaryDirectory() as directory:
         raw=chunks[b'data'];assert len(raw)==len(values)*width
         if encoding=='float64':
             decoded=struct.unpack('<'+'d'*len(values),raw)
+            assert decoded==tuple(x/32768 for x in values)
         else:
-            decoded=[((raw[i]-128)/128 if width==1 else int.from_bytes(raw[i:i+width],'little',signed=True)/(1<<(width*8-1))) for i in range(0,len(raw),width)]
-        assert all(abs(x-y/32768)<=1/128 for x,y in zip(decoded,values))
+            codes=[(raw[i]-128 if width==1 else int.from_bytes(raw[i:i+width],'little',signed=True)) for i in range(0,len(raw),width)]
+            if width==1:
+                expected=[max(-128,min(127,int(x/256+(.5 if x>=0 else -.5)))) for x in values]
+            else:
+                expected=[x*(1<<(width*8-16)) for x in values]
+            assert codes==expected
         output.unlink()
     # More than two channels requires an extensible fmt; preserve interleaving.
     with wave.open(str(source),'wb') as f:
@@ -72,6 +77,12 @@ with tempfile.TemporaryDirectory() as directory:
     data=output.read_bytes();assert struct.unpack_from('<H',data,20)[0]==0xfffe
     assert struct.unpack_from('<H',data,22)[0]==6
     assert struct.unpack_from('<IHH8s',data,44)==(3,0,0x10,bytes.fromhex('800000aa00389b71'))
+    at=12;payload=None
+    while at<len(data):
+        size=struct.unpack_from('<I',data,at+4)[0]
+        if data[at:at+4]==b'data':payload=data[at+8:at+8+size]
+        at+=8+size+(size&1)
+    assert payload is not None and struct.unpack('<'+'f'*len(values),payload)==tuple(x/32768 for x in values)
     output.unlink()
     source.write_bytes(original)
     with wave.open(str(source),'wb') as f:
@@ -83,8 +94,26 @@ with tempfile.TemporaryDirectory() as directory:
     with wave.open(str(output),'rb') as f:
         assert f.getnframes()==3 and f.readframes(3)==bytes([0,128,255])
     output.unlink()
+    # Real trailing metadata is consumed; duplicates and bytes outside RIFF fail.
+    config.write_text('strength=0\noutput=pcm16\n')
+    def with_trailer(trailer):
+        data=bytearray(original+trailer)
+        struct.pack_into('<I',data,4,len(data)-8)
+        return data
+    source.write_bytes(with_trailer(b'JUNK'+struct.pack('<I',1)+b'x\0'))
+    result=run(source,output,config);assert result.returncode==0,result.stderr
+    with wave.open(str(output),'rb') as f:
+        assert list(struct.unpack('<'+'h'*len(values),f.readframes(1200)))==values
+    output.unlink()
+    source.write_bytes(with_trailer(b'data'+struct.pack('<I',0)))
+    assert run(source,output,config).returncode!=0 and not output.exists()
+    source.write_bytes(original+b'x')
+    result=run(source,output,config)
+    assert result.returncode!=0 and b'RIFF' in result.stderr and not output.exists()
     source.write_bytes(original[:-1])
-    assert run(source,output,config).returncode!=0 and not output.exists()
+    result=run(source,output,config)
+    assert result.returncode!=0 and b'truncated' in result.stderr and not output.exists()
     source.write_bytes(original);config.write_text('unknown=1\n')
-    assert run(source,output,config).returncode!=0 and not output.exists()
+    result=run(source,output,config)
+    assert result.returncode!=0 and b'configuration' in result.stderr and not output.exists()
 print('WAV CLI independent PCM/float decoding, DSP, config and file-failure checks passed')

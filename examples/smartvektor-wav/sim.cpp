@@ -9,8 +9,7 @@ struct memory_source {
   bool fail = false;
   std::size_t calls = 0;
   std::expected<std::size_t, int> read(std::span<std::byte> out) {
-    if (++calls > 10000)
-      return std::unexpected(1); // Bound a broken retry in a mutant.
+    REQUIRE(++calls <= 10000); // A broken retry fails rather than hanging.
     if (fail)
       return std::unexpected(1);
     const auto n = std::min({out.size(), bytes.size(), maximum});
@@ -25,8 +24,7 @@ struct memory_sink {
   bool fail = false, zero = false;
   std::size_t calls = 0;
   std::expected<std::size_t, int> write(std::span<const std::byte> input) {
-    if (++calls > 10000)
-      return std::unexpected(1);
+    REQUIRE(++calls <= 10000);
     if (fail)
       return std::unexpected(1);
     if (zero)
@@ -43,12 +41,16 @@ TEST_CASE("smartvektor-wav: config accepts repeated bands and rejects every ambi
   REQUIRE(c);
   CHECK(c->bands.size() == 2 && c->strength == .3 &&
         c->output == vtr::audio_sample::format::pcm_s16);
-  for (auto s : {"strength=nan", "strength=2", "bass=-1", "treble=inf", "typo=1",
-                 "strength=.1\nstrength=.2", "band=1,0,3", "band=1,1,3,4", "output=mp3",
-                 "clipping=soft", "tail_frames=-1", "gain_db=1000"})
+  for (auto s :
+       {"strength=nan", "strength=2", "bass=-1", "treble=inf", "typo=1", "strength=.1\nstrength=.2",
+        "band=1,0,3", "band=1,1,3,4", "output=mp3", "clipping=soft", "tail_frames=-1",
+        "gain_db=1000", "gain_db=+-3", "band=100,.7,+-3", "strength=+-0"})
     CHECK(!wav_app::parse(s, bands));
   CHECK(!wav_app::parse("band=100,1,2", {}));
   CHECK(!wav_app::parse(std::string_view("bass=0\0", 7), bands));
+  auto plus = wav_app::parse("gain_db=+3\nstrength=+1e-3\nband=+100,+.7,+3\n", bands);
+  REQUIRE(plus);
+  CHECK(plus->gain_db == 3 && plus->strength == .001 && plus->bands[0].db == 3);
 }
 TEST_CASE("smartvektor-wav: bounded partial IO composition matches independent 80 digit oracle") {
   for (const auto& fixture : zo_test_data::fixtures) {
@@ -150,4 +152,25 @@ TEST_CASE("smartvektor-wav: caller storage and render failures are reported with
   CHECK(wav_app::render(source, sink, *r, cfg, co, work).error() == wav_app::error::truncated);
   source.fail = true;
   CHECK(wav_app::render(source, sink, *r, cfg, co, work).error() == wav_app::error::read);
+}
+
+TEST_CASE("smartvektor-wav: every extra band is independently prepared beyond two knobs") {
+  std::array<wav_app::band, 17> bands{};
+  for (std::size_t i = 0; i < bands.size(); ++i)
+    bands[i] = {100 + 100 * static_cast<double>(i), .7, static_cast<double>(i) - 8};
+  wav_app::settings cfg;
+  cfg.bands = bands;
+  std::array<vtr::signal_filter::section_coefficients, 22> co{};
+  co.back().b0 = 123;
+  const vtr::wav::description format{vtr::wav::format::pcm_s16, 2, 48000};
+  CHECK(wav_app::prepare(format, cfg, std::span(co).first(20)).error() == wav_app::error::storage);
+  auto count = wav_app::prepare(format, cfg, std::span(co).first(21));
+  REQUIRE(count && *count == 21);
+  for (std::size_t i = 0; i < bands.size(); ++i) {
+    const auto b = bands[i];
+    auto expected = vtr::filter_design::peaking(48000, b.frequency, b.q, b.db);
+    REQUIRE(expected);
+    CHECK(co[4 + i] == *expected);
+  }
+  CHECK(co.back().b0 == 123);
 }
