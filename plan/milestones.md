@@ -64,7 +64,7 @@ HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:
    fault matrix with fixed seeds and a flood of each port in turn
    (`m1_sim_https`, `m1_sim_https_budget`).
 5. **Pay-for-use.** The footprint gates confirm that the plaintext builds link no TLS,
-   X.509, DRBG or HTTPS composition code (`m1_footprint_linux`, `_tap`, `_uefi` and the
+   X.509, cryptographic primitive (`vtr::crypto::`), DRBG or HTTPS composition code (`m1_footprint_linux`, `_tap`, `_uefi` and the
    Intel and test images), and positive controls that the TLS builds link the TLS
    server, the stream adapter and the DRBG and no TLS client (`m1_footprint_linux_tls`,
    `_tap_tls`, `_uefi_tls`). The TLS memory per connection and its total in the image
@@ -87,6 +87,21 @@ The plaintext and TLS footprint gates pass. The x86-64 image grows from 307,200 
 574,464 bytes of PE image and by 3.4 MB of `.bss` (24 TLS slots of 40,992 bytes, 16 more
 TCP connections). Not run: the AArch64 TLS image (`qemu-aarch64`). Not declared: phase
 10's other items and the reviews of item 6 are open.
+
+The M4 review (`plan/reviews/2026-12-12-m4-web-app-https.md`) found item 2 unmet on the
+native compositions: peers that stop acknowledging after the handshake filled the TCP
+table with closed connections and starved the other port for minutes (M4R-1). Fixed
+2026-12-12 (decision 0064: the stack resets such connections on a full table):
+`m1_sim_https_vanishing` serves the other port throughout (plain ok 1,463, failed 0; HTTPS
+ok 55, failed 0; before the fix plain ok 0, failed 909) and `m1_test.py --https` cuts 56
+peers off with nftables on each composition. Also fixed: the 503 over the budget is
+graceful (M4R-2); item 4 gains `m1_sim_https_deadline`, the twelve
+`m1_sim_https_exhausted_*` cases, `_https._tcp` in `m1_test.py` and `m1_sim_https_dnssd`
+(M4R-5, -6, -8); item 5's gates forbid `vtr::crypto::` (M4R-4); item 3: a credentials
+header carries intermediates and `test_only`, shipped TLS builds refuse the test
+credentials and serve no `/stats` (`web_app_uefi_tls`, `web_app_tap_tls`; the test builds
+are `*_tls_test`), and the key must match the leaf (M4R-7, -8). M4R-9 (24 KeyUpdate
+clients holding the HTTPS slots) follows P10T-1's fix.
 
 ## M3 definition
 

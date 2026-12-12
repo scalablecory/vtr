@@ -3,7 +3,8 @@
 // device and the run loop's blocking source differ. The development vehicle for the no-OS
 // path. Usage: web_app_tap --interface tap0 [--port 80] [--hostname vtr]
 // [--lease-file path]
-// The TLS build (web_app_tap_tls, VTR_WEB_APP_TLS) also serves HTTPS (https.hpp):
+// The TLS builds (web_app_tap_tls, and web_app_tap_tls_test with /stats; VTR_WEB_APP_TLS)
+// also serve HTTPS (https.hpp):
 //   web_app_tap_tls ... --tls-chain FILE --tls-key FILE [--https-port 443]
 #include "app.hpp"
 #include "linux_common.hpp"
@@ -86,9 +87,12 @@ struct env {
   net::tcp_listener& chargen_listener() { return chargen; }
 #endif
 #ifdef VTR_WEB_APP_TLS
-  // The TLS build serves /stats (its tests read the https and frame counters there), not
-  // the bulk services.
+#ifdef VTR_WEB_APP_TLS_TEST
+  // The TLS test build (web_app_tap_tls_test) serves /stats (its tests read the https and
+  // frame counters there); as the shipped web_app_tap, web_app_tap_tls does not (review
+  // M4R-7). No TLS build serves the bulk services.
   static constexpr bool stats_route = true;
+#endif
   web_app::https_server<net::tcp_listener>& tls;
   net::tcp_listener& secure;
   web_app::https_server<net::tcp_listener>& https() { return tls; }

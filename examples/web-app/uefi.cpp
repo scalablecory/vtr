@@ -8,10 +8,13 @@
 // default, the Intel 82574L with VTR_WEB_APP_NIC_E1000E, the 82576 with VTR_WEB_APP_NIC_IGB.
 // An image holds the code of its NIC's driver alone (the footprint gates check it).
 //
-// The TLS image (web_app_uefi_tls, VTR_WEB_APP_TLS) also serves HTTPS on port 443
-// (https.hpp). Its credentials are compiled in from the header VTR_WEB_APP_TLS_CREDENTIALS
-// names (no default: without it the image does not compile); the DRBG is instantiated from
-// RDSEED/RDRAND (RNDR on AArch64).
+// The TLS images (VTR_WEB_APP_TLS) also serve HTTPS on port 443 (https.hpp). Their
+// credentials are compiled in from the header VTR_WEB_APP_TLS_CREDENTIALS names (no
+// default: without it the image does not compile); the DRBG is instantiated from
+// RDSEED/RDRAND (RNDR on AArch64). The test image (web_app_uefi_tls_test,
+// VTR_WEB_APP_TLS_TEST) has the test credentials and /stats; a shipped one
+// (web_app_uefi_tls) refuses the test credentials at compile time (credentials_check.hpp)
+// and serves no /stats.
 #include "app.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
@@ -21,6 +24,8 @@
 #endif
 #include "https.hpp"
 #include VTR_WEB_APP_TLS_CREDENTIALS
+
+#include "credentials_check.hpp"
 #endif
 
 #include <vtr/dhcp/dhcp.hpp>
@@ -112,9 +117,11 @@ struct env {
   net::tcp_listener& chargen_listener() { return chargen; }
 #endif
 #ifdef VTR_WEB_APP_TLS
-  // The TLS image serves /stats (its tests read the https and frame counters there), not
-  // the bulk services.
+#ifdef VTR_WEB_APP_TLS_TEST
+  // The TLS test image serves /stats (its tests read the https and frame counters there);
+  // no TLS image serves the bulk services.
   static constexpr bool stats_route = true;
+#endif
   web_app::https_server<net::tcp_listener>& tls;
   net::tcp_listener& secure;
   web_app::https_server<net::tcp_listener>& https() { return tls; }
@@ -396,14 +403,16 @@ int vtr::platform::app_main() noexcept {
   for (std::size_t i = 0; i < d.size(); ++i)
     d[i] = static_cast<std::byte>(web_app::credentials::key[i]);
   auto key = web_app::tls_signer::from_private(d);
+  crypto::wipe(d); // the key's copy on this stack (review M4R-3)
   if (!drbg || !key) {
     platform::print("tls: no DRBG (entropy) or a bad key\n");
     return 1;
   }
   static crypto::hmac_drbg tls_drbg = std::move(*drbg);
   static const web_app::tls_signer tls_key = std::move(*key);
-  static const std::span<const std::byte> chain[] = {
-      std::as_bytes(std::span(web_app::credentials::leaf))};
+  // The leaf and its intermediates (review M4R-8); https_server checks the key against
+  // the leaf.
+  static const auto chain = web_app::compiled_chain();
   static uptime_clock tls_clock{&ex};
   static web_app::https_server<net::tcp_listener> https_srv(
       {.random = tls_drbg,

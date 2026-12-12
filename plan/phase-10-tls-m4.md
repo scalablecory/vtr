@@ -178,28 +178,68 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
       partial (review `plan/reviews/2026-12-12-m4-web-app-https.md`, 2026-12-12): no
       starvation holds only on Linux io_uring (M4R-1). Fixes, each with the test that
       fails first (placed by Claude under the delegation, 2026-12-12):
-  - [ ] M4R-1 (blocker): peers that stop acknowledging after the server's FIN keep
+  - [x] M4R-1 (blocker): peers that stop acknowledging after the server's FIN keep
         FIN-WAIT-1 entries for minutes, fill the native stack's TCP table and starve the
         other port (TAP, UEFI, twin). Reclaim orphaned closing connections under table
         pressure (RFC-conformant: an abort of a connection the application has closed)
         and keep a listener's reserve in the table, not only in the app budget.
-  - [ ] M4R-2: `accept_plain` in TLS builds honours `lingering_rejections` (a 503, as the
-        README says, not a reset).
-  - [ ] M4R-3: `linux_tls.hpp` wipes the key scalar with `crypto::wipe` (the `memset` is
-        a dead store at -O2) and wipes the hex text and read buffers.
-  - [ ] M4R-4: the plaintext footprint gates forbid `vtr::crypto::`.
-  - [ ] M4R-5, M4R-6: a test of the 10 s handshake deadline; the resource-exhaustion
+        Done 2026-12-12 (decision 0064, proposed): on a full table the stack resets the
+        closed connection whose peer stopped acknowledging (timed out at least once, or
+        held by a zero window) and reuses its slot (`tcp_orphans_reset`); a stalled
+        connection no longer counts as draining. Entries no application holds are then
+        reclaimable or evictable, so the table of 48 (budget 32, backlogs 16) keeps each
+        listener's reserve. Tests: `netstack_ipv4_test` "a closed connection whose peer
+        stopped acknowledging is reset for a new one on a full table" (with and without
+        cookies), `m1_sim_https_vanishing` (56 peers vanish on 443, then 56 on 80: before,
+        plain ok 0 and failed 909 in three minutes; after, ok 1,463 / failed 0, HTTPS ok
+        55 / failed 0), `m1_test.py --https` (56 peers on 443 cut off by nftables, then
+        HTTP). Mutations killed: the reset removed (both tests), every closing connection
+        counted stalled (netstack). Cost: 272 bytes of code, one 8-byte counter.
+  - [x] M4R-2: `accept_plain` in TLS builds honours `lingering_rejections` (a 503, as the
+        README says, not a reset). Done 2026-12-12: `https_server::reject_plain`, as
+        `http::serve`'s graceful reject; `m1_sim_https_reject` (before: 0 of 10 probes read
+        the 503, 10 reset; after: 10 of 10); the mutation that skips it is killed.
+  - [x] M4R-3: `linux_tls.hpp` wipes the key scalar with `crypto::wipe` (the `memset` is
+        a dead store at -O2) and wipes the hex text and read buffers. Done 2026-12-12: the
+        key file is read with read(2) onto the stack (no stdio buffer, no growing
+        vector), text and scalar wiped with `crypto::wipe`; the parser refuses anything
+        but hex digits and whitespace (a `0x` shifted the key); `uefi.cpp` wipes its copy.
+        untested: no test can observe a wipe (it is `crypto::wipe`'s volatile stores).
+  - [x] M4R-4: the plaintext footprint gates forbid `vtr::crypto::`. Done 2026-12-12
+        (`m1_forbid_tls`).
+  - [x] M4R-5, M4R-6: a test of the 10 s handshake deadline; the resource-exhaustion
         cases registered for the TLS twin, checking the HTTPS side, with mutations that
-        fail for the right reason.
-  - [ ] M4R-7: a shipped/test split for the TLS image (the test key and `/stats` only in
+        fail for the right reason. Done 2026-12-12: `m1_sim_https_deadline` (held at 9 s,
+        closed by 11 s; the deadline at 100,000 s is killed); the twelve
+        `m1_sim_https_exhausted_*` cases, the quiet snapshot pausing the HTTPS clients
+        and comparing TLS slots and the budget, every HTTPS client served after recovery,
+        and under a full timer heap `https.timer_failures` counting refused handshakes
+        (the mutation that ignores `dl.active()`'s answer is killed by that check, not by
+        the executor's assertion).
+  - [x] M4R-7: a shipped/test split for the TLS image (the test key and `/stats` only in
         the test image), and a build-time refusal of the test credentials in shipped
-        builds.
-  - [ ] M4R-8: intermediates in the image's credentials, a key/leaf match check at
-        startup, and `_https._tcp` checked by a composition test.
+        builds. Done 2026-12-12: `web_app_uefi_tls` (shipped: no `/stats`, the
+        credentials of `-DVTR_WEB_APP_TLS_CREDENTIALS` or throwaway ones the build makes)
+        and `web_app_uefi_tls_test`; `web_app_tap_tls` and `web_app_tap_tls_test`; a
+        credentials header's `test_only`, refused by `credentials_check.hpp` without
+        `VTR_WEB_APP_TLS_TEST` (`m1_tls_credentials_refused_0/1`); tests
+        `m1_uefi_https_shipped`, `m1_linux_tap_https_shipped`.
+  - [x] M4R-8: intermediates in the image's credentials, a key/leaf match check at
+        startup, and `_https._tcp` checked by a composition test. Done 2026-12-12: the
+        test credentials are root, intermediate, leaf and the header's `chain` is leaf
+        and intermediate (every TLS twin and image handshake verifies through it);
+        `key_matches_leaf` in `https_server`'s constructor and the Linux builds' startup
+        (`m1_sim_https_key`, mutation killed); `_https._tcp` in `m1_test.py` (dig PTR
+        and SRV) and `m1_sim_https_dnssd`.
   - [ ] M4R-9: follows P10T-1's fix (24 KeyUpdate clients holding every HTTPS slot);
         add the M4-level test once it lands.
-  - [ ] M4R-10, M4R-11: the timer and frame sizing comments for TLS builds; `abort()` for
-        the other freestanding platforms' TLS builds.
+  - [x] M4R-10, M4R-11: the timer and frame sizing comments for TLS builds; `abort()` for
+        the other freestanding platforms' TLS builds. Done 2026-12-12: `accept_loops` (4
+        in TLS builds) in `timers_needed`, the frame comment names a TLS connection's
+        frames (partial: not measured with 24 TLS connections in their HTTP phase at
+        once; no fallback in any TLS twin test); `abort()` in the `mps2-an505` and
+        `riscv32-virt` runtimes (`aarch64-kernel` shares uefi-common's). untested: no TLS
+        build on those platforms yet.
 - [ ] From the gap review (`plan/reviews/2026-12-11-gaps/`; placed by Claude under the
       delegation, 2026-12-11):
   - [ ] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, and
