@@ -98,47 +98,26 @@ lines in one entry; an unbound line is masked and counted as foreign.
 Fixed per the Arm architecture and the manuals, but no QEMU or model test can fail
 without them (TCG has no caches and runs cores in order); phase 15 verifies them:
 - The BCM2836 doorbell (`bcm_irq`): the mailbox clear is a Device store that may
-  complete late; a DSB orders it before the doorbell word is taken (P13B-5).
+  complete late; a DSB orders it before the doorbell word is taken.
 - Memory written with the MMU and caches off (relocations, bss, the page tables, the
   boot stack) is invalidated to the point of coherency, and the instruction cache too,
-  before the caches go on (`hal/aarch64` `setup`, P13B-7).
+  before the caches go on (`hal/aarch64` `setup`).
 - Reserved memory is kept out of the provider but stays in the identity map (normal,
   cacheable): a `no-map` region (a secure carve-out) can be fetched speculatively.
 - The console and a `pl011::port` on the same PL011 write DR with no arbitration
   (`hal/arm` README); `demo/uart_demo.cpp` prints nothing while its stream runs.
-- `bind_irq` marks a BCM2835 line bound only once the controller took it (P13B-13); a
+- `bind_irq` marks a BCM2835 line bound only once the controller took it; a
   refused line left marked had no effect other than the mark, so no test shows it.
 ## Verification
-On QEMU 11.1.4 (TCG): `kernel_validate_{raspi3b,raspi4b,virt,zcu102}_qemu` (the
-validation image: CPU ID registers, the tree's description, PCI on virt enumerated with
-each port's link, SD and USB
-controller IDs, the firmware's answers on raspi3b, the entropy source), `kernel_bcm_raspi3b_qemu`,
-`kernel_pci_virt_qemu` and `kernel_pci_aer_virt_qemu` (`demo/pci_demo.cpp`: assignment
-over root ports, bridges and a switch checked against the registers, INTx, MSI and MSI-X
-from an e1000e, a secondary bus reset and restore, an injected AER error),
-`kernel_pci_footprint` (an image that does not use PCI links none of it),
-`kernel_mini_uart_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`,
-`kernel_poweroff_raspi3b_qemu`, `kernel_runtime_bench_qemu`, `kernel_footprint` (no
-UEFI, x86 or ACPI code in the image). Every core on all four machines:
-`kernel_smp_*_qemu`, `kernel_doorbell_*_qemu`, `kernel_coherence_*_qemu`
-(`demo/coherence_demo.cpp`: an atomic counter, a spinlock-protected counter and 300
-barrier rounds over shared and per-core cache lines, no mismatch). Wired interrupts
-through `bind_irq`: `kernel_uart_{raspi3b,raspi4b,virt}_qemu` (the console PL011 as an
-interrupt-driven byte stream in loopback, `demo/uart_demo.cpp`) and
-`kernel_uart_input_{raspi3b,raspi4b,virt,zcu102}_qemu` (a line typed on the host,
-`qemu_run.py --input`, read through the receive interrupt),
-`kernel_uart_bulk_{raspi3b,raspi4b,virt}_qemu` (a 600-byte burst from the host fills the
-receive ring unread, then 2000 bytes go out by the transmit interrupt and the burst is
-read: P13B-1). The Cadence GEM on xlnx-zcu102: `kernel_gem_zcu102_qemu`
-(`demo/gem_demo.cpp`: the packet contract with the PHY in loopback, frames by interrupt
-on GIC SPI 57, 67 frames around rings of 32), the PHY's ID and `entropy: rng-seed` in
-`kernel_validate_zcu102_qemu`, and the M1 web app (`examples/web-app/kernel.cpp`,
-`m1_kernel_zcu102`). With EL2 (`virtualization=on`): `kernel_smp_virt_el2_qemu` and
-`kernel_smp_zcu102_el2_qemu` (PSCI starts the cores at EL2: P13B-2). QEMU's raspi4b
-wires no BCM2835 GPU line (the system timer) to its GIC, so `kernel_bcm_*` runs on
-raspi3b only. On the host: `aarch64_kernel_board_test` (`describe` on the four
-machines' trees; reservations cut out of free memory; release addresses and duplicate
-cpu nodes) and `dts2dtb_test` (the tree compiler's expressions and `/memreserve/`).
+On QEMU 11.1.4 (TCG), on raspi3b, raspi4b, virt and xlnx-zcu102: the validation image
+(`kernel_validate_*_qemu`); every core (`kernel_smp_*`, `kernel_doorbell_*`,
+`kernel_coherence_*`, and at EL2); wired interrupts through `bind_irq` (`kernel_uart_*`,
+`kernel_uart_input_*`, `kernel_uart_bulk_*`); PCI on virt (`kernel_pci_virt_qemu`,
+`kernel_pci_aer_virt_qemu`); the BCM2835 peripherals, mini UART, reset and power-off on
+raspi3b; the Cadence GEM and the M1 web app on zcu102 (`kernel_gem_zcu102_qemu`,
+`m1_kernel_zcu102`). Footprint gates `kernel_footprint` and `kernel_pci_footprint`. On
+the host: `aarch64_kernel_board_test` and `dts2dtb_test`. What each checks is in
+`tests/README.md`.
 
 ## Benchmarks
 `benchmarks/runtime_bench.cpp` (`kernel_runtime_bench_qemu`): the clock reads, a

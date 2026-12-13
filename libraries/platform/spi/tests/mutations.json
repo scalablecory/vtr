@@ -1,0 +1,93 @@
+[
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/sim.hpp",
+  "from": "return c.order == bit_order::msb_first ? v : reverse_bits(v, c.word_bits);",
+  "to": "return v;",
+  "test": "spi_test",
+  "why": "an LSB-first word is bit-reversed on the wire"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/sim.hpp",
+  "from": "if (bound_[cfg.chip_select])\n      return std::unexpected(error::in_use);",
+  "to": "if (false)\n      return std::unexpected(error::in_use);",
+  "test": "spi_test",
+  "why": "a second device on one chip select is refused with in_use"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/sim.hpp",
+  "from": "std::uint64_t d = (std::uint64_t{opts_.source_hz} + max_hz - 1) / max_hz;",
+  "to": "std::uint64_t d = std::uint64_t{opts_.source_hz} / max_hz;",
+  "test": "spi_test",
+  "why": "the divider rounds the clock down to at most max_hz, never above"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/sim.hpp",
+  "from": "if (idle > t)\n        t = idle;",
+  "to": "if (false)\n        t = idle;",
+  "test": "spi_test",
+  "why": "a chip select stays released cs_idle_ns before its next transaction"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/sim.hpp",
+  "from": "data_start_ = now_ + time::nanoseconds(p.config.cs_setup_ns);",
+  "to": "data_start_ = now_;",
+  "test": "spi_test",
+  "why": "the first clock comes cs_setup_ns after the chip select is asserted"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/sim.hpp",
+  "from": "time::nanoseconds(word_ns(p) * static_cast<std::int64_t>(words)) +\n                    time::nanoseconds(p.config.cs_hold_ns);",
+  "to": "time::nanoseconds(word_ns(p) * static_cast<std::int64_t>(words));",
+  "test": "spi_test",
+  "why": "the chip select is held cs_hold_ns after the last clock"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/sim.hpp",
+  "from": "seg.kind == segment_kind::read ? p.config.fill : load_word(run, w, bits);",
+  "to": "seg.kind == segment_kind::read ? 0u : load_word(run, w, bits);",
+  "test": "spi_test",
+  "why": "a read segment sends the configured fill word"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/sim.hpp",
+  "from": "if (seg.kind != segment_kind::write)\n          store_word",
+  "to": "if (true)\n          store_word",
+  "test": "spi_test",
+  "why": "a write segment's bytes are not overwritten by what came in"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/sim.hpp",
+  "from": "if (active_->payload.cancel && !cancel_finishes && now_ < active_end_) {",
+  "to": "if (false) {",
+  "test": "spi_test",
+  "why": "a cancel stops a transaction in progress at a word boundary"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/sim.hpp",
+  "from": "(cfg.duplex == duplex::half && !opts_.half_duplex) ||",
+  "to": "",
+  "test": "spi_test",
+  "why": "half duplex on a controller without it is unsupported"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/spi.hpp",
+  "from": "if (s.kind == segment_kind::exchange && c.duplex == duplex::half)",
+  "to": "if (false)",
+  "test": "spi_test",
+  "why": "an exchange segment on a half-duplex device is refused"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/spi.hpp",
+  "from": "if (s.bytes == 0 || s.bytes % wb != 0)",
+  "to": "if (s.bytes == 0)",
+  "test": "spi_test",
+  "why": "a segment of a partial word is refused"
+ },
+ {
+  "file": "libraries/platform/spi/include/vtr/spi/spi.hpp",
+  "from": "if (m.count == 0 || m.count > max_segments || m.bytes() != active_bytes)",
+  "to": "if (m.count == 0 || m.count > max_segments)",
+  "test": "spi_test",
+  "why": "a message that does not cover the lease's bytes is refused"
+ }
+]

@@ -378,6 +378,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             fresh compile database, then enable it; a sampled `tidy_size.py` that refuses
             a stale database; `source_lint.py --survey CHECK [N]` for tuning a check.
       - [ ] `docs_check.py` flags placeholder tokens (`TIDY_RESULT`) left in plan files.
+      - [ ] `test_wait.py`'s `test_waits_for_every_matching_process` saw 1 process, not 2,
+            twice at load 17 to 30 in a worktree (it passes on main at load 15): find
+            the race and make the test wait for both processes to exist.
+      - [ ] `mutate.py`: `--check --compile` (each mutant's file compiled alone), a
+            per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
+            output, and `--union` for merging specs.
+      - [ ] `check_release.py` enforces the 15-line Verification limit.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
@@ -393,10 +400,56 @@ component's inner tier.
 - [ ] D2: the thirteen unwritten contracts, as code where possible.
 - [ ] D11: comments by the code rule for the audio libraries and the lowest-coverage
       components.
+  - [x] The eleven audio libraries' headers, with the stage protocol written out in
+        `audio_process/cascade.hpp`; pools, wide, coro, uring, simulation,
+        `quic/connection.hpp` and `tls::detail::core`'s state fields and the fields its
+        derived classes write. Comments only, each header compiled alone.
+  - [ ] `hal/e1000` and `hal/dwc2` (held back while the A5 worker changed their code).
+  - [ ] `tls::detail::core`'s protected functions: `tls/connection.hpp` is at the
+        1000-line size limit, so their comments wait for D15's split; `wide.hpp` is held
+        at its recorded `header-bodies` size, so its function comments wait for its
+        bodies to move to `detail/`.
+  - [ ] The stage protocol as `wet_stage` and `detailed_wet_stage` concepts, with a
+        `static_assert` in each implementer (a code change).
+  - [ ] Findings the comments recorded, code unchanged: `audio_process::cascade::reset`
+        keeps `fault_`; `audio_transition`'s `cancel` releases the target at once
+        whenever the last published weight is 0 (after the first fade frame too, not
+        only in warmup, as the README implies); `sim::world::run` returning false leaves
+        the task's completion hook on its stack, dangling (now a Known hazard in the
+        simulation README); `sim::op_payload::kind` is never read;
+        `sim::rng::below` is biased by its modulo.
 - [ ] D15: mark internals; `tls::detail::core`'s public surface out of `detail`.
 - [ ] D16: name the constants.
 - [ ] D20: README API lists become pointers; verification evidence moves to
       `tests/README.md`, mutations to `tests/mutations.json`.
+  - [x] Every component README but the six below: Verification at most fifteen lines,
+        the evidence in `tests/README.md`, API restatements replaced by header pointers,
+        dated "not measured" notes naming the benchmark; the six long openings
+        (`riscv`, `tcp`, `dns`, `machine`, `cortex_m`, `core-cache`) shortened.
+  - [x] Prose mutations that name their edit moved to `tests/mutations.json` (784
+        entries in 43 components), each statically checked (its `from` occurs once, its
+        test and filter exist). Run: fmath 10, cadence 39, sync 7 (`cmd`, the sharded
+        test), rpi-3b 3 (QEMU), all killed after three reconstructions were corrected
+        (two did not build, one changed an MDC row the test does not probe).
+  - [ ] Run every other moved spec and fix the reconstructions that survive: the edits
+        were rebuilt from prose, so each is a claim until run (`--spec` per component;
+        the QEMU and sharded ones use `cmd`, which cannot tell a compile error from a
+        kill).
+  - [ ] Mutations recorded only as categories or counts, still prose in
+        `tests/README.md`: crypto (about 115), tls (116), tls-stream (14), x509 (142),
+        gpsdo's ensemble and loop (31), mdns (8 stale; the 52 DNS-SD specs are lost), one
+        or two each in aarch64, bcm2835, cadence, x86_64 and sd.
+  - [ ] The audio libraries' mutations stay in the shared composition specs
+        (`examples/contour-wav/*mutations.json`, `tools/audio-artifacts/mutations.json`,
+        `tests/audio-model/mutations.json`), which the research reports cite; split them
+        per component or record that as the convention.
+  - [ ] The six READMEs the exemplar worker held: `hal/ti`, `ntp`, `http`, `http2`,
+        `phy`, `servo`. `http2/tests/mutations.json` has 14 entries whose `from` no
+        longer occurs in `src/connection.cpp`.
+  - [ ] Findings: netstack's opening is about 40 lines of run-on prose;
+        `gpsdo_hat_twin_test` takes about 7 minutes (over the one-minute rule); sd's
+        "requests before init" has no single-site mutant and `flush` before init no
+        test; `gem_mdc_divider`'s test does not probe the 40, 160 and 240 MHz rows.
 
 Then code changes, two at a time, each with its gates and CHANGELOG:
 

@@ -42,12 +42,12 @@ Footprint gate: `rpi_zero_2w_footprint`
 - **The hardware has no USB host on its own.** On a real Zero 2 W the OTG port needs an
   OTG adapter and a powered function; the gadget-mode alternative (the Pi as the USB
   device) is not implemented.
-- **Recovery after a USB loss** (review P13BU-11): the supervisor looks at the root port
+- **Recovery after a USB loss**: the supervisor looks at the root port
   every 250 ms; after a disconnect or a port disable it tears the ECM device down and,
   every second, resets the port and enumerates until the function is up again (DHCP and
   mDNS see the link go down and come up). A function with another MAC address is not
   taken. Hazards: `libraries/platform/usb` README.
-- **Sends have a 2 s deadline** (review P13BU-12): a function that never takes data
+- **Sends have a 2 s deadline**: a function that never takes data
   does not keep the transmit slots (`ecm.tx_timeouts` in `/stats`).
 - **Untested on the board** (phase 15): the USB power domain is switched on through the
   firmware mailbox before the controller is touched (QEMU answers the call); the device's
@@ -67,30 +67,18 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
   and 501, ping; the shipped image serves no test service.
 - `rpi_zero_2w_no_function_qemu`: without a USB function the image powers the USB domain
   through the firmware, waits for a connect, reports that none came and stops.
-- Recovery after a USB loss (review P13BU-11): `usb_test` (unplug mid-transfer,
-  repeated flaps, a function that comes back different) and `dwc2_test` over the
-  register model run the composition's `root_path` and supervisor. Not on QEMU:
-  unplugging usb-net (`device_del`) makes QEMU 11.1.4's DWC2 model assert (`usb_ep_get`,
-  a channel still retried after a NAK).
-- `rpi_zero_2w_footprint`: no hub driver, no GEM, virtio or Intel NIC code; the DWC2
-  host, ECM and the stack present.
-- Simulated twin `m1_sim_rpi_zero_2w` (`examples/web-app/sim/board_rpi.hpp`, defined in
-  `examples/web-app/CMakeLists.txt` beside the other twins): the image's composition
-  (`examples/web-app/rpi_app.hpp`: pools, the ECM device and `ecm_supervisor`, the stack,
-  DHCP, the app, the link watch; and `rpi_usb.hpp`), compiled by the image and the twin
-  alike, over the DWC2 driver against its register model, on the simulated segment with
-  fixed seeds. `m1_sim_rpi_zero_2w_usb` (bring-up as the image does it), the fault matrix
-  (`m1_sim_rpi_zero_2w` and `_<row>`, a cable pull reported by ECM notifications),
-  `_stats`, `_idle`, `_long` and the driver-path shortages
-  (`examples/web-app/README.md`, the boards' twins). What differs from the image: the
-  twin services the controller every pass, DMA without cache maintenance, heap coroutine
-  frames, the counter dump to no serial line, no power domain or tree
-  (`sim/board_rpi.hpp`'s header). `_usb_loss` unplugs the function from the root port
-  and plugs it back (the supervisor recovers it). (Its full-timer-heap shortage, finding
-  P13B-C1, went with decision 0093: arming a timer cannot fail.)
+- Recovery after a USB loss: `usb_test` and `dwc2_test` run the composition's
+  `root_path` and supervisor (not on QEMU, whose DWC2 model asserts when usb-net is
+  unplugged).
+- Footprint gate `rpi_zero_2w_footprint`.
+- Simulated twin `m1_sim_rpi_zero_2w` (the image's composition over the DWC2 register
+  model, with fixed seeds): bring-up, the fault matrix, `_stats`, `_idle`, `_long`, the
+  driver-path shortages and `_usb_loss`.
+- What each test checks, and how the twin differs from the image, is in
+  `tests/README.md`.
 
 ## Benchmarks
 
 `rpi_zero_2w_bench_qemu`: mean ARP round trip over usb-net with QEMU's user network
-(TCG; a ceiling for the driver path, not a board's figure). Numbers to be recorded on a
-quiet machine.
+(TCG; a ceiling for the driver path, not a board's figure). No numbers yet: they go here,
+with the machine and its load, once it runs on a quiet machine (the `measure` skill).

@@ -80,10 +80,8 @@ RP2350 itself (phase 15).
   `route_device_lines` to line 8) wakes a task three times, 30 ms after each arming; the
   source stays masked while the device asserts and the driver has not run, and is
   unmasked after; one device interrupt each, none spurious, a handful of idle waits.
-- `rv_overflow_qemu`: unbounded recursion faults in the guard, which the report names
-  as a stack overflow; exit status 35.
-- `rv_frames_qemu`: a chain of 4096 awaits exhausts the page region and panics; exit
-  status 35.
+- `rv_overflow_qemu` (unbounded recursion faults in the guard, reported as a stack
+  overflow) and `rv_frames_qemu` (4096 awaits exhaust the page region): exit status 35.
 - `rv_constrained_footprint`: the image holds `vtr::riscv`, the platform, the executor
   and the allocators. It holds no other machine, no firmware, no heap allocator and no
   static constructors.

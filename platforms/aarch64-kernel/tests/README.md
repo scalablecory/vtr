@@ -1,0 +1,45 @@
+# aarch64-kernel tests
+
+The evidence behind the Verification summary in `../README.md`. The platform's mutation
+runs were not recorded; there is no `mutations.json` yet.
+
+## On QEMU 11.1.4 (TCG)
+
+- `kernel_validate_{raspi3b,raspi4b,virt,zcu102}_qemu`: the validation image: CPU ID
+  registers, the tree's description, PCI on virt enumerated with each port's link, SD and
+  USB controller IDs, the firmware's answers on raspi3b, the entropy source; on zcu102
+  also the PHY's ID and `entropy: rng-seed`.
+- `kernel_bcm_raspi3b_qemu`. QEMU's raspi4b wires no BCM2835 GPU line (the system timer)
+  to its GIC, so `kernel_bcm_*` runs on raspi3b only.
+- `kernel_pci_virt_qemu` and `kernel_pci_aer_virt_qemu` (`demo/pci_demo.cpp`):
+  assignment over root ports, bridges and a switch checked against the registers, INTx,
+  MSI and MSI-X from an e1000e, a secondary bus reset and restore, an injected AER error.
+- `kernel_mini_uart_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`,
+  `kernel_poweroff_raspi3b_qemu`, `kernel_runtime_bench_qemu`.
+- Every core on all four machines: `kernel_smp_*_qemu`, `kernel_doorbell_*_qemu`,
+  `kernel_coherence_*_qemu` (`demo/coherence_demo.cpp`: an atomic counter, a
+  spinlock-protected counter and 300 barrier rounds over shared and per-core cache lines,
+  no mismatch). With EL2 (`virtualization=on`): `kernel_smp_virt_el2_qemu` and
+  `kernel_smp_zcu102_el2_qemu` (PSCI starts the cores at EL2).
+- Wired interrupts through `bind_irq`: `kernel_uart_{raspi3b,raspi4b,virt}_qemu` (the
+  console PL011 as an interrupt-driven byte stream in loopback, `demo/uart_demo.cpp`);
+  `kernel_uart_input_{raspi3b,raspi4b,virt,zcu102}_qemu` (a line typed on the host,
+  `qemu_run.py --input`, read through the receive interrupt);
+  `kernel_uart_bulk_{raspi3b,raspi4b,virt}_qemu` (a 600-byte burst from the host fills
+  the receive ring unread, then 2000 bytes go out by the transmit interrupt and the burst
+  is read).
+- The Cadence GEM on xlnx-zcu102: `kernel_gem_zcu102_qemu` (`demo/gem_demo.cpp`: the
+  packet contract with the PHY in loopback, frames by interrupt on GIC SPI 57, 67 frames
+  around rings of 32) and the M1 web app (`examples/web-app/kernel.cpp`,
+  `m1_kernel_zcu102`).
+
+## Footprint gates
+
+- `kernel_footprint`: no UEFI, x86 or ACPI code in the image.
+- `kernel_pci_footprint`: an image that does not use PCI links none of it.
+
+## On the host
+
+- `aarch64_kernel_board_test` (`tests/board_test.cpp`): `describe` on the four machines'
+  trees; reservations cut out of free memory; release addresses and duplicate cpu nodes.
+- `dts2dtb_test`: the tree compiler's expressions and `/memreserve/`.

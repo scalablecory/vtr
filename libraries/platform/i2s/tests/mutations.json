@@ -1,0 +1,58 @@
+[
+ {
+  "file": "libraries/platform/i2s/include/vtr/i2s/sim.hpp",
+  "from": "s.payload.discontinuity = true;",
+  "to": "s.payload.discontinuity = false;",
+  "test": "i2s_test",
+  "why": "a gap in the stream is reported on the next completion"
+ },
+ {
+  "file": "libraries/platform/i2s/include/vtr/i2s/sim.hpp",
+  "from": "if (first < st.next_frame)\n      first = st.next_frame;",
+  "to": "if (false)\n      first = st.next_frame;",
+  "test": "i2s_test",
+  "why": "writes queued together play one after another, never overlapping"
+ },
+ {
+  "file": "libraries/platform/i2s/include/vtr/i2s/sim.hpp",
+  "from": "s->payload.stopped = true;",
+  "to": "(void)0;",
+  "test": "i2s_test",
+  "why": "stop completes every queued and playing operation with stopped"
+ },
+ {
+  "file": "libraries/platform/i2s/include/vtr/i2s/sim.hpp",
+  "from": "if (s.payload.cancel && now_ < st.end) {",
+  "to": "if (false) {",
+  "test": "i2s_test",
+  "why": "a cancel stops a playing buffer at a frame boundary instead of playing all of it"
+ },
+ {
+  "file": "libraries/platform/i2s/include/vtr/i2s/sim.hpp",
+  "from": "if (fail_armed_ || (no_clock && cfg_.role == role::target)) {",
+  "to": "if (fail_armed_) {",
+  "test": "i2s_test",
+  "why": "in the target role with no clock, an operation fails with timeout at the bound"
+ },
+ {
+  "file": "libraries/platform/i2s/include/vtr/i2s/i2s.hpp",
+  "from": "if (active_bytes == 0 || active_bytes % frame_bytes(c) != 0)",
+  "to": "if (active_bytes == 0)",
+  "test": "i2s_test",
+  "why": "a write of a partial frame is refused"
+ },
+ {
+  "file": "libraries/platform/i2s/include/vtr/i2s/i2s.hpp",
+  "from": "return static_cast<std::int32_t>((v ^ sign) - sign);",
+  "to": "return static_cast<std::int32_t>(v);",
+  "test": "i2s_test",
+  "why": "a loaded sample is sign-extended from sample_bits"
+ },
+ {
+  "file": "libraries/platform/i2s/include/vtr/i2s/i2s.hpp",
+  "from": "(two_channel && c.channels != 2) ||",
+  "to": "",
+  "test": "i2s_test",
+  "why": "an I2S, left- or right-justified frame of other than two channels is refused"
+ }
+]

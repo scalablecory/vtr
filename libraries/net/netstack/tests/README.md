@@ -1,0 +1,40 @@
+# netstack tests
+
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec libraries/net/netstack/tests/mutations.json`).
+
+## netstack_test
+
+`tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment
+(`tests/sim_network.hpp`): the stream and datagram contract suites (also over loss,
+duplication, jitter and corruption), ARP and ICMP, hostile random frames, zero windows,
+refused and timed-out connects, slot recycling, keyed ISNs and ports.
+
+## netstack_ipv4_test
+
+`tests/ipv4_test_*.cpp` (`tests/ipv4_test.hpp` maps its sections to files) drives one
+host from a raw peer: reassembly in reverse order, overlap rejection, timeouts with ICMP
+time exceeded, slot eviction, fragments without reassembly, option handling, port
+unreachable delivered to the sender's socket, the ICMP token bucket, forged ICMP errors
+outside the TCP window, path MTU discovery through a simulated router (fragmentation
+needed with and without the next-hop MTU, a black hole, forged errors, UDP, ageing back
+up), IGMP timers, suppression and Leave, and address defense.
+
+## netstack_ipv6_test
+
+`tests/ipv6_test_*.cpp` (`tests/ipv6_test.hpp` maps its sections to files) drives an
+IPv6 host from a raw peer:
+
+- DAD and its failures, the defence, router solicitation, stable identifiers.
+- Resolution with a parked reply, its failure, the stale, delay and probe states, the
+  override flag.
+- SLAAC and the prefixes it refuses, lifetimes and the two-hour rule, router removal,
+  redirects.
+- MLD joins, leaves and queries; acceptance rules; a stack without IPv6 ignoring it.
+- UDP: the datagram contract between two IPv6 hosts (`udp6_socket` through an adapter
+  whose `local_endpoint()` names the link-local address in place of the unspecified
+  one), delivery both ways, mapped IPv4, slot reuse across families, bad datagrams, port
+  unreachable and the error rate limit, the multicast hop limit, and refusals.
+- TCP: the stream contract between two IPv6 hosts (also over loss, duplication and
+  jitter), endpoints, IPv4 clients of a dual-stack listener, connecting to a mapped
+  address, early refusals and resets.

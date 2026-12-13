@@ -10,46 +10,18 @@ code that runs them (vectors, the cores, the doorbell) is `hal/aarch64`'s; the b
 are `platforms/aarch64-uefi` (QEMU virt) and `platforms/aarch64-kernel` (raspi3b,
 raspi4b, virt, xlnx-zcu102).
 
-- `vtr/arm/gicv2.hpp` (`vtr::arm::gic`): `gicv2<D, C>`, the distributor and CPU
-  interface (IHI 0048B): `init` masks and routes every SPI, `init_cpu` brings up one
-  core's interface, `enable`/`disable`/`set_edge`/`route`/`set_pending`, `acknowledge`
-  and `end`; `take_pending` sorts what one interrupt entry finds (the timer PPI, the
-  core's own lines, foreign SPIs, and through `on_other` the SGIs and wired SPIs the
-  caller claims) and ends each whole IAR value. SGIs: `send_sgi(id, targets)` and
-  `send_sgi_self(id)` (TargetListFilter 2, which also works on a uniprocessor GIC whose
-  ITARGETSRs read zero). `decode_spi(type, number, flags)` turns the binding's
-  three-cell specifier into an interrupt ID and trigger (`<0 121 4>` is SPI 153, level).
-  `msi_frame::probe(bus)`: the v2m MSI frame's SPI range (`MSI_TYPER`), frames outside
-  the SPIs refused.
-- `vtr/arm/pl011.hpp` (`vtr::arm::pl011`): `uart<B>` (DDI 0183). As a console: `init`,
-  `put` (a full FIFO is polled `max_polls` times, then the byte is dropped and counted).
-  Interrupt-driven: `open(clock_hz, baud, loopback)` programs the line with the UART
-  disabled (`baud_divisor`: the integer and 1/64 fractional divisor, refused past 3%
-  error or outside 1 to 65535; clock 0 keeps the firmware's rate), FIFOs on, receive at
-  half full, then unmasks the receive, timeout and error interrupts. `service(in, out)`
-  reads at most `max_service_bytes` characters: data to `in.put`, a BREAK to
-  `in.mark_break` in its place, framing and parity errors dropped and counted, overruns
-  counted; without room it masks the receive interrupts until `room_again`. It clears
-  the receive interrupts before draining, not after: QEMU raises RX only on a character
-  into an empty FIFO, so one arriving after the drain's last look would lose its
-  interrupt. Characters left in the FIFO (`events::rx_left`, or after `room_again`) may
-  raise nothing, so the caller polls again (the port kicks). `send(out)`
-  fills the transmit FIFO and keeps the transmit interrupt only while more waits (the
-  PL011 raises it on the FIFO crossing its level, never over an untouched empty FIFO, so
-  a transmission starts with a write); the masks are kept from `open` to `close`, also
-  when a full ring with nothing to send leaves none unmasked. `set_break`, `drained`,
-  `close`.
-- `vtr/arm/pl011_stream.hpp`: `port<B, Clock, RxBytes, TxBytes>`, the UART with a receive
-  and a transmit ring, run by `poll()` from the UART's interrupt (or a kick: `set_kick`
-  names the function that raises the poller's line). `connect()` hands out a `stream`,
-  an `io::byte_stream`: `read` completes with the bytes in the ring, or 0 (end of file)
-  after a received BREAK; `write` copies into the ring; `shutdown_write` sends a BREAK
-  once the transmitter has drained; `close` too. The BREAK is taken in steps at polls
-  (drained, held two character times, released), each poll kicking the poller while one
-  is pending: nothing waits on the clock. One read and one write at a time (a
-  second is `no_buffer_space`); a canceled operation is completed from `poll`, after the
-  kick. Bytes after the BREAK are dropped and counted (`port_counters::after_eof`) until
-  the next `connect`.
+- The GICv2 distributor and CPU interface (IHI 0048B): SPIs masked and routed, per-core
+  interfaces, SGIs (also to this core alone on a uniprocessor GIC), the device tree's
+  three-cell specifier decoded, and one interrupt entry's IARs sorted and ended.
+- The v2m MSI frame's SPI range, frames outside the SPIs refused.
+- The PL011 (DDI 0183) as a polled console, and interrupt-driven with a rounded baud
+  divisor, bounded service, and receive interrupts masked while the caller has no room.
+- The PL011 as an `io::byte_stream`: receive and transmit rings run from the UART's
+  interrupt, a BREAK as the end of the stream both ways, no wait on the clock.
+
+API: `vtr/arm/gicv2.hpp` (`gicv2`, `take_pending`, `decode_spi`, `msi_frame`),
+`vtr/arm/pl011.hpp` (`uart`, `baud_divisor`), `vtr/arm/pl011_stream.hpp` (`port`, its
+`stream`); each header's comments are the contract.
 
 Example: `examples/arm_example.cpp` (a PL011 line and an SGI over the models).
 
@@ -90,33 +62,15 @@ None. A `port` is its rings (512 bytes each by default) plus a few words.
   than the default, and the virtualization extensions.
 
 ## Verification
-`tests/arm_test.cpp` against register models: the GIC distributor and CPU interface
-(SGIR, IAR with the SGI source, EOIR, per-CPU banked registers) and `tests/pl011_model.hpp`,
-a PL011 written from DDI 0183 (FIFOs and their levels, RIS/MIS/ICR, the flags, BREAK and
-error flags in DR, overrun latching, loopback, a peer model joined by a line with
-flow control) that counts misuse (a write to a full FIFO, a read of an empty one, the
-line reprogrammed while enabled). Two ports joined back to back pass the shared byte
-stream contract (`io::testing::stream_case_names`, BREAK as end of stream), with no
-misuse and no errors, also polled only when an interrupt fires, with the model's level
-receive interrupt and with QEMU's edge one (`edge_rx`). Booted (`platforms/aarch64-kernel`, QEMU 11.1.4, TCG):
-`kernel_uart_{raspi3b,raspi4b,virt}_qemu` (64 rounds of 16 bytes in loopback through the
-receive interrupt, then the BREAK read as end of file; on raspi4b and virt the
-interrupt is a GIC SPI bound with `bind_irq`, on raspi3b a BCM2835 line),
-`kernel_uart_input_{raspi3b,raspi4b,virt,zcu102}_qemu` (a line typed on the host, read
-through the receive interrupt; the Cadence UART's on xlnx-zcu102),
-`kernel_uart_bulk_{raspi3b,raspi4b,virt}_qemu` (a 600-byte burst fills the 512-byte
-receive ring unread, 2000 bytes then go out by the transmit interrupt, and the burst
-is read to its end), the SGI doorbell
-(`kernel_doorbell_*_qemu`, `a64_smp_doorbell_qemu`).
-
-Mutations killed (`tools/mutate.py`): the self SGI sent through the target list (zero on
-a uniprocessor GIC); an SPI number not offset by 32; the baud divisor truncated instead
-of rounded; receive interrupts left on with no room; framing errors delivered as data;
-a received BREAK not ending the stream; the transmit interrupt left on with nothing to
-send; an unbounded receive loop; the BREAK sent before the transmitter drained; a
-canceled read never waking the poller; bytes after the BREAK delivered. On QEMU: a bound
-SPI never enabled at the distributor (`kernel_uart_raspi4b_qemu`), a level SPI never
-unmasked after it fired (`kernel_uart_input_zcu102_qemu`).
+- `arm_test` drives the GIC and PL011 against register models (`tests/pl011_model.hpp`,
+  written from DDI 0183, counts misuse); two ports back to back pass the shared byte
+  stream contract, BREAK as end of stream, with level and edge receive interrupts.
+- Booted on `qemu-aarch64-kernel`: loopback, typed input and bulk transfers through the
+  receive and transmit interrupts on raspi3b, raspi4b, virt and xlnx-zcu102
+  (`kernel_uart_*_qemu`), and the SGI doorbell (`kernel_doorbell_*_qemu`,
+  `a64_smp_doorbell_qemu`).
+- Per-test evidence is in `tests/README.md`; the mutation specs, two of them QEMU runs,
+  are in `tests/mutations.json`.
 
 ## Benchmarks
 `benchmarks/arm_bench.cpp` times the GIC's `take_pending` of one SPI, `send_sgi` and the

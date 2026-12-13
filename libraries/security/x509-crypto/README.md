@@ -5,7 +5,7 @@ Status: experimental (0.1.0). Not reviewed for production use. Decisions 0045 an
 The X.509 signature verifier on `vtr::crypto`: x509 names no algorithm and checks
 signatures through a caller's `signature_verifier` (decision 0045); this is that
 verifier, mapping x509's `signature_algorithm` and `public_key_view` onto crypto's ECDSA,
-Ed25519 and RSA verifiers (review P10C-6). A separate library so x509 itself keeps no
+Ed25519 and RSA verifiers. A separate library so x509 itself keeps no
 crypto dependency. Header-only, portable, freestanding; no allocation, no exceptions.
 
 ## API
@@ -80,5 +80,5 @@ lengths or MGF hashes): x509 parses them as `unsupported`, and this verifier ref
 ## Benchmarks
 
 `x509_crypto_bench`: validating the example chain (two P-256 signatures, parsing and the
-path checks) and one P-256 certificate signature. Not yet measured: the machine was
-shared with other sessions' builds (load 30 to 50, 2026-12-11).
+path checks) and one P-256 certificate signature. No numbers are recorded yet; they go
+in this section, with the machine and its load.

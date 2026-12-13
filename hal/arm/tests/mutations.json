@@ -1,0 +1,103 @@
+[
+ {
+  "file": "hal/arm/include/vtr/arm/gicv2.hpp",
+  "from": "d_.template write<d::sgir>((2u << 24) | id);",
+  "to": "d_.template write<d::sgir>((std::uint32_t{this_cpu_mask()} << 16) | id);",
+  "test": "arm_test",
+  "filter": "SGIs go to the cores in the target list",
+  "why": "the self SGI uses TargetListFilter 2, not the target list (zero on a uniprocessor GIC)"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/gicv2.hpp",
+  "from": "  case 1:\n    return {first_spi + number, true};",
+  "to": "  case 1:\n    return {number, true};",
+  "test": "arm_test",
+  "filter": "a wired specifier decodes",
+  "why": "an SPI specifier's number is offset by 32"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011.hpp",
+  "from": "const std::uint64_t d64 = (8 * clock_hz / baud + 1) / 2;",
+  "to": "const std::uint64_t d64 = 4 * clock_hz / baud;",
+  "test": "arm_test",
+  "filter": "the baud divisor",
+  "why": "the baud divisor is rounded to 1/64, not truncated"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011.hpp",
+  "from": "const std::uint32_t want = (rx_full_ ? 0 : int_receive) | (more ? int_tx : 0);",
+  "to": "const std::uint32_t want = int_receive | (more ? int_tx : 0);",
+  "test": "arm_test",
+  "filter": "without room the receive interrupts are masked",
+  "why": "the receive interrupts are masked while the caller has no room"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011.hpp",
+  "from": "const std::uint32_t want = (rx_full_ ? 0 : int_receive) | (more ? int_tx : 0);",
+  "to": "const std::uint32_t want = (rx_full_ ? 0 : int_receive) | int_tx;",
+  "test": "arm_test",
+  "why": "the transmit interrupt is masked when nothing waits to be sent"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011.hpp",
+  "from": "        ++e.errors;\n        continue;",
+  "to": "        ++e.errors;",
+  "test": "arm_test",
+  "filter": "service sorts received characters",
+  "why": "a character with a framing or parity error is dropped, not delivered"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011.hpp",
+  "from": "for (; i < max_service_bytes && !r_.template get<rxfe>(); ++i) {",
+  "to": "for (; !r_.template get<rxfe>(); ++i) {",
+  "test": "arm_test",
+  "filter": "holds service for max_service_bytes at most",
+  "why": "the receive loop is bounded"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "void mark_break() noexcept { p.eof_ = true; }",
+  "to": "void mark_break() noexcept {}",
+  "test": "arm_test",
+  "filter": "BREAK as end of stream",
+  "why": "a received BREAK ends the stream"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "      if (!uart_.drained()) {",
+  "to": "      if (false) {",
+  "test": "arm_test",
+  "filter": "shutdown waits for the transmitter",
+  "why": "the BREAK waits for the transmitter to drain"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "      hook.owner->kick();\n    }\n    port* p_;\n    vtr::lease l_;\n    io::cancel_token t_;\n    cancel_hook reg_{p_, &canceled_};",
+  "to": "    }\n    port* p_;\n    vtr::lease l_;\n    io::cancel_token t_;\n    cancel_hook reg_{p_, &canceled_};",
+  "test": "arm_test",
+  "filter": "a canceled read kicks the poller",
+  "why": "a canceled read wakes the poller"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "      if (p.eof_)\n        ++p.counts_.after_eof;\n      else\n        p.rx_.push(b);",
+  "to": "      p.rx_.push(b);",
+  "test": "arm_test",
+  "filter": "bytes after the BREAK are dropped",
+  "why": "bytes after the BREAK that ended the stream are dropped and counted"
+ },
+ {
+  "file": "hal/aarch64/src/machine.cpp",
+  "from": "    gicp->route(id, b.gic_mask);\n  gicp->enable(id);",
+  "to": "    gicp->route(id, b.gic_mask);",
+  "cmd": "tools/check.py test -p qemu-aarch64-kernel kernel_uart_raspi4b_qemu",
+  "why": "a bound SPI is enabled at the distributor"
+ },
+ {
+  "file": "hal/aarch64/src/machine.cpp",
+  "from": "wired[i].line == line && wired[i].level)\n      gicp->enable(id);",
+  "to": "wired[i].line == line && wired[i].level)\n      (void)id;",
+  "cmd": "tools/check.py test -p qemu-aarch64-kernel kernel_uart_input_zcu102_qemu",
+  "why": "a level SPI is unmasked again after its driver serviced it"
+ }
+]

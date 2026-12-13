@@ -1,0 +1,114 @@
+[
+ {
+  "file": "libraries/time/clocksim/tests/hat_loop_test.cpp",
+  "from": "steer += out.request;",
+  "to": "steer -= out.request;",
+  "test": "clocksim_hat_loop_test",
+  "filter": "locks within the theory",
+  "why": "the loop's steering sign: the twin's OCXO only locks when the servo pulls the right way"
+ },
+ {
+  "file": "libraries/time/clocksim/tests/hat_loop_test.cpp",
+  "from": "steer += out.request;",
+  "to": "steer += 0.0;",
+  "test": "clocksim_hat_loop_test",
+  "filter": "locks within the theory",
+  "why": "the servo's output reaches the DACs"
+ },
+ {
+  "file": "libraries/time/clocksim/tests/hat_loop_test.cpp",
+  "from": "hat.write_dacs(clamp16(codes.coarse), clamp16(codes.fine));",
+  "to": "hat.write_dacs(clamp16(codes.fine), clamp16(codes.coarse));",
+  "test": "clocksim_hat_loop_test",
+  "filter": "locks within the theory",
+  "why": "the coarse and fine DACs have their own roles"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
+  "from": "out_.qerr = out_.qerr_valid ? e.qerr : 0.0;",
+  "to": "out_.qerr = 0.0;",
+  "test": "clocksim_hat_test",
+  "filter": "qErr removes the sawtooth",
+  "why": "the receiver's qErr reaches the firmware's record"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
+  "from": "return a * dac(vref, coarse, p_.coarse_gain) + (1 - a) * dac(vref, fine, p_.fine_gain) +",
+  "to": "return (1 - a) * dac(vref, coarse, p_.coarse_gain) + a * dac(vref, fine, p_.fine_gain) +",
+  "test": "clocksim_hat_test",
+  "filter": "EFC chain sums the DACs",
+  "why": "the summing weights: the coarse DAC through a, the fine through 1 - a"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
+  "from": "    const double avg = target + (v_ - target) * w;\n    v_ = target + (v_ - target) * e;",
+  "to": "    const double avg = target;\n    v_ = target;",
+  "test": "clocksim_hat_test",
+  "filter": "EFC chain sums the DACs",
+  "why": "the EFC chain's RC low-pass"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
+  "from": "ocxo_.step(1.0, t_ocxo, 0.0, y_efc);",
+  "to": "ocxo_.step(1.0, t_ocxo, 0.0, 0.0);",
+  "test": "clocksim_hat_test",
+  "filter": "ambient step moves the OCXO",
+  "why": "the EFC voltage moves the OCXO"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
+  "from": "ocxo_.step(1.0, t_ocxo, 0.0, y_efc);",
+  "to": "ocxo_.step(1.0, p_.ocxo.temp_ref, 0.0, y_efc);",
+  "test": "clocksim_hat_test",
+  "filter": "ambient step moves the OCXO",
+  "why": "the OCXO node's temperature reaches the OCXO"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
+  "from": "const double r = hat_detail::floor(v + 0.5);",
+  "to": "const double r = hat_detail::floor(v);",
+  "test": "clocksim_hat_test",
+  "filter": "TMP117 reads to its LSB",
+  "why": "the TMP117 reading rounds to its LSB, not truncates"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
+  "from": "    case converter_fault::stuck:\n      ev.result = last_[i];",
+  "to": "    case converter_fault::stuck:\n      last_[i] = as6500_channel::bytes(r);\n      ev.result = last_[i];",
+  "test": "clocksim_hat_test",
+  "filter": "converter faults",
+  "why": "a stuck converter repeats its last result instead of converting"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
+  "from": "const double ahead = hat_detail::floor(c) + 1 - c;",
+  "to": "const double ahead = 0.0;",
+  "test": "clocksim_hat_test",
+  "filter": "picked TCXO edges unwrap",
+  "why": "an edge picker waits for the input's next edge after it is armed"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp",
+  "from": "const double ideal = p_.bias + jump_at(k) + iono + p_.noise * rng_.normal();",
+  "to": "const double ideal = p_.bias + iono + p_.noise * rng_.normal();",
+  "test": "clocksim_hat_test",
+  "filter": "time jumps",
+  "why": "a receiver time jump moves the PPS edges"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/clocksim.hpp",
+  "from": "e.qerr = p_.reports_qerr ? (ideal - edge) + p_.qerr_noise * rng_.normal() : 0.0;",
+  "to": "e.qerr = p_.reports_qerr ? (edge - ideal) + p_.qerr_noise * rng_.normal() : 0.0;",
+  "test": "clocksim_hat_test",
+  "filter": "qErr removes the sawtooth",
+  "why": "qErr's sign: added to the edge's time it corrects it"
+ },
+ {
+  "file": "libraries/time/clocksim/include/vtr/clocksim/hat.hpp",
+  "from": "constexpr void ocxo_frequency_step(double dy) noexcept { ocxo_.jump_frequency(dy); }",
+  "to": "constexpr void ocxo_frequency_step(double dy) noexcept { (void)dy; }",
+  "test": "clocksim_hat_test",
+  "filter": "OCXO step reach the firmware",
+  "why": "an OCXO frequency step reaches the oscillator"
+ }
+]

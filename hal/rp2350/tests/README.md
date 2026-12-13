@@ -1,0 +1,105 @@
+# rp2350 tests
+
+The evidence behind the README's Verification section. The mutation specs are in
+`mutations.json`; rerun them with `tools/mutate.py --spec hal/rp2350/tests/mutations.json`.
+
+Every block is tested against a register model in `tests/` written from the datasheet,
+behind a bus with the atomic set/clear/XOR aliases (`model_bus.hpp`).
+
+## rp2350_clocks_test
+
+`clocks_model.hpp` models the clock tree with its glitch rules (8.1.3.2: an aux mux
+changed while its clock runs from it, a glitchless mux moved onto a source that is not
+ready, a PLL changed under a running clock, XIN changed under the XOSC's users), PLL lock
+after a number of reads, the XOSC's STABLE and COUNT, and the resets.
+
+`clocks_test.cpp` covers the PLL limits; start from the boot state; the TCXO to OCXO
+switch both ways with no glitch, everything checked on the ROSC inside `change_xin`; a
+dead OCXO found by the counter, then recovery on the TCXO; a PLL that never locks; a
+stuck mux; a bad plan refused before any write.
+
+## rp2350_timer_gpio_test
+
+`models.hpp` models the timer (a count that moves on each read, carries between the
+reads, alarms matching on equality, ARMED, INTR) and GPIO (the isolation latch, SIO with
+its set/clear/XOR registers, the pads, edges and levels latched into INTR, contention and
+every pin transition logged). `timer_gpio_test.cpp` also checks `gpio_i2c_lines` (open
+drain: only ever pulled low).
+
+## rp2350_pio_test
+
+`pio_model.hpp` is a PIO block that executes instructions cycle by cycle: all nine
+instructions, delay and side-set, wrap, FIFOs and joins, autopush and autopull as
+11.5.4's pseudocode, the fractional divider, two-cycle input synchronisers and their
+bypass, the output priority, forced and EXEC'd instructions with their stall.
+
+`pio_test.cpp` covers the encoder against hand-encoded words and the datasheet's pioasm
+output; the driver; the edge capture for an edge at each phase, a pulse train, a pin
+high at the start, X wrapping in each loop, a full FIFO; the divider's period and high
+time to the cycle; the placer's moves by +7 and -5 cycles for exactly one period; a
+capture and a divider started together reading one count.
+
+## rp2350_spi_test
+
+`spi_model.hpp` is a PL022 whose frames take time (status reads), with devices on chip
+selects that check the mode and rate of every frame, the CPU taken away mid-transfer, a
+stuck shifter, a lost reply, and the block reset through RESETS. Misuse is counted:
+configuration written while enabled, a full or empty FIFO touched, a frame with no device
+selected, a select changed while busy, an overrun.
+
+`spi_test.cpp` covers the rate search against brute force; write-then-read framing;
+three devices of different modes and rates; 32 + 32 bytes with the CPU away at several
+points and no overrun; bad requests touching nothing; timeout with nothing left queued,
+and recovery; a clock change; the GPIO chip selects; the slave in both directions with
+underrun and overrun.
+
+## rp2350_i2c_test
+
+`i2c_model.hpp` is a DW_apb_i2c master and its bus: commands that take time, register
+devices (the TMP117's 16-bit registers, the Si5340's 8-bit ones), NAKs of the address and
+of data, clock stretching, another master winning arbitration, a device holding SDA until
+clocked, SCL held low (ABORT never ends, the block never disables), the abort rules of
+12.2.10.4 (TX FIFO flushed and held until IC_CLR_TX_ABRT), and the recovery lines.
+Misuse is counted: configuration written while enabled, commands lost, RX FIFO under-
+and overflow.
+
+`i2c_test.cpp` covers the counts across clocks and modes; reads from each TMP117 and the
+Si5340; 100 bytes with the bus running ahead of the CPU and no overflow; each NAK with a
+STOP and the bus working after; stretching within and past the bound; arbitration loss;
+SDA freed in five pulses, or not in nine; SCL held low idle and mid-transfer.
+
+## rp2350_uart_test
+
+Uses `hal/arm`'s PL011 model (`hal/arm/tests/pl011_model.hpp`, the r1p5's 32-entry
+FIFOs): the divisors from clk_peri, both ports moving bytes to their peers, a rate
+refused; the pins; the switch's rules against the GPIO model, the order of TX and
+UART_SEL changes read from the model's pin transition log.
+
+## rp2350_dma_test
+
+`dma_model.hpp` has 16 channels moving data in steps (each register read), SRAM, the SPI
+and PIO models reached through ports and paced by their FIFO levels, HIGH_PRIORITY
+served first, bus errors that halt without chaining, MODE trigger-self, rings, the abort
+with RP2350-E5's behaviours (the last writer's CHAIN_TO firing as its abort ends; a
+trigger in the abort's last step completing empty) and BUSY dropping before CHAN_ABORT
+clears. Misuse is counted: a running channel reprogrammed, a restart during an abort,
+unaligned transfers.
+
+`dma_test.cpp` covers a copy; refused configs touching nothing; a busy channel; chaining
+and a multi-channel trigger; read and write errors and their clearing; an abort of a
+stalled channel that had written, with no chain firing and an immediate restart that
+transfers; an abort that never ends; an SPI frame to a TDC by DMA, 64 bytes with a slow
+shifter and no overrun, an exchange past its deadline with nothing going out later, a
+DMA error in an exchange; the edge captures streamed into an eight-word ring through many
+wraps, each 300 cycles after the last, the FIFO kept empty; a lapped consumer told and
+resynced; bad rings.
+
+The ring's period being a multiple of its size (positions kept across the count's reload
+every 2^28 words) is a static_assert: the model cannot run that far.
+
+## Equivalent mutants
+
+- EN cleared at a DMA abort: CHAIN_TO pointed at itself already stops RP2350-E5's chain;
+  EN is kept cleared as the erratum's workaround says.
+- The order of TX and UART_SEL when UART_SEL rises: only one of the two orders is a
+  single-site mutation, and the test checks both.

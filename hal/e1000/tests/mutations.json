@@ -1,6 +1,139 @@
 [
  {
   "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "return ready_ && rx_next_ != rx_tail_ && Chip::rx_done(rx_desc(rx_next_));",
+  "to": "return ready_ && Chip::rx_done(rx_desc(rx_next_));",
+  "test": "e1000_test",
+  "why": "receive: no write-back is read where no buffer is posted"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "if (discarding_ || !wb.eop) {",
+  "to": "if (discarding_) {",
+  "test": "e1000_test",
+  "why": "receive: a frame without EOP is dropped"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "discarding_ = !wb.eop;",
+  "to": "discarding_ = false;",
+  "test": "e1000_test",
+  "why": "receive: the continuations of a frame without EOP are dropped"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "if (wb.error || wb.length == 0 ||",
+  "to": "if (wb.length == 0 ||",
+  "test": "e1000_test",
+  "why": "receive: a frame with a receive error is not delivered"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "if (wb.error || wb.length == 0 || wb.length > filled.tailroom() ||",
+  "to": "if (wb.error || wb.length > filled.tailroom() ||",
+  "test": "e1000_test",
+  "why": "receive: length 0 is refused"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "wb.length > filled.tailroom() ||\n          wb.length > rx_buffer_bytes) {",
+  "to": "wb.length > 65535 ||\n          wb.length > 65535) {",
+  "test": "e1000_test",
+  "why": "receive: the length is bounded by the buffer, not by 64 KiB"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "Chip::write_rdt(r_, rx_tail_);",
+  "to": "(void)0;",
+  "test": "e1000_test",
+  "why": "receive: RDT is written after a refill"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/e1000e.hpp",
+  "from": "rx_error_mask = 0x97;",
+  "to": "rx_error_mask = 0;",
+  "test": "e1000_test",
+  "why": "receive (82574L): the receive error bits drop the frame"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/igb.hpp",
+  "from": "rx_error_mask = 0x97000000u;",
+  "to": "rx_error_mask = 0u;",
+  "test": "e1000_test",
+  "why": "receive (82576): the receive error bits drop the frame"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "while (tx_clean_ != tx_tail_ && Chip::tx_done(tx_desc(tx_clean_))) {",
+  "to": "while (Chip::tx_done(tx_desc(tx_clean_))) {",
+  "test": "e1000_test",
+  "why": "transmit: reclaim stops at the frames in flight"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "Chip::rearm_rx(r_);\n        ++stats_.interrupt_rearms;",
+  "to": "++stats_.interrupt_rearms;",
+  "test": "e1000_test",
+  "why": "interrupts: the driver re-arms receive after taking frames"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/e1000e.hpp",
+  "from": "static void rearm_rx(regs::block<B>& r) noexcept {\n    r.template write<reg::ims>(icr_rxq0);\n  }",
+  "to": "static void rearm_rx(regs::block<B>& r) noexcept {\n    (void)r;\n  }",
+  "test": "e1000_test",
+  "why": "interrupts (82574L): re-arming writes IMS"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/e1000e.hpp",
+  "from": "r.template write<eiac>(causes & (icr_rxq0 | icr_other));",
+  "to": "r.template write<eiac>(0u);",
+  "test": "e1000_test",
+  "why": "interrupts (82574L): EIAC clears the causes when the message is sent"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/igb.hpp",
+  "from": "r.template write<eiac>(vectors);",
+  "to": "r.template write<eiac>(0u);",
+  "test": "e1000_test",
+  "why": "interrupts (82576): EIAC clears EICR when the message is sent"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/igb.hpp",
+  "from": "r.template write<gpie>(gpie_msix_mode | gpie_pba);",
+  "to": "r.template write<gpie>(gpie_pba);",
+  "test": "e1000_test",
+  "why": "interrupts (82576): GPIE selects MSI-X mode"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/igb.hpp",
+  "from": "r.template write<reg::icr>(bits::icr_lsc);",
+  "to": "(void)r;",
+  "test": "e1000_test",
+  "why": "interrupts (82576): acknowledging a link change clears ICR.LSC"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/e1000e.hpp",
+  "from": "r.template write<reg::icr>(bits::icr_lsc | icr_other);",
+  "to": "(void)r;",
+  "test": "e1000_test",
+  "why": "interrupts (82574L): acknowledging a link change clears ICR.LSC and Other"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/igb.hpp",
+  "from": "static constexpr bool restart_autoneg = true;",
+  "to": "static constexpr bool restart_autoneg = false;",
+  "test": "e1000_test",
+  "why": "setup (82576): init restarts auto-negotiation"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "r_.template write<reg::rctl>(bits::rctl_en | bits::rctl_bam | bits::rctl_mpe |",
+  "to": "r_.template write<reg::rctl>(bits::rctl_en | bits::rctl_bam |",
+  "test": "e1000_test",
+  "why": "setup: multicast promiscuous mode (mDNS, IPv6 neighbour discovery)"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
   "from": "barrier::dma_wmb(); // descriptor before the doorbell",
   "to": "",
   "test": "e1000_test",

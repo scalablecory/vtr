@@ -1,0 +1,114 @@
+[
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "for (kind k : {kind::data, kind::alloc, kind::dir}) {",
+  "to": "for (kind k : {kind::dir, kind::alloc, kind::data}) {",
+  "test": "exfat_test",
+  "why": "sync writes its groups in order: data, then the FAT and bitmap, then directories"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "    if (auto r = co_await sync(); !r)\n      co_return r;\n    co_return co_await release_tail(f, 0);",
+  "to": "    co_return co_await release_tail(f, 0);",
+  "test": "exfat_test",
+  "why": "remove syncs the deleted set before freeing its clusters"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "if (auto r = co_await sync(); !r) // the entry no longer reaches the tail\n      co_return r;",
+  "to": "// the entry no longer reaches the tail",
+  "test": "exfat_test",
+  "why": "a shrinking truncate syncs the set before freeing the tail"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "    if (up == nullptr)\n      co_return co_await update_entry(d);",
+  "to": "    if (true)\n      co_return co_await update_entry(d);",
+  "test": "exfat_test",
+  "why": "a growing directory's set is copied into its parent, not updated in place"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "    if (!*found)\n      co_return co_await update_entry(d);",
+  "to": "    if (!*found)\n      co_return result<void>{};",
+  "test": "exfat_test",
+  "why": "a growing directory's set is updated in place when its parent has no free run"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "      if (set_dirty_flag_)\n        if (auto r =",
+  "to": "      if (false)\n        if (auto r =",
+  "test": "exfat_test",
+  "why": "unmount clears the VolumeDirty its mount set"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/name.hpp",
+  "from": "if (index == 0 && (i == 106 || i == 107 || i == 112))",
+  "to": "if (index == 0 && i == 112)",
+  "test": "exfat_test",
+  "why": "the boot checksum skips VolumeFlags"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "    store_le16(buf.data() + 2, set_checksum({buf.data(), std::size_t{f.slot_count} * 32}));\n    co_return co_await put_entries(f.slots, 0, 2, buf);",
+  "to": "    co_return co_await put_entries(f.slots, 0, 2, buf);",
+  "test": "exfat_test",
+  "why": "update_entry reseals the set checksum"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "i + 1 < f.clusters ? f.first_cluster + i + 1 : c);",
+  "to": "i + 1 < f.clusters ? f.first_cluster + i + 1 : fat_eoc);",
+  "test": "exfat_test",
+  "why": "converting a contiguous file to a chain links its last cluster to the new one"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "if (f.clusters > 0 && f.contiguous) {\n        const std::uint64_t next",
+  "to": "if (false) {\n        const std::uint64_t next",
+  "test": "exfat_test",
+  "why": "a contiguous file grows in place when the next cluster is free"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "const std::uint64_t valid = f.valid < f.size ? f.valid : f.size;\n    while (done < left) {",
+  "to": "const std::uint64_t valid = f.size;\n    while (done < left) {",
+  "test": "exfat_test",
+  "why": "bytes past the valid data length read as zeros"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "const bool one_sector = std::uint32_t{total} * 32 <= ss_;",
+  "to": "const bool one_sector = false;",
+  "test": "exfat_test",
+  "why": "an entry set that fits in one sector is written within one"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "if (z[slots[k].offset] == std::byte{entry_type::end}) {",
+  "to": "if (false) {",
+  "test": "exfat_test",
+  "why": "end markers left behind a set moved to the next sector become unused entries"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "(void)co_await release_tail(f, before.clusters);",
+  "to": "(void)0;",
+  "test": "exfat_test",
+  "why": "a failed grow gives its clusters back"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "if (!f.contiguous && prev != 0)\n      if (auto r = co_await fat_put(prev, fat_eoc); !r)",
+  "to": "if (false)\n      if (auto r = co_await fat_put(prev, fat_eoc); !r)",
+  "test": "exfat_test",
+  "why": "a truncated chain ends at its new last cluster"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/check.hpp",
+  "from": "        ++r.lost_clusters;\n        if (fix) {",
+  "to": "        if (fix) {",
+  "test": "exfat_test",
+  "why": "the checker counts lost clusters"
+ }
+]

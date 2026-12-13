@@ -29,7 +29,7 @@ Footprint gate: `partition_footprint`, `m1_footprint_uefi`
   "NTFS    ", or a sane BIOS parameter block (bytes per sector 512 to 4096, sectors per
   cluster a power of two, reserved sectors and FATs nonzero, a valid media byte). FAT
   and exFAT boot code lies where MBR entries would be, so formatters' boot sectors
-  (ours, mkfs.fat's, Windows') were read as a bad MBR (review P12S-4).
+  (ours, mkfs.fat's, Windows') would otherwise be read as a bad MBR.
 - A protective MBR (an entry of type 0xEE) means GPT, and the GPT must be valid: a disk
   whose two GPT headers are both unusable is `bad_crc` or the like, never read as the
   MBR's partitions. A hybrid MBR's other entries are ignored.
@@ -62,26 +62,17 @@ addressing (LBA fields only), GPT revisions 2 and later.
 
 ## Verification
 
-- `partition_test`: CRC-32 and GUID byte order; a GPT at 512- and 4096-byte blocks; a
-  damaged primary header or entry array read from the backup, and both damaged refused;
-  every header field with a correct CRC but a wrong value refused (signature, revision,
-  size, MyLBA, usable range, entry array position and size); entries outside the range,
-  reversed or overlapping refused; more partitions than the table holds counted;
-  MBR primary and logical partitions; bad MBRs, EBRs outside their partition, and EBR
-  loops (with and without a partition in the EBR) refused; a logical partition over the
-  next EBR and a GPT usable range over the backup header refused; FAT32 and exFAT boot
-  sectors with boot code read as `kind::none`, a damaged one still refused; a failing
-  device; sgdisk's GPT and sfdisk's MBR read, and sgdisk
-  accepting ours (`sgdisk -v`; a skip without the tools).
-- `partition_fuzz`: random disks (up to 128 blocks, sizes biased so headers can point
-  past the data); every partition returned lies inside the disk. Seeds: a GPT made by
-  sgdisk and an MBR with logical partitions made by sfdisk.
-- Mutations (all killed; `tools/mutate.py`): the GPT header CRC check, the entry array
-  CRC check, and the EBR chain's forward-only rule (it survived until the test gained a
-  loop through an EBR holding no partition).
+- `partition_test`: GPT at 512- and 4096-byte blocks, the backup taken for a damaged
+  primary, every header field and entry rule refused when wrong, MBR primary and logical
+  partitions, EBR chains outside their partition or looping refused, FAT and exFAT boot
+  sectors read as unpartitioned, a failing device, and interop with sgdisk and sfdisk
+  (a skip without the tools).
+- `partition_fuzz`: random disks; every partition returned lies inside the disk.
+- Per-test evidence: `tests/README.md`; mutation specs, each killed by
+  `partition_test`: `tests/mutations.json`.
 
 ## Benchmarks
 
 `partition_bench`: reading a 128-entry GPT with both headers through the simulated
-device; parsing one header. Not yet measured (the machine was shared with other
-sessions' builds).
+device; parsing one header. No numbers are recorded yet; they go here, with the
+machine and its load, when `partition_bench` is first run on a quiet machine.

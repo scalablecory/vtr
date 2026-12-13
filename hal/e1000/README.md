@@ -10,14 +10,14 @@ type holds what differs: the queue registers, the descriptor formats (legacy on 
 through a `regs::bus` (BAR0 mapped, or a register model) and maps buffers through the
 device's `machine::dma_domain` (decision 0039).
 
-- `vtr/e1000/nic.hpp`: `nic_device`, `nic_config`, `nic_stats`, `init_error`, the common
-  registers.
-- `vtr/e1000/e1000e.hpp`: `e1000e_chip`, `e1000e_device<Bus, Dma>` (82574L, PCI device
-  0x10d3).
-- `vtr/e1000/igb.hpp`: `igb_chip`, `igb_device<Bus, Dma>` (82576, PCI device 0x10c9).
-- `vtr/e1000/pci.hpp`: `pci_function`: BAR0 mapped through the host bridge, memory
-  decoding and bus mastering on, the MSI-X table mapped and enabled; `set_msix(entry,
-  message)`.
+- The 82574L (PCI device 0x10d3) and the 82576 (0x10c9), one receive and one transmit
+  ring each, receive and link changes on MSI-X vectors or polled.
+- The PCI function: BAR0 mapped, memory decoding and bus mastering on, the MSI-X table
+  mapped and enabled.
+
+API: `vtr/e1000/nic.hpp` (`nic_device`, `nic_config`, `nic_stats`, `init_error`),
+`vtr/e1000/e1000e.hpp` (`e1000e_device`), `vtr/e1000/igb.hpp` (`igb_device`) and
+`vtr/e1000/pci.hpp` (`pci_function`); the contracts are in the headers' comments.
 
 Each device is an `io::packet_device` and an `io::event_source`. Why one component with a
 chip type rather than two drivers (decision 0060): the two controllers share the register
@@ -147,46 +147,19 @@ settings beyond the reset defaults, the 82574L's extended and packet-split descr
 the 82576's legacy descriptors (QEMU's igb does not model them), MSI and INTx interrupts.
 
 ## Verification
-Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the DMA barriers).
-`tests/e1000_test.cpp`, every case on both chips against register models
-(`tests/sim_nic.hpp`, written from the 82574 and 82576 datasheets: register access
-semantics with a recorded fault for an undeclared offset, a wrong width or the wrong
-direction, CTRL.RST, GIO master disable, MDIC to the PHY, the MSI-X interrupt causes and
-masks with EIAC as QEMU models them, the descriptor rings with DMA checked against the
-driver's mappings, and rule checks: ring registers changed while enabled, RDLEN not a
-multiple of 128, a tail past the ring, a malformed transmit descriptor). Cases: the init
-register sequence; polled mode; init failures (a reset that never clears, no valid MAC,
-bad ring sizes and vectors, an empty pool, unmappable or misaligned ring memory, bus
-mastering that never stops, a PHY that never answers or errs, a queue that never
-enables); the shared packet contract (`io/testing/packet_contract.hpp`), case by case;
-rings of 8 wrapping in both directions; a full receive ring; receive errors, frames over
-several descriptors and bad lengths dropped with their buffers reposted; done bits on
-descriptors the device does not hold ignored; a full transmit ring; DMA refusals on both
-paths; small caller leases; receive interrupts re-armed and none for transmit; link
-changes on their own vector, each acknowledged; shutdown with buffers in flight and a
-waiting receive; a reset that sticks at shutdown panics; the PCI probe (BARs, MSI-X
-table, refusals). `e1000_writeback_fuzz` drives a hostile device (forged write-backs,
-stray done bits, split frames, a stalled ring, refused mappings, link flaps) and checks
-that every buffer and mapping comes back (a 300 s campaign, 2026-12-11: 529,876 runs,
-1249 edges, clean). On QEMU: `m1_uefi_e1000e` and `m1_uefi_igb`
-(preset `kvm-x86_64`): the web application gets its address by DHCP, answers mDNS, HTTP
-and ping, and reports a link flap through the QEMU monitor, confirming its lease after.
+- `e1000_test`: every case on both chips against register models written from the 82574
+  and 82576 datasheets (`tests/sim_nic.hpp`), which record any access or ring rule the
+  hardware refuses: init and its every failure, polled mode, the shared packet contract,
+  ring wrap and full rings, receive errors and forged write-backs, DMA refusals, small
+  caller leases, the interrupts and link changes, shutdown with buffers in flight, and
+  the PCI probe.
+- `e1000_writeback_fuzz`: a hostile device; every buffer and mapping comes back.
+- QEMU (`kvm-x86_64`): `m1_uefi_e1000e` and `m1_uefi_igb` run the web application with a
+  link flap; the simulated twins `m1_sim_e1000e` and `m1_sim_igb` run its link fault
+  matrix on each chip.
 
-Mutations killed (`tools/mutate.py`, each `[killed]` by `e1000_test`, 2026-12-11):
-- receive: reading a write-back where no buffer is posted (the `rx_next_ != rx_tail_`
-  bound dropped); accepting a frame without EOP; not dropping its continuations;
-  delivering a frame with a receive error; accepting length 0; bounding the length by
-  64 KiB instead of the buffer; not writing RDT after a refill; on either chip, ignoring
-  the receive error bits (mask 0);
-- transmit: reclaiming past the frames in flight (the `tx_clean_ != tx_tail_` bound
-  dropped);
-- interrupts: not re-arming after taking frames (in the driver, and the 82574L's IMS
-  write alone); no EIAC on either chip; no GPIE MSI-X mode on the 82576; not clearing
-  ICR.LSC (82576) or ICR.LSC and Other (82574L) when acknowledging a link change;
-- setup: no auto-negotiation restart on the 82576; no multicast promiscuous mode.
-
-The simulated twins `m1_sim_e1000e` and `m1_sim_igb` (and their `_stats` forms) run the
-web application's link fault matrix on each chip over the same models.
+Per-test evidence is in `tests/README.md`; the mutation specs, each killed by
+`e1000_test`, are in `tests/mutations.json`.
 
 ## Benchmarks
 `benchmarks/e1000_bench.cpp`: receive (64 and 1514 bytes) and transmit-and-reclaim (64

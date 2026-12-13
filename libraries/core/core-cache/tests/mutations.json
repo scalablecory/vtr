@@ -1,0 +1,9 @@
+[
+ {
+  "file": "libraries/core/core-cache/include/vtr/core-cache/core_cache.hpp",
+  "from": "if (owner == index_) {\n        free_local(p);",
+  "to": "if (true) {\n        free_local(p);",
+  "test": "core_cache_test",
+  "why": "another core's block goes back to its owner, not to the freeing core's free list"
+ }
+]

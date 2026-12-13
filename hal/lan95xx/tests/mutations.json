@@ -1,0 +1,169 @@
+[
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "const bool zlp = total % out_.max_packet == 0;",
+  "to": "const bool zlp = false;",
+  "test": "lan95xx_test",
+  "filter": "ends with a zero-length",
+  "why": "a transfer of whole packets ends with a zero-length packet"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "const std::size_t need = zlp ? 2 : 1;",
+  "to": "const std::size_t need = 1;",
+  "test": "lan95xx_test",
+  "filter": "needs two free slots",
+  "why": "a send with a zero-length packet needs two free slots"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "++stats_.rx_too_long;\n      discarding_ = true;",
+  "to": "++stats_.rx_too_long;\n      discarding_ = false;",
+  "test": "lan95xx_test",
+  "filter": "fills the request",
+  "why": "the rest of an over-long transfer is discarded"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "if (!t.status && t.status.error() == io::error::unsupported && !a->cleared_ &&",
+  "to": "if (false && !a->cleared_ &&",
+  "test": "lan95xx_test",
+  "filter": "halted bulk IN",
+  "why": "a halted bulk IN endpoint is cleared"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "} else if (e == io::error::unsupported && !d.out_clearing_ && d.ready_) {",
+  "to": "} else if (false) {",
+  "test": "lan95xx_test",
+  "filter": "halted bulk OUT",
+  "why": "a halted bulk OUT endpoint is cleared"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "if (e == io::error::unsupported && !t.requested()) { // halted: clear it (9.4.5)",
+  "to": "if (false) { // halted: clear it (9.4.5)",
+  "test": "lan95xx_test",
+  "filter": "halted interrupt endpoint",
+  "why": "a halted interrupt endpoint is cleared"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "ready_ = false;\n    stop_src_.request_cancel();",
+  "to": "ready_ = false;",
+  "test": "lan95xx_test",
+  "filter": "stop cancels sends and receives",
+  "why": "stop() cancels the device's transfers"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "d_->stop_src_.token().register_callback(stop_reg_, &on_stop);",
+  "to": "(void)0;",
+  "test": "lan95xx_test",
+  "filter": "stop cancels sends and receives",
+  "why": "stop() cancels the receives in flight"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "if (scratch.capacity() < 64 || !usable(f) || !idle())",
+  "to": "if (scratch.capacity() < 64 || !usable(f))",
+  "test": "lan95xx_test",
+  "filter": "stop cancels sends and receives",
+  "why": "start() is refused while transfers are out"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "if (disconnected_)\n      return;",
+  "to": "if (true)\n      return;",
+  "test": "lan95xx_test",
+  "filter": "gone from the bus",
+  "why": "a transfer that finds the device gone stops it (gone())"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "&&\n         f.notify.max_packet <= max_notify_packet;",
+  "to": "&&\n         true;",
+  "test": "lan95xx_test",
+  "filter": "outside 4 to 64 bytes",
+  "why": "an interrupt endpoint over 64 bytes is not taken"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "t.buffer.trim_front(rx_status_bytes);",
+  "to": "(void)0;",
+  "test": "lan95xx_test",
+  "filter": "without its status word",
+  "why": "a frame is delivered without its RX status word"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "if (status & bits::rx_sts_es)\n    return std::nullopt;",
+  "to": "if (false)\n    return std::nullopt;",
+  "test": "lan95xx_test",
+  "filter": "error summary",
+  "why": "a frame with the error summary bit is dropped"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "const std::uint32_t hw_cfg = (*hw | bits::hw_cfg_bir) & ~(bits::hw_cfg_mef | bits::hw_cfg_bce);",
+  "to": "const std::uint32_t hw_cfg = (*hw | bits::hw_cfg_bir);",
+  "test": "lan95xx_test",
+  "filter": "turns the MAC on",
+  "why": "start() clears HW_CFG.MEF and BCE (one frame per transfer)"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "auto s = co_await mdio_read(phy::bmsr, stop);\n    if (s)\n      s = co_await mdio_read(phy::bmsr, stop);",
+  "to": "auto s = co_await mdio_read(phy::bmsr, stop);",
+  "test": "lan95xx_test",
+  "filter": "BMSR latches low",
+  "why": "BMSR is read twice (its link bit latches low)"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "if (ok)\n          phy_pending_ = false;",
+  "to": "if (true)\n          phy_pending_ = false;",
+  "test": "lan95xx_test",
+  "filter": "failing after a PHY interrupt",
+  "why": "a PHY interrupt whose handling failed is handled again"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "const std::uint32_t cr = lan95xx::full_duplex(*adv, *lpa) ? mac_cr_",
+  "to": "const std::uint32_t cr = true ? mac_cr_",
+  "test": "lan95xx_test",
+  "filter": "half duplex",
+  "why": "the duplex follows what both ends advertise"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "co_await io::pause_until(*timers_, timers_->now() + notify_period, stop);",
+  "to": "co_await io::pause_until(*timers_, timers_->now(), stop);",
+  "test": "lan95xx_test",
+  "filter": "retried a period later",
+  "why": "the notification reader waits a period after a failed read (no spin)"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "lost_ = true;\n      ++stats_.detaches;",
+  "to": "++stats_.detaches;",
+  "test": "lan95xx_test",
+  "filter": "detach",
+  "why": "detach() marks the device lost"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "result_ = std::unexpected(d_->down() ? io::error::not_connected : io::error::closed);",
+  "to": "result_ = std::unexpected(io::error::closed);",
+  "test": "lan95xx_test",
+  "filter": "gone and detached",
+  "why": "a receive on a detached device answers not_connected, so the receive loop goes on"
+ },
+ {
+  "file": "examples/web-app/rpi_app.hpp",
+  "from": "ex.spawn(sup.run(stop));",
+  "to": "(void)0;",
+  "test": "m1_sim_rpi_3b_lan_usb_loss",
+  "why": "the LAN9514 image runs the USB supervisor"
+ }
+]

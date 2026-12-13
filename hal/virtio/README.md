@@ -12,17 +12,16 @@ fails with `no_buffer_space`, a receive buffer waits unposted until a later `pol
 and init fails with `no_memory` if the rings are unreachable. `pci_transport::probe`
 translates BARs through a `pci::host_bridge` before mapping them.
 
-- `vtr/virtio/transport.hpp`: the transport concept, status and feature bits.
-- `vtr/virtio/pci_transport.hpp`: modern virtio-pci (vendor capabilities, MMIO common,
-  notify, ISR and device config; MSI-X table programming).
-- `vtr/virtio/virtqueue.hpp`: split virtqueue, driver side.
-- `vtr/virtio/net.hpp`: `virtio::net_device<Transport, Dma, MaxPairs = 1>`. With one
-  pair it is itself an `io::packet_device` and `io::event_source`; with more
-  (VIRTIO_NET_F_MQ, decision 0037), `queue(i)` is pair i's `net_queue`, which is both,
-  for the core that owns it.
-- `vtr/virtio/blk.hpp`: `virtio::blk_device<Transport, Dma, QueueDepth = 32>`, an
-  `io::block_device` and `io::event_source` (decision 0051; see "virtio-blk" below). It
-  needs a transport with 32-bit configuration reads (`wide_config_transport`).
+- virtio-net as an `io::packet_device` and `io::event_source`; with several queue pairs
+  (VIRTIO_NET_F_MQ, decision 0037) each pair is one, for the core that owns it.
+- virtio-blk as an `io::block_device` and `io::event_source` (decision 0051; see
+  "virtio-blk" below), over a transport with 32-bit configuration reads.
+- Modern virtio-pci with MSI-X; split virtqueues.
+
+API: `vtr/virtio/net.hpp` (`net_device`, `net_queue`), `vtr/virtio/blk.hpp`
+(`blk_device`), `vtr/virtio/pci_transport.hpp` (`pci_transport`),
+`vtr/virtio/transport.hpp` (`transport`, `wide_config_transport`) and
+`vtr/virtio/virtqueue.hpp` (`split_queue`); the contracts are in the headers' comments.
 
 Example: `examples/virtio_example.cpp` (the driver over the test device model).
 
@@ -279,41 +278,20 @@ and are what segmentation offload builds on (a GSO frame needs more than one 204
 buffer, and its header-plus-frame chain one ring slot).
 
 ## Verification
-Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the DMA barriers).
-`tests/virtio_test.cpp` against a simulated device model (`tests/sim_device.hpp`):
-initialization and negotiation failures, the packet contract, ring wraparound with
-out-of-order completion, hostile used ids, backpressure, small receive buffers, shutdown;
-event-index interrupt and notification counts against the flag scheme; transmit checksum
-completion (the model computes it as a device would) and the receive verdict per frame;
-link state with and without STATUS; mergeable buffers and indirect tables: the ring's
-capacity with each on and off (and the packet contract with both off), a frame spread
-over two and three buffers (the model's `rx_buffer_limit`), headers stripped, a forged
-`num_buffers` (0, past the returned entries, a part naming no buffer or longer than
-its buffer, a used index skewed past the ring), a refused first entry whose parts read as
-headers ("a mergeable packet whose first entry is refused drops its parts too"), non-head ids refused, every buffer back
-in its pool, the indirect tables within `memory_needed`, and the model's own checks
-(nested tables, NEXT beside INDIRECT, a table length not a multiple of 16); several pairs: negotiation, the control command
-(taken, refused, never answered), `max_pairs` below the device's ("max_pairs caps the
-pairs the device enables"), a `max_virtqueue_pairs` of 0, 0x8000 and above ("driven as
-one pair without MQ"), per-pair vectors, per-pair receive and transmit,
-a pair started late (the model, like QEMU, waits for the notification), shutdown into
-every pair's pool, and the packet contract on one pair of four. `netstack_ipv4_test` covers the stack side of both
-checksum directions. On QEMU: the `m1_uefi` acceptance test, which also takes the link
-down and up through the QEMU monitor and requires the image to report both, confirm its
-lease with the DHCP server and serve again.
+- `virtio_test` against a simulated device model (`tests/sim_device.hpp`): init and
+  negotiation failures, the packet contract, ring wrap with out-of-order completion,
+  hostile used ids, backpressure, event-index counts, checksum offload, link state,
+  mergeable buffers and indirect tables (forged `num_buffers` included), and several
+  queue pairs with the control command; `netstack_ipv4_test` covers the stack side of
+  the checksums.
+- `virtio_blk_test` against `tests/sim_blk_device.hpp`: the shared block contract in
+  several geometries, FUA, error statuses, forged used entries, abandoned requests,
+  shutdown in flight, DEVICE_NEEDS_RESET, a read-only device and init refusals.
+- `virtio_used_ring_fuzz` and `virtio_blk_fuzz`: the device's answers from the fuzzer.
+- QEMU: `m1_uefi` (with a link flap through the monitor) and `storage_demo_uefi`.
 
-virtio-blk: `virtio_blk_test` against a simulated device (`tests/sim_blk_device.hpp`):
-negotiation and geometry, the shared block contract (`io/testing/block_contract.hpp`)
-with a write-back cache and again with 4 KiB blocks, write-through and a small queue,
-LBA-to-sector translation, FUA as a write then a flush, the device's error statuses, a
-short used length, used entries naming no request, completions in reverse order, an
-abandoned request keeping its buffer until the device answers, a full queue and a refused
-DMA mapping, shutdown with requests in flight, DEVICE_NEEDS_RESET, a read-only device,
-initialization failures, a `size_max` below the block size and a `seg_max` of 0 refused
-at init (P12S-25; the model reports any segment over `size_max` or past `seg_max`), and
-32-bit PCI configuration reads. `virtio_blk_fuzz` drives
-the device's answers with the fuzzer's bytes. On QEMU: `storage_demo_uefi` (`examples/storage-demo`), the driver against QEMU's
-virtio-blk-pci.
+Per-test evidence is in `tests/README.md`; the mutation specs (the DMA barriers) are in
+`tests/mutations.json`.
 
 ## Benchmarks
 

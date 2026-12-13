@@ -7,58 +7,31 @@ From-scratch io_uring backend: raw syscalls, no liburing.
 Untrusted input: none (the kernel parses the network; completions come from the kernel)
 Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
 
-## Public API
-- `vtr/uring/ring.hpp`: `ring` (an `io::blocking_event_source`), constructed as
-  `sized_ring<max_ops>` (operations in flight, default 1024; a submission past it fails
-  with `no_buffer_space`), `monotonic_clock`.
-- `vtr/uring/net.hpp`: `tcp_stream`, `tcp_listener`, `connect()` (both take
-  `tcp_options`: Nagle is on unless `nodelay`, as in the kernel and the native stack;
-  accepted streams inherit the listener's setting; `reuse_port` lets one listener per
-  core share a port; `tcp_stream::write_gather` sends a gather table as one
-  `IORING_OP_SENDMSG`, its iovecs in the table's scratch so they live as long as the
-  operation), `udp_socket` (with multicast options and `set_ttl`),
-  `udp_socket_source` (a fresh socket on a kernel-chosen random port per `open()`: the
-  `dns::socket_source` a resolver takes), `tcp_stream_source` (`connect()` for a
-  resolver's TCP retry of a truncated answer, `dns::stream_source`), `interface_address()`.
-- `vtr/uring/doorbell.hpp`: `doorbell`, an eventfd that any thread rings and the owning
-  core reads through its ring (decision 0029's targeted wakeup, with `sync::wake_flag`).
-  Close it only once no producer can ring it (the header; `examples/multicore-http`).
-- `vtr/uring/tap.hpp`: `tap_device`, a `packet_device` over `/dev/net/tun`. It reports the
-  interface's MTU at open, at most 1500 (frame buffers are sized for that). It is opened
-  without `IFF_VNET_HDR`, so there are no offloads: the stack computes and checks every
-  checksum. That costs about 74 ns per full segment each way (ip README) against about
-  5 µs per segment of linux-tap chargen, so checksum offload would gain about 3%; the gain
-  worth the header handling is segmentation offload.
-- `vtr/uring/block.hpp`: `block_file`, an `io::block_device` (decision 0051) over a
-  regular file or a block device, opened with `block_file::open(ring, path, options)`
-  (block size, `O_DIRECT`, read-only, transfer limit). A block device reports its
-  logical block size and size; a file its size divided by the block size (a partial last
-  block is not addressable); with `O_DIRECT` the buffer alignment comes from `statx`
-  (`STATX_DIOALIGN`). Reads and writes are `IORING_OP_READ`/`WRITE` at the block's
-  offset (a short transfer is `io_failure`, the lease not committed), FUA is
-  `RWF_DSYNC`, flush is `IORING_OP_FSYNC` with `IORING_FSYNC_DATASYNC`. Its queue depth
-  is the ring's.
-- `segmenting_tap_device` (same header; review P9R-3): the Linux
-  `io::segmenting_packet_device`. The TAP is opened with `IFF_VNET_HDR` and a 12-byte
-  `virtio_net_hdr` (`TUNSETVNETHDRSZ`) on every frame both ways. `try_transmit_segmented`
-  describes an IPv4 or IPv6 TCP frame (no IPv6 extension headers, no IPv4 fragment, no
-  CWR, as virtio-net refuses it; anything else is `invalid_argument`) as TCPV4 or TCPV6
-  GSO with NEEDS_CSUM, up to 14 + 65,535 bytes; the kernel cuts it where it needs to.
-  `try_transmit` marks an unfragmented IPv4 TCP or UDP frame NEEDS_CSUM (the stack leaves
-  the pseudo-header sum: `tx_checksum_offload`). `TUNSETOFFLOAD` is 0, so the kernel
-  sends this device only whole frames with their checksums computed, and receiving strips
-  the header (a read shorter than it is `io_failure`, counted in `rx_short`). Decided by
-  Claude under the delegation (2026-12-11): offloads toward the kernel only, so receiving
-  stays the plain device's; receive buffers need 12 bytes more than the largest frame.
-  Each frame in flight is one `IORING_OP_WRITEV` of the header and the frame, the header
-  and iovecs in a record allocated with the device (`tx_queue` of them). It passes the
-  packet contract and the shared segmentation contract
-  (`vtr/io/testing/segmentation_contract.hpp`), which virtio-net and the simulator's
-  offload port also pass; the TAP's test reads the kernel's own description of each frame
-  (`PACKET_VNET_HDR`) and cuts it as the kernel's TCP GSO would. Not measured yet: no
-  composition selects it (the M1 TAP image keeps `tap_device`).
-- Examples: `examples/tcp_echo.cpp`, `examples/udp_echo.cpp` (no executor: the ring is the
-  loop).
+- The ring (raw syscalls, mmapped queues), an `io::blocking_event_source` with a fixed
+  number of operations in flight, and a monotonic clock.
+- Kernel TCP streams and listeners, UDP sockets and the socket sources a DNS resolver
+  takes, all data transfer through the ring.
+- A doorbell any thread rings to wake the core that owns a ring (decision 0029).
+- A TAP as a packet device, plain or with the kernel's segmentation offload.
+- A file or block device as an `io::block_device` (decision 0051).
+
+API: `vtr/uring/ring.hpp` (`ring`, `sized_ring`, `monotonic_clock`), `vtr/uring/net.hpp`
+(`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`, `udp_socket_source`,
+`tcp_stream_source`), `vtr/uring/doorbell.hpp` (`doorbell`), `vtr/uring/tap.hpp`
+(`tap_device`, `segmenting_tap_device`), `vtr/uring/block.hpp` (`block_file`). Each
+header opens with its contract.
+
+Examples: `examples/tcp_echo.cpp`, `examples/udp_echo.cpp` (no executor: the ring is the
+loop).
+
+The plain `tap_device` has no offloads: the stack computes and checks every checksum. That
+costs about 74 ns per full segment each way (ip README) against about 5 µs per segment of
+linux-tap chargen, so checksum offload would gain about 3%; the gain worth the header
+handling is segmentation offload. `segmenting_tap_device` offloads toward the kernel only,
+so receiving stays the plain device's; it passes the packet contract and the shared
+segmentation contract (`vtr/io/testing/segmentation_contract.hpp`), which virtio-net and
+the simulator's offload port also pass. It has no benchmark numbers: no composition
+selects it (the M1 TAP image keeps `tap_device`).
 
 ## Files
 
@@ -213,7 +186,7 @@ segmentation contracts on the segmenting TAP), `uring_echo_examples`,
 `uring_block_test` (the block contract on a file, buffered and with `O_DIRECT` at 4096
 bytes, a skip where the file system refuses it; writes at the right offset; a file
 shrunk under it giving a short read, and `RLIMIT_FSIZE` half-way through a write giving
-a short write, both `io_failure` (P12S-34); refusals: a file under one block, block sizes that
+a short write, both `io_failure`; refusals: a file under one block, block sizes that
 are not a power of two or under 512, a character device, a missing file, the partial
 last block, writes when read-only).
 
