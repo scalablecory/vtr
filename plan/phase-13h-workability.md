@@ -123,6 +123,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 - [ ] Then: B13 (the `PostToolUse` hook running B3, B4, B14 and B16 on the edited file),
       B12 with E1 (upkeep reports: shared test structs, uncalled public functions,
       clones) and C13 (`tools/check.py outline`).
+- [ ] From the workers' self-reviews (2026-12-13), the tool gaps that this phase's own
+      Python checks hit first:
+      - [ ] `tools/mutate.py --cmd CMD` (and a `"cmd"` field in `--spec` files), so a
+            Python tool's unit tests can be the oracle. Each tool's mutations go in a
+            spec beside its tests.
+      - [ ] `compliance.py check` and `check_release.py` report names they cannot look
+            up in an unconfigured build tree as unchecked, not as failures.
+      - [ ] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
+            `cmake/registry.json`, and reconfigures or says so.
 
 ### Wave 4: structural code work (the two build slots, in turn)
 
