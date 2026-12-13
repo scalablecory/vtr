@@ -166,6 +166,16 @@ public:
     if (pin < gpio_count)
       sio_write(pin, gpio_regs::sio_out_xor, gpio_regs::sio_hi_out_xor);
   }
+  // The SIO output enable alone: with the level held low, an open-drain line (I2C bus
+  // recovery) is pulled low (on) or released (off).
+  void output_enable(unsigned pin, bool on) noexcept {
+    if (pin >= gpio_count)
+      return;
+    if (on)
+      sio_write(pin, gpio_regs::sio_oe_set, gpio_regs::sio_hi_oe_set);
+    else
+      sio_write(pin, gpio_regs::sio_oe_clr, gpio_regs::sio_hi_oe_clr);
+  }
   // The pin's level as the input buffer sees it (0 for a pad whose input is disabled).
   [[nodiscard]] bool read(unsigned pin) noexcept {
     if (pin >= gpio_count)

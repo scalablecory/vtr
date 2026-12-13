@@ -64,7 +64,7 @@ TEST_CASE("rp2350 spi: every rate chosen is at or below the request and the fast
 
 namespace {
 master make(spi_model& m) {
-  master s(m.s.bus(), model_cs{&m}, m.clk_hz);
+  master s(m.s.bus(), m.resets.bus(), block_reset::spi1, model_cs{&m}, m.clk_hz);
   s.open();
   return s;
 }
@@ -162,15 +162,18 @@ TEST_CASE("rp2350 spi master: a stuck shifter times out, deselects, and the next
   std::array<std::uint8_t, 1> r{};
   CHECK(s.transfer({0, spi_mode::mode0, 1'000'000}, {}, r).error() == bus_error::timeout);
   CHECK(!m.devices[0].selected);
-  // The SSP cannot flush its TX FIFO: the stuck frame was still queued when the select
-  // was released, and goes out with no device selected when the clock comes back. Its
-  // reply is drained, not returned.
-  CHECK_EQ(m.cs_busy, 1u);
+  // The SSP cannot flush its FIFOs: the driver resets the block before releasing the
+  // select, so the stuck frame never goes out later with no device selected.
+  CHECK_EQ(m.block_resets, 1u);
+  CHECK_EQ(m.cs_busy, 0u);
+  CHECK_EQ(m.tx_size(), 0u);
   m.stuck_clock = false;
   m.devices[0].replies = {0x77};
   REQUIRE(s.transfer({0, spi_mode::mode0, 1'000'000}, {}, r).has_value());
   CHECK_EQ(r[0], 0x77u);
-  CHECK_EQ(m.unselected, 1u);
+  CHECK_EQ(m.unselected, 0u);
+  CHECK_EQ(m.devices[0].transactions.size(), 2u);
+  CHECK_EQ(m.devices[0].transactions[1].size(), 1u);
   CHECK_EQ(m.config_live, 0u);
   CHECK_EQ(m.fifo_misuse, 0u);
   CHECK_EQ(m.rx_lost, 0u);

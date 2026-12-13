@@ -61,9 +61,53 @@ over the real addresses (`rp2350_target_probe`). The composition root is item F3
   device's limit. `spi_master<B, CS>::transfer(cfg, w, r)` is the bus interface's
   `spi_controller`: one selection, the write clocked out, then zeros while the read is
   collected; mode and divider reprogrammed with the SSP disabled only when they change;
-  at most eight frames in flight, so the RX FIFO cannot overrun. `gpio_chip_selects`
-  are active-low SIO chip selects that start deselected. `spi_slave<B>` is SPI0 as the
-  Pi's device: `put` replies, `get` what it sent, `take_overrun`.
+  at most eight frames in flight, so the RX FIFO cannot overrun. A transfer that times
+  out stops the SSP and resets the block through RESETS (the PL022 cannot flush its
+  FIFOs) before releasing the chip select, so no queued frame goes out later.
+  `gpio_chip_selects` are active-low SIO chip selects that start deselected.
+  `spi_slave<B>` is SPI0 as the Pi's device: `put` replies, `get` what it sent,
+  `take_overrun`.
+- `vtr/rp2350/i2c.hpp`: I2C0/I2C1, DW_apb_i2c (12.2), master with 7-bit addresses
+  (the HAT's three TMP117s and the Si5340 on I2C1). `i2c_timing_for` gives the SCL
+  counts (12.2.14) meeting the mode's minimum low and high times, the spike length (50
+  ns) and a 300 ns data hold, at or below the rate; standard, fast and fast-mode plus.
+  `i2c_master<B, Lines, Delay>::write_read(addr, w, r)` is `serial_bus::i2c_controller`:
+  the transaction as IC_DATA_CMD commands (STOP on the last, at most 16 reads
+  outstanding so the RX FIFO cannot overflow), the abort source mapped to `nak_address`,
+  `nak_data` or `arbitration`. No progress for `max_polls` reads (a device stretching
+  too long, SCL held low) is aborted with IC_ENABLE.ABORT (12.2.10.4); an abort or a
+  disable that cannot finish resets the block and reprograms it. `recover()` is 12.2.13's
+  bus clear done by hand (this block has no SDA-stuck recovery register): the pins to
+  SIO open drain, up to nine SCL pulses until SDA is released, a STOP, the pins back;
+  SCL held low cannot be cleared (12.2.13.2) and is `arbitration`. It runs after an
+  arbitration loss and after a block reset. `gpio_i2c_lines` are the pins for it.
+- `vtr/rp2350/uart.hpp`: UART0/UART1. Each is a PL011 r1p5 with 32-entry FIFOs and
+  UARTCLK from clk_peri (12.1), so the port is `hal/arm`'s `arm::pl011::uart` as is
+  (`rp2350::uart<B>`; `open(clk_peri_hz, baud)`). Added here: `connect_uart` (the pins
+  as function 2, RX pulled up) and `uart_switch`, the HAT's receiver UART (UART1, GPIO
+  4 and 5) and its TS5A23157 select (UART_SEL, GPIO 2), kept to the hardware's rules:
+  UART1's TX is driven only while the receiver is powered and connected to the RP2350;
+  UART_SEL is high only while the receiver is powered and given to the Pi; with the
+  receiver unpowered both pins are released with pull-downs; TX is released before
+  UART_SEL rises and UART_SEL falls before TX is driven. UART0 (GPIO 0 and 1) is the
+  Pi's port.
+- `vtr/rp2350/dma.hpp`: the DMA controller (12.6), polled. `dma<B>::start(ch, cfg)`
+  programs a channel and triggers it through CTRL_TRIG; `arm` programs it without a
+  trigger (AL1_CTRL), for a channel another chains to or `trigger(mask)` starts
+  (MULTI_CHAN_TRIGGER). A config the hardware cannot do (a zero count, RP2350-E8; an
+  unaligned address or ring; a chain to itself) is refused before anything is written,
+  and a running channel or one halted on a bus error is not reprogrammed. `state` is
+  idle, running, done (INTR) or error (READ_ERROR or WRITE_ERROR, 12.6.7); `clear_error`
+  waits for BUSY low and clears the flags. `abort(mask)` follows 12.6.8.3 with
+  RP2350-E5's workaround: EN cleared and CHAIN_TO pointed at the channel itself, then
+  CHAN_ABORT written and polled clear, then BUSY, then INTR cleared. DREQ numbers
+  (Table 1254) are in `dreq::`. `fifo_ring` streams a peripheral FIFO into a ring of
+  2^n words for ever (MODE trigger-self, the write address wrapping): the PIO edge
+  captures. The consumer takes words in order from `pending` and is told `overrun` when
+  the captures lapped it. `spi_master::start_exchange`, `poll_exchange` and
+  `abort_exchange` move a full-duplex SPI frame by two channels paced by the SSP's TX
+  and RX requests, the chip select held across it;
+  an aborted exchange resets the SSP so nothing queued goes out later.
 
 Example: `examples/rp2350_example.cpp` (the TCXO to OCXO switch over the clock model).
 
@@ -80,7 +124,12 @@ Every register poll (a reset's RESET_DONE, the glitchless muxes' SELECTED, a gen
 ENABLED, the XOSC's STABLE and COUNT, a PLL's LOCK, the tick generator's RUNNING) gives up
 after `max_polls` reads with an error. The PIO FIFO calls never wait: `put` on a full and
 `get` on an empty FIFO return false. An SPI transfer gives up (`timeout`) after
-`max_polls` status reads without progress; the SPI slave's calls never wait.
+`max_polls` status reads without progress; the SPI slave's calls never wait. An I2C
+transaction gives up after `max_polls` reads without progress; its abort and its disable
+are bounded the same way, and the bus recovery waits at most twenty half periods for SCL
+at each step and clocks at most nine pulses. A DMA abort and an error clear poll at most
+`max_polls` times; a running DMA channel and an SPI exchange are polled by the caller,
+whose deadline ends them (`abort`, `abort_exchange`).
 
 ## Known hazards
 - XIN changes while the ROSC runs the chip: `switch_reference`'s `change_xin` runs with
@@ -95,17 +144,20 @@ after `max_polls` reads with an error. The PIO FIFO calls never wait: `put` on a
   of their edge.
 - A full RX FIFO drops an edge capture (PUSH NOBLOCK keeps the timebase running);
   `take_flags(sm).rx_stall` reports it.
-- A timed-out SPI transfer (a stuck shifter) leaves its frames in the TX FIFO, which the
-  PL022 cannot flush: they go out with no device selected once the clock returns, and
-  their replies are drained at the next transfer. Resetting the block clears them.
 
 ## Allocation
 None.
 
 ## Not supported
-- `partial: I2C, UART and DMA are not written yet` (item F2's later blocks).
-- SPI: frames other than 8 bits, the TI and Microwire formats, the SSP's own CSn, DMA
-  and interrupts (the master polls; the slave's caller polls `get`).
+- DMA: interrupts (INTE0..3 and INTS), the pacing timers, the CRC sniffer, the security
+  configuration, aliases 1 to 3, byte swap, decrementing addresses, MODE endless; the
+  UART and I2C DREQs are numbered but not used by those drivers.
+- UART: what `arm::pl011` leaves out (hardware flow control, DMA, formats other than
+  8N1); `uart_switch` is called before the receiver's power changes, not after.
+- I2C: 10-bit addresses, the slave mode, high speed (3.4 MHz), general call and START
+  byte, interrupts and DMA (the master polls); a transaction with both halves empty.
+- SPI: frames other than 8 bits, the TI and Microwire formats, the SSP's own CSn, the
+  slave by DMA, and interrupts (the master polls; the slave's caller polls `get`).
 - PIO: MOV to and from the RX FIFO (FJOIN_RX_PUT/GET), the PREV/NEXT IRQ index modes,
   OUT_STICKY and inline OUT enables, and the PIO interrupt lines beyond the raw flags
   are not driven by the drivers (the model counts their use as `unsupported`).
@@ -140,13 +192,45 @@ aliases (`model_bus.hpp`):
   capture and a divider started together reading one count.
 - `spi_model.hpp`: a PL022 whose frames take time (status reads), devices on chip
   selects that check the mode and rate of every frame, the CPU taken away mid-transfer,
-  a stuck shifter, a lost reply; misuse counted (configuration written while enabled, a
-  full or empty FIFO touched, a frame with no device selected, a select changed while
-  busy, an overrun). `spi_test.cpp`: the rate search against brute force; write-then-read
-  framing; three devices of different modes and rates; 32 + 32 bytes with the CPU away
-  at several points and no overrun; bad requests touching nothing; timeout and recovery;
-  a clock change; the GPIO chip selects; the slave in both directions with underrun and
-  overrun.
+  a stuck shifter, a lost reply, the block reset through RESETS; misuse counted
+  (configuration written while enabled, a full or empty FIFO touched, a frame with no
+  device selected, a select changed while busy, an overrun). `spi_test.cpp`: the rate
+  search against brute force; write-then-read framing; three devices of different modes
+  and rates; 32 + 32 bytes with the CPU away at several points and no overrun; bad
+  requests touching nothing; timeout with nothing left queued, and recovery; a clock
+  change; the GPIO chip selects; the slave in both directions with underrun and overrun.
+- `i2c_model.hpp`: a DW_apb_i2c master and its bus: commands that take time, register
+  devices (the TMP117's 16-bit registers, the Si5340's 8-bit ones), NAKs of the address
+  and of data, clock stretching, another master winning arbitration, a device holding
+  SDA until clocked, SCL held low (ABORT never ends, the block never disables), the
+  abort rules of 12.2.10.4 (TX FIFO flushed and held until IC_CLR_TX_ABRT), the recovery
+  lines; misuse counted (configuration written while enabled, commands lost, RX FIFO
+  under- and overflow). `i2c_test.cpp`: the counts across clocks and modes; reads from
+  each TMP117 and the Si5340; 100 bytes with the bus running ahead of the CPU and no
+  overflow; each NAK with a STOP and the bus working after; stretching within and past
+  the bound; arbitration loss; SDA freed in five pulses, or not in nine; SCL held low
+  idle and mid-transfer. `timer_gpio_test.cpp` checks `gpio_i2c_lines` (open drain:
+  only ever pulled low).
+- `uart_test.cpp` uses `hal/arm`'s PL011 model (`hal/arm/tests/pl011_model.hpp`, the
+  r1p5's 32-entry FIFOs): the divisors from clk_peri, both ports moving bytes to their
+  peers, a rate refused; the pins; the switch's rules against the GPIO model, the order
+  of TX and UART_SEL changes read from the model's pin transition log.
+- `dma_model.hpp`: 16 channels moving data in steps (each register read), SRAM, the
+  SPI and PIO models reached through ports and paced by their FIFO levels, HIGH_PRIORITY
+  served first, bus errors that halt without chaining, MODE trigger-self, rings, the
+  abort with RP2350-E5's behaviours (the last writer's CHAIN_TO firing as its abort
+  ends; a trigger in the abort's last step completing empty) and BUSY dropping before
+  CHAN_ABORT clears; misuse counted (a running channel reprogrammed, a restart during an
+  abort, unaligned transfers). `dma_test.cpp`: a copy; refused configs touching
+  nothing; a busy channel; chaining and a multi-channel trigger; read and write errors
+  and their clearing; an abort of a stalled channel that had written, with no chain
+  firing and an immediate restart that transfers; an abort that never ends; an SPI
+  frame to a TDC by DMA, 64 bytes with a slow shifter and no overrun, an exchange past
+  its deadline with nothing going out later, a DMA error in an exchange; the edge
+  captures streamed into an eight-word ring through many wraps, each 300 cycles after
+  the last, the FIFO kept empty; a lapped consumer told and resynced; bad rings.
+  The ring's period being a multiple of its size (positions kept across the count's
+  reload every 2^28 words) is a static_assert: the model cannot run that far.
 
 Mutations killed (`tools/mutate.py`): clk_sys left on the PLL while XIN changes; no wait
 for PLL lock; clk_usb and clk_adc left running; clk_sys's aux mux changed after its
@@ -162,7 +246,25 @@ in flight; write replies kept as read data; divider and mode written while enabl
 stale words not drained; the transfer's poll bound removed (the stuck-shifter test
 hangs); a chip select past the last; mode and rate
 never changed; MS set while enabled; chip selects starting asserted; a lost reply
-reported as a timeout.
+reported as a timeout; no block reset on a timeout. I2C: each abort source mapped to
+another error; the lines not checked after an arbitration loss; reads outstanding not
+bounded by the RX FIFO; no STOP on the last command; TAR written without disabling; no
+ABORT on no progress; no block reset when ABORT cannot finish; eight recovery pulses;
+pulses past SDA's release; no STOP after recovery; the SCL wait unbounded; an idle bus
+clocked; the speed mode; disable not waiting for IC_EN; LCNT and HCNT minimums; the
+recovery pins' output enable inverted or their pads output-disabled. UART: TX driven
+before UART_SEL falls; the receiver given to an unpowered Pi path; power off not taking
+the receiver back; RX or TX not released; the RX pad's output left enabled. DMA: CHAIN_TO
+left in place at an abort (RP2350-E5); CHAN_ABORT not polled clear; the abort's poll
+unbounded (the test hangs); INTR not cleared after an abort or at a start; a restart
+allowed with an error uncleared, or an abort not clearing it; `arm` triggering; a zero
+count, an unaligned ring or a bad ring sequence accepted; the overrun check; the FIFO
+read address incremented; the ring not restarting itself; HIGH_PRIORITY not set; the SPI
+exchange's RX channel not started, its DMA requests left on, no block reset at its
+abort, a transfer allowed during it, a TX channel error missed. Not killed, and why: EN
+cleared at an abort (CHAIN_TO pointed at itself already stops E5's chain; EN is kept
+cleared as the erratum's workaround says); the TX order of UART_SEL rising (only one of
+the two orders is a single-site mutation; the test checks both).
 
 ## Benchmarks
 `benchmarks/rp2350_bench.cpp` times the 64-bit timer read, a GPIO write and an edge

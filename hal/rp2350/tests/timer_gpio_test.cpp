@@ -1,6 +1,8 @@
 // The 64-bit timer and the GPIO driver against their register models (tests/models.hpp).
+#include "gpio_bus.hpp"
 #include "models.hpp"
 #include <vtr/rp2350/gpio.hpp>
+#include <vtr/rp2350/i2c.hpp>
 #include <vtr/rp2350/timer.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -143,30 +145,9 @@ TEST_CASE("rp2350 timer: the tick generator refuses cycles outside 1 to 511") {
 // --- GPIO ----------------------------------------------------------------------------------
 
 namespace {
-// The three blocks of the model behind one bus type, the block chosen by `which`.
-struct gbus {
-  gpio_model* m = nullptr;
-  unsigned which = 0; // 0 io, 1 pads, 2 sio
-  template <vtr::regs::word T>
-  T read(std::uint32_t off) noexcept {
-    return which == 0   ? m->io.bus().read<T>(off)
-           : which == 1 ? m->pads.bus().read<T>(off)
-                        : m->sio.bus().read<T>(off);
-  }
-  template <vtr::regs::word T>
-  void write(std::uint32_t off, T v) noexcept {
-    if (which == 0)
-      m->io.bus().write<T>(off, v);
-    else if (which == 1)
-      m->pads.bus().write<T>(off, v);
-    else
-      m->sio.bus().write<T>(off, v);
-  }
-};
-gpio<gbus> make(gpio_model& m) { return gpio<gbus>({gbus{&m, 0}, gbus{&m, 1}, gbus{&m, 2}}); }
-unsigned faults(const gpio_model& m) {
-  return m.io.faults() + m.pads.faults() + m.sio.faults() + m.io.alias_reads + m.pads.alias_reads;
-}
+using model::faults;
+using model::gbus;
+gpio<gbus> make(gpio_model& m) { return model::make_gpio(m); }
 } // namespace
 
 TEST_CASE("rp2350 gpio: a pin at reset is isolated with its pull-down; configure releases it") {
@@ -309,5 +290,36 @@ TEST_CASE("rp2350 gpio: a level interrupt follows the pin and needs no acknowled
   g.enable_interrupt(18, edge_high);
   m.drive(18, gpio_model::ext::low);
   CHECK_EQ(g.pending(18), 0u);
+  CHECK_EQ(faults(m), 0u);
+}
+
+TEST_CASE(
+    "rp2350 gpio: the I2C recovery lines are open drain on SIO, then the I2C function again") {
+  gpio_model m;
+  auto g = make(m);
+  gpio_i2c_lines<gbus> lines(g, 38, 39);
+  lines.to_i2c();
+  CHECK_EQ(m.ctrl(38) & gpio_regs::ctrl_funcsel_mask, static_cast<std::uint32_t>(function::i2c));
+  CHECK_EQ(m.ctrl(39) & gpio_regs::ctrl_funcsel_mask, static_cast<std::uint32_t>(function::i2c));
+  CHECK(m.pad(38) & gpio_regs::pad_pue);
+  lines.to_gpio();
+  CHECK_EQ(m.ctrl(38) & gpio_regs::ctrl_funcsel_mask, static_cast<std::uint32_t>(function::sio));
+  CHECK(!m.driven(38));
+  CHECK(!m.driven(39));
+  CHECK(lines.sda()); // released: the pull-up holds it high
+  CHECK(lines.scl());
+  lines.pull_sda(true);
+  CHECK(m.driven(38));
+  CHECK(!lines.sda()); // pulled low, never driven high
+  lines.pull_sda(false);
+  CHECK(lines.sda());
+  m.drive(39, gpio_model::ext::low); // a device holding SCL
+  CHECK(!lines.scl());
+  lines.pull_scl(true);
+  lines.pull_scl(false);
+  CHECK_EQ(m.contention, 0u); // the pin only ever pulls low, so never fights the device
+  m.drive(39, gpio_model::ext::none);
+  lines.to_i2c();
+  CHECK_EQ(m.ctrl(39) & gpio_regs::ctrl_funcsel_mask, static_cast<std::uint32_t>(function::i2c));
   CHECK_EQ(faults(m), 0u);
 }
