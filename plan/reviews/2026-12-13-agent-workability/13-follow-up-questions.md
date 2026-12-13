@@ -284,9 +284,11 @@ Where it stops being fine, with examples read for this section:
   a command, a completion entry and the controller identity; `xhci.hpp` uses `r` for
   a ring index and, seven lines later, a `trb*`, and `c` for a context pointer and
   then a cycle bit. Nine files use 15 or more different one-letter names.
-- **Long lives.** `quic/src/send.cpp` and `connection.cpp`, `exfat.hpp`, `fat.hpp` and
-  `xhci.hpp` each have more than fifteen one-letter names in use over 30 lines or
-  more. These are the same files chapter 5 lists as too large (AW-19).
+- **Long lives.** `exfat.hpp`, `xhci.hpp`, `quic/src/send.cpp`, `fat.hpp` and
+  `quic/src/connection.cpp` have the most one-letter names in use over more than 30
+  lines (16 to 28 each; the figure includes parameters, which the survey over-measures
+  in headers, so the two `.cpp` counts are the firmer ones). They are among the
+  largest files in the tree (AW-19).
 - **One-letter members.** `v6v().s`, `t.p`, `s.tx`: a member name is read far from its
   declaration by definition.
 - **`l`.** 155 locals are named `l` (usually a `level` or a length), which reads as
