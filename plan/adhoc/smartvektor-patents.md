@@ -12,6 +12,94 @@ retain their historical topic; earlier log entries and review reports use the
 names current at their recorded revisions. The active API/package rename map is
 [contour-rename.md](../../research/projects/smartvektor/contour-rename.md).
 
+## Session close-out — 2026-12-12
+
+The owner requests a session close-out with limitations/recommendations, followed
+by rebasing this branch onto current local `main`. This concludes the session's
+development work; the branch remains retained and unmerged for integration.
+No release, push, merge, hardware-fidelity or overall production-ready approval
+is implied. This assessment supersedes earlier future-tense summaries of what
+had not yet shipped; dated research, reviews and logs remain historical records.
+
+### Delivered and verified scope
+
+- Research of both Paul Berg/DigiZoid SmartVektor patents, circuit/digital
+  cross-checks and explicit evidence limits. The active engine is **Contour**;
+  the patents and ZO are inspirations. Patent PDFs remain untracked scratch data.
+- Eleven independently packaged portable components: `signal-filter`,
+  `audio-sample`, `wav`, `filter-design`, `audio-process`, `contour`,
+  `signal-envelope`, `gain-curve`, `audio-dynamics`, `audio-meter` and
+  `audio-transition`. Contour supplies a hypothetical patent-inspired two-knob
+  default, continuous strength and caller-extensible parametric sections.
+- External float32 audio, binary64 processing, fractional and integer rates
+  within 10–192 kHz, incremental processing with explicit requirements/progress,
+  and queried caller-owned variable storage. Allocation instrumentation covers
+  normal, failure, reconfiguration, transition and meter lifecycle operations.
+- Optional sustained-bass reduction with onset relief and smooth controls;
+  tracking bypass removes stale-history re-enable errors while preserving exact
+  dry output. Caller-backed structural transitions preserve bank histories and
+  nested failure causes. The native processing path has no lookahead.
+- Reusable WAV decoding/encoding and integer/float sample conversion, plus a
+  bounded-memory configurable WAV-to-WAV application with optional observation
+  of pre-encoding peaks/DC/RMS. Headroom and integer clipping remain explicit.
+- API review before implementation, independent adversarial review and repaired
+  findings, retained self-reviews, numerical references, allocation/footprint
+  checks, mutations, parser fuzzing, standalone gates and portable execution.
+  The [artifact report](../../research/projects/contour/artifact-validation.md)
+  records 732 primary and 594 supplemental settled cases, zero declared-budget
+  violations, 36 retained converged reconstruction checks, 714 byte-identical
+  unchanged-law comparisons and 18 zero-error tracked re-enable comparisons.
+  Final restored GCC passes 89 native cases, 23 analyzer calibrations, CLI and
+  83 parser corpus inputs; explicit fused-arithmetic probes pass 92 cases.
+  Those results precede this requested rebase; post-rebase checks are recorded
+  separately rather than assumed from the earlier results.
+
+### Limitations and recommended order of further work
+
+1. **Measure the practical bass use first.** The supplied preset uses a 120 Hz
+   band, 20 ms fast detection, 5 ms relief rise and at most 3 dB reduction.
+   The confirmed aliasing stress case uses a 4.9 kHz band at 10 kHz sampling,
+   microsecond controls and 24 dB range. Significant folding is established in
+   that corner; an audible problem with the ordinary bass preset is not
+   established. Existing low-bass product-bin measurements do not establish a
+   complete alias ceiling. Next compare the actual preset and faster punch
+   settings against matched, converged references using kick-over-bass and
+   broadband music-like material at common music rates.
+2. **Resolve extreme-modulation alias control with a measured budget.** Keep the
+   confirmed gap explicit across the accepted settings. Establish alias,
+   passband, peak, ringing and timing limits before choosing a higher-rate
+   dynamics path. Reusable FIR/polyphase interpolation/decimation and delay
+   primitives would be separate components. Oversample the nonlinear detector,
+   gain calculation and wet correction; preserve the intended band response.
+   Expose queried storage, latency, startup/drain and control-event association;
+   align dry/wet and transitioning banks. Select a factor from measurements,
+   rather than assuming 2x/4x is sufficient or the offline 2048x reference is a
+   runtime requirement. This is an open item, not an approved deferral.
+3. **Obtain quiet-machine CPU baselines.** Gates/smoke do not establish processing
+   capacity or real-time headroom. Shared timing guards refused at load 13.23,
+   and finally 9.96 against a 1.00 limit. Measure active/tracking/frozen bypass,
+   one/two-bank transitions and metering at rate/channel/stage extremes, then
+   optimize measured bottlenecks. No throughput claim is made now.
+4. **Keep the general streaming design separate from the shipped subset.** The
+   current synchronous 1:1 frame processors and homogeneous serial composition
+   are real implementations. An arbitrary graph scheduler, general rate/count
+   conversion and latency-aware graph composition remain design work. A
+   resampler would be the next concrete caller for those contracts; add the
+   abstraction through reviewed callers rather than speculative machinery.
+5. **Choose sound and physical targets explicitly.** The cause of the desired
+   "more analogy" character and fidelity to any ZO revision remain unverified;
+   component values are hypothetical. Matched-level listening should select
+   intended coloration. Causal recovery cannot anticipate an onset arriving
+   during existing reduction; faster relief changes modulation. Lookahead,
+   limiting and normalization remain separately justified choices with explicit
+   storage/latency and artifact costs. Finite sample/reconstruction measurements
+   do not guarantee arbitrary downstream headroom or universal inaudibility.
+
+Pre-rebase evidence is anchored at `48b15734`; archived renderer identities and
+source snapshots stay historical when the branch commits are rewritten.
+The rebase must retain newer `main` infrastructure and distinct decision-record
+identities. Its resolved overlaps and verification outcome follow in the log.
+
 ## Request
 
 Standing quality direction, 2026-12-12:
