@@ -88,6 +88,9 @@ Full NTP (decision 0056):
   discipline that turns the combined offset into a step or a frequency correction.
 - `include/vtr/ntp/engine.hpp`: `engine`, the sans-I/O protocol core: associations with
   their polls, reach registers and filters, and the system process over them.
+- `include/vtr/ntp/detail/engine_select.hpp`: `engine::clock_select`, the selection after
+  a sample, each source's bias, the sample's variance and a step's effect on the
+  associations (part of `engine.hpp`).
 - `include/vtr/ntp/full_client.hpp`: `full_client`, the engine's associations over one
   datagram socket, and `steered_clock`.
 

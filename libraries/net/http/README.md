@@ -149,8 +149,12 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   head formatting, sends and graceful close (part of `server.hpp`).
 - `include/vtr/http/client.hpp`: `client`, one request at a time on a kept-alive
   connection, with `client_config` and `prepared_request`.
+- `include/vtr/http/detail/client_read.hpp`: `client::read`, a response body piece by
+  piece for each framing (part of `client.hpp`).
 - `include/vtr/http/pipeline.hpp`: `pipelined_client`, several coroutines sharing one
   connection with requests in flight at once.
+- `include/vtr/http/detail/pipeline_read.hpp`: `pipelined_client::next_piece`, the head
+  slot's response body piece by piece (part of `pipeline.hpp`).
 - `include/vtr/http/detail/request_head.hpp`: the request head and chunk framing both
   clients write, so their output is the same.
 - `include/vtr/http/detail/scan.hpp`: the head parser's byte scans, portable, SSE2 and

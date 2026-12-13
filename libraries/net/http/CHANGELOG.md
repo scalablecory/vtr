@@ -14,6 +14,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `http_prepared_test.cpp` and `http_prepared_refused.cpp` (the ctest names are
   unchanged); README to the `Names:` line and the fixed headings ("Ownership,
   cancellation, allocation", "Limits and frames", Benchmarks last).
+- `client::read` and `pipelined_client::next_piece` moved to `detail/client_read.hpp` and
+  `detail/pipeline_read.hpp` (included by their headers), so neither header holds more
+  bodies than before the configs' `valid()`.
 - Decision 0093 (arming a timer cannot fail): `server_stats::timer_failures`,
   `client_stats::timer_failures` and `pipeline_stats::timer_failures` are removed, with
   the paths that failed a read or send whose deadline could not be armed.

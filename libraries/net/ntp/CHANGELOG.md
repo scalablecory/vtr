@@ -11,6 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `engine_config` (no association added). `positive_finite` in `discipline.hpp`.
 - Tests renamed `tests/ntp_full_test.cpp` and `tests/ntp_full_client_test.cpp` (the
   ctest names are unchanged); README to the `Names:` line and the fixed headings.
+- `engine::clock_select`'s body moved to `detail/engine_select.hpp` (included by
+  `engine.hpp`), so the header holds no more bodies than before `engine_config::valid()`.
 - Decision 0093 (arming a timer cannot fail): `query_error::no_timer`,
   `full_client_end::no_timer` and the clients' and server's `timer_failures` are
   removed; `run` ends `canceled` on its stop token.

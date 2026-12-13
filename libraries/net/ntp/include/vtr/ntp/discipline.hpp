@@ -32,8 +32,8 @@
 namespace vtr::ntp {
 
 // Over zero and finite (false for NaN): the test the configs' valid() apply to a double.
-constexpr bool positive_finite(double x) noexcept {
-  return x > 0.0 && x <= std::numeric_limits<double>::max();
+constexpr bool positive_finite(double value) noexcept {
+  return value > 0.0 && value <= std::numeric_limits<double>::max();
 }
 
 // What a clock_discipline is built with; copied into it.

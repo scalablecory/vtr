@@ -438,8 +438,8 @@ struct counting_listener {
   }
   io::ipv4_endpoint local_endpoint() const noexcept { return {}; }
 };
-task<void> serve_loop(fixture& f, counting_listener& l) {
-  co_await http2::serve(l, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats, 4,
+task<void> serve_loop(fixture& f, counting_listener& listener) {
+  co_await http2::serve(listener, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats, 4,
                         f.stop.token());
 }
 task<void> read_to_end(sim::stream& s, std::size_t* got) {
@@ -461,12 +461,12 @@ TEST_CASE("h2 twin: with an invalid server_config, serve accepts nothing and a c
   {
     fixture f;
     f.scfg.accept_backoff = duration{};
-    counting_listener l;
-    REQUIRE(f.run(serve_loop(f, l)));
-    CHECK_EQ(l.accepts, 0u);
+    counting_listener listener;
+    REQUIRE(f.run(serve_loop(f, listener)));
+    CHECK_EQ(listener.accepts, 0u);
     f.scfg.accept_backoff = milliseconds(100);
-    REQUIRE(f.run(serve_loop(f, l)));
-    CHECK_EQ(l.accepts, 1u);
+    REQUIRE(f.run(serve_loop(f, listener)));
+    CHECK_EQ(listener.accepts, 1u);
   }
   {
     fixture f;

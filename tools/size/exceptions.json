@@ -16,7 +16,7 @@
   "hal/xhci/include/vtr/xhci/xhci.hpp": 1727,
   "hal/xhci/tests/sim_xhci.hpp": 1565,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
-  "libraries/net/http/include/vtr/http/pipeline.hpp": 1447,
+  "libraries/net/http/include/vtr/http/pipeline.hpp": 1360,
   "libraries/net/http/tests/http_test.cpp": 1859,
   "libraries/net/mdns/include/vtr/mdns/responder.hpp": 1645,
   "libraries/net/mdns/tests/mdns_test.cpp": 1525,

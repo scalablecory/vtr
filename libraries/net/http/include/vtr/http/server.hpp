@@ -363,11 +363,8 @@ public:
   vtr::task<void> run(io::cancel_token stop) {
     stop_ = stop;
     ++stats_->connections;
-    if (!cfg_->valid()) {
-      ++stats_->invalid_config;
-      s_->close();
+    if (refused_config())
       co_return;
-    }
     vtr::lease in = conn_pool_->try_acquire();
     if (in.empty()) {
       // No connection buffer: say so (503, from a response buffer) and close gracefully,
@@ -402,6 +399,17 @@ public:
 
 private:
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
+
+  // True, with the stream closed and the refusal counted, when the config is not valid.
+  // Out of line so its temporaries stay out of run()'s frame (Clang merges this
+  // connection's coroutines into one frame, sized for the largest pool class).
+  [[gnu::noinline]] bool refused_config() noexcept {
+    if (cfg_->valid())
+      return false;
+    ++stats_->invalid_config;
+    s_->close();
+    return true;
+  }
 
   static constexpr bool streaming =
       requires(Handler& h, const request_head& hd, body_reader& b, response_stream& w) {

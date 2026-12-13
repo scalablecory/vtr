@@ -89,8 +89,8 @@
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/discipline.hpp",
-  "from": "  return x > 0.0 && x <= std::numeric_limits<double>::max();",
-  "to": "  return x > 0.0;",
+  "from": "  return value > 0.0 && value <= std::numeric_limits<double>::max();",
+  "to": "  return value > 0.0;",
   "test": "ntp_full_test",
   "filter": "valid refuses each setting",
   "why": "an infinite setting is accepted"
