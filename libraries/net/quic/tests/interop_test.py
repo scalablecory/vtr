@@ -169,9 +169,11 @@ c2 = subprocess.run([hq, 'get', aport, '--anchor', path('ca.der'), '--path', '/7
                     capture_output=True, timeout=120)
 check('the vtr client reads 70000 bytes from the aioquic server',
       c2.returncode == 0 and c2.stdout == pattern(70000),
-      '%d bytes; ' % len(c2.stdout) + c2.stderr.decode(errors='replace'))
+      'exit %d, %d bytes; ' % (c2.returncode, len(c2.stdout)) +
+      c2.stderr.decode(errors='replace'))
 out = stop(asrv)
-check('the aioquic server answered both', 'answered 2' in out, out[-2000:])
+check('the aioquic server answered both', 'answered 2' in out,
+      'exit %s: %s' % (asrv.returncode, out[-2000:]))
 
 
 def aioquic_server(n, *args):
