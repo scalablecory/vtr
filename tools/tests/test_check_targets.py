@@ -57,5 +57,22 @@ class ScriptBuildTargets(unittest.TestCase):
                 self.test_script_builds_declared_app_without_whole_tree()
 
 
+class TidyBuildsNothing(unittest.TestCase):
+    """clang-tidy reads the compile database; lint regenerates it and builds no target."""
+
+    def test_tidy_regenerates_the_build_files_only(self):
+        args = argparse.Namespace(files=['libraries/core/core/src/a.cpp'], all=False,
+                                  base=None, fix=False, format_only=False)
+        with patch.object(check, 'run', return_value=(0, '', 0.0)), \
+                patch.object(check, 'lint_source', return_value=True), \
+                patch.object(check, 'tidy_units', side_effect=lambda f: f), \
+                patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'run_parallel', return_value=(0, '', 0.0)), \
+                patch.object(check, 'build', return_value=True) as build, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(check.cmd_lint(args), 0)
+        build.assert_called_once_with('linux-clang', ['build.ninja'])
+
+
 if __name__ == '__main__':
     unittest.main()

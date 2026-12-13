@@ -22,6 +22,10 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# No C++ modules (decision 0005), so no module scanning: CMake's default for C++20 and later
+# adds a scan step and a dyndep file to every object, and gcc's -fmodules-ts flag makes
+# ccache refuse every compile ("unsupported compiler option"), so nothing was cached.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 if(VTR_BUILD_TESTS)
   enable_testing()

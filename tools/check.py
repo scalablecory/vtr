@@ -516,9 +516,10 @@ def cmd_lint(args):
     for preset, units in sorted(groups.items()):
         if not ensure_configured(preset):
             return 1
-        # The compile commands of a target never built name a module map (@...modmap) that
-        # does not exist yet, and clang-tidy fails on them: build first (cheap when current).
-        if not build(preset, []):
+        # clang-tidy needs only the compile database, current with the CMake files: no
+        # module scanning (cmake/vtr.cmake), so no module map to build first. Regenerating
+        # build.ninja reruns CMake when a CMake file changed, and builds nothing else.
+        if not build(preset, ['build.ninja']):
             return 1
         log = log_path('lint-tidy' if preset == 'linux-clang' else 'lint-tidy-' + preset)
         st, out, secs = run_parallel(['clang-tidy-20', '-p', 'build/' + preset, '--quiet'] +

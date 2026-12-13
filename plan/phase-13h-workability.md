@@ -457,9 +457,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 
 ### Build and test time (from research/build-and-test-time.md; first in the build slots)
 
-- [ ] F1 (S): `CMAKE_CXX_SCAN_FOR_MODULES OFF` in `cmake/vtr.cmake` for every preset
+- [x] F1 (S): `CMAKE_CXX_SCAN_FOR_MODULES OFF` in `cmake/vtr.cmake` for every preset
       (decision 0005: no modules), then reconfigure. Every gcc compile is uncacheable
       today (`-fmodules-ts`, 18,667 ccache misses), and the scan edges cost 753 s.
+      Landed: a gcc compile is a ccache miss and write, then a direct hit from a second
+      checkout; `check.py lint` regenerates `build.ninja` before clang-tidy instead of
+      building the whole linux-clang tree (no module map to build first).
 - [ ] F2 (S): `check.py test` builds a binary test's target in a fresh tree. ctest gives
       no command before the executable exists, so it builds the whole tree (939 s and
       2706 edges, against 18 for `lan95xx_test`). Either infer the target, or have
