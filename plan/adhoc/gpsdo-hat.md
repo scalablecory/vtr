@@ -1,6 +1,10 @@
 # gpsdo-hat: a GPSDO HAT for the Raspberry Pi
 
-- Status: active, paused 2026-12-12 23:15 at the owner's request
+- Status: merged (03e39a1a), incomplete, at the owner's request (2026-12-12)
+- Open items: carried into [phase 13e](../phase-13e-gpsdo-hat.md) under the same ids,
+  with "Resume here"'s loose ends; the unchecked boxes below are kept as the record.
+  Decisions D-numbered here are the branch's own; its records 0064 and 0065 were
+  renumbered 0086 and 0087 in the merge.
 - Started: 2026-12-12, from bd1ddbe3
 - Worktree: ~/.worktrees/vtr/gpsdo-hat
 
@@ -783,3 +787,4 @@ choices.
     pause.
 - 2026-12-12 23:15: Paused at the owner's request. Every agent and every build was
   stopped. "Resume here" at the top says where everything stands and what comes next.
+- 2026-12-12: merged as 03e39a1a (tools/adhoc.py close).
