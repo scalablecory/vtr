@@ -70,6 +70,20 @@ TEST_CASE("usb: device descriptor parses and refuses bad packet sizes and length
   CHECK_EQ(*parse_max_packet0(view(m.device_descriptor).first(8)), 64);
 }
 
+TEST_CASE("usb: a USB 3 device's 09h is a 512-byte control endpoint, only with bcdUSB 3") {
+  ecm_model m;
+  auto ss = m.device_descriptor;
+  ss[2] = std::byte{0x00};
+  ss[3] = std::byte{0x03}; // bcdUSB 3.0
+  ss[7] = std::byte{9};    // 2^9
+  CHECK_EQ(*parse_max_packet0(view(ss)), 512);
+  const auto d = parse_device_descriptor(view(ss));
+  REQUIRE(d.has_value());
+  CHECK_EQ(d->max_packet0, 512);
+  ss[3] = std::byte{0x02}; // bcdUSB 2.0: 9 is no packet size
+  CHECK(!parse_max_packet0(view(ss)));
+}
+
 TEST_CASE("usb: configuration header refuses a total length below the header") {
   ecm_model m;
   const auto h = parse_configuration_header(view(m.configurations[1]));

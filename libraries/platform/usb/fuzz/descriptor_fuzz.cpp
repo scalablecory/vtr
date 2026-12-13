@@ -42,7 +42,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       (void)hid::to_ascii(key, r->modifiers);
   }
   (void)parse_configuration_header(in);
-  if (const auto d = parse_device_descriptor(in); d && d->max_packet0 > 64)
+  if (const auto d = parse_device_descriptor(in);
+      d && d->max_packet0 > 64 && (d->max_packet0 != 512 || d->usb_version < 0x0300))
     std::abort();
   (void)parse_first_language(in);
   if (const auto u = string_units(in); u && (u->size() % 2 != 0 || u->size() + 2 > size))

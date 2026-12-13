@@ -14,7 +14,8 @@
 
 namespace vtr::usb {
 
-enum class speed : std::uint8_t { low, full, high };
+// `super`: a USB 3 device (5 Gb/s and up) on a USB 3 port (xHCI; DWC2 never reports it).
+enum class speed : std::uint8_t { low, full, high, super };
 enum class transfer_type : std::uint8_t { control = 0, isochronous = 1, bulk = 2, interrupt = 3 };
 enum class direction : std::uint8_t { out = 0, in = 1 };
 
@@ -103,20 +104,25 @@ constexpr std::uint16_t u16(std::span<const std::byte> s, std::size_t i) noexcep
 struct device_descriptor {
   std::uint16_t usb_version = 0; // bcdUSB
   std::uint8_t device_class = 0, device_subclass = 0, device_protocol = 0;
-  std::uint8_t max_packet0 = 0;
+  std::uint16_t max_packet0 = 0; // in bytes (512 for a USB 3 device's 09h)
   std::uint16_t vendor = 0, product = 0, device_version = 0;
   std::uint8_t manufacturer = 0, product_string = 0, serial = 0;
   std::uint8_t configurations = 0;
 };
 inline constexpr std::size_t device_descriptor_size = 18;
 
-// bMaxPacketSize0 from the first eight bytes of a device descriptor: 8, 16, 32 or 64
-// (9.6.1), nothing otherwise or if the header is not a device descriptor's.
-constexpr std::optional<std::uint8_t> parse_max_packet0(std::span<const std::byte> s) noexcept {
+// The control endpoint's packet size from the first eight bytes of a device descriptor:
+// bMaxPacketSize0 of 8, 16, 32 or 64 (USB 2.0 9.6.1), or 512 for the 09h (2^9) of a
+// device whose bcdUSB is 3.0 or later, as one running at super speed reports itself
+// (USB 3.2 9.6.1; at high speed such a device says 2.1 and 64). Nothing otherwise, or if
+// the header is not a device descriptor's.
+constexpr std::optional<std::uint16_t> parse_max_packet0(std::span<const std::byte> s) noexcept {
   if (s.size() < 8 || detail::u8(s, 0) < device_descriptor_size ||
       detail::u8(s, 1) != descriptor::device)
     return std::nullopt;
   const std::uint8_t m = detail::u8(s, 7);
+  if (m == 9 && detail::u16(s, 2) >= 0x0300)
+    return std::uint16_t{512};
   if (m != 8 && m != 16 && m != 32 && m != 64)
     return std::nullopt;
   return m;
@@ -131,7 +137,7 @@ parse_device_descriptor(std::span<const std::byte> s) noexcept {
   d.device_class = detail::u8(s, 4);
   d.device_subclass = detail::u8(s, 5);
   d.device_protocol = detail::u8(s, 6);
-  d.max_packet0 = detail::u8(s, 7);
+  d.max_packet0 = *parse_max_packet0(s);
   d.vendor = detail::u16(s, 8);
   d.product = detail::u16(s, 10);
   d.device_version = detail::u16(s, 12);
