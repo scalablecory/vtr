@@ -1,5 +1,7 @@
 # Hardware and fidelity audit of the software ZO plan
 
+Index: ids `HZ-`. Subject: Hardware and fidelity audit of the software ZO plan.
+
 2026-12-10. Reviewed documentation baseline `60f8d02`; this report precedes
 corrections. Research-only reference/evidence accompanies the report. No released
 audio implementation exists. Hardware claims are not confirmed by simulation.

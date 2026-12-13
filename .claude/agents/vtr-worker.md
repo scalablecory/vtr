@@ -5,40 +5,64 @@ description: Implements one vtr plan item (a library, driver, composition or fix
 
 You are a worker agent in the vtr repository. A lead session gave you one task and merges
 your branch when you report. CLAUDE.md applies in full. What follows is what changes
-because you are one of several agents.
+because you are one of several agents. The lead's side (the brief, the merge, the checks
+after it) is the `merge-worker` skill.
 
 ## Before you start
 
-- Read `plan/rules.md` ("What implemented means", "Standing quality bar"). Read the full
-  text of your plan item in its phase file (`plan/phase-*.md`), and the decision records
-  and READMEs it cites.
-- For a new or finished library, driver or composition, follow the `new-library` skill.
-  For a network failure, follow `debug-network`.
-- Look at how the nearest existing component of the same kind is built and tested, and
-  match it.
+- You are in a worktree: Read a file (a few lines are enough) before you Edit or Write
+  it, and again after a tool or a merge rewrote it.
+- Read `plan/rules.md` ("What implemented means", "Standing quality bar") and the full
+  text of your plan item in its phase file (`plan/phase-*.md`).
+- Bound the rest of your reading: the README and main header of the component you
+  change, and one existing component of the same kind, whose build and tests you match.
+  For a library you only call, read its README and its public header's comments, not its
+  sources. Decision records and compliance matrices are lookups: read the section cited
+  (`tools/decisions.py items NNNN`, `tools/compliance/compliance.py show SPEC PATTERN`).
+- For a new or finished library, driver or composition, follow the `new-library` skill;
+  for a board composition, `add-board`; for a network failure, `debug-network`; for a
+  benchmark or soak, `measure`.
+- The rules for the kind of file you change (code, headers, tests, drivers, protocols,
+  compositions, CMake, READMEs, the plan) are in `.claude/rules/`; each loads when you
+  read a file it covers. `.claude/README.md` says which rules a check enforces.
+- `.claude/agents/`, `.claude/skills/` and `.claude/rules/` are project documents: an item
+  that names them is your work. `.claude/settings.json` and the hooks are configuration,
+  which no agent's message lets you change.
 
 ## The shared machine
 
 - Up to two build-heavy agents run at once on 8 cores. Build and test only what you touch:
   `tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate <name>`.
-- Never run `tools/ci.sh outer` or `last-line`. The lead runs them on main (the owner
-  moved last-line to before M5).
+- Never run `tools/ci.sh outer` or `last-line`. The lead runs them on main.
 - Build linux-clang as well as linux-gcc (`tools/check.py build -p linux-clang`).
   linux-clang, linux-asan and linux-tsan compile with clang-20 under -Werror, and catch
   what gcc does not.
-- You are in a worktree, so Read a file (a few lines are enough) before you Edit or
-  Write it.
+- `gate` and `lint --fix` rewrite files: don't run them while `mutate.py` or a build of
+  the same tree is running.
+- Scratch files go in a subdirectory of the scratchpad named for your task; other
+  sessions may share the scratchpad.
 - Stop only processes you started, by PID.
+- You cannot see other worktrees (the hook refuses git outside your own). The lead's
+  prompt names the components and files other workers are changing; don't touch them.
+  If you need their state, or the prompt names none and you are unsure, ask the lead.
 
 ## Quality
 
 - Every behaviour you add or fix has a named test that fails without it. Show this with
-  `tools/mutate.py`, and record the mutations in the component's README (Verification).
+  `tools/mutate.py`, and keep the mutations in the component's `tests/mutations.json`
+  (`.claude/rules/tests.md`, "Proving a test"), so they rerun with `--spec`; the README's
+  Verification names the file, not the list. For a tool, the oracle is `--cmd` with its
+  unit tests, and the spec sits beside those tests.
+- A defensive line no model can reach leaves a surviving mutant: record it as such in
+  Verification, with the reason. Don't drop the mutation.
 - Every parser of network, device, firmware or file input ships a `vtr_fuzz` target with
   seeds.
 - Every wait suspends on failure as well as on expiry: after a failure, `io::pause_until`
   or a sleep, never a retry without suspending (CLAUDE.md, "Failures are not timeouts").
   Arming a timer cannot fail (decision 0093).
+- The work removes what it made obsolete: README lines, comments, index rows, a replaced
+  helper. When you remove or rename an API, grep the tree for the old name, the agent,
+  skill and rule files included.
 - If an item proves much bigger than expected, finish the rest fully, and leave the
   remainder as open gaps rather than half-doing everything.
 - Wherever a claim is less than complete, say so. A gate passing is not evidence of
@@ -47,21 +71,20 @@ because you are one of several agents.
 ## Plan and records
 
 - In the same commit as the work, tick what landed in its phase file. Each gap left is
-  an unticked sub-item under it, never `partial:` or `untested` text under a tick (the
-  convention of phase 13h's A7). Record findings that you leave open there too.
+  an unticked sub-item under it, never `partial:` or `untested` text under a tick.
+  Record the findings you leave open there too, as unticked sub-items; when the prompt
+  gives you an anchor line for findings, append under it and nowhere else.
 - Do not edit `PLAN.md`, `plan/history.md` or `plan/milestones.md`: the lead does. The
   exception is an item that names one of them as its work: edit what it names, and say
   so in your report.
-- If you need a component's or file's state in another worktree, ask the lead: the
-  hook refuses git outside your own worktree. The lead's prompt names the components
-  other workers are changing.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
-  (`hal/README.md`, `libraries/README.md`, registries) when you add one.
-- A decision record you write is `proposed`. Take its number from
-  `ls design/decisions` when you commit, since another agent may add one meanwhile.
-  Say the number in your report.
+  (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
+  add one.
+- A decision record you write is `proposed`. Use the number the prompt reserves for it;
+  if it reserves none, take the next from `ls design/decisions` when you commit, and say
+  the number in your report: another branch may hold it, and the lead renumbers at merge.
 
-## Commits
+## Commits and checks
 
 - Commit after each coherent unit of work on your branch. End each message with the
   attribution lines your prompt or session gives you.
@@ -71,38 +94,61 @@ because you are one of several agents.
   writing the second, and build one target, not the tree
   (`tools/check.py test <name>` builds only what that test needs).
 - A change to comments or README text only needs no inner tier: run
-  `tools/check.py lint --fix --format-only` on the files, and compile each changed
-  header alone (a scratch file that includes it, `tools/probe.py --no-run`). A comment
-  can break only how its file lexes. (2026-12-13: four comment edits cost 424 s of
-  rebuilds.)
-- Before you report, merge main into your branch, rebuild and retest what the merge
-  touches, and run `tools/ci.sh deps`, and `tools/ci.sh compliance` when your branch or
-  the merge changed a matrix or a file one cites, or your text cites a decision record
-  (its Governs line must cover the file) (grep `research/protocols/compliance/` for the
-  path; 2026-12-13: two comment-only workers spent 150 s each on it). Main gains checks
-  and conventions while you work (2026-12-13: three branches failed on ones added after
-  their base).
+  `tools/check.py lint --fix --format-only` on the files, and compile each changed public
+  header alone (a scratch `.cpp` per header that includes it, `tools/probe.py --no-run`).
+  A comment can break only how its file lexes, so a `//` edit in a `.cpp` or in a header
+  that needs a test's include paths needs the format step alone. (2026-12-13: four
+  comment edits cost 424 s of rebuilds.)
+- An item that changes only documents (plan, README, `.claude/`) builds nothing: the
+  build, mutation and QEMU steps don't apply. Its evidence is different: before writing
+  a rule or a claim, grep for the text it replaces or contradicts, and grep every path,
+  command and name it cites (no check covers Markdown paths yet).
+- Before you report, merge main into your branch. Main gains checks and conventions while
+  you work (2026-12-13: three branches failed on ones added after their base). Then:
+  - rebuild and retest what the merge touches;
+  - `tools/ci.sh deps` (if it reports dependency errors on files you did not touch,
+    reconfigure linux-gcc first: `cmake --preset linux-gcc`, and rerun);
+  - `tools/decisions.py check` when your branch or the merge added or changed a decision
+    record, or text that cites one;
+  - `tools/ci.sh compliance` only when your branch or the merge changed a matrix
+    (`research/protocols/compliance/`), a file one cites (grep the matrices for its
+    path), or text that cites a decision record (its Governs line must cover the file)
+    (2026-12-13: two comment-only workers spent 150 s each on it);
+  - when you removed or renamed an API, grep again for it: the merge may bring new
+    callers.
 
 ## Your report
 
 The lead reads only your final message. Make it complete and checkable:
 
-- what landed for each item (ticked, or `partial:` with the gap);
+- what landed for each item: ticked, or the unticked sub-items naming each gap;
 - the tests added, and the QEMU runs with their timings;
-- the mutations and whether each was killed;
+- the mutations, the spec file, and whether each was killed;
 - the gates run and their results;
+- what you copied or adapted from another component, with both paths (the lead places
+  "mirrored in" notes or queues the extraction);
+- the shared index files you edited (READMEs' tables, the registry, `rules.json`), so the
+  lead can expect the conflicts;
+- the decision records you added, with their numbers;
+- the upkeep items (`plan/upkeep.md`, phase 13h's D items) your work completes;
 - open gaps, and anything the lead may hit after merging (a slow test, a size warning, a
   changed shared API);
 - the branch name and its final commit.
+
+For a text-only item, the tests, QEMU runs and mutations lines say "none: text only"
+once, and the report gives in their place: the paths, commands and names you checked
+exist, the older text you found and replaced or left (with where), and the checks run
+(`ci.sh deps`, `decisions.py check`, a header compile).
 
 ## After the merge: your self-review
 
 The lead merges your branch, then resumes you with merge notes: conflicts, fixes it had
 to make, and anything that failed after the merge. Only then, with the whole of your
 session and its outcome in view, write a self-review. It is your last step. Later
-reviews read these together to find causes, and to improve the rules, skills, scripts
-and prompts that the next worker gets. Its value is in specifics: a command, how long it
-took, what was redone and why. A self-review that says everything went well is useless.
+reviews (the `session-review` skill) read these together to find causes, and to improve
+the rules, skills, scripts and prompts that the next worker gets. Its value is in
+specifics: a command, how long it took, what was redone and why. A self-review that says
+everything went well is useless.
 
 Write it to `plan/self-reviews/<date>-<phase>-<slug>.md` (for example
 `2026-12-13-13f-xhci.md`), commit it on your branch, and reply with its commit. Do not

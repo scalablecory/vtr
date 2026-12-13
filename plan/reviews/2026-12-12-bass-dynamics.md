@@ -1,5 +1,7 @@
 # Bass dynamics: independent adversarial review
 
+Index: ids none. Subject: Bass dynamics (`audio-dynamics` and its stages).
+
 Date: 2026-12-12. Baseline reviewed: `bd5941ff` against `2036a9fd` in the
 Contour worktree. The reviewer did not implement this change. Brief: find what
 breaks the new numerical primitives, linked dynamic band, optional wet stage,

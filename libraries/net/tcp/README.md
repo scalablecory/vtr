@@ -29,6 +29,9 @@ counters or code: with every one off, `connection` is 848 bytes (1488 by default
 LP64; `tcp_test` "connection's size is the one recorded for this build" checks these and
 the other test builds' sizes (its mutation, a field added, is in `tests/mutations.json`).
 Footprint gate: `tcp_footprint`
+Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.md`, `rfc3168.md`,
+`rfc5681.md`, `rfc5961.md`, `rfc6298.md`, `rfc6582.md`, `rfc7323.md`, `rfc8985.md`,
+`rfc9438.md`.
 
 ## Files
 

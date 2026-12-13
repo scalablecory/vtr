@@ -2,17 +2,6 @@
 
 Development tooling. Unlike the libraries, tools may use third-party dependencies.
 
-Script tests with known build prerequisites can declare CTest labels such as
-`build-target:contour_wav` (one label per target). `check.py test` builds those
-targets and native test binaries, avoiding an unrelated whole-tree build for a
-Python integration driver. Legacy QEMU/netns scripts without declarations retain
-the whole-tree fallback. Regression checks:
-`python3 -m unittest discover -s tools/tests -p test_check_targets.py -v`.
-
-CTest may omit a native test's command until its executable exists. Build newly
-added or renamed native test targets explicitly once before `check.py test`;
-otherwise the conservative whole-tree fallback can apply.
-
 Everyday entry points. Each prints one `[ok]`/`[FAIL]` line per step, a short excerpt on
 failure, and the path of the full log, so output stays small:
 
@@ -23,17 +12,22 @@ failure, and the path of the full log, so output stays small:
 | `tools/check.py gate COMPONENT [--presets A,B] [--no-fix]` | Every `new-library` gate for one component in one call: format (rewriting changed files unless `--no-fix`) and tidy, its tests on linux-gcc, linux-clang and linux-asan (regenerated first, so new tests run; a skip fails), the freestanding link probe, the dependency rules, the standalone build and the release check. All steps run even after a failure. |
 | `tools/check.py list [SUBSTR]` | Components (directory, target, include path, namespace), ctest test names, `TEST_CASE` names (with file and line; wrapped names joined) and public headers containing SUBSTR, so names are looked up instead of guessed. Never configures: test names come from ctest when the preset is configured in this checkout, else from the CMake files (`tools/cmake_tests.py`, a small interpreter of the tree's CMake; `--self-test` compares it with ctest in every configured preset). |
 | `tools/mutate.py FILE --from OLD --to NEW TEST [FILTER]`, `--cmd 'COMMAND'`, `--spec F`, `--restore` | Mutation check: breaks the code, runs the test (or, with `--cmd`, any command such as a Python tool's unit tests), restores the file byte for byte whatever happens; `[killed]`, `[SURVIVED]` or `[INVALID]` per mutation. |
+| `tools/check-release/check_release.py build/linux-gcc [--only NAME] [-v]` | The release check (`ci.sh release`, `check.py gate`): per component the release fields, then the README and convention scans of `readme_checks.py` (`## Files` both ways, the `Names:` line, backticked names resolving, compliance matrices named, the fixed heading set, test file names, a `valid()` beside each config struct). Their backlog is held in `ratchet.json`, which only shrinks. Prints failures, one remedy line per failing scan and a count; test names come from the CMake files of every preset, so nothing needs configuring but linux-gcc. Tests: `tools/tests/test_check_release.py`; mutations: `tools/tests/check_release_mutations.json`. |
 | `tools/interop/fetch-ntpsec.sh` | Fetches ntpsec (ntpd, ntpdig) into `build/interop/ntpsec` without root, for `ntp_interop_ntpsec` (the package conflicts with chrony, so it is not installed). |
 | `tools/reference/setup.sh`, `tools/reference/python SCRIPT` | The pinned environment for tests' reference generators (`tests/reference.py`; decision 0034): setup makes it, `python` runs a generator in it. |
 | `tools/probe.py FILE.cpp [--link A,B] [--cxx gcc\|clang] [--flags ...]` | Compiles and runs a scratch experiment against every include directory with the project's language and floating-point flags; binary in `build/probe/`. |
 | `tools/adhoc.py list`, `close BRANCH --merged C\|--parked\|--abandoned WHY` | Ad-hoc branches: index and document status (and whether they agree), open items, worktree; `close` updates both and prints the open items to carry into the roadmap. |
 | `tools/sessions/digest.py SESSION.jsonl [--summary\|--around N\|--find TITLE]` | Reduces a Claude Code transcript to a timeline, one line per event, for reviewing sessions (`plan/reviews/`). |
+| `tools/sessions/stats.py [--since T] [--until T] [--json]` | The four workability numbers (calls before the first edit, searches, text read, tool error rate), medians per session for leads and sub-agents, over this project's transcripts; phase 13h's E2 takes them before and after a change to the instructions. Tests: `tools/tests/test_session_stats.py`. |
+| `tools/release/bump.py --version V --level L --milestone M --from OLD\|NAME... [--dry-run]` | A release bump in one step: each component's `project()` version, README `Status:` line and CHANGELOG entry; nothing is written if any component cannot be bumped. |
 | `tools/compliance/compliance.py show SPEC [PATTERN]` | Rows of one compliance matrix, one line each, filtered by a regex (a section, a keyword) or `--status`. `summary` counts statuses per matrix. |
 | `tools/compliance/compliance.py check [SPEC ...]` | Rows that claim a requirement with no test cited, cite a test case that does not exist, name a symbol that is not in the tree, or use a status outside the vocabulary of `plan/rules.md`. |
-| `tools/decisions.py check\|governs [--write]\|items NNNN\|number NNNN` | Decision records: `check` (in `ci.sh compliance`) fails on a missing or stale `Governs:` line or a citation of an item a record does not number; `governs --write` fills the lines from the records' citations in code, CMake and docs; `items` lists a record's numbered sub-decisions; `number` numbers new ones. Tests: `python3 -m unittest discover -s tools/tests -p test_decisions.py`. |
+| `tools/decisions.py check\|governs [--write]\|items NNNN\|number NNNN` | Decision records: `check` (in `ci.sh compliance`) fails on a missing or stale `Governs:` line or a citation of an item a record does not number; `governs --write` fills the lines from the records' citations in code, CMake and docs; `items` lists a record's numbered sub-decisions; `number` numbers new ones. Tests: `tools/tests/test_decisions.py`. |
+| `tools/check-deps/docs_check.py [rows] [links] [paths] [ticks]`, `--prune` | The documents, with no build tree (in `ci.sh deps`, under a second): every component directory has a row in its parent README; relative links and their `#anchors` resolve; repository paths in code spans exist (from the root, the file, or for `tests/`, `examples/`, `benchmarks/` some component; ratchet: `check-deps/missing-paths.json`, which `--prune` shrinks; reviews, self-reviews and `plan/history.md` exempt); no ticked plan item says `partial:` or `untested`. Tests: `tools/tests/test_docs_check.py`; mutations: `tools/tests/docs_check_mutations.json` (21, all killed). |
+| `tools/indexes.py check\|write [reviews\|compliance\|decisions]`, `open REPORT` | The generated indexes (`plan/reviews/README.md`, the compliance and decision indexes), between `<!-- generated by tools/indexes.py -->` markers; `check` (in `ci.sh deps`) fails when one is stale. Review rows come from each report's `Index:` line and the plan's checkbox items; `open` lists a report's ids with their state. Tests: `tools/tests/test_indexes.py`; mutations: `tools/tests/indexes_mutations.json` (13, all killed). |
 | `tools/perf/ab.py run NAME`, `diff A B`, `list` | Before/after end-to-end performance: runs `examples/web-app/tests/perf_test.py`, saves the results with commit and load in `build/perf/`, and prints one table of changes. |
 | `tools/soak/summary.py [DIR]` | A soak run's serial log reduced to a screenful: gauges first/last/min/max with leak marks, trouble counters that grew, failures. |
-| `tools/wait.py --file LOG --until REGEX`, `--pid PID`, `--exists PATH` | Blocks until a log line, a process exit or a file, and prints one status line. For jobs the harness does not report on; replaces `sleep; cat`. |
+| `tools/wait.py --file LOG --until REGEX`, `--pid PID`, `--match REGEX`, `--exists PATH` | Blocks until a log line, a process exit (`--match`: every process whose command line matches) or a file, and prints one status line. For jobs the harness does not report on; replaces `sleep; cat`. One call waits at most `--cap` seconds (100, under the Bash tool's 120 s limit), then prints `[waiting]` with the command that resumes from where it stopped and exits 3; `--cap 0` in a background or longer-timeout call. Tests: `python3 -m unittest discover -s tools/tests -p test_wait.py`; mutations: `tools/mutate.py --spec tools/tests/wait_mutations.json` (eleven, all killed, 55 s: each test bounds its wait by a small `--timeout`, and the oracle stops at the first failure). |
 | `tools/hooks/no_shell_edits.py` | Claude Code `PreToolUse` hook (registered in `.claude/settings.json`): refuses Bash commands that edit files of a vtr checkout outside its `build/` (`sed -i`, redirects into sources, inline Python writers), resolving paths against the command's directory; scratch files elsewhere are allowed. `--self-test` checks its patterns. |
 | `tools/hooks/no_conflict_markers.py` | `PreToolUse` hook: refuses a `git commit` (or `rebase`/`merge --continue`) that would record merge conflict markers (`git diff --check`). `--self-test` checks its patterns. |
 | `tools/check.py lint [--fix] [--all] [--base REF] [FILE ...]` | clang-format and clang-tidy on changed files (tidy covers every `.cpp` of a library whose header changed); with `--base`, the files changed since REF (CI's `lint` job). Also the soft size rule of `plan/rules.md`, as `[warn]` lines that never fail it. |
@@ -44,10 +38,29 @@ failure, and the path of the full log, so output stays small:
 
 Components:
 
-- `check-deps/`: dependency-rule checker (`rules.json`).
+- `check-deps/`: dependency-rule checker (`rules.json`), and the ratchet of includes of
+  another component's `tests/`, `examples/`, `fuzz/` or `detail/`
+  (`foreign-includes.json`; tests `tools/tests/test_check_deps.py`, mutations
+  `tools/tests/check_deps_mutations.json`, 8, all killed); `docs_check.py` (above).
+  Every `tools/tests/test_*.py` runs in `ci.sh deps`.
 - `footprint/`: binary content reports and gates (sections, symbols).
 - `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image.
 - `netns/`: unprivileged network namespace helpers (`netns.py`), the dnsmasq
   `nosetgroups` shim, `run_in_netns.py` and the lab.
-- `test-runner/`: boots images under QEMU and asserts on serial output (`qemu_run.py`).
+- [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
+  output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.
+- `tests/`: unit tests of the Python tools (`python3 -m unittest discover -s tools/tests`).
+
+## Build targets of script tests
+
+Script tests with known build prerequisites can declare CTest labels such as
+`build-target:contour_wav` (one label per target). `check.py test` builds those
+targets and native test binaries, avoiding an unrelated whole-tree build for a
+Python integration driver. Legacy QEMU/netns scripts without declarations retain
+the whole-tree fallback. Regression checks:
+`python3 -m unittest discover -s tools/tests -p test_check_targets.py -v`.
+
+CTest may omit a native test's command until its executable exists. Build newly
+added or renamed native test targets explicitly once before `check.py test`;
+otherwise the conservative whole-tree fallback can apply.

@@ -1,5 +1,7 @@
 # WAV and file-audio composition review
 
+Index: ids none. Subject: WAV and file-audio composition.
+
 Independent read-only review by `wav_review`, 2026-12-11, recorded before fixes.
 Scope: all new headers/sources/tests/fuzz/examples/benchmarks/CMake/docs in
 audio-sample, wav, filter-design, audio-process, smartvektor and the WAV app.

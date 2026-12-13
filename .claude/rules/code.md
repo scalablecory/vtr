@@ -1,0 +1,101 @@
+---
+paths:
+  - "**/*.hpp"
+  - "**/*.cpp"
+  - "**/*.h"
+  - "**/*.c"
+---
+
+# Source code
+
+The invariants in `CLAUDE.md` (dependency direction, pay-for-use, ownership, freestanding,
+failures are not timeouts, floating point) apply to every line here and are not repeated.
+Public headers have their own rule file (`headers.md`), tests theirs (`tests.md`), drivers
+theirs (`drivers.md`), protocols theirs (`protocols.md`).
+
+## Correctness rules reviews keep catching
+
+Advice: no check finds these; fresh reviews did (2026-12-09 and since).
+
+- No allocation, exceptions, RTTI or hosted static initialization in portable code.
+  Errors are `io::result` / `std::expected`.
+- Generic over the I/O concepts (`io::datagram_socket`, `io::byte_stream`,
+  `io::timer_service`), not over concrete backends.
+- Anything that holds a buffer across `co_await` owns it (a lease); it does not borrow it.
+- A retry loop that "returns nullopt on timeout or error" and then loops is a spin: it
+  suspends on the error too. Drops are counted.
+- Another core cancels a timer through a cancel source or a posted message, never by
+  disarming it (decision 0093).
+- Coroutines on a per-request or per-packet path take a frame resource
+  (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
+  frames per operation and where they come from.
+- Sequence, window and counter arithmetic is checked at the limit of its type (clamp
+  cwnd; wrap sequence numbers through the comparison helpers).
+
+## Comments
+
+A comment states what the code does now. When behaviour changes, fix the header
+comment, the README and the matrix row in the same commit.
+
+Advice; review is the guard. Phase 13h's B4 (no review id, phase or date in a comment)
+and B16 (a comment stranded above the wrong declaration) plan the checks.
+
+A comment says what the code cannot: who owns and frees, what must outlive what, valid
+states and ranges, units, what each failure means, which context may call it (core,
+interrupt, coroutine), the reason for a choice that looks odd, and the specification
+clause implemented (with the RFC number when the file implements more than one).
+
+- Every public header opens with a comment: what it is, its contract, its sources.
+- Every public class, struct, enum and concept with a body has a line saying what it is
+  for.
+- Every public function that is not a one-line accessor states its contract, or the
+  header comment does and the declaration points to it. Not every function needs a
+  comment: one whose name and types say it all needs none.
+- Every data member that holds state across calls says what it holds and who changes it.
+  Flags that combine get a line saying which combinations are legal.
+- A table, constant or format that another file must match names that file, at both
+  ends. A block copied from another component says "mirrored in `<path>`: change both"
+  until it is extracted.
+- A comment does not name a review, a finding, a phase, a date or a branch, does not say
+  what the code used to do, and does not promise future work. Those go in the commit
+  message, the CHANGELOG or the plan. A decision number is allowed: it is the reason.
+- Prose names a constant; it does not repeat the constant's value.
+- When you insert a declaration, check that the comment above the insertion point still
+  sits on its subject.
+- When behaviour changes, grep the callers' comments and the README for the old
+  statement.
+
+## Names
+
+Before naming a public type, run `tools/check.py list NAME`.
+
+Advice. A name is as long as its reach. One letter is fine for a loop index, for a
+symbol taken from a cited formula or specification, and for a local used within about
+ten lines. A parameter in a public declaration, a data member, and a local still in use
+thirty lines on, or across a `co_await`, gets a word. Within one function a letter means
+one thing. Do not use `l`.
+
+## Outputs
+
+Advice. Return results by value (`io::result<T>`, `std::optional`). Where an
+out-parameter is needed, name it `out` or `out_<what>`; a buffer to fill is `out`. A
+parameter that is not written is `const` (a pointer or reference to it, `const` too).
+No `/* out */` marker at the declaration: the name says it.
+
+## Constants and limits
+
+Advice.
+
+- A literal with a physical meaning or more than six significant digits is a named
+  constant with its unit and source (`constexpr double speed_of_light_m_per_s = ...; //
+  CODATA 2018`).
+- Config fields carry their unit in the name (`fast_seconds`, `timeout_ms`).
+- A struct of several numbers is initialized with designated initializers.
+- A limit is a named constant, and a value over it is refused with an error, not
+  truncated. Where clamping is intended, the field's comment says so and gives the
+  maximum.
+
+## File and function size
+
+The rule is in `plan/rules.md` ("Library obligations"); `tools/check.py lint` warns on a
+file or function over it. Split along the file's seams; don't raise an exception entry.

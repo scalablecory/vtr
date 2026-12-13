@@ -1,5 +1,7 @@
 # Review: the allocator family and coroutine frame allocation (2026-12-09)
 
+Index: ids `CA-`. Subject: The allocator family and coroutine frame allocation.
+
 Fresh-session adversarial review (the `adversarial-review` skill) of the `coro-alloc`
 ad-hoc branch (`plan/adhoc/coro-alloc.md`, decision 0040), commits e4cf773, 3bdef31 and
 0dc427e on top of 54e0380. Nothing in library code, tests, plans or docs was changed; the

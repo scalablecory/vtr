@@ -1,15 +1,131 @@
 # cmake
 
-Shared CMake modules. The build profiles themselves (compilers, sanitizers, optimization)
-are the presets in `CMakePresets.json` at the root.
+The build helpers every component, image and test uses, and the registry of components.
+The build profiles (compilers, sanitizers, optimization) are the presets in
+`CMakePresets.json` at the root; the toolchain files for the cross and freestanding
+builds are in `toolchains/`.
 
-- `vtr.cmake`: the warnings (`vtr_warnings`) and the compile profile (`vtr_profile`: no
-  exceptions or RTTI, section garbage collection, `-ffp-contract=off`), the component
-  helpers (`vtr_library`, `vtr_test`, `vtr_benchmark`, `vtr_example`, `vtr_fuzz`), the
-  package-config export of each library, and the manifest `tools/check-deps` reads.
-- `vtr-native.cmake`: bootable images for the freestanding profiles (`vtr_uefi_image`,
-  `vtr_kernel_image`, `vtr_mcu_image`, `vtr_dtb`) and their QEMU tests (`vtr_qemu_test`).
-- `registry.json`: every component with its area or backend, and which freestanding
-  profiles build it; the root `CMakeLists.txt` and the tools read it.
-- `toolchains/`: toolchain files for the cross and freestanding builds (x86-64, AArch64
-  UEFI and kernel images, Cortex-M33, RV32, hosted AArch64).
+- `vtr.cmake`: the compile profile, the component helpers, packaging and the manifest.
+- `vtr-native.cmake`: bootable images and their QEMU tests (freestanding builds only).
+- `registry.json`: the one list of components, areas and profiles that CMake and the
+  tools read (through `tools/registry.py`).
+
+## The compile profile (`vtr.cmake`)
+
+| Target | What it adds |
+|---|---|
+| `vtr_warnings` | `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` and more; `-Werror` with `VTR_WERROR=ON` (the `base` preset sets it, so every preset has it) |
+| `vtr_profile` | `-fno-exceptions -fno-rtti`, `-ffunction-sections -fdata-sections` with `--gc-sections`, `-ffp-contract=off` |
+
+Every executable and compiled library the helpers below make links both privately. A
+header-only library cannot: its headers are compiled with its consumer's flags.
+
+## Component helpers (`vtr.cmake`)
+
+A component's `CMakeLists.txt` is a project of its own (see `libraries/net/http` for a
+complete one):
+
+```cmake
+cmake_minimum_required(VERSION 3.28)
+project(vtr-<name> VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+vtr_library(NAME <name> KIND portable [HEADER_ONLY] [DEPS ...] [SOURCES ...])
+vtr_test(NAME <name>_test SOURCES tests/<name>_test.cpp DEPS <name>)
+```
+
+Dependencies are always component names (`async-io`), never target names; a helper
+adds a missing dependency from its directory (`vtr_require`), so order does not matter.
+
+| Function | Arguments | What it does |
+|---|---|---|
+| `vtr_library` | `NAME`, `KIND`, `HEADER_ONLY`, `DEPS`, `SOURCES` | Target `vtr_<name>` (`-` as `_`) with alias `vtr::<name>`: an `INTERFACE` library when `HEADER_ONLY`, else `STATIC`. Records the component in the manifest, and installs it with a package config (`find_package(vtr-<name>)`; only the same minor version is compatible while 0.x) unless `KIND tool`. `HOSTED_ONLY` is accepted and ignored |
+| `vtr_test` | `NAME`, `SOURCES`, `DEPS`, `LABELS`, `ARGS`, `TIMEOUT` (120 s), `SHARDS` | A test binary on the in-tree harness (`testing`), registered with ctest; skipped in freestanding builds. `TIMEOUT` is multiplied by `VTR_TEST_TIME_SCALE`. `SHARDS N` registers `NAME_1` to `NAME_N`, each running every N-th case. Exit 77 (every case skipped) is a skip. Not registered when it depends on `uring` and `VTR_URING_RUNS` is false |
+| `vtr_benchmark` | `NAME`, `SOURCES`, `DEPS` | A benchmark on the in-tree harness (`bench`); ctest runs it once with `--quick` as `NAME_smoke` (label `bench-smoke`, 120 s, unscaled) |
+| `vtr_example` | `NAME`, `SOURCES`, `DEPS`, `ARGS`, `RUN`, `FOOTPRINT <component>` | A hosted executable. `RUN`: also the test `NAME_runs` (label `example`, 60 s). `FOOTPRINT c`: the test `c_footprint` (label `footprint`), which fails if the example links anything outside `c`'s dependency closure and `DEPS` |
+| `vtr_fuzz` | `NAME`, `SOURCES`, `DEPS`, `CORPUS` | A libFuzzer target with `VTR_FUZZ=ON` (the `linux-fuzz` preset); otherwise a test `NAME_replay` that replays the corpus directory |
+| `vtr_require` | a component name | Adds the component's directory if its target does not exist yet |
+| `vtr_target_name` | a name, an output variable | `vtr_<name>` with `-` as `_` |
+| `vtr_registry_list` | an output variable, a key path | A JSON array of `registry.json` as a CMake list |
+
+The `KIND` of `vtr_library` says what the component is. It changes the manifest that
+`tools/check-deps` reads, and a `tool` is not installed; nothing else.
+
+| KIND | Meaning | Where |
+|---|---|---|
+| `portable` | names no OS or hardware API | `libraries/<area>/` |
+| `hosted` | uses an operating system API | `hal/linux/` |
+| `driver` | drives a device through explicit bus, DMA and interrupt interfaces | `hal/` |
+| `machine` | CPU and firmware code | `hal/` |
+| `platform` | a composition root for a bootable target | `platforms/` |
+| `tool` | build and test support (`testing`, `bench`) | `tools/` |
+
+## Images and QEMU tests (`vtr-native.cmake`)
+
+Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
+
+| Function | Arguments | What it does |
+|---|---|---|
+| `vtr_uefi_image` | `NAME`, `SOURCES`, `DEPS` | `NAME.elf`, `NAME.efi` and `NAME.img` (a FAT ESP with `BOOTX64.EFI` or `BOOTAA64.EFI`), linked with `tools/image-builder/uefi.ld` |
+| `vtr_kernel_image` | `NAME`, `SOURCES`, `DEPS` | `NAME.elf` (a static PIE at 0, with `VTR_KERNEL_LINKER_SCRIPT`) and `NAME.img`, the raw arm64 Image (decision 0050) |
+| `vtr_mcu_image` | `NAME`, `SOURCES`, `DEPS`, `LINKER_SCRIPT` | `NAME.elf` and `NAME.map` for a microcontroller, linked with `LINKER_SCRIPT` or else `VTR_MCU_LINKER_SCRIPT` |
+| `vtr_image` | as above | The platform's kind of image: MCU, kernel or UEFI |
+| `vtr_dtb` | `NAME`, `SOURCE`, `SET` | `NAME.dtb` from a `.dts` by `tools/image-builder/dts2dtb.py` (the machine has no `dtc`), target `NAME_dtb`, its path in `VTR_DTB_<NAME>`; `SET /path:prop=value` makes a variant |
+| `vtr_qemu_test` | `NAME`, `IMAGE`, `EXPECT`, `ARGS`, `TIMEOUT` (120 s) | A ctest test that boots `IMAGE` with [qemu_run.py](../tools/test-runner/README.md): each `EXPECT` regex must appear, `ARGS` are its flags. AArch64 timeouts are tripled (TCG). A kernel image without `--machine` in `ARGS` gets `VTR_KERNEL_DEFAULT_ARGS`. Label `qemu` |
+
+## Variables set across directories
+
+| Variable | Set by | Meaning |
+|---|---|---|
+| `VTR_FREESTANDING` | the freestanding toolchain files | a native build: no hosted tests, examples or benchmarks |
+| `VTR_FREESTANDING_PROFILE` | `aarch64-kernel.cmake`, else the root from the processor | the key into `registry.json`'s `freestanding` |
+| `VTR_PLATFORM` | the root `CMakeLists.txt`, from the registry | the platform component of the profile (`x86_64-uefi`, ...) |
+| `VTR_UEFI_ARCH` | `vtr-native.cmake` | `qemu_run.py`'s `--arch`, for every profile, not only UEFI |
+| `VTR_MCU_IMAGES` | `vtr-native.cmake` | ON for Cortex-M and RV32: bare ELF images, no firmware |
+| `VTR_KERNEL_LINKER_SCRIPT`, `VTR_KERNEL_DEFAULT_ARGS` | `platforms/aarch64-kernel` | the kernel images' linker script; the board a test boots by default |
+| `VTR_MCU_LINKER_SCRIPT` | `platforms/mps2-an505`, `platforms/riscv32-virt` | the default MCU linker script |
+| `VTR_DTB_<name>` | `vtr_dtb` | a compiled tree's path; `platforms/aarch64-kernel` makes `raspi3b`, `raspi4b`, `zcu102`, so a board directory calls `vtr_require(aarch64-kernel)` first |
+| `VTR_MAX_CORES` | `x86_64-freestanding.cmake` (16; the `kvm-x86_64-1core` preset sets 1) | the core count an image supports |
+| `VTR_TEST_TIME_SCALE` | `vtr.cmake` | 20 under an emulator, 3 under ASan, else 1; a hand-written `add_test` multiplies its own `TIMEOUT` |
+| `VTR_URING_RUNS` | `vtr.cmake` | false under qemu-user (no io_uring); tests that need a ring are not registered |
+| `VTR_NETSTACK_IPV6_SYMBOLS` (global property) | `netstack` | the symbols the web app's footprint gates forbid in IPv4-only builds |
+
+## The registry (`registry.json`)
+
+| Key | Holds |
+|---|---|
+| `areas` | the library areas under `libraries/` |
+| `hal_backends` | the `hal/` directories that hold several components (`linux`) |
+| `components.portable`, `.driver` | built in every profile, and linked whole into the freestanding link probe |
+| `components.hosted` | built only in hosted profiles |
+| `components.native` | machine and platform components (`KIND machine` and `platform`, and the board directories): in a hosted build only their host tests; in a freestanding one, those of the profile |
+| `freestanding.<profile>` | the profile's `platform` and the `components` it builds |
+| `footprint` | the exceptions of the footprint gates: `shared` implementations counted as their contract's component, `untracked` components |
+
+`KIND tool` components (`testing`, `bench`) are in no list: the helpers add them.
+
+## ctest labels
+
+| Label | Meaning | Who uses it |
+|---|---|---|
+| `build-target:<target>` | the test needs only this target built (one label per target) | `tools/check.py test` builds those targets instead of the tree. A script test adds it by hand; `vtr_qemu_test` adds it for a kernel image booted without `--dtb` |
+| `long` | longer than a tier allows (the simulated week) | the tiers exclude it; linux-clang runs it |
+| `quiet` | measures real time against a reference | run only on a quiet machine, never in a tier |
+| `qemu`, `netns`, `sim`, `m1`, `footprint`, `interop`, `example`, `bench-smoke`, `storage`, `tools` | what kind of test it is | `ctest -L` selection |
+| `uring` | drives an io_uring program | excluded on `linux-aarch64` (qemu-user) |
+
+## To add
+
+- **A library or driver:** the `new-library` skill; its row in `registry.json`
+  (`components.portable` or `.driver`, or `.hosted`).
+- **A board composition** (as `platforms/rpi-3b`; the whole procedure is the `add-board`
+  skill): a directory with a `CMakeLists.txt`
+  that, inside `if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "<profile>")`,
+  includes `vtr-native.cmake`, calls `vtr_require(<platform>)`, builds its images and
+  adds their `vtr_qemu_test`s and footprint gate; the directory in `components.native`
+  and in `freestanding.<profile>.components`.
+- **An image of an existing platform:** `vtr_image` (or the specific function) with the
+  platform component in `DEPS`, then a `vtr_qemu_test` for it.
+- **A QEMU test:** `vtr_qemu_test` with `EXPECT` patterns and `qemu_run.py` flags in
+  `ARGS` (its flags are in [tools/test-runner/README.md](../tools/test-runner/README.md)).
+  A Python driver test (`add_test` running a script) multiplies its `TIMEOUT` by
+  `VTR_TEST_TIME_SCALE` and declares its `build-target:` labels.

@@ -40,6 +40,60 @@ only here.
 | `sciosense/` | ScioSense parts on SPI: the AS6500 time-to-digital converter (GPSDO HAT) | driver |
 | `skyworks/` | Skyworks timing parts on I2C: the Si534x clock generator and its DCO steps (GPSDO HAT) | driver |
 
+## Which component drives a device
+
+A device's registers are in the `hal/` component that names it; the portable protocol
+above a bus or a card is a library. "Model" means the QEMU device the tests use.
+
+| Device | Component | Where |
+|---|---|---|
+| virtio-net, virtio-blk (PCI transport) | `hal/virtio` | `net.hpp`, `blk.hpp`, `pci_transport.hpp` |
+| Intel 82574L (`e1000e`), 82576 (`igb`) | `hal/e1000` | `e1000e.hpp`, `igb.hpp` |
+| NVMe controller | `hal/nvme` | `nvme.hpp` |
+| PCI and PCIe configuration, enumeration | `libraries/platform/pci` (port access: `hal/x86_64`) | `pci.hpp`, `pcie.hpp` |
+| ACPI tables; device trees | `libraries/platform/acpi`; `libraries/platform/devicetree` | |
+| x2APIC, MSI, TSC, RDSEED/RDRAND, COM1 | `hal/x86_64` | `x86_64.hpp` |
+| UEFI boot services, memory map, ConOut | `hal/uefi` | |
+| GICv2 (GIC-400) and v2m MSI frame | `hal/arm` (its use on a core: `hal/aarch64`) | `gicv2.hpp` |
+| PL011 UART, including the RP2350's | `hal/arm` (the boot console over it: `hal/aarch64`) | `pl011.hpp`, `pl011_stream.hpp` |
+| Arm generic timer, FEAT_RNG, PSCI, spin-table start | `hal/aarch64` | |
+| BCM2835 and BCM2836 interrupt controllers, system timer | `hal/bcm2835` | `intc.hpp`, `system_timer.hpp` |
+| BCM283x mini UART, mailbox, RNG, PM watchdog, CPRMAN, thermal sensor, framebuffer | `hal/bcm2835` | `aux_uart.hpp`, `mailbox.hpp`, `rng.hpp`, `pm.hpp`, `cprman.hpp`, `thermal.hpp`, `framebuffer.hpp` |
+| BCM283x GPIO and pads; SPI0, AUX SPI, BSC I²C; legacy DMA | `hal/bcm2835` (decision 0094) | `gpio.hpp`, `spi0.hpp`, `aux_spi.hpp`, `bsc.hpp`, `dma.hpp` |
+| Cadence GEM Ethernet and its MDIO; Cadence UART | `hal/cadence` | `gem.hpp`, `uart.hpp` |
+| Ethernet PHYs (clause 22, over MDIO) | `libraries/net/phy` | |
+| DWC2 USB 2.0 OTG (host) | `hal/dwc2` | |
+| xHCI USB host controller | `hal/xhci` | |
+| USB hubs, CDC-ECM functions, HID keyboards (class drivers) | `libraries/platform/usb` | `hub.hpp`, `cdc_ecm.hpp`, `hid_keyboard.hpp` |
+| SMSC LAN9514 and other LAN95xx (USB Ethernet) | `hal/lan95xx` | |
+| SDHCI (the BCM283x Arasan "EMMC", `sdhci-pci`) | `hal/sdhci` | |
+| SD memory cards (the card protocol) | `libraries/storage/sd` | |
+| NVIC, CMSDK timers and UART (Cortex-M) | `hal/cortex_m` | `cmsdk_timer.hpp`, `cmsdk_uart.hpp` |
+| RISC-V `mtime`/`mtimecmp`, PLIC, NS16550 | `hal/riscv` | `mtimer.hpp`, `plic.hpp`, `ns16550.hpp` |
+| RP2350 clocks, timer, GPIO and pads, PIO, SPI, I2C, UARTs, DMA | `hal/rp2350` | one header each |
+| TI DAC8830 DAC, TMP117 temperature sensor | `hal/ti` | `dac8830.hpp`, `tmp117.hpp` |
+| ScioSense AS6500 time-to-digital converter | `hal/sciosense` | `as6500.hpp` |
+| Skyworks Si534x clock generator | `hal/skyworks` | `si534x.hpp` |
+| Linux io_uring sockets and TAP; `getrandom`; `mmap`; sysfs topology | `hal/linux/uring`; `random-linux`; `allocators-hosted`; `topology-linux` | |
+
+### Which SPI and I2C abstraction a driver uses
+
+Two families exist, and a driver takes the one that matches how it waits:
+
+- **`serial-bus`** (`libraries/platform/serial-bus`, decision 0036): synchronous. A
+  transfer completes before it returns. For drivers that run to completion on short
+  register exchanges: the GPSDO HAT's parts (`hal/ti`, `hal/sciosense`, `hal/skyworks`)
+  and the RP2350's controllers (`hal/rp2350`) use it.
+- **`spi` and `i2c`** (with `gpio`, `i2s` and `pwm`; decision 0088): asynchronous. A
+  transaction is an operation that owns its lease and completes by interrupt or DMA. A
+  new device or controller driver is written against these, with their contract suites.
+  The BCM283x controllers implement them (`hal/bcm2835`); no device driver uses them yet.
+
+The two coexist; the HAT's drivers are not being ported (decision 0088, consequences).
+`hal/rp2350` has its own `gpio` type, which is not the `gpio` library's.
+
+## Compositions
+
 `platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image, and
 `platforms/aarch64-uefi` composes `aarch64`, `arm` and `uefi` (decision 0036), and
 `platforms/aarch64-kernel` composes `aarch64`, `arm`, `bcm2835` and `cadence` (decision 0050),

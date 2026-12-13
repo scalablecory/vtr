@@ -1,0 +1,41 @@
+{
+  "_doc": [
+    "Phase 13h B8 (review AW-24): the includes of another component's tests/, examples/,",
+    "fuzz/ or detail/ that existed when the check landed (2026-12-13). check_deps.py fails on any",
+    "other, and on an entry here that no longer occurs. D5 moves each shared fake to its owner's",
+    "include/vtr/<name>/testing/ and removes its entries; never add one."
+  ],
+  "allowed": [
+    "CMakeLists.txt -> libraries/net/netstack/tests",
+    "examples/hosted-http-client/CMakeLists.txt -> libraries/net/netstack/tests",
+    "examples/https/CMakeLists.txt -> libraries/net/netstack/tests",
+    "examples/https/CMakeLists.txt -> libraries/security/tls/examples",
+    "examples/multicore-http/CMakeLists.txt -> libraries/net/netstack/tests",
+    "examples/multiqueue-http/CMakeLists.txt -> libraries/net/netstack/tests",
+    "examples/reverse-proxy/CMakeLists.txt -> libraries/net/netstack/tests",
+    "examples/sntp-tool/CMakeLists.txt -> libraries/net/netstack/tests",
+    "examples/web-app/CMakeLists.txt -> hal/cadence/tests",
+    "examples/web-app/CMakeLists.txt -> hal/dwc2/tests",
+    "examples/web-app/CMakeLists.txt -> hal/e1000/tests",
+    "examples/web-app/CMakeLists.txt -> hal/lan95xx/tests",
+    "examples/web-app/CMakeLists.txt -> hal/sdhci/tests",
+    "examples/web-app/CMakeLists.txt -> hal/virtio/tests",
+    "examples/web-app/CMakeLists.txt -> libraries/net/netstack/tests",
+    "examples/web-app/CMakeLists.txt -> libraries/net/phy/tests",
+    "hal/cadence/CMakeLists.txt -> libraries/net/phy/tests",
+    "hal/rp2350/tests/uart_test.cpp -> hal/arm/tests/pl011_model.hpp",
+    "libraries/net/dhcp/CMakeLists.txt -> libraries/net/netstack/tests",
+    "libraries/net/dhcp6/CMakeLists.txt -> libraries/net/netstack/tests",
+    "libraries/net/dns/CMakeLists.txt -> libraries/net/netstack/tests",
+    "libraries/net/mdns/CMakeLists.txt -> libraries/net/netstack/tests",
+    "libraries/net/quic/CMakeLists.txt -> libraries/security/tls/examples",
+    "libraries/net/quic/tests/tls_test.cpp -> libraries/security/tls/tests/harness.hpp",
+    "libraries/security/tls-stream/CMakeLists.txt -> libraries/security/tls/examples",
+    "libraries/security/x509-crypto/CMakeLists.txt -> libraries/security/x509/examples",
+    "libraries/security/x509-crypto/CMakeLists.txt -> libraries/security/x509/tests",
+    "platforms/aarch64-kernel/CMakeLists.txt -> libraries/platform/devicetree/tests",
+    "platforms/rp2350-gpsdo-hat/CMakeLists.txt -> hal/sciosense/tests",
+    "platforms/rp2350-gpsdo-hat/CMakeLists.txt -> hal/ti/tests",
+    "platforms/rpi-3b/CMakeLists.txt -> hal/sdhci/tests"
+  ]
+}

@@ -1,5 +1,7 @@
 # Conditioning search boundary review
 
+Index: ids `CB-`. Subject: The conditioning search boundary.
+
 Independent read-only follow-up by `streaming_design_audit`, 2026-12-11.
 Findings recorded before corrections; bounded Python probes require no builds.
 

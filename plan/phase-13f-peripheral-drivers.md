@@ -191,8 +191,8 @@ QEMU models the blocks of the first six items; the last has register models.
 
             The in-flight operation owns the lease (async-io op slots). Waits are
             bounded, and completions come from `poll()`.
-            `partial: one implementation (simulated)`: the drivers of this item and
-            RP1's are the no-OS ones, and the adversarial review is pending.
+            - [ ] One implementation (simulated) so far: the drivers of this item and
+                  RP1's are the no-OS ones, and the adversarial review is pending.
       - [x] BSC I²C, SPI0 and AUX SPI (decision 0094, `hal/bcm2835`): `bsc.hpp`,
             `spi0.hpp`, `aux_spi.hpp`, polled with a bound per transaction, and
             `pins.hpp` (the blocks' pin groups). Each passes its concept's contract

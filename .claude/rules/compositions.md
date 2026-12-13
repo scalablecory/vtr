@@ -1,0 +1,44 @@
+---
+paths:
+  - "examples/**"
+  - "platforms/**"
+---
+
+# Compositions: applications, boards and their twins
+
+`platforms/` and the applications in `examples/` are the composition roots, the only code
+that may depend on everything. The invariants that bind them most are in `CLAUDE.md`:
+every composition has a simulated twin, and secrets and seeds come from entropy (a
+config field for one has no default).
+
+## The twin
+
+- A composition's image and its simulated twin share one composition class; the twin
+  builds against the simulator and runs in ctest with fixed seeds and link faults, so a
+  composition bug reproduces before it reaches TAP or QEMU.
+- The twin lives in `examples/<app>/sim/`, as the web app's does.
+
+## Where builds are defined
+
+- The goal: `platforms/<board>/CMakeLists.txt` defines every image, test and footprint
+  gate for that board, and the application's source stays under `examples/<app>/`. Today
+  the UEFI and GEM images are still defined in `examples/web-app/CMakeLists.txt`, and the
+  `rp2350-gpsdo-hat` application lives in `platforms/` (phase 13h's D8 moves them).
+- The web app's builds are the table in `examples/web-app/README.md` ("Builds": target,
+  entry file, where it is defined, preset, macros, network, twin, tests). A new build is
+  a row there in the same commit.
+
+## Variant macros
+
+- A compile-time variant macro is declared in its application README (the web app's
+  "Variant macros" table), with who sets it and what it selects. Advice: not checked.
+- A macro never changes a constant in a shared header; pass such a value as a template
+  parameter or a config struct, so a mismatch is a compile error.
+
+## Footprint gates
+
+A composition that selects a library gets a footprint gate
+(`tools/footprint/footprint.py check --forbid/--require`, as in
+`examples/web-app/CMakeLists.txt`), so the compositions that don't select it stay free of
+it. Checked: the gates are ctest tests, and `check_release.py` checks that a README's
+`Footprint gate:` names a registered one.

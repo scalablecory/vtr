@@ -1,0 +1,95 @@
+---
+name: merge-worker
+description: The lead's side of delegated vtr work - writing a vtr-worker brief, merging a worker's branch onto main, the checks to run after the merge, resuming the worker for its self-review, and removing its worktree only after that. Use when starting worker agents, when one reports, and before removing any worker worktree or branch.
+---
+
+# Delegating to workers and merging their branches
+
+The worker's side is `.claude/agents/vtr-worker.md`: read it once per session, since the
+brief only adds to it. Workers cannot see each other; the lead sees all of them, so the
+merge is where siblings meet.
+
+## 1. The brief
+
+Start each worker with the `vtr-worker` agent and worktree isolation; at most two
+build-heavy workers at once (documents-only workers don't count). The prompt is the task
+and what the repository does not hold:
+
+- the plan item (phase file and id), the goal, and what was ruled out;
+- the owner's words that bear on it, and the findings it acts on, by file and section
+  (for a review backlog item, the area note's finding and table, and the exact sections
+  the worker owns);
+- the busy list: every other running worker's item and the components and files it
+  changes. A worker cannot find churn in other worktrees; never ask it to look;
+- shared files two workers touch (an index table, a README, a plan list): say who takes
+  which rows;
+- for findings that several workers append to one plan list, one anchor line per worker,
+  committed on main before they start, and named in each prompt (2026-12-13: parallel
+  A2 workers conflicted at one shared line four times);
+- a reserved decision number for each record the task will write: the next free number
+  on main after the ones other running workers hold (2026-12-13: two branches both
+  committed 0092);
+- the goal of a check rather than only its tier ("format, and prove the diff is comments
+  only"), so the worker can choose the cheapest check that meets it;
+- for a phase meant to close, where a gap with no home goes;
+- the session's commit trailers.
+
+## 2. When a worker reports
+
+Read the whole report before merging. Check that each ticked item has its test names and
+that each gap is an unticked sub-item.
+
+1. On main: `git merge --no-ff <branch>`. Resolve conflicts by keeping both sides' rows
+   and lines; the usual places are plan lists, index tables and the registry.
+2. A decision number taken on main meanwhile: renumber the branch's record (`git mv`, its
+   heading, its row in `design/decisions/README.md`, every citation: `grep -rn
+   "decision NNNN\|NNNN-" --include=*.md --include=*.hpp --include=*.cpp --include=*.txt`),
+   in the merge commit or one right after it.
+3. Run the checks of section 3. Fix what fails on main, and note each fix.
+4. Resume the worker (SendMessage, its agent id) with the merge notes: the conflicts and
+   how they were resolved, the lead's fixes and their causes, anything that failed after
+   the merge, the merge commit. It then writes its self-review and replies with the
+   commit.
+5. Merge that commit.
+6. Only now remove the worktree and the branch (`git worktree remove <path>`, `git branch
+   -d <branch>`). A worker whose worktree is gone cannot be resumed: on 2026-12-13 four
+   self-reviews were lost that way.
+
+Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
+`plan/history.md` when a phase changes status.
+
+## 3. Checks after a merge
+
+- `tools/decisions.py check` (seconds): Governs lines and item citations, which a merge
+  of two branches can break when neither did alone.
+- `tools/ci.sh deps`. Its dependency check reads the linux-gcc build manifest, and a
+  stale one reports false errors; until `deps` detects that itself (phase 13h's wave 3),
+  reconfigure first when the merge added components, sources or dependencies: `cmake
+  --preset linux-gcc`, then `ci.sh deps`.
+- `tools/ci.sh compliance` when the branch changed a matrix, a file one cites or a
+  decision record.
+- The worker's removed or renamed APIs (its report): grep main for the old names, since
+  a branch merged meanwhile may call them.
+- `tools/ci.sh outer` in the background after the merges of a batch, and `tools/ci.sh
+  status outer` before calling a feature done.
+
+Then act on the report's lists:
+
+- **Copied or adapted code:** put a "mirrored in `<path>`: change both" comment at both
+  copies, or add the extraction to `plan/upkeep.md`.
+- **The same kind of thing added twice** (a fake, a test helper, a config convention) by
+  two branches of a batch: reconcile them before merging the second, while both reports
+  are at hand.
+- **Shared index files edited:** check that each branch's rows survived the merge.
+- **Upkeep items completed:** tick them in `plan/upkeep.md` or the phase file.
+- **Decision records added:** list them in the session's report to the owner, who
+  accepts them.
+
+After five to ten merges, start an `upkeep` pass in a fresh session (phase 13h's E3).
+
+## Merge notes, the message that resumes a worker
+
+```
+Merged as <commit>. Conflicts: <file: how resolved>. Lead's fixes: <what, why, commit>.
+After the merge: <check: result>. Write your self-review now.
+```

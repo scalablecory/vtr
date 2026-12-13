@@ -85,6 +85,8 @@ modes, client or server under test, with and without a HelloRetryRequest and a
 resumption; the fuzzer rewrites the peer's records before they are delivered).
 
 Footprint gate: `tls_footprint`, `tls_footprint_no_rsa`, `tls_footprint_server_only`, `tls_footprint_client_only`
+Compliance matrices (`research/protocols/compliance/`): `rfc8446.md`, `rfc7301.md`, `rfc8449.md`,
+`rfc9001.md`.
 
 The first checks the record layer alone; `tls_footprint_no_rsa` that the handshake
 example links no RSA, P-384, Ed25519 or ChaCha20; `tls_footprint_server_only` no client,
