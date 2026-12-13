@@ -35,19 +35,10 @@ Footprint gate: `executor_footprint`
 Header-only, portable: hosted, freestanding (compiled in the native probe) and simulated.
 
 ## Public API
-- `vtr/exec/executor.hpp`: `executor(clock)` (ready queue, timer heap; no storage of
-  its own to size), `post`, `run_ready(budget)`, `yield()`, `sleep_for/sleep_until(…,
-  token)` (success at the instant, `canceled` on the token: never refused), `deadline`
-  (cancels a source at an instant; always armed), `arm`/`disarm` (`void`), `spawn`,
-  stall detection, `stats()`.
-- `vtr/exec/event_loop.hpp`: `run(ex, [loop_config,] task, blocking_source,
-  polled_sources...)`. `loop_config::ready_budget` (default 64) is the number of
-  resumptions between I/O polls. `drain(ex, blocking_source, polled_sources...)` runs the
-  loop until no spawned task is live (shutdown, after the stop).
-- `vtr/exec/scope.hpp`: `task_scope` (spawn, cancel, join).
-- `vtr/exec/when_any.hpp`: structured race over a cancel source.
-- `vtr/exec/interrupt.hpp`: `interrupt_source`, the interrupt-safe handoff.
-- Example: `examples/ticker.cpp`. Benchmark: `benchmarks/executor_bench.cpp`.
+API: `vtr/exec/executor.hpp` (`executor`, its sleeps, `deadline` and `spawn`) and
+`vtr/exec/event_loop.hpp` (`run`, `drain`); the headers in `## Files` state each
+contract. A sleep never fails: it succeeds at its instant or ends `canceled` on its
+token. Example: `examples/ticker.cpp`. Benchmark: `benchmarks/executor_bench.cpp`.
 
 ## Ownership and lifetime
 Schedule nodes and timers live in the awaiting frames (a sleep's node in the sleeping
@@ -108,16 +99,13 @@ interrupts are separate headers.
 under TSan), benchmark smoke test. Arming never fails: "arming never fails: 5000
 sleeps and deadlines at once all fire on time" (more than the 256 the bounded heap
 held), and "pause_until waits out every period, and cancellation ends it at once".
-Mutations (`tools/mutate.py`, linux-gcc, 2026-12-13), each `[killed]` by
-`executor_test`: a deadline that does not arm (`ex.arm(*this, at)` removed); a sleep
-that posts itself instead of arming; `io::pause_until` dropping the caller's token
-(`pause_until` filter).
 `tests/timer_owner_test.cpp` (built with `VTR_DEBUG_CHECKS`, its own binary): disarming
 another executor's timer panics, root or not; arming a timer another executor holds
-panics; the owner's own disarm of the same shapes passes. Mutation (2026-12-13): the
-`VTR_DEBUG_ASSERT(contains(n))` in `timer_heap::erase` removed, `[killed]`. (Weakening
-the always-on root check survives this binary, whose debug climb catches the root too;
-`time_test` kills that one.)
+panics; the owner's own disarm of the same shapes passes.
+The mutation specs, each killed, are in `tests/mutations.json`; the one of
+`timer_heap::erase`'s debug check that `timer_owner_test` kills is in `time`'s
+`tests/mutations.json` (weakening the always-on root check survives this binary, whose
+debug climb catches the root too; `time_test` kills that one).
 
 ## Benchmarks
 

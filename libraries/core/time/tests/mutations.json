@@ -1,0 +1,67 @@
+[
+ {
+  "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
+  "from": "if (n.prev_->child_ == &n)",
+  "to": "if (false)",
+  "test": "time_test",
+  "why": "erase unlinks a first child from its parent, any other node from its previous sibling"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
+  "from": "if (n.next_)\n        n.next_->prev_ = n.prev_;",
+  "to": "if (false)\n        n.next_->prev_ = n.prev_;",
+  "test": "time_test",
+  "why": "erase updates the next sibling's back link"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
+  "from": "r = link(pairs, r);",
+  "to": "r = pairs;",
+  "test": "time_test",
+  "why": "the second merge pass folds every subtree, dropping none"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
+  "from": "if (b->when < a->when) {",
+  "to": "if (b->when > a->when) {",
+  "test": "time_test",
+  "why": "link keeps the earlier deadline on top"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
+  "from": "r->prev_ = r;",
+  "to": "",
+  "test": "time_test",
+  "why": "the root links to itself, so armed() is true for the root"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
+  "from": "VTR_ASSERT(n.armed() && (n.prev_ != &n || root_ == &n));",
+  "to": "VTR_ASSERT(n.armed());",
+  "test": "time_test",
+  "filter": "another heap's root panics",
+  "why": "erase panics on another heap's root"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
+  "from": "      p->next_ = pairs;\n      pairs = p;\n",
+  "to": "      p->next_ = pairs;\n      pairs = p;\n      break;\n",
+  "test": "time_test",
+  "why": "the first merge pass links every pair, not only the first"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
+  "from": "return c == root_;",
+  "to": "return c != nullptr;",
+  "test": "time_test",
+  "filter": "contains() finds every node of its heap",
+  "why": "contains() answers false for a node of another heap"
+ },
+ {
+  "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
+  "from": "VTR_DEBUG_ASSERT(contains(n));",
+  "to": "",
+  "test": "timer_owner_test",
+  "why": "the debug check in erase catches any other heap's node (decision 0093)"
+ }
+]

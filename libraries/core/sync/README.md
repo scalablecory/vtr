@@ -55,11 +55,11 @@ storage). No coroutines: waits are awaiters and take no frames.
   not wait-free; later values wait behind it, in order).
 - **The model checker is bounded**: up to 3 preemptions, sequentially consistent, with a
   scheduling point before and after each atomic operation (so a publication made before
-  the value is written is caught: the phase 7 review's mutant of both rings fails it). The
+  the value is written is caught: a mutant of each ring that does so fails it). The
   rings' acquire and release orderings are checked by the threaded tests under TSan, and
-  the threaded tests also run on linux-aarch64 (qemu-user, 2026-12-09). That run is not
+  the threaded tests also run on linux-aarch64 (qemu-user). That run is not
   proof of AArch64's weaker ordering: qemu-user on an x86 host executes with the host's
-  stronger order, so Arm hardware (phase 14's hosts) is the first real check.
+  stronger order, so Arm hardware is the first real check.
   `wake_flag`'s fences are proved by the model's TSO mode (a store delayed until the
   next fence: without either fence a wakeup is lost) and exercised by a threaded
   lost-wakeup test, which alone would not catch a missing fence (on this machine a
@@ -79,27 +79,15 @@ Header-only; unused primitives cost nothing.
 - Reader-writer locks, condition variables, unbounded channels.
 
 ## Verification
-`tests/sync_test.cpp`: a multi-producer channel pipeline with timers run deterministically
-under simulation (identical trace hashes for a seed), mutex exclusion across suspensions,
-cancellation of event and semaphore waits, channel handoff against a barging sender and a
-barging receiver, and queued senders failing on cancel and close.
+- `sync_test`: the single-core primitives under simulation, deterministic for a seed:
+  a channel pipeline with timers, mutex exclusion across suspensions, cancellation of
+  each wait, handoff against barging senders and receivers, close.
+- `sync_rings_test` (three shards): the real ring and wake-flag code under the model
+  checker in `tests/model.hpp` (every schedule with up to 3 preemptions, and the wake
+  flag under TSO), then real threads, and under TSan on linux-tsan.
 
-`tests/rings_test.cpp` (`sync_rings_test`, run as three shards, `sync_rings_test_1` to
-`_3`): the real ring and wake-flag code under the
-model checker in `tests/model.hpp` (every schedule with up to 3 preemptions: spsc three
-values into two cells, 1450 schedules; mpsc two producers racing for two cells, 29776;
-the wake flag with two producers and a consumer going to sleep, 85150, and under TSO with
-one producer, 1196; each checks order, conservation and no lost wakeup). Each was shown
-able to fail: without the spsc full check, with the mpsc claim as a load and a store
-instead of a CAS (a value lost), with a wake flag that never rings (a lost wakeup),
-without either of the wake flag's fences (TSO), and with either ring publishing before it
-writes the value (all seven killed again on 2026-12-12, after the checker moved to
-fibers). The model threads are fibers on one OS thread, so the run is CPU-bound and does
-not slow down with the machine's load: 7 s on linux-gcc and 15 s on linux-asan at load
-7 (2026-12-12; 126 s on linux-gcc at load 20 when each step was a handoff between OS
-threads). Then real threads: a million values through
-an spsc ring and four producers through an mpsc ring, in order, none lost; under TSan
-(linux-tsan), where a relaxed instead of release publication is reported as a race.
+Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
+`tests/mutations.json`.
 
 ## Benchmarks
 

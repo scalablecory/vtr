@@ -1,0 +1,29 @@
+# sync tests
+
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec libraries/core/sync/tests/mutations.json`); the
+ring mutations use all three shards of `sync_rings_test` as their oracle.
+
+## sync_test
+
+`tests/sync_test.cpp`: a multi-producer channel pipeline with timers run deterministically
+under simulation (identical trace hashes for a seed), mutex exclusion across suspensions,
+cancellation of event and semaphore waits, channel handoff against a barging sender and a
+barging receiver, and queued senders failing on cancel and close.
+
+## sync_rings_test
+
+`tests/rings_test.cpp`, run as three shards (`sync_rings_test_1` to `_3`).
+
+- The real ring and wake-flag code under the model checker in `tests/model.hpp`, every
+  schedule with up to 3 preemptions: spsc three values into two cells, 1450 schedules;
+  mpsc two producers racing for two cells, 29776; the wake flag with two producers and a
+  consumer going to sleep, 85150, and under TSO with one producer, 1196. Each checks
+  order, conservation and no lost wakeup.
+- The model threads are fibers on one OS thread, so the run is CPU-bound and does not slow
+  down with the machine's load: 7 s on linux-gcc and 15 s on linux-asan at load 7.
+- Real threads: a million values through an spsc ring and four producers through an mpsc
+  ring, in order, none lost. Under TSan (linux-tsan) a relaxed instead of release
+  publication is reported as a race.
+- The threaded tests also run on linux-aarch64 (qemu-user); that run does not exercise
+  AArch64's weaker ordering (the host's order applies).
