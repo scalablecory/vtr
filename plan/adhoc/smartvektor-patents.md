@@ -1216,3 +1216,14 @@ current research/design scope; they are not claimed complete by documentation.
   independent real context. Preserve rendered data/binaries, harden the checker,
   and rerun reports; earlier self-converged peak reports are intermediate evidence.
   R3 runtime fixes and observer failure tests have independent repaired disposition.
+- 2026-12-12: The hardened primary checker validates all 732 cases, with zero
+  measured violations: all 714 unchanged-law outputs match baseline bytes and
+  all 18 tracked re-enable cases have zero float32 reference error. All 594
+  periodic configurations now have longer pole/controller-informed renders.
+  Both new library gates pass native/Clang/ASan, all four freestanding links,
+  dependency/release/standalone checks. Remaining validation is still active.
+  Analyzer follow-up records ART-AN-R5 before fixes: resumed output could be
+  relabelled by a new renderer without content-bound provenance. Bind immutable
+  directory identity and per-case ledger hashes before reuse; keep old first-run
+  archives unchanged and ineligible for resume. Extend control fingerprints with
+  an explicit versioned freeze/track interpretation for the legacy primary data.

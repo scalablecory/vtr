@@ -99,6 +99,70 @@ an excerpt where a cut creates a spurious peak and a near-Nyquist or long-contex
 signal where the methods/context lengths disagree; acceptance must not claim
 convergence merely because Fourier self-deltas are small.
 
+## ART-AN-R5 — High: resumed settled renders can be relabeled with a different renderer
+
+**Locations:** `tools/audio-artifacts/render_settled.py:16` through `:28`,
+`:38` through `:48` (follow-up draft).
+
+`complete()` validates flags and file lengths, but not renderer identity, the
+expected case/configuration, or content hashes. `main()` first overwrites
+`render-provenance.json` with the currently supplied renderer hash, then silently
+reuses every old complete case. Resuming a directory produced by renderer A using
+renderer B therefore labels A's old results with B's identity. The same problem
+occurs after a case-table change. The source matrix is checked only by two counts,
+not by its reviewed manifest. This breaks the evidence chain even if all reused
+files have plausible sizes.
+
+**Required resolution/repro:** keep existing provenance immutable, compare the
+renderer and source/case-manifest identities before reuse or any overwrite, and
+bind each reusable case's configuration/content hashes to that provenance. Require
+the expected case ID, channels and frame/analysis geometry rather than trusting
+whatever metadata is present. Reject incomplete/conflicting existing results
+explicitly. Render a small accepted fixture with renderer A, then resume with a
+different renderer or source configuration: it must reject while leaving original
+provenance/data intact. Change a byte without changing length and verify integrity
+checks catch it. Test a same-renderer valid resume separately.
+
+## Follow-up source disposition after analyzer repairs
+
+- **R1 matrix coverage:** exact ID, calibration-count and input/config fingerprint
+  checking now prevents the original vacuous subset acceptance. However the
+  fingerprint field list omits newly exported `bypass`, `control_seconds`,
+  `onset_db`, `onset_width_db` and `floor_db`. Those alter processing while leaving
+  the advertised configuration fingerprint unchanged. Preserve an explicit
+  legacy-baseline interpretation if old records lack these fields; version and
+  bind all current controls/settling semantics rather than silently omitting them.
+  R5 separately tracks resumption/provenance integrity.
+- **R2 budget wiring:** analyzer thresholds now come from versioned JSON; native
+  C++ criteria are explicitly listed and mismatched edits rejected. Version 2
+  documents the legitimate replacement of half-window modulation/asymmetry with
+  full-period closure and a declared settling horizon, preserving v1 numerical
+  limits. This addresses the reported missing wiring in the reviewed paths.
+- **R3 extrapolation:** each extrapolated pair now calls a factor-ratio check;
+  skipped intermediate factors fail instead of constructing an invalid doubling
+  cancellation. Source and the new synthetic tests address the named defect.
+- **R4 peak estimate:** narrow/wide actual context uses the same measurement
+  interval, Fourier grid candidates are cross-checked by direct long-double sinc
+  summation/refinement, and method/context differences use versioned budgets.
+  Search coverage is explicitly qualified as finite/candidate-based, with no
+  certified maximum/upper-bound claim. This addresses the original mismatch of
+  methods/intervals. Final real-fixture convergence evidence remains active.
+
+Reviewed `pole_seconds()` in the native exporter: it uses the actual section's
+denominator roots and dominant magnitude, converts radius to `-1/(Fs*log(r))`,
+handles zero/unstable radius, and includes selected band/Contour section poles
+plus all controller time constants. Settled prehistory rounds up the declared
+40-time-constant horizon and adds three complete periods; the analyzer checks
+the actual preceding-period horizon and all three input/output cycle differences.
+No concrete arithmetic or off-by-one defect was found in this formula for the
+fixed generated matrix. This is a conservative qualification combined with
+observed local closure, not a proof about every possible processor parameter.
+
+Read the revised analyzer/runner/native code and the new validation, resumption
+worker and synthetic test files without running them. Author-reported calibration
+passes and completed rerenders were not independently rerun here. Runtime source
+and analyzer files remain untouched by this reviewer; only review reports changed.
+
 ## Additional limits observed
 
 The high-rate native reference analytically reconstructs ideal source tones using
@@ -126,7 +190,9 @@ Read all current source in `tools/audio-artifacts`: `analysis.py`,
 `alias_reference.cpp`, `cases.hpp`, the budget JSON, README and pinned dependency
 list. No measurements or performance claims were independently rerun here.
 
-The runner/analyzer acceptance boundary remains **partial: ART-AN-R1 through R4**.
+The runner/analyzer acceptance boundary remains **partial: R1 control fingerprint
+completion, ART-AN-R5 resumption/provenance, and final measured evidence**. R2–R4
+have reviewed source repairs as detailed above; final gates remain separate.
 The separate runtime review tracks source/runtime defects. Artifact quality,
 budget completeness, calibrated reference convergence, matrix coverage and final
 gates remain active work; runtime functional tests do not close them.
