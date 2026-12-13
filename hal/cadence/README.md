@@ -81,8 +81,10 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
   AArch64 (`dmb oshst` before handing a descriptor over and before a doorbell, `dmb
   oshld` after a used bit, `dmb osh` between posting receive buffers and reading the
   receive status), as the device is not in the CPUs' inner-shareable domain; x86-64
-  needs a compiler barrier, and `mfence` for the store-then-load case. TCG does not
-  reorder, so only silicon (phase 15) shows whether they are enough.
+  needs a compiler barrier, and `mfence` for the store-then-load case. They are
+  `hal/barrier`'s, every ring driver's idiom (decision 0095); the receive refill also
+  orders what was read before it (`dma_rmb`). TCG does not reorder, so only silicon
+  (phase 15) shows whether they are enough.
 - The GEM's transmit clock must follow the link speed on silicon (the ZynqMP's
   `GEMx_REF_CTRL` in CRL_APB, which QEMU does not model): `set_link` sets only the MAC.
 - The MDC divider is set only when the composition gives the pclk (the tree's `pclk`
@@ -108,6 +110,7 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
   of one), a byte stream over the UART, flow control, other frame formats.
 
 ## Verification
+Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; GEM's DMA barriers).
 UART: `tests/cadence_test.cpp` against a register model: the baud computation against
 the TRM's table, init's register sequence, the bounded transmit wait (a FIFO that never
 drains), receive, init's FIFO resets (an earlier stage's characters gone), the receive

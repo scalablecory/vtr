@@ -63,19 +63,24 @@
 //
 // Hardware assumptions (recorded per CLAUDE.md): the DMA domain is coherent (rings and
 // contexts are shared without cache maintenance: a non-coherent domain does not
-// compile); the CPU is little-endian (TRBs and contexts are written in place); a fence
-// orders ring writes before the doorbell, as hal/nvme does.
+// compile); the CPU is little-endian (TRBs and contexts are written in place).
+//
+// Ordering (decision 0095, vtr/barrier/dma.hpp): a TRB's other words before the cycle bit
+// that hands it over, and the ring and contexts before a doorbell or Run/Stop, after a
+// dma_wmb; an event's cycle bit before its other words after a dma_rmb, and the events
+// read before ERDP returns their slots, and an IN buffer read before it is queued again,
+// after another dma_rmb.
 #pragma once
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <expected>
 #include <span>
+#include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/address.hpp>
 #include <vtr/core/intrusive.hpp>
@@ -271,7 +276,7 @@ public:
     ring_free_ = L::rings == 32 ? ~0u : (1u << L::rings) - 1;
     pending_ = attach{};
     cmd_ = command{};
-    std::atomic_thread_fence(std::memory_order_seq_cst);
+    barrier::dma_wmb(); // the rings and tables before the controller runs
     wr(op_ + op::usbcmd, bits::cmd_run | bits::cmd_inte | bits::cmd_hsee);
     if (!wait([&] { return !(rd(op_ + op::usbsts) & bits::sts_hch); }, reset_limit)) {
       wr(op_ + op::usbcmd, 0);
@@ -659,7 +664,7 @@ private:
     trb& at = mem_.commands[cmd_enq_];
     at.parameter = t.parameter;
     at.status = t.status;
-    std::atomic_thread_fence(std::memory_order_release);
+    barrier::dma_wmb(); // the TRB's other words before its cycle bit
     at.control = (t.control & ~ctl::cycle) | (cmd_cycle_ ? ctl::cycle : 0);
     cmd_ = command{true,
                    kind,
@@ -677,7 +682,7 @@ private:
     if (slot_index >= 0 && dci != 0)
       slots_[slot_index].ep[dci].cmd_busy = true;
     ++stats_.commands;
-    std::atomic_thread_fence(std::memory_order_seq_cst);
+    barrier::dma_wmb(); // the command (and its input context) before the doorbell
     wr(db_, 0);
   }
 
@@ -1160,10 +1165,11 @@ private:
     }
     e.td_count = static_cast<std::uint16_t>(total);
     // The controller sees the TD once its first TRB's cycle bit is flipped.
-    std::atomic_thread_fence(std::memory_order_release);
+    barrier::dma_rmb(); // what was read of an IN buffer before, before it goes back
+    barrier::dma_wmb(); // the TD's other TRBs before its first cycle bit
     mem_.rings[e.ring][first_at_].control ^= ctl::cycle;
     e.queued = true;
-    std::atomic_thread_fence(std::memory_order_seq_cst);
+    barrier::dma_wmb(); // the cycle bit before the doorbell
     wr(db_ + 4 * s.id, d);
   }
   static unsigned chunk_count(std::uint64_t addr, std::uint32_t length) noexcept {
@@ -1215,7 +1221,7 @@ private:
       const trb& raw = mem_.events[ev_deq_];
       if (((raw.control & ctl::cycle) != 0) != ev_cycle_)
         break;
-      std::atomic_thread_fence(std::memory_order_acquire);
+      barrier::dma_rmb(); // the cycle bit before the other words
       const trb copy = raw;
       any = true;
       if (++ev_deq_ == event_trbs) {
@@ -1226,8 +1232,10 @@ private:
       if (!ready_)
         return true;
     }
-    if (any)
+    if (any) {
+      barrier::dma_rmb(); // the events read before their slots are returned
       wr64(rt_ + rt::interrupter + rt::erdp, bus_of(&mem_.events[ev_deq_]) | bits::erdp_ehb);
+    }
     return any;
   }
 

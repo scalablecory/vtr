@@ -1,0 +1,9 @@
+[
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "    barrier::dma_wmb(); // the TD's other TRBs before its first cycle bit\n    mem_.rings[e.ring][first_at_].control ^= ctl::cycle;\n    e.queued = true;\n    barrier::dma_wmb(); // the cycle bit before the doorbell\n",
+  "to": "    mem_.rings[e.ring][first_at_].control ^= ctl::cycle;\n    e.queued = true;\n",
+  "test": "xhci_test",
+  "why": "the TD ordered before its first TRB and the doorbell"
+ }
+]

@@ -2,6 +2,14 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- DMA ordering through `hal/barrier` (decision 0095): the C++ fences (`dmb ish*` on
+  AArch64) become outer-shareable `dma_wmb`/`dma_rmb`; the zeroed rings before their
+  registers, a transmitted buffer's DD before it is handed on, and the write-backs read
+  before the receive refill are now ordered. The model checks a `dma_wmb` before each
+  tail that moves.
+
 ## 0.1.0
 
 - 13b review fixes (P13B-13): the ring memory's static mapping is the span later

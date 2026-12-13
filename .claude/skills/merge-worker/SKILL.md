@@ -34,6 +34,11 @@ and what the repository does not hold:
 - for a phase meant to close, where a gap with no home goes;
 - the session's commit trailers.
 
+A brief's scope is fixed when the worker starts. Findings that land under a running
+worker's plan section go to a new worker, not to that one: place them under another
+anchor (2026-12-13: seven A2 rows grew into the A5 worker's section mid-task, and it
+found them only at merge, which doubled its session).
+
 ## 2. When a worker reports
 
 Read the whole report before merging. Check that each ticked item has its test names and

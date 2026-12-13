@@ -1,0 +1,18 @@
+[
+ {
+  "file": "libraries/net/netstack/src/stack_udp6.cpp",
+  "from": "info.truncated = src.size() > room;",
+  "to": "info.truncated = false;",
+  "test": "netstack_ipv6_test",
+  "filter": "datagram contract",
+  "why": "udp6 truncation reported"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_udp6.cpp",
+  "from": "info.source = {ip::v6::read_address(stash.data()), d.source.port()};",
+  "to": "info.source = {ip::v6::read_address(stash.data() + 16), d.source.port()};",
+  "test": "netstack_ipv6_test",
+  "filter": "datagram contract",
+  "why": "udp6 source reported"
+ }
+]

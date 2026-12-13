@@ -4,9 +4,13 @@
 // repair() fixes), its root and first-level directories listed, every file found read,
 // and then a file created, written, read back, truncated and removed. Whatever the image holds,
 // every call must end (no hang: each request completes) and leave the volume's own invariants: what
-// read returns is at most what was asked, a file written and read back is the same.
+// read returns is at most what was asked, a file written and read back is the same, and no
+// request reaches past the volume's last sector (its boot sector may claim fewer sectors
+// than the disk has: what follows is another partition's).
+#include "../tests/fenced_device.hpp"
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <vtr/block/memory_device.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/fat/check.hpp>
@@ -24,7 +28,8 @@ alignas(64) std::byte log_bytes[16 * 512];
 alignas(64) std::byte cache_mem[4 * 512];
 alignas(64) std::byte data_mem[2048];
 std::uint64_t bitmap[(max_blocks + 2 + 63) / 64]; // a cluster count is below the blocks
-using device = block::memory_device<2, 4>;
+using disk_device = block::memory_device<2, 4>;
+using device = fat::testing::fenced_device<disk_device>;
 using volume = fat::volume<device, 4>;
 
 task<void> read_all(volume& v, fat::file f) {
@@ -100,15 +105,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::memset(image, 0, blocks * 512);
   --size;
   std::memcpy(image, data + 1, size < blocks * 512 ? size : blocks * 512);
-  device d({.block_size = 512, .volatile_cache = false}, std::span(image, blocks * 512), {},
-           log_bytes);
+  disk_device disk({.block_size = 512, .volatile_cache = false}, std::span(image, blocks * 512), {},
+                   log_bytes);
+  device d{disk};
+  // The volume's end as its boot sector says (none parsed: the disk's, and mount refuses).
+  if (auto l = fat::parse_boot_sector(std::span<const std::byte>(image, 512), 512, blocks))
+    d.end = l->total_sectors;
   volume v;
   bool done = false;
   start_detached(run(d, v, done));
   for (long i = 0; i < 10'000'000 && !done; ++i)
-    if (!d.poll())
+    if (!disk.poll())
       break;
   if (!done)
     __builtin_trap(); // every request completes: the volume must finish
+  if (d.outside != 0)
+    __builtin_trap(); // a request reached past the volume
   return 0;
 }

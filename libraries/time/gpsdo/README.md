@@ -181,7 +181,10 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   often than that.
 - `skew_calibration`: up to 2^20 pairs, each within 256 periods of the first.
 - `source_monitor`: a 128-sample recovery window; a 300-sample NIS window.
-- The loop runs once per PPS (`tau` = 1 s by default); every update is O(1).
+- The loop runs once per PPS (`tau` = 1 s by default); every update is O(1). The
+  discipline's durations (`lock_dwell`, `warmup_min`, `warmup_max`, `holdover_after`, the
+  warm-up history's 60 s) are seconds at any `tau`: each becomes ceil(seconds / tau)
+  updates, and `max_slew` allows `max_slew * tau` per update.
 - `temperature_feedforward`: a ring of up to 64 block means (`lag_blocks`, 30 by
   default; 1.5 KiB fixed); it learns once per block (60 s), after `learn_after` (600 s)
   plus `lag_blocks` blocks of unbroken lock.
@@ -395,6 +398,12 @@ and unwrapped"); the ambiguity check dropped ("re-anchors when ambiguous", "pick
 clock-rate input"); the run-of-misses restart dropped ("re-anchors"); the skew's mean
 replaced by its first sample ("skew between two converters"); `pps_phase`'s fraction
 dropped from the phase ("TDC path matches").
+
+The discipline at any update interval: "the discipline's durations are seconds at any
+update interval" (acquire, lock and holdover at the same seconds for tau 1 and 10), "a
+duration that tau divides is not lengthened by the division's rounding" and "max_slew is
+per second". Their five mutations are in `tests/mutations.json` (`tools/mutate.py --spec`),
+each killed.
 
 ## Performance
 `benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,

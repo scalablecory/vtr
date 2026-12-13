@@ -179,6 +179,9 @@ public:
   space s;
   std::deque<std::vector<std::byte>> sent;
   std::vector<const char*> violations;
+#if defined(VTR_BARRIER_TRACE)
+  barrier::doorbell_check ordering_; // a dma_wmb before each transmit start (tests only)
+#endif
   std::uint64_t rx_dropped = 0, rx_stalled = 0; // filtered or disabled; no descriptor
   unsigned irq_raises = 0;                      // the line going high
   unsigned mdio_frames = 0;
@@ -449,6 +452,10 @@ private:
     }
     if (!(v & gem_bits::nwctrl_tstart))
       return;
+#if defined(VTR_BARRIER_TRACE)
+    if (!ordering_.ordered()) // decision 0095
+      violations.push_back("transmit started with no dma_wmb since the last start");
+#endif
     if (o_.tx_ignore_starts > 0) {
       --o_.tx_ignore_starts;
       ++tx_starts_lost;

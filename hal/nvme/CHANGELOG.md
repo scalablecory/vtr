@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- DMA ordering through `hal/barrier` (decision 0095): the C++ fences (`dmb ish*` on
+  AArch64) become outer-shareable `dma_wmb`/`dma_rmb`; the zeroed queues before CC.EN,
+  and the entries read before the completion head doorbell and a read buffer before its
+  resubmission, are now ordered. The model checks a `dma_wmb` before each submission
+  doorbell.
 - New (decision 0051): `nvme::device`, an `io::block_device` and `io::event_source` for
   one namespace of an NVMe controller over one polled I/O queue pair (Read, Write with
   FUA, Flush, PRP lists), generic over `nvme::registers` and a DMA domain;

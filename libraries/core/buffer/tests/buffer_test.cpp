@@ -120,6 +120,35 @@ TEST_CASE("buffer: borrowing 4 GiB or more panics rather than truncating") {
   ::munmap(p, big + 1);
 }
 
+TEST_CASE("buffer: share needs only the control block's size of headroom, and panics short of it") {
+  using control = vtr::shared_control<vtr::local_count>;
+  static_assert(vtr::share_headroom<vtr::local_count> >= sizeof(control));
+  static_assert(vtr::share_headroom<vtr::local_count> % alignof(std::max_align_t) == 0);
+  alignas(64) static std::byte storage[128];
+  tracker t;
+  {
+    vtr::lease l(storage, sizeof storage, &tracker::release, &t);
+    l.clear(sizeof(control)); // the bound share() asserts, below share_headroom when it rounds
+    put(l.append(5), "hello");
+    auto s = vtr::share<vtr::local_count>(std::move(l));
+    CHECK_EQ(text(s.bytes()), "hello"); // the control block did not overwrite the payload
+  }
+  CHECK_EQ(t.releases, 1);
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    vtr::lease l(storage, sizeof storage, nullptr, nullptr);
+    l.clear(sizeof(control) - 1);
+    put(l.append(1), "x");
+    [[maybe_unused]] auto s = vtr::share<vtr::local_count>(std::move(l));
+    vtr::testing::exit_child(2); // reached only if share() did not panic
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(WIFSIGNALED(status) ||
+        (WIFEXITED(status) && WEXITSTATUS(status) != 0 && WEXITSTATUS(status) != 2));
+}
+
 TEST_CASE("buffer: atomic slices share across copies") {
   alignas(64) static std::byte storage[128];
   tracker t;

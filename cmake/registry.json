@@ -22,7 +22,7 @@
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
                  "signal-envelope", "gain-curve", "audio-dynamics",
                  "audio-meter", "audio-transition"],
-    "driver": ["virtio", "bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
+    "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
                "ti", "sciosense", "skyworks", "rp2350"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",

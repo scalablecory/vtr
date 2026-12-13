@@ -45,6 +45,12 @@
 // loss, and every channel at shutdown(), at most `halt_polls` times. A channel being
 // halted for a cancellation while the port is up is waited for without a bound (the
 // device may still be writing its buffer: see README "Known hazards").
+//
+// Ordering (decision 0095, vtr/barrier/dma.hpp): a stage's buffer (the SETUP packet, an
+// OUT's data, a bounce copy) is stored, and what was read of it before is read, before
+// the channel is enabled (a dma_rmb and a dma_wmb), and
+// HCINT is read before the buffer the device wrote after a dma_rmb. A non-coherent
+// domain's map and unmap order more than this; a coherent one does nothing.
 #pragma once
 
 #include <algorithm>
@@ -54,6 +60,7 @@
 #include <cstring>
 #include <expected>
 #include <span>
+#include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/address.hpp>
 #include <vtr/io/error.hpp>
@@ -615,6 +622,8 @@ private:
                  (pid << bits::hctsiz_pid_shift));
     write_ch(c, reg::hcdma, static_cast<std::uint32_t>(a.value));
     r_.template write<reg::haintmsk>(r_.template read<reg::haintmsk>().raw() | (1u << c));
+    barrier::dma_rmb(); // what was read of the buffer before, before it goes back
+    barrier::dma_wmb(); // the stage's buffer before the channel starts reading it
     write_ch(c, reg::hcchar, hcchar | bits::hcchar_chena);
   }
 
@@ -623,6 +632,7 @@ private:
   std::uint32_t end_stage(unsigned c) noexcept {
     chan& ch = ch_[c];
     const std::uint32_t tsiz = read_ch(c, reg::hctsiz);
+    barrier::dma_rmb(); // the halt and the count before the buffer the device wrote
     const std::uint32_t left = tsiz & bits::hctsiz_xfersize_mask;
     std::uint32_t moved = ch.in ? (left <= ch.bytes ? ch.bytes - left : 0) : ch.bytes;
     const auto dir =

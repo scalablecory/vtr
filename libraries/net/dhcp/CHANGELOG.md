@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `build` wrote up to 344 octets into whatever span it was given (its comment said "at
+  least 548"), and the client passed a pool buffer of any size. `max_request_size` (344)
+  is the bound; `build` returns 0 and writes nothing below it, and the client counts
+  `stats().send_short_buffer` (and `send_no_buffer` for an empty pool) and sends
+  nothing (phase 13h A5).
+
 - Decision 0093 (arming a timer cannot fail): `stats().timer_failures` and
   `stats().sends_suppressed` are removed, and with them the send suppression and the
   untimed-receive path; every wait is `io::pause_until`.

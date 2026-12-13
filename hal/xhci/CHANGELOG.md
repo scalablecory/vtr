@@ -2,6 +2,13 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- DMA ordering through `hal/barrier` (decision 0095): the C++ fences (`dmb ish*` on
+  AArch64) become outer-shareable `dma_wmb`/`dma_rmb`; the events read before ERDP and
+  an IN buffer read before it is queued again are now ordered. The model checks a
+  `dma_wmb` before each doorbell.
+
 ## 0.1.0
 
 - First version (phase 13f, decision 0091): an xHCI 1.2 host controller driver, a

@@ -150,6 +150,38 @@ TEST_CASE("executor: run returns with spawned tasks live; drain ends them after 
   CHECK_EQ(e.ex.armed_timers(), 0u);
 }
 
+namespace {
+task<void> scope_owner(exec::executor& ex, io::cancel_token stop, bool* child_ended,
+                       std::size_t* live_in_child) {
+  exec::task_scope scope(ex);
+  scope.spawn(stoppable_wait(ex, stop, child_ended));
+  *live_in_child = ex.stats().live_tasks; // the owner only: the child is not counted
+  co_await scope.join();
+}
+task<void> spawn_owner_and_return(exec::executor& ex, io::cancel_token stop, bool* child_ended,
+                                  std::size_t* live_in_child) {
+  ex.spawn(scope_owner(ex, stop, child_ended, live_in_child));
+  co_return;
+}
+} // namespace
+
+TEST_CASE("executor: drain waits for a scope's children through the spawned task that owns it") {
+  // live_tasks counts executor::spawn only; drain covers a scope's children because their
+  // owner, a spawned task, joins them before it ends.
+  env e;
+  io::cancel_source stop;
+  bool child_ended = false;
+  std::size_t live_in_child = 99;
+  exec::run(e.ex, spawn_owner_and_return(e.ex, stop.token(), &child_ended, &live_in_child), e.w);
+  CHECK_EQ(live_in_child, 1u);
+  CHECK_EQ(e.ex.stats().live_tasks, 1u);
+  stop.request_cancel();
+  exec::drain(e.ex, e.w);
+  CHECK(child_ended);
+  CHECK_EQ(e.ex.stats().live_tasks, 0u);
+  CHECK_EQ(e.ex.armed_timers(), 0u);
+}
+
 TEST_CASE("executor: destroying it with a timer armed is refused") {
   const ::pid_t pid = ::fork();
   REQUIRE(pid >= 0);

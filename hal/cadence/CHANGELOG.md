@@ -2,6 +2,13 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- The GEM's private `detail::dma_wmb`/`dma_rmb`/`dma_mb` moved to `hal/barrier`, the one
+  idiom for every ring driver (decision 0095); the receive refill now orders the
+  descriptors and buffers read before it (`dma_rmb`). The model checks a `dma_wmb`
+  before each transmit start.
+
 ## 0.2.0
 
 - GEM review fixes (`plan/reviews/2026-12-12-p13b-gem-phy.md`): the receive restart

@@ -4,8 +4,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # Intel gigabit controllers (phase 13b): the 82574L (QEMU e1000e) and the 82576 (QEMU igb),
 # one driver over a register bus and a DMA domain with a chip each. Header-only.
-vtr_library(NAME e1000 KIND driver HEADER_ONLY DEPS core buffer pools async-io pci machine regs)
+vtr_library(NAME e1000 KIND driver HEADER_ONLY DEPS core buffer pools async-io pci machine regs barrier)
 vtr_test(NAME e1000_test SOURCES tests/e1000_test.cpp DEPS e1000 coro)
+if(TARGET e1000_test) # the model checks a dma_wmb before each tail move (decision 0095)
+  target_compile_definitions(e1000_test PRIVATE VTR_BARRIER_TRACE)
+endif()
 vtr_fuzz(NAME e1000_writeback_fuzz SOURCES fuzz/writeback_fuzz.cpp DEPS e1000 coro
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME e1000_bench SOURCES benchmarks/e1000_bench.cpp DEPS e1000 coro)

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `discipline`'s durations (`lock_dwell`, `warmup_min`, `warmup_max`, `holdover_after`,
+  the warm-up history's spacing) counted `update()` calls as seconds, and `max_slew`
+  applied per update: with `tau` other than 1 each was off by the factor `tau`. They are
+  converted to updates at construction, and the slew limit is `max_slew * tau` (phase
+  13h A5; behaviour at `tau` = 1 is unchanged).
+
 - GPSDO HAT item L3 (decision 0086): `capture.hpp`, the time-to-digital converter path.
   `decode_result` reads an AS6500 channel's result bytes (fuzzed: `gpsdo_capture_fuzz`).
   `tdc_converter` extends REFID across its wraps from the PIO's coarse window and refuses

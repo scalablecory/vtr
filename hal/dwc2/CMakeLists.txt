@@ -4,8 +4,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # The Synopsys DWC2 USB OTG controller as a host in buffer DMA mode (phase 13b, decision
 # 0070): the BCM283x's USB, QEMU raspi3b's. A usb::host_controller. Header-only.
-vtr_library(NAME dwc2 KIND driver HEADER_ONLY DEPS core buffer async-io machine regs usb)
+vtr_library(NAME dwc2 KIND driver HEADER_ONLY DEPS core buffer async-io machine regs usb barrier)
 vtr_test(NAME dwc2_test SOURCES tests/dwc2_test.cpp DEPS dwc2 executor pools simulation)
+if(TARGET dwc2_test) # the model checks a dma_wmb before each channel enable (0095)
+  target_compile_definitions(dwc2_test PRIVATE VTR_BARRIER_TRACE)
+endif()
 vtr_fuzz(NAME dwc2_channel_fuzz SOURCES fuzz/channel_fuzz.cpp DEPS dwc2 executor pools
   simulation CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME dwc2_bench SOURCES benchmarks/dwc2_bench.cpp DEPS dwc2 executor pools

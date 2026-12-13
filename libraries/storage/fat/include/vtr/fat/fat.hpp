@@ -809,12 +809,17 @@ private:
   }
 
   // The cache slot for `lba`, read from the device unless `a` is overwrite (zero-filled
-  // then); marked dirty for write and overwrite.
+  // then); marked dirty for write and overwrite. A sector past the volume (the device may
+  // hold more after it: another partition) is corrupt, never read or written. Every LBA
+  // the volume computes from a checked layout is inside it; this also refuses one from a
+  // caller's handle (file::entry), and stays true if a layout check is ever loosened.
   task<result<std::byte*>> sector(std::uint64_t lba, kind k, access a) {
     if (dev_ == nullptr)
       co_return std::unexpected(error::invalid_argument);
     if (a != access::read && ro_)
       co_return std::unexpected(error::read_only);
+    if (lba >= l_.total_sectors)
+      co_return std::unexpected(error::corrupt);
     if (std::byte* p = fast(lba, k, a))
       co_return p;
     auto slot = co_await victim();

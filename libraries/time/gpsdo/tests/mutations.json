@@ -1,0 +1,42 @@
+[
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/discipline.hpp",
+  "from": "if (dwell_ >= lock_dwell_n_) {",
+  "to": "if (dwell_ >= c_.lock_dwell) {",
+  "test": "gpsdo_test",
+  "filter": "durations are seconds",
+  "why": "durations scale with tau"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/discipline.hpp",
+  "from": "    case mode::lock:\n      if (since_good_ >= holdover_after_n_) {",
+  "to": "    case mode::lock:\n      if (since_good_ >= c_.holdover_after) {",
+  "test": "gpsdo_test",
+  "filter": "durations are seconds",
+  "why": "durations scale with tau"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/discipline.hpp",
+  "from": "history_every_n_(updates_in(60, c.tau) > 0 ? updates_in(60, c.tau) : 1),",
+  "to": "history_every_n_(60),",
+  "test": "gpsdo_test",
+  "filter": "durations are seconds",
+  "why": "durations scale with tau"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/discipline.hpp",
+  "from": "const double slew = c_.max_slew * c_.tau;",
+  "to": "const double slew = c_.max_slew;",
+  "test": "gpsdo_test",
+  "filter": "max_slew is per second",
+  "why": "durations scale with tau"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/discipline.hpp",
+  "from": "    const double exact = static_cast<double>(seconds) / tau - 1e-9;",
+  "to": "    const double exact = static_cast<double>(seconds) / tau;",
+  "test": "gpsdo_test",
+  "filter": "divides",
+  "why": "the margin keeps 21 s at tau 0.35 at 60 updates"
+ }
+]

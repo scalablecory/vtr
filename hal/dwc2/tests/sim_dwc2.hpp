@@ -127,6 +127,9 @@ public:
 
   space s;
   std::vector<const char*> violations;
+#if defined(VTR_BARRIER_TRACE)
+  barrier::doorbell_check ordering_; // a dma_wmb before each channel enable (tests only)
+#endif
   // --- faults ------------------------------------------------------------------------------
   unsigned xacterr_next = 0;      // the next N packets fail with a transaction error
   bool never_halt = false;        // CHDIS is ignored (the channel keeps running)
@@ -343,6 +346,10 @@ private:
       return;
     if (was_on)
       violations.push_back("a channel enabled again while it ran");
+#if defined(VTR_BARRIER_TRACE)
+    if (!ordering_.ordered()) // decision 0095
+      violations.push_back("a channel enabled with no dma_wmb since the last one");
+#endif
     const auto tsiz = static_cast<std::uint32_t>(s.peek(at(c, dwc2::reg::hctsiz)));
     if ((w & 0x7ff) == 0 || ((tsiz >> bits::hctsiz_pktcnt_shift) & bits::hctsiz_pktcnt_mask) == 0)
       violations.push_back("a channel enabled with no packets or packet size 0");
