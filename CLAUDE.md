@@ -147,7 +147,8 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
 - **Production-grade quality is the standing bar** (the owner, 2026-12-12), experimental
   status included: `plan/rules.md`, "Standing quality bar".
 - **Scope belongs to the owner:** moving plan items, closing a phase with items open, or
-  accepting a deferral or deviation needs the owner's approval. Ask; don't decide. A
+  accepting a deferral or deviation needs the owner's approval. Ask; don't decide, unless
+  a delegation in `plan/rules.md` ("The owner's standing directions") covers it. A
   decision record you wrote is a proposal until the owner accepts it.
 - **Standing directions** go to memory in the same turn, and into `plan/rules.md` when
   they bind every session. **Instructions can be wrong:** fix one that fails in practice

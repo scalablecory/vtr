@@ -45,10 +45,11 @@ hard-codes; test services, polling loops or debug routes in the shipped composit
 copies and timer operations per request or per packet; work done every loop pass or every
 N milliseconds regardless of load.
 
-**Domain checklists.** Walk the wire-protocol and numerical checklists in the
-`new-library` skill (section 2): framing and length limits, header injection and
-smuggling, unasked sources, clocks stepping backwards; worst-case arguments, special
-values and branch boundaries against a higher-precision reference.
+**Domain checklists.** Walk the one that applies, in `.claude/skills/new-library/`:
+`checklist-wire.md` (framing and length limits, header injection and smuggling, unasked
+sources, clocks stepping backwards), `checklist-numerical.md` (worst-case arguments,
+special values and branch boundaries against a higher-precision reference) or
+`checklist-audio.md`.
 
 **Tests that pass anyway.** For the tests the claims rest on, break the behaviour with
 `tools/mutate.py` and see that they fail. A `[SURVIVED]` mutation is a finding; so is a
@@ -59,6 +60,29 @@ test that does not exist. For each remaining row marked implemented or met in th
 (`compliance.py show <spec> --status met`): does the named test (`tools/check.py list`)
 exercise the requirement, or only the happy path? For each comment
 and README statement about behaviour: is it still true?
+
+## 2a. Close-out questions
+Answer each before writing the report; each answer goes in it, "none" included.
+1. **Unwritten contracts.** What did you have to work out from several call sites that
+   no comment told you (an order two calls must come in, a state a caller must hold, who
+   frees what)? Each is a finding: the contract belongs in the header.
+2. **Contracts without cases.** For each concept or abstraction the component
+   implements, which sentences of its header comment does no shared contract case (or
+   unit test) cover? Each is a gap, listed by sentence.
+3. **Callers that repeat an old belief.** When a finding changes what a function is
+   understood to do, list its callers, and the comments and READMEs, that still state
+   the old behaviour. They are fixed with the finding, not after.
+4. **Rows that cite a dispatcher.** Does a matrix row cite a function that only
+   dispatches to the one holding the rule? `compliance.py check` cannot tell; the row
+   should name the function where the rule is enforced.
+5. **Comments checked and found wrong.** Every comment and README line you checked
+   against the code and found wrong goes in a table, `| path:line | says | code does |`,
+   followed by one line naming what you checked and found correct. The format is in
+   `plan/reviews/2026-12-13-agent-workability/areas/03-net-app.md` ("Wrong or stale
+   comments and docs").
+
+The timer question of "Every resource" (armed or disarmed off its executor's core,
+decision 0093) is asked of every mechanism above, not only at close-out.
 
 ## 3. Prove it
 A finding is `confirmed` only with a repro: a failing test case, or a small program in
@@ -76,6 +100,7 @@ argument search, a fuzz driver) is kept: it goes into the library's tests or `to
   performance, documentation that disagrees with the code. Each with `file:line`, the
   failing scenario and the repro path.
 - Say what was read in full and what was only sampled.
+- The answers to the close-out questions (2a), with the table of wrong comments.
 - Rows and plan items that must change status (`partial: <gap>`, `untested`), listed for
   the owner. Changing a phase or milestone status is the owner's decision.
 - Fixes are separate work items: each lands with the test that failed first. Findings

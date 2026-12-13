@@ -21,6 +21,7 @@ not loaded; it is the inventory (phase 13h's C1).
 | `rules/plan.md` | `PLAN.md`, `plan/` | where plan records live, what to update when work lands, ad-hoc branches |
 | `rules/toolchain.md` | toolchains, image builder, QEMU runners, `platforms/`, CPU backends | cross compilers, UEFI build, QEMU boot |
 | `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `adversarial-review`, `debug-network` |
+| `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
 | `agents/vtr-worker.md` | a worker's prompt | machine share, plan records, report, self-review |
 
 `plan/rules.md` is outside this directory and loads with neither: it binds every phase,
@@ -93,7 +94,7 @@ two places names the second as a pointer.
 | Done means gated | enforced when run | `check.py gate`, `ci.sh status outer` |
 | Implemented means complete and robust | advice | `adversarial-review`; `compliance.py check` for matrix claims |
 | Production-grade quality bar | advice | home `plan/rules.md` |
-| Scope belongs to the owner | advice | home `plan/rules.md` item 6 |
+| Scope belongs to the owner, unless a delegation covers it | advice | home `plan/rules.md` item 6 and "The owner's standing directions" |
 | Standing directions to memory, and to `plan/rules.md` when they bind every session | advice | |
 | Instructions can be wrong: fix them in the same commit | advice | |
 | Commit per unit of work; no build output; pushing needs a go-ahead | advice | |
@@ -131,12 +132,18 @@ two places names the second as a pointer.
 | Parsers fuzzed | enforced when declared | `check_release.py` |
 | Freestanding-capable libraries build freestanding | enforced | `freestanding_link_probe` |
 | Three implementations per abstraction | advice | |
+| A second implementation revises the concept's header and contract suite | advice | |
+| No compatibility layer before 1.0 without a named outside consumer | advice | phase 13h's B12 and D13 report and remove today's |
 | Decisions recorded; status only in the record and index | advice; `Governs:` lines enforced | `tools/decisions.py check` (`ci.sh compliance`) |
 | File and function size | advice; lint warns | `tools/size/size_check.py`, `exceptions.json` (phase 13h's B3 ratchets it) |
-| What "implemented" means, items 1 to 5, 7, 8 | advice | `adversarial-review` |
+| What "implemented" means, items 1 to 5, 7 to 9 (8: code and documents describe what is; 9: the work deletes what it made obsolete) | advice | `adversarial-review` |
 | Item 4: a claim names a test that exists | enforced for matrices | `compliance.py check` |
 | Item 6: deferral is the owner's; protocol deviations (none on output; on input a named compatibility exception; a later RFC's update or a BCP is a reason) | advice | home `plan/rules.md`; `rules/protocols.md` points to it |
-| Status vocabulary | enforced for matrices | `compliance.py check` |
+| Status vocabulary: `compliance.py`'s `VOCABULARY` | enforced for matrices; advice for READMEs and plan files | `compliance.py check` |
+| A tick names its evidence; a gap is an unticked sub-item; finished bodies move to `plan/done/` | advice (phase 13h's B7 enforces "no `partial:` under a tick") | `rules/plan.md` points to it |
+| Exhaustion policy by layer; absorbed exhaustion counted; retry suspends | advice | |
+| Timers: arming cannot fail; armed and disarmed only on the owning executor's core | enforced for `arm()`'s signature and part of the ownership (decision 0093); advice otherwise | `exec::executor::arm` is `void ... noexcept`; `timer_heap` panics on a foreign root |
+| The owner's standing directions (delegation under the M5 goal, ad-hoc decisions, start the next phase, phase 13i's terms, exceptions as an open direction) | advice | home `plan/rules.md`; memory keeps the owner's copy |
 | External test evidence 1 to 4 | advice | |
 | Release labels | enforced for the `Status:` line's form | `check_release.py` |
 | `## Files` sections | ratcheted | `check_release.py` (`FILES_PENDING` may only shrink) |
@@ -146,8 +153,14 @@ two places names the second as a pointer.
 | Skill | State | Note |
 |---|---|---|
 | `new-library` steps 0 to 5 | advice (a procedure); step 4's gate enforced when run | code and test rules moved to `rules/code.md`, `rules/tests.md`; README shape to `rules/readme.md`; matrices to `rules/protocols.md` |
-| `new-library` domain checklists (wire, numerical, audio) | advice | stay in the skill (phase 13h's C4 moves them to reference files) |
+| `new-library` exemplars, one per kind | advice | not yet conforming themselves (phase 13h's C4 sub-item) |
+| `new-library` "second of a family: extract first" | advice | review; the lead's merge |
+| `new-library` "`check.py list NAME` before naming" | advice | |
+| `new-library` domain checklists (wire, numerical, audio) | advice | reference files `checklist-*.md` |
+| `new-library` conventions table | advice for new code; two rows ratcheted | `check_release.py` (`test-files`, `config-valid`; backlog in `ratchet.json`) |
+| `new-library` README template | ratcheted | `check_release.py` (its fields; `Names:` line, matrix line and `HEADINGS` in `readme_checks.py`) |
 | `adversarial-review` | advice (a procedure) | |
+| `adversarial-review` close-out questions (five) | advice | the report must answer each |
 | `debug-network` | advice (a procedure and known traps) | the freestanding-runtime trap is also in `rules/toolchain.md` |
 
 ### `rules/code.md`

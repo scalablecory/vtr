@@ -41,9 +41,11 @@ to 4). This file is how tests are written here.
 
 Show that a test fails without the behaviour with `tools/mutate.py FILE --from OLD --to
 NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happens. Each
-mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Write the
-mutations down (the commit message or the README's "Verification") so a reviewer can
-rerun them. Don't break code by editing, running and editing back.
+mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Keep the
+mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
+`why`; `libraries/net/http2/tests/mutations.json`) so a reviewer reruns them with
+`tools/mutate.py --spec`; the README's Verification names the file, not the list. Don't
+break code by editing, running and editing back.
 
 ## Shared helpers
 
@@ -69,7 +71,8 @@ runs at a small size; the full-size scenario runs on linux-gcc and linux-clang.
 ## Fuzz targets
 
 Every parser of network, device or file input has `fuzz/<x>_fuzz.cpp` (see
-`libraries/net/http/fuzz/parser_fuzz.cpp`) and a seed corpus in `fuzz/corpus/`. Ordinary
+`libraries/net/http/fuzz/parser_fuzz.cpp`) and a seed corpus in `fuzz/corpus/`, or
+`fuzz/<target>_corpus/` for each target when the component has several. Ordinary
 builds run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real.
 
 ## Benchmarks

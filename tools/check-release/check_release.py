@@ -19,11 +19,20 @@ For each component of kind portable, driver, hosted or machine, and each directo
                from 0.4.0 on, the entry names every "Known hazards" title of the README
                (plan phase 7: no README lists a hazard the release notes do not)
   footprint    the footprint gate the README names is a registered test
-  files        a "## Files" section naming each header and src/ file, for a component with
-               more than three of them (navigability review, recommendation 4); a file
-               is named by its path from the component (`src/x.cpp`) or from include/
-               (`vtr/x/y.hpp`), in backticks. FILES_PENDING lists the components still
-               without one.
+and the README and convention scans of readme_checks.py (files, names-line, identifiers,
+matrices, headings, test-files, config-valid). A file is named in "## Files" by its path
+from the component (`src/x.cpp`) or from include/ (`vtr/x/y.hpp`), in backticks.
+
+The scans' backlog is held by tools/check-release/ratchet.json: a finding listed there
+is reported as held, not failed; a listed finding that is gone fails until its entry is
+removed (the ratchet only shrinks); a check with an "until" date fails its listed
+findings after that date. "known" lists names that rightly resolve nowhere (generated,
+external, or named as absent), with the reason.
+
+Test names are read without a configure (tools/cmake_tests.py) for each preset in
+PRESETS, or from ctest where that preset is configured and the reader cannot follow its
+CMake. A name found in no preset while a preset could not be read is reported as
+unchecked, not as missing.
 
 README declarations (one line each, anywhere in the file):
   Untrusted input: <what> | none
@@ -31,54 +40,80 @@ README declarations (one line each, anywhere in the file):
       line names in backticks (`netstack_input_fuzz`), each a registered <name>_replay test.
   Footprint gate: `<ctest name>` [, `<ctest name>` ...]
       Only the backticked names are read; other text on the line is ignored.
-A gate may be registered in another preset (the image gates are kvm-x86_64 tests); the check
-looks for the name in every configured preset under build/.
-Prints one line per library with what is missing; exit status 1 if anything is.
+A gate may be registered in another preset (the image gates are kvm-x86_64 tests).
+Prints one line per component with what fails, the remedy of each failing scan, and one
+line of counts; exit status 1 if anything fails.
 """
 import argparse
+import datetime
 import json
 import pathlib
 import re
-import subprocess
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools'))
+sys.path.insert(0, str(ROOT / 'tools' / 'check-release'))
+import cmake_tests  # noqa: E402
+import readme_checks  # noqa: E402
+
 KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
-# A "## Files" section is required above this many headers plus src/ files.
-FILES_THRESHOLD = 3
-# Components whose README has no "## Files" section yet: they were being edited on other
-# branches when the sections were written (plan/phase-13h-workability.md, D17). Remove a
-# name when its section is written.
-FILES_PENDING = frozenset(('aarch64-kernel', 'async-io', 'bcm2835'))
+# The presets whose tests a README or a footprint gate may name; together they register
+# every test (linux-fuzz the replay tests' fuzz-built twins, the rest the image tests).
+PRESETS = ('linux-gcc', 'linux-fuzz', 'kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel',
+           'qemu-cortex-m', 'qemu-riscv32')
+RATCHET = ROOT / 'tools' / 'check-release' / 'ratchet.json'
 
 
-def source_files(d):
-    """The component's headers and src/ files, as paths from the component directory."""
-    return sorted(str(f.relative_to(d)) for sub in ('include', 'src') if (d / sub).is_dir()
-                  for f in (d / sub).rglob('*') if f.is_file())
+def _preset_tests(preset):
+    try:
+        return preset, cmake_tests.test_names(preset), None
+    except cmake_tests.Unsupported as e:
+        names = cmake_tests.ctest_names(preset)
+        return preset, names, None if names is not None else str(e)
 
 
-def files_section(comp, d, text):
-    """What the "## Files" section is missing (navigability review, recommendation 4)."""
-    files = source_files(d)
-    if len(files) <= FILES_THRESHOLD or comp['name'] in FILES_PENDING:
-        return []
-    sec = re.search(r'^## Files\n(.*?)(?=^## |\Z)', text, re.M | re.S)
-    if not sec:
-        return ['README section Files (%d headers and src/ files)' % len(files)]
-    named = set(re.findall(r'`([^`\s]+)`', sec.group(1)))
-    return ['README Files section does not name %s' % f for f in files
-            if f not in named and f.removeprefix('include/') not in named]
+def registered_tests(presets=PRESETS):
+    """(every test name the presets register, {preset: why it could not be read})."""
+    names, unread = set(), {}
+    with ProcessPoolExecutor(max_workers=min(len(presets), 4)) as pool:
+        for preset, got, why in pool.map(_preset_tests, presets):
+            if got is None:
+                unread[preset] = why
+            else:
+                names.update(got)
+    return names, unread
 
 
-def registered_tests():
-    names = set()
-    for d in (ROOT / 'build').iterdir():
-        if (d / 'CTestTestfile.cmake').exists():
-            r = subprocess.run(['ctest', '--test-dir', str(d), '-N'], capture_output=True,
-                               text=True)
-            names.update(re.findall(r'Test\s+#\d+: (\S+)', r.stdout))
-    return names
+def hold(name, found, ratchet, today, skip=()):
+    """Splits one component's scan findings against the ratchet:
+    (failures as strings, number held). The checks in `skip` were not run."""
+    fails, held = [], 0
+    known = ratchet.get('known', {}).get(name, {})
+    for check, item in found:
+        entry = ratchet.get(check, {})
+        listed = item in entry.get('held', {}).get(name, ())
+        if check == 'identifiers' and item in known:
+            continue
+        until = entry.get('until')
+        if listed and until and today > datetime.date.fromisoformat(until):
+            fails.append('%s: %s (the ratchet ended %s)' % (check, item, until))
+        elif listed:
+            held += 1
+        else:
+            fails.append('%s: %s' % (check, item))
+    have = set(found)
+    for check, entry in ratchet.items():
+        if check in ('_doc', 'known') or check in skip:
+            continue
+        for item in entry.get('held', {}).get(name, ()):
+            if (check, item) not in have:
+                fails.append('%s: "%s" is fixed; remove it from ratchet.json' % (check, item))
+    for item in () if 'identifiers' in skip else known:
+        if ('identifiers', item) not in have:
+            fails.append('identifiers: "%s" now resolves; remove it from known' % item)
+    return fails, held
 
 
 def check(comp, tests):
@@ -130,7 +165,6 @@ def check(comp, tests):
                        ('Verification', r'^## Verification')):
         if not re.search(pat, text, re.M):
             missing.append('README section ' + title)
-    missing += files_section(comp, d, text)
     m = re.search(r'^Untrusted input: (.+)$', text, re.M)
     if not m:
         missing.append('README "Untrusted input:" line')
@@ -156,29 +190,69 @@ def check(comp, tests):
     return missing
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('build', help='a configured build directory (for its manifest)')
-    ap.add_argument('--only', nargs='*', default=None)
-    a = ap.parse_args()
-    manifest = json.loads((pathlib.Path(a.build) / 'vtr-manifest.json').read_text())
-    tests = registered_tests()
+def components(manifest):
+    """The manifest's components of KINDS and every platforms/ directory, once each."""
     # Platforms are libraries only in the freestanding build; check their directories
     # directly. Their example is a bootable image and their tests may run under QEMU.
-    platforms = [{'name': d.name, 'dir': str(d), 'kind': 'platform'}
-                 for d in sorted((ROOT / 'platforms').iterdir())
-                 if (d / 'CMakeLists.txt').exists()]
-    bad = 0
-    for comp in sorted(manifest, key=lambda c: c['name']) + platforms:
-        if comp['kind'] not in KINDS or (a.only and comp['name'] not in a.only):
+    out = {}
+    for comp in sorted(manifest, key=lambda c: c['name']):
+        if comp['kind'] in KINDS:
+            out.setdefault(str(pathlib.Path(comp['dir']).resolve()), comp)
+    for d in sorted((ROOT / 'platforms').iterdir()):
+        if (d / 'CMakeLists.txt').exists():
+            out.setdefault(str(d.resolve()), {'name': d.name, 'dir': str(d), 'kind': 'platform'})
+    return list(out.values())
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=__doc__.split('\n\n', 1)[1])
+    ap.add_argument('build', help='a configured build directory (for its manifest)')
+    ap.add_argument('--only', nargs='*', default=None)
+    ap.add_argument('-v', '--verbose', action='store_true', help='also list passing components')
+    a = ap.parse_args()
+    manifest = json.loads((pathlib.Path(a.build) / 'vtr-manifest.json').read_text())
+    ratchet = json.loads(RATCHET.read_text())
+    tests, unread = registered_tests()
+    comps = components(manifest)
+    tree = readme_checks.Tree(tests, cmake_tests_presets())
+    scopes = readme_checks.matrix_scopes(comps)
+    today = datetime.date.today()
+    bad = held = unchecked = 0
+    failed_checks = set()
+    for comp in comps:
+        if a.only and comp['name'] not in a.only:
             continue
         missing = check(comp, tests)
+        if unread:  # a name only an unread preset could register is not known to be missing
+            gone = [m for m in missing if 'not a registered test' in m or '_replay test' in m]
+            unchecked += len(gone)
+            missing = [m for m in missing if m not in gone]
+        found = readme_checks.findings(comp, tree, scopes)
+        skip = ('identifiers',) if unread else ()  # a test name may be in the unread preset
+        found = [f for f in found if f[0] not in skip]
+        fails, n = hold(comp['name'], found, ratchet, today, skip)
+        held += n
+        failed_checks.update(f.split(':')[0] for f in fails)
+        missing += fails
         if missing:
             bad += 1
             print('[FAIL] %-18s %s' % (comp['name'], '; '.join(missing)))
-        else:
+        elif a.verbose:
             print('[ok]   %s' % comp['name'])
+    for check_name in sorted(failed_checks & set(readme_checks.REMEDY)):
+        print('  fix %s: %s' % (check_name, readme_checks.REMEDY[check_name]))
+    for preset, why in sorted(unread.items()):
+        print('[unchecked] %s: its tests could not be read (%s); configure it' % (preset, why))
+    print('check_release: %d failed, %d findings held by ratchet.json%s' % (
+        bad, held, ', %d test names unchecked' % unchecked if unread else ''))
     sys.exit(1 if bad else 0)
+
+
+def cmake_tests_presets():
+    with open(ROOT / 'CMakePresets.json') as f:
+        return {p['name'] for p in json.load(f)['configurePresets']}
 
 
 if __name__ == '__main__':
