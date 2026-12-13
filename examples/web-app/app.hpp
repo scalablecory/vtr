@@ -46,19 +46,31 @@ inline constexpr unsigned max_http_connections = 32;
 inline constexpr unsigned lingering_rejections = 2;
 // Bulk sessions served at once, per service (discard, chargen).
 inline constexpr unsigned max_bulk_sessions = 2;
+// Accept loops, each with a backoff timer: HTTP and the two bulk services, and in the TLS
+// builds (https.hpp) HTTPS beside HTTP.
+#ifdef VTR_WEB_APP_TLS
+inline constexpr std::size_t accept_loops = 4;
+#else
+inline constexpr std::size_t accept_loops = 3;
+#endif
 // Timers the app can hold armed at once: a deadline per HTTP connection (a read or a send,
-// never both), per lingering rejection and per bulk session, one backoff per accept loop (HTTP and
-// the two bulk services), the mDNS responder's and the DHCP client's one each, and the
-// compositions' own loops (link monitor, lease report, counters), with room to spare. Every
-// composition sizes its executor's heap with `executor_timers`, so no deadline the app relies on
-// fails to arm.
+// never both; in the TLS builds a TLS connection's handshake deadline comes before its HTTP
+// ones, never beside them, and the connections of both listeners together are
+// max_http_connections), per lingering rejection (both kinds of build) and per bulk
+// session, one backoff per accept loop, the mDNS responder's and the DHCP client's one
+// each, and the compositions' own loops (link monitor, lease report, counters), with room
+// to spare. Every composition sizes its executor's heap with `executor_timers`, so no
+// deadline the app relies on fails to arm.
 inline constexpr std::size_t timers_needed =
-    max_http_connections + lingering_rejections + 2 * max_bulk_sessions + 3 + 2 + 8;
+    max_http_connections + lingering_rejections + 2 * max_bulk_sessions + accept_loops + 2 + 8;
 inline constexpr std::size_t executor_timers = 256;
 static_assert(timers_needed <= executor_timers);
 
 // Coroutine frames of the HTTP connections (and lingering rejections), the bulk sessions
-// and the mDNS responder:
+// and the mDNS responder (in the TLS builds also a TLS connection's own: run_tls, and
+// tls-stream's handshake, fill_input, and a read or write with wait_for_pump, at most four
+// at once beside its HTTP connection's; the stream's pump takes its starter frame from the
+// platform default):
 // fixed blocks in three size classes, O(1), sized for every connection at its deepest
 // (README: frames per request). The DHCP client, built by the composition before the app,
 // and the app's own few long-lived tasks use the platform default.
@@ -68,7 +80,13 @@ static_assert(timers_needed <= executor_timers);
 // separate, 105 small blocks, 2 medium and 33 of 4 KiB at once, the largest 2448 B (a
 // connection's outermost frame, holding its state); Clang 20 -O2 (the UEFI image) elides
 // the callees' frames into the caller's (HALO), so a connection is one frame of 14.5 KiB.
-// A class that is full hands its frames up to the next, so both fit.
+// A class that is full hands its frames up to the next, so both fit. The TLS frames are not
+// counted separately: a TLS connection is one of max_http_connections, and its own frames
+// share the headroom of the 512-byte class (4 per user). Measured in the TLS twin
+// (m1_sim_https, m1_sim_https_budget, m1_sim_https_vanishing): no fallback; with all 24
+// TLS connections in their HTTP phase at once (m1_sim_https_keyupdate, clang 20 -O2) the
+// 16 KiB class peaked at 25 of 40, the 4 KiB at 25, the 512-byte at 73 of 160, the
+// largest frame 16,320 B (review M4RR-6).
 inline constexpr std::size_t frame_users =
     max_http_connections + lingering_rejections + 2 * max_bulk_sessions + 2;
 using frame_pools =

@@ -26,7 +26,7 @@ only here.
 | `riscv/` | RV32 machine mode: trap vector on its own stack, `mtime` clock and `mtimecmp` deadline, software interrupt lines, PMP stack guard, exception reports, NS16550, semihosting | machine |
 | `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, reset | machine |
 | `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off | driver |
-| `cadence/` | Cadence IP blocks (Zynq UltraScale+): the UART | driver |
+| `cadence/` | Cadence IP blocks (Zynq UltraScale+, the Pi 5's RP1): the UART, the GEM Ethernet MAC and its MDIO port | driver |
 | `dwc2/` | Synopsys DesignWare USB 2.0 OTG core as a host (BCM283x; QEMU `raspi3b`), a `usb::host_controller` (decision 0070) | driver |
 | `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
 

@@ -8,3 +8,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   over CDC-ECM on the DWC2 OTG port as a host with no hub, on QEMU raspi3b.
 - Review fixes (2026-12-12): the USB power domain switched on through the firmware; the
   root port's connect waited for.
+- Review P13BU-11 and 12: the USB path supervised (`cdc::ecm_supervisor` over
+  `cdc::root_path`), so a lost function is torn down, found again and brought up with
+  the link reported down then up; sends time out (`tx_timeouts`); `/stats` reports the
+  supervisor's counts.

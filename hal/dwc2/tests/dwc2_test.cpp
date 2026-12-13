@@ -16,6 +16,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
 #include <vtr/usb/enumerate.hpp>
+#include <vtr/usb/recovery.hpp>
 
 #include <cstring>
 
@@ -69,7 +70,9 @@ struct fixture {
   exec::fixed_executor<64> ex{time::clock_ref(clock)};
   fixed_buffer_pool<2048, 32> pool;
 
-  bool run(task<void> t, time::duration limit = time::seconds(60)) {
+  // Runs until `t` finishes; false on a stall, after `limit` of virtual time or after
+  // `max_spins` turns of the loop (a spin).
+  bool run(task<void> t, time::duration limit = time::seconds(60), int max_spins = 2'000'000) {
     struct hook_t : detached_hook {
       bool done = false;
     } hook;
@@ -77,7 +80,7 @@ struct fixture {
     start_detached(std::move(t), &hook);
     const time::instant end = w.now() + limit;
     for (int spins = 0; !hook.done; ++spins) {
-      if (spins > 2'000'000)
+      if (spins > max_spins)
         return false;
       bool progress = ex.fire_timers() > 0;
       progress |= ex.run_ready(64) > 0;
@@ -776,6 +779,163 @@ TEST_CASE("dwc2: a transfer canceled while every channel is busy completes at on
   REQUIRE(f.fixture::run(eight_and_one(f, pipes, ninth, rest, r, early)));
   CHECK(early);
   CHECK_EQ(f.drv.running(), 0u);
+}
+
+// --- the transmit deadline (review P13BU-12) and recovery (P13BU-11) --------------------------
+
+task<void> sends_drain(ecm_fixture& f, time::duration limit) {
+  const time::instant end = f.ex.now() + limit;
+  while (f.e.tx_in_flight() != 0 && f.ex.now() < end)
+    co_await f.ex.sleep_for(time::milliseconds(10));
+}
+
+TEST_CASE("dwc2: review P13BU-12 sends a function never takes time out and their channel halts") {
+  ecm_fixture f;
+  REQUIRE(f.up);
+  f.fn.nak_bulk_out = true; // the core retries the NAKs for good
+  int sent = 0;
+  while (sent < 20 && f.send(100, 1))
+    ++sent;
+  CHECK_EQ(sent, 8);
+  // Bounded in turns of the loop: a spin fails the run.
+  REQUIRE(f.fixture::run(sends_drain(f, time::seconds(10)), time::seconds(20), 50'000));
+  CHECK_EQ(f.e.tx_in_flight(), 0u);
+  CHECK_EQ(f.e.stats().tx_timeouts, 8u);
+  CHECK_EQ(f.drv.running(), 0u);
+  CHECK_EQ(f.dev.halts_by_disable, 1u); // the running send; the waiting ones never started
+  CHECK_EQ(f.dma.live, 0);
+  CHECK_EQ(f.pool.available(), f.pool.count());
+  // The pipe works on, its toggle in step (the fixture checks every PID).
+  f.fn.nak_bulk_out = false;
+  REQUIRE(f.send(64, 2)); // and its zero-length packet
+  REQUIRE(f.send(60, 3));
+  f.settle();
+  REQUIRE(f.fn.from_host.size() == 2u);
+  CHECK_EQ(f.fn.from_host[0].size(), 64u);
+  CHECK_EQ(f.fn.from_host[1].size(), 60u);
+}
+
+TEST_CASE("dwc2: review P13BU-12 a timed-out send keeps its slot until its channel lets go") {
+  ecm_fixture f;
+  REQUIRE(f.up);
+  f.fn.nak_bulk_out = true;
+  f.dev.never_halt = true; // CHDIS ignored: the channel goes on with the buffer
+  REQUIRE(f.send(100, 1));
+  REQUIRE(f.send(101, 2));
+  REQUIRE(f.send(102, 3));
+  f.settle(time::seconds(3));
+  CHECK_EQ(f.e.stats().tx_timeouts, 2u); // the two waiting for the pipe
+  CHECK_EQ(f.e.tx_in_flight(), 1u);      // the running one: the core still has its lease
+  CHECK_EQ(f.pool.available(), f.pool.count() - 1);
+  CHECK_EQ(f.dma.live, 1);
+  f.fn.nak_bulk_out = false; // the function takes it at last: the channel completes
+  f.settle();
+  CHECK_EQ(f.e.tx_in_flight(), 0u);
+  CHECK_EQ(f.pool.available(), f.pool.count());
+  CHECK_EQ(f.dma.live, 0);
+  f.dev.never_halt = false;
+}
+
+task<void> detach_for(ecm& e, time::duration limit, io::result<void>& out) {
+  out = co_await e.detach({}, limit);
+}
+task<void> restart(ecm_fixture& f, io::result<void>& out) {
+  lease scratch = f.pool.try_acquire();
+  auto fn = co_await usb::cdc::find_function(f.drv, f.ex, f.d, scratch, {});
+  if (!fn) {
+    out = std::unexpected(fn.error());
+    co_return;
+  }
+  out = co_await f.e.start(f.d, *fn, std::move(scratch), {});
+}
+
+TEST_CASE("dwc2: review P13BU-11 a teardown waits for the channel, and no restart before it") {
+  ecm_fixture f;
+  REQUIRE(f.up);
+  f.fn.nak_bulk_out = true;
+  f.dev.never_halt = true; // the canceled send's channel goes on with its buffer
+  REQUIRE(f.send(100, 1));
+  f.settle(time::milliseconds(5));
+  io::result<void> r{};
+  REQUIRE(f.fixture::run(detach_for(f.e, time::milliseconds(50), r)));
+  CHECK(!r && r.error() == io::error::timed_out);
+  CHECK_EQ(f.e.in_flight(), 1u);
+  CHECK_EQ(f.dma.live, 1); // the core still has the lease mapped
+  REQUIRE(f.fixture::run(restart(f, r)));
+  CHECK(!r && r.error() == io::error::invalid_argument); // its pipe is still in use
+  f.fn.nak_bulk_out = false; // the channel completes: now the teardown ends
+  REQUIRE(f.fixture::run(detach_for(f.e, usb::cdc::detach_limit, r)));
+  CHECK(r.has_value());
+  CHECK_EQ(f.e.in_flight(), 0u);
+  CHECK_EQ(f.pool.available(), f.pool.count());
+  f.dev.never_halt = false;
+  // Enumerated again from the port's reset, the same function comes back up.
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(f.fixture::run(bring_up(f, f.d, up)));
+  REQUIRE(up.has_value());
+  REQUIRE(f.fixture::run(restart(f, r)));
+  CHECK(r.has_value());
+  CHECK(f.e.ready());
+  REQUIRE(f.send(60, 2));
+  f.settle();
+  CHECK_EQ(f.fn.from_host.back().size(), 60u);
+}
+
+using root = usb::cdc::root_path<driver, exec::executor>;
+using supervisor = usb::cdc::ecm_supervisor<ecm, root, exec::executor, fixed_buffer_pool<2048, 32>>;
+
+task<void> first_attempt(supervisor& s, io::result<void>& out) { out = co_await s.attempt({}); }
+task<void> unplug_and_back(fixture& f, ecm& e, io::cancel_source& stop,
+                           io::completion<std::size_t>& rx) {
+  f.fn.nak_bulk_out = true;
+  lease l = f.pool.try_acquire();
+  std::memset(l.append(100).data(), 1, 100);
+  CHECK(e.try_transmit(std::move(l)).has_value());
+  co_await f.ex.sleep_for(time::milliseconds(50));
+  f.dev.detach(); // mid-transfer
+  co_await f.ex.sleep_for(time::milliseconds(1500));
+  CHECK(!e.ready());
+  f.fn.nak_bulk_out = false;
+  f.dev.attach(&f.fn);
+  for (int i = 0; i < 1000 && !e.ready(); ++i)
+    co_await f.ex.sleep_for(time::milliseconds(10));
+  CHECK(e.ready());
+  f.fn.to_host.push_back(usb::testing::bytes(80, std::byte{0x42}));
+  rx = co_await e.receive(f.pool.try_acquire(), stop.token());
+  lease m = f.pool.try_acquire();
+  std::memset(m.append(60).data(), 2, 60);
+  CHECK(e.try_transmit(std::move(m)).has_value());
+  co_await f.ex.sleep_for(time::milliseconds(300));
+  stop.request_cancel();
+}
+task<void> recover_scenario(fixture& f, ecm& e, supervisor& s, io::cancel_source& stop,
+                            io::completion<std::size_t>& rx) {
+  co_await when_all(s.run(stop.token()), e.run(stop.token()), unplug_and_back(f, e, stop, rx));
+}
+
+TEST_CASE("dwc2: review P13BU-11 a function unplugged mid-transfer is enumerated and up again") {
+  fixture f;
+  REQUIRE(f.ok);
+  ecm e(f.drv, f.ex);
+  root path(f.drv, f.ex);
+  supervisor s(e, path, f.ex, f.pool);
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(f.run(first_attempt(s, up)));
+  REQUIRE(up.has_value());
+  io::cancel_source stop;
+  io::completion<std::size_t> rx{std::unexpected(io::error::closed), {}};
+  REQUIRE(f.run(recover_scenario(f, e, s, stop, rx), time::seconds(60), 400'000));
+  CHECK_EQ(s.stats().losses, 1u);
+  CHECK_EQ(s.stats().recoveries, 1u);
+  CHECK(f.drv.stats().port_losses >= 1u);
+  REQUIRE(rx.status.has_value());
+  CHECK_EQ(*rx.status, 80u);
+  rx.buffer.reset();
+  REQUIRE(f.fn.from_host.size() == 1u); // the send lost with the device never arrived
+  CHECK_EQ(f.fn.from_host[0].size(), 60u);
+  CHECK_EQ(e.in_flight(), 0u);
+  CHECK_EQ(f.drv.running(), 0u);
+  CHECK_EQ(f.pool.available(), f.pool.count());
 }
 
 } // namespace

@@ -76,6 +76,9 @@ if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt|aa
   add_subdirectory(examples/multiqueue-echo "${CMAKE_BINARY_DIR}/vtr/multiqueue-echo")
   add_subdirectory(examples/multiqueue-http "${CMAKE_BINARY_DIR}/vtr/multiqueue-http")
   add_subdirectory(examples/storage-demo "${CMAKE_BINARY_DIR}/vtr/storage-demo")
+elseif(VTR_BUILD_EXAMPLES AND VTR_PLATFORM STREQUAL "aarch64-kernel")
+  # The kernel-image profile has one networked composition: the M1 app on the GEM.
+  add_subdirectory(examples/web-app "${CMAKE_BINARY_DIR}/vtr/web-app")
 endif()
 
 # Cross-library tests (tests/README.md).

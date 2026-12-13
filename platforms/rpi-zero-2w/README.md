@@ -40,10 +40,13 @@ Footprint gate: `rpi_zero_2w_footprint`
 - **The hardware has no USB host on its own.** On a real Zero 2 W the OTG port needs an
   OTG adapter and a powered function; the gadget-mode alternative (the Pi as the USB
   device) is not implemented.
-- **No recovery after a USB loss** (review P13BU-11, open). The image enumerates once: a
-  disconnect or a port disable leaves the network down until a reboot (the receive loop
-  retries `not_connected` at its back-off).
-- **No transmit deadline** (review P13BU-12, open; `libraries/platform/usb` README).
+- **Recovery after a USB loss** (review P13BU-11): the supervisor looks at the root port
+  every 250 ms; after a disconnect or a port disable it tears the ECM device down and,
+  every second, resets the port and enumerates until the function is up again (DHCP and
+  mDNS see the link go down and come up). A function with another MAC address is not
+  taken. Hazards: `libraries/platform/usb` README.
+- **Sends have a 2 s deadline** (review P13BU-12): a function that never takes data
+  does not keep the transmit slots (`ecm.tx_timeouts` in `/stats`).
 - **Untested on the board** (phase 15): the USB power domain is switched on through the
   firmware mailbox before the controller is touched (QEMU answers the call); the device's
   connect is waited for up to 2 s after power-on (`root_connect_limit`) and debounced
@@ -62,6 +65,11 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
   and 501, ping; the shipped image serves no test service.
 - `rpi_zero_2w_no_function_qemu`: without a USB function the image powers the USB domain
   through the firmware, waits for a connect, reports that none came and stops.
+- Recovery after a USB loss (review P13BU-11): `usb_test` (unplug mid-transfer,
+  repeated flaps, a function that comes back different) and `dwc2_test` over the
+  register model run the composition's `root_path` and supervisor. Not on QEMU:
+  unplugging usb-net (`device_del`) makes QEMU 11.1.4's DWC2 model assert (`usb_ep_get`,
+  a channel still retried after a NAK).
 - `rpi_zero_2w_footprint`: no hub driver, no GEM, virtio or Intel NIC code; the DWC2
   host, ECM and the stack present.
 - Simulated twin (`examples/web-app/sim_rpi.cpp`): the composition's stack, DHCP, mDNS
@@ -69,9 +77,10 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
   segment with fixed seeds. `m1_sim_rpi_zero_2w_usb` (bring-up as the image does it),
   `m1_sim_rpi_zero_2w` (six seeds of link faults with a cable pull reported by ECM
   notifications and starved pools, for 25 simulated minutes each), and
-  `m1_sim_rpi_zero_2w_stats`. The USB path (finding the function, the link watch, the
-  ECM and DWC2 counters) is `examples/web-app/rpi_usb.hpp`, compiled by the image and the
-  twin alike. Partial: the rest of `rpi.cpp` is mirrored, not compiled (the twin polls the
+  `m1_sim_rpi_zero_2w_stats`. The USB path is the image's: the same path and
+  `ecm_supervisor` (bring-up and recovery), and `examples/web-app/rpi_usb.hpp` (the
+  bring-up report, the link watch, the ECM, recovery and DWC2 counters), compiled by the
+  image and the twin alike; no twin test unplugs the function. Partial: the rest of `rpi.cpp` is mirrored, not compiled (the twin polls the
   controller every pass, DMA without cache maintenance, heap coroutine frames, no serial
   counter dump or test services: `sim_rpi.cpp`'s header); exhaustion, idle and week
   scenarios stay with the virtio twin.

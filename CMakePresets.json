@@ -96,7 +96,8 @@
       "inherits": "base",
       "displayName": "Bootable x86-64 UEFI image (freestanding, Clang 20)",
       "toolchainFile": "${sourceDir}/cmake/toolchains/x86_64-freestanding.cmake",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                          "VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS": "ON" }
     },
     {
       "name": "kvm-x86_64-1core",
@@ -109,7 +110,8 @@
       "inherits": "base",
       "displayName": "Bootable AArch64 UEFI image for QEMU virt (freestanding, Clang 20, TCG)",
       "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-freestanding.cmake",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                          "VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS": "ON" }
     },
     {
       "name": "qemu-cortex-m",

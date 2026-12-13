@@ -7,7 +7,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # the description devicetree (board.hpp), the BCM2835-family and Cadence blocks the
 # drivers in hal/bcm2835 and hal/cadence. QEMU's raspi3b, raspi4b, virt and xlnx-zcu102.
 set(kernel_deps core random time coro executor allocators buffer pci machine devicetree regs
-  aarch64 bcm2835 cadence)
+  aarch64 bcm2835 cadence phy)
 if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   set(VTR_KERNEL_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/kernel.ld CACHE INTERNAL "")
@@ -43,7 +43,10 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ARGS ${virt} EXPECT ${validated} "compatible: linux,dummy-virt" "interrupts: GICv2 .0x8000000")
   vtr_qemu_test(NAME kernel_validate_zcu102_qemu IMAGE kernel_validate TIMEOUT 60
     ARGS ${zcu102} EXPECT ${validated} "compatible: xlnx,zynqmp-zcu102" "console: Cadence"
-    "interrupts: GICv2 .0xf9010000")
+    "interrupts: GICv2 .0xf9010000"
+    "ethernet: Cadence GEM at 0xff0b0000, module 0x40070106"
+    "ethernet: PHY at 23, ID 0x01410cc2 .OUI 0x005043 model 0x0c rev 2., link up 1000 Mb/s full duplex"
+    "entropy: rng-seed, 32 bytes")
 
   # Every core (decision 0037): by the spin table on raspi3b and raspi4b (entered at EL2),
   # by PSCI on virt (HVC) and xlnx-zcu102 (SMC). The shared SMP demo (each core's executor,
@@ -127,6 +130,17 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       ARGS ${${m}} --input "typed on the host\\n" --input-after "uart: ready for a line"
       EXPECT "uart: received line 'typed on the host'" "uart demo ok")
   endforeach()
+
+  # The Cadence GEM on QEMU's model (phase 13b): the packet contract with the PHY in
+  # loopback over MDIO, frames by interrupt (GIC SPI 57), the rings wrapped.
+  vtr_kernel_image(NAME kernel_gem_demo SOURCES demo/gem_demo.cpp
+    DEPS aarch64-kernel cadence phy pools executor)
+  vtr_qemu_test(NAME kernel_gem_zcu102_qemu IMAGE kernel_gem_demo TIMEOUT 120
+    ARGS ${zcu102} EXPECT "PHY 23 ID 0x01410cc2, loopback" "contract identity: ok"
+    "contract transmit: ok" "contract receive: ok" "contract cancel_receive: ok"
+    "gem: 67 frames around rings of 32"
+    "gem: 40 frames sent at a ring of 32: 32 received in order, then one more after the restart"
+    "gem demo ok")
 
   # The mini UART as the console, as on a Pi 3 whose PL011 serves Bluetooth: the tree's
   # stdout-path names serial1, QEMU's second serial port (--serial 1).

@@ -40,6 +40,8 @@
 #include "https.hpp"
 #include "test_credentials.hpp"
 
+#include "credentials_check.hpp"
+
 #include <vtr/random/entropy.hpp>
 #include <vtr/tls/client.hpp>
 #endif
@@ -182,7 +184,10 @@ struct server_tls {
   crypto::hmac_drbg drbg = make_drbg(entropy);
   virtual_wall_clock clock;
   web_app::tls_signer key = test_key();
-  std::span<const std::byte> chain[1] = {std::as_bytes(std::span(web_app::credentials::leaf))};
+  // The leaf and its intermediate: the clients trust the root alone, so every handshake
+  // checks that the server sends the whole chain (review M4R-8).
+  std::array<std::span<const std::byte>, web_app::compiled_chain_length> chain =
+      web_app::compiled_chain();
   web_app::https_server<net::tcp_listener> server{
       {.random = drbg,
        .clock = tls::clock_ref(clock),
@@ -224,7 +229,7 @@ struct app_host {
 #endif
     net::stack_config cfg{.secret = random::key{rng.next(), rng.next()}};
     cfg.mac = mac;
-    apply_native_buffers(cfg);
+    apply_native_config(cfg);
     tcp_mem.resize(native_stack::tcp_memory_needed(cfg));
     st.emplace(cfg, time::clock_ref(n.clock), tx_pool, tcp_mem);
     net::attach_device(*st, nic);
@@ -512,7 +517,8 @@ struct shared_state {
 #endif
 };
 
-task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uint16_t id);
+task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uint16_t id,
+                  const char* type_name = "_http._tcp.local", std::uint16_t want_port = 80);
 
 // Legacy unicast query (as m1_test.py does) for vtr.local every `every`, and a DNS-SD browse
 // after each answer.
@@ -579,9 +585,10 @@ task<void> resolver(network& n, net::stack& st, app_host& app, shared_state& sh,
 // One legacy unicast DNS-SD browse (RFC 6763 4): true if the answer holds the PTR for the
 // web app's instance, its SRV (port 80, on vtr.local) and the A record as additional data.
 // Up to three tries, a second apart.
-task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uint16_t id) {
+task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uint16_t id,
+                  const char* type_name, std::uint16_t want_port) {
   dns::name type, host;
-  type.assign("_http._tcp.local");
+  type.assign(type_name);
   host.assign("vtr.local");
   for (int attempt = 0; attempt < 3; ++attempt) {
     auto l = pool.try_acquire();
@@ -613,7 +620,7 @@ task<bool> browse(network& n, net::udp_socket& sock, buffer_pool& pool, std::uin
         if (rr.type == dns::type_ptr && equal(rr.rname, type))
           ptr = true;
         if (rr.type == dns::type_srv && rr.rdata.size() == 6 + host.size &&
-            load_be16(rr.rdata.data() + 4) == 80 &&
+            load_be16(rr.rdata.data() + 4) == want_port &&
             std::memcmp(rr.rdata.data() + 6, host.bytes, host.size) == 0)
           srv = true;
         if (rr.type == dns::type_a && equal(rr.rname, host))
@@ -987,7 +994,8 @@ struct world_cfg {
   client_cfg clients{minutes(30), minutes(90)};
   duration resolve_every = minutes(5);
   bool vouch_all = false;
-  unsigned attacker_hosts = 0; // hosts .100 and up, for the exhaustion scenario
+  unsigned attacker_hosts = 0;          // hosts .100 and up, for the exhaustion scenario
+  std::uint32_t attacker_rx_buffer = 0; // their TCP receive buffer (0: the default)
 };
 
 constexpr std::uint8_t first_attacker_octet = 100;
@@ -996,6 +1004,8 @@ constexpr unsigned slow_per_attacker = 25;
 struct snapshot {
   std::uint32_t conn, resp, mdns, dhcp, tx, nic_rx, rx, reasm, tso, bridge;
   std::size_t app_conns, client_conns, timers, tasks, frames;
+  // The TLS builds' twin: TLS slots busy, and each listener's share of the budget.
+  unsigned tls_slots, plain_active, tls_active;
   bool operator==(const snapshot&) const = default;
 };
 
@@ -1005,6 +1015,8 @@ struct sim_world {
     n->add_host(resolver_octet);
     for (unsigned i = 0; i < client_hosts; ++i)
       n->add_host(static_cast<std::uint8_t>(first_client_octet + i));
+    if (c.attacker_rx_buffer)
+      n->tcp_rx_buffer = c.attacker_rx_buffer;
     for (unsigned i = 0; i < c.attacker_hosts; ++i) {
       n->add_host(static_cast<std::uint8_t>(first_attacker_octet + i));
       attacker_pools.push_back(std::make_unique<fixed_buffer_pool<2048, 64>>());
@@ -1205,6 +1217,9 @@ struct sim_world {
   // Pauses the clients, lets connections close and TIME-WAIT expire, then samples.
   snapshot quiet_snapshot() {
     sh.paused = true;
+#ifdef VTR_WEB_APP_SIM_HTTPS
+    sh.tls_paused = true;
+#endif
     run_for(minutes(10));
     snapshot s{};
     s.conn = app->conn_pool.available();
@@ -1223,7 +1238,15 @@ struct sim_world {
       s.client_conns += n->hosts[2 + h]->net.connections_in_use();
     s.timers = n->ex.armed_timers() + app->own_ex.armed_timers();
     s.tasks = live_tasks();
+#ifdef VTR_WEB_APP_SIM_HTTPS
+    s.tls_slots = app->tls->server.slots_in_use();
+    s.plain_active = app->tls->server.budget().active[0];
+    s.tls_active = app->tls->server.budget().active[1];
+#endif
     sh.paused = false;
+#ifdef VTR_WEB_APP_SIM_HTTPS
+    sh.tls_paused = false;
+#endif
     return s;
   }
 
@@ -1669,6 +1692,10 @@ void exhaust(resource r) {
   }
   p0 = work();
   const auto rx0 = w.app->st->stats().rx_frames;
+#ifdef VTR_WEB_APP_SIM_HTTPS
+  const auto tls0 = w.app->tls->server.stats();
+  const auto tls_ok0 = w.sh.tls_ok;
+#endif
   w.run_for(minutes(2));
   const std::uint64_t starved = work() - p0;
   const std::uint64_t frames = w.app->st->stats().rx_frames - rx0;
@@ -1683,6 +1710,20 @@ void exhaust(resource r) {
     CHECK_EQ(a.st->stats().tso_frames, tso0);
   }
   const std::size_t app_fallbacks = a.a->frame_storage.fallbacks() - w.harness_fallbacks;
+#ifdef VTR_WEB_APP_SIM_HTTPS
+  // The HTTPS side under the shortage (review M4R-6). A full timer heap: a handshake whose
+  // deadline cannot be armed is not started (counted), never run unbounded.
+  const auto& tls1 = w.app->tls->server.stats();
+  std::fprintf(stderr,
+               "    https while exhausted: handshakes %llu, failed %llu, timer failures %llu, "
+               "sessions ok %llu\n",
+               static_cast<unsigned long long>(tls1.handshakes - tls0.handshakes),
+               static_cast<unsigned long long>(tls1.handshake_failures - tls0.handshake_failures),
+               static_cast<unsigned long long>(tls1.timer_failures - tls0.timer_failures),
+               static_cast<unsigned long long>(w.sh.tls_ok - tls_ok0));
+  if (r == resource::timer_heap)
+    CHECK(tls1.timer_failures > tls0.timer_failures);
+#endif
   w.release();
   if (r == resource::tx_ring)
     release_device_tx(*a.dev);
@@ -1703,11 +1744,18 @@ void exhaust(resource r) {
   CHECK(starved <= normal + 2 * frames);
 
   std::fill(w.sh.client_succeeded.begin(), w.sh.client_succeeded.end(), false);
+#ifdef VTR_WEB_APP_SIM_HTTPS
+  std::fill(w.sh.tls_succeeded.begin(), w.sh.tls_succeeded.end(), false);
+#endif
   const auto resolved1 = w.sh.resolved;
   w.run_for(minutes(10));
   w.report("recovered");
   CHECK_EQ(w.spins, 0u);
   CHECK_EQ(w.clients_served(), client_hosts * clients_per_host);
+#ifdef VTR_WEB_APP_SIM_HTTPS
+  // Every HTTPS client is served again after the shortage.
+  CHECK_EQ(w.tls_clients_served(), client_hosts * tls_clients_per_host);
+#endif
   CHECK(w.sh.resolved >= resolved1 + 10);
   CHECK_EQ(w.sh.wrong_answers, 0u);
   CHECK(w.app->dhcp->current() == dhcp::state::bound ||
@@ -1719,12 +1767,13 @@ void exhaust(resource r) {
     std::fprintf(stderr,
                  "    before/after: conn %u/%u resp %u/%u mdns %u/%u dhcp %u/%u tx %u/%u nic %u/%u "
                  "rx %u/%u reasm %u/%u app_conns %zu/%zu frames %zu/%zu timers %zu/%zu tasks "
-                 "%zu/%zu\n",
+                 "%zu/%zu tls slots %u/%u budget %u+%u/%u+%u\n",
                  before.conn, after.conn, before.resp, after.resp, before.mdns, after.mdns,
                  before.dhcp, after.dhcp, before.tx, after.tx, before.nic_rx, after.nic_rx,
                  before.rx, after.rx, before.reasm, after.reasm, before.app_conns, after.app_conns,
                  before.frames, after.frames, before.timers, after.timers, before.tasks,
-                 after.tasks);
+                 after.tasks, before.tls_slots, after.tls_slots, before.plain_active,
+                 before.tls_active, after.plain_active, after.tls_active);
 }
 } // namespace
 
@@ -2016,5 +2065,448 @@ TEST_CASE("m1-sim https: a flood on either port does not starve the other") {
   for (const char* key : {"\nhttps.handshakes ", "\nhttps.tls_peak 24 peak\n",
                           "\nhttps.plain_refused ", "\nhttps.slots_in_use "})
     CHECK(stats.find(key) != stats.npos);
+}
+
+// --- the M4 review's findings (plan/reviews/2026-12-12-m4-web-app-https.md) --------------
+namespace {
+// A peer that completes the handshake and then vanishes: its host stops receiving at once,
+// before the server's FIN (a refusal, or the handshake deadline) can arrive, so nothing the
+// server sends it is acknowledged again.
+task<void> vanishing_peer(network& n, network::host_type& h, io::ipv4_address server,
+                          std::uint16_t port, unsigned* opened, io::cancel_token stop) {
+  auto s = co_await h.net.tcp_connect({server, port}, stop);
+  if (!s)
+    co_return;
+  ++*opened;
+  h.stop.request_cancel(); // deaf from now on
+  (void)co_await n.ex.sleep_for(hours(1), stop);
+}
+task<void> browse_once(network& n, net::stack& st, const char* type, std::uint16_t port,
+                       int* result) {
+  auto sock = st.udp_bind(0);
+  VTR_ASSERT(sock.has_value());
+  fixed_buffer_pool<2048, 4> pool;
+  *result = co_await browse(n, *sock, pool, 0x4242, type, port) ? 1 : 0;
+}
+} // namespace
+
+// Review M4R-1: peers that complete the handshake on one port and then stop acknowledging.
+// Every connection the server closes (refused over the budget, or at the handshake deadline
+// or idle timeout) waits in FIN-WAIT-1 for an ACK that never comes; 56 of them filled the
+// native stack's table of 48 and took the other port down for about 5.5 minutes. The stack
+// now resets such closed connections when the table is full (decision 0064), so the other
+// port is served throughout: 443 against 80, then 80 against 443.
+TEST_CASE("m1-sim https: peers that vanish after the handshake on one port do not take the "
+          "other's connections") {
+  constexpr unsigned wave = 56; // more than the table's 48
+  world_cfg c;
+  c.seed = 51;
+  c.attacker_hosts = 2 * wave; // each goes deaf after its one connection
+  c.lease_seconds = 3600;
+  c.resolve_every = seconds(30);
+  c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(4));
+  const auto server = w.app->st->interface().address;
+  unsigned opened[2]{};
+  io::cancel_source peers;
+  auto vanish = [&](unsigned first, std::uint16_t port, unsigned* count) {
+    for (unsigned i = first; i < first + wave; ++i) {
+      w.n->ex.spawn(vanishing_peer(*w.n, *w.n->hosts[2 + client_hosts + i], server, port, count,
+                                   peers.token()));
+      w.run_for(milliseconds(200));
+    }
+  };
+
+  // 443: the HTTPS clients rest, the plain ones carry on.
+  w.sh.tls_paused = true;
+  vanish(0, 443, &opened[0]);
+  w.run_for(seconds(30)); // past the handshake deadline: every one is closed by the server
+  const auto ok0 = w.sh.ok, failed0 = w.sh.failed + w.sh.refused;
+  w.run_for(minutes(3));
+  const auto plain_ok = w.sh.ok - ok0;
+  const auto plain_failed = w.sh.failed + w.sh.refused - failed0;
+  const auto reset_443 = w.app->st->stats().tcp_orphans_reset;
+  w.report_connections();
+  w.sh.tls_paused = false;
+
+  // 80: the plain clients rest, the HTTPS ones carry on.
+  w.sh.paused = true;
+  w.run_for(minutes(1));
+  vanish(wave, 80, &opened[1]);
+  w.run_for(seconds(90)); // past HTTP's idle timeout
+  const auto tok0 = w.sh.tls_ok, tfailed0 = w.sh.tls_failed + w.sh.tls_refused;
+  w.run_for(minutes(3));
+  const auto tls_ok = w.sh.tls_ok - tok0;
+  const auto tls_failed = w.sh.tls_failed + w.sh.tls_refused - tfailed0;
+  w.sh.paused = false;
+  peers.request_cancel();
+  w.run_for(seconds(5));
+  const auto& ns = w.app->st->stats();
+  std::fprintf(stderr,
+               "  vanishing peers: 443 opened %u, plain ok %llu failed %llu (orphans reset %llu); "
+               "80 opened %u, https ok %llu failed %llu (orphans reset %llu); table %zu of %zu\n",
+               opened[0], static_cast<unsigned long long>(plain_ok),
+               static_cast<unsigned long long>(plain_failed),
+               static_cast<unsigned long long>(reset_443), opened[1],
+               static_cast<unsigned long long>(tls_ok), static_cast<unsigned long long>(tls_failed),
+               static_cast<unsigned long long>(ns.tcp_orphans_reset),
+               w.app->st->connections_in_use(), native_limits.connections);
+  report_https(w, "vanishing peers");
+  CHECK(opened[0] >= wave - 8); // the last few may meet a full table and a cookie
+  CHECK(opened[1] >= wave - 8);
+  CHECK(plain_ok > 100u);
+  CHECK_EQ(plain_failed, 0u);
+  CHECK(tls_ok > 20u);
+  CHECK_EQ(tls_failed, 0u);
+  CHECK(reset_443 > 0u); // the table did fill, and the closed connections made way
+  CHECK(ns.tcp_orphans_reset > reset_443);
+  CHECK_EQ(w.spins, 0u);
+}
+
+// --- the M4 re-review's findings (plan/reviews/2026-12-12-m4-rereview.md) ------------------
+namespace {
+// Reads what the server sends a few bytes at a time (its host's receive buffer is tiny, so
+// the window it advertises is too), once a second, acknowledging as it reads: a slow but
+// live reader. Ends at the server's FIN or reset.
+task<void> read_slowly(network& n, net::tcp_stream s, buffer_pool& pool, io::cancel_token stop) {
+  for (;;) {
+    if (!co_await n.ex.sleep_for(seconds(1), stop))
+      break;
+    auto c = co_await s.read(pool.try_acquire(), stop);
+    if (!c.status || *c.status == 0)
+      break;
+  }
+  s.close();
+}
+// Review M4RR-1: a TLS peer that sends a ClientHello and reads the server's first flight
+// slowly (read_slowly). The server closes it at the handshake deadline with most of the
+// flight unsent. It opens another every 10 s and keeps reading the old ones.
+task<void> slow_tls_peer(network& n, net::stack& st, buffer_pool& pool, client_slot& sl,
+                         const tls_client_config& cfg, io::ipv4_address server, unsigned* opened,
+                         io::cancel_token stop, io::cancel_token stop_reading) {
+  while (!stop.requested()) {
+    if (auto s = co_await st.tcp_connect({server, 443}, stop)) {
+      tls::client<web_app::tls_provider> conn(cfg, sl.storage);
+      const auto hello = conn.start(sl.out);
+      lease l = pool.try_acquire();
+      if (hello && !l.empty()) {
+        std::memcpy(l.append(static_cast<std::uint32_t>(*hello)).data(), sl.out.data(), *hello);
+        if ((co_await s->write(std::move(l), stop)).status) {
+          ++*opened;
+          n.ex.spawn(read_slowly(n, std::move(*s), pool, stop_reading));
+        }
+      }
+    }
+    if (!co_await n.ex.sleep_for(seconds(10), stop))
+      co_return;
+  }
+}
+} // namespace
+
+// Review M4RR-1: 48 TLS peers (the table's size) with a 32-byte receive buffer, each opening
+// a connection every 10 s and reading slowly. Every connection the server closes at the
+// handshake deadline drains its flight at about 32 bytes a second for a minute; before the
+// drain limit (decision 0065) those closed connections kept the native table full and both
+// ports refused new clients. Now one closed longer than native_orphan_drain_limit ago is
+// reset when the table needs its slot: plain clients are served throughout the attack, and
+// both ports afterwards.
+TEST_CASE("m1-sim https: peers that read the server's flight slowly after it closes do not "
+          "take the table") {
+  constexpr unsigned peers_n = 48;
+  world_cfg c;
+  c.seed = 53;
+  c.attacker_hosts = peers_n;
+  c.attacker_rx_buffer = 32;
+  c.lease_seconds = 3600;
+  c.resolve_every = seconds(30);
+  c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(4));
+  const auto server = w.app->st->interface().address;
+  unsigned opened = 0;
+  io::cancel_source attack, readers;
+  std::vector<std::unique_ptr<client_slot>> slots;
+  // Port 443 under attack; the HTTPS clients rest (the budget refuses them while the
+  // attackers hold its TLS share: the flood tests cover that), the plain ones carry on.
+  w.sh.tls_paused = true;
+  for (unsigned i = 0; i < peers_n; ++i) {
+    slots.push_back(std::make_unique<client_slot>());
+    w.n->ex.spawn(slow_tls_peer(*w.n, w.n->hosts[2 + client_hosts + i]->net, *w.attacker_pools[i],
+                                *slots.back(), w.tls_side->cfg, server, &opened, attack.token(),
+                                readers.token()));
+    w.run_for(milliseconds(200));
+  }
+  w.run_for(seconds(30)); // the first closes, and their drains, are under way
+  const auto ok0 = w.sh.ok, failed0 = w.sh.failed + w.sh.refused;
+  w.run_for(minutes(3));
+  const auto plain_ok = w.sh.ok - ok0;
+  const auto plain_failed = w.sh.failed + w.sh.refused - failed0;
+  const auto table_attacked = w.app->st->connections_in_use();
+  // The attackers stop opening connections but keep reading the old ones; both ports serve.
+  attack.request_cancel();
+  w.sh.tls_paused = false;
+  w.run_for(seconds(10));
+  const auto aok0 = w.sh.ok, afailed0 = w.sh.failed + w.sh.refused;
+  const auto tok0 = w.sh.tls_ok, tfailed0 = w.sh.tls_failed + w.sh.tls_refused;
+  w.run_for(minutes(3));
+  const auto after_ok = w.sh.ok - aok0, after_failed = w.sh.failed + w.sh.refused - afailed0;
+  const auto tls_ok = w.sh.tls_ok - tok0;
+  const auto tls_failed = w.sh.tls_failed + w.sh.tls_refused - tfailed0;
+  readers.request_cancel();
+  w.run_for(seconds(5));
+  const auto& ns = w.app->st->stats();
+  std::fprintf(stderr,
+               "  slow readers: opened %u; under attack plain ok %llu failed %llu, table %zu; "
+               "after: plain ok %llu failed %llu, https ok %llu failed %llu; orphans reset %llu\n",
+               opened, static_cast<unsigned long long>(plain_ok),
+               static_cast<unsigned long long>(plain_failed), table_attacked,
+               static_cast<unsigned long long>(after_ok),
+               static_cast<unsigned long long>(after_failed),
+               static_cast<unsigned long long>(tls_ok), static_cast<unsigned long long>(tls_failed),
+               static_cast<unsigned long long>(ns.tcp_orphans_reset));
+  report_https(w, "slow readers");
+  CHECK(opened > peers_n);
+  CHECK(plain_ok > 100u);
+  CHECK_EQ(plain_failed, 0u);
+  CHECK(after_ok > 100u);
+  CHECK_EQ(after_failed, 0u);
+  CHECK(tls_ok > 20u);
+  CHECK_EQ(tls_failed, 0u);
+  CHECK(ns.tcp_orphans_reset > 0u); // the table did fill, and the slow drains made way
+  CHECK_EQ(w.spins, 0u);
+}
+
+namespace {
+// One GET on port 80; *result: 1 a response read to the end, 2 the read failed (a reset).
+task<void> probe_reject(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
+                        int* result, std::string* got) {
+  io::cancel_source src;
+  exec::executor::deadline dl(n.ex, src, n.ex.now() + seconds(10));
+  auto s = co_await st.tcp_connect({server, 80}, src.token());
+  if (!s) {
+    *result = 3;
+    co_return;
+  }
+  static constexpr std::string_view req = "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n";
+  lease l = pool.try_acquire();
+  std::memcpy(l.append(static_cast<std::uint32_t>(req.size())).data(), req.data(), req.size());
+  (void)co_await io::write_all(*s, std::move(l), src.token());
+  for (;;) {
+    auto c = co_await s->read(pool.try_acquire(), src.token());
+    if (!c.status) {
+      *result = 2;
+      co_return;
+    }
+    if (*c.status == 0)
+      break;
+    got->append(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.size());
+  }
+  *result = 1;
+}
+} // namespace
+
+// Review M4R-2: the TLS builds' accept loop closes a rejected plain connection gracefully
+// (server_config::lingering_rejections, as http::serve does), so a client whose request
+// has already arrived reads its 503 instead of a reset (RFC 9293 3.10.4).
+TEST_CASE("m1-sim https: a plain client over the budget gets its 503, not a reset") {
+  world_cfg c;
+  c.seed = 51;
+  c.attacker_hosts = 2;
+  c.resolve_every = seconds(30);
+  c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(4));
+  w.sh.paused = true;
+  w.sh.tls_paused = true;
+  w.run_for(minutes(1));
+  w.start_hogs(80, 30);
+  w.run_for(seconds(20));
+  int resets = 0, answered = 0;
+  for (int i = 0; i < 10; ++i) {
+    int r = 0;
+    std::string got;
+    w.n->ex.spawn(probe_reject(*w.n, w.n->hosts[2]->net, *w.client_pools[0],
+                               w.app->st->interface().address, &r, &got));
+    w.run_for(seconds(2));
+    resets += r == 2 ? 1 : 0;
+    answered += r == 1 && got.starts_with("HTTP/1.1 503") ? 1 : 0;
+  }
+  std::fprintf(stderr, "  plain over the budget: %d answered 503, %d reset; plain active %u\n",
+               answered, resets, w.app->tls->server.budget().active[0]);
+  w.stop_hogs();
+  CHECK_EQ(resets, 0);
+  CHECK_EQ(answered, 10);
+}
+
+// Review M4R-8: DNS-SD advertises both services (m1_test.py checks it on the compositions).
+TEST_CASE("m1-sim https: _https._tcp is advertised on port 443 beside _http._tcp") {
+  world_cfg c;
+  c.seed = 61;
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(1));
+  int http = -1, https = -1;
+  w.n->ex.spawn(browse_once(*w.n, w.n->hosts[2]->net, "_http._tcp.local", 80, &http));
+  w.run_for(seconds(5));
+  w.n->ex.spawn(browse_once(*w.n, w.n->hosts[2]->net, "_https._tcp.local", 443, &https));
+  w.run_for(seconds(5));
+  CHECK_EQ(http, 1);
+  CHECK_EQ(https, 1);
+}
+
+// Review M4R-5: a TLS connection that sends nothing is closed at the handshake deadline
+// (https_config::handshake_timeout, 10 s) and its slot and share of the budget freed; the
+// flood test cannot show it (its silent peers are closed by the harness too).
+TEST_CASE("m1-sim https: a silent TLS connection is closed at the handshake deadline") {
+  world_cfg c;
+  c.seed = 71;
+  c.attacker_hosts = 1;
+  c.resolve_every = seconds(30);
+  c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(2));
+  w.sh.paused = true;
+  w.sh.tls_paused = true;
+  w.run_for(minutes(1)); // the clients' sessions end
+  const auto& srv = w.app->tls->server;
+  const auto failures0 = srv.stats().handshake_failures;
+  REQUIRE(srv.budget().active[1] == 0u);
+  w.start_hogs(443, 1);
+  w.run_for(seconds(1));
+  CHECK_EQ(srv.budget().active[1], 1u);
+  CHECK_EQ(srv.slots_in_use(), 1u);
+  w.run_for(seconds(8)); // 9 s in: still waiting for a ClientHello
+  CHECK_EQ(srv.budget().active[1], 1u);
+  CHECK_EQ(srv.stats().handshake_failures, failures0);
+  w.run_for(seconds(2)); // 11 s in: closed at 10 s (the hog then reconnects)
+  CHECK_EQ(srv.stats().handshake_failures, failures0 + 1);
+  CHECK_EQ(w.hogs_opened, 2u);
+  w.stop_hogs();
+  CHECK_EQ(srv.slots_in_use(), 0u);
+  CHECK_EQ(srv.budget().active[1], 0u);
+}
+
+namespace {
+// Review M4R-9 (P10T-1 at M4's level): a client that completes the handshake, then asks
+// for KeyUpdates (update_requested) and never reads, so the server's answers fill the
+// client's receive window, the server's send ring and its TLS `out`; the server's read
+// then waits for room in `out`.
+task<void> key_update_flooder(network& n, net::stack& st, client_slot& sl,
+                              const tls_client_config& cfg, io::ipv4_address server,
+                              unsigned* connected, unsigned* sent, io::cancel_token stop) {
+  auto s = co_await st.tcp_connect({server, 443}, stop);
+  if (!s)
+    co_return;
+  using conn_t = tls::client<web_app::tls_provider>;
+  conn_t conn(cfg, sl.storage);
+  tls::stream_state<conn_t, net::tcp_stream> state(
+      conn, std::move(*s), tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain});
+  if (co_await state.handshake(stop)) {
+    ++*connected;
+    // 1,500 (the answers, 26 bytes each, are more than the client's receive window, the
+    // server's send ring and its `out` hold), or until nothing has left for a second.
+    for (int i = 0, stuck = 0; i < 1500 && stuck < 100 && !stop.requested();) {
+      const auto r = state.update_key(true);
+      if (r) {
+        ++i;
+        ++*sent;
+        stuck = 0;
+        continue;
+      }
+      if (r.error() != io::error::no_buffer_space ||
+          !co_await n.ex.sleep_for(milliseconds(10), stop))
+        break;
+      ++stuck;
+    }
+    (void)co_await n.ex.sleep_for(hours(1), stop); // and never reads
+  }
+  state.close();
+  co_await state.quiesce();
+}
+} // namespace
+
+// 24 such clients take every HTTPS slot; the server must still close each at its HTTP
+// idle deadline (the read waiting for room in `out` honours its cancellation, P10T-1), so
+// the slots come back while the clients are still there, and HTTPS is served again.
+TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not hold the "
+          "HTTPS slots") {
+  world_cfg c;
+  c.seed = 81;
+  c.attacker_hosts = web_app::max_https_connections;
+  c.resolve_every = seconds(30);
+  c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(3));
+  w.sh.tls_paused = true;
+  w.run_for(minutes(1));
+  const auto server = w.app->st->interface().address;
+  std::vector<std::unique_ptr<client_slot>> slots;
+  unsigned connected = 0, sent = 0;
+  io::cancel_source flood;
+  for (unsigned i = 0; i < c.attacker_hosts; ++i) {
+    slots.push_back(std::make_unique<client_slot>());
+    w.n->ex.spawn(key_update_flooder(*w.n, w.n->hosts[2 + client_hosts + i]->net, *slots.back(),
+                                     w.tls_side->cfg, server, &connected, &sent, flood.token()));
+  }
+  w.run_for(seconds(10));
+  const auto& srv = w.app->tls->server;
+  const unsigned held = srv.budget().active[1];
+  // Past the HTTP idle timeout (30 s) and the stream's last send: every slot is back.
+  w.run_for(seconds(60));
+  const unsigned after = srv.budget().active[1], slots_after = srv.slots_in_use();
+  w.sh.tls_paused = false;
+  const auto tok0 = w.sh.tls_ok;
+  w.run_for(minutes(2));
+  const auto tls_ok = w.sh.tls_ok - tok0;
+  std::fprintf(stderr,
+               "  key update flood: %u connected, %u KeyUpdates asked, %u slots held at 10 s, %u "
+               "(slots %u) at 70 s; https ok %llu after\n",
+               connected, sent, held, after, slots_after, static_cast<unsigned long long>(tls_ok));
+  // Review M4RR-6 (M4R-10): the frame pools with every TLS connection past its handshake
+  // at once, each with an HTTP connection whose read waits for room in the TLS `out`,
+  // beside the plain clients: every frame found a block of its class.
+  const auto& fr = w.app->a->frame_storage;
+  std::fprintf(stderr,
+               "  key update flood frames: %zu allocated, largest %zu B, high water 512 B "
+               "%zu/%zu, 1 KiB %zu/%zu, 4 KiB %zu/%zu, 16 KiB %zu/%zu, fallbacks %zu\n",
+               fr.allocations(), fr.largest(), fr.pool<0>().high_water(), fr.pool<0>().block_count,
+               fr.pool<1>().high_water(), fr.pool<1>().block_count, fr.pool<2>().high_water(),
+               fr.pool<2>().block_count, fr.pool<3>().high_water(), fr.pool<3>().block_count,
+               fr.fallbacks());
+  flood.request_cancel();
+  w.run_for(seconds(5));
+  CHECK_EQ(fr.fallbacks(), 0u);
+  CHECK_EQ(connected, web_app::max_https_connections);
+  CHECK_EQ(held, web_app::max_https_connections);
+  CHECK_EQ(after, 0u);
+  CHECK_EQ(slots_after, 0u);
+  CHECK(tls_ok > 20u);
+  CHECK_EQ(w.spins, 0u);
+}
+
+// Review M4R-8: the configured key must be the leaf's (https_server refuses a mismatch at
+// construction, the Linux builds at startup), and the compiled-in chain carries the
+// intermediate after the leaf.
+TEST_CASE("m1-sim https: the key must match the leaf certificate") {
+  const auto chain = web_app::compiled_chain();
+  REQUIRE(chain.size() == 2u);
+  const web_app::tls_signer key = test_key();
+  CHECK(web_app::key_matches_leaf(chain, key));
+  std::array<std::byte, 32> d{};
+  d[31] = std::byte{0x07};
+  d[30] = std::byte{0x70};
+  const auto other = web_app::tls_signer::from_private(d);
+  REQUIRE(other.has_value());
+  CHECK(!web_app::key_matches_leaf(chain, *other));
+  // The intermediate first (a chain in the wrong order) is refused too.
+  const std::span<const std::byte> reversed[] = {chain[1], chain[0]};
+  CHECK(!web_app::key_matches_leaf(reversed, key));
+  CHECK(!web_app::key_matches_leaf({}, key));
 }
 #endif

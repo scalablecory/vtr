@@ -50,7 +50,9 @@ HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:
 3. **Credentials and secrets from configuration.** The certificate chain and key have no
    default (`https_config`, `tls_credentials`: a composition that leaves them out does
    not compile); the Linux builds read them from files, the image from the header
-   `VTR_WEB_APP_TLS_CREDENTIALS` names. The DRBG is instantiated from the platform
+   `VTR_WEB_APP_TLS_CREDENTIALS` names (without one, configuring the shipped image fails
+   unless throwaway credentials are asked for by name with
+   `VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS`; review M4RR-4). The DRBG is instantiated from the platform
    entropy source (RDSEED/RDRAND on bare metal, getrandom on Linux, the seed in the
    simulator).
 4. **Tested from outside, in each composition.** An automated test with no hardware
@@ -64,7 +66,7 @@ HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:
    fault matrix with fixed seeds and a flood of each port in turn
    (`m1_sim_https`, `m1_sim_https_budget`).
 5. **Pay-for-use.** The footprint gates confirm that the plaintext builds link no TLS,
-   X.509, DRBG or HTTPS composition code (`m1_footprint_linux`, `_tap`, `_uefi` and the
+   X.509, cryptographic primitive (`vtr::crypto::`), DRBG or HTTPS composition code (`m1_footprint_linux`, `_tap`, `_uefi` and the
    Intel and test images), and positive controls that the TLS builds link the TLS
    server, the stream adapter and the DRBG and no TLS client (`m1_footprint_linux_tls`,
    `_tap_tls`, `_uefi_tls`). The TLS memory per connection and its total in the image
@@ -87,6 +89,42 @@ The plaintext and TLS footprint gates pass. The x86-64 image grows from 307,200 
 574,464 bytes of PE image and by 3.4 MB of `.bss` (24 TLS slots of 40,992 bytes, 16 more
 TCP connections). Not run: the AArch64 TLS image (`qemu-aarch64`). Not declared: phase
 10's other items and the reviews of item 6 are open.
+
+The M4 review (`plan/reviews/2026-12-12-m4-web-app-https.md`) found item 2 unmet on the
+native compositions: peers that stop acknowledging after the handshake filled the TCP
+table with closed connections and starved the other port for minutes (M4R-1). Fixed
+2026-12-12 (decision 0064: the stack resets such connections on a full table):
+`m1_sim_https_vanishing` serves the other port throughout (plain ok 1,463, failed 0; HTTPS
+ok 55, failed 0; before the fix plain ok 0, failed 909) and `m1_test.py --https` cuts 56
+peers off with nftables on each composition. Also fixed: the 503 over the budget is
+graceful (M4R-2); item 4 gains `m1_sim_https_deadline`, the twelve
+`m1_sim_https_exhausted_*` cases, `_https._tcp` in `m1_test.py` and `m1_sim_https_dnssd`
+(M4R-5, -6, -8); item 5's gates forbid `vtr::crypto::` (M4R-4); item 3: a credentials
+header carries intermediates and `test_only`, shipped TLS builds refuse the test
+credentials and serve no `/stats` (`web_app_uefi_tls`, `web_app_tap_tls`; the test builds
+are `*_tls_test`), and the key must match the leaf (M4R-7, -8). With P10T-1's fix,
+24 clients that request KeyUpdates and never read give their HTTPS slots back at the idle
+deadline (`m1_sim_https_keyupdate`, M4R-9).
+
+The M4 re-review (`plan/reviews/2026-12-12-m4-rereview.md`) found item 2 still unmet on
+the native compositions: peers that keep a small window open and read the server's
+flight slowly after it closes them never time out, so decision 0064 did not reclaim them
+and 48 of them held the table (M4RR-1). Fixed 2026-12-12 (decision 0065: the
+application's drain limit, 2 s in the web app; its ABORT, carried out only on a full
+table): `m1_sim_https_slow_readers` (48 such TLS peers, a connection each every 10 s:
+under attack plain ok 1,461 failed 0 with the table at 48 of 48; afterwards plain ok
+1,511 failed 0 and HTTPS ok 59 failed 0; 481 orphans reset; killed with the limit
+removed) and the re-review's netstack repro. Also fixed: with SYN cookies a SYN on a full
+table gets its cookie and resets nothing (M4RR-2); a zero-window closed connection whose
+peer answers the probes is not reset by the stack (MUST-37, M4RR-3); item 3: configuring
+the shipped TLS image without credentials fails unless throwaway ones are asked for by
+name (`VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS`, set by the image presets; the image says so
+at boot; M4RR-4); the Linux TLS builds refuse a wrong or malformed key, a bad chain and
+bad port options at startup (`m1_tls_startup_refused`, M4RR-5); the frame pools have no
+fallback with all 24 TLS connections past their handshakes (`m1_sim_https_keyupdate`:
+16 KiB class high water 25 of 40, M4RR-6). After these fixes `m1_uefi_https` and
+`m1_uefi_https_shipped` (throwaway credentials asked for by the preset) pass on
+kvm-x86_64; `tools/ci.sh all` was not run.
 
 ## M3 definition
 

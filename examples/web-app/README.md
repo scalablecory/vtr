@@ -24,6 +24,16 @@ two sessions (found by the phase 6c review, fixed in phase 7).
   same source builds `web_app_uefi_e1000e` and `web_app_uefi_igb` (x86-64 only; with
   `_test` twins) for QEMU's Intel 82574L and 82576 (decision 0060): the NIC is chosen at
   compile time (`VTR_WEB_APP_NIC_E1000E`, `VTR_WEB_APP_NIC_IGB`), one driver per image.
+- `kernel.cpp` (`web_app_kernel`, `qemu-aarch64-kernel` preset; decision 0066): the arm64
+  kernel image on QEMU xlnx-zcu102, the Cadence GEM (`hal/cadence`) and its PHY (`phy`):
+  the first GEM the tree enables, its GIC SPI bound, its MDIO clock from its pclk, the PHY
+  its `phy-handle` names (else the first on the MDIO port), negotiated and polled once a
+  second (QEMU raises no interrupt for a link change; a PHY that stops answering is
+  polled less often, up to every 64 s), entropy from `/chosen/rng-seed` (QEMU fills the
+  tree's placeholder at reset). `m1_kernel_zcu102` (and `_shipped`) run `m1_test.py kernel` with
+  the link flap; `m1_footprint_kernel` checks it holds the GEM and the clause 22 PHY and
+  none of virtio, the Intel NICs, io_uring, storage, IPv6 or TLS. No simulated twin yet
+  (`sim.cpp` has no GEM model wired in; the driver's model is `hal/cadence/tests/sim_gem.hpp`).
 - `rpi.cpp` (`qemu-aarch64-kernel` preset): the Raspberry Pi kernel images, built by
   `platforms/rpi-3b` (`web_app_rpi_3b`, a CDC-ECM function behind a USB hub) and
   `platforms/rpi-zero-2w` (`web_app_rpi_zero_2w`, the function on the root port, no hub
@@ -46,22 +56,46 @@ project's `tls` over `tls-stream`) on port 443 at once, from the same handler:
 `web_app_linux_tls`, `web_app_tap_tls`, `web_app_uefi_tls` and the twin `m1_sim_https`
 (`https.hpp`, selected by the env's `https()` and `https_listener()`; `VTR_WEB_APP_TLS`).
 The plaintext builds are unchanged and their footprint gates forbid `vtr::tls::`,
-`vtr::x509::`, `hmac_drbg` and the HTTPS composition (`https_server`,
-`connection_budget`); the TLS builds' gates (`m1_footprint_*_tls`) require the TLS server,
-the stream adapter, the DRBG and `https_server`, and forbid the TLS client. The TLS builds
-serve `/stats` (with an `https.` group); the TAP and UEFI ones serve none of the bulk
-services (the Linux sockets build has them, as `web_app_linux` does). DNS-SD advertises
-`_https._tcp` beside `_http._tcp`.
+`vtr::x509::`, `vtr::crypto::` (every primitive: hashes, MACs, AEADs, key exchange,
+signatures), `hmac_drbg` and the HTTPS composition (`https_server`, `connection_budget`);
+the TLS builds' gates (`m1_footprint_*_tls*`) require the TLS server, the stream adapter,
+the DRBG and `https_server`, and forbid the TLS client. As with the plaintext builds, the
+TAP and UEFI TLS builds come shipped (`web_app_tap_tls`, `web_app_uefi_tls`: no `/stats`)
+and as test builds (`web_app_tap_tls_test`, `web_app_uefi_tls_test`, `VTR_WEB_APP_TLS_TEST`:
+`/stats` with an `https.` group); the Linux sockets build serves `/stats` and the bulk
+services, as `web_app_linux` does, and the TAP and UEFI ones serve no bulk service. DNS-SD
+advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.py` and
+`m1_sim_https_dnssd`).
 
 - **Configuration, no defaults.** `https_config` holds the DRBG, the clock and
   `tls_credentials` (the chain, DER, leaf first, and the leaf's P-256 key); none has a
   default, so a composition that forgets one does not compile. The Linux builds read
-  `--tls-chain FILE` (DER certificates, concatenated) and `--tls-key FILE` (64 hex digits)
-  and refuse to start without them (`--https-port`, default 443); the image compiles in the
-  header `VTR_WEB_APP_TLS_CREDENTIALS` names (`uefi.cpp` has no default and does not
-  compile without it). `web_app_uefi_tls` and the twin use `test_credentials.hpp` (a
-  vtr.local leaf and its root, `tests/test_ca.pem`, valid until 2126, written by
-  `tools/crypto-vectors/web_app_credentials.py`; its key is public, never deploy it).
+  `--tls-chain FILE` (DER certificates, concatenated, leaf first) and `--tls-key FILE` (64
+  hex digits and whitespace, nothing else) and refuse to start without them, or when the
+  key is not the leaf's (`key_matches_leaf`; `--https-port`, default 443), before they open
+  anything; port options (`--port`, `--https-port`, `--discard-port`, `--chargen-port`)
+  take decimal 1 to 65535 and nothing else (`m1_tls_startup_refused`: a wrong key, PEM,
+  `0x`-prefixed and short key files, a PEM chain, and bad ports, on both Linux TLS
+  builds; review M4RR-5). The key file is
+  read with read(2) onto the stack and wiped there with `crypto::wipe`, as is the parsed
+  scalar. The image compiles in the header `VTR_WEB_APP_TLS_CREDENTIALS` names (`uefi.cpp`
+  has no default and does not compile without it): `test_only`, `chain` (leaf first, then
+  intermediates) and `key` (`credentials_check.hpp`). `web_app_uefi_tls_test` and the twin
+  use `test_credentials.hpp` (a vtr.local leaf, the intermediate CA that signed it and the
+  root, `tests/test_ca.pem`, valid until 2126, written by
+  `tools/crypto-vectors/web_app_credentials.py`; its key is public, never deploy it). A
+  shipped build refuses them at compile time (`test_only`, checked by
+  `m1_tls_credentials_refused_*`); the shipped `web_app_uefi_tls` takes the CMake cache
+  variable `VTR_WEB_APP_TLS_CREDENTIALS` (a deployment's header). Without one, configuring
+  fails (`credentials.cmake`, `m1_tls_credentials_required`; review M4RR-4) unless the
+  build asks for throwaway credentials by name with
+  `-DVTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS=ON` (the `kvm-x86_64` and `qemu-aarch64`
+  presets do, for CI and development): the build then makes them
+  (`web_app_credentials.py --throwaway`, fresh random keys in the build tree, a root no
+  client trusts), the image says so on its console at boot, and it can be booted in CI
+  (`m1_uefi_https_shipped`). A throwaway header in a build that did not ask is refused at
+  compile time (`m1_tls_credentials_refused_2/3`).
+  `https_server` refuses at construction a key that is not the leaf's.
   The DRBG (HMAC-DRBG, SP 800-90A) is instantiated from getrandom(2) on Linux, RDSEED/RDRAND
   (RNDR on AArch64) on the image, the seed in the twin. The image has no wall clock;
   the server issues no tickets, so its clock (milliseconds since power-on) reaches no client.
@@ -70,11 +104,23 @@ services (the Linux sockets build has them, as `web_app_linux` does). DNS-SD adv
   guaranteed 8 (`listener_reserve`). A listener takes a connection only if the other could
   still reach its reserve afterwards (`active[i] + 1 + max(active[other], 8) <= 32`), so
   either holds at most 24 and a flood on one port never starves the other. Over the
-  budget, a plain connection gets a 503 and a TLS one is closed. Counters: `https.plain_active`,
+  budget, a plain connection gets a 503 and a TLS one is closed. The 503 is graceful for
+  up to `lingering_rejections` (2) at once, as in the plaintext builds: the 503, FIN, the
+  request drained, so a client whose request had arrived reads the 503 rather than a reset
+  (`m1_sim_https_reject`); past them, the 503 and an immediate close. Counters: `https.plain_active`,
   `tls_active`, `plain_peak`, `tls_peak`, `plain_refused`, `tls_refused`, `handshakes`,
   `handshake_failures`. The native stack's table has 48 connections in the TLS builds (32
-  for the budget, 16 for connections a flood opens past it while they are refused and
-  closing).
+  for the budget, 16 for the accept backlogs and the connections a flood opens past the
+  budget while they are refused and closing). When the table is full, a connection the
+  app has closed is reset for a new one if its peer stopped acknowledging (a peer that
+  vanished after the handshake; decision 0064) or if it was closed more than 2 s ago and
+  still has data or its FIN unacknowledged (a peer that reads slowly; the app's drain
+  limit, `native_orphan_drain_limit`, decision 0065), counted in `tcp.orphans_reset`. So
+  peers that vanish, or read the server's flight a few bytes at a time, on one port cannot
+  fill the table against the other's reserve (`m1_sim_https_vanishing`,
+  `m1_sim_https_slow_readers`; `m1_test.py` on the compositions). A closed connection
+  whose peer keeps a zero window and answers the probes is reset only past the drain
+  limit, never on the stack's own initiative (RFC 9293 MUST-37).
 - **Per-connection cost.** A TLS connection holds a slot (`tls_slot`,
   `https_server::slot_bytes`) of 40,992 bytes on x86-64 while it is served: received
   records 16,645 (`max_record`), records to send 8,192 (the first flight; the chain may be
@@ -88,8 +134,9 @@ services (the Linux sockets build has them, as `web_app_linux` does). DNS-SD adv
   The handshake runs under a 10 s deadline (`https_config::handshake_timeout`), then
   `http::connection` over the TLS stream; the slot is free again once the stream's last
   send completed. Coroutine frames come from the app's `frame_pools`, as plain
-  connections' do (no fallback in the tests); the stream's pump takes its starter frame
-  from the platform default.
+  connections' do (no fallback in the tests, including `m1_sim_https_keyupdate` with all
+  24 TLS connections past their handshakes at once, review M4RR-6); the stream's pump
+  takes its starter frame from the platform default.
 - **Image sizes** (`kvm-x86_64`, clang 20 -O2, 2026-12-11): `web_app_uefi` (plaintext)
   307,200 bytes of PE image, `.text` 277,387, `.rodata` 19,280, `.data` 3,680, `.bss`
   8,445,986; `web_app_uefi_tls` 574,464 bytes of PE image, `.text` 526,279, `.rodata`
@@ -102,11 +149,22 @@ Tests: `m1_linux_sockets_https`, `m1_linux_tap_https`, `m1_uefi_https` run
 curl GETs over HTTP and over HTTPS (TLS 1.3, the chain verified for vtr.local) with the
 uptime advancing, 8 HTTP and 8 HTTPS curls at once, each port flooded with 30 silent
 connections while the other answers, the budget counters in `/stats` (each flood peaked at
-24 and was refused past it), and on the image an HTTPS GET after a link flap. The twin:
-`m1_sim_https` (1,000 HTTP and 40 HTTPS clients through the link fault matrix with fixed
-seeds and a link flap; DHCP renews, mDNS answers, every client of both kinds served, no
-frame fallback) and `m1_sim_https_budget` (30 silent connections on 443, then on 80: the
-flood holds exactly 24, the other port's clients are all served).
+24 and was refused past it), `_https._tcp` and `_http._tcp` in DNS-SD, 56 peers that stop
+acknowledging after the handshake on 443 while port 80 is still served, and on the image
+an HTTPS GET after a link flap. The floods' silent peers are cooperative (they acknowledge
+the server's FIN); the vanishing peers are not. `m1_linux_tap_https_shipped` and
+`m1_uefi_https_shipped` run the shipped TLS builds (no `/stats`). The twin: `m1_sim_https`
+(1,000 HTTP and 40 HTTPS clients through the link fault matrix with fixed seeds and a link
+flap; DHCP renews, mDNS answers, every client of both kinds served, no frame fallback),
+`m1_sim_https_budget` (30 silent connections on 443, then on 80: the flood holds exactly
+24, the other port's clients are all served), `m1_sim_https_vanishing` (56 peers vanish
+after the handshake on 443, then 56 on 80; the other port is served throughout),
+`m1_sim_https_deadline` (a silent TLS connection closed at 10 s, not before),
+`m1_sim_https_reject`, `m1_sim_https_dnssd`, `m1_sim_https_key`, and the twelve
+`m1_sim_https_exhausted_*` cases (each pool, the frame classes, the transmit ring and the
+timer heap exhausted for two minutes: the HTTPS clients are served again afterwards, the
+TLS slots and budget return to their quiet values, and a full timer heap refuses
+handshakes rather than running them unbounded).
 
 Run by hand inside a namespace, for example:
 

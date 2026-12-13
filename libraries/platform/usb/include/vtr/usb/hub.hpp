@@ -129,16 +129,20 @@ public:
   hub_device& operator=(const hub_device&) = delete;
 
   // Brings up hub `d` (enumerated; it stays where it is while the hub is used).
-  // `scratch`: at least 64 bytes, kept for the hub's requests. Errors: unsupported for a
-  // device that is not a hub, io_failure for a hub descriptor that does not parse, the
-  // requests' errors (host.hpp).
+  // `scratch`: at least 64 bytes, kept for the hub's requests whatever the result (stop()
+  // gives it back). Errors: unsupported for a device that is not a hub, io_failure for a
+  // hub descriptor that does not parse, the requests' errors (host.hpp); invalid_argument
+  // while a request of an earlier start is in flight.
   task<io::result<void>> start(device& d, vtr::lease scratch, io::cancel_token stop) {
-    if (scratch.capacity() < scratch_bytes)
+    if (busy_)
+      co_return std::unexpected(io::error::invalid_argument);
+    ready_ = false;
+    buf_ = std::move(scratch);
+    if (buf_.capacity() < scratch_bytes)
       co_return std::unexpected(io::error::invalid_argument);
     if (d.descriptor.device_class != class_hub)
       co_return std::unexpected(io::error::unsupported);
     dev_ = &d;
-    buf_ = std::move(scratch);
     auto head = co_await read_configuration(*h_, *timers_, d, 0, buf_, stop);
     if (!head)
       co_return std::unexpected(head.error());
@@ -161,7 +165,16 @@ public:
     co_return io::result<void>{};
   }
 
+  // Takes the hub out of use (after it was lost, before it is started again) and gives
+  // back the lease start() kept. Not while a request is in flight (busy()).
+  vtr::lease stop() noexcept {
+    VTR_ASSERT(!busy_);
+    ready_ = false;
+    return std::move(buf_);
+  }
+
   [[nodiscard]] bool ready() const noexcept { return ready_; }
+  [[nodiscard]] bool busy() const noexcept { return busy_; }
   [[nodiscard]] std::uint8_t ports() const noexcept { return desc_.ports; }
   [[nodiscard]] const hub_descriptor& descriptor() const noexcept { return desc_; }
 

@@ -84,9 +84,31 @@ bounce copy, or the lease with a per-channel bounce buffer only when the address
   a high-speed hub with a full- or low-speed function is refused with `unsupported`. On
   a Pi 3B the LAN9514's hub is high speed, so the board path needs a high-speed function
   behind it (or split transactions, not designed here).
-- Not decided yet (why this record stays proposed): recovery after a USB loss
-  (re-enumeration of the root port or a hub port; review P13BU-11) and a deadline for
-  bulk OUT transfers a function NAKs forever (P13BU-12). Both are open items of phase 13b.
+- Transmit deadline (review P13BU-12): each ECM send arms a deadline (`tx_limit`, 2 s)
+  on its slot's own cancel source; at the deadline the transfer is canceled like any
+  other (the controller halts the channel), and the slot and its lease are free only at
+  the terminal completion. Alternatives were one watchdog on the OUT pipe (a periodic
+  task, recurring work even when idle) and a deadline on the running transfer only
+  (queued sends would then wait for each other's deadlines in turn: 32 slots, a minute).
+  A send whose deadline cannot be armed is refused, not queued without a bound.
+- Recovery after a loss (review P13BU-11): the class driver tears down and restarts
+  (`ecm_device::detach`, which cancels everything in flight and returns when it has
+  completed; `start` again), and a supervisor (`cdc::ecm_supervisor`, `recovery.hpp`)
+  decides when, from the driver's `gone()` (a transfer failed with `not_connected`) and a
+  path's `present()` polled every 250 ms (`root_path`: the root port; `hub_path`: the
+  function's hub port status). Every recovery re-enumerates from the root port's reset
+  (a hub and everything behind it included) rather than resetting only the lost hub
+  port: one path for all three losses, and no device keeps an address across it. The
+  hub's status-change endpoint is still not read (polling the one port is enough for one
+  function). A function that comes back with another MAC address or segment size is
+  refused (the stack's address and MTU are fixed at its creation); the image waits for
+  the original. While detached, sends and receives fail with `not_connected` (not
+  `closed`, which ends `net::receive_loop`), and the link is reported down, then up
+  (`link_changed()` keeps a short outage visible to a caller that looks less often).
+- Not decided yet (why this record stays proposed): halt recovery on silicon and the
+  bounded wait for a channel halted by a cancellation with the port up (P13BU-4 and 9
+  are fixed on QEMU and the model; the board is phase 15), and an owner's review of the
+  recovery design above.
 - QEMU chains a `usb-hub` in front of a device that would take the bus's last free port
   unless the device names its port; the Zero 2 W tests put usb-net on `port=1`, the 3B
   tests put a `usb-hub` on port 1 and usb-net on `port=1.1`.
@@ -109,4 +131,6 @@ bounce copy, or the lease with a per-channel bounce buffer only when the address
   "Verification").
 - The adversarial review `plan/reviews/2026-12-12-p13b-usb-rpi.md` and its fixes (the
   halt, connect, port-disable, wLength and cache-line rules above), each with a test that
-  fails without it.
+  fails without it. P13BU-11 and 12 (the transmit deadline, teardown and recovery):
+  `usb_test`'s recovery_test.cpp and `dwc2_test`'s "review P13BU-11/12" cases, with
+  fifteen mutations each killed (the usb README, "Verification").

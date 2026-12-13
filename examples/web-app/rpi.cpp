@@ -10,10 +10,15 @@
 //   checks).
 // Everything else is the board's tree: the controller's address and interrupt, and the
 // bus address of RAM (dma-ranges) the controller's DMA goes through, non-coherent.
+// After a USB loss (the function or the hub unplugged, a port disabled) the supervisor
+// (vtr/usb/recovery.hpp) tears the ECM device down, waits for the function and brings it
+// up again; DHCP and mDNS see the link go down and come back (review P13BU-11). The USB
+// path (the path type, the bring-up's report, the link watch, the USB counters) is
+// rpi_usb.hpp, which the simulated twin (sim_rpi.cpp) compiles too.
 #include "app.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
-#include "rpi_usb.hpp" // the USB path, shared with the simulated twin (sim_rpi.cpp)
+#include "rpi_usb.hpp"
 
 #include <optional>
 #include <vtr/bcm2835/firmware.hpp>
@@ -27,6 +32,7 @@
 #include <vtr/telemetry/counters.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
 #include <vtr/usb/enumerate.hpp>
+#include <vtr/usb/recovery.hpp>
 
 using namespace vtr;
 
@@ -37,6 +43,7 @@ using host_t = dwc2::host<bus, dma_t>;
 using nic_type = usb::cdc::ecm_device<host_t, exec::executor, 32>;
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 using web_app::rpi::board_name;
+using path_t = web_app::rpi::path_for<host_t>;
 
 fixed_buffer_pool<16384, 40> conn_pool;
 fixed_buffer_pool<4096, 40> resp_pool;
@@ -48,6 +55,8 @@ fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
 // stack's swaps; and the USB requests' scratch.
 fixed_buffer_pool<2048, 32> rx_pool;
 fixed_buffer_pool<2048, 4> usb_pool;
+using supervisor_t = usb::cdc::ecm_supervisor<nic_type, path_t, exec::executor, decltype(usb_pool)>;
+const supervisor_t* usb_recovery = nullptr; // for the counters
 alignas(64) std::byte tcp_memory[native_tcp_memory];
 constexpr unsigned usb_line = 0;
 random::generator root_rng(random::key{0, 0});
@@ -90,7 +99,7 @@ struct env {
   void report_counters(Emit&& emit) const {
     web_app::report::stack(emit, st);
     web_app::report::dhcp(emit, dhcp.stats());
-    web_app::rpi::report_usb(emit, nic, hc);
+    web_app::rpi::report_usb(emit, nic, usb_recovery, hc);
     web_app::report::executor(emit, ex);
     web_app::report::pool(emit, "pool.conn", ::conn_pool);
     web_app::report::pool(emit, "pool.resp", ::resp_pool);
@@ -146,42 +155,35 @@ task<void> service_usb(exec::interrupt_source& irq, io::cancel_token stop) {
   }
 }
 
-// The USB devices live as long as the image (the function's pipes point into them).
-web_app::rpi::usb_tree<host_t> tree;
-unsigned link_events = 0;
+unsigned link_events = 0; // watch_link's count
+
+// The path to the CDC-ECM function (rpi_usb.hpp's path_for). The devices live as long as
+// the image (the function's pipes point into them).
+path_t& usb_path(exec::executor& ex) {
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
-usb::hub_device<host_t, exec::executor>* hub_of(exec::executor& ex) {
-  static usb::hub_device<host_t, exec::executor> hub(hc, ex);
-  return &hub;
-}
+  static path_t path(hc, ex, usb_pool.try_acquire());
+#else
+  static path_t path(hc, ex);
 #endif
+  return path;
+}
 
 // The USB bring-up runs first, on its own: the stack needs the function's MAC address.
+// The device connects some time after init powered the port: reset_root_port waits for it
+// (root_connect_limit) and its debounce.
 bool usb_up = false;
-task<void> bring_up(exec::executor& ex, exec::interrupt_source& irq, nic_type& nic,
+task<void> bring_up(exec::executor& ex, exec::interrupt_source& irq, supervisor_t& sup,
                     io::cancel_token stop) {
   ex.spawn(service_usb(irq, stop));
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
-  tree.hub = hub_of(ex);
-#endif
-  lease scratch = usb_pool.try_acquire();
-  auto f = co_await web_app::rpi::find_ecm(hc, ex, tree, scratch, usb_pool.try_acquire(),
-                                           &platform::print);
-  if (!f) {
-    platform::print("usb: no CDC-ECM function (%d)\n", static_cast<int>(f.error()));
-    co_return;
-  }
-  if (auto r = co_await nic.start(tree.ecm_device(), *f, std::move(scratch), {}); !r) {
-    platform::print("usb: ECM start failed (%d)\n", static_cast<int>(r.error()));
-    co_return;
-  }
-  usb_up = true;
+  const auto r = co_await sup.attempt({});
+  usb_up = web_app::rpi::report_bring_up(usb_path(ex), r, &platform::print);
 }
 
 task<void> serve(exec::executor& ex, net::stack& st, nic_type& nic, dhcp_client& dhcp,
-                 web_app::app<env>& a, io::cancel_source& stop) {
+                 web_app::app<env>& a, supervisor_t& sup, io::cancel_source& stop) {
   ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
   ex.spawn(nic.run(stop.token()));
+  ex.spawn(sup.run(stop.token()));
   ex.spawn(web_app::rpi::watch_link(ex, nic, dhcp, a, &platform::print, link_events, stop.token()));
   ex.spawn(dump_counters(ex, a, stop.token()));
   co_await a.run(stop.token());
@@ -261,8 +263,10 @@ int vtr::platform::app_main() noexcept {
   }
   platform::idle_source idle;
   static nic_type nic(hc, ex);
+  static supervisor_t sup(nic, usb_path(ex), ex, usb_pool);
+  usb_recovery = &sup;
   io::cancel_source stop;
-  exec::run(ex, bring_up(ex, irq, nic, stop.token()), idle, irq, hc);
+  exec::run(ex, bring_up(ex, irq, sup, stop.token()), idle, irq, hc);
   if (!usb_up)
     return 1;
   const auto mac = nic.mac();
@@ -273,7 +277,7 @@ int vtr::platform::app_main() noexcept {
 
   net::stack_config scfg{.secret = new_key()};
   scfg.mac = mac;
-  apply_native_buffers(scfg);
+  apply_native_config(scfg);
   static native_stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, nic);
   st.enable_reassembly(reasm_pool);
@@ -301,6 +305,6 @@ int vtr::platform::app_main() noexcept {
 #endif
   static web_app::app<env> a(e);
   host.on_change(&address_changed, &a);
-  exec::run(ex, serve(ex, st, nic, dhcp, a, stop), idle, irq, hc, st);
+  exec::run(ex, serve(ex, st, nic, dhcp, a, sup, stop), idle, irq, hc, st);
   return 0;
 }

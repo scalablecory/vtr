@@ -488,6 +488,68 @@ TEST_CASE("netstack-ipv4: a closed connection held by a zero window does not sto
   advance(n, milliseconds(1));
 }
 
+TEST_CASE("netstack-ipv4: a closed connection whose peer stopped acknowledging is reset for a "
+          "new one on a full table (decision 0064)") {
+  // Review M4R-1: peers that complete the handshake and then vanish leave every connection
+  // the application closes in FIN-WAIT-1 for the minutes of its FIN's retransmissions.
+  // Those connections must not keep new clients out of a full table, with or without SYN
+  // cookies; a fresh one (no timeout yet) is still waited for, as a draining connection.
+  for (const bool cookies : {false, true}) {
+    sim_network n(28);
+    n.syn_cookies = cookies;
+    auto& h = n.add_host(2);
+    auto l = h.net.tcp_listen(80);
+    REQUIRE(l.has_value());
+    raw_peer peer(n.seg);
+    n.ex.spawn(capture(peer));
+    peer.send(arp_reply_to(h.port.mac(), addr(2)));
+    advance(n, milliseconds(1));
+    std::vector<net::tcp_stream> accepted;
+    io::cancel_source stop;
+    n.ex.spawn(accept_all(*l, &accepted, stop.token()));
+    for (std::uint16_t i = 0; i < 32; ++i)
+      REQUIRE(handshake(n, peer, h, static_cast<std::uint16_t>(43000 + i)) != 0);
+    advance(n, milliseconds(1));
+    REQUIRE(accepted.size() == 32u);
+    // The application closes them all; the peer acknowledges nothing from now on.
+    for (auto& s : accepted)
+      s.close();
+    advance(n, milliseconds(1));
+    CHECK_EQ(h.net.connections_in_use(), 32u);
+    // Within the first retransmission timeout they count as draining: a SYN waits
+    // (dropped, or answered with a cookie), nothing is reset.
+    peer.captured.clear();
+    peer.send(syn_frame(h.port.mac(), addr(2), 44000, 1000));
+    advance(n, milliseconds(1));
+    CHECK_EQ(h.net.stats().tcp_orphans_reset, 0u);
+    CHECK_EQ(h.net.stats().tcp_syn_evicted, 0u);
+    CHECK_EQ(h.net.connections_in_use(), 32u);
+    // After it, a new client gets the slot of the one that timed out first, which is reset.
+    advance(n, seconds(2));
+    // (Three timeouts made the neighbor entry stale, RFC 9293 MUST-20: answer its ARP.)
+    peer.send(arp_reply_to(h.port.mac(), addr(2)));
+    advance(n, milliseconds(1));
+    peer.captured.clear();
+    const std::uint32_t next = handshake(n, peer, h, 44001);
+    CHECK(next != 0);
+    advance(n, milliseconds(1));
+    CHECK_EQ(h.net.stats().tcp_orphans_reset, 1u);
+    CHECK_EQ(h.net.stats().tcp_syn_evicted, 0u);
+    CHECK_EQ(accepted.size(), 33u);
+    CHECK_EQ(h.net.connections_in_use(), 32u);
+    std::size_t resets = 0;
+    for (auto& f : peer.captured)
+      if (f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
+          load_be16(f.data() + 36) >= 43000 && load_be16(f.data() + 36) < 43032 &&
+          (std::to_integer<std::uint8_t>(f[34 + 13]) & tcp::flag::rst) != 0)
+        ++resets;
+    CHECK_EQ(resets, 1u);
+    stop.request_cancel();
+    peer.stop.request_cancel();
+    advance(n, milliseconds(1));
+  }
+}
+
 namespace {
 struct manual_clock {
   instant t{1'000'000'000};
@@ -830,4 +892,258 @@ TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released
   }
   out.frames.clear();
   CHECK_EQ(tx.available(), 64u);
+}
+
+// --- the M4 re-review (plan/reviews/2026-12-12-m4-rereview.md) ---------------------------
+namespace {
+// Acknowledges, for each source port 43000..43031, everything the host has sent to it, with
+// `window` (a live peer that reads slowly).
+void ack_what_arrived(raw_peer& peer, net::testing::sim_host& h,
+                      std::array<std::uint32_t, 32>& acked, std::uint16_t window) {
+  for (auto& f : peer.captured) {
+    if (f.size() < 54 || load_be16(f.data() + 12) != 0x0800 ||
+        std::to_integer<std::uint8_t>(f[23]) != ip::proto::tcp)
+      continue;
+    const std::uint16_t port = load_be16(f.data() + 36);
+    if (port < 43000 || port >= 43032)
+      continue;
+    const std::size_t ihl = (std::to_integer<std::size_t>(f[14]) & 0xf) * 4;
+    const std::size_t total = load_be16(f.data() + 16);
+    const std::size_t doff = (std::to_integer<std::size_t>(f[14 + ihl + 12]) >> 4) * 4;
+    const std::uint8_t flags = std::to_integer<std::uint8_t>(f[14 + ihl + 13]);
+    const std::uint32_t seq = load_be32(f.data() + 14 + ihl + 4);
+    const std::uint32_t end =
+        seq + static_cast<std::uint32_t>(total - ihl - doff) + ((flags & tcp::flag::fin) ? 1u : 0u);
+    auto& a = acked[port - 43000];
+    if (static_cast<std::int32_t>(end - a) > 0)
+      a = end;
+  }
+  peer.captured.clear();
+  for (std::uint16_t i = 0; i < 32; ++i)
+    peer.send(tcp_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(43000 + i), 1001,
+                        acked[i], tcp::flag::ack, window));
+}
+
+struct drain_result {
+  std::size_t in_use_after_30s = 0;
+  std::uint64_t reset_by_10s = 0, reset = 0;
+  bool admitted = false;
+};
+// 32 peers each take a 2,000-byte response through an 8-byte window and acknowledge what
+// arrives every 100 ms, as a slow but live reader does; the application has closed every
+// connection. After 30 s (the 2,000 bytes take minutes), a new client tries to connect.
+drain_result slow_readers(bool cookies, time::duration drain_limit) {
+  static time::duration limit;
+  limit = drain_limit;
+  sim_network n(29);
+  n.syn_cookies = cookies;
+  n.configure = [](net::stack_config& c) { c.tcp_orphan_drain_limit = limit; };
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  std::vector<net::tcp_stream> accepted;
+  io::cancel_source stop;
+  n.ex.spawn(accept_all(*l, &accepted, stop.token()));
+  std::array<std::uint32_t, 32> acked{};
+  for (std::uint16_t i = 0; i < 32; ++i) {
+    acked[i] = handshake(n, peer, h, static_cast<std::uint16_t>(43000 + i));
+    REQUIRE(acked[i] != 0);
+  }
+  advance(n, milliseconds(1));
+  REQUIRE(accepted.size() == 32u);
+  // Open for 15 s before the close: the drain limit counts from the close, not the open.
+  advance(n, seconds(15));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  peer.captured.clear();
+  ack_what_arrived(peer, h, acked, 8); // the window closes to 8 bytes
+  advance(n, milliseconds(1));
+  fixed_buffer_pool<2048, 40> pool;
+  for (auto& s : accepted)
+    n.ex.spawn(write_n(s, pool, 2000));
+  advance(n, milliseconds(1));
+  for (auto& s : accepted)
+    s.close();
+  drain_result out;
+  for (int r = 0; r < 300; ++r) { // 30 s
+    advance(n, milliseconds(100));
+    ack_what_arrived(peer, h, acked, 8);
+    if (r % 50 == 0)
+      peer.send(arp_reply_to(h.port.mac(), addr(2)));
+    if (r == 100) { // 10 s: a SYN on the full table, the limit (20 s) not reached yet
+      peer.send(syn_frame(h.port.mac(), addr(2), 44500, 1000));
+      advance(n, milliseconds(1));
+      out.reset_by_10s = h.net.stats().tcp_orphans_reset;
+    }
+  }
+  out.in_use_after_30s = h.net.connections_in_use();
+  const std::uint32_t next = handshake(n, peer, h, 44000);
+  advance(n, milliseconds(1));
+  out.admitted = next != 0 && accepted.size() == 33;
+  out.reset = h.net.stats().tcp_orphans_reset;
+  stop.request_cancel();
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+  return out;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: closed connections that slow readers drain are reset past the "
+          "application's drain limit for a new client on a full table (M4RR-1, decision 0065)") {
+  // Review M4RR-1: such orphans never time out (each ACK is new), so decision 0064 alone
+  // leaves them draining for minutes and the full table refuses every new client.
+  for (const bool cookies : {false, true}) {
+    const auto r = slow_readers(cookies, seconds(20));
+    std::fprintf(stderr, "  cookies %d, drain limit 20 s: in use %zu, reset %llu (by 10 s %llu)\n",
+                 cookies ? 1 : 0, r.in_use_after_30s, static_cast<unsigned long long>(r.reset),
+                 static_cast<unsigned long long>(r.reset_by_10s));
+    CHECK_EQ(r.reset_by_10s, 0u);      // within the limit they drain undisturbed
+    CHECK_EQ(r.in_use_after_30s, 32u); // the table has room otherwise: nothing reset early
+    CHECK(r.admitted);
+    CHECK_EQ(r.reset, 1u);
+  }
+  // Without a limit (the default) a graceful close is not bounded: they drain as long as
+  // their peers acknowledge, and the full table refuses the new client (RFC 9293 3.10.4).
+  const auto r = slow_readers(true, time::duration::max());
+  CHECK_EQ(r.in_use_after_30s, 32u);
+  CHECK(!r.admitted);
+  CHECK_EQ(r.reset, 0u);
+}
+
+TEST_CASE("netstack-ipv4: with SYN cookies, a SYN on a full table gets a cookie and resets no "
+          "closed connection that timed out (M4RR-2)") {
+  // One client's response (100 bytes and the FIN) loses a segment: its first retransmission
+  // timeout passes. Meanwhile spoofed SYNs (sources that will never complete a handshake)
+  // fill the table's free slots. The next spoofed SYN must get a cookie, which costs
+  // nothing, rather than reset the client's connection to take its slot.
+  sim_network n(30);
+  n.syn_cookies = true;
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  const std::uint32_t next = handshake(n, peer, h, 43000);
+  REQUIRE(next != 0);
+  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(r.has_value());
+  fixed_buffer_pool<2048, 4> pool;
+  n.ex.spawn(write_n(*r, pool, 100));
+  advance(n, milliseconds(1));
+  r->close(); // FIN-WAIT-1, 100 bytes and the FIN unacknowledged (the segment was lost)
+  for (std::uint16_t i = 0; i < 31; ++i) // spoofed SYNs take the free slots
+    peer.send(syn_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(45000 + i), 7000));
+  advance(n, milliseconds(1));
+  CHECK_EQ(h.net.connections_in_use(), 32u);
+  advance(n, milliseconds(300)); // one retransmission timeout (rto_min 200 ms)
+  const auto st0 = h.net.stats();
+  peer.send(syn_frame(h.port.mac(), addr(2), 46000, 7000)); // one more spoofed SYN
+  advance(n, milliseconds(1));
+  const auto st1 = h.net.stats();
+  CHECK_EQ(st1.tcp_orphans_reset, st0.tcp_orphans_reset);
+  CHECK_EQ(st1.tcp_syn_cookies_sent, st0.tcp_syn_cookies_sent + 1);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+namespace {
+struct zero_window_result {
+  std::uint64_t reset_while_answered = 0, reset = 0;
+  bool admitted_while_answered = false, admitted = false;
+};
+// One connection takes 100 bytes, closes its window with 100 more waiting, and is closed by
+// the application; its peer answers every probe with the window still zero. The other 31
+// slots hold connections the application keeps. A new client completes a SYN-cookie
+// handshake 10 s later; then the peer stops answering (`answer_until`) and another client
+// tries after 30 s more.
+zero_window_result zero_window_orphan(time::duration drain_limit) {
+  static time::duration limit;
+  limit = drain_limit;
+  sim_network n(31);
+  n.configure = [](net::stack_config& c) { c.tcp_orphan_drain_limit = limit; };
+  auto& h = n.add_host(2);
+  auto l = h.net.tcp_listen(80);
+  REQUIRE(l.has_value());
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  std::vector<net::tcp_stream> accepted;
+  io::cancel_source stop;
+  n.ex.spawn(accept_all(*l, &accepted, stop.token()));
+  std::uint32_t first = 0;
+  for (std::uint16_t i = 0; i < 32; ++i) {
+    const std::uint32_t next = handshake(n, peer, h, static_cast<std::uint16_t>(43000 + i));
+    REQUIRE(next != 0);
+    if (i == 0)
+      first = next;
+  }
+  advance(n, milliseconds(1));
+  REQUIRE(accepted.size() == 32u);
+  fixed_buffer_pool<2048, 4> pool;
+  n.ex.spawn(write_n(accepted[0], pool, 100));
+  advance(n, milliseconds(1));
+  auto answer = [&] {
+    peer.send(tcp_frame(h.port.mac(), addr(2), 43000, 1001, first + 100, tcp::flag::ack, 0));
+  };
+  answer();
+  advance(n, milliseconds(1));
+  n.ex.spawn(write_n(accepted[0], pool, 100));
+  advance(n, milliseconds(1));
+  accepted[0].close(); // orphaned in FIN-WAIT-1 behind a zero window
+  zero_window_result out;
+  for (int r = 0; r < 100; ++r) { // 10 s, every probe answered
+    advance(n, milliseconds(100));
+    answer();
+    if (r % 30 == 0)
+      peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  }
+  advance(n, milliseconds(1));
+  out.admitted_while_answered = handshake(n, peer, h, 44000) != 0;
+  advance(n, milliseconds(1));
+  out.admitted_while_answered = out.admitted_while_answered && accepted.size() == 33;
+  out.reset_while_answered = h.net.stats().tcp_orphans_reset;
+  // The peer goes silent: its probes go unanswered.
+  for (int r = 0; r < 30; ++r) {
+    advance(n, seconds(1));
+    if (r % 3 == 0)
+      peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  }
+  advance(n, milliseconds(1));
+  out.admitted = handshake(n, peer, h, 44001) != 0;
+  advance(n, milliseconds(1));
+  out.admitted = out.admitted && accepted.size() >= 33 && h.net.stats().tcp_orphans_reset > 0;
+  out.reset = h.net.stats().tcp_orphans_reset;
+  stop.request_cancel();
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+  return out;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: a closed connection held by a zero window whose peer answers the "
+          "probes is not reset on a full table (RFC 9293 MUST-37, M4RR-3)") {
+  // Without a drain limit, the window may stay zero as long as the peer answers: the new
+  // client is refused (a cookie is all it gets), and the orphan is reset only once its
+  // peer stops answering probes.
+  const auto r = zero_window_orphan(time::duration::max());
+  std::fprintf(stderr, "  no limit: answered: admitted %d reset %llu; silent: admitted %d\n",
+               r.admitted_while_answered ? 1 : 0,
+               static_cast<unsigned long long>(r.reset_while_answered), r.admitted ? 1 : 0);
+  CHECK(!r.admitted_while_answered);
+  CHECK_EQ(r.reset_while_answered, 0u);
+  CHECK(r.admitted);
+  CHECK_EQ(r.reset, 1u);
+  // With the application's drain limit (5 s) passed, its ABORT is carried out even while
+  // the peer answers (decision 0065).
+  const auto lim = zero_window_orphan(seconds(5));
+  CHECK(lim.admitted_while_answered);
+  CHECK_EQ(lim.reset_while_answered, 1u);
 }

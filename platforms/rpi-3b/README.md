@@ -37,12 +37,18 @@ live for the image's lifetime.
   Ethernet (a vendor protocol, not CDC-ECM) has a driver (`hal/lan95xx`), but the image
   does not select it, since QEMU cannot run it: on a real 3B this image finds no
   network function unless a CDC-ECM adapter is plugged into the hub.
-- **Hub changes are not watched.** A function plugged in after start-up is not found;
-  the hub's status-change endpoint is not read.
-- **No recovery after a USB loss** (review P13BU-11, open). The image enumerates once: a
-  disconnect, a port disable or a hub port flap leaves the network down until a reboot
-  (the receive loop retries `not_connected` at its back-off).
-- **No transmit deadline** (review P13BU-12, open; `libraries/platform/usb` README).
+- **Hub changes are watched on the function's port only.** A function first plugged in
+  after start-up is not found (the image stops when the bring-up finds none); the hub's
+  status-change endpoint is not read.
+- **Recovery after a USB loss re-enumerates the whole bus** (review P13BU-11). The
+  supervisor looks every 250 ms (the root port, and the function's hub port status);
+  after a loss it tears the ECM device down and, every second, resets the root port and
+  enumerates the hub and its ports until the function is up again; DHCP and mDNS see the
+  link go down and come up. A function with another MAC address is not taken (the
+  network stays down until the original is back). Hazards: `libraries/platform/usb`
+  README.
+- **Sends have a 2 s deadline** (review P13BU-12): a function that never takes data
+  does not keep the transmit slots (`ecm.tx_timeouts` in `/stats`).
 - **A full-speed function behind the LAN9514 is refused.** The board's hub is high
   speed and split transactions are not supported, so only a high-speed CDC-ECM adapter
   works there (QEMU's hub is full speed, which is why `usb-net` works on raspi3b).
@@ -57,8 +63,9 @@ live for the image's lifetime.
 
 The LAN95xx Ethernet in the web application (the driver is `hal/lan95xx`; QEMU has no
 LAN95xx to run it against), the SD card in the web application (the card is read by
-`rpi_3b_sd`, below), Wi-Fi and Bluetooth, split transactions (a high-speed hub with a full-speed
-function), hot-plug behind the hub, TLS, IPv6.
+`rpi_3b_sd`, below), Wi-Fi and Bluetooth, split transactions (a high-speed hub with a
+full-speed function), more than one function behind the hub (a lost one is looked for
+again on every port, the first ECM function taken), TLS, IPv6.
 
 ## Verification
 
@@ -69,6 +76,11 @@ function), hot-plug behind the hub, TLS, IPv6.
   checks the firmware powered the USB domain).
 - The port loop (`hub_device::enumerate_port`, a failed device's port disabled so it
   cannot hide the next one) is `usb_test` "review P13BU-1".
+- Recovery after a USB loss (review P13BU-11): `usb_test` "a function behind a hub comes
+  back after port and hub losses" and "a loss with nothing in flight" run the
+  composition's `hub_path` and supervisor. Not on QEMU: unplugging usb-net
+  (`device_del`) makes QEMU 11.1.4's DWC2 model assert (`usb_ep_get`, a channel still
+  retried after a NAK).
 - `rpi_3b_footprint`: the hub driver present; no GEM, virtio or Intel NIC code.
 - `rpi_3b_sd_qemu` (QEMU raspi3b with a 4 MiB patterned card from `qemu_run.py
   --sd-pattern`): an SDSC v2 card of 8192 blocks at 25 MHz on a 4-bit bus, 337 blocks

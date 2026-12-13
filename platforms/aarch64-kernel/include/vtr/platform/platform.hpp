@@ -114,12 +114,14 @@ void rearm_irq(unsigned line) noexcept;
 
 // --- entropy -------------------------------------------------------------------------------
 // FEAT_RNG where the cores have it (RNDRRS, RNDR), else the SoC's RNG the tree names (the
-// BCM2835 RNG), with random::hardware_source's health checks; without either, fill fails.
+// BCM2835 RNG), with random::hardware_source's health checks, else the firmware's seed in
+// /chosen/rng-seed (at least 32 bytes; folded into a key, wiped from the tree, expanded by
+// SipHash in counter mode: decision 0066); without any, fill fails.
 struct board_entropy {
   bool fill(std::span<std::byte> out) noexcept;
 };
 static_assert(random::entropy_source<board_entropy>);
-// Which source board_entropy uses: "FEAT_RNG", "bcm2835-rng" or "none".
+// Which source board_entropy uses: "FEAT_RNG", "bcm2835-rng", "rng-seed" or "none".
 const char* entropy_name() noexcept;
 
 // --- end of run ----------------------------------------------------------------------------

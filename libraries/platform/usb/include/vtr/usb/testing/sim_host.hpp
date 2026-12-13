@@ -211,6 +211,8 @@ public:
   std::uint16_t filter = 0;
   unsigned filter_requests = 0, bulk_in_naks = 0, zero_length_out = 0;
   bool stall_bulk_in = false, error_bulk_out = false;
+  bool nak_bulk_out = false; // review P13BU-12: the function never takes OUT data
+  unsigned bulk_out_naks = 0;
   // Halted endpoints (9.4.5): STALL until the host clears the halt.
   bool halted_in = false, halted_out = false, halted_notify = false;
   unsigned halts_cleared = 0;
@@ -271,6 +273,10 @@ public:
       return reply::stall;
     if (error_bulk_out)
       return reply::error;
+    if (nak_bulk_out) {
+      ++bulk_out_naks;
+      return reply::nak;
+    }
     if (packet.size() > o_.bulk_packet)
       return reply::error;
     out_frame_.insert(out_frame_.end(), packet.begin(), packet.end());
@@ -282,6 +288,13 @@ public:
       out_frame_.clear();
     }
     return reply::ack;
+  }
+  // A bus reset ends the frames in progress both ways (the device starts over).
+  void bus_reset() override {
+    standard_function::bus_reset();
+    in_at_ = 0;
+    zlp_due_ = false;
+    out_frame_.clear();
   }
 
 protected:

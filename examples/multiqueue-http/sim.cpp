@@ -21,8 +21,8 @@ using namespace vtr;
 using net::testing::addr;
 
 namespace {
-constexpr std::uint16_t cores = 4;
-constexpr unsigned http_connections = 16;
+constexpr std::uint16_t max_cores = 4;
+constexpr unsigned http_connections = mq_http::http_connections;
 const io::mac_address guest_mac{{0x02, 0, 0, 0, 0, 2}};
 
 // The doorbell posts the core's waiting inbox loop to that core's executor, as the
@@ -66,14 +66,14 @@ struct guest_core {
   sim::packet_port feed, queue;
   fixed_buffer_pool<2048, 256> tx, rx;
   fixed_buffer_pool<16384, http_connections> conn_pool;
-  fixed_buffer_pool<4096, http_connections> resp_pool;
+  fixed_buffer_pool<4096, mq_http::response_buffers> resp_pool;
   fixed_buffer_pool<2048, 4> misc;
   std::vector<std::byte> tcp_mem;
   std::unique_ptr<exec::fixed_executor<64>> ex;
   std::unique_ptr<net::sized_stack<>> st;
   std::optional<net::tcp_listener> listener;
   core_state state;
-  http::server_config hcfg;
+  const http::server_config hcfg = mq_http::server_config();
   http::server_stats http_stats;
   std::unique_ptr<mq_http::hello> page;
 };
@@ -93,7 +93,7 @@ task<void> distribute(sim::world& w, sim::packet_port& nic,
     auto c = co_await nic.receive(pool.try_acquire(), t);
     if (!c.status)
       co_return;
-    auto k = static_cast<std::size_t>(w.random().below(cores));
+    auto k = static_cast<std::size_t>(w.random().below(g.size()));
     if (owner_queues) {
       const auto r = net::steer(*owner_fs, c.buffer.bytes());
       k = r.to == net::steer_to::owner ? r.core : k;
@@ -102,35 +102,64 @@ task<void> distribute(sim::world& w, sim::packet_port& nic,
   }
 }
 
-task<void> fetch(net::stack& st, buffer_pool& pool, std::string* got) {
-  auto s = co_await st.tcp_connect({addr(2), mq_http::http_port});
-  if (!s)
-    co_return;
-  constexpr std::string_view req = "GET / HTTP/1.1\r\nHost: vtr\r\nConnection: close\r\n\r\n";
-  auto l = pool.try_acquire();
-  l.clear();
-  std::memcpy(l.append(static_cast<std::uint32_t>(req.size())).data(), req.data(), req.size());
-  auto w = co_await io::write_all(*s, std::move(l));
-  for (; w.status;) {
-    auto c = co_await s->read(pool.try_acquire());
-    if (!c.status || *c.status == 0)
-      break;
-    got->append(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.bytes().size());
+// What the client saw over every fetch: 503s answered in order (then retried after their
+// Retry-After, as mq_http_test.py does), and responses cut off by an error (a reset).
+struct client_counts {
+  unsigned rejected = 0, broken = 0, finished = 0;
+};
+
+task<void> fetch_page(net::stack& st, exec::executor& ex, buffer_pool& pool, std::string* got,
+                      client_counts* counts) {
+  for (int attempt = 0; attempt < 10; ++attempt) {
+    got->clear();
+    auto s = co_await st.tcp_connect({addr(2), mq_http::http_port});
+    if (!s)
+      co_return;
+    constexpr std::string_view req = "GET / HTTP/1.1\r\nHost: vtr\r\nConnection: close\r\n\r\n";
+    auto l = pool.try_acquire();
+    l.clear();
+    std::memcpy(l.append(static_cast<std::uint32_t>(req.size())).data(), req.data(), req.size());
+    auto w = co_await io::write_all(*s, std::move(l));
+    bool clean = false;
+    for (; w.status;) {
+      auto c = co_await s->read(pool.try_acquire());
+      if (!c.status || *c.status == 0) {
+        clean = c.status.has_value();
+        break;
+      }
+      got->append(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.bytes().size());
+    }
+    s->close();
+    if (!clean) {
+      ++counts->broken;
+      co_return;
+    }
+    if (!got->starts_with("HTTP/1.1 503 "))
+      co_return;
+    ++counts->rejected; // Retry-After: 1
+    if (!co_await ex.sleep_for(time::seconds(1)))
+      co_return;
   }
-  s->close();
 }
 
-task<void> hear(net::tcp_stream s, buffer_pool& pool, unsigned (&heard)[cores]) {
+task<void> fetch(net::stack& st, exec::executor& ex, buffer_pool& pool, std::string* got,
+                 client_counts* counts) {
+  co_await fetch_page(st, ex, pool, got, counts);
+  ++counts->finished;
+}
+
+task<void> hear(net::tcp_stream s, buffer_pool& pool, unsigned (&heard)[max_cores]) {
   auto c = co_await s.read(pool.try_acquire());
   if (c.status && *c.status == 1) {
     const unsigned k = std::to_integer<unsigned>(c.buffer.bytes()[0]) - '0';
-    if (k < cores)
+    if (k < max_cores)
       ++heard[k];
   }
   s.close(); // the core waits for this close
 }
 
-task<void> sink(net::stack& st, exec::executor& ex, buffer_pool& pool, unsigned (&heard)[cores]) {
+task<void> sink(net::stack& st, exec::executor& ex, buffer_pool& pool,
+                unsigned (&heard)[max_cores]) {
   auto l = st.tcp_listen(mq_http::report_port);
   VTR_ASSERT(l.has_value());
   for (;;) {
@@ -143,16 +172,18 @@ task<void> sink(net::stack& st, exec::executor& ex, buffer_pool& pool, unsigned 
 
 struct outcome {
   int answered = 0;
-  unsigned heard[cores] = {}, reported = 0, serving = 0;
+  unsigned heard[max_cores] = {}, reported = 0, serving = 0;
   std::uint64_t forwarded = 0, broadcast = 0, handed_in = 0, inbox_full = 0, no_buffer = 0,
-                resets = 0;
+                resets = 0, rejected = 0;
+  client_counts client;
   bool done = false, drained = false;
 };
 
 // `on_owner_queues`: the control, each frame put on its owner's queue (as if the device
-// steered as the stacks do), so nothing is handed on but address resolution.
+// steered as the stacks do), so nothing is handed on but address resolution. `cores`
+// stacks share the address (at most max_cores).
 outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
-            bool on_owner_queues = false) {
+            bool on_owner_queues = false, std::uint16_t cores = max_cores) {
   outcome out;
   fixed_buffer_pool<2048, 128> client_pool, dist_pool;
   net::testing::basic_sim_network<256, net::stack_limits{.connections = 64}> n(seed, link);
@@ -168,7 +199,7 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
     auto cfg =
         net::testing::sim_host::config(guest_mac, {addr(2), 24, {}}, seed * 16 + i, 16384, 16384);
     cfg.flow_share = static_cast<std::uint8_t>(i);
-    cfg.flow_shares = cores;
+    cfg.flow_shares = static_cast<std::uint8_t>(cores);
     c.tcp_mem.resize(net::sized_stack<>::tcp_memory_needed(cfg));
     c.ex = std::make_unique<exec::fixed_executor<64>>(time::clock_ref(n.clock));
     c.st = std::make_unique<net::sized_stack<>>(cfg, time::clock_ref(n.clock), c.tx, c.tcp_mem);
@@ -199,7 +230,7 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
   n.ex.spawn(sink(client.net, n.ex, client_pool, out.heard));
   std::vector<std::string> got(static_cast<std::size_t>(connections));
   for (auto& s : got)
-    n.ex.spawn(fetch(client.net, client_pool, &s));
+    n.ex.spawn(fetch(client.net, n.ex, client_pool, &s, &out.client));
 
   auto run_until = [&](auto done, time::duration limit) {
     const time::instant end = n.w.now() + limit;
@@ -230,7 +261,10 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
     unsigned reported = 0;
     for (auto& c : g)
       reported += c->state.reported ? 1 : 0;
-    return answered == static_cast<int>(got.size()) && reported == cores;
+    // Every fetch answered, or every fetch over (some cut off) once the cores reported.
+    return (answered == static_cast<int>(got.size()) ||
+            out.client.finished == static_cast<unsigned>(got.size())) &&
+           reported == cores;
   };
   out.done = run_until(all_done, time::seconds(120));
   for (auto& c : g) {
@@ -243,6 +277,7 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
     out.inbox_full += s.inbox_full.load();
     out.no_buffer += s.no_buffer;
     out.resets += c->st->stats().tcp_resets_sent;
+    out.rejected += c->http_stats.rejected_connections;
   }
   // Stop: cancel, ring every inbox loop awake, and run until every core's tasks are done.
   stop.request_cancel();
@@ -262,10 +297,11 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
 void report(const char* what, const outcome& o) {
   std::printf(
       "%s: %d answered, heard %u %u %u %u, %u serving, forwarded %llu, handed in "
-      "%llu, inbox full %llu, resets %llu\n",
+      "%llu, inbox full %llu, resets %llu, rejected %llu (client: %u 503s, %u cut off)\n",
       what, o.answered, o.heard[0], o.heard[1], o.heard[2], o.heard[3], o.serving,
       static_cast<unsigned long long>(o.forwarded), static_cast<unsigned long long>(o.handed_in),
-      static_cast<unsigned long long>(o.inbox_full), static_cast<unsigned long long>(o.resets));
+      static_cast<unsigned long long>(o.inbox_full), static_cast<unsigned long long>(o.resets),
+      static_cast<unsigned long long>(o.rejected), o.client.rejected, o.client.broken);
 }
 } // namespace
 
@@ -282,7 +318,7 @@ TEST_CASE("mq-http sim: four cores on one address serve the page and connect out
     CHECK_EQ(o.serving, 4u);
     CHECK(o.forwarded > 100u);
     // Every frame handed on went into its stack: each owner's, and each copy for every core.
-    CHECK_EQ(o.handed_in, o.forwarded + o.broadcast * (cores - 1));
+    CHECK_EQ(o.handed_in, o.forwarded + o.broadcast * (max_cores - 1));
     CHECK_EQ(o.inbox_full, 0u);
     CHECK_EQ(o.no_buffer, 0u);
     CHECK_EQ(o.resets, 0u);
@@ -308,6 +344,52 @@ TEST_CASE("mq-http sim: the same over a lossy, reordering link") {
     report("lossy, owner queues", control);
     CHECK(control.done);
     CHECK_EQ(control.forwarded, 0u);
+    CHECK_EQ(o.resets, control.resets);
+  }
+}
+
+// mq_http_uefi_more_pairs (two cores) failed about one run in six: the host's 32 fetches
+// at once, spread by the flow hash over two cores of 16 connections each, put more than
+// 16 on one core now and then. The connection over the limit got its 503 (90 bytes), and
+// the accept loop's close, with the request already received and unread, reset it (RFC
+// 9293 3.10.4): the host read 90 bytes and then ECONNRESET. (Here, with every served
+// connection still writing, the response pool, one buffer per served connection, had
+// none for the 503 either, and the reset came with no 503 at all.) Over the limit, each
+// core now closes gracefully (server_config::lingering_rejections, mq_http::server_config)
+// with a response buffer of its own (mq_http::response_buffers): the 503, FIN, the
+// request drained; the client retries after Retry-After and every fetch is answered,
+// with no reset from any core.
+TEST_CASE("mq-http sim: two cores, more fetches at once than they serve: 503s, no reset") {
+  for (std::uint64_t seed : {11, 12}) {
+    const auto o = run(seed, 48, {}, false, 2);
+    report("two cores, 48 at once", o);
+    CHECK(o.done);
+    CHECK(o.rejected > 0u); // the case is exercised: some core was over its limit
+    CHECK_EQ(o.client.rejected, static_cast<unsigned>(o.rejected));
+    CHECK_EQ(o.client.broken, 0u);
+    CHECK_EQ(o.answered, 48);
+    CHECK_EQ(o.reported, 2u);
+    CHECK_EQ(o.resets, 0u);
+    CHECK(o.drained);
+  }
+  // Over a reordering link, as the lossy case: the stacks may reset a segment that
+  // arrives after its connection is gone (a reordered ACK behind the FIN), and the
+  // control, with every frame on its owner's queue, sends exactly as many.
+  sim::link_config jittery;
+  jittery.jitter = time::microseconds(50);
+  for (std::uint64_t seed : {13, 15}) {
+    const auto o = run(seed, 48, jittery, false, 2);
+    report("two cores, 48 at once, reordering", o);
+    const auto control = run(seed, 48, jittery, true, 2);
+    report("the same, owner queues", control);
+    CHECK(o.done);
+    CHECK(o.rejected > 0u);
+    CHECK_EQ(o.client.rejected, static_cast<unsigned>(o.rejected));
+    CHECK_EQ(o.client.broken, 0u);
+    CHECK_EQ(o.answered, 48);
+    CHECK(o.drained);
+    CHECK(control.done);
+    CHECK_EQ(control.client.broken, 0u);
     CHECK_EQ(o.resets, control.resets);
   }
 }

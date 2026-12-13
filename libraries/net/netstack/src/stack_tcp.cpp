@@ -79,24 +79,76 @@ std::optional<std::uint16_t> stack::alloc_conn(bool for_syn, const tcp::config& 
         release_conn(c);
         return alloc_conn(for_syn, tc, evict);
       }
+  // A connection whose peer has stopped acknowledging what we sent: our data or FIN has
+  // timed out at least once (the count is cleared when the peer acknowledges something
+  // new), or the peer has closed its window on data we hold.
+  auto stalled = [](const conn_slot& c) noexcept {
+    return c.c.timeouts_in_a_row() > 0 || (c.c.send_window() == 0 && c.c.unsent_or_unacked() > 0);
+  };
+  // With SYN cookies on, a SYN that finds no slot gets a cookie (no state, no cost): it
+  // resets nothing and evicts nothing (M4RR-2). The cookie's ACK, which proves a real
+  // peer, takes a slot by the steps below.
   if (!evict)
     return std::nullopt;
+  // Closed by the application (no handle, not in a backlog, not connecting), in a closing
+  // state with data or a FIN outstanding (FIN-WAIT-1, CLOSING, LAST-ACK), and either
+  // - its peer has stopped acknowledging: the data or FIN has timed out at least once
+  //   (the count is cleared when the peer acknowledges something new), or a zero-window
+  //   probe went unanswered. A zero window whose probes are answered is not enough: the
+  //   connection may stay open as long as the peer answers (RFC 9293 MUST-37, M4RR-3);
+  // - or it has been closed longer than the application's drain limit
+  //   (stack_config::tcp_orphan_drain_limit, decision 0065): the application has
+  //   authorized the ABORT once the limit has passed and the slot is needed, however the
+  //   peer is behaving (a slow reader that acknowledges a few bytes at a time, M4RR-1).
+  // `opened` is the time the application closed it (detach_conn).
+  const time::instant now = clock_.now();
+  auto peer_silent = [](const conn_slot& c) noexcept {
+    return c.c.timeouts_in_a_row() > 0 || c.c.probes_unanswered() > 1;
+  };
+  auto stuck_orphan = [&](const conn_slot& c) noexcept {
+    if (!c.in_use || c.attached || c.queued || c.connecting)
+      return false;
+    const auto st = c.c.current();
+    return (st == tcp::state::fin_wait_1 || st == tcp::state::closing ||
+            st == tcp::state::last_ack) &&
+           (peer_silent(c) || c.opened + cfg_.tcp_orphan_drain_limit <= now);
+  };
+  // Then such a connection is reset (decision 0064; the ABORT, RFC 9293 3.10.5) and the
+  // slot reused: the one that has timed out most often, the longest closed on a tie. Its
+  // peer may have vanished (crashed, unplugged, or an attacker dropping its own ACKs), and
+  // its retransmissions would hold the slot for minutes. Retransmission limits are
+  // unchanged for connections that are not in the way (RFC 9293 R2).
+  conn_slot* orphan = nullptr;
+  for (auto& c : conns_)
+    if (stuck_orphan(c) &&
+        (!orphan || c.c.timeouts_in_a_row() > orphan->c.timeouts_in_a_row() ||
+         (c.c.timeouts_in_a_row() == orphan->c.timeouts_in_a_row() && c.opened < orphan->opened)))
+      orphan = &c;
+  if (orphan) {
+    ++stats_.tcp_orphans_reset;
+    orphan->c.abort(); // the RST, if a frame is free (the peer may never see it anyway)
+    flush_conn(*orphan);
+    after_change(*orphan); // closed, detached: released
+    if (!orphan->in_use)
+      return alloc_conn(for_syn, tc, evict);
+  }
   // A SYN is dropped (its client retransmits it, as when a backlog is full) while
   // connections are draining: they free their slots within a round trip or a scheduling
   // pass (an application that has yet to see EOF and close), and evicting a handshake
   // instead would reset a client that did nothing wrong. A wave of clients that close and
   // reconnect together meets this; a SYN flood does not, and meets eviction. A connection
-  // whose peer has closed its window with our data or FIN outstanding is not draining: it
-  // waits on the persist timer for as long as the peer allows (until it stops answering,
-  // then about six minutes), and must not switch eviction off meanwhile.
+  // whose peer has stopped acknowledging is not draining (stalled(): its data or FIN has
+  // timed out, or the peer has closed its window on it): it waits on the retransmission or
+  // persist timer for as long as the peer allows (minutes), and must not switch eviction
+  // off meanwhile. (Closed ones whose peer went silent were reset above; a closed one held
+  // by a zero window whose peer answers the probes stays, MUST-37.)
   if (for_syn)
     for (auto& c : conns_)
       if (c.in_use) {
         const auto st = c.c.current();
-        const bool held_open = c.c.send_window() == 0 && c.c.unsent_or_unacked() > 0;
-        if (!held_open && (st == tcp::state::fin_wait_1 || st == tcp::state::fin_wait_2 ||
-                           st == tcp::state::closing || st == tcp::state::last_ack ||
-                           st == tcp::state::time_wait))
+        if (!stalled(c) && (st == tcp::state::fin_wait_1 || st == tcp::state::fin_wait_2 ||
+                            st == tcp::state::closing || st == tcp::state::last_ack ||
+                            st == tcp::state::time_wait))
           return std::nullopt;
       }
   // Else evict the oldest half-open (SYN-RECEIVED, not yet accepted) connection, silently:
@@ -522,6 +574,7 @@ void stack::detach_conn(handle_id id) noexcept {
   else {
     c->c.shutdown_write();
     c->c.orphan(clock_.now()); // a peer that never sends its FIN cannot hold the slot
+    c->opened = clock_.now();  // from now on: when it was closed (the drain limit's start)
   }
   flush_conn(*c);
   after_change(*c);

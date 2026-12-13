@@ -10,8 +10,11 @@
 // (0424:EC00, vendor class: hal/lan95xx's model), which the image passes over. With
 // VTR_WEB_APP_BOARD_RPI_ZERO_2W the function is on the root port, no hub linked.
 //
-// The USB path (finding the function, following its link, the ECM and DWC2 counters) is
-// rpi_usb.hpp, compiled here as in the image. What still differs from the image: the
+// The USB path is the image's: the same path type and ecm_supervisor (vtr/usb/recovery.hpp)
+// for the bring-up and for recovery after a loss, run as rpi.cpp runs them, and
+// rpi_usb.hpp's bring-up report, link watch and ECM, recovery and DWC2 counters. No test
+// here unplugs the function (usb_test's recovery cases do, over the same path types).
+// What still differs from the image: the
 // controller is polled every pass (the image polls it on its interrupt and as an
 // exec::run source between idle sleeps), DMA goes through dwc2::testing::host_dma (no
 // cache maintenance, no dma-ranges window), coroutine frames come from the heap (not the
@@ -72,6 +75,9 @@ using host_t = dwc2::host<model_bus, dwc2::testing::host_dma>;
 using nic_type = usb::cdc::ecm_device<host_t, exec::executor, 32>; // as rpi.cpp
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 using web_app::rpi::board_name;
+using path_t = web_app::rpi::path_for<host_t>; // as rpi.cpp
+using usb_pool_t = fixed_buffer_pool<2048, 4>;
+using supervisor_t = usb::cdc::ecm_supervisor<nic_type, path_t, exec::executor, usb_pool_t>;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
 constexpr std::uint8_t function_port = 3; // not the first: the image tries each port
 #endif
@@ -121,17 +127,17 @@ struct env {
 struct app_host {
   app_host(network& n, std::uint64_t seed)
       : port(n.seg, io::mac_address{{0x02, 0, 0, 0, 0, 0xfe}}), rng(random::key{seed, 0x727069}),
-        ex(time::clock_ref(n.clock)), dev(dma), fn(function_options()), nic(hc, ex)
+        ex(time::clock_ref(n.clock)), dev(dma), fn(function_options()), nic(hc, ex),
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
-        ,
-        hub(hc, ex)
+        path(hc, ex, usb_pool.try_acquire()),
+#else
+        path(hc, ex),
 #endif
-  {
+        sup(nic, path, ex, usb_pool) {
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
     hub_fn.plug(1, &lan9514_eth); // enumerated, its configurations read, and passed over
     hub_fn.plug(function_port, &fn);
     dev.attach(&hub_fn);
-    tree.hub = &hub;
 #else
     dev.attach(&fn);
 #endif
@@ -159,7 +165,7 @@ struct app_host {
   void build_stack(network& n) {
     net::stack_config cfg{.secret = random::key{rng.next(), rng.next()}};
     cfg.mac = nic.mac();
-    apply_native_buffers(cfg);
+    apply_native_config(cfg);
     tcp_mem.resize(native_stack::tcp_memory_needed(cfg));
     st.emplace(cfg, time::clock_ref(n.clock), tx_pool, tcp_mem);
     net::attach_device(*st, nic);
@@ -210,7 +216,7 @@ struct app_host {
   fixed_buffer_pool<2048, 64> tx_pool;
   fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
   fixed_buffer_pool<2048, 32> rx_pool;
-  fixed_buffer_pool<2048, 4> usb_pool;
+  usb_pool_t usb_pool;
   fixed_buffer_pool<2048, 64> bridge_pool;
   sim::packet_port port;
   random::generator rng;
@@ -224,10 +230,8 @@ struct app_host {
 #endif
   host_t hc;
   nic_type nic;
-  web_app::rpi::usb_tree<host_t> tree;
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
-  usb::hub_device<host_t, exec::executor> hub;
-#endif
+  path_t path;      // rpi.cpp's usb_path()
+  supervisor_t sup; // rpi.cpp's: the bring-up, and recovery after a loss
   bool usb_up = false;
   std::vector<std::byte> tcp_mem;
   std::optional<native_stack> st;
@@ -256,7 +260,7 @@ template <class Emit>
 void env::report_counters(Emit&& emit) const {
   web_app::report::stack(emit, *h->st);
   web_app::report::dhcp(emit, h->dhcp->stats());
-  web_app::rpi::report_usb(emit, h->nic, h->hc);
+  web_app::rpi::report_usb(emit, h->nic, &h->sup, h->hc);
   web_app::report::executor(emit, h->ex);
   web_app::report::pool(emit, "pool.conn", h->conn_pool);
   web_app::report::pool(emit, "pool.resp", h->resp_pool);
@@ -267,15 +271,11 @@ void env::report_counters(Emit&& emit) const {
   web_app::report::pool(emit, "pool.reasm", h->reasm_pool);
 }
 
-// --- USB bring-up: rpi_usb.hpp's, as in rpi.cpp's bring_up -------------------------------
+// --- USB bring-up: the supervisor's first attempt, as in rpi.cpp's bring_up ----------------
 
 task<void> bring_up(app_host& h) {
-  lease scratch = h.usb_pool.try_acquire();
-  auto f = co_await web_app::rpi::find_ecm(h.hc, h.ex, h.tree, scratch, h.usb_pool.try_acquire(),
-                                           &print);
-  if (!f)
-    co_return;
-  h.usb_up = (co_await h.nic.start(h.tree.ecm_device(), *f, std::move(scratch), {})).has_value();
+  const auto r = co_await h.sup.attempt({});
+  h.usb_up = web_app::rpi::report_bring_up(h.path, r, &print);
 }
 
 // Segment frames to the function (the other direction is pump()).
@@ -292,6 +292,7 @@ task<void> bridge_in(app_host& h, io::cancel_token stop) {
 task<void> run_app(app_host& h, io::cancel_token stop) {
   h.ex.spawn(net::receive_loop(*h.st, h.nic, h.rx_pool, stop));
   h.ex.spawn(h.nic.run(stop));
+  h.ex.spawn(h.sup.run(stop));
   h.ex.spawn(bridge_in(h, stop));
   h.ex.spawn(web_app::rpi::watch_link(h.ex, h.nic, *h.dhcp, *h.a, &print, h.link_events, stop));
   co_await h.a->run(stop);
@@ -670,18 +671,18 @@ TEST_CASE("m1-sim rpi: USB bring-up finds the CDC-ECM function as the image does
   CHECK(w.app->nic.mac() == app_host::function_options().mac);
   CHECK(w.app->fn.data_on());
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
-  CHECK_EQ(w.app->tree.found_on_port, function_port);
-  CHECK_EQ(w.app->hub.ports(), 4u);
+  CHECK_EQ(w.app->path.port(), function_port);
+  CHECK_EQ(w.app->path.hub().ports(), 4u);
   // Port 1's device (the LAN9514's Ethernet) is enumerated and passed over, port 2 is empty
   // (not reset), port 3 has it.
   CHECK_EQ(w.app->hub_fn.resets, 2u);
   CHECK(w.app->lan9514_eth.address == 2u);
   CHECK(w.app->lan9514_eth.violations.empty());
-  CHECK_EQ(w.app->tree.function.address, 4u);
+  CHECK_EQ(w.app->path.function().address, 4u);
   CHECK(serial.find("usb: hub ") != std::string::npos);
   CHECK(serial.find("usb: CDC-ECM on hub port 3\n") != std::string::npos);
 #else
-  CHECK_EQ(w.app->tree.root.address, 1u);
+  CHECK_EQ(w.app->path.function().address, 1u);
 #endif
   CHECK(w.app->model_clean());
 }
@@ -761,10 +762,10 @@ TEST_CASE("m1-sim rpi: /stats reports the ECM and DWC2 counters") {
   REQUIRE(fetch_stats(w, got));
   if (std::getenv("SHOW"))
     std::printf("  /stats response:\n%s\n", got.c_str());
-  for (const char* key :
-       {"\nhttp.requests ", "\nmdns.queries ", "\ntcp.connections ", "\ndhcp.acks ",
-        "\necm.rx_frames ", "\necm.link_changes 0\n", "\ndwc2.transfers ", "\ndwc2.port_losses 0\n",
-        "\npool.rx.count 32 gauge\n"})
+  for (const char* key : {"\nhttp.requests ", "\nmdns.queries ", "\ntcp.connections ",
+                          "\ndhcp.acks ", "\necm.rx_frames ", "\necm.link_changes 0\n",
+                          "\necm.tx_timeouts 0\n", "\nusb_recovery.losses 0\n", "\ndwc2.transfers ",
+                          "\ndwc2.port_losses 0\n", "\npool.rx.count 32 gauge\n"})
     CHECK(got.find(key) != got.npos);
   CHECK(w.app->model_clean());
 }

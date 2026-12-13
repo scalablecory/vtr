@@ -26,6 +26,13 @@ behind a hub; it is not a device-side (gadget) stack.
   repeated in one report is one key; interrupt endpoints of 8 to 64 bytes.
 - Halted endpoints: the ECM driver and the HID keyboard clear a STALLed endpoint
   (CLEAR_FEATURE(ENDPOINT_HALT)) and restart its toggle at DATA0.
+- A transmit deadline: an ECM send the function does not take within `tx_limit` (2 s) is
+  canceled, its slot and lease free once the controller completed it (review P13BU-12).
+- Loss and recovery (review P13BU-11): `ecm_device::detach` tears a lost function down
+  (every transfer in flight completes first), `start` brings it up again (the same MAC
+  and segment size only), and `cdc::ecm_supervisor` (`recovery.hpp`) watches the function
+  and does both, re-enumerating from the root port's reset through a path: `root_path`
+  (the function on the root port) or `hub_path` (behind a hub, `hub_path.hpp`).
 
 Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device, fuzzed by its own target (`usb_descriptor_fuzz`)
 Footprint gate: `usb_footprint`
@@ -47,9 +54,15 @@ Footprint gate: `usb_footprint`
   `parse_notification`, `ecm_device`.
 - `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
   `parse_report`, `to_ascii`, `keyboard` (its model is in `tests/hid_test.cpp`).
+- `include/vtr/usb/recovery.hpp`: `find_function` (the ECM function of an enumerated
+  device), `root_path`, `ecm_supervisor`.
+- `include/vtr/usb/hub_path.hpp`: `hub_path`, the function behind a hub on the root port.
 - `include/vtr/usb/testing/sim_host.hpp`: hosted test doubles: a host controller over
   simulated functions, a standard function, a CDC-ECM function model and a hub model,
   with faults.
+- `tests/usb_test.cpp` (parsers, transfers, enumeration, ECM, hubs, review fixes) and
+  `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) make one
+  `usb_test`; `tests/sim_bench.hpp` is the simulated bus they share.
 
 ## Ownership, cancellation, allocation
 
@@ -64,7 +77,19 @@ target: it is `dma_line` (64) bytes aligned to 64, so on a non-coherent controll
 cache maintenance meets no field the CPU writes during the transfer (the object is then
 64-aligned too). Every other IN buffer is a pool slot (64-aligned, whole lines).
 `hub_device`'s requests share one buffer: a request made while another is in flight
-fails with `no_buffer_space` (it does not run without a buffer).
+fails with `no_buffer_space` (it does not run without a buffer). `hub_device::start` keeps
+the lease it is given whatever its result; `stop()` gives it back.
+
+Each ECM send holds a deadline (`T::deadline`, one executor timer per slot in use) and a
+cancel source in its slot. At the deadline the transfer is canceled; the slot and its
+lease are free only at the transfer's completion, after the controller let go of the
+buffer (a channel that does not halt keeps both: `dwc2_test` "keeps its slot").
+`detach()` cancels every send, the receives (through a cancel source of the device's that
+each receive links to its caller's token), the notification read and a halt clear, and
+returns once `in_flight()` is 0; `start()` refuses to run while anything is in flight,
+then rebuilds the pipes (toggles at DATA0). No completion of a torn-down function can
+reach a restarted one: nothing is resubmitted after detach, and start waits for every
+terminal completion.
 
 ## Limits and frames
 
@@ -92,12 +117,27 @@ fails with `no_buffer_space` (it does not run without a buffer).
   receive (`halts`); a stalled send fails (`tx_errors`) and clears the OUT endpoint's
   halt, the sends queued behind it failing until the clear is done. The notification
   endpoint is cleared by `run`.
+- ECM sends: `tx_limit` (`transmit_limit`, 2 s) from `try_transmit`; a frame whose
+  deadline (or whose zero-length packet's) cannot be armed is refused with
+  `no_buffer_space` (`timer_failures`). Timed-out sends are counted in `tx_timeouts`.
+- Teardown: `detach()` waits up to `detach_limit` (1 s), looking every 1 ms, then fails
+  with `timed_out` (call it again). While detached, sends and receives fail with
+  `not_connected` (so `net::receive_loop` backs off instead of stopping); a restarted
+  function with another MAC address or segment size is refused with
+  `address_unavailable` (`refused`). `link_changed()` reports an outage shorter than the
+  caller's look as a down, then an up.
+- Supervisor: looks every `check_period` (250 ms; the root port's state, or a
+  GET_PORT_STATUS of the hub port); after a loss it detaches and attempts a bring-up every
+  `retry_period` (1 s) until one succeeds, each attempt from the root port's reset (up to
+  `root_connect_limit` for a connect). A scratch lease per attempt from its pool
+  (`no_scratch` when empty).
 - Hub: up to `hub_max_ports` (15) ports; `start` waits twice the hub's power-on time
   plus 100 ms; a port reset is polled `hub_reset_polls` (10) times, 10 ms apart, then
   fails with `io_failure`; it needs a scratch lease of 64 bytes or more.
-- Coroutine frames: one per awaited request (`control`, `enumerate`, `read_*`, `start`)
-  and one for `run`; `receive` is a hand-written awaiter (no frame), `try_transmit` is
-  synchronous.
+- Coroutine frames: one per awaited request (`control`, `enumerate`, `read_*`, `start`,
+  `detach`) and one for `run`; `receive` is a hand-written awaiter (no frame),
+  `try_transmit` is synchronous. The supervisor: one for its `run`, one per look
+  (`present`, and `port_status` under it for a hub), and the attempt's while it runs.
 
 ## Known hazards
 
@@ -106,21 +146,31 @@ fails with `no_buffer_space` (it does not run without a buffer).
   transfer at a time.
 - The ECM link state comes from the function's notifications. A function that never
   sends one (QEMU's usb-net reports connected once) is taken as up from `start`.
-- The hub's status-change endpoint is not read: a function plugged in or removed after
-  the ports were reset is not noticed (a removed one shows as `not_connected` failures).
-- No re-enumeration after a loss (review P13BU-11, open): nothing here resets the root
-  port or a hub port again after a disconnect or a port disable; the ECM device's
-  transfers then fail with `not_connected` for good (its receive at the caller's
-  back-off). A composition that wants the network back re-runs its bring-up.
-- No transmit deadline (review P13BU-12, open): a bulk OUT the function NAKs forever (the
-  controller retries NAKs) holds the OUT pipe; the slots fill and every later send is
-  `tx_full`. Nothing times the OUT pipe out.
+- The hub's status-change endpoint is not read: a function plugged into another port is
+  noticed only through a loss of the watched one (`hub_path` polls the function's port).
+- A send cut by its deadline after some of its packets moved leaves a partial frame in
+  the function, which it ends at the next frame's short packet: one malformed frame it
+  may pass on. A function that NAKs a frame part way and then for 2 s is not expected.
+- Every recovery starts from the root port's reset, so a hub port flap re-enumerates the
+  hub and every device behind it (simple and leaves no stale address, but slower than
+  resetting one port).
+- `hub_path::present` takes a failed GET_PORT_STATUS (a CRC error included) as a loss:
+  one transient error costs a re-enumeration.
+- A function that comes back with another MAC address keeps the network down until the
+  original returns (the stack's address cannot change); a function that never returns
+  is attempted every `retry_period` for good, each attempt waiting up to 2 s for a connect.
+- `detach()` waits for the controller to complete what it canceled: a DWC2 channel
+  halted for a cancellation with the port up is waited for without a bound (`hal/dwc2`
+  README); the supervisor then retries the detach every second and the function stays
+  down.
 - The CLEAR_FEATURE(ENDPOINT_HALT) of a stalled receive has no time limit of its own;
-  the receive's token cancels it.
+  the receive's token, or `detach()`, cancels it.
 
 ## Not supported
 
-Hot-plug on the root port or behind a hub, hubs behind hubs in the compositions (the
+Hot-plug beyond the recovery of the one function (a second function, a function first
+plugged in after the bring-up failed: the compositions stop then), hubs behind hubs in
+the compositions (the
 class driver allows it; nothing tests it), split transactions (a high-speed hub with a
 full- or low-speed function is refused with `unsupported`: on a Pi 3B, whose LAN9514 hub
 is high speed, only a high-speed function behind it works), low-speed functions behind a
@@ -133,7 +183,12 @@ configurations in use at once, string languages other than the first offered.
 `usb_test` (linux-gcc, linux-clang, linux-asan), the `usb_descriptor_fuzz` target with
 its seed corpus, the shared packet contract for `ecm_device`, `dwc2_test` over the DWC2
 register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` through
-usb-hub, `platforms/rpi-zero-2w`).
+usb-hub, `platforms/rpi-zero-2w`). Recovery is not tested on QEMU: unplugging usb-net
+from raspi3b (`device_del`) makes QEMU 11.1.4's DWC2 model assert in `usb_ep_get` on a
+channel it still retries after a NAK (`dwc2_work_bh`), whatever the guest does. The
+recovery cases run a composition's view (the supervisor, the
+notification reader, a receive loop that stops on `closed`, a link watcher every
+250 ms) in virtual time with a bound on the loop's turns, so a spin fails them.
 
 Mutations (`tools/mutate.py`, each `[killed]`, test and filter given):
 - `cdc_ecm.hpp`: no zero-length packet after a frame of whole packets (`usb_test`,
@@ -163,6 +218,17 @@ Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`), each `[killed]` (linux
 - `enumerate.hpp`: no wait for the connect (`usb_test` and `dwc2_test`, `review
   P13BU-3`); no debounce (`usb_test`, `review P13BU-3`); the bMaxPacketSize0 consistency
   check removed (`disagree on bMaxPacketSize0`).
+- P13BU-12, `cdc_ecm.hpp`: no deadline on a send (`usb_test` `review P13BU-12`;
+  `dwc2_test` `review P13BU-12 sends`); a send whose deadlines were not armed accepted
+  (`deadline cannot be armed`).
+- P13BU-11: `cdc_ecm.hpp`: a restart with another MAC taken (`comes back different`); a
+  short outage not reported (`bounced_` never set: `repeated flaps`); `detach` leaving
+  sends or the receive running, a detached receive answering `closed`, a torn-down
+  receive answering `canceled` (`detach cancels`); a restart while a transfer of the
+  last one runs (`dwc2_test`, `teardown waits`); `recovery.hpp`: no teardown before the
+  restart (`unplugged mid-transfer`), `gone()` ignored (`lost its address`), the root
+  port's enable ignored (`nothing in flight`); `hub_path.hpp`: the port status ignored
+  (`nothing in flight`), the hub's lease not taken back (`behind a hub`).
 
 ## Benchmarks
 

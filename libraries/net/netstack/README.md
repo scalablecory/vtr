@@ -209,7 +209,15 @@ The stack owns connection, listener and socket slots (fixed counts) and the TCP 
 memory passed at construction. Handles are (index, generation) pairs; operations on a
 handle whose slot was reused fail with `error::closed`. A closed stream finishes its
 connection in the background (FIN, TIME-WAIT); when every slot is busy, TIME-WAIT slots
-are reused. Received UDP datagrams keep their receive frame lease until read (8 per
+are reused, then closed ones waiting only on FINs, then a closed one whose peer has
+stopped answering (its data or FIN timed out at least once, or a zero-window probe went
+unanswered) is reset and its slot reused (`stack_stats::tcp_orphans_reset`, decision
+0064): a peer that vanishes after our FIN cannot hold the table for the minutes its
+retransmissions take. A closed one whose peer still answers, however slowly, is reset
+only once it has been closed longer than the application's
+`stack_config::tcp_orphan_drain_limit` (decision 0065; none by default, so a zero window
+the peer answers may stay as long as it likes, RFC 9293 MUST-37). With SYN cookies, a
+SYN on a full table gets a cookie and resets nothing; the cookie's ACK may. Received UDP datagrams keep their receive frame lease until read (8 per
 socket). A TCP read that waits lends its lease's spare region to the connection, so
 in-order data arriving meanwhile skips the receive ring (`stack_stats::tcp_direct_bytes`);
 on the TAP composition this took bulk receive from 220 to 251 MB/s (best of six) and the

@@ -23,3 +23,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   toggle back to DATA0), counts every discarded transfer (`rx_discarded`) and ends a
   frame that never ends at `discard_limit`, and keeps its notification buffer on cache
   lines of its own; overlapping hub requests refused instead of sharing the buffer.
+- Review P13BU-12: ECM sends have a deadline (`tx_limit`, 2 s; `tx_timeouts`): a
+  function that never takes data no longer keeps the transmit slots; a slot is free at
+  its transfer's terminal completion; a send whose deadline cannot be armed is refused.
+- Review P13BU-11: recovery after a USB loss. `ecm_device::detach` (teardown, waits for
+  every transfer in flight), `start` again (same MAC and segment size only:
+  `address_unavailable`, `refused`), `gone()`, `in_flight()`; sends and receives fail
+  with `not_connected` while detached; `link_changed()` reports a short outage as down
+  then up. `recovery.hpp`: `find_function`, `root_path`, `ecm_supervisor`;
+  `hub_path.hpp`: `hub_path`. `hub_device::start` keeps its lease whatever the result,
+  `stop()` gives it back. The simulated ECM function can NAK OUT data for good
+  (`nak_bulk_out`) and ends its frames at a bus reset.

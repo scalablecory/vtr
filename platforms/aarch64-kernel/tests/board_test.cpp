@@ -103,6 +103,154 @@ TEST_CASE("aarch64-kernel board: QEMU's virt tree: GICv2 with v2m, PSCI by HVC")
   CHECK_EQ(d.memory[0].base, 0x40000000u);
 }
 
+namespace {
+std::vector<std::byte> seeded_tree(const void* seed, std::size_t n, bool with_chosen = true) {
+  dt::testing::builder t;
+  t.begin("");
+  if (with_chosen) {
+    t.begin("chosen").prop_strings("stdout-path", "serial0:115200n8");
+    if (seed)
+      t.prop("rng-seed", seed, n);
+    t.end();
+  }
+  t.end();
+  return t.finish();
+}
+} // namespace
+
+// Decision 0066: the firmware's seed is taken from 32 bytes up; the trees' placeholder,
+// a shorter seed, and a tree without one give none (entropy then fails, not weakens).
+TEST_CASE("aarch64-kernel board: /chosen/rng-seed from 32 bytes, never the placeholder") {
+  std::byte random[64];
+  for (std::size_t i = 0; i < sizeof random; ++i)
+    random[i] = static_cast<std::byte>(0x5a ^ (i * 37));
+  const auto check = [](const std::vector<std::byte>& bytes, std::size_t want) {
+    const auto t = dt::blob::parse(bytes);
+    REQUIRE(t.has_value());
+    CHECK_EQ(board::rng_seed(*t).size(), want);
+  };
+  check(seeded_tree(random, 64), 64);
+  check(seeded_tree(random, 32), 32);
+  check(seeded_tree(random, 31), 0);
+  check(seeded_tree(nullptr, 0), 0);
+  check(seeded_tree(nullptr, 0, false), 0);
+  const char placeholder[] = "vtr:rng-seed placeholder: QEMU or a bootloader writes the seed.";
+  static_assert(sizeof placeholder == 64);
+  check(seeded_tree(placeholder, sizeof placeholder), 0);
+  // One byte repeated (P13BG-11): a firmware that zeroed the property or never filled it.
+  std::byte same[48];
+  for (std::byte fill : {std::byte{0}, std::byte{0xff}, std::byte{0x5a}}) {
+    for (auto& b : same)
+      b = fill;
+    check(seeded_tree(same, sizeof same), 0);
+  }
+  same[47] = std::byte{1}; // one byte differs: taken (the check is not a quality test)
+  check(seeded_tree(same, sizeof same), 48);
+  // The seed's bytes are the property's own (the platform wipes them after use).
+  const auto bytes = seeded_tree(random, 40);
+  const auto t = dt::blob::parse(bytes);
+  REQUIRE(t.has_value());
+  const auto s = board::rng_seed(*t);
+  REQUIRE(s.size() == 40);
+  CHECK(std::memcmp(s.data(), random, 40) == 0);
+  CHECK(s.data() >= bytes.data() && s.data() + s.size() <= bytes.data() + bytes.size());
+}
+
+// P13BG-11: the seed taken is zeroed in the tree, and a zeroed seed is no seed.
+TEST_CASE("aarch64-kernel board: wipe_seed zeroes the seed in the tree; it is not taken again") {
+  std::byte random[40];
+  for (std::size_t i = 0; i < sizeof random; ++i)
+    random[i] = static_cast<std::byte>(0x3c ^ (i * 11));
+  auto bytes = seeded_tree(random, sizeof random);
+  const auto before = bytes;
+  const auto t = dt::blob::parse(bytes);
+  REQUIRE(t.has_value());
+  const auto s = board::rng_seed(*t);
+  REQUIRE(s.size() == sizeof random);
+  const auto at = static_cast<std::size_t>(s.data() - bytes.data());
+  board::wipe_seed(s);
+  for (std::size_t i = 0; i < bytes.size(); ++i) {
+    const bool in_seed = i >= at && i < at + sizeof random;
+    CHECK(bytes[i] == (in_seed ? std::byte{0} : before[i])); // the seed alone
+  }
+  CHECK(board::rng_seed(*t).empty());
+}
+
+// P13BG-3: a ZynqMP tree lists every GEM, the unused ones disabled.
+namespace {
+std::vector<std::byte> gem_tree(bool gem0_disabled, bool with_handle, std::uint32_t phy_reg) {
+  dt::testing::builder t;
+  t.begin("")
+      .prop_cells("#address-cells", {2})
+      .prop_cells("#size-cells", {2})
+      .prop_cells("interrupt-parent", {3});
+  t.begin("interrupt-controller@f9010000")
+      .prop_strings("compatible", "arm,gic-400")
+      .prop_cells("#interrupt-cells", {3})
+      .prop("interrupt-controller", "", 0)
+      .prop_cells("phandle", {3})
+      .end();
+  t.begin("clock-lsbus")
+      .prop_strings("compatible", "fixed-clock")
+      .prop_cells("#clock-cells", {0})
+      .prop_cells("clock-frequency", {100'000'000})
+      .prop_cells("phandle", {1})
+      .end();
+  t.begin("clock-ahb") // hclk, another rate: the pclk is taken by name
+      .prop_strings("compatible", "fixed-clock")
+      .prop_cells("#clock-cells", {0})
+      .prop_cells("clock-frequency", {250'000'000})
+      .prop_cells("phandle", {4})
+      .end();
+  t.begin("ethernet@ff0b0000")
+      .prop_strings("compatible", std::string_view("cdns,zynqmp-gem\0cdns,gem", 24))
+      .prop_cells("reg", {0, 0xff0b0000, 0, 0x1000})
+      .prop_cells("interrupts", {0, 57, 4});
+  if (gem0_disabled)
+    t.prop_strings("status", "disabled");
+  t.end();
+  t.begin("ethernet@ff0e0000")
+      .prop_strings("compatible", std::string_view("cdns,zynqmp-gem\0cdns,gem", 24))
+      .prop_cells("reg", {0, 0xff0e0000, 0, 0x1000})
+      .prop_cells("interrupts", {0, 63, 4})
+      .prop_cells("clocks", {4, 1})
+      .prop_strings("clock-names", std::string_view("hclk\0pclk", 9))
+      .prop_strings("status", "okay");
+  if (with_handle)
+    t.prop_cells("phy-handle", {2});
+  t.begin("mdio").prop_cells("#address-cells", {1}).prop_cells("#size-cells", {0});
+  t.begin("ethernet-phy@c").prop_cells("reg", {phy_reg}).prop_cells("phandle", {2}).end();
+  t.end().end().end();
+  return t.finish();
+}
+} // namespace
+
+TEST_CASE("aarch64-kernel board: find_gem skips disabled GEMs and takes the PHY handle and pclk") {
+  const auto bytes = gem_tree(true, true, 12);
+  const auto t = dt::blob::parse(bytes);
+  REQUIRE(t.has_value());
+  const auto g = board::find_gem(*t);
+  REQUIRE(g.has_value());
+  CHECK_EQ(g->base, 0xff0e0000u);
+  REQUIRE(g->irq.has_value());
+  CHECK_EQ(g->irq->cells[1], 63u);
+  CHECK_EQ(g->phy, 12);
+  CHECK_EQ(g->pclk_hz, 100'000'000u);
+  CHECK_EQ(board::describe(*t).gem, 0xff0e0000u); // the description agrees
+  // Without status anywhere, the first; without a phy-handle, the port is scanned (-1);
+  // a phy-handle naming an address past 31 is a broken tree (-2).
+  const auto all = gem_tree(false, false, 12);
+  const auto u = dt::blob::parse(all);
+  REQUIRE(u.has_value());
+  CHECK_EQ(board::find_gem(*u)->base, 0xff0b0000u);
+  CHECK_EQ(board::find_gem(*u)->phy, -1);
+  CHECK_EQ(board::find_gem(*u)->pclk_hz, 0u);
+  const auto bad = gem_tree(true, true, 40);
+  const auto b = dt::blob::parse(bad);
+  REQUIRE(b.has_value());
+  CHECK_EQ(board::find_gem(*b)->phy, -2);
+}
+
 TEST_CASE("aarch64-kernel board: a tree without an interrupt controller is a problem") {
   // The mini UART chosen through an alias, a GICv3 refused by name.
   const auto bytes = seed("qemu_raspi3b");

@@ -2,15 +2,16 @@
 """M1 acceptance test for one composition.
 
 usage: m1_test.py linux-sockets|linux-tap|uefi|kernel <binary or image> [--shipped] [--idle]
-                  [--arch x86_64|aarch64] [--nic virtio|e1000e|igb] [--https]
-                  [--board zero2w|3b --dtb <raspi3b.dtb>]
+                  [--arch x86_64|aarch64] [--nic virtio|e1000e|igb] [--https] [--ca PEM]
+                  [--machine xlnx-zcu102 --dtb TREE | --board zero2w|3b --dtb TREE]   (kernel)
 
 Starts the composition in an unprivileged network namespace, resolves its name with mDNS
 (a legacy unicast query to 224.0.0.251:5353, cross-checked with dig), makes two HTTP requests with curl to the
 resolved address, and checks that the uptime advances. For linux-tap and uefi the app gets
-its address from dnsmasq over DHCP. For uefi the virtio link is then taken down and up
-through the QEMU monitor: the image must report both, keep its address (DHCP INIT-REBOOT)
-and serve again.
+its address from dnsmasq over DHCP. For uefi and kernel the NIC's link is then taken down
+and up through the QEMU monitor: the image must report both, keep its address (DHCP
+INIT-REBOOT) and serve again. kernel is the arm64 Image on a QEMU board (xlnx-zcu102: the
+Cadence GEM, its PHY polled over MDIO).
 
 --https (M4): the composition is the TLS build, serving HTTP on port 80 and HTTPS on 443
 under one connection budget. The Linux builds get a certificate for vtr.local made fresh by
@@ -18,8 +19,13 @@ openssl (--tls-chain, --tls-key); the UEFI image has the test credentials compil
 curl trusts tests/test_ca.pem. Beyond the plain checks: two HTTPS GETs with curl (TLS 1.3,
 the chain verified for vtr.local) whose uptime advances, 8 HTTP and 8 HTTPS curls at once,
 and each port flooded with 30 silent connections while the other port still answers; the
-budget's counters in /stats show the flood held no more than its share. With --https the
-link flap is also followed by an HTTPS GET.
+budget's counters in /stats show the flood held no more than its share; DNS-SD advertises
+_https._tcp on 443 beside _http._tcp on 80; and 56 peers that complete the handshake on 443
+and then stop acknowledging (an nftables rule drops everything the server sends them but
+SYN-ACKs) do not keep port 80 from being served (review M4R-1, decision 0064). With
+--https the link flap is also followed by an HTTPS GET. --https --shipped: the shipped TLS
+build, without /stats on either port (the budget counters are not read); --ca: the root
+of the image's credentials when they are not the test ones.
 """
 import http.client
 import os
@@ -104,7 +110,7 @@ def get_https(addr, ca):
     return int(m.group(1)), r.stdout
 
 
-def check_https(addr, ca):
+def check_https(addr, ca, shipped=False):
     # Two GETs over TLS 1.3, the chain verified for vtr.local; the uptime advances.
     up1, _ = get_https(addr, ca)
     time.sleep(1.0)
@@ -134,19 +140,82 @@ def check_https(addr, ca):
         for s in socks:
             s.close()
         time.sleep(0.5)
-    r = subprocess.run(['curl', '-sS', '--max-time', '5', 'http://%s/stats' % addr],
-                       capture_output=True, text=True)
-    stats = dict(re.findall(r'^(https\.\w+) (\d+)', r.stdout, re.M))
-    # Each flood took the 24 connections a listener may hold (32 less the other's reserve of
-    # 8), and no more: the rest were refused.
-    if (int(stats.get('https.tls_peak', 0)) != 24 or int(stats.get('https.plain_peak', 0)) != 24
-            or int(stats.get('https.tls_refused', 0)) == 0
-            or int(stats.get('https.plain_refused', 0)) == 0
-            or int(stats.get('https.handshakes', 0)) < 11):
-        raise RuntimeError('https counters after the floods: %r' % stats)
-    print('https: uptime %d -> %d ms; %s' % (up1, up2, ', '.join(
-        '%s %s' % kv for kv in sorted(stats.items()))))
+    if shipped:
+        # The shipped TLS build serves no /stats on either port (review M4R-7).
+        r = subprocess.run(curl_https(addr, ca, '/stats') + ['-o', '/dev/null', '-w',
+                                                            '%{http_code}'],
+                           capture_output=True, text=True)
+        if r.stdout.strip() != '404':
+            raise RuntimeError('shipped TLS build serves /stats over HTTPS: %r' % r.stdout)
+        print('https (shipped): uptime %d -> %d ms; no /stats' % (up1, up2))
+    else:
+        r = subprocess.run(['curl', '-sS', '--max-time', '5', 'http://%s/stats' % addr],
+                           capture_output=True, text=True)
+        stats = dict(re.findall(r'^(https\.\w+) (\d+)', r.stdout, re.M))
+        # Each flood took the 24 connections a listener may hold (32 less the other's
+        # reserve of 8), and no more: the rest were refused.
+        if (int(stats.get('https.tls_peak', 0)) != 24
+                or int(stats.get('https.plain_peak', 0)) != 24
+                or int(stats.get('https.tls_refused', 0)) == 0
+                or int(stats.get('https.plain_refused', 0)) == 0
+                or int(stats.get('https.handshakes', 0)) < 11):
+            raise RuntimeError('https counters after the floods: %r' % stats)
+        print('https: uptime %d -> %d ms; %s' % (up1, up2, ', '.join(
+            '%s %s' % kv for kv in sorted(stats.items()))))
+    check_https_advertised(addr)
+    check_vanishing_peers(addr)
     return body
+
+
+def dig(addr, name, rtype):
+    r = subprocess.run(['dig', '+short', '+time=2', '+tries=2', '-p', '5353', '@' + addr, name,
+                        rtype], capture_output=True, text=True)
+    return r.stdout.split('\n')[0].strip()
+
+
+def check_https_advertised(addr):
+    # DNS-SD (RFC 6763) advertises _https._tcp on port 443 beside _http._tcp on 80, both on
+    # vtr.local (review M4R-8): the PTR names an instance whose SRV has the port.
+    for service, port in (('_http._tcp', 80), ('_https._tcp', 443)):
+        instance = dig(addr, service + '.local', 'PTR')
+        if not instance.endswith(service + '.local.'):
+            raise RuntimeError('no PTR for %s.local: %r' % (service, instance))
+        srv = dig(addr, instance, 'SRV').split()
+        if len(srv) != 4 or srv[2] != str(port) or srv[3] != NAME + '.local.':
+            raise RuntimeError('SRV of %s: %r, expected port %d on %s.local'
+                               % (instance, srv, port, NAME))
+    print('dns-sd: _http._tcp on 80 and _https._tcp on 443')
+
+
+def check_vanishing_peers(addr):
+    # Peers that complete the handshake on 443 and then stop acknowledging (review M4R-1):
+    # 56 connections, then everything the server sends them is dropped (an nftables rule in
+    # this namespace keeps only SYN-ACKs from port 443), so the connections the server
+    # refuses or closes at its handshake deadline wait in FIN-WAIT-1 for an ACK that never
+    # comes. They must not keep port 80 from being served: the native stack resets such
+    # orphans when its table is full (decision 0064).
+    rule = 'tcp sport 443 tcp flags & (syn | ack) != syn | ack drop'
+    netns.sh('nft', 'add', 'table', 'inet', 'm4r1')
+    netns.sh('nft', 'add', 'chain', 'inet', 'm4r1', 'in',
+             '{ type filter hook input priority 0; }')
+    netns.sh('nft', 'add', 'rule', 'inet', 'm4r1', 'in', *rule.split())
+    socks = []
+    try:
+        for _ in range(56):
+            try:
+                socks.append(socket.create_connection((addr, 443), timeout=5))
+            except OSError:
+                pass
+        # Past the handshake deadline (10 s): every one is closed by the server by now.
+        time.sleep(12.0)
+        for i in range(3):
+            get('http://%s/' % addr)
+            time.sleep(0.5)
+    finally:
+        netns.sh('nft', 'delete', 'table', 'inet', 'm4r1')
+        for s in socks:
+            s.close()
+    print('vanishing peers: %d opened on 443, port 80 served after' % len(socks))
 
 
 def monitor(path, command):
@@ -162,16 +231,21 @@ def monitor(path, command):
     s.close()
 
 
-def wait_output(out, text, deadline):
+def count_output(out, text):
+    out.seek(0)
+    return out.read().count(text)
+
+
+def wait_output(out, text, deadline, seen=0):
+    """Waits until `text` appears more than `seen` times in the output."""
     while time.time() < deadline:
-        out.seek(0)
-        if text in out.read():
+        if count_output(out, text) > seen:
             return True
         time.sleep(0.1)
     return False
 
 
-def check_frames(kind, addr):
+def check_frames(native, addr):
     # Every coroutine frame found a block of its size class (the app's pools, and on UEFI
     # the platform default): none fell back to a general allocator.
     r = subprocess.run(['curl', '-sS', '--max-time', '5', 'http://%s/stats' % addr],
@@ -183,7 +257,7 @@ def check_frames(kind, addr):
         if m and int(m.group(1)) != 0:
             lines = [l for l in r.stdout.splitlines() if 'frames.' in l]
             raise RuntimeError('%s is %s: %s' % (key, m.group(1), ', '.join(lines)))
-    if kind in ('uefi', 'kernel') and '\nplatform_frames.allocated ' not in r.stdout:
+    if native and '\nplatform_frames.allocated ' not in r.stdout:
         raise RuntimeError('/stats without platform frame counters')
 
 
@@ -219,19 +293,30 @@ def main():
     # instead of virtio-net.
     nic = sys.argv[sys.argv.index('--nic') + 1] if '--nic' in sys.argv[3:] else 'virtio'
     nic_device = {'virtio': 'virtio-net-pci', 'e1000e': 'e1000e', 'igb': 'igb'}[nic]
-    # kernel: a Raspberry Pi kernel image on QEMU raspi3b (--dtb its tree), the network
-    # QEMU's usb-net on the DWC2 root port (--board zero2w) or behind a usb-hub (--board 3b).
-    # usb-net does not model link changes, so there is no link flap.
-    board = sys.argv[sys.argv.index('--board') + 1] if '--board' in sys.argv[3:] else 'zero2w'
+    # kernel --board: a Raspberry Pi kernel image on QEMU raspi3b (--dtb its tree), the
+    # network QEMU's usb-net on the DWC2 root port (--board zero2w) or behind a usb-hub
+    # (--board 3b).
+    # usb-net does not model link changes, so there is no link flap. Nor can the function be
+    # unplugged instead (device_del): QEMU 11.1.4's DWC2 model then asserts in usb_ep_get on a
+    # channel it still retries after a NAK (hcd-dwc2.c, dwc2_work_bh); the recovery is tested
+    # against the simulated host and the register model (usb_test, dwc2_test).
+    board = sys.argv[sys.argv.index('--board') + 1] if '--board' in sys.argv[3:] else None
     dtb = sys.argv[sys.argv.index('--dtb') + 1] if '--dtb' in sys.argv[3:] else None
-    # The images without a wall clock: no Date header, platform frame counters in /stats.
-    image = kind in ('uefi', 'kernel')
     https = '--https' in sys.argv[3:]
+    # kernel: an arm64 Image (the aarch64-kernel platform) on --machine (xlnx-zcu102 by
+    # default) with the tree --dtb; it has no wall clock and links as a UEFI image does.
+    machine = sys.argv[sys.argv.index('--machine') + 1] if '--machine' in sys.argv[3:] \
+        else 'xlnx-zcu102'
+    # The images without a wall clock: no Date header, platform frame counters in /stats.
+    native = kind in ('uefi', 'kernel')
     netns.reexec_in_netns()
     tls_args, ca = [], None
     if https:
         if kind == 'uefi':
-            ca = os.path.join(HERE, 'test_ca.pem')  # the image's compiled-in test credentials
+            # The image's compiled-in credentials: the test ones, or with --ca the root of
+            # the shipped image's (throwaway credentials made by the build).
+            ca = (sys.argv[sys.argv.index('--ca') + 1] if '--ca' in sys.argv[3:]
+                  else os.path.join(HERE, 'test_ca.pem'))
         else:
             ca, chain, key = make_credentials(tempfile.mkdtemp(prefix='vtr-m1-tls-'))
             tls_args = ['--tls-chain', chain, '--tls-key', key]
@@ -254,13 +339,25 @@ def main():
             if kind == 'linux-tap':
                 cmd = [target, '--interface', 'tap0', '--port', '80', '--hostname', NAME] + tls_args
             elif kind == 'kernel':
-                net = ['-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no']
-                if board == '3b':
-                    net += ['-device', 'usb-hub,port=1',
-                            '-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1.1']
+                if board:
+                    # A Pi on raspi3b: usb-net, no monitor (so no link flap).
+                    net = ['-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no']
+                    if board == '3b':
+                        net += ['-device', 'usb-hub,port=1',
+                                '-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1.1']
+                    else:
+                        net += ['-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1']
+                    cmd = qemu_run.qemu_command_kernel(target, 'raspi3b', dtb) + net
                 else:
-                    net += ['-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1']
-                cmd = qemu_run.qemu_command_kernel(target, 'raspi3b', dtb) + net
+                    # The arm64 Image on --machine (TCG), the tree from --dtb (QEMU fills
+                    # its rng-seed with random bytes at reset), the tap on the board's
+                    # first NIC.
+                    tmp = tempfile.mkdtemp(prefix='vtr-m1-')
+                    mon = os.path.join(tmp, 'monitor')
+                    cmd = qemu_run.qemu_command_kernel(
+                        target, machine, dtb,
+                        netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
+                        mac='02:76:74:72:00:02') + ['-monitor', 'unix:%s,server,nowait' % mon]
             else:
                 tmp = tempfile.mkdtemp(prefix='vtr-m1-')
                 vars_ = os.path.join(tmp, 'vars.fd')
@@ -287,7 +384,7 @@ def main():
 
         # OVMF alone took 65 s to reach the image on a loaded machine (load 75, 2026-12-11):
         # the image gets longer to come up than a hosted process.
-        deadline = time.time() + (150 if image else 60)
+        deadline = time.time() + (150 if native else 60)
         addr = netns.resolve(NAME, deadline)  # legacy unicast query, cross-checked with dig
         t_resolved = time.time() - started
         if kind != 'linux-sockets' and not addr.startswith('192.168.100.'):
@@ -314,9 +411,9 @@ def main():
             raise RuntimeError('http.client GET / failed: %d' % r.status)
         # Date only where the composition has a wall clock (RFC 9110 6.6.1).
         date = r.getheader('Date')
-        if image and date is not None:
+        if native and date is not None:
             raise RuntimeError('clockless image sent Date: %s' % date)
-        if not image:
+        if not native:
             import email.utils
             if date is None or abs(email.utils.parsedate_to_datetime(date).timestamp() - time.time()) > 5:
                 raise RuntimeError('missing or wrong Date: %r' % date)
@@ -351,20 +448,25 @@ def main():
                 raise RuntimeError('shipped build accepts TCP port %d' % port)
         c.close()
         if https:
-            check_https(addr, ca)
+            check_https(addr, ca, shipped)
         if not shipped:
-            check_frames(kind, addr)
+            check_frames(native, addr)
         # ICMP echo and a 404 through the same path.
         if kind != 'linux-sockets':
             subprocess.run(['ping', '-c', '1', '-W', '2', addr], check=True, capture_output=True)
         if mon:
             # Carrier loss and return: reported by the image, the lease confirmed, served again.
+            # The kernel image polls its PHY once a second (QEMU's GEM raises no interrupt
+            # for a PHY change), under TCG: it gets longer to notice.
+            # The boot banner may say "link up" too: a report counts only if it is new.
+            notice = 15 if kind == 'kernel' else 5
+            downs, ups = count_output(out, 'link down'), count_output(out, 'link up')
             monitor(mon, 'set_link n0 off')
-            if not wait_output(out, 'link down', time.time() + 5):
+            if not wait_output(out, 'link down', time.time() + notice, downs):
                 raise RuntimeError('no "link down" from the image')
             time.sleep(1.0)
             monitor(mon, 'set_link n0 on')
-            if not wait_output(out, 'link up', time.time() + 5):
+            if not wait_output(out, 'link up', time.time() + notice, ups):
                 raise RuntimeError('no "link up" from the image')
             # The responder probes its name again on link return (RFC 6762 13) and answers
             # nothing while it does; let that finish (about 1 s, noticed within 1 s).
@@ -385,7 +487,7 @@ def main():
         idle = socket.create_connection((addr, 80), timeout=5)
         time.sleep(0.2)
         for title, p, o in procs:
-            if title == 'app' and not image and p.poll() is None:
+            if title == 'app' and not native and p.poll() is None:
                 p.terminate()
                 try:
                     code = p.wait(10)

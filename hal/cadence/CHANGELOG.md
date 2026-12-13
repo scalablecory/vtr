@@ -2,6 +2,23 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## 0.2.0
+
+- GEM review fixes (`plan/reviews/2026-12-12-p13b-gem-phy.md`): the receive restart
+  decided after posting, from `RXSTATUS.BNA` (P13BG-1); the transmit start written again
+  when lost and the transmit ring reset after an error, with `tx_restarts`, `tx_resets`
+  and `tx_dropped` (P13BG-4, 5); a clear-on-write interrupt status written back
+  (P13BG-6); outer-shareable barriers on AArch64 (P13BG-7); `gem_config::pclk_hz` and
+  `gem_mdc_divider` (P13BG-8); transmit interrupts enabled (P13BG-9). The model gained
+  lost starts, failing frames, a clear-on-write status, timed MDIO frames and a device
+  step inside `map`; the fuzz target checks liveness.
+- The GEM Ethernet MAC (phase 13b, decision 0066): `gem_device<Bus, Dma>`, an
+  `io::packet_device` with 64-bit descriptors, checked write-backs, the receive restart
+  after a full ring, parked priority queues, `acknowledge()` for its interrupt and
+  `set_link()`; `gem_mdio<Bus>`, its MDIO port, for the `phy` library's drivers. Tested
+  against a register model of QEMU's GEM and on QEMU xlnx-zcu102; fuzzed
+  (`cadence_gem_fuzz`).
+
 ## 0.1.0
 
 - 13b review fix: `receive(f)`, the receive interrupt's handler, clears the status before
