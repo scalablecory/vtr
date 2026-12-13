@@ -45,8 +45,9 @@ Each wave's workers branch from main after the previous wave's merges.
       13b's ticked body moves to `plan/done/`. One worker; it owns `plan/phase-*.md`.
       Done 2026-12-13 in phases 10, 11, 12, 13, 13b and 13f (13f's BCM serial buses, DMA
       and "Waits that still spin" items left to their workers). 13b's body is
-      `plan/done/phase-13b-emulated-devices.md`; its stub lists the eight gaps no other
-      phase file carries. Closed gaps were deleted where the body showed them closed
+      `plan/done/phase-13b-emulated-devices.md`; the eight gaps no other phase file
+      carried went to phase 15 and 13f (the lead), so the stub holds only its close
+      conditions. Closed gaps were deleted where the body showed them closed
       (for example the "adversarial review not run" notes on `nvme`, `exfat`, GEM and
       PHY, all reviewed since).
 - [ ] D17: the 19 missing `## Files` sections, split across two or three workers by
