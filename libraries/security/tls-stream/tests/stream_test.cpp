@@ -459,6 +459,44 @@ TEST_CASE("tls stream: the transport's EOF without close_notify is a truncation 
   CHECK(!d.server->state.failure().has_value()); // no alert: the transport ended
 }
 
+namespace {
+
+// A peer that answers the ClientHello with a plaintext close_notify alert record.
+task<void> close_notify_peer(sim::stream& raw) {
+  std::vector<bytes> keep;
+  keep.emplace_back(8);
+  auto l = lease::borrow(keep.back());
+  const std::byte record[] = {std::byte{21}, std::byte{3}, std::byte{3}, std::byte{0},
+                              std::byte{2},  std::byte{1}, std::byte{0}};
+  std::memcpy(l.append(sizeof record).data(), record, sizeof record);
+  (void)co_await raw.write(std::move(l));
+}
+
+task<void> handshake_against(client_side& c, sim::stream& raw, io::result<void>* r) {
+  co_await when_all(handshake_one(c.state, r), close_notify_peer(raw));
+  c.state.close();
+  co_await c.state.quiesce();
+}
+
+} // namespace
+
+// rfc8446 survey row 145: the core reports close_notify during the handshake as
+// peer_closed (tls_peer_test); for the handshake's caller it is the end of the handshake.
+TEST_CASE("tls stream: close_notify during the handshake fails it with connection_reset "
+          "(survey 145)") {
+  sim::world w(3);
+  sim::io_backend b(w);
+  rig::credentials keys;
+  auto [x, y] = sim::make_stream_pair(b, {});
+  auto client = std::make_unique<client_side>(keys.client_config(), std::move(x), 16384);
+  io::result<void> rc;
+  REQUIRE(w.run(handshake_against(*client, y, &rc)));
+  REQUIRE(!rc.has_value());
+  CHECK(rc.error() == io::error::connection_reset);
+  CHECK(!client->state.handshake_done());
+  CHECK(!client->state.failure().has_value()); // not an alert of ours or an error alert
+}
+
 TEST_CASE("tls stream: a failed handshake is reported on both sides with its alert") {
   // The second time every transport write accepts only part: the alert's record still
   // goes out whole.

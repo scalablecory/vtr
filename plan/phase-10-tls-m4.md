@@ -398,9 +398,9 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
   - Moved on 2026-12-13 (the owner), since neither gates M4: EDNS(0) and DNS over TLS
     (GAP-5) to phase 11, beside DNS over HTTPS and QUIC; post-quantum hybrid key
     exchange (GAP-6) to phase 12b.
-  - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), before M4 is
+  - [x] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), before M4 is
         declared (tools in decision 0089, proposed; results in `rfc8446.md`, "External
-        suites"). partial: the surveys' remaining gaps, below.
+        suites").
     - [x] tlsfuzzer against the server: ctests `https_tlsfuzzer_1` to `_3`, 39 TLS 1.3 scripts
           (51aad6e) against `https serve` and `tls_interop_peer` (P-384, Ed25519, echo).
           It found nine deviations, all fixed with tests of our own proven by
@@ -414,13 +414,18 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
           fragments and close_notify from either side.
     - [x] testssl.sh against the HTTPS composition: ctests `https_testssl_1` and `_2` (3.2.5),
           grade A+, every finding OK or listed with its reason.
-    - [ ] Surveys of BoringSSL's, rustls', OpenSSL's, s2n-tls' and Go's TLS and X.509
+    - [x] Surveys of BoringSSL's, rustls', OpenSSL's, s2n-tls' and Go's TLS and X.509
           tests, as behaviour checklists in `research/protocols/compliance/surveys/`.
-          partial: TLS 1.3 has 7 gaps left of 32 (a 64 KiB HRR cookie, a Certificate,
-          CertificateRequest or other-hash suite in a resumed client handshake, an
-          unsolicited SNI acknowledgement, close_notify during the handshake, ticket
-          reuse left to the caller); X.509 has 27 gaps, untested (not yet worked), and
-          RFC 5280 has no matrix to sit beside.
+          No gaps left (2026-12-13): every row is covered by a test or out of scope by
+          decision 0045 or 0046. TLS 1.3: the last 7 closed with tests named "(survey
+          N)" (the peer rig resumes now; close_notify during the handshake is
+          `peer_closed` for the core and connection_reset for `tls::stream`; ticket
+          reuse is the caller's, its consequence tested). X.509: the 27 gaps closed the
+          same way, fixing five deviations (string types of name values, an oversized
+          version's error, unique identifiers as bit strings, pathLenConstraint past 64
+          bits, repeated attributes in multi-valued RDNs); each new test proven by
+          `tools/mutate.py`. RFC 5280 now has a matrix (`rfc5280.md`) cross-referenced
+          with the survey.
 
 Decision to close: crypto provider contracts (decision 0045, proposed).
 

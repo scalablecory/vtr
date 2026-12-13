@@ -4,6 +4,7 @@
 // misbehaviour must meet, with the alert RFC 8446 names for it.
 #include "harness.hpp"
 #include "rogue.hpp"
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <optional>
@@ -1183,4 +1184,43 @@ TEST_CASE("connection: a client's plaintext alert after a refused ServerHello is
   REQUIRE(d.ss.failed);
   CHECK(d.ss.from_peer);
   CHECK(d.ss.error == alert::illegal_parameter);
+}
+
+// RFC 8446 C.4: a client SHOULD NOT reuse a ticket, since the identity links the
+// connections that carry it. The client keeps no sessions: it offers `config.resume` as
+// given, each time, and each connection hands back fresh tickets (event::ticket,
+// client::ticket()). Using each once is the caller's: it replaces the session it offered
+// with the fresh one. A caller that does not gets linkable connections, which this shows.
+TEST_CASE("connection: the client offers the session it is given; using a ticket once is "
+          "the caller's (survey 170)") {
+  duo<> d;
+  kept k;
+  first_connection(d, k);
+  const auto carries = [](const bytes& hello, const bytes& ticket) {
+    return std::search(hello.begin(), hello.end(), ticket.begin(), ticket.end()) != hello.end();
+  };
+  const auto resume_with = [&](kept& from, bytes& hello) {
+    d.ccfg.resume = &from.s;
+    d.make();
+    REQUIRE(d.start());
+    hello = d.ss.inbox;
+    pump(*d.c, d.cs, *d.s, d.ss);
+    REQUIRE(d.connected());
+    CHECK(d.c->resumed());
+  };
+  // The same session twice: both connections carry the same identity, and both resume.
+  bytes hello1, hello2;
+  resume_with(k, hello1);
+  REQUIRE(d.cs.saw(event::ticket));
+  kept fresh;
+  fresh.keep(d.c->ticket(), d.cs.last_ticket);
+  resume_with(k, hello2);
+  CHECK(carries(hello1, k.ticket));
+  CHECK(carries(hello2, k.ticket));
+  // The caller that swaps in the fresh ticket offers an identity not seen before.
+  CHECK(to_hex(fresh.ticket) != to_hex(k.ticket));
+  bytes hello3;
+  resume_with(fresh, hello3);
+  CHECK(!carries(hello3, k.ticket));
+  CHECK(carries(hello3, fresh.ticket));
 }

@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Other implementations' tests (`surveys/rfc8446.md`, 2026-12-13): its last 7 gaps
+  closed with tests named "(survey N)": a HelloRetryRequest cookie near 2^16 bytes, a
+  Certificate, a CertificateRequest and a suite of another hash in a resumed client
+  handshake (the peer rig now resumes), an unsolicited server_name acknowledgement,
+  close_notify during the handshake (documented: `peer_closed`, the handshake never
+  completes) and ticket reuse (left to the caller, documented and tested). No behaviour
+  changed.
 - Experimental, not reviewed for production use (decisions 0045, 0047). The first slice
   of TLS 1.3 (RFC 8446), without the handshake state machines: the key schedule (7.1 to
   7.3, 4.6.1) over any `crypto::hash`; the record layer (5) over the three suites as

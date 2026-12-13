@@ -76,12 +76,13 @@ struct client_rig_t {
     s.key_share = {group_code::x25519, r.pub()};
     return s;
   }
-  // Sends a ServerHello; with `keys`, hashes it and derives the handshake keys.
-  bytes hello(const server_hello_spec& s, bool keys = true) {
+  // Sends a ServerHello; with `keys`, hashes it and derives the handshake keys (from
+  // `psk` too, for a resumed handshake).
+  bytes hello(const server_hello_spec& s, bool keys = true, std::span<const std::byte> psk = {}) {
     const bytes sh = server_hello_message(s, ch.legacy_session_id);
     if (keys) {
       r.hash(sh);
-      r.derive(client_share());
+      r.derive(client_share(), psk);
     }
     return send(rogue::plain(content_type::handshake, sh));
   }
@@ -2090,5 +2091,206 @@ TEST_CASE("server: more than max_idle_records in a row that carry nothing is "
     REQUIRE(!t.ss.failed);
     (void)deliver(*t.s, t.ss, ccs);
     t.expect_fail(alert::unexpected_message);
+  }
+}
+
+namespace {
+
+// A session for the client to offer: a ticket the hand-played server accepts, with the
+// all-zero PSK the rogue derives from.
+struct resumable {
+  bytes ticket{std::byte{0xaa}, std::byte{0xbb}, std::byte{0xcc}};
+  session s;
+  bytes psk = bytes(32, std::byte{0});
+  explicit resumable(std::uint64_t now_ms) {
+    s.suite = aes_128_gcm_sha256::code;
+    s.psk_size = 32;
+    s.ticket = ticket;
+    s.lifetime = 60;
+    s.received_ms = now_ms;
+    const auto binding = detail::session_binding<crypto::sha256>("server.test", {});
+    std::memcpy(s.name_binding.data(), binding.data(), 32);
+  }
+  resumable(const resumable&) = delete;
+};
+
+// The client offers `r`; the hand-played server accepts it (psk_dhe_ke) with `suite`.
+template <class Rig>
+void resume_hello(Rig& t, resumable& r, std::uint16_t suite = aes_128_gcm_sha256::code) {
+  t.cfg.resume = &r.s;
+  t.start();
+  REQUIRE(t.ch.extensions.find(ext::pre_shared_key) != nullptr);
+  auto s = t.sh_spec();
+  s.suite = suite;
+  s.extra.push_back(ext_bytes([](writer& w) { write_pre_shared_key_server(w, 0); }));
+  (void)t.hello(s, suite == aes_128_gcm_sha256::code, r.psk);
+}
+
+} // namespace
+
+TEST_CASE("client: the hand-played server resumes a session (the resumed rig's control)") {
+  client_rig t;
+  resumable r(t.clock.ms);
+  resume_hello(t, r);
+  REQUIRE(!t.cs.failed);
+  const bytes e = t.ee();
+  t.r.hash(e);
+  const bytes fin = t.r.finished();
+  t.r.hash(fin);
+  bytes content = e;
+  content.insert(content.end(), fin.begin(), fin.end());
+  (void)t.send(t.r.seal(content_type::handshake, content));
+  CHECK(!t.cs.failed);
+  CHECK(t.cs.done);
+  CHECK(t.c->resumed());
+}
+
+TEST_CASE("client: a Certificate in a resumed handshake is unexpected_message (survey 82)") {
+  client_rig t;
+  resumable r(t.clock.ms);
+  resume_hello(t, r);
+  REQUIRE(!t.cs.failed);
+  (void)t.send(t.seal_all({t.ee(), t.certificate()}));
+  t.expect_fail(alert::unexpected_message);
+}
+
+TEST_CASE("client: a CertificateRequest in a resumed handshake is unexpected_message (survey "
+          "83)") {
+  client_rig t;
+  resumable r(t.clock.ms);
+  resume_hello(t, r);
+  REQUIRE(!t.cs.failed);
+  const std::uint16_t schemes[] = {scheme_code::ecdsa_secp256r1_sha256};
+  const bytes cr = message(handshake_type::certificate_request, [&](writer& w) {
+    w.u8(0);
+    const auto e = w.open(2);
+    write_signature_algorithms(w, ext::signature_algorithms, schemes);
+    w.close(e, 2, 0xffff);
+  });
+  (void)t.send(t.seal_all({t.ee(), cr}));
+  t.expect_fail(alert::unexpected_message);
+}
+
+TEST_CASE("client: a ServerHello accepting the PSK with a suite of another hash is "
+          "illegal_parameter (survey 163)") {
+  using cp2 = provider<suite_list<aes_128_gcm_sha256, aes_256_gcm_sha384>, group_list<x25519>,
+                       default_schemes>;
+  client_rig_t<cp2> t;
+  resumable r(t.clock.ms);
+  resume_hello(t, r, aes_256_gcm_sha384::code); // the session's PSK is SHA-256's
+  t.expect_fail(alert::illegal_parameter);
+  CHECK(!t.c->resumed());
+}
+
+TEST_CASE("client: an acknowledgement of server_name when none was sent (an IP literal) is "
+          "unsupported_extension (survey 107)") {
+  client_rig t;
+  t.cfg.server_name = "192.0.2.1";
+  t.start();
+  REQUIRE(t.ch.extensions.find(ext::server_name) == nullptr);
+  (void)t.hello();
+  (void)t.send(t.seal_all({t.ee({raw_ext(ext::server_name, {})})}));
+  t.expect_fail(alert::unsupported_extension);
+  // With a name sent, the same acknowledgement is accepted.
+  client_rig u;
+  u.start();
+  REQUIRE(u.ch.extensions.find(ext::server_name) != nullptr);
+  (void)u.hello();
+  (void)u.send(u.seal_all({u.ee({raw_ext(ext::server_name, {})})}));
+  CHECK(!u.cs.failed);
+}
+
+TEST_CASE("client: a HelloRetryRequest cookie near 2^16 bytes is echoed across records, or "
+          "refused cleanly (survey 45)") {
+  // The HelloRetryRequest and the second ClientHello each span several records.
+  const auto retry = [](client_rig& t, std::size_t cookie_size) {
+    t.start();
+    auto s = t.sh_spec();
+    s.hrr = true;
+    const bytes cookie(cookie_size, std::byte{0xc0});
+    s.extra.push_back(ext_bytes([&](writer& w) { write_cookie(w, cookie); }));
+    const bytes hrr = server_hello_message(s, t.ch.legacy_session_id);
+    REQUIRE(hrr.size() > 3 * max_plaintext);
+    return deliver(*t.c, t.cs, rogue::plain_split(content_type::handshake, hrr), 3 * out_size);
+  };
+  constexpr std::size_t echoed = 65000;
+  { // Storage for the retry and room for the reply: the cookie comes back whole.
+    client_rig t;
+    t.store = bytes(70000);
+    const bytes out = retry(t, echoed);
+    REQUIRE(!t.cs.failed);
+    std::size_t records = 0;
+    for (std::size_t at = 0; at < out.size(); ++records) {
+      auto f = frame_record(std::span(out).subspan(at));
+      REQUIRE(f.has_value());
+      CHECK(f->size - record_header_size <= max_plaintext);
+      at += f->size;
+    }
+    CHECK(records >= 4u);
+    const auto msgs = t.r.read(out);
+    REQUIRE(msgs.size() == 1);
+    client_hello ch2;
+    REQUIRE(parse_client_hello(std::span(msgs[0]).subspan(4), ch2).has_value());
+    const extension* c = ch2.extensions.find(ext::cookie);
+    REQUIRE(c != nullptr);
+    auto got = parse_cookie(c->data);
+    REQUIRE(got.has_value());
+    CHECK_EQ(got->size(), echoed);
+  }
+  { // The default 16 KiB storage: a message larger than it is illegal_parameter (0047).
+    client_rig t;
+    const bytes out = retry(t, echoed);
+    t.expect_fail(alert::illegal_parameter);
+    CHECK(wrote_plain_alert(out, alert::illegal_parameter));
+  }
+  { // The largest cookie a HelloRetryRequest holds does not fit a ClientHello's extensions
+    // (2^16 - 1 bytes with the others): the client cannot echo it and fails cleanly.
+    client_rig t;
+    t.store = bytes(70000);
+    const bytes out = retry(t, 0xffff - 6 - 4 - 2);
+    t.expect_fail(alert::internal_error);
+    CHECK(wrote_plain_alert(out, alert::internal_error));
+  }
+}
+
+// RFC 8446 6.1: close_notify says the sender sends nothing more, so a handshake it
+// interrupts never completes. The endpoint reports peer_closed (not failed: the alert is
+// not an error, and our side may still send its own close_notify); connected() stays
+// false and later records are ignored. The handshake's caller treats it as the end of the
+// handshake: tls::stream's handshake() returns connection_reset (tls_stream_test).
+TEST_CASE("client and server: close_notify during the handshake ends it without completing "
+          "(survey 145)") {
+  const bytes close_notify{std::byte{1}, std::byte{0}};
+  { // Before the ServerHello (plaintext).
+    client_rig t;
+    t.start();
+    (void)t.send(rogue::plain(content_type::alert, close_notify));
+    CHECK(t.cs.saw(event::peer_closed));
+    CHECK(!t.cs.failed);
+    (void)t.hello();
+    CHECK(!t.cs.done);
+    CHECK(!t.c->connected());
+  }
+  { // After the ServerHello, under the handshake keys; the rest of the flight is ignored.
+    client_rig t;
+    t.start();
+    (void)t.hello();
+    (void)t.send(t.r.seal(content_type::alert, close_notify));
+    CHECK(t.cs.saw(event::peer_closed));
+    CHECK(!t.cs.failed);
+    const bytes out = t.send(t.full_flight());
+    CHECK(out.empty());
+    CHECK(!t.cs.done);
+    CHECK(!t.c->connected());
+  }
+  { // The server, before the client's Finished.
+    server_rig t;
+    (void)t.read_flight(t.hello(t.spec()));
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::alert, close_notify));
+    CHECK(t.ss.saw(event::peer_closed));
+    CHECK(!t.ss.failed);
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::handshake, t.r.finished()));
+    CHECK(!t.ss.done);
+    CHECK(!t.s->connected());
   }
 }
