@@ -147,19 +147,27 @@ def add_keepout(board, layers, pts, *, tracks=False, vias=False, pours=True, foo
     board.Add(z)
 
 
-# JLCPCB JLC04161H-7628 (https://jlcpcb.com/impedance; design/hardware/gpsdo-hat-research/
-# b5-fab.md): 1 oz outer, 0.5 oz inner copper, 7628 prepreg (Dk 4.4) both sides of a
-# 1.065 mm core (Dk 4.6). ENIG: the QFNs and the module's pads want a flat finish.
+# JLCPCB JLC06161H-1080 (https://jlcpcb.com/impedance, read 2026-12-12): 1 oz outer,
+# 0.5 oz inner copper; 1080 prepreg (Dk 3.91) under each outer layer, two 0.55 mm cores
+# (Dk 4.6) and 7628 (Dk 4.4) between them; 1.594 mm. Layers: F signal and parts, In1
+# ground, In2 and In3 signal, In4 ground, B signal and parts. The thin prepreg keeps every
+# outer trace close to its ground (and the 50 ohm line narrow). ENIG: the QFNs and the
+# module's pads want a flat finish. The 4-layer JLC04161H-7628 board could not be routed
+# at this density (2026-12-12).
 STACKUP = [
     ("F.SilkS", "Top Silk Screen", None, None, None),
     ("F.Paste", "Top Solder Paste", None, None, None),
     ("F.Mask", "Top Solder Mask", 0.01, None, None),
     ("F.Cu", "copper", 0.035, None, None),
-    ("dielectric 1", "prepreg", 0.2104, "7628", 4.4),
+    ("dielectric 1", "prepreg", 0.0764, "1080", 3.91),
     ("In1.Cu", "copper", 0.0152, None, None),
-    ("dielectric 2", "core", 1.065, "FR4", 4.6),
+    ("dielectric 2", "core", 0.55, "FR4", 4.6),
     ("In2.Cu", "copper", 0.0152, None, None),
     ("dielectric 3", "prepreg", 0.2104, "7628", 4.4),
+    ("In3.Cu", "copper", 0.0152, None, None),
+    ("dielectric 4", "core", 0.55, "FR4", 4.6),
+    ("In4.Cu", "copper", 0.0152, None, None),
+    ("dielectric 5", "prepreg", 0.0764, "1080", 3.91),
     ("B.Cu", "copper", 0.035, None, None),
     ("B.Mask", "Bottom Solder Mask", 0.01, None, None),
     ("B.Paste", "Bottom Solder Paste", None, None, None),
@@ -201,7 +209,11 @@ def main():
     pcb_path = os.path.join(root, "gpsdo-hat.kicad_pcb")
 
     board = P.CreateEmptyBoard()
-    board.SetCopperLayerCount(4)
+    board.SetCopperLayerCount(6)
+    # The ground layers are planes: the DSN marks them power layers, which Freerouting
+    # does not route on.
+    for layer in (P.In1_Cu, P.In4_Cu):
+        board.SetLayerType(layer, P.LT_POWER)
     ds = board.GetDesignSettings()
     ds.SetBoardThickness(MM(1.6))
     add_outline(board, pl.WIDTH, pl.HEIGHT, pl.CORNER)
@@ -509,7 +521,7 @@ def main():
     # Zones and keep-outs.
     gnd = netinfo("GND")
     full = [(0, 0), (pl.WIDTH, 0), (pl.WIDTH, pl.HEIGHT), (0, pl.HEIGHT)]
-    for layer, prio in ((P.In1_Cu, 0), (P.B_Cu, 0), (P.F_Cu, 0)):
+    for layer, prio in ((P.In1_Cu, 0), (P.In4_Cu, 0), (P.B_Cu, 0), (P.F_Cu, 0)):
         add_zone(board, gnd, layer, full, prio)
     for z in getattr(pl, "ZONES", []):
         add_zone(board, netinfo(z["net"]), getattr(P, z["layer"]), z["pts"], z.get("priority", 1))

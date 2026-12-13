@@ -16,6 +16,7 @@ multiplexer, the external inputs and the TMP117.
 | SiT5356 | SiTime data sheet Rev 1.08 (2023-01-01) | Table 13 (pins), Table 1, ordering code, Layout Guidelines |
 | TMP117 | TI SNOSD82D (September 2022) | Table 5-1 (pins), Table 7-1 (address), section 9.1 (layout) |
 | BAT54SLT1G | onsemi BAT54SLT1/D Rev. 15 | SOT-23 pinout |
+| 4D02 array | UNI-ROYAL chip resistor array specification JLC-01-015 (2017-06-12), from LCSC (C25724) | 3.1 equivalent circuit, 3.2 dimensions (4D02 = convex, 2.0 x 1.0 mm) |
 
 ## Channels
 | TDC | STOP | Source |
@@ -31,6 +32,15 @@ multiplexer, the external inputs and the TMP117.
 
 Each STOP and REFCLK pin has 10 ohm in series and 100 kohm to ground at the pin, as in
 Figure 56. TDC1_REFCLK and TDC2_REFCLK come from the clock sheet.
+- The four STOP pull-downs of each TDC are one 4 x 100k array (UNI-ROYAL
+  4D02WGJ0104TCE, 0402x4 convex, LCSC C25724) beside the chip: STOP1 to STOP4 are pins
+  29, 28, 22 and 21, all on one side of the QFN. The pull-downs are DC parts; the 10 ohm
+  series resistors, which carry the timed edges, stay discrete. The array's
+  element-to-element capacitance (a fraction of a pF) couples two STOP pins that are
+  both driven from a low impedance (10 ohm plus an LVC output): a 3.3 V, 1 ns edge
+  through 0.2 pF into about 25 ohm is under 20 mV, a few ps of shift on a 3 V/ns edge,
+  and only when two edges coincide within a nanosecond.
+- REFCLK keeps a discrete 100k at its pin.
 
 ## Calculations and checks
 - **AS6500 supply**: a single 3.3 V supply, as in section 9.4.
@@ -53,18 +63,19 @@ Figure 56. TDC1_REFCLK and TDC2_REFCLK come from the clock sheet.
 - **SPI**: mode 1 (CPOL 0, CPHA 1). Levels are VIL 0.8 V and VIH 0.7 x VDD33 (2.31 V). The MCU's 3.3 V IO meets them.
   - TDC1_CS_N and TDC2_CS_N have 10 kohm pull-ups. That is at most 10 kohm, so they beat the RP2350's reset pull-down (36 kohm minimum), giving at least 3.3 x 36 / 46 = 2.6 V.
   - Every other pull resistor on an MCU-driven net is a pull-down.
-- **RSTIDX and DISABLE**: 100 kohm to ground, as in Figure 56. RSTIDX is shared (TDC_RSTIDX).
-  - DISABLE is per chip and not routed to the MCU. The pin acts only when PIN_ENA_DISABLE is set, so the firmware leaves it clear.
+- **RSTIDX and DISABLE**: RSTIDX is shared (TDC_RSTIDX) and has one 100 kohm pull-down (Figure 56 draws one per chip; the earlier design placed both on the one net, a duplicate).
+  - DISABLE is per chip and not routed to the MCU. It is tied to ground instead of Figure 56's 100 kohm: the pin acts only when PIN_ENA_DISABLE is set, and then a high level disables the stops (8.4.4), so ground means never disabled. The firmware leaves PIN_ENA_DISABLE clear.
 - **INTERRUPT**: the CMOS output is active low. TDC1_INT_N and TDC2_INT_N go to the MCU without a pull-up.
 - **Unused pins**: REFOSCI and REFOSCO are left open, because no quartz is used ("Not used: Open"). The TSTO pins (4 to 7, 9) and NC pins (1, 3, 8, 10) are also left open.
 - **Clock-input pull-downs**: 100 kohm to ground on PI_GPCLK_H, MARKER_H, ENS_10M_RB, GNSS_CLK10, CLK_OCXO_XIN and OCXO_PPS. Each of these can float while its driver is off or high-impedance, for example with the Pi off, the Si5340 outputs disabled, the LC99T unpowered, or the fan-out output disabled. The load is negligible.
+  - The two external-input multiplexers share EXT_SEL and sit together; one 4 x 100k array beside them holds the pull-downs on MARKER_H, EXT_PPS_IN, EXT_SEL and OCXO_PPS (the floating-capable inputs of both). The others stay discrete, each by its picker or the XIN mux.
 - **TCXO**: SiT5356AI-FQ-33N0-12.000000Y. Its ordering code gives the LVCMOS output, the ±0.1 ppm grade, 3.3 V, and pin 1 as NC.
   - The NC pins are grounded, following the layout guideline.
   - Decoupling is 0.1 uF plus 10 uF, as Table 13 requires.
   - The output impedance is about 17 ohm. With 33 ohm in series, TCXO_12M sees about 50 ohm and feeds both the picker and the XIN mux.
 - **XIN mux**: a 74LVC1G157. Input I0 is TCXO_12M (selected when S is low, which is the reset state). Input I1 is CLK_OCXO_XIN. S is XIN_SEL with a 100 kohm pull-down. The output goes through 33 ohm to MCU_XIN.
 - **External inputs** (not populated in v1): a U.FL connector, 100 ohm in series and a BAT54S clamp to GND and +3V3_CLK, all DNP.
-  - A populated 100 kohm pull-down holds EXT_PPS_IN and EXT_10M_IN low.
+  - A populated 100 kohm pull-down holds EXT_PPS_IN (in the multiplexers' array) and EXT_10M_IN low.
   - With the parts fitted, a 5 V CMOS source is limited to (5 - 3.3 - 0.3) / 100 = 14 mA into the clamp.
   - EXT_10M goes through its own picker into mux 2. EXT_SEL has a 100 kohm pull-down, so the reset state selects MARKER_H and OCXO_PPS.
 - **TMP117**: ADD0 is tied to V+, giving address 0x49. It runs on +3V3 and connects to I2C_SDA/I2C_SCL. ALERT is not connected.

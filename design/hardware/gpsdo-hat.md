@@ -119,9 +119,9 @@ footprints routed to the multiplexer's unpopulated pads.
 ## Outputs
 | Output | Connector | Driver |
 |---|---|---|
-| GNSS PPS | SMA (left edge) | 74AHCT1G125 x 3 at 5 V, 150 ohm each: 50 ohm source, about 2.5 V into 50 ohm, TTL thresholds on the 3.3 V input |
+| GNSS PPS | SMA (left edge) | SN74LVC8T245 (3.3 V to 5 V), four bits paralleled through a 4 x 180 ohm array: about 48 ohm source, about 2.5 V into 50 ohm, 5 V into a high impedance |
 | Ensemble PPS | SMA (bottom edge) | as above |
-| OCXO 10 MHz | SMA (bottom edge) | SN74LVC1G125 x 3 with series resistors (50 ohm source) into a 7th-order 50 ohm low-pass, fc about 14 MHz: about +10 dBm sine |
+| OCXO 10 MHz | SMA (bottom edge) | 74LVC125A quad, four gates paralleled through a 4 x 180 ohm array (48 ohm typical source) into a 7th-order 50 ohm low-pass, -3 dB at 13.5 MHz: about +10 dBm sine, 3rd harmonic -54 dBc |
 | Ensemble 10 MHz | SMA (bottom edge) | as above |
 | GNSS, OCXO and ensemble PPS; OCXO and ensemble 10 MHz | header (GPIO 18, 27, 23, 5, 6) | Pi-side translator; the 10 MHz lines gated by LMK1C1102 enables, off by default |
 | NMEA and binary | header (UART, SPI) | Pi-side translator |
@@ -268,10 +268,18 @@ start and about 1.3 A steady **(bench)**. The +3V3_GNSS regulator dissipates 0.6
   - Decoupling capacitors under their ICs are the better layout anyway.
   - The cost is JLCPCB's double-sided assembly.
   - The alternative, a larger board, breaks the owner's "strict hat outline".
-- **Stackup.** JLCPCB JLC04161H-7628, 1.6 mm, with impedance control.
-  - L1: parts and signals. L2: solid ground. L3: power. L4: ground and slow signals.
-  - 50 ohm grounded coplanar waveguide on L1: about 0.34 mm wide with 0.20 mm gaps,
-    stitching vias every 2 mm or less. Confirm with JLCPCB's calculator before ordering.
+- **Stackup.** Six layers: JLCPCB JLC06161H-1080, 1.6 mm, with impedance control.
+  - Why six: at 482 parts and 1,466 pads, the 4-layer board (JLC04161H-7628) did not
+    route. Freerouting was still fanning out after nine passes, 145 pins short. The
+    owner accepted either more layers or fewer parts (2026-12-12), and both are being
+    done.
+  - L1: parts and signals, ground pour. L2: solid ground. L3 and L4: signals and supply
+    pours, routed crosswise. L5: solid ground. L6: parts and signals, ground pour.
+  - Every outer trace is 0.076 mm (1080 prepreg) from its ground plane, so returns stay
+    tight on both component sides.
+  - 50 ohm line on L1: 0.13 mm wide with 0.20 mm gaps to the pour, close to a
+    microstrip at this height (0.124 mm computed). Stitching vias every 2 mm or less.
+    Confirm with JLCPCB's calculator before ordering.
 - **Edges.** Nothing goes on the top edge (the header) or the right edge (the Pi's USB
   and Ethernet).
   - Left edge: the antenna SMA (y about 44, the LC99T inboard of it) and the GNSS PPS

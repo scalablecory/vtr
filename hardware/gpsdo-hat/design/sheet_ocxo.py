@@ -251,10 +251,11 @@ def build(d):
     lvc125(s, "OCXO_BUF_IN", "OCXO_BUF_OUT")
     r(s, "33", "OCXO_BUF_OUT", "OCXO_CLK")   # Rs + Ro(~15 ohm) ~ 50 ohm trace
 
-    # ---- Fan-out: LMK1C1108 (8 outputs; 7 used, 1 to a test point) -------------------
+    # ---- Fan-out: LMK1C1108 (8 outputs; 7 used, Y7 open) ------------------------------
     # Output impedance 50 ohm typ at 3.3 V (SNAS814A, 6.5 Electrical Characteristics);
     # 15 ohm in series brings the source near a 50 to 65 ohm trace and slows the edge.
-    # 1G (synchronous output enable, 300 k internal pull-down) is pulled up: always on.
+    # 1G (synchronous output enable, 300 k internal pull-down) is tied to the chip's own
+    # supply: always on (a CMOS input; no MCU control, so no resistor is needed).
     fan = s.part("U", _lmk1c1108_symbol(d), footprint("Package_SO", "TSSOP-16_4.4x5mm_P0.65mm"),
                  "LMK1C1108", Manufacturer=TI, MPN="LMK1C1108PWR", LCSC="C2868241",
                  Datasheet=ti("lmk1c1108"))
@@ -262,28 +263,29 @@ def build(d):
     s.pwr_flag("FAN_VDD")       # a local rail fed through the bead
     fan.connect(**{"1": "OCXO_CLK", "5": "FAN_VDD", "10": "FAN_VDD", "14": "FAN_VDD",
                    "4": "GND", "7": "GND", "12": "GND"})
-    fan["2"] = "FAN_OE"
-    r(s, "10k", "+3V3_CLK", "FAN_OE")
+    fan["2"] = "FAN_VDD"
     bypass(s, "FAN_VDD", ("100n", "100n", "100n", "10u"))
     outs = {"Y0": "CLK_OCXO_XIN", "Y1": "TDC1_REFCLK", "Y2": "TDC2_REFCLK", "Y3": "SYN_REFIN",
-            "Y4": "OCXO_10M_DRV", "Y5": "OCXO_10M_HDR", "Y6": "OCXO_PPS_CLK", "Y7": "TP_OCXO_SPARE"}
+            "Y4": "OCXO_10M_DRV", "Y5": "OCXO_10M_HDR", "Y6": "OCXO_PPS_CLK"}
     for pin, net in outs.items():
         raw = f"FAN_{pin}"
         fan[pin] = raw
         r(s, "15", raw, net)
-    TP(s, "TP_OCXO_SPARE")
+    fan["Y7"] = NC          # spare: "Unused outputs can be left floating" (SNAS814A 8.3)
 
     # ---- OCXO PPS: the MCU's PIO pulse retimed on an OCXO edge -----------------------
     lvc74(s, "OCXO_PPS_CLK", "OCXO_PPS_PIO", "OCXO_PPS")
 
     # ---- Control voltage --------------------------------------------------------------
     # REF7040: VIN 5.0 V (dropout 250 mV at 5 mA), EN tied to VIN, OUTS sensed at OUTF;
-    # COUT 10 uF (stable 1 to 100 uF), CIN 0.1 uF + 1 uF (SNAS781G 7.9 and 8.x).
+    # COUT 10 uF (stable 1 to 100 uF); CIN one 0.1 uF (SNAS781G 9.4.1: "a supply bypass
+    # capacitor (CIN) ranging from 0.1 uF to 10 uF"; the specifications are tested with
+    # 0.1 uF). The DACs' 1 uF on the same rail sit beside it.
     ref = s.part("U", _ref70_symbol(d), footprint("Package_SO", "VSSOP-8_3x3mm_P0.65mm"), "REF7040",
                  Manufacturer=TI, MPN="REF7040QDGKR", LCSC="-", Datasheet=ti("ref70"))
     ref.connect(**{"2": "+5V_REF", "1": "+5V_REF", "7": "REF_4V096", "6": "REF_4V096",
                    "3": "GND", "4": "GND", "5": "GND", "8": "GND"})
-    bypass(s, "+5V_REF", ("100n", "1u"))
+    bypass(s, "+5V_REF")
     c(s, "10u", "REF_4V096", "GND", size="0805")
 
     # OPA2387 #1: A buffers the reference (the DAC8830's reference input is code-dependent,

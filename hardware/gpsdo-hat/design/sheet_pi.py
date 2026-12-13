@@ -109,8 +109,10 @@ def build(d):
             R(s, rser, f"{hdr}_SRC", hdr)
         else:
             u1[f"A{bit}"] = hdr
+    # One 0.1 uF per supply (SCES875C Figure 8-1): VCCB's pins 23 and 24 are adjacent and
+    # share one.
     decouple(s, "+3V3_PI", "100n")
-    decouple(s, "+3V3", "100n", "100n")
+    decouple(s, "+3V3", "100n")
 
     # Translator 2, Pi to HAT: OE = L, DIR1 = H (VCCA), DIR2 = L -> A to B on all eight bits.
     u2 = _translator(s, d, "SN74AXC8T245 Pi>HAT")
@@ -121,7 +123,7 @@ def build(d):
         j[str(pin)] = hdr
         u2[f"B{bit}"] = net
     decouple(s, "+3V3_PI", "100n")
-    decouple(s, "+3V3", "100n", "100n")
+    decouple(s, "+3V3", "100n")
     # With the Pi off the B outputs float (288 kohm internal pull-downs only): keep the SPI
     # chip select inactive and the UART line idle.
     R(s, "10k", "PI_SPI_CS_N_H", "+3V3")

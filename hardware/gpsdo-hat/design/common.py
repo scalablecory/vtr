@@ -64,6 +64,20 @@ def C(s: sch.Sheet, value: str, a, b, *, size="0402", dielectric="X7R", voltage=
     return p
 
 
+def RN4(s: sch.Sheet, value: str, pairs, *, tol: str, **fields) -> sch.Part:
+    """A 4-resistor 0402x4 convex array (YAGEO YC124, UNI-ROYAL 4D02): `pairs` holds four
+    (a, b) nets, element i between pads i and 9 - i (KiCad's R_Pack04 and
+    R_Array_Convex_4x0402 number them the same way)."""
+    if len(pairs) != 4:
+        raise ValueError("a 4-way array takes four (a, b) pairs")
+    kicad_symbol(s.design, "Device", "R_Pack04")
+    fp = footprint("Resistor_SMD", "R_Array_Convex_4x0402")
+    p = s.part("RN", "R_Pack04", fp, value, Tolerance=tol, Size="0402x4", **fields)
+    for i, (a, b) in enumerate(pairs, start=1):
+        p[str(i)], p[str(9 - i)] = a, b
+    return p
+
+
 def decouple(s: sch.Sheet, rail: str, values=("100n",), gnd="GND", **kw):
     for v in values:
         C(s, v, rail, gnd, **kw)

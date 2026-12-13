@@ -36,6 +36,9 @@ referenced to VCCA (Table 4-1) and tied:
 - HAT to Pi: OE = L, DIR1 = L, DIR2 = L: B to A on bits 1 to 8 (Table 7-1).
 - Pi to HAT: OE = L, DIR1 = H (+3V3_PI), DIR2 = L: A to B on bits 1 to 8.
 
+Decoupling: one 100 nF on VCCA and one on VCCB per translator, as Figure 8-1 draws them
+(VCCB's two pins, 23 and 24, are adjacent and share theirs).
+
 OE is tied low rather than pulled up: a pulled-up OE would disable the device in operation.
 Power-off isolation comes from the VCC isolation feature ("if either VCC input supply is below
 100 mV, all level shifter outputs are disabled and placed into a high-impedance state") and
