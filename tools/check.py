@@ -371,9 +371,24 @@ def all_sources():
     return out
 
 
+COMPONENT_SUBDIRS = ('include', 'src', 'tests', 'fuzz', 'benchmarks', 'examples')
+
+
+def component_root(path):
+    """The component directory a file belongs to: `libraries/net/quic/` for
+    `libraries/net/quic/include/vtr/quic/frame.hpp`, `hal/linux/uring/` for a uring file.
+    (Taking the first two segments gave the area, `libraries/net/`, and a header change
+    re-tidied every library in it.)"""
+    parts = path.split('/')
+    for i, p in enumerate(parts):
+        if p in COMPONENT_SUBDIRS and i > 0:
+            return '/'.join(parts[:i]) + '/'
+    return '/'.join(parts[:-1]) + '/'
+
+
 def tidy_units(files):
-    """The .cpp files to run clang-tidy on: changed ones, plus every .cpp of a library whose
-    header changed (headers are checked through the files that include them)."""
+    """The .cpp files to run clang-tidy on: changed ones, plus every .cpp of a component
+    whose header changed (headers are checked through the files that include them)."""
     units = set()
     for f in files:
         if not f.startswith(TIDY_DIRS):
@@ -381,9 +396,33 @@ def tidy_units(files):
         if f.endswith('.cpp'):
             units.add(f)
         elif f.endswith('.hpp'):
-            lib = '/'.join(f.split('/')[:2]) + '/'
+            lib = component_root(f)
             units.update(s for s in all_sources() if s.startswith(lib) and s.endswith('.cpp'))
     return sorted(units)
+
+
+def run_parallel(cmd, units, log, per_call=4):
+    """Runs cmd + a few of `units` at a time, VTR_TIDY_JOBS (default: the core count)
+    calls at once; the outputs go to `log` in the order of `units`. Returns what run()
+    does."""
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = int(os.environ.get('VTR_TIDY_JOBS') or os.cpu_count() or 1)
+    chunks = [units[i:i + per_call] for i in range(0, len(units), per_call)]
+    start = time.monotonic()
+
+    def one(chunk):
+        p = subprocess.run(cmd + chunk, cwd=ROOT, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, errors='replace')
+        return p.returncode, p.stdout
+
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        results = list(pool.map(one, chunks))
+    out = ''.join(o for _, o in results)
+    with open(log, 'w') as f:
+        f.write('$ ' + ' '.join(cmd) + ' <%d files, %d at a time>\n' % (len(units), jobs))
+        f.write(out)
+    status = max((s for s, _ in results), default=0)
+    return status, out, time.monotonic() - start
 
 
 def lint_size(files):
@@ -434,6 +473,8 @@ def cmd_lint(args):
         report(st == 0, 'format (%d files)' % len(files), secs, log, excerpt)
     ok &= st == 0
     lint_size(files)
+    if getattr(args, 'format_only', False):
+        return 0 if ok else 1
 
     all_units = tidy_units(files)
     # Sources that compile only for another architecture are checked against that
@@ -450,8 +491,8 @@ def cmd_lint(args):
         if not build(preset, []):
             return 1
         log = log_path('lint-tidy' if preset == 'linux-clang' else 'lint-tidy-' + preset)
-        st, out, secs = run(['clang-tidy-20', '-p', 'build/' + preset, '--quiet'] +
-                            gcc_cross_tidy_args(preset) + units, log)
+        st, out, secs = run_parallel(['clang-tidy-20', '-p', 'build/' + preset, '--quiet'] +
+                                     gcc_cross_tidy_args(preset), units, log)
         warn = re.compile(r'^(\S+:\d+:\d+): (warning|error): (.*)$')
         hits, seen = [], set()
         for line in out.splitlines():
@@ -761,6 +802,8 @@ def main():
     lint.add_argument('--fix', action='store_true', help='rewrite files with clang-format')
     lint.add_argument('--all', action='store_true', help='every source, not just changed ones')
     lint.add_argument('--base', help='lint files changed since this commit (CI)')
+    lint.add_argument('--format-only', action='store_true',
+                      help='clang-format (with --fix: rewrite) and the size rule; no tidy')
     lint.add_argument('files', nargs='*')
     g = sub.add_parser('gate', help='every new-library gate for one component')
     g.add_argument('component', help='directory name: tcp, async-io, virtio')

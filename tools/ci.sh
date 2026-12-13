@@ -188,12 +188,14 @@ case "${1:-all}" in
   fuzz) run_stage fuzz stage_fuzz ;;
   boot-netns) run_stage boot-netns stage_boot_netns ;;
   all)
+    # The stages that take seconds (they need a configure, not a build) first, so a
+    # formatting or dependency failure shows before an hour of builds.
+    run_stage format stage_format
+    run_stage deps stage_deps
+    run_stage compliance stage_compliance
     for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma linux-aarch64 kvm-x86_64 kvm-x86_64-1core qemu-aarch64 qemu-cortex-m qemu-riscv32; do
       run_stage "build-test $p" stage_build_test $p
     done
-    run_stage deps stage_deps
-    run_stage compliance stage_compliance
-    run_stage format stage_format
     run_stage tidy stage_tidy
     run_stage standalone stage_standalone
     run_stage release stage_release
