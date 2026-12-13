@@ -51,7 +51,7 @@ SKIP_DIRS = ('plan/', 'design/', 'research/', '.claude/')
 # Their numbers are examples, or name a record's file as data (the path ratchet's entries
 # say which record holds a missing path; the record does not govern the list).
 SELF = ('tools/decisions.py', 'tools/tests/test_decisions.py', 'tools/tests/test_indexes.py',
-        'tools/check-deps/missing-paths.json')
+        'tools/tests/test_source_lint.py', 'tools/check-deps/missing-paths.json')
 MAX_PATHS = 12
 WIDTH = 90
 GOVERNS = re.compile(r'^- Governs: (.*(?:\n  .*)*)', re.M)

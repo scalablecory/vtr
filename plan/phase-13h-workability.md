@@ -368,6 +368,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             fresh compile database, then enable it; a sampled `tidy_size.py` that refuses
             a stale database; `source_lint.py --survey CHECK [N]` for tuning a check.
       - [ ] `docs_check.py` flags placeholder tokens (`TIDY_RESULT`) left in plan files.
+      - [ ] `test_wait.py`'s `test_waits_for_every_matching_process` saw 1 process, not 2,
+            twice at load 17 to 30 in a worktree (it passes on main at load 15): find
+            the race and make the test wait for both processes to exist.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
