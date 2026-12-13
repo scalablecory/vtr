@@ -305,8 +305,9 @@ private:
       h[clock_state(i)] = -1;
     if (has_offset(i))
       h[block(i)] = -1;
-    if (m.group >= 0)
-      h[group_state(static_cast<std::size_t>(m.group))] = -1;
+    if constexpr (G > 0)
+      if (m.group >= 0)
+        h[group_state(static_cast<std::size_t>(m.group))] = -1;
     return h;
   }
 
@@ -378,7 +379,12 @@ private:
   bool start(std::size_t i, double z) noexcept {
     const member_config& m = c_.members[i];
     vec x = kf_.state();
-    const double common = m.group >= 0 ? x[group_state(static_cast<std::size_t>(m.group))] : 0.0;
+    // With no groups the branch is not compiled: GCC's -Warray-bounds (-Os, Cortex-M)
+    // otherwise sees an index past the state for a group that cannot exist.
+    double common = 0.0;
+    if constexpr (G > 0)
+      if (m.group >= 0)
+        common = x[group_state(static_cast<std::size_t>(m.group))];
     const std::size_t b = block(i);
     if (m.role == member_role::reference) {
       if (!time_started_) {
