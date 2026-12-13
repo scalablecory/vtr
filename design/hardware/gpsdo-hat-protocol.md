@@ -42,6 +42,42 @@ Text commands cover what a terminal user needs: baud rate, which outputs are ena
 the antenna cable delay, enter or leave survey, save configuration. The full
 configuration is in the binary link.
 
+### Text field formats
+Fixed by the codec (item L2, `libraries/time/hatproto`, `vtr/hatproto/text.hpp`):
+
+- **Checksum and length.** NMEA's: the XOR of every character between `$` and `*`, as
+  two hex digits (written upper case, read in either case), then CR LF; at most 82
+  characters from `$` to LF. No field holds NMEA's reserved characters
+  (`$ * , ! \ ^ ~`) or anything outside printable ASCII.
+- **Time and date.** `hhmmss` (seconds 00 to 60; 60 is a leap second), then, in
+  `$PVTRT` only, `dd,mm,yyyy` as three fields, as `ZDA` writes them (unambiguous, unlike
+  `RMC`'s two-digit year).
+- **Mode.** One letter: `W`, `A`, `L`, `H`, `R`.
+- **Nanoseconds.** Decimal with exactly three decimals, rounded half away from zero from
+  the scaled-nanosecond value, a `-` only when the rounded value is nonzero
+  (`-0.000` is never written). The text range is below 10^7 ns (10 ms): a value whose
+  magnitude rounds to 10^7 ns or more, and a value the HAT does not have (an edge not
+  seen), is an empty field. The binary link carries the full range. This bound keeps the
+  longest `$PVTRT` at exactly 82 characters.
+- **`$PVTRT`**: `$PVTRT,hhmmss,dd,mm,yyyy,M,gnss,ocxo,ens,unc*CS`, the three edge
+  offsets and the 1-sigma uncertainty in ns.
+- **`$PVTRS`**: `$PVTRS,M,fix,sats,resets,holdover,temp,coarse,fine,alarms*CS`: fix as
+  `GSA`'s (1 none, 2 2D, 3 3D); satellites used, two digits (00 to 99); receiver resets
+  since start (0 to 65535); the holdover estimate in ns (empty if none); OCXO
+  temperature in degrees Celsius with three decimals, -100.000 to 200.000 (empty without
+  a sensor reading); the coarse and fine control codes in decimal; the HAT's alarm bits
+  as eight hex digits (bit 0 antenna fault, 1 no GNSS PPS, 2 control at a rail,
+  3 temperature out of range, 4 holdover past its budget). At most 76 characters.
+- **`$PVTRX`**: `$PVTRX,hhmmss,count,0.ffffff*CS`: the Pi-clock count in decimal and
+  the fraction of a cycle rounded to six decimals in its own field; a fraction that
+  rounds to 1 carries into the count (`41` and 0.9999999998 is written `42,0.000000`).
+- **`$PVTRC`**: `$PVTRC,NAME[,arg]...*CS`: the name is 1 to 16 of `A-Z` and `0-9`, then
+  up to eight arguments, each possibly empty. The checksum is required. The HAT's reply
+  repeats the name with `OK`, or with `ERR` and a reason. Commands: `BAUD,<rate>`
+  (115200, 230400, 460800 or 921600), `OUTPUT,<PVTRT|PVTRS|PVTRX|OCXO10M|ENS10M>,<ON|OFF>`,
+  `DELAY,<ns>` (the antenna cable delay, decimal ns), `SURVEY,<START|STOP>`, `SAVE`. A
+  terminal user needs a tool (or the Pi's daemon) to append the checksum.
+
 ## Binary frames (SPI)
 Every frame:
 
@@ -58,7 +94,13 @@ Every frame:
 Multi-byte fields are little-endian. A transaction is full duplex: the Pi clocks out its
 frame (or idle bytes, `0x00`) and reads whatever the HAT has queued. The HAT raises the
 attention line while a frame is queued, so the Pi does not poll. A frame with a bad CRC
-or an unknown version is dropped and counted. An unknown type gets an `error` reply
+or an unknown version is dropped and counted. The receiver finds frames by the sync
+bytes, checks the version as soon as it arrives, the length (at most 1024) once the
+header is in, and the CRC once the whole frame is; after a refused candidate it searches
+again from the byte after that candidate's sync, so a frame behind a false sync in noise
+is still found. A false sync whose header claims a long payload holds the frames behind
+it until that many bytes have arrived (at most 1036): after noise, the Pi clocks idle
+bytes while the attention line stays raised. An unknown type gets an `error` reply
 (type unsupported), so a newer Pi tool can ask an older HAT. Unknown keys inside a
 `config` frame are skipped, so fields can be added without a new version.
 
@@ -83,6 +125,115 @@ or an unknown version is dropped and counted. An unknown type gets an `error` re
 | 0x40 | `gnss_bridge` | Pi | Enter or leave the receiver update mode (item U5), with or without boot download mode |
 | 0x7e | `ack` | HAT | Success for a request with no other reply |
 | 0x7f | `error` | HAT | Code: bad CRC, unknown type, bad argument, busy, update failed |
+
+## Payload layouts
+Fixed by the codec (item L2, `libraries/time/hatproto`). Every field is fixed-width and
+little-endian; `i` is signed, `u` unsigned, `f64` an IEEE 754 binary64. Every list has an
+explicit count, which the decoder checks against the remaining length. Rules for all
+types:
+
+- A payload is exactly its fields: a decoder refuses one that ends inside a field
+  (`truncated`), has bytes after its last field (`trailing`), carries a count over the
+  list's maximum or one the remaining length disagrees with (`bad_count`), or a field
+  outside the range stated below (`bad_value`; flag bytes are 0 or 1, reserved bits 0).
+  Encoders refuse the same values, so every accepted payload has exactly one encoding
+  (the fuzz target checks that decode then encode gives back the same bytes).
+- A field added to any type but `config` needs a new type or protocol version; `config`
+  grows by keys, which an older peer skips.
+- Statistics (ADEV and the rest) are binary64: they span many decades and are estimates,
+  so the fixed-point units above would lose the small ones (an ADEV of 1e-16 in 2^-64
+  units keeps three digits). Times and frequencies stay fixed-point.
+
+**`hello` (0x01)**, both directions, 14 + n bytes:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | u16 | Board revision (0 from the Pi) |
+| 2 | 3 x u16 | Firmware version: major, minor, patch (the Pi sends its tool's) |
+| 8 | u8 | Firmware slot running: 0 (A) or 1 (B); 0 from the Pi |
+| 9 | u32 | Capability bits: 0 Pi clock measured (`cross`), 1 marker, 2 stability tables, 3 receiver quantization error, 4 firmware update, 5 GNSS bridge; unknown bits are kept |
+| 13 | u8 | n, receiver firmware version length, at most 48 |
+| 14 | n | Receiver firmware version, printable ASCII (0x20 to 0x7e) |
+
+**`epoch` (0x10)**, HAT, 43 + 38 m bytes (at most 347):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | i64 | TAI second |
+| 8 | u8 | Mode: 0 warm-up, 1 acquire, 2 lock, 3 holdover, 4 recovery |
+| 9 | u8 | Edges seen: bit 0 GNSS PPS, 1 OCXO PPS, 2 ensemble PPS (the offsets below are meaningful only with their bit) |
+| 10 | i64 | GNSS PPS offset from ensemble time, scaled ns |
+| 18 | i64 | OCXO PPS offset |
+| 26 | i64 | Ensemble PPS offset |
+| 34 | u64 | Ensemble time uncertainty, 1 sigma, scaled ns |
+| 42 | u8 | m, member count, at most 8 |
+| 43 | 38 m | Members |
+
+Member record (38 bytes): u8 id (0 GNSS, 1 OCXO, 2 Pi clock, 3 RP2350 crystal; others
+carried unchanged), u8 present (0 or 1), i64 phase against ensemble time (scaled ns),
+u64 its uncertainty, i64 fractional frequency (2^-64), u64 its uncertainty, u32 weight
+in 2^-31 (0x80000000 is 1; at most 1).
+
+**`cross` (0x11)**, HAT, 50 + 24 k bytes (at most 242):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | i64 | TAI second |
+| 8 | u8 | Flags: bit 0 ensemble PPS count meaningful, 1 GNSS PPS count meaningful, 2 Pi frequency meaningful |
+| 9 | u64 + u32 | Pi-clock count at the ensemble PPS edge: cycles, fraction (2^-32 cycle) |
+| 21 | u64 + u32 | Pi-clock count at the GNSS PPS edge |
+| 33 | i64 | Pi clock's fractional frequency against ensemble time, 2^-64 |
+| 41 | u64 | Its uncertainty |
+| 49 | u8 | k, marker count, at most 8 |
+| 50 | 24 k | Markers |
+
+Marker record (24 bytes): u32 marker sequence number (marker edges since start), i64
+ensemble time of the edge after the frame's TAI second in scaled ns (0 to under 1 s),
+u64 + u32 Pi-clock count (cycles, fraction).
+
+**`stability` (0x12)**: the Pi's request is 2 bytes, u8 member id and u8 statistic (0
+ADEV, 1 MDEV, 2 HDEV, 3 TDEV, 4 TOTDEV). The HAT's table is 3 + 32 p bytes (at most
+995): u8 member id, u8 statistic, u8 p (at most 31), then p points of u64 tau in ns
+(above 0, increasing), f64 value, f64 lower and f64 upper bound of the confidence
+interval (finite, 0 <= lower <= value <= upper; TDEV in seconds, the others
+dimensionless).
+
+**`receiver` (0x13)**, HAT, 30 bytes: i64 TAI second; u8 flags (bit 0: the
+quantization error is reported); i64 quantization error of the next pulse, scaled ns;
+u8 survey state (0 off, 1 surveying, 2 fixed position, 3 failed); u32 seconds surveyed;
+u32 survey position accuracy, mm; u32 receiver alarm bits (0 antenna open, 1 antenna
+short, 2 jamming, 3 spoofing; unknown bits kept).
+
+**`config` (0x20)**, both directions, 2 + entries (at most 1024):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | u8 | Operation: 0 get (Pi; keys with empty values; no keys asks for all), 1 set (Pi), 2 values (HAT: the reply to get and set), 3 save (Pi; no entries; answered by `ack`) |
+| 1 | u8 | Entry count |
+| 2 | ... | Entries: u16 key, u8 length (0 to 255), value |
+
+Keys: 0x0001 UART baud (u32: 115200, 230400, 460800, 921600); 0x0002 outputs (u32 bits:
+0 OCXO 10 MHz, 1 ensemble 10 MHz, 2 `$PVTRT`, 3 `$PVTRS`, 4 `$PVTRX`); 0x0003 antenna
+cable delay (i64 scaled ns); 0x0004 survey mode (u8: 0 off, 1 survey-in, 2 fixed
+position); 0x0005 minimum survey time (u32 s); 0x0006 survey accuracy limit (u32 mm);
+0x0007 fixed position (3 x i64, ECEF x, y, z in mm); 0x0008 nominal Pi clock (u32 Hz, 0
+for none). A known key whose value has the wrong size or range refuses the whole frame
+(`error`, bad argument), applied all or nothing; an unknown key is skipped.
+
+**Firmware update** (Pi requests, item U4): `fw_begin` (0x30), 42 bytes: u32 image
+size (above 0), 32 bytes SHA-256, 3 x u16 version. `fw_chunk` (0x31), 6 + n bytes: u32
+offset in the image, u16 n (1 to 1018, so a full chunk fills a 1024-byte payload), n
+bytes. `fw_commit` (0x32): empty. `fw_status` (0x33): empty from the Pi; the HAT's reply
+is 6 bytes, u8 state (0 idle, 1 receiving, 2 verifying, 3 committed, 4 failed), u32
+image bytes received, u8 result (0 ok, 1 size mismatch, 2 hash mismatch, 3 flash
+failed, 4 chunk offset out of order or outside the image).
+
+**`gnss_bridge` (0x40)**, Pi, 2 bytes: u8 enter (1) or leave (0), u8 boot download
+mode (0 or 1).
+
+**`ack` (0x7e)**, HAT, 1 byte: the type of the request acknowledged. **`error`
+(0x7f)**, HAT, 2 bytes: u8 code (1 bad CRC, 2 unknown type, 3 bad argument, 4 busy, 5
+update failed) and the type of the request refused.
 
 ## Cross-timestamps: "PPS was at your clock X"
 The HAT measures every rising edge of the Pi's clock output against its own timebase.
