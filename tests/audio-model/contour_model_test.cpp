@@ -36,6 +36,30 @@ struct scope {
 };
 } // namespace allocation_watch
 
+// C allocation is counted through the linker's --wrap in every build. C++ allocation is
+// counted by replacing operator new, except under ThreadSanitizer: its runtime defines
+// operator new and delete itself, so a replacement does not link, and its operator new
+// does not call malloc. There the sanitizer's malloc hooks count it instead (they do not
+// see every C route under GCC 14's TSan, aligned_alloc and posix_memalign among them,
+// which is why the C routes keep the wrappers). The instrumentation case below checks
+// each route, aligned new included, in every build.
+#if defined(__SANITIZE_THREAD__)
+#define VTR_ALLOCATION_WATCH_HOOKS 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define VTR_ALLOCATION_WATCH_HOOKS 1
+#endif
+#endif
+
+#if defined(VTR_ALLOCATION_WATCH_HOOKS)
+#include <sanitizer/allocator_interface.h>
+namespace allocation_watch {
+void on_malloc(const volatile void*, std::size_t) { hit(); }
+void on_free(const volatile void*) { hit(); }
+const int installed = __sanitizer_install_malloc_and_free_hooks(&on_malloc, &on_free);
+} // namespace allocation_watch
+#endif
+
 extern "C" {
 void* __real_malloc(std::size_t);
 void* __real_calloc(std::size_t, std::size_t);
@@ -68,6 +92,7 @@ void __wrap_free(void* p) {
   __real_free(p);
 }
 }
+#if !defined(VTR_ALLOCATION_WATCH_HOOKS)
 void* operator new(std::size_t n) {
   allocation_watch::hit();
   if (auto* p = std::malloc(n ? n : 1))
@@ -91,6 +116,7 @@ void operator delete(void* p, std::align_val_t) noexcept { std::free(p); }
 void operator delete[](void* p, std::align_val_t) noexcept { std::free(p); }
 void operator delete(void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
 void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
+#endif
 
 namespace test_model {
 float input_at(std::size_t n) noexcept {
@@ -102,6 +128,9 @@ constexpr std::array<section, 1> identity{{{1, 0, 0, 0, 0}}};
 using namespace test_model;
 
 TEST_CASE("zo model: allocation instrumentation catches C and C++ allocation") {
+#if defined(VTR_ALLOCATION_WATCH_HOOKS)
+  REQUIRE(allocation_watch::installed != 0);
+#endif
   using allocate_fn = void* (*)(std::size_t);
   using dispose_fn = void (*)(void*);
   struct route {
@@ -125,6 +154,15 @@ TEST_CASE("zo model: allocation instrumentation catches C and C++ allocation") {
     CHECK(observed > 0); // The allocation itself, not merely its free, was detected.
   }
   std::size_t observed = 0;
+  {
+    void* (*volatile allocate)(std::size_t, std::align_val_t) = &::operator new;
+    void (*volatile dispose)(void*, std::align_val_t) noexcept = &::operator delete;
+    allocation_watch::scope watch;
+    void* p = allocate(64, std::align_val_t{64});
+    observed = allocation_watch::calls;
+    dispose(p, std::align_val_t{64});
+  }
+  CHECK(observed > 0); // Aligned new, which the hooks must also see under TSan.
   {
     allocation_watch::scope watch;
     void* (*volatile allocate)(std::size_t, std::size_t) = &std::calloc;

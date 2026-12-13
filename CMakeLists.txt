@@ -89,6 +89,8 @@ if(VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
 endif()
 vtr_test(NAME contour_model_test SOURCES tests/audio-model/contour_model_test.cpp DEPS contour wav audio-meter audio-transition)
 if(TARGET contour_model_test)
+  # C allocation is counted through these wrappers in every build; C++ allocation under
+  # TSan through the sanitizer's hooks (the source says why).
   target_link_options(contour_model_test PRIVATE
     -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=free)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
