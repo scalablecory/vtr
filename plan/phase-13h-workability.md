@@ -206,6 +206,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             the test-file rule narrows to "no generic file name, the ctest target starts
             with the component" (~15 held, not 138); `check_release.py --findings`
             prints the ratchet JSON and `--prune` drops only fixed entries.
+      - [ ] A decision record that retires a concept lists the retired phrases on a
+            `Retires:` line, and `tools/decisions.py check` fails on a new hit outside
+            history (`plan/history.md`, `plan/done/`, `plan/reviews/`,
+            `plan/self-reviews/`, CHANGELOGs). Three "cannot be armed" texts survived
+            0093's sweep. Also settle whether the Governs check covers `plan/`.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
