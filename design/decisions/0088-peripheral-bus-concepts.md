@@ -3,6 +3,9 @@
 - Status: proposed
 - Date: 2026-12-13
 - Phase: 13f
+- Governs: `hal/bcm2835/`, `libraries/platform/gpio/`, `libraries/platform/i2c/`,
+  `libraries/platform/i2s/`, `libraries/platform/pwm/`, `libraries/platform/spi/`,
+  `tests/freestanding/link_probe.cpp`
 
 ## Context
 Phase 13f's bus drivers (BCM2835 GPIO, SPI, AUX SPI, BSC I²C, PCM/I²S, PWM and GPCLK;

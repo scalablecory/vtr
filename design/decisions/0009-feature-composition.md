@@ -3,6 +3,7 @@
 - Status: accepted (revisited each phase)
 - Date: 2026-12-06
 - Phase: 0
+- Governs: `examples/web-app/`, `hal/linux/allocators-hosted/`
 
 ## Decision
 In order of preference:

@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-11
 - Phase: 13
+- Governs: `libraries/time/oscillator/`
 
 ## Context
 Phase 13 asks for oscillator support (a model per oscillator: frequency offset, drift,

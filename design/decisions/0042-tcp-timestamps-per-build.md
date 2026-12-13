@@ -5,6 +5,7 @@
   choices, review `plan/reviews/2026-12-11-p9-rules.md`)
 - Date: 2026-12-10
 - Phase: 9
+- Governs: `libraries/net/netstack/`, `libraries/net/tcp/`, `tools/fuzz/campaigns.md`
 
 ## Context
 Phase 9 starts with TCP timestamps and PAWS (RFC 7323 3 to 5). Until they exist, the

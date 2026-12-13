@@ -6,7 +6,7 @@
 - Date: 2026-12-11
 - Phase: ad-hoc branch `gap-review`; would replace `io::byte_stream` of decision 0011
   and the stream parts of decision 0053
-
+- Governs: `libraries/io/async-io/`
 ## Context
 The owner (2026-12-11) asked for a best-in-class stream API that need not resemble
 the project's current one: one contract the HTTP client is written against, that TCP

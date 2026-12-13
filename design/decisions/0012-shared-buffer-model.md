@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-06
 - Phase: 1
+- Governs: `libraries/core/buffer/`
 
 ## Decision
 - `vtr::lease` (40 bytes): exclusive owner of storage with an active region, headroom and

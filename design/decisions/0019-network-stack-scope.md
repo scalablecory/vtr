@@ -3,6 +3,7 @@
 - Status: accepted (first cut)
 - Date: 2026-12-06
 - Phase: 4
+- Governs: `libraries/net/netstack/`, `libraries/net/tcp/`
 
 ## Context
 Phase 4 delivers enough IPv4 for M1 (DHCPv4, mDNS, HTTP over TCP) as deterministic, sans-I/O

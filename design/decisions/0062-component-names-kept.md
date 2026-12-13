@@ -4,6 +4,7 @@
   until the owner says otherwise)
 - Date: 2026-12-11
 - Phase: 12
+- Governs: `libraries/README.md`
 
 ## Context
 The navigability review (`plan/reviews/2026-12-11-navigability.md`, finding 6 and

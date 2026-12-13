@@ -4,6 +4,7 @@
   has not reviewed it)
 - Date: 2026-12-11
 - Phase: 10
+- Governs: `examples/https/`, `libraries/security/tls-stream/`, `libraries/security/tls/`
 
 ## Context
 The first slice of `tls` (decision 0045's TLS scope) is the key schedule, the record

@@ -3,6 +3,7 @@
 - Status: accepted (first cut)
 - Date: 2026-12-06
 - Phase: 6
+- Governs: `examples/web-app/`, `hal/virtio/`
 
 ## Context
 M1 needs a packet device on QEMU and one application source built three ways. Decision

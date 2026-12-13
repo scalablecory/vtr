@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-13
 - Phase: 13f
+- Governs: `hal/bcm2835/`
 
 May be renumbered at merge if another record takes 0092 first.
 

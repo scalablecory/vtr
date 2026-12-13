@@ -3,6 +3,8 @@
 - Status: proposed
 - Date: 2026-12-13
 - Phase: 13f
+- Governs: `libraries/platform/devicetree/`, `libraries/platform/pci/`,
+  `platforms/aarch64-kernel/`
 
 May be renumbered at merge if another record takes 0090 first.
 

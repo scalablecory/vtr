@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-11
 - Phase: 13b
+- Governs: `hal/aarch64/`, `hal/arm/`, `platforms/aarch64-kernel/`
 
 ## Context
 Phase 13b asks for the GIC-400 on real-board wiring (the Raspberry Pi 4's and the

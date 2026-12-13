@@ -3,6 +3,9 @@
 - Status: proposed
 - Date: 2026-12-11
 - Phase: 12
+- Governs: `examples/storage-demo/`, `examples/web-app/`, `hal/linux/uring/`, `hal/nvme/`,
+  `hal/virtio/`, `libraries/io/async-io/`, `libraries/storage/block/`,
+  `libraries/storage/exfat/`, `libraries/storage/fat/`, `libraries/storage/partition/`
 
 ## Context
 Phase 12 adds `block`, virtio-blk, `nvme`, `partition`, `fat` and `exfat`, with power-loss

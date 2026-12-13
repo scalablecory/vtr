@@ -5,6 +5,7 @@
   default pool.
 - Date: 2026-12-06
 - Phase: 2
+- Governs: `libraries/core/sync/`, `libraries/io/executor/`
 
 ## Context
 Phase 2 needs a cooperative scheduler that runs the same way on Linux (over io_uring),

@@ -9,7 +9,8 @@
 # Stages:
 #   build-test <preset>   configure, build, ctest for one preset
 #   deps                  dependency-rule check (needs build/linux-gcc configured)
-#   compliance            every compliance-matrix claim cites a test that exists
+#   compliance            every compliance-matrix claim cites a test that exists; every
+#                         decision record's Governs line and cited items hold
 #   standalone           configure+build+test every library on its own
 #   release               release-criteria check of every library and platform
 #   packages              install every released library and build a consumer of it
@@ -82,7 +83,9 @@ stage_deps() {
 stage_compliance() {
   # Backticked ctest names in the matrices are looked up in the configured linux-gcc tree.
   [ -f build/linux-gcc/build.ninja ] || cmake --preset linux-gcc >/dev/null
-  python3 tools/compliance/compliance.py check
+  python3 tools/compliance/compliance.py check &&
+    python3 -m unittest -q discover -s tools/tests -p test_decisions.py &&
+    python3 tools/decisions.py check
 }
 
 stage_standalone() {

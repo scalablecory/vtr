@@ -5,6 +5,8 @@
   which the runtime installs; there is no `vtr_frame_allocate`.
 - Date: 2026-12-06
 - Phase: 3
+- Governs: `hal/e1000/`, `hal/uefi/`, `hal/virtio/`, `hal/x86_64/`,
+  `platforms/aarch64-uefi/`, `platforms/x86_64-uefi/`
 
 ## Context
 Phase 3 brings the executor up on the M1 target (decision 0007): x86-64, UEFI, QEMU/KVM

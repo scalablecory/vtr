@@ -4,6 +4,7 @@
 - Date: 2026-12-08
 - Phase: none; ad-hoc branch `ntp-math` (`plan/adhoc/ntp-math.md`). Overlaps phase 13's
   statistics item.
+- Governs: `libraries/core/wide/`, `libraries/time/stability/`, `tools/check.py`
 
 ## Context
 NTP, PTP, GNSS and oscillator disciplining (phase 13) need time-stability statistics:

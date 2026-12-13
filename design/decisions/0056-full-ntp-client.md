@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-11
 - Phase: 13
+- Governs: `examples/sntp-tool/`, `libraries/net/ntp/`
 
 ## Context
 Phase 13 asks for an NTP client that uses several sources at once and converges "as well

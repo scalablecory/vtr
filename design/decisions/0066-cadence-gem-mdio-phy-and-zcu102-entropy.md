@@ -3,6 +3,8 @@
 - Status: proposed
 - Date: 2026-12-12
 - Phase: 13b
+- Governs: `examples/web-app/`, `hal/cadence/`, `libraries/net/phy/`,
+  `platforms/aarch64-kernel/`, `tools/test-runner/qemu_run.py`
 
 ## Context
 Phase 13b stands up the Zynq UltraScale+ path on QEMU's `xlnx-zcu102` before hardware:

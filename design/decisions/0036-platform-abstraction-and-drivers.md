@@ -5,6 +5,7 @@
 - Phase: 8
 - Supersedes the "first cut" scope of [0018](0018-platform-abstraction.md), which stays
   the record of x86_64-uefi itself.
+- Governs: `cmake/`, `examples/`, `hal/`, `libraries/`, `platforms/`, `tools/`
 
 ## Context
 Phase 8 brings up a second architecture: AArch64 on QEMU's `virt` machine. Decision 0018

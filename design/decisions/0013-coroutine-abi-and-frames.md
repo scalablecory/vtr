@@ -5,6 +5,7 @@
   frames default to the per-CPU bucketed pool, not `vtr_frame_allocate`.
 - Date: 2026-12-06
 - Phase: 1
+- Governs: `libraries/core/coro/`, `libraries/io/executor/`
 
 ## Decision
 - One task type, `vtr::task<T>` in library `coro`: lazy, move-only, one pointer, symmetric

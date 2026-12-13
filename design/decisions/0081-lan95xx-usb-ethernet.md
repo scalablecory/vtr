@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-12
 - Phase: 13b
+- Governs: `hal/lan95xx/`
 
 ## Context
 The Raspberry Pi 3B's Ethernet is the LAN9514's: a USB 2.0 hub with a LAN95xx Ethernet

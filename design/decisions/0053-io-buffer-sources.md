@@ -9,7 +9,7 @@
   is accepted, it replaces this record's `buffered_read_stream`, "the general forms
   stay" and helper bullets; `buffer_source`, binding, slicing, region lookup and the
   block-device rule here are kept and used by it.
-
+- Governs: `libraries/core/buffer/`, `libraries/io/async-io/`
 ## Context
 In every I/O contract the caller supplies the buffer: `byte_stream::read(lease)` appends
 received bytes to the lease's spare region, and writes send a lease the caller filled

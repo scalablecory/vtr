@@ -4,6 +4,8 @@
   has not reviewed it)
 - Date: 2026-12-11
 - Phase: 10
+- Governs: `examples/https/`, `libraries/security/x509-crypto/`,
+  `libraries/security/x509/`
 
 ## Context
 Phase 10 asks for X.509 parsing and path validation for the TLS 1.3 stack: a DER reader,

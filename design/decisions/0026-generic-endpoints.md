@@ -3,6 +3,8 @@
 - Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
+- Governs: `hal/linux/uring/`, `libraries/io/async-io/`, `libraries/io/simulation/`,
+  `libraries/net/netstack/`
 
 ## Context
 `io::stream_listener` and `io::datagram_socket` (`libraries/io/async-io`) name

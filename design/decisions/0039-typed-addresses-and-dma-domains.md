@@ -3,6 +3,7 @@
 - Status: accepted (decided by Claude under the owner's 2026-12-09 delegation)
 - Date: 2026-12-09
 - Phase: 8
+- Governs: `hal/`, `libraries/`, `platforms/`
 
 ## Context
 Until now every address that is not a pointer has been a `std::uint64_t`:

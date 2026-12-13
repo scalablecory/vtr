@@ -9,6 +9,7 @@
   nothing (M4RR-2); a zero window whose probes are answered does not make a closed
   connection stuck (MUST-37, M4RR-3); the application's drain limit covers peers that
   acknowledge slowly (M4RR-1). The final rule is in "Decision (as amended)" below.
+- Governs: `examples/web-app/`, `libraries/net/netstack/`
 
 ## Context
 The M4 review (`plan/reviews/2026-12-12-m4-web-app-https.md`, M4R-1) found that the native

@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-13
 - Phase: 13f
+- Governs: `hal/xhci/`, `libraries/platform/usb/`, `platforms/aarch64-kernel/`
 
 May be renumbered at merge if another record takes 0091 first.
 

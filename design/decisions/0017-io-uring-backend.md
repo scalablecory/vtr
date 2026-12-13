@@ -3,6 +3,7 @@
 - Status: accepted (first cut)
 - Date: 2026-12-06
 - Phase: 2
+- Governs: `hal/linux/uring/`
 
 ## Context
 The Linux compositions of M1 use io_uring for kernel sockets and for a TAP device. The

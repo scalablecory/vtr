@@ -4,6 +4,7 @@
   delegation, "You make the decisions this session")
 - Date: 2026-12-09
 - Phase: none; ad-hoc branch `color` (`plan/adhoc/color.md`). No roadmap item overlaps.
+- Governs: `libraries/core/fmath/`, `libraries/media/color/`, `tools/check.py`
 
 ## Context
 The owner asked for a color library in the spirit of an outside research document

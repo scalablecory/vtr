@@ -4,6 +4,9 @@
 - Date: 2026-12-07
 - Phase: 6b
 - Supersedes: the policy parts of decision 0019 named below
+- Governs: `examples/web-app/`, `hal/virtio/`, `libraries/core/time/`,
+  `libraries/net/dhcp/`, `libraries/net/http/`, `libraries/net/ip/`,
+  `libraries/net/mdns/`, `libraries/net/netstack/`, `libraries/net/tcp/`
 
 ## Amendments
 - 2026-12-07 (owner): IPv4 path MTU discovery leaves "Stays deferred" and is done in

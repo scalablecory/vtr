@@ -3,6 +3,7 @@
 - Status: proposed (decided by Claude under the owner's 2026-12-09 delegation; a record Claude writes stays proposed until the owner accepts it)
 - Date: 2026-12-11
 - Phase: 11
+- Governs: `libraries/core/sync/`, `libraries/io/async-io/`, `libraries/net/http/`
 
 ## Context
 Phase 11's section "HTTP/1.1 pipelining and the shared send path" adopts the owner's

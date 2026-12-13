@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-11
 - Phase: 13
+- Governs: `libraries/time/stability/`
 
 ## Context
 `stability` computes TOTVAR, MTOTVAR, TTOTVAR, HTOTVAR, Theo1, TheoBR and TheoH exactly,

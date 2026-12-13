@@ -3,6 +3,9 @@
 - Status: proposed
 - Date: 2026-12-11
 - Phase: none; ad-hoc SmartVektor branch
+- Governs: `examples/contour-wav/`, `libraries/media/audio-process/`,
+  `libraries/media/audio-sample/`, `libraries/media/contour/`,
+  `libraries/media/filter-design/`, `libraries/media/wav/`
 
 The owner requested WAV support, sample-format conversion, and a text-configured
 WAV-to-WAV SmartVektor app. Container framing, sample encoding and signal

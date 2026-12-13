@@ -3,6 +3,8 @@
 - Status: proposed (decided by Claude under the owner's delegation, 2026-12-10)
 - Date: 2026-12-10
 - Phase: 9
+- Governs: `examples/web-app/`, `libraries/net/dhcp6/`, `libraries/net/dns/`,
+  `libraries/net/ip/`, `libraries/net/netstack/`
 
 ## Context
 Phase 9 adds IPv6, ICMPv6, neighbor discovery, SLAAC, DHCPv6 and IPv6 path MTU discovery

@@ -5,6 +5,10 @@
   2026-12-10): the default pool's per-CPU state, indexed by `vtr_cpu_index()`.
 - Date: 2026-12-09
 - Phase: 8
+- Governs: `examples/multiqueue-echo/`, `examples/multiqueue-http/`, `hal/aarch64/`,
+  `hal/arm/`, `hal/virtio/`, `hal/x86_64/`, `libraries/net/netstack/`,
+  `libraries/platform/acpi/`, `platforms/aarch64-kernel/`, `platforms/aarch64-uefi/`,
+  `platforms/uefi-common/demo/smp_demo.cpp`, `platforms/x86_64-uefi/`
 
 ## Context
 Phase 7 made the libraries multicore-ready (core-local allocation, cross-core channels,

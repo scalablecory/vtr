@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-06
 - Phase: 0
+- Governs: `cmake/`, `hal/`, `libraries/`, `platforms/`, `tools/`
 
 ## Context
 Libraries are released independently from one repository.

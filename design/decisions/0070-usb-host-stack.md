@@ -3,6 +3,8 @@
 - Status: proposed
 - Date: 2026-12-12
 - Phase: 13b
+- Governs: `examples/web-app/`, `hal/dwc2/`, `hal/xhci/`, `libraries/platform/usb/`,
+  `platforms/aarch64-kernel/`, `platforms/rpi-3b/`, `platforms/rpi-zero-2w/`
 
 ## Context
 The Raspberry Pi path of M5 (`platforms/rpi-3b`, `platforms/rpi-zero-2w`) puts the M1 web

@@ -3,6 +3,9 @@
 - Status: accepted
 - Date: 2026-12-06
 - Phase: 0
+- Governs: `cmake/toolchains/aarch64-freestanding.cmake`,
+  `cmake/toolchains/x86_64-freestanding.cmake`, `tools/image-builder/elf2efi.py`,
+  `tools/image-builder/uefi.ld`
 
 ## Context
 UEFI applications are PE32+ images using the Microsoft x64 calling convention. The natural

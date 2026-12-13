@@ -4,6 +4,7 @@
   the owner's delegation for ad-hoc sessions, 2026-12-09)
 - Date: 2026-12-09
 - Phase: ad-hoc (`plan/adhoc/coro-alloc.md`); extends 0013 and 0014
+- Governs: `cmake/`, `libraries/`, `platforms/`
 
 ## Context
 The owner's research note "Task Pools" (quoted in the branch plan) asks for a family of

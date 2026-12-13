@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-06
 - Phase: 0
+- Governs: `cmake/vtr.cmake`, `hal/`, `libraries/`, `platforms/`
 
 ## Decision
 - Project name: `vtr`.

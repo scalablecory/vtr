@@ -3,6 +3,7 @@
 - Status: accepted (implementation confirmed in phase 2)
 - Date: 2026-12-06
 - Phase: 1
+- Governs: `libraries/core/time/`
 
 ## Decision
 - Time is `vtr::time::instant` and `duration`: signed 64-bit nanoseconds, freestanding,
