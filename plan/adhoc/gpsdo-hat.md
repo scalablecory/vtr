@@ -242,7 +242,20 @@ phase 15 measures it.
         - which pulse the quantization error applies to, and its sign;
         - how `$PSTMPPSDATA` is filled before a fix (every field is optional).
       - Not supported: tag blocks and typed TRAIM decoders.
-- [ ] L2. Host protocol codec (D-3), with its fuzz target.
+- [ ] L2. Host protocol codec (D-3), with its fuzz target. **Partial:**
+      - The adversarial review has not run.
+      - The fuzzers have only replayed their seeds; no `linux-fuzz` campaign has run.
+      - The benchmark was taken at load 12 to 22.
+
+      What landed 2026-12-12 (merge c1ce7ff8):
+      - The library `vtr::hatproto`: CRC-32C (slice-by-8), a resynchronizing frame
+        decoder that never allocates, every payload type with one encoding per value,
+        `config` with unknown keys skipped, and the `$PVTR` formatters and command
+        parser.
+      - The payload layouts and text field formats are now in the protocol document.
+      - Evidence: 48 test cases; 12 of 12 mutations killed; `gate hatproto` passed.
+      - Known hazard: noise that looks like a long frame header holds real frames back
+        until up to 1036 bytes arrive, so the Pi clocks idle bytes while ATTN is raised.
 - [ ] L3. Capture: coarse count plus converter reading to exact phase, with converter
       calibration; extends `gpsdo/pps.hpp`.
 - [ ] L4. Ensemble of N clocks: `gpsdo/ensemble.hpp` is fixed at OCXO, TCXO and GNSS.
