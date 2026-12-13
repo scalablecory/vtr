@@ -8,6 +8,28 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 13e (added 2026-12-12)
+
+- The owner's paused ad-hoc branch `gpsdo-hat` (a GPSDO HAT for the Raspberry Pi) was
+  merged incomplete as 03e39a1a, at the owner's request. It brought:
+  - the libraries `nmea`, `hatproto` and `serial-bus`;
+  - extensions to `gpsdo`, `servo` and `clocksim`;
+  - the drivers `hal/ti`, `hal/sciosense`, `hal/skyworks` and `hal/rp2350`;
+  - the composition `platforms/rp2350-gpsdo-hat` and its twin;
+  - the KiCad project, with its schematic and placement done and the routing not.
+
+  Its decisions 0064 and 0065 became 0086 and 0087. The branch closed as merged, and
+  its 28 open items became phase 13e, placed by Claude under the delegation, outside M5.
+  Board bring-up was added to phase 15.
+
+## Phase 13d (added 2026-12-12)
+
+- The owner's ad-hoc branch `research/smartvektor-patents` (Contour, parametric audio
+  inspired by the DigiZoid ZO) merged as f7be1444. It brought eleven experimental `media`
+  components, the `contour-wav` application, and decisions 0082 to 0085 (proposed). The
+  branch closed as merged, and its 29 open items and the close-out's recommendations
+  became phase 13d, placed by Claude under the delegation. The phase is outside M5.
+
 ## Phases 11b and 13c (added 2026-12-11)
 
 - The gap review (`plan/reviews/2026-12-11-gaps/`, ad-hoc branch `gap-review`, merged

@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-audio-sample VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+vtr_library(NAME audio-sample KIND portable HEADER_ONLY DEPS core fmath)
+vtr_test(NAME sample_test SOURCES tests/test.cpp DEPS audio-sample)
+vtr_benchmark(NAME sample_bench SOURCES benchmarks/bench.cpp DEPS audio-sample)
+vtr_example(NAME sample_example SOURCES examples/example.cpp DEPS audio-sample RUN FOOTPRINT audio-sample)
+vtr_fuzz(NAME audio_sample_fuzz SOURCES fuzz/fuzz.cpp DEPS audio-sample CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

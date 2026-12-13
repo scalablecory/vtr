@@ -29,6 +29,10 @@ only here.
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+, the Pi 5's RP1): the UART, the GEM Ethernet MAC and its MDIO port | driver |
 | `dwc2/` | Synopsys DesignWare USB 2.0 OTG core as a host (BCM283x; QEMU `raspi3b`), a `usb::host_controller` (decision 0070) | driver |
 | `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
+| `rp2350/` | Raspberry Pi RP2350 peripherals for the GPSDO HAT: clocks and PLLs with a glitch-free XIN switch, the 64-bit timer, GPIO and pads, PIO (encoder, block driver, edge capture and PPS programs), the SPI master and slave, the I2C master with bus recovery, the UARTs (on `arm`'s PL011) and the receiver's UART switch, DMA (paced and chained channels, the capture ring, SPI by DMA); tested against register models | driver |
+| `ti/` | Texas Instruments parts on SPI and I2C: the DAC8830 DAC and the TMP117 temperature sensor (GPSDO HAT) | driver |
+| `sciosense/` | ScioSense parts on SPI: the AS6500 time-to-digital converter (GPSDO HAT) | driver |
+| `skyworks/` | Skyworks timing parts on I2C: the Si534x clock generator and its DCO steps (GPSDO HAT) | driver |
 
 `platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image, and
 `platforms/aarch64-uefi` composes `aarch64`, `arm` and `uefi` (decision 0036), and

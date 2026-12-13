@@ -13,6 +13,11 @@ freestanding, no allocation, no global state.
 
 Example: `examples/core_example.cpp`.
 
+`vtr/core/memory.hpp` exposes `memory_overlaps(pointer,bytes,pointer,bytes)` for
+byte ranges on supported flat-address machines. Empty ranges do not overlap;
+the comparison avoids forming overflowing end addresses and never dereferences
+pointers. Callers still supply valid views for subsequent memory access.
+
 Untrusted input: none
 Footprint gate: `core_footprint`
 

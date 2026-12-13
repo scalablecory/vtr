@@ -1,0 +1,11 @@
+# Changelog: hatproto
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- Experimental: the GPSDO HAT's host protocol (item L2 of `plan/adhoc/gpsdo-hat.md`):
+  CRC-32C (slice-by-8), the SPI frame encoder and an incremental, resynchronizing frame
+  decoder with drop counters; payload codecs for every frame type (layouts written into
+  `design/hardware/gpsdo-hat-protocol.md`, "Payload layouts"); `$PVTRT`, `$PVTRS` and
+  `$PVTRX` formatters and the `$PVTRC` command formatter and parser.

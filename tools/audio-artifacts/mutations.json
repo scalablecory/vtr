@@ -1,0 +1,148 @@
+[
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/prepare.hpp",
+    "from": "bypass_mode bypass = bypass_mode::track;",
+    "to": "bypass_mode bypass = bypass_mode::freeze;",
+    "test": "dynamics_test",
+    "filter": "default bypass tracks",
+    "why": "Re-enable regression detects original stale-history default"
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "fmath::fabs(scratch_[c]) > std::numeric_limits<Output>::max())\n            return fail({error::output_overflow, c});\n        } else {",
+    "to": "fmath::fabs(scratch_[c]) > std::numeric_limits<float>::max())\n            return fail({error::output_overflow, c});\n        } else {",
+    "test": "audio_process_test",
+    "filter": "selected double publisher",
+    "why": "Selected double bank must not prematurely reject float32 headroom"
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "return stage_.conflicts_region(p, n, exclusive);",
+    "to": "return false;",
+    "test": "audio_transition_test",
+    "filter": "nested dynamics readiness",
+    "why": "Root-versus-nested storage rights must propagate"
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/serial.hpp",
+    "from": "return a.conflict_with(b);",
+    "to": "return std::nullopt;",
+    "test": "audio_transition_test",
+    "filter": "true two-level serial",
+    "why": "Serial-of-serial must preserve nested cross-child conflict rejection"
+  },
+  {
+    "file": "libraries/media/audio-transition/include/vtr/audio_transition/processor.hpp",
+    "from": "if (active_->same_configuration(target))",
+    "to": "if (false && active_->same_configuration(target))",
+    "test": "audio_transition_test",
+    "filter": "equivalent admission",
+    "why": "Identical configuration must keep excited source and avoid candidate borrow"
+  },
+  {
+    "file": "libraries/media/audio-transition/include/vtr/audio_transition/processor.hpp",
+    "from": "static_cast<double>(length_ - 1);",
+    "to": "static_cast<double>(length_);",
+    "test": "audio_transition_test",
+    "filter": "warmup and fade",
+    "why": "Intermediate fade weights follow endpoint-inclusive duration"
+  },
+  {
+    "file": "libraries/media/audio-transition/include/vtr/audio_transition/processor.hpp",
+    "from": "return_weight_ * (1 - fraction)",
+    "to": "1 - fraction",
+    "test": "audio_transition_test",
+    "filter": "cancellation retains",
+    "why": "Cancellation returns from last published weight"
+  },
+  {
+    "file": "libraries/media/audio-transition/include/vtr/audio_transition/processor.hpp",
+    "from": "active_ = target_;",
+    "to": "active_ = active_;",
+    "test": "audio_transition_test",
+    "filter": "warmup and fade",
+    "why": "Final successful fade endpoint commits new active bank"
+  },
+  {
+    "file": "libraries/media/audio-transition/include/vtr/audio_transition/processor.hpp",
+    "from": "if (opt.warmup_frames > std::numeric_limits<std::size_t>::max() - opt.fade_frames)",
+    "to": "if (false && opt.warmup_frames > std::numeric_limits<std::size_t>::max() - opt.fade_frames)",
+    "test": "audio_transition_test",
+    "filter": "rejected admission",
+    "why": "Warmup-plus-fade overflow rejects before borrow/state change"
+  },
+  {
+    "file": "libraries/media/audio-transition/include/vtr/audio_transition/processor.hpp",
+    "from": "if (!fmath::isfinite(value) || fmath::fabs(value) > std::numeric_limits<float>::max())",
+    "to": "if (!fmath::isfinite(value))",
+    "test": "audio_transition_test",
+    "filter": "float publication failures",
+    "why": "Float overrange must reject the whole frame before any channel publication"
+  },
+  {
+    "file": "libraries/media/audio-transition/include/vtr/audio_transition/processor.hpp",
+    "from": "(1 - weight) * work_.source[c] + weight * work_.target[c]",
+    "to": "(1 - weight) * static_cast<float>(work_.source[c]) + weight * static_cast<float>(work_.target[c])",
+    "test": "audio_transition_test",
+    "filter": "finite double headroom",
+    "why": "Finite double banks must cancel before float32 conversion"
+  },
+  {
+    "file": "libraries/media/audio-meter/include/vtr/audio_meter/meter.hpp",
+    "from": "if (state_[c].count == std::numeric_limits<std::uint64_t>::max())",
+    "to": "if (false && state_[c].count == std::numeric_limits<std::uint64_t>::max())",
+    "test": "audio_meter_test",
+    "filter": "invalid frames states",
+    "why": "Count exhaustion must preserve all channels"
+  },
+  {
+    "file": "libraries/media/audio-meter/include/vtr/audio_meter/meter.hpp",
+    "from": "if (!valid(state_[c]))",
+    "to": "if (false && !valid(state_[c]))",
+    "test": "audio_meter_test",
+    "filter": "contradictory finite caller state",
+    "why": "Invalid caller state must reject before any channel update"
+  },
+  {
+    "file": "examples/contour-wav/app.hpp",
+    "from": "if (auto observed = observer(samples); !observed)",
+    "to": "if (auto observed = observer(samples); false && !observed)",
+    "test": "contour_wav_observer_test",
+    "why": "Observer failure stops before sample encoding and sink writes"
+  },
+  {
+    "file": "tools/audio-artifacts/validation.py",
+    "from": "if matrix_fingerprint(rows, manifest[\"config_fields\"]) != expected_fingerprint:",
+    "to": "if False and matrix_fingerprint(rows, manifest[\"config_fields\"]) != expected_fingerprint:",
+    "test": "audio_artifact_calibration",
+    "why": "Changed effective controls/input must invalidate accepted matrix"
+  },
+  {
+    "file": "tools/audio-artifacts/validation.py",
+    "from": "if factor!=2*previous_factor:",
+    "to": "if False and factor!=2*previous_factor:",
+    "test": "audio_artifact_calibration",
+    "why": "Non-doubling reference pairs cannot qualify Richardson convergence"
+  },
+  {
+    "file": "tools/audio-artifacts/validation.py",
+    "from": "value > limit:",
+    "to": "False:",
+    "test": "audio_artifact_calibration",
+    "why": "Versioned numerical budgets must actually gate measured errors"
+  },
+  {
+    "file": "tools/audio-artifacts/render_integrity.py",
+    "from": "values=normalize_config(record) if record.get(\"metadata_schema\",1)==2 else {**LEGACY_CONTROL_DEFAULTS,**record}",
+    "to": "values={**LEGACY_CONTROL_DEFAULTS,**record}",
+    "test": "audio_artifact_calibration",
+    "why": "Schema-2 completed records cannot fill missing controls with legacy defaults"
+  },
+  {
+    "file": "tools/audio-artifacts/analysis.py",
+    "from": "and grid_bound<=tolerance and agreement",
+    "to": "and agreement",
+    "test": "audio_artifact_calibration",
+    "why": "Equal neighboring Fourier estimates do not qualify an unresolved grid deficit"
+  }
+]

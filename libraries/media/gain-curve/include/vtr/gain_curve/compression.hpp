@@ -1,0 +1,66 @@
+#pragma once
+#include <algorithm>
+#include <expected>
+#include <vtr/fmath/fmath.hpp>
+
+namespace vtr::gain_curve {
+enum class error { invalid_parameter, invalid_input, unrepresentable };
+struct compression {
+  double threshold_db = -24, ratio = 3, knee_db = 6, range_db = 6;
+  friend bool operator==(const compression&, const compression&) = default;
+};
+inline bool valid(compression c) noexcept {
+  return fmath::isfinite(c.threshold_db) && fmath::isfinite(c.ratio) && c.ratio >= 1 &&
+         fmath::isfinite(c.knee_db) && c.knee_db >= 0 && fmath::isfinite(c.range_db) &&
+         c.range_db >= 0 && (c.knee_db == 0 || c.knee_db * .5 > 0);
+}
+// Validated immutable transfer. Constant ratio/knee work belongs to preparation.
+class prepared_compression {
+  compression c_;
+  double slope_, half_;
+  prepared_compression(compression c, double slope, double half)
+      : c_(c), slope_(slope), half_(half) {}
+
+public:
+  static std::expected<prepared_compression, error> prepare(compression c) noexcept {
+    if (!valid(c))
+      return std::unexpected(error::invalid_parameter);
+    const double slope = 1 - 1 / c.ratio;
+    return prepared_compression{c, slope, c.knee_db * .5};
+  }
+  compression settings() const noexcept { return c_; }
+  // Positive attenuation in dB; the caller supplies a finite level.
+  std::expected<double, error> reduction(double level_db) const noexcept {
+    if (!fmath::isfinite(level_db))
+      return std::unexpected(error::invalid_input);
+    const auto c = c_;
+    if (c.ratio == 1 || c.range_db == 0)
+      return 0.;
+    const double d = level_db - c.threshold_db, half = half_;
+    if (!fmath::isfinite(d))
+      return std::unexpected(error::unrepresentable);
+    if (d <= -half)
+      return 0.;
+    const double slope = slope_;
+    if (c.knee_db == 0 || d >= half)
+      return std::min(c.range_db, slope * d);
+    const double t = d / c.knee_db + .5;
+    return std::min(c.range_db, (slope * half) * t * t);
+  }
+};
+inline std::expected<double, error> reduction(compression c, double level_db) noexcept {
+  const auto p = prepared_compression::prepare(c);
+  if (!p)
+    return std::unexpected(p.error());
+  return p->reduction(level_db);
+}
+// Nonpositive values describe attenuation. Zero underflow is an explicit valid result.
+inline std::expected<double, error> linear(double db) noexcept {
+  if (!fmath::isfinite(db) || db > 0)
+    return std::unexpected(error::invalid_input);
+  const double result = fmath::exp(db * 0.1151292546497022842);
+  if (!fmath::isfinite(result))
+    return std::unexpected(error::unrepresentable);
+  return result;
+}
+} // namespace vtr::gain_curve

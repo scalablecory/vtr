@@ -52,10 +52,13 @@ endfunction()
 
 # vtr_mcu_image(NAME n SOURCES ... DEPS ...)
 # Produces <n>.elf for a microcontroller platform, linked with the script the platform
-# names in VTR_MCU_LINKER_SCRIPT (libgcc is the toolchain's, last on the line), and
-# <n>.map.
+# names in VTR_MCU_LINKER_SCRIPT, or in LINKER_SCRIPT for an image of another board
+# (libgcc is the toolchain's, last on the line), and <n>.map.
 function(vtr_mcu_image)
-  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(A "" "NAME;LINKER_SCRIPT" "SOURCES;DEPS" ${ARGN})
+  if(NOT A_LINKER_SCRIPT)
+    set(A_LINKER_SCRIPT ${VTR_MCU_LINKER_SCRIPT})
+  endif()
   set(deps "")
   foreach(d IN LISTS A_DEPS)
     vtr_require(${d})
@@ -65,9 +68,9 @@ function(vtr_mcu_image)
   add_executable(${A_NAME} ${A_SOURCES})
   set_target_properties(${A_NAME} PROPERTIES SUFFIX ".elf")
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_warnings vtr_profile)
-  target_link_options(${A_NAME} PRIVATE -T ${VTR_MCU_LINKER_SCRIPT} -Wl,--gc-sections
+  target_link_options(${A_NAME} PRIVATE -T ${A_LINKER_SCRIPT} -Wl,--gc-sections
     -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map)
-  set_target_properties(${A_NAME} PROPERTIES LINK_DEPENDS ${VTR_MCU_LINKER_SCRIPT})
+  set_target_properties(${A_NAME} PROPERTIES LINK_DEPENDS ${A_LINKER_SCRIPT})
 endfunction()
 
 # vtr_kernel_image(NAME n SOURCES ... DEPS ...)

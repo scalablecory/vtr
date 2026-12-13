@@ -1,0 +1,176 @@
+[
+  {
+    "file": "libraries/media/audio-sample/include/vtr/audio_sample/convert.hpp",
+    "from": "/ 32768.",
+    "to": "/ 32767.",
+    "test": "sample_test",
+    "filter": "every PCM16 code",
+    "why": "PCM16 normalization against every exact code."
+  },
+  {
+    "file": "libraries/media/audio-sample/include/vtr/audio_sample/convert.hpp",
+    "from": "((u & 0x800000u) ? 0x1000000LL : 0LL)",
+    "to": "0LL",
+    "test": "sample_test",
+    "filter": "all encodings",
+    "why": "Signed PCM24 extension."
+  },
+  {
+    "file": "libraries/media/audio-sample/include/vtr/audio_sample/convert.hpp",
+    "from": "integer && policy == clipping::reject && (x < -1 || x > 1)",
+    "to": "integer && policy == clipping::reject && (x < -2 || x > 2)",
+    "test": "sample_test",
+    "filter": "rejects block faults",
+    "why": "Explicit overrange rejection before output."
+  },
+  {
+    "file": "libraries/media/audio-sample/include/vtr/audio_sample/convert.hpp",
+    "from": "policy != clipping::reject && policy != clipping::hard",
+    "to": "false",
+    "test": "sample_test",
+    "filter": "unknown clipping policy",
+    "why": "Invalid policy cannot enable clipping."
+  },
+  {
+    "file": "libraries/media/wav/include/vtr/wav/wav.hpp",
+    "from": "padded > remaining_",
+    "to": "false",
+    "test": "wav_test",
+    "filter": "truncation chunk overflow",
+    "why": "RIFF enclosing bounds."
+  },
+  {
+    "file": "libraries/media/wav/include/vtr/wav/wav.hpp",
+    "from": "std::to_integer<unsigned>(buffer_[26 + i]) != tail[i]",
+    "to": "false",
+    "test": "wav_test",
+    "filter": "extensible GUID",
+    "why": "Extensible GUID validation."
+  },
+  {
+    "file": "libraries/media/wav/include/vtr/wav/wav.hpp",
+    "from": "chunk_size_ % format_.frame_bytes()",
+    "to": "false",
+    "test": "wav_test",
+    "filter": "truncation chunk overflow",
+    "why": "Whole audio frames only."
+  },
+  {
+    "file": "libraries/media/wav/include/vtr/wav/wav.hpp",
+    "from": "!have_data_ ? 0 : ready() ? remaining_ - data_bytes_ : remaining_",
+    "to": "!have_data_ ? 0 : remaining_ - data_bytes_",
+    "test": "wav_test",
+    "filter": "payload handoff",
+    "why": "WAV-R2 phase-correct trailer count."
+  },
+  {
+    "file": "libraries/media/wav/include/vtr/wav/wav.hpp",
+    "from": "if (have_data_) {",
+    "to": "if (false) {",
+    "test": "wav_test",
+    "filter": "payload handoff",
+    "why": "WAV-R3 duplicate data rejection."
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "strength_ != 0 && s < coefficients_.size()",
+    "to": "s < coefficients_.size()",
+    "test": "audio_process_test",
+    "filter": "zero strength bypass",
+    "why": "WAV-R1 bypass must skip overflowing wet arithmetic."
+  },
+  {
+    "file": "libraries/media/filter-design/include/vtr/filter_design/design.hpp",
+    "from": "return cubic_factors{t, l, q};",
+    "to": "return cubic_factors{t, l, q * .9};",
+    "test": "filter_design_test",
+    "filter": "positive cubic factors",
+    "why": "Independent polynomial reconstruction."
+  },
+  {
+    "file": "libraries/media/filter-design/include/vtr/filter_design/design.hpp",
+    "from": "1 + alpha * amplitude",
+    "to": "1 + alpha",
+    "test": "filter_design_test",
+    "filter": "peaking center gain",
+    "why": "Peaking center gain reference."
+  },
+  {
+    "file": "libraries/media/contour/include/vtr/contour/model.hpp",
+    "from": "bilinear({0, rb * c5, 0}",
+    "to": "bilinear({0, rb * c5 * .5, 0}",
+    "test": "contour_wav_sim",
+    "filter": "80 digit oracle",
+    "why": "Patent transfer versus committed independent oracle."
+  },
+  {
+    "file": "examples/contour-wav/config.hpp",
+    "from": "if (seen & flag)",
+    "to": "if (false)",
+    "test": "contour_wav_sim",
+    "filter": "config accepts repeated",
+    "why": "Reject duplicate scalar configuration."
+  },
+  {
+    "file": "libraries/media/contour/include/vtr/contour/model.hpp",
+    "from": "const double rb =",
+    "to": "void* (*volatile allocate)(std::size_t) = __builtin_malloc;\n  void* allocation = allocate(8);\n  __builtin_free(allocation);\n  const double rb =",
+    "test": "contour_model_test",
+    "filter": "public prepare conversion",
+    "why": "Instrumented allocation-free library preparation."
+  },
+  {
+    "file": "libraries/media/wav/include/vtr/wav/wav.hpp",
+    "from": "static_cast<std::uint32_t>(frames));",
+    "to": "static_cast<std::uint32_t>(frames + 1));",
+    "test": "contour_wav_cli",
+    "why": "Independent float fact frame count."
+  },
+  {
+    "file": "examples/contour-wav/io.hpp",
+    "from": "if (!*n)",
+    "to": "if (false)",
+    "test": "contour_wav_sim",
+    "filter": "permanent IO failure",
+    "why": "EOF terminates immediately; test callback bounds retries."
+  },
+  {
+    "file": "examples/contour-wav/io.hpp",
+    "from": "!n || !*n || *n > bytes.size()",
+    "to": "!n || *n > bytes.size()",
+    "test": "contour_wav_sim",
+    "filter": "permanent IO failure",
+    "why": "Zero-progress sink terminates immediately."
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "strength_ != 0 && s < coefficients_.size()",
+    "to": "strength_ != 0 && s < std::min<std::size_t>(3, coefficients_.size())",
+    "test": "audio_process_test",
+    "filter": "caller storage many sections",
+    "why": "All configured public cascade sections must affect output."
+  },
+  {
+    "file": "examples/contour-wav/config.hpp",
+    "from": "if (s.empty() || s.front() == '+' || s.front() == '-')",
+    "to": "if (false)",
+    "test": "contour_wav_sim",
+    "filter": "config accepts repeated",
+    "why": "WAV-R4 leading plus cannot enable doubled signs."
+  },
+  {
+    "file": "examples/contour-wav/prepare.hpp",
+    "from": "i < cfg.bands.size()",
+    "to": "i < std::min<std::size_t>(2, cfg.bands.size())",
+    "test": "contour_wav_sim",
+    "filter": "every extra band",
+    "why": "Prepare every independent extra band beyond the default two knobs."
+  },
+  {
+    "file": "examples/contour-wav/main.cpp",
+    "from": "\"wbx\"",
+    "to": "\"wb\"",
+    "test": "contour_wav_cli",
+    "why": "Exclusive output creation protects existing and aliased input files."
+  }
+]

@@ -41,3 +41,14 @@ python3-mpmath) reports no package version; the wrapper reads the module's own.
 ## Evidence
 2026-12-09: `tools/reference/python` with the system mpmath 1.2.1 and `setup.sh` into a
 fresh environment both work; `grep import` over `tests/reference.py` files: only mpmath.
+
+## Audio artifact tools (2026-12-12)
+
+The owner authorized the Contour artifact investigation. Its offline analyzer
+uses NumPy 1.26.4 (DFT), SciPy 1.11.4 (independent filtering/reconstruction), and
+Matplotlib 3.6.3 (saved plots), pinned in `tools/audio-artifacts/requirements.txt`.
+Calibration tests verify amplitude/window normalization, known harmonics/folding,
+clipping and interpolation convergence. These are independent development tools;
+portable runtime DSP remains from scratch. Alternatives were a second in-tree
+FFT/filter implementation (less independence) or external GUI measurements
+(harder to reproduce and minimize). Generated signals, not recorded music, are used.

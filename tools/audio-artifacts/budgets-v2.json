@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "baseline": "baseline-v2: 732 deterministic cases; preserved baseline-renderer binary",
+  "units": "linear full scale unless specified",
+  "hard": {
+    "processor_faults_in_valid_matrix": 0,
+    "identity_error": 0,
+    "reenable_error_against_tracked_history": 2e-06,
+    "meter_rms_relative_error": 2e-12,
+    "meter_dc_error_divided_by_peak": 2e-12,
+    "transition_noop_error": 0,
+    "transition_endpoint_error": 0,
+    "window_event_trajectory_error": 0
+  },
+  "analysis": {
+    "alias_reference_factor_one_absolute": 2e-06,
+    "alias_extrapolated_convergence_absolute": 2e-06,
+    "linear_reference_error": 2e-06,
+    "reconstructed_peak_absolute_convergence": 0.0001,
+    "reconstructed_peak_relative_convergence": 0.0001,
+    "cycle_closure_absolute": 2e-06,
+    "input_cycle_closure_absolute": 2e-07,
+    "required_cycle_pairs": 3,
+    "settling_time_constants": 40
+  },
+  "regressions": {
+    "unchanged_stationary_output_error": 0,
+    "unchanged_non_bypass_event_output_error": 0
+  },
+  "interpretation": "Engineering invariants, reference/convergence criteria and unchanged-law regressions, not audibility thresholds. Startup windows and unresolved folded-product collisions are reported, not accepted as stationary transparency. Peak convergence uses absolute + relative*peak tolerance. V1 hard/numerical/output-regression limits remain frozen before bypass tuning; V2 explicitly corrects analysis qualification and records the existing 2e-6 alias-reference criteria.",
+  "supersedes": 1,
+  "correction": "Half-window gain means differ for legitimate coherent multitone modulation. Replace the invalid settling qualifier with three full-period closures after a pole/controller-informed 40-time-constant horizon. Preserve startup failures and all v1 hard, numerical, peak and output-regression limits; this is an analysis correction, not a relaxed noise ceiling."
+}

@@ -1,0 +1,106 @@
+# DigiZoid SmartVektor patent reading
+
+Observed: 2026-12-10. Read from the published PDFs, including descriptions and
+claims; visually inspected the application schematic and response plots and the
+grant's block diagram, phase-offset illustration, damping plot and contour plot.
+No circuit simulation, hardware measurements or legal opinion is included.
+
+Follow-up: the [hardware investigation](smartvektor-hardware.md) now includes an
+executable loaded ideal-circuit reference with hypothetical values, independently
+cross-checked against node equations. It records the Figure 3/paragraph 0038
+connection inconsistency and production-hardware evidence gaps. The original
+reading below is historical context, not a claim that those gaps have been closed.
+
+## Identification
+
+The two matching US publications are **one application and its resulting patent**,
+not two independent granted inventions. Both are titled *Dynamic
+contoured-sound/subwoofer-synthesis audio system* and name Paul G. Berg as inventor.
+
+| Publication | Date | Contents |
+| --- | --- | --- |
+| [US20090290728A1](https://patents.google.com/patent/US20090290728A1/en) | 2009-11-26 | Published application: 32 claims, 17 drawing sheets, component-level analog circuit |
+| [US8787598B2](https://patents.google.com/patent/US8787598B2/en) | 2014-07-22 | Granted patent: 11 claims, 6 drawing sheets, functional block description |
+
+Both identify application 12/471,427, filed 2009-05-25, claiming provisional
+61/056,040 filed 2008-05-26. The grant's cover names **Paul G. Berg as assignee**,
+rather than DigiZoid. The SmartVektor product connection is independently explicit
+in the contemporary [DigiZoid ZO review](https://int64.org/2012/01/27/the-digizoid-zo/),
+which identifies the application number.
+
+Also located the related international publication
+[WO2010138515A2](https://patents.google.com/patent/WO2010138515A2/en), published
+2010-12-02 under PCT/US2010/036083. Its description concerns the same circuit
+architecture; this is a related international filing, not evidence of a second
+distinct SmartVektor invention. Its complete PDF was not part of this reading.
+
+## Application: concrete analog implementation
+
+Paragraphs 0034-0046 and Figures 3, 6-15 describe a single audio channel; the
+circuit is duplicated for stereo. The audio path is analog. Digital potentiometers
+select resistance values rather than digitizing or processing audio samples.
+
+- **A: input adjustment.** R7, C5, A1 and R10 form an adjustable input divider/high
+  pass network. Its setting changes the low-frequency content reaching X2.
+- **B: primary amplifier.** X2 is an inverting op-amp stage, fed through C1 and R1.
+  R4 supplies direct feedback. A further feedback path through C3 and R3 interacts
+  with the second amplifier to shape gain versus frequency.
+- **C: feedback shaping.** X1, R5, R6, C4 and C6 provide frequency-dependent
+  feedback. The text describes this as a servo amplifier/simulated inductor. C6 is
+  parallel to R3, shaping/limiting high-frequency gain.
+- **D: treble adjustment.** A2 and R11 adjust the C4/R6 network and its treble
+  contour. C2 blocks DC at the output; R2 represents a speaker or later amplifier.
+
+The example provides 32 bass settings and 32 independent treble settings, giving
+1,024 combinations (paragraph 0035). Increasing bass emphasis also shifts the
+peak toward lower frequencies; treble adjustment changes both emphasis frequency
+and gain. The high-frequency enhancement is optional in the application text
+(0036). Independent application claims are 1, 15, 24, 28 and 31; the latter two
+concern bass-contouring and simulated-inductor treble-contouring methods.
+
+## Grant: gain, feedback, phase and damping
+
+The granted description and Figure 3 organize the system into low-frequency
+adjustment, integration/gain, low-frequency feedback, low-frequency phase offset,
+band-pass feedback, output low-frequency damping, high-frequency adjustment,
+high-frequency damping and high-frequency phase offset subsystems.
+
+The description says frequency-dependent feedback offsets can span several
+milliseconds relative to other frequencies (Figure 4). It describes damping as
+controlling output decay after a threshold gain, while Figure 5 illustrates
+frequency-domain roll-off at the bass and treble extremes. Figure 6 shows
+adjustable peak frequency and gain at both ends of the audio band.
+
+Independent granted claim 1 enumerates the system's subsystems, including both
+bass and treble processing. Claims 2-7 add frequency-dependent/non-linear gain,
+time offset, damping and user adjustment. Independent method claim 8 covers
+attenuation, inversion/gain, feedback attenuation and reintegration; claims 9-11
+add frequency-selective offset and damping. The application claim numbering and
+circuit-oriented wording must not be substituted for these granted claims.
+
+## Engineering interpretation and limits
+
+The concrete disclosure is frequency-selective gain and phase shaping with
+adjustable contours. The grant emphasizes reproducing existing natural bass and
+sub-bass rather than replacing those frequencies with generated harmonics.
+
+The application's schematic shows op-amps, resistors and capacitors, with no
+explicit envelope detector or level-driven gain controller. With fixed settings
+and ideal linear components, that topology is a linear filter. The patent's use
+of "dynamic" and "non-linear" gain versus frequency therefore does not by itself
+establish an amplitude-dependent compressor, automatic loudness tracking or
+harmonic-generation mechanism. Such behavior would require additional evidence.
+
+The drawings label components but do not give their numerical values. They do
+not suffice to reproduce an exact product response or validate the claims about
+all small speakers, distortion, perceived spaciousness or replacement of a physical
+subwoofer. Those statements are assertions in the disclosure, not measurements
+reproduced here. No implementation changes or tests were necessary for this reading.
+
+## Downloaded primary sources
+
+- [Application PDF](https://patentimages.storage.googleapis.com/ef/57/d5/fe7caa4217bd73/US20090290728A1.pdf)
+- [Grant PDF](https://patentimages.storage.googleapis.com/1b/5b/1c/25ad94e780b9c1/US8787598.pdf)
+
+Local PDFs, extracted text and selected rendered figures are in
+`tmp/pdfs/smartvektor/` in this worktree.

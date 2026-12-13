@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- gpsdo-hat L4: `n_cornered_hat`, each clock's variance from every pair of the clocks
+  marked (least squares; three marked is the three-cornered hat).
+
 - Phase 13: `windowed.hpp`, sliding-window ADEV, MDEV, TDEV and TIE (any streaming
   kernel), exact over the window at every sample; estimators expose `factors`, and
   `deviation_report` takes any estimator that does (the windowed ones included).

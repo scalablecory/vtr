@@ -121,8 +121,10 @@ public:
   }
 
   // Advances by dt seconds at temperature temp with the DAC at code (the code's effect
-  // is applied over the whole step).
-  constexpr void step(double dt, double temp = 25.0, double code = 0.0) noexcept {
+  // is applied over the whole step), plus y_external: a fractional frequency held over the
+  // step from outside the model (an EFC chain computed by the caller, hat.hpp).
+  constexpr void step(double dt, double temp = 25.0, double code = 0.0,
+                      double y_external = 0.0) noexcept {
     // The stochastic part: exact discretization of the three Wiener processes.
     const auto f = estimation::clock_transition(dt);
     const auto q = estimation::clock_process_noise(p_.noise, dt);
@@ -137,13 +139,16 @@ public:
     const double dtemp = temp - p_.temp_ref;
     const double u = normalized(code);
     const double extra = warm + p_.temp_coeff * dtemp + p_.temp_coeff2 * dtemp * dtemp + p_.efc0 +
-                         p_.efc1 * u + p_.efc2 * u * u +
+                         p_.efc1 * u + p_.efc2 * u * u + y_external +
                          (p_.flicker_fm > 0 ? flicker_.step(dt, rng_) : 0.0);
     state_ = f * state_ + w;
     state_[0] += extra * dt;
     last_extra_ = extra;
     t_ += dt;
   }
+
+  // A sudden, permanent change of the frequency by dy (a fault: a crystal's frequency jump).
+  constexpr void jump_frequency(double dy) noexcept { state_[1] += dy; }
 
   // Accumulated phase (time error of this oscillator's clock vs true time), s.
   [[nodiscard]] constexpr double phase() const noexcept { return state_[0]; }
@@ -201,7 +206,7 @@ public:
     const double y = p_.clock_y + p_.clock_drift * t;
     clock_phase_ = fmod_positive(clock_phase_ + y, p_.clock_period);
     const double iono = p_.iono_amplitude * sinusoid(2 * fmath::pi * t / p_.iono_period);
-    const double ideal = p_.bias + iono + p_.noise * rng_.normal();
+    const double ideal = p_.bias + jump_at(k) + iono + p_.noise * rng_.normal();
     // The edge comes out on the first receiver tick at or after the ideal instant.
     const double ticks = ceil_positive((ideal - clock_phase_) / p_.clock_period);
     const double edge = clock_phase_ + ticks * p_.clock_period;
@@ -215,6 +220,15 @@ public:
   constexpr void add_outage(std::int64_t from, std::int64_t to) noexcept {
     if (outages_ < 8)
       outage_[outages_++] = {from, to};
+  }
+  // A time jump: from second k on, every edge comes `size` seconds later (a receiver that
+  // re-solves its time or changes its delay; the qErr still describes its own grid). At
+  // most 8; returns whether it was kept.
+  constexpr bool add_jump(std::int64_t from, double size) noexcept {
+    if (jumps_ >= 8)
+      return false;
+    jump_[jumps_++] = {from, size};
+    return true;
   }
 
 private:
@@ -250,6 +264,13 @@ private:
         return true;
     return false;
   }
+  constexpr double jump_at(std::int64_t k) const noexcept {
+    double s = 0.0;
+    for (std::size_t i = 0; i < jumps_; ++i)
+      if (k >= jump_[i].from)
+        s += jump_[i].size;
+    return s;
+  }
 
   receiver_params p_;
   normal_source rng_;
@@ -258,6 +279,11 @@ private:
     std::int64_t from, to;
   } outage_[8]{};
   std::size_t outages_ = 0;
+  struct jump {
+    std::int64_t from;
+    double size;
+  } jump_[8]{};
+  std::size_t jumps_ = 0;
 };
 
 // A counter at nominal frequency f_nom clocked by an oscillator whose phase is x (s) at

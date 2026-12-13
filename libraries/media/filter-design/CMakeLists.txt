@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-filter-design VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+vtr_library(NAME filter-design KIND portable HEADER_ONLY DEPS fmath signal-filter)
+vtr_test(NAME filter_design_test SOURCES tests/test.cpp DEPS filter-design)
+vtr_benchmark(NAME filter_design_bench SOURCES benchmarks/bench.cpp DEPS filter-design)
+vtr_example(NAME filter_design_example SOURCES examples/example.cpp DEPS filter-design RUN FOOTPRINT filter-design)
