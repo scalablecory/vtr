@@ -1,5 +1,5 @@
-// Freestanding link probe (kvm-x86_64 only). Includes every portable library's and driver's
-// public headers under the freestanding flags, and the build links every compiled
+// Freestanding link probe (all supported freestanding profiles). Includes every portable library's
+// and driver's public headers under the freestanding flags, and the build links every compiled
 // (non-header-only) portable library and driver in whole (--whole-archive) against the UEFI
 // platform runtime. A library that needs a runtime symbol the platform does not provide
 // (memchr, std::terminate, __udivti3, ...) fails this link in its own phase instead of when
@@ -12,9 +12,14 @@
 #include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/heap.hpp>
 #include <vtr/allocators/provider.hpp>
+#include <vtr/audio_meter/meter.hpp>
+#include <vtr/audio_process/serial.hpp>
+#include <vtr/audio_transition/processor.hpp>
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
+#include <vtr/contour/dynamics.hpp>
+#include <vtr/contour/model.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/core/panic.hpp>
@@ -50,6 +55,7 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
+#include <vtr/signal_filter/section.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -60,12 +66,101 @@
 #include <vtr/virtio/pci_transport.hpp>
 #include <vtr/virtio/transport.hpp>
 #include <vtr/virtio/virtqueue.hpp>
+#include <vtr/wav/wav.hpp>
 
 #if __STDC_HOSTED__
 #error "link probe must be compiled freestanding"
 #endif
 
 int vtr::platform::app_main() noexcept {
+  // Exercise the header-only kernel at runtime too: inclusion alone cannot prove
+  // its expected/error and floating arithmetic paths link on constrained targets.
+  volatile double input = .25;
+  signal_filter::section_state state{};
+  const auto sample = signal_filter::advance({.5, .25, 0, -.25, 0}, state, input);
+  if (!sample || *sample != .125 || state.z1 != .09375)
+    return 1;
+  volatile double rate = 48000;
+  auto coefficients = contour::prepare(rate);
+  auto band = filter_design::peaking(rate, 1000, .7, 3);
+  if (!coefficients || !band)
+    return 2;
+  std::array<std::byte, 80> header{};
+  auto header_size = wav::write_header({wav::format::pcm_s16, 1, 48000}, 1, header);
+  wav::reader reader;
+  if (!header_size || !reader.feed(std::span(header).first(*header_size)) || !reader.ready())
+    return 3;
+  std::array<std::byte, 4> bytes{std::byte{0}, std::byte{64}};
+  std::array<float, 1> decoded{}, output{};
+  if (!audio_sample::decode(wav::format::pcm_s16, std::span(bytes).first(2), decoded) ||
+      decoded[0] != .5f)
+    return 4;
+  std::array<signal_filter::section_state, 4> states{};
+  std::array<double, 1> work{};
+  audio_process::cascade filter;
+  if (!filter.bind(*coefficients, 1, states, work) ||
+      filter.process(decoded, output).produced != 1 ||
+      !audio_sample::encode(wav::format::float32, output, bytes))
+    return 5;
+  filter.unbind(); // Release exclusive frame/state views before the next composition.
+  audio_dynamics::config dyn_config;
+  dyn_config.amount = 1;
+  dyn_config.curve.threshold_db = -120;
+  auto plan = audio_dynamics::prepare(rate, dyn_config);
+  if (!plan)
+    return 6;
+  std::array<signal_filter::section_state, 1> dyn_state{};
+  std::array<audio_dynamics::group_state, 1> dyn_group{};
+  std::array<audio_dynamics::group_geometry, 1> dyn_links{};
+  std::array<double, 1> dyn_band{}, dyn_energy{};
+  audio_dynamics::processor dyn;
+  if (!dyn.bind(*plan, {1}, {dyn_state, dyn_group, dyn_links, dyn_band, dyn_energy}))
+    return 7;
+  contour::dynamic_cascade dynamic;
+  if (!dynamic.bind(*coefficients, 1, states, work, .7, 1, {&dyn}) ||
+      dynamic.process(decoded, output).produced != 1)
+    return 8;
+  dynamic.unbind();
+  std::array<signal_filter::section_state, 1> second_state{};
+  std::array<audio_dynamics::group_state, 1> second_group{};
+  std::array<audio_dynamics::group_geometry, 1> second_links{};
+  std::array<double, 1> second_band{}, second_energy{};
+  audio_dynamics::processor second;
+  if (!second.bind(*plan, {1},
+                   {second_state, second_group, second_links, second_band, second_energy}))
+    return 9;
+  audio_process::serial_stage<contour::dynamics_stage, 2> wet{
+      std::array{contour::dynamics_stage{&dyn}, contour::dynamics_stage{&second}}};
+  audio_process::basic_cascade<decltype(wet)> serial;
+  if (!serial.bind(*coefficients, 1, {states, work}, .7, 1, wet) || !dyn.set_controls({.5, .9}) ||
+      serial.process(decoded, output).produced != 1)
+    return 10;
+  serial.unbind();
+  using transition_bank = audio_process::basic_cascade<audio_process::no_stage, double>;
+  transition_bank a, b;
+  std::array<signal_filter::section_state, 4> target_states{};
+  std::array<double, 1> target_work{}, source_frame{}, target_frame{};
+  if (!a.bind(*coefficients, 1, states, work) ||
+      !b.bind(*coefficients, 1, target_states, target_work, 1, .5))
+    return 11;
+  audio_transition::processor<transition_bank> transition;
+  if (!transition.bind(a, 1, {source_frame, target_frame}) || !transition.transition_to(b, {4, 2}))
+    return 12;
+  const std::array<float, 6> transition_input{.25f, .5f, .25f, .5f, .25f, .5f};
+  std::array<float, 6> transition_output{};
+  if (transition.process(transition_input, transition_output).produced != 6 ||
+      transition.active_bank() != &b)
+    return 13;
+  std::array<audio_meter::channel_state, 1> meter_states{};
+  audio_meter::processor meter;
+  if (!meter.bind(1, meter_states))
+    return 14;
+  for (float meter_sample : transition_output)
+    if (!meter.process(std::span(&meter_sample, 1)))
+      return 15;
+  const auto reading = meter.read(0);
+  if (!reading || reading->count != 6 || reading->rms <= 0)
+    return 16;
   platform::print("freestanding link probe ok\n");
   return 0;
 }

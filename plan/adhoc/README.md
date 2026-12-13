@@ -47,6 +47,25 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
    - `tools/adhoc.py list` shows each branch's state; check that the index and the
      documents agree, then remove the worktree once the merge is in main.
 
+## Self-reviews
+
+A **self-review** is an author's retrospective companion to a plan. It records
+what the author would change about the development approach and the actual code,
+with reasons. It is distinct from the fresh-session adversarial reports in
+`plan/reviews/` and does not replace their evidence or release gates.
+
+Keep it beside its owning plan as `<plan-stem>-self-review.md`; for example,
+[smartvektor-patents-self-review.md](smartvektor-patents-self-review.md). Include
+the document type, date, author, owning-plan link and reviewed revision. Separate
+process observations from code/design observations. When recording a conversation,
+preserve the requested responses and their questions. Date subsequent additions
+so the original assessment remains understandable.
+
+Link the self-review from the owning plan and record its creation in the plan log.
+It is a companion document, not another branch: do not add a branch-index row or
+branch-status field for it. Recommendations are observations until separately
+taken up as plan work; recording them does not implement or accept them.
+
 ## Index
 
 | Branch | Started | Status | Summary |
@@ -58,6 +77,7 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
 | [rp2350-riscv](rp2350-riscv.md) | 2026-12-10 | merged (0258e7f) | The RP2350's Hazard3 RISC-V cores as a supported target: an RV32 constrained profile on QEMU first, the chip in phase 15 |
 | [gap-review](gap-review.md) | 2026-12-11 | merged (48a07336) | Review of protocols and features that fit the libraries but are in no phase: 34 findings (radio networks, the io_uring backend, epoll and Windows backends included) with evidence, dependencies and a suggested order, and an I/O design in three layers: buffers (decision 0053, proposed), the stream contract (decision 0054, proposed) and parsing kernels (`plan/reviews/2026-12-11-gaps/README.md`) |
 | [nav-review](nav-review.md) | 2026-12-11 | merged (7b194d2b) | Survey of how navigable the code base is for an agent: 7 findings and 8 recommendations (`plan/reviews/2026-12-11-navigability.md`) |
+| [smartvektor-patents](smartvektor-patents.md) | 2026-12-10 | active | Branch `research/smartvektor-patents`: ZO-inspired parametric audio enhancement with continuous strength and extensible controls |
 
 ## Template
 

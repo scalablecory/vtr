@@ -1,0 +1,78 @@
+{
+  "schema": 2,
+  "case_count": 732,
+  "config_fields": [
+    "id",
+    "rate",
+    "frequency",
+    "tone",
+    "tone2",
+    "q",
+    "level",
+    "amount",
+    "punch",
+    "fast",
+    "body",
+    "engage",
+    "recover",
+    "rise",
+    "fall",
+    "threshold",
+    "ratio",
+    "knee",
+    "range",
+    "channels",
+    "stages",
+    "variant",
+    "signal",
+    "engine",
+    "event",
+    "group",
+    "analysis_start",
+    "analysis_frames",
+    "frames",
+    "bin",
+    "bin2",
+    "control_seconds",
+    "onset_db",
+    "onset_width_db",
+    "floor_db",
+    "bypass"
+  ],
+  "calibration_counts": {
+    "identity": 6,
+    "linear": 6,
+    "clip": 6
+  },
+  "provenance": "All 732 primary configurations and exact inputs, with separate effective freeze/track control fingerprints. Archived schema-1 records require their preserved renderer and complete raw-record fingerprints; fixed controls follow the archived c36ec58e/a685ffd5 implementations. Schema-2 records declare every effective control explicitly.",
+  "profiles": {
+    "freeze": {
+      "matrix_sha256": "598c27807f406eb6187010966c98bf6f7b8557685abfba3527129eb5da2db2df",
+      "legacy_records_sha256": "49b050cbf4e9cbc7686e2b15a6fc579cbaf8feb49a1fa792c6de02107c791dab"
+    },
+    "track": {
+      "matrix_sha256": "be6727a129d80c69350d641712e563a304d612fbe42397e5d450446f74a01578",
+      "legacy_records_sha256": "355e984061704570fbb69e0310a75d9c12ccd4d40debdb3c4f72d110167de254"
+    }
+  },
+  "legacy_renderers": {
+    "00a32b2be13d2a0720a382f004170df9b02d52fe9c9037d9730bb0a0aa437bbd": {
+      "bypass": "freeze",
+      "fixed_controls": {
+        "control_seconds": 0.01,
+        "onset_db": 3,
+        "onset_width_db": 6,
+        "floor_db": -120
+      }
+    },
+    "12cba57c71071d45628da4e859f07dff2b17f70063fe436ce98ff3333e11c7e3": {
+      "bypass": "track",
+      "fixed_controls": {
+        "control_seconds": 0.01,
+        "onset_db": 3,
+        "onset_width_db": 6,
+        "floor_db": -120
+      }
+    }
+  }
+}

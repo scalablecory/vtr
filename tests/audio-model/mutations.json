@@ -1,0 +1,114 @@
+[
+  {
+    "file": "libraries/media/signal-filter/include/vtr/signal_filter/section.hpp",
+    "from": "const double output = c.b0 * x + s.z1;",
+    "to": "const double output = c.b0 * x - s.z1;",
+    "test": "contour_model_test",
+    "filter": "six rate fixtures",
+    "why": "Independent oracle detects wrong recurrence."
+  },
+  {
+    "file": "tests/audio-model/frame_filter.hpp",
+    "from": "std::abs(scratch[c]) > std::numeric_limits<float>::max()",
+    "to": "std::abs(scratch[c]) > std::numeric_limits<double>::max()",
+    "test": "contour_model_test",
+    "filter": "checked output conversion",
+    "why": "Check float32 range before narrowing."
+  },
+  {
+    "file": "tests/audio-model/frame_filter.hpp",
+    "from": "!std::isfinite(input[c])",
+    "to": "false",
+    "test": "contour_model_test",
+    "filter": "invalid channel rejects",
+    "why": "Reject NaN before admission."
+  },
+  {
+    "file": "tests/audio-model/frame_filter.hpp",
+    "from": "for (std::size_t c = 0; c < channels; ++c)\n      if (!std::isfinite(scratch[c]) || std::abs(scratch[c]) > std::numeric_limits<float>::max())\n        return std::unexpected(error_detail{error_code::output_out_of_range, c});",
+    "to": "for (std::size_t c = 0; c < channels; ++c) {\n      if (!std::isfinite(scratch[c]) || std::abs(scratch[c]) > std::numeric_limits<float>::max())\n        return std::unexpected(error_detail{error_code::output_out_of_range, c});\n      output[c] = static_cast<float>(scratch[c]);\n    }",
+    "test": "contour_model_test",
+    "filter": "inplace multichannel failures",
+    "why": "No partial output frame."
+  },
+  {
+    "file": "tests/audio-model/stream_driver.hpp",
+    "from": "--remaining;",
+    "to": "remaining -= 0;",
+    "test": "contour_model_test",
+    "filter": "empty windows budget zero tails",
+    "why": "Finite tail ends."
+  },
+  {
+    "file": "tests/audio-model/stream_driver.hpp",
+    "from": "void reset() noexcept {",
+    "to": "void reset() noexcept {\n    void* (*volatile allocate)(std::size_t) = __builtin_malloc;\n    void* allocation = allocate(8);\n    __builtin_free(allocation);",
+    "test": "contour_model_test",
+    "filter": "allocation free query",
+    "why": "Detect real C allocation."
+  },
+  {
+    "file": "tests/audio-model/frame_filter.hpp",
+    "from": "      for (std::size_t i = 0; i < coefficients.size(); ++i) {",
+    "to": "      for (std::size_t i = 0; i < std::min<std::size_t>(3, coefficients.size()); ++i) {",
+    "test": "contour_model_test",
+    "filter": "many sections",
+    "why": "Execute every section."
+  },
+  {
+    "file": "tests/audio-model/stream_driver.hpp",
+    "from": "if (produced == out_frames)\n        return {consumed, produced, reason::need_output};",
+    "to": "if (produced == out_frames) {\n        ++accepted;\n        return {consumed, produced, reason::need_output};\n      }",
+    "test": "contour_model_test",
+    "filter": "unchanged output blockage",
+    "why": "Backpressure makes no progress."
+  },
+  {
+    "file": "tests/audio-model/crossfade_filter.hpp",
+    "from": "static_cast<double>(position) /",
+    "to": "static_cast<double>(position + 1) /",
+    "test": "contour_model_test",
+    "filter": "crossfade starts at old output",
+    "why": "Fade endpoints and clock."
+  },
+  {
+    "file": "tests/audio-model/crossfade_filter.hpp",
+    "from": "for (auto& bank : banks)\n        bank.coefficients = co;",
+    "to": "for (auto& bank : banks)\n        (void)bank;",
+    "test": "contour_model_test",
+    "filter": "equal transition adopts",
+    "why": "Adopt replacement table borrow."
+  },
+  {
+    "file": "tests/audio-model/crossfade_filter.hpp",
+    "from": "banks[1 - active].coefficients = banks[active].coefficients;",
+    "to": "(void)active;",
+    "test": "contour_model_test",
+    "filter": "EOF",
+    "why": "Release cancelled target."
+  },
+  {
+    "file": "tests/audio-model/stream_driver.hpp",
+    "from": "last_error = fault;",
+    "to": "last_error = {};",
+    "test": "contour_model_test",
+    "filter": "failed lifecycle retains",
+    "why": "Retain precise sticky error."
+  },
+  {
+    "file": "libraries/media/signal-filter/include/vtr/signal_filter/section.hpp",
+    "from": "c.b2 * h.x1 - c.a2 * h.y1",
+    "to": "c.b2 * h.x1 + c.a2 * h.y1",
+    "test": "signal_filter_test",
+    "filter": "project",
+    "why": "Projection subsequent samples."
+  },
+  {
+    "file": "libraries/media/signal-filter/include/vtr/signal_filter/section.hpp",
+    "from": "residual > 0",
+    "to": "residual < 0",
+    "test": "signal_filter_test",
+    "filter": "strict stored",
+    "why": "Exact Jury boundary residual."
+  }
+]

@@ -1,0 +1,5 @@
+dynamics_amount=.6
+dynamics_punch=.8
+dynamics_relief_rise_ms=5
+dynamics_relief_fall_ms=30
+dynamics_control_ms=10

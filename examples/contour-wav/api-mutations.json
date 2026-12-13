@@ -1,0 +1,146 @@
+[
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/control.hpp",
+    "from": "p.rise_ : p.fall_",
+    "to": "p.recover_ : p.recover_",
+    "test": "dynamics_control_test",
+    "filter": "repeated attacks",
+    "why": "Relief timing stays independent of sustain recovery."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/control.hpp",
+    "from": "remaining_ == 1",
+    "to": "remaining_ == 2",
+    "test": "dynamics_control_test",
+    "filter": "finite ramps retarget",
+    "why": "Finite ramp completes on its promised final frame."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/control.hpp",
+    "from": "if (target == target_)",
+    "to": "if (false)",
+    "test": "dynamics_control_test",
+    "filter": "finite ramps retarget",
+    "why": "Same-target updates do not restart the live ramp."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/processor.hpp",
+    "from": "ramp_.advance();",
+    "to": "/* removed ramp advancement */",
+    "test": "dynamics_control_test",
+    "filter": "punch only ramps",
+    "why": "Punch-only updates complete even during exact zero-amount bypass."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/control.hpp",
+    "from": "c.amount <= 1",
+    "to": "c.amount <= 2",
+    "test": "dynamics_control_test",
+    "filter": "finite ramps retarget",
+    "why": "Invalid update leaves prior target and current value intact."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/control.hpp",
+    "from": "s.relief_db = std::clamp(*relief, 0., -s.sustain_db);",
+    "to": "s.relief_db = *relief;",
+    "test": "dynamics_control_test",
+    "filter": "relief never exceeds",
+    "why": "Relief state cannot exceed the currently sustained cut."
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "r.stage_detail = *detail;",
+    "to": "r.stage_detail.reset();",
+    "test": "contour_dynamics_test",
+    "filter": "runtime stage owned alias",
+    "why": "CR-R1: preflight stage-owned alias preserves original typed cause and stage index."
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/serial.hpp",
+    "from": "stages_[i].conflicts(stages_[j])",
+    "to": "stages_[i].conflicts(stages_[j]) && false",
+    "test": "contour_dynamics_test",
+    "filter": "shared immutable plan",
+    "why": "Conflicting writable stage scratch is rejected before reset."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/processor.hpp",
+    "from": "a.exclusive || b.exclusive",
+    "to": "a.exclusive && b.exclusive",
+    "test": "contour_dynamics_test",
+    "filter": "read only map",
+    "why": "Writable-vs-readonly cross-stage aliases must also be rejected."
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "error::invalid_parameter, checked.error()",
+    "to": "error::invalid_parameter, typename WetStage::fault_detail{}",
+    "test": "contour_dynamics_test",
+    "filter": "second unbound stage",
+    "why": "Typed bind rejection retains second-stage original cause."
+  },
+  {
+    "file": "libraries/media/audio-process/include/vtr/audio_process/cascade.hpp",
+    "from": "failure_.stage_detail = r.stage_detail;",
+    "to": "failure_.stage_detail.reset();",
+    "test": "contour_dynamics_test",
+    "filter": "runtime fault details",
+    "why": "Sticky retries retain the original stage detail by value."
+  },
+  {
+    "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/processor.hpp",
+    "from": "ramp_.reset({plan_->settings().amount, plan_->settings().punch_preserve})",
+    "to": "std::expected<void, error>{}",
+    "test": "contour_dynamics_test",
+    "filter": "live ramps pause",
+    "why": "Coordinated reset restores prepared current and target controls together."
+  },
+  {
+    "file": "libraries/core/core/include/vtr/core/memory.hpp",
+    "from": "y - x < an",
+    "to": "y - x <= an",
+    "test": "core_test",
+    "filter": "byte range overlap",
+    "why": "Adjacent memory ranges do not overlap."
+  },
+  {
+    "file": "examples/contour-wav/config.hpp",
+    "from": "if (seen & flag)",
+    "to": "if (false)",
+    "test": "contour_wav_sim",
+    "filter": "config accepts repeated",
+    "why": "Reject duplicate scalar configuration."
+  },
+  {
+    "file": "examples/contour-wav/io.hpp",
+    "from": "if (!*n)",
+    "to": "if (false)",
+    "test": "contour_wav_sim",
+    "filter": "permanent IO failure",
+    "why": "EOF terminates immediately; test callback bounds retries."
+  },
+  {
+    "file": "examples/contour-wav/io.hpp",
+    "from": "!n || !*n || *n > bytes.size()",
+    "to": "!n || *n > bytes.size()",
+    "test": "contour_wav_sim",
+    "filter": "permanent IO failure",
+    "why": "Zero-progress sink terminates immediately."
+  },
+  {
+    "file": "examples/contour-wav/config.hpp",
+    "from": "if (s.empty() || s.front() == '+' || s.front() == '-')",
+    "to": "if (false)",
+    "test": "contour_wav_sim",
+    "filter": "config accepts repeated",
+    "why": "WAV-R4 leading plus cannot enable doubled signs."
+  },
+  {
+    "file": "examples/contour-wav/prepare.hpp",
+    "from": "i < cfg.bands.size()",
+    "to": "i < std::min<std::size_t>(2, cfg.bands.size())",
+    "test": "contour_wav_sim",
+    "filter": "every extra band",
+    "why": "Prepare every independent extra band beyond the default two knobs."
+  }
+]
