@@ -37,29 +37,26 @@ frame-atomic at the outer boundary. Detailed stages additionally supply typed
 `validate`, `alias_fault` and `last_fault` operations. Their bind result and
 process progress carry optional typed detail by value, including sticky retries.
 Detail is absent on success, zero progress and unrelated base failures. The
-default/untyped path retains base-only errors with no detail fields. Zero global
+default/untyped path has base-only errors and no detail fields. Zero global
 strength skips the entire wet stage. Reset also resets the selected stage.
 
 `basic_cascade<Stage,double>` selects double output, admitting finite double
-headroom before a surrounding mixer performs the final float32 conversion. The
-default float specialization retains its non-template process signature, layout
-and float-range checks. Double input/output overlap is rejected; exact float
-in-place behavior is unchanged. `channels`, `ready`, `aliases`, `conflicts` and
+headroom before a surrounding mixer performs the final float32 conversion; float
+output checks the float range. Double input/output overlap is rejected; float
+input and output may be exactly in place. `channels`, `ready`, `aliases`, `conflicts` and
 `same_configuration` are passive transition queries. Readiness/equivalence recurse
 through selected stages; unsupported custom introspection fails closed. Rights-aware
 `conflicts_region(pointer,bytes,exclusive)` includes root coefficients and nested
 stage regions, allowing shared immutable plans while rejecting writable overlaps.
 
-`workspace_view{.states=..., .scratch=...}` groups caller storage; the earlier
-positional bind overload remains supported. `serial.hpp` offers
+`bind` takes the caller storage as `workspace_view{.states=..., .scratch=...}`.
+`serial.hpp` offers
 `serial_stage<Stage,N>` for fixed-length homogeneous wet stages. It checks each
 stage plus symmetric access-aware `conflicts(other)` before reset, allowing shared
 read-only plans/maps and rejecting exclusive-storage or processor conflicts.
 Its typed detail wraps the original cause with a zero-based stage index.
-Composite stages expose `conflict_with(other)` with an optional typed cause;
-serial-of-serial validation retains each child index recursively. Leaf stages
-may retain the earlier `conflicts`/`conflict_fault` protocol.
-Each serial child also supplies `conflict_fault()` for its typed alias cause;
+Every serial child exposes `conflict_with(other)` with an optional typed cause;
+serial-of-serial validation keeps each child index recursively.
 `conflicts(other)` compares exclusive-vs-all borrows in both directions.
 Serial processing may advance scratch/earlier stages on failure; the outer
 cascade owns all-channel output publication. This is synchronous frame composition,
@@ -92,7 +89,7 @@ Resampling, device/file I/O, automatic loudness, noise shaping and universal mov
 
 `audio_process_test` (seven cases) covers the static and optional-stage paths, an
 independent gain reference, partition invariance, frame-atomic failure, bypass, alias
-rejection, caller canaries and the layout compatibility assertions;
+rejection, caller canaries and the pay-for-use layout assertions;
 `contour_dynamics_test` covers the serial-stage composition and its typed faults.
 Example `audio_process_example`; benchmark `audio_process_bench`, with no numbers
 recorded yet: its first baseline needs a quiet machine. Per-test evidence, the reports

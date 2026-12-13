@@ -94,7 +94,6 @@ vtr::task<completion<std::size_t>> write_all_gather(std::allocator_arg_t, A& a, 
   }
   std::size_t done = 0;
   if constexpr (gather_write_stream<S>) {
-    (void)a;
     while (gather::remaining(l) > 0) {
       auto c = co_await s.write_gather(std::move(l), t, o);
       l = std::move(c.buffer);
@@ -110,7 +109,6 @@ vtr::task<completion<std::size_t>> write_all_gather(std::allocator_arg_t, A& a, 
     std::uint32_t last = tb.count;
     while (last > tb.first && tb.r[last - 1].size == 0)
       --last;
-    (void)a;
     // Each range is written in place, partial writes advancing the table, so on an error
     // the table stands exactly past the bytes the stream took.
     for (std::uint32_t i = tb.first; i < last; ++i) {

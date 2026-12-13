@@ -6,8 +6,8 @@ The evidence behind the Verification summary in `../README.md`.
 
 `tests/test.cpp`, seven cases: the static and optional-stage paths, a 17-section
 independent gain, partition invariance, frame-atomic failure, overflowing-wet bypass,
-alias rejection and caller canaries; and the source and layout compatibility
-assertions.
+alias rejection and caller canaries; and the pay-for-use assertions (the stage-free
+cascade and its `progress` hold no stage fields).
 
 ## contour_dynamics_test
 
@@ -25,9 +25,7 @@ audio libraries' (each entry names its file and test):
 - `examples/contour-wav/mutations.json` (2),
 - `tools/audio-artifacts/mutations.json` (3).
 
-Run each with `tools/mutate.py --spec <file>`. One entry of `api-mutations.json` for
-`include/vtr/audio_process/serial.hpp` ("Conflicting writable stage scratch is rejected
-...") no longer matches the source and needs writing again.
+Run each with `tools/mutate.py --spec <file>`.
 
 ## Reports
 

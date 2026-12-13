@@ -20,10 +20,9 @@ namespace vtr::io::testing {
 
 namespace stream_cases {
 
-inline void fill(vtr::lease& l, std::size_t n, std::uint32_t seed) {
-  auto s = l.append(static_cast<std::uint32_t>(n));
-  for (std::size_t i = 0; i < n; ++i)
-    s[i] = static_cast<std::byte>((seed + i) * 2654435761u >> 24);
+// The byte at offset `at` of the stream a case with `seed` writes; readers check it.
+constexpr std::byte pattern_byte(std::uint32_t seed, std::size_t at) noexcept {
+  return static_cast<std::byte>((seed + at) * 2654435761u >> 24);
 }
 
 template <class S>
@@ -71,7 +70,7 @@ vtr::task<void> bulk_writer(F& f, S& s, std::size_t total, std::uint32_t seed, r
     std::size_t n = std::min<std::size_t>(l.tailroom(), total - sent);
     auto span = l.append(static_cast<std::uint32_t>(n));
     for (std::size_t i = 0; i < n; ++i)
-      span[i] = static_cast<std::byte>((seed + sent + i) * 2654435761u >> 24);
+      span[i] = pattern_byte(seed, sent + i);
     auto c = co_await write_all(s, std::move(l));
     VTR_CONTRACT(r, c.status && *c.status == n);
     sent += n;
@@ -89,7 +88,7 @@ vtr::task<void> bulk_reader(F& f, S& s, std::size_t total, std::uint32_t seed, r
     auto b = c.buffer.bytes();
     VTR_CONTRACT(r, b.size() == *c.status);
     for (std::size_t i = 0; i < b.size(); ++i)
-      VTR_CONTRACT(r, b[i] == static_cast<std::byte>((seed + got + i) * 2654435761u >> 24));
+      VTR_CONTRACT(r, b[i] == pattern_byte(seed, got + i));
     got += b.size();
   }
 }
@@ -113,7 +112,7 @@ vtr::task<void> owned_writer(F& f, S& s, std::size_t total, std::uint32_t seed, 
     std::size_t n = std::min<std::size_t>(i % 2 ? 1000 : l.tailroom(), total - sent);
     auto span = l.append(static_cast<std::uint32_t>(n));
     for (std::size_t k = 0; k < n; ++k)
-      span[k] = static_cast<std::byte>((seed + sent + k) * 2654435761u >> 24);
+      span[k] = pattern_byte(seed, sent + k);
     if (i % 3 == 2) {
       auto c = co_await write_all(s, std::move(l));
       VTR_CONTRACT(r, c.status && *c.status == n);
@@ -143,9 +142,7 @@ vtr::task<void> gather_writer(F& f, S& s, std::size_t total, std::uint32_t seed,
   auto backing = f.buffer(); // borrowed ranges point into it; it outlives each write
   auto store = backing.spare();
   std::size_t sent = 0;
-  const auto pattern = [&](std::size_t at) {
-    return static_cast<std::byte>((seed + at) * 2654435761u >> 24);
-  };
+  const auto pattern = [&](std::size_t at) { return pattern_byte(seed, at); };
   for (unsigned i = 0; sent < total; ++i) {
     auto g = f.buffer();
     VTR_CONTRACT(r, gather::begin(g));
@@ -199,9 +196,7 @@ vtr::task<void> bulk_reader_eof(F& f, S& s, std::size_t total, std::uint32_t see
 template <class F, class S>
 vtr::task<void> big_gather_writer(S& s, std::size_t big, std::uint32_t seed, report& r,
                                   std::span<std::byte> store, vtr::lease g) {
-  const auto pattern = [&](std::size_t at) {
-    return static_cast<std::byte>((seed + at) * 2654435761u >> 24);
-  };
+  const auto pattern = [&](std::size_t at) { return pattern_byte(seed, at); };
   std::byte head[3], tail[2];
   for (std::size_t j = 0; j < 3; ++j)
     head[j] = pattern(j);

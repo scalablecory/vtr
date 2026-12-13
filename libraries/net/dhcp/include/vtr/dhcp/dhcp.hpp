@@ -328,7 +328,9 @@ struct request_fields {
   io::ipv4_address ciaddr{};
   std::optional<io::ipv4_address> requested, server_id;
   const char* hostname = nullptr;
-  bool broadcast = true;
+  // The BROADCAST flag (RFC 2131 4.1). The client leaves it clear: the stack accepts
+  // unicast before it has an address.
+  bool broadcast = false;
   std::uint16_t secs = 0;
 };
 
@@ -576,7 +578,6 @@ public:
         request_fields f = make_fields(message_type::release, next_xid());
         f.ciaddr = lease_.address;
         f.server_id = lease_.server;
-        f.broadcast = false;
         co_await send(f, {lease_.server, server_port});
         (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
         store_.clear();
@@ -886,7 +887,6 @@ private:
       ++(rebinding ? stats_.rebinds : stats_.renewals);
       request_fields f = make_fields(message_type::request, xid);
       f.ciaddr = lease_.address;
-      f.broadcast = false;
       request_sent_ = now;
       co_await send(f, rebinding ? io::ipv4_endpoint{io::ipv4_address::broadcast(), server_port}
                                  : io::ipv4_endpoint{lease_.server, server_port});
@@ -920,9 +920,6 @@ private:
     f.type = t;
     f.xid = xid;
     f.mac = mac_;
-    // The stack accepts unicast before it has an address, so the BROADCAST bit stays clear
-    // (RFC 2131 4.1).
-    f.broadcast = false;
     return f;
   }
 

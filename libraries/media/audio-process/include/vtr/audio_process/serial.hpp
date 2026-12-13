@@ -8,9 +8,9 @@ namespace vtr::audio_process {
 // Fixed-length homogeneous borrowed stages; the cascade owns frame admission and
 // publication. Failure can leave frame scratch/earlier stages advanced.
 // Each child must be a detailed stage with `ready`, `same_configuration`,
-// `conflicts_region`, and either `conflict_with(const Stage&)` returning an optional
-// `fault_detail`, or `conflicts(const Stage&)` and `conflict_fault()`. Children hold
-// their own borrows; they must outlive the cascade's binding.
+// `conflicts_region` and `conflict_with(const Stage&)`, which returns the child's
+// `fault_detail` when the two cannot run side by side, or none. Children hold their own
+// borrows; they must outlive the cascade's binding.
 template <class Stage, std::size_t N>
 class serial_stage {
   static_assert(N > 0);
@@ -27,16 +27,6 @@ public:
 private:
   // The detail of the last `process` failure; cleared by `reset`.
   fault_detail fault_{};
-  // A's conflict with B as a child fault, or none: `conflict_with` when the child has
-  // it, otherwise `conflicts` then `conflict_fault`.
-  static std::optional<typename Stage::fault_detail> conflict_pair(const Stage& a,
-                                                                   const Stage& b) noexcept {
-    if constexpr (requires { a.conflict_with(b); })
-      return a.conflict_with(b);
-    else if (a.conflicts(b))
-      return a.conflict_fault();
-    return std::nullopt;
-  }
 
 public:
   explicit serial_stage(std::array<Stage, N> stages) : stages_(stages) {}
@@ -48,7 +38,7 @@ public:
       if (auto r = stages_[i].validate(channels); !r)
         return std::unexpected(fault_detail{i, r.error()});
       for (std::size_t j = 0; j < i; ++j)
-        if (const auto cause = conflict_pair(stages_[i], stages_[j]))
+        if (const auto cause = stages_[i].conflict_with(stages_[j]))
           return std::unexpected(fault_detail{i, *cause});
     }
     return {};
@@ -84,7 +74,7 @@ public:
   std::optional<fault_detail> conflict_with(const serial_stage& other) const noexcept {
     for (std::size_t i = 0; i < N; ++i)
       for (const auto& b : other.stages_)
-        if (const auto cause = conflict_pair(stages_[i], b))
+        if (const auto cause = stages_[i].conflict_with(b))
           return fault_detail{i, *cause};
     return std::nullopt;
   }

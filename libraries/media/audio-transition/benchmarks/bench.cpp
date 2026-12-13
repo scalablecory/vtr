@@ -4,7 +4,7 @@
 BENCHMARK("audio-transition: idle frame", n) {
   vtr::audio_process::basic_cascade<vtr::audio_process::no_stage, double> bank;
   std::array<double, 1> scratch{}, source{}, target{};
-  if (!bank.bind({}, 1, {}, scratch))
+  if (!bank.bind({}, 1, {{}, scratch}))
     return;
   vtr::audio_transition::processor<decltype(bank)> stream;
   if (!stream.bind(bank, 1, {source, target}))

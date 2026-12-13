@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `dynamics_stage` implements `conflict_with` (the one serial-stage child protocol);
+  `conflict_fault` is removed.
+
 ## 0.1.0 — 2026-12-11
 
 - The optional dynamics adapter now transports typed failure details. Add a

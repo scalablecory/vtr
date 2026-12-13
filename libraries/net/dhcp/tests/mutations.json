@@ -22,5 +22,13 @@
   "test": "dhcp_test",
   "filter": "too short",
   "why": "the client sends nothing from a short pool buffer"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
+  "from": "  bool broadcast = false;",
+  "to": "  bool broadcast = true;",
+  "test": "dhcp_test",
+  "filter": "T1 and T2 out of order",
+  "why": "the client's messages leave the BROADCAST bit clear (RFC 2131 4.1)"
  }
 ]

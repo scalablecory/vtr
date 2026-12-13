@@ -25,7 +25,7 @@ TEST_CASE("contour: repeated default preparation and silence are deterministic")
   std::array<vtr::signal_filter::section_state, 8> state{};
   std::array<double, 2> work{};
   vtr::audio_process::cascade filter;
-  REQUIRE(filter.bind(*co, 2, state, work));
+  REQUIRE(filter.bind(*co, 2, {state, work}));
   std::array<float, 64> silence{}, out{};
   REQUIRE(filter.process(silence, out).produced == 32);
   CHECK(out == silence);
@@ -39,8 +39,8 @@ TEST_CASE("contour: excited stereo channels match independent mono histories") {
   std::array<double, 2> stereo_work{};
   std::array<double, 1> mono_work{};
   vtr::audio_process::cascade stereo, mono;
-  REQUIRE(stereo.bind(*co, 2, stereo_state, stereo_work));
-  REQUIRE(mono.bind(*co, 1, mono_state, mono_work));
+  REQUIRE(stereo.bind(*co, 2, {stereo_state, stereo_work}));
+  REQUIRE(mono.bind(*co, 1, {mono_state, mono_work}));
   for (unsigned i = 0; i < 512; ++i) {
     const float value =
         i == 0 ? 1.f : static_cast<float>(static_cast<int>((i * 73 + 19) % 257) - 128) / 256.f;

@@ -166,9 +166,9 @@ bool run(const spec& c, std::size_t index, const std::filesystem::path& director
   const auto engine = std::string(c.engine);
   const bool two_tone = std::string(c.signal) == "two_tone";
   const bool independent = std::string(c.group) == "independent";
+  // `bind` takes the first channels x sections states and channels scratch values.
   if (engine == "contour" &&
-      !full_filter.bind(*eq, c.channels, std::span(eq_state).first(4 * c.channels),
-                        std::span(eq_scratch).first(c.channels), 1, 1, {&first.node}))
+      !full_filter.bind(*eq, c.channels, {eq_state, eq_scratch}, 1, 1, {&first.node}))
     return false;
   file input(stem.string() + ".input.f32"), output(stem.string() + ".output.f32"),
       precise(stem.string() + ".output.f64"), gain(stem.string() + ".gain.f32"),

@@ -25,8 +25,8 @@
   },
   {
     "file": "libraries/media/audio-process/include/vtr/audio_process/serial.hpp",
-    "from": "return a.conflict_with(b);",
-    "to": "return std::nullopt;",
+    "from": "if (const auto cause = stages_[i].conflict_with(b))",
+    "to": "if (const auto cause = (void(b), std::optional<typename Stage::fault_detail>{}))",
     "test": "audio_transition_test",
     "filter": "true two-level serial",
     "why": "Serial-of-serial must preserve nested cross-child conflict rejection"
