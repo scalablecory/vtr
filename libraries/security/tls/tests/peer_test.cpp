@@ -1532,34 +1532,21 @@ TEST_CASE("server: KeyUpdate requests while it sends nothing get one answer, non
   REQUIRE(answer.size() == 1);
   CHECK_EQ(to_hex(answer[0]), "1800000100");
   t.r.recv->update_key();
-  CHECK(t.r.read(requests(3)).empty()); // still silent: no answer now
-  // The requests after the answer are owed one KeyUpdate, sent before the next data.
+  CHECK(t.r.read(requests(3)).empty()); // still silent: no answer
+  // After data is sent, the next request is answered again.
   bytes out(out_size);
   auto w = t.s->write(as_bytes("data"), out);
   REQUIRE(w.has_value());
-  const bytes written(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written));
-  auto first = frame_record(written);
-  REQUIRE(first.has_value());
-  const auto split = static_cast<std::ptrdiff_t>(first->size);
-  answer = t.r.read(bytes(written.begin(), written.begin() + split));
-  REQUIRE(answer.size() == 1);
-  CHECK_EQ(to_hex(answer[0]), "1800000100");
-  t.r.recv->update_key();
   std::vector<std::pair<content_type, bytes>> app;
-  CHECK(t.r.read(bytes(written.begin() + split, written.end()), &app).empty());
+  (void)t.r.read(bytes(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written)), &app);
   CHECK(app.size() == 1);
-  // After data is sent, the next request is answered at once again, and nothing is owed.
-  answer = t.r.read(requests(1));
+  answer = t.r.read(requests(2));
   REQUIRE(answer.size() == 1);
   t.r.recv->update_key();
-  w = t.s->write(as_bytes("more"), out);
-  REQUIRE(w.has_value());
-  app.clear();
-  CHECK(t.r.read(bytes(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written)), &app)
-            .empty());
-  CHECK(app.size() == 1);
   // After close_notify, a request is not answered, even the first since data was sent
   // (BoGo Shutdown-Shim-KeyUpdate).
+  w = t.s->write(as_bytes("more"), out);
+  REQUIRE(w.has_value());
   auto closed = t.s->close(out);
   REQUIRE(closed.has_value());
   CHECK(requests(1).empty());

@@ -41,8 +41,7 @@
 // KeyUpdate when the key has sealed half its record limit (record_protection's
 // key_update_due(), RFC 8446 5.5); update_key() sends one on request; a received
 // KeyUpdate with update_requested is answered with one before anything else is sent
-// (4.6.3): the first at once, the ones after it, until data is sent, by one KeyUpdate
-// before that data; none after close().
+// (4.6.3), once for all the requests between two writes of data, and not after close().
 // close() sends close_notify. These return internal_error, without failing the
 // connection, when the call is not allowed (before the handshake, after close()).
 #pragma once
@@ -439,11 +438,6 @@ public:
     write_step w;
     constexpr std::size_t overhead = record_header_size + 1 + 16;
     while (w.consumed < data.size()) {
-      if (update_owed_) { // a request received after the last answer (on_key_update)
-        if (auto r = send_key_update(key_update_request::update_not_requested); !r)
-          break;
-        update_owed_ = false;
-      }
       if (write_key_due()) {
         if (auto r = send_key_update(key_update_request::update_not_requested); !r)
           break; // no room for it: the caller sends what was written and calls again
@@ -832,19 +826,16 @@ protected:
       return std::unexpected(ku.error());
     visit_active(read_, [](auto& p) { p.update_key(); });
     ++stats_.key_updates_received;
-    // 4.6.3: answer a request before sending anything else, unless we have closed. The
+    // 4.6.3: answer a request before sending anything else, unless we have closed; the
     // requests that come while we send no data get a single answer ("an implementation
     // which receives multiple KeyUpdates while it is silent ... respond[s] with a single
-    // update"), so a flood of them is not answered one for one: the first now, any later
-    // one by a KeyUpdate that write() sends before its next data.
-    if (ku->request != key_update_request::update_requested || write_closed_)
-      return {};
-    if (update_answered_) {
-      update_owed_ = true;
-      return {};
+    // update"), so a flood of them is not answered one for one.
+    if (ku->request == key_update_request::update_requested && !write_closed_ &&
+        !update_answered_) {
+      update_answered_ = true;
+      return send_key_update(key_update_request::update_not_requested);
     }
-    update_answered_ = true;
-    return send_key_update(key_update_request::update_not_requested);
+    return {};
   }
 
   // --- Transcript and secrets ----------------------------------------------------------
@@ -994,7 +985,6 @@ protected:
   bool read_closed_ = false;
   bool write_closed_ = false;
   bool update_answered_ = false;  // a requested KeyUpdate was answered since the last data
-  bool update_owed_ = false;      // a request came after that answer: owed before data
   std::uint8_t idle_records_ = 0; // records in a row that carried nothing (idle_record)
 };
 
