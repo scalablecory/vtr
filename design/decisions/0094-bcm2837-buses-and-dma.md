@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-13
 - Phase: 13f
+- Governs: `hal/bcm2835/`, `libraries/platform/i2c/`, `libraries/platform/spi/`
 
 May be renumbered at merge if another record takes 0094 first (0093 is expected to be the timer heap's).
 
