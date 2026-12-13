@@ -52,7 +52,8 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
 A **self-review** is an author's retrospective companion to a plan. It records
 what the author would change about the development approach and the actual code,
 with reasons. It is distinct from the fresh-session adversarial reports in
-`plan/reviews/` and does not replace their evidence or release gates.
+`plan/reviews/` and does not replace their evidence or release gates. Delegated
+roadmap workers write theirs into [../self-reviews/](../self-reviews/README.md).
 
 Keep it beside its owning plan as `<plan-stem>-self-review.md`; for example,
 [smartvektor-patents-self-review.md](smartvektor-patents-self-review.md). Include
@@ -79,6 +80,7 @@ taken up as plan work; recording them does not implement or accept them.
 | [nav-review](nav-review.md) | 2026-12-11 | merged (7b194d2b) | Survey of how navigable the code base is for an agent: 7 findings and 8 recommendations (`plan/reviews/2026-12-11-navigability.md`) |
 | [smartvektor-patents](smartvektor-patents.md) | 2026-12-10 | merged (f7be1444) | Branch `research/smartvektor-patents`: ZO-inspired parametric audio enhancement with continuous strength and extensible controls |
 | [gpsdo-hat](gpsdo-hat.md) | 2026-12-12 | merged (03e39a1a) | A GPSDO HAT for the Raspberry Pi 3B, 4B and 5 (Quectel LC99T, CTI OSC5A2B02, a TCXO, an RP2350 with time-to-digital converters): GNSS, steered-OCXO and ensemble outputs; the hardware profile, bill of materials and the firmware testable without the board |
+| [agent-workability](agent-workability.md) | 2026-12-13 | merged (0f025206) | Systematic review of what makes the code base workable for agents and what is degrading: organization, comments, separation of concerns, anti-patterns, rules and skills (`plan/reviews/2026-12-13-agent-workability/README.md`) |
 
 ## Template
 

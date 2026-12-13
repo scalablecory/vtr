@@ -28,6 +28,20 @@ back, listed, checked).
 Untrusted input: the volume's contents (boot sector, FATs, directories, long-name entries), fuzzed by `fat_fuzz`
 Footprint gate: `fat_footprint`, `m1_footprint_uefi`
 
+## Files
+
+Header-only.
+
+- `include/vtr/fat/fat.hpp`: `volume<D, CacheSectors>` with its sector cache, path
+  operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `error`,
+  `mount_options` and `volume_stats`.
+- `include/vtr/fat/name.hpp`: 8.3 and long names: UTF-8 and UTF-16 conversion, case
+  folding, validity, numeric-tail short names and the short-name checksum.
+- `include/vtr/fat/format.hpp`: `format`: boot sector, FSInfo and backup for FAT32,
+  zeroed FATs and an empty root.
+- `include/vtr/fat/check.hpp`: `check` and `repair`, the read-only consistency check
+  and the repair of a mounted volume, over a caller-supplied cluster bitmap.
+
 ## Crash consistency
 
 FAT has no journal; what this library guarantees after a power loss, with a device that

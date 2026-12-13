@@ -35,7 +35,9 @@ Placed by Claude under the delegation, 2026-12-11.
       copied file (5 to 15 s; 0.2 s with `core.checkStat=minimal`). Nothing tracked
       causes it, so nothing was changed; pruning stale build output in the main checkout
       and `git config core.checkStat minimal` are the owner's to choose.
-- [ ] Split the outliers along the seams they already mark (finding 1):
+- [ ] Split the outliers along the seams they already mark (finding 1). The `class
+      stack`, `fat.hpp` and `exfat.hpp` splits are carried by phase 13h (D7, D3); so is
+      the `## Files` item below (D17):
   - `tcp_test.cpp` (5,101 lines), `ipv6_test.cpp` (4,985) and `ipv4_test.cpp` (3,571),
     by their section comments, as one target built from several sources (`tcp_test`
     builds in six feature variants, which must not multiply);
@@ -69,7 +71,8 @@ Placed by Claude under the delegation, 2026-12-11.
       partition, quic, riscv32-virt, stability, tcp, tls, uefi-common, uring, virtio, x509
       and x86_64-uefi (those at or under the threshold today are listed so that files
       added on those branches do not fail CI). Write each one's section and take it off
-      the list.
+      the list. 2026-12-13 (phase 13h, D17): written for all but `aarch64-kernel`,
+      `async-io` and `bcm2835`, which are what the list still holds.
 - [x] A size rule in `plan/rules.md`: lint warns on a source file over 1,000 lines, a test
       file over 1,500, and a function over 150. Exceptions are recorded in a list, so the
       outliers stop growing (finding 1). Done 2026-12-11: `tools/size/size_check.py`

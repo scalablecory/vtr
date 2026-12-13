@@ -1,0 +1,321 @@
+// bcm2835 GPIO: the bank against decision 0088's contract suite (static and run-time pins)
+// over the register model (gpio_model.hpp), and what the contract does not reach: a pin's
+// level written before its function, claims and give-back, GPFSEL fields, GPPUD's
+// sequence, the pad groups, how a status bit becomes an edge kind, stray status bits, and
+// the cost of the bank without edges.
+#include "gpio_model.hpp"
+
+#include <cstdio>
+#include <vtr/bcm2835/gpio.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/gpio/testing/contract.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using bcm2835::gpio_function;
+using gpio::edge;
+
+namespace {
+
+using model_bus = bcm2835::model::gpio_model::space::bus_type;
+using bank_t = bcm2835::gpio_bank<model_bus, true>;
+
+template <class B>
+bool drive(B& b, task<void> t, int max_polls = 1000) {
+  struct hook_t : detached_hook {
+    bool done = false;
+  } hook;
+  hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+  start_detached(std::move(t), &hook);
+  for (int i = 0; i < max_polls && !hook.done; ++i)
+    b.poll();
+  return hook.done;
+}
+
+// Static pins: output 17, input 40 (the second word), pulled down.
+struct static_fixture {
+  bcm2835::model::gpio_model m;
+  bank_t bank{m.s.bus()};
+  decltype(bank.take_output<17>(false)) out_ = bank.take_output<17>(false);
+  decltype(bank.take_input<40>()) in_ = bank.take_input<40>(gpio::pull::down);
+  using output_type = bank_t::pin<gpio::static_index<17>>;
+  using input_type = bank_t::pin<gpio::static_index<40>>;
+  output_type& output() { return *out_; }
+  input_type& input() { return *in_; }
+  bool output_line() { return m.wire[17]; }
+  void drive_input(bool v) { m.drive(40, v); }
+  bool run(task<void> t) { return drive(bank, std::move(t)); }
+  bank_t& mux() { return bank; }
+  bank_t& pads() { return bank; }
+  std::uint32_t pin_count() { return bcm2835::gpio_pin_count; }
+  gpio::pad_config unsupported_pad() { return {.drive_ma = 8}; }
+};
+
+// Run-time pins: output 53 (the last), input 0.
+struct dynamic_fixture {
+  bcm2835::model::gpio_model m;
+  bank_t bank{m.s.bus()};
+  decltype(bank.take_output(0, false)) out_ = bank.take_output(53, false);
+  decltype(bank.take_input(0)) in_ = bank.take_input(0, gpio::pull::down);
+  using output_type = bank_t::pin<gpio::dynamic_index>;
+  using input_type = bank_t::pin<gpio::dynamic_index>;
+  output_type& output() { return *out_; }
+  input_type& input() { return *in_; }
+  bool output_line() { return m.wire[53]; }
+  void drive_input(bool v) { m.drive(0, v); }
+  bool run(task<void> t) { return drive(bank, std::move(t)); }
+};
+
+static_assert(gpio::digital_input<bank_t::pin<gpio::static_index<1>>>);
+static_assert(gpio::digital_output<bank_t::pin<gpio::static_index<1>>>);
+static_assert(!gpio::toggle_output<bank_t::pin<gpio::static_index<1>>>); // no toggle register
+static_assert(gpio::edge_input<bank_t::pin<gpio::dynamic_index>>);
+static_assert(!gpio::edge_input<bcm2835::gpio_bank<model_bus>::pin<gpio::dynamic_index>>);
+static_assert(gpio::pin_mux<bank_t>);
+static_assert(gpio::pad_control<bank_t>);
+static_assert(io::event_source<bank_t>);
+// A static pin is its bank and its bus; a run-time one its index too.
+static_assert(sizeof(bank_t::pin<gpio::static_index<9>>) == 2 * sizeof(void*));
+static_assert(sizeof(bank_t::pin<gpio::dynamic_index>) == 3 * sizeof(void*));
+// Without edges the bank is its bus and its claims: no latches, no enable copies.
+static_assert(sizeof(bcm2835::gpio_bank<model_bus>) == sizeof(model_bus) + 8);
+static_assert(sizeof(bank_t) > 54 * sizeof(gpio::edge_latch));
+
+template <class F>
+void contract(F& f, const char* name) {
+  const auto r = gpio::testing::run_case(f, name);
+  if (!r.ok())
+    std::fprintf(stderr, "  gpio contract case %s failed at line %d: %s\n", r.suite_case, r.line,
+                 r.expr);
+  CHECK(r.ok());
+  CHECK_EQ(f.m.s.faults(), 0u);
+  CHECK_EQ(f.m.pud_violations, 0u);
+}
+
+} // namespace
+
+TEST_CASE("bcm2835 gpio: the bank passes the GPIO contract with static pins") {
+  for (const char* name : gpio::testing::case_names) {
+    static_fixture f;
+    REQUIRE(f.out_.has_value());
+    REQUIRE(f.in_.has_value());
+    contract(f, name);
+  }
+}
+
+TEST_CASE("bcm2835 gpio: the bank passes the GPIO contract with run-time pins") {
+  for (const char* name : gpio::testing::case_names) {
+    dynamic_fixture f;
+    REQUIRE(f.out_.has_value());
+    REQUIRE(f.in_.has_value());
+    contract(f, name);
+  }
+}
+
+TEST_CASE("bcm2835 gpio: an output's level is set before its function, so the line moves once") {
+  bcm2835::model::gpio_model m;
+  bank_t bank{m.s.bus()};
+  m.drive(17, true); // the line is high from outside while the pin is an input
+  m.release(17);     // no pull: the line keeps its level
+  REQUIRE(m.wire[17]);
+  m.s.poke(bcm2835::gpio_regs::rising, 1u << 17); // watch the line through the model
+  m.s.poke(bcm2835::gpio_regs::falling, 1u << 17);
+  auto p = bank.take_output<17>(true);
+  REQUIRE(p.has_value());
+  CHECK(m.wire[17]);
+  CHECK(!m.status(17)); // never dropped to the output latch's reset value
+  CHECK(m.function(17) == gpio_function::output);
+  CHECK_EQ(m.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 gpio: pins are claimed once and given back as inputs") {
+  bcm2835::model::gpio_model m;
+  bank_t bank{m.s.bus()};
+  {
+    auto a = bank.take_output<17>(true);
+    REQUIRE(a.has_value());
+    CHECK(bank.take_gpio<17>().error() == gpio::error::in_use);
+    CHECK(bank.take_gpio(17).error() == gpio::error::in_use);
+    CHECK(bank.take_gpio(54).error() == gpio::error::invalid_argument);
+    auto moved = std::move(*a); // the claim moves with the pin
+    CHECK(!*a);
+    CHECK(bank.taken(17));
+    CHECK(m.wire[17]);
+  }
+  CHECK(!bank.taken(17));
+  CHECK(m.function(17) == gpio_function::input); // stopped driving
+  // A pin in an alternative function keeps it when given back.
+  REQUIRE(bank.select(gpio::static_index<14>{}, gpio_function::alt0).has_value());
+  {
+    auto u = bank.take_gpio<14>();
+  }
+  CHECK(m.function(14) == gpio_function::alt0);
+  // take_gpio leaves the pin as it is.
+  auto t = bank.take_gpio(14);
+  REQUIRE(t.has_value());
+  CHECK(m.function(14) == gpio_function::alt0);
+  CHECK_EQ(m.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 gpio: the function select writes one 3-bit field and keeps its neighbours") {
+  bcm2835::model::gpio_model m;
+  bank_t bank{m.s.bus()};
+  const gpio_function all[] = {gpio_function::input, gpio_function::output, gpio_function::alt0,
+                               gpio_function::alt1,  gpio_function::alt2,   gpio_function::alt3,
+                               gpio_function::alt4,  gpio_function::alt5};
+  // Every function on the pins at the edges of the GPFSEL words (9, 10, 19, 29, 30, 53).
+  for (const std::uint32_t n : {0u, 9u, 10u, 19u, 29u, 30u, 49u, 53u})
+    for (const auto f : all) {
+      REQUIRE(bank.select(gpio::dynamic_index{n}, f).has_value());
+      CHECK(m.function(n) == f);
+      CHECK(*bank.function(n) == f);
+    }
+  CHECK(m.function(8) == gpio_function::input);
+  CHECK(m.function(11) == gpio_function::input);
+  CHECK(m.function(48) == gpio_function::input);
+  CHECK(m.function(9) == gpio_function::alt5);
+  CHECK(bank.select(gpio::dynamic_index{54}, gpio_function::alt0).error() ==
+        gpio::error::invalid_argument);
+  CHECK(bank.function(54).error() == gpio::error::invalid_argument);
+  CHECK_EQ(m.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 gpio: the pull follows GPPUD's set-up and hold; group options are refused") {
+  bcm2835::model::gpio_model m;
+  bank_t bank{m.s.bus()};
+  REQUIRE(bank.configure_pad(gpio::dynamic_index{40}, {.pull = gpio::pull::up}).has_value());
+  CHECK_EQ(m.pull[40], bcm2835::gpio_regs::pud_up);
+  CHECK(m.wire[40]);
+  REQUIRE(bank.configure_pad(gpio::static_index<3>{}, {.pull = gpio::pull::down}).has_value());
+  CHECK_EQ(m.pull[3], bcm2835::gpio_regs::pud_down);
+  REQUIRE(bank.configure_pad(gpio::dynamic_index{40}, {.pull = gpio::pull::none}).has_value());
+  CHECK_EQ(m.pull[40], bcm2835::gpio_regs::pud_off);
+  CHECK_EQ(m.pulls_latched, 3u);
+  CHECK_EQ(m.pud_violations, 0u);
+  CHECK_EQ(m.s.peek(bcm2835::gpio_regs::pud), 0u); // released after
+  CHECK_EQ(m.s.peek(bcm2835::gpio_regs::pudclk + 4), 0u);
+  // Drive, slew and hysteresis are per group: refused, and nothing is written.
+  const auto writes = m.s.writes();
+  CHECK(
+      bank.configure_pad(gpio::dynamic_index{3}, {.pull = gpio::pull::up, .drive_ma = 4}).error() ==
+      gpio::error::unsupported);
+  CHECK(bank.configure_pad(gpio::dynamic_index{3}, {.slew = gpio::slew::fast}).error() ==
+        gpio::error::unsupported);
+  CHECK(bank.configure_pad(gpio::dynamic_index{3}, {.schmitt = gpio::schmitt::on}).error() ==
+        gpio::error::unsupported);
+  CHECK(bank.configure_pad(gpio::dynamic_index{54}, {.pull = gpio::pull::up}).error() ==
+        gpio::error::invalid_argument);
+  CHECK_EQ(m.s.writes(), writes);
+  CHECK_EQ(m.pull[3], bcm2835::gpio_regs::pud_down);
+  CHECK_EQ(m.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 pads: drive, slew and hysteresis per group, with the password") {
+  bcm2835::model::pads_model m;
+  bcm2835::pads<bcm2835::model::pads_model::space::bus_type> p{m.s.bus()};
+  CHECK_EQ(bcm2835::pad_group_of(0), 0u);
+  CHECK_EQ(bcm2835::pad_group_of(27), 0u);
+  CHECK_EQ(bcm2835::pad_group_of(28), 1u);
+  CHECK_EQ(bcm2835::pad_group_of(45), 1u);
+  CHECK_EQ(bcm2835::pad_group_of(46), 2u);
+  REQUIRE(p.configure(1, {.drive_ma = 16, .slew = gpio::slew::slow, .schmitt = gpio::schmitt::off})
+              .has_value());
+  CHECK_EQ(m.group[1], 7u); // 16 mA, slew limited, no hysteresis
+  CHECK_EQ(m.group[0], 0x1bu);
+  REQUIRE(p.configure(1, {.drive_ma = 2}).has_value()); // the others are left
+  CHECK_EQ(m.group[1], 0u);
+  REQUIRE(p.configure(2, {.slew = gpio::slew::fast, .schmitt = gpio::schmitt::on}).has_value());
+  CHECK_EQ(m.group[2], 0x1bu);
+  const auto s = p.settings(1);
+  REQUIRE(s.has_value());
+  CHECK_EQ(s->drive_ma, 2);
+  CHECK(s->slew == gpio::slew::slow);
+  CHECK(s->schmitt == gpio::schmitt::off);
+  CHECK_EQ(p.settings(0)->drive_ma, 8);
+  // Refused whole, nothing written: a group past the three, an odd or out-of-range drive,
+  // a pull (per pin).
+  const auto writes = m.s.writes();
+  CHECK(p.configure(3, {.drive_ma = 4}).error() == gpio::error::invalid_argument);
+  CHECK(p.configure(0, {.drive_ma = 3}).error() == gpio::error::unsupported);
+  CHECK(p.configure(0, {.drive_ma = 18}).error() == gpio::error::unsupported);
+  CHECK(p.configure(0, {.drive_ma = 1}).error() == gpio::error::unsupported);
+  CHECK(p.configure(0, {.pull = gpio::pull::up, .drive_ma = 4}).error() ==
+        gpio::error::unsupported);
+  CHECK(p.settings(3).error() == gpio::error::invalid_argument);
+  CHECK_EQ(m.s.writes(), writes);
+  CHECK_EQ(m.bad_passwords, 0u);
+  CHECK_EQ(m.s.faults(), 0u);
+}
+
+namespace {
+task<void> wait_into(bank_t::pin<gpio::dynamic_index>& p, gpio::result<gpio::edge_event>& out) {
+  out = co_await p.wait_edge();
+}
+} // namespace
+
+TEST_CASE("bcm2835 gpio: a pin armed for both edges reports the kind its level shows") {
+  bcm2835::model::gpio_model m;
+  bank_t bank{m.s.bus()};
+  auto in = bank.take_input(22, gpio::pull::none);
+  REQUIRE(in.has_value());
+  REQUIRE(in->arm(edge::both).has_value());
+  CHECK(m.enabled(bcm2835::gpio_regs::rising, 22));
+  CHECK(m.enabled(bcm2835::gpio_regs::falling, 22));
+  gpio::result<gpio::edge_event> ev{std::unexpected(gpio::error::fault)};
+  // One rise between polls: rising.
+  m.drive(22, true);
+  REQUIRE(drive(bank, wait_into(*in, ev)));
+  CHECK(ev.has_value() && ev->seen == edge::rising && ev->count == 1);
+  // One fall: falling.
+  m.drive(22, false);
+  REQUIRE(drive(bank, wait_into(*in, ev)));
+  CHECK(ev.has_value() && ev->seen == edge::falling);
+  // A pulse (two edges, the level back where it was): both.
+  m.drive(22, true);
+  m.drive(22, false);
+  REQUIRE(drive(bank, wait_into(*in, ev)));
+  CHECK(ev.has_value() && ev->seen == edge::both);
+  CHECK(!m.status(22)); // acknowledged
+  in->disarm();
+  CHECK(!m.enabled(bcm2835::gpio_regs::rising, 22));
+  CHECK(!m.enabled(bcm2835::gpio_regs::falling, 22));
+  CHECK_EQ(m.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 gpio: a status bit nobody armed is cleared and counted") {
+  bcm2835::model::gpio_model m;
+  bank_t bank{m.s.bus()};
+  auto in = bank.take_input(5);
+  REQUIRE(in.has_value());
+  REQUIRE(in->arm(edge::rising).has_value());
+  m.s.raise(bcm2835::gpio_regs::event + 4, 1u << 3); // pin 35, armed by someone else
+  m.s.raise(bcm2835::gpio_regs::event, 1u << 9);     // pin 9
+  CHECK(!bank.poll());
+  CHECK_EQ(bank.stray(), 2u);
+  CHECK(!m.status(35));
+  CHECK(!m.status(9));
+  // An edge on the armed pin is not taken for a stray one.
+  m.drive(5, true);
+  gpio::result<gpio::edge_event> ev{std::unexpected(gpio::error::fault)};
+  REQUIRE(drive(bank, wait_into(*in, ev)));
+  CHECK(ev.has_value() && ev->seen == edge::rising);
+  CHECK_EQ(bank.stray(), 2u);
+  CHECK_EQ(m.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 gpio: giving back an armed pin disarms it and clears its status") {
+  bcm2835::model::gpio_model m;
+  bank_t bank{m.s.bus()};
+  {
+    auto in = bank.take_input(30);
+    REQUIRE(in.has_value());
+    REQUIRE(in->arm(edge::falling).has_value());
+    m.drive(30, true);
+    m.drive(30, false);
+    CHECK(m.status(30));
+  }
+  CHECK(!m.enabled(bcm2835::gpio_regs::falling, 30));
+  CHECK(!m.status(30));
+  CHECK(!bank.poll());
+  CHECK_EQ(bank.stray(), 0u);
+}

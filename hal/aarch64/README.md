@@ -35,6 +35,30 @@ the headers, for `aarch64_drivers_test`, the benchmark and the example
 Untrusted input: none (CPU and device registers; the device tree is validated by `devicetree`)
 Footprint gate: `a64_footprint`
 
+## Files
+
+- `include/vtr/aarch64/aarch64.hpp`: the machine interface: `machine_description`, the
+  interrupt counters, the console, `counter_clock`, `arm_rng`, `image_layout`,
+  `map_ram`, `setup` and `this_core`.
+- `include/vtr/aarch64/cpu.hpp`: the instructions and system registers the machine code
+  uses (barriers, interrupt masking, the counter and timer, RNDR); free of library
+  headers so the interrupt entry can include it.
+- `include/vtr/aarch64/page_tables.hpp`: `identity_map` and the stage 1 descriptor
+  arithmetic (4 KiB granule, four levels), tested on the host.
+- `include/vtr/aarch64/crypto_features.hpp`: `crypto_features`, the crypto library's
+  `cpu_features` from ID_AA64ISAR0_EL1.
+- `src/core_setup.hpp`: the per-core block the boot core and the started cores share
+  (GIC, MSI frame, page tables, console and doorbell ownership).
+- `src/machine.cpp`: setup: page tables, stacks, exceptions, the GIC and its MSI frames,
+  the generic timer, interrupt routing and PSCI power off and reset.
+- `src/vectors.cpp`: the exception vectors, with main-stack overflow diagnosed on the
+  exception stack.
+- `src/smp.cpp`: `start_cores`, by PSCI CPU_ON or a spin-table release, each core brought
+  from EL2 to EL1.
+- `src/console.cpp`: the PL011 console.
+- `src/cache.cpp`: data cache clean and invalidate by address (non-coherent DMA, cores
+  started with caches off).
+
 ## Ownership, interrupts, allocation
 
 After `setup` this owns the translation tables, the vectors, the GIC, the virtual timer

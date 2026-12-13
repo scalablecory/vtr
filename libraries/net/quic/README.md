@@ -76,6 +76,49 @@ packets).
 Untrusted input: every datagram (headers, frames, transport parameters, Retry and Version Negotiation), fuzzed by `quic_packet_fuzz`
 Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_no_quic_footprint`
 
+## Files
+
+- `include/vtr/quic/types.hpp`: the shared vocabulary: versions, `transport_error`,
+  encryption levels, `cipher_suite`, `role`, `connection_id`, `path_address` and the
+  `stream_id` helpers.
+- `include/vtr/quic/varint.hpp`: variable-length integers and the bounded `reader` and
+  `writer` every codec uses (a writer remembers that it ran out).
+- `include/vtr/quic/ranges.hpp`: `range_set`, a fixed-capacity set of disjoint ranges
+  with the three overflow choices (refuse, merge, drop the lowest).
+- `include/vtr/quic/packet.hpp`: header parsing up to the protected packet number, packet
+  number encoding and recovery, and Version Negotiation, Retry and stateless reset
+  packets.
+- `include/vtr/quic/frame.hpp`: `frame` and `parse_frame` for every version 1 frame type,
+  and one writer per type.
+- `include/vtr/quic/transport_params.hpp`: `transport_parameters` and their encoding and
+  validation.
+- `include/vtr/quic/protection.hpp`: `packet_key` (AEAD and header protection), the
+  Initial secrets, the Retry tag, `expand_label` and the AEAD usage limits.
+- `include/vtr/quic/recovery.hpp`: `rtt_estimator`, the loss detection constants and the
+  `new_reno` congestion controller.
+- `include/vtr/quic/tls.hpp`: `tls_session` and `handshake_sink`, the interface between a
+  connection and a TLS 1.3 handshake.
+- `include/vtr/quic/tls_adapter.hpp`: `tls_client_session` and `tls_server_session`, the
+  `tls` library's handshake in QUIC mode behind `tls_session`.
+- `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role, over
+  `connection_storage`), its `config`, `stats`, events and close information, and the
+  stream send and receive buffers.
+- `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
+  connection ID, Version Negotiation, Retry and stateless resets.
+- `include/vtr/quic/adapter.hpp`: `driver`, which runs a client connection or a server
+  endpoint over an `io::datagram_socket` and an `io::timer_service`.
+- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), streams,
+  closing and timers.
+- `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
+  limits), acknowledgements, loss detection, the probe timeout and key updates.
+- `src/buffers.cpp`: `send_buffer` and `recv_buffer`, the stream and CRYPTO rings.
+- `src/endpoint.cpp`: the endpoint's routing, Version Negotiation, Retry and stateless
+  resets.
+- `src/packet.cpp`, `src/frame.cpp`, `src/transport_params.cpp`: the codecs.
+- `src/protection.cpp`: key derivation, AEAD, header protection, Initial secrets and the
+  Retry tag.
+- `src/recovery.cpp`: RTT estimation and NewReno.
+
 ## Ownership, cancellation, allocation
 - No heap, no exceptions, no RTTI. Every table is fixed (`connection_storage`, the limits
   in `connection.hpp`); what does not fit is refused or counted in `stats`, never grown.

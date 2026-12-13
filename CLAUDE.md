@@ -269,7 +269,12 @@ board's `build.py`; edit the Python, never the KiCad files (`hardware/README.md`
   started with worktree isolation. It carries the standing rules for a worker: machine
   share, tiers, plan records, quality and the report. Its prompt is only the task: the
   plan item, the goal, and context the repository does not hold (findings, the owner's
-  words, what was ruled out), plus the session's commit trailers.
+  words, what was ruled out), plus the session's commit trailers. After merging a
+  worker's branch, resume it (SendMessage) with the merge notes: the conflicts, the
+  lead's fixes and anything that failed after the merge. It then writes its self-review
+  into `plan/self-reviews/`. Merge that commit before removing the worktree. Remove the
+  worktree only after the self-review: a worker whose worktree is gone cannot be
+  resumed (2026-12-13: four self-reviews were lost that way).
 
 ## Committing
 

@@ -59,6 +59,33 @@ parser (the footprint gates below).
 Untrusted input: frames, field blocks and bodies from peers in either role, fuzzed by its own targets (`http2_connection_fuzz`, `http2_hpack_fuzz`)
 Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint`
 
+## Files
+
+- `include/vtr/http2/frame.hpp`: frame header, types, flags, error codes and settings, and
+  writers for the control frames a connection sends.
+- `include/vtr/http2/hpack.hpp`: HPACK: integers, string literals, the Huffman code
+  (generated from RFC 7541), the static and dynamic tables, `decoder` and `encoder`.
+- `include/vtr/http2/priority.hpp`: `priority` and `parse_priority` (RFC 9218 urgency
+  and incremental, a Structured Fields Dictionary).
+- `include/vtr/http2/prepared.hpp`: `prepare`, `prepare_request_fields` and
+  `prepare_response`: field sets validated and HPACK-encoded once.
+- `include/vtr/http2/connection.hpp`: `connection`, the sans-I/O state machine for either
+  role over `connection_storage`, with its `config`, `stats` and events.
+- `include/vtr/http2/client.hpp`: `client`, which multiplexes a batch of requests over an
+  `io::byte_stream` and an `io::timer_service`.
+- `include/vtr/http2/server.hpp`: `serve`, `serve_connection` and `server_connection`,
+  the server over a byte stream with the buffered HTTP/1.1 handler.
+- `include/vtr/http2/detail/fields.hpp`: the field checks applied to field sections
+  received and sent.
+- `src/connection.cpp`: construction, the stream table and errors.
+- `src/connection_receive.cpp`: input: the preface, framing and every frame type but the
+  field blocks.
+- `src/connection_headers.cpp`: HEADERS and CONTINUATION, decoding and the request,
+  response and trailer checks.
+- `src/connection_send.cpp`: output: owed control frames, field blocks, DATA within the
+  windows, resets, GOAWAY and the choice of the next stream.
+- `src/hpack.cpp`: HPACK decoding, the dynamic table and the encoder.
+
 ## Ownership, cancellation, allocation
 Nothing allocates. The connection core works in its `connection_storage` (in the
 connection object: in the server's per-connection coroutine frame, in the client object)

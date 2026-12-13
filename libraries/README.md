@@ -107,7 +107,7 @@ first is the subset needed for M1.
 | `machine` | Machine-service concepts a HAL backend implements (DMA, MMIO, interrupts, console) | 7 |
 | `regs` | Typed device registers and fields with access policies; native, simulated and traced buses | 8 |
 | `serial-bus` | SPI and I2C controller, binding and endpoint concepts, the driver delay concept, simulated controllers (decision 0036's buses) | GPSDO HAT |
-| `gpio` | GPIO pins with static or run-time indexes, digital input, output and toggle, edge interrupts as an awaitable, pin mux and pads, claims, the set/clear/level layout, a simulated bank, the contract suite (decision 0088) | 13f |
+| `gpio` | GPIO pins with static or run-time indexes, digital input, output and toggle, edge interrupts as an awaitable, pin mux and pads, claims, the set/clear/level layout, a simulated bank, the contract suite (decision 0088); the BCM2837's bank in `hal/bcm2835` is the no-OS implementation | 13f |
 | `spi`, `i2c` | Asynchronous SPI and I²C transactions over one lease: device bindings with explicit mode, bit order, word size, duplex, chip-select timing, addresses and clocks; I²C's NACK, arbitration, clock-stretch and stuck-bus errors; simulated controllers with faults; contract suites (decision 0088) | 13f |
 | `i2s`, `pwm` | I²S/TDM streams played and captured back to back with gaps reported; PWM waveforms applied at period boundaries; simulated controllers with faults; contract suites (decision 0088) | 13f |
 | `devicetree` | Validating flattened device tree reader (Arm machine description) | 8 |

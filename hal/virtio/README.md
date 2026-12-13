@@ -29,6 +29,22 @@ Example: `examples/virtio_example.cpp` (the driver over the test device model).
 Untrusted input: what the device writes (used-ring ids and lengths, received frames, configuration), fuzzed by its own target (`virtio_used_ring_fuzz`)
 Footprint gate: `virtio_footprint`, `m1_footprint_uefi`
 
+## Files
+
+Header-only.
+
+- `include/vtr/virtio/transport.hpp`: the `transport` and `wide_config_transport`
+  concepts, how a driver reaches its device's registers (PCI, or the device model in
+  tests).
+- `include/vtr/virtio/pci_transport.hpp`: `pci_transport`, the modern PCI interface:
+  capabilities, BAR mapping and MSI-X programming.
+- `include/vtr/virtio/virtqueue.hpp`: `split_queue`, the driver side of a split
+  virtqueue in caller-supplied DMA memory (little-endian CPUs only).
+- `include/vtr/virtio/net.hpp`: `net_device` and its per-queue-pair `net_queue`
+  (`io::packet_device`), with `net_config`, `net_stats` and `init_error`.
+- `include/vtr/virtio/blk.hpp`: `blk_device` (`io::block_device`), with `blk_config`,
+  `blk_stats` and `blk_init_error`.
+
 ## Ownership and lifetime
 Every lease posted to the device stays owned by the driver until the used ring returns it,
 or until `shutdown()` (also the destructor) resets the device and then releases it. The reset

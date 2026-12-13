@@ -24,7 +24,8 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-13 (M4 declared, its last-line run moved to before M5; xHCI on
+Last updated: 2026-12-13 (phase 13h added from the agent-workability review, next in
+order; M4 declared, its last-line run moved to before M5; xHCI on
 qemu-xhci (partial); 13b's items complete, its gaps moved to 13f and 15; 13f
 started; Matter and Zigbee added to phase 13c; the phases restructured: phase 9 closed; phase 10 cut to
 M4's gate; 11b split into 11b and 11c, its prototype ahead of HTTP/3; 12 split into 12,
@@ -64,7 +65,8 @@ application over HTTPS and its review fixes).
 | [12d](plan/phase-12d-application-libraries.md) | Application libraries: `compress`, `json`, `web` (not part of M5) | Host | Not started (split from 12, 2026-12-13) |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | In progress: the full NTP client and oscillator statistics landed |
 | [13b](plan/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Items complete (2026-12-13): the M1 app on raspi3b (Pi 3B, Zero 2 W, the 3B's LAN9514 build), xlnx-zcu102's GEM and q35's e1000e and igb, each with its twin and footprint gate; gaps moved to 13f and 15. Done once last-line passes and the M5 review is through |
-| [13f](plan/phase-13f-peripheral-drivers.md) | The drivers no composition needs, on QEMU and register models: the BCM2837 peripherals, serial-bus concepts, PCIe enumeration, xHCI, SDIO, SPI NOR, RP1, RP2350 blocks (**M5**, with 13b) | Host, QEMU | Started: the GPIO, SPI, I²C, I²S and PWM concepts (simulated), PCIe enumeration on virt and xHCI on qemu-xhci (both partial) |
+| [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (next, ahead of 13f's remaining items; not an M5 criterion except its correctness questions) | Host | Not started (added 2026-12-13, the owner) |
+| [13f](plan/phase-13f-peripheral-drivers.md) | The drivers no composition needs, on QEMU and register models: the BCM2837 peripherals, serial-bus concepts, PCIe enumeration, xHCI, SDIO, SPI NOR, RP1, RP2350 blocks (**M5**, with 13b) | Host, QEMU | Started: the GPIO, SPI, I²C, I²S and PWM concepts (simulated); partial (no review yet): PCIe enumeration on virt, xHCI on qemu-xhci, and the BCM2837's GPIO, clocks, thermal, revision and framebuffer on raspi3b |
 | [13g](plan/phase-13g-virtual-machines.md) | Virtual-machine targets on QEMU, ahead of phase 14: GICv3 and ACPI on Arm, virtio-console, microvm, a DHCPv4 server (not part of M5) | Host, QEMU | Not started (split from 13b, 2026-12-13) |
 | [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread, Matter, Zigbee (not part of M5) | Host, QEMU | Not started (added 2026-12-11; Matter and Zigbee added 2026-12-13) |
 | [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets (not part of M5) | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); 29 open items carried |
@@ -100,6 +102,9 @@ Phases are not strictly sequential:
   a Linux implementation, a no-OS implementation and a simulated one (see
   [plan/rules.md](plan/rules.md)), and Linux is where most development and debugging
   happens.
+- Phase 13h (agent workability) runs next, ahead of 13f's remaining items (the owner,
+  2026-12-13). Most of it builds nothing, so it fans out wide; its code items take the
+  two build slots in turn. Its correctness questions (A5) are on the M5 path.
 - The path to M5 is short (the owner, 2026-12-13): phase 10 (M4), then 13b and 13f.
   13b's needs (phase 8's AArch64 and driver foundations, phase 12's `block` and `nvme`)
   have landed. Phases 11 to 11c, 12 to 12d, 13, 13c to 13e and 13g do not gate M5; they

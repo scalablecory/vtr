@@ -34,7 +34,7 @@ HAL (phase 7) and are verified on real boards in phase 15.
       against chronyd and two of ours, chronyd -x (interleaved) against our server, and
       the comparison: on the same input chronyd settled its frequency within 1 ppm in 8
       to 12 s, ours in 36 to 58 s on a host at load 40 (the twin, without host
-      scheduling delay, 40 s at poll 1). Open:
+      scheduling delay, 40 s at poll 1).
       - [ ] Kernel receive timestamps (SO_TIMESTAMPNS or the io_uring equivalent) in the
             Linux composition, then the chrony comparison again on a quiet host;
             chronyd timestamps receptions in the kernel, sntp-tool when its coroutine
@@ -158,8 +158,11 @@ HAL (phase 7) and are verified on real boards in phase 15.
       2026-12-11: decision 0057 (EDF from each estimator's exact quadratic form, within
       1.1 to 5.7% of exact; bias factors within 5e-4; 19 mutations killed); decision
       0055 (`efc_dither` in lock: a gain 17.5% low within 0.9% in 5 estimates, no loss
-      of lock). Open: TheoBR has no EDF; Theo1 for PM noise past m = 512; a full
-      `gate gpsdo`, `gate servo`, `gate estimation` rerun after the last commits.
+      of lock).
+      - [ ] TheoBR has no EDF.
+      - [ ] Theo1 for PM noise past m = 512.
+      - [ ] A full `gate gpsdo`, `gate servo` and `gate estimation` rerun after the last
+            commits.
 - [x] Carried from phase 9 (Claude, under the delegation, 2026-12-10): M3T-1's
       remainder (`plan/reviews/2026-12-09-m3-time.md`). During a temperature swing,
       aging is learned as tempco, because `temperature_feedforward`'s regression has

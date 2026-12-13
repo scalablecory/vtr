@@ -61,6 +61,80 @@ composition links only what it names (`crypto_footprint_tls_minimal`).
 Untrusted input: AEAD records and their associated data (from the wire, through TLS), fuzzed by `crypto_aead_fuzz` (forgeries refused with nothing written, round trips); signatures, public keys, key shares and RSA moduli and exponents (from certificates and handshakes), fuzzed by `crypto_verify_fuzz` (no forgery under fixed keys, round trips, anything without a crash under keys from the input)
 Footprint gate: `crypto_footprint`
 
+## Files
+
+Public headers (`include/vtr/crypto/`):
+
+- `include/vtr/crypto/concepts.hpp`: the `hash`, `aead`, `key_exchange`, `verifier` and
+  `signer` concepts the TLS stack and the MAC and KDF templates are written against.
+- `include/vtr/crypto/cpu_features.hpp`: `cpu_features`, the instructions the platform
+  reports; the default selects the portable code.
+- `include/vtr/crypto/error.hpp`: `error`, why a public-key operation or the DRBG failed.
+- `include/vtr/crypto/bytes.hpp`: big- and little-endian loads and stores, `wipe`,
+  constant-time `equal` and selection.
+- `include/vtr/crypto/secret.hpp`: `secret<N>`, a copyable fixed-size secret wiped on
+  destruction.
+- `include/vtr/crypto/sha2.hpp`: `sha256`, `sha384`, `sha512` (incremental, state wiped).
+- `include/vtr/crypto/hmac.hpp`: `hmac<H>` over any hash, `hkdf_extract` and
+  `hkdf_expand`.
+- `include/vtr/crypto/hmac_drbg.hpp`: `hmac_drbg` (SHA-256, SP 800-90A) and its config,
+  seeded from a `random::entropy_source`.
+- `include/vtr/crypto/aes_gcm.hpp`: `aes128_gcm` and `aes256_gcm`, the implementation
+  chosen when the key is set from `cpu_features`.
+- `include/vtr/crypto/chacha20_poly1305.hpp`: `chacha20_xor`, `chacha20_block`,
+  `poly1305` and the `chacha20_poly1305` AEAD.
+- `include/vtr/crypto/x25519.hpp`: `x25519_function` and the `x25519` key-exchange share.
+- `include/vtr/crypto/ecdh.hpp`: `ecdh_p256` and `ecdh_p384` key-exchange shares, with full
+  validation of the peer's point.
+- `include/vtr/crypto/ecdsa.hpp`: `ecdsa_p256_sha256` and `ecdsa_p384_sha384`, sign and
+  verify with DER signatures.
+- `include/vtr/crypto/ed25519.hpp`: `ed25519` sign and strict verify (RFC 8032 pure).
+- `include/vtr/crypto/rsa.hpp`: `rsa_public_key` and the PKCS#1 v1.5 and PSS verifiers for
+  SHA-256, SHA-384 and SHA-512 (verification only).
+
+Internals (`include/vtr/crypto/detail/`):
+
+- `include/vtr/crypto/detail/mp.hpp`: the constant-time multiprecision core: fixed-size
+  limb arrays and Montgomery arithmetic, under every public-key algorithm.
+- `include/vtr/crypto/detail/weierstrass.hpp`: P-256 and P-384 parameters and
+  `weierstrass<C, L>`, projective points with complete addition formulas.
+- `include/vtr/crypto/detail/curve25519.hpp`: the 2^255 - 19 field, the X25519 ladder, the
+  edwards25519 group, point encoding and the scalar field modulo L.
+- `include/vtr/crypto/detail/ec.hpp`: key generation, ECDH, ECDSA with hedged RFC 6979
+  nonces, and the DER codec for ECDSA signatures.
+- `include/vtr/crypto/detail/ed25519.hpp`: Ed25519 key expansion, signing and verification
+  over `curve25519<L>`.
+- `include/vtr/crypto/detail/rsa.hpp`: RSAVP1, EMSA-PKCS1-v1_5 by re-encoding and
+  EMSA-PSS-VERIFY with MGF1 (public data, variable time).
+- `include/vtr/crypto/detail/aes.hpp`: the GHASH reduction and the declarations of the
+  x86 and ARM accelerated AES-GCM paths.
+- `include/vtr/crypto/detail/declassify.hpp`: `declassify` and `declassify_bytes`, the
+  public-decision markers the constant-time test hooks.
+- `include/vtr/crypto/detail/ecdh_impl.hpp`: the member definitions of `ecdh`, included
+  by one source file per curve.
+- `include/vtr/crypto/detail/ecdsa_impl.hpp`: the member definitions of `ecdsa`, included
+  by one source file per scheme.
+
+Sources (`src/`; one translation unit per algorithm, so a composition links only what it
+names):
+
+- `src/sha2.cpp`: SHA-2 compression and padding, with the round constants.
+- `src/hmac_drbg.cpp`: the DRBG's instantiate, reseed and generate.
+- `src/aes_gcm.cpp`: bitsliced portable AES, the shared key schedule, GCM seal and open,
+  and the dispatch to the accelerated paths.
+- `src/aes_x86.cpp`: AES-GCM with AES-NI and PCLMULQDQ (target attributes).
+- `src/aes_arm.cpp`: AES-GCM with the ARMv8 AES and PMULL instructions (target
+  attributes).
+- `src/chacha20_poly1305.cpp`: ChaCha20, Poly1305 (26-bit limbs) and the AEAD.
+- `src/x25519.cpp`: X25519 over `detail/curve25519.hpp`.
+- `src/ed25519.cpp`: Ed25519 over `detail/curve25519.hpp` and `detail/ed25519.hpp`.
+- `src/ecdh_p256.cpp`, `src/ecdh_p384.cpp`: ECDH on one curve each (instantiate
+  `detail/ecdh_impl.hpp`).
+- `src/ecdsa_p256.cpp`, `src/ecdsa_p384.cpp`: ECDSA on one curve each (instantiate
+  `detail/ecdsa_impl.hpp`).
+- `src/rsa_pkcs1.cpp`, `src/rsa_pss.cpp`: the two RSA verification schemes over
+  `detail/rsa.hpp`.
+
 ## Ownership, cancellation, allocation
 
 Nothing allocates or blocks. Hash and HMAC objects hold their state inline (SHA-256 112

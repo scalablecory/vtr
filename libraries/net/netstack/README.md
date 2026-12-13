@@ -177,6 +177,56 @@ Example: `examples/netstack_example.cpp` (frames in, frames out, with no device 
 Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`; IPv6 by `netstack_input6_fuzz`)
 Footprint gate: `netstack_footprint`, `netstack_udp_only`, `netstack_all_protocols`, `netstack_ipv6_linked`, `m1_footprint_tap`, `m1_footprint_uefi` (the M1 images: IPv4 with TCP, no IPv6 symbol, from the list `netstack_ipv6_linked` shows matching)
 
+## Files
+
+- `include/vtr/net/stack.hpp`: `stack` for one interface, its `stack_config`,
+  `stack_limits` and `stack_stats`, the sockets (`tcp_stream`, `tcp_listener`,
+  `udp_socket` and their IPv6 forms) and `sized_stack`, which carries the storage its
+  limits ask for.
+- `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
+  `packet_device` to a stack (`steered_receive_loop` for per-core stacks).
+- `include/vtr/net/steering.hpp`: `flow_steering` and `steer`, which say which core's
+  stack a frame belongs to when per-core stacks share an address.
+- `include/vtr/net/segmentation.hpp`: software TCP segmentation and checksum completion,
+  the reference for devices with offload.
+- `include/vtr/net/host_adapters.hpp`: `dhcp_host_adapter`, `dhcp6_host_adapter`, the
+  socket sources and the interface-address callbacks that attach the protocol clients to
+  a stack.
+- `include/vtr/net/detail/ipv6_tables.hpp`: the IPv6 state (addresses, neighbor cache,
+  routers, prefixes, pending frames, MLD groups, path MTUs), held only by a stack whose
+  limits ask for IPv6.
+- `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
+  files.
+- `src/stack.cpp`: construction, device attachment, wakeups, polling, timers and the
+  protocol hooks.
+- `src/stack_input.cpp`: frames in: Ethernet, ARP, IPv4 acceptance and options, delivery
+  and fragment reassembly.
+- `src/stack_frames.cpp`: frames out: IPv4 and Ethernet headers, ARP resolution, address
+  configuration and conflicts, IGMPv2 membership.
+- `src/stack_protocols.cpp`: input above IPv4: ICMP, path MTU discovery, IGMP, UDP
+  delivery, TCP segments and resets.
+- `src/stack_tcp.cpp`: TCP connection slots: allocation and reclaim, ISNs, ephemeral
+  ports, output, the connection index and the timer heap.
+- `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
+  connect.
+- `src/stack_udp.cpp`: UDP send, receive and close.
+- `src/stack_echo.cpp`: `stack::ping` and its replies, linked only by a composition that
+  pings.
+- `src/stack_ipv6.cpp`: the IPv6 interface, addresses and their duplicate address
+  detection, input, ICMPv6, path MTU and timers.
+- `src/stack_nd6.cpp`: IPv6 neighbor discovery: the neighbor cache, solicitations and
+  advertisements, router advertisements and redirects.
+- `src/stack_mld6.cpp`: MLDv2 (with MLDv1 compatibility) and the group table.
+- `src/stack_output6.cpp`: the IPv6 output path: packets, flow labels, ICMPv6 errors,
+  next hop and default routers, fragmentation.
+- `src/stack_reasm6.cpp`: IPv6 reassembly, linked only when a `sized_stack` has
+  `ipv6_reassembly` slots.
+- `src/stack_tcp6.cpp`: TCP over IPv6 and the dual-stack handles.
+- `src/stack_udp6.cpp`: UDP over IPv6 and `udp6_socket`.
+
+The IPv6 files are reached only through hooks, so a stack without IPv6 links none of
+them.
+
 ## Benchmarks
 
 2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20

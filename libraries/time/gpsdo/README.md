@@ -129,6 +129,9 @@ tested with glitches, steps and outages)
 Footprint gate: `gpsdo_footprint`
 
 ## Files
+- `include/vtr/gpsdo/capture.hpp`: `tdc_converter`, an AS6500 reading (REFID, TSTOP) to
+  exact time against the reference oscillator; `code_density` calibration,
+  `skew_calibration`, and the `input_phase` and `frequency_phase` channels.
 - `include/vtr/gpsdo/pps.hpp`: `pps_phase`, PPS captures to exact phase samples.
 - `include/vtr/gpsdo/monitor.hpp`: `source_monitor`, outliers, steps, noise, quarantine.
 - `include/vtr/gpsdo/discipline.hpp`: `discipline`, the loop and its modes;

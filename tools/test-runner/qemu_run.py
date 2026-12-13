@@ -262,7 +262,8 @@ class Guest:
         self.proc = subprocess.Popen(cmd,
                                      stdin=subprocess.PIPE if input_text else subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        self.input_text = input_text
+        # '{tmp}' in the input names this run's directory (a screendump's file, say).
+        self.input_text = input_text.replace('{tmp}', self.tmp) if input_text else input_text
         self.input_after = input_after
         self.output = ''
         self.lock = threading.Lock()
@@ -340,6 +341,51 @@ def halts(g, args, quiet=2.0):
     return 0
 
 
+def read_ppm(path):
+    """(width, height, rgb bytes) of a binary PPM (P6, maxval 255), as QEMU's screendump."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    fields, pos = [], 0
+    while len(fields) < 4:
+        while data[pos:pos + 1].isspace():
+            pos += 1
+        if data[pos:pos + 1] == b'#':
+            pos = data.index(b'\n', pos)
+            continue
+        end = pos
+        while not data[end:end + 1].isspace():
+            end += 1
+        fields.append(data[pos:end])
+        pos = end
+    if fields[0] != b'P6' or fields[3] != b'255':
+        raise ValueError('not a P6 PPM with maxval 255')
+    w, h = int(fields[1]), int(fields[2])
+    return w, h, data[pos + 1:pos + 1 + w * h * 3]
+
+
+def check_pixels(path, pixels):
+    """Each 'X,Y,RRGGBB' of pixels is the screendump's colour there."""
+    try:
+        w, h, rgb = read_ppm(path)
+    except (OSError, ValueError, IndexError) as e:
+        print('qemu_run: no screendump: %s' % e)
+        return False
+    print('qemu_run: screendump %dx%d' % (w, h))
+    ok = True
+    for p in pixels:
+        x, y, want = p.split(',')
+        x, y = int(x), int(y)
+        if not (0 <= x < w and 0 <= y < h):
+            print('qemu_run: pixel %d,%d outside the %dx%d screen' % (x, y, w, h))
+            ok = False
+            continue
+        got = rgb[(y * w + x) * 3:(y * w + x) * 3 + 3].hex()
+        if got != want.lower():
+            print('qemu_run: pixel %d,%d is %s, expected %s' % (x, y, got, want.lower()))
+            ok = False
+    return ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--image', required=True)
@@ -382,8 +428,20 @@ def main():
     ap.add_argument('--sd-pattern', type=int, default=0, metavar='MIB',
                     help='aarch64-kernel: an SD card of MIB MiB (a power of two) with a '
                          'pattern per block (sd_pattern_image) in the board\'s slot')
+    ap.add_argument('--screendump-after', metavar='REGEX',
+                    help='once the output matches REGEX, save the display through the monitor '
+                         '(implies --monitor), then type one byte (g) into the console; the '
+                         '--pixel checks read that picture')
+    ap.add_argument('--pixel', action='append', default=[], metavar='X,Y,RRGGBB',
+                    help='with --screendump-after: the colour the display has at X,Y')
     args = ap.parse_args()
     input_text = args.input.encode().decode('unicode_escape') if args.input else None
+    if args.screendump_after:
+        if input_text:
+            ap.error('--screendump-after types its own input')
+        args.monitor = True
+        args.input_after = args.screendump_after
+        input_text = '\x01cscreendump {tmp}/screen.ppm\n\x01cg'
     machine = args.machine or ('raspi3b' if args.arch == 'aarch64-kernel' else 'q35')
     if (args.arch == 'aarch64-kernel') != (machine in KERNEL_MACHINES):
         ap.error('machine %s does not go with --arch %s' % (machine, args.arch))
@@ -413,6 +471,8 @@ def main():
             if m:
                 print('qemu_run: forbidden output: %r matched %r' % (f, m.group(0)[:200]))
                 ok = False
+        if args.screendump_after:
+            ok = check_pixels(os.path.join(g.tmp, 'screen.ppm'), args.pixel) and ok
         return 0 if ok else 1
     finally:
         g.kill()

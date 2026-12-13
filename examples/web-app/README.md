@@ -361,7 +361,8 @@ devices, firmware or KVM.
   reassembly, segmentation, coroutine frames), slowloris and the floods (the stack's and
   the app's load shedding), the week, and the bulk services' timeouts and accept errors.
   (The Pi twins' full-timer-heap row, which found the USB path's waits spinning while
-  the heap stayed full, finding P13B-C1, went with decision 0092.) Each Pi twin loses its function on the bus
+  the heap stayed full, finding P13B-C1 in `plan/done/phase-13b-emulated-devices.md`,
+  went with decision 0093.) Each Pi twin loses its function on the bus
   and gets it back (`_usb_loss`: unplugged from the hub's port on the 3B, from the root
   port on the Zero 2 W; the supervisor tears it down and brings it back, the link goes
   down and up to DHCP and mDNS, the clients are served again), the LAN9514 build
