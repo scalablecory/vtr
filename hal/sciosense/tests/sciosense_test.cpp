@@ -280,7 +280,8 @@ TEST_CASE("as6500: a bus error ends the drain; earlier rounds were delivered") {
   REQUIRE(r.tdc1.start({}));
   for (std::uint32_t i = 0; i < 3; ++i)
     REQUIRE(r.hw1.stop(0, i, i));
-  r.bus.inject({.transaction = r.bus.transactions() + 1, .at_byte = 10, .error = sb::bus_error::timeout});
+  r.bus.inject(
+      {.transaction = r.bus.transactions() + 1, .at_byte = 10, .error = sb::bus_error::timeout});
   unsigned n = 0;
   const auto rep = r.tdc1.drain([&](unsigned, gpsdo::tdc_raw) { ++n; });
   REQUIRE(!rep);

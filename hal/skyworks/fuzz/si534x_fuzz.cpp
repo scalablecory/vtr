@@ -31,11 +31,13 @@ struct watch {
   sb::i2c_device<sb::sim::i2c_controller<1>> inner;
   std::uint64_t failed_num_then_update = 0;
   bool last_num_failed = false;
-  sb::bus_result<void> write_read(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
+  sb::bus_result<void> write_read(std::span<const std::uint8_t> w,
+                                  std::span<std::uint8_t> r) noexcept {
     return inner.write_read(w, r);
   }
   sb::bus_result<void> write(std::span<const std::uint8_t> w) noexcept {
-    const bool update = w.size() == 2 && (w[0] == 0x0C || w[0] == 0x17 || w[0] == 0x22 || w[0] == 0x2D) && w[1] == 1;
+    const bool update = w.size() == 2 &&
+                        (w[0] == 0x0C || w[0] == 0x17 || w[0] == 0x22 || w[0] == 0x2D) && w[1] == 1;
     if (update && last_num_failed)
       ++failed_num_then_update;
     const auto x = inner.write(w);
@@ -57,7 +59,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   hostile dev(std::span(data + 1, size - 1));
   (void)bus.attach(0x74, dev);
   watch link{{bus, 0x74}};
-  const s::timing tm{.poll_us = 1000, .ready_max_us = 20'000, .preamble_wait_us = 300'000, .lock_max_us = 50'000};
+  const s::timing tm{
+      .poll_us = 1000, .ready_max_us = 20'000, .preamble_wait_us = 300'000, .lock_max_us = 50'000};
   s::synth<watch, sb::sim::clock> syn(link, clock, {}, tm);
   const std::array<s::reg_write, 4> list{{{0x0102, 1}, {0x0103, 2}, {0x0208, 3}, {0x0302, 4}}};
   // Waits: the ready polls, the preamble's one, the lock polls.

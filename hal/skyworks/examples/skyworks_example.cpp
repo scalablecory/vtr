@@ -35,6 +35,7 @@ int main() {
   if (!ens->set_offset(0))
     return 1;
   const double moved = static_cast<double>(hw.phase_cycles() - p0) - 2e7;
-  std::printf("offset %.3e for 2 s: the output moved %.6f cycles (%.3f ns)\n", *y, moved, moved * 100.0);
+  std::printf("offset %.3e for 2 s: the output moved %.6f cycles (%.3f ns)\n", *y, moved,
+              moved * 100.0);
   return moved > 0.999 && moved < 1.001 ? 0 : 1;
 }

@@ -62,15 +62,15 @@ constexpr unsigned fifo_depth(resolution r) noexcept {
 // (README, "Datasheet questions"). CFG7's bit 7 (REFCLK_BY_XOSC) is 0 here: the HAT
 // drives REFCLK.
 inline constexpr std::array<std::uint8_t, 11> fixed_cfg6_to_16{0xC0, 0x53, 0xA1, 0x13, 0x00, 0x0A,
-                                                              0xCC, 0xCC, 0xF1, 0x7D, 0x04};
+                                                               0xCC, 0xCC, 0xF1, 0x7D, 0x04};
 
 struct config {
   std::uint8_t stops = 0x0F; // STOP1..STOP4 enabled (bit n-1): PIN_ENA_STOPn and HIT_ENA_STOPn
   bool refclk_pin = true;    // PIN_ENA_REFCLK: the reference comes in on REFCLK
   bool rstidx_pin = true;    // PIN_ENA_RSTIDX: the index counter resets on the RSTIDX pin
   resolution high_resolution = resolution::standard; // x4 needs REFCLK at most 10 MHz
-  bool common_fifo_read = false;    // CFG2[6]: INTERRUPT when all active FIFOs hold a value
-  bool blockwise_fifo_read = false; // CFG2[7]
+  bool common_fifo_read = false;     // CFG2[6]: INTERRUPT when all active FIFOs hold a value
+  bool blockwise_fifo_read = false;  // CFG2[7]
   std::uint32_t divisions = 100'000; // REFCLK_DIVISIONS: 1 ps at 10 MHz; 1 to 2^20 - 1
   // REFID's width over SPI (gpsdo::converter_config::refid_bits): a wider index is refused.
   unsigned refid_bits = 24;
@@ -78,14 +78,16 @@ struct config {
 };
 
 // The 17 configuration bytes, or out_of_range.
-constexpr serial_bus::result<std::array<std::uint8_t, config_size>> config_image(const config& c) noexcept {
+constexpr serial_bus::result<std::array<std::uint8_t, config_size>>
+config_image(const config& c) noexcept {
   if (c.stops > 0x0F || c.divisions == 0 || c.divisions > 0xF'FFFF ||
       static_cast<unsigned>(c.high_resolution) > 2 || c.refid_bits < 2 || c.refid_bits > 24)
     return std::unexpected(serial_bus::device_error::out_of_range);
   std::array<std::uint8_t, config_size> b{};
   b[0] = static_cast<std::uint8_t>(c.stops | (c.refclk_pin ? 0x10 : 0) | (c.rstidx_pin ? 0x80 : 0));
   b[1] = static_cast<std::uint8_t>(c.stops | static_cast<unsigned>(c.high_resolution) << 6);
-  b[2] = static_cast<std::uint8_t>((c.common_fifo_read ? 0x40 : 0) | (c.blockwise_fifo_read ? 0x80 : 0));
+  b[2] = static_cast<std::uint8_t>((c.common_fifo_read ? 0x40 : 0) |
+                                   (c.blockwise_fifo_read ? 0x80 : 0));
   b[3] = static_cast<std::uint8_t>(c.divisions);
   b[4] = static_cast<std::uint8_t>(c.divisions >> 8);
   b[5] = static_cast<std::uint8_t>(c.divisions >> 16);
@@ -162,7 +164,8 @@ public:
     if (n < 1 || n > channels)
       return std::unexpected(serial_bus::device_error::out_of_range);
     std::array<std::uint8_t, result_size> b{};
-    const std::array<std::uint8_t, 1> w{static_cast<std::uint8_t>(opcode::read_results + result_base + result_size * (n - 1))};
+    const std::array<std::uint8_t, 1> w{
+        static_cast<std::uint8_t>(opcode::read_results + result_base + result_size * (n - 1))};
     if (auto r = transfer(w, b); !r)
       return std::unexpected(r.error());
     return decode(b);
@@ -179,7 +182,8 @@ public:
       max_rounds = depth + 1;
     drain_report rep;
     std::array<unsigned, channels> count{};
-    const std::array<std::uint8_t, 1> w{static_cast<std::uint8_t>(opcode::read_results + result_base)};
+    const std::array<std::uint8_t, 1> w{
+        static_cast<std::uint8_t>(opcode::read_results + result_base)};
     std::array<std::uint8_t, result_size * channels> b{};
     for (;;) {
       if (rep.rounds == max_rounds) {
@@ -193,7 +197,8 @@ public:
       ++rep.rounds;
       bool any = false;
       for (unsigned ch = 0; ch < channels; ++ch) {
-        const auto x = decode(std::span<const std::uint8_t, result_size>(b.data() + result_size * ch, result_size));
+        const auto x = decode(
+            std::span<const std::uint8_t, result_size>(b.data() + result_size * ch, result_size));
         if (!x && x.error() == serial_bus::device_error::empty)
           continue;
         any = true;
@@ -217,20 +222,25 @@ public:
 
   [[nodiscard]] constexpr bool started() const noexcept { return started_; }
   [[nodiscard]] constexpr const config& configuration() const noexcept { return cfg_; }
-  [[nodiscard]] constexpr const gpsdo::converter_config& converter() const noexcept { return conv_; }
+  [[nodiscard]] constexpr const gpsdo::converter_config& converter() const noexcept {
+    return conv_;
+  }
   [[nodiscard]] constexpr std::uint64_t rejected() const noexcept { return rejected_; }
   [[nodiscard]] constexpr std::uint64_t full_drains() const noexcept { return full_drains_; }
   [[nodiscard]] constexpr std::uint64_t lost_bursts() const noexcept { return lost_bursts_; }
 
 private:
-  serial_bus::result<gpsdo::tdc_raw> decode(std::span<const std::uint8_t, result_size> b) const noexcept {
+  serial_bus::result<gpsdo::tdc_raw>
+  decode(std::span<const std::uint8_t, result_size> b) const noexcept {
     const auto x = gpsdo::decode_result(b, conv_);
     if (x)
       return *x;
-    return std::unexpected(x.error() == gpsdo::capture_error::empty ? serial_bus::device_error::empty
-                                                                    : serial_bus::device_error::bad_value);
+    return std::unexpected(x.error() == gpsdo::capture_error::empty
+                               ? serial_bus::device_error::empty
+                               : serial_bus::device_error::bad_value);
   }
-  serial_bus::result<void> transfer(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
+  serial_bus::result<void> transfer(std::span<const std::uint8_t> w,
+                                    std::span<std::uint8_t> r) noexcept {
     if (auto x = spi_->transfer(w, r); !x)
       return std::unexpected(serial_bus::to_device_error(x.error()));
     return {};

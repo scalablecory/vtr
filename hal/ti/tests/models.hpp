@@ -111,13 +111,17 @@ public:
       if (pointer_ == 0x00 || pointer_ == 0x01) // Data_Ready, and the alert flags, cleared
         regs_[1] &= static_cast<std::uint16_t>(~0xE000u);
     }
-    const auto b = static_cast<std::uint8_t>(index_ == 0 ? latched_ >> 8 : index_ == 1 ? latched_ : 0xFF);
+    const auto b = static_cast<std::uint8_t>(index_ == 0   ? latched_ >> 8
+                                             : index_ == 1 ? latched_
+                                                           : 0xFF);
     ++index_;
     return b;
   }
 
 private:
-  [[nodiscard]] bool busy() const noexcept { return eeprom_stuck || clock_->now_us() < busy_until_; }
+  [[nodiscard]] bool busy() const noexcept {
+    return eeprom_stuck || clock_->now_us() < busy_until_;
+  }
   [[nodiscard]] std::uint16_t value(std::uint8_t r) const noexcept {
     if (r == 0x0F)
       return device_id;
@@ -138,7 +142,8 @@ private:
     return n[(c >> 5) & 3u];
   }
   static std::uint64_t cycle_us(std::uint16_t c) noexcept {
-    constexpr std::array<std::uint64_t, 8> t{15'500, 125'000, 250'000, 500'000, 1'000'000, 4'000'000, 8'000'000, 16'000'000};
+    constexpr std::array<std::uint64_t, 8> t{15'500,    125'000,   250'000,   500'000,
+                                             1'000'000, 4'000'000, 8'000'000, 16'000'000};
     return t[(c >> 7) & 7u];
   }
   void schedule_continuous() noexcept {
@@ -189,7 +194,9 @@ private:
   void complete() noexcept {
     ++conversions;
     const long raw = std::lround(celsius * 128.0);
-    regs_[0] = static_cast<std::uint16_t>(static_cast<std::int16_t>(raw < -32768 ? -32768 : raw > 32767 ? 32767 : raw));
+    regs_[0] = static_cast<std::uint16_t>(static_cast<std::int16_t>(raw < -32768  ? -32768
+                                                                    : raw > 32767 ? 32767
+                                                                                  : raw));
     regs_[1] |= 0x2000;
     if (mode() == 3) {
       regs_[1] = static_cast<std::uint16_t>((regs_[1] & ~0x0C00u) | 0x0400u); // to shutdown

@@ -15,7 +15,8 @@ namespace {
 struct fast_i2c {
   std::uint64_t bytes = 0;
   std::uint8_t addr = 0;
-  sb::bus_result<void> write_read(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
+  sb::bus_result<void> write_read(std::span<const std::uint8_t> w,
+                                  std::span<std::uint8_t> r) noexcept {
     bytes += w.size() + r.size();
     if (!w.empty())
       addr = w[0];

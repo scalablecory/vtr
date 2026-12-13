@@ -53,7 +53,7 @@ inline constexpr std::uint16_t device_id_value = 0x117; // DID[11:0]
 inline constexpr std::uint16_t reset_temperature = 0x8000;
 // Conversion time per averaged conversion, worst case (SNOSD82D 6.5: 17.5 ms).
 inline constexpr std::uint32_t conversion_max_us = 17'500;
-inline constexpr std::uint32_t reset_us = 2'000;        // soft reset (Table 7-6)
+inline constexpr std::uint32_t reset_us = 2'000;            // soft reset (Table 7-6)
 inline constexpr std::uint32_t eeprom_busy_max_us = 10'000; // POR load ~1.5 ms; margin
 
 enum class mode : std::uint8_t { continuous = 0, shutdown = 1 };
@@ -97,7 +97,8 @@ inline constexpr std::int16_t plausible_max = 160 * 128;
 
 // The temperature register's two bytes (MSB first) as a reading, or why not. Device input:
 // fuzzed (tmp117 driver target).
-constexpr serial_bus::result<temperature> decode_temperature(std::span<const std::uint8_t, 2> b) noexcept {
+constexpr serial_bus::result<temperature>
+decode_temperature(std::span<const std::uint8_t, 2> b) noexcept {
   const auto u = static_cast<std::uint16_t>(std::uint16_t{b[0]} << 8 | b[1]);
   if (u == reset_temperature)
     return std::unexpected(serial_bus::device_error::not_ready);
@@ -191,7 +192,11 @@ public:
   // The configuration returns to the EEPROM's (factory: continuous, 1 s, 8 averages);
   // the driver's copy follows.
   serial_bus::result<void> soft_reset() noexcept {
-    if (auto r = write16(reg::configuration, static_cast<std::uint16_t>(config_word(cfg_, static_cast<std::uint8_t>(cfg_.conversion_mode)) | cfg::soft_reset)); !r)
+    if (auto r = write16(reg::configuration,
+                         static_cast<std::uint16_t>(
+                             config_word(cfg_, static_cast<std::uint8_t>(cfg_.conversion_mode)) |
+                             cfg::soft_reset));
+        !r)
       return r;
     delay_->wait_us(reset_us);
     cfg_ = config{mode::continuous, 4, averaging::x8, false};
@@ -216,7 +221,8 @@ private:
     return static_cast<std::uint16_t>(std::uint16_t{b[0]} << 8 | b[1]);
   }
   serial_bus::result<void> write16(std::uint8_t r, std::uint16_t v) noexcept {
-    const std::array<std::uint8_t, 3> w{r, static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v)};
+    const std::array<std::uint8_t, 3> w{r, static_cast<std::uint8_t>(v >> 8),
+                                        static_cast<std::uint8_t>(v)};
     if (auto x = bus_->write(w); !x)
       return std::unexpected(serial_bus::to_device_error(x.error()));
     return {};

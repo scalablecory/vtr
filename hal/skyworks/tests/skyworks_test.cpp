@@ -143,10 +143,10 @@ TEST_CASE("si534x: an absent device is nak_address") {
 
 TEST_CASE("si534x: register lists that would undo bring-up are refused whole") {
   rig r;
-  for (const s::reg_write bad : {s::reg_write{0x0201, 3}, s::reg_write{0x00FE, 0},
-                                 s::reg_write{0x001C, 1}, s::reg_write{0x001E, 2},
-                                 s::reg_write{0x0B24, 0xC0}, s::reg_write{0x0B25, 0},
-                                 s::reg_write{0x0943, 0x00}}) {
+  for (const s::reg_write bad :
+       {s::reg_write{0x0201, 3}, s::reg_write{0x00FE, 0}, s::reg_write{0x001C, 1},
+        s::reg_write{0x001E, 2}, s::reg_write{0x0B24, 0xC0}, s::reg_write{0x0B25, 0},
+        s::reg_write{0x0943, 0x00}}) {
     const std::array<s::reg_write, 2> list{{{0x0102, 1}, bad}};
     CHECK(!s::list_writable(list, {}));
     CHECK(r.syn.bring_up(list).error() == sb::device_error::out_of_range);
@@ -181,7 +181,8 @@ TEST_CASE("si534x: a bus error forgets the page, so the next access sets it agai
   auto n = r.bus.transactions();
   REQUIRE(r.syn.read8(0x0103));
   CHECK_EQ(r.bus.transactions() - n, 2u); // the page is known: address, then read
-  r.bus.inject({.transaction = r.bus.transactions(), .at_byte = 1, .error = sb::bus_error::arbitration});
+  r.bus.inject(
+      {.transaction = r.bus.transactions(), .at_byte = 1, .error = sb::bus_error::arbitration});
   CHECK(r.syn.read8(0x0103).error() == sb::device_error::arbitration);
   n = r.bus.transactions();
   const auto v = r.syn.read8(0x0102);
@@ -250,7 +251,8 @@ TEST_CASE("si534x: a numerator write cut short is never made active") {
     REQUIRE(r.syn.bring_up({}));
     REQUIRE(r.syn.write_numerator(0, m::si5340::nominal_num)); // page 3 selected
     const std::uint64_t updates = r.hw.n0_updates;
-    r.bus.inject({.transaction = r.bus.transactions(), .at_byte = at, .error = sb::bus_error::nak_data});
+    r.bus.inject(
+        {.transaction = r.bus.transactions(), .at_byte = at, .error = sb::bus_error::nak_data});
     const auto e = r.syn.write_numerator(0, m::si5340::nominal_num + 0x0101'0101'01ull);
     REQUIRE(!e);
     // A refused byte, or (at 7, every byte sent) a STOP that failed: arbitration.
@@ -285,7 +287,9 @@ TEST_CASE("si534x: a DCO offset sets the frequency, and its phase moves continuo
   // Every numerator made active was one the driver meant: nominal, stepped, nominal.
   REQUIRE(r.hw.n0_updates >= 3);
   CHECK_EQ(r.hw.n0_history[r.hw.n0_updates - 3], m::si5340::nominal_num);
-  CHECK_EQ(r.hw.n0_history[r.hw.n0_updates - 2], d->nominal().num - static_cast<std::uint64_t>(std::llround(static_cast<double>(d->nominal().num) * 1e-7 / (1 + 1e-7))));
+  CHECK_EQ(r.hw.n0_history[r.hw.n0_updates - 2],
+           d->nominal().num - static_cast<std::uint64_t>(std::llround(
+                                  static_cast<double>(d->nominal().num) * 1e-7 / (1 + 1e-7))));
   CHECK_EQ(r.hw.n0_history[r.hw.n0_updates - 1], m::si5340::nominal_num);
 }
 
@@ -325,7 +329,8 @@ TEST_CASE("si534x: a DCO whose update fails is not known until the next success"
   auto d = s::dco<driver>::open(r.syn, 0, 1e-6);
   REQUIRE(d);
   // The numerator burst goes through; the update write fails.
-  r.bus.inject({.transaction = r.bus.transactions() + 1, .at_byte = 0, .error = sb::bus_error::timeout});
+  r.bus.inject(
+      {.transaction = r.bus.transactions() + 1, .at_byte = 0, .error = sb::bus_error::timeout});
   CHECK(d->set_offset(5e-8).error() == sb::device_error::timeout);
   CHECK(!d->known());
   REQUIRE(d->set_offset(5e-8));

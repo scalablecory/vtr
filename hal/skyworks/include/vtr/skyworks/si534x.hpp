@@ -43,7 +43,7 @@ inline constexpr std::uint8_t i2c_address(unsigned a1, unsigned a0) noexcept {
 }
 
 namespace reg {
-inline constexpr std::uint8_t page = 0x01;     // on every page
+inline constexpr std::uint8_t page = 0x01;         // on every page
 inline constexpr std::uint8_t device_ready = 0xFE; // on every page
 inline constexpr std::uint16_t pn_base = 0x0002;   // 2 bytes, one BCD digit per nibble
 inline constexpr std::uint16_t grade = 0x0004;
@@ -63,9 +63,15 @@ inline constexpr std::uint16_t preamble_b = 0x0B25;
 // N divider n (0 to 3 on the Si5340): NUM at 0x0302 + 11n (6 bytes, 44 bits, least
 // significant first), DEN right after it (4 bytes), the update bit at 0x030C + 11n (RM
 // Tables 14.160 to 14.166).
-constexpr std::uint16_t n_num(unsigned n) noexcept { return static_cast<std::uint16_t>(0x0302 + 11 * n); }
-constexpr std::uint16_t n_den(unsigned n) noexcept { return static_cast<std::uint16_t>(0x0308 + 11 * n); }
-constexpr std::uint16_t n_update(unsigned n) noexcept { return static_cast<std::uint16_t>(0x030C + 11 * n); }
+constexpr std::uint16_t n_num(unsigned n) noexcept {
+  return static_cast<std::uint16_t>(0x0302 + 11 * n);
+}
+constexpr std::uint16_t n_den(unsigned n) noexcept {
+  return static_cast<std::uint16_t>(0x0308 + 11 * n);
+}
+constexpr std::uint16_t n_update(unsigned n) noexcept {
+  return static_cast<std::uint16_t>(0x030C + 11 * n);
+}
 } // namespace reg
 
 namespace status_bit {
@@ -235,7 +241,8 @@ public:
       return std::unexpected(r.error());
     if (auto r = read(reg::status_sticky, s); !r)
       return std::unexpected(r.error());
-    return status{a[0], static_cast<std::uint8_t>(a[1] & 0x0F), s[0], static_cast<std::uint8_t>(s[1] & 0x0F)};
+    return status{a[0], static_cast<std::uint8_t>(a[1] & 0x0F), s[0],
+                  static_cast<std::uint8_t>(s[1] & 0x0F)};
   }
 
   // The sticky flags are cleared by writing 0 (RM Table 14.103).
@@ -489,7 +496,8 @@ private:
   constexpr dco(Synth& s, unsigned n, n_divider d, double max_offset) noexcept
       : s_(&s), n_(n), nominal_(d), num_(d.num), max_(max_offset) {}
   [[nodiscard]] constexpr double offset_of(std::uint64_t num) const noexcept {
-    return static_cast<double>(static_cast<std::int64_t>(nominal_.num) - static_cast<std::int64_t>(num)) /
+    return static_cast<double>(static_cast<std::int64_t>(nominal_.num) -
+                               static_cast<std::int64_t>(num)) /
            static_cast<double>(num);
   }
 

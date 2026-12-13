@@ -34,8 +34,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   hostile dev(std::span(data + 2, size - 2));
   (void)bus.attach(0, dev);
   if ((data[0] & 0x80) != 0)
-    bus.inject({.transaction = data[1] & 0x0Fu, .at_byte = std::size_t{data[1]} >> 4u,
-                .error = sb::bus_error::fault, .count = data[0] & 3u});
+    bus.inject({.transaction = data[1] & 0x0Fu,
+                .at_byte = std::size_t{data[1]} >> 4u,
+                .error = sb::bus_error::fault,
+                .count = data[0] & 3u});
   sb::spi_device<sb::sim::spi_controller<1>> link(bus, {0, a::spi_mode_required, 1'000'000});
   a::tdc<decltype(link), sb::sim::clock> t(link, clock);
   a::config c;
@@ -44,7 +46,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   c.divisions = 1000u + data[1] * 1000u;
   const auto cc = a::converter_for(c);
   const auto check = [&](unsigned ch, vtr::gpsdo::tdc_raw x) {
-    if (ch < 1 || ch > 4 || x.stop >= cc.divisions || (cc.refid_bits < 24 && (x.refid >> cc.refid_bits) != 0))
+    if (ch < 1 || ch > 4 || x.stop >= cc.divisions ||
+        (cc.refid_bits < 24 && (x.refid >> cc.refid_bits) != 0))
       std::abort();
   };
   for (int round = 0; round < 32 && !dev.done(); ++round) {

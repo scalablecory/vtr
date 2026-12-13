@@ -48,8 +48,8 @@ public:
   std::uint64_t ready_after_us = 12'000; // within tRDY (15 ms)
   std::uint64_t cal_us = 30'000, lock_us = 100'000;
   // What the driver did.
-  std::uint64_t early = 0, before_io_vdd = 0, wrong_preamble = 0, body_early = 0,
-                out_of_order = 0, soft_resets = 0, writes = 0;
+  std::uint64_t early = 0, before_io_vdd = 0, wrong_preamble = 0, body_early = 0, out_of_order = 0,
+                soft_resets = 0, writes = 0;
   // Bring-up order: the time of each step (0: not seen).
   std::uint64_t io_vdd_at = 0, preamble_at = 0, body_at = 0, soft_reset_at = 0, postamble_at = 0;
   // Every numerator N0 was given by an update, in order (the first is the nominal).
@@ -80,7 +80,9 @@ public:
     record_n0();
   }
 
-  [[nodiscard]] std::uint8_t peek(std::uint16_t a) const noexcept { return mem_[a >> 8 & 0x0F][a & 0xFF]; }
+  [[nodiscard]] std::uint8_t peek(std::uint16_t a) const noexcept {
+    return mem_[a >> 8 & 0x0F][a & 0xFF];
+  }
   void set(std::uint16_t a, std::uint8_t v) noexcept { mem_[a >> 8 & 0x0F][a & 0xFF] = v; }
   [[nodiscard]] std::uint64_t active_num(unsigned n) const noexcept { return active_num_[n & 3]; }
   [[nodiscard]] bool outputs_enabled() const noexcept { return (peek(0x0102) & 1u) != 0; }

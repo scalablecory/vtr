@@ -13,8 +13,8 @@
 // chip measures and the channel's pin and hit are enabled and its FIFO (16, 8 or 4 deep by
 // HIGH_RESOLUTION) has room; a full FIFO rejects it, and after a read from a full FIFO
 // the next two stops too (tFIFO_RESTART, section 8.8.4; the model applies this to any
-// read from a full FIFO, whether or not a stop was rejected meanwhile). interrupt_low() is the INTERRUPT
-// pin: low while any FIFO holds a result (with COMMON_FIFO_READ, every enabled one).
+// read from a full FIFO, whether or not a stop was rejected meanwhile). interrupt_low() is the
+// INTERRUPT pin: low while any FIFO holds a result (with COMMON_FIFO_READ, every enabled one).
 #pragma once
 
 #include <array>

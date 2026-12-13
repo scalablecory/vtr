@@ -20,7 +20,8 @@ struct fast_spi {
 };
 struct fast_i2c {
   std::uint8_t t = 0;
-  sb::bus_result<void> write_read(std::span<const std::uint8_t>, std::span<std::uint8_t> r) noexcept {
+  sb::bus_result<void> write_read(std::span<const std::uint8_t>,
+                                  std::span<std::uint8_t> r) noexcept {
     if (r.size() == 2) {
       r[0] = 0x0C;
       r[1] = t++;

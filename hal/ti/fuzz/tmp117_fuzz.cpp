@@ -43,8 +43,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   for (int round = 0; round < 64 && !dev.done(); ++round) {
     const std::uint64_t w0 = clock.waits();
     switch (round % 6) {
-    case 0: (void)s.probe(); break;
-    case 1: (void)s.configure(c); break;
+    case 0:
+      (void)s.probe();
+      break;
+    case 1:
+      (void)s.configure(c);
+      break;
     case 2: {
       const auto v = s.measure();
       if (v && (v->raw == static_cast<std::int16_t>(t::reset_temperature) ||
@@ -58,8 +62,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         std::abort();
       break;
     }
-    case 4: (void)s.data_ready(); break;
-    default: (void)s.soft_reset(); break;
+    case 4:
+      (void)s.data_ready();
+      break;
+    default:
+      (void)s.soft_reset();
+      break;
     }
     if (clock.waits() - w0 > per_op)
       std::abort();

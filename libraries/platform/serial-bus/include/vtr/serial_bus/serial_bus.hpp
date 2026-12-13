@@ -71,9 +71,9 @@ constexpr bool is_bus_error(device_error e) noexcept {
 enum class spi_mode : std::uint8_t { mode0 = 0, mode1 = 1, mode2 = 2, mode3 = 3 };
 
 struct spi_config {
-  unsigned chip_select = 0;   // the controller's numbering
+  unsigned chip_select = 0; // the controller's numbering
   spi_mode mode = spi_mode::mode0;
-  std::uint32_t max_hz = 0;   // the device's limit; the controller may run slower
+  std::uint32_t max_hz = 0; // the device's limit; the controller may run slower
   friend constexpr bool operator==(const spi_config&, const spi_config&) = default;
 };
 
@@ -115,10 +115,10 @@ private:
 // empty only the write half. A NAK of the address or of a written byte ends the
 // transaction with a STOP and the matching error.
 template <class C>
-concept i2c_controller = requires(C& c, std::uint8_t addr, std::span<const std::uint8_t> w,
-                                  std::span<std::uint8_t> r) {
-  { c.write_read(addr, w, r) } noexcept -> std::same_as<bus_result<void>>;
-};
+concept i2c_controller =
+    requires(C& c, std::uint8_t addr, std::span<const std::uint8_t> w, std::span<std::uint8_t> r) {
+      { c.write_read(addr, w, r) } noexcept -> std::same_as<bus_result<void>>;
+    };
 
 template <class D>
 concept i2c_endpoint = requires(D& d, std::span<const std::uint8_t> w, std::span<std::uint8_t> r) {
@@ -135,7 +135,9 @@ public:
   bus_result<void> write_read(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
     return c_->write_read(addr_, w, r);
   }
-  bus_result<void> write(std::span<const std::uint8_t> w) noexcept { return c_->write_read(addr_, w, {}); }
+  bus_result<void> write(std::span<const std::uint8_t> w) noexcept {
+    return c_->write_read(addr_, w, {});
+  }
   bus_result<void> read(std::span<std::uint8_t> r) noexcept { return c_->write_read(addr_, {}, r); }
   [[nodiscard]] constexpr std::uint8_t address() const noexcept { return addr_; }
 

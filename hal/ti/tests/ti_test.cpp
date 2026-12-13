@@ -39,7 +39,8 @@ struct sensors {
   i2c_bus bus;
   m::tmp117 ocxo{clock}, tcxo{clock}, ref{clock};
   i2c_dev ocxo_dev{bus, 0x48}, tcxo_dev{bus, 0x49}, ref_dev{bus, 0x4A};
-  t::sensor<i2c_dev, sb::sim::clock> s48{ocxo_dev, clock}, s49{tcxo_dev, clock}, s4a{ref_dev, clock};
+  t::sensor<i2c_dev, sb::sim::clock> s48{ocxo_dev, clock}, s49{tcxo_dev, clock},
+      s4a{ref_dev, clock};
   sensors() {
     (void)bus.attach(0x48, ocxo);
     (void)bus.attach(0x49, tcxo);
@@ -304,8 +305,10 @@ TEST_CASE("tmp117: an error while waiting for the conversion ends the wait") {
   REQUIRE(h.s48.probe());
   REQUIRE(h.s48.configure({t::mode::shutdown, 0, t::averaging::none, false}));
   // The start goes through; the first poll fails, for good.
-  h.bus.inject({.transaction = h.bus.transactions() + 1, .at_byte = 0,
-                .error = sb::bus_error::nak_address, .count = 0});
+  h.bus.inject({.transaction = h.bus.transactions() + 1,
+                .at_byte = 0,
+                .error = sb::bus_error::nak_address,
+                .count = 0});
   const auto waits = h.clock.waits();
   const auto v = h.s48.measure();
   REQUIRE(!v);
