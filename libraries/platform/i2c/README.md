@@ -37,12 +37,8 @@ Footprint gate: `i2c_footprint`
 - `include/vtr/i2c/testing/contract.hpp`: the contract suite and its `recorder` target.
 
 ## Errors
-`nack_address` (nothing acknowledged; STOP sent), `nack_data` (the byte at
-`transferred` refused; STOP sent), `arbitration_lost` (another controller won; no STOP;
-retrying is the caller's choice), `clock_stretch_timeout` (SCL held past the controller's
-bound; STOP if the bus allows), `bus_stuck` (SDA or SCL low before START and the recovery,
-nine clocks then STOP, did not free it; nothing sent), `timeout` and `fault` (the
-controller's own bound or failure). `attach` refuses an invalid address or no clock
+What each transaction error means, and whether a STOP was sent, is in the comment at the
+top of `vtr/i2c/i2c.hpp`. `attach` refuses an invalid address or no clock
 (`invalid_argument`), a 10-bit address or a clock the controller cannot run
 (`unsupported`) and an address already bound (`in_use`). The device runs at the lower of
 its own and the controller's highest clock.
@@ -82,11 +78,7 @@ target models in the simulator. A transaction that has not ended within
   bound; arbitration lost on the address and mid-data; a stuck bus freed by the recovery
   and one it cannot free; a stall; a full queue and an abandoned transaction; the address
   and check rules (the reserved 7-bit addresses at compile time).
-- Mutations (`tools/mutate.py`, 2026-12-13), each killed by `i2c_test`: the last read
-  byte acknowledged; a data NACK ignored; an address NACK by a present target ignored; a
-  STOP after arbitration loss; no stretch bound; every stuck bus recoverable; a 10-bit
-  read after a repeated START not resending its first address byte; the clock not capped
-  at the controller's; two devices on one address; 10-bit addresses where unsupported.
+- The mutation specs, each killed by `i2c_test`, are in `tests/mutations.json`.
 
 ## Benchmarks
 See `i2c_bench`: the per-transaction cost of the machinery through the simulated

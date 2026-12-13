@@ -1,0 +1,72 @@
+[
+ {
+  "file": "libraries/platform/i2c/include/vtr/i2c/sim.hpp",
+  "from": "tg->read(b + 1 == seg.bytes)",
+  "to": "tg->read(false)",
+  "test": "i2c_test",
+  "why": "the last byte of a read is not acknowledged"
+ },
+ {
+  "file": "libraries/platform/i2c/include/vtr/i2c/sim.hpp",
+  "from": "} else if (!tg->write(static_cast<std::uint8_t>(buf[at + b]))) {\n          end_with(error::nack_data);\n          break;\n        }",
+  "to": "} else {\n          (void)tg->write(static_cast<std::uint8_t>(buf[at + b]));\n        }",
+  "test": "i2c_test",
+  "why": "a data NACK ends the transaction with nack_data"
+ },
+ {
+  "file": "libraries/platform/i2c/include/vtr/i2c/sim.hpp",
+  "from": "if (tg == nullptr || !tg->start(read)) {",
+  "to": "if (tg == nullptr || (!tg->start(read) && false)) {",
+  "test": "i2c_test",
+  "why": "an address NACK by a present target ends the transaction with nack_address"
+ },
+ {
+  "file": "libraries/platform/i2c/include/vtr/i2c/sim.hpp",
+  "from": "end_with(error::arbitration_lost);\n          stop = false;",
+  "to": "end_with(error::arbitration_lost);\n          stop = true;",
+  "test": "i2c_test",
+  "why": "no STOP is sent after arbitration is lost"
+ },
+ {
+  "file": "libraries/platform/i2c/include/vtr/i2c/sim.hpp",
+  "from": "if (hold > opts_.stretch_bound.ns) {",
+  "to": "if (false) {",
+  "test": "i2c_test",
+  "why": "clock stretching past the bound ends with clock_stretch_timeout"
+ },
+ {
+  "file": "libraries/platform/i2c/include/vtr/i2c/sim.hpp",
+  "from": "if (stuck_clocks_ <= 9) {",
+  "to": "if (true) {",
+  "test": "i2c_test",
+  "why": "a bus the nine-clock recovery cannot free stays bus_stuck"
+ },
+ {
+  "file": "libraries/platform/i2c/include/vtr/i2c/sim.hpp",
+  "from": "(read && i > 0 ? 3u : 2u)",
+  "to": "(2u)",
+  "test": "i2c_test",
+  "why": "a 10-bit read after a repeated START resends its first address byte"
+ },
+ {
+  "file": "libraries/platform/i2c/include/vtr/i2c/sim.hpp",
+  "from": "cfg.max_hz < opts_.max_hz ? cfg.max_hz : opts_.max_hz",
+  "to": "cfg.max_hz",
+  "test": "i2c_test",
+  "why": "the device's clock is capped at the controller's"
+ },
+ {
+  "file": "libraries/platform/i2c/include/vtr/i2c/sim.hpp",
+  "from": "if (b.used && b.a == cfg.address)",
+  "to": "if (false)",
+  "test": "i2c_test",
+  "why": "two devices on one address are refused with in_use"
+ },
+ {
+  "file": "libraries/platform/i2c/include/vtr/i2c/sim.hpp",
+  "from": "(cfg.address.ten_bit && !opts_.ten_bit) || cfg.max_hz",
+  "to": "cfg.max_hz",
+  "test": "i2c_test",
+  "why": "a 10-bit address on a controller without 10-bit addressing is unsupported"
+ }
+]

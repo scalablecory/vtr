@@ -1,0 +1,72 @@
+[
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "if (a->seq_ == current_.seq)\n      a->took_effect_ = true;",
+  "to": "if (false)\n      a->took_effect_ = true;",
+  "test": "pwm_test",
+  "why": "a boundary completes the apply whose waveform took effect"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "if (target_.seq == a.seq_) { // still the one to load",
+  "to": "if (false) { // still the one to load",
+  "test": "pwm_test",
+  "why": "a cancel restores the waveform in effect"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "if (written_.seq == a.seq_)\n      return false;",
+  "to": "if (false)\n      return false;",
+  "test": "pwm_test",
+  "why": "a cancel completes only once the restore is loaded"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "a->forced_ = e;",
+  "to": "(void)e;",
+  "test": "pwm_test",
+  "why": "a hardware failure completes every waiting apply with its error"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "unlink(); // abandoned: the waveform",
+  "to": "// abandoned: the waveform",
+  "test": "pwm_test",
+  "why": "an abandoned apply unlinks itself from the slot"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "if (w.polarity == polarity::inverted && !can_invert)",
+  "to": "if (false)",
+  "test": "pwm_test",
+  "why": "inversion on a channel that cannot invert is unsupported"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/sim.hpp",
+  "from": "if (now_ >= s.deadline) {",
+  "to": "if (false) {",
+  "test": "pwm_test",
+  "why": "a stopped counter clock times the apply out at the bound"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/sim.hpp",
+  "from": "if (!w.enabled)\n      return s.loaded_at;",
+  "to": "if (!w.enabled)\n      return s.loaded_at + time::nanoseconds(1000);",
+  "test": "pwm_test",
+  "why": "a disabled channel takes a new waveform at once"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/sim.hpp",
+  "from": "return (into < w.duty_ns) != inverted;",
+  "to": "return into < w.duty_ns;",
+  "test": "pwm_test",
+  "why": "an inverted waveform's output is inverted"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/sim.hpp",
+  "from": "if (ch_[n].bound)\n      return std::unexpected(error::in_use);",
+  "to": "if (false)\n      return std::unexpected(error::in_use);",
+  "test": "pwm_test",
+  "why": "a second binding of one channel is refused with in_use"
+ }
+]

@@ -37,14 +37,11 @@ Footprint gate: `i2s_footprint`
 - `include/vtr/i2s/testing/contract.hpp`: the contract suite.
 
 ## Streams
-Writes queue in order and play back to back: a write that reaches the head while the
-previous one is playing starts at the frame after its last. If the queue ran dry, the
-frames in between were silence, and the next write completes with `discontinuity`. Reads
-are the same for capture: frames that arrived with no read queued were dropped, and the
-next read says so. A read appends `frames` frames after what the lease already held.
-`stop()` stops the clocks; every pending operation completes with `stopped` (from
-`poll()`, never inside `stop()`), and the next operation starts a fresh stream with no
-discontinuity. Closing the port (destroying it) stops it.
+How writes play back to back, how a gap is reported (`discontinuity`), what `stop()`
+does and the cancellation rules are in the comment at the top of `vtr/i2s/i2s.hpp`. Beyond
+it: a read appends `frames` frames after what the lease already held; the operations
+`stop()` ends complete from `poll()`, never inside `stop()`; closing the port (destroying
+it) stops it.
 
 `open` refuses a configuration that is not one (`invalid_argument`: no frame rate, I²S
 or justified formats with other than two channels, a sample width outside 8 to 32 bits,
@@ -88,10 +85,7 @@ coroutine frames of its own.
   following at once; closing the port with operations pending; an abandoned write
   canceled and its lease kept until it ends; a full queue; no clock in the target role;
   the sample helpers.
-- Mutations (`tools/mutate.py`, 2026-12-13), each killed by `i2s_test`: gaps not
-  reported; queued writes overlapping; stop not completing what is pending; a cancel
-  playing the whole buffer; no timeout without a clock in the target role; partial
-  frames accepted; no sign extension; I²S frames of other than two channels accepted.
+- The mutation specs, each killed by `i2s_test`, are in `tests/mutations.json`.
 
 ## Benchmarks
 See `i2s_bench`: the per-buffer cost of the machinery through the simulated controller,

@@ -90,27 +90,17 @@ or is cancellable.
 
 ## Verification
 
-- `tests/topology_test.cpp`: assignment over `sim_config` (which routes by the bus numbers
-  programmed, so a wrong subordinate hides devices), checked by an oracle (inside the
-  window above, aligned, disjoint, registers as recorded): depth-first numbering, stale
-  firmware numbers, window alignment to the largest BAR, 64-bit prefetchable above 4 GiB
-  and its fallback behind a 32-bit window, 8 GiB BARs, I/O windows and their absence,
-  BARs and windows that do not fit, empty bridges, functions reading all ones, capacity
-  and bus-number overflow, device 0 only below root ports, multifunction, the INTx
-  swizzle, restore after reset, host windows to resources.
-- `tests/pcie_test.cpp`: extended capability walks (loops, bad pointers, no extended
-  space), BAR masks with holes, MSI and its refusals, MSI-X, write-1-to-clear neighbours,
-  link state, error reporting and clearing (an error arriving between read and clear is
-  kept), root port AER, and the reset stepper's every outcome (done, timed out, no device,
-  link down, no link reporting, conventional bus, blocking form), each with its bound.
-- `tests/pci_test.cpp`: ECAM addressing, the read-only scan, BAR sizing, MSI-X, host
-  bridge windows.
+- `pci_test`: bus and window assignment over `sim_config` checked by an oracle
+  (`tests/topology_test.cpp`); extended capabilities, MSI, MSI-X, link state, AER and
+  every outcome of the reset stepper (`tests/pcie_test.cpp`); ECAM addressing, the
+  read-only scan, BAR sizing and host bridge windows (`tests/pci_test.cpp`). The cases
+  each source covers are listed in `tests/README.md`.
 - `pci_config_fuzz`, `pci_topology_fuzz` (corpora in `fuzz/corpus/`,
   `fuzz/topology_corpus/`, replayed by `*_fuzz_replay`).
 - QEMU 11.1.4 `virt` (platforms/aarch64-kernel): `kernel_pci_virt_qemu`,
   `kernel_pci_aer_virt_qemu`, `kernel_validate_virt_qemu`; under UEFI and on q35 the
   virtio, e1000 and NVMe compositions use the read-only path.
-- Mutations (`tools/mutate.py`, 2026-12-13): see the CHANGELOG entry.
+- No mutation record yet: `tests/README.md` says what is known.
 
 ## Benchmarks
 

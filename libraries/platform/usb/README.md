@@ -30,8 +30,8 @@ behind a hub; it is not a device-side (gadget) stack.
 - Halted endpoints: the ECM driver and the HID keyboard clear a STALLed endpoint
   (CLEAR_FEATURE(ENDPOINT_HALT)) and restart its toggle at DATA0.
 - A transmit deadline: an ECM send the function does not take within `tx_limit` (2 s) is
-  canceled, its slot and lease free once the controller completed it (review P13BU-12).
-- Loss and recovery (review P13BU-11): `ecm_device::detach` tears a lost function down
+  canceled, its slot and lease free once the controller completed it.
+- Loss and recovery: `ecm_device::detach` tears a lost function down
   (every transfer in flight completes first), `start` brings it up again (the same MAC
   and segment size only), and `cdc::supervisor` (`recovery.hpp`; also named
   `ecm_supervisor`) watches the function and does both, re-enumerating from the root
@@ -40,7 +40,7 @@ behind a hub; it is not a device-side (gadget) stack.
   recovery interface (`ready`, `gone`, `detach`, `start`): hal/lan95xx's, behind a
   `hub_path` whose function finder is `lan95xx::function_finder` (`ecm_finder` by
   default), keeps the Pi 3B's LAN9514 up the same way.
-- No spin after a failure (finding P13B-C1): the ECM notification read, the
+- No spin after a failure: the ECM notification read, the
   supervisor's check and retries and the keyboard's read wait out their period with
   `io::pause_until`, which always waits (arming a timer cannot fail, decision 0093).
   A refused request is not a loss either: `hub_path::present()` takes a port-status
@@ -74,7 +74,7 @@ Footprint gate: `usb_footprint`
 - `include/vtr/usb/testing/sim_host.hpp`: hosted test doubles: a host controller over
   simulated functions, a standard function, a CDC-ECM function model and a hub model,
   with faults.
-- `tests/usb_test.cpp` (parsers, transfers, enumeration, ECM, hubs, review fixes) and
+- `tests/usb_test.cpp` (parsers, transfers, enumeration, ECM, hubs) and
   `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) make one
   `usb_test`; `tests/sim_bench.hpp` is the simulated bus they share.
 
@@ -195,57 +195,11 @@ configurations in use at once, string languages other than the first offered.
 `usb_test` (linux-gcc, linux-clang, linux-asan), the `usb_descriptor_fuzz` target with
 its seed corpus, the shared packet contract for `ecm_device`, `dwc2_test` over the DWC2
 register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` through
-usb-hub, `platforms/rpi-zero-2w`). Recovery is not tested on QEMU: unplugging usb-net
-from raspi3b (`device_del`) makes QEMU 11.1.4's DWC2 model assert in `usb_ep_get` on a
-channel it still retries after a NAK (`dwc2_work_bh`), whatever the guest does. The
-recovery cases run a composition's view (the supervisor, the
-notification reader, a receive loop that stops on `closed`, a link watcher every
-250 ms) in virtual time with a bound on the loop's turns, so a spin fails them.
-
-Mutations (`tools/mutate.py`, each `[killed]`, test and filter given):
-- `cdc_ecm.hpp`: no zero-length packet after a frame of whole packets (`usb_test`,
-  `zero-length packet after`); SET_CONFIGURATION with the scratch lease's bytes as its
-  data (`dwc2_test`, `ECM comes up`);
-- `hub.hpp`: a port reset taken as done at the first poll (`usb_test`, `hub port
-  reset`); a port its reset left disabled accepted (`leaves disabled`); a low-speed
-  function behind a hub accepted (`low-speed device behind`);
-- `hid_keyboard.hpp` (`usb_hid_test`): the phantom state taken as keys (`phantom`); a
-  read longer than one packet (`presses and releases`); SET_PROTOCOL asking for the
-  report protocol (`boot protocol`); no wait after a failed read (`not in a spin`); a
-  repeated usage pressed or released twice (`repeated in one report`); POSTFail and
-  ErrorUndefined taken as keys (`POSTFail and ErrorUndefined`, review P13BS-19); no
-  clear of a halted endpoint (`halted endpoint is cleared`); an endpoint over 64 bytes
-  taken by `find_keyboard` or `start` (`more than 64 bytes`).
-
-Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`), each `[killed]` (linux-gcc):
-- `hub.hpp`: no port disable after a failed enumeration (`usb_test`, `review P13BU-1`);
-  overlapping requests not refused (`review P13BU-13`); C_PORT_CONNECTION never
-  acknowledged (`a hub powers its ports`);
-- `cdc_ecm.hpp`: the notification buffer aligned to 8 (`review P13BU-2`); no clear of a
-  stalled bulk IN (`review P13BU-4`), of a stalled bulk OUT (`halted bulk OUT`), of the
-  notification endpoint (`halted notification`); the IN and OUT toggles not reset
-  (`dwc2_test`, `halted bulk IN`, `halted bulk OUT`); `discarding_ = false` inside an
-  over-long frame, no `discard_limit`, discarded transfers not counted (`usb_test`,
-  `review P13BU-5`);
-- `enumerate.hpp`: no wait for the connect (`usb_test` and `dwc2_test`, `review
-  P13BU-3`); no debounce (`usb_test`, `review P13BU-3`); the bMaxPacketSize0 consistency
-  check removed (`disagree on bMaxPacketSize0`).
-- P13BU-12, `cdc_ecm.hpp`: no deadline on a send (`usb_test` `review P13BU-12`;
-  `dwc2_test` `review P13BU-12 sends`). (Its `deadline cannot be armed` test went with
-  the bounded heap, decision 0093.)
-- P13BU-11: `cdc_ecm.hpp`: a restart with another MAC taken (`comes back different`); a
-  short outage not reported (`bounced_` never set: `repeated flaps`); `detach` leaving
-  sends or the receive running, a detached receive answering `closed`, a torn-down
-  receive answering `canceled` (`detach cancels`); a restart while a transfer of the
-  last one runs (`dwc2_test`, `teardown waits`); `recovery.hpp`: no teardown before the
-  restart (`unplugged mid-transfer`), `gone()` ignored (`lost its address`), the root
-  port's enable ignored (`nothing in flight`); `hub_path.hpp`: the port status ignored
-  (`nothing in flight`), the hub's lease not taken back (`behind a hub`).
-- P13B-C1 (2026-12-13): its heap-full tests went with the bounded heap (decision 0093,
-  arming cannot fail). The pacing stays tested: `usb_test` "P13B-C1 the ECM reader and
-  the supervisor run on their periods" kills the ECM notification wait made zero
-  (`cdc_ecm.hpp`) and the supervisor's pause made zero (`recovery.hpp`); `usb_hid_test`
-  "a stalling endpoint is read once per period" covers the keyboard's.
+usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
+loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
+usb-net is unplugged. The cases each test covers are in `tests/README.md`; the mutation
+specs, each killed by `usb_test`, `usb_hid_test` or `dwc2_test`, are in
+`tests/mutations.json`.
 
 ## Benchmarks
 
