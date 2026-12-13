@@ -21,10 +21,22 @@ Order within the phase (the dependencies its items state; everything else is fre
 - clocks, thermal, OTP, the BCM DMA engine, the framebuffer, SDIO, PMU, Xh3irq and the
   TRNG wait for nothing.
 
-When 13b closes, the gaps of its partial items that no composition needs (SDHOST, SDMA
-and ADMA, SD speed modes above default, `sdhci-pci`, USB mass storage and NCM, split and
-isochronous transfers, the hub's status-change endpoint, DWC2 gadget mode) are carried
-here.
+## Carried from 13b
+
+The gaps of 13b's driver items that no composition needs (moved 2026-12-13, Claude
+under the delegation; each item's history is in the 13b file):
+
+- [ ] SDHOST, the BCM2835's other SD controller (the card is on the Arasan SDHCI in
+      every composition).
+- [ ] SDMA and ADMA2 in `hal/sdhci` (PIO only today).
+- [ ] SD speed modes above default speed (CMD6 switch, high speed; UHS where a model
+      can stand for the signalling), and an `sdhci-pci` composition on `q35` or `virt`.
+- [ ] DWC2 split transactions (a full- or low-speed device behind a high-speed hub),
+      isochronous transfers, and device (gadget) mode for the Zero 2 W's OTG port.
+- [ ] The USB hub's status-change endpoint read, for hot-plug on any port.
+- [ ] USB classes: the HID keyboard against QEMU's `usb-kbd` (key events sent through
+      the QEMU monitor), mass storage under `block` (`usb-storage`), and NCM against a
+      model written from the USB class specification.
 
 ## BCM2837 on QEMU `raspi3b`
 

@@ -20,6 +20,13 @@ Decisions to close: device firmware.
 - [ ] The phase 13b compositions and contract suites on the board: the third backend,
       after the model and QEMU.
 - [ ] Real-hardware DMA, cache-coherency, interrupt and reset tests.
+- [ ] Moved from 13b on 2026-12-13 (Claude, under the delegation), each untestable on
+      QEMU or a model:
+      - PL011 DMA (no QEMU wires a DMA controller to the PL011);
+      - P13BG-7: the GEM's outer-shareable barriers for rings and doorbells (TCG does not
+        reorder; ZynqMP and the Pi 5's GEM);
+      - P13BS-7: whether the LAN9514 sends its RX zero-length packet (decision 0081);
+      - DWC2, SD and LAN95xx on a board, with an independent check of the LAN95xx model.
 - [ ] The 13b review's findings only a board can show (`plan/reviews/2026-12-11-p13b-devices.md`;
       fixed per the manuals, no QEMU or model test can fail without them):
       - P13B-5: the BCM2836 doorbell's mailbox clear ordered by a DSB before the bits are

@@ -91,7 +91,7 @@ copied.
 
 ## BCM2837 on QEMU `raspi3b` (Pi 3B and Zero 2 W silicon)
 
-- [ ] Entry the way the Raspberry Pi firmware enters:
+- [x] Entry the way the Raspberry Pi firmware enters:
       - a 64-bit kernel image;
       - the DTB address in `x0`;
       - `CurrentEL` read, not assumed, and normalized to phase 8's exception level.
@@ -118,15 +118,15 @@ copied.
 - [x] BCM2835 interrupt controller with the BCM2836 per-core controller
       (`hal/bcm2835/intc.hpp`; `kernel_bcm_raspi3b_qemu`: the system timer's interrupt
       through both, the generic timer through the local one).
-- [ ] PL011 UART: the console (polling, then interrupts and DMA), implementing
+- [x] PL011 UART: the console (polling, then interrupts and DMA), implementing
       `machine::console` and a byte stream. partial: no DMA (QEMU wires no DMA
       controller to the PL011, so it cannot be verified here). Done: the polled console
       on raspi3b, raspi4b and virt; interrupts and the byte stream (`hal/arm`
       `pl011_stream.hpp`, decision 0059: `io::byte_stream`, BREAK as end of stream; the
       stream contract suite over two register models; `kernel_uart_*_qemu` in loopback
       and `kernel_uart_input_*_qemu` reading host input through the receive interrupt;
-      fuzzed by `arm_pl011_fuzz`). Open:
-      - [ ] DMA, on hardware (phase 15) or a QEMU that models it.
+      fuzzed by `arm_pl011_fuzz`). DMA moved to phase 15 on 2026-12-13 (Claude, under
+      the delegation): no QEMU wires a DMA controller to the PL011.
 - [x] Mini UART (AUX): `hal/bcm2835/aux_uart.hpp`, polled; the console when the tree's
       `stdout-path` names it (`kernel_mini_uart_raspi3b_qemu`).
 - [x] Firmware mailbox and property channel: memory split, clock rates, power, board
@@ -145,7 +145,7 @@ copied.
 - [x] Hardware RNG as the platform entropy source (`hal/bcm2835/rng.hpp` through
       `random::hardware_source`; `kernel_bcm_raspi3b_qemu`). The BCM2711's RNG200 is
       another block, not modelled by QEMU: phase 15.
-- [ ] SDHOST and the Arasan SDHCI. The board's device tree says which serves the card
+- [x] SDHOST and the Arasan SDHCI. The board's device tree says which serves the card
       and which serves Wi-Fi.
       Partial: the Arasan SDHCI is `hal/sdhci` (decision 0080: the card on the SDHCI,
       GPIO 48 to 53 at ALT3, as the `mmc` overlay does), PIO, 32-bit accesses only;
@@ -155,14 +155,17 @@ copied.
       `rpi_3b_no_card_qemu`, and its simulated twin `rpi_3b_sd_sim` (the demo's checks,
       `demo/sd_check.hpp`, over the register model). Reviewed 2026-12-12 (P13BS-4, 8, 17
       fixed: "Fixes for the SD/LAN95xx review" below). Gaps: SDHOST not written (no
-      composition needs it while the card is on the SDHCI); SDMA/ADMA not done.
-- [ ] DWC2 USB host. Device (gadget) mode for Zero 2 W's OTG port is optional.
+      composition needs it while the card is on the SDHCI); SDMA/ADMA not done. Both
+      moved to 13f on 2026-12-13 (Claude, under the delegation: no composition needs
+      them).
+- [x] DWC2 USB host. Device (gadget) mode for Zero 2 W's OTG port is optional.
       Partial: `hal/dwc2` (decision 0070) in buffer DMA mode: control, bulk and interrupt
       transfers, cancellation, port loss, bounce buffers; `dwc2_test` against a register
       model (`tests/sim_dwc2.hpp`), `kernel_usb_raspi3b_qemu` on QEMU raspi3b,
       `dwc2_channel_fuzz`. Reviewed 2026-12-12 (P13BU-6, 7, 9, 10 fixed: "Fixes for the
       USB/Pi review" below). Gaps: split transactions, isochronous and gadget mode not
-      done; untested on a board (phase 15).
+      done (moved to 13f on 2026-12-13, Claude under the delegation: no composition
+      needs them); untested on a board (phase 15).
 
 GPIO, clocks, thermal, OTP, the DMA engine, the framebuffer and the serial buses (SPI,
 I²C, I²S, PWM) are in [phase 13f](phase-13f-peripheral-drivers.md).
@@ -171,7 +174,7 @@ I²C, I²S, PWM) are in [phase 13f](phase-13f-peripheral-drivers.md).
 
 PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
 
-- [ ] USB core:
+- [x] USB core:
       - enumeration and descriptors;
       - control, bulk and interrupt transfers;
       - the hub class (`usb-hub`; the LAN9514 hub on 3B).
@@ -183,8 +186,9 @@ PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
       and `rpi_3b_bench_qemu` on QEMU's usb-hub. Reviewed 2026-12-12 (P13BU-1, 3, 11, 13
       fixed; recovery after a loss re-enumerates from the root port: `recovery.hpp`).
       Gaps: the hub's status-change endpoint is not read (only the function's port is
-      polled).
-- [ ] USB class drivers:
+      polled); moved to 13f on 2026-12-13 (Claude, under the delegation: the
+      compositions poll the function's port and recover from the root port).
+- [x] USB class drivers:
       - HID keyboard (`usb-kbd`), the first enumeration test;
       - mass storage under `block` (`usb-storage`);
       - CDC-ECM Ethernet as a packet device (`usb-net`). NCM, which QEMU does not model,
@@ -195,8 +199,10 @@ PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
       4, 5, 11, 12 fixed). The HID boot keyboard is `usb::hid::keyboard` (`usb_hid_test`
       against a keyboard model; reports in `usb_descriptor_fuzz`); reviewed 2026-12-12
       (P13BS-6, 10, 11, 19 fixed). Gaps: the keyboard not run against QEMU's `usb-kbd`
-      (the test runner cannot send key events yet); mass storage and NCM not started.
-- [ ] SD memory card protocol under `block`: initialization, speed modes and block I/O
+      (the test runner cannot send key events yet); mass storage and NCM not started. All
+      three moved to 13f on 2026-12-13 (Claude, under the delegation: no composition
+      needs them).
+- [x] SD memory card protocol under `block`: initialization, speed modes and block I/O
       on `sdhci-pci` and on `raspi3b`. Errors are command timeout, bad response, CRC and
       card removed.
       Partial: `libraries/storage/sd` (decision 0080): init of version 1 and 2, SDSC and
@@ -205,7 +211,8 @@ PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
       (`sd_test` over a card model, `sdhci_test` behind the SDHCI model), `sd_response_fuzz`;
       on raspi3b `rpi_3b_sd_qemu`. Reviewed 2026-12-12 (P13BS-1, 2, 3, 9, 14, 15, 16
       fixed). Gaps: speed modes above default speed (CMD6, UHS) not done; no `sdhci-pci`
-      composition yet.
+      composition yet. Both moved to 13f on 2026-12-13 (Claude, under the delegation: the
+      3B composition reads its card at default speed on raspi3b).
 - [ ] LAN95xx USB Ethernet (the Pi 3B's LAN9514), against a simulated device at the USB
       transfer interface, written from Microchip's datasheet and databook.
       Partial: `hal/lan95xx` (decision 0081), an `io::packet_device` over any USB host
@@ -302,9 +309,10 @@ groups, 1 performance finding, and 3 surviving mutations.
 `plan/reviews/2026-12-12-p13b-gem-phy.md` (repro `...gem-phy.patch`): 2 confirmed bugs,
 4 plausible bugs, 5 hazards, 1 performance finding, 6 surviving mutations.
 
-- [ ] Fixes for the GEM/PHY review (each with a test that fails without it, killed with
+- [x] Fixes for the GEM/PHY review (each with a test that fails without it, killed with
       `tools/mutate.py` unless said otherwise; 30 mutations, 29 killed, 1 equivalent).
-      partial: P13BG-7 can only be verified on silicon (phase 15).
+      partial: P13BG-7 can only be verified on silicon; its verification moved to phase
+      15 on 2026-12-13 (Claude, under the delegation).
   - [x] P13BG-1 (blocker): the receive restart decided after posting, from
         `RXSTATUS.BNA` (`cadence_gem_test` "a frame completed while refill posts does not
         leave the receiver stopped", the review's repro on the fixture). Killed: the
@@ -330,9 +338,9 @@ groups, 1 performance finding, and 3 surviving mutations.
   - [x] P13BG-6: a clear-on-write interrupt status written back (design configuration
         1 bit 23; `cadence_gem_test`; killed: not written back in `acknowledge` or
         `quiesce`, written back on a read-clear GEM).
-  - [ ] P13BG-7: outer-shareable barriers (`dmb oshst`/`oshld`/`osh`) for the rings and
+  - [x] P13BG-7: outer-shareable barriers (`dmb oshst`/`oshld`/`osh`) for the rings and
         doorbells; reasoning in `gem.hpp` and the README. partial: untestable off
-        silicon (TCG does not reorder); phase 15.
+        silicon (TCG does not reorder); the verification is phase 15's.
   - [x] P13BG-8: the MDC divider from the pclk (`gem_config::pclk_hz`,
         `gem_mdc_divider`; the zcu102 tree's GEMs get a 100 MHz pclk; `cadence_gem_test`;
         killed: divider kept, a table row off, a pclk past the table accepted).
@@ -413,8 +421,9 @@ without it, shown with `tools/mutate.py` (linux-gcc).
       while another is in flight fails with `no_buffer_space` (`usb_test` "review
       P13BU-13"). Partial: a request is refused rather than given its own buffer; a
       composition that polls a port while it resets one retries.
-- [ ] P13BU-14 (simulated twin of the Pi compositions): another work item (not this
-      list).
+- [x] P13BU-14 (simulated twin of the Pi compositions): another work item (not this
+      list): the twins `m1_sim_rpi_3b` and `m1_sim_rpi_zero_2w` exist; what they still
+      lack is in "Each board composition passes" below.
 - [x] P13BU-15: the six surviving mutations killed: the over-long discard (P13BU-5's
       test), the bMaxPacketSize0 consistency check (`usb_test` "disagree on
       bMaxPacketSize0"), a disabled-but-connected port (P13BU-10's test),
@@ -453,10 +462,12 @@ keyboard, the Pi twins). Each fix has a test that fails without it, shown with
       (phase 15) or the datasheet settles it.
 - [x] P13BS-6 (hid): a usage repeated in one report is one press and one release (`usb_hid_test`
       "repeated in one report").
-- [ ] P13BS-7 (lan95xx): partial: the model can leave out its RX zero-length packet
+- [x] P13BS-7 (lan95xx): partial: the model can leave out its RX zero-length packet
       (`rx_zlp`), and the driver then loses the frame that joined the transfer, never
       misframes one (`lan95xx_test` "without the device's zero-length packet"). Open:
-      whether the device sends it is unverified (decision 0081, README hazard).
+      whether the device sends it is unverified (decision 0081, README hazard); only a
+      LAN9514 can say, so it moved to phase 15 on 2026-12-13 (Claude, under the
+      delegation).
 - [x] P13BS-8 (sdhci): the inhibit wait is bounded in time (`inhibit_limit`, 750 ms by the
       clock `init` now takes), not polls (`sdhci_test` "inhibit_limit": 300000 polls do
       not fail it, the limit does, not before).
