@@ -119,9 +119,9 @@ footprints routed to the multiplexer's unpopulated pads.
 ## Outputs
 | Output | Connector | Driver |
 |---|---|---|
-| GNSS PPS | SMA (left edge) | 74AHCT1G125 x 3 at 5 V, 150 ohm each: 50 ohm source, about 2.5 V into 50 ohm, TTL thresholds on the 3.3 V input |
+| GNSS PPS | SMA (left edge) | SN74LVC8T245 (3.3 V to 5 V), four bits paralleled through a 4 x 180 ohm array: about 48 ohm source, about 2.5 V into 50 ohm, 5 V into a high impedance |
 | Ensemble PPS | SMA (bottom edge) | as above |
-| OCXO 10 MHz | SMA (bottom edge) | SN74LVC1G125 x 3 with series resistors (50 ohm source) into a 7th-order 50 ohm low-pass, fc about 14 MHz: about +10 dBm sine |
+| OCXO 10 MHz | SMA (bottom edge) | 74LVC125A quad, four gates paralleled through a 4 x 180 ohm array (48 ohm typical source) into a 7th-order 50 ohm low-pass, -3 dB at 13.5 MHz: about +10 dBm sine, 3rd harmonic -54 dBc |
 | Ensemble 10 MHz | SMA (bottom edge) | as above |
 | GNSS, OCXO and ensemble PPS; OCXO and ensemble 10 MHz | header (GPIO 18, 27, 23, 5, 6) | Pi-side translator; the 10 MHz lines gated by LMK1C1102 enables, off by default |
 | NMEA and binary | header (UART, SPI) | Pi-side translator |
