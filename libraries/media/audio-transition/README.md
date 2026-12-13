@@ -65,13 +65,9 @@ types. Banks must have equal channels and intrinsic latency.
 
 ## Verification
 
-Endpoint/commit ordering, preserved excited histories/no-op lifetime, warmup and
-bounded cancellation, busy/failed admission, count overflow, sticky atomic
-publication failures and window/budget/backpressure invariance are tested.
-The full library gate passes GCC, optimized Clang, ASan/UBSan, four freestanding
-links, lint, dependencies, standalone and release checks. Updated composition
-smoke executes on all four QEMU profiles. Independent review ART-RUN-R1/R3
-exposed nested ownership/fault defects; their failing-first repros now pass.
-The numerical, allocation, FMA and mutation ledger lives in the
-[artifact report](../../../research/projects/contour/artifact-validation.md).
-CPU baseline awaits a quiet machine; no throughput claim is made.
+`audio_transition_test` covers commit ordering, preserved histories, warmup and bounded
+cancellation, admission failures, count overflow, sticky publication failures, and
+window, budget and backpressure invariance; the composition smoke runs on all four QEMU
+profiles. Benchmark `audio_transition_bench`, with no numbers recorded yet: its first
+baseline needs a quiet machine. Per-test evidence, the gates and the composition spec
+that holds this library's mutations are in `tests/README.md`.

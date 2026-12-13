@@ -106,6 +106,8 @@ inline const char* why(vtr::ntp::query_error e) {
     return "socket error";
   case query_error::canceled:
     return "canceled";
+  case query_error::invalid_config:
+    return "invalid configuration";
   }
   return "?";
 }

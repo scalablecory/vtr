@@ -84,6 +84,16 @@ class NamesLine(unittest.TestCase):
         got = [item.split(' ')[0] for _, item in rc.names_line_findings(self.comp, self.d, text)]
         self.assertEqual(got, ['target', 'include', 'namespace'])
 
+    def test_a_board_platform_names_its_images(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {'CMakeLists.txt': 'vtr_kernel_image(NAME app_b SOURCES x.cpp)\n'})
+            comp = {'name': 'b', 'dir': str(d), 'kind': 'platform'}
+            self.assertEqual(rc.names_line_findings(comp, d, 'Names: images `app_b`.\n'), [])
+            self.assertEqual(rc.names_line_findings(comp, d, 'Names: images `app_c`.\n'),
+                             [('names-line', 'image app_c is not defined in CMakeLists.txt')])
+            self.assertEqual(rc.names_line_findings(comp, d, 'Names: target `vtr::b`.\n'),
+                             [('names-line', 'a platform without include/ names its images')])
+
 
 class Identifiers(unittest.TestCase):
     def find(self, text, **kw):
@@ -186,6 +196,46 @@ class Ratchet(unittest.TestCase):
                                  'identifiers: "now_real" now resolves; remove it from known'])
         self.assertEqual(check_release.hold('c', [], ratchet, self.TODAY,
                                             skip=('identifiers',)), ([], 0))
+
+
+class Exemplars(unittest.TestCase):
+    ROOT = check_release.ROOT
+    COMPS = [{'name': 'ti', 'dir': str(ROOT / 'hal/ti')},
+             {'name': 'phy', 'dir': str(ROOT / 'libraries/net/phy')},
+             {'name': 'rpi-3b', 'dir': str(ROOT / 'platforms/rpi-3b')}]
+    TABLE = ('| Kind | Exemplar | Copy |\n|---|---|---|\n'
+             '| Driver | `hal/ti` | `libraries/net/http` in the third column is not read |\n'
+             '| Board | `platforms/rpi-3b` with `examples/web-app/rpi_app.hpp` | x |\n'
+             '| README | `libraries/net/phy/README.md` | y |\n')
+
+    def test_an_exemplar_with_a_held_finding_fails(self):
+        ratchet = {'_doc': [], 'known': {'ti': {'x': 'why'}},
+                   'headings': {'held': {'ti': ['API'], 'http': ['Old']}},
+                   'names-line': {'held': {'phy': ['no Names: line']}}}
+        self.assertEqual(check_release.exemplar_findings(self.TABLE, self.COMPS, ratchet),
+                         ['ti holds 1 headings finding(s) in ratchet.json (API)',
+                          'phy holds 1 names-line finding(s) in ratchet.json (no Names: line)'])
+
+    def test_conforming_exemplars_pass(self):
+        ratchet = {'headings': {'held': {'http': ['Old']}}}
+        self.assertEqual(check_release.exemplar_findings(self.TABLE, self.COMPS, ratchet), [])
+
+    def test_a_path_that_names_no_component_or_an_empty_table_fails(self):
+        table = '| K | E |\n|---|---|\n| x | `libraries/net/nowhere` |\n'
+        self.assertEqual(check_release.exemplar_findings(table, self.COMPS, {}),
+                         ['libraries/net/nowhere names no component'])
+        self.assertEqual(check_release.exemplar_findings('no table', self.COMPS, {}),
+                         ['no exemplar found in the table'])
+
+    def test_the_skill_names_only_conforming_exemplars(self):
+        import json
+        comps = [{'name': n, 'dir': str(self.ROOT / d)} for n, d in (
+            ('ti', 'hal/ti'), ('ntp', 'libraries/net/ntp'), ('http', 'libraries/net/http'),
+            ('http2', 'libraries/net/http2'), ('servo', 'libraries/time/servo'),
+            ('rpi-3b', 'platforms/rpi-3b'), ('phy', 'libraries/net/phy'))]
+        self.assertEqual(check_release.exemplar_findings(
+            check_release.EXEMPLARS.read_text(), comps,
+            json.loads(check_release.RATCHET.read_text())), [])
 
 
 class RatchetFile(unittest.TestCase):

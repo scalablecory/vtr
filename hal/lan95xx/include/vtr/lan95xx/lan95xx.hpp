@@ -3,7 +3,8 @@
 // io::packet_device over any usb::host_controller (decision 0081). Written from the
 // LAN9500/LAN9500A and LAN9512/LAN9514 datasheets: the vendor register requests, the
 // register map, the internal PHY behind the MII management registers, and the bulk frame
-// formats.
+// formats. The register map and frame constants are in registers.hpp, finding the function
+// in a configuration in function.hpp; this header includes both.
 //
 // Registers are 32 bits, little-endian, read and written with vendor control requests
 // (bmRequestType 0xC0 and 0x40, bRequest 0xA1 and 0xA0, wIndex the register's address,
@@ -38,7 +39,13 @@
 // is a whole number of packets, a zero-length packet follows to end it (USB 2.0 5.8.3; no
 // pad byte: decision 0081 says why). It fails with message_too_long without room for the
 // command words, and with no_buffer_space when the slots it needs (two with the
-// zero-length packet) are not free (counted).
+// zero-length packet) are not free (counted). Each send has a deadline, `tx_limit` from
+// try_transmit, as cdc::ecm_device's (decision 0070): a device that NAKs its bulk OUT for
+// good (the controller retries NAKs) does not keep the slots. At the deadline the transfer
+// is canceled; it completes (counted in tx_timeouts) when the controller has let go of the
+// lease, and only then is the slot free. A send canceled after some of its packets moved
+// leaves the device inside a frame whose length its TX command words gave; what the
+// device makes of the next transfer then is a hardware assumption (README).
 //
 // Halted endpoints (a STALL, `unsupported`): the endpoint's toggle goes back to DATA0 and
 // CLEAR_FEATURE(ENDPOINT_HALT) is sent (USB 2.0 9.4.5): for bulk IN within the receive
@@ -76,182 +83,25 @@
 #include <optional>
 #include <span>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
+#include <vtr/lan95xx/function.hpp>
+#include <vtr/lan95xx/registers.hpp>
 #include <vtr/usb/enumerate.hpp>
 #include <vtr/usb/host.hpp>
 #include <vtr/usb/usb.hpp>
 
 namespace vtr::lan95xx {
 
-inline constexpr std::uint16_t vendor_smsc = 0x0424;
-// The Ethernet functions of the family: LAN9500, LAN9500A, LAN9512/LAN9514, LAN9505(A).
-inline constexpr std::uint16_t products[] = {0x9500, 0x9e00, 0xec00, 0x9505, 0x9e01};
-inline constexpr std::uint8_t request_write = 0xa0, request_read = 0xa1;
-
-namespace reg {
-inline constexpr std::uint16_t id_rev = 0x00, int_sts = 0x08, rx_cfg = 0x0c, tx_cfg = 0x10,
-                               hw_cfg = 0x14, pm_ctrl = 0x20, afc_cfg = 0x2c, burst_cap = 0x38,
-                               int_ep_ctl = 0x68, bulk_in_dly = 0x6c, mac_cr = 0x100, addrh = 0x104,
-                               addrl = 0x108, mii_addr = 0x114, mii_data = 0x118, flow = 0x11c,
-                               coe_cr = 0x130;
-} // namespace reg
-
-namespace bits {
-inline constexpr std::uint32_t int_sts_phy = 1u << 15;
-inline constexpr std::uint32_t tx_cfg_on = 1u << 2;
-inline constexpr std::uint32_t hw_cfg_bir = 1u << 12, hw_cfg_mef = 1u << 5, hw_cfg_lrst = 1u << 3,
-                               hw_cfg_bce = 1u << 1;
-inline constexpr std::uint32_t pm_ctrl_phy_rst = 1u << 4;
-inline constexpr std::uint32_t int_ep_phy = 1u << 15;
-inline constexpr std::uint32_t mac_cr_rxall = 1u << 31, mac_cr_fdpx = 1u << 20,
-                               mac_cr_mcpas = 1u << 19, mac_cr_prms = 1u << 18,
-                               mac_cr_txen = 1u << 3, mac_cr_rxen = 1u << 2;
-inline constexpr std::uint32_t mii_busy = 1u << 0, mii_write = 1u << 1;
-inline constexpr std::uint32_t rx_sts_es = 1u << 15; // error summary
-inline constexpr std::uint32_t tx_cmd_a_first = 1u << 13, tx_cmd_a_last = 1u << 12;
-inline constexpr std::uint32_t afc_default = 0x00f830a1;
-} // namespace bits
-
-// The internal PHY (its MII address is 1) and its registers.
-namespace phy {
-inline constexpr std::uint32_t address = 1;
-inline constexpr std::uint8_t bmcr = 0, bmsr = 1, advertise = 4, lpa = 5, int_src = 29,
-                              int_mask = 30;
-inline constexpr std::uint16_t bmcr_reset = 0x8000, bmcr_anenable = 0x1000, bmcr_anrestart = 0x0200;
-inline constexpr std::uint16_t bmsr_link = 0x0004;
-inline constexpr std::uint16_t adv_csma = 0x0001, adv_10half = 0x0020, adv_10full = 0x0040,
-                               adv_100half = 0x0080, adv_100full = 0x0100;
-inline constexpr std::uint16_t adv_all =
-    adv_csma | adv_10half | adv_10full | adv_100half | adv_100full;
-inline constexpr std::uint16_t int_link_down = 0x0010, int_anegcomplete = 0x0040;
-} // namespace phy
-
-inline constexpr std::uint16_t ethernet_header = 14;
-inline constexpr std::uint16_t max_frame = 1514; // without FCS; no VLAN tag
-inline constexpr std::uint32_t rx_status_bytes = 4, fcs_bytes = 4, tx_command_bytes = 8;
-inline constexpr int reset_polls = 100;
-inline constexpr time::duration reset_poll = time::milliseconds(10);
-inline constexpr int mii_polls = 100;
-
-// Full duplex when the best mode both ends advertise is a full-duplex one (IEEE 802.3
-// 28B.3 priority: 100 full, 100 half, 10 full, 10 half).
-constexpr bool full_duplex(std::uint16_t advertise, std::uint16_t partner) noexcept {
-  const std::uint16_t common = advertise & partner;
-  if (common & phy::adv_100full)
-    return true;
-  if (common & phy::adv_100half)
-    return false;
-  return (common & phy::adv_10full) != 0;
-}
-
-// What an RX status word says: the frame's length without its FCS, or nothing for an
-// error, a length shorter than an Ethernet header plus FCS or longer than max_frame plus
-// FCS, or one the `available` bytes after the status word do not hold.
-constexpr std::optional<std::uint16_t> rx_frame_length(std::uint32_t status,
-                                                       std::size_t available) noexcept {
-  if (status & bits::rx_sts_es)
-    return std::nullopt;
-  const std::uint32_t n = (status >> 16) & 0x3fff;
-  if (n < ethernet_header + fcs_bytes || n > max_frame + fcs_bytes || n > available)
-    return std::nullopt;
-  return static_cast<std::uint16_t>(n - fcs_bytes);
-}
-
-// What find_function found: the Ethernet function's interface and endpoints.
-struct function {
-  std::uint8_t configuration = 0;
-  std::uint8_t interface = 0;
-  usb::endpoint_descriptor bulk_in{}, bulk_out{}, notify{};
-};
-
-constexpr bool is_lan95xx(const usb::device_descriptor& d) noexcept {
-  if (d.vendor != vendor_smsc)
-    return false;
-  for (auto p : products)
-    if (d.product == p)
-      return true;
-  return false;
-}
-
-inline constexpr std::uint16_t max_notify_packet = 64; // the interrupt read buffer
-
-// Endpoint sizes the driver can use: bulk endpoints of at least 8 bytes (the TX command
-// words; a receive's packets), an interrupt endpoint of 4 (INT_STS) to 64 bytes.
-constexpr bool usable(const function& f) noexcept {
-  return f.bulk_in.max_packet >= 8 && f.bulk_out.max_packet >= 8 && f.notify.max_packet >= 4 &&
-         f.notify.max_packet <= max_notify_packet;
-}
-
-// The function in a configuration (read_configuration's bytes) of a device is_lan95xx
-// accepts: the first interface with a bulk IN, a bulk OUT and an interrupt IN endpoint,
-// of sizes usable() takes.
-constexpr std::optional<function> find_function(std::span<const std::byte> config) noexcept {
-  const auto head = usb::parse_configuration_header(config);
-  if (!head || head->total_length > config.size())
-    return std::nullopt;
-  config = config.first(head->total_length);
-  function f;
-  f.configuration = head->value;
-  usb::descriptor_walker w(config);
-  bool in_iface = false, have_in = false, have_out = false, have_notify = false;
-  while (const auto v = w.next()) {
-    if (const auto i = usb::parse_interface(*v)) {
-      if (in_iface && have_in && have_out && have_notify)
-        break;
-      in_iface = i->alternate == 0;
-      f.interface = i->number;
-      have_in = have_out = have_notify = false;
-      continue;
-    }
-    if (!in_iface)
-      continue;
-    if (const auto e = usb::parse_endpoint(*v)) {
-      if (e->type == usb::transfer_type::bulk && e->dir() == usb::direction::in && !have_in) {
-        f.bulk_in = *e;
-        have_in = true;
-      } else if (e->type == usb::transfer_type::bulk && e->dir() == usb::direction::out &&
-                 !have_out) {
-        f.bulk_out = *e;
-        have_out = true;
-      } else if (e->type == usb::transfer_type::interrupt && e->dir() == usb::direction::in &&
-                 !have_notify) {
-        f.notify = *e;
-        have_notify = true;
-      }
-    }
-  }
-  if (w.malformed() || !in_iface || !have_in || !have_out || !have_notify)
-    return std::nullopt;
-  if (!usable(f))
-    return std::nullopt;
-  return f;
-}
-
-// The function of enumerated device `d` (its first configuration read into `scratch`):
-// unsupported for a device is_lan95xx does not take, or a configuration without it; the
-// read's errors. The function finder of usb::cdc::hub_path.
-struct function_finder {
-  using function_type = function;
-  template <usb::host_controller H, io::timer_service T>
-  static task<io::result<function>> find(H& h, T& timers, usb::device& d, vtr::lease& scratch,
-                                         io::cancel_token stop) {
-    if (!is_lan95xx(d.descriptor))
-      co_return std::unexpected(io::error::unsupported);
-    if (auto r = co_await usb::read_configuration(h, timers, d, 0, scratch, stop); !r)
-      co_return std::unexpected(r.error());
-    const auto f = find_function(scratch.bytes());
-    if (!f)
-      co_return std::unexpected(io::error::unsupported);
-    co_return *f;
-  }
-};
-
 inline constexpr time::duration detach_limit = time::seconds(1);
 inline constexpr time::duration detach_poll = time::milliseconds(1);
+// How long a send may wait for the device to take it (device::tx_limit's default; the
+// same as cdc::transmit_limit).
+inline constexpr time::duration transmit_limit = time::seconds(2);
 
 namespace detail {
 // A token canceled when either of two is (run()'s caller's, and the device's stop()).
@@ -290,6 +140,7 @@ struct device_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0;
   std::uint64_t tx_full = 0;        // sends refused: every slot in flight
   std::uint64_t tx_errors = 0;      // OUT transfers that failed
+  std::uint64_t tx_timeouts = 0;    // OUT transfers canceled at their deadline (tx_limit)
   std::uint64_t tx_zero_length = 0; // zero-length packets after a whole-packet transfer
   std::uint64_t halts = 0;          // halted endpoints cleared
   std::uint64_t disconnects = 0;    // transfers that found the device gone
@@ -480,7 +331,13 @@ public:
   // says when it has.
   void stop() noexcept {
     ready_ = false;
-    stop_src_.request_cancel();
+    stop_src_.request_cancel(); // receives, the notification read, the OUT endpoint's clear
+    for (auto& s : tx_) {
+      if (s.in_use && !s.cancel.requested()) {
+        s.torn = true;
+        s.cancel.request_cancel();
+      }
+    }
   }
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] std::uint32_t chip_id() const noexcept { return id_ >> 16; }
@@ -743,42 +600,65 @@ public:
       h[i] = static_cast<std::byte>(a >> (8 * i));
       h[4 + i] = static_cast<std::byte>(n >> (8 * i));
     }
-    send(std::move(l), false);
-    if (zlp) {
+    tx_slot& frame = reserve();
+    tx_slot* zero = zlp ? &reserve() : nullptr;
+    launch(frame, std::move(l));
+    if (zero != nullptr) {
       ++stats_.tx_zero_length;
-      send({}, true);
+      launch(*zero, vtr::lease::borrow(std::span<std::byte>(zero->zero)));
     }
     ++stats_.tx_frames;
     return {};
   }
+  // How long a send may wait for the device (from try_transmit to its completion).
+  time::duration tx_limit = transmit_limit;
 
 private:
+  // A send in flight: the transfer, its own cancel source (its deadline's, or stop()'s)
+  // and its deadline. in_use from reserve() to the terminal completion (sent()).
   struct tx_slot : usb::transfer {
     device* owner = nullptr;
     bool in_use = false;
-    alignas(8) std::byte zero[8]{}; // a zero-length packet's (empty) buffer
+    bool torn = false; // canceled by stop() (or detach, or a loss), not by its deadline
+    io::cancel_source cancel;
+    std::optional<typename T::deadline> deadline; // armed while in use (sends only)
+    alignas(8) std::byte zero[8]{};               // a zero-length packet's (empty) buffer
   };
-  void send(vtr::lease l, bool zero_length) noexcept {
+  // A free slot (the caller checked there is one), taken, with its deadline armed.
+  tx_slot& reserve() noexcept {
     for (auto& s : tx_) {
       if (s.in_use)
         continue;
       s.in_use = true;
       ++busy_slots_;
-      s.p = &out_;
-      s.buffer = zero_length ? vtr::lease::borrow(std::span<std::byte>(s.zero)) : std::move(l);
-      s.token = stop_src_.token();
-      s.on_complete = &sent;
-      h_->submit(s);
-      return;
+      s.torn = false;
+      s.cancel.reset();
+      s.deadline.emplace(*timers_, s.cancel, timers_->now() + tx_limit);
+      return s;
     }
+    VTR_ASSERT(false); // unreachable: try_transmit counted the free slots
+    return tx_.front();
+  }
+  void launch(tx_slot& s, vtr::lease buffer) noexcept {
+    s.p = &out_;
+    s.buffer = std::move(buffer);
+    s.token = s.cancel.token();
+    s.on_complete = &sent;
+    h_->submit(s);
   }
   static void sent(usb::transfer& t) noexcept {
     auto& s = static_cast<tx_slot&>(t);
     device& d = *s.owner;
+    s.deadline.reset();
     if (!t.status) {
       const io::error e = t.status.error();
-      if (e != io::error::canceled)
+      if (e == io::error::canceled) {
+        // Its deadline (the device did not take it in tx_limit), or stop().
+        if (!s.torn)
+          ++d.stats_.tx_timeouts;
+      } else {
         ++d.stats_.tx_errors;
+      }
       if (e == io::error::not_connected) {
         d.lose();
       } else if (e == io::error::unsupported && !d.out_clearing_ && d.ready_) {
@@ -795,7 +675,7 @@ private:
         d.h_->submit(d.clear_out_);
       }
     }
-    t.buffer.reset();
+    t.buffer.reset(); // the terminal completion: the lease goes back, the slot is free
     s.in_use = false;
     --d.busy_slots_;
   }

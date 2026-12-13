@@ -69,6 +69,20 @@ struct server_config {
   // 503 itself and closes at once (the hazard in the README). Size `frames` and the
   // timer heap for max_connections + this.
   unsigned lingering_rejections = 0;
+
+  // Refuses limits with no head size or more fields than a head stores
+  // (max_fields_storage); a timeout, the accept backoff (0 would spin on a failing accept)
+  // or the reject timeout that is not positive; a negative linger; no requests per
+  // connection; a server name that is not a valid field value (CR, LF or NUL would inject
+  // a field). serve() returns at once, and a connection closes its stream at once
+  // (counted in invalid_config), when the config is not valid.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    const time::duration zero{};
+    return limits.max_head > 0 && limits.max_fields <= max_fields_storage && idle_timeout > zero &&
+           head_timeout > zero && body_timeout > zero && write_timeout > zero && linger >= zero &&
+           max_requests_per_connection > 0 && detail::prepared_value_ok(server_name) &&
+           accept_backoff > zero && reject_timeout > zero;
+  }
 };
 
 // Bytes of connection buffers that handlers may keep past the handler call, shared by all
@@ -317,10 +331,11 @@ struct server_stats {
                 oversized_heads = 0, // responses whose head did not fit: answered with 500
       no_buffer = 0,                 // connections with no connection buffer: answered with 503
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
-      invalid_status = 0,      // handler statuses outside 200 to 599: answered with 500, closed
-      batched = 0;             // responses held to leave with the next one (decision 0052)
-  std::uint64_t active = 0;    // connections being served now
-  std::uint64_t rejecting = 0; // rejected connections closing gracefully now
+      invalid_status = 0, // handler statuses outside 200 to 599: answered with 500, closed
+      batched = 0;        // responses held to leave with the next one (decision 0052)
+  std::uint64_t invalid_config = 0; // connections closed at once: server_config::valid() false
+  std::uint64_t active = 0;         // connections being served now
+  std::uint64_t rejecting = 0;      // rejected connections closing gracefully now
 };
 
 // `Frames` is where the connection's coroutine frames come from (its own, not a streaming
@@ -348,6 +363,11 @@ public:
   vtr::task<void> run(io::cancel_token stop) {
     stop_ = stop;
     ++stats_->connections;
+    if (!cfg_->valid()) {
+      ++stats_->invalid_config;
+      s_->close();
+      co_return;
+    }
     vtr::lease in = conn_pool_->try_acquire();
     if (in.empty()) {
       // No connection buffer: say so (503, from a response buffer) and close gracefully,
@@ -523,6 +543,8 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
       --st.rejecting;
     }
   };
+  if (!cfg.valid()) // nothing accepted: every connection would be closed at once
+    co_return;
   while (!stop.requested()) {
     auto s = co_await l.accept(stop);
     if (!s) {

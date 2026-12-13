@@ -1,3 +1,10 @@
+// Cold-path design of second-order sections (signal-filter's `section_coefficients`)
+// from analog prototypes: the bilinear transform, factoring a cubic denominator into a
+// first- and a second-order factor, and the RBJ (W3C Audio EQ Cookbook) peaking EQ.
+//
+// Every returned section passes `signal_filter::validate` (finite and stable); anything
+// else is an error, never a silently altered filter. Pure functions: no state, no
+// allocation, bounded work. Not meant for per-sample parameter modulation.
 #pragma once
 #include <array>
 #include <expected>
@@ -6,7 +13,13 @@
 
 namespace vtr::filter_design {
 using section = signal_filter::section_coefficients;
+// `invalid_parameter`: an argument is non-finite or outside its domain;
+// `unrepresentable`: the arguments are valid but the result overflows, loses the
+// precision the check requires, or rounds to an unstable section.
 enum class error { invalid_parameter, unrepresentable };
+// The bilinear transform at `rate` (s = 2 rate (1 - z^-1) / (1 + z^-1)) of the analog
+// H(s) = (b0 + b1 s + b2 s^2) / (a0 + a1 s + a2 s^2), coefficients in ascending powers
+// of s. `first_order` requires b2 = a2 = 0 and yields a first-order section.
 // Ascending powers of s. Caller chooses the actual transform rate (no prewarp).
 inline std::expected<section, error> bilinear(std::array<double, 3> b, std::array<double, 3> a,
                                               double rate, bool first_order = false) noexcept {
@@ -34,10 +47,14 @@ inline std::expected<section, error> bilinear(std::array<double, 3> b, std::arra
     return std::unexpected(error::unrepresentable);
   return c;
 }
+// The factors of a cubic: (1 + first s)(1 + linear s + quadratic s^2), each positive.
 struct cubic_factors {
   double first, linear, quadratic;
 };
 // Factor 1+u*s+v*s^2+w*s^3 into (1+first*s)*(1+linear*s+quadratic*s^2).
+// `invalid_parameter` unless u, v, w are finite, positive and u v > w (strictly
+// Hurwitz); `unrepresentable` when the factors are not all positive and finite or do not
+// reproduce u and v to 1e-10 relative. The bisection takes at most 128 steps.
 // Positive, strictly Hurwitz coefficients only. Bounded bisection isolates a
 // positive time constant; product-based deflation avoids subtracting slow poles.
 inline std::expected<cubic_factors, error> factor_cubic(double u, double v, double w) noexcept {
@@ -72,6 +89,8 @@ inline std::expected<cubic_factors, error> factor_cubic(double u, double v, doub
   return cubic_factors{t, l, q};
 }
 // RBJ/W3C peaking EQ with Q definition; validated stored binary64 coefficients.
+// `frequency` in Hz strictly between 0 and rate / 2, q > 0, |db| at most 120;
+// `invalid_parameter` otherwise.
 inline std::expected<section, error> peaking(double rate, double frequency, double q,
                                              double db) noexcept {
   if (!fmath::isfinite(rate) || !fmath::isfinite(frequency) || !fmath::isfinite(q) ||

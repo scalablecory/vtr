@@ -45,6 +45,19 @@ struct server_config {
   // conn_pool buffer; more are refused (REFUSED_STREAM, retryable), so one client cannot
   // take the pool from the others by opening streams it never finishes.
   std::uint32_t max_request_buffers = 4;
+
+  // Refuses a protocol config that is not valid, a field limit over the request head's
+  // storage (http::max_fields_storage), a timeout or accept backoff that is not positive
+  // (a backoff of 0 would spin on a failing accept), a negative linger, and no request
+  // buffers (every request with a body would be refused). serve() returns at once and a
+  // server_connection closes its stream at once (counted in invalid_config) when the
+  // config is not valid.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    const time::duration zero{};
+    return protocol.valid() && limits.max_fields <= http::max_fields_storage &&
+           idle_timeout > zero && read_timeout > zero && write_timeout > zero && linger >= zero &&
+           accept_backoff > zero && max_request_buffers > 0;
+  }
 };
 
 struct server_stats {
@@ -57,6 +70,7 @@ struct server_stats {
       oversized_heads = 0,     // responses whose fields did not fit or HTTP/2 cannot carry: 500
       invalid_status = 0,      // handler statuses outside 200-599: answered 500
       timeouts = 0, accept_errors = 0, rejected_connections = 0;
+  std::uint64_t invalid_config = 0; // streams closed at once: server_config::valid() is false
   std::uint64_t active = 0;
   http2::stats protocol; // every connection's core counts here
 };
@@ -174,6 +188,11 @@ private:
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::cancel_token stop) {
   ++stats_->connections;
+  if (!cfg_->valid()) {
+    ++stats_->invalid_config;
+    s_->close();
+    co_return;
+  }
   in_ = conn_pool_->try_acquire();
   out_ = conn_pool_->try_acquire();
   if (in_.empty() || out_.empty() || in_.capacity() < pcfg_.max_frame_size + frame_header_size ||
@@ -699,6 +718,8 @@ template <class Storage = connection_storage<>, io::stream_listener Listener,
 vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_pool,
                       buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                       server_stats& stats, unsigned max_connections, io::cancel_token stop) {
+  if (!cfg.valid()) // nothing accepted: every connection would be closed at once
+    co_return;
   while (!stop.requested()) {
     auto s = co_await l.accept(stop);
     if (!s) {

@@ -1,0 +1,98 @@
+[
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "      ++torn_;\n      return r;",
+  "to": "      ++torn_;",
+  "test": "skyworks_test",
+  "filter": "cut short is never made active",
+  "why": "no update bit after a numerator burst that failed"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "    delay_->wait_us(t_.preamble_wait_us);",
+  "to": "",
+  "test": "skyworks_test",
+  "filter": "bring-up follows the device's order and timing",
+  "why": "bring_up waits 300 ms after the preamble"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "    if (o_.io_3v3)\n      if (auto r = select_io_3v3(); !r)",
+  "to": "    if (false)\n      if (auto r = select_io_3v3(); !r)",
+  "test": "skyworks_test",
+  "filter": "bring-up follows the device's order and timing",
+  "why": "bring_up selects IO_VDD_SEL on a 3.3 V host"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "static_cast<std::uint8_t>(*v | 1u)",
+  "to": "static_cast<std::uint8_t>(*v)",
+  "test": "skyworks_test",
+  "filter": "bring-up follows the device's order and timing",
+  "why": "select_io_3v3 sets IO_VDD_SEL's bit"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "      if (v[0] == ready_value) {",
+  "to": "      if (true) {",
+  "test": "skyworks_test",
+  "filter": "never becomes ready",
+  "why": "DEVICE_READY is polled until it reads ready"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "id_.new_preamble() ? 0xC0 : 0xD8",
+  "to": "0xC0",
+  "test": "skyworks_test",
+  "filter": "older revision gets the old preamble",
+  "why": "the preamble's value depends on the device revision"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "      page_known_ = false;\n      return std::unexpected(sb::to_device_error(x.error()));",
+  "to": "      return std::unexpected(sb::to_device_error(x.error()));",
+  "test": "skyworks_test",
+  "filter": "a bus error forgets the page",
+  "why": "a bus error forgets the page"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "list[i + n].address == a + n &&\n             (a & 0xFF) + n <= 0xFF) {",
+  "to": "list[i + n].address == a + n) {",
+  "test": "skyworks_test",
+  "filter": "the list goes in bursts",
+  "why": "a burst never crosses a page"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "    if (!list_writable(list, o_))\n      return std::unexpected(sb::device_error::out_of_range);\n    if (auto r = wait_ready(); !r)",
+  "to": "    if (auto r = wait_ready(); !r)",
+  "test": "skyworks_test",
+  "filter": "refused whole",
+  "why": "bring_up checks the whole list before touching the device"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "static_cast<std::int64_t>(nominal_.num) - dn",
+  "to": "static_cast<std::int64_t>(nominal_.num) + dn",
+  "test": "skyworks_test",
+  "filter": "a DCO offset sets the frequency",
+  "why": "a positive offset lowers the numerator (the output is nominal / numerator)"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "    if ((*v >> n & 1u) != 0)",
+  "to": "    if (false)",
+  "test": "skyworks_test",
+  "filter": "refused on an integer-only divider",
+  "why": "a DCO is refused on a divider whose phase interpolator is bypassed (N_PIBYP)"
+ },
+ {
+  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "from": "    known_ = false;\n    if (auto r = s_->write_numerator(n_, num); !r)",
+  "to": "    if (auto r = s_->write_numerator(n_, num); !r)",
+  "test": "skyworks_test",
+  "filter": "whose update fails is not known",
+  "why": "after a failed update the DCO's numerator is not known"
+ }
+]

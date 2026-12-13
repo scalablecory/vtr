@@ -47,12 +47,8 @@ storage, I/O and loudness measurement.
 
 ## Verification
 
-`envelope_test` checks independent long-double step/recurrence references,
-extreme convex updates and invalid/tiny/rounded-freeze domains.
-`envelope_example` is the standalone example; `envelope_bench` measures evolving
-power updates. Profile/FMA/mutation/freestanding/standalone/review results and
-remaining first quiet benchmark baseline are recorded in the owning
-[plan](../../../plan/adhoc/smartvektor-patents.md).
-The 2026-12-12 first-baseline guard refused at load 15.03 (limit 1.00) on an
-Intel Core i7-4810MQ; no timing was taken. Full evidence and limits:
-[implementation report](../../../research/projects/contour/bass-dynamics-implementation.md).
+`envelope_test` checks against independent long-double step and recurrence references,
+extreme convex updates and the invalid, tiny and rounded-freeze domains. Example
+`envelope_example`; benchmark `envelope_bench` (evolving power updates), with no numbers
+recorded yet: its first baseline needs a quiet machine. Per-test evidence and the
+composition spec that holds this library's mutations are in `tests/README.md`.

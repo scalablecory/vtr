@@ -1,0 +1,64 @@
+# mdns tests
+
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec libraries/net/mdns/tests/mutations.json`).
+
+## mdns_test
+
+`tests/mdns_test.cpp` on a simulated three-host segment: probe and announce counts, every
+query kind, rate limiting, known-answer suppression, simultaneous-probe conflict and
+rename, three hosts starting together with one name (five seeds), post-probe conflicts
+and a defended late prober, NSEC answers, goodbyes, re-probe on link return, late address
+assignment, and codec compression and pointer loops.
+
+## mdns6_test
+
+`tests/mdns6_test.cpp`, a dual-stack responder with IPv6 on the native stack: probes and
+announcements on both groups with A and AAAA, IPv6-only and IPv4-only sets, the other
+family's records as additional data, the NSEC bitmap, per-record known answers, per-kind
+rate limits, AAAA and A conflicts in both states, types we do not own, the sorted
+tie-break, goodbyes for a lost family, a changed set without a goodbye, and unicast
+sources over both families (link-local answered, off-link ignored).
+
+## mdns_sd_test
+
+`tests/mdns_sd_test.cpp`, DNS-SD with three service slots: the probe and announcement
+contents, the enumeration once per type, an empty TXT, `set_services` refusals (count,
+label length and characters, types, TXT form and size), browse, enumeration, SRV and TXT
+answers with their additional records and the PTR answer delay, the instance NSEC,
+known-answer suppression (answers and additional records), the PTR rate limit, legacy
+unicast TTLs, instance conflicts while probing and after (SRV port, SRV target, TXT; our
+own data in another case is none), the SRV target following a host rename, the instance
+tie-break, goodbyes, and a label holding dots. Also: two QU browses merged into one plan,
+continuations from other hosts, probe answers inside the second and 250 ms apart, the
+probe definition, answers planned while announcing, the tie-break with long TXT, the
+conflict class and address size, SRV priority and weight, the TXT half-TTL rule and a
+renamed label cut on a UTF-8 boundary.
+
+## Compositions and interop
+
+The web-app twin (`m1_sim`) browses `_http._tcp` after each resolve through its faults.
+The interop tests (`interop_linux_sockets`, `interop_linux_tap`, `interop_uefi`) have
+Avahi's `avahi-browse -r` find and resolve the service, and resolve the name with `dig`
+against both the native stack and io_uring sockets.
+
+## Fuzzing
+
+`mdns_responder_fuzz` drives the responder itself (it traps if `run()` does not end or a
+buffer is not returned); the codec's fuzz target (`dns_message_fuzz`) is in the `dns`
+library.
+
+## Mutations not in mutations.json
+
+The mutation runs that proved these tests were kept in scratch specs, of which only the
+IPv6 one survived; `mutations.json` holds the entries of it that still apply.
+
+- The DNS-SD logic: 52 mutants, 51 killed and one equivalent, plus 15 for the cases
+  listed last under `mdns_sd_test`, all killed. Their specs are lost; they are not
+  reconstructed here.
+- The IPv6 logic: one of its mutants was equivalent, and the record does not say which.
+  Eight entries of that spec no longer match the code (the additional-data rule of RFC
+  6762 6.2 and its NSEC-only case, answering on the query's family, per-record known
+  answers, the per-kind and per-family rate limits, and, in `netstack`, the Neighbor
+  Advertisement to an off-link solicitor); they need writing again against the current
+  `responder.hpp` and `stack_ipv6.cpp`.

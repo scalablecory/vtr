@@ -2,8 +2,7 @@
 
 Status: preview (0.4.0). Decisions 0021, 0022, 0044.
 
-- The DNS message codec it uses is `vtr/dns/message.hpp` in the `dns` library (moved
-  there 2026-12-10).
+- The DNS message codec it uses is `vtr/dns/message.hpp` in the `dns` library.
 - `vtr/mdns/responder.hpp`: `mdns::responder<Socket, Timers>`, an RFC 6762 responder for one
   host name's address records, generic over any `io::datagram_socket` bound to 5353. Over
   an IPv4 socket joined to 224.0.0.251 it owns the A record. Over a dual-stack IPv6 socket
@@ -134,38 +133,18 @@ tie-break compares those two types only).
 
 ## Verification
 
-`tests/mdns_test.cpp` on a simulated three-host segment: probe and announce counts, every
-query kind, rate limiting, known-answer suppression, simultaneous-probe conflict and rename,
-three hosts starting together with one name (five seeds), post-probe conflicts and a
-defended late prober, NSEC answers, goodbyes, re-probe on link return, late address
-assignment, and codec
-compression and pointer loops. `tests/mdns6_test.cpp` (`mdns6_test`), a dual-stack
-responder with IPv6 on the native stack: probes and announcements on both groups with A
-and AAAA, IPv6-only and IPv4-only sets, the other family's records as additional data,
-the NSEC bitmap, per-record known answers, per-kind rate limits, AAAA and A conflicts in
-both states, types we do not own, the sorted tie-break, goodbyes for a lost family, a
-changed set without a goodbye, and unicast sources over both families (link-local
-answered, off-link ignored). Every mutant of the IPv6 logic is killed but one equivalent
-(`build/mdns6-mut.json`). `tests/mdns_sd_test.cpp` (`mdns_sd_test`), DNS-SD with three
-service slots: the probe and announcement contents, the enumeration once per type, an
-empty TXT, `set_services` refusals (count, label length and characters, types, TXT form
-and size), browse, enumeration, SRV and TXT answers with their additional records and the
-PTR answer delay, the instance NSEC, known-answer suppression (answers and additional
-records), the PTR rate limit, legacy unicast TTLs, instance conflicts while probing and
-after (SRV port, SRV target, TXT; our own data in another case is none), the SRV target
-following a host rename, the instance tie-break, goodbyes, and a label holding dots;
-every mutant of the DNS-SD logic is killed (51 of 52, the other one equivalent; specs
-`build/mdns-sd-mut*.json`). Review P9A (2026-12-11) added two QU browses merged into one
-plan, continuations from other hosts, probe answers inside the second and 250 ms apart,
-the probe definition, answers planned while announcing, the tie-break with long TXT, the
-conflict class and address size, SRV priority and weight, the TXT half-TTL rule and a
-renamed label cut on a UTF-8 boundary; its 15 mutants are all killed. The web-app
-twin (`m1_sim`) browses `_http._tcp` after each resolve through its faults, and the
-interop tests (`interop_linux_sockets`, `interop_linux_tap`, `interop_uefi`) have Avahi's
-`avahi-browse -r` find and resolve the service. `mdns_responder_fuzz` drives the
-responder itself (it traps if `run()` does not end or a buffer is not returned); the
-codec's fuzz target (`dns_message_fuzz`) is in the `dns` library. The web-app integration
-tests resolve the name with `dig` against both the native stack and io_uring sockets.
+- `mdns_test`: a simulated three-host segment: probing, announcing, every query kind,
+  rate limits, known answers, conflicts and renames, goodbyes, the codec's limits.
+- `mdns6_test`: a dual-stack responder on the native stack, both families' records,
+  conflicts, tie-break, goodbyes and unicast sources.
+- `mdns_sd_test`: DNS-SD browse, enumeration, SRV and TXT, refusals, conflicts and
+  renames of instances.
+- The web-app twin (`m1_sim`) browses through its faults; the interop tests have Avahi
+  and `dig` find the service and the name on the native stack and on io_uring sockets.
+- `mdns_responder_fuzz` drives the responder; the codec is fuzzed in `dns`.
+- Per-test evidence is in `tests/README.md`; the mutation specs are in
+  `tests/mutations.json`, which holds only the IPv6 logic's and the hostname refusal's
+  (`tests/README.md` says what was lost).
 
 ## Benchmarks
 

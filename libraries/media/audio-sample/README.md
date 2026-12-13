@@ -46,10 +46,7 @@ Resampling, device/file I/O, automatic loudness, dither and noise shaping.
 
 ## Verification
 
-All five `sample_test` cases pass GCC, optimized Clang and ASan, including every
-PCM16 code and transactional rejection checks. The full component gate and
-independent review pass; the standalone example is `sample_example`.
-Fuzz/mutation and composition evidence is recorded in the
-[validation report](../../../research/projects/smartvektor/wav-example.md).
-`sample_bench` provides the first benchmark target; quiet-machine baseline
-numbers remain pending and no throughput claim is made from smoke runs.
+`sample_test` checks every PCM16 code and transactional rejection. Example
+`sample_example`; benchmark `sample_bench`, with no numbers recorded yet: its first
+baseline needs a quiet machine. Per-test evidence and the composition spec that holds
+this library's mutations are in `tests/README.md`.

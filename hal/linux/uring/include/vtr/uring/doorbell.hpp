@@ -22,9 +22,12 @@
 
 namespace vtr::uring {
 
+// An eventfd waited on through the owner's ring; see the top of this file.
 class doorbell {
 public:
   doorbell() noexcept = default;
+  // A doorbell whose waits run on `r` (the owning core's ring, which must outlive it); the
+  // errno of eventfd(2) on failure.
   static io::result<doorbell> open(uring::ring& r) noexcept;
 
   // Any thread, any time (one write(2)).
@@ -45,8 +48,8 @@ public:
   [[nodiscard]] bool valid() const noexcept { return h_.valid(); }
 
 private:
-  fd_handle h_;
-  std::array<std::byte, 8> buf_{};
+  fd_handle h_;                    // the eventfd and the owner's ring
+  std::array<std::byte, 8> buf_{}; // the count the last wait read
 };
 
 } // namespace vtr::uring

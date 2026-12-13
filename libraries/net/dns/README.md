@@ -1,20 +1,24 @@
 # dns
 
-Status: preview (0.1.0). Decision 0043 (the resolver for IPv6 and NTP by name, phase 9).
+Status: preview (0.1.0). Decision 0043 (the resolver for IPv6 and NTP by name).
 
-- `vtr/dns/message.hpp`: the DNS message codec (RFC 1035), shared with `mdns` (moved from
-  there 2026-12-10): header, names with bounded compression (backward pointers only, 64
-  hops, 255 bytes), questions, records, a bounds-checked writer.
-- `vtr/dns/resolver.hpp`: `dns::build_query`, `dns::parse_response`, and
-  `dns::resolver<Sockets, Timers, Slots, Frames>`, a stub resolver with a cache, generic
-  over a `socket_source` (fresh datagram sockets on random ephemeral ports:
-  `net::udp_socket_source` and `net::udp6_socket_source` for the native stack, which is
-  also the simulated one, and `uring::udp_socket_source` for Linux kernel sockets; each
-  passes the contract in `vtr/io/testing/socket_source_contract.hpp`) and any
-  `io::timer_service`. A fifth parameter, `Streams`, a `stream_source` (TCP connections:
-  `net::tcp_stream_source`, `net::tcp6_stream_source`, `uring::tcp_stream_source`, each
-  passing `vtr/io/testing/stream_source_contract.hpp`), adds the TCP retry of a
-  truncated answer (RFC 7766); the default, `no_streams`, has none of its code or fields.
+A DNS stub resolver with a cache, for A and AAAA records, over any datagram socket
+source and timer service, and the DNS message codec it shares with `mdns`. It is not a
+recursive resolver or a server.
+
+- The message codec (RFC 1035): names with bounded compression, questions, records, a
+  bounds-checked writer.
+- A resolver asking up to three servers in turn, each query on a fresh socket on a random
+  ephemeral port with a random ID (RFC 5452), with positive and negative caching.
+- Optional TCP retry of a truncated answer (RFC 7766) through a stream source; without
+  one, none of its code or fields.
+
+API: `vtr/dns/message.hpp`; `vtr/dns/resolver.hpp` (`dns::resolver<Sockets, Timers,
+Slots, Frames, Streams>`, `dns::build_query`, `dns::parse_response`,
+`named_endpoint`). Socket sources: `net::udp_socket_source`, `net::udp6_socket_source`,
+`uring::udp_socket_source` (contract `vtr/io/testing/socket_source_contract.hpp`);
+stream sources: `net::tcp_stream_source`, `net::tcp6_stream_source`,
+`uring::tcp_stream_source` (contract `vtr/io/testing/stream_source_contract.hpp`).
 
 Behaviour: `resolve(host, type)` for A or AAAA records. A cached answer is returned while
 its TTL runs (names compare without case). Otherwise each server set by `set_servers`
@@ -91,28 +95,14 @@ take it), and the lookup returns `status::canceled`. No allocation.
 - **The cache is flushed by `set_servers`.**
 
 ## Verification
-`tests/dns_test.cpp`: scripted servers on the native stack over a simulated segment:
-answers and caching to the TTL, CNAME chains, AAAA, TTL caps and TTL 0, eviction,
-negative caching with and without an SOA, no data, server failover on SERVFAIL, REFUSED and
-truncation, failover from a lame server or a referral, timeouts with doubling waits and
-fresh IDs and random ports, cancellation, forged answers (another
-ID, question or port), an empty buffer pool, the TCP retry of a truncated answer against
-a scripted TCP server that answers (whole or a byte at a time), refuses, resets, stalls,
-sends a short or oversize length, ends early, truncates again or answers another ID (and
-with no timer or buffer for it, cancellation and a dual-stack source; RFC 7766), the
-stream source contract on the native stack, the parser's refusals and limits (question
-count and class, a CNAME of another class or running past its RDATA, a short SOA), and
-`named_endpoint` over both families (over a dual-stack `udp6_socket` it asks for AAAA,
-falls back to A, and reaches an IPv4 server at its mapped address). The socket source
-contract runs on the native stack here and on kernel sockets in `uring_test`. Each rule's
-mutation is killed but one (above; `build/dns-mut.json`, and review P9A's
-`build/mut/dns.json`, 2026-12-11). The TCP retry's eight mutations are killed (2026-12-11:
-no retry, the length checks under a header and past the lease, TC over TCP, the deadline
-as a timeout and its bound, no timer, no buffer). `fuzz/message_fuzz.cpp`
-(`dns_message_fuzz`) fuzzes the reader, a name round trip and `parse_response`, seeded
-from `fuzz/corpus/`. A composition runs it: `examples/sntp-tool` polls an NTP server by
-name (`poll-name`, kernel sockets; against dnsmasq in `ntp_interop_chrony`), with its
-simulated twin in `sntp_sim` (native stack, fixed seeds, link faults; review P9R-13).
+`dns_test` runs scripted servers on the native stack over a simulated segment: caching,
+CNAME chains, negative caching, failover, timeouts, forged answers, an empty pool, and
+the TCP retry against a server that answers, refuses, resets, stalls or lies about the
+length. It also runs the socket and stream source contracts and the parser's limits.
+`dns_message_fuzz` fuzzes the reader and `parse_response`. `examples/sntp-tool` resolves
+an NTP server by name, against dnsmasq and in its simulated twin `sntp_sim`. Per-test
+evidence and the one surviving mutant are in `tests/README.md`; the mutation specs are in
+`tests/mutations.json`.
 
 ## Benchmarks
 

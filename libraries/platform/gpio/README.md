@@ -7,8 +7,8 @@ Names: target `vtr::gpio`, include `<vtr/gpio/...>`, namespace `vtr::gpio`.
 GPIO as drivers and applications see it: pins named by a compile-time or run-time index,
 digital input, output and toggle as separate concepts, edge interrupts as an awaitable,
 and pin mux and pads as concepts of their own. It is not a controller driver: the
-BCM2835 and RP1 GPIO drivers (phase 13f) implement these concepts in `hal/`, with this
-library's register arithmetic and contract suite.
+controller drivers in `hal/` (`hal/bcm2835`, `hal/rp2350`) implement these concepts, with
+this library's register arithmetic and contract suite.
 
 - `static_index<N>` and `dynamic_index`: a static pin is an empty type whose offsets are
   constants; a run-time one is a `uint32_t` and pays for its index.
@@ -49,19 +49,11 @@ one instruction, and `read()` a load, a shift and a mask; with a `dynamic_index`
 and the mask are computed (`gpio_asm_check` checks both on GCC and Clang).
 
 ## Edges
-`arm(e)` latches edges `e` from now; anything latched before is discarded (the driver
-clears the hardware status before enabling detection). `wait_edge(token)` completes with
-the edges seen since the last completion and the number of times the driver observed
-them; edges that come while no task waits are kept, so none is lost between two waits,
-and a burst is one completion. One task waits a pin at a time (`busy` for a second);
-`not_armed` on a disarmed pin; `disarmed` when the pin is disarmed under a waiter;
-`canceled` on the token. `count` counts observations (the polls that found the status bit
-set), not edges on the wire: hardware latches a bit, it does not count.
-
-A driver's interrupt handler only raises its `exec::interrupt_source` line; its `poll()`
-reads and acknowledges the status, calls `edge_latch::deliver` for each pin and
-`service()` on each latch, which resumes the waiter. Completions come from poll, never
-from the handler.
+Arming, waiting, coalescing, the errors a wait completes with, and how a driver's
+interrupt handler and `poll()` deliver edges are in the comment at the top of
+`vtr/gpio/edge.hpp` and on `edge_input` there. Edges that come while no task waits are
+kept, so none is lost between two waits; completions come from the driver's poll, never
+from the interrupt handler.
 
 ## Ownership, cancellation, allocation
 Nothing is allocated. A pin handle holds its bank (and its index when dynamic) and must
@@ -99,12 +91,7 @@ No coroutine frames of its own: `wait_edge` is an awaiter in the caller's frame.
 - `gpio_refused_1` to `_3`: a repeated or out-of-range static claim and a toggle on a
   layout without one do not compile; `gpio_refused_0`, the allowed uses, does.
 - `gpio_asm_check`: the code generated for static and run-time pins.
-- Mutations (`tools/mutate.py`, 2026-12-13), each killed by `gpio_test`: arm not
-  discarding latched edges (latch and simulated status), edges not armed for kept, a
-  second waiter allowed, a wait on a disarmed pin allowed, a cancel never resuming, a
-  disarm not completing the waiter, an abandoned waiter left registered, a latched edge
-  not completing at once, a static claim not all or nothing, set and clear swapped, a
-  lost interrupt delivered, a pin without edge detection armed.
+- The mutation specs, each killed by `gpio_test`, are in `tests/mutations.json`.
 
 ## Benchmarks
 See `gpio_bench`: a static and a run-time pin's write through `mmio_pin`, and an edge

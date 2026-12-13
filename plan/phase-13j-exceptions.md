@@ -1,0 +1,163 @@
+# Phase 13j: designing vtr around C++ exceptions, with RTTI
+
+vtr moves from error values everywhere to C++ exceptions as its error mechanism, with
+RTTI, in every build: hosted, freestanding and simulated. Exceptions are not an opt-in mode. Each API is
+designed around them, and error values remain only where this phase's taxonomy says an
+error value is the right design. The owner's direction (2026-12-13): the whole library
+uses exceptions, appropriately, and the phase is done before any hardware work (phase
+15). It does not gate M5; it is the first phase after M5, so that 13i, 12d and later work
+is written exception-first rather than converted.
+
+Background:
+- [research/cxx-exceptions-hot-paths.md](../research/cxx-exceptions-hot-paths.md):
+  measurements, taxonomy, migration path. It assumed an opt-in mode; decisions 1 and 5
+  below replace that.
+- [research/cxx-exceptions-rtti-noos.md](../research/cxx-exceptions-rtti-noos.md): the
+  runtime's parts.
+
+What the measurements say, and so what the design must respect:
+- Exceptions shrink deep synchronous chains (HPACK's decoder lost 16 to 22% of its code
+  on 64-bit; a plain six-deep chain about half).
+- They gain nothing in flat parsers that fail in place.
+- Carried through coroutines, they cost one rethrow per frame and grow code 53 to 183%.
+- Each failure is 3 to 60 times dearer than a returned value.
+
+## Decisions (Claude, under the owner's direction, 2026-12-13)
+1. **Exceptions are on everywhere.** `-fno-exceptions` leaves `vtr_profile` once the
+   runtime works on every no-OS target (E6). Hosted builds use the toolchain's runtime;
+   no-OS images use the in-tree one. The footprint gates are re-baselined with tables
+   counted, and the M1 images' size before and after is recorded.
+2. **The no-OS runtime is in-tree** (the from-scratch rule):
+   - a DWARF CFI unwinder for x86-64, AArch64 and RV32;
+   - an EHABI unwinder for Cortex-M;
+   - the personality routine and LSDA parser;
+   - the `__cxa_*` layer.
+
+   Exception objects come from a fixed per-core pool, independent of 13i's heap, so a
+   throw never allocates and `std::bad_alloc` can always be thrown. Exhaustion of that
+   pool is a panic. The runtime uses no TLS.
+3. **RTTI is on everywhere** (the owner, 2026-12-13). `-fno-rtti` leaves `vtr_profile`
+   with `-fno-exceptions`. The no-OS runtime implements the `__cxxabiv1` type-info
+   classes (`__class_type_info`, `__si_class_type_info`, `__vmi_class_type_info`, the
+   fundamental and pointer type-infos), `__dynamic_cast`, `typeid` and `std::type_info`
+   comparison. The personality routine matches handlers through them, as the platform
+   ABI does.
+
+   vtr's own exceptions form one hierarchy, rooted in a base that carries the
+   `io::error` code. This is an API convention, not a limit of the runtime: any type may
+   be thrown and caught. `dynamic_cast` is allowed where a design needs it. It is not a
+   substitute for static composition on a hot path ("Strict pay-for-use").
+4. **What throws and what stays a value** (the taxonomy):
+   - **Throw:** failures, meaning an operation that could not do what it promised.
+     These include I/O failure, a reset or timed-out connection, malformed stored input
+     (file systems, devicetree, images), and connection-fatal protocol errors.
+   - **Stay a value:** outcomes that are not failures. These are would-block, end of
+     stream, an incomplete parse, a lookup that found nothing, and a refused optional
+     request.
+   - **Stay a value:** rejecting input a peer sends at line rate (a bad checksum or
+     frame, a malformed datagram, an HTTP 400). Otherwise a peer chooses how often vtr
+     pays for a throw. These parsers report a value to a caller one frame up, which
+     counts and drops.
+   - **Panic:** contract violations stay panics.
+   - **Exhaustion:** a full pool or queue stays a value where the caller can wait or
+     retry ("Failures are not timeouts"). It throws only where the caller cannot
+     sensibly continue.
+5. **Exceptions propagate through coroutines.** `task<T>` carries an exception across
+   `co_await` with standard semantics. Cancellation stays a value (`io::error`
+   `cancelled`), not an exception.
+
+   Its cost is measured on the M1 compositions and recorded: one rethrow per frame, and
+   the per-frame handler. Where a measured hot coroutine path grows past its footprint
+   or benchmark budget, the fix is to flatten that path, not to remove propagation.
+6. **`noexcept` boundaries:**
+   - interrupt handlers;
+   - completion and timer callbacks;
+   - the executor loop and everything an ISR calls.
+
+   These are checked by `static_assert(std::is_nothrow_invocable_v<...>)` in the
+   concepts that accept them (13h's D23). An exception escaping a detached task is a
+   panic with the task's name.
+7. **The freestanding rule changes** from "no exceptions, RTTI" to "exceptions and RTTI
+   through the in-tree runtime" (13i retires the heap part). It changes in `CLAUDE.md`, `plan/rules.md`,
+   `.claude/rules/code.md`, the `new-library` gates and `freestanding_link_probe`, all in
+   E1's commit.
+8. **Fuzz targets** treat an exception escaping the target's documented entry, or of a
+   type the entry does not document, as a crash. Executions per second before and after are
+   recorded for every parser.
+
+E1's groundwork is in
+[research/exceptions-api-conventions.md](../research/exceptions-api-conventions.md):
+- a survey of every error site in 99 components, sized per E9 layer;
+- API conventions, with three real APIs rewritten;
+- the contract-suite changes;
+- the rule drafts;
+- 16 risks, each with an answer.
+
+Its open readings, settled here (Claude, 2026-12-13, under the owner's direction):
+- **R3.** Connection-level failures throw: a reset or timed-out connection, TLS and
+  HTTP/2 connection errors. A refused accept and a per-stream reset stay values. This is
+  decision 4 as written.
+- **R10.** No error that is a value today becomes a panic during E9. Misuse that returns
+  an error now throws `state_conflict` or `invalid_argument`.
+- **REQ-S5** in `design/requirements.md` changes in E1's commit with the other rule text,
+  as decision 7's list.
+- **R1.** The error code moves to `core` as `vtr::errc`, and `io::error` becomes an alias.
+
+## Items
+- [ ] E1. Decision record: decisions 1 to 8, superseding decision 0004 (the next free
+      number; `- Governs:` the new directories). It includes the API conventions: how a
+      throwing function is named and documented, which types it throws, and what a
+      README's "Ownership" section says about exception safety (basic or strong, per
+      operation). The rule edits of decision 7 land in the same commit.
+- [ ] E2. Build: presets and linker scripts that keep `.eh_frame`/`.ARM.exidx`, and a
+      post-link check that every function in a no-OS image has an unwind entry.
+- [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
+      two-phase raise and resume): x86-64 first, then AArch64 and RV32.
+- [ ] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
+      stack. Also:
+      - non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores (R6);
+      - libstdc++'s `std::__throw_*` helpers (R8);
+      - a lint rule against `.value()` in library code (R8).
+- [ ] At E9's start, `research/exceptions-api-conventions/survey.py` moves to
+      a new tools/errors/error_sites.py as E9's progress count. It groups by layer, has a
+      `noexcept` column, and counts `vtr::raise` as a throw site.
+- [ ] E9 gates run `clang-tidy-20 bugprone-exception-escape` (R4: the 8,252 `noexcept` in
+      library code terminate only at run time if one is wrong). E7 re-sizes the frame
+      pools for `task`'s `exception_ptr` (R7). `http3` is in E9 only once it exists
+      (R16).
+- [ ] E4b. RTTI in the no-OS runtime:
+      - [ ] the `__cxxabiv1` type-info classes, `__dynamic_cast` (including virtual and
+            ambiguous bases) and `std::type_info`;
+      - [ ] handler matching through them;
+      - [ ] tests against the hosted ABI's results for the same hierarchies, on every
+            no-OS preset;
+      - [ ] the size of type-info data in the M1 images recorded.
+- [ ] E5. The EHABI unwinder and `__aeabi_unwind_cpp_pr0/1/2` for Cortex-M.
+- [ ] E6. Runtime tests on all five no-OS presets:
+      - [ ] both sides, nested throws, pool exhaustion, an ISR frame, a frame with no
+            table;
+      - [ ] fuzz targets for the CFI and LSDA parsers;
+      - [ ] `-fno-exceptions` and `-fno-rtti` removed from `vtr_profile`, every footprint gate
+            re-baselined, and the M1 sizes recorded.
+- [ ] E7. `task`, `task_scope` and the executors: propagation across `co_await`, the
+      detached-task panic, cancellation as a value. Tests, the coroutine-chain
+      measurement on the M1 compositions, and benchmarks before and after.
+- [ ] E8. The I/O concepts and contract suites (stream, datagram, packet, block, clock,
+      memory provider) redesigned around decision 4. All three implementations of each
+      (Linux, no-OS, simulated) pass the new suites.
+- [ ] E9. Library conversion, by layer, each with its gates, CHANGELOG and benchmarks
+      before and after:
+      - [ ] core and io
+      - [ ] storage (`fat`, `exfat`, block devices, partitions) and the devicetree
+      - [ ] security (TLS handshake, x509)
+      - [ ] net (transport and application protocols; line-rate input stays values per
+            decision 4)
+      - [ ] http, http2, http3 and HPACK
+      - [ ] time, media and platform
+      - [ ] hal drivers (completion paths stay `noexcept`)
+- [ ] E10. Compositions and twins: every board image, the web-app builds and their
+      simulated twins pass the outer tier with exceptions on.
+- [ ] E11. The measured result recorded in the research: sizes, benchmarks and fuzz
+      rates for every converted library, and every path flattened under decision 5.
+
+13h's D23 (`noexcept` checks) lands before M5 and is this phase's first boundary.

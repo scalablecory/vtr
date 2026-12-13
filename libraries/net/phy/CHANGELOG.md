@@ -2,6 +2,10 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- README: the `Names:` line.
+
 ## 0.1.0
 
 - Review fixes (`plan/reviews/2026-12-12-p13b-gem-phy.md`): `poll_backoff` for a

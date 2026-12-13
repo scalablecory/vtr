@@ -50,7 +50,9 @@ struct fixture {
   bool ok = false;
   io::error err{};
 
-  bool run(task<void> t, time::duration limit = time::seconds(60)) {
+  // Runs `t` to its end within `limit` of virtual time and `max_spins` turns of the loop
+  // (a spin, work with no timer between, fails the run).
+  bool run(task<void> t, time::duration limit = time::seconds(60), int max_spins = 1'000'000) {
     struct hook_t : detached_hook {
       bool done = false;
     } hook;
@@ -58,7 +60,7 @@ struct fixture {
     start_detached(std::move(t), &hook);
     const time::instant end = w.now() + limit;
     for (int spins = 0; !hook.done; ++spins) {
-      if (spins > 1'000'000)
+      if (spins > max_spins)
         return false;
       bool progress = ex.fire_timers() > 0;
       progress |= ex.run_ready(64) > 0;
@@ -514,6 +516,75 @@ TEST_CASE("lan95xx: every slot in flight refuses a send with no_buffer_space") {
   CHECK(f.send(100, 99).has_value()); // the slots came back
 }
 
+namespace {
+// Waits (looking every 10 ms, at most `limit`) until no send is in flight.
+task<void> sends_drain(exec::executor& ex, const nic_t& n, time::duration limit) {
+  const time::instant end = ex.now() + limit;
+  while (n.tx_in_flight() != 0 && ex.now() < end)
+    co_await ex.sleep_for(time::milliseconds(10));
+}
+} // namespace
+
+TEST_CASE("lan95xx: sends a device never takes time out at tx_limit and free their slots") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.nak_out = true; // every OUT packet NAKed, for good
+  const auto t0 = f.w.now();
+  std::size_t sent = 0;
+  while (sent < 20 && f.send(100, 1).has_value())
+    ++sent;
+  CHECK_EQ(sent, nic_t::tx_slots);
+  CHECK_EQ(f.nic.stats().tx_full, 1u);
+  // Bounded in virtual time and in turns of the loop.
+  REQUIRE(f.run(sends_drain(f.ex, f.nic, time::seconds(10)), time::seconds(20), 20'000));
+  CHECK_EQ(f.nic.tx_in_flight(), 0u);
+  CHECK_EQ(f.nic.stats().tx_timeouts, nic_t::tx_slots);
+  CHECK_EQ(f.nic.stats().tx_errors, 0u);
+  CHECK((f.w.now() - t0).ns >= lan95xx::transmit_limit.ns);
+  CHECK((f.w.now() - t0).ns < (lan95xx::transmit_limit + time::milliseconds(100)).ns);
+  CHECK(f.fn.bulk_out_naks > 0u);
+  CHECK(f.fn.from_host.empty());
+  CHECK_EQ(f.pool.available(), f.pool.count() - 1); // every lease back but the scratch one
+  CHECK_EQ(f.hc.running(), 0u);
+  CHECK(f.nic.ready()); // a timeout is not a loss
+  // The slots are free again: once the device takes data, a send goes.
+  f.fn.nak_out = false;
+  REQUIRE(f.send(60, 2).has_value());
+  f.settle();
+  REQUIRE(f.fn.from_host.size() == 1u);
+  CHECK(f.fn.from_host[0] == fixture::frame(60, 2));
+  CHECK_EQ(f.nic.stats().tx_timeouts, nic_t::tx_slots);
+}
+
+TEST_CASE("lan95xx: a send the device takes within tx_limit is not canceled") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.nic.tx_limit = time::milliseconds(500);
+  f.fn.nak_out = true;
+  REQUIRE(f.send(100, 1).has_value());
+  f.settle(time::milliseconds(400));
+  f.fn.nak_out = false; // the device takes it before its deadline
+  f.settle(time::milliseconds(400));
+  CHECK_EQ(f.nic.stats().tx_timeouts, 0u);
+  REQUIRE(f.fn.from_host.size() == 1u);
+  CHECK(f.fn.from_host[0] == fixture::frame(100, 1));
+  CHECK_EQ(f.nic.tx_in_flight(), 0u);
+}
+
+TEST_CASE("lan95xx: a send canceled by stop is not a timeout") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fn.nak_out = true;
+  REQUIRE(f.send(100, 1).has_value());
+  f.settle();
+  f.nic.stop();
+  f.settle();
+  CHECK(f.nic.idle());
+  CHECK_EQ(f.nic.stats().tx_timeouts, 0u);
+  CHECK_EQ(f.nic.stats().tx_errors, 0u);
+  CHECK_EQ(f.pool.available(), f.pool.count() - 1); // the scratch lease, kept
+}
+
 TEST_CASE("lan95xx: requests before start are refused with closed") {
   fixture f({}, {}, false);
   auto r = f.send(60, 1);
@@ -738,10 +809,11 @@ task<void> receive_loop(fixture& f, std::uint64_t& frames, std::uint64_t& not_co
 TEST_CASE("lan95xx: a device gone and detached comes back with its address; the link goes down "
           "and up and a receive loop carries on") {
   const io::mac_address given{{0xb8, 0x27, 0xeb, 0x01, 0x02, 0x03}};
+  // Before the fixture: its teardown ends the loop, which counts into them.
+  std::uint64_t frames = 0, not_connected = 0, ended = 0;
   fixture f({}, given);
   REQUIRE(f.ok);
   f.start_run();
-  std::uint64_t frames = 0, not_connected = 0, ended = 0;
   start_detached(receive_loop(f, frames, not_connected, ended), nullptr);
   f.fn.to_host.push_back(fixture::frame(60, 1));
   f.settle(time::milliseconds(50));

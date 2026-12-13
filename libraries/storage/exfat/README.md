@@ -6,24 +6,20 @@ exFAT (Microsoft exFAT File System Specification, 2019), read and write, over an
 `io::block_device`: a whole disk, or a partition through `block::slice`. Portable and
 freestanding; no allocation.
 
-- `vtr/exfat/exfat.hpp`: `exfat::volume<Device, CacheSectors = 8>`. `mount(device, cache,
-  upcase_room, options)`, `unmount()`, `sync()`; by path (UTF-8, `/`-separated):
-  `open(path, mode)` (create, exclusive, truncate, write), `mkdir`, `remove` (files and
-  empty directories), `rename(from, to)` (within or across directories), `stat`; on an
-  `exfat::file`: `read(file, offset, lease)` (appends to the lease), `write(file, offset,
-  lease)` (writes the lease's bytes; extends, zero-filling a gap from the valid data
-  length), `truncate(file, size)` (growing moves the data length only: the new bytes read
-  as zeros); `list(dir)`, `next(cursor)` and `handle(entry)` for directory entries.
-  `parse_boot_sector` is the sans-I/O boot-sector check.
-- `vtr/exfat/format.hpp`: `exfat::format(device, scratch, options)`, mkfs: the cluster
-  size by size or as asked, one FAT, the bitmap, a compressed up-case table, the root
-  directory with an optional label, both boot regions with their checksums.
-- `vtr/exfat/check.hpp`: `exfat::check(volume, bitmap)`, a read-only consistency check
-  as `fsck.exfat -n` makes it, and `exfat::repair(volume, bitmap, report)`, the same
-  walk fixing what it finds (below). A cluster reached twice is one `cross_links`,
-  whether two sets share a first cluster or a chain runs into another.
-- `vtr/exfat/name.hpp`: UTF-8 and UTF-16, name validity, the name hash, the set, boot
-  and table checksums, and the up-case table (`upcase_map`, `upcase_reader`).
+- Files and directories by UTF-8 path: open (create, exclusive, truncate), read, write
+  (extending, zero-filling a gap from the valid data length), truncate (growing moves
+  the data length only), mkdir, remove, rename (within or across directories), stat,
+  list.
+- mkfs: one FAT, the bitmap, a compressed up-case table, an optional label, both boot
+  regions with their checksums.
+- A read-only consistency check as `fsck.exfat -n` makes it, and a repair (below). A
+  cluster reached twice is one `cross_links`, whether two sets share a first cluster or
+  a chain runs into another.
+
+API: `vtr/exfat/exfat.hpp` (`exfat::volume`, `parse_boot_sector`),
+`vtr/exfat/format.hpp` (`exfat::format`), `vtr/exfat/check.hpp` (`exfat::check`,
+`exfat::repair`), `vtr/exfat/name.hpp` (names, the name hash, the checksums, the up-case
+table: `upcase_map`, `upcase_reader`); each header's comments give the contracts.
 
 On disk: the allocation bitmap says which clusters are in use (the FAT does not); a file
 whose clusters are consecutive is kept without a FAT chain (NoFatChain) and becomes a
@@ -103,7 +99,7 @@ be lost, torn or reordered):
    so (`was_dirty()`).
 7. **A volume found dirty is not written until it is repaired.** Point 3's two names
    for one file are one `remove` away from a cross-link: removing either name frees
-   clusters the other still names, and the next file takes them (review P12S-2). So a
+   clusters the other still names, and the next file takes them. So a
    writable mount of a dirty volume sets `needs_repair()`, and every write (`open` with
    create or truncate, `write`, `truncate`, `mkdir`, `remove`, `rename`) fails with
    `needs_repair` until `exfat::repair()` succeeds; reads work throughout. Repair walks
@@ -183,89 +179,24 @@ TRIM, repair.
 
 ## Verification
 
-- `exfat_test`: names (UTF-8 and UTF-16 both ways, malformed input, valid names), the
-  name hash, the set and boot checksums and the fields they skip; the up-case table
-  (decompressed across a split, the mappings, overflow); boot sectors with each field out
-  of range refused; format at two sizes and with 4 KiB sectors, mounted clean with the
-  label; mount refusals (not exFAT, a second mount, an up-case table with a bad checksum,
-  too little up-case room); a damaged main boot region mounted from the backup (nothing
-  written into the main one) and both damaged refused; VolumeDirty set while mounted,
-  cleared by unmount, kept once found; files (long names, case-insensitive lookup in
-  ASCII and Latin-1, reads at offsets, overwrite, append, a zero-filled gap, truncate
-  down, to a cluster boundary, up past the valid data length and to zero, open modes,
-  invalid and 255-unit names, remove giving the clusters back) with 512-byte and 4 KiB
-  clusters, again with a four-sector cache; a file growing in place when the next
-  cluster is free (even with the allocator's next pick elsewhere); contiguous files
-  becoming chains when interleaved, a chain truncated in the middle; sets within one
-  sector; directories (nesting, growth past a cluster, the root growing, listing,
-  `not_empty`, `not_dir`, `is_dir`); a directory growing when its parent has no room for
-  a copy of its set (updated in place); rename (same directory, a change of case, across directories with a
-  directory's contents, onto an existing name, into itself); no space leaving the volume
-  unchanged (the conversion to a chain undone); a failing device and a read-only mount;
-  the checker finding a lost cluster, a cluster in use marked free, a bad set checksum, a
-  bad name hash, a cross-link, two entries for one file (a cross-link too: P12S-3), a
-  chain longer than the length, a chain out of range, a valid data length past the
-  length, orphan secondary entries; a chain loop read without a hang, a contiguous file
-  running off the volume read as `corrupt`; three flushes per sync.
-- Interop (a skip without exfatprogs): images made by `mkfs.exfat` (8 MiB with a label,
-  512-byte clusters with a volume GUID entry, 40 MiB with 1 KiB clusters) mounted with
-  their full up-case table (874 mappings, checked), checked clean, then written by this
-  library (Greek and Cyrillic names compared through their table, a directory, a chain,
-  a gap, a grown file, a rename, the root grown, a remove) and checked by
-  `fsck.exfat -n` (clean, exit 0) and mounted again; this library's format (three
-  variants) checked by `fsck.exfat -n`.
-- Crash consistency (`exfat_test`, the guarantees above): a workload of creates, appends
-  (a file growing in place, then as a chain), a new directory with twelve entries, a
-  truncate, a remove, an overwrite and a rename across directories, with a power cut at
-  every one of its writes with 512-byte clusters (a four-sector cache, three fault draws
-  each, and a sixteen-sector one, two), and at every second with 4 KiB clusters (lost,
-  torn and reordered unflushed writes). After each: the volume mounts, found dirty and
-  refusing writes; at most one cross-link, and then two sets naming one chain (both
-  names of the renamed file, or a growing directory's two sets); no cluster in use
-  marked free, no bad chain, no bad boot region; the three untouched files read back
-  exactly; a file synced before the cut reads back exactly. Then `repair()`: clean,
-  never both names, every file the workload touched absent or holding bytes of one of
-  its versions; then the other name and two files removed and a file written into what
-  they freed: clean, every file intact. `VTR_CRASH_DRAWS=16` multiplies the draws for a
-  soak. On 2026-12-11: 329 cuts with 512-byte clusters, all mounted, 153 clean, 161 with
-  lost clusters, 37 with a length mismatch, 6 with a bad entry set, 23 with two sets
-  naming one chain (4 of them the renamed file), 176 changed by repair; 59 cuts with
-  4 KiB clusters, 16 clean, 43 with lost clusters. The sweep found that a directory's set updated in place loses the directory
-  when its sector tears (a synced file below it vanished); the copy of point 3 followed.
-  A rename cut at every write, eight seeds each: the file keeps at least one name with
-  its bytes; a cross-link only when both names remain; repaired, the file has one name,
-  and removing the other and writing a new file into what that freed (the review's
-  P12S-2 repro) leaves it intact. A system cluster the bitmap calls free makes the
-  mount need repair; a read past 2^32 clusters is `corrupt`.
-- Write order, on a write-through device cut at every write (a write is durable when
-  issued, so the cut shows the issue order), on a volume whose only free clusters hold
-  old bytes that look like file entries: a directory grown into such a cluster never
-  lists them (nor names a chain or a cluster the FAT and bitmap do not yet hold), and a
-  file removed or truncated to 0 never names the bytes of the new file that reuses its
-  clusters in the same sync.
-- Mutations (`tools/mutate.py`, 2026-12-11): 17 of 17 killed: the sync group order
-  (data, alloc, dir); the sync before remove and before a shrinking truncate free
-  clusters; a growing directory's set copied, not updated in place; the in-place update
-  when the parent has no free run; unmount clearing VolumeDirty; the boot checksum
-  skipping VolumeFlags; update_entry resealing the set checksum; the conversion linking
-  the last contiguous cluster to the new one; a contiguous file growing in place; bytes
-  past the valid data length read as zeros; sets within one sector; end markers left
-  behind made unused entries; a failed grow giving its clusters back; a truncated chain
-  ending at its new last cluster; the checker counting lost clusters. (Telling
-  duplicates from cross-links was dropped: the two are one hazard, P12S-3.)
-- Freestanding: a translation unit instantiating `volume`, `format` and `check` over
-  `block::memory_device`, compiled with `-ffreestanding -fno-exceptions -fno-rtti` by
-  g++-14 and clang++-20, needs only `memcpy`, `memset`, `memcmp`, `memmove` and `strlen`
-  from the C library, plus the platform's panic handler and coroutine-frame allocator
-  (no `memchr`, `std::terminate` or `__throw_*`). It is not yet linked into a bootable
-  image (the storage demo uses `fat`).
-- `exfat_fuzz`: random volumes on 1 MiB and 2 MiB disks (the first input byte picks),
-  mounted, checked, walked, every file read, then a file created, written, read,
-  truncated, grown, renamed and removed and a directory made; every call must end. Seeds:
-  `mkfs.exfat` images and this library's, with files.
+- `exfat_test`: names, the hash and the checksums, the up-case table, boot sectors and
+  the backup boot region, format, mount refusals and VolumeDirty, files and directories
+  with 512-byte and 4 KiB clusters (again with a four-sector cache), growth in place and
+  conversion to a chain, rename, no space, a failing device, a read-only mount, and the
+  checker finding each kind of damage.
+- Interop with `mkfs.exfat` and `fsck.exfat -n`, both ways (a skip without exfatprogs).
+- Crash consistency: a power cut at every write of a workload (every second with 4 KiB
+  clusters) with lost, torn and reordered writes, and a rename cut at every write; the
+  volume mounts dirty, holds the guarantees above, and `repair()` leaves it clean. Write
+  order on a write-through device.
+- Freestanding: `volume`, `format` and `check` compile freestanding with g++-14 and
+  clang++-20; no bootable image links them yet.
+- `exfat_fuzz`: random volumes mounted, checked, walked and written; every call ends.
+- Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs, each
+  killed by `exfat_test`: `tests/mutations.json`.
 
 ## Benchmarks
 
 `exfat_bench`: `stat` of the 64th long name in a directory, a 64 KiB overwrite and read
-through a 16-sector cache, create and remove. Not yet measured (the machine was shared
-with other sessions' builds).
+through a 16-sector cache, create and remove. No numbers are recorded yet; they go here,
+with the machine and its load, when `exfat_bench` is first run on a quiet machine.

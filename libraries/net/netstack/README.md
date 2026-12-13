@@ -406,28 +406,12 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   (`groups_full`) and must be retried.
 
 ## Verification
-`tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment
-(`tests/sim_network.hpp`): the stream and datagram contract suites (also over loss,
-duplication, jitter and corruption), ARP and ICMP, hostile random frames, zero windows,
-refused and timed-out connects, slot recycling, keyed ISNs and ports.
-`tests/ipv4_test_*.cpp` (`netstack_ipv4_test`; `tests/ipv4_test.hpp` maps its sections to
-files) drives one host from a raw peer: reassembly in
-reverse order, overlap rejection, timeouts with ICMP time exceeded, slot eviction,
-fragments without reassembly, option handling, port unreachable delivered to the sender's
-socket, the ICMP token bucket, forged ICMP errors outside the TCP window, path MTU
-discovery through a simulated router (fragmentation needed with and without the next-hop
-MTU, a black hole, forged errors, UDP, ageing back up), IGMP timers,
-suppression and Leave, and address defense.
-`tests/ipv6_test_*.cpp` (`netstack_ipv6_test`; `tests/ipv6_test.hpp` maps its sections to
-files) drives an IPv6 host from a raw peer: DAD and
-its failures, the defence, router solicitation, stable identifiers, resolution with a
-parked reply, its failure, the stale, delay and probe states, the override flag, SLAAC and
-the prefixes it refuses, lifetimes and the two-hour rule, router removal, redirects, MLD
-joins, leaves and queries, acceptance rules, a stack without IPv6 ignoring it, and UDP:
-the datagram contract between two IPv6 hosts (`udp6_socket` through an adapter whose
-`local_endpoint()` names the link-local address in place of the unspecified one; its
-mutations are in `tests/mutations.json`, both killed), delivery both ways, mapped IPv4, slot reuse across families, bad datagrams, port
-unreachable and the error rate limit, the multicast hop limit, and refusals; TCP: the
-stream contract between two IPv6 hosts (also over loss, duplication and jitter),
-endpoints, IPv4 clients of a dual-stack listener, connecting to a mapped address, early
-refusals and resets.
+- `netstack_test`: two or three simulated hosts on a shared segment
+  (`tests/sim_network.hpp`) pass the stream and datagram contract suites, also over loss,
+  duplication, jitter and corruption; ARP, ICMP, hostile frames, slot recycling.
+- `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
+  discovery through a simulated router, IGMP, address defense.
+- `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
+  SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4.
+- Per-test evidence is in `tests/README.md`; the mutation specs are in
+  `tests/mutations.json`.

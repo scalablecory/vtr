@@ -26,40 +26,12 @@ auto lab = c::convert<c::lab<c::d50>>(brand, c::bradford{}); // other white: nam
 auto px  = c::encode<c::b8g8r8x8>(c::gamut_map<c::srgb>(c::color<c::display_p3>{0.1f, 0.9f, 0.2f}));
 ```
 
-## API entry points
-- `space.hpp`: `color<Space, T>` (`T` float or double), `color_cast`; whites `d65`, `d50`,
-  `aces_white`; transfers `srgb_transfer`, `gamma_transfer<G>`, `bt709_transfer`,
-  `bt2020_transfer`, `linear_transfer`; RGB definitions and `rgb<D>`, `rgb_linear<D>`
-  with aliases `srgb`, `srgb_linear`, `rec709`(`_linear`), `display_p3`(`_linear`),
-  `rec2020`(`_linear`), `adobe_rgb`(`_linear`), `acescg`; `xyz<W>`, `xyy<W>`, `lab<W>`,
-  `lch<W>`, `luv<W>`, `oklab`, `oklch`; `rgb_to_xyz_matrix<D>()`; nominal ranges
-  `rgb_max<S>` and `linear_max<D>()` (a definition may set `linear_max`); concepts
-  `color_space`, `rgb_space`, `unit_rgb_space`, `polar_space`, `white_point`,
-  `rgb_definition`.
-- `convert.hpp`: `convert<Dst>(c)`, `convert<Dst>(c, method)`, `transform<Src, Dst, T, A>`
-  (`apply` over spans), adaptation methods `bradford`, `cat02`, `cat16`, `von_kries`,
-  `xyz_scaling` and `adaptation_matrix<A, From, To>()`; `convertible<Src, Dst>`,
-  `plan_length`, `adapted_plan_length`.
-- `difference.hpp`: `delta_e_76`, `delta_e_94` (`graphic_arts`, `textiles`),
-  `delta_e_2000`, `delta_e_ok`.
-- `gamut.hpp`: `in_gamut`, `clip` (against `[0, rgb_max<S>]`), `gamut_map<Dst>` (CSS
-  Color 4, with the destination's own white for HDR).
-- `format.hpp`: `packed_format`, `r5g6b5`, `r8g8b8`, `r8g8b8a8`, `b8g8r8a8`, `b8g8r8x8`,
-  `r10g10b10a2`; `encode`, `decode`, `decode_alpha`, `store`, `load`, `encode_row`,
-  `decode_row` (unit-range spaces only); `quantize_unorm`, `dequantize_unorm` (0 to 32
-  bits).
-- `interpolate.hpp`: `mix` (component-wise, or with a `hue_arc` in polar spaces).
-- `signal.hpp` (video): `ycbcr<Rgb, K>` over an encoded R'G'B' space, luma coefficients
-  `bt601_luma`, `bt709_luma`, `bt2020_luma`, `luma_from_primaries<D>`; R'G'B' spaces
-  `bt601_625`, `bt601_525`, and display-referred (BT.1886) `rec709_display`,
-  `rec2020_display`; aliases `ycbcr_bt601_625`, `ycbcr_bt601_525`, `ycbcr_bt709`,
-  `ycbcr_bt2020`, `ycbcr_bt709_display`, `ycbcr_bt2020_display`, `sycc` (JPEG/JFIF); `quantize_signal<Bits, signal_range>` and
-  `dequantize_signal` (8 to 16 bits, narrow or full range); concepts `ycbcr_space`,
-  `signal_space`.
-- `hdr.hpp` (BT.2100): `pq_eotf`, `pq_inverse_eotf` (cd/m^2), `pq_transfer<WhiteNits>`,
-  `hlg_transfer`; spaces `rec2100_pq`, `rec2100_linear` (display light, 1 = 203 cd/m^2),
-  `rec2100_hlg`, `rec2100_hlg_scene` (scene light, 1 = peak); `hlg_ootf`,
-  `hlg_inverse_ootf`, `hlg_system_gamma`; `hdr_reference_white_nits`, `pq_peak_nits`.
+API (each header's comments are the reference; `vtr/color/color.hpp` includes them
+all): `vtr/color/space.hpp` (`color<Space, T>`, the whites, transfers, RGB definitions
+and spaces), `convert.hpp` (`convert`, `transform`, the adaptation methods),
+`difference.hpp` (the Delta E formulas), `gamut.hpp` (`in_gamut`, `clip`, `gamut_map`),
+`format.hpp` (packed formats, `encode`, `decode`, quantization), `interpolate.hpp`
+(`mix`), `signal.hpp` (Y'CbCr and code values), `hdr.hpp` (PQ and HLG).
 
 How conversion works: every space names a parent and one step to it (a matrix, or a
 pair of functions); the roots are `xyz<W>`. `convert<Dst>` climbs from the source to the
@@ -167,37 +139,13 @@ overlap (in-place conversion included): convert into a separate buffer.
   keeps footroom and headroom; `clip` before treating them as display values.
 
 ## Verification
-`tests/color_test.cpp` (`color_test`):
-- every space's coordinates for sRGB inputs (primaries, an orange, a dark color, one out
-  of gamut) against `tests/reference.py` (mpmath, 60 digits, an independent
-  implementation), to 1e-12 or better;
-- published values: the IEC 61966-2-1 sRGB matrix and BT.2020 luma at their printed
-  precision, Ottosson's XYZ-to-Oklab table, CSS Color 4's lab() for sRGB red, the
-  Bradford D65-to-D50 matrix, and Sharma, Wu and Dalal's 34 CIEDE2000 pairs (to their
-  four decimals, both orders);
-- round trips from sRGB through each space and back (one hop out, one back; not every
-  pair of spaces directly) and through D50 with CAT16, inside and outside the gamut,
-  black and white included; white to white under every adaptation method; custom RGB
-  definitions and whites only through the NTSC 1953 / illuminant C definition;
-- plan lengths (fusion and early meeting) and refused conversions, at compile time;
-  conversions in constant evaluation; float results equal to the rounded double result;
-- quantization ties to even, saturation and NaN; every 8-bit code and every r5g6b5 word
-  decodes and re-encodes to itself; byte order; short buffers refused;
-- gamut mapping: results in gamut, lightness within a JND, never further than clipping
-  plus a JND, white and black ends, and termination on infinite and NaN chroma;
-- CSS hue arcs, wrapped hues and missing hues;
-- Y'CbCr: BT.709 and BT.2020 values against the reference (the standards' equations,
-  not a matrix inverse), the published colour bars (BT.601 8-bit, SMPTE RP 219 BT.709
-  8- and 10-bit, JFIF full range), BT.601's coefficients derived from the 1953 NTSC
-  primaries; every 8-bit code, every 10-bit narrow code and every seventh 16-bit code
-  round-trips; timing codes excluded; NaN; ties rounded up;
-- HDR: PQ and HLG against the reference, BT.2408's anchors (PQ 58% for 203 cd/m^2, HLG
-  75% shown at 203 cd/m^2 on a 1000 cd/m^2 display), HLG continuity at 1/12, system
-  gamma, OOTF and its inverse at four peaks, HLG to PQ transcoding;
-- the review of 2026-12-09 (one test case per finding): nominal ranges and HDR gamut
-  mapping, exact hue wrapping up to the largest double, PQ beyond 1, xyY of imaginary
-  colors, overlapping spans refused, non-positive display peaks, unorm at 0 and 32
-  bits, BT.1886 display decoding.
+`color_test` checks every space's coordinates against an independent mpmath reference
+(`tests/reference.py`) to 1e-12 or better, and the published values of the standards
+(the sRGB matrix, Oklab, CIEDE2000's 34 pairs, the colour bars, BT.2408's HDR anchors).
+It also covers round trips through every space and adaptation, compile-time plans and
+refusals, constant evaluation, quantization and every 8-bit and r5g6b5 code, gamut
+mapping, hue arcs, Y'CbCr code values, and PQ and HLG. Per-test evidence is in
+`tests/README.md`.
 
 ## Performance
 `benchmarks/color_bench.cpp` (`color_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,

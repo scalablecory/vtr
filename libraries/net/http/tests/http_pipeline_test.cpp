@@ -184,6 +184,38 @@ TEST_CASE("http pipeline: a lone request is sent at once, alone, with flush") {
   CHECK_EQ(e.st.handoffs, 0u);
 }
 
+TEST_CASE("http pipeline_config: valid refuses what client_config refuses, no batch or send "
+          "rounds, and drain or continue timeouts that are not positive") {
+  CHECK(http::pipeline_config{}.valid());
+  const auto with = [](auto set) {
+    http::pipeline_config c;
+    set(c);
+    return c.valid();
+  };
+  CHECK(!with([](auto& c) { c.read_timeout = duration{}; })); // client_config's
+  CHECK(!with([](auto& c) { c.batch_target = 0; }));
+  CHECK(!with([](auto& c) { c.send_rounds = 0; }));
+  CHECK(!with([](auto& c) { c.drain_timeout = duration{}; }));
+  CHECK(!with([](auto& c) { c.continue_timeout = seconds(-1); }));
+  CHECK(with([](auto& c) { c.handoff_budget = 0; })); // never hand off
+  CHECK(with([](auto& c) { c.max_drain = 0; }));      // retire instead of draining
+}
+
+TEST_CASE("http pipeline: with an invalid config begin fails with invalid_argument and nothing "
+          "is sent") {
+  env e;
+  e.cfg.send_rounds = 0;
+  sstream s;
+  pclient<> c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
+  outcome a;
+  e.ex.spawn(get(c, "/a", &a));
+  e.settle(s);
+  REQUIRE(a.done);
+  CHECK(a.err == io::error::invalid_argument);
+  CHECK_EQ(s.pending_writes(), 0u);
+  CHECK_EQ(e.st.requests, 0u);
+}
+
 TEST_CASE("http pipeline: writers already queued fill one buffer, one send, no copy between") {
   env e;
   sstream s;

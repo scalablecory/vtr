@@ -12,66 +12,23 @@ headers), `random`, `time`, `buffer`, `pools`, `coro` and the
 `async-io` concepts: no executor, `uring`, UDP stack or platform code. An application
 that serves HTTP/1.1 or HTTP/2 links none of it (the footprint gates below).
 
-- `vtr/quic/varint.hpp`, `packet.hpp`, `frame.hpp`, `transport_params.hpp`: the
-  variable-length integer reader and writer; long and short headers (any version's
-  invariant fields), packet number encoding and decoding, Version Negotiation, Retry with
-  its integrity tag, stateless resets; every frame type with its encoding rules
-  (FRAME_ENCODING_ERROR for each malformed form); transport parameters with every check
-  of RFC 9000 18.2.
-- `vtr/quic/protection.hpp`: `packet_key` (AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305;
-  key, IV and header protection key from a secret by "quic key", "quic iv", "quic hp";
-  the next key phase by "quic ku"), the Initial secrets, header protection, the AEAD
-  limits.
-- `vtr/quic/tls.hpp`: what QUIC needs from TLS. `tls_session::start` and `provide` take
-  CRYPTO bytes per encryption level; the session answers through `handshake_sink`
-  (`write_handshake` per level, `set_write_secret` and `set_read_secret` per level and
-  suite); the transport parameters travel as an opaque extension both ways. An alert
-  becomes CRYPTO_ERROR (0x100 + alert); what RFC 9001 calls a PROTOCOL_VIOLATION
-  (`tls_status::protocol_violation()`) closes with that.
-- `vtr/quic/tls_adapter.hpp` (headers only, decision 0075): `tls_client_session<P,
-  Authenticator>` and `tls_server_session<P, Signer>`, the TLS library's state machines
-  in QUIC mode (`tls::with_quic`): CRYPTO data per level, secrets per level to packet
-  protection, quic_transport_parameters (0x39), ALPN required, no middlebox
-  compatibility mode, no TLS KeyUpdate, no 0-RTT. Each owns its reassembly storage, a
-  scratch buffer for the largest message it writes and the peer's transport parameters,
-  each a template parameter with a documented default (the header's comment; review
-  P11T-5, P11T-7): `tls_client_session<P, A, Reassembly = 16384, Ticket = 1024, Scratch
-  = Ticket + 1024, Params = 1024>`, `tls_server_session<P, Signer, Reassembly = 4096,
-  Scratch = 8192, Params = 1024>`. Peer transport parameters over `Params` bytes fail the
-  handshake with CRYPTO_ERROR internal_error. A client keeps the last ticket of up to
-  `Ticket` bytes (`ticket()`, to resume with); a resumed session whose ClientHello does
-  not fit `Scratch` is not offered and the handshake is a full one (P11T-2). The server's
-  whole Handshake flight must fit the connection's `CryptoBuffer` (8192 by default) as
-  well as one message `Scratch`. A server endpoint's tls_factory makes one per slot
-  (`reset()` or re-construct for a slot used again).
-- `vtr/quic/connection.hpp` (`src/connection.cpp` receives, `src/send.cpp` sends,
-  handles ACK frames and recovers; the other sources are under "Files"): `connection` over `connection_storage<Streams, StreamBuffer, CryptoBuffer,
-  SentPackets>`. `receive(datagram, from, local, now)`, `send(out, now)` (one datagram
-  of coalesced packets, padded where RFC 9000 14.1 and 8.2 say), `next_timeout` and
-  `on_timeout`, `poll_event`; streams with `open_stream`, `write(id, data,
-  write_option)`, `read`, `reset_stream`, `stop_sending`; `close`, `migrate`,
-  `update_keys`. Connection IDs are issued up to the peer's limit and an issue budget,
-  retired on request; paths are validated with PATH_CHALLENGE; a server follows a client
-  to a new address after validation; Retry, Version Negotiation, stateless reset, idle
-  timeout and the closing and draining periods are handled.
-- `vtr/quic/recovery.hpp`: the RTT estimator and NewReno, alone. The connection runs loss
-  detection (packet and time thresholds), the PTO with the client's anti-deadlock probe,
-  and persistent congestion over consecutive lost packets of one space.
-- `vtr/quic/endpoint.hpp`: the server side of a port. It routes datagrams to the slots by
-  DCID, starts a connection for a valid client Initial (1200 bytes, a first DCID of 8
-  bytes or more), answers Version Negotiation, Retry (`require_retry`, or when free slots
-  fall to `retry_reserve`; HMAC tokens bound to the address, the IDs and the time), and
-  stateless resets (smaller than their trigger, at least 21 bytes, rate limited).
-- `vtr/quic/adapter.hpp`: `driver<Socket, Timers>` runs a client connection (`run`) or
-  an endpoint (`serve`) on any `io::datagram_socket` and `io::timer_service`, calling the
-  application's handler each turn; failures back off (1 ms doubling to 1 s).
+- Every packet, header, frame and transport parameter rule of RFC 9000, with packet
+  protection, header protection, key updates and the AEAD limits of RFC 9001.
+- Streams with buffered writes, flush and FIN; flow control; connection ID issue and
+  retirement; path validation and migration; Retry, Version Negotiation, stateless reset,
+  idle timeout, closing and draining.
+- Loss detection, the PTO and NewReno with persistent congestion (RFC 9002).
+- A server endpoint routing datagrams to slots, with Retry tokens and rate-limited
+  stateless resets; a driver on any `io::datagram_socket` and `io::timer_service`.
+- The TLS library's state machines in QUIC mode behind the handshake interface.
 
-Write options (phase 11): `write(id, data, write_option::none)` buffers; new bytes leave
-once a packet's worth is buffered (`max_datagram_size - 64`). `flush` sends what is
-buffered now; `flush_and_shutdown_write` also sets FIN on the last STREAM frame (a FIN-only
-frame only when nothing is left to send). Buffered data leaves in as few packets as fit
-(`quic_connection_test` "quic write options: ...": 5000 bytes leave in five 1200-byte
-packets).
+API (each header's comments are the reference): `vtr/quic/connection.hpp`
+(`connection`, `connection_storage`), `vtr/quic/endpoint.hpp`, `vtr/quic/adapter.hpp`
+(`driver`), `vtr/quic/tls.hpp` (`tls_session`, `handshake_sink`),
+`vtr/quic/tls_adapter.hpp` (`tls_client_session`, `tls_server_session`, their storage
+parameters and defaults), `vtr/quic/recovery.hpp`, `vtr/quic/protection.hpp`
+(`packet_key`), and the codecs `vtr/quic/varint.hpp`, `packet.hpp`, `frame.hpp`,
+`transport_params.hpp`.
 
 Untrusted input: every datagram (headers, frames, transport parameters, Retry and Version Negotiation), fuzzed by `quic_packet_fuzz`
 Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_no_quic_footprint`
@@ -175,75 +132,20 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
   trigger), not slots; a flood of validated clients still fills them.
 
 ## Verification
-- `quic_protection_test`: RFC 9001 Appendix A byte for byte: the Initial secrets, keys,
-  IVs and hp keys (A.1); the client's and the server's Initial packets protected and
-  opened again (A.2, A.3); the Retry tag (A.4); the ChaCha20-Poly1305 short header packet
-  and the key update secret (A.5); AES-256-GCM, tampering, header protection bounds.
-- `quic_codec_test`: RFC 9000 A.1's integers, A.2 and A.3's packet numbers, every header
-  type and truncation, every frame written and parsed back, 20 malformed frames, every
-  transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arithmetic.
-- `quic_connection_test`: the connection's own third Initial (after two PTOs) is RFC 9001
-  A.2's packet byte for byte, and a server opens A.2's packet and hands the exact
-  ClientHello to TLS; handshakes; 100 KB transfers each way; the write options; twelve
-  fixed seeds of a link with 10% loss, 5% duplication, 20% reordering and 3% corruption,
-  and one with 30% loss; small flow-control windows; stream limits; RESET_STREAM and
-  STOP_SENDING; key updates by either side and by interval; migration; idle timeout;
-  closing; stateless reset; Version Negotiation (and one not echoing our IDs); Retry (and
-  one whose SCID is our DCID); the 3x amplification limit; three cipher suites;
-  STREAMS_BLOCKED once per limit; the idle timeout's three-PTO floor; the server's
-  padding of ack-eliciting Initials; the confidentiality limit forcing key updates;
-  failed path validation on either side (9.3.2), a server with disable_active_migration,
-  NAT rebinding against intentional migration (9.5); a lost RETIRE_CONNECTION_ID; a
-  long outage detected as persistent congestion. 33 cases.
-- `quic_misbehaviour_test`: 38 cases (the integrity limit among them): each nameable peer
-  misbehaviour (flow control at both levels, stream limits, stream states, final sizes,
-  ACKs of unsent packets, frames only a server sends, CID retirement and issue abuse, a
-  repeated NEW_CONNECTION_ID for an ID we retired, unknown and truncated frames,
-  reserved bits, empty packets, CRYPTO overflow, STREAM in an Initial, a coalesced packet
-  with another DCID, TLS alerts, a bad Finished, a session complete without 1-RTT
-  secrets, missing and invalid transport parameters, a second key update before our
-  ACK) closes with the error RFC 9000 names, and the frame type; old-phase packets open
-  with the previous key; only authenticated datagrams earn amplification credit;
-  resource exhaustion (retirement loops against the issue budget, PATH_CHALLENGE floods,
-  reassembly ranges, whose dropped fragments come again from a real sender, packet
-  number gaps, a full sent-packet ring, slots) leaves the connection working.
-- `quic_endpoint_test`: routing, slots, short Initials and short first DCIDs, Version
-  Negotiation, stateless reset size and rate, a reset loop that shrinks to nothing,
-  Retry tokens, Retry under slot pressure, a spoofed Initial that cannot hold the only
-  slot, the handshake deadline.
-- `quic_adapter_test` (the simulated twin): a client and an endpoint on the simulator's
-  datagram sockets and the executor's timers, a clean link and four seeds of jitter, 8%
-  loss and 5% duplication; a datagram runs only its own connection's handler; and the
-  same with the TLS library's handshake (`quic_hq`'s composition: certificates, ALPN
-  hq-interop), clean and lossy.
-- `quic_tls_test`: QUIC over the TLS library (tls_adapter.hpp) in the in-memory harness:
-  a certificate-authenticated handshake and 100 KB each way, each of the three suites, a
-  HelloRetryRequest, six lossy seeds, Retry (retry_source_connection_id authenticated),
-  resumption with a ticket from a CRYPTO frame at 1-RTT; no ALPN protocol in common
-  (CRYPTO_ERROR 0x178 on both sides), an unknown CA and a wrong name (the client's
-  alert), a session's protocol violation (PROTOCOL_VIOLATION, not CRYPTO_ERROR).
-- `quic_interop` (exit 77 without aioquic or openssl): aioquic 1.9.3's client against
-  `quic_hq serve` (two requests, 50 KB, and an h3-only client refused with 0x178), and
-  `quic_hq get` against aioquic's server (a greeting and 70 KB). aioquic is found in
-  `$VTR_AIOQUIC_PYTHON` or `~/.local/opt/aioquic-*/bin/python` (a venv installed from
-  PyPI wheels whose SHA-256 matched PyPI's published digests).
-- Matrices: `rfc9000.md`, `rfc9001.md`, `rfc9002.md` in
-  `research/protocols/compliance/`. Examples: `quic_initial` (a first flight, no
-  network), `quic_hq` (HTTP/0.9 over QUIC with real TLS on io_uring; `--self-test` runs
-  in ctest).
-- Fuzz target `quic_packet_fuzz` (headers, frames, transport parameters, the endpoint, a
-  client's Initial-level frame processing, raw datagrams), 22 seeds in `fuzz/corpus`.
-- Mutations (`tools/mutate.py --spec tests/mutations.json`): 56 of 56 killed (each
-  entry names the behaviour and the test that catches it; 23 from the review's fixes, 2
-  for the TLS adapter's PROTOCOL_VIOLATION; the TLS side's QUIC mode has its own 15 in
-  `libraries/security/tls/tests/quic_mutations.json`). Not in the spec: the eviction's
-  own requeue of the evicted record's frames (`slot_for_record`) is, today, an equivalent
-  mutant: records are evicted only by PTO probes, and the PTO has just requeued the same
-  oldest record. It stays as a guard for any future evicting sender.
-- The harness fails a run that floods (256 datagrams from one side at one instant) or
-  stops virtual time, so a send loop is a failed check, not a hang.
-- Compliance: `research/protocols/compliance/rfc9000.md` (68 rows; the partial ones name
-  their gaps). Interop with another implementation waits for real TLS.
+- RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
+  packet number, header, frame and transport parameter rule (`quic_codec_test`); RFC
+  9002's arithmetic (`quic_recovery_test`).
+- `quic_connection_test` (33 cases): handshakes, transfers, twelve lossy and corrupting
+  link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing.
+  `quic_misbehaviour_test` (38): each nameable peer misbehaviour closes with RFC 9000's
+  error, and resource exhaustion leaves the connection working. `quic_endpoint_test`:
+  routing, slots, stateless reset, Retry tokens.
+- The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
+  and interop with aioquic in both directions (`quic_interop`).
+- Fuzz target `quic_packet_fuzz`, 22 seeds; matrices `rfc9000.md`, `rfc9001.md`,
+  `rfc9002.md`.
+- Per-test evidence is in `tests/README.md`; the mutation specs, each killed, in
+  `tests/mutations.json`.
 - `partial: adversarial review not run`.
 
 ## Benchmarks

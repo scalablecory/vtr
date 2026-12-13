@@ -85,33 +85,15 @@ next request, and a card put back is identified by the one after).
 
 `sd_test` (linux-gcc, linux-clang, linux-asan): CSD and CID parsing, initialization of
 each card kind and each init failure, the block contract suite for SDHC and SDSC cards,
-and every error path (command timeout, response and data CRC, status error bits, busy
-timeout, removal, a controller that never completes, cancellation), error bits in a
-CMD13 during and after programming, CMD55 without APP_CMD and a version 1 card's
-ILLEGAL_COMMAND, R6 status bits, a refused init, a failed read's lease, and a card
-pulled and put back with and without card detect. `sdhci_test` runs
-the same card driver behind the SDHCI register model, and `rpi_3b_sd_qemu` against
-QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile answers.
-
-Mutations (`tools/mutate.py` on `include/vtr/sd/card.hpp`, each `[killed]` by `sd_test`
-with the filter given):
-- ACMD41 without HCS (`SDHC card is identified`);
-- CMD13 instead of CMD12 after a multi-block transfer (`multi-block`);
-- no busy wait after a write (`programming state`);
-- CMD12 after any failure, also to a card back in tran (`not sent CMD12`);
-- no second CMD3 for a relative address of 0 (`relative address of 0`);
-- a short read not caught (`loses a block`);
-- requests before init not refused (`before init`);
-- only the final CMD13 after a write checked, or the errors seen in `prg` not kept
-  (`while the card is in prg`, `during programming`); no CMD13 checked (`back in tran`);
-- CMD55 without APP_CMD accepted (`CMD55 the card does not take`); ILLEGAL_COMMAND on
-  CMD55 failing init (`version 1 card reporting CMD8`); R6 status ignored (`R6`);
-- a refused `init()` marking the card not ready (`init refused`); a failed read's
-  partial blocks left in the lease (`failed read returns the lease`);
-- a lost card never checked (`pulled and put back`, `slot reports`); one still in `tran`
-  identified again (`only timed out once`).
+every error path (timeouts, CRC, status error bits, busy, removal, a controller that
+never completes, cancellation), programming errors, and a card pulled and put back.
+`sdhci_test` runs the same card driver behind the SDHCI register model, and
+`rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile
+answers. Per-test evidence: `tests/README.md`; mutation specs, each killed by `sd_test`:
+`tests/mutations.json`.
 
 ## Benchmarks
 
 `sd_bench`: a 4 KiB read through the card driver over `sim_host` (the driver's own cost
-per request). Numbers to be recorded on a quiet machine.
+per request). No numbers are recorded yet; they go here, with the machine and its load,
+when `sd_bench` is first run on a quiet machine.

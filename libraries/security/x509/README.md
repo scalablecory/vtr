@@ -11,27 +11,17 @@ and links none (decision 0045's pay-for-use).
 
 ## API
 
-- `vtr/x509/der.hpp`: `der::reader` (strict DER, X.690 10: `next`, `read(tag)`,
-  `enter(tag)`, `finish`, and typed `integer`, `boolean`, `null`, `oid`, `bits`,
-  `octets`, `time`), `der::decode_time`, `der::to_u64`, `der::days_from_civil`.
-- `vtr/x509/certificate.hpp`: `parse(der, limits)` (version 3) and
-  `parse_trust_anchor(der, limits)` (also version 1) into a `certificate` of views;
-  `for_each_name` (subjectAltName), `for_each_subtree` (nameConstraints);
-  `signature_algorithm`, `key_algorithm`, `public_key_view`; the `signature_verifier`
-  concept (`bool verify(signature_algorithm, const public_key_view&, message,
-  signature)`); `compatible(sig, key)`; `decode_ecdsa_signature` (DER Ecdsa-Sig-Value to
-  r || s, for verifier adapters).
-- `vtr/x509/path.hpp`: `verify_chain<MaxPeerCerts>(peer_chain, anchors, now, identity,
-  verifier, options)` returning a `verified_path` (which peer certificates, which anchor)
-  or the error of the deepest attempt; `check_name_constraints`; `verify_options`
-  (`purpose`, `max_intermediates`, `max_signature_checks`, `max_name_comparisons`,
-  `limits`).
-- `vtr/x509/hostname.hpp`: `reference_identity::from_host` (a DNS name or an IP literal,
-  copied into the identity), `from_ip`, `none`; `match_host`, `match_dns`,
-  `valid_dns_name`, `parse_ip`.
-- `vtr/x509/error.hpp`: `error` (one enum for DER, profile and path errors), `to_string`,
-  and `to_alert`, the TLS alert for each (decode_error, bad_certificate,
-  unsupported_certificate, certificate_expired, unknown_ca, certificate_unknown).
+Each header opens with its contract; `## Files` says which holds what. The entry points:
+
+- `vtr/x509/path.hpp`: `verify_chain<MaxPeerCerts>`, path validation against a trust
+  store at a caller's time, returning a `verified_path` or the deepest attempt's error;
+  its bounds are `verify_options`.
+- `vtr/x509/certificate.hpp`: `parse` and `parse_trust_anchor` into a `certificate` of
+  views, and the `signature_verifier` concept a verifier meets.
+- `vtr/x509/hostname.hpp`: `reference_identity`, the name or address a client expects.
+- `vtr/x509/error.hpp`: one `error` enum for DER, profile and path errors, and
+  `to_alert`, its TLS alert.
+- `vtr/x509/der.hpp`: the strict DER reader underneath, usable alone.
 
 Example: `examples/validate.cpp` (an anchor parsed, a chain validated for two host names;
 its verifier accepts everything, so it shows the path logic only). The verifier on
@@ -184,67 +174,24 @@ the subject common name as a host name; BER, high tag numbers, version 2 certifi
 
 ## Verification
 
-- `x509_der_test`: lengths (short, long, non-minimal, indefinite, oversized, truncated),
-  tags (high-tag-number form, wrong tag, constructed primitives), INTEGER minimality and
-  range, BOOLEAN, NULL, OID minimality and termination, BIT STRING unused bits, UTCTime
-  and GeneralizedTime (the 2050 rule, Z only, no fractions, leap years, every field's
-  range).
-- `x509_certificate_test`: the generated certificates (`tests/certs`, from
-  `tools/x509-certs/generate.py`): each profile rule's accepted and refused side, every
-  truncation of a certificate, trailing data, each limit at its value and one over, the
-  algorithm set and the unsupported ones, ECDSA signature conversion, the alert map.
-- `x509_hostname_test`: DNS name syntax, wildcard placement, matching (case, one label,
-  two-label minimum), IPv4 and IPv6 literal parsing, reference identities, SAN-only
-  matching.
-- `x509_path_test`: real signatures through `x509_crypto::verifier` on vtr::crypto
-  (ECDSA P-256 and P-384, RSA PKCS#1 v1.5 and PSS with each hash, Ed25519), each call
-  cross-checked with OpenSSL's libcrypto, and an accept-all verifier for the path logic:
-  unordered chains with extras, unknown issuers, validity of each certificate at both
-  boundaries, backtracking past failed candidates, basicConstraints, keyUsage and
-  extKeyUsage of issuers and leaf, key identifiers, pathLenConstraint and self-issued
-  certificates, v1 anchors, unsupported algorithms, a self-signed trusted leaf,
-  unparsable intermediates, the four search bounds, the identity, a name constraints
-  matrix (40 pairs: directory names across string types, case, spaces, BMPString, a
-  non-ASCII value failing closed, domainComponent; a self-issued leaf still constrained)
-  and constraints over intermediates.
-- `x509_limbo_test`: the x509-limbo suite (github.com/C2SP/x509-limbo at commit
-  068418658109075319b041766881190bc9e0c813, 2026-12-08), trimmed by
-  `tools/x509-certs/limbo.py` to every case but the BetterTLS name-constraint suite, of
-  which one case in 32 is kept (300 of 9,572): 535 cases, of which 475 pass, 0 fail and
-  60 are skipped, each with its reason printed per case id in the test log: revocation
-  (22), client validation with email identities (10), the subject common name not read
-  (9, CABF 7.1.4.3), ML-DSA (6), certificate policies (1), and 12 where this profile
-  decides otherwise (decision 0046; four of them are one side of a pair limbo marks as
-  conflicting). A case without a validation time is checked at the suite's commit date.
-- Other implementations' tests (`research/protocols/compliance/surveys/x509.md`): the
-  behaviours BoringSSL, rustls-webpki, OpenSSL, s2n-tls and Go test, 144 rows, each
-  covered by a test of ours (named "(survey N)" where it was added for the survey) or
-  out of scope by decision; the RFC 5280 matrix is `research/protocols/compliance/
-  rfc5280.md`.
-- `x509_parse_fuzz`, `x509_path_fuzz`: seed corpora of real certificates and chains
-  (`tools/x509-certs/corpus.py`), with the survey's malformed names, extensions and
-  algorithm parameters among the parse seeds.
-- Signatures in the tests are checked by vtr::crypto (`x509-crypto`; the tests depend
-  on it, the library does not). OpenSSL in tests only, as the cross-check (decision
-  0045): `tests/support.hpp` declares the OpenSSL 3 functions it calls, so the test
-  links libcrypto without its headers; every vtr::crypto answer is compared with
-  OpenSSL's and a disagreement fails the case. Without the library there is no
-  cross-check, and nothing is skipped.
-- Mutations (`tools/mutate.py`, 2026-12-11): 114 mutations, one per rule (each DER
-  check, each profile rule, each path check, the host-name and constraint matching,
-  the search order and bounds), all killed by a named test. One more survived because
-  it was equivalent (a redundant basicConstraints-present check, since removed); eight
-  first attempts did not compile or missed and were replaced, and the tests that let
-  three survive were strengthened (wrong-length IP constraint, mixed-case constraint,
-  a self-issued intermediate under `max_intermediates`).
-- Mutations of the survey's tests (2026-12-13): 28, one per gap's behaviour, all killed
-  by the "(survey N)" test named for it (two first attempts did not compile and were
-  replaced). Survey 81's off-curve check lives in vtr::crypto: removing it is killed by
-  crypto's point-decoding test, while x509-crypto's test still refuses the off-curve key
-  (its signature cannot verify), so that test shows the consequence, not the check.
+- `x509_der_test`, `x509_certificate_test`, `x509_hostname_test`: each DER and profile
+  rule's accepted and refused side, every truncation, each limit at its value and one
+  over; host-name syntax and matching.
+- `x509_path_test`: path validation with real signatures (vtr::crypto through
+  `x509-crypto`, each cross-checked with OpenSSL's libcrypto in tests only, decision
+  0045) and an accept-all verifier for the path logic, the search bounds and a name
+  constraints matrix.
+- `x509_limbo_test`: the x509-limbo suite, trimmed; every skip prints its reason.
+- Other implementations' tests (`research/protocols/compliance/surveys/x509.md`), each
+  covered by a test of ours or out of scope by decision; the RFC 5280 matrix is
+  `research/protocols/compliance/rfc5280.md`.
+- `x509_parse_fuzz`, `x509_path_fuzz`, seeded with real certificates and chains.
+
+Per-test evidence is in `tests/README.md`, with the mutations run so far (not in the
+tree as `tests/mutations.json` specs).
 
 ## Benchmarks
 
 `x509_bench`: parsing a leaf, and validating a leaf and an intermediate to a root (with
-the host name; the verifier accepts, so the numbers are x509's own). Not yet measured:
-the machine is shared with other sessions' builds (2026-12-11).
+the host name; the verifier accepts, so the numbers are x509's own). No numbers are
+recorded yet; they go in this section, with the machine and its load.

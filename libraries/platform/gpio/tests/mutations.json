@@ -1,0 +1,93 @@
+[
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
+  "from": "armed_ = e;\n  seen_ = edge::none;\n  count_ = 0;",
+  "to": "armed_ = e;",
+  "test": "gpio_test",
+  "why": "arm discards the edges the latch held before"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/sim.hpp",
+  "from": "s.hw_status = edge::none; // the status is cleared before detection is enabled",
+  "to": "(void)0;",
+  "test": "gpio_test",
+  "why": "arm discards the edges the simulated hardware status held before"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
+  "from": "const edge kept = e & armed_;",
+  "to": "const edge kept = e;",
+  "test": "gpio_test",
+  "why": "the latch keeps only the edges it was armed for"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
+  "from": "if (latch_->waiter_ != nullptr)\n      return finish(std::unexpected(error::busy));",
+  "to": "if (false)\n      return finish(std::unexpected(error::busy));",
+  "test": "gpio_test",
+  "why": "a second waiter is refused with busy"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
+  "from": "if (latch_->armed_ == edge::none)",
+  "to": "if (false)",
+  "test": "gpio_test",
+  "why": "a wait on a disarmed pin is refused with not_armed"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
+  "from": "if (w->cancel_requested_)\n    w->result_ = std::unexpected(error::canceled);",
+  "to": "if (false)\n    w->result_ = std::unexpected(error::canceled);",
+  "test": "gpio_test",
+  "why": "a cancel resumes the waiter with canceled"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
+  "from": "disarmed_while_waiting_ = true;",
+  "to": "disarmed_while_waiting_ = false;",
+  "test": "gpio_test",
+  "why": "disarm completes the waiter with disarmed"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
+  "from": "latch_->waiter_ = nullptr; // abandoned: the latch keeps its edges for the next wait",
+  "to": "(void)0;",
+  "test": "gpio_test",
+  "why": "a waiter destroyed while suspended leaves the latch free"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/edge.hpp",
+  "from": "if (latch_->pending())\n      return finish(latch_->take());",
+  "to": "if (false)\n      return finish(latch_->take());",
+  "test": "gpio_test",
+  "why": "an edge latched before the wait completes it at once"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/gpio.hpp",
+  "from": "if ((taken(N) || ...))",
+  "to": "if ((taken(N) && ...))",
+  "test": "gpio_test",
+  "why": "a static claim takes every pin or none"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/gpio.hpp",
+  "from": "(v ? L::set : L::clear)",
+  "to": "(v ? L::clear : L::set)",
+  "test": "gpio_test",
+  "why": "mmio_pin writes a high level to the set word and a low one to the clear word"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/sim.hpp",
+  "from": "if (!lose_interrupts && s.hw_status != edge::none)",
+  "to": "if (s.hw_status != edge::none)",
+  "test": "gpio_test",
+  "why": "a lost interrupt delivers no edge until it fires"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/sim.hpp",
+  "from": "if (e != edge::none && !s.can_edge)",
+  "to": "if (false)",
+  "test": "gpio_test",
+  "why": "a pin without edge detection refuses arm"
+ }
+]

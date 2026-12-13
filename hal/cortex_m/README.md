@@ -2,17 +2,16 @@
 
 Status: experimental (0.1.0). Decision 0038 (the constrained profile).
 
-The Cortex-M machine backend for phase 8's constrained profile: ARMv8-M Mainline in
-Secure state, one core, no MMU, no heap, no networking. The register-level drivers are
-generic over a `regs` bus, so the host tests run them against simulated registers. It
-provides:
-- the NVIC (interrupt lines handed to an `exec::interrupt_source`, a software trigger);
-- a clock from a free-running CMSDK APB timer, with its passes through zero counted to
-  64 bits;
-- a one-shot CMSDK timer that the idle wait arms before WFI;
-- the main stack's hardware limit (MSPLIM);
-- fault handlers that decode CFSR and HFSR and run on a stack of their own;
-- the CMSDK APB UART console and semihosting exit.
+The Cortex-M machine backend for the constrained profile: ARMv8-M Mainline in Secure
+state, one core, no MMU, no heap, no networking. The register-level drivers are generic
+over a `regs` bus, so the host tests run them against simulated registers.
+
+- The NVIC: interrupt lines handed to an `exec::interrupt_source`, a software trigger.
+- A clock from a free-running CMSDK APB timer, its passes through zero counted to 64 bits.
+- A one-shot CMSDK timer that the idle wait arms before WFI.
+- The main stack's hardware limit (MSPLIM).
+- Fault handlers that decode CFSR and HFSR and run on a stack of their own.
+- The CMSDK APB UART console and semihosting exit.
 
 The board's composition root (`platforms/mps2-an505`) owns the vector table and reset,
 and calls `setup` with the SoC's addresses and interrupt numbers.

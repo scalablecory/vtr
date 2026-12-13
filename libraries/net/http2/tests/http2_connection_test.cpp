@@ -1115,3 +1115,43 @@ TEST_CASE("h2 priority: incremental streams take turns; non-incremental go in ID
   // The non-incremental stream 5 alternates with the round robin of 1 and 3.
   CHECK(order == std::vector<std::uint32_t>{5, 1, 5, 3, 5, 1, 3, 1, 3});
 }
+
+TEST_CASE("h2 config: valid refuses settings outside RFC 9113 6.5.2 and empty budgets") {
+  const auto with = [](auto set) {
+    config c;
+    set(c);
+    return c.valid();
+  };
+  CHECK(config{}.valid());
+  CHECK(with([](config& c) { c.initial_window_size = max_window; }));
+  CHECK(with([](config& c) { c.max_frame_size = max_max_frame_size; }));
+  CHECK(with([](config& c) { c.connection_window = default_window; }));
+  CHECK(with([](config& c) { c.max_continuations = 0; })); // one frame per block: strict
+  CHECK(with([](config& c) { c.reset_budget = 0; }));
+  CHECK(!with([](config& c) { c.initial_window_size = max_window + 1u; }));
+  CHECK(!with([](config& c) { c.max_frame_size = min_max_frame_size - 1; }));
+  CHECK(!with([](config& c) { c.max_frame_size = max_max_frame_size + 1; }));
+  CHECK(!with([](config& c) { c.connection_window = default_window - 1; }));
+  CHECK(!with([](config& c) { c.connection_window = max_window + 1u; }));
+  CHECK(!with([](config& c) { c.max_header_list_size = 0; }));
+  CHECK(!with([](config& c) { c.control_frame_budget = 0; }));
+  CHECK(!with([](config& c) { c.max_pending_pings = 0; }));
+  CHECK(!with([](config& c) { c.max_pending_settings_acks = 0; }));
+}
+
+TEST_CASE("h2 config: a connection built with an invalid config is failed and writes nothing") {
+  for (const role r : {role::server, role::client}) {
+    config c = server::make(r);
+    c.max_frame_size = 1000;
+    server s(c);
+    CHECK(s.c.failed());
+    CHECK_EQ(s.counts.connection_errors, 1u);
+    CHECK(!s.c.wants_control());
+    CHECK(s.out().empty()); // no preface, SETTINGS or GOAWAY
+    peer p;
+    p.preface();
+    p.settings();
+    CHECK(s.feed(p).empty());
+    CHECK(s.out().empty());
+  }
+}

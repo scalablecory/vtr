@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- README: a `Names: images ...` line (a board platform has no target or include).
 - The LAN9514 build (`web_app_rpi_3b_lan`) recovers after a USB loss: the USB supervisor
   over the LAN95xx device, behind `hub_path` with the LAN95xx's function finder
   (`m1_sim_rpi_3b_lan_usb_loss`); its footprint gate requires the supervisor.

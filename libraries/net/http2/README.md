@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.0). Decision 0048.
 
+Names: target `vtr::http2`, include `<vtr/http2/...>`, namespace `vtr::http2`.
+
 HTTP/2 (RFC 9113) with HPACK (RFC 7541) and extensible priorities (RFC 9218), server and
 client, cleartext with prior knowledge (RFC 9113 3.3, "h2c"). HTTP/2 over TLS waits for
 ALPN from the TLS library. Like `http`, it depends only on `http` (for its field type,
@@ -115,6 +117,22 @@ Every limit is a template argument or a config value; the defaults:
   bound ends the connection with ENHANCE_YOUR_CALM and a count in `stats`.
 - Frames: one coroutine per server connection (`serve_connection`), plus the frames of
   `write_all` per flush; the client's `exchange` and `close` likewise.
+- Each config has a `valid()` saying what it refuses (`config::valid`: settings outside
+  RFC 9113 6.5.2's ranges, a connection window under 65,535, empty budgets;
+  `server_config::valid` and `client_config::valid`: also timeouts and the accept backoff
+  that are not positive, more fields than a head stores, no request buffers). An invalid
+  one is refused where it is used: a `connection` starts failed and writes nothing,
+  `serve()` returns at once, a server connection closes its stream at once
+  (`server_stats::invalid_config`), and `client::exchange` sends nothing and fails every
+  response.
+
+## Known hazards
+- **Whole bodies are buffered.** A request body is gathered into one `conn_pool` buffer
+  (up to `limits.max_body`) before the handler runs, and a response into one `resp_pool`
+  buffer or a forwarded buffer; there is no streaming on HTTP/2 yet.
+- **No whole-request deadline.** A client that keeps a stream open and sends a frame
+  before each `read_timeout` holds its request buffer (at most `max_request_buffers` per
+  connection) as long as it likes.
 
 ## Not supported
 - TLS (ALPN "h2"): waits for the TLS library's ALPN.
@@ -128,14 +146,6 @@ Every limit is a template argument or a config value; the defaults:
 - A dynamic table in the server's encoder by default (`connection_storage`'s
   `EncoderTable` enables one).
 
-## Known hazards
-- **Whole bodies are buffered.** A request body is gathered into one `conn_pool` buffer
-  (up to `limits.max_body`) before the handler runs, and a response into one `resp_pool`
-  buffer or a forwarded buffer; there is no streaming on HTTP/2 yet.
-- **No whole-request deadline.** A client that keeps a stream open and sends a frame
-  before each `read_timeout` holds its request buffer (at most `max_request_buffers` per
-  connection) as long as it likes.
-
 ## Verification
 - `http2_hpack_test`: RFC 7541 Appendix C.1 to C.6, each example decoded and encoded byte
   for byte; every Huffman symbol both ways; padding and EOS errors; table eviction,
@@ -147,20 +157,22 @@ Every limit is a template argument or a config value; the defaults:
   (GOAWAY with its code) or a stream error (RST_STREAM, no GOAWAY); SETTINGS taking effect
   on acknowledgement; windows at 2^31-1 and one past, negative windows after a SETTINGS
   change; CONTINUATION in and out; the abuse limits; GOAWAY in both roles; 22 malformed
-  requests and 8 response cases; RFC 9218 ordering. `http2_priority_test`,
+  requests and 8 response cases; RFC 9218 ordering; `config::valid` and a connection
+  built with an invalid config. `http2_priority_test`,
   `http2_prepared_test` and the compile-fail `http2_prepared_refused_*`.
 - `http2_adapter_test` (the simulated twin): server and client over simulated streams,
   with chunked delivery, partial writes and three seeds; concurrent streams, bodies past the
   windows, 413, 431, 500, 503, refused streams retried, graceful stop, idle timeout, an
-  HTTP/1.1 request answered with GOAWAY(PROTOCOL_ERROR).
+  HTTP/1.1 request answered with GOAWAY(PROTOCOL_ERROR); the server and client configs'
+  `valid()` and their refusals (the accept loop, a connection, `exchange`).
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each
   tool that is not installed is skipped, never passed.
 - Fuzz targets `http2_connection_fuzz` (either role, with an adapter's actions between
   pieces) and `http2_hpack_fuzz` (blocks sharing a table, round trip through the encoder).
-- Mutations (`tools/mutate.py --spec tests/mutations.json`, 21, each killed): the
-  rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
+- Mutations (`tools/mutate.py --spec tests/mutations.json`, 32, each killed): the
+  configs' `valid()` and where each is refused, the rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
   the connection and stream window overflow checks, the stream receive window, the
   SETTINGS flood bound, DATA padding at its boundary, the SETTINGS_MAX_FRAME_SIZE range,
   streams above our GOAWAY, a later GOAWAY's last stream, the RFC 9218 alternation,

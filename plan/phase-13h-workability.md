@@ -117,14 +117,65 @@ Each wave's workers branch from main after the previous wave's merges.
             `rules/readme.md` and `readme_checks.py`'s `HEADINGS` agree (`Names:`, the
             matrix line, `Benchmarks` last, the driver ownership title); mutations go to
             `tests/mutations.json` in `rules/tests.md` too.
-            - [ ] The six exemplars do not pass every check yet: each but `phy` has
-                  `ratchet.json` entries (`names-line`, `headings`, `test-files`,
-                  `config-valid`), `phy` lacks a `Names:` line, and `hal/ti`'s model is
-                  `tests/models.hpp`, not `<dev>_model.hpp`. R-6 asked for them to
-                  conform first; it is README and rename work in those components (D12,
-                  D20).
-            - [ ] `SKILL.md` is 177 lines, not R-6's about 110: the exemplar table and
-                  the two new steps outweigh what moved out.
+            - [x] The exemplars pass every release check. Done 2026-12-13: no
+                  `ratchet.json` entry is left for `ti`, `ntp`, `http`, `http2`, `servo`,
+                  `phy`, `rpi-3b` (or `rpi-zero-2w`); a real `valid()` on each config
+                  the scan named, refused where it is used, with a test and mutations in
+                  each `tests/mutations.json`; `hal/ti`'s models are
+                  `tests/dac8830_model.hpp` and `tests/tmp117_model.hpp`; test files
+                  renamed with their ctest names kept; `names-line` accepts a board
+                  platform's `Names: images ...`. check_release's `exemplars` check
+                  fails when a component `exemplars.md` names holds an entry (unit tests
+                  and `tools/tests/check_release_mutations.json`).
+            - [x] `SKILL.md` is 114 lines (from 177): the exemplar table is
+                  `exemplars.md`, step 0 points at `plan/rules.md`, `rules/readme.md`
+                  points at `HEADINGS`, board compositions point at `add-board`.
+            - [ ] `platforms/rp2350-gpsdo-hat/tests/twin.hpp` includes `hal/ti`'s
+                  `tests/` models, which `rules/tests.md` forbids ("a test never includes
+                  another component's `tests/`"): the models belong in
+                  `include/vtr/ti/testing/` (held in
+                  `tools/check-deps/foreign-includes.json`). Left as it was before the
+                  rename.
+            - [ ] Found here, not caused here: linux-clang `http_test` "a connection's
+                  coroutine frames come from the allocator it is given" fails on main's
+                  `server.hpp` too (largest frame 16552 B, over the 16384 B class; it
+                  passed in main's linux-clang run of 2026-12-12; 16328 B on 2026-12-10).
+                  The owner (2026-12-13): a frame should not carry byte buffers or large
+                  tables; they come from the buffer pool, and large frames are not
+                  encouraged. The work:
+                  - [ ] Measure each http coroutine's frame on gcc and clang, and name
+                        what makes up the largest. Candidates: `request_head`'s 2 KiB
+                        field table held across a suspension; the 512-byte head arrays
+                        and other locals clang keeps in the frame because their address
+                        escapes.
+                  - [ ] The header collection comes from an arena (the owner,
+                        2026-12-13), not a fixed table. `request_head` and
+                        `response_head` drop their `fields[max_fields_storage]` (64
+                        entries, 2 KiB). The parser writes fields into storage its caller
+                        gives it: a per-connection span arena
+                        (`vtr/allocators/arena.hpp`, mark and rewind per request), backed
+                        by the connection's pool block. The limit is not a field count
+                        (the owner, 2026-12-13): `max_fields` and `max_fields_storage` go,
+                        and one byte budget for the header section bounds keys, values
+                        and overhead together. The overhead is each field's entry in the
+                        arena and the line framing. That budget is the arena's size, so
+                        the configured limit and the memory a request may take are the
+                        same number. A request over it gets 431 and nothing is
+                        truncated; trailers count against the same rule
+                        (`max_trailer`). Decide whether `max_head` becomes this budget
+                        or stays as the bound on raw head bytes, and record it in the
+                        README's Limits section. The 28 uses of `max_fields` in code,
+                        READMEs and compliance rows change with it. Covers the http server and client, http2's adapter
+                        (which uses `max_fields_storage`) and the fuzz targets. Measure
+                        the per-request cost against today's uninitialized table, since
+                        that table was chosen for parse speed (http README, Benchmarks).
+                  - [ ] Other buffers in frames move to the connection's pool lease or
+                        to a plain (non-coroutine) callee.
+                  - [ ] Replace the test's "fits the 16 KiB class" with a per-coroutine
+                        budget that fails on growth (a few hundred bytes over the
+                        coroutine's own state), on both compilers.
+                  - [ ] The same scan over the other protocol servers (http2, tls,
+                        netstack), with findings recorded.
       - [x] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
             Done 2026-12-13: R-9's six points (Read-before-Edit first, bounded reading,
             mutations in `tests/mutations.json`, the four report fields, the busy list in
@@ -368,10 +419,75 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             fresh compile database, then enable it; a sampled `tidy_size.py` that refuses
             a stale database; `source_lint.py --survey CHECK [N]` for tuning a check.
       - [ ] `docs_check.py` flags placeholder tokens (`TIDY_RESULT`) left in plan files.
+      - [ ] `test_wait.py`'s `test_waits_for_every_matching_process` saw 1 process, not 2,
+            twice at load 17 to 30 in a worktree (it passes on main at load 15): find
+            the race and make the test wait for both processes to exist.
+      - [ ] `mutate.py`: `--check --compile` (each mutant's file compiled alone), a
+            per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
+            output, and `--union` for merging specs.
+      - [ ] `check_release.py` enforces the 15-line Verification limit.
+      - [ ] `mutate.py --check-spec`, run by `ci.sh deps`: every entry's `from` occurs
+            exactly once in its file (14 http2 entries went stale after a file split
+            with nothing to say so). `tests.md`: a spec must still apply after code
+            moves.
+      - [ ] A file rename moves its entries in all three ratchet files (one tool, not
+            hand edits).
+      - [ ] `wait.py --cap` defaults to the timeout; `add-board` says a board README has
+            the `Names: images ...` line.
+      - [ ] `check.py` warns when a preset is unconfigured and says how much it will
+            build.
+      - [ ] Every `ci.sh` tier ends with a one-line verdict naming the failed stages, so a
+            truncated read still shows a failure; `docs_check.py --files F...` for
+            text-only work.
+      - [ ] `ci.sh deps` skips its build-manifest stages when the diff has no code or
+            CMake (211 s for a text-only branch); `check.py list` with no argument says
+            how many components it shows (42 of 99).
+      - [ ] `check.py test` and `gate` build only the targets the selected tests depend
+            on. Label the rpi-3b script tests (`build-target:`); a one-driver worker
+            built 2706 targets (939 s) and the whole clang tree (1841 s) for 5 tests.
+      - [ ] `size_check.py --headroom COMPONENT`: files at or near their size entry, so
+            a brief can say "split first, as a move".
+      - [ ] D9: one deadline on the oldest send, re-armed at each completion, in place
+            of a timer per slot (about 1 to 1.5 KB per lan95xx device for 16 slots);
+            measure `sizeof(device)` before and after for both drivers.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
             decision number (the timer heap: 0092 to 0093 took about 110 edits).
+
+### Build and test time (from research/build-and-test-time.md; first in the build slots)
+
+- [ ] F1 (S): `CMAKE_CXX_SCAN_FOR_MODULES OFF` in `cmake/vtr.cmake` for every preset
+      (decision 0005: no modules), then reconfigure. Every gcc compile is uncacheable
+      today (`-fmodules-ts`, 18,667 ccache misses), and the scan edges cost 753 s.
+- [ ] F2 (S): `check.py test` builds a binary test's target in a fresh tree. ctest gives
+      no command before the executable exists, so it builds the whole tree (939 s and
+      2706 edges, against 18 for `lan95xx_test`). Either infer the target, or have
+      `vtr_test`/`vtr_benchmark`/`vtr_example`/`vtr_fuzz` add a `build-target:` label.
+- [ ] F3 (M): `build-target:` labels on the script tests (200 on linux-gcc, 54 of 55 on
+      qemu-aarch64-kernel); `check.py` refuses a whole-tree build for a named test unless
+      asked.
+- [ ] F4 (S): drop `<memory>` from `coro/frame.hpp`, `io/stream_util.hpp` and
+      `sim/devices.hpp` (77k preprocessed lines each; about 450 CPU-s per tree and
+      preset), and add a lint rule against heavy standard headers in public headers.
+- [ ] F5 (S): `find_package(Python3)` once at the top level (126 calls, about 127 s of
+      each 130 to 160 s configure and regeneration).
+- [ ] F7 (S): `-fuse-ld=lld` on the hosted presets; measure link time before and after.
+- [ ] F8 (S): after each merge, the lead prebuilds main at low priority so the cache
+      holds main's state for the next worker.
+- [ ] F9 (S): `max_size=60G` in the user's `ccache.conf` (the default 5 GiB applies to
+      any call without the launcher's settings); reconfigure main's trees that have no
+      launcher (linux-fuzz, qemu-cortex-m, qemu-riscv32, linux-coverage).
+- [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
+      test; `tests.md` says at what load and preset the one-minute limit is measured.
+- [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja
+      graph, naming the outer tier when the closure is over budget.
+- [ ] F12 (S): build-cost tools: `check.py build` prints its edge count before it builds;
+      a `check.py ccache TARGET` mode (one compile with ccache's log, its verdict); edge,
+      header fan-out and test cost scans from the research's scratch scripts.
+- [ ] F6 (M, the owner's call): an optimization level for linux-gcc and linux-asan
+      (`-Og`/`-O1`, or `-O2` on twins and numeric targets). Twins run 10 to 23 times
+      slower at `-O0` (`m1_sim_igb`: 5.10 s user on gcc, 0.49 s on clang). Measure first.
 
 ### Wave 4: structural code work (the two build slots, in turn)
 
@@ -383,10 +499,56 @@ component's inner tier.
 - [ ] D2: the thirteen unwritten contracts, as code where possible.
 - [ ] D11: comments by the code rule for the audio libraries and the lowest-coverage
       components.
+  - [x] The eleven audio libraries' headers, with the stage protocol written out in
+        `audio_process/cascade.hpp`; pools, wide, coro, uring, simulation,
+        `quic/connection.hpp` and `tls::detail::core`'s state fields and the fields its
+        derived classes write. Comments only, each header compiled alone.
+  - [ ] `hal/e1000` and `hal/dwc2` (held back while the A5 worker changed their code).
+  - [ ] `tls::detail::core`'s protected functions: `tls/connection.hpp` is at the
+        1000-line size limit, so their comments wait for D15's split; `wide.hpp` is held
+        at its recorded `header-bodies` size, so its function comments wait for its
+        bodies to move to `detail/`.
+  - [ ] The stage protocol as `wet_stage` and `detailed_wet_stage` concepts, with a
+        `static_assert` in each implementer (a code change).
+  - [ ] Findings the comments recorded, code unchanged: `audio_process::cascade::reset`
+        keeps `fault_`; `audio_transition`'s `cancel` releases the target at once
+        whenever the last published weight is 0 (after the first fade frame too, not
+        only in warmup, as the README implies); `sim::world::run` returning false leaves
+        the task's completion hook on its stack, dangling (now a Known hazard in the
+        simulation README); `sim::op_payload::kind` is never read;
+        `sim::rng::below` is biased by its modulo.
 - [ ] D15: mark internals; `tls::detail::core`'s public surface out of `detail`.
 - [ ] D16: name the constants.
 - [ ] D20: README API lists become pointers; verification evidence moves to
       `tests/README.md`, mutations to `tests/mutations.json`.
+  - [x] Every component README but the six below: Verification at most fifteen lines,
+        the evidence in `tests/README.md`, API restatements replaced by header pointers,
+        dated "not measured" notes naming the benchmark; the six long openings
+        (`riscv`, `tcp`, `dns`, `machine`, `cortex_m`, `core-cache`) shortened.
+  - [x] Prose mutations that name their edit moved to `tests/mutations.json` (784
+        entries in 43 components), each statically checked (its `from` occurs once, its
+        test and filter exist). Run: fmath 10, cadence 39, sync 7 (`cmd`, the sharded
+        test), rpi-3b 3 (QEMU), all killed after three reconstructions were corrected
+        (two did not build, one changed an MDC row the test does not probe).
+  - [ ] Run every other moved spec and fix the reconstructions that survive: the edits
+        were rebuilt from prose, so each is a claim until run (`--spec` per component;
+        the QEMU and sharded ones use `cmd`, which cannot tell a compile error from a
+        kill).
+  - [ ] Mutations recorded only as categories or counts, still prose in
+        `tests/README.md`: crypto (about 115), tls (116), tls-stream (14), x509 (142),
+        gpsdo's ensemble and loop (31), mdns (8 stale; the 52 DNS-SD specs are lost), one
+        or two each in aarch64, bcm2835, cadence, x86_64 and sd.
+  - [ ] The audio libraries' mutations stay in the shared composition specs
+        (`examples/contour-wav/*mutations.json`, `tools/audio-artifacts/mutations.json`,
+        `tests/audio-model/mutations.json`), which the research reports cite; split them
+        per component or record that as the convention.
+  - [ ] The six READMEs the exemplar worker held: `hal/ti`, `ntp`, `http`, `http2`,
+        `phy`, `servo`. `http2/tests/mutations.json` has 14 entries whose `from` no
+        longer occurs in `src/connection.cpp`.
+  - [ ] Findings: netstack's opening is about 40 lines of run-on prose;
+        `gpsdo_hat_twin_test` takes about 7 minutes (over the one-minute rule); sd's
+        "requests before init" has no single-site mutant and `flush` before init no
+        test; `gem_mdc_divider`'s test does not probe the 40, 160 and 240 MHz rows.
 
 Then code changes, two at a time, each with its gates and CHANGELOG:
 
@@ -409,6 +571,9 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 - [ ] D12: the cheap renames.
 - [ ] D19: `mdns_test.cpp`'s boolean scenarios record and check fields.
 - [ ] D22: `allocators/pool.hpp`'s freestanding shape in a preset the inner tier builds.
+- [ ] D23 (phase 13j's first boundary): `noexcept` checks for callbacks and handlers, with
+      `static_assert(std::is_nothrow_invocable_v<...>)` in the concepts that accept them,
+      in `io`, `executor`, `timer`, `http` and `http2`.
 - [ ] D10: each "two components, one job" row.
 - [ ] D18: the smaller forks (gem and e1000, the i2c and spi simulators, the
       `mps2-an505` and `riscv32-virt` runtimes, the two `console_hold` copies).
@@ -439,7 +604,24 @@ test or a decision record. Builds are needed.
       - [ ] `hal/bcm2835`'s legacy DMA (control blocks before CONBLK_AD) and
             `hal/lan95xx` were left alone (their workers); the BCM DMA has no barrier
             over a coherent domain.
-- [ ] The missing ECM transmit deadline in `lan95xx`.
+- [x] The missing ECM transmit deadline in `lan95xx`. Each send has `tx_limit`
+      (`transmit_limit`, 2 s) as `cdc::ecm_device`'s: a slot's own cancel source and
+      `T::deadline`, `stop()` canceling each slot (`torn`, not a timeout), the slot and
+      its lease freed only at the terminal completion, `tx_timeouts` counted. Tests
+      "sends a device never takes time out at tx_limit and free their slots", "a send the
+      device takes within tx_limit is not canceled", "a send canceled by stop is not a
+      timeout" (the model's `nak_out`); mutations in `hal/lan95xx/tests/mutations.json`.
+      - [ ] A send canceled at its deadline after some packets moved leaves the device
+            inside a frame; whether it resynchronizes at the next short packet or
+            misframes until a restart is undocumented and unmodelled (README, Known
+            hazards). Decided (the lead, 2026-12-13): assume it misframes. A timeout
+            after any bytes of the transfer moved stops the device, so the supervisor
+            runs detach and start (Lite Reset). One with nothing moved only frees the
+            slot. Phase 15 may relax this once a board shows the device resynchronizes.
+            Implement it with a model case and a mutation.
+      - [ ] The slot kept until a controller that ignores the cancel lets go is tested
+            for `ecm_device` over the DWC2 model (`dwc2_test`), not for `lan95xx`: the
+            code path is the same, and D9 shares it.
 - [x] exfat's bounds check, absent from fat. fat cannot read or write past its volume
       from a crafted image: every LBA comes from a layout `parse_boot_sector` bounds
       (total within the device, data region, cluster count, FAT size, fixed root,

@@ -1,5 +1,110 @@
 [
  {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "        if (i >= 0)\n          return static_cast<mask>(2u << i);\n        return std::nullopt;",
+  "to": "        if (i >= 0)\n          return static_cast<mask>(2u << i);\n        return mask{0};",
+  "test": "mdns6_test",
+  "why": "an AAAA record of our name whose data is not ours is a conflict"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "        if (address_.n6 == 0)\n          return mask{0};",
+  "to": "        if (address_.n6 == 0)\n          return std::nullopt;",
+  "test": "mdns6_test",
+  "why": "an AAAA record when we own none is no conflict"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "      if (address_.v4.is_any())\n        return mask{0};",
+  "to": "      if (address_.v4.is_any())\n        return std::nullopt;",
+  "test": "mdns6_test",
+  "why": "an A record when we own none is no conflict"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "    const unsigned fams = families_of(address_);",
+  "to": "    const unsigned fams = 1u;",
+  "test": "mdns6_test",
+  "why": "probes and announcements go to the group of each family with an address"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "    std::sort(rival.begin(), rival.end(), proposed_less);",
+  "to": "    (void)0;",
+  "test": "mdns6_test",
+  "why": "the simultaneous-probe tie-break compares sorted records (RFC 6762 8.2)"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "    return rival.size() > n;",
+  "to": "    return false;",
+  "test": "mdns6_test",
+  "why": "in the tie-break, the side with records left over wins"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "      if (proposed_less(own[i], rival[i]))\n        return true;",
+  "to": "      if (proposed_less(own[i], rival[i]))\n        return false;",
+  "test": "mdns6_test",
+  "why": "in the tie-break, the lexicographically later data wins"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "    if ((had & aaaa_bits) && !(now & aaaa_bits))",
+  "to": "    if (false)",
+  "test": "mdns6_test",
+  "why": "when every IPv6 address goes, the AAAA records get a goodbye"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "    if ((had & aaaa_bits) && !(now & aaaa_bits))",
+  "to": "    if ((had & aaaa_bits))",
+  "test": "mdns6_test",
+  "why": "a changed IPv6 set is announced, not said goodbye to"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "    co_await emit_groups(announced_fams_, fill);",
+  "to": "    co_await emit_groups(1u, fill);",
+  "test": "mdns6_test",
+  "why": "goodbyes go to every family announced on"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "      return a.is_link_local() || !v6_.on_link || v6_.on_link(addr_ctx_, a);",
+  "to": "      return true;",
+  "test": "mdns6_test",
+  "why": "an off-link IPv6 unicast source is ignored"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "      nsec_bytes_[n++] = std::byte{0x08};",
+  "to": "      nsec_bytes_[n++] = std::byte{0x10};",
+  "test": "mdns6_test",
+  "why": "the NSEC bitmap's AAAA bit"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "    nsec_bytes_[n++] = std::byte{static_cast<std::uint8_t>(aaaa ? 4 : 1)};",
+  "to": "    nsec_bytes_[n++] = std::byte{static_cast<std::uint8_t>(4)};",
+  "test": "mdns6_test",
+  "why": "the NSEC bitmap's length"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "      return a == io::ipv6_address::mapped(group) || a == group6;",
+  "to": "      return a == group6;",
+  "test": "mdns6_test",
+  "why": "the IPv4 group's mapped address counts as multicast on a dual-stack socket"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "        return !cfg_.on_link || cfg_.on_link(addr_ctx_, a.v4());",
+  "to": "        return false;",
+  "test": "mdns6_test",
+  "why": "a mapped IPv4 unicast source on the link is answered"
+ },
+ {
   "file": "libraries/net/mdns/include/vtr/mdns/names.hpp",
   "from": "  return n >= 1 && n <= max_hostname;",
   "to": "  return n >= 1 && n <= max_hostname + 1;",

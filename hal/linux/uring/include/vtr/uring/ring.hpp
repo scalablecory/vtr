@@ -6,6 +6,10 @@
 // packed op_id, so completions for abandoned or reused slots are recognised. The ring is
 // single-issuer: use it from one thread. It does not depend on the executor; any loop that
 // calls poll()/wait() can drive it.
+//
+// Lifetime: destroying an initialized ring cancels every operation in flight and blocks
+// until the kernel has finished with their buffers. Sources: io_uring(7),
+// io_uring_setup(2), io_uring_enter(2) and the kernel's include/uapi/linux/io_uring.h.
 #pragma once
 
 #include <array>
@@ -31,7 +35,9 @@ static_assert(time::clock<monotonic_clock>);
 
 // Per-operation kernel-visible state, kept in the slot so it outlives abandoned callers.
 struct op_payload {
-  int fd = -1;
+  int fd = -1; // the descriptor the operation was submitted on (cancel_fd matches it)
+  // What the kernel reads or writes until the terminal completion: the message header,
+  // one iovec, the peer address and its length, and ancillary data.
   ::msghdr msg{};
   ::iovec iov{};
   ::sockaddr_in addr{};
@@ -51,16 +57,18 @@ struct op_payload {
   // IORING_CQE_F_MORE (kept in link_res), and the slot completes with the notification
   // (IORING_CQE_F_NOTIF), once the kernel no longer reads the buffer.
   bool zero_copy = false;
-  std::int64_t link_res = 0;
+  std::int64_t link_res = 0; // the first CQE's result of a linked pair or zero-copy send
 };
 
+// The io::error for a positive errno value.
 io::error from_errno(int e) noexcept;
 
+// Counters a ring keeps, for tests and benchmarks; only the ring writes them.
 struct ring_stats {
-  std::uint64_t enters = 0;
-  std::uint64_t sqes = 0;
-  std::uint64_t cqes = 0;
-  std::uint64_t cancels = 0;
+  std::uint64_t enters = 0;           // io_uring_enter calls, the enter hook's included
+  std::uint64_t sqes = 0;             // SQEs prepared
+  std::uint64_t cqes = 0;             // CQEs reaped
+  std::uint64_t cancels = 0;          // cancel requests submitted
   std::uint64_t submits_deferred = 0; // EAGAIN/EBUSY: SQEs left for the next poll
   std::uint64_t cancels_deferred = 0; // SQ full: cancel requests left for the next poll
   std::uint64_t zero_copy_sends = 0;  // sends submitted as IORING_OP_SEND_ZC
@@ -80,11 +88,16 @@ public:
   ring& operator=(const ring&) = delete;
   ~ring();
 
-  // Sets up the ring, preferring SINGLE_ISSUER|DEFER_TASKRUN, then COOP_TASKRUN, then none.
+  // Sets up the ring with `entries` submission slots, preferring SINGLE_ISSUER|DEFER_TASKRUN,
+  // then COOP_TASKRUN, then none. Fails with the setup or mmap errno, or with unsupported
+  // when the kernel lacks SINGLE_MMAP, EXT_ARG or NODROP or one of the opcodes the
+  // operations use. Call once, before any operation.
   io::result<void> init(unsigned entries = 256) noexcept;
 
-  // blocking_event_source. wait() with nothing in flight and no deadline blocks until a
-  // signal: nothing else can end it, and returning would make the caller's loop spin.
+  // blocking_event_source. poll() submits what is queued and reaps completions without
+  // blocking; it returns whether it reaped any CQE. wait() with nothing in flight and
+  // no deadline blocks until a signal: nothing else can end it, and returning would make
+  // the caller's loop spin.
   bool poll() noexcept;
   void wait(time::instant deadline) noexcept;
 
@@ -114,14 +127,19 @@ public:
   }
 
   table_type& table() noexcept { return table_; }
+  // The IORING_SETUP_* flags the kernel accepted, and its IORING_FEAT_* features (after init).
   [[nodiscard]] std::uint32_t setup_flags() const noexcept { return setup_flags_; }
   [[nodiscard]] std::uint32_t features() const noexcept { return features_; }
+  // Whether the kernel's opcode probe listed IORING_OP_`op`.
   [[nodiscard]] bool op_supported(unsigned op) const noexcept {
     return op < 256 && (ops_[op / 64] >> (op % 64)) & 1;
   }
   [[nodiscard]] const ring_stats& stats() const noexcept { return stats_; }
+  // For the send operations only: count a send submitted as IORING_OP_SEND_ZC.
   void count_zero_copy() noexcept { ++stats_.zero_copy_sends; }
 
+  // The user_data of the ring's own cancel requests; no slot's op_id packs to it (a slot
+  // index is below sized_ring's limit, never all ones).
   static constexpr std::uint64_t internal_tag = ~std::uint64_t{0};
 
 private:
@@ -131,6 +149,8 @@ private:
   void retry_cancels() noexcept;
   bool submit_cancel(table_type::slot& s) noexcept;
 
+  // The ring descriptor and the kernel-shared maps, set by init and released by the
+  // destructor; the sq_/cq_ pointers point into the maps.
   int fd_ = -1;
   void* sq_map_ = nullptr;
   std::size_t sq_map_size_ = 0;
@@ -148,15 +168,15 @@ private:
   unsigned* cq_tail_ = nullptr;
   unsigned* cq_mask_ = nullptr;
   ::io_uring_cqe* cqes_ = nullptr;
-  unsigned local_tail_ = 0; // SQEs prepared but not yet published
-  unsigned unsubmitted_ = 0;
+  unsigned local_tail_ = 0;       // SQEs prepared but not yet published
+  unsigned unsubmitted_ = 0;      // SQEs published but not yet accepted by io_uring_enter
   unsigned pending_internal_ = 0; // in-flight cancel requests
   bool cancels_deferred_ = false; // some slot has cancel_wanted
-  enter_hook hook_ = nullptr;
+  enter_hook hook_ = nullptr;     // the test seam (set_enter_hook)
   void* hook_ctx_ = nullptr;
   std::uint32_t setup_flags_ = 0;
   std::uint32_t features_ = 0;
-  std::uint64_t ops_[4]{};
+  std::uint64_t ops_[4]{}; // supported opcodes, one bit each, from init's probe
   table_type table_;
   ring_stats stats_{};
 };
@@ -190,6 +210,8 @@ struct ops_base {
   using table_type = ring::table_type;
   static table_type& table(ring& r) noexcept { return r.table(); }
   static void cancel(ring& r, table_type::slot& s) noexcept { r.cancel(s); }
+  // An SQE for opcode `op` on `fd`, its user_data the slot's packed op_id; no_buffer_space
+  // when the submission queue is full.
   static io::result<::io_uring_sqe*> prep(ring& r, table_type::slot& s, unsigned op,
                                           int fd) noexcept {
     ::io_uring_sqe* e = r.sqe();
@@ -212,6 +234,7 @@ struct transfer_ops : ops_base {
     return {std::unexpected(e), std::move(l)};
   }
 };
+// IORING_OP_RECV into the lease's spare region.
 struct recv_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
 };
@@ -240,6 +263,7 @@ struct send_all_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const send_params& p) noexcept;
   static result_type finish(ring& r, table_type::slot& s) noexcept;
 };
+// IORING_OP_READ into the lease's spare region (the TAP device, the doorbell's eventfd).
 struct read_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
 };

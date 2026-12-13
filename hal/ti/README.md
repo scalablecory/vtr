@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.0). Decisions 0025, 0036.
 
+Names: target `vtr::ti`, include `<vtr/ti/...>`, namespace `vtr::ti`.
+
 Texas Instruments parts on SPI and I2C, as the GPSDO HAT uses them: the DAC8830 16-bit
 DAC (the coarse and fine control-voltage DACs) and the TMP117 temperature sensor (three,
 at the OCXO, the TCXO and the reference). Header-only drivers over `serial-bus`
@@ -9,25 +11,11 @@ endpoints: a board's SPI and I2C controllers or the simulated ones in the tests.
 here knows a board: chip selects, addresses and the bus clock come from the composition.
 
 - DAC8830: one 16-bit write per update; the code kept, and forgotten when a write fails.
-- TMP117: identity and EEPROM-load checks, configuration with read-back, one-shot and
-  continuous conversions, readings checked for plausibility, soft reset; every wait
-  bounded.
+- TMP117: identity and EEPROM-load checks, configuration checked by `valid()` and read
+  back, one-shot and continuous conversions, readings checked for plausibility, soft
+  reset; every wait bounded.
 
-Untrusted input: the TMP117's register bytes (identity, configuration, temperature), fuzzed by `ti_tmp117_fuzz`; the DAC8830 has no output
-Footprint gate: `ti_footprint`
-
-## Where it lives, and why
-`hal/ti`, a driver component named for the vendor, as `hal/arm` (Arm IP blocks) and
-`hal/cadence` are. The drivers name a device and its register map, which decision 0025
-puts in `hal/` (kind `driver`), but no OS or MCU: they take their bus through the
-`serial-bus` concepts (decision 0036: "Buses ... get a controller concept and a device
-concept", in `libraries/platform/`). One component per vendor rather than per part
-follows the existing pattern and keeps the gates per vendor; the HAT's other parts are
-`hal/sciosense` (AS6500) and `hal/skyworks` (Si534x). The register models sit in
-`tests/models.hpp`, as `hal/arm/tests/pl011_model.hpp` and `hal/bcm2835/tests/models.hpp`
-do.
-
-## API
+API:
 - `vtr/ti/dac8830.hpp` (`vtr::ti::dac8830`): `dac<Spi>`: `write(code)` sends the 16-bit
   word MSB first in one transfer; `code()` is the code the output holds if known (the
   last write that succeeded; none before the first, and none after a failed write, since
@@ -35,24 +23,40 @@ do.
   and `max_hz` (50 MHz) for the binding; `volts(code, vref)`.
 - `vtr/ti/tmp117.hpp` (`vtr::ti::tmp117`): `sensor<I2c, Delay>`: `probe()` (Device_ID
   low 12 bits 0x117, else `wrong_id`; then EEPROM_Busy polled clear: writes during the
-  POR load are ignored by the part), `configure(config)` (mode, CONV, AVG, DR/Alert,
-  read back: `verify_failed`), `start_one_shot()`, `data_ready()`, `read()` (refuses the
-  reset value 0x8000 as `not_ready` and anything outside -60 to +160 °C as `bad_value`),
-  `measure()` (one-shot, waited for), `soft_reset()`. `decode_temperature(bytes)` is the
-  parser, `temperature::celsius()` and `millicelsius()` the units (7.8125 m°C per LSB).
+  POR load are ignored by the part), `configure(config)` (`config::valid()` first, else
+  `out_of_range` before the bus; mode, CONV, AVG, DR/Alert, read back: `verify_failed`),
+  `start_one_shot()`, `data_ready()`, `read()` (refuses the reset value 0x8000 as
+  `not_ready` and anything outside -60 to +160 °C as `bad_value`), `measure()`
+  (one-shot, waited for), `soft_reset()`. `decode_temperature(bytes)` is the parser,
+  `temperature::celsius()` and `millicelsius()` the units (7.8125 m°C per LSB).
+
+Untrusted input: the TMP117's register bytes (identity, configuration, temperature), fuzzed by `ti_tmp117_fuzz`; the DAC8830 has no output
+Footprint gate: `ti_footprint`
 
 ## Files
 - `include/vtr/ti/dac8830.hpp`: the DAC8830 driver.
-- `include/vtr/ti/tmp117.hpp`: the TMP117 registers, configuration word, reading decoder
-  and driver.
-- `tests/models.hpp`: the DAC8830 and TMP117 register models.
+- `include/vtr/ti/tmp117.hpp`: the TMP117 registers, configuration word and its
+  `valid()`, reading decoder and driver.
+- `tests/dac8830_model.hpp`, `tests/tmp117_model.hpp`: the register models.
+- `tests/mutations.json`: the mutations `ti_test` kills.
 
-## Register models
-- `model::dac8830`: a 16-bit shift register clocked while CS is low, moved into the latch
-  at CS rising whatever it holds (a short word leaves old bits, SLAS449D "Power-On
-  Reset"); counts transfers in another SPI mode, faster than 50 MHz, or not 16 bits.
-- `model::tmp117`: registers 0x00 to 0x08 and 0x0F behind the pointer, MSB first; a
-  1.5 ms POR load with EEPROM_Busy set and configuration and limit writes ignored;
+### Where it lives, and why
+`hal/ti`, a driver component named for the vendor, as `hal/arm` (Arm IP blocks) and
+`hal/cadence` are. The drivers name a device and its register map, which decision 0025
+puts in `hal/` (kind `driver`), but no OS or MCU: they take their bus through the
+`serial-bus` concepts (decision 0036: "Buses ... get a controller concept and a device
+concept", in `libraries/platform/`). One component per vendor rather than per part
+follows the existing pattern and keeps the gates per vendor; the HAT's other parts are
+`hal/sciosense` (AS6500) and `hal/skyworks` (Si534x). The GPSDO HAT's twin
+(`platforms/rp2350-gpsdo-hat/tests/twin.hpp`) uses the register models too.
+
+### Register models
+- `model::dac8830_model`: a 16-bit shift register clocked while CS is low, moved into
+  the latch at CS rising whatever it holds (a short word leaves old bits, SLAS449D
+  "Power-On Reset"); counts transfers in another SPI mode, faster than 50 MHz, or not 16
+  bits.
+- `model::tmp117_model`: registers 0x00 to 0x08 and 0x0F behind the pointer, MSB first;
+  a 1.5 ms POR load with EEPROM_Busy set and configuration and limit writes ignored;
   15.5 ms per averaged conversion; Data_Ready set at the end and cleared by reading the
   configuration or temperature register; one-shot returning to shutdown; continuous mode
   on its cycle (Table 7-7); soft reset reloading the factory values in 2 ms; writes with
@@ -77,12 +81,7 @@ wait at once (no retry). No coroutines.
   (`code()` empty) but does not rewrite by itself; the caller (the two-DAC actuator, L5)
   must rewrite before relying on the output.
 
-## Not supported
-- The TMP117's alert limits, therm mode, offset register, EEPROM programming and the
-  general-call reset; the SMBus alert response.
-- The DAC8831 (bipolar output, LDAC).
-
-## Datasheet questions
+### Datasheet questions
 - TMP117: the temperature range accepted (-60 to +160 °C) is wider than the part's
   operating range (-55 to +150 °C) so a reading at the edge is not refused; a die beyond
   it reports a value the driver refuses as `bad_value`. Whether the part ever reports
@@ -90,19 +89,25 @@ wait at once (no retry). No coroutines.
 - TMP117: Device_ID's revision field reads "R-x" with reset 0h; the driver accepts any
   revision and checks DID[11:0] only.
 
+## Not supported
+- The TMP117's alert limits, therm mode, offset register, EEPROM programming and the
+  general-call reset; the SMBus alert response.
+- The DAC8831 (bipolar output, LDAC).
+
 ## Verification
 - `ti_test`: DAC writes MSB first in mode 0, the full code range, a cut write (latch
   holds a mix; `code()` forgotten; a rewrite restores it), a failure after the word;
   TMP117 identity (another part refused, another revision accepted), absence, the
   EEPROM load waited for and its bound, configuration read-back and a write during the
-  POR load caught, out-of-range configuration refused before the bus, one-shot and
-  continuous conversions, negative temperatures, conversions that never finish (bounded),
-  the reset value and implausible readings, Data_Ready clearing, the three sensors on
-  one bus, bus errors from every operation, no spin on a failing bus, soft reset.
+  POR load caught, a configuration `valid()` refuses rejected before the bus (a cycle
+  over 7, a mode or averaging past its enumerators), one-shot and continuous
+  conversions, negative temperatures, conversions that never finish (bounded), the reset
+  value and implausible readings, Data_Ready clearing, the three sensors on one bus, bus
+  errors from every operation, no spin on a failing bus, soft reset.
 - `ti_tmp117_fuzz`: a sensor whose every byte and acknowledgement comes from the input;
   every operation ends within its bound of waits and every reading returned is plausible.
-- Mutations (`tools/mutate.py`, each killed by `ti_test`): listed in the commit message
-  that added them.
+- Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by
+  `ti_test`; the earlier ones are listed in the commit message that added them.
 
 ## Benchmarks
 See `ti_bench` (a DAC write, a TMP117 read, over a bus that answers at once). First

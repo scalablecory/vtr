@@ -1,0 +1,35 @@
+# block tests
+
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec libraries/storage/block/tests/mutations.json`).
+
+## block_test
+
+`tests/block_test.cpp`:
+
+- The contract suite (`vtr/io/testing/block_contract.hpp`: geometry, write then read,
+  multi-block transfers, reads appending to a lease, writes from a lease whose data
+  starts 4 KiB into its storage, every invalid request refused with the lease returned,
+  flush, FUA, flushed and FUA data surviving a cut that loses every unflushed write,
+  concurrent operations, cancellation before and in flight) on write-back and
+  write-through devices, 4096-byte blocks with alignment and a 3-block transfer limit,
+  shuffled completions, a device whose cancel does not abort, and a slice.
+- Faults: flushed and FUA writes survive power cuts over 64 seeds (a FUA write over an
+  unflushed write to the same block included); a flush makes the writes before it
+  durable and not those after it; a cut with no faults keeps everything; lost whole;
+  torn blocks in every arrangement (new first, old first, new between old, two torn
+  blocks in one write) and the `new_prefix` shape; writes larger than the log, and every
+  write with no log, lost, kept or torn; two writes to one block landing in either
+  order; in-flight writes fail and the device stays off; the cut at the n-th write; bit
+  flips; failing ranges (one reaching past 2^64 included) and `fail_next`; a stall with
+  cancellation and abandonment; a full queue; the log and the record table full;
+  read-only.
+
+The FUA write-back mutation survived until the FUA test overwrote an unflushed block.
+
+## The same contract on the drivers
+
+The contract runs on `uring::block_file` (`uring_block_test`), on `virtio::blk_device`
+over its device model (`virtio_blk_test`) and on `nvme::device` over its controller model
+(`nvme_test`); `flush_durable` checks durability only on this device, the one fixture
+that can cut the power.

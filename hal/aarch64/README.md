@@ -11,21 +11,18 @@ composition roots that call it. The GICv2 and PL011 drivers are `hal/arm`'s (dec
 counterpart of `hal/x86_64`; arch-neutral pieces both use are in `core` (`printf.hpp`),
 `time` (`tick_scale`), `pci` (`ecam_access`) and `devicetree`.
 
-- `include/vtr/aarch64/aarch64.hpp`: `setup(machine_description, image_layout)` (own
-  identity page tables, vectors, GIC, timer), `map_ram`, `run_on_main_stack`; the
-  generic-timer clock (`counter_clock`, `init_counter`); the interrupt sink, v2m MSI
-  messages (`msi_for_line`), `gic_lines`, `self_interrupt`, the idle source; `map_mmio`,
-  `device_mmio`, `identity_dma`; FEAT_RNG entropy (`arm_rng`, `cpu_entropy`); the PL011
-  console (`print`, `format`, `serial_console`); `system_off` (PSCI) and
-  `semihosting_exit`.
-- `include/vtr/aarch64/cpu.hpp`: instruction wrappers (system registers, barriers, `wfi`,
-  interrupt masking, the virtual counter and timer, `RNDR`/`RNDRRS`);
-  `crypto_features()` (`crypto_features.hpp`: the AES and PMULL instructions from
-  ID_AA64ISAR0_EL1, for `crypto::cpu_features`; Linux emulates EL0 reads of the ID
-  registers, so Linux processes on AArch64 use it too).
-- Pure logic, compiled and tested on any host (no AArch64 instruction):
-  `page_tables.hpp` (identity map: 4 KiB granule, four levels, blocks split on demand,
-  MAIR layout compatible with EDK2's).
+- Its own identity page tables, vectors, GIC and timer, set up after the firmware.
+- The generic-timer clock, the interrupt sink, v2m MSI messages and the idle source.
+- Device and DMA mappings, FEAT_RNG entropy, the PL011 console, PSCI power-off and
+  semihosting exit.
+- The AES and PMULL feature probe, usable from Linux processes on AArch64 too (Linux
+  emulates EL0 reads of the ID registers).
+- An identity map (4 KiB granule, four levels, blocks split on demand) that is pure
+  logic, tested on any host.
+
+API: `vtr/aarch64/aarch64.hpp` (`setup`, `counter_clock`, `map_mmio`, `print`),
+`vtr/aarch64/cpu.hpp` (instruction wrappers), `vtr/aarch64/crypto_features.hpp`
+(`crypto_features`), `vtr/aarch64/page_tables.hpp` (`identity_map`).
 
 The freestanding build (`qemu-aarch64` preset) compiles all of it with `src/`
 (vectors, exception dispatch, translation switch, console). A hosted build compiles only
@@ -143,32 +140,18 @@ More than eight cores, a core stopping (PSCI CPU_OFF), running at EL2 (a core en
 
 ## Verification
 
-- `aarch64_crypto_features_test`: the ID register field mapping on any host; on
-  `linux-aarch64` (qemu-user) the register read against `getauxval(AT_HWCAP)`, selecting
-  the ARMv8 AES path.
-- Host tests: `aarch64_drivers_test` (page-table mapping, block splitting, permissions and
-  lookup, the window map). The GIC and PL011 drivers' tests are `hal/arm`'s `arm_test`.
-- Booted through `platforms/aarch64-kernel` (`qemu-aarch64-kernel`): all four cores on
-  raspi3b and raspi4b (spin table, entered at EL2), virt (PSCI by HVC) and xlnx-zcu102
-  (PSCI by SMC): `kernel_smp_*_qemu`, `kernel_doorbell_*_qemu` (SGI 0 on the GIC
-  machines, the BCM2836 mailbox on raspi3b) and `kernel_coherence_*_qemu` (an atomic
-  counter, a spinlock-protected counter and 300 barrier rounds over shared and per-core
-  lines on all four cores, no mismatch). With EL2 (`virtualization=on`), PSCI starting
-  the cores at EL2: `kernel_smp_virt_el2_qemu`, `kernel_smp_zcu102_el2_qemu`.
-- Booted through `platforms/aarch64-uefi` (`qemu-aarch64` preset, TCG): `a64_boot_smoke_qemu`,
-  `a64_tick_demo_qemu` (timer interrupts, GIC-raised lines handed to a task, entropy), the
-  five fault images (`a64_null_deref_qemu`, `a64_write_text_qemu`, `a64_exec_data_qemu`,
-  `a64_stack_overflow_qemu`, `a64_undefined_qemu`), and the M1 tests `m1_uefi`,
-  `m1_uefi_shipped`, `m1_uefi_idle`, `interop_uefi` (virtio-net MSI-X through v2m).
-- Several cores (TCG, one host thread per vCPU): `a64_smp_qemu`, `a64_smp_overflow_qemu`
-  (core 1's guard page in the window), `mq_echo_uefi`; `aarch64_drivers_test` covers
-  `map_window` (guards, refused overlap, an unaligned window) and the GIC's per-CPU
-  interface and routing. Mutations killed: SPIs not routed to their core, no guard page
-  in the window, an unaligned window mapped by whole blocks.
-- Known flakes, under TCG on a loaded host (not the image): `a64_dma_qemu` timed out
-  once at 175 s (passed in 25 reruns), and `a64_stack_overflow_qemu` hung once in the
-  firmware before the image printed anything (passed alone). A rerun that passes is
-  the expected outcome. If a hang shows image output first, it is a bug.
+- Host: `aarch64_drivers_test` (page tables, blocks, permissions, the window map with
+  its guards) and `aarch64_crypto_features_test` (the ID register mapping, and on
+  `linux-aarch64` the register read against `getauxval`). The GIC and PL011 are tested
+  in `hal/arm`'s `arm_test`.
+- Booted on `qemu-aarch64-kernel` (raspi3b, raspi4b, virt, xlnx-zcu102): SMP start on
+  all four cores, also at EL2, the doorbells and cache coherence (`kernel_smp_*_qemu`,
+  `kernel_doorbell_*_qemu`, `kernel_coherence_*_qemu`).
+- Booted on `qemu-aarch64` (UEFI, TCG): boot, timer and lines, the five fault images,
+  several cores with core 1's guard page, and the M1 tests (`a64_*_qemu`, `m1_uefi*`,
+  `interop_uefi`, `mq_echo_uefi`).
+- Per-test evidence and the known TCG flakes are in `tests/README.md`; the mutation
+  specs are in `tests/mutations.json`.
 
 ## Benchmarks
 

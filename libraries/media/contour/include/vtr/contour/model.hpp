@@ -1,3 +1,13 @@
+// Contour's static model: the four binary64 sections of the reference enhancement
+// filter at a sample rate and knob setting, for an `audio_process` cascade to run.
+//
+// The sections are the bilinear transforms of the derived transfer of the ideal
+// Figure-3 topology with its load (order 2 + 2 + 1 + 1: input network, feedback
+// shaping, shelving, output coupling), each stable on its own, with the inverting
+// stage's polarity compensated so dry/wet mixing adds rather than cancels. The
+// component values are the research's hypothetical bill of materials
+// (research/projects/smartvektor/), not measured or recovered values; no nonlinearity
+// or hardware fidelity is claimed. No dynamics: that is dynamics.hpp, opt-in.
 #pragma once
 #include <array>
 #include <expected>
@@ -8,10 +18,16 @@ namespace vtr::contour {
 // Contour's initial reference is inspired by DigiZoid SmartVektor / Paul Berg.
 // Explicitly hypothetical Figure-3 values, not recovered ZO component values.
 // Knobs map continuously to 100..100000 ohms; center matches the research fixture.
+// Each knob is in [0, 1], mapped linearly onto its rheostat (in series with a fixed
+// 100 ohms); the default matches the fixture's 10 kOhm.
 struct controls {
   double bass = 9900. / 99900., treble = 9900. / 99900.;
 };
+// `invalid_rate`: a rate outside [10000, 192000] or not finite; `invalid_control`: a
+// knob outside [0, 1]; `unrepresentable`: a factor or section failed to design.
 enum class error { invalid_rate, invalid_control, unrepresentable };
+// The four sections for `rate` frames per second (fractional rates allowed) and
+// `knobs`, in processing order.
 inline std::expected<std::array<signal_filter::section_coefficients, 4>, error>
 prepare(double rate, controls knobs = {}) noexcept {
   if (!fmath::isfinite(rate) || rate < 10000 || rate > 192000)

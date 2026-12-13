@@ -1,0 +1,23 @@
+[
+ {
+  "file": "examples/web-app/rpi.cpp",
+  "from": "if (start_sd(time::clock_ref(clock))) {",
+  "to": "if (false && start_sd(time::clock_ref(clock))) {",
+  "test": "m1_rpi_3b",
+  "why": "the image reads its SD card at boot and reports the card's size and digest"
+ },
+ {
+  "file": "examples/web-app/rpi.cpp",
+  "from": "constexpr std::uint32_t alt3 = 7, gpfsel4 = 0x10, gpfsel5 = 0x14;",
+  "to": "constexpr std::uint32_t alt3 = 4, gpfsel4 = 0x10, gpfsel5 = 0x14;",
+  "test": "m1_rpi_3b",
+  "why": "the card pins go to ALT3 (the Arasan SDHCI); at ALT0 QEMU gives the card to SDHOST"
+ },
+ {
+  "file": "platforms/aarch64-kernel/demo/sd_demo.cpp",
+  "from": "constexpr std::uint32_t alt3 = 7, gpfsel4 = 0x10, gpfsel5 = 0x14;",
+  "to": "constexpr std::uint32_t alt3 = 4, gpfsel4 = 0x10, gpfsel5 = 0x14;",
+  "test": "rpi_3b_sd_qemu",
+  "why": "the SD demo routes the card pins to ALT3; at ALT0 QEMU gives the card to SDHOST"
+ }
+]

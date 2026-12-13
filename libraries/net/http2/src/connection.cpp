@@ -15,6 +15,12 @@ connection::connection(const config& cfg, storage_view st, stats& s) noexcept
       control_left_(cfg.control_frame_budget) {
   for (auto& x : st_.streams)
     x = {};
+  if (!cfg.valid()) { // failed from the start: nothing is owed, so nothing is written
+    failed_ = true;
+    settings_owed_ = false;
+    ++stats_->connection_errors;
+    return;
+  }
   if (cfg.connection_window > default_window) {
     conn_window_owed_ = true;
     conn_recv_ = cfg.connection_window;

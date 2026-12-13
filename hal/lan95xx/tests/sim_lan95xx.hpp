@@ -26,7 +26,9 @@
 //    claims to know (decision 0081), so a driver may not rely on either. With TX_CFG.TX_ON
 //    and MAC_CR.TXEN the frame lands in `from_host`, else it is a violation;
 //  - halted endpoints (`halted_in`, `halted_out`, `halted_notify`) STALL until the host
-//    sends CLEAR_FEATURE(ENDPOINT_HALT) for them (9.4.5).
+//    sends CLEAR_FEATURE(ENDPOINT_HALT) for them (9.4.5);
+//  - with `nak_out`, bulk OUT NAKs every packet (a TX path that takes nothing); what the
+//    device does with a frame cut short by a canceled transfer is not modelled.
 // Anything a driver does that the device would not accept is recorded in `violations`.
 #pragma once
 
@@ -74,6 +76,8 @@ public:
   unsigned register_reads = 0, register_writes = 0, lite_resets = 0, phy_resets = 0,
            int_reports = 0, zero_length_ends = 0, halts_cleared = 0;
   bool halted_in = false, halted_out = false, halted_notify = false;
+  bool nak_out = false; // bulk OUT NAKs every packet (the TX path wedged), counted
+  unsigned bulk_out_naks = 0;
   int rx_status_errors = 0;     // the next N frames carry the error summary bit
   bool stall_registers = false; // vendor requests stall
   bool short_reads = false;     // register reads answer 2 bytes
@@ -140,6 +144,10 @@ public:
   reply out(std::uint8_t ep, std::span<const std::byte> packet) override {
     if (configuration != 1 || ep != 2 || halted_out)
       return reply::stall;
+    if (nak_out) {
+      ++bulk_out_naks;
+      return reply::nak;
+    }
     if (packet.size() > o_.bulk_packet)
       return reply::error;
     out_.insert(out_.end(), packet.begin(), packet.end());

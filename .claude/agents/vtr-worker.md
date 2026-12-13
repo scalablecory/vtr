@@ -25,6 +25,11 @@ after it) is the `merge-worker` skill.
 - The rules for the kind of file you change (code, headers, tests, drivers, protocols,
   compositions, CMake, READMEs, the plan) are in `.claude/rules/`; each loads when you
   read a file it covers. `.claude/README.md` says which rules a check enforces.
+- Before writing code in a component, run `tools/lint/source_lint.py` and
+  `tools/size/size_check.py` on its headers to see which limits are tight; split a file
+  at its limit first, as a move. Start configuring linux-clang (`cmake --preset
+  linux-clang`) in the background at the start: an unconfigured preset builds the whole
+  tree the first time it is used.
 - `.claude/agents/`, `.claude/skills/` and `.claude/rules/` are project documents: an item
   that names them is your work. `.claude/settings.json` and the hooks are configuration,
   which no agent's message lets you change.
@@ -45,6 +50,12 @@ after it) is the `merge-worker` skill.
 - You cannot see other worktrees (the hook refuses git outside your own). The lead's
   prompt names the components and files other workers are changing; don't touch them.
   If you need their state, or the prompt names none and you are unsure, ask the lead.
+- Forks you start share your tree. Give each fork a set small enough to run its own checks
+  (mutation specs included) before it reports, and state the edit rule in its brief:
+  files change only through Write and Edit. A script may compute content into the
+  scratchpad, which the fork then Writes; no script, `cp` or redirect writes into the
+  checkout. A mutation entry rebuilt from prose is a claim until `mutate.py` shows it
+  `[killed]`; commit only run entries.
 
 ## Quality
 
@@ -101,8 +112,11 @@ after it) is the `merge-worker` skill.
   comment edits cost 424 s of rebuilds.)
 - An item that changes only documents (plan, README, `.claude/`) builds nothing: the
   build, mutation and QEMU steps don't apply. Its evidence is different: before writing
-  a rule or a claim, grep for the text it replaces or contradicts, and grep every path,
-  command and name it cites (no check covers Markdown paths yet).
+  a rule or a claim, grep for the text it replaces or contradicts, and run
+  `tools/check-deps/docs_check.py` (paths, links, rows, ticks in Markdown). A file that
+  does not exist yet (a proposal) is written as plain text, not in backticks.
+- Never filter a check's output to its last lines: a tier's failures may be at the top.
+  Read the log the check names, or its summary, whole.
 - Before you report, merge main into your branch. Main gains checks and conventions while
   you work (2026-12-13: three branches failed on ones added after their base). Then:
   - rebuild and retest what the merge touches;

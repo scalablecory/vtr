@@ -142,8 +142,9 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
   `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu`, `mmio_qemu`, `memory_qemu`, and
   the M1 acceptance test `m1_uefi`; several cores: `smp_qemu` (four cores, each 20 timer
   sleeps and 20 interrupt handoffs on its own executor), `smp_overflow_qemu` (core 1's
-  guard page) and `mq_echo_uefi` (one virtio-net queue pair per core). Mutations killed:
-  every started core given index 1, every pair's MSI-X entry aimed at one core.
+  guard page) and `mq_echo_uefi` (one virtio-net queue pair per core).
+- The mutation specs are in `tests/mutations.json`, and the one recorded without a
+  spec in `tests/README.md`.
 
 ## Benchmarks
 

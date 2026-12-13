@@ -24,21 +24,13 @@ Footprint gate: `sciosense_footprint`
 `tests/as6500_model.hpp`, as `hal/arm/tests/pl011_model.hpp` is.
 
 ## API
-`vtr/sciosense/as6500.hpp` (`vtr::sciosense::as6500`):
-- `config`: STOP channels, REFCLK and RSTIDX pins, `high_resolution`, the FIFO read modes,
-  `divisions` (REFCLK_DIVISIONS), `refid_bits`, and the fixed bytes CFG6 to CFG16.
-  `config_image(config)` gives the 17 bytes (or `out_of_range`); `converter_for(config)`
-  the matching `gpsdo::converter_config`.
-- `tdc<Spi, Delay>`: `start(config)` (spiopc_power, tPOR, write the image, read it back,
-  spiopc_init, tPOR; a read-back of all zeros or all ones is `wrong_id`, any other
-  difference `verify_failed`, and measurement is not started), `restart()` (spiopc_init:
-  configuration and FIFOs kept), `read_channel(n)` (`empty` or `bad_value`), `drain(sink,
-  max_rounds)` (24-byte bursts from address 8 until all four channels read empty, at
-  most `max_rounds`; default one more than the FIFO depth).
-- `drain_report`: results delivered, results refused as out of range, rounds, the
-  channels that gave a full FIFO's worth (`full`: stops may have been lost there), and
-  `pending` when the bound was reached with results still coming.
-- `spi_mode_required` (mode 1), `max_hz` (50 MHz), `t_por_us` (100), `fifo_depth`.
+`vtr/sciosense/as6500.hpp` (`vtr::sciosense::as6500`): `config` and `config_image`,
+`converter_for`, the driver `tdc` (`start`, `restart`, `read_channel`, `drain`) and its
+`drain_report`, and the bus constants (`spi_mode_required`, `max_hz`, `t_por_us`,
+`fifo_depth`); the header's comments are the contract. `start`, whose sequence the header
+does not state, runs spiopc_power, tPOR, the image written and read back, spiopc_init and tPOR; a
+read-back of all zeros or all ones is `wrong_id`, any other difference
+`verify_failed`, and measurement is then not started.
 
 ## Files
 - `include/vtr/sciosense/as6500.hpp`: opcodes, the configuration image, the driver.
@@ -121,10 +113,9 @@ DS000640 v4-00 disagrees with itself in places; these are open until the bench (
 - `sciosense_as6500_fuzz`: a converter whose every MISO byte (and bus faults) come from
   the input; `start` succeeds only on a matching read-back, `drain` stays within its
   bound, every result delivered is in range for the configuration.
-- Mutations (`tools/mutate.py`, each killed by `sciosense_test`): listed in the commit
-  message that added them.
+- The mutation specs, each killed by `sciosense_test`, are in `tests/mutations.json`.
 
 ## Benchmarks
 See `sciosense_bench` (a four-result drain and a single-channel read over a bus that
-answers at once). First numbers: not yet taken on a quiet machine (load 20 to 30 on
-2026-12-12).
+answers at once). No numbers are recorded yet: the first ones go here, taken on a quiet
+machine (the `measure` skill).

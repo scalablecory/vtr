@@ -85,9 +85,10 @@ read-mask-or-write.
   `set` keeping a listed W1C bit pending (and the same register unlisted clearing it);
   `clear` writing one W1C bit; `trigger` keeping control bits; read-to-clear; FIFO and
   command hooks; every fault kind; the traced bus's order; the native bus over memory.
-- `regs_refused_1` to `_8`: each refused operation of the table fails to compile;
+- `regs_refused_1` to `_9`: each refused operation of the table fails to compile;
   `regs_refused_0` compiles every allowed one.
 - `regs_asm_check`: at -O2 with GCC 14 and Clang 20, a statically selected write is one
   `mov` to the fixed address, a `clear` one `mov` of the bit, a field `set` a load, the
   mask and or, and a store; through a run-time base, one `mov` at base + offset.
-- Mutations (`tools/mutate.py`): see the commit that added the library.
+- The mutation specs, each killed by `regs_test` or the refused case they name, are in
+  `tests/mutations.json`.
