@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A deadline on each send, as `cdc::ecm_device`'s: `tx_limit` (default `transmit_limit`,
+  2 s) from `try_transmit`, then the transfer is canceled and counted in
+  `stats().tx_timeouts`; the slot is freed only at its terminal completion. Each TX slot
+  has its own cancel source, which `stop()` cancels. A device that NAKs its bulk OUT for
+  good no longer holds the slots forever.
+
 - Decision 0093 (arming a timer cannot fail): `stats().timer_failures` is removed; the
   reader's and the reset polls' waits are `io::pause_until`, and a reset no longer fails
   `no_buffer_space` for want of a timer.

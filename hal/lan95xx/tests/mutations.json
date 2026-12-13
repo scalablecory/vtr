@@ -1,0 +1,50 @@
+[
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "      s.deadline.emplace(*timers_, s.cancel, timers_->now() + tx_limit);\n",
+  "to": "",
+  "test": "lan95xx_test",
+  "why": "no deadline on a send: a device that NAKs its bulk OUT keeps the slots",
+  "filter": "never takes time out"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "timers_->now() + tx_limit);",
+  "to": "timers_->now());",
+  "test": "lan95xx_test",
+  "why": "the deadline not tx_limit away: a send taken in time is canceled",
+  "filter": "within tx_limit"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "    s.token = s.cancel.token();\n",
+  "to": "    s.token = stop_src_.token();\n",
+  "test": "lan95xx_test",
+  "why": "the transfer not under its slot's cancel source: the deadline cancels nothing",
+  "filter": "never takes time out"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "    s.deadline.reset();\n",
+  "to": "",
+  "test": "lan95xx_test",
+  "why": "expected survivor (equivalent): the deadline not disarmed at completion; reserve() resets the slot's cancel source and re-arms (destroying the stale deadline) before the next submit, so only the timer-heap entry lives longer",
+  "filter": "never takes time out"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "        if (!s.torn)\n          ++d.stats_.tx_timeouts;",
+  "to": "        ++d.stats_.tx_timeouts;",
+  "test": "lan95xx_test",
+  "why": "a send stop() canceled counted as a timeout",
+  "filter": "canceled by stop is not a timeout"
+ },
+ {
+  "file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp",
+  "from": "        s.cancel.request_cancel();\n      }\n    }\n  }",
+  "to": "      }\n    }\n  }",
+  "test": "lan95xx_test",
+  "why": "stop() not canceling the sends (their own cancel sources)",
+  "filter": "stop cancels sends and receives"
+ }
+]

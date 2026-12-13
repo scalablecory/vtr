@@ -38,7 +38,13 @@
 // is a whole number of packets, a zero-length packet follows to end it (USB 2.0 5.8.3; no
 // pad byte: decision 0081 says why). It fails with message_too_long without room for the
 // command words, and with no_buffer_space when the slots it needs (two with the
-// zero-length packet) are not free (counted).
+// zero-length packet) are not free (counted). Each send has a deadline, `tx_limit` from
+// try_transmit, as cdc::ecm_device's (decision 0070): a device that NAKs its bulk OUT for
+// good (the controller retries NAKs) does not keep the slots. At the deadline the transfer
+// is canceled; it completes (counted in tx_timeouts) when the controller has let go of the
+// lease, and only then is the slot free. A send canceled after some of its packets moved
+// leaves the device inside a frame whose length its TX command words gave; what the
+// device makes of the next transfer then is a hardware assumption (README).
 //
 // Halted endpoints (a STALL, `unsupported`): the endpoint's toggle goes back to DATA0 and
 // CLEAR_FEATURE(ENDPOINT_HALT) is sent (USB 2.0 9.4.5): for bulk IN within the receive
@@ -76,6 +82,7 @@
 #include <optional>
 #include <span>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
@@ -252,6 +259,9 @@ struct function_finder {
 
 inline constexpr time::duration detach_limit = time::seconds(1);
 inline constexpr time::duration detach_poll = time::milliseconds(1);
+// How long a send may wait for the device to take it (device::tx_limit's default; the
+// same as cdc::transmit_limit).
+inline constexpr time::duration transmit_limit = time::seconds(2);
 
 namespace detail {
 // A token canceled when either of two is (run()'s caller's, and the device's stop()).
@@ -290,6 +300,7 @@ struct device_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0;
   std::uint64_t tx_full = 0;        // sends refused: every slot in flight
   std::uint64_t tx_errors = 0;      // OUT transfers that failed
+  std::uint64_t tx_timeouts = 0;    // OUT transfers canceled at their deadline (tx_limit)
   std::uint64_t tx_zero_length = 0; // zero-length packets after a whole-packet transfer
   std::uint64_t halts = 0;          // halted endpoints cleared
   std::uint64_t disconnects = 0;    // transfers that found the device gone
@@ -480,7 +491,13 @@ public:
   // says when it has.
   void stop() noexcept {
     ready_ = false;
-    stop_src_.request_cancel();
+    stop_src_.request_cancel(); // receives, the notification read, the OUT endpoint's clear
+    for (auto& s : tx_) {
+      if (s.in_use && !s.cancel.requested()) {
+        s.torn = true;
+        s.cancel.request_cancel();
+      }
+    }
   }
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] std::uint32_t chip_id() const noexcept { return id_ >> 16; }
@@ -743,42 +760,65 @@ public:
       h[i] = static_cast<std::byte>(a >> (8 * i));
       h[4 + i] = static_cast<std::byte>(n >> (8 * i));
     }
-    send(std::move(l), false);
-    if (zlp) {
+    tx_slot& frame = reserve();
+    tx_slot* zero = zlp ? &reserve() : nullptr;
+    launch(frame, std::move(l));
+    if (zero != nullptr) {
       ++stats_.tx_zero_length;
-      send({}, true);
+      launch(*zero, vtr::lease::borrow(std::span<std::byte>(zero->zero)));
     }
     ++stats_.tx_frames;
     return {};
   }
+  // How long a send may wait for the device (from try_transmit to its completion).
+  time::duration tx_limit = transmit_limit;
 
 private:
+  // A send in flight: the transfer, its own cancel source (its deadline's, or stop()'s)
+  // and its deadline. in_use from reserve() to the terminal completion (sent()).
   struct tx_slot : usb::transfer {
     device* owner = nullptr;
     bool in_use = false;
-    alignas(8) std::byte zero[8]{}; // a zero-length packet's (empty) buffer
+    bool torn = false; // canceled by stop() (or detach, or a loss), not by its deadline
+    io::cancel_source cancel;
+    std::optional<typename T::deadline> deadline; // armed while in use (sends only)
+    alignas(8) std::byte zero[8]{};               // a zero-length packet's (empty) buffer
   };
-  void send(vtr::lease l, bool zero_length) noexcept {
+  // A free slot (the caller checked there is one), taken, with its deadline armed.
+  tx_slot& reserve() noexcept {
     for (auto& s : tx_) {
       if (s.in_use)
         continue;
       s.in_use = true;
       ++busy_slots_;
-      s.p = &out_;
-      s.buffer = zero_length ? vtr::lease::borrow(std::span<std::byte>(s.zero)) : std::move(l);
-      s.token = stop_src_.token();
-      s.on_complete = &sent;
-      h_->submit(s);
-      return;
+      s.torn = false;
+      s.cancel.reset();
+      s.deadline.emplace(*timers_, s.cancel, timers_->now() + tx_limit);
+      return s;
     }
+    VTR_ASSERT(false); // unreachable: try_transmit counted the free slots
+    return tx_.front();
+  }
+  void launch(tx_slot& s, vtr::lease l) noexcept {
+    s.p = &out_;
+    s.buffer = std::move(l);
+    s.token = s.cancel.token();
+    s.on_complete = &sent;
+    h_->submit(s);
   }
   static void sent(usb::transfer& t) noexcept {
     auto& s = static_cast<tx_slot&>(t);
     device& d = *s.owner;
+    s.deadline.reset();
     if (!t.status) {
       const io::error e = t.status.error();
-      if (e != io::error::canceled)
+      if (e == io::error::canceled) {
+        // Its deadline (the device did not take it in tx_limit), or stop().
+        if (!s.torn)
+          ++d.stats_.tx_timeouts;
+      } else {
         ++d.stats_.tx_errors;
+      }
       if (e == io::error::not_connected) {
         d.lose();
       } else if (e == io::error::unsupported && !d.out_clearing_ && d.ready_) {
@@ -795,7 +835,7 @@ private:
         d.h_->submit(d.clear_out_);
       }
     }
-    t.buffer.reset();
+    t.buffer.reset(); // the terminal completion: the lease goes back, the slot is free
     s.in_use = false;
     --d.busy_slots_;
   }

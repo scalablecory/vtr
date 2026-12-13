@@ -369,7 +369,21 @@ test or a decision record. Builds are needed.
       - [ ] `hal/bcm2835`'s legacy DMA (control blocks before CONBLK_AD) and
             `hal/lan95xx` were left alone (their workers); the BCM DMA has no barrier
             over a coherent domain.
-- [ ] The missing ECM transmit deadline in `lan95xx`.
+- [x] The missing ECM transmit deadline in `lan95xx`. Each send has `tx_limit`
+      (`transmit_limit`, 2 s) as `cdc::ecm_device`'s: a slot's own cancel source and
+      `T::deadline`, `stop()` canceling each slot (`torn`, not a timeout), the slot and
+      its lease freed only at the terminal completion, `tx_timeouts` counted. Tests
+      "sends a device never takes time out at tx_limit and free their slots", "a send the
+      device takes within tx_limit is not canceled", "a send canceled by stop is not a
+      timeout" (the model's `nak_out`); mutations in `hal/lan95xx/tests/mutations.json`.
+      - [ ] A send canceled at its deadline after some packets moved leaves the device
+            inside a frame; whether it resynchronizes at the next short packet or
+            misframes until a restart is undocumented and unmodelled (README, Known
+            hazards). If it misframes, a timeout should stop the device for the
+            supervisor's detach and start (Lite Reset); a board (phase 15) decides.
+      - [ ] The slot kept until a controller that ignores the cancel lets go is tested
+            for `ecm_device` over the DWC2 model (`dwc2_test`), not for `lan95xx`: the
+            code path is the same, and D9 shares it.
 - [x] exfat's bounds check, absent from fat. fat cannot read or write past its volume
       from a crafted image: every LBA comes from a layout `parse_boot_sector` bounds
       (total within the device, data region, cluster count, FAT size, fixed root,
