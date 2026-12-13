@@ -10,7 +10,6 @@
   "function": 150
  },
  "files": {
-  "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp": 1003,
   "hal/virtio/include/vtr/virtio/net.hpp": 1110,
   "hal/virtio/tests/virtio_test.cpp": 1804,
   "hal/xhci/include/vtr/xhci/xhci.hpp": 1727,

@@ -42,9 +42,12 @@ Footprint gate: `lan95xx_footprint`
 
 ## Files
 
-- `include/vtr/lan95xx/lan95xx.hpp`: vendor and product IDs, registers and bits, PHY
-  registers, `rx_frame_length`, `full_duplex`, `find_function`, `device`,
-  `device_stats`.
+- `include/vtr/lan95xx/lan95xx.hpp`: `device`, `device_stats`, `transmit_limit`; includes
+  the two below.
+- `include/vtr/lan95xx/registers.hpp`: the register requests, registers and bits, PHY
+  registers, frame constants, `rx_frame_length`, `full_duplex`.
+- `include/vtr/lan95xx/function.hpp`: vendor and product IDs, `function`, `is_lan95xx`,
+  `usable`, `find_function`, `function_finder`.
 - `tests/sim_lan95xx.hpp`: the function model at the USB transfer interface (registers,
   PHY, framing), with fault switches; it records any request the device would refuse.
 
