@@ -255,8 +255,19 @@ start and about 1.3 A steady **(bench)**. The +3V3_GNSS regulator dissipates 0.6
   (3.5, 3.5), (61.5, 3.5), (3.5, 52.5) and (61.5, 52.5), with 6.2 mm lands not
   connected to ground. The 40-pin header is centred at (32.5, 52.5), origin bottom
   left. The optional camera and display cut-outs are dropped to free the bottom edge.
-- **Height.** 16 mm spacers clear the Pi 5 Active Cooler (about 13.7 mm). Nothing goes
-  on the bottom side. The OCXO (12.5 mm) and the receiver's heatsink are on top.
+- **Height.** 16 mm spacers clear the Pi 5 Active Cooler (about 13.7 mm). The OCXO
+  (12.5 mm), the receiver and its heatsink, and every IC and connector are on top.
+- **Underside (revised 2026-12-12 at layout).** The top side cannot hold the board.
+  - The OCXO, the receiver, the header, the SMAs and USB-C leave about 1,460 mm² on
+    the top.
+  - The remaining 470 parts need about 1,900 mm² packed solid.
+  - Chip passives up to 0603 (at most 0.9 mm tall) and test pads therefore go underneath
+    when the top has no room within 3 mm of their pins.
+  - The 16 mm spacers leave about 2 mm above the Pi 5's cooler and more elsewhere, so
+    they clear.
+  - Decoupling capacitors under their ICs are the better layout anyway.
+  - The cost is JLCPCB's double-sided assembly.
+  - The alternative, a larger board, breaks the owner's "strict hat outline".
 - **Stackup.** JLCPCB JLC04161H-7628, 1.6 mm, with impedance control.
   - L1: parts and signals. L2: solid ground. L3: power. L4: ground and slow signals.
   - 50 ohm grounded coplanar waveguide on L1: about 0.34 mm wide with 0.20 mm gaps,

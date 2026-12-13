@@ -68,6 +68,28 @@ RAIL_NETS = ["+5V_PI", "+3V3_PI", "VBUS", "+5V_SYS", "+3V3", "+3V3_GNSS", "+3V3_
 # the Pi's standoffs) and the header's footprint area under the Pi connector.
 PLACEMENT_KEEPOUTS = [(x - 3.1, y - 3.1, x + 3.1, y + 3.1) for x, y in HOLES]
 
+# Footprints allowed under the board: at most 1.25 mm tall (the gap above the Pi 5's
+# cooler is about 2 mm). Chip passives to 0805, test pads and diodes, and the low
+# leaded and leadless IC packages; not SOIC (1.75 mm), not the power inductors,
+# connectors, the OCXO or the receiver.
+BOTTOM_FOOTPRINTS = (r"^(R|C|L|LED)_(0201|0402|0603|0805)_|^TestPoint_Pad|^D_SOD-(323|523)|"
+                     r"^SOT-23|^SOT-3[56]3|^SC-70|^VSSOP|^MSOP|^TSSOP|^HVSSOP|^WSON|^USON|"
+                     r"^TI_DRV|^Texas_(VQFN|DSC|RGW)|^SiTime|^SolderJumper|^QFN-40")
+NEAR_TOP = 3.0
+# How far from its pins a part may land (mm). The bottom under the OCXO is the board's
+# reserve and lies about 30 mm from the clock and measurement parts.
+SEARCH = 50.0
+
+# Packed first, in this order, ahead of the size order: the parts whose position is the
+# design (the antenna chain, the control-voltage node, the boost converter's loop).
+_RF = ["D504", "C509", "C510", "R505", "C511", "FL501", "L502", "L503", "C512", "L501",
+       "C507"]  # antenna ESD, DC block, pi network, SAW and its shunts, bias-T choke
+FIRST = _RF + ["U502", "R509",                         # antenna supply and shunt
+               "U404", "U405", "U406", "U407", "U408",  # reference, buffers, DACs
+               "U107", "L102", "U108", "U109"]          # boost and OCXO LDOs
+# Never under the board: the RF chain stays on the side of its ground-referenced line.
+TOP_ONLY = set(_RF)
+
 EDGE_MARGIN = 0.5  # courtyard to board edge, mm (connectors overhang by design: anchored)
 GAP = 0.25  # courtyard to courtyard, mm
 

@@ -292,31 +292,55 @@ def main():
 
     # Packing on an occupancy grid: a candidate is checked with one bytearray scan per
     # row, so the search stays fast for hundreds of parts.
+    # One grid per side. A footprint blocks its own side with its courtyard and the
+    # other side with the pads it has there (through-hole pins, an edge connector's
+    # bottom ground pads).
     CELL = 0.25
     gw, gh = int(math.ceil(pl.WIDTH / CELL)), int(math.ceil(pl.HEIGHT / CELL))
-    occ = [bytearray(gw) for _ in range(gh)]
+    occ = {"F": [bytearray(gw) for _ in range(gh)], "B": [bytearray(gw) for _ in range(gh)]}
 
     def span(r: Rect, grow=0.0):
         return (int(math.floor((r.x0 - grow) / CELL)), int(math.ceil((r.x1 + grow) / CELL)),
                 int(math.floor((r.y0 - grow) / CELL)), int(math.ceil((r.y1 + grow) / CELL)))
 
-    def mark(r: Rect, grow=0.0):
+    def mark(side, r: Rect, grow=0.0):
+        g = occ[side]
         x0, x1, y0, y1 = span(r, grow)
         x0, x1, y0, y1 = max(0, x0), min(gw, x1), max(0, y0), min(gh, y1)
         if x1 > x0:
             for y in range(y0, y1):
-                occ[y][x0:x1] = b"\x01" * (x1 - x0)
+                g[y][x0:x1] = b"\x01" * (x1 - x0)
+
+    def bbox_mm(bb):
+        return Rect(P.ToMM(bb.GetX()), P.ToMM(bb.GetY()),
+                    P.ToMM(bb.GetX() + bb.GetWidth()), P.ToMM(bb.GetY() + bb.GetHeight()))
+
+    def mark_fp(fp):
+        own = "B" if fp.IsFlipped() else "F"
+        other = "F" if own == "B" else "B"
+        mark(own, courtyard(fp), pl.GAP)
+        layer = P.F_Cu if other == "F" else P.B_Cu
+        for pd in fp.Pads():
+            if pd.IsOnLayer(layer):
+                mark(other, bbox_mm(pd.GetBoundingBox()), pl.GAP)
 
     margin = int(math.ceil(pl.EDGE_MARGIN / CELL))
-    for y in range(gh):
-        for x in list(range(margin)) + list(range(gw - margin, gw)):
-            occ[y][x] = 1
-        if y < margin or y >= gh - margin:
-            occ[y][:] = b"\x01" * gw
+    for g in occ.values():
+        for y in range(gh):
+            for x in list(range(margin)) + list(range(gw - margin, gw)):
+                g[y][x] = 1
+            if y < margin or y >= gh - margin:
+                g[y][:] = b"\x01" * gw
     for k in pl.PLACEMENT_KEEPOUTS:
-        mark(Rect(*k))
-    for _, r in placed:
-        mark(r, pl.GAP)
+        mark("F", Rect(*k))
+        mark("B", Rect(*k))
+    for fp in list(board.GetFootprints()):
+        mark_fp(fp)
+    # Parts low enough for the underside (decision in design/hardware/gpsdo-hat.md,
+    # "Board"): chip passives up to 0603 and test pads.
+    import re as _re
+    bottom_ok = _re.compile(getattr(pl, "BOTTOM_FOOTPRINTS",
+                                    r"^(R|C|L)_(0201|0402|0603)_|^TestPoint_Pad"))
 
     # Pad positions of everything placed so far, by net.
     net_pts: dict[str, list] = {}
@@ -367,29 +391,17 @@ def main():
             return (pl.WIDTH / 2, pl.HEIGHT / 2)
         return (sum(a for a, _ in pts) / len(pts), sum(b for _, b in pts) / len(pts))
 
-    def fits(x0, y0, cw, ch):
+    def fits(g, x0, y0, cw, ch):
         if x0 < 0 or y0 < 0 or x0 + cw > gw or y0 + ch > gh:
             return False
         for y in range(y0, y0 + ch):
-            if occ[y].find(1, x0, x0 + cw) != -1:
+            if g[y].find(1, x0, x0 + cw) != -1:
                 return False
         return True
 
-    placed_refs = {r for r, _ in placed}
-    todo = [p for r, p in parts.items() if r not in pl.ANCHORS]
-    for i, p in enumerate(todo):
-        p["_fp"] = make(p)
-        p["_fp"].SetPosition(V(pl.WIDTH + 20, 5 + (i % 50)))
-        c = courtyard(p["_fp"])
-        p["_area"] = (c.x1 - c.x0) * (c.y1 - c.y0)
-    # ICs and other large parts first, so their passives find their pins placed.
-    todo.sort(key=lambda p: -p["_area"])
-    unplaced = []
-    gap = int(math.ceil(pl.GAP / CELL))
-    for p in todo:
-        fp = p["_fp"]
-        hx, hy = home(p)
-        hcx, hcy = int(hx / CELL), int(hy / CELL)
+    def search(fp, side, hcx, hcy):
+        """Nearest spot on `side` within SEARCH mm of (hcx, hcy) cells, either rotation."""
+        g = occ[side]
         best = None
         for rot in (0, 90):
             fp.SetOrientationDegrees(rot)
@@ -398,7 +410,10 @@ def main():
             cw = int(math.ceil((c0.x1 - c0.x0) / CELL))
             ch = int(math.ceil((c0.y1 - c0.y0) / CELL))
             found = None
-            for d in range(0, max(gw, gh)):
+            # A part with no room within SEARCH mm of its pins is reported, not packed far
+            # away: a full-board search per part costs minutes, and the answer is a
+            # floorplan change anyway.
+            for d in range(0, int(getattr(pl, "SEARCH", 20.0) / CELL)):
                 if best is not None and d * CELL > best[0]:
                     break
                 # The square ring of cells at Chebyshev distance d, nearest first.
@@ -411,7 +426,7 @@ def main():
                             [(hcx + d, hcy + k) for k in range(-d + 1, d)])
                 cands = [(math.hypot(cx - hcx, cy - hcy), cx, cy) for cx, cy in ring]
                 for dist, cx, cy in sorted(cands):
-                    if fits(cx - cw // 2, cy - ch // 2, cw, ch):
+                    if fits(g, cx - cw // 2, cy - ch // 2, cw, ch):
                         found = (dist * CELL, cx, cy)
                         break
                 if found:
@@ -419,6 +434,41 @@ def main():
             if found and (best is None or found[0] < best[0]):
                 best = (found[0], rot, found[1], found[2], cw, ch,
                         (c0.x0 + c0.x1) / 2, (c0.y0 + c0.y1) / 2)
+        return best
+
+    placed_refs = {r for r, _ in placed}
+    todo = [p for r, p in parts.items() if r not in pl.ANCHORS]
+    for i, p in enumerate(todo):
+        p["_fp"] = make(p)
+        p["_fp"].SetPosition(V(pl.WIDTH + 20, 5 + (i % 50)))
+        c = courtyard(p["_fp"])
+        p["_area"] = (c.x1 - c.x0) * (c.y1 - c.y0)
+    # ICs and other large parts first, so their passives find their pins placed.
+    first = {r: i for i, r in enumerate(getattr(pl, "FIRST", []))}
+    todo.sort(key=lambda p: (first.get(p["ref"], len(first)), -p["_area"]))
+    top_only = set(getattr(pl, "TOP_ONLY", ()))
+    unplaced = []
+    n_bottom = 0
+    for p in todo:
+        fp = p["_fp"]
+        hx, hy = home(p)
+        hcx, hcy = int(hx / CELL), int(hy / CELL)
+        best = search(fp, "F", hcx, hcy)
+        # A low passive goes under the board when the top has no room within
+        # NEAR_TOP mm of its pins and the bottom has a nearer spot.
+        if (p["ref"] not in top_only and bottom_ok.search(p["footprint"].split(":")[1]) and
+                (best is None or best[0] > getattr(pl, "NEAR_TOP", 3.0))):
+            fp.SetOrientationDegrees(0)
+            fp.SetPosition(V(0, 0))
+            fp.Flip(V(0, 0), P.FLIP_DIRECTION_LEFT_RIGHT)
+            under = search(fp, "B", hcx, hcy)
+            if under is not None and (best is None or under[0] < best[0]):
+                best = under
+                n_bottom += 1
+            else:
+                fp.SetOrientationDegrees(0)
+                fp.SetPosition(V(0, 0))
+                fp.Flip(V(0, 0), P.FLIP_DIRECTION_LEFT_RIGHT)
         if best is None:
             unplaced.append(p["ref"])
             fp.SetPosition(V(pl.WIDTH + 10, 10 + len(unplaced) * 3))
@@ -428,14 +478,12 @@ def main():
         mx, my = (x0 + cw / 2) * CELL, (y0 + ch / 2) * CELL
         fp.SetOrientationDegrees(rot)
         fp.SetPosition(V(mx - ox, my - oy))
-        cand = Rect(x0 * CELL, y0 * CELL, (x0 + cw) * CELL, (y0 + ch) * CELL)
-        for y in range(max(0, y0 - gap), min(gh, y0 + ch + gap)):
-            a, b = max(0, x0 - gap), min(gw, x0 + cw + gap)
-            occ[y][a:b] = b"\x01" * (b - a)
-        placed.append((p["ref"], cand))
+        mark_fp(fp)
+        placed.append((p["ref"], courtyard(fp)))
         placed_refs.add(p["ref"])
         record(fp)
-    print(f"placement: {len(placed)} placed, {len(unplaced)} did not fit: {unplaced}", flush=True)
+    print(f"placement: {len(placed)} placed ({n_bottom} on the bottom), "
+          f"{len(unplaced)} did not fit: {unplaced}", flush=True)
 
     # Zones and keep-outs.
     gnd = netinfo("GND")
