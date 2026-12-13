@@ -4,6 +4,7 @@
 #include <vtr/bench/bench.hpp>
 #include <vtr/servo/actuator.hpp>
 #include <vtr/servo/pi.hpp>
+#include <vtr/servo/two_dac.hpp>
 
 using namespace vtr::servo;
 
@@ -35,6 +36,33 @@ BENCHMARK("servo: EFC model learn + inverse", n) {
     code = m.inverse(2e-9);
     vtr::bench::do_not_optimize(code);
   }
+}
+
+BENCHMARK("servo: two-DAC update + observe", n) {
+  two_dac_config c;
+  c.coarse_max = 65535;
+  c.coarse_start = 32768;
+  c.fine_max = 65535;
+  c.fine_gain = 40e-3 / 65536 * 1e-6;
+  c.ratio = 100.0;
+  c.ratio_sigma = 1.0;
+  c.tau_coarse = 100.0;
+  c.excursion_bound = 1e-11;
+  c.window = 100.0;
+  c.max_coarse_step = 64;
+  two_dac_actuator<1> a(c);
+  // Near the fine range's edge, so the loop runs through recentring windows and fits.
+  double y = 0.8 * 32767.5 * c.fine_gain;
+  std::int64_t sum = 0;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(y);
+    const auto codes = a.update(y, 1.0);
+    a.observe(1e-9);
+    sum += codes.fine + codes.coarse;
+    if (!a.recentring() && (i & 1023) == 0)
+      y = -y; // back to the other edge
+  }
+  vtr::bench::do_not_optimize(sum);
 }
 
 VTR_BENCH_MAIN
