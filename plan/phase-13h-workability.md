@@ -310,6 +310,8 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             from the Governs rule as it exempts the top-level indexes, then restore their
             decision citations; read the working tree, or warn on untracked files (it
             passed before a commit and found 29 problems after).
+      - [ ] `fat_test` (80 s at load 20, 42 s quieter) and `gpsdo_test` (48 s) are near
+            or past the one-minute limit: split or shrink their scenarios.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
