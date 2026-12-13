@@ -139,7 +139,7 @@ now checked at 48 of 48 (plain ok 144 failed 0; afterwards plain ok 376 and HTTP
 none failed; 121 orphans reset); `m1_sim_https_keyupdate` 24 clients asking 1,100
 KeyUpdates each through 512-byte windows (24 held at 10 s, 0 at 70 s, HTTPS ok 41 after;
 16 KiB class high water 0 of 40, 4 KiB 27 of 40, no fallback). Under ASan they run
-smaller still (`sim.cpp`, `sanitized`; 3 KeyUpdate clients).
+smaller still (`sanitized` in the twin, now `sim/host.hpp`; 3 KeyUpdate clients).
 
 ## M3 definition
 

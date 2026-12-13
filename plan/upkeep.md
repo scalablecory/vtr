@@ -50,7 +50,9 @@ Placed by Claude under the delegation, 2026-12-11.
     branches have merged, because they edit the same files;
   - `mdns/responder.hpp`, `http/pipeline.hpp` and `virtio/net.hpp`, where a seam exists;
   - `examples/web-app/sim.cpp` (2,589 lines after the test shrink of 2026-12-13; from
-    phase 10's "Fit the test tiers" item).
+    phase 10's "Fit the test tiers" item). Done 2026-12-13: split into
+    `examples/web-app/sim/` (host, peers and world, scenarios, long runs, HTTPS
+    scenarios), none over its limit, the same ctest names.
 
   Each split is a pure move: no behaviour change, the same tests passing, in a commit of
   its own.

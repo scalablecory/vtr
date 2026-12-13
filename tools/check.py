@@ -797,7 +797,7 @@ def cmd_list(args):
             out('header', f)
     if sub:
         for f in files:
-            if '/tests/' not in f and not f.endswith('sim.cpp'):
+            if '/tests/' not in f and '/web-app/sim' not in f:
                 continue
             for i, name in test_cases(f):
                 if sub in name.lower():

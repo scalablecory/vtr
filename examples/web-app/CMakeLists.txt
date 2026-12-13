@@ -296,19 +296,22 @@ else()
   # minutes in debug and sanitizer builds, so CI runs it in the linux-clang stage
   # (tools/ci.sh).
   set(m1_fault_rows loss duplication corruption "vouched corruption" jitter "every fault")
-  vtr_test(NAME m1_sim SOURCES sim.cpp ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
+  # The twin's sources (sim/twin.hpp): the host, the peers, the scenarios and the long runs;
+  # the TLS build's twin adds its own scenarios (sim/https.cpp).
+  set(m1_sim_sources sim/host.cpp sim/peers.cpp sim/scenarios.cpp sim/long_runs.cpp)
+  vtr_test(NAME m1_sim SOURCES ${m1_sim_sources} ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
     DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry TIMEOUT 120)
   if(TARGET m1_sim)
     target_include_directories(m1_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
       ${VTR_ROOT}/hal/virtio/tests)
     m1_sim_fault_rows(m1_sim m1-sim 120 ${m1_fault_rows})
     # The scenarios' sizes fit the tiers (CLAUDE.md): alone, each takes 22 s at most on
-    # linux-gcc and, at a smaller size (sim.cpp, `sanitized`), 44 s at most on linux-asan
+    # linux-gcc and, at a smaller size (sim/host.hpp, `sanitized`), 44 s at most on linux-asan
     # (2026-12-13, load 4 to 5); beside the rest of the module at -j8 and load 15, up to
     # about a minute. The timeouts are two to three times that.
     add_test(NAME m1_sim_exhaustion COMMAND m1_sim "resource exhaustion")
     m1_sim_props(m1_sim_exhaustion "m1;sim" 150)
-    # One test per resource (L5.16). Each filter names one TEST_CASE in sim.cpp
+    # One test per resource (L5.16). Each filter names one TEST_CASE in sim/scenarios.cpp
     # ("m1-sim exhausted: <what> ...").
     foreach(r IN ITEMS "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
                        "transmit buffer" "device receive" "receive swap" "reassembly pool"
@@ -331,7 +334,7 @@ else()
   # The TLS build's twin (M4): the same app serving HTTP on 80 and HTTPS on 443 under one
   # budget, 40 HTTPS clients beside the 1,000 plain ones through the link fault matrix (one
   # test per row); then a flood on each port in turn while the other's clients are served.
-  vtr_test(NAME m1_sim_https SOURCES sim.cpp ARGS "m1-sim https fault matrix: clean link"
+  vtr_test(NAME m1_sim_https SOURCES ${m1_sim_sources} sim/https.cpp ARGS "m1-sim https fault matrix: clean link"
     LABELS "m1;sim"
     DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry tls tls-stream
     TIMEOUT 120)
@@ -386,7 +389,7 @@ else()
   # register model; the fault matrix and /stats run here, the rest is the virtio twin's.
   foreach(nic e1000e igb)
     string(TOUPPER ${nic} nic_upper)
-    vtr_test(NAME m1_sim_${nic} SOURCES sim.cpp ARGS "m1-sim fault matrix: clean link"
+    vtr_test(NAME m1_sim_${nic} SOURCES ${m1_sim_sources} ARGS "m1-sim fault matrix: clean link"
       LABELS "m1;sim"
       DEPS http mdns dhcp netstack e1000 executor simulation pools random telemetry TIMEOUT 120)
     if(TARGET m1_sim_${nic})

@@ -33,17 +33,23 @@ two sessions (found by the phase 6c review, fixed in phase 7).
   tree's placeholder at reset). `m1_kernel_zcu102` (and `_shipped`) run `m1_test.py kernel` with
   the link flap; `m1_footprint_kernel` checks it holds the GEM and the clause 22 PHY and
   none of virtio, the Intel NICs, io_uring, storage, IPv6 or TLS. No simulated twin yet
-  (`sim.cpp` has no GEM model wired in; the driver's model is `hal/cadence/tests/sim_gem.hpp`).
+  (the twin, `sim/`, has no GEM model wired in; the driver's model is
+  `hal/cadence/tests/sim_gem.hpp`).
 - `rpi.cpp` (`qemu-aarch64-kernel` preset): the Raspberry Pi kernel images, built by
   `platforms/rpi-3b` (`web_app_rpi_3b`, a CDC-ECM function behind a USB hub) and
   `platforms/rpi-zero-2w` (`web_app_rpi_zero_2w`, the function on the root port, no hub
   linked), both over DWC2 on QEMU `raspi3b`; `m1_test.py kernel` runs them in the lab.
-- `sim.cpp` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
+- `sim/` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
   DHCP client and mDNS responder on the virtio-net driver over the simulated device model
   (event indexes, checksum offload and segmentation offload negotiated; the stack gets
   the image's pool of large frames, review P9R-5), bridged onto a simulated Ethernet
   segment with a DHCP server, an mDNS resolver and 1,000 HTTP clients on ten hosts, all in
-  virtual time with fixed seeds.
+  virtual time with fixed seeds. `sim/host.hpp` and `host.cpp` are the application host
+  (the device model and driver a build selects); `sim/twin.hpp` the world and the
+  declarations of its peers, defined in `peers.cpp` (DHCP server, mDNS resolver, HTTP and
+  HTTPS clients, attackers); `scenarios.cpp` the fault matrix, /stats and resource
+  exhaustion; `long_runs.cpp` the seven-day run and the bulk services' idle timeouts;
+  `https.cpp` the TLS build's scenarios.
 - `native.hpp`: what the three native-stack compositions share: the stack's table sizes
   (`native_limits`: 32 connections, 4 listeners, 4 UDP sockets) and the TCP buffers
   (receive 128 KiB, so connections advertise a window scale, here a shift of 2; send
@@ -165,7 +171,7 @@ after it closes them: the table reaches 48 of 48 and the plain clients are serve
 throughout, both ports after), `m1_sim_https_keyupdate` (24 clients that ask for 1,100
 KeyUpdates each through a 512-byte window and never read give their slots back at the
 idle deadline; 3 under ASan, where every long scenario runs at a smaller size:
-`sanitized` in `sim.cpp`),
+`sanitized` in `sim/host.hpp`),
 `m1_sim_https_deadline` (a silent TLS connection closed at 10 s, not before),
 `m1_sim_https_reject`, `m1_sim_https_dnssd`, `m1_sim_https_key`, and the twelve
 `m1_sim_https_exhausted_*` cases (each pool, the frame classes, the transmit ring and the
