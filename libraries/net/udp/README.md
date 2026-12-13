@@ -10,6 +10,7 @@ portable. Example: `examples/udp_example.cpp`.
 
 Untrusted input: datagrams from the network, fuzzed by `netstack_input_fuzz` (every UDP datagram the stack receives goes through `udp::parse`)
 Footprint gate: `udp_footprint`
+Compliance matrices (`research/protocols/compliance/`): `rfc768.md`, `rfc1122.md`.
 
 ## Ownership, cancellation, allocation
 
