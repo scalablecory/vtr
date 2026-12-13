@@ -21,6 +21,10 @@ Order within the phase (the dependencies its items state; everything else is fre
 - clocks, thermal, OTP, the BCM DMA engine, the framebuffer, SDIO, PMU, Xh3irq and the
   TRNG wait for nothing.
 
+Each open item's sources, register subset, model and test plan, and a recommended order,
+are in [research/drivers-13f.md](../research/drivers-13f.md) (2026-12-13): read the
+item's section before starting it.
+
 ## Carried from 13b
 
 The gaps of 13b's driver items that no composition needs (moved 2026-12-13, Claude

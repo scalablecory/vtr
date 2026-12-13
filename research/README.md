@@ -14,6 +14,7 @@ kept where the code and plan can cite it. How a document here states its sources
 | [`cxx-exceptions-rtti-noos.md`](cxx-exceptions-rtti-noos.md) | What C++ exceptions and RTTI would take on the no-OS targets: the runtime pieces, what the toolchains' runtimes need, measured costs, prior art and options (probes in `cxx-exceptions-rtti-noos/`) | read the document; the probes reproduce the numbers |
 | [`cxx-exceptions-hot-paths.md`](cxx-exceptions-hot-paths.md) | Whether exceptions shrink vtr's hot paths (HTTP/1.1 head, HPACK, TCP input, deep plain and coroutine chains) on four targets, an error taxonomy, a runtime design that fits the rules and a migration plan (probes in `cxx-exceptions-hot-paths/`) | read the document; `measure.py` and `bench.sh` reproduce the numbers |
 | [`coverage.md`](coverage.md) | Code coverage of the M1-path libraries, and the reason for each uncovered error path | `tools/coverage/coverage.py` reproduces it |
+| [`drivers-13f.md`](drivers-13f.md) | Phase 13f's open driver items: sources, register subsets, ordering and coherency, what QEMU models, the register model and test plan of each, and the order to run them in | read the item's section before starting it |
 | [`register.md`](register.md) | Leads from the architecture proposal that nobody has verified; none may justify a decision | by id (`R-0004`) |
 
 Nothing is relied on until it is checked against its primary source. Other projects are
