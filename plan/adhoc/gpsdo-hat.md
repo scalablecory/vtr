@@ -375,8 +375,20 @@ peripherals are driven against register models written from the datasheet (the p
 - [ ] F2. `hal/rp2350`: clocks and PLLs, the 64-bit timer, GPIO and pad control, PIO
       (programs for edge capture, the PPS dividers and the coarse placement of the
       ensemble PPS), SPI, I2C, UART and DMA, each with its contract tests against a
-      register model. **Partial: I2C, UART and DMA are not written.** The adversarial
-      review has not run.
+      register model. **Partial: the adversarial review has not run, and nothing has
+      run on the chip.**
+
+      I2C, UART and DMA landed 2026-12-12 (merge c3857c7b):
+      - I2C satisfies `serial_bus::i2c_controller`: NAKs, a bounded abort, a by-hand bus
+        clear, stretching and arbitration loss.
+      - UART is `arm::pl011` as is, plus the receiver and Pi ports and the
+        TS5A23157 switch's ordering rules.
+      - DMA: DREQ-paced TDC frames, a PIO-FIFO ring that reports overrun, and the
+        RP2350-E5 abort workaround.
+      - A timed-out SPI transfer now resets the block, so no queued frame goes out
+        later.
+      - 53 more mutations killed; the three survivors are explained in the README.
+        The gate passed.
 
       What landed 2026-12-12 (merge 95df70cb):
       - Clocks, with PLL limits checked at compile time. The TCXO-to-OCXO switch goes
