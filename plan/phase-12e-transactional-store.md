@@ -46,13 +46,16 @@ decisions below do not replace it.
 11. **The smallest RAM target is the Raspberry Pi Zero 2 W** (512 MB, four Cortex-A53
     cores, storage on an SD card; the `rpi-zero-2w` composition). Nothing is tuned for
     less.
+12. **Read-only searches are multicore.** A read-only snapshot runs on any core, in
+    parallel with the others and with the writers.
 
 ## Proposals (Claude; each stands until the owner changes it)
 
 1. Serializable isolation by default, with read sets that coarsen when their arena fills
    (more conflicts, never a wrong commit). `nearest` and `within` are not validated.
-2. The engine lives on one executor (one core); other cores message it. Parallel writers
-   are not designed.
+2. Everything that writes lives on one executor, the engine core: read-write
+   transactions, commit, checkpoint and maintenance. Parallel writers are not designed.
+   Read-only snapshots run on any core (decision 12; "Multicore reads" below).
 3. The store runs on `block_device` only (SD, virtio-blk, NVMe). Decision 11's floor has
    an SD card, so nothing here needs raw flash: phase 12's raw-flash and
    littlefs-compatible item stays what the constrained targets use, independent of this
@@ -88,7 +91,7 @@ inline constexpr embedding<prefix<file_id>, vec<float, 384>, chunk_ref, cosine>
 template <io::block_device Device, class Config>
 class database {
   task<result<transaction>> begin();      // read-write, optimistic
-  task<result<snapshot>>    read_only();  // never validated, never conflicts
+  task<result<snapshot>>    read_only();  // never validated, never conflicts; any core
 };
 
 class transaction {
@@ -216,6 +219,39 @@ Supporting rules:
   work and one loses. Where that is likely the caller claims the file in a short
   transaction first; the engine adds no locks.
 
+## Multicore reads (draft, decision 12)
+
+A read-only snapshot taken on any core sees every commit up to the moment it was taken,
+and then touches the engine core only to begin and to end. What makes that cheap is that
+almost everything it reads is immutable:
+
+- **Tree pages never change in place** (copy-on-write), so they are read without locks.
+- **Each reader core has its own page cache.** No cache is shared across cores, so the
+  hot path has no atomics. A pointer to a page carries that page's generation and
+  checksum, and a cached or freshly read page that does not match is re-read or refused;
+  that is what makes a per-core cache safe when a freed location is reused.
+- **The delta is a single-writer ordered map that other cores read without locks**: the
+  engine core links a node with one atomic store, readers skip entries newer than their
+  snapshot, and nodes are freed only by resetting the whole arena after a checkpoint.
+  LevelDB's memtable is this structure.
+- **Begin and end are one message each to the engine core**, which records what the
+  snapshot pins (the roots, the sequence number, the delta generation). Reclamation
+  waits for every core's snapshots, not only the engine core's.
+- **Expiry needs an acknowledgement.** Under pressure the engine marks a remote snapshot
+  expired; the reader sees it at its next operation and acknowledges, and only then is a
+  frozen delta's arena reset. Tree pages can be freed at once, since a stale read fails
+  its generation check and returns `snapshot_expired`.
+
+Searches inside a read-write transaction stay on the engine core.
+
+Two limits:
+- **The device decides how far cold searches scale.** An SD card runs one command at a
+  time, so on decision 11's floor parallel searches gain on cached pages and on the
+  arithmetic (code scans, the rerank), not on cache misses. NVMe has queues per core.
+- **The single-core profile carries none of this:** the atomic store, the per-core
+  caches and the registration messages are selected statically, and the one-core
+  footprint gate proves it.
+
 ## The embedding index (draft)
 
 A per-prefix hierarchical k-means tree that grows by splitting (a B-tree for vectors),
@@ -286,6 +322,10 @@ collections of millions of vectors, so a lookup is about one read.
 - [ ] The redo log, the delta, checkpoint and recovery.
 - [ ] Transactions: write sets with spill, read sets with coarsening, validation, group
       commit, early dooming, the snapshot bound.
+- [ ] Multicore read-only snapshots: the lock-free-read delta, per-core page caches with
+      generation-checked pointers, cross-core registration and expiry; run under TSan
+      and in a multicore simulated twin, with a footprint gate showing the one-core
+      build has no atomics from it.
 - [ ] The ordered-collection view.
 - [ ] The file view: directories, files, sparse I/O, attributes, open by ID.
 - [ ] The generic reductions: the portable reference and contract suite, then the `hal/`
@@ -319,12 +359,17 @@ collections of millions of vectors, so a lookup is about one read.
    outcomes and stay values; which failures become exceptions follows 13j's taxonomy.
 5. Cosine collections: whether the stored key is the caller's vector or its normalized
    form (it decides what "matches exactly by its bits" means there).
-6. The other cores. The floor has four; proposal 2 keeps the engine on one. Is one core's
-   worth of commit and search throughput enough, or do read-only searches need to run on
-   the others?
+6. How a reader core reaches the device on a cache miss. The block contract does not say
+   whether a device may be called from a core other than its own. Either each miss is a
+   message to the device's core, or the contract gains a statement (and multi-queue
+   devices a per-core path). Needs a look at decision 0051 and the multicore executor.
+7. Per-core page caches divide the cache memory by the number of reader cores and can
+   hold the same page several times. Whether a shared cache is worth its atomics is a
+   measurement, after the per-core version exists.
 
 Closed: the RAM floor (decision 11), the component split (decision 10), the order
-(decision 9, proposal 9), the relation to raw flash (proposal 3).
+(decision 9, proposal 9), the relation to raw flash (proposal 3), the other cores
+(decision 12).
 
 ## References
 
@@ -344,3 +389,5 @@ Closed: the RAM floor (decision 11), the component split (decision 10), the orde
 - 2026-12-13: the owner set the order (before hardware bring-up), one component, and the
   Pi Zero 2 W as the smallest RAM target. The microcontroller tuning left the design:
   megabyte arenas, an in-RAM split, block devices only.
+- 2026-12-13: the owner: read-only searches are multicore. Added "Multicore reads":
+  writers stay on one core, read-only snapshots run on any.
