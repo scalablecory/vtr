@@ -52,10 +52,7 @@ Compressed WAV, 64-bit RIFF variants, arbitrary metadata roundtrip and sample-ra
 
 ## Verification
 
-All six `wav_test` cases pass GCC, optimized Clang and ASan, including every
-header split and 2,160 independently derived trailer combinations. The full
-component gate and independent review pass; the standalone example is `wav_example`.
-Fuzz/mutation and independent CLI decoding evidence is recorded in the
-[validation report](../../../research/projects/smartvektor/wav-example.md).
-`wav_bench` provides the first benchmark target; quiet-machine baseline numbers
-remain pending and no throughput claim is made from smoke runs.
+`wav_test` covers every header split and independently derived trailer combinations.
+Example `wav_example`; benchmark `wav_bench`, with no numbers recorded yet: its first
+baseline needs a quiet machine. Per-test evidence and the composition spec that holds
+this library's mutations are in `tests/README.md`.

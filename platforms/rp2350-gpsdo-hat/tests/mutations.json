@@ -1,0 +1,42 @@
+[
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp",
+  "from": "write_dacs(r.codes);\n    b_->clear_windows();",
+  "to": "b_->clear_windows();",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "DAC write the bus cut short",
+  "why": "both DAC codes are written every second, not only at start"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp",
+  "from": "write_dacs(r.codes);\n    b_->clear_windows();",
+  "to": "write_dacs(r.codes);",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "acquires and locks",
+  "why": "the coarse windows are cleared each second"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/firmware.hpp",
+  "from": "meas_.end_second(rx_.take_qerr(), celsius)",
+  "to": "meas_.end_second((void(rx_.take_qerr()), std::nullopt), celsius)",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "locked, the phase",
+  "why": "the receiver's qErr correction is applied to the PPS"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/config.hpp",
+  "from": "d.monitor.cusum_h = 15.0;",
+  "to": "d.monitor.cusum_h = 4.0;",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "locked, the phase",
+  "why": "the step detector's CUSUM threshold is high enough not to false-alarm when locked"
+ },
+ {
+  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/measurement.hpp",
+  "from": "ensemble_on_ = ensemble_on_ || out_.m == gpsdo::mode::lock;",
+  "to": "ensemble_on_ = true;",
+  "test": "gpsdo_hat_twin_test",
+  "filter": "locked, the phase",
+  "why": "the ensemble starts at the loop's lock, not before"
+ }
+]

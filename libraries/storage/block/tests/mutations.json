@@ -1,0 +1,53 @@
+[
+ {
+  "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
+  "from": "      ++stats_.fua_writes;\n      destage_all();",
+  "to": "      ++stats_.fua_writes;",
+  "test": "block_test",
+  "why": "a FUA write first writes back the unflushed writes (killed once the FUA test overwrote an unflushed block)"
+ },
+ {
+  "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
+  "from": "    destage_all();\n    finish_later(s, 0);",
+  "to": "    finish_later(s, 0);",
+  "test": "block_test",
+  "why": "a flush writes the unflushed writes back"
+ },
+ {
+  "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
+  "from": "const auto data = s.buffer.bytes();",
+  "to": "const auto data = std::span<std::byte>(s.buffer.storage(), s.buffer.bytes().size());",
+  "test": "block_test",
+  "why": "a write takes the lease's bytes(), not its storage() (data starting 4 KiB into its storage)"
+ },
+ {
+  "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
+  "from": "return lba >= first ? lba - first < count : first - lba < n;",
+  "to": "return lba < first + count && first < lba + n;",
+  "test": "block_test",
+  "filter": "a failing range whose end is past the last LBA reaches the end",
+  "why": "a failing range is tested without computing first + count, which may wrap"
+ },
+ {
+  "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
+  "from": "records_[record_count_++] = {lba, count, in_cache};",
+  "to": "std::memcpy(at(media_, lba, count).data(), data.data(), data.size());",
+  "test": "block_test",
+  "why": "a write larger than the log stays unflushed (the cache holds it), not written through"
+ },
+ {
+  "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
+  "from": "if (overlaps_cached(p.lba, *count))\n        destage_all();",
+  "to": "if (false)\n        destage_all();",
+  "test": "block_test",
+  "why": "a later write over a write held in the cache writes it back first"
+ },
+ {
+  "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
+  "from": "switch (rng.below(3)) {",
+  "to": "switch (rng.below(3) * 0) {",
+  "test": "block_test",
+  "filter": "torn unflushed writes land in any arrangement",
+  "why": "a torn block may land old-first or new-between-old, not only new-first"
+ }
+]

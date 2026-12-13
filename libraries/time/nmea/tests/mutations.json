@@ -1,0 +1,177 @@
+[
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/framer.hpp",
+  "from": "if (given_ != sum_)",
+  "to": "if (false)",
+  "test": "nmea_test",
+  "why": "the framer compares the checksum"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/framer.hpp",
+  "from": "if (len_ + 3 > capacity)",
+  "to": "if (len_ + 2 > capacity)",
+  "test": "nmea_test",
+  "why": "the length limit counts the three bytes of *hh"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/framer.hpp",
+  "from": "if (cfg_.require_checksum)",
+  "to": "if (false)",
+  "test": "nmea_test",
+  "why": "require_checksum rejects a sentence without *hh"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/framer.hpp",
+  "from": "if (c == '\\n')\n          break;\n        if (count_bare_)",
+  "to": "if (false)\n          break;\n        if (count_bare_)",
+  "test": "nmea_test",
+  "why": "the LF after a CR at a feed boundary is swallowed"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/framer.hpp",
+  "from": "} else if (is_start_delimiter(c)) {\n          return fail(i, reject::interrupted, c);",
+  "to": "} else if (false) {\n          return fail(i, reject::interrupted, c);",
+  "test": "nmea_test",
+  "why": "a start delimiter inside a sentence interrupts it"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/framer.hpp",
+  "from": "return c != '$' && c != '!' && c != '*' && c != '\\\\' && c != '~';",
+  "to": "return c != '$' && c != '!' && c != '*' && c != '~';",
+  "test": "nmea_test",
+  "why": "'\\\\' is a reserved character"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/framer.hpp",
+  "from": "else if (c != '\\r' && c != '\\n')\n          ++counters_.garbage_bytes;",
+  "to": "else if (false)\n          ++counters_.garbage_bytes;",
+  "test": "nmea_test",
+  "why": "bytes outside sentences are counted as garbage"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/framer.hpp",
+  "from": "if (c >= 'a' && c <= 'f')\n    return c - 'a' + 10;",
+  "to": "if (false)\n    return c - 'a' + 10;",
+  "test": "nmea_test",
+  "why": "lower-case checksum digits are accepted"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/fields.hpp",
+  "from": "    if (r >= half)\n      return q + 1;\n    if (r <= -half)",
+  "to": "    if (r > half)\n      return q + 1;\n    if (r < -half)",
+  "test": "nmea_test",
+  "why": "at_scale rounds half away from zero"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/fields.hpp",
+  "from": "if (h > 23 || m > 59 || sec > 60)",
+  "to": "if (h > 23 || m > 59 || sec > 59)",
+  "test": "nmea_test",
+  "why": "second 60 (a leap second) is accepted"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/fields.hpp",
+  "from": "if (whole_min > 59 || deg > limit || (deg == limit && c.minutes.units != 0))",
+  "to": "if (whole_min > 59)",
+  "test": "nmea_test",
+  "why": "latitude and longitude stop at the poles and the antimeridian"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/fields.hpp",
+  "from": "if ((dot == std::string_view::npos ? value.size() : dot) != int_digits)",
+  "to": "if (false)",
+  "test": "nmea_test",
+  "why": "a coordinate has four (latitude) or five (longitude) integer digits"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/fields.hpp",
+  "from": "if (++ndigits > decimal::max_digits)",
+  "to": "if (++ndigits > decimal::max_digits + 1)",
+  "test": "nmea_test",
+  "why": "a decimal has at most 18 digits"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/fields.hpp",
+  "from": "n = (scaled + 30) / 60;",
+  "to": "n = scaled / 60;",
+  "test": "nmea_test",
+  "why": "nanodegrees are rounded, not truncated"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/fields.hpp",
+  "from": "    d.scale = static_cast<std::uint8_t>(d.scale + x);\n    return d;",
+  "to": "    return d;",
+  "test": "nmea_test",
+  "why": "a negative exponent moves the scale"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/sentences.hpp",
+  "from": "if (rest % 4 > 1 || rest > 17) {",
+  "to": "if (rest > 17) {",
+  "test": "nmea_test",
+  "why": "GSV has four fields per satellite and at most one signal ID"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/sentences.hpp",
+  "from": "if (el || az || snr)\n          r.fail_at(errc::bad_value, first);",
+  "to": "if (false)\n          r.fail_at(errc::bad_value, first);",
+  "test": "nmea_test",
+  "why": "a GSV entry with data and no ID is an error"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/sentences.hpp",
+  "from": "*day > days_in_month(**year, *month)",
+  "to": "*day > 31",
+  "test": "nmea_test",
+  "why": "ZDA checks the month lengths"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/sentences.hpp",
+  "from": "decimal{*dir == 'W' ? -var->units : var->units, var->scale}",
+  "to": "decimal{var->units, var->scale}",
+  "test": "nmea_test",
+  "why": "RMC west variation is negative"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/sentences.hpp",
+  "from": "*mode != 'N' && *mode != 'E' && *mode != 'S'",
+  "to": "*mode != 'N' && *mode != 'S'",
+  "test": "nmea_test",
+  "why": "mode E (estimated) is not a fix"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/writer.hpp",
+  "from": "if (!is_sentence_char(c) || c == ',') {",
+  "to": "if (!is_sentence_char(c)) {",
+  "test": "nmea_test",
+  "why": "the writer refuses ',' inside a field"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/writer.hpp",
+  "from": "if (len_ + 1 + trailer > out_.size()) {",
+  "to": "if (len_ + trailer > out_.size()) {",
+  "test": "nmea_test",
+  "why": "the writer stays within its buffer"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/writer.hpp",
+  "from": "put_digits(u % pow, d.scale);",
+  "to": "put_uint(u % pow);",
+  "test": "nmea_test",
+  "why": "decimal fractions keep their leading zeros"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/pstm.hpp",
+  "from": "case pstm_output::utc:\n    group = 6;",
+  "to": "case pstm_output::utc:\n    group = 3;",
+  "test": "nmea_test",
+  "why": "$PSTMUTC is enabled in group 6"
+ },
+ {
+  "file": "libraries/time/nmea/include/vtr/nmea/pstm.hpp",
+  "from": "if (!require_fields(p, 27, r))",
+  "to": "if (!require_fields(p, 26, r))",
+  "test": "nmea_test",
+  "why": "$PSTMPPSDATA has 27 fields"
+ }
+]

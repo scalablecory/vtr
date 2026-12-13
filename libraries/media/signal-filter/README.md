@@ -52,23 +52,10 @@ automatic parameter ramps, physical ZO calibration, denoising and limiting.
 
 ## Verification
 
-Eight `signal_filter_test` cases compare with an independent long-double direct recurrence,
-checks stored-coefficient boundaries, errors, constexpr behavior and history
-projection. The cross-component `contour_model_test` adds 80-digit reference
-fixtures and 27 instrumented caller-storage/transition cases. GCC, optimized
-Clang, ASan/UBSan and FMA-enabled probes pass. The component gate passes host,
-four freestanding link builds, standalone tests, dependency/release checks and
-the selected example footprint gate. Fourteen retained cross-component mutations
-are killed (`python3 tools/mutate.py --spec tests/audio-model/mutations.json`),
-including section recurrence, projection and exact stored-coefficient stability.
-Independent review and numerical conditioning evidence are linked from the
-[refactor report](../../../research/projects/smartvektor/code-refactor.md).
-
-`signal_filter_bench` measures prepared arithmetic and checked advance. A quiet
-machine baseline remains pending: `tools/perf/lock.py` waits for load below 1 and
-no active builders. Smoke runs establish execution only; no throughput or
-real-time claim is made from shared-machine timings. Exact final lint and
-benchmark disposition are recorded in the owning ad-hoc plan.
-The first 600-second attempt refused at load 12.45 with other builds active
-(exit 75); no benchmark ran. Host: cory-ThinkPad-W541, Intel i7-4810MQ at 2.80 GHz,
-x86-64. This first timing baseline remains an open verification item.
+`signal_filter_test` compares with an independent long-double direct recurrence and
+checks stored-coefficient boundaries, errors, constexpr behaviour and history
+projection; the cross-component `contour_model_test` adds 80-digit reference fixtures
+and instrumented caller-storage and transition cases. Benchmark `signal_filter_bench`,
+with no numbers recorded yet: its first baseline needs a quiet machine, an open item.
+Per-test evidence, the gates, and the cross-component spec that holds this library's
+mutations are in `tests/README.md`.

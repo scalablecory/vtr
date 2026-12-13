@@ -1,0 +1,65 @@
+[
+ {
+  "file": "libraries/platform/regs/include/vtr/regs/regs.hpp",
+  "from": "return R::fields::template bits<typename R::type, access::w1c, access::w1s, access::sc>();",
+  "to": "return 0;",
+  "test": "regs_test",
+  "why": "modify writes listed W1C, W1S and self-clearing fields back as 0"
+ },
+ {
+  "file": "libraries/platform/regs/include/vtr/regs/regs.hpp",
+  "from": "~detail::write_zero_bits<R>() & ~Fd::mask);",
+  "to": "~Fd::mask);",
+  "test": "regs_test",
+  "why": "a pulse in a read-write register writes the other special bits as 0"
+ },
+ {
+  "file": "libraries/platform/regs/include/vtr/regs/regs.hpp",
+  "from": "bus_.template write<raw>(R::offset, Fd::mask); // a W1C/W1S/SC/WO register: only it",
+  "to": "bus_.template write<raw>(R::offset, static_cast<raw>(~raw{0}));",
+  "test": "regs_test",
+  "why": "clear of a W1C field writes only its bits"
+ },
+ {
+  "file": "libraries/platform/regs/include/vtr/regs/sim.hpp",
+  "from": "if (s->mode == access::rc)\n      s->value = 0;",
+  "to": "if (false)\n      s->value = 0;",
+  "test": "regs_test",
+  "why": "a read of a read-to-clear register clears it"
+ },
+ {
+  "file": "libraries/platform/regs/include/vtr/regs/sim.hpp",
+  "from": "if (s->size != sizeof(T))\n      return static_cast<T>(fail(fault_kind::width, off, sizeof(T), false));",
+  "to": "if (false)\n      return static_cast<T>(fail(fault_kind::width, off, sizeof(T), false));",
+  "test": "regs_test",
+  "why": "a read in a width other than the register's is a width fault"
+ },
+ {
+  "file": "libraries/platform/regs/include/vtr/regs/sim.hpp",
+  "from": "s->value &= ~static_cast<std::uint64_t>(v);",
+  "to": "s->value = v;",
+  "test": "regs_test",
+  "why": "the simulated W1C register clears the bits written as 1"
+ },
+ {
+  "file": "libraries/platform/regs/include/vtr/regs/regs.hpp",
+  "from": "sink_(true, off, static_cast<unsigned>(sizeof(T)), static_cast<std::uint64_t>(v));",
+  "to": "(void)0;",
+  "test": "regs_test",
+  "why": "the traced bus reports every write to its sink"
+ },
+ {
+  "file": "libraries/platform/regs/include/vtr/regs/regs.hpp",
+  "from": "requires(R::mode == access::rw && !detail::has_read_clear<R>() &&",
+  "to": "requires(!detail::has_read_clear<R>() &&",
+  "test": "regs_refused_1",
+  "why": "modify needs a read-write register (a W1C register's modify does not compile)"
+ },
+ {
+  "file": "libraries/platform/regs/include/vtr/regs/regs.hpp",
+  "from": "requires(readable(R::mode))\n  value<R> read()",
+  "to": "requires(true)\n  value<R> read()",
+  "test": "regs_refused_2",
+  "why": "a read of a write-only register does not compile"
+ }
+]

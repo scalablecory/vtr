@@ -61,7 +61,7 @@ struct config {
   // A handshake not complete this long after connect() or accept() ends silently
   // (close_info::handshake_timeout), so a peer that never answers, or stalls part way (a
   // spoofed client Initial among them), holds its storage this long, not the idle
-  // timeout (review P11Q-2, P11Q-33). Zero: none (the idle timeout still applies).
+  // timeout. Zero: none (the idle timeout still applies).
   duration handshake_timeout = time::seconds(10);
   // The connection receive window (MAX_DATA), opened again as the application reads.
   std::uint64_t max_data = 1u << 20;
@@ -432,6 +432,14 @@ public:
   [[nodiscard]] std::span<const std::byte> original_dcid() const noexcept { return odcid_.bytes(); }
 
 private:
+  // Conventions of the private members below: a `bool` handler of peer input returns false
+  // when the packet is to be dropped or the connection has failed (fail() was called and
+  // the state is closing); the caller stops processing that packet. `level l` names a
+  // packet number space (RFC 9000 12.3); `p` or `path_index` an index into paths_.
+  // Section numbers are RFC 9000's unless another RFC is named.
+
+  // The TLS session's view of the connection: CRYPTO data to send and the secrets of each
+  // level as the handshake produces them (RFC 9001 4.1).
   class sink final : public handshake_sink {
   public:
     explicit sink(connection& c) noexcept : c_(&c) {}
@@ -445,6 +453,7 @@ private:
     connection* c_;
   };
 
+  // A connection ID we issued (5.1), with its stateless reset token.
   struct local_cid {
     bool live = false;
     bool announce = false; // NEW_CONNECTION_ID owed
@@ -452,6 +461,7 @@ private:
     connection_id cid;
     std::array<std::byte, reset_token_size> token{};
   };
+  // A connection ID the peer issued, which we send to.
   struct peer_cid {
     bool live = false;
     bool used = false; // sent on some path (its token is then checked)
@@ -460,19 +470,21 @@ private:
     bool has_token = false;
     std::array<std::byte, reset_token_size> token{};
   };
+  // One network path: the peer's address and our local socket (9). Two at most: the
+  // active one and one being probed.
   struct path {
     bool live = false;
     path_address addr{};
     std::uint8_t local = 0;
-    bool validated = false; // the peer's address is proven (lifts the 3x limit, 8.1)
-    bool verified = false;  // path validation succeeded (8.2), or the handshake's path
-    bool challenge_pending = false;
-    bool challenge_outstanding = false;
-    std::array<std::byte, 8> challenge{};
-    instant challenge_deadline = instant::max();
-    instant challenge_next = instant::max(); // when to send another PATH_CHALLENGE
+    bool validated = false;             // the peer's address is proven (lifts the 3x limit, 8.1)
+    bool verified = false;              // path validation succeeded (8.2), or the handshake's path
+    bool challenge_pending = false;     // a PATH_CHALLENGE is owed (sent by the next packet)
+    bool challenge_outstanding = false; // one was sent and no matching response yet
+    std::array<std::byte, 8> challenge{};        // its data, from the entropy source
+    instant challenge_deadline = instant::max(); // validation fails at this time
+    instant challenge_next = instant::max();     // when to send another PATH_CHALLENGE
     std::uint8_t challenges_sent = 0;
-    bool response_pending = false;
+    bool response_pending = false; // a PATH_RESPONSE is owed, echoing `response`
     std::array<std::byte, 8> response{};
     std::uint64_t received = 0, sent = 0; // anti-amplification (8.1)
     std::size_t peer_cid = 0;             // index into peer_cids_
@@ -483,48 +495,69 @@ private:
     std::uint64_t seq = 0;
     bool queued = false;
   };
+  // A packet number space (12.3) with its keys and CRYPTO streams. All-ones in a
+  // `largest_*` field means none yet.
   struct space {
+    // Sending: records of sent packets (from connection_memory), oldest at head.
     std::span<detail::sent_packet> ring;
     std::size_t head = 0, count = 0; // ring entries in use (live or not)
     std::uint64_t next_pn = 0;
     std::uint64_t largest_sent = ~std::uint64_t{0};
     std::uint64_t largest_acked = ~std::uint64_t{0};
-    instant last_ack_eliciting{};
-    instant loss_time = instant::max();
+    instant last_ack_eliciting{};       // when the last ack-eliciting packet was sent
+    instant loss_time = instant::max(); // time-threshold loss deadline (RFC 9002 6.1.2)
     std::uint64_t ack_eliciting_in_flight = 0;
     // Receiving.
-    range_set<received_ranges> received;
-    std::uint64_t floor = 0; // packets below are treated as duplicates
+    range_set<received_ranges> received; // packet numbers to acknowledge
+    std::uint64_t floor = 0;             // packets below are treated as duplicates
     std::uint64_t largest_received = ~std::uint64_t{0};
     instant largest_received_time{};
-    bool ack_pending = false;
-    std::uint32_t unacked_eliciting = 0;
-    instant ack_deadline = instant::max();
-    bool probe = false; // a PTO probe is owed in this space
-    bool discarded = false;
+    bool ack_pending = false;              // an ACK is owed now
+    std::uint32_t unacked_eliciting = 0;   // ack-eliciting packets since our last ACK
+    instant ack_deadline = instant::max(); // a delayed ACK is owed by then (13.2.1)
+    bool probe = false;                    // a PTO probe is owed in this space
+    bool discarded = false;                // its keys are gone (RFC 9001 4.9); nothing more is sent
     // CRYPTO.
-    detail::send_buffer ctx;
-    detail::recv_buffer crx;
+    detail::send_buffer ctx; // handshake bytes to send at this level
+    detail::recv_buffer crx; // handshake bytes received, reassembled for the TLS session
     packet_key read, write;
   };
 
   // Setup.
+  // What connect() and accept() share: checks the state (idle) and the config, keeps the
+  // session, and sets up the first path and the first local ID. False when the state or
+  // the config is refused or the entropy source fails.
   bool start_common(const config& cfg, tls_session& tls, const path_address& peer,
                     instant now) noexcept;
+  // A new local connection ID of cfg_.local_cid_length random bytes; false when the
+  // entropy source fails.
   bool make_cid(connection_id& out) noexcept;
+  // The stateless reset token of `cid`, derived from the config's static key (10.3.2).
   void reset_token(std::span<const std::byte> cid,
                    std::span<std::byte, reset_token_size> out) const noexcept;
+  // Our transport parameters (18) into local_tp_, for the TLS session; false when they do
+  // not fit.
   bool encode_local_parameters() noexcept;
+  // Issues one more local ID (announced by NEW_CONNECTION_ID) when the peer's
+  // active_connection_id_limit, max_local_cids and cfg_.cid_budget allow; false when none
+  // was issued.
   bool issue_cid() noexcept;
 
   // Receiving.
+  // One packet of a datagram (its header parsed), arrived on path `path_index`: removes
+  // header and packet protection, processes its frames and records it for
+  // acknowledgement. True when it was processed.
   bool process_packet(std::span<std::byte> pkt, const header& h, std::size_t path_index,
                       instant now) noexcept;
+  // Every frame of a plaintext payload; sets ack_eliciting, and probing_only when every
+  // frame is a probing frame (9.1).
   bool process_frames(level l, std::span<const std::byte> payload, std::size_t path_index,
                       std::span<const std::byte> dcid, bool& ack_eliciting,
                       bool& probing_only) noexcept;
   // An ACK frame; defined in send.cpp, beside the recovery it drives.
   bool on_ack(level l, const frame& f, instant now) noexcept;
+  // The frame handlers, one per type (19): each checks the frame against the stream's or
+  // the connection's state and fails the connection with the error 19 names.
   bool on_crypto(level l, const frame& f) noexcept;
   bool on_stream(const frame& f) noexcept;
   bool on_reset_stream(const frame& f) noexcept;
@@ -533,12 +566,16 @@ private:
   bool on_stream_data_blocked(const frame& f) noexcept;
   bool on_max_streams(const frame& f) noexcept;
   bool on_new_connection_id(const frame& f) noexcept;
+  // `dcid` is the ID the carrying packet was sent to, which the frame may not retire.
   bool on_retire_connection_id(const frame& f, std::span<const std::byte> dcid) noexcept;
   // Owes a RETIRE_CONNECTION_ID for `seq` (once). False when retires_ is full.
   bool track_retire(std::uint64_t seq) noexcept;
   // Retires the peer's ID in slot `i` ourselves (not by Retire Prior To).
   bool retire_peer_cid(std::size_t i) noexcept;
+  // Whether a RETIRE_CONNECTION_ID is queued to send.
   bool retire_owed() const noexcept;
+  // A RETIRE_CONNECTION_ID for `seq` was acknowledged (its entry goes) or lost (queued
+  // again).
   void on_retire_acked(std::uint64_t seq) noexcept;
   void on_retire_lost(std::uint64_t seq) noexcept;
   // Server: picks the peer ID new path `p` sends with, the peer having sent to our `dcid`
@@ -546,104 +583,173 @@ private:
   // path keeps the active one (the peer kept its DCID: a NAT rebinding), or
   // peer_cids_.size() + 1 when only a reuse is possible (the path is refused).
   std::size_t choose_path_cid(std::size_t p, std::span<const std::byte> dcid) noexcept;
+  // A PATH_RESPONSE: validates the path whose outstanding challenge it echoes; for a
+  // migrating client, moves to that path, retires the old peer ID and resets congestion
+  // control and the RTT estimate (9.4).
   void on_path_response(const frame& f, instant now) noexcept;
+  // HANDSHAKE_DONE confirms a client's handshake (RFC 9001 4.1.2); from a client it is a
+  // protocol violation.
   bool on_handshake_done() noexcept;
+  // A CONNECTION_CLOSE from the peer: records it and enters draining (10.2.2).
   void on_close_frame(const frame& f, instant now) noexcept;
+  // After the TLS session consumed CRYPTO data: applies the peer's transport parameters
+  // once they arrive, and on completion moves to established (the server also confirms
+  // and drops its Handshake keys) and issues spare connection IDs.
   bool after_tls() noexcept;
+  // Checks and applies the peer's transport parameters (7.4, 18.2); fails the connection
+  // on an invalid or inconsistent one.
   bool apply_peer_parameters() noexcept;
+  // Feeds the contiguous CRYPTO bytes of level `l` to the TLS session, then after_tls().
   bool deliver_crypto(level l) noexcept;
+  // Whether `datagram` ends in the stateless reset token of a peer ID we have used
+  // (10.3.1).
   bool check_reset_token(std::span<const std::byte> datagram) const noexcept;
+  // Client: a Version Negotiation or Retry packet, accepted only under 6.2 and 17.2.5.2's
+  // conditions (else counted in stats.unsupported and dropped).
   void on_version_negotiation(const header& h) noexcept;
   void on_retry(std::span<const std::byte> pkt, const header& h) noexcept;
+  // The index of the live path with this address and local socket; paths_.size() if none.
   std::size_t find_path(const path_address& a, std::uint8_t local) const noexcept;
+  // Replaces the inactive path with a new one to `a` (sharing the active path's peer ID
+  // until one is chosen) and returns its index.
   std::size_t add_path(const path_address& a, std::uint8_t local) noexcept;
+  // Server: a non-probing packet `pn` arrived on path `p`. When it is the highest so far
+  // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated
+  // (a new host also resets congestion control and the RTT estimate, 9.4).
   void maybe_migrate(std::size_t p, std::uint64_t pn, std::span<const std::byte> dcid,
                      instant now) noexcept;
+  // Owes a PATH_CHALLENGE on path `p` with fresh random data and arms its deadline; on an
+  // entropy failure counts a path failure and leaves the path unverified.
   void start_validation(std::size_t p, instant now) noexcept;
 
-  // Streams.
+  // Streams. Slots come from connection_memory::streams.
   detail::stream_slot* find_stream(stream_id id) noexcept;
   const detail::stream_slot* find_stream(stream_id id) const noexcept;
   // The stream a peer frame names: opens peer streams up to it; null with `err` set on an
   // error, null with no error for a stream already closed (the frame is ignored).
   detail::stream_slot* peer_stream(stream_id id, transport_error& err) noexcept;
+  // An unused slot, reset for stream `id` (its buffers kept); null when none is free.
   detail::stream_slot* new_slot(stream_id id) noexcept;
+  // Frees `s` once both its halves are in a terminal state (3.1, 3.2), and owes the peer
+  // MAX_STREAMS credit for a peer stream.
   void maybe_free(detail::stream_slot& s) noexcept;
   std::size_t free_slots() const noexcept;
+  // The application read `n` bytes of `s`: counts them toward MAX_DATA and reopens the
+  // stream's window (MAX_STREAM_DATA) once half of it is used.
   void on_app_read(detail::stream_slot& s, std::size_t n) noexcept;
 
-  // Sending.
+  // Sending (send.cpp).
   struct builder;
+  // Whether level `l` has write keys and is not discarded (1-RTT also needs the handshake
+  // complete).
   bool can_send_level(level l) const noexcept;
+  // Whether a packet at level `l` on path `path_index` has anything to carry; with
+  // probe_path, only path validation frames count.
   bool wants(level l, std::size_t path_index, bool probe_path) const noexcept;
+  // Whether level `l` has ack-eliciting data or frames waiting.
   bool has_eliciting(level l) const noexcept;
   bool ring_full(const space& s) const noexcept;
+  // Whether new ack-eliciting data may go: a probe is owed, or the congestion window has
+  // room and the record ring is not full.
   bool may_send_new(const space& s) const noexcept;
+  // Whether stream `s` has data or control frames to send.
   bool stream_sendable(const detail::stream_slot& s) const noexcept;
+  // Writes one protected packet of level `l` into `out` (padded to min_size), records it,
+  // and returns its size; 0 when nothing is sent.
   std::size_t build_packet(level l, std::span<std::byte> out, std::size_t path_index,
                            std::size_t min_size, bool probe_path, instant now) noexcept;
+  // The frames of one packet, in priority order: the close (when closing, nothing else),
+  // ACK, path frames, then (unless probing a path or held by the window) control frames,
+  // CRYPTO and stream data.
   void add_frames(builder& b, level l, std::size_t path_index, bool probe_path) noexcept;
+  // STREAM frames, round robin over the streams from rr_.
   void add_stream_frames(builder& b) noexcept;
+  // CRYPTO frames of level `l`, lost bytes first; true when any was added.
   bool add_crypto(builder& b, level l) noexcept;
+  // An ACK frame of level `l`'s received ranges (19.3); clears the ACK owed.
   void write_ack_frame(builder& b, level l, instant now) noexcept;
+  // Stores the record of a sent packet in level `l`'s ring and counts it in flight.
   void record(level l, const detail::sent_packet& rec, instant now) noexcept;
+  // Bytes path `path_index` may still send under the 3x anti-amplification limit (8.1);
+  // all-ones when unlimited.
   std::uint64_t amp_budget(std::size_t path_index) const noexcept;
 
-  // Recovery.
+  // Recovery (RFC 9002; send.cpp).
+  // The frames of an acknowledged packet are done; of a lost one, sent again (requeue).
   void on_packet_acked(level l, detail::sent_packet& p) noexcept;
   void on_packet_lost(level l, detail::sent_packet& p) noexcept;
+  // Marks the frames of `p` to be sent again.
   void requeue(level l, const detail::sent_packet& p) noexcept;
+  // Packet and time threshold loss detection over level `l`'s records (RFC 9002 6.1).
   void detect_lost(level l, instant now) noexcept;
+  // Arms loss_timer_: the earliest loss time, else the PTO (RFC 9002 6.2).
   void set_loss_timer(instant now) noexcept;
+  // loss_timer_ expired: declares losses, or sends PTO probes.
   void on_loss_timer(instant now) noexcept;
+  // RFC 9002 6.2.2.1: the server, or a client with a Handshake ACK or a confirmed handshake.
   bool peer_completed_address_validation() const noexcept;
+  // The probe timeout: the RTT estimator's base plus the peer's max_ack_delay.
   duration pto() const noexcept;
+  // Drops level `l`'s keys and its records (RFC 9001 4.9), taking them out of flight.
   void discard(level l) noexcept;
+  // Advances the ring's head past records no longer live.
   void compact(space& s) noexcept;
+  // A free record in level `l`'s ring; when every record is live, the oldest is evicted
+  // and its frames sent again (decision 0063).
   detail::sent_packet* slot_for_record(level l, instant now) noexcept;
 
   // Closing.
+  // A connection error: enters closing and owes a CONNECTION_CLOSE with `e` (10.2); a
+  // no-op once closing, draining, closed or idle.
   void fail(transport_error e, std::uint64_t frame_type = 0) noexcept;
+  // Enters draining for three PTOs (10.2.2), with the closed event raised.
   void enter_draining(instant now) noexcept;
+  // Closed: wipes every key.
   void finish() noexcept;
   void restart_idle(instant now) noexcept;
+  // The idle timeout in force: the smaller of ours and the peer's, zero meaning none
+  // (10.1).
   duration idle_period() const noexcept;
+  // The AEAD limits of RFC 9001 6.6 for the suite in use, or the config's override.
   std::uint64_t confidentiality_limit() const noexcept;
   std::uint64_t integrity_limit() const noexcept;
 
   // State.
   sink sink_;
-  connection_memory mem_;
+  connection_memory mem_; // the caller's storage (constructor): streams and sent records
+  // Placeholders until start_common copies the caller's config (an entropy source that
+  // always fails, a zero key).
   config cfg_{random::entropy_ref(dummy_entropy_), dummy_key_};
-  tls_session* tls_ = nullptr;
+  tls_session* tls_ = nullptr; // the caller's session from connect() or accept()
   role role_ = role::client;
   conn_state state_ = conn_state::idle;
   close_info close_{};
   quic::stats stats_{};
-  bool confirmed_ = false;
-  bool complete_ = false;
+  bool confirmed_ = false; // the handshake is confirmed (RFC 9001 4.1.2)
+  bool complete_ = false;  // the TLS handshake completed (after_tls)
+  // Events owed to poll_event, each cleared when reported.
   bool connected_event_ = false, closed_event_ = false, migrated_event_ = false;
-  bool peer_tp_applied_ = false;
+  bool peer_tp_applied_ = false; // peer_tp_ is checked and in force
   transport_parameters peer_tp_{};
-  std::array<std::byte, 128> local_tp_{};
+  std::array<std::byte, 128> local_tp_{}; // our encoded transport parameters
   std::size_t local_tp_len_ = 0;
 
   // Connection IDs.
-  connection_id odcid_;        // the client's first DCID
-  connection_id initial_dcid_; // the DCID of the client's Initial (after a Retry, ours)
-  connection_id peer_initial_scid_;
-  connection_id retry_scid_;
-  bool retried_ = false;
-  bool got_server_packet_ = false; // client: the first Initial fixed the server's SCID
-  std::array<std::byte, 256> retry_token_{};
+  connection_id odcid_;             // the client's first DCID
+  connection_id initial_dcid_;      // the DCID of the client's Initial (after a Retry, ours)
+  connection_id peer_initial_scid_; // the peer's SCID from its first packet
+  connection_id retry_scid_;        // the SCID of the Retry, when there was one
+  bool retried_ = false;            // a Retry was sent (server) or accepted (client)
+  bool got_server_packet_ = false;  // client: the first Initial fixed the server's SCID
+  std::array<std::byte, 256> retry_token_{}; // client: the Retry's token, sent in Initials
   std::size_t retry_token_len_ = 0;
   std::array<local_cid, max_local_cids> local_cids_{};
-  std::uint64_t next_local_seq_ = 0;
-  std::uint64_t cids_issued_ = 0;
+  std::uint64_t next_local_seq_ = 0; // the sequence number of our next connection ID
+  std::uint64_t cids_issued_ = 0;    // counted against cfg_.cid_budget
   std::array<peer_cid, max_peer_cids> peer_cids_{};
-  std::uint64_t peer_retire_prior_to_ = 0;
+  std::uint64_t peer_retire_prior_to_ = 0; // the largest Retire Prior To received
   // Sequence numbers at or above peer_retire_prior_to_ we retired ourselves (migration),
-  // so a repeated NEW_CONNECTION_ID does not bring one back (review P11Q-20). When full
+  // so a repeated NEW_CONNECTION_ID does not bring one back. When full
   // it covers more than it was given: a sequence in it is retired on arrival, never used.
   range_set<buffer_ranges> peer_retired_;
   std::array<retirement, max_pending_retires> retires_{};
@@ -651,37 +757,41 @@ private:
 
   // Paths.
   std::array<path, 2> paths_{};
-  std::size_t active_ = 0;
+  std::size_t active_ = 0; // the path packets are sent on
+  // The largest packet number of a non-probing packet received (9.3), once there is one.
   std::uint64_t largest_nonprobing_ = 0;
   bool has_nonprobing_ = false;
   bool migrating_ = false; // client: moving to the other path once validated
 
   // Packet number spaces and keys.
   std::array<space, level_count> spaces_{};
+  // Key update (RFC 9001 6): the 1-RTT read keys of the previous and the next phase.
   packet_key prev_read_, next_read_;
-  bool read_phase_ = false, write_phase_ = false;
-  std::uint64_t phase_first_pn_ = 0; // first PN received in the current read phase
-  instant prev_read_expiry_ = instant::max();
-  bool update_unacked_ = false;      // we updated and no ACK for the new phase yet
-  std::uint64_t phase_start_pn_ = 0; // first PN we sent in the current write phase
-  std::uint64_t packets_in_phase_ = 0;
-  bool peer_update_unconfirmed_ = false; // the peer updated; we have not acked it yet
-  std::uint64_t peer_update_pn_ = 0;
-  std::uint64_t auth_failures_ = 0;
-  bool sent_handshake_ = false; // client: first Handshake packet sent
+  bool read_phase_ = false, write_phase_ = false; // the key phase bits in use
+  std::uint64_t phase_first_pn_ = 0;              // first PN received in the current read phase
+  instant prev_read_expiry_ = instant::max();     // prev_read_ is dropped then (3 PTO)
+  bool update_unacked_ = false;                   // we updated and no ACK for the new phase yet
+  std::uint64_t phase_start_pn_ = 0;              // first PN we sent in the current write phase
+  std::uint64_t packets_in_phase_ = 0;            // sent with the current write key (the limit)
+  bool peer_update_unconfirmed_ = false;          // the peer updated; we have not acked it yet
+  std::uint64_t peer_update_pn_ = 0;              // the first packet in the peer's new phase
+  std::uint64_t auth_failures_ = 0;               // packets that failed authentication (the limit)
+  // Client: first Handshake packet built; discard_initial_after_ then drops Initial once
+  // the datagram is sent (4.9.1).
+  bool sent_handshake_ = false;
   // A STREAM or CRYPTO fragment of the packet being processed did not fit its range set:
-  // the packet is not acknowledged, so the peer sends the bytes again (review P11Q-1).
+  // the packet is not acknowledged, so the peer sends the bytes again.
   bool dropped_fragment_ = false;
 
   // Recovery and congestion control.
   rtt_estimator rtt_{};
   new_reno cc_{};
-  std::uint32_t pto_count_ = 0;
-  instant loss_timer_ = instant::max();
-  bool handshake_ack_received_ = false;
-  bool cwnd_limited_ = false;      // a send held back by the window since the last ACK
-  bool acked_app_limited_ = false; // the ACK being processed found the window unused
-  bool discard_initial_after_ = false;
+  std::uint32_t pto_count_ = 0;         // PTOs in a row, the backoff exponent (RFC 9002 6.2.1)
+  instant loss_timer_ = instant::max(); // set_loss_timer's deadline
+  bool handshake_ack_received_ = false; // client: an ACK of a Handshake packet arrived
+  bool cwnd_limited_ = false;           // a send held back by the window since the last ACK
+  bool acked_app_limited_ = false;      // the ACK being processed found the window unused
+  bool discard_initial_after_ = false;  // see sent_handshake_
 
   // Flow control.
   std::uint64_t tx_max_data_ = 0; // the peer's MAX_DATA
@@ -689,31 +799,39 @@ private:
   std::uint64_t rx_max_data_ = 0; // our advertised MAX_DATA
   std::uint64_t rx_data_ = 0;     // sum of the highest offsets received
   std::uint64_t rx_consumed_ = 0; // bytes the application read (and reset streams)
+  // MAX_DATA and DATA_BLOCKED owed; the latter at the limit data_blocked_at_ (sent once
+  // per limit).
   bool max_data_pending_ = false, data_blocked_pending_ = false;
   std::uint64_t data_blocked_at_ = 0;
   // Stream counts.
-  std::uint64_t peer_max_bidi_ = 0, peer_max_uni_ = 0;     // streams we may open (theirs)
-  std::uint64_t local_max_bidi_ = 0, local_max_uni_ = 0;   // streams the peer may open (ours)
-  std::uint64_t next_local_bidi_ = 0, next_local_uni_ = 0; // count opened by us
-  std::uint64_t next_peer_bidi_ = 0, next_peer_uni_ = 0;   // count opened by the peer
-  std::uint64_t peer_closed_bidi_ = 0, peer_closed_uni_ = 0;
+  std::uint64_t peer_max_bidi_ = 0, peer_max_uni_ = 0;       // streams we may open (theirs)
+  std::uint64_t local_max_bidi_ = 0, local_max_uni_ = 0;     // streams the peer may open (ours)
+  std::uint64_t next_local_bidi_ = 0, next_local_uni_ = 0;   // count opened by us
+  std::uint64_t next_peer_bidi_ = 0, next_peer_uni_ = 0;     // count opened by the peer
+  std::uint64_t peer_closed_bidi_ = 0, peer_closed_uni_ = 0; // peer streams freed (maybe_free)
+  // MAX_STREAMS and STREAMS_BLOCKED owed; the latter at the limit in *_at_ (all ones: none
+  // sent yet), once per limit.
   bool max_streams_bidi_pending_ = false, max_streams_uni_pending_ = false;
   bool streams_blocked_bidi_pending_ = false, streams_blocked_uni_pending_ = false;
   std::uint64_t streams_blocked_bidi_at_ = ~std::uint64_t{0},
                 streams_blocked_uni_at_ = ~std::uint64_t{0};
-  std::size_t rr_ = 0; // round-robin start among streams
-  bool handshake_done_pending_ = false;
+  std::size_t rr_ = 0;                  // round-robin start among streams
+  bool handshake_done_pending_ = false; // server: HANDSHAKE_DONE owed
 
   // Timers and closing.
-  instant handshake_deadline_ = instant::max();
+  instant handshake_deadline_ = instant::max(); // config::handshake_timeout from start
   instant idle_deadline_ = instant::max();
+  // The next ack-eliciting packet sent restarts the idle timer; set on each packet
+  // received, cleared by that send (10.1).
   bool idle_restart_on_send_ = true;
-  instant close_deadline_ = instant::max();
-  bool close_pending_ = false;
+  instant close_deadline_ = instant::max(); // the end of closing or draining (3 PTO)
+  bool close_pending_ = false;              // a CONNECTION_CLOSE is owed
+  // Closing: CONNECTION_CLOSE is sent again when the datagrams received reach the
+  // trigger, which then doubles (10.2.1).
   std::uint64_t close_responses_ = 0, close_trigger_ = 1;
-  std::array<std::byte, 64> close_reason_{};
+  std::array<std::byte, 64> close_reason_{}; // close()'s reason, truncated to fit
   std::size_t close_reason_len_ = 0;
-  instant now_{};
+  instant now_{}; // the time of the latest call that passed one in
 
   struct no_entropy {
     bool fill(std::span<std::byte>) noexcept { return false; }

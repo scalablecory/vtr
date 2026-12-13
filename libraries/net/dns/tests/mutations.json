@@ -1,0 +1,212 @@
+[
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "  if (!h || !h->is_response() || h->id != id || h->opcode() != 0 || h->qdcount != 1)",
+  "to": "  if (!h || h->id != id || h->opcode() != 0 || h->qdcount != 1)",
+  "test": "dns_test",
+  "why": "a message without QR set is not an answer"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "  if (!h || !h->is_response() || h->id != id || h->opcode() != 0 || h->qdcount != 1)",
+  "to": "  if (!h || !h->is_response() || h->opcode() != 0 || h->qdcount != 1)",
+  "test": "dns_test",
+  "why": "an answer with another ID is ignored (RFC 5452 9.1)"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "  if (!h || !h->is_response() || h->id != id || h->opcode() != 0 || h->qdcount != 1)",
+  "to": "  if (!h || !h->is_response() || h->id != id || h->qdcount != 1)",
+  "test": "dns_test",
+  "why": "an answer with another opcode is refused"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "  if (!r.read_question(qq) || !equal(qq.qname, q) || qq.type != type || qq.qclass != class_in)",
+  "to": "  if (!r.read_question(qq) || qq.type != type || qq.qclass != class_in)",
+  "test": "dns_test",
+  "why": "an answer repeating another question name is ignored (RFC 5452 9.1)"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "  if (!r.read_question(qq) || !equal(qq.qname, q) || qq.type != type || qq.qclass != class_in)",
+  "to": "  if (!r.read_question(qq) || !equal(qq.qname, q) || qq.qclass != class_in)",
+  "test": "dns_test",
+  "why": "an answer repeating another question type is ignored"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "        target = next;",
+  "to": "        (void)next;",
+  "test": "dns_test",
+  "why": "CNAME chains are followed"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "    if (hop == max_cname_chain)\n      return std::nullopt;",
+  "to": "    if (hop == max_cname_chain + 5)\n      return std::nullopt;",
+  "test": "dns_test",
+  "why": "a CNAME chain longer than the limit is refused"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "        ttl = std::min(ttl, clamp(rec.ttl));\n        target = next;",
+  "to": "        target = next;",
+  "test": "dns_test",
+  "why": "the TTL is the least of the chain's and the addresses'"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "  const auto clamp = [](std::uint32_t t) { return t & 0x80000000u ? 0u : t; };",
+  "to": "  const auto clamp = [](std::uint32_t t) { return t; };",
+  "test": "dns_test",
+  "why": "a TTL with the top bit set counts as 0 (RFC 2181 8)"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "        rec.rdata.size() != want)",
+  "to": "        rec.rdata.size() < want)",
+  "test": "dns_test",
+  "why": "an address record of the wrong RDATA length is refused"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "      out.negative_ttl = std::min(clamp(rec.ttl), clamp(minimum));",
+  "to": "      out.negative_ttl = clamp(rec.ttl);",
+  "test": "dns_test",
+  "why": "a negative answer is cached for the least of the SOA's TTL and MINIMUM (RFC 2308 5)"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "      if (!(c.status->source == server)) {",
+  "to": "      if (!(c.status->source.address() == server.address())) {",
+  "test": "dns_test",
+  "why": "an answer from another port is ignored"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "      wait = time::duration{wait.ns * 2};",
+  "to": "      (void)0;",
+  "test": "dns_test",
+  "why": "the wait doubles every round"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "      ttl = std::min(r.ttl, cfg_.max_ttl);",
+  "to": "      ttl = r.ttl;",
+  "test": "dns_test",
+  "why": "answers are cached for at most max_ttl"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "      if (!(now < r.expires))\n        return; // TTL 0",
+  "to": "      if (false)\n        return; // TTL 0",
+  "test": "dns_test",
+  "why": "an answer with TTL 0 is used once and not cached"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "          if (e.answer.expires < slot->answer.expires)",
+  "to": "          if (e.answer.expires > slot->answer.expires)",
+  "test": "dns_test",
+  "why": "a full cache gives up the entry that ends first"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "      if (now < e.answer.expires)\n        return &e;",
+  "to": "      if (true)\n        return &e;",
+  "test": "dns_test",
+  "why": "a cached answer expires with its TTL"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "    if (!host || !q.assign(host) || detail::address_size(type) == 0) {",
+  "to": "    if (!host || !q.assign(host)) {",
+  "test": "dns_test",
+  "why": "a record type other than A or AAAA is refused"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "      ++stats_.no_buffer;\n      a.kind = outcome::no_resources;\n      co_await wait_out(timers_->now() + wait, stop);",
+  "to": "      ++stats_.no_buffer;\n      a.kind = outcome::no_resources;",
+  "test": "dns_test",
+  "why": "a send with no buffer waits out its attempt instead of spinning"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "  w.write_header({id, flag_rd, 1, 0, 0, 0});",
+  "to": "  w.write_header({id, 0, 1, 0, 0, 0});",
+  "test": "dns_test",
+  "why": "queries ask for recursion (RD)"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "      out.code = r.code == rcode::name_error ? status::no_such_name : status::no_data;",
+  "to": "      out.code = status::no_such_name;",
+  "test": "dns_test",
+  "why": "an empty NOERROR answer is no data, not no such name"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "      if (r->truncated) {\n        ++stats_.truncated;",
+  "to": "      if (false) {\n        ++stats_.truncated;",
+  "test": "dns_test",
+  "why": "a truncated answer is not taken as an answer"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "    if (r.code != rcode::no_error && r.code != rcode::name_error) {\n      ++stats_.server_failures;",
+  "to": "    if (r.code == rcode::server_failure) {\n      ++stats_.server_failures;",
+  "test": "dns_test",
+  "why": "REFUSED, FORMERR and NOTIMP move to the next server, as SERVFAIL does"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "          a = co_await ask_tcp(server, q, type, wait, stop);",
+  "to": "          a.kind = outcome::failure;",
+  "test": "dns_test",
+  "why": "a truncated answer is asked again over TCP (RFC 7766 5)"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "        if (len < 12) { // shorter than a header: not a DNS message",
+  "to": "        if (false) { // shorter than a header: not a DNS message",
+  "test": "dns_test",
+  "why": "a TCP length under a DNS header fails the attempt"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "        if (len + 2 > l.capacity()) { // past what this lease can hold",
+  "to": "        if (false) { // past what this lease can hold",
+  "test": "dns_test",
+  "why": "a TCP answer longer than the lease fails the attempt (too_long)"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "    if (!r || r->truncated) { // not the answer to this query, or truncated over TCP too",
+  "to": "    if (!r) { // not the answer to this query, or truncated over TCP too",
+  "test": "dns_test",
+  "why": "an answer truncated again over TCP fails the attempt"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "    if (src.token().requested() && !stop.requested()) {",
+  "to": "    if (false) {",
+  "test": "dns_test",
+  "why": "a TCP exchange ended by its deadline is a timeout, not a failure"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "    typename Timers::deadline dl(*timers_, src.source(), timers_->now() + wait);",
+  "to": "    typename Timers::deadline dl(*timers_, src.source(), timers_->now() + time::duration{wait.ns * 100});",
+  "test": "dns_test",
+  "why": "the TCP exchange is bounded by the attempt's wait"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
+  "from": "      a.kind = outcome::no_resources;\n      co_return a;\n    }\n    const auto id = static_cast<std::uint16_t>(rng_.next32());\n    const std::size_t n = l.tailroom() > 2",
+  "to": "      a.kind = outcome::failure;\n      co_return a;\n    }\n    const auto id = static_cast<std::uint16_t>(rng_.next32());\n    const std::size_t n = l.tailroom() > 2",
+  "test": "dns_test",
+  "why": "a TCP retry with no buffer ends the attempt as no_resources"
+ }
+]

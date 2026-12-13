@@ -7,14 +7,17 @@
 
 namespace vtr::sim {
 
+// A memory_provider over `Inner`; `inner` and `r` must outlive it.
 template <vtr::alloc::memory_provider Inner>
 class faulty_provider {
 public:
   faulty_provider(Inner& inner, rng& r) noexcept : inner_(&inner), rng_(&r) {}
 
-  double failure_probability = 0.0;
-  std::size_t fail_after = static_cast<std::size_t>(-1); // allocations before failing
+  double failure_probability = 0.0; // each allocation fails with this probability
+  // Successful allocations before every later one fails.
+  std::size_t fail_after = static_cast<std::size_t>(-1);
 
+  // out_of_memory when a fault is injected (counted), else the inner provider's result.
   std::expected<std::span<std::byte>, vtr::alloc::alloc_error> allocate(std::size_t n,
                                                                         std::size_t a) noexcept {
     if (count_ >= fail_after || rng_->chance(failure_probability)) {
@@ -33,8 +36,8 @@ public:
 private:
   Inner* inner_;
   rng* rng_;
-  std::size_t count_ = 0;
-  std::size_t injected_ = 0;
+  std::size_t count_ = 0;    // successful allocations so far
+  std::size_t injected_ = 0; // faults injected so far
 };
 
 } // namespace vtr::sim

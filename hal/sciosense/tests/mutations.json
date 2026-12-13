@@ -1,0 +1,57 @@
+[
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "    if (back != *image) {",
+  "to": "    if (false) {",
+  "test": "sciosense_test",
+  "filter": "does not stick",
+  "why": "start compares the configuration read back with the one written"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "return std::unexpected(zeros || ones ? serial_bus::device_error::wrong_id",
+  "to": "return std::unexpected(false ? serial_bus::device_error::wrong_id",
+  "test": "sciosense_test",
+  "filter": "nothing on MISO is wrong_id",
+  "why": "a read-back of all zeros or all ones is wrong_id"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "    delay_->wait_us(t_por_us);\n    std::array<std::uint8_t, 1 + config_size> w{};",
+  "to": "    std::array<std::uint8_t, 1 + config_size> w{};",
+  "test": "sciosense_test",
+  "why": "start waits tPOR after the power-on reset"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "if (++count[ch] == depth)",
+  "to": "if (++count[ch] == depth + 1)",
+  "test": "sciosense_test",
+  "filter": "a full FIFO is flagged",
+  "why": "a channel that gave as many results as its FIFO is deep is flagged full"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "      if (rep.rounds == max_rounds) {",
+  "to": "      if (false) {",
+  "test": "sciosense_test",
+  "filter": "keeps producing",
+  "why": "drain is bounded by max_rounds"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "          ++rep.rejected;\n          continue;",
+  "to": "          ++rep.rejected;",
+  "test": "sciosense_test",
+  "filter": "results out of range are counted",
+  "why": "a result out of range is counted and not given to the sink"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "(c.rstidx_pin ? 0x80 : 0)",
+  "to": "(c.rstidx_pin ? 0x40 : 0)",
+  "test": "sciosense_test",
+  "filter": "the configuration image",
+  "why": "PIN_ENA_RSTIDX is CFG0 bit 7"
+ }
+]

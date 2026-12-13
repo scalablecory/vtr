@@ -62,24 +62,11 @@ Resampling, device/file I/O, automatic loudness, noise shaping and universal mov
 
 ## Verification
 
-All three `contour_test` cases pass GCC, optimized Clang and ASan, covering
-the 96 rate/control grid, deterministic preparation/silence, and excited stereo
-against independent mono execution. The full component gate and independent
-review pass; the standalone example is `contour_example`. The WAV composition
-also compares with six committed 80-digit time fixtures; FMA/mutation/allocation
-evidence is recorded in the
-[validation report](../../../research/projects/smartvektor/wav-example.md).
-The optional dynamic path adds a long-double full-chain oracle, exact moving-window
-state/output checks and cross-stage alias/allocation tests. Its profile, artifact,
-fuzz and mutation evidence is in the
-[bass dynamics report](../../../research/projects/contour/bass-dynamics-implementation.md).
-The subsequent [API-reviewed follow-through](../../../research/projects/contour/api-follow-through.md)
-records independent relief timing, live target ramps, reusable serial composition,
-typed diagnostics, compatibility checks and final validation. Runnable two-band
-caller: `contour_chain_example` (`examples/chain.cpp`).
-`contour_bench` provides the first benchmark target; quiet-machine baseline
-numbers remain pending and no throughput claim is made from smoke runs.
-The [artifact investigation](../../../research/projects/contour/artifact-validation.md)
-records calibrated whole-chain measurements, the tracking-bypass change,
-caller-backed structural transitions/metering and explicit alias/onset/headroom
-limits. These measurements do not establish the owner's preferred texture.
+`contour_test` covers the rate and control grid, deterministic preparation and silence,
+and stereo against independent mono execution; `contour_dynamics_test` checks the
+dynamic path against a long-double full-chain oracle, with moving-window, alias and
+allocation tests. The WAV composition compares with committed 80-digit fixtures.
+Examples `contour_example` and `contour_chain_example`; benchmark `contour_bench`, with
+no numbers recorded yet: its first baseline needs a quiet machine. Per-test evidence,
+the reports with the measurements, and the composition spec that holds this library's
+mutations are in `tests/README.md`.

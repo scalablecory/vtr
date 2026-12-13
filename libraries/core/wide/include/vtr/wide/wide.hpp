@@ -1,5 +1,4 @@
-// Fixed-width multi-precision integers: UInt<Bits> and Int<Bits> (two's complement), for
-// exact arithmetic wider than the machine word (time-stability sums, fixed-point time).
+// UInt<Bits> and Int<Bits>: exact fixed-width integers wider than the machine word.
 //
 // Value types of Bits / limb_bits limbs, least significant first. Everything is constexpr,
 // freestanding and allocation-free. The limb is the widest word the target multiplies
@@ -54,8 +53,7 @@ constexpr limb sub_borrow(limb a, limb b, limb& borrow) noexcept {
   return static_cast<limb>(d);
 }
 
-// Quotient of (u1:u0) / d for normalized d (top bit set) and u1 < d, by half-limb digits
-// (Hacker's Delight divlu). Used once per divisor, to compute its reciprocal.
+// (u1:u0) / d, d normalized, u1 < d, by half-limb digits (Hacker's Delight divlu).
 constexpr limb div_half_limbs(limb u1, limb u0, limb d) noexcept {
   constexpr unsigned h = limb_bits / 2;
   constexpr limb b = limb{1} << h;
@@ -208,6 +206,7 @@ constexpr double scale2(double d, int e) noexcept {
 
 } // namespace detail
 
+// An unsigned Bits-bit integer; the contract is at the top of this file.
 template <std::size_t Bits>
 class UInt {
   static_assert(Bits > 0 && Bits % 64 == 0, "wide: Bits must be a positive multiple of 64");
@@ -241,7 +240,7 @@ public:
     return r;
   }
 
-  // Parses decimal digits (constexpr literals in tests and tables); wraps on overflow.
+  // Parses NUL-terminated decimal digits, skipping other characters; wraps on overflow.
   static constexpr UInt from_decimal(const char* s) noexcept {
     UInt r;
     for (; *s; ++s)
@@ -267,6 +266,7 @@ public:
     const std::size_t n = detail::used(w);
     return n == 0 ? 0 : (n - 1) * limb_bits + static_cast<std::size_t>(std::bit_width(w[n - 1]));
   }
+  // Bit i, counted from the least significant; i must be below Bits (not checked).
   [[nodiscard]] constexpr bool bit(std::size_t i) const noexcept {
     return (w[i / limb_bits] >> (i % limb_bits)) & 1;
   }
@@ -452,8 +452,7 @@ constexpr UInt<Bits> isqrt(const UInt<Bits>& n) noexcept {
   }
 }
 
-// Decimal digits into [first, last); returns one past the last written, or nullptr when
-// the range is too small. No terminator.
+// Decimal digits into [first, last), unterminated: one past the last, or nullptr if short.
 template <std::size_t Bits>
 constexpr char* to_chars(char* first, char* last, UInt<Bits> v) noexcept {
   char tmp[Bits / 3 + 2]{};
@@ -472,6 +471,7 @@ constexpr char* to_chars(char* first, char* last, UInt<Bits> v) noexcept {
   return first;
 }
 
+// A signed Bits-bit two's complement integer over UInt<Bits>; it wraps like UInt.
 template <std::size_t Bits>
 class Int {
 public:

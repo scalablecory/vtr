@@ -38,59 +38,20 @@ Every header is in `include/vtr/io/`; the library is header-only.
   retry loop suspends on failure.
 
 ## Public API
-- `vtr/io/concepts.hpp`: `byte_stream`, `owned_write_stream` (`write_owned(lease)`:
-  the stream takes the lease and sends it without a copy), `gather_write_stream`
-  (`write_gather(lease)`: the ranges of an `io::gather` table, `vtr/io/gather.hpp`, kept
-  in the lease the write owns, copied or borrowed, in one write; `write_all_gather` in
-  `stream_util.hpp` sends a table on any stream, range by range where the stream has no
-  `write_gather`), `stream_listener`, `datagram_socket`,
-  `packet_device` (with `segmenting_packet_device`, one that cuts a TCP frame of several
-  segments, its checksum field holding the pseudo-header sum over the whole length, into
-  segments of a given size: `try_transmit_segmented`, up to
-  `packet_capabilities::tso_max_frame` bytes; its contract suite,
-  `vtr/io/testing/segmentation_contract.hpp`, is passed by virtio-net, the Linux
-  `uring::segmenting_tap_device` and netstack's test `offload_port` over a simulator
-  port, `libraries/net/netstack/tests/sim_network.hpp`), `block_device`
-  (decision 0051: `geometry()`, `read_blocks(lba, count, lease)`,
-  `write_blocks(lba, lease[, fua])`, `flush()`; the geometry and the shared argument
-  checks in `vtr/io/block.hpp`; the durability model, unflushed writes lost, torn or
-  reordered and flushed or FUA ones kept, is in the concept's comment), `event_source`,
-  `blocking_event_source`. Listeners and
-  datagram sockets name their endpoints as `endpoint_type` (decision 0026), so the
-  concepts, `datagram_info<E>` and the contract suites hold for any address family:
-  `simulation_contracts_test` runs the datagram contract over IPv4-mapped IPv6 endpoints.
-- `vtr/io/completion.hpp`, `error.hpp`, `address.hpp`: `completion<T>{status, buffer}`,
-  `datagram_info<E = ipv4_endpoint>`, `io::error`, `result<T>`, IPv4/MAC addresses, the
-  `endpoint` concept (`address_type`, `address()`, `port()`, ordering, bounded
-  `format(e, out)` of at most `E::text_max` characters) and `ipv4_endpoint`, which meets it;
-  `ipv6_address` (classes, groups, prefixes, solicited-node and IPv4-mapped forms) and
-  `ipv6_endpoint`, also an endpoint; RFC 5952 text and strict `parse_ipv4`/`parse_ipv6`
-  (fuzzed: `address_text_fuzz`).
-- `vtr/io/cancel.hpp`: `cancel_source`, `cancel_token`, `cancel_registration`.
-- `vtr/io/op_table.hpp`, `slot_awaiter.hpp`: backend-owned operation slots with
-  generation IDs, and the awaiter implementing ownership, cancellation and abandonment for
-  completion-based backends.
-- Write options (decision 0027): `write` and `write_owned` take an `io::write_option`
-  after the token: `none`, `flush` (what a layer holds goes downstream now, and the
-  downstream flushes in turn) or `flush_and_shutdown_write` (then no more writes; the
-  peer reads EOF after this data, and TCP puts the FIN on the last segment). The option
-  takes effect once the write accepted its whole region; later writes fail with
-  `invalid_argument`. The stream contract checks all three on every backend.
-- `vtr/io/stream_util.hpp`: `write_all`; `send_owned` (`write_owned` where the stream
-  has it, otherwise `write_all` and release). Both take the option and pass it with each
-  write, so it applies to the last bytes; with an empty region it is still written once.
+The headers in `## Files` state each contract; start at `vtr/io/concepts.hpp` (the
+stream, listener, datagram, packet-device, block-device and event-source concepts, and
+the write options of decision 0027) and `vtr/io/error.hpp` (`io::error`, `result<T>`).
+
+- Listeners and datagram sockets name their endpoints as `endpoint_type` (decision
+  0026), so the concepts and the contract suites hold for any address family.
+- The block device's durability model (decision 0051) is in the concept's comment.
+- The contract suites in `vtr/io/testing/` are run by every implementation's tests
+  (the table under "Implementations"); the segmentation suite by virtio-net,
+  `uring::segmenting_tap_device` and netstack's test `offload_port`; the socket and
+  stream source suites by `dns_test` (native stack) and `uring_test` (kernel sockets).
+- `testing/scripted_stream.hpp` is a test double, not an implementation of the
+  contract.
 - Example: `examples/async_io_example.cpp`.
-- `vtr/io/testing/*.hpp`: contract suites (stream, datagram, packet, clock, block,
-  segmentation, socket source, stream source), used by every
-  implementation's tests; `socket_source_contract.hpp` for sources of fresh datagram
-  sockets (`dns::socket_source`: each on its own port, ports with no stride between them;
-  `dns_test` on the native stack, `uring_test` on kernel sockets);
-  `stream_source_contract.hpp` for sources of TCP connections (`dns::stream_source`: a
-  connection carries bytes both ways, a closed port refuses, a canceled token gives no
-  stream; the same two tests).
-  `scripted_stream.hpp`: a byte-stream test double with no peer, for protocol tests that
-  must decide each write's fate (complete, cut short, fail, hold an owned lease) and feed
-  reads by hand; fixed capacity, no allocation. Not an implementation of the contract.
 
 ## Ownership and lifetime
 An operation owns the lease passed to it until terminal completion and returns it in the
@@ -178,8 +139,8 @@ the table records is what the loop does next.
   suspends on the service's sleep, passes its instant and token through and ends on
   expiry and cancellation alike, with no frame of its own ("pause_until is the service's
   sleep"). `executor_test` runs it on the executor ("pause_until waits out every period").
-  Mutation (`tools/mutate.py`, linux-gcc, 2026-12-13): `pause_until` passing an empty
-  token instead of the caller's, `[killed]` by `async_io_test` and by `executor_test`.
+  The mutation specs, each killed, are in `tests/mutations.json` (the executor's
+  `tests/mutations.json` holds the same one with `executor_test`).
 - The contract suites run against every implementation in the table above, in each
   implementation's own tests. The block contract (`vtr/io/testing/block_contract.hpp`)
   writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and

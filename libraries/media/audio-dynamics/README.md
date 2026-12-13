@@ -119,28 +119,12 @@ I/O, resampling and automatic loudness normalization.
 
 ## Verification
 
-`dynamics_test` covers rates/controls, exhausted/aliased storage and map failures,
-excited failed rebind, sustained analytic center gain, opposite-polarity stereo,
-onset relief, separate groups, silence/reset and sticky/overflow/bypass faults.
-`dynamics_control_test` adds an independent long-double control oracle, repeated
-attacks, independent relief timing, exact/retargeted ramps and zero-amount updates.
-The Contour WAV simulation adds an independent long-double full-frame reference;
-the native cross-component tests watch C/C++ allocations and compare exact output
-and histories across moving windows, backpressure and zero budgets.
-Standalone example: `dynamics_example`. Benchmark: `dynamics_bench` (active stereo).
-Artifact measurements, FMA/mutation/fuzz/profile/freestanding/standalone/review
-results and pending quiet timing baseline are in the owning
-[plan](../../../plan/adhoc/smartvektor-patents.md).
-The [implementation report](../../../research/projects/contour/bass-dynamics-implementation.md)
-records measured harmonic/IMD/DC products and their limited test conditions;
-these are characterization, not claims of perceptual transparency.
-The newer [artifact investigation](../../../research/projects/contour/artifact-validation.md)
-covers 732 primary and 594 supplemental settled cases, stale-history re-enable,
-independent alias references and measured causal onset recovery. Strong folding
-is confirmed at extreme near-Nyquist/microsecond settings; the current runtime
-does not provide arbitrary full-band modulation antialiasing. That engineering
-gap remains open, and those products are not assumed desired character.
-The 2026-12-12 first-baseline guard refused at load 15.03 (limit 1.00) on an
-Intel Core i7-4810MQ; no timing was taken.
-Current API-review follow-through validation is recorded separately in
-[api-follow-through.md](../../../research/projects/contour/api-follow-through.md).
+`dynamics_test` covers rates and controls, storage and map failures, center gain,
+stereo, onset relief, reset and the sticky faults; `dynamics_control_test` checks the
+control path against an independent long-double oracle. The Contour WAV simulation adds a
+long-double full-frame reference and allocation-watched cross-component runs. Example
+`dynamics_example`; benchmark `dynamics_bench` (active stereo), with no numbers recorded
+yet: its first baseline needs a quiet machine. Full-band modulation antialiasing is not
+provided (strong folding at extreme near-Nyquist settings is measured, an open gap).
+Per-test evidence, the reports with the measurements, and the composition specs that
+hold this library's mutations are in `tests/README.md`.

@@ -35,9 +35,9 @@ write, completed or in flight, is independently kept whole (`keep`), lost whole
 later write to a block may be overwritten by an earlier one. A torn write lands block by
 block, each block old, new or (with `torn_blocks`) part of each: the new bytes before the
 old, after them or between them, at any byte, in any number of its blocks
-(`tear_shape::any`, the default: the whole of what decision 0051 allows). The narrower
-model this device had before the storage review, at most one block cut a write and new
-bytes before old (`tear_shape::new_prefix`), stays available. Every choice comes from
+(`tear_shape::any`, the default: the whole of what decision 0051 allows). A narrower
+model, at most one block cut a write and new bytes before old
+(`tear_shape::new_prefix`), is available. Every choice comes from
 the fault's seed. `lose_every_unflushed_write` loses them all, for checking that flushed
 data is durable. Flushed writes and FUA writes are never touched; every unflushed write
 can be lost or torn, one larger than the log included. Every operation not yet
@@ -75,36 +75,20 @@ the test injects).
 
 ## Verification
 
-- `block_test`: the contract suite (`vtr/io/testing/block_contract.hpp`: geometry,
-  write then read, multi-block transfers, reads appending to a lease, writes from a
-  lease whose data starts 4 KiB into its storage, every invalid request refused with the
-  lease returned, flush, FUA, flushed and FUA data surviving a cut that loses every
-  unflushed write, concurrent operations, cancellation before and in flight) on
-  write-back and write-through devices, 4096-byte blocks with alignment and a 3-block
-  transfer limit, shuffled completions, a device whose cancel does not abort, and a
-  slice. Faults: flushed and FUA writes survive power cuts over 64 seeds (a FUA write
-  over an unflushed write to the same block included); a flush makes the writes before
-  it durable and not those after it; a cut with no faults keeps everything; lost whole;
-  torn blocks in every arrangement (new first, old first, new between old, two torn
-  blocks in one write) and the `new_prefix` shape; writes larger than the log, and every
-  write with no log, lost, kept or torn; two writes to one block landing in either
-  order; in-flight writes fail and the device stays off; the cut at the n-th write; bit
-  flips; failing ranges (one reaching past 2^64 included) and `fail_next`; a stall with
-  cancellation and abandonment; a full queue; the log and the record table full;
-  read-only.
-- The same contract runs on `uring::block_file` (`uring_block_test`), on
-  `virtio::blk_device` over its device model (`virtio_blk_test`) and on `nvme::device`
-  over its controller model (`nvme_test`); `flush_durable` checks durability only on
-  this device, the one fixture that can cut the power.
-- Mutations (`tools/mutate.py`): dropping the write-back of unflushed writes before a
-  FUA write is killed (it survived until the FUA test overwrote an unflushed block).
-  After the storage review (P12S-7, P12S-8, P12S-9, P12S-33), each killed: a flush
-  without the write-back, a write from `storage()` instead of `bytes()`, a failing range
-  computed as `first + count`, a write larger than the log written through, a later
-  write over such a write without the write-back first, and every torn block cut
-  new-first.
+- `block_test`: the block contract suite (`vtr/io/testing/block_contract.hpp`) on
+  write-back and write-through devices, 4096-byte blocks with a transfer limit, shuffled
+  completions, a device whose cancel does not abort, and a slice; every fault: power
+  cuts over 64 seeds (flushed and FUA writes survive), lost, kept and torn writes in
+  every arrangement, reordering, the cut at the n-th write, bit flips, failing ranges,
+  stalls, a full queue, a full log and record table, read-only.
+- The same contract runs on `uring::block_file` (`uring_block_test`),
+  `virtio::blk_device` (`virtio_blk_test`) and `nvme::device` (`nvme_test`).
+- Per-test evidence: `tests/README.md`; mutation specs, each killed by `block_test`:
+  `tests/mutations.json`.
 
 ## Benchmarks
 
 `block_bench`: a 4 KiB read and an unflushed 4 KiB write (with its log copy) through
-submit, `poll()` and resume; a power cut replaying 64 unflushed writes. Not yet measured (the machine was shared with other sessions' builds).
+submit, `poll()` and resume; a power cut replaying 64 unflushed writes. No numbers are
+recorded yet; they go here, with the machine and its load, when `block_bench` is first
+run on a quiet machine.

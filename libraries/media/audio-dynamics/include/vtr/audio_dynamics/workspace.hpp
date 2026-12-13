@@ -1,3 +1,7 @@
+// The caller-owned storage of a dynamic band processor: how channels are linked into
+// groups, and how much of each kind of state and scratch a binding needs. The library
+// allocates nothing; `requirements` gives the sizes (with checked arithmetic) and
+// `processor::bind` checks the spans against them.
 #pragma once
 #include <span>
 #include <vtr/audio_dynamics/control.hpp>
@@ -5,21 +9,30 @@
 #include <vtr/signal_filter/section.hpp>
 
 namespace vtr::audio_dynamics {
+// Which channels share a controller. `map[c]` is channel c's group, below `groups`, and
+// every group has at least one channel; an empty map means one group of all channels
+// (and then `groups` must be 1). The map is borrowed for the binding.
 struct link_layout {
   std::size_t channels, groups = 1;
   std::span<const std::size_t> map{};
 };
+// A group's member count and the weight (1 / members) its channels' band power gets in
+// the group's mean; written by `processor::bind`.
 struct group_geometry {
   std::size_t members = 0;
   double weight = 0;
   friend bool operator==(const group_geometry&, const group_geometry&) = default;
 };
+// The caller's storage for one binding, sized by `requirements`: a band-pass history per
+// channel, a controller state and a geometry per group, and a scratch double per
+// channel (`bands`) and per group (`energy`). Exclusive to the processor while bound.
 struct workspace_view {
   std::span<signal_filter::section_state> band_states;
   std::span<group_state> controls;
   std::span<group_geometry> links;
   std::span<double> bands, energy;
 };
+// The element counts `workspace_view`'s spans need, and their alignments.
 struct storage {
   std::size_t band_states, groups, link_groups, band_scratch, energy_scratch;
   static constexpr auto state_alignment = alignof(signal_filter::section_state),
@@ -27,6 +40,8 @@ struct storage {
                         link_alignment = alignof(group_geometry),
                         scratch_alignment = alignof(double);
 };
+// The storage for `channels` channels in `groups` groups. `invalid_groups` unless
+// 1 <= groups <= channels; `size_overflow` when a span's byte size would overflow.
 inline std::expected<storage, error> requirements(std::size_t channels,
                                                   std::size_t groups = 1) noexcept {
   if (!channels || !groups || groups > channels)

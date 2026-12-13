@@ -1,7 +1,27 @@
+// A structural change between two filter banks without a click: the processor plays an
+// active bank and, on `transition_to`, runs a separately prepared target bank beside it
+// (an optional warmup, publishing the source), then fades linearly from source to
+// target and makes the target active once the last fade frame commits. `cancel` fades
+// back to the source from the last published weight.
+//
+// Lifecycle (`phase`): unbound -> `bind` -> idle -> `transition_to` -> warming ->
+// fading -> idle (target now active); `cancel` from warming drops the target at once,
+// from fading goes through returning -> idle. A failure is sticky (phase failed)
+// until `reset` (resets only the active bank and releases the target) or `unbind`
+// (releases both banks, resetting neither). The active bank is borrowed until replaced
+// or unbound, the target from accepted admission until the fade or cancellation
+// completes; neither may be processed, reset, rebound or moved by the caller meanwhile.
+// Output frames commit whole; a bank may advance on a failed frame. Weights are linear
+// (not equal power) and sum to one; output is converted to float32 once, and values
+// beyond float32 fail rather than clip. No allocation.
 #pragma once
 #include <vtr/audio_process/cascade.hpp>
 
 namespace vtr::audio_transition {
+// `busy`: a bind during a transition, a transition while one runs, or a second cancel;
+// `not_ready`: a bank not ready or with another channel count; `bank_failure`: a bank
+// produced no frame (the fault carries its progress); `output_overflow`: a mixed sample
+// beyond float32.
 enum class error {
   unbound,
   invalid_parameter,
@@ -15,19 +35,30 @@ enum class error {
   bank_failure,
   output_overflow
 };
+// Which bank a fault came from.
 enum class bank_role { source, target };
+// The processor's state; the transitions are at the top of this file.
 enum class phase { unbound, idle, warming, fading, returning, failed };
+// `transition_to`'s answer: the target was accepted, or it has the same settled
+// configuration as the active bank, so nothing changes (the target is not borrowed).
 enum class admission { accepted, unchanged };
+// A transition's timing in frames: `warmup_frames` with both banks running and the
+// source published, then `fade_frames` (at least 2) of linear fade.
 struct options {
   std::size_t fade_frames = 2, warmup_frames = 0;
 };
+// The doubles each of the two frame buffers needs (one per channel), and alignment.
 struct storage {
   std::size_t source, target;
   static constexpr auto alignment = alignof(double);
 };
+// The caller's two disjoint frame buffers, one per bank's output, exclusive to the
+// processor while bound.
 struct workspace_view {
   std::span<double> source, target;
 };
+// The storage for `channels` channels: `invalid_parameter` for zero, `size_overflow`
+// when the buffers' byte size would overflow.
 inline std::expected<storage, error> requirements(std::size_t channels) noexcept {
   if (!channels)
     return std::unexpected(error::invalid_parameter);
@@ -37,16 +68,26 @@ inline std::expected<storage, error> requirements(std::size_t channels) noexcept
 }
 // Banks are synchronous, float32-input/double-output, one-frame streaming nodes.
 // Selected stages must provide recursive ready/aliases/conflicts predicates.
+// The Bank protocol (what `audio_process::basic_cascade<Stage, double>` provides):
+// `output_type` (double), `progress_type` (with `produced`), `ready()`, `channels()`,
+// `aliases(pointer, bytes)`, `conflicts(const Bank&)`, `same_configuration(const
+// Bank&)`, `reset()` and `process(span<const float>, span<double>, budget)` returning
+// a `progress_type`. A cascade's wet stage must supply `ready` and `conflicts`, or the
+// cascade is never ready and always conflicts (cascade.hpp), and transitions are refused.
 template <class Bank>
 class processor {
   static_assert(std::is_same_v<typename Bank::output_type, double>);
 
 public:
+  // A sticky failure: its error, the bank it came from, and that bank's progress when
+  // the bank itself failed (`bank_failure`).
   struct fault {
     error code;
     bank_role bank = bank_role::source;
     std::optional<typename Bank::progress_type> cause{};
   };
+  // What a `process` call did: frames read and written, why it stopped, and the fault
+  // when it stopped on one.
   struct progress {
     std::size_t consumed = 0, produced = 0;
     audio_process::reason why = audio_process::reason::need_input;
@@ -54,12 +95,18 @@ public:
   };
 
 private:
+  // The borrowed banks: the one being published, and the one being faded to (null when
+  // no transition is under way).
   Bank* active_ = nullptr;
   Bank* target_ = nullptr;
   workspace_view work_{};
+  // Bound channel count; warmup frames left; fade or return length and the frames of it
+  // done.
   std::size_t channels_ = 0, warmup_ = 0, length_ = 0, position_ = 0;
+  // The target weight of the last published frame, and the weight a return starts from.
   double last_weight_ = 0, return_weight_ = 0;
   phase phase_ = phase::unbound;
+  // The sticky failure, or `{error::unbound}` when none.
   fault fault_{error::unbound};
   bool overlaps_work(const void* p, std::size_t n) const noexcept {
     return memory_overlaps(p, n, this, sizeof(*this)) ||
@@ -78,12 +125,20 @@ public:
   processor& operator=(const processor&) = delete;
   processor(processor&&) = delete;
   processor& operator=(processor&&) = delete;
+  // One frame in, one frame out: no lookahead.
   static constexpr std::size_t input_window_frames = 1, output_window_frames = 1;
   phase lifecycle() const noexcept { return phase_; }
+  // The banks the processor borrows now: the caller may release a bank only when it is
+  // neither of these.
   Bank* active_bank() const noexcept { return active_; }
   Bank* target_bank() const noexcept { return target_; }
   fault last_fault() const noexcept { return fault_; }
+  // The target's weight in the last published frame (0 outside a fade).
   double target_weight() const noexcept { return last_weight_; }
+  // Makes the ready `source` active, without resetting it, over the caller's `work`
+  // (trimmed to `channels`). Only from unbound or idle (`busy` otherwise); then
+  // `requirements`' errors, `storage`, `not_ready` (not ready, or another channel
+  // count), `alias` (buffers overlapping each other, the processor or the bank).
   std::expected<void, error> bind(Bank& source, std::size_t channels,
                                   workspace_view work) noexcept {
     if (phase_ != phase::unbound && phase_ != phase::idle)
@@ -114,6 +169,12 @@ public:
     fault_ = {error::unbound};
     return {};
   }
+  // Starts a transition to `target`, from idle only; both histories and pending
+  // controls are kept. `unchanged` when `target` has the active bank's configuration
+  // (it is not borrowed). Errors: the sticky fault's code, `unbound`, `busy`,
+  // `invalid_parameter` (fewer than 2 fade frames), `size_overflow` (warmup + fade),
+  // `not_ready`, `alias` (the target overlaps the work buffers, conflicts with the
+  // active bank, or is the active bank under another configuration).
   std::expected<admission, error> transition_to(Bank& target, options opt = {}) noexcept {
     if (phase_ == phase::failed)
       return std::unexpected(fault_.code);
@@ -143,6 +204,12 @@ public:
     phase_ = warmup_ ? phase::warming : phase::fading;
     return admission::accepted;
   }
+  // Abandons the transition. While the last published target weight is 0 (warmup, or
+  // the fade's first frame not yet past) the target is released at once and the phase
+  // is idle; otherwise a return of `fade_frames`
+  // (at least 2) from the last published weight back to the source starts, and the
+  // target stays borrowed until it ends. Errors: the sticky fault's code, `unbound`,
+  // `busy` (already returning), `invalid_parameter` (no transition, or too few frames).
   std::expected<void, error> cancel(std::size_t fade_frames = 2) noexcept {
     if (phase_ == phase::failed)
       return std::unexpected(fault_.code);
@@ -165,6 +232,8 @@ public:
     phase_ = phase::returning;
     return {};
   }
+  // Discards continuity: releases the target, resets the active bank and clears the
+  // failure (idle when bound).
   void reset() noexcept {
     target_ = nullptr;
     if (active_)
@@ -174,6 +243,7 @@ public:
     last_weight_ = return_weight_ = 0;
     fault_ = {error::unbound};
   }
+  // Releases both banks and the work buffers without resetting either bank.
   void unbind() noexcept {
     active_ = target_ = nullptr;
     work_ = {};
@@ -182,6 +252,12 @@ public:
     phase_ = phase::unbound;
     fault_ = {error::unbound};
   }
+  // Processes interleaved frames until the input is used up (`need_input`), the output
+  // is full (`need_output`) or `budget` frames are written (`yielded`). Input and
+  // output may be the same span but may not otherwise overlap each other, the
+  // processor, its buffers or either bank (`alias`). A failure (`unbound`,
+  // `malformed_view`, `alias`, `nonfinite_input`, `bank_failure`, `output_overflow`)
+  // is sticky; the frames written before it stand.
   progress process(std::span<const float> input, std::span<float> output,
                    std::size_t budget = std::numeric_limits<std::size_t>::max()) noexcept {
     progress r;

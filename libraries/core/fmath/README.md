@@ -109,24 +109,12 @@ Pure functions. No allocation.
   both in scope, calls are ambiguous (deliberately not resolved silently).
 
 ## Verification
-`tests/fmath_test.cpp` (`fmath_test`, also in `linux-fma`): the accuracy table above,
-each against a long double reference or a closed form evaluated in long double (P(1, x) = 1 - e^-x, P(1/2, x) = erf(sqrt(x)), Q(3, x), chi-squared with 1
-and 2 degrees of freedom, the normal distribution through `erfc`), over random arguments
-spanning each function's range, plus edge cases (zeros, infinities, NaN, subnormals,
-overflow and underflow boundaries) and constant evaluation. `log` and the incomplete
-gamma against mpmath tables (`tests/log_reference.py`, `tests/gamma_reference.py`, run
-with `tools/reference/python`; the large-a rows by quadrature, itself checked against
-the series and mpmath's `gammainc`); P(a, a) against its asymptotic series up to
-a = 1e300; probabilities and P + Q = 1 at and around the boundaries of Temme's region.
-The same results bit for bit with `-march=x86-64-v3` (hardware FMA in `two_prod`) and
-with Clang, on 20,000 random (a, x) and log arguments (2026-12-11, `tools/probe.py`).
-
-Mutations (`tools/mutate.py`, each killed by `fmath_test`, phase 13): `log` returning
-hi + 2 lo instead of the once-rounded double-double (NM-6); `gamma_p` and `gamma_q`
-each without Temme's expansion (NM-4); Temme's correction R dropped; only its first two
-terms in 1/a; its Taylor polynomials cut to 12 terms; Q as 1 - P for small a (NM-5); the
-exponent beyond |x/a - 1| = 1/2 in double instead of double-double (NM-5); the
-quotient's remainder dropped from it; the small-a prefix replaced by the Stirling form.
+`fmath_test` (also in `linux-fma`) checks the accuracy table above against long double
+references, closed forms and mpmath tables, over random arguments spanning each
+function's range, the edge cases (zeros, infinities, NaN, subnormals, the overflow and
+underflow boundaries) and constant evaluation; results are the same bit for bit with
+hardware FMA and with Clang. The per-test evidence is in `tests/README.md`; the mutation
+specs, each killed by `fmath_test`, are in `tests/mutations.json`.
 
 ## Performance
 `benchmarks/fmath_bench.cpp` (`fmath_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
@@ -137,7 +125,7 @@ pinned, under the machine lock at a load average of 1.0 to 1.2:
 |---|---|
 | sqrt (correctly rounded, integer root) | 373.3 |
 | exp | 32.5 |
-| log (before the double-double form; not re-measured, the machine is shared) | 22.0 |
+| log (the double-only form this table measured; the double-double form's number belongs in this row, from `fmath_bench`) | 22.0 |
 | pow(x, 2.4), x in (0, 1) | 105.8 |
 | cbrt | 86.6 |
 | hypot | 353.7 |

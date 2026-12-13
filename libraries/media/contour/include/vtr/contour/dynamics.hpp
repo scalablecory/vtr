@@ -1,3 +1,11 @@
+// Contour with a dynamic band: a detailed wet stage (the protocol is in
+// audio_process/cascade.hpp) that runs a caller-owned `audio_dynamics::processor` after
+// the sections and before strength and gain, and the cascade type that selects it.
+//
+// Bind the processor first, then pass `{&processor}` as the cascade bind's last
+// argument. The processor, its plan and all storage must outlive the cascade's
+// binding. When the cascade reports `stage_failure`, the processor's `last_fault()`
+// has the group and detail.
 #pragma once
 #include <vtr/audio_dynamics/band.hpp>
 #include <vtr/contour/model.hpp>
@@ -6,7 +14,10 @@ namespace vtr::contour {
 // Explicit opt-in composition. Default model.hpp has no dynamics state/type.
 struct dynamics_stage {
   using fault_detail = audio_dynamics::fault;
+  // The borrowed processor; null refuses every bind (as `unbound`).
   audio_dynamics::processor* processor = nullptr;
+  // Bound with this channel count and ready; `unbound` otherwise, or the processor's
+  // last fault (`invalid_state` in place of `unbound` when bound but not ready).
   std::expected<void, fault_detail> validate(std::size_t channels) const noexcept {
     if (!valid(channels))
       return std::unexpected(fault_detail{audio_dynamics::error::unbound});
@@ -45,6 +56,8 @@ struct dynamics_stage {
     if (processor)
       processor->reset();
   }
+  // Runs the processor on the frame; its failure becomes `stage_failure` at the
+  // processor's channel (section 0), the detail staying in `last_fault()`.
   std::expected<void, audio_process::fault> process(std::span<double> frame) noexcept {
     const auto r = processor->process(frame);
     if (!r)
@@ -53,5 +66,6 @@ struct dynamics_stage {
     return {};
   }
 };
+// Contour's cascade with the dynamic band, float output.
 using dynamic_cascade = audio_process::basic_cascade<dynamics_stage>;
 } // namespace vtr::contour

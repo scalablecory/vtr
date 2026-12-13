@@ -1,0 +1,86 @@
+# fat tests
+
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec libraries/storage/fat/tests/mutations.json`),
+each killed by `fat_test`. The sync group order and the two syncs before freeing (in
+`remove` and a shrinking `truncate`) survived the crash sweep, whose fresh volume's free
+clusters are zero, until the write-order tests were added.
+
+## fat_test
+
+`tests/fat_test.cpp`:
+
+- Names: UTF-8 and UTF-16 both ways, malformed input, valid names, exact 8.3 names,
+  basis names, numeric tails, the checksum.
+- Boot sectors with each field out of range refused; format by size for FAT12, FAT16 and
+  FAT32, mounted clean; mount refusals and I/O errors; the dirty flag set while mounted
+  and cleared by unmount.
+- Files (long and short names, case-insensitive lookup, reads at offsets, overwrite,
+  append, a zero-filled gap, truncate down, to a cluster boundary, up and to zero, open
+  modes, remove giving the clusters back) on each FAT type, again with a four-sector
+  cache (every eviction path); FAT12 entries across a sector boundary.
+- Directories (nesting, growth past a cluster, listing, `not_empty`, `not_dir`,
+  `is_dir`); unique short names and a full fixed root; no space leaving the volume
+  unchanged; a failing device and a read-only mount.
+- The checker finding a lost cluster, differing FAT copies, a cross-link, a chain into a
+  free cluster, a size mismatch, orphan and mis-summed long names, a wrong `..` and a
+  directory loop; reads of a corrupt volume ending with `corrupt`; three flushes per
+  sync.
+
+### Interop
+
+A skip without the tools: images made by `mkfs.fat` (FAT12, FAT16, FAT32) with a
+directory and a long-named file written by mtools, read and checked by this library;
+files and a directory written by it, then `fsck.fat -n` clean and `mtype` reading them;
+this library's format checked by `fsck.fat -n`.
+
+### Crash consistency
+
+The guarantees in the README's "Crash consistency": a workload of creates, appends, a new
+directory with twelve entries, a truncate, a remove and an overwrite, from a volume whose
+FAT copies already differ, with a power cut at every one of its writes on FAT12 (a
+four-sector cache, which syncs in the middle of operations) and FAT16 (a sixteen-sector
+one), three fault draws each, and at every second on FAT32 with FSInfo (lost, torn and
+reordered unflushed writes). After each: the volume mounts, found dirty and refusing
+writes; no cross-link, no bad `.`/`..`; the three untouched files read back exactly; a
+file synced before the cut reads back exactly. Then `repair()`: the checker finds the
+volume clean, every file the workload touched holds bytes of one of its versions, and
+writes after it (two removes, a file reusing what they freed, a new entry) leave it
+clean with every file intact. `VTR_CRASH_DRAWS=16` multiplies the draws for a soak.
+
+One recorded sweep: 309 cuts on FAT12 and FAT16, all mounted, 143 clean, 131 with lost
+clusters, 50 with FAT copies differing, 28 with a size mismatch, 7 with orphan long
+names, 166 changed by repair; 27 cuts on FAT32, 16 clean, 2 with FSInfo stale.
+
+### Repair
+
+Each kind of damage the checker finds, repaired and clean from a new mount; a chain into
+a free cluster cut before a new file takes every free cluster and the file grows; writes
+refused until then; a FAT32 root chain into a free cluster; truncate of a looping chain
+refused; a looping chain under a size past the volume ending in `corrupt` for reads and
+writes; 200 appends at 3200 clusters costing 4 sector reads, as at the start (1).
+
+### Write order
+
+On a write-through device cut at every write (a write is durable when issued, so the
+cut shows the issue order), on a volume whose only free clusters hold old nonzero bytes:
+a directory grown into such a cluster never lists them, and a file removed or truncated
+to 0 never names the bytes of the new file that reuses its clusters in the same sync.
+
+### The volume's bounds
+
+"a handle naming a sector past the volume is refused" (a `file` whose entry names the
+sector after the volume: the write is `corrupt`, the disk after it untouched) and
+"chains and entries out of range never reach past the volume" (three damages on a disk
+with a fenced tail). Every LBA the volume computes comes from a layout
+`parse_boot_sector` bounds, so the second holds without `sector()`'s check too; the
+first fails without it.
+
+## fat_fuzz
+
+Random volumes on disks sized for FAT12, FAT16 and FAT32 (the first input byte picks),
+mounted, checked, walked, every file read, then a file created, written, read, truncated
+and removed and a directory made; every call must end, and no request may reach past the
+volume's last sector (`tests/fenced_device.hpp`). Seeds: `mkfs.fat` images of each type
+with a directory and long names, and `fuzz/corpus/fat12_short_volume` (a volume 200
+sectors long on the 256-block disk, the first file's chain one cluster past the end).

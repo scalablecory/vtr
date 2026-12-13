@@ -24,18 +24,11 @@ the same op-table ownership machinery as the io_uring backend.
 - `src/devices.cpp`: the simulated devices' operations, delivery and faults.
 - `include/vtr/sim/memory.hpp`: `faulty_provider`.
 
-## API
-
-- `vtr/sim/world.hpp`: `world` (virtual clock, seeded `rng`, events ordered by time then
-  insertion, trace hash for replay checks, `run(task)`), `virtual_clock`. A world is an
-  `io::blocking_event_source`, so an executor can be driven by it.
-- `vtr/sim/devices.hpp`: simulated `stream` pairs (latency, chunking, partial writes; `write_owned`; `write_gather`;
-  write options, counted per stream by `write_options()` for tests to assert on),
-  `datagram_network`/`datagram_socket` (latency, jitter, loss, duplication),
-  `ethernet_segment`/`packet_port` (latency, jitter, loss, duplication, corruption,
-  bounded queues, a per-port egress delay for asymmetric paths). All operations go through one `io_backend` op table, exactly like the
-  io_uring backend.
-- `vtr/sim/memory.hpp`: `faulty_provider` (allocation failure injection).
+API: `vtr/sim/world.hpp` (`world`, an `io::blocking_event_source` an executor can be
+driven by; `rng`; `virtual_clock`), `vtr/sim/devices.hpp` (`stream` pairs,
+`datagram_network`, `ethernet_segment` and their ports, each fault a field of its
+config) and `vtr/sim/memory.hpp` (`faulty_provider`). Each header's comments are the
+reference.
 
 Determinism: the same seed and inputs produce the same trace hash
 (`tests/lifetime_test.cpp`). The cancellation and lifetime suite also lives in
@@ -73,6 +66,10 @@ deterministic: no wall clock, no OS randomness, no threads.
 - Objects made with `io_backend::make` (stream ends, datagram endpoints, segments,
   ports) live until the backend is destroyed, so a test that opens a stream pair per
   session grows with the number of sessions.
+- `world::run(task, limit)` returning false (a stall, or the next event past the limit)
+  leaves the task suspended and its frame not freed, with its completion hook on `run`'s
+  stack: an event run later that finishes the task writes through a dangling pointer. A
+  test that gets false fails there and does not run the world again.
 
 None of these limits the 1,000-client M1 composition (`m1_sim_week`, measured
 2026-12-08: seven virtual days, 89,255 sessions, 10.5 s and 32 MiB resident, linux-clang).

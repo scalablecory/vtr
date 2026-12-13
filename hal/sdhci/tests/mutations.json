@@ -1,0 +1,89 @@
+[
+ {
+  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "from": "r.response = {w0 << 8, (w1 << 8) | (w0 >> 24), (w2 << 8) | (w1 >> 24), (w3 << 8) | (w2 >> 24)};",
+  "to": "r.response = {w0, w1, w2, w3};",
+  "test": "sdhci_test",
+  "filter": "SDHC card initializes",
+  "why": "an R2 response is shifted to the register's numbering"
+ },
+ {
+  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "from": "finish(std::unexpected(map_error(st)));",
+  "to": "finish({});",
+  "test": "sdhci_test",
+  "filter": "command timeout",
+  "why": "a command or data error completes the request with the error"
+ },
+ {
+  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "from": "if (o_.card_detect_broken)\n      return true;",
+  "to": "if (false)\n      return true;",
+  "test": "sdhci_test",
+  "filter": "card detect broken",
+  "why": "a slot without card detect counts its card as present"
+ },
+ {
+  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "from": "if (!ready_) { // not running: what was submitted since is refused",
+  "to": "if (!ready_) { return false;",
+  "test": "sdhci_test",
+  "filter": "request after shutdown",
+  "why": "a request after shutdown completes with closed"
+ },
+ {
+  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "from": "if (!ready_) { // not running: what was submitted since is refused",
+  "to": "if (!ready_) { return false;",
+  "test": "sdhci_test",
+  "filter": "shut-down host fails at once",
+  "why": "a request to a shut-down host completes with closed, also through sd::card"
+ },
+ {
+  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "from": "} else if (now - inhibit_since_ >= inhibit_limit) {",
+  "to": "} else if (false) {",
+  "test": "sdhci_test",
+  "filter": "inhibit_limit",
+  "why": "the inhibit wait is bounded by inhibit_limit"
+ },
+ {
+  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "from": "} else if (now - inhibit_since_ >= inhibit_limit) {",
+  "to": "} else if (now - inhibit_since_ >= inhibit_limit / 2) {",
+  "test": "sdhci_test",
+  "filter": "inhibit_limit",
+  "why": "the inhibit wait is not given up before inhibit_limit"
+ },
+ {
+  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "from": "if (phase_ != phase::inhibit)\n        line_reset(r.data != sd::data_direction::none);",
+  "to": "if (false)\n        line_reset(r.data != sd::data_direction::none);",
+  "test": "sdhci_test",
+  "filter": "canceled read resets the DAT line",
+  "why": "a canceled request resets the CMD and DAT lines"
+ },
+ {
+  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "from": "// Stale status from an earlier request must not end this one.\n    r_.template write<reg::interrupt_status>(",
+  "to": "// Stale status from an earlier request must not end this one.\n    if (false) r_.template write<reg::interrupt_status>(",
+  "test": "sdhci_test",
+  "filter": "stale completion status",
+  "why": "stale status is cleared before a command"
+ },
+ {
+  "file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp",
+  "from": "if (moved_ != r.blocks) {",
+  "to": "if (false) {",
+  "test": "sdhci_test",
+  "filter": "Transfer Complete before every block",
+  "why": "a Transfer Complete before every block moved fails the request"
+ },
+ {
+  "file": "platforms/aarch64-kernel/demo/sd_demo.cpp",
+  "from": "constexpr std::uint32_t alt3 = 7, gpfsel4",
+  "to": "constexpr std::uint32_t alt3 = 4, gpfsel4",
+  "cmd": "tools/check.py test -p qemu-aarch64-kernel rpi_3b_sd_qemu",
+  "why": "the card pins are set to ALT3 (at ALT0 QEMU gives the card to SDHOST); a QEMU test, so the oracle names its preset"
+ }
+]

@@ -25,48 +25,18 @@ Footprint gate: `coro_footprint`
   carries none of it.
 - `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`.
 
-## API
+API (decisions 0013, 0040): `vtr/coro/task.hpp` (`task<T>`: awaited once, as an rvalue;
+what destroying it does in each state), `vtr/coro/frame.hpp` (where a frame comes from,
+in order: an `std::allocator_arg` parameter, the object's `coroutine_frame_allocator()`,
+the default pool; the frame trailer; `fixed_frame_pool`, `frame_pool_set`),
+`vtr/coro/when_all.hpp` and `vtr/coro/detached.hpp`. Each header's comments are the
+reference.
 
-- `vtr::task<T>`: lazy, move-only, one pointer in size. Awaiting it transfers control
-  symmetrically; completion resumes the awaiter. Destroying an unstarted or completed task
-  frees its frame.
-- Frame allocation (decisions 0013, 0040; `vtr/coro/frame.hpp`). A frame comes from:
-  `std::allocator_arg, a` as the first coroutine parameters, `a` any allocator of the
-  `allocators` family (an arena, the default pool, a single-instance pool, pages, a fixed
-  frame pool, an adapter), its type a template argument
-  (`template <class A> task<int> f(std::allocator_arg_t, A& a, ...)`); else the object's
-  `coroutine_frame_allocator()`, for a member coroutine (below); else
-  `alloc::default_pool`, the per-CPU bucketed pool. Allocators are passed by type, never
-  erased: a coroutine passes its own `a` on to its children, or a single-instance pool
-  over it (`alloc::single_instance_over<A>`) to a child called in a loop (one live
-  frame at a time: the child is awaited before the next call). The family's
-  only type erasure is the pmr adapter. Each frame carries a one-word trailer: 0 for the
-  default pool, 1 for an allocator whose free does nothing (arenas, a single-instance
-  pool: no call at all), else a pointer to a per-type constant holding the deallocate
-  function (two words for an allocator whose deallocate needs its object). Frames are aligned naturally: their size rounded up
-  to a power of two, 16 to 64 bytes. Allocation failure panics.
-- `vtr::frame_allocator_source<A>`: the concept a frame's allocator meets (an allocator
-  of the family). `vtr::default_frames`: the default pool as an lvalue, for an overload
-  that passes "the default" to a function taking `A&`.
-- `vtr::fixed_frame_pool<Size, Count>`: fixed frame storage, an allocator of the family
-  (blocks aligned naturally for Size, spaced Size rounded up to that); a request that
-  does not fit, or is aligned beyond its blocks, gets nullptr.
-- `vtr::frame_allocator_owner`: a class with `coroutine_frame_allocator()` gets its member
-  coroutines' frames from it with no allocator argument on each (the object is the first
-  argument of the promise's `operator new`). It returns a stateful allocator by
-  reference, a stateless one by value; a class keeps its allocator in a
-  `[[no_unique_address]] alloc::held_allocator<A>`, a pointer or nothing. The libraries
-  with coroutines (http server and client, dhcp, mdns, ntp) take the allocator type as a
-  template parameter, the default pool by default, and the object as a constructor (or
-  `serve`) argument.
-- `vtr::frame_pool_set<Pools...>`: fixed_frame_pools in increasing block size, an
-  allocator of the family; a frame takes a block from the first class it fits that has
-  one free (O(classes)), and what fits none goes to the default pool, counted
-  (`fallbacks()`, `allocations()`, `largest()`). Frame sizes are the compiler's: Clang at -O2 elides callee frames into the
-  caller's (HALO), so a chain of awaited coroutines can be one large frame where GCC makes
-  several small ones; size classes and counts for both.
-- `vtr::start_detached`, `vtr::make_detached`: start a task with no parent (used by
-  executors and tests).
+- A coroutine passes its allocator on to its children by type, or a single-instance pool
+  over it (`alloc::single_instance_over<A>`) to a child called in a loop.
+- Frame sizes are the compiler's: Clang at -O2 elides callee frames into the caller's
+  (HALO), so a chain of awaited coroutines can be one large frame where GCC makes several
+  small ones; size a `frame_pool_set` for both.
 
 ## Ownership and lifetime
 A task owns its frame until awaited to completion or destroyed. Destroying a task that is

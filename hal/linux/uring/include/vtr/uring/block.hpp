@@ -22,13 +22,16 @@
 
 namespace vtr::uring {
 
+// How block_file::open opens the file; see the top of this file for the geometry.
 struct block_options {
   std::uint32_t block_size = 512; // regular files; a device node uses its own
   bool direct = false;            // O_DIRECT: bypass the page cache
   bool read_only = false;         // open O_RDONLY: writes fail with unsupported
+  // The geometry's largest transfer; 0 is refused, and it is cut to 2 GiB of blocks.
   std::uint32_t max_transfer_blocks = 2048;
 };
 
+// What one block operation needs, copied into its slot at submission.
 struct block_params {
   int fd;
   io::block_geometry g;
@@ -37,6 +40,7 @@ struct block_params {
   io::block_write option; // writes
 };
 
+// The slot_awaiter policies of block_file's read, write and flush.
 struct block_read_ops : ops_base {
   using params_type = block_params;
   using result_type = io::completion<std::size_t>;
@@ -58,6 +62,9 @@ struct block_flush_ops : ops_base {
   static result_type fail(io::error e, vtr::lease&&) noexcept { return std::unexpected(e); }
 };
 
+// io::block_device over one descriptor on a ring that must outlive it; the contract of
+// each operation is io::block_device's (vtr/io/block.hpp), with the Linux specifics at the
+// top of this file.
 class block_file {
 public:
   block_file() noexcept = default;

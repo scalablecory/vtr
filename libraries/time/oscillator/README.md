@@ -7,20 +7,15 @@ oscillator is now, which one to use for a given averaging time, and a model of i
 frequency (offset, aging, temperature). The disciplining loop itself is `gpsdo::discipline`
 (decision 0032); decision 0058 records its measured lock time and jitter.
 
-- `statistics.hpp`: `pps_statistics<K, Window>` takes the phase of each pulse as the
-  oscillator's counter saw it (oscillator minus reference, integer picoseconds) and keeps
-  windowed ADEV, MDEV, TDEV and TIE rms (`stability/windowed.hpp`, exact) at K octave
-  averaging factors over the last `Window` samples. A missing pulse (`gap()`) restarts
-  the windows instead of bridging the gap. `reports` exports the four as
-  `stability::deviation_report`s (adev and mdev in 1e-18, tdev and tie in ps).
-  `selector` chooses the oscillator with the least windowed ADEV at one averaging
-  factor, among those with at least 30 terms, keeping its choice unless another is
-  better by a ratio over 1.2.
-- `model.hpp`: `model` learns y = y0 + d t + c1 dT + c2 dT^2 by recursive least squares
-  (`estimation::rls`) from the frequency of each interval between pulses, whitened by
-  the PPS phase noise; aging and temperature in one regression, so a temperature swing
-  is not learned as aging nor aging as a tempco. `no_temperature` for an oscillator
-  without a sensor (y0 and d only). `frequency(t, T)` predicts.
+- windowed ADEV, MDEV, TDEV and TIE rms of an oscillator against a PPS, exact, restarted
+  after a missing pulse rather than bridging it;
+- a selector that chooses the oscillator with the least windowed ADEV, with hysteresis;
+- a frequency model (offset, aging, temperature) learned by recursive least squares, so
+  a temperature swing is not learned as aging nor aging as a tempco.
+
+API: `vtr/oscillator/statistics.hpp` (`pps_statistics<K, Window>`, `selector`,
+`reports`), `vtr/oscillator/model.hpp` (`model`, `no_temperature`); each header opens
+with its contract.
 
 Example: `examples/oscillator_example.cpp` (two oscillators against one PPS: their
 windowed ADEV at 1 s and 64 s and the one chosen for each).

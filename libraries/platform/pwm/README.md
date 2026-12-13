@@ -30,22 +30,11 @@ Footprint gate: `pwm_footprint`
 - `include/vtr/pwm/testing/contract.hpp`: the contract suite.
 
 ## Applying a waveform
-`apply(w)` quantizes `w` (`invalid_argument`: an enabled waveform with no period, or a
-duty past its period; `unsupported`: out of the counter's range, or an inversion the
-channel lacks; both at once, nothing changed), then makes it the channel's target. It
-completes with the waveform in effect at the first period boundary after the driver
-loaded it; from a disabled channel, which has no period, at once. A newer apply before
-that boundary supersedes it (`superseded`; it never takes effect). A cancel restores the
-waveform in effect and completes `canceled` once the restore is loaded, unless the
-boundary came first, in which case it completes with the waveform: a cancel is a
-request, not an undo, and the result says what happened. A load error completes it with
-`fault`, and a counter that never reaches a boundary with `timeout` at the controller's
-bound; in both the old waveform stays.
-
-A driver's poll reports what the hardware did to the slot (`written()` after loading the
-shadow registers, `boundary()` when they take effect, `fail(e)`) and calls `service()`
-until it returns false; applies are resumed only there, never from inside `apply()`, a
-cancel or an interrupt handler.
+What `quantize` refuses, when `apply` completes (a boundary, `superseded`, a cancel that
+is a request and not an undo) and how a driver's poll drives `update_slot` are in the
+comment at the top of `vtr/pwm/pwm.hpp`; the errors are on `pwm::error` there. Beyond
+it: a canceled apply completes once the restore is loaded, and after a load error
+(`fault`) or a counter that never reaches a boundary (`timeout`) the old waveform stays.
 
 ## Ownership, cancellation, allocation
 Nothing is allocated. An apply awaiter is an intrusive link in its channel's slot and a
@@ -84,12 +73,8 @@ its awaiter in the caller's frame. No coroutine frames of its own.
   completing only once the restore is loaded, and a boundary before the restore winning
   over the cancel); an abandoned apply taking effect; a slot destroyed under its waiter;
   a load error; a stopped counter timing out.
-- Mutations (`tools/mutate.py`, 2026-12-13), each killed by `pwm_test` (the minimum
-  period, by its compile-time checks): a boundary not completing the apply; a cancel not
-  restoring; a cancel completing before the restore is loaded; a failure not completing
-  the waiters; an abandoned apply left linked; inversion accepted where unsupported; the
-  stopped clock never timing out; a disabled channel not taking a waveform at once; the
-  output not inverted; two bindings of one channel.
+- The mutation specs, each killed by `pwm_test`, are in `tests/mutations.json`; the one
+  its compile-time checks kill is in `tests/README.md`.
 
 ## Benchmarks
 See `pwm_bench`: quantization, and an apply to its boundary through the simulated

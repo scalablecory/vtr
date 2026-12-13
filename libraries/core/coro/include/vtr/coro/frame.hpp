@@ -85,8 +85,10 @@ inline constexpr std::uintptr_t frame_tag_default = 0;
 inline constexpr std::uintptr_t frame_tag_nothing = 1;
 } // namespace detail
 
+// The trailer's unit: one pointer.
 inline constexpr std::size_t frame_word = sizeof(void*);
 
+// Where the trailer starts in a frame of n bytes: n rounded up to a frame_word.
 inline std::size_t frame_offset(std::size_t n) noexcept {
   return (n + frame_word - 1) / frame_word * frame_word;
 }
@@ -126,6 +128,8 @@ VTR_ALLOC_FORCE_INLINE inline void* frame_allocate(std::size_t n, A&& a) noexcep
 
 // Always inlined (with frame_allocate): the frame's size is a constant in each
 // coroutine's generated code, so the default pool's bucket is chosen at compile time.
+// Frees a frame frame_allocate returned for n bytes, through the allocator its trailer
+// names.
 VTR_ALLOC_FORCE_INLINE inline void frame_deallocate(void* p, std::size_t n) noexcept {
   const std::size_t off = frame_offset(n);
   auto* t = static_cast<std::byte*>(p) + off;
@@ -201,6 +205,8 @@ public:
   fixed_frame_pool(const fixed_frame_pool&) = delete;
   fixed_frame_pool& operator=(const fixed_frame_pool&) = delete;
 
+  // A free block, or nullptr when n is over Size, the alignment is invalid or larger than
+  // block_align, or every block is in use.
   void* allocate(std::size_t n, std::size_t align = alloc::natural) noexcept {
     if (n > Size || !alloc::valid_alignment(align) ||
         alloc::resolve_alignment(n, align) > block_align || !free_)
@@ -211,6 +217,7 @@ public:
       high_water_ = in_use_;
     return b;
   }
+  // Returns a block; p must be one of this pool's (asserted). nullptr does nothing.
   void deallocate(void* p, std::size_t, std::size_t = alloc::natural) noexcept {
     if (!p)
       return;
@@ -219,8 +226,9 @@ public:
     push(p);
   }
 
-  [[nodiscard]] std::size_t in_use() const noexcept { return in_use_; }
-  [[nodiscard]] std::size_t high_water() const noexcept { return high_water_; }
+  [[nodiscard]] std::size_t in_use() const noexcept { return in_use_; }         // blocks now
+  [[nodiscard]] std::size_t high_water() const noexcept { return high_water_; } // most at once
+  // Whether p points into this pool's storage.
   [[nodiscard]] bool owns(const void* p) const noexcept {
     return p >= storage_ && p < storage_ + sizeof storage_;
   }
@@ -244,9 +252,9 @@ private:
 
   static_assert(Size >= sizeof(node), "a block holds the free-list link");
   alignas(block_align) std::byte storage_[stride * Count];
-  node* free_ = nullptr;
-  std::size_t in_use_ = 0;
-  std::size_t high_water_ = 0;
+  node* free_ = nullptr;       // free blocks, linked through their first word
+  std::size_t in_use_ = 0;     // blocks allocated and not yet freed
+  std::size_t high_water_ = 0; // the largest in_use_ seen
 };
 
 // Frame storage in size classes, each a fixed_frame_pool listed in increasing block size;
@@ -261,6 +269,7 @@ public:
   frame_pool_set(const frame_pool_set&) = delete;
   frame_pool_set& operator=(const frame_pool_set&) = delete;
 
+  // From the first class that fits and has a block free, else the default pool (counted).
   void* allocate(std::size_t n, std::size_t align = alloc::natural) noexcept {
     ++allocations_;
     largest_ = std::max(largest_, n);
@@ -276,6 +285,7 @@ public:
     ++fallbacks_;
     return alloc::default_pool::allocate(n, align);
   }
+  // Back to the class that owns p, or to the default pool when none does.
   void deallocate(void* p, std::size_t n, std::size_t align = alloc::natural) noexcept {
     if (!p)
       return;
@@ -288,6 +298,7 @@ public:
       alloc::default_pool::deallocate(p, n, align);
   }
 
+  // Blocks in use across the classes (fallback frames are not counted here).
   [[nodiscard]] std::size_t in_use() const noexcept {
     return std::apply([](const auto&... p) { return (p.in_use() + ... + 0); }, pools_);
   }
@@ -313,7 +324,7 @@ private:
   static_assert(ascending(), "size classes must be listed in increasing block size");
 
   std::tuple<Pools...> pools_;
-  std::size_t allocations_ = 0;
+  std::size_t allocations_ = 0; // see allocations(), fallbacks(), largest()
   std::size_t fallbacks_ = 0;
   std::size_t largest_ = 0;
 };

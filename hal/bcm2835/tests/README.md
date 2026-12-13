@@ -1,0 +1,135 @@
+# bcm2835 tests
+
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec hal/bcm2835/tests/mutations.json`).
+
+## bcm2835_test
+
+`tests/bcm2835_test.cpp` against register models (`tests/models.hpp`): every driver's
+register sequence and its refusals (lines past the banks, channels 0 and 2, divisors out
+of range, misaligned buffers, a firmware that never answers or answers on another
+channel, tags past the buffer, an RNG that never fills, writes without the password),
+with the model's `faults()` at zero; a shortcut-only GPU interrupt found; a compare the
+counter already passed reported; the buffer of a call that timed out left untouched
+until its late answer is taken; the mini UART's FIFOs cleared by `init`. The models
+check the device's rules (the PM password, write-1-to-clear, the mailbox's FIFO flags).
+
+## bcm2835_gpio_test and bcm2835_gpio_asm_check
+
+`bcm2835_gpio_test` against `tests/gpio_model.hpp` (a GPIO block with per-pin wire,
+driver and pull state, write-1-to-clear event status, GPPUD's timing checked; the pads
+with their password): the GPIO contract suite with static and run-time pins, the level
+before the function, claims and give-back, the GPFSEL field, the pull's sequence and the
+refused pad options, the pad groups, edge kinds, stray status, give-back disarms.
+
+`bcm2835_gpio_asm_check`: AArch64 code (clang-20, -O2) for `take_gpio<17>()`'s write
+over the run-time base (`ldr` of the base, `mov #0x20000`, `str [x, #28]`), with a fixed
+base, a read, and a run-time pin.
+
+## bcm2835_soc_test
+
+Against `tests/clock_models.hpp` (CPRMAN at QEMU raspi3b's reset values, BUSY, the
+password and the reshaping rules checked; the thermal sensor): PLL, channel and generator
+rates, MASH and fractions, set_rate's sequence, a generator that never stops, every
+refusal, divisor rounding; the sensor's start, a firmware-started sensor, no valid
+conversion, the conversion; the revision codes and board checks.
+
+## bcm2835_firmware_test and the fuzz targets
+
+`bcm2835_firmware_test` against `tests/firmware_model.hpp` (written from the firmware's
+property interface: every tag the drivers send, with faults for unknown tags, wrong ids,
+a stuck power domain, short answers and each framebuffer refusal): serial, model, OTP,
+clocks, power domains, temperature, throttling and its sticky bits, the framebuffer
+(allocated, each fault refused and given back, requests refused before sending, blank,
+pan, palette, the answer's checks on words written by hand).
+
+`bcm2835_gpio_test`, `bcm2835_soc_test` and `bcm2835_firmware_test` build with
+`_GLIBCXX_ASSERTIONS`, so an `error()` read on a value aborts. Without it, one mutant
+survived by reading the value's bytes as an error.
+
+`bcm2835_firmware_fuzz`: 14.3 million runs in 60 s from the seed corpus, no finding.
+
+## The buses and DMA (decision 0094)
+
+Each test drives its driver and model in virtual time (`tests/bus_drive.hpp`: poll until
+no progress, then move the model's clock to the next bus event or the driver's bound),
+and checks the model's `violations` and `faults()` at zero.
+
+- `bcm2835_bsc_test` against `tests/bsc_model.hpp` (a BSC with an event-driven bus:
+  START, address, bytes, STOP in SCL periods, clock stretching against CLKT, DLEN's
+  counter apart from its register, a START queued while active taken as a repeated
+  START, a NACK dropping it; faults: stall, early DONE, a stretch past the bound): the
+  I²C contract suite; CDIV, DEL and CLKT for 100 and 400 kHz, CLKT saturated; one
+  transfer with a repeated START; a START queued too late (STOP and START, counted) and
+  one queued while the STOP goes out (taken once); segments of one byte chained one
+  START at a time; 40- and 45-byte transfers through the 16-byte FIFO; a refused
+  repeated START (nack_address after the bytes before it); NACKs at the last byte before
+  a restart and mid-segment; unsupported shapes; stretching inside the bound; a stall
+  (timeout at 2 × 29 clocks + 27 ms, the controller stopped, the bus usable); early DONE
+  (fault); a full queue and an abandoned transfer.
+- `bcm2835_spi_test` against `tests/spi0_model.hpp` (SPI0 with its FIFOs, CS lines of
+  either polarity, a byte every 8 SCL periods, RXF stopping the clock; faults: stall, a
+  stray byte): the SPI contract suite; the divider (65536 written as 0); refusals; an
+  active-high chip select idling low; 200 bytes through the FIFO; the idle time; a stall
+  (timeout, the chip select released); a stray byte (fault); the queue and abandon.
+- `bcm2835_aux_spi_test` against `tests/aux_spi_model.hpp` (SPI1 or SPI2 and
+  AUX_ENABLES; variable-width entries, TXHOLD and IO, a word received into a full FIFO
+  lost): the SPI contract suite on SPI1 and SPI2; SPEED and AUX_ENABLES (the mini UART
+  kept); one chip-select assertion for ten entries; 12- and 24-bit words; the modes; the
+  idle time; a stall and a stray word.
+- `bcm2835_dma_test` against `tests/dma_model.hpp` (15 channels, lite on 7 to 14, a word
+  every 10 ns or every 1 µs when DREQ paces it, the control block read from memory, the
+  pause and the outstanding writes; a cache model of a non-coherent SoC, the CPU's
+  64-byte lines apart from memory, `clean` writing dirty lines back and `invalidate`
+  cleaning and dropping them as DC CIVAC does) through `machine::linear_dma_domain` over
+  the Pi 3's window (bus 0xc0000000): a copy whose source and destination are dirty in
+  the cache arrives and reads back; a domain that maintains nothing is caught (the
+  engine reads a stale control block); a coherent domain does no maintenance; init's
+  refusals (the firmware's channel, channel 15, unaddressable blocks); chains on a lite
+  channel and with `max_block_bytes`; a cancel in the second block (bytes moved across
+  blocks); malformed and unreachable requests (both leases back); DREQ-paced transfers
+  to and from a FIFO address; an engine error (fault, reset, usable after); the bound
+  (timeout, stuck writes counted); a cancel in flight; a queued cancel and an abandoned
+  copy whose leases come back when it ends.
+- No fuzz target: the bus and DMA drivers parse no input (status bits and counters, each
+  bounded where it indexes: `moved()` checks CONBLK_AD against the chain).
+
+## Boots on QEMU raspi3b (platforms/aarch64-kernel)
+
+- `kernel_bcm_raspi3b_qemu` (the system timer's match by interrupt through both
+  controllers, the generic timer through the local controller, the RNG as the entropy
+  source), `kernel_mini_uart_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`,
+  `kernel_poweroff_raspi3b_qemu`, and `kernel_validate_raspi3b_qemu` (the firmware calls).
+- `kernel_soc_raspi3b_qemu` (`platforms/aarch64-kernel/demo/soc_demo.cpp`): the board
+  and SoC from the revision code against the tree and MIDR, the OTP rows,
+  `take_gpio<17>()` and `take_gpio(27)` driven and read back, ALT0, a pull; CPRMAN's PLLD
+  and UART rates against the tree's UART clock, GP0 programmed, reprogrammed and
+  stopped; the sensor (20.178 °C: QEMU's 25 °C through its offset, under Linux's
+  coefficients) beside the firmware's 25 °C, limit and throttling; the firmware's clocks
+  and the USB domain; a 640x480 framebuffer drawn in four colours, which the harness
+  checks in a screendump (`qemu_run.py --screendump-after`, `--pixel`).
+  `rpi_3b_no_function_qemu` and `rpi_zero_2w_no_function_qemu` check the board against
+  the composition (the Zero 2 W image on raspi3b: another board with its SoC).
+- `kernel_bus_raspi3b_qemu` (QEMU 11.1.4, `demo/bus_demo.cpp`, 0.5 s): BSC1 routed to
+  GPIO 2 and 3 (ALT0 read back), `at24c-eeprom` on `i2c-bus.1`: 0x60 absent is
+  nack_address, the EEPROM answers a probe, takes 8 bytes at 0x10 and returns them
+  through write_read (QEMU's one missed restart counted); DMA channel 4 of the tree's
+  mask 0x7f35 copies 256 bytes, then 3072 bytes in a chain of three 1 KiB blocks,
+  through the non-coherent domain of dma-ranges (bus 0xc0000000).
+
+## Mutations not in mutations.json
+
+The DMA's "control blocks cleaned" and "source cleaned": the first mutants (mapping them
+`from_device`) were equivalent, since invalidation is DC CIVAC and cleans too, and were
+replaced by "mapping without maintenance". The domain has no mapping call that skips
+maintenance (`machine::dma_direction` is `to_device`, `from_device` or `both`), so the
+replacement is not reconstructed here.
+
+## Survivors
+
+- Four survivors were redundant code, since removed: a DLEN check beside the FIFO checks
+  at DONE, a recursive step (poll steps again), SPI0's cap on bytes in flight (RXF stops
+  the clock), the DMA's own release of an abandoned copy's destination (the op table
+  releases the payload).
+- One survives as a defensive line: AUX SPI's four entries in flight, which in the model
+  (register accesses take no virtual time) the transmit FIFO's depth already bounds.

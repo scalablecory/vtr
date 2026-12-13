@@ -239,6 +239,8 @@ inline constexpr std::byte change_cipher_spec_record[6] = {
 //       change follows the message, so it must end its record, 5.1)
 //   result<void> on_post_handshake(const handshake_message&, step&)  (after the handshake,
 //       anything but KeyUpdate)
+// Derived writes suite_, suite_fixed_, phase_, rules_, app_read_, plain_version_, ccs_pending_,
+// c_hs_, s_hs_, master_, res_master_ (store), quic_ and limit_ directly, at its handshake's steps.
 template <tls_provider P, class Derived>
 class core {
   static_assert(!(is_quic<P> && record_size_limit_of<P> != 0),
@@ -503,6 +505,7 @@ protected:
   Derived& self() noexcept { return static_cast<Derived&>(*this); }
 
   // --- Output ------------------------------------------------------------------------
+  // A writing call starts with begin_output(out); one handshake record open until close_record().
 
   void begin_output(std::span<std::byte> out) noexcept {
     out_ = out;
@@ -944,13 +947,13 @@ protected:
 
   enum class open_kind : std::uint8_t { none, plain, protected_ };
 
-  handshake_reader reader_;
+  handshake_reader reader_; // reassembles handshake messages in the caller's storage
   crypto::cpu_features cpu_;
-  receive_rules rules_;
-  protection read_;
-  protection write_;
-  transcripts transcripts_{};
-  stored_secret c_hs_, s_hs_, master_, res_master_;
+  receive_rules rules_;       // what an incoming record may be now; Derived moves it on
+  protection read_;           // the reading key (monostate: none yet, records are plaintext)
+  protection write_;          // the sending key, likewise
+  transcripts transcripts_{}; // one per hash until the suite is fixed (hash_message)
+  stored_secret c_hs_, s_hs_, master_, res_master_; // handshake, master, resumption (7.1)
   connection_stats stats_;
 
   // Optional features (provider.hpp): no state unless selected.
@@ -973,22 +976,22 @@ protected:
   struct no_quic {};
   [[no_unique_address]] std::conditional_t<is_quic<P>, quic_state, no_quic> quic_;
 
-  std::span<std::byte> out_;
-  std::size_t pos_ = 0;
-  std::size_t rec_ = 0;
-  std::size_t len_ = 0;
-  std::size_t pending_record_ = 0;
-  std::uint16_t suite_ = 0;
-  std::uint16_t plain_version_ = legacy_record_version;
-  open_kind open_ = open_kind::none;
+  std::span<std::byte> out_;       // the current call's output (begin_output)
+  std::size_t pos_ = 0;            // end of the complete bytes in out_
+  std::size_t rec_ = 0;            // the open handshake record's offset in out_
+  std::size_t len_ = 0;            // its content length so far (while open_ is not none)
+  std::size_t pending_record_ = 0; // size of a record still draining: receive() resumes it
+  std::uint16_t suite_ = 0;        // the cipher suite; meaningful once suite_fixed_
+  std::uint16_t plain_version_ = legacy_record_version; // version field of plaintext records
+  open_kind open_ = open_kind::none; // the kind of the open handshake record, if any
   phase phase_ = phase::handshake;
-  alert failure_ = alert::close_notify;
-  bool failure_from_peer_ = false;
-  bool suite_fixed_ = false;
-  bool app_read_ = false;
-  bool ccs_pending_ = false;
-  bool read_closed_ = false;
-  bool write_closed_ = false;
+  alert failure_ = alert::close_notify; // the alert that failed the connection (phase failed)
+  bool failure_from_peer_ = false;      // the peer sent failure_
+  bool suite_fixed_ = false;            // the suite is chosen: one transcript from now on
+  bool app_read_ = false;               // application_data records are accepted
+  bool ccs_pending_ = false;  // client, compatibility mode: CCS owed before the next sealed record
+  bool read_closed_ = false;  // close_notify received
+  bool write_closed_ = false; // close_notify sent
   bool update_answered_ = false;  // a requested KeyUpdate was answered since the last data
   std::uint8_t idle_records_ = 0; // records in a row that carried nothing (idle_record)
 };

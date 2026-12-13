@@ -6,21 +6,16 @@ FAT12, FAT16 and FAT32 with long file names (Microsoft FAT specification, 2005-0
 read and write, over any `io::block_device`: a whole disk, or a partition through
 `block::slice`. Portable and freestanding; no allocation.
 
-- `vtr/fat/fat.hpp`: `fat::volume<Device, CacheSectors = 8>`. `mount(device, cache,
-  options)`, `unmount()`, `sync()`; by path (UTF-8, `/`-separated): `open(path, mode)`
-  (create, exclusive, truncate, write), `mkdir`, `remove` (files and empty directories),
-  `stat`; on a `fat::file`: `read(file, offset, lease)` (appends to the lease),
-  `write(file, offset, lease)` (writes the lease's bytes; extends, zero-filling a gap),
-  `truncate(file, size)`; `list(dir)` and `next(cursor)` for directory entries.
-  `parse_boot_sector` is the sans-I/O boot-sector check.
-- `vtr/fat/format.hpp`: `fat::format(device, scratch, options)`, mkfs: the type by
-  size or as asked, the smallest cluster that fits the type, two FATs, an optional
-  label; FAT32 with FSInfo and a backup boot sector.
-- `vtr/fat/check.hpp`: `fat::check(volume, bitmap)`, a read-only consistency check as
-  `fsck.fat -n` makes it, and `fat::repair(volume, bitmap, report)`, the same walk fixing
-  what it finds (below).
-- `vtr/fat/name.hpp`: UTF-8 and UTF-16, name validity, 8.3 names, numeric-tail short
-  names, the long-name checksum.
+- Files and directories by UTF-8 path: open (create, exclusive, truncate), read, write
+  (extending, zero-filling a gap), truncate, mkdir, remove, stat, list.
+- mkfs: the type by size or as asked, two FATs, an optional label; FAT32 with FSInfo and
+  a backup boot sector.
+- A read-only consistency check as `fsck.fat -n` makes it, and a repair (below).
+
+API: `vtr/fat/fat.hpp` (`fat::volume`, `parse_boot_sector`), `vtr/fat/format.hpp`
+(`fat::format`), `vtr/fat/check.hpp` (`fat::check`, `fat::repair`), `vtr/fat/name.hpp`
+(UTF-8 and UTF-16, 8.3 and numeric-tail short names, the long-name checksum); each
+header's comments give the contracts.
 
 Example: `examples/fat_example.cpp` (format, a directory and a long-named file, read
 back, listed, checked).
@@ -151,76 +146,24 @@ access dates are not updated), case folding beyond ASCII, OEM code pages (short 
 with bytes above 0x7F are shown as stored), the volume label after formatting, TRIM.
 
 ## Verification
-Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the sector bound).
-
-- `fat_test`: names (UTF-8 and UTF-16 both ways, malformed input, valid names, exact 8.3
-  names, basis names, numeric tails, the checksum); boot sectors with each field out of
-  range refused; format by size for FAT12, FAT16 and FAT32, mounted clean; mount refusals
-  and I/O errors; the dirty flag set while mounted and cleared by unmount; files
-  (long and short names, case-insensitive lookup, reads at offsets, overwrite, append, a
-  zero-filled gap, truncate down, to a cluster boundary, up and to zero, open modes,
-  remove giving the clusters back) on each FAT type, again with a four-sector cache (every
-  eviction path); FAT12 entries across a sector boundary; directories (nesting, growth
-  past a cluster, listing, `not_empty`, `not_dir`, `is_dir`); unique short names and a
-  full fixed root; no space leaving the volume unchanged; a failing device and a
-  read-only mount; the checker finding a lost cluster, differing FAT copies, a
-  cross-link, a chain into a free cluster, a size mismatch, orphan and mis-summed long
-  names, a wrong `..` and a directory loop; reads of a corrupt volume ending with
-  `corrupt`; three flushes per sync.
-- Interop (a skip without the tools): images made by `mkfs.fat` (FAT12, FAT16, FAT32)
-  with a directory and a long-named file written by mtools, read and checked by this
-  library; files and a directory written by it, then `fsck.fat -n` clean and `mtype`
-  reading them; this library's format checked by `fsck.fat -n`.
-- Crash consistency (`fat_test`, the guarantees above): a workload of creates, appends,
-  a new directory with twelve entries, a truncate, a remove and an overwrite, from a
-  volume whose FAT copies already differ, with a power cut at every one of its writes on
-  FAT12 (a four-sector cache, which syncs in the middle of operations) and FAT16 (a
-  sixteen-sector one), three fault draws each, and at every second on FAT32 with FSInfo
-  (lost, torn and reordered unflushed writes). After each: the volume mounts, found
-  dirty and refusing writes; no cross-link, no bad `.`/`..`; the three untouched files
-  read back exactly; a file synced before the cut reads back exactly. Then `repair()`:
-  the checker finds the volume clean, every file the workload touched holds bytes of
-  one of its versions, and writes after it (two removes, a file reusing what they
-  freed, a new entry) leave it clean with every file intact. `VTR_CRASH_DRAWS=16`
-  multiplies the draws for a soak. On 2026-12-11: 309 cuts on FAT12 and FAT16, all
-  mounted, 143 clean, 131 with lost clusters, 50 with FAT copies differing, 28 with a
-  size mismatch, 7 with orphan long names, 166 changed by repair; 27 cuts on FAT32, 16
-  clean, 2 with FSInfo stale.
-- Repair (`fat_test`): each kind of damage the checker finds, repaired and clean from a
-  new mount; a chain into a free cluster cut before a new file takes every free
-  cluster and the file grows (the review's P12S-2 shape); writes refused until then; a
-  FAT32 root chain into a free cluster; truncate of a looping chain refused; a looping
-  chain under a size past the volume ending in `corrupt` for reads and writes; 200
-  appends at 3200 clusters costing 4 sector reads, as at the start (1).
-- Write order, on a write-through device cut at every write (a write is durable when
-  issued, so the cut shows the issue order), on a volume whose only free clusters hold
-  old nonzero bytes: a directory grown into such a cluster never lists them, and a file
-  removed or truncated to 0 never names the bytes of the new file that reuses its
-  clusters in the same sync.
-- Mutations (all killed; `tools/mutate.py`): the sync group order, writing every FAT
-  copy, keeping a cached FAT copy current, the FAT12 odd-entry nibble, giving back
-  clusters on `no_space`, clearing the dirty flag, the sync before `remove` and before a
-  shrinking `truncate` frees clusters, the long-name checksum, and in the checker the
-  lost-cluster count and the `..` cluster. The group order and the two syncs survived
-  the crash sweep (its fresh volume's free clusters are zero) until the write-order
-  tests were added.
-- `fat_fuzz`: random volumes on disks sized for FAT12, FAT16 and FAT32 (the first
-  input byte picks), mounted, checked, walked, every file read, then a file created,
-  written, read, truncated and removed and a directory made; every call must end, and no
-  request may reach past the volume's last sector (`tests/fenced_device.hpp`). Seeds:
-  `mkfs.fat` images of each type with a directory and long names, and
-  `fuzz/corpus/fat12_short_volume` (a volume 200 sectors long on the 256-block disk, the first
-  file's chain one cluster past the end).
-- The volume's bounds (phase 13h A5): "a handle naming a sector past the volume is
-  refused" (a `file` whose entry names the sector after the volume: the write is
-  `corrupt`, the disk after it untouched) and "chains and entries out of range never
-  reach past the volume" (three damages on a disk with a fenced tail). Every LBA the
-  volume computes comes from a layout `parse_boot_sector` bounds, so the second holds
-  without `sector()`'s check too; the first fails without it.
+- `fat_test`: names, boot sectors, format of each FAT type, mount refusals and the dirty
+  flag, files and directories on each type (again with a four-sector cache, every
+  eviction path), no space, a failing device, a read-only mount, and the checker finding
+  each kind of damage.
+- Interop with `mkfs.fat`, mtools and `fsck.fat -n`, both ways (a skip without the
+  tools).
+- Crash consistency: a power cut at every write of a workload on FAT12 and FAT16 (every
+  second on FAT32) with lost, torn and reordered writes; the volume mounts dirty, holds
+  the guarantees above, and `repair()` leaves it clean. Write order on a write-through
+  device; each kind of damage repaired.
+- `fat_fuzz`: random volumes of each type mounted, checked, walked and written; every
+  call ends, and none reaches past the volume's last sector.
+- Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs, each
+  killed by `fat_test`: `tests/mutations.json`.
 
 ## Benchmarks
 
 `fat_bench`: `stat` of the 64th long name in a directory, a 64 KiB overwrite and read
 through a 16-sector cache, a 512-byte append to a 4 to 8 MiB file, create and remove.
-Not yet measured (the machine was shared
-with other sessions' builds).
+No numbers are recorded yet; they go here, with the machine and its load, when
+`fat_bench` is first run on a quiet machine.

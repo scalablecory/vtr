@@ -1,3 +1,13 @@
+// Sample conversion between little-endian PCM or IEEE float byte blocks and float32
+// samples, independent of any container (wav.hpp parses one).
+//
+// PCM n-bit values scale by 2^(n-1): the most negative code is -1.0 and the largest
+// positive code is just below 1.0; 8-bit PCM is offset binary (unsigned). Encoding
+// rounds to nearest, ties away from zero, and +1.0 becomes the largest positive code.
+// Every block call is transactional: the whole block is checked (format, size, room,
+// overlap, every sample) before any output byte is written. Bytes are read and written
+// one at a time, never through an unaligned typed load. No dither, no normalization,
+// no allocation; the input decoded here is untrusted (fuzzed).
 #pragma once
 #include <bit>
 #include <cstddef>
@@ -9,7 +19,14 @@
 #include <vtr/fmath/fmath.hpp>
 
 namespace vtr::audio_sample {
+// The sample encodings: unsigned 8-bit PCM, signed little-endian 16, 24 and 32-bit PCM,
+// and little-endian IEEE binary32 and binary64.
 enum class format { pcm_u8, pcm_s16, pcm_s24, pcm_s32, float32, float64 };
+// `invalid_format` and `invalid_policy`: an enumerator outside its enum;
+// `malformed_size`: input bytes not a whole number of samples; `short_output`: not
+// enough room for every sample; `alias`: input and output overlap; `nonfinite`: a NaN or
+// infinity; `out_of_range`: a decoded value beyond float32, or (encoding to PCM with
+// `clipping::reject`) a sample outside [-1, 1].
 enum class error {
   invalid_format,
   invalid_policy,
@@ -19,7 +36,9 @@ enum class error {
   nonfinite,
   out_of_range
 };
+// What encoding to PCM does with a sample outside [-1, 1]: refuse the block, or clamp.
 enum class clipping { reject, hard };
+// The bytes one sample of `f` takes; 0 for a value outside the enum.
 constexpr std::size_t bytes_per_sample(format f) noexcept {
   switch (f) {
   case format::pcm_u8:
@@ -36,12 +55,17 @@ constexpr std::size_t bytes_per_sample(format f) noexcept {
   }
   return 0;
 }
+// True when the byte ranges [a, a + an) and [b, b + bn) share a byte; empty ranges
+// overlap nothing.
 inline bool overlaps(const void* a, std::size_t an, const void* b, std::size_t bn) noexcept {
   if (!an || !bn)
     return false;
   const auto x = reinterpret_cast<std::uintptr_t>(a), y = reinterpret_cast<std::uintptr_t>(b);
   return x <= y ? y - x < an : x - y < bn;
 }
+// One sample of `f` at `p` (which must hold `bytes_per_sample(f)` bytes) as a double,
+// unchecked: a float sample may be NaN, infinite or beyond float32. NaN for a format
+// outside the enum.
 inline double load(format f, const std::byte* p) noexcept {
   switch (f) {
   case format::pcm_u8:
@@ -64,6 +88,9 @@ inline double load(format f, const std::byte* p) noexcept {
   return fmath::nan;
 }
 // A block is transactional: validate every sample before writing any output.
+// Decodes all of `input` into the start of `output` and returns the sample count.
+// Errors: `invalid_format`, `malformed_size`, `short_output`, `alias`, `nonfinite`,
+// `out_of_range` (a float64 sample beyond float32).
 inline std::expected<std::size_t, error> decode(format f, std::span<const std::byte> input,
                                                 std::span<float> output) noexcept {
   const auto width = bytes_per_sample(f);
@@ -87,6 +114,11 @@ inline std::expected<std::size_t, error> decode(format f, std::span<const std::b
     output[i] = static_cast<float>(load(f, input.data() + i * width));
   return n;
 }
+// Encodes all of `input` into the start of `output` and returns the bytes written,
+// transactionally like `decode`. Float formats keep any finite value (above 1.0 and
+// signed zero included); PCM formats take [-1, 1], or clamp to it under
+// `clipping::hard`. Errors: `invalid_format`, `invalid_policy`, `short_output`,
+// `alias`, `nonfinite`, `out_of_range`.
 inline std::expected<std::size_t, error> encode(format f, std::span<const float> input,
                                                 std::span<std::byte> output,
                                                 clipping policy = clipping::reject) noexcept {

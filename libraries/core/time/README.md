@@ -54,27 +54,15 @@ saturating at the ends. No coroutines, no frames, no allocation.
 
 ## Verification
 
-- `tests/time_test.cpp`: arithmetic and saturation, heap order, erase, expiry against
-  `now`; 100,000 nodes inserted in descending and ascending order, the root and every
-  other node erased, all popped in order with no recursion ("insert never refuses");
-  400 random sequences of arm, disarm, pop and drain checked after every operation
-  against a sorted reference (size, `next()`, `armed()` of every node, pop order:
-  "random operation sequences agree with a reference model", `tests/heap_model.hpp`);
-  erasing an unarmed node or another heap's node panics.
-- `fuzz/timer_heap_fuzz.cpp` (`timer_heap_fuzz`): the same model driven by the fuzzer's
-  bytes, seeded from `fuzz/corpus/` (random operations, ties, a descending fill with
-  erases and a drain).
-- Mutations of `timer_heap.hpp` (`tools/mutate.py`, linux-gcc, 2026-12-13), each
-  `[killed]` by `time_test`: a non-first child unlinked as a first child (`if
-  (n.prev_->child_ == &n)` made never true); the next sibling's back link not updated
-  on erase; the second merge pass dropping the subtrees it should fold (`r = pairs`);
-  `link` keeping the later deadline on top; the root's self link not set (`armed()`
-  false for the root); `erase`'s check for another heap's root removed; the first
-  merge pass stopping after one pair; `contains` answering true for any root
-  (`return c != nullptr`, the "contains() finds every node of its heap" case). The
-  debug check in `erase` is killed by `timer_owner_test` (executor).
+- `time_test`: duration and instant arithmetic and saturation; the heap's order, erase
+  and expiry, 100,000 nodes with no recursion, and random operation sequences against a
+  sorted reference model (`tests/heap_model.hpp`); the panics on misuse.
+- `timer_heap_fuzz`: the same model driven by the fuzzer's bytes.
 - The clock contract runs against each clock in its own library (`uring`, the platform's
   TSC math test, `simulation`).
+
+Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
+`tests/mutations.json`.
 
 ## Benchmarks
 
