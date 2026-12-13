@@ -8,7 +8,8 @@ Asked after the first twelve chapters were written:
    library X use library Y without reading Y's implementation?
 
 Both were measured for this chapter. The scripts are heuristics over the 98
-components under `libraries/` and `hal/`; section 13.3 gives their error.
+components under `libraries/` and `hal/`; section 13.4 gives their error. A third
+question, on marking output parameters, is answered in section 13.3.
 
 ## 13.1 Are patterns applied consistently?
 
@@ -210,7 +211,50 @@ with this one rule.
 This is finding **AW-42: half of the public header text is implementation, and only
 18 of 98 components separate it (high for the largest headers; medium overall).**
 
-## 13.3 Method and error
+## 13.3 Marking output parameters (`/* out */`)
+
+A third follow-up: is a marker such as `/* out */` used where a function writes
+through a reference, so that the direction is visible without the function's comment?
+
+**It is not used: zero occurrences.** What the public headers do instead (regex
+counts, approximate):
+
+| Way of returning a result | Count |
+|---|---|
+| By value: `std::expected`, a `result` alias or `std::optional` return | about 940 declarations |
+| A buffer to fill, a writable byte span named `out` | 135 of about 236 such parameters |
+| A non-const reference named `out` or `out_*` | 34 |
+| A pointer out-parameter (`T* out`, `bool* ok` and similar) | about 42 |
+| Other non-const reference parameters | about 1,700, nearly all objects the function works through (`reader& r`, `writer& w`, `report&`, `lease&`, a pool, a stack, forwarded callables), not outputs |
+
+So outputs are mostly returned, and where they are not, the name `out` already says
+what the marker would. A marker at the declaration adds little: it sits on the same
+line as the name. The gaps are three:
+
+- **The call site.** `digits(s, at, n, v)` does not show that `v` is written. This is
+  where a reader lacks the declaration, and where a marker would actually inform.
+- **Two spellings.** Pointer outs show `&v` at the call and reference outs do not;
+  the tree has both, with no rule for which.
+- **Other names.** About four in ten writable byte spans are not named `out` (`r`,
+  `s`, `b`, `mem`, `storage`, `scratch`); some of those are working memory, not
+  outputs, and the name does not say which.
+
+*Recommendation.* Prefer what a tool can check over a comment that can be wrong, which
+is this review's recurring result:
+
+1. Return outputs by value. Keep that as the stated default.
+2. Where an out-parameter is needed, name it `out` or `out_<what>`, and name a buffer
+   to fill `out`. This is the existing majority habit made a rule, and a text scan
+   can check new declarations.
+3. Const-correctness is what makes a missing `const` mean "written". `.clang-tidy`
+   enables eight checks and none of them is a const check
+   (`readability-non-const-parameter`, `misc-const-correctness`). Enabling one would
+   give the guarantee a marker only asserts; how many warnings it raises today was not
+   measured, so it would start as a ratchet.
+4. Do not require `/* out */` at declarations. At a call site it is harmless and
+   optional; a rule requiring it would add several hundred unchecked comments.
+
+## 13.4 Method and error
 
 - **Body share**: a brace-depth scan that treats a `{` following a parameter list (or
   a lambda introducer) as a function body and counts non-blank, non-comment lines
