@@ -156,7 +156,16 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=()):
     if arch == 'aarch64-kernel':
-        return qemu_command_kernel(image, machine, dtb, serial, semihosting, smp, netdev, mac) + \
+        # The boards have no virtio NIC. With no --device, the netdev goes to the board's
+        # on-board NIC (xlnx-zcu102: GEM0); with one, --netdev is only the backend and the
+        # --device names the NIC on it (usb-net,netdev=n0 on raspi3b's USB).
+        if not devices:
+            return qemu_command_kernel(image, machine, dtb, serial, semihosting, smp, netdev,
+                                       mac) + drive_args(drives, nvme_drives)
+        extra = ['-netdev', netdev] if netdev else []
+        for d in devices:
+            extra += ['-device', d]
+        return qemu_command_kernel(image, machine, dtb, serial, semihosting, smp) + extra + \
             drive_args(drives, nvme_drives)
     if arch == 'cortex-m':
         return qemu_command_cortex_m(image)

@@ -1,0 +1,29 @@
+# Changelog: usb
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0
+
+- First version (phase 13b, decision 0070): USB 2.0 chapter 9 setup packets and
+  descriptor parsers; the `transfer` request, `transfer_queue` and the `host_controller`
+  and `root_hub` concepts with an awaiter adapter; root-port reset, enumeration,
+  configuration and string reads with per-request deadlines; the CDC-ECM class driver as
+  an `io::packet_device` (bring-up, packet filter, link notifications, zero-length packet
+  framing both ways); a simulated host and functions for tests.
+- Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`): `hub_device::enumerate_port`
+  and `disable_port` (a failed device's port disabled); `reset_root_port` waits for the
+  connect and its debounce; ECM clears halted endpoints (CLEAR_FEATURE(ENDPOINT_HALT),
+  toggle back to DATA0), counts every discarded transfer (`rx_discarded`) and ends a
+  frame that never ends at `discard_limit`, and keeps its notification buffer on cache
+  lines of its own; overlapping hub requests refused instead of sharing the buffer.
+- Review P13BU-12: ECM sends have a deadline (`tx_limit`, 2 s; `tx_timeouts`): a
+  function that never takes data no longer keeps the transmit slots; a slot is free at
+  its transfer's terminal completion; a send whose deadline cannot be armed is refused.
+- Review P13BU-11: recovery after a USB loss. `ecm_device::detach` (teardown, waits for
+  every transfer in flight), `start` again (same MAC and segment size only:
+  `address_unavailable`, `refused`), `gone()`, `in_flight()`; sends and receives fail
+  with `not_connected` while detached; `link_changed()` reports a short outage as down
+  then up. `recovery.hpp`: `find_function`, `root_path`, `ecm_supervisor`;
+  `hub_path.hpp`: `hub_path`. `hub_device::start` keeps its lease whatever the result,
+  `stop()` gives it back. The simulated ECM function can NAK OUT data for good
+  (`nak_bulk_out`) and ends its frames at a bus reset.

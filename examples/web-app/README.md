@@ -34,6 +34,10 @@ two sessions (found by the phase 6c review, fixed in phase 7).
   the link flap; `m1_footprint_kernel` checks it holds the GEM and the clause 22 PHY and
   none of virtio, the Intel NICs, io_uring, storage, IPv6 or TLS. No simulated twin yet
   (`sim.cpp` has no GEM model wired in; the driver's model is `hal/cadence/tests/sim_gem.hpp`).
+- `rpi.cpp` (`qemu-aarch64-kernel` preset): the Raspberry Pi kernel images, built by
+  `platforms/rpi-3b` (`web_app_rpi_3b`, a CDC-ECM function behind a USB hub) and
+  `platforms/rpi-zero-2w` (`web_app_rpi_zero_2w`, the function on the root port, no hub
+  linked), both over DWC2 on QEMU `raspi3b`; `m1_test.py kernel` runs them in the lab.
 - `sim.cpp` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
   DHCP client and mDNS responder on the virtio-net driver over the simulated device model
   (event indexes, checksum offload and segmentation offload negotiated; the stack gets

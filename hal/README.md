@@ -27,6 +27,7 @@ only here.
 | `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, reset | machine |
 | `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off | driver |
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+, the Pi 5's RP1): the UART, the GEM Ethernet MAC and its MDIO port | driver |
+| `dwc2/` | Synopsys DesignWare USB 2.0 OTG core as a host (BCM283x; QEMU `raspi3b`), a `usb::host_controller` (decision 0070) | driver |
 | `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
 
 `platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image, and
@@ -46,7 +47,7 @@ Planned (phase numbers refer to [PLAN.md](../PLAN.md)):
 | `ena`, `mana` | AWS and Azure accelerated NICs | 13 |
 | `rpi/`, `rp2350/`, `esp32/`, `hyperv/` | Second architecture and boards | 8, 14 |
 | `ethernet` | Physical NICs, including GENET and RP1 | 14 |
-| `usb` | Host controllers and device classes, including LAN9514 | 14 |
+| `usb` | More host controllers (xHCI, DWC3) and device classes, including LAN9514 (`hal/dwc2` and `libraries/platform/usb` exist, decision 0070) | 13b, 14 |
 | `sd`, `flash` | SD/eMMC and raw flash | 14 |
 
 A component is `hal/<backend>/<name>/` when a backend has several (`hal/linux/uring/`), or

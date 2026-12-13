@@ -3,7 +3,7 @@
 
 usage: m1_test.py linux-sockets|linux-tap|uefi|kernel <binary or image> [--shipped] [--idle]
                   [--arch x86_64|aarch64] [--nic virtio|e1000e|igb] [--https] [--ca PEM]
-                  [--machine xlnx-zcu102 --dtb TREE]   (kernel)
+                  [--machine xlnx-zcu102 --dtb TREE | --board zero2w|3b --dtb TREE]   (kernel)
 
 Starts the composition in an unprivileged network namespace, resolves its name with mDNS
 (a legacy unicast query to 224.0.0.251:5353, cross-checked with dig), makes two HTTP requests with curl to the
@@ -293,11 +293,21 @@ def main():
     # instead of virtio-net.
     nic = sys.argv[sys.argv.index('--nic') + 1] if '--nic' in sys.argv[3:] else 'virtio'
     nic_device = {'virtio': 'virtio-net-pci', 'e1000e': 'e1000e', 'igb': 'igb'}[nic]
+    # kernel --board: a Raspberry Pi kernel image on QEMU raspi3b (--dtb its tree), the
+    # network QEMU's usb-net on the DWC2 root port (--board zero2w) or behind a usb-hub
+    # (--board 3b).
+    # usb-net does not model link changes, so there is no link flap. Nor can the function be
+    # unplugged instead (device_del): QEMU 11.1.4's DWC2 model then asserts in usb_ep_get on a
+    # channel it still retries after a NAK (hcd-dwc2.c, dwc2_work_bh); the recovery is tested
+    # against the simulated host and the register model (usb_test, dwc2_test).
+    board = sys.argv[sys.argv.index('--board') + 1] if '--board' in sys.argv[3:] else None
+    dtb = sys.argv[sys.argv.index('--dtb') + 1] if '--dtb' in sys.argv[3:] else None
     https = '--https' in sys.argv[3:]
     # kernel: an arm64 Image (the aarch64-kernel platform) on --machine (xlnx-zcu102 by
     # default) with the tree --dtb; it has no wall clock and links as a UEFI image does.
     machine = sys.argv[sys.argv.index('--machine') + 1] if '--machine' in sys.argv[3:] \
         else 'xlnx-zcu102'
+    # The images without a wall clock: no Date header, platform frame counters in /stats.
     native = kind in ('uefi', 'kernel')
     netns.reexec_in_netns()
     tls_args, ca = [], None
@@ -329,15 +339,25 @@ def main():
             if kind == 'linux-tap':
                 cmd = [target, '--interface', 'tap0', '--port', '80', '--hostname', NAME] + tls_args
             elif kind == 'kernel':
-                # The arm64 Image on a QEMU board (TCG), the tree from --dtb (QEMU fills its
-                # rng-seed with random bytes at reset), the tap on the board's first NIC.
-                tmp = tempfile.mkdtemp(prefix='vtr-m1-')
-                mon = os.path.join(tmp, 'monitor')
-                dtb = sys.argv[sys.argv.index('--dtb') + 1]
-                cmd = qemu_run.qemu_command_kernel(
-                    target, machine, dtb,
-                    netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
-                    mac='02:76:74:72:00:02') + ['-monitor', 'unix:%s,server,nowait' % mon]
+                if board:
+                    # A Pi on raspi3b: usb-net, no monitor (so no link flap).
+                    net = ['-netdev', 'tap,id=n0,ifname=tap0,script=no,downscript=no']
+                    if board == '3b':
+                        net += ['-device', 'usb-hub,port=1',
+                                '-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1.1']
+                    else:
+                        net += ['-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1']
+                    cmd = qemu_run.qemu_command_kernel(target, 'raspi3b', dtb) + net
+                else:
+                    # The arm64 Image on --machine (TCG), the tree from --dtb (QEMU fills
+                    # its rng-seed with random bytes at reset), the tap on the board's
+                    # first NIC.
+                    tmp = tempfile.mkdtemp(prefix='vtr-m1-')
+                    mon = os.path.join(tmp, 'monitor')
+                    cmd = qemu_run.qemu_command_kernel(
+                        target, machine, dtb,
+                        netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
+                        mac='02:76:74:72:00:02') + ['-monitor', 'unix:%s,server,nowait' % mon]
             else:
                 tmp = tempfile.mkdtemp(prefix='vtr-m1-')
                 vars_ = os.path.join(tmp, 'vars.fd')
