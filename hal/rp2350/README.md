@@ -1,0 +1,169 @@
+# rp2350
+
+Status: experimental (0.1.0). Decisions 0025, 0038.
+
+Drivers for the Raspberry Pi RP2350's peripherals, written for the GPSDO HAT (ad-hoc
+plan `plan/adhoc/gpsdo-hat.md`, item F2) from the RP2350 datasheet (release 9 of
+19 November 2026; section and table numbers below are that release's). Header-only
+templates over a `regs` bus: `regs::mmio_bus` at the chip's addresses (`rp2350.hpp`'s
+`base::`), register models in the tests. QEMU has no RP2350, so nothing here has run on
+the chip: every block is tested against a model written from the datasheet, and the
+Cortex-M33 build (`qemu-cortex-m`, the constrained profile's compiler) compiles each one
+over the real addresses (`rp2350_target_probe`). The composition root is item F3's.
+
+## Files
+- `vtr/rp2350/rp2350.hpp`: block base addresses (2.2), the atomic set/clear/XOR aliases
+  (2.1.3) as `set_bits`/`clear_bits`/`xor_bits`, the poll bound `max_polls`, and
+  `resets<B>` (7.5: `release` polls RESET_DONE, `hold`, `cycle`).
+- `vtr/rp2350/clocks.hpp`: the XOSC (8.2), PLL_SYS and PLL_USB (8.6) and the clock
+  generators (8.1). `pll_output_hz` checks 8.6.3's limits (reference at least 5 MHz, VCO
+  750 to 1600 MHz, FBDIV 16 to 320, post dividers 1 to 7, the output's maximum);
+  `checked_plan<...>()` refuses a plan outside them at compile time. `plan_12mhz` (the
+  TCXO) and `plan_10mhz` (the OCXO) both give clk_sys 150 MHz and clk_usb 48 MHz.
+  `clocks<B>::start(plan)` brings the tree up from the boot ROM's state;
+  `switch_reference(plan, change_xin)` moves every clock to the ROSC through the
+  glitchless muxes, stops clk_usb and clk_adc and the PLLs, calls `change_xin` (the board
+  flips its XIN select), checks the new XIN with the XOSC's counter, and brings the PLLs
+  and clocks back on the new reference. Errors leave the chip on the ROSC (`on_rosc()`).
+- `vtr/rp2350/timer.hpp`: TIMER0/TIMER1 (12.8): `count()` reads TIMERAWH, TIMERAWL,
+  TIMERAWH and retries on a carry (never the latching TIMELR/TIMEHR pair, which an
+  interrupt between its two reads would break); `set_source` (the 1 MHz tick or clk_sys),
+  `run_through_debug`, alarms (`arm` reports an alarm already passed rather than leaving
+  it to fire 2^32 counts later), interrupts; `start_timer_tick` (8.5) sets the tick
+  generator.
+- `vtr/rp2350/gpio.hpp`: GPIO functions (9.4), pads (9.6, 9.7), SIO (3.1.3) and the
+  per-pin interrupts (9.5) for all 48 pins. `configure` writes the pad with ISO still
+  set, then the function, then opens the isolation latch, so the pin never shows a state
+  in between; `output(pin, level)` sets the level before the output enable and the
+  function, so an output that starts high never pulses low.
+- `vtr/rp2350/pio_asm.hpp`: a constexpr encoder for PIO programs (11.4), replacing
+  pioasm: labels, `.wrap_target`/`.wrap`, delay and side-set (optional, pindirs), every
+  instruction; a mistake makes `program::ok()` false (and `static_assert` stops the
+  build for a constant program).
+- `vtr/rp2350/pio.hpp`: `pio::block<B>`, one PIO block (11.7): `load` (JMPs relocated,
+  overlaps refused), `configure` (CLKDIV, EXECCTRL, SHIFTCTRL, PINCTRL from `sm_config`;
+  the state machine restarted and pointed at its wrap target), `exec` and `jump`
+  (forced instructions, 11.5.7), `enable(mask)` with the clock dividers restarted in the
+  same write (several state machines in lockstep), non-blocking `put`/`get`, FIFO levels
+  and sticky flags (`take_flags`), GPIOBASE, the synchroniser bypass, the IRQ flags.
+- `vtr/rp2350/pio_programs.hpp`: the measurement core's three programs and their set-up:
+  `edge_capture` (rising edges timestamped in clk_sys cycles, two-cycle resolution, a
+  32-bit count unwrapped by `resolve` against the 64-bit timer), `pps_divider` (a pulse
+  train of an exact period and high time: the OCXO PPS), `pps_placer` (the same with the
+  next period's length taken from the TX FIFO: the ensemble PPS placed to a cycle).
+  Each program's cycle count is derived in its comments and checked by the model.
+- `vtr/rp2350/serial.hpp`: `bus_error`, `bus_result`, `spi_mode`, `spi_config`: the
+  shapes of the HAT's bus interface (`vtr::serial_bus`, on the ghat-drivers branch), the
+  same enumerators in the same order, so a composition adapts with a `static_cast`.
+- `vtr/rp2350/spi.hpp`: SPI0/SPI1, PL022 SSPs (12.3), 8-bit Motorola frames.
+  `spi_rate_for` picks the fastest divider pair whose exact rate is at or below the
+  device's limit. `spi_master<B, CS>::transfer(cfg, w, r)` is the bus interface's
+  `spi_controller`: one selection, the write clocked out, then zeros while the read is
+  collected; mode and divider reprogrammed with the SSP disabled only when they change;
+  at most eight frames in flight, so the RX FIFO cannot overrun. `gpio_chip_selects`
+  are active-low SIO chip selects that start deselected. `spi_slave<B>` is SPI0 as the
+  Pi's device: `put` replies, `get` what it sent, `take_overrun`.
+
+Example: `examples/rp2350_example.cpp` (the TCXO to OCXO switch over the clock model).
+
+Untrusted input: none (registers of the chip's own peripherals; no parser of external data)
+Footprint gate: `rp2350_footprint`
+
+## Ownership and lifetime
+The drivers hold their bus handles and a few words of state (the clock plan, the PIO
+instruction memory's map); they own no memory and nothing outlives them. A `pio::block`
+does not know what another `pio::block` over the same PIO loaded: one owner per block.
+
+## Bounded waits
+Every register poll (a reset's RESET_DONE, the glitchless muxes' SELECTED, a generator's
+ENABLED, the XOSC's STABLE and COUNT, a PLL's LOCK, the tick generator's RUNNING) gives up
+after `max_polls` reads with an error. The PIO FIFO calls never wait: `put` on a full and
+`get` on an empty FIFO return false. An SPI transfer gives up (`timeout`) after
+`max_polls` status reads without progress; the SPI slave's calls never wait.
+
+## Known hazards
+- XIN changes while the ROSC runs the chip: `switch_reference`'s `change_xin` runs with
+  clk_sys, clk_ref and clk_peri on the ROSC (about 11 MHz, uncalibrated) and clk_usb and
+  clk_adc stopped. A UART or SPI transfer in flight then runs at the wrong rate: the
+  caller quiesces them first.
+- RP2350-E9 (erratum): a pad's input with the pull-down enabled can latch high; `input`
+  and `release` default to the pull-down. The HAT's inputs are driven or pulled up
+  externally; a floating input is not supported.
+- The edge capture's count is 32 bits of two-cycle units: it wraps every 2^33 clk_sys
+  cycles (57 s at 150 MHz). `resolve` is right while captures are read within that time
+  of their edge.
+- A full RX FIFO drops an edge capture (PUSH NOBLOCK keeps the timebase running);
+  `take_flags(sm).rx_stall` reports it.
+- A timed-out SPI transfer (a stuck shifter) leaves its frames in the TX FIFO, which the
+  PL022 cannot flush: they go out with no device selected once the clock returns, and
+  their replies are drained at the next transfer. Resetting the block clears them.
+
+## Allocation
+None.
+
+## Not supported
+- `partial: I2C, UART and DMA are not written yet` (item F2's later blocks).
+- SPI: frames other than 8 bits, the TI and Microwire formats, the SSP's own CSn, DMA
+  and interrupts (the master polls; the slave's caller polls `get`).
+- PIO: MOV to and from the RX FIFO (FJOIN_RX_PUT/GET), the PREV/NEXT IRQ index modes,
+  OUT_STICKY and inline OUT enables, and the PIO interrupt lines beyond the raw flags
+  are not driven by the drivers (the model counts their use as `unsupported`).
+- Clocks: the ROSC's frequency control, the LPOSC, clk_hstx, the frequency counter, the
+  resus, dormant and sleep; clock dividers other than 1; GPIN inputs.
+- GPIO: the QSPI bank, the processor 1 and dormant-wake interrupt sets, overrides other
+  than the defaults.
+
+## Verification
+Register models in `tests/` written from the datasheet, behind a bus with the atomic
+aliases (`model_bus.hpp`):
+- `clocks_model.hpp`: the clock tree with its glitch rules (8.1.3.2: an aux mux changed
+  while its clock runs from it, a glitchless mux moved onto a source that is not ready,
+  a PLL changed under a running clock, XIN changed under the XOSC's users), PLL lock
+  after a number of reads, the XOSC's STABLE and COUNT, the resets. `clocks_test.cpp`:
+  the PLL limits; start from the boot state; the TCXO to OCXO switch both ways with no
+  glitch, everything checked on the ROSC inside `change_xin`; a dead OCXO found by the
+  counter, then recovery on the TCXO; a PLL that never locks; a stuck mux; a bad plan
+  refused before any write.
+- `models.hpp`: the timer (a count that moves on each read, carries between the reads,
+  alarms matching on equality, ARMED, INTR) and GPIO (the isolation latch, SIO with its
+  set/clear/XOR registers, the pads, edges and levels latched into INTR, contention and
+  every pin transition logged). `timer_gpio_test.cpp`.
+- `pio_model.hpp`: a PIO block that executes instructions cycle by cycle (all nine
+  instructions, delay and side-set, wrap, FIFOs and joins, autopush and autopull as
+  11.5.4's pseudocode, the fractional divider, two-cycle input synchronisers and their
+  bypass, the output priority, forced and EXEC'd instructions with their stall).
+  `pio_test.cpp`: the encoder against hand-encoded words and the datasheet's pioasm
+  output; the driver; the edge capture for an edge at each phase, a pulse train, a pin
+  high at the start, X wrapping in each loop, a full FIFO; the divider's period and high
+  time to the cycle; the placer's moves by +7 and -5 cycles for exactly one period; a
+  capture and a divider started together reading one count.
+- `spi_model.hpp`: a PL022 whose frames take time (status reads), devices on chip
+  selects that check the mode and rate of every frame, the CPU taken away mid-transfer,
+  a stuck shifter, a lost reply; misuse counted (configuration written while enabled, a
+  full or empty FIFO touched, a frame with no device selected, a select changed while
+  busy, an overrun). `spi_test.cpp`: the rate search against brute force; write-then-read
+  framing; three devices of different modes and rates; 32 + 32 bytes with the CPU away
+  at several points and no overrun; bad requests touching nothing; timeout and recovery;
+  a clock change; the GPIO chip selects; the slave in both directions with underrun and
+  overrun.
+
+Mutations killed (`tools/mutate.py`): clk_sys left on the PLL while XIN changes; no wait
+for PLL lock; clk_usb and clk_adc left running; clk_sys's aux mux changed after its
+glitchless mux selects it; post dividers left off; the timer's carry check removed; the
+alarm compared unsigned across the wrap; a stale alarm interrupt not cleared at arm; a
+GPIO level written after the output enable; the isolation latch opened before the
+function; a stale edge not cleared when enabling an interrupt; the edge capture's
+wait-for-low pair without a decrement, its capture path one decrement short, an edge in
+the wrap pair missed, a blocking PUSH; the divider's period off by one; the placer's
+blocking PULL; JMPs not relocated; overlapping loads; `put` into a full FIFO; a running
+state machine reconfigured; optional side-set without its enable bit; SPI: nine frames
+in flight; write replies kept as read data; divider and mode written while enabled;
+stale words not drained; the transfer's poll bound removed (the stuck-shifter test
+hangs); a chip select past the last; mode and rate
+never changed; MS set while enabled; chip selects starting asserted; a lost reply
+reported as a timeout.
+
+## Benchmarks
+`benchmarks/rp2350_bench.cpp` times the 64-bit timer read, a GPIO write and an edge
+capture's conversion over a bus that answers at once. Not yet measured: the machine was
+shared and loaded while this landed; numbers go here at the first quiet run.

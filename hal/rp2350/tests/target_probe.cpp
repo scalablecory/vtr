@@ -1,0 +1,74 @@
+// The drivers compiled for the Cortex-M33 by the constrained profile's compiler, each
+// over the chip's fixed block addresses (decision 0038's 32-bit rules: uint32_t is
+// unsigned long, no __int128, no 64-bit atomics). Nothing calls these; the object exists
+// so a driver that does not compile for the target fails the build.
+#include <vtr/regs/regs.hpp>
+#include <vtr/rp2350/clocks.hpp>
+#include <vtr/rp2350/gpio.hpp>
+#include <vtr/rp2350/pio.hpp>
+#include <vtr/rp2350/pio_programs.hpp>
+#include <vtr/rp2350/rp2350.hpp>
+#include <vtr/rp2350/spi.hpp>
+#include <vtr/rp2350/timer.hpp>
+
+namespace rp = vtr::rp2350;
+using vtr::regs::mmio_bus;
+
+bool rp2350_probe_clocks();
+unsigned long long rp2350_probe_timer();
+bool rp2350_probe_pio();
+bool rp2350_probe_spi();
+
+bool rp2350_probe_clocks() {
+  rp::clocks<mmio_bus<>> c({mmio_bus<>(rp::base::clocks), mmio_bus<>(rp::base::xosc),
+                            mmio_bus<>(rp::base::pll_sys), mmio_bus<>(rp::base::pll_usb),
+                            mmio_bus<>(rp::base::resets)});
+  if (!c.start(rp::plan_12mhz))
+    return false;
+  rp::gpio<mmio_bus<>> g({mmio_bus<>(rp::base::io_bank0), mmio_bus<>(rp::base::pads_bank0),
+                          mmio_bus<>(rp::base::sio)});
+  g.output(28, false);
+  return c.switch_reference(rp::plan_10mhz, [&] { g.write(28, true); }).has_value();
+}
+
+unsigned long long rp2350_probe_timer() {
+  rp::timer<mmio_bus<>> t{mmio_bus<>(rp::base::timer0)};
+  t.set_source(rp::timer<mmio_bus<>>::source::clk_sys);
+  (void)t.arm(0, static_cast<std::uint32_t>(t.count() + 1000));
+  return t.count();
+}
+
+// The measurement core's PIO set-up: capture on GPIO 20, OCXO PPS on 21, ensemble PPS on
+// 22 (the block's numbering with GPIOBASE 0), the three started in one write.
+bool rp2350_probe_pio() {
+  namespace pio = rp::pio;
+  pio::block<mmio_bus<>> b{mmio_bus<>(rp::base::pio0)};
+  const pio::pulse_train pps{150'000'000, 15'000'000};
+  if (!b.load(pio::edge_capture_program, 0) || !b.load(pio::pps_divider_program, 14) ||
+      !b.load(pio::pps_placer_program, 20))
+    return false;
+  if (!pio::edge_capture::setup(b, 0, 0, 20) || !pio::pps_divider::setup(b, 1, 14, 21, pps) ||
+      !pio::pps_placer::setup(b, 2, 20, 22, pps))
+    return false;
+  b.enable(0b111);
+  return pio::pps_placer::place(b, 2, pps, -3);
+}
+
+// SPI1 to the TDCs with chip selects on GPIO 9, 12, 13, 14; SPI0 as the Pi's device.
+bool rp2350_probe_spi() {
+  rp::gpio<mmio_bus<>> g({mmio_bus<>(rp::base::io_bank0), mmio_bus<>(rp::base::pads_bank0),
+                          mmio_bus<>(rp::base::sio)});
+  using cs_t = rp::gpio_chip_selects<mmio_bus<>, 4>;
+  cs_t cs(g, {9, 12, 13, 14});
+  if (!cs.open())
+    return false;
+  rp::spi_master<mmio_bus<>, cs_t> m(mmio_bus<>(rp::base::spi1), cs, 150'000'000);
+  m.open();
+  const std::uint8_t w[2] = {0x81, 0x00};
+  std::uint8_t r[3] = {};
+  if (!m.transfer({1, rp::spi_mode::mode1, 20'000'000}, w, r))
+    return false;
+  rp::spi_slave<mmio_bus<>> s{mmio_bus<>(rp::base::spi0)};
+  s.open(rp::spi_mode::mode0);
+  return s.put(r[0]);
+}
