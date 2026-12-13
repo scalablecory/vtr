@@ -20,7 +20,7 @@ not loaded; it is the inventory (phase 13h's C1).
 | `rules/readme.md` | `README.md`, `CHANGELOG.md` | README sections and content |
 | `rules/plan.md` | `PLAN.md`, `plan/` | where plan records live, what to update when work lands, ad-hoc branches |
 | `rules/toolchain.md` | toolchains, image builder, QEMU runners, `platforms/`, CPU backends | cross compilers, UEFI build, QEMU boot |
-| `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `adversarial-review`, `debug-network` |
+| `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `debug-network`, `measure`, `merge-worker`, `session-review`, `upkeep` |
 | `agents/vtr-worker.md` | a worker's prompt | machine share, plan records, report, self-review |
 
 `plan/rules.md` is outside this directory and loads with neither: it binds every phase,
@@ -97,7 +97,7 @@ two places names the second as a pointer.
 | Standing directions to memory, and to `plan/rules.md` when they bind every session | advice | |
 | Instructions can be wrong: fix them in the same commit | advice | |
 | Commit per unit of work; no build output; pushing needs a go-ahead | advice | |
-| Delegated work to `vtr-worker`; merge, resume for the self-review, then remove the worktree | advice | |
+| Delegated work to `vtr-worker`; remove a worktree only after its self-review is merged | advice | home `skills/merge-worker` |
 | Which document wins | advice | |
 
 ### Moved out of `CLAUDE.md` (2026-12-13)
@@ -149,24 +149,34 @@ two places names the second as a pointer.
 | `new-library` domain checklists (wire, numerical, audio) | advice | stay in the skill (phase 13h's C4 moves them to reference files) |
 | `adversarial-review` | advice (a procedure) | |
 | `debug-network` | advice (a procedure and known traps) | the freestanding-runtime trap is also in `rules/toolchain.md` |
+| `merge-worker`: the brief (busy list, per-worker anchor lines, reserved decision numbers), merge, resume for the self-review, then remove the worktree | advice | |
+| `merge-worker`: checks after a merge | enforced when run | `tools/decisions.py check`, `ci.sh deps` (reconfigure first while it cannot detect a stale manifest), `ci.sh compliance`, `ci.sh outer` |
+| `upkeep`: the scans, pure-move fixes, a trend row per pass in `plan/upkeep.md` | advice (a procedure); each scan enforced when run | `size_check.py`, `ci.sh deps`, `decisions.py`, `compliance.py`, `adhoc.py`, `ci.sh status outer`; the scans of phase 13h's wave 3 and E1 join when they land |
+| `add-board` | advice (a procedure); its tests enforced | the footprint gate, QEMU and netns tests, the twin in ctest |
+| `session-review` | advice (a procedure) | `tools/sessions/stats.py`, `digest.py` |
+| `measure`: through the lock, load recorded | enforced for the tools that take the lock | `tools/perf/lock.py` (refuses a busy machine, exit 75); `bench/collect.py`, `perf/ab.py` |
 
 ### `agents/vtr-worker.md`
 
 | Rule | State | Check |
 |---|---|---|
-| Read `plan/rules.md`, the plan item and what it cites | advice | |
+| Read before Edit in a worktree | enforced | the harness (an Edit after a Bash `cat` was once accepted) |
+| Read `plan/rules.md` and the plan item; bounded reading (the component, one exemplar, others' READMEs and header comments, decisions and matrices by section) | advice | |
+| `.claude/` agents, skills and rules are documents; settings and hooks are configuration | advice | |
 | Build and test only what you touch; no outer or last-line | advice | |
 | Build linux-clang too | enforced in `check.py gate` | |
-| Read before Edit in a worktree | enforced | the harness |
+| `gate` and `lint --fix` not beside `mutate.py` on one tree; scratch in a per-task subdirectory | advice | |
 | Stop only your own processes | advice | |
-| A named test that fails without the behaviour; mutations recorded | advice | |
+| No git outside your worktree; the brief names the busy files | enforced for git | a harness hook |
+| A named test that fails without the behaviour; mutations in `tests/mutations.json` (`mutate.py --spec`); for tools, `--cmd` | advice | `mutate.py` runs the spec |
+| A surviving mutant on a defensive line no model reaches is recorded in Verification | advice | |
 | Parsers ship a fuzz target | enforced when declared | `check_release.py` |
 | Waits suspend on failure; arming cannot fail | see the invariants | |
-| Tick in the same commit; gaps as unticked sub-items | advice (phase 13h's B7 enforces "no `partial:` under a tick") | |
-| Don't edit `PLAN.md`, `history.md`, `milestones.md` | advice | |
-| No git outside your worktree | enforced | a harness hook |
+| Removing an API: delete what it made obsolete, grep for the old name (again after merging main) | advice | |
+| Tick in the same commit; gaps and open findings as unticked sub-items, under the brief's anchor line | advice (phase 13h's B7 enforces "no `partial:` under a tick") | |
+| Don't edit `PLAN.md`, `history.md`, `milestones.md` unless the item names them | advice | |
 | Update READMEs, CHANGELOGs and indexes | enforced for fields | `check_release.py` |
-| Decision records are `proposed`; number from `ls` at commit | advice | |
-| A comment-only change: format and a header compile, no inner tier | advice | |
-| Merge main, rerun what it touches, `ci.sh deps`; `ci.sh compliance` when a matrix, a cited file or a cited decision changed | advice | |
-| The report's contents; the self-review after the merge | advice | |
+| Decision records are `proposed`; the number the brief reserves, else `ls` at commit | advice | |
+| A comment-only change: format and a header compile (a `//` edit in a `.cpp`: format only); a documents-only item builds nothing | advice | |
+| Merge main; rerun what it touches; `ci.sh deps` (reconfigure on false errors); `decisions.py check` when a record or a citation changed; `ci.sh compliance` when a matrix, a cited file or a cited decision changed | enforced when run | |
+| The report: items, tests, mutations, gates, code copied, index files edited, decisions added, upkeep items done; the self-review after the merge | advice | |

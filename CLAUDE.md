@@ -153,11 +153,11 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
   in the same commit as the work.
 - **Commit** each coherent unit of work with its plan tick; say so when it does not build
   or pass. Never commit build output; pushing needs the user's go-ahead.
-- **Delegated work** goes to the `vtr-worker` agent in a worktree; its prompt is the task,
-  what the repository lacks, and the commit trailers. After merging its branch, resume it
-  (SendMessage) with the merge notes; it writes its self-review. Merge that, and only then
-  remove the worktree: a worker whose worktree is gone cannot be resumed.
-- **Skills:** `new-library`, `debug-network`, `adversarial-review`.
+- **Delegated work** goes to the `vtr-worker` agent in a worktree; the brief, the merge
+  and its checks are the `merge-worker` skill. Remove a worktree only after its worker's
+  self-review is merged: a removed worktree cannot be resumed.
+- **Skills:** `new-library`, `add-board`, `debug-network`, `adversarial-review`,
+  `merge-worker`, `upkeep`, `session-review`, `measure`.
 
 When documents disagree, the winner is: checked data (`rules.json`, `registry.json`,
 `exceptions.json`, a tool's vocabulary), then `plan/rules.md`, then this file, then

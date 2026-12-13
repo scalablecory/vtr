@@ -1,0 +1,67 @@
+---
+name: upkeep
+description: A standing clean-up pass over the vtr tree by a session that did none of the recent work - run the drift scans, regenerate what is generated, fix what is mechanical as pure moves in commits of their own, record the scan counts as a trend, and report what needs the owner. Use after each batch of five to ten merged worker branches, before a milestone, or when asked for upkeep or clean-up.
+---
+
+# The upkeep pass
+
+The session that wrote code does not see its own duplication or drift, so this pass
+runs in a fresh session (the reasons are in chapter 10 of
+`plan/reviews/2026-12-13-agent-workability/`). It changes no behaviour. Its budget is the
+outer tier's twenty minutes of checking: what does not fit carries over to the next
+pass, recorded as such.
+
+## 1. Run the scans
+
+Each prints a short result; keep the counts for step 4.
+
+| Scan | Command | Count to record |
+|---|---|---|
+| Size rule | `tools/size/size_check.py` | files and functions over the limit; entries in `tools/size/exceptions.json` |
+| Dependency rules, links, hooks' self-tests | `tools/ci.sh deps` (reconfigure linux-gcc first if it names files nobody touched) | failures |
+| Decision records | `tools/decisions.py check`; `ls design/decisions` against the `proposed` rows of its README | failures; records still `proposed` |
+| Compliance matrices | `tools/compliance/compliance.py check` and `summary` | problems; rows per status |
+| `## Files` sections | `FILES_PENDING` in `tools/check-release/check_release.py` | names left |
+| Plan gaps under ticks | `grep -n "partial:\|untested" plan/phase-*.md` (until phase 13h's B7 makes it a check) | lines under a ticked item |
+| Ad-hoc branches | `tools/adhoc.py list` | open branches; index and document disagreements |
+| Outer tier | `tools/ci.sh status outer` | units not passed at this tree |
+| Worktrees and branches | `git worktree list`; `git branch --merged main` | count (deleting them needs the owner's go-ahead, phase 13h's E4) |
+
+The scans that phase 13h's wave 3 and E1 add (component rows, anchors, review ids in
+comments, comment coverage, cross-component clones, same-named test structs, uncalled
+public functions) join this table when they land; until then, don't approximate them by
+hand.
+
+## 2. Regenerate
+
+Run the generators the tree has (`tools/decisions.py governs --write` when `check`
+reports a stale Governs line), and review their diff before committing. A committed
+generator under `tools/` may write files; a one-off script may not (CLAUDE.md, "Files
+through Edit and Write").
+
+## 3. Fix what is mechanical
+
+One commit per fix, each a pure move or deletion where possible, each passing the inner
+tier of the components it touches (comments only: the format step and a header
+compile, as in `vtr-worker.md`):
+
+- a helper or fake copied into three or more places: extract it, or mark each copy
+  "mirrored in `<path>`: change both" and add the extraction to `plan/upkeep.md`;
+- a file over its size limit: split it along the banners it already has;
+- dead code, and the README lines, comments and index rows that describe what no
+  longer exists;
+- a ticked upkeep item still open in `plan/upkeep.md`, or done work still unticked;
+- a finished phase whose body is still in `plan/phase-*.md`: move it to `plan/done/`.
+
+Not here: a rename or a change of a published header of a released library (D3 to D9 of
+phase 13h need the owner's timing), a behaviour change, or a fix that needs a test. Those
+go into `plan/upkeep.md` or the open phase as items.
+
+## 4. Record and report
+
+Append one row per pass to the table "Upkeep passes" at the end of `plan/upkeep.md`
+(create it on the first pass): the date, the commit, and each count of step 1. The
+trend, not the single value, says whether the tree is drifting.
+
+Report: what each scan found, what was fixed (commits), what was left and why, and what
+needs the owner (a decision record to accept, a published rename, a deletion).
