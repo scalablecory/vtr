@@ -44,7 +44,10 @@ NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happ
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
 `why`; `libraries/net/http2/tests/mutations.json`) so a reviewer reruns them with
-`tools/mutate.py --spec`; the README's Verification names the file, not the list. Don't
+`tools/mutate.py --spec`; the README's Verification names the file, not the list. Where a
+composition's spec holds a library's mutations because research reports cite it (the
+audio libraries: `examples/contour-wav/*mutations.json`), the library's
+`tests/README.md` names that spec instead. Don't
 break code by editing, running and editing back.
 
 ## Shared helpers
