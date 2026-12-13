@@ -714,7 +714,7 @@ def inner(components, budget):
     p = subprocess.run(['ctest', '--show-only=json-v1', '-LE', 'long'], cwd=bdir, capture_output=True, text=True)
     j = json.loads(p.stdout)
     nodes, gfiles = j['backtraceGraph']['nodes'], j['backtraceGraph']['files']
-    names, targets = [], set()
+    names, targets, unbuilt = [], set(), set()
     for t in j['tests']:
         n, hit = t.get('backtrace'), False
         while n is not None:
@@ -724,15 +724,27 @@ def inner(components, budget):
             n = nodes[n].get('parent')
         if hit:
             names.append(t['name'])
+            if 'command' not in t:
+                # ctest leaves out the command of a test whose executable has not been
+                # built yet (a new module): build every executable in its directory.
+                wd = [p['value'] for p in t.get('properties', []) if p['name'] == 'WORKING_DIRECTORY']
+                if wd and wd[0].startswith(bdir + '/'):
+                    unbuilt.add(os.path.relpath(wd[0], bdir) + '/')
             for a in t.get('command', []):
                 if a.startswith(bdir + '/') and not os.path.isdir(a):
                     targets.add(os.path.relpath(a, bdir))
     if not names:
         sys.exit('ci inner: no tests defined under %s' % ', '.join(dirs))
     # Only what ninja builds (a test may also name a file the configure wrote).
-    known = subprocess.run(['ninja', '-C', bdir, '-t', 'targets', 'all'], capture_output=True, text=True).stdout
-    known = {l.rsplit(':', 1)[0] for l in known.splitlines()}
+    listing = subprocess.run(['ninja', '-C', bdir, '-t', 'targets', 'all'], capture_output=True,
+                             text=True).stdout.splitlines()
+    known = {l.rsplit(':', 1)[0] for l in listing}
     targets = {t for t in targets if t in known}
+    for l in listing:
+        out, _, rule = l.rpartition(': ')
+        if '_EXECUTABLE_LINKER_' in rule and any(out.startswith(u) and '/' not in out[len(u):]
+                                                 for u in unbuilt):
+            targets.add(out)
     t0 = time.monotonic()
     rc, late = run_cmd(['ninja', '-C', bdir] + sorted(targets), log, dl.left())
     print('ci: [%s] build %d targets (%.0f s)' % ('left' if late else 'FAIL' if rc else 'ok',
