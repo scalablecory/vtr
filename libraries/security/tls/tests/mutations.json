@@ -1,19 +1,27 @@
 [
  {
   "file": "libraries/security/tls/include/vtr/tls/handshake.hpp",
-  "from": "    if (type >= limit)\n      return false;",
-  "to": "    if (type > limit)\n      return false;",
+  "from": "    if (count == max_extensions)\n      return false;",
+  "to": "    if (count == max_extensions)\n      return true;",
   "test": "tls_handshake_test",
-  "filter": "extension_mask holds types",
-  "why": "add() refuses the limit itself"
+  "filter": "extension_types holds",
+  "why": "add() refuses one past max_extensions"
  },
  {
   "file": "libraries/security/tls/include/vtr/tls/handshake.hpp",
-  "from": "    return type < limit && ((bits >> type) & 1) != 0;",
-  "to": "    return ((bits >> (type & 63)) & 1) != 0;",
+  "from": "    types[count++] = type;",
+  "to": "    types[count++] = type & 63;",
   "test": "tls_handshake_test",
-  "filter": "extension_mask holds types",
-  "why": "contains() is false at the limit"
+  "filter": "extension_types holds",
+  "why": "a type of 64 or above is kept as it is"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "recorded = sent_.add(ch.extensions.all()[i].type);",
+  "to": "recorded = sent_.add(ch.extensions.all()[i].type) && ch.extensions.all()[i].type < 64;",
+  "test": "tls_trace_test",
+  "filter": "rfc8448 simple",
+  "why": "a ClientHello carrying a type of 64 or above (RFC 8448's renegotiation_info) is recorded whole"
  },
  {
   "file": "libraries/security/tls/include/vtr/tls/client.hpp",
@@ -21,6 +29,6 @@
   "to": "return false ?",
   "test": "tls_peer_test",
   "filter": "client: extensions it did not send",
-  "why": "SURVIVES by design: every type the client writes is below extension_mask::limit (a handshake_test case checks each type in ext), so no test can make the record incomplete"
+  "why": "SURVIVES by design: parse_client_hello takes at most max_extensions, as many as extension_types holds, so no test can make the record incomplete"
  }
 ]

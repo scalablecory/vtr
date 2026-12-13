@@ -325,7 +325,7 @@ private:
       });
     };
     // What we sent, for the rule that the server answers only what was asked (4.2); a
-    // hello the mask cannot hold whole fails the handshake (no answer refused wrongly).
+    // hello the record cannot hold whole fails the handshake (no answer refused wrongly).
     bool recorded = true;
     const auto after = [&](std::span<const std::byte> msg) {
       this->hash_message(msg);
@@ -793,7 +793,7 @@ private:
   std::byte session_id_[32]{};
   std::string_view sni_;
   std::string_view host_; // server_name without a trailing dot
-  extension_mask sent_;   // the extensions of our last ClientHello (write_hello)
+  extension_types sent_;  // the extensions of our last ClientHello (write_hello)
   std::size_t alpn_index_ = static_cast<std::size_t>(-1);
   std::uint16_t share_group_ = 0;
   std::uint16_t scheme_ = 0;
