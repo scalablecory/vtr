@@ -76,7 +76,9 @@ because you are one of several agents.
   can break only how its file lexes. (2026-12-13: four comment edits cost 424 s of
   rebuilds.)
 - Before you report, merge main into your branch, rebuild and retest what the merge
-  touches, and run `tools/ci.sh compliance` and `tools/ci.sh deps`. Main gains checks
+  touches, and run `tools/ci.sh deps`, and `tools/ci.sh compliance` when your branch or
+  the merge changed a matrix or a file one cites (grep `research/protocols/compliance/`
+  for its path; 2026-12-13: two comment-only workers spent 150 s each on it). Main gains checks
   and conventions while you work (2026-12-13: three branches failed on ones added after
   their base).
 
