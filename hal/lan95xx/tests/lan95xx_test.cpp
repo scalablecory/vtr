@@ -809,10 +809,11 @@ task<void> receive_loop(fixture& f, std::uint64_t& frames, std::uint64_t& not_co
 TEST_CASE("lan95xx: a device gone and detached comes back with its address; the link goes down "
           "and up and a receive loop carries on") {
   const io::mac_address given{{0xb8, 0x27, 0xeb, 0x01, 0x02, 0x03}};
+  // Before the fixture: its teardown ends the loop, which counts into them.
+  std::uint64_t frames = 0, not_connected = 0, ended = 0;
   fixture f({}, given);
   REQUIRE(f.ok);
   f.start_run();
-  std::uint64_t frames = 0, not_connected = 0, ended = 0;
   start_detached(receive_loop(f, frames, not_connected, ended), nullptr);
   f.fn.to_host.push_back(fixture::frame(60, 1));
   f.settle(time::milliseconds(50));
