@@ -115,6 +115,8 @@ def foreign_includes(root, files=None):
                                 '*.cpp', '*.hpp', '*.h', '*.inc'], cwd=root,
                                capture_output=True, text=True).stdout.split('\0')
         files = [f for f in files if f]
+    # research/ holds probes that measure a component's internals, not components.
+    files = [f for f in files if not f.startswith('research/')]
     header_owner = {}
     for u in units:
         inc = os.path.join(root, u, 'include')

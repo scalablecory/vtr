@@ -65,6 +65,10 @@ class ForeignIncludes(unittest.TestCase):
                                 '#include <vtr/net/detail/stack_internal.hpp>\n'}),
                          {'libraries/net/dns/src/dns.cpp -> <vtr/net/detail/stack_internal.hpp>'})
 
+    def test_research_probes_may_include_internals(self):
+        self.assertEqual(found({'research/probe/p.cpp':
+                                '#include <vtr/net/detail/stack_internal.hpp>\n'}), set())
+
 
 class Ratchet(unittest.TestCase):
     def run_ratchet(self, allowed, extra):
