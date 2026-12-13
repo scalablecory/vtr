@@ -4,6 +4,9 @@
 - Date: 2026-12-07
 - Phase: 6b
 - Supersedes: the policy parts of decision 0019 named below
+- Governs: `examples/web-app/`, `hal/virtio/`, `libraries/core/time/`,
+  `libraries/net/dhcp/`, `libraries/net/http/`, `libraries/net/ip/`,
+  `libraries/net/mdns/`, `libraries/net/netstack/`, `libraries/net/tcp/`
 
 ## Amendments
 - 2026-12-07 (owner): IPv4 path MTU discovery leaves "Stays deferred" and is done in
@@ -86,7 +89,7 @@ Reasons: none of these is required by the M1 application's standards subset, and
 its own phase with the infrastructure it needs (crypto, multicore, a second address family).
 
 ## Decisions
-- **Reassembly** (supersedes 0019 "fragments are dropped"): reassembled into leases from a
+- **1. Reassembly** (supersedes 0019 "fragments are dropped"): reassembled into leases from a
   pool the composition supplies (`stack::enable_reassembly`); without one, fragments are
   dropped and counted as before. A bounded number of datagrams in progress (the pool size),
   a fixed 30 s timeout (RFC 1122 recommends 60-120 s; a shorter value bounds memory held by
@@ -94,12 +97,12 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   Overlapping fragments discard the whole datagram (RFC 5722 applied to IPv4, as RFC 8200
   and Linux do); exact duplicates are ignored. ICMP time exceeded (code 1) on timeout when
   fragment zero arrived.
-- **Source routes**: datagrams with LSRR or SSRR options are dropped (RFC 7126 section
+- **2. Source routes**: datagrams with LSRR or SSRR options are dropped (RFC 7126 section
   4.3, 4.4 recommendation), a deliberate deviation from RFC 1122 3.2.1.8 and 4.2.3.8
   (act as the final destination and reverse the route). Other options are validated for
   syntax and ignored; malformed options drop the datagram. Options are never forwarded
   (we never forward).
-- **ICMP errors**: port unreachable for UDP and protocol unreachable, only for unicast
+- **3. ICMP errors**: port unreachable for UDP and protocol unreachable, only for unicast
   datagrams that are not fragments other than the first, and never about ICMP errors
   (RFC 1122 3.2.2); a token bucket limits all generated errors (default 10 per second, burst
   10; RFC 1812 4.3.2.8 style). Received errors are matched to TCP connections by the quoted
@@ -108,7 +111,7 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   states every error is soft (RFC 5461) and only changes the reported error if the
   connection later times out. UDP sockets keep the last error for `take_error()` (RFC 1122
   4.1.3.3 requires passing errors up; a query interface keeps receive loops unchanged).
-- **Nagle and delayed ACK** (supersede 0019 "immediate ACKs, no Nagle"): on by default
+- **4. Nagle and delayed ACK** (supersede 0019 "immediate ACKs, no Nagle"): on by default
   (RFC 1122 4.2.3.2, 4.2.3.4) with per-connection opt-out (`tcp::config::nodelay`,
   `quickack`). Delayed ACKs: at most 40 ms (Linux's minimum; RFC 1122 allows 500 ms; 200 ms,
   the first choice, equals the 200 ms minimum RTO, so a lone tail segment held by Nagle
@@ -116,35 +119,35 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   segment, immediate ACKs for out-of-order segments and for segments that fill a hole
   (RFC 5681 4.2), and for FIN. The HTTP server sets `nodelay` (it writes whole responses; Nagle would hold
   the tail of a response behind the ACK of its head).
-- **Window scaling**: RFC 7323 section 2 only (the option and shift); without timestamps
+- **5. Window scaling**: RFC 7323 section 2 only (the option and shift); without timestamps
   there is no PAWS. (Corrected 2026-12-08: this was accepted "because sequence wrap at M1
   speeds takes minutes", which is wrong. At the measured 300 to 400 MB/s the 4 GiB
   sequence space wraps in about 10 s, within a segment's possible lifetime off the local
   link. See the amendment above: the netstack offers scaling only to on-link peers.) Our
   shift is the smallest that covers the receive buffer.
-- **Challenge ACKs**: at most 10 per second per stack (RFC 5961 section 7; Linux uses a
+- **6. Challenge ACKs**: at most 10 per second per stack (RFC 5961 section 7; Linux uses a
   per-host limit too, with randomization added after CVE-2016-5696; the limit here is
   per stack, through a `tcp::challenge_limiter` shared by its connections, and each
   one-second window's budget is drawn uniformly from [5, 15) by the stack generator).
   Unacceptable ACKs (RFC 5961 5.2: outside [SND.UNA - MAX.SND.WND, SND.NXT]) are dropped
   with a challenge ACK through the same limiter.
-- **Urgent data**: delivered inline (RFC 6093 semantics; RFC 9293 3.8.5 permits it), never
+- **7. Urgent data**: delivered inline (RFC 6093 semantics; RFC 9293 3.8.5 permits it), never
   dropped and never out of band. The receive urgent pointer is tracked and the application
   can ask how many readable bytes precede the mark (`urgent_offset`, RFC 9293 MUST-31/32);
   `mark_urgent` sends URG with the pointer at the end of what was written.
-- **Minimum RTO**: 200 ms (`tcp::config::rto_min`), not the 1 s RFC 6298 2.4 says an RTO
+- **8. Minimum RTO**: 200 ms (`tcp::config::rto_min`), not the 1 s RFC 6298 2.4 says an RTO
   SHOULD be rounded up to: the M1 links are local (a TAP, a virtio NIC under QEMU, LANs),
   where a 1 s floor turns every tail loss into a one-second stall; Linux uses the same
   200 ms. Configurable per stack. The initial RTO stays 1 s (2.1), and after a SYN or
   SYN-ACK timeout the RTO restarts at 3 s when data begins (5.7; missing until the
   compliance matrix found it on 2026-12-07).
-- **Initial congestion window**: 10 segments (RFC 6928, Experimental, which every major
+- **9. Initial congestion window**: 10 segments (RFC 6928, Experimental, which every major
   stack deploys), not RFC 5681 3.1's MUST of at most 4 (2 to 4 by MSS). An HTTP response
   of a few kilobytes then leaves in one round trip. `tcp::config::initial_window` sets it;
   4 or fewer gives RFC 5681 alone. After a lost SYN or SYN-ACK it is one segment, as 3.1
   requires (missing until the compliance matrix found it on 2026-12-07, with the growth of
   cwnd on the ACK of a SYN-ACK, limited transmit and restart after idle).
-- **IPv4 host-requirement choices** (RFC 1122 matrix, 2026-12-07):
+- **10. IPv4 host-requirement choices** (RFC 1122 matrix, 2026-12-07):
   - One default gateway per interface, the first router DHCP offers or the configured
     one. RFC 1122 3.3.1.2 and 3.3.1.5 ask for several and for switching away from a
     failed one (MUSTs). The M1 networks are LANs with one router. A dead next hop is
@@ -163,7 +166,7 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
     and Timestamp options are not reflected in echo replies (SHOULD).
   - Ethernet II only: IEEE 802.3 frames with an 802.2 SNAP header (RFC 1042) are
     dropped (receiving them is a SHOULD). No current IPv4 network sends them.
-- **TCP host-requirement choices** (RFC 9293 matrix, 2026-12-07):
+- **11. TCP host-requirement choices** (RFC 9293 matrix, 2026-12-07):
   - MSL is taken as 30 s, so TIME-WAIT (2 MSL, MUST-13) lasts 60 s, as in Linux. RFC 9293
     calls its 2-minute MSL an engineering choice. ISNs advance with a 4 us clock under a
     per-stack key (RFC 6528), and a slot in TIME-WAIT is the first to be reclaimed.
@@ -180,14 +183,14 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   - The Diffserv field and TTL are per-stack settings (`stack_config::tos`, `ttl`,
     MUST-48 and MUST-49). A composition is one application, and a per-connection field
     would cost every connection a byte.
-- **Smallest peer MSS**: a peer MSS below `tcp::config::min_mss` (64) is raised to it.
+- **12. Smallest peer MSS**: a peer MSS below `tcp::config::min_mss` (64) is raised to it.
   RFC 9293 lets the peer's MSS bound what we send, but honoring 1 makes a response take
   hundreds of one-byte segments and holds a slot for minutes (the CVE-2019-11479 class;
   Linux added `tcp_min_snd_mss`, default 48). The simulated composition found it: garbage
   SYNs with valid checksums wedged the server.
-- **Keep-alive**: off by default (RFC 1122 4.2.3.6 MUST default off), per-connection
+- **13. Keep-alive**: off by default (RFC 1122 4.2.3.6 MUST default off), per-connection
   opt-in with interval at least 2 hours by default.
-- **SYN backlog under flood**: (Phase 9, 2026-12-10: SYN cookies, on by default, answer
+- **14. SYN backlog under flood**: (Phase 9, 2026-12-10: SYN cookies, on by default, answer
   a SYN that would evict; the options ride in the timestamp, decision 0042's timestamps
   having made that possible. What follows is the policy with `syn_cookies` off, and
   where a cookie's ACK needs a slot.) A half-open connection may take any free slot. When none is free,
@@ -213,7 +216,7 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   The cost: an attacker who can complete handshakes and keep connections draining (zero
   window on our FIN) turns a concurrent SYN flood's evictions into drops; that is the
   connection-exhaustion class the HTTP server's limits already address.
-- **DHCP**: INIT-REBOOT when the composition supplies lease storage (a `dhcp::lease_store`
+- **15. DHCP**: INIT-REBOOT when the composition supplies lease storage (a `dhcp::lease_store`
   template argument; none by default, compiled out); RELEASE on orderly stop (configurable;
   the TAP build with a lease file keeps the lease instead), holding the address 100 ms so
   the unicast RELEASE can resolve; on link loss the client keeps the lease and verifies it
@@ -225,18 +228,18 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   probed as RFC 5227 2.1.1 says (a random wait up to 1 s, three probes 1-2 s apart, 2 s
   for late answers), which puts about 5 s between the ACK and binding; the boot-to-ready
   target allows for it.
-- **VirtIO DEVICE_NEEDS_RESET** (VIRTIO 1.2 2.1.1, SHOULD NOT): the driver does not watch
+- **16. VirtIO DEVICE_NEEDS_RESET** (VIRTIO 1.2 2.1.1, SHOULD NOT): the driver does not watch
   the bit; recovering would need a re-initialization that the compositions do not do, and
   QEMU's network device never sets it. A device in that state stops completing buffers,
   which the stack sees as a dead link.
-- **Ephemeral ports**: 49152-65535, the dynamic range of RFC 6335, not the whole of
+- **17. Ephemeral ports**: 49152-65535, the dynamic range of RFC 6335, not the whole of
   1024-65535 that RFC 6056 3.2 recommends (SHOULD): a composition may bind service ports
   after it has started connecting, and the dynamic range keeps clear of them (Windows and
   FreeBSD do the same). Listening ports are never handed out.
-- **Address conflicts** (RFC 5227 2.4): the stack defends its address once; a second
+- **18. Address conflicts** (RFC 5227 2.4): the stack defends its address once; a second
   conflict within 10 s resets its TCP connections, unconfigures the interface and calls
   an address-lost hook, through which the DHCP client starts over.
-- **mDNS**: goodbye packets (TTL 0, no cache-flush bit) on stop, before a rename and when
+- **19. mDNS**: goodbye packets (TTL 0, no cache-flush bit) on stop, before a rename and when
   the address goes away, not when it changes (the cache-flush bit of the announcements
   replaces it, RFC 6762 8.4); NSEC for the record types we do not have on our name, and as additional
   data with A answers (RFC 6762 6.1); a conflict seen after probing re-probes the same name
@@ -249,58 +252,58 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
   not 255 (11; only 2004 draft queriers check it, and a per-socket TTL would be a
   stack feature for one caller); names are not compressed (18.14; each message names one
   record set).
-- **Table hashing** (closes the decision 0019 deviation): connections are found through an
+- **20. Table hashing** (closes the decision 0019 deviation): connections are found through an
   open-addressing index keyed with SipHash-2-4 under a subkey of the stack secret, so a
   remote peer cannot choose four-tuples that collide. The neighbor cache stays a 16-entry
   array searched linearly: it has no hash function to attack and its size does not depend
   on traffic, so keying it would add nothing. Connection timers live in a binary heap, and
   interrupt waiters in a bitmask kept with the table, so per-packet and per-poll work does
   not grow with slot counts (`netstack_bench` checks 1 against 32 connections).
-- **virtio offloads**: EVENT_IDX, CSUM and GUEST_CSUM are negotiated when offered and can
+- **21. virtio offloads**: EVENT_IDX, CSUM and GUEST_CSUM are negotiated when offered and can
   be turned off per composition; the stack learns transmit offload from the device's
   capabilities and the receive verdict per frame, so one stack binary serves devices with
   and without offloads. Segmentation offloads (TSO/GSO, LRO) stay deferred with phase 9.
-- **HTTP handler kinds**: two, chosen at compile time by the handler's shape, not a runtime
+- **22. HTTP handler kinds**: two, chosen at compile time by the handler's shape, not a runtime
   flag, so a buffered composition carries no streaming code (footprint gate). Buffered
   handlers keep the M1 shape; streaming handlers are coroutines that pull the body (the
   pull is the backpressure: an unread body stays in the transport's window) and push the
   response, chunked unless a length is declared. A streaming response finished before its
   first flush goes out with a Content-Length.
-- **Retention**: a buffered handler keeps a request past its call by detaching the
+- **23. Retention**: a buffered handler keeps a request past its call by detaching the
   connection buffer (no copy; the connection continues with a fresh buffer), charged its
   full capacity against a `retention_budget` the composition owns and shares, because the
   capacity is what the pool loses; forwarding sends the detached buffer as the response
   body without a copy. Slicing a detached buffer into shared views stays with the buffer
   library (`share()`, decision 0012).
-- **Date**: sent only by handlers that expose a wall clock (`unix_time()`), as RFC 9110
+- **24. Date**: sent only by handlers that expose a wall clock (`unix_time()`), as RFC 9110
   6.6.1 requires of servers without a reliable clock; the bootable image has none in M1
   and sends none.
-- **Trailers**: exposed to handlers, stored in the head's field slots after the header
+- **25. Trailers**: exposed to handlers, stored in the head's field slots after the header
   fields (max_fields bounds both), never merged into the header fields (RFC 9110 6.5.1).
 
-- **Last request on a connection**: the response to the last request a connection may
+- **26. Last request on a connection**: the response to the last request a connection may
   carry (`max_requests_per_connection`) says `Connection: close` (RFC 9112 9.6); closing
   without saying so made wrk lose the request it had already sent on the connection.
-- **Accept backlog overflow**: a connection that completes its handshake while the
+- **27. Accept backlog overflow**: a connection that completes its handshake while the
   listener's backlog is full stays established and is queued as soon as `accept` makes
   room, so clients of server-speaks-first protocols are not left waiting.
-- **Bulk services in the M1 app**: TCP discard (RFC 863, port 9) and chargen (RFC 864,
+- **28. Bulk services in the M1 app**: TCP discard (RFC 863, port 9) and chargen (RFC 864,
   port 19), two sessions each, are an optional environment capability that all three
   compositions provide. They give the interoperability, impairment and throughput tests
   bulk transfer in each direction without adding streaming handlers (and their code) to
   the image. They cost about 1 KiB of code and nothing while idle; a composition that
   does not want them leaves out `discard_listener()` and `chargen_listener()`.
 
-- **Neighbor cache under pressure**: a full cache evicts the least recently used entry,
+- **29. Neighbor cache under pressure**: a full cache evicts the least recently used entry,
   resolutions in progress included; frames parked on an evicted resolution are dropped at
   once (they held transmit buffers forever before), and a resolution's give-up is a
   scheduled deadline like its retries.
-- **Slowloris**: no per-peer limits in M1. Head (10 s) and idle (30 s) timeouts bound
+- **30. Slowloris**: no per-peer limits in M1. Head (10 s) and idle (30 s) timeouts bound
   each slow connection, and with 32 slots enough slow peers deny service while they last
   (`m1_sim_exhaustion` measures it); the stack sheds the excess by dropping SYNs and
   recovers fully afterwards. Per-peer caps and adaptive timeouts are candidates for the
   phase 12 hardening work (not scheduled; the owner decides).
-- **Orphaned FIN-WAIT-2**: a connection the application has closed waits at most
+- **31. Orphaned FIN-WAIT-2**: a connection the application has closed waits at most
   `tcp::config::orphan_fin_timeout` (60 s, Linux's `tcp_fin_timeout`) for the peer's FIN,
   then is dropped silently. Without it a peer that never closes (the soak test's
   kept-alive client in CLOSE-WAIT) held a connection slot forever. A connection the

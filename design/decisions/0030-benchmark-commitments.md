@@ -3,6 +3,7 @@
 - Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
+- Governs: `benchmarks/compare/`
 
 ## Context
 M2 requires the M1-path libraries to be released standalone "with published benchmarks

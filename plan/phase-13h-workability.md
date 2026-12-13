@@ -53,6 +53,7 @@ Each wave's workers branch from main after the previous wave's merges.
       (for example the "adversarial review not run" notes on `nvme`, `exfat`, GEM and
       PHY, all reviewed since).
 - [ ] D17: the 19 missing `## Files` sections, split across two or three workers by
+<<<<<<< HEAD
       component. 16 written (crypto, quic, netstack, tls, http2, stability, http, x509,
       uring, aarch64, ntp, tcp, virtio, fat, exfat, e1000), a README with one for
       `tools/testing` (kind `tool`, which the release check does not read), and the
@@ -60,9 +61,27 @@ Each wave's workers branch from main after the previous wave's merges.
       them stale) to three.
       partial: `async-io`, `bcm2835` and `aarch64-kernel` (7 files) are left for after
       the workers changing them merge; they are what `FILES_PENDING` still lists.
-- [ ] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.
-- [ ] C14: the decision template's "Governs:" line, backfilled by script; numbered
-      sub-decisions in the long records.
+- [x] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.
+      Fifteen now cite `output_new_data`, `nagle_holds`, `output_handshake`,
+      `output_window_probe`, `output_fin`, `ack_update_window` or `mark_urgent`; the
+      keep-alive row (#93) still cites `next_output`, which holds that branch.
+      - [ ] The 22 rows of six other TCP matrices that still cite `next_output`
+            (rfc3168 8, rfc5681 4, rfc7323 4, rfc2018 3, rfc8985 2, rfc6298 1).
+- [x] C14: the decision template's "Governs:" line, backfilled by script; numbered
+      sub-decisions in the long records. `tools/decisions.py` (`governs --write`,
+      `number`, `items`, `check`; tests in `tools/tests/test_decisions.py`, run by
+      `ci.sh compliance` with the check). All 81 records carry the line; eight cited
+      nowhere were filled by hand, and 0082 (`stream-filter`, not built) says
+      `none cited`. Twenty records were numbered (0022, 0029, 0031, 0036, 0037, 0039,
+      0040, 0042, 0045, 0046, 0047, 0051 to 0054, 0056, 0066, 0070, 0088, 0091);
+      0009, 0032, 0064, 0065 and 0092 already used ordered lists, which count.
+      `ci.sh compliance` fails a record merged without a `Governs:` line; the fix is
+      `tools/decisions.py governs --write`.
+      - [ ] 0048 and 0063 decide "A in each group": their sub-decisions are the `###`
+            groups under Alternatives, not numbered.
+      - [ ] 111 numbered lines run past 90 columns (not reflowed).
+      - [ ] Dead paths inside record bodies (AW-41 counted 14) are not checked, only
+            the Governs paths.
 
 ### Wave 2: the instructions (no build; C1 and C2 first, then wide)
 

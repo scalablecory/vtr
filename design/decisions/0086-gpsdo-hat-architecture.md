@@ -5,6 +5,8 @@
   and the TCXO were the owner's choices that day)
 - Date: 2026-12-12
 - Phase: ad hoc (`plan/adhoc/gpsdo-hat.md`); overlaps phases 13 and 15
+- Governs: `hal/sciosense/`, `hal/skyworks/`, `hardware/gpsdo-hat/`,
+  `libraries/time/gpsdo/`
 
 ## Context
 The owner wants a GPSDO HAT for the Raspberry Pi 3B, 4B and 5: a Quectel LC99T receiver,

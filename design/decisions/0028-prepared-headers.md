@@ -3,6 +3,7 @@
 - Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
+- Governs: `examples/hosted-http-client/`, `libraries/net/http/`, `libraries/net/http2/`
 
 ## Context
 Phase 7 asks for prepared header sets (fields validated and serialized once into a byte

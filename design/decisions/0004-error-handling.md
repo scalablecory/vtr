@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-06
 - Phase: 0
+- Governs: `cmake/vtr.cmake`, `libraries/core/core/`, `libraries/io/async-io/`
 
 ## Context
 Freestanding profiles have no exceptions or RTTI. Errors must be explicit and cheap.

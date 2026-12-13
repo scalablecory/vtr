@@ -3,6 +3,8 @@
 - Status: proposed
 - Date: 2026-12-12
 - Phase: none; Contour ad-hoc branch
+- Governs: `libraries/media/audio-dynamics/`, `libraries/media/gain-curve/`,
+  `libraries/media/signal-envelope/`
 
 The owner requested implementation of the analyzed bass punch/body separation.
 Use independent signal-envelope, gain-curve and audio-dynamics packages. A fixed

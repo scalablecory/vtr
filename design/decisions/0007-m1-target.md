@@ -3,6 +3,8 @@
 - Status: accepted
 - Date: 2026-12-06
 - Phase: 0
+- Governs: `hal/virtio/`, `platforms/x86_64-uefi/`, `tools/image-builder/`,
+  `tools/test-runner/`
 
 ## Decision
 x86-64, QEMU `q35` with KVM, UEFI boot through OVMF from a FAT ESP image

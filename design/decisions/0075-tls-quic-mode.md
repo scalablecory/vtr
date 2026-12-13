@@ -3,6 +3,7 @@
 - Status: proposed (decided by Claude under the owner's 2026-12-09 delegation; a record Claude writes stays proposed until the owner accepts it)
 - Date: 2026-12-12
 - Phase: 11
+- Governs: `libraries/net/quic/`, `libraries/security/tls/`
 
 ## Context
 Decision 0063 put a narrow interface between `quic::connection` and a TLS 1.3 handshake

@@ -3,6 +3,9 @@
 - Status: proposed
 - Date: 2026-12-13
 - Phase: 13f
+- Governs: `hal/bcm2835/`, `libraries/platform/gpio/`, `libraries/platform/i2c/`,
+  `libraries/platform/i2s/`, `libraries/platform/pwm/`, `libraries/platform/spi/`,
+  `tests/freestanding/link_probe.cpp`
 
 ## Context
 Phase 13f's bus drivers (BCM2835 GPIO, SPI, AUX SPI, BSC I²C, PCM/I²S, PWM and GPCLK;
@@ -70,23 +73,23 @@ for drivers that run to completion (the HAT's); a later adapter can present a sy
 controller as an async one that completes at the next poll.
 
 ### Common to SPI, I²C, I²S and PWM
-- A **controller** is the driver of one bus block. `attach(config)` (`open` for I²S)
+- **1.** A **controller** is the driver of one bus block. `attach(config)` (`open` for I²S)
   validates the configuration and returns a move-only **device** (channel, port) bound to
   one chip select, address or channel, or an error: `invalid_argument` (a malformed
   config), `unsupported` (one the controller cannot do: a mode, word size or rate), or
   `in_use` (that chip select, address or channel is already bound; destroying the binding
   frees it). The binding reports what the controller will actually do (`clock_hz()`).
-- An operation is an awaiter of a per-library `completion { result<void> status;
+- **2.** An operation is an awaiter of a per-library `completion { result<void> status;
   std::uint32_t transferred; vtr::lease buffer; }`. `transferred` is the bytes of the
   message moved before the end (all of them on success), so an I²C write refused at its
   third byte says so. I²S's adds `discontinuity`; PWM's apply moves no buffer and
   completes with `result<waveform>`.
-- Per-library error enums (decision 0036: errors per semantic layer). Every one has
+- **3.** Per-library error enums (decision 0036: errors per semantic layer). Every one has
   `canceled`, `invalid_argument`, `unsupported`, `in_use`, `no_buffer_space` (the
   controller's queue is full), `timeout` (the controller did not finish within its own
   bound: every wait on a device register is bounded) and `fault` (a controller failure:
   overrun, DMA error).
-- Requests the controller would refuse are refused before the bus moves, with the lease
+- **4.** Requests the controller would refuse are refused before the bus moves, with the lease
   returned unchanged. A controller serializes its devices' operations in submission
   order. Cancellation of a queued operation completes it `canceled` with nothing on the
   bus; of one in progress, it may stop at a word (frame, period) boundary and report
@@ -94,25 +97,25 @@ controller as an async one that completes at the next poll.
   terminal completion. Completions are delivered from the controller's `poll()`.
 
 ### GPIO
-- Pins are values whose index is `static_index<N>` (an empty type: `[[no_unique_address]]`
+- **5.** Pins are values whose index is `static_index<N>` (an empty type: `[[no_unique_address]]`
   makes it free, and every offset and mask is a constant) or `dynamic_index` (one
   `uint32_t`: the offset and mask are computed from it). `bank_bit<Index, PinsPerWord,
   BitsPerPin>` does that arithmetic for drivers, and `mmio_pin<Bus, Layout, Index>` is the
   pin of the common set/clear/level register layout (BCM2835 GPSET/GPCLR/GPLEV; the
   RP2350's SIO): over `regs::fixed_mmio_bus` a static pin's write is one store of a
   constant to a constant address (`gpio_asm_check`).
-- Concepts: `digital_input` (`read()`), `digital_output` (`write(bool)`), `toggle_output`
+- **6.** Concepts: `digital_input` (`read()`), `digital_output` (`write(bool)`), `toggle_output`
   (`toggle()`, an output that can toggle without a read-modify-write: the BCM2835 has no
   toggle register, so its pins are not one), `edge_input` (`arm(edge)`, `disarm()`,
   `wait_edge(token)`), `pin_mux` (`select(pin, function)`), `pad_control`
   (`configure_pad(pin, pad_config)`: pull, drive, slew, Schmitt, each "leave as is" or
   a value; one the pin cannot do is `unsupported` and changes nothing).
-- Claims (decision 0036's resources): `claims<Count>` hands out each pin once.
+- **7.** Claims (decision 0036's resources): `claims<Count>` hands out each pin once.
   `claim_static<N...>()` checks at compile time that the pins are in range and distinct
   and at run time that none is taken (all or nothing); `claim(n)` checks both at run
   time. A bank's `take_output<N>()` and `take_output(n)` (inputs alike) claim through it. A claim costs one bit
   store when it is made, nothing on access.
-- Edges: an armed pin latches every edge; `wait_edge` completes with the edges seen and
+- **8.** Edges: an armed pin latches every edge; `wait_edge` completes with the edges seen and
   their count since the last wait, so an edge between two waits is not lost and a burst
   coalesces into one completion. One waiter a pin (a second is `busy`). The waiter is an
   intrusive registration in the pin's `edge_latch`, removed by its destructor: no lock is

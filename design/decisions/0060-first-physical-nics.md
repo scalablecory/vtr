@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-11
 - Phase: 13b
+- Governs: `examples/web-app/`, `hal/e1000/`
 
 ## Context
 Phase 13b stands devices up on QEMU before hardware (the owner's direction, 2026-12-09).

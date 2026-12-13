@@ -3,6 +3,7 @@
 - Status: accepted (decided by Claude under the owner's 2026-12-09 delegation)
 - Date: 2026-12-09
 - Phase: 8
+- Governs: `tests/audio-model/`, `tools/reference/`
 
 ## Context
 Accuracy tests compare against values computed at higher precision (CLAUDE.md, floating

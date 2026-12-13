@@ -3,6 +3,7 @@
 - Status: accepted (first cut of the benchmark commitments of phase 7)
 - Date: 2026-12-07
 - Phase: 6b
+- Governs: `examples/web-app/`
 
 ## Context
 M1b item 8 asks for performance targets set from measured baselines, met by

@@ -5,6 +5,7 @@
   the PCB")
 - Date: 2026-12-12
 - Phase: ad hoc (`plan/adhoc/gpsdo-hat.md`, items B1 to B8)
+- Governs: `hardware/gpsdo-hat/`
 
 ## Context
 The GPSDO HAT is the repository's first board. An agent draws it, with no GUI. The

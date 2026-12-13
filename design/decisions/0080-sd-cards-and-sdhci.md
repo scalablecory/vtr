@@ -3,6 +3,8 @@
 - Status: proposed
 - Date: 2026-12-12
 - Phase: 13b
+- Governs: `examples/web-app/`, `hal/sdhci/`, `libraries/storage/sd/`,
+  `platforms/aarch64-kernel/`, `platforms/rpi-3b/`
 
 ## Context
 Phase 13b lists "SDHOST and the Arasan SDHCI" for the Raspberry Pi boards and "the SD card

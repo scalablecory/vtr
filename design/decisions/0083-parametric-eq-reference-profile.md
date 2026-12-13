@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-11
 - Phase: none; ad-hoc `research/smartvektor-patents`
+- Governs: `libraries/media/contour/`
 
 ## Context
 

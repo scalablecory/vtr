@@ -6,6 +6,10 @@
 - Date: 2026-12-08
 - Phase: none; ad-hoc branch `ntp-math` (`plan/adhoc/ntp-math.md`). Overlaps phase 13
   (PPS, oscillator support, simulated twin) and phase 15 (hardware).
+- Governs: `libraries/core/fmath/`, `libraries/core/linalg/`, `libraries/net/ntp/`,
+  `libraries/time/clocksim/`, `libraries/time/estimation/`, `libraries/time/gpsdo/`,
+  `libraries/time/oscillator/`, `libraries/time/robust/`, `libraries/time/servo/`,
+  `libraries/time/timebase/`
 
 ## Context
 The owner's target is a standalone GPSDO with an integrated GNSS timing receiver, an

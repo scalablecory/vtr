@@ -9,7 +9,7 @@
   is accepted, it replaces this record's `buffered_read_stream`, "the general forms
   stay" and helper bullets; `buffer_source`, binding, slicing, region lookup and the
   block-device rule here are kept and used by it.
-
+- Governs: `libraries/core/buffer/`, `libraries/io/async-io/`
 ## Context
 In every I/O contract the caller supplies the buffer: `byte_stream::read(lease)` appends
 received bytes to the lease's spare region, and writes send a lease the caller filled
@@ -59,7 +59,7 @@ passed in.
 ## Decision
 D.
 
-- **`io::buffer_source`**: a concept for anything that hands out leases of one size.
+- **1. `io::buffer_source`**: a concept for anything that hands out leases of one size.
 
   ```cpp
   template <class P>
@@ -72,7 +72,7 @@ D.
   `vtr::buffer_pool` satisfies it unchanged. A backend's pool satisfies it over
   registered or DMA memory.
 
-- **`io::buffered_read_stream`**: a `byte_stream` that supplies the buffer for a read.
+- **2. `io::buffered_read_stream`**: a `byte_stream` that supplies the buffer for a read.
 
   ```cpp
   template <class S>
@@ -94,36 +94,36 @@ D.
   - `buffers()` is where code above takes buffers it will write to this stream:
     acquire, fill, `write_owned`.
 
-- **Binding.** The composition root gives a listener or a connected stream its source
+- **3. Binding.** The composition root gives a listener or a connected stream its source
   when it creates it; accepted streams inherit the listener's. Protocol libraries
   never name a pool type.
 
-- **The general forms stay.** `read(lease)`, `write(lease)` and `write_owned(lease)`
+- **4. The general forms stay.** `read(lease)`, `write(lease)` and `write_owned(lease)`
   accept any lease on every backend. A backend that requires registered memory copies
   a foreign lease through one of its own buffers and counts it in its stats.
 
-- **Helpers make it one way to write code.** `io::read_buffer(stream, fallback_source,
+- **5. Helpers make it one way to write code.** `io::read_buffer(stream, fallback_source,
   token)` and `io::acquire(stream, fallback_source, headroom)` resolve with
   `if constexpr`: the stream's own capability when it has one, otherwise the fallback
   source with `read(lease)`. A build for one backend contains no other backend's path
   and no run-time flag.
 
-- **Inline completion is part of the contract.** An operation may complete without
+- **6. Inline completion is part of the contract.** An operation may complete without
   suspending the caller (an awaiter whose `await_suspend` returns false). The sentence
   in `concepts.hpp`, "completions are delivered from the backend's poll(), never from
   inside the call that started the operation", is narrowed to: a coroutine other than
   the caller is never resumed from inside the call.
 
-- **Datagrams** get the same pair (`receive_buffer`, `buffers()`) in a second step,
+- **7. Datagrams** get the same pair (`receive_buffer`, `buffers()`) in a second step,
   and `send_segmented(lease, segment_size, endpoint)` for one buffer of equal-size
   datagrams. `packet_device` already has the semantics and is not changed.
 
-- **Block devices** get `buffers()` only. The caller always chooses the memory, so
+- **8. Block devices** get `buffers()` only. The caller always chooses the memory, so
   there is no `read_buffer`; the source hands out buffers that meet the device's
   geometry (alignment, transfer size). Memory a device cannot use is refused with
   `invalid_argument`, not copied: block transfers are large and all-or-nothing.
 
-- **Slicing** (the owner, 2026-12-11: easy, and without the cost of shared-pointer
+- **9. Slicing** (the owner, 2026-12-11: easy, and without the cost of shared-pointer
   reference counting; analysis in the review's `05-buffers.md`). Three kinds:
   - a window: `trim_front`, `trim_back`, `set_region` on a lease one owns (exist);
   - a view: a span into a lease held elsewhere for at least as long (no cost);
@@ -138,7 +138,7 @@ D.
   change. A borrowed lease splits for free. At most 255 parts per buffer.
   `basic_slice` stays for shared immutable bytes (one body sent on many connections).
 
-- **Finding the region.** A backend maps a lease to its registered region by the
+- **10. Finding the region.** A backend maps a lease to its registered region by the
   lease's owner (a new accessor for the context pointer it already holds) or by
   address range; nothing is stored per slice.
 

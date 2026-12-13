@@ -3,6 +3,7 @@
 - Status: accepted (license choice pending the project owner)
 - Date: 2026-12-06
 - Phase: 0
+- Governs: `hal/`, `libraries/`, `platforms/`, `tools/`
 
 ## Context
 Choosing a license is the owner's call and has legal consequences an implementer cannot

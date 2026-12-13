@@ -4,6 +4,7 @@
   answer to whether it starts with this proposal)
 - Date: 2026-12-08
 - Phase: 7
+- Governs: `cmake/`, `libraries/`, `tools/`
 
 ## Context
 `libraries/` is one flat directory of 25 components. Phase 7 groups them into sub-areas

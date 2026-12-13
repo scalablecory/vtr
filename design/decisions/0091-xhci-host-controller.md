@@ -3,6 +3,7 @@
 - Status: proposed
 - Date: 2026-12-13
 - Phase: 13f
+- Governs: `hal/xhci/`, `libraries/platform/usb/`, `platforms/aarch64-kernel/`
 
 May be renumbered at merge if another record takes 0091 first.
 
@@ -38,14 +39,14 @@ unchanged, and the DWC2 compositions must not pay for it.
    speed (`usb::speed::super`, a USB 3 device descriptor's 09h meaning 512 bytes).
 
 ## Decision
-- `xhci::host<Bus, Dma, limits<Slots, Rings, Scratchpads>>` in `hal/xhci` is a
+- **1.** `xhci::host<Bus, Dma, limits<Slots, Rings, Scratchpads>>` in `hal/xhci` is a
   `usb::host_controller`; each root port is a `usb::root_hub` through
   `port_view` (`host.root_port(n)`), so `reset_root_port`, `root_path`, `hub_path` and
   the supervisor run per port.
-- Address mapping as in alternative 3. The controller's own SET_ADDRESS gives the device
+- **2.** Address mapping as in alternative 3. The controller's own SET_ADDRESS gives the device
   its slot ID as address, which never reaches the core: the core's addresses are names
   for slots. A transfer to an address with no slot fails `not_connected`.
-- Endpoint state follows the device's: a successful SET_CONFIGURATION, SET_INTERFACE
+- **3.** Endpoint state follows the device's: a successful SET_CONFIGURATION, SET_INTERFACE
   (the endpoints of that interface, from the configuration descriptors the device
   returned) or CLEAR_FEATURE(ENDPOINT_HALT) resets the device's data toggles, so the
   endpoints it named are marked stale and dropped and added (Configure Endpoint) before
@@ -53,38 +54,38 @@ unchanged, and the DWC2 compositions must not pay for it.
   whose type, packet size or interval changed is configured again the same way;
   SET_CONFIGURATION also drops the old configuration's idle endpoints. EP0's packet
   size changed after addressing is Evaluate Context.
-- Hubs: a successful class GET_DESCRIPTOR(hub) marks the slot a hub (Hub, Number of
+- **4.** Hubs: a successful class GET_DESCRIPTOR(hub) marks the slot a hub (Hub, Number of
   Ports, TT Think Time, MTT from the device's protocol) before the transfer completes,
   so the hub driver's next port reset can address a device behind it. A device behind a
   high-speed hub at full or low speed names that hub's TT (slot and port). Route strings
   carry five tiers; deeper fails `no_route`. The host declares
   `translates_transactions`, so the usb core's `hub_device` enumerates such devices
   instead of refusing them as it does over DWC2.
-- Transfers: one TD per endpoint, matched to its events by TRB pointer, slot and
+- **5.** Transfers: one TD per endpoint, matched to its events by TRB pointer, slot and
   endpoint; an event that names no TRB of the running TD is counted (`stray_events`) and
   ignored. Errors and recovery: a STALL is Reset Endpoint without TSP (the device restarts
   at DATA0 when its halt is cleared), babble and transaction errors with TSP (the device's
   toggle did not move), other codes Stop Endpoint; then Set TR Dequeue Pointer past the
   TD, then the transfer completes. A recovery command that fails leaves the endpoint
   stale (dropped and added before its next use).
-- Cancellation is Stop Endpoint, then Set TR Dequeue Pointer; the transfer completes
+- **6.** Cancellation is Stop Endpoint, then Set TR Dequeue Pointer; the transfer completes
   with `canceled` only after the stop, when the controller no longer touches its buffer.
   A TD that completed first delivers its data.
-- Port loss (a root port that disconnects or is disabled, a root or hub port reset or
+- **7.** Port loss (a root port that disconnects or is disabled, a root or hub port reset or
   disable) dooms every slot below it: Disable Slot, then their transfers complete with
   `not_connected`. A command that does not complete within 5 s, or a host system or
   controller error, halts the controller and fails everything with `closed`; `init`
   brings it up again.
-- Interrupts: interrupter 0, one event ring segment; the composition binds MSI-X, MSI or
+- **8.** Interrupts: interrupter 0, one event ring segment; the composition binds MSI-X, MSI or
   INTx and calls `poll()` (which also works with no interrupt at all).
-- Deviation from the core's contract (decision 0070): an interrupt IN on xHCI waits
+- **9.** Deviation from the core's contract (decision 0070): an interrupt IN on xHCI waits
   until the device sends; it never completes with `timed_out` for a NAK, because the
   controller does not report NAKs. The HID keyboard reads with a cancel token and works
   either way.
-- Hardware assumptions (recorded per CLAUDE.md): the DMA domain is coherent (a
+- **10.** Hardware assumptions (recorded per CLAUDE.md): the DMA domain is coherent (a
   non-coherent one does not compile: the rings and contexts are shared without cache
   maintenance); the CPU is little-endian; a fence orders ring writes before a doorbell.
-- Pay for use: the driver is a header-only `vtr::xhci` component; an image that does not
+- **11.** Pay for use: the driver is a header-only `vtr::xhci` component; an image that does not
   name it links none of it, and the DWC2 images link none of it (footprint tests).
 
 ## Consequences

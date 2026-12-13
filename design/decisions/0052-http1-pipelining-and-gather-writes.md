@@ -3,6 +3,7 @@
 - Status: proposed (decided by Claude under the owner's 2026-12-09 delegation; a record Claude writes stays proposed until the owner accepts it)
 - Date: 2026-12-11
 - Phase: 11
+- Governs: `libraries/core/sync/`, `libraries/io/async-io/`, `libraries/net/http/`
 
 ## Context
 Phase 11's section "HTTP/1.1 pipelining and the shared send path" adopts the owner's
@@ -83,12 +84,12 @@ adapter exists.
 
 `http::pipelined_client<Stream, Timers, Waits, MaxOutstanding = 8, Clock = void,
 Frames>`:
-- **Send ownership.** `begin()` waits in a FIFO (`Waits`) for send ownership, a free slot
+- **1. Send ownership.** `begin()` waits in a FIFO (`Waits`) for send ownership, a free slot
   of the `MaxOutstanding` ring and eligibility; the grant is a handoff to the oldest
   waiter, and a granted waiter destroyed before it runs passes the grant on (as
   `sync::semaphore` does). The owner holds it for its whole message, including body
   writes, until `finish()` or the request's destruction.
-- **Batching.** At `finish()`: the message's framing is completed and its end position
+- **2. Batching.** At `finish()`: the message's framing is completed and its end position
   published; if the buffer has reached `batch_target`, or a flush reservation is held,
   or `handoff_budget` consecutive handoffs have happened, or no eligible writer waits,
   the bytes are submitted; otherwise ownership passes to the next writer and nothing is
@@ -96,35 +97,35 @@ Frames>`:
   its predecessors' bytes buffered: whoever then awaits them (`receive()`,
   `wait_for_sent()`, `flush()`, the next `finish()`) sends them, so no awaited byte is
   stranded.
-- **Buffers.** Two: the writable lease and the one in flight (owned by the sending
+- **3. Buffers.** Two: the writable lease and the one in flight (owned by the sending
   coroutine until the stream completes or releases it; with `write_owned` the stream
   returns it to the pool on acknowledgement). Both busy: the writer waits for the send's
   completion. No chain of buffers; header growth uses the writable buffer within
   `max_request_head`.
-- **Positions.** `serialized`, `submitted` and `completed` over the plaintext stream;
+- **4. Positions.** `serialized`, `submitted` and `completed` over the plaintext stream;
   each request records its begin and end. A partial write advances `completed` by what
   it confirmed. `flush()` waits for its call's serialized position, `wait_for_sent()`
   for the request's end.
-- **Flush reservation.** `wait_for_flush_ready()` (owner only) waits until no send is in
+- **5. Flush reservation.** `wait_for_flush_ready()` (owner only) waits until no send is in
   flight, then reserves the next submission: no other coroutine submits while it is
   held, and the batching never consumes it. The owner's next `flush()` or `finish()`
   submits at once and releases it; so do cancellation of the wait and destruction of the
   request. It promises a local send can start, not transmission.
-- **Receive order.** The slot ring is the receive cursor: a request's `receive()` waits
+- **6. Receive order.** The slot ring is the receive cursor: a request's `receive()` waits
   until its slot is the oldest. A response read to its end, or an abandoned request's
   response drained by the next receiver (within `max_drain` bytes and `drain_timeout`,
   else the connection is retired), advances it. Bytes after a response stay buffered for
   the next one.
-- **Eligibility.** At most `MaxOutstanding` requests outstanding; no request begins
+- **7. Eligibility.** At most `MaxOutstanding` requests outstanding; no request begins
   after a non-idempotent one (RFC 9110 9.2.2) until its final status has arrived. The
   client retries nothing: it cannot reconnect, and RFC 9112 9.3.1 forbids retrying a
   non-idempotent request automatically. `retry_safe()` says whether a failed request may
   be retried on a new connection (idempotent, or none of its bytes was submitted).
-- **Failure.** `Connection: close`, EOF, an Upgrade (101), a malformed response or a
+- **8. Failure.** `Connection: close`, EOF, an Upgrade (101), a malformed response or a
   failed write retires the connection: every waiter (writers, receivers, the progress
   queue) is woken and returns an error. A failed write does not show the server did not
   process the request.
-- **`Expect: 100-continue`.** `begin(..., expect_continue)` adds the field;
+- **9. `Expect: 100-continue`.** `begin(..., expect_continue)` adds the field;
   `wait_continue()` sends the head alone and waits for 100 or a final response, at most
   `continue_timeout` (then the body is sent anyway, RFC 9110 10.1.1). A final response
   that arrives while the body is being sent (seen by a `receive()` on another coroutine,
@@ -132,7 +133,7 @@ Frames>`:
   chunked body with its last chunk (the connection stays usable if the response allows),
   and a length-framed body that cannot be completed retires the connection after the
   response.
-- **Timing.** `Clock = void` reads no clock and stores nothing (`[[no_unique_address]]`
+- **10. Timing.** `Clock = void` reads no clock and stores nothing (`[[no_unique_address]]`
   storage and `if constexpr`; the `sizeof` check in the tests proves the slot is the
   same size on gcc and clang). With a `time::clock`, each request gets the note's
   twelve boundaries. One clock reading per send stamps every request the send covers;

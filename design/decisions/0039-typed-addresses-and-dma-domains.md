@@ -3,6 +3,7 @@
 - Status: accepted (decided by Claude under the owner's 2026-12-09 delegation)
 - Date: 2026-12-09
 - Phase: 8
+- Governs: `hal/`, `libraries/`, `platforms/`
 
 ## Context
 Until now every address that is not a pointer has been a `std::uint64_t`:
@@ -40,31 +41,31 @@ into phase 8.
 Option 3.
 
 ### Address types (`vtr/core/address.hpp`, namespace `vtr`)
-- **The types.** `phys_addr` (CPU physical), `bus_addr` (PCI bus, what a BAR holds) and
+- **1. The types.** `phys_addr` (CPU physical), `bus_addr` (PCI bus, what a BAR holds) and
   `dma_addr` (memory as one device sees it) are distinct instantiations of
   `address<Tag>`. Each is one `std::uint64_t`.
   - They are constructed explicitly and compared only within their own space.
   - An offset is added with `+`. A range is checked without wrapping with
     `checked_end(size)`.
-- **Virtual addresses and MMIO.** A virtual address stays a pointer, and MMIO stays the
+- **2. Virtual addresses and MMIO.** A virtual address stays a pointer, and MMIO stays the
   `volatile` pointer a mapper returns. Neither gets a new type.
-- **Windows.** `address_window<From, To>` is a translation from one space to another:
+- **3. Windows.** `address_window<From, To>` is a translation from one space to another:
   `from`, `to` and `size`. `translate(a, len)` gives the address in the other space when
   `[a, a+len)` lies inside the window, and nothing otherwise, including when the range
   would wrap. PCI host windows are `address_window<bus_addr, phys_addr>`; `dma-ranges`
   and DMA masks are `address_window<phys_addr, dma_addr>`.
 
 ### Changes to the existing APIs
-- **`pci::bar::base` becomes a `bus_addr`.** `pci::host_bridge` holds up to four memory
+- **4. `pci::bar::base` becomes a `bus_addr`.** `pci::host_bridge` holds up to four memory
   windows and translates a BAR range to physical, or refuses it.
   `pci::host_bridge::identity()` is a PC's and QEMU's bridge.
-- **`machine::mmio_mapper` takes a `phys_addr`.** `virtio::pci_transport::probe(dev,
+- **5. `machine::mmio_mapper` takes a `phys_addr`.** `virtio::pci_transport::probe(dev,
   bridge, map)` translates through the bridge before mapping. A structure outside every
   window counts as a map failure.
-- **The AArch64 platform reads the windows.** It reads the PCI host's `ranges` (with
+- **6. The AArch64 platform reads the windows.** It reads the PCI host's `ranges` (with
   `devicetree::node::range(i)`, which is fuzzed) into its bridge, keeping 32- and 64-bit
   memory windows and skipping I/O space.
-- **`machine::msi_message::address` becomes a `dma_addr`.** A device writes there.
+- **7. `machine::msi_message::address` becomes a `dma_addr`.** A device writes there.
 
 ### DMA domains (`machine::dma_domain`, replacing `vtr::dma_mapper` and `machine::dma_mapper`)
 Buffer ownership stays in `buffer`, which loses `device_address` and `dma_mapper`. A
@@ -77,39 +78,39 @@ d.unmap_static(std::span<const std::byte>)
 D::coherent
 ```
 The domain owns three things:
-- **Translation.** It owns the translation, including the device's addressing limit.
+- **8. Translation.** It owns the translation, including the device's addressing limit.
   - `map` covers the lease's storage from its data to the end of its tailroom: what the
     device reads when sending and may write when receiving.
   - `map_static` covers memory the driver holds for as long as the device runs: rings,
     headers and control buffers. The driver maps that memory once at initialization and
     derives the addresses inside it by offset.
-- **Lifetime.** An address is valid from `map` until the matching `unmap`. The driver
+- **9. Lifetime.** An address is valid from `map` until the matching `unmap`. The driver
   unmaps when the device is done with the buffer and before handing the lease on. That
   rule already holds in virtio (`release()`) and is now part of the concept.
-- **Cache maintenance.** A non-coherent domain cleans `to_device` ranges in `map`, and
+- **10. Cache maintenance.** A non-coherent domain cleans `to_device` ranges in `map`, and
   invalidates `from_device` ranges in both `map` and `unmap`. A coherent one does
   neither, and compiles to nothing.
 
 `dma_error` is `unaddressable` (outside the window) or `exhausted` (an IOMMU or bounce
 pool that has run out). A driver treats a failed map as a resource failure:
-- **virtio send.** A failed map refuses the send with `no_buffer_space` and is counted.
-- **virtio receive.** A failed map leaves the slot holding its lease, unposted and
+- **11. virtio send.** A failed map refuses the send with `no_buffer_space` and is counted.
+- **12. virtio receive.** A failed map leaves the slot holding its lease, unposted and
   counted. `poll()` posts it again. Nothing spins: poll runs only when the executor
   wakes.
-- **virtio initialization.** If `map_static` fails, initialization fails with
+- **13. virtio initialization.** If `map_static` fails, initialization fails with
   `init_error::no_memory`.
 
 `machine::linear_dma_domain<Memory>` is the portable domain for linear translation. It
 takes one `phys_addr` to `dma_addr` window, an identity limited to 2^64 by default.
 `Memory` is a platform policy:
-- `phys_of(const void*)`;
-- `coherent`;
-- `clean` and `invalidate` over a range.
+- **14.** `phys_of(const void*)`;
+- **15.** `coherent`;
+- **16.** `clean` and `invalidate` over a range.
 
 The platform policies are:
-- `x86_64::identity_memory`: coherent, virtual equals physical.
-- `aarch64::identity_memory`: coherent; QEMU's virtio is coherent.
-- `aarch64::noncoherent_memory`: `dc cvac` and `dc civac` by line, then `dsb sy`.
+- **17.** `x86_64::identity_memory`: coherent, virtual equals physical.
+- **18.** `aarch64::identity_memory`: coherent; QEMU's virtio is coherent.
+- **19.** `aarch64::noncoherent_memory`: `dc cvac` and `dc civac` by line, then `dsb sy`.
 
 Each platform's `identity_dma` becomes `linear_dma_domain` over its identity policy.
 
