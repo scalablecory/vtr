@@ -3,6 +3,7 @@
 
 #include <vtr/bench/bench.hpp>
 #include <vtr/clocksim/clocksim.hpp>
+#include <vtr/clocksim/hat.hpp>
 
 using namespace vtr::clocksim;
 
@@ -22,6 +23,15 @@ BENCHMARK("clocksim: receiver PPS", n) {
   for (std::uint64_t i = 0; i < n; ++i)
     s += rx.pps(static_cast<std::int64_t>(i)).error;
   vtr::bench::do_not_optimize(s);
+}
+
+BENCHMARK("clocksim: GPSDO HAT second (100 TCXO and 10 CLK_OUT picks)", n) {
+  gpsdo_hat h(hat_defaults(), 3);
+  h.write_dacs(35200, 32768);
+  std::size_t events = 0;
+  for (std::uint64_t i = 0; i < n; ++i)
+    events += h.step().count;
+  vtr::bench::do_not_optimize(events);
 }
 
 VTR_BENCH_MAIN

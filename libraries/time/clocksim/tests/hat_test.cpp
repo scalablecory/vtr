@@ -273,8 +273,8 @@ TEST_CASE("hat: an ambient step moves the OCXO by its tempco and the reference's
   const auto after = settle();
   const double v = h.last().truth.efc_voltage;
   const double want = 3.0 * (p.ocxo.temp_coeff + p.efc.vref_tempco * v * p.efc_gain);
-  std::printf("ambient +3 K: OCXO %+.3g (want %+.3g), sensor %+.3f K\n", after[0] - before[0],
-              want, after[1] - before[1]);
+  std::printf("ambient +3 K: OCXO %+.3g (want %+.3g), sensor %+.3f K\n", after[0] - before[0], want,
+              after[1] - before[1]);
   CHECK(std::fabs((after[0] - before[0]) - want) < 0.02 * want);
   CHECK(std::fabs((after[1] - before[1]) - 3.0) < 0.01);
 }

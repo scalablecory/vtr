@@ -10,15 +10,19 @@
 // Every threshold comes from the model's own figures (the twin's parameters and the
 // filter's covariance) or the profile's error budget, with the margin stated where it is
 // set; none is a single run's result.
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
 #include <vtr/clocksim/hat.hpp>
 #include <vtr/gpsdo/capture.hpp>
+#include <vtr/gpsdo/characterize.hpp>
+#include <vtr/gpsdo/clock_ensemble.hpp>
 #include <vtr/gpsdo/discipline.hpp>
 #include <vtr/gpsdo/pps.hpp>
 #include <vtr/servo/two_dac.hpp>
@@ -132,7 +136,9 @@ struct firmware {
   std::uint64_t pps_refused = 0, pps_used = 0;
   discipline_output out{};
   bool calibrated = false;
-  std::int64_t calibrate_at = 1800; // s after power-on
+  std::int64_t calibrate_at = 1800;     // s after power-on
+  phase_sample last_pps{}, last_tcxo{}; // local minus GNSS, local minus TCXO
+  double last_applied = 0.0;
 
   firmware(const hat_params& p, double delay)
       : pps(pps_config{10'000'000, delay, 1e-4}), tcxo(tcxo_config()), disc(loop_config(p)),
@@ -163,6 +169,7 @@ struct firmware {
     // The TCXO: its phase at the second's last pick; the OCXO-TCXO frequency over the
     // second is what the actuator learns its ratio from.
     std::optional<double> tcxo_phase;
+    bool reanchored = false;
     phase_sample s;
     for (const hat_event& e : r.events()) {
       const auto t = time_of(e);
@@ -172,6 +179,7 @@ struct firmware {
           if (ph.segment != tcxo_segment) { // re-anchored: the phase is not continuous
             tcxo_segment = ph.segment;
             have_tcxo = false;
+            reanchored = true;
           }
           tcxo_phase = ph.phase;
         }
@@ -212,6 +220,10 @@ struct firmware {
     const servo::two_dac_codes codes = act.update(steer, 1.0);
     const double now = act.realized();
     disc.applied(now - realized);
+    // The second's samples and steering, for an ensemble or a characterizer alongside.
+    last_pps = s;
+    last_tcxo = {tcxo_phase.has_value() && !reanchored, r.second, tcxo_phase.value_or(0.0)};
+    last_applied = now - realized;
     realized = now;
     return codes;
   }
@@ -228,8 +240,8 @@ struct device {
   double channel_delay;
 
   explicit device(std::uint64_t seed, const hat_params& p = hardware())
-      : hat(p, seed),
-        fw(p, p.receiver.bias + p.tdc[0].offset / ref_hz), channel_delay(p.tdc[0].offset / ref_hz) {
+      : hat(p, seed), fw(p, p.receiver.bias + p.tdc[0].offset / ref_hz),
+        channel_delay(p.tdc[0].offset / ref_hz) {
     hat.write_dacs(0, 0); // power-up: both DACs at code 0 until the firmware's first write
     const auto c = fw.act.last();
     hat.write_dacs(clamp16(c.coarse), clamp16(c.fine)); // the stored centre
@@ -286,7 +298,7 @@ double predicted_lock(const hat_params& p, const discipline_config& c) {
   const double a = p.ocxo.warmup_amplitude, t = p.ocxo.warmup_time;
   const double warm =
       t * std::log(a * std::expm1(600.0 / t) / (600.0 * c.warmup_drift)); // the decay
-  return warm + 60.0 + 10 * c.tc_acquire + c.lock_dwell;                // minute, pull-in, dwell
+  return warm + 60.0 + 10 * c.tc_acquire + c.lock_dwell;                  // minute, pull-in, dwell
 }
 
 constexpr std::uint64_t seed = 31;
@@ -495,8 +507,8 @@ TEST_CASE("hat loop: a temperature step keeps lock with an excursion within dy T
     stayed = stayed && d.step().m == mode::lock;
     worst = std::fmax(worst, std::fabs(d.error() - base));
   }
-  std::printf("temperature step %.0f K: dy %.3g, worst excursion %.1f ns (bound %.1f ns)\n", dT,
-              dy, worst * 1e9, (dy * c.tc_lock + 4 * noise) * 1e9);
+  std::printf("temperature step %.0f K: dy %.3g, worst excursion %.1f ns (bound %.1f ns)\n", dT, dy,
+              worst * 1e9, (dy * c.tc_lock + 4 * noise) * 1e9);
   CHECK(stayed);
   CHECK(worst < dy * c.tc_lock + 4 * noise);
 }
@@ -544,10 +556,77 @@ TEST_CASE("hat loop: an OCXO frequency step is pulled back within dy T") {
     d.step();
     worst = std::fmax(worst, std::fabs(d.error() - base));
   }
-  std::printf("OCXO step %.0e: worst excursion %.1f ns (bound %.1f ns), mode %d\n", dy,
-              worst * 1e9, (dy * c.tc_lock + 4 * noise) * 1e9,
-              static_cast<int>(d.fw.disc.current_mode()));
+  std::printf("OCXO step %.0e: worst excursion %.1f ns (bound %.1f ns), mode %d\n", dy, worst * 1e9,
+              (dy * c.tc_lock + 4 * noise) * 1e9, static_cast<int>(d.fw.disc.current_mode()));
   CHECK(worst < dy * c.tc_lock + 4 * noise);
   CHECK(d.fw.disc.current_mode() == mode::lock);
   CHECK(std::fabs(d.error() - base) < 4 * noise);
+}
+
+// The firmware's GNSS and TCXO samples into the N-clock ensemble (GNSS a calibrated
+// reference, the TCXO an oscillator) and the characterizer, with the loop's steering
+// told to both. The ensemble's estimate of the OCXO against GNSS stays within 3 sigma of
+// its own covariance (99.7% of seconds for a consistent model; the filter's random walk
+// stands in for the flicker, so 99%), and the three-cornered hat finds the receiver's
+// white PM and the OCXO-TCXO pair's 1 s AVAR from the records alone.
+//
+// The converters here have their code-density tables trained (no gain error or INL left
+// above the noise). Untrained, the gain error and INL are not white on the TCXO channel:
+// its fraction of the reference period advances by a nearly constant 0.2 a second (the
+// two clocks' 1.2e-7 beat), so they repeat as a pattern, and in this twin they raise the
+// channel's 1 s AVAR from 3.0e-21 to 6.5e-21 until the table is trained (about 46 hours
+// at 100 arms a second; the plan's capture hazard).
+TEST_CASE("hat loop: the ensemble and the characterizer agree with the twin's clocks") {
+  hat_params p = hardware();
+  for (auto& t : p.tdc)
+    t.gain = t.inl1 = t.inl64 = 0.0;
+  device d{seed, p};
+  for (int s = 0; s < lock_run; ++s)
+    d.step();
+  REQUIRE(d.fw.disc.current_mode() == mode::lock);
+  const discipline_config dc = loop_config(p);
+  // The TCXO's sample: one edge's converter noise, as white PM.
+  const double tdc = p.tdc[2].noise / ref_hz;
+  const double r_tcxo = tdc * tdc;
+  clock_ensemble_config<2> c;
+  c.local = dc.ocxo;
+  c.members[0].role = member_role::reference;
+  c.members[0].variance = dc.measurement_variance;
+  c.members[1].role = member_role::oscillator;
+  c.members[1].variance = r_tcxo;
+  const double ft = p.tcxo.flicker_fm;
+  c.members[1].noise = {0.0, p.tcxo.noise.q1, 3 * ft * ft / dc.tc_lock, 0.0};
+  c.members[1].frequency_variance = 1e-12;
+  c.monitor = dc.monitor;
+  clock_ensemble<2> ens(c);
+  auto ch = std::make_unique<characterizer<2, 6>>();
+  int inside = 0, n = 0;
+  for (int s = 0; s < 4 * 3600; ++s) {
+    d.step();
+    const std::array<phase_sample, 2> z{d.fw.last_pps, d.fw.last_tcxo};
+    ens.update(z);
+    ens.applied_local(d.fw.last_applied);
+    ch->add(z);
+    ch->applied_local(d.fw.last_applied);
+    if (s >= 3600) { // after the ensemble's own first hour
+      const double truth = d.error() - d.fw.disc.output_offset(); // local minus GNSS
+      const ensemble_time t = ens.time();
+      inside += std::fabs(t.phase - truth) < 3 * std::sqrt(t.covariance(0, 0)) ? 1 : 0;
+      ++n;
+    }
+  }
+  const characterizer<2, 6>::mask all{true, true, true};
+  const auto fg = ch->fit(1, all);
+  const double pair = ch->pair_avar(0, 2, 0);
+  const double pair_model = ocxo_avar(p, 1.0) + p.tcxo.noise.q1 + ft * ft + 3 * r_tcxo;
+  std::printf("ensemble: %d of %d s within 3 sigma; GNSS r %.3g (model %.3g); OCXO-TCXO AVAR(1 s) "
+              "%.3g (model %.3g)\n",
+              inside, n, fg.noise.r, dc.measurement_variance, pair, pair_model);
+  CHECK(inside >= 0.99 * n);
+  REQUIRE(fg.ok);
+  // 14400 samples: the white PM level to a few %; 15% allows the fit's other terms.
+  CHECK(std::fabs(fg.noise.r / dc.measurement_variance - 1) < 0.15);
+  // The pair's 1 s AVAR: the estimate's 2% spread and the flicker generator's factor of
+  // 1.5 on the flicker's 5% share.
+  CHECK(std::fabs(pair / pair_model - 1) < 0.1);
 }

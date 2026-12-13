@@ -95,7 +95,8 @@ public:
     return c < 0 ? 0u : (c >= n ? p_.divisions - 1 : static_cast<std::uint32_t>(c));
   }
   // The result for an edge at period + frac (frac in [0, 1)) of the reference timescale.
-  constexpr tdc_result capture(std::int64_t period, double frac, normal_source& rng) const noexcept {
+  constexpr tdc_result capture(std::int64_t period, double frac,
+                               normal_source& rng) const noexcept {
     double f = frac + p_.offset + (p_.noise > 0 ? p_.noise * rng.normal() : 0.0);
     const double w = hat_detail::floor(f);
     f -= w;
@@ -124,21 +125,21 @@ private:
 // design/hardware/gpsdo-hat-research/r5-analog-power.md). Noise is white per step, its
 // rms for a 1 s average (from the 0.1 to 10 Hz p-p figures, p-p = 6.6 rms).
 struct efc_chain_params {
-  double vref = 4.096;                 // REF7040 nominal output, V
-  double vref_error = 0.0;             // its initial error, fraction
-  double vref_tempco = 2e-6;           // per K about temp_ref (r5)
-  double vref_aging = 37e-6 / 3.6e6;   // per s (37 ppm / 1000 h, r5)
-  double vref_noise = 0.23e-6 / 6.6;   // rms fraction (0.23 ppm p-p, ratiometric)
-  double temp_ref = 25.0;              // where the tempcos are zero, degrees C
-  double coarse_gain = 0.0;            // DAC gain errors, fraction
+  double vref = 4.096;               // REF7040 nominal output, V
+  double vref_error = 0.0;           // its initial error, fraction
+  double vref_tempco = 2e-6;         // per K about temp_ref (r5)
+  double vref_aging = 37e-6 / 3.6e6; // per s (37 ppm / 1000 h, r5)
+  double vref_noise = 0.23e-6 / 6.6; // rms fraction (0.23 ppm p-p, ratiometric)
+  double temp_ref = 25.0;            // where the tempcos are zero, degrees C
+  double coarse_gain = 0.0;          // DAC gain errors, fraction
   double fine_gain = 0.0;
-  double dac_inl = 0.0;                // LSB: a bow of this height mid-scale (DAC8830: 1)
-  double r_coarse = 1e3, r_fine = 100e3;              // summing resistors, ohm
-  double r_tempco_coarse = 0.0, r_tempco_fine = 0.0;  // per K (their mismatch matters)
-  double r_filter = 47e3, c_filter = 440e-9;          // the low-pass, ohm and F
-  double offset = 7e-6;                // V: the output buffer's bias current x 47 k
-  double noise = 0.57e-6 / 6.6;        // V rms at the pin, every source but the reference
-  double v_max = 4.0;                  // the OCXO's EFC input limit, V
+  double dac_inl = 0.0;                  // LSB: a bow of this height mid-scale (DAC8830: 1)
+  double r_coarse = 1e3, r_fine = 100e3; // summing resistors, ohm
+  double r_tempco_coarse = 0.0, r_tempco_fine = 0.0; // per K (their mismatch matters)
+  double r_filter = 47e3, c_filter = 440e-9;         // the low-pass, ohm and F
+  double offset = 7e-6;                              // V: the output buffer's bias current x 47 k
+  double noise = 0.57e-6 / 6.6; // V rms at the pin, every source but the reference
+  double v_max = 4.0;           // the OCXO's EFC input limit, V
 };
 
 class efc_chain {
@@ -161,7 +162,7 @@ public:
   }
   // The settled pin voltage for two codes with the reference at vref, noise-free.
   [[nodiscard]] constexpr double settled(std::uint16_t coarse, std::uint16_t fine, double vref,
-                                        double temp) const noexcept {
+                                         double temp) const noexcept {
     const double a = weight(temp);
     return a * dac(vref, coarse, p_.coarse_gain) + (1 - a) * dac(vref, fine, p_.fine_gain) +
            p_.offset;
@@ -177,10 +178,10 @@ public:
     const double t_mid = t_ + 0.5 * dt;
     t_ += dt;
     const double scale = 1.0 / fmath::sqrt(dt); // white noise averaged over dt
-    const double vr = p_.vref *
-                      (1 + p_.vref_error + p_.vref_tempco * (temp - p_.temp_ref) +
-                       p_.vref_aging * t_mid) *
-                      (1 + p_.vref_noise * scale * rng_.normal());
+    const double vr =
+        p_.vref *
+        (1 + p_.vref_error + p_.vref_tempco * (temp - p_.temp_ref) + p_.vref_aging * t_mid) *
+        (1 + p_.vref_noise * scale * rng_.normal());
     const double target = settled(coarse, fine, vr, temp) - p_.offset;
     const double q = dt / tau();
     const double e = fmath::exp(-q);
@@ -344,8 +345,8 @@ struct hat_truth {
   double ocxo_frequency = 0.0; // its mean fractional frequency over the second
   double tcxo_phase = 0.0;     // the TCXO's, likewise
   double tcxo_frequency = 0.0;
-  double pps_error = 0.0;      // the GNSS edge's emitted time minus the true second, s
-  double efc_voltage = 0.0;    // the pin voltage averaged over the second
+  double pps_error = 0.0;   // the GNSS edge's emitted time minus the true second, s
+  double efc_voltage = 0.0; // the pin voltage averaged over the second
   double ambient = 0.0;
   std::array<double, 3> temperature{}; // the three nodes, degrees C
 };
@@ -384,7 +385,7 @@ struct hat_params {
   thermal_params thermal{};
   std::array<tmp117_params, 3> sensors{};
   std::array<as6500_params, hat_inputs> tdc{}; // per input, in hat_input order
-  std::uint64_t reference_hz = 10'000'000;    // the converters' reference: the OCXO
+  std::uint64_t reference_hz = 10'000'000;     // the converters' reference: the OCXO
   std::uint64_t pio_hz = 150'000'000;          // the coarse count (PIO on the system clock)
   std::uint32_t tcxo_picks = 100;              // edge-picker arms per second (<= 120 each)
   std::uint32_t clk_out_picks = 10;
@@ -463,11 +464,11 @@ constexpr hat_params hat_defaults() noexcept {
 class gpsdo_hat {
 public:
   constexpr gpsdo_hat(const hat_params& p, std::uint64_t seed) noexcept
-      : p_(p), ocxo_(p.ocxo, hat_detail::seed_of(seed, 1)), tcxo_(p.tcxo, hat_detail::seed_of(seed, 2)),
-        rx_(p.receiver, hat_detail::seed_of(seed, 3)), clk_(p.clk_out, hat_detail::seed_of(seed, 4)),
-        efc_(p.efc, hat_detail::seed_of(seed, 5)), thermal_(p.thermal),
-        tdc_{as6500_channel(p.tdc[0]), as6500_channel(p.tdc[1]), as6500_channel(p.tdc[2]),
-             as6500_channel(p.tdc[3])},
+      : p_(p), ocxo_(p.ocxo, hat_detail::seed_of(seed, 1)),
+        tcxo_(p.tcxo, hat_detail::seed_of(seed, 2)), rx_(p.receiver, hat_detail::seed_of(seed, 3)),
+        clk_(p.clk_out, hat_detail::seed_of(seed, 4)), efc_(p.efc, hat_detail::seed_of(seed, 5)),
+        thermal_(p.thermal), tdc_{as6500_channel(p.tdc[0]), as6500_channel(p.tdc[1]),
+                                  as6500_channel(p.tdc[2]), as6500_channel(p.tdc[3])},
         rng_(hat_detail::seed_of(seed, 6)), sensor_rng_(hat_detail::seed_of(seed, 7)) {
     for (auto& l : last_)
       l = as6500_channel::empty_bytes();
@@ -592,15 +593,15 @@ private:
                       double y, std::uint64_t hz, double jitter) noexcept {
     const auto pio = static_cast<double>(p_.pio_hz);
     const double a_rel = hat_detail::floor((u + xo0 + yo * u) * pio) + 1; // ticks after OCXO k
-    const double u_a = (a_rel / pio - xo0) / (1 + yo);                     // its true time
-    const double c = (u_a + x0 + y * u_a) * static_cast<double>(hz);       // input cycles
-    const double ahead = hat_detail::floor(c) + 1 - c;                     // (0, 1]
+    const double u_a = (a_rel / pio - xo0) / (1 + yo);                    // its true time
+    const double c = (u_a + x0 + y * u_a) * static_cast<double>(hz);      // input cycles
+    const double ahead = hat_detail::floor(c) + 1 - c;                    // (0, 1]
     double u_e = u_a + ahead / static_cast<double>(hz) / (1 + y);
     if (jitter > 0)
       u_e += jitter * rng_.normal();
     const double d = u_e + xo0 + yo * u_e;
-    const std::int64_t earliest = k * static_cast<std::int64_t>(p_.pio_hz) +
-                                  static_cast<std::int64_t>(a_rel);
+    const std::int64_t earliest =
+        k * static_cast<std::int64_t>(p_.pio_hz) + static_cast<std::int64_t>(a_rel);
     const auto per = static_cast<std::int64_t>(p_.pio_hz / hz) + 1; // ticks per input period
     capture(input, k, d, earliest, per + 3);
   }
