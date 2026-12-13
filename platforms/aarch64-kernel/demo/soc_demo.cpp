@@ -170,7 +170,8 @@ void clocks_check() {
         static_cast<ull>(c.rate(bcm2835::clocks::gp0)), s.divisor, s.busy ? "set" : "clear");
   const auto g2 = c.set_rate(bcm2835::clocks::gp0, bcm2835::clock_source::plld, 25'000'000, 1);
   check(g2 && *g2 == c.rate(bcm2835::clocks::gp0), "GP0 reprogrammed while running");
-  check(c.stop(bcm2835::clocks::gp0).has_value() && c.rate(bcm2835::clocks::gp0) == 0, "GP0 stopped");
+  check(c.stop(bcm2835::clocks::gp0).has_value() && c.rate(bcm2835::clocks::gp0) == 0,
+        "GP0 stopped");
   check(c.set_rate(bcm2835::clocks::vpu, bcm2835::clock_source::pllc, 1).error() ==
             bcm2835::clock_error::unsupported,
         "the VPU's clock is the firmware's");
@@ -193,8 +194,8 @@ void thermal_check(fw_t& fw) {
   check(fwt && lim && thr, "the firmware's temperature and throttling");
   if (mc && fwt && lim && thr)
     print("thermal: sensor %d.%03d C (%s), firmware %u.%03u C, limit %u.%03u C, throttled 0x%x\n",
-          *mc / 1000, *mc % 1000, started ? "started here" : "started by the firmware",
-          *fwt / 1000, *fwt % 1000, *lim / 1000, *lim % 1000, thr->raw);
+          *mc / 1000, *mc % 1000, started ? "started here" : "started by the firmware", *fwt / 1000,
+          *fwt % 1000, *lim / 1000, *lim % 1000, thr->raw);
 }
 
 // --- the firmware's clocks and power domains --------------------------------------------

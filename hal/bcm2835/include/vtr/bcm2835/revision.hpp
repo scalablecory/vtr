@@ -72,8 +72,7 @@ struct board_revision {
   std::uint32_t memory_mb = 0; // 0: a field this decoder has no size for
   std::uint8_t revision = 0;   // the board's revision (new style: R; old style: 1 or 2)
   bool warranty_voided = false;
-  bool otp_read_disallowed = false, otp_program_disallowed = false,
-       overvoltage_disallowed = false;
+  bool otp_read_disallowed = false, otp_program_disallowed = false, overvoltage_disallowed = false;
 };
 
 namespace detail {

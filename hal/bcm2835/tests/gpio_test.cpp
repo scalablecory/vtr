@@ -146,7 +146,9 @@ TEST_CASE("bcm2835 gpio: pins are claimed once and given back as inputs") {
   CHECK(m.function(17) == gpio_function::input); // stopped driving
   // A pin in an alternative function keeps it when given back.
   REQUIRE(bank.select(gpio::static_index<14>{}, gpio_function::alt0).has_value());
-  { auto u = bank.take_gpio<14>(); }
+  {
+    auto u = bank.take_gpio<14>();
+  }
   CHECK(m.function(14) == gpio_function::alt0);
   // take_gpio leaves the pin as it is.
   auto t = bank.take_gpio(14);
@@ -194,8 +196,9 @@ TEST_CASE("bcm2835 gpio: the pull follows GPPUD's set-up and hold; group options
   CHECK_EQ(m.s.peek(bcm2835::gpio_regs::pudclk + 4), 0u);
   // Drive, slew and hysteresis are per group: refused, and nothing is written.
   const auto writes = m.s.writes();
-  CHECK(bank.configure_pad(gpio::dynamic_index{3}, {.pull = gpio::pull::up, .drive_ma = 4})
-            .error() == gpio::error::unsupported);
+  CHECK(
+      bank.configure_pad(gpio::dynamic_index{3}, {.pull = gpio::pull::up, .drive_ma = 4}).error() ==
+      gpio::error::unsupported);
   CHECK(bank.configure_pad(gpio::dynamic_index{3}, {.slew = gpio::slew::fast}).error() ==
         gpio::error::unsupported);
   CHECK(bank.configure_pad(gpio::dynamic_index{3}, {.schmitt = gpio::schmitt::on}).error() ==

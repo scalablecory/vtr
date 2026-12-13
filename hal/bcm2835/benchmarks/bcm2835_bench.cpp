@@ -82,11 +82,42 @@ BENCHMARK("bcm2835: gpio take_gpio(n) write", n) {
 BENCHMARK("bcm2835: framebuffer answer checked", n) {
   namespace tag = vtr::bcm2835::tag;
   constexpr std::uint32_t a = 0x80000000u;
-  const std::array<std::uint32_t, 36> resp{
-      36 * 4, a, tag::fb_set_physical_size, 8, a | 8, 640, 480, tag::fb_set_virtual_size, 8,
-      a | 8, 640, 480, tag::fb_set_depth, 4, a | 4, 32, tag::fb_set_pixel_order, 4, a | 4, 1,
-      tag::fb_set_virtual_offset, 8, a | 8, 0, 0, tag::fb_allocate, 8, a | 8, 0xfc100000u,
-      640 * 4 * 480, tag::fb_pitch, 4, a | 4, 640 * 4, 0, 0};
+  const std::array<std::uint32_t, 36> resp{36 * 4,
+                                           a,
+                                           tag::fb_set_physical_size,
+                                           8,
+                                           a | 8,
+                                           640,
+                                           480,
+                                           tag::fb_set_virtual_size,
+                                           8,
+                                           a | 8,
+                                           640,
+                                           480,
+                                           tag::fb_set_depth,
+                                           4,
+                                           a | 4,
+                                           32,
+                                           tag::fb_set_pixel_order,
+                                           4,
+                                           a | 4,
+                                           1,
+                                           tag::fb_set_virtual_offset,
+                                           8,
+                                           a | 8,
+                                           0,
+                                           0,
+                                           tag::fb_allocate,
+                                           8,
+                                           a | 8,
+                                           0xfc100000u,
+                                           640 * 4 * 480,
+                                           tag::fb_pitch,
+                                           4,
+                                           a | 4,
+                                           640 * 4,
+                                           0,
+                                           0};
   const vtr::bcm2835::fb_request q{.width = 640, .height = 480};
   std::uint64_t sum = 0;
   for (std::uint64_t i = 0; i < n; ++i)

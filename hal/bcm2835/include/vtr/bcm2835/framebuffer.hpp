@@ -111,9 +111,9 @@ inline bool add_framebuffer_tags(property_buffer& b, const fb_request& q) noexce
 // add_framebuffer_tags wrote for `q`, checked as the top of this file says. `arm_memory_end`:
 // the end of the ARM's memory as a physical address (the buffer must lie at or above it).
 // Only `words` is read.
-inline std::expected<fb_info, fb_failure>
-parse_framebuffer(std::span<const std::uint32_t> words, const fb_request& q,
-                  std::uint64_t arm_memory_end) noexcept {
+inline std::expected<fb_info, fb_failure> parse_framebuffer(std::span<const std::uint32_t> words,
+                                                            const fb_request& q,
+                                                            std::uint64_t arm_memory_end) noexcept {
   const auto fail = [](fb_error e) { return std::unexpected(fb_failure{e, {}}); };
   const auto get = [&](std::uint32_t id, std::size_t n) {
     return property_buffer::find_in(words, id, n);
@@ -138,8 +138,8 @@ parse_framebuffer(std::span<const std::uint32_t> words, const fb_request& q,
   const std::uint32_t vw = q.virtual_width ? q.virtual_width : q.width;
   const std::uint32_t vh = q.virtual_height ? q.virtual_height : q.height;
   if (i.width != q.width || i.height != q.height || i.virtual_width != vw ||
-      i.virtual_height != vh || i.depth != q.depth || (*order)[0] != static_cast<std::uint32_t>(q.order) ||
-      (*offset)[0] != 0 || (*offset)[1] != 0)
+      i.virtual_height != vh || i.depth != q.depth ||
+      (*order)[0] != static_cast<std::uint32_t>(q.order) || (*offset)[0] != 0 || (*offset)[1] != 0)
     return fail(fb_error::not_as_asked);
   if (i.bus_address == 0 || i.size == 0)
     return fail(fb_error::no_memory);
@@ -163,7 +163,8 @@ std::expected<void, firmware_error> release_framebuffer(firmware<B, Memory>& fw)
 // answer. `arm_memory_end` as parse_framebuffer's. The buffer is the VideoCore's memory:
 // the caller maps fb_info::phys (fb_info::size bytes) to draw.
 template <regs::bus B, class Memory>
-std::expected<fb_info, fb_failure> allocate_framebuffer(firmware<B, Memory>& fw, const fb_request& q,
+std::expected<fb_info, fb_failure> allocate_framebuffer(firmware<B, Memory>& fw,
+                                                        const fb_request& q,
                                                         std::uint64_t arm_memory_end) noexcept {
   if (!valid_request(q))
     return std::unexpected(fb_failure{fb_error::invalid_argument, {}});
@@ -171,7 +172,8 @@ std::expected<fb_info, fb_failure> allocate_framebuffer(firmware<B, Memory>& fw,
   if (!b)
     return std::unexpected(fb_failure{fb_error::firmware, b.error()});
   if (!add_framebuffer_tags(**b, q))
-    return std::unexpected(fb_failure{fb_error::firmware, firmware_error::of(property_error::no_room)});
+    return std::unexpected(
+        fb_failure{fb_error::firmware, firmware_error::of(property_error::no_room)});
   if (auto s = fw.send(); !s)
     return std::unexpected(fb_failure{fb_error::firmware, s.error()});
   auto i = parse_framebuffer(fw.buffer().answer(), q, arm_memory_end);
@@ -186,7 +188,8 @@ std::expected<fb_info, fb_failure> allocate_framebuffer(firmware<B, Memory>& fw,
 // Blanks (true) or unblanks the screen; refused (not_changed) if the firmware's answer
 // says otherwise.
 template <regs::bus B, class Memory>
-std::expected<void, firmware_error> blank_framebuffer(firmware<B, Memory>& fw, bool blank) noexcept {
+std::expected<void, firmware_error> blank_framebuffer(firmware<B, Memory>& fw,
+                                                      bool blank) noexcept {
   const std::uint32_t req[] = {blank ? 1u : 0u};
   const auto v = fw.query(tag::fb_blank, req, 1);
   if (!v)

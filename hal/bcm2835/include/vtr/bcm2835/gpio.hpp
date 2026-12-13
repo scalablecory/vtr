@@ -51,10 +51,9 @@
 namespace vtr::bcm2835 {
 
 namespace gpio_regs {
-inline constexpr std::uint32_t fsel = 0x00, set = 0x1c, clear = 0x28, level = 0x34,
-                               event = 0x40, rising = 0x4c, falling = 0x58, high = 0x64,
-                               low = 0x70, async_rising = 0x7c, async_falling = 0x88,
-                               pud = 0x94, pudclk = 0x98;
+inline constexpr std::uint32_t fsel = 0x00, set = 0x1c, clear = 0x28, level = 0x34, event = 0x40,
+                               rising = 0x4c, falling = 0x58, high = 0x64, low = 0x70,
+                               async_rising = 0x7c, async_falling = 0x88, pud = 0x94, pudclk = 0x98;
 // GPPUD values.
 inline constexpr std::uint32_t pud_off = 0, pud_down = 1, pud_up = 2;
 } // namespace gpio_regs

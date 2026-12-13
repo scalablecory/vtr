@@ -177,6 +177,16 @@ Phase 13f:
   harness checks in a screendump (`qemu_run.py --screendump-after`, `--pixel`).
   `rpi_3b_no_function_qemu` and `rpi_zero_2w_no_function_qemu` check the board against
   the composition (the Zero 2 W image on raspi3b: another board with its SoC).
+- Mutations (`tools/mutate.py`, 2026-12-13): 30 of 30 killed. Each removes a behaviour:
+  GPPUD's wait, level before function, stray counting, the event clear, the
+  both-edge kind, give-back disarm and output-to-input, the per-pin pad refusal, the
+  GPFSEL field, the pads and CPRMAN passwords, the BUSY wait, ENAB alone, the PLL
+  prescaler, MASH minimums and integer rounding, thermal VALID and the firmware-started
+  sensor, the bus alias, ARM overlap, offset and pitch checks, id echoes, not_changed,
+  no_device, a rate of 0, the OTP range and echo, the board check, old-style codes.
+  The three tests build with `_GLIBCXX_ASSERTIONS`, so an `error()` read on a value
+  aborts. Without it, one mutant survived by reading the value's bytes as an error.
+- `bcm2835_firmware_fuzz`: 14.3 million runs in 60 s from the seed corpus, no finding.
 
 ## Benchmarks
 `benchmarks/bcm2835_bench.cpp` times the property parser and the drivers' register

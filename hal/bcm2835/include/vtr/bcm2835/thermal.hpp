@@ -25,8 +25,8 @@ namespace vtr::bcm2835 {
 
 namespace thermal_regs {
 inline constexpr std::uint32_t ctl = 0x00, stat = 0x04;
-inline constexpr std::uint32_t pwrdn = 1u << 0, rstb = 1u << 1, ctrl_shift = 2,
-                               rstdelay_shift = 18, regulen = 1u << 26;
+inline constexpr std::uint32_t pwrdn = 1u << 0, rstb = 1u << 1, ctrl_shift = 2, rstdelay_shift = 18,
+                               regulen = 1u << 26;
 inline constexpr std::uint32_t data_mask = 0x3ffu, valid = 1u << 10;
 } // namespace thermal_regs
 

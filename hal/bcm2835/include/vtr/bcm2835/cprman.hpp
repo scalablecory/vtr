@@ -50,9 +50,9 @@ enum class clock_source : std::uint8_t {
   osc = 1,
   testdebug0 = 2,
   testdebug1 = 3,
-  plla = 4, // PLLA's peripheral channel (core: PLLA core)
-  pllc = 5, // PLLC's peripheral channel (core: PLLC core 0)
-  plld = 6, // PLLD's peripheral channel (core: PLLD core)
+  plla = 4,     // PLLA's peripheral channel (core: PLLA core)
+  pllc = 5,     // PLLC's peripheral channel (core: PLLC core 0)
+  plld = 6,     // PLLD's peripheral channel (core: PLLD core)
   hdmi_aux = 7, // PLLH's aux channel
 };
 

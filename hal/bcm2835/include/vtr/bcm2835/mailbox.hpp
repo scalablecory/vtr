@@ -139,21 +139,20 @@ inline constexpr std::uint32_t fb_allocate = 0x00040001, fb_release = 0x00048001
                                fb_set_depth = 0x00048005, fb_pixel_order = 0x00040006,
                                fb_set_pixel_order = 0x00048006, fb_alpha_mode = 0x00040007,
                                fb_set_alpha_mode = 0x00048007, fb_pitch = 0x00040008,
-                               fb_virtual_offset = 0x00040009,
-                               fb_set_virtual_offset = 0x00048009, fb_overscan = 0x0004000a,
-                               fb_set_overscan = 0x0004800a, fb_palette = 0x0004000b,
-                               fb_set_palette = 0x0004800b;
+                               fb_virtual_offset = 0x00040009, fb_set_virtual_offset = 0x00048009,
+                               fb_overscan = 0x0004000a, fb_set_overscan = 0x0004800a,
+                               fb_palette = 0x0004000b, fb_set_palette = 0x0004800b;
 } // namespace tag
 // Clock ids (get and set clock rate, clock state).
 namespace clock_id {
-inline constexpr std::uint32_t emmc = 1, uart = 2, arm = 3, core = 4, v3d = 5, h264 = 6,
-                               isp = 7, sdram = 8, pixel = 9, pwm = 10, hevc = 11, emmc2 = 12,
-                               m2mc = 13, pixel_bvb = 14;
+inline constexpr std::uint32_t emmc = 1, uart = 2, arm = 3, core = 4, v3d = 5, h264 = 6, isp = 7,
+                               sdram = 8, pixel = 9, pwm = 10, hevc = 11, emmc2 = 12, m2mc = 13,
+                               pixel_bvb = 14;
 }
 // Power device ids (get and set power state).
 namespace power_device {
-inline constexpr std::uint32_t sd_card = 0, uart0 = 1, uart1 = 2, usb_hcd = 3, i2c0 = 4,
-                               i2c1 = 5, i2c2 = 6, spi = 7, ccp2tx = 8;
+inline constexpr std::uint32_t sd_card = 0, uart0 = 1, uart1 = 2, usb_hcd = 3, i2c0 = 4, i2c1 = 5,
+                               i2c2 = 6, spi = 7, ccp2tx = 8;
 }
 
 enum class property_error : std::uint8_t {
@@ -211,9 +210,7 @@ public:
     w_[used_ + 1] = static_cast<std::uint32_t>(room * 4);
     w_[used_ + 2] = static_cast<std::uint32_t>(n * 4);
     for (std::size_t i = 0; i < room; ++i)
-      w_[used_ + 3 + i] = i < head.size()  ? head[i]
-                          : i < n          ? tail[i - head.size()]
-                                           : 0;
+      w_[used_ + 3 + i] = i < head.size() ? head[i] : i < n ? tail[i - head.size()] : 0;
     used_ += 3 + room;
     w_[used_] = 0;
     w_[0] = static_cast<std::uint32_t>((used_ + 1) * 4);

@@ -71,7 +71,7 @@ TEST_CASE("bcm2835 firmware: customer OTP rows, and the rows it refuses before a
   CHECK(fw.customer_otp(0, std::span<std::uint32_t>{}).error() ==
         refused(firmware_refusal::invalid_argument));
   CHECK_EQ(r.vc.messages, messages); // nothing sent
-  r.vc.wrong_id = true; // the answer's first row is not the one asked for
+  r.vc.wrong_id = true;              // the answer's first row is not the one asked for
   CHECK(fw.customer_otp(0, two).error() == refused(firmware_refusal::bad_answer));
   r.vc.wrong_id = false;
   r.vc.short_answer = true;
@@ -120,7 +120,8 @@ TEST_CASE("bcm2835 firmware: setting a clock's rate returns what the firmware se
   CHECK_EQ(*fw.clock_rate(clock_id::arm), 1'000'000'000u);
   CHECK_EQ(*fw.set_clock_rate(clock_id::arm, 2'000'000'000), 1'200'000'000u); // clamped
   CHECK_EQ(*fw.set_clock_rate(clock_id::arm, 1, true), 600'000'000u);
-  CHECK(fw.set_clock_rate(clock_id::hevc, 1'000'000).error() == refused(firmware_refusal::no_device));
+  CHECK(fw.set_clock_rate(clock_id::hevc, 1'000'000).error() ==
+        refused(firmware_refusal::no_device));
 }
 
 TEST_CASE("bcm2835 firmware: turning a clock on and off; one it lacks is refused") {
@@ -382,16 +383,41 @@ TEST_CASE("bcm2835 framebuffer: the answer's checks, on words written by hand") 
   // A well-formed answer, then one check broken at a time.
   const fb_request q{.width = 4, .height = 2};
   const auto answer = [](std::uint32_t pitch, std::uint32_t base, std::uint32_t size) {
-    return std::array<std::uint32_t, 40>{
-        40 * 4,      0x80000000u,                                     //
-        tag::fb_set_physical_size, 8, 0x80000008u, 4, 2,              //
-        tag::fb_set_virtual_size, 8, 0x80000008u, 4, 2,               //
-        tag::fb_set_depth, 4, 0x80000004u, 32,                        //
-        tag::fb_set_pixel_order, 4, 0x80000004u, 1,                   //
-        tag::fb_set_virtual_offset, 8, 0x80000008u, 0, 0,             //
-        tag::fb_allocate, 8, 0x80000008u, base, size,                 //
-        tag::fb_pitch, 4, 0x80000004u, pitch,                         //
-        0};
+    return std::array<std::uint32_t, 40>{40 * 4,
+                                         0x80000000u, //
+                                         tag::fb_set_physical_size,
+                                         8,
+                                         0x80000008u,
+                                         4,
+                                         2, //
+                                         tag::fb_set_virtual_size,
+                                         8,
+                                         0x80000008u,
+                                         4,
+                                         2, //
+                                         tag::fb_set_depth,
+                                         4,
+                                         0x80000004u,
+                                         32, //
+                                         tag::fb_set_pixel_order,
+                                         4,
+                                         0x80000004u,
+                                         1, //
+                                         tag::fb_set_virtual_offset,
+                                         8,
+                                         0x80000008u,
+                                         0,
+                                         0, //
+                                         tag::fb_allocate,
+                                         8,
+                                         0x80000008u,
+                                         base,
+                                         size, //
+                                         tag::fb_pitch,
+                                         4,
+                                         0x80000004u,
+                                         pitch, //
+                                         0};
   };
   auto ok = answer(16, 0xc0000000u | 0x3f000000u, 32);
   const auto i = parse_framebuffer(ok, q, arm_end);

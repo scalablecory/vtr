@@ -75,16 +75,63 @@ QEMU models the blocks of the first six items; the last has register models.
             across `co_await`. A simulated bank with faults passes the contract suite
             (`gpio_test`). `partial: one implementation (simulated)`: the BCM2835 GPIO
             driver above is the no-OS one, and the adversarial review is pending.
+      - [x] The BCM2837 bank, `hal/bcm2835` `gpio.hpp` (decision 0092, proposed,
+            2026-12-13). `gpio_bank<B, Edges>` is the no-OS implementation. It passes
+            the contract suite with static and run-time pins against a register model
+            (`bcm2835_gpio_test`; GPPUD's timing and write-1-to-clear are checked). In
+            the AArch64 code, `take_gpio<17>()`'s write is one `str` of `#0x20000` at
+            `[base, #28]` (`bcm2835_gpio_asm_check`). Pin mux and the pull are per pin;
+            the pad groups are `pads<B>`. Edges are a template flag. The pin is not a
+            `toggle_output`, because the block has no toggle register. It runs on QEMU
+            raspi3b (`kernel_soc_raspi3b_qemu`: pins 17 and 27 driven and read back,
+            ALT0, a pull). `partial: QEMU models no edges, pulls or pads` (they are
+            checked on the model only, and on the silicon in phase 15), and the
+            adversarial review has not been run.
 - [ ] Clocks (CPRMAN, or the mailbox where the firmware owns a clock); power domains
       through the firmware.
+      - [x] `cprman.hpp` (decision 0092): PLL and channel rates are read; the ARM's
+            generators are programmed with the manual's sequence (bounded BUSY wait,
+            ENAB alone, the password). The firmware's clocks and power domains go
+            through `firmware.hpp` (`set_clock_rate`, `clock_state`,
+            `set_power_domain`, `power_state`, `power_timing`), refused on a wrong id,
+            a missing device or a state not reached. Tested against a CPRMAN model at
+            QEMU's reset values (`bcm2835_soc_test`) and a firmware model
+            (`bcm2835_firmware_test`). On QEMU raspi3b: the UART's rate agrees with
+            the tree, and GP0 is programmed, reprogrammed and stopped.
+            `partial: QEMU's SET_CLOCK_RATE echoes without effect and it answers no
+            GET_POWER_STATE or timing` (the model covers those), and the adversarial
+            review has not been run.
 - [ ] Thermal sensor, and the firmware's throttling state.
+      - [x] `thermal.hpp`, plus `temperature`, `max_temperature` and
+            `throttled(clear)` with the sticky bits (decision 0092). Tested on the
+            models. On QEMU raspi3b the sensor reads 20.178 °C (QEMU's fixed reading
+            under Linux's coefficients) and the firmware reads 25 °C, limit 99 °C,
+            throttled 0. `partial: QEMU's sensor and throttling are constants`, and
+            the adversarial review has not been run.
 - [ ] OTP and the board revision code: board and SoC detection, checked against the
       composition.
+      - [x] `revision.hpp` (decision 0092): new- and old-style codes, the
+            compatibles, MIDR part, and `check_board`. The board and SoC are checked
+            against the tree and MIDR on QEMU raspi3b. The web app refuses another SoC
+            and reports another board (`rpi_3b_no_function_qemu`: the board it was
+            built for; `rpi_zero_2w_no_function_qemu`: another board with its SoC).
+            The customer OTP rows come through the firmware.
+            `partial: the raw OTP registers are not driven` (they have no public
+            description, and QEMU stubs them), and the adversarial review has not been
+            run.
 - [ ] BCM DMA engine (the legacy channels), with DMA tests against cache maintenance
       through the DMA domains.
 - [ ] Framebuffer through the mailbox, with the property channel's framebuffer tags
       (moved from 13b's mailbox item on 2026-12-13: `hal/bcm2835/firmware.hpp` has every
       other tag).
+      - [x] `framebuffer.hpp` (decision 0092): the framebuffer is allocated in one
+            message and accepted only as asked, then released on any check failure.
+            Blank, pan and palette are supported. Every refusal is tested against the
+            firmware model, and `bcm2835_firmware_fuzz` fuzzes the answer. On QEMU
+            raspi3b a 640x480 framebuffer is drawn in four colours, and the harness
+            checks it in a screendump (`qemu_run.py --screendump-after`, `--pixel`).
+            `partial: the adversarial review has not been run`; QEMU has no palette
+            mode, so the palette is checked on the model only.
 - [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. None is modelled in QEMU
       8.2 (the I²C controller is in QEMU 9), so each gets a register model from the
       BCM2835 peripherals manual (with its errata). These need portable SPI, I²C, I²S

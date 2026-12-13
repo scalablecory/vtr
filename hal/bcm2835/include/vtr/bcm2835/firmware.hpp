@@ -201,8 +201,8 @@ public:
   // Asks for `hz`; the rate the firmware set (it clamps to the clock's range), or
   // no_device for a clock it does not have (it answers 0). `skip_turbo`: do not raise the
   // other clocks' turbo settings with the ARM's.
-  std::expected<std::uint32_t, firmware_error>
-  set_clock_rate(std::uint32_t clock, std::uint32_t hz, bool skip_turbo = false) noexcept {
+  std::expected<std::uint32_t, firmware_error> set_clock_rate(std::uint32_t clock, std::uint32_t hz,
+                                                              bool skip_turbo = false) noexcept {
     const std::uint32_t req[] = {clock, hz, skip_turbo ? 1u : 0u};
     const auto v = query(tag::set_clock_rate, req, 2);
     if (!v)
@@ -287,8 +287,8 @@ private:
       return std::unexpected(firmware_error::of(firmware_refusal::bad_answer));
     return (*v)[1];
   }
-  std::expected<device_state, firmware_error> state_of(std::uint32_t t,
-                                                       std::span<const std::uint32_t> req) noexcept {
+  std::expected<device_state, firmware_error>
+  state_of(std::uint32_t t, std::span<const std::uint32_t> req) noexcept {
     const auto v = query(t, req, 2);
     if (!v)
       return std::unexpected(v.error());

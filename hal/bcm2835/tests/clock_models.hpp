@@ -37,11 +37,10 @@ struct cprman_model {
   cprman_model() {
     namespace c = clocks;
     const std::uint32_t ctl[10][3] = {
-        {c::gp0.ctl, 0x200, 0},       {c::gp1.ctl, 0, 0},
-        {c::gp2.ctl, 0, 0},           {c::pcm.ctl, 0, 0},
-        {c::pwm.ctl, 0, 0},           {c::uart.ctl, 0x296, 0xa6ab},
-        {c::emmc.ctl, 0x295, 0x6000}, {c::tsens.ctl, 0x91, 0xa000},
-        {c::timer.ctl, 0x291, 0x13333}, {c::vpu.ctl, 0x245, 0x3000}};
+        {c::gp0.ctl, 0x200, 0},       {c::gp1.ctl, 0, 0},           {c::gp2.ctl, 0, 0},
+        {c::pcm.ctl, 0, 0},           {c::pwm.ctl, 0, 0},           {c::uart.ctl, 0x296, 0xa6ab},
+        {c::emmc.ctl, 0x295, 0x6000}, {c::tsens.ctl, 0x91, 0xa000}, {c::timer.ctl, 0x291, 0x13333},
+        {c::vpu.ctl, 0x245, 0x3000}};
     for (unsigned i = 0; i < 10; ++i) {
       gens[i] = {ctl[i][0], ctl[i][1] & ~cprman_regs::busy, ctl[i][2], 0,
                  (ctl[i][1] & cprman_regs::enab) != 0};
@@ -93,11 +92,12 @@ struct cprman_model {
 private:
   // A register the driver only reads (a PLL's): writes are a violation (the firmware's).
   void plain(std::uint32_t off, std::uint32_t v) {
-    s.add(off, 4, regs::access::rw, v, nullptr,
-          [](void* c, space::slot&, std::uint64_t) noexcept {
-            ++static_cast<cprman_model*>(c)->violations;
-          },
-          this);
+    s.add(
+        off, 4, regs::access::rw, v, nullptr,
+        [](void* c, space::slot&, std::uint64_t) noexcept {
+          ++static_cast<cprman_model*>(c)->violations;
+        },
+        this);
   }
   static cprman_model& self(void* c) { return *static_cast<cprman_model*>(c); }
   static std::uint64_t read_ctl(void* c, space::slot& sl) noexcept {

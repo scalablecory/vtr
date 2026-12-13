@@ -31,7 +31,7 @@ TEST_CASE("bcm2835 cprman: the PLLs and channels as QEMU raspi3b starts them") {
   CHECK_EQ(c.pll_rate(bcm2835::plls::b), 0ull);           // PDIV 0
   CHECK_EQ(c.channel_rate(chans::plld_per), 500'000'006ull);
   CHECK_EQ(c.channel_rate(chans::pllc_per), 1'200'000'000ull);
-  CHECK_EQ(c.channel_rate(chans::pllc_core1), 0ull); // disabled
+  CHECK_EQ(c.channel_rate(chans::pllc_core1), 0ull);                 // disabled
   CHECK_EQ(c.channel_rate(chans::plla_per), 2'250'000'000ull / 256); // DIV 0 is 256
   CHECK_EQ(m.violations, 0u);
 }
@@ -64,7 +64,7 @@ TEST_CASE("bcm2835 cprman: the generators' rates from their sources and divisors
   // QEMU starts the VPU's generator with ENAB clear (CTL 0x245): 0, as QEMU reports it.
   CHECK(!c.state(clocks::vpu).enabled);
   CHECK_EQ(c.rate(clocks::vpu), 0ull);
-  CHECK_EQ(c.rate(clocks::gp0), 0ull);            // stopped
+  CHECK_EQ(c.rate(clocks::gp0), 0ull); // stopped
   CHECK_EQ(m.violations, 0u);
 }
 
@@ -229,7 +229,7 @@ TEST_CASE("bcm2835 thermal: the conversion at its ends and with the tree's coeff
   thermal_t t{m.s.bus()};
   CHECK_EQ(t.convert(0), 407'000);
   CHECK_EQ(t.convert(1023), 407'000 - 538 * 1023);
-  CHECK_EQ(t.convert(719), 20'178); // QEMU's 25 C count under these coefficients
+  CHECK_EQ(t.convert(719), 20'178);                  // QEMU's 25 C count under these coefficients
   CHECK_EQ(t.convert(0xffffffffu), t.convert(1023)); // DATA is 10 bits
   thermal_t q{m.s.bus(), {.slope = -538, .offset = 412'000}};
   CHECK_EQ(q.convert(719), 25'178);
@@ -319,8 +319,8 @@ TEST_CASE("bcm2835 revision: the running board checked against the composition's
   // The Zero 2 W image on QEMU's raspi3b: the same SoC, another board.
   CHECK(bcm2835::check_board(p3, board_type::zero_2_w, soc::bcm2837) == board_match::same_soc);
   // A Pi 3 image on a Pi 4.
-  CHECK(bcm2835::check_board(bcm2835::decode_revision(0xb03115), board_type::pi3_b,
-                             soc::bcm2837) == board_match::other_soc);
+  CHECK(bcm2835::check_board(bcm2835::decode_revision(0xb03115), board_type::pi3_b, soc::bcm2837) ==
+        board_match::other_soc);
   CHECK(bcm2835::check_board(bcm2835::decode_revision(0x00f05000u | (1u << 23)), board_type::pi3_b,
                              soc::bcm2837) == board_match::unknown);
   CHECK(bcm2835::match_name(board_match::other_soc) == "another SoC");
