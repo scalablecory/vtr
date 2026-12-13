@@ -29,6 +29,27 @@ inline constexpr std::uint16_t report_port = 7000; // the host's: each core says
 inline constexpr std::uint16_t stop_port = 9;      // a datagram here stops every core
 inline constexpr std::size_t max_frame = 1514;     // no receive coalescing (GUEST_TSO)
 
+// HTTP connections each core serves at once. The flow hash spreads a peer's connections
+// over the cores unevenly, so one core may get more than its share; each connection over
+// its limit is answered 503 (Retry-After: 1) and, up to `lingering_rejections` at once,
+// closed gracefully: FIN, then its request drained. A close with the request unread would
+// be a reset (RFC 9293 3.10.4) that the client may report instead of the 503, as
+// mq_http_uefi_more_pairs did one run in six: two cores of 16 against the test's 32
+// fetches at once. Each lingering rejection holds a timer and a stack connection slot
+// for up to reject_timeout + linger, and the 503 a response buffer: the pool has one per
+// served connection and one per lingering rejection (with only the former, a burst that
+// keeps every served connection writing finds none for the 503, and the connection is
+// closed without it: a reset, seen in mq_http_sim).
+inline constexpr unsigned http_connections = 16;
+inline constexpr unsigned lingering_rejections = 16;
+inline constexpr unsigned response_buffers = http_connections + lingering_rejections;
+
+inline vtr::http::server_config server_config() noexcept {
+  vtr::http::server_config c;
+  c.lingering_rejections = lingering_rejections;
+  return c;
+}
+
 // A frame on its way to its owner: copied, since a lease stays on its core (decision 0029).
 struct handed_frame {
   std::uint16_t length = 0;

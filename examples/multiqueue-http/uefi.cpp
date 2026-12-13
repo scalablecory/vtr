@@ -34,10 +34,15 @@ using nic_type = virtio::net_device<transport_type, platform::identity_dma, max_
 constexpr unsigned rx_line = 0;    // each core's own line 0: its pair's receive vector
 constexpr unsigned stop_line = 1;  // the stop doorbell
 constexpr unsigned inbox_line = 2; // the inbox doorbell
-constexpr net::stack_limits limits{.connections = 32, .listeners = 2, .udp_sockets = 2};
+constexpr unsigned http_connections = mq_http::http_connections;
+// Connection slots: the served connections, the lingering rejections, the report and
+// those finishing in the background (a slot in TIME-WAIT is reused when none is free).
+constexpr net::stack_limits limits{.connections =
+                                       http_connections + mq_http::lingering_rejections + 16,
+                                   .listeners = 2,
+                                   .udp_sockets = 2};
 using core_stack = net::sized_stack<limits>;
 constexpr std::uint32_t tcp_buffer = 16 * 1024;
-constexpr unsigned http_connections = 16;
 
 // The inbox doorbell: an inter-processor interrupt on the owner's inbox line.
 struct ipi_bell {
@@ -55,7 +60,7 @@ struct per_core {
   fixed_buffer_pool<2048, 384> rx; // 256 posted (MRG_RXBUF), the rest for swaps and inbox
   fixed_buffer_pool<2048, 128> tx;
   fixed_buffer_pool<16384, http_connections> conn_pool;
-  fixed_buffer_pool<4096, http_connections> resp_pool;
+  fixed_buffer_pool<4096, mq_http::response_buffers> resp_pool;
   fixed_buffer_pool<2048, 4> misc; // report_in, the stop socket
   alignas(64) std::byte tcp_memory[core_stack::tcp_memory_needed(tcp_buffer, tcp_buffer)];
   alignas(core_stack) std::byte stack_storage[sizeof(core_stack)];
@@ -109,7 +114,7 @@ task<void> serve(exec::executor& ex, exec::interrupt_source& irq, nic_type::net_
                  per_core& c, core_stack& st, net::tcp_listener& l, net::udp_socket& stop_sock) {
   io::cancel_source stop;
   mq_http::hello h{&c.state.served, c.state.index};
-  http::server_config hcfg;
+  const http::server_config hcfg = mq_http::server_config();
   exec::task_scope s(ex);
   s.spawn(net::steered_receive_loop(st, q, c.rx, steering, c.state.index,
                                     mq_http::to_inbox<core_list>{&states}, c.state.steering,
@@ -255,14 +260,15 @@ int vtr::platform::app_main() noexcept {
     const auto& c = cores_state[i];
     const auto& s = c.state;
     platform::print("core %u: served %llu, reported %s, forwarded %llu, broadcast %llu, "
-                    "handed in %llu, inbox full %llu, no buffer %llu, resets %llu, "
-                    "device irqs %llu\n",
+                    "handed in %llu, inbox full %llu, no buffer %llu, rejected %llu, "
+                    "resets %llu, device irqs %llu\n",
                     i, static_cast<unsigned long long>(s.served), s.reported ? "yes" : "no",
                     static_cast<unsigned long long>(s.steering.forwarded),
                     static_cast<unsigned long long>(s.steering.broadcast),
                     static_cast<unsigned long long>(s.handed_in),
                     static_cast<unsigned long long>(s.inbox_full.load()),
                     static_cast<unsigned long long>(s.no_buffer),
+                    static_cast<unsigned long long>(c.http_stats.rejected_connections),
                     static_cast<unsigned long long>(c.resets),
                     static_cast<unsigned long long>(c.device_irqs));
     served += s.served;
