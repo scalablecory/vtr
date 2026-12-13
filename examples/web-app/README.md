@@ -311,8 +311,11 @@ devices, firmware or KVM.
   12 hours, all clients starting within one second, about 89,000 sessions. Pool, slot,
   timer and task counts sampled at quiet points on day 1 and day 7 must be equal; one
   DISCOVER in the whole run. About 12 s optimized.
-- `tests/interop_test.py <kind> <target> [--netem]` (`interop_linux_sockets`,
-  `interop_linux_tap`, `interop_uefi`; label `interop`): the same compositions against
+- `tests/interop_test.py <kind> <target> [--netem|--netem-only 1|2]`
+  (`interop_linux_sockets`, `interop_linux_tap`, `interop_uefi`, and the impairment rows
+  alone, three to a test, as `interop_linux_tap_netem_1`/`_2` and
+  `interop_uefi_netem_1`/`_2`, split so that each test stays under a minute; label
+  `interop`): the same compositions against
   other implementations. BusyBox udhcpd serves DHCP with 30 s leases (renewed during the
   test); Avahi (avahi-daemon on a private D-Bus in a mount namespace,
   `tools/netns/avahi_shim.c`) resolves `vtr.local`; wrk drives HTTP with 16 keep-alive

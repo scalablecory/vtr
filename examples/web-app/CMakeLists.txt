@@ -156,8 +156,16 @@ elseif(VTR_FREESTANDING)
     set_tests_properties(m1_uefi_idle PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
     # Interoperability and impairment (udhcpd, Avahi, wrk, Linux TCP options, tc netem).
     add_test(NAME interop_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py
-      uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --netem --arch ${VTR_UEFI_ARCH})
-    set_tests_properties(interop_uefi PROPERTIES LABELS "netns;m1;qemu;interop" TIMEOUT 600)
+      uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --arch ${VTR_UEFI_ARCH})
+    # The impairment rows as their own tests, three each, so that each stays under a minute.
+    foreach(half 1 2)
+      add_test(NAME interop_uefi_netem_${half} COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py
+        uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --netem-only ${half}
+        --arch ${VTR_UEFI_ARCH})
+    endforeach()
+    set_tests_properties(interop_uefi interop_uefi_netem_1 interop_uefi_netem_2 PROPERTIES
+      LABELS "netns;m1;qemu;interop" TIMEOUT 600)
     # M1 footprint gate: the bootable image carries no io_uring code and, as shipped, no
     # test service (the counters still go to the serial console every 30 s). Coroutine
     # frames choose their default-pool bucket at compile time: no out-of-line
@@ -405,8 +413,16 @@ else()
       add_test(NAME interop_linux_sockets COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-sockets $<TARGET_FILE:web_app_linux>)
       add_test(NAME interop_linux_tap COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-tap $<TARGET_FILE:web_app_tap_test> --netem)
-      set_tests_properties(interop_linux_sockets interop_linux_tap PROPERTIES
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-tap $<TARGET_FILE:web_app_tap_test>)
+      # The impairment rows as their own tests, three each, so that each stays under a
+      # minute.
+      foreach(half 1 2)
+        add_test(NAME interop_linux_tap_netem_${half} COMMAND ${Python3_EXECUTABLE}
+          ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py linux-tap $<TARGET_FILE:web_app_tap_test>
+          --netem-only ${half})
+      endforeach()
+      set_tests_properties(interop_linux_sockets interop_linux_tap interop_linux_tap_netem_1
+        interop_linux_tap_netem_2 PROPERTIES
         LABELS "netns;m1;interop" TIMEOUT 600)
     endif()
     # M1 footprint gate: the Linux sockets build carries no native stack, driver, DHCP or

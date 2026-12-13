@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Interoperability and impairment test for one composition.
 
-usage: interop_test.py linux-sockets|linux-tap|uefi <binary or image> [--netem]
+usage: interop_test.py linux-sockets|linux-tap|uefi <binary or image>
+       [--netem|--netem-only 1|2]
 
 In an unprivileged user, network and mount namespace, against implementations other than
 the ones the M1 test uses:
@@ -13,7 +14,10 @@ the ones the M1 test uses:
     download (content checked against RFC 864) and a discard upload in each setting;
   - with --netem (native compositions): tc netem delay, loss, duplication, corruption and
     reordering on the TAP in both directions; under each, name resolution, HTTP requests
-    and bulk transfer in both directions must still succeed.
+    and bulk transfer in both directions must still succeed. --netem-only N runs half N
+    of the impairment rows (the first three or the last three) without the wrk load and
+    the TCP-option rows, so that each part is its own ctest test, under a minute (the
+    test tiers' rule).
 Throughput and request rates are printed for the record; the pass criteria are about
 correctness, not speed.
 """
@@ -162,7 +166,15 @@ def start(kind, target, out):
 
 def main():
     kind, target = sys.argv[1], os.path.abspath(sys.argv[2])
-    with_netem = '--netem' in sys.argv[3:]
+    netem_only = '--netem-only' in sys.argv[3:]
+    with_netem = netem_only or '--netem' in sys.argv[3:]
+    netem_rows = NETEM_ROWS
+    if netem_only:
+        half = sys.argv[sys.argv.index('--netem-only') + 1]
+        if half not in ('1', '2'):
+            sys.exit('--netem-only takes 1 or 2')
+        middle = len(NETEM_ROWS) // 2
+        netem_rows = NETEM_ROWS[:middle] if half == '1' else NETEM_ROWS[middle:]
     netns.reexec_in_netns(mount=True)
     native = kind != 'linux-sockets'
     out = tempfile.TemporaryFile(mode='w+')
@@ -195,12 +207,13 @@ def main():
             print('DHCP: lease %s from BusyBox udhcpd' % addr)
 
         # HTTP load with keep-alive connections.
-        rps, total, p50, p99 = wrk(addr)
-        print('HTTP: wrk 16 connections 5 s: %d requests, %.0f req/s, p50 %s, p99 %s'
-              % (total, rps, p50, p99))
+        if not netem_only:
+            rps, total, p50, p99 = wrk(addr)
+            print('HTTP: wrk 16 connections 5 s: %d requests, %.0f req/s, p50 %s, p99 %s'
+                  % (total, rps, p50, p99))
 
         # The Linux peer's TCP options.
-        for title, opts in TCP_ROWS:
+        for title, opts in ([] if netem_only else TCP_ROWS):
             netns.set_tcp_options(**opts)
             down = chargen(addr, 8 << 20)
             up = discard(addr, 8 << 20)
@@ -208,7 +221,7 @@ def main():
             print('TCP %-50s chargen 8 MiB %7.1f MB/s, discard 8 MiB %7.1f MB/s'
                   % (title + ':', down, up))
         netns.set_tcp_options()
-        if kind == 'uefi':
+        if kind == 'uefi' and not netem_only:
             # QEMU's virtio-net on a TAP offers HOST_TSO4/6: the chargen data above went
             # out in frames of several segments that the device cut, and arrived intact.
             r = subprocess.run(['curl', '-sS', '--max-time', '5', 'http://%s/stats' % addr],
@@ -221,7 +234,7 @@ def main():
             print('TSO: %s frames cut by the device' % seg.group(1))
 
         if with_netem and native:
-            for spec in NETEM_ROWS:
+            for spec in netem_rows:
                 netns.netem('tap0', spec)
                 t0 = time.time()
                 again = netns.resolve(NAME, time.time() + 30, cross_check=False)

@@ -210,17 +210,21 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         under ASan (`sanitized` in `sim.cpp`); every twin test under 30 s alone on
         linux-gcc and under 60 s on linux-asan, `tools/ci.sh inner examples/web-app` in
         about four minutes (examples/web-app/README.md). Open from that work:
-        `interop_linux_tap` (a Python interop test, 60 to 94 s) is still over a minute;
+        `interop_linux_tap` (a Python interop test, 60 to 94 s) was over a minute (done
+        2026-12-13: the impairment rows split off three to a test, as for `interop_uefi`;
+        22 s, 30 s and 35 s alone on linux-gcc at load about 6);
         `examples/web-app/sim.cpp` grew past its soft size limit (2,589 lines) and needs
         splitting (now on `plan/upkeep.md`'s split list); and under ASan the keyupdate case runs 3 clients (not every HTTPS
         slot) and the budget case 26 hogs (not 30), while linux-gcc and linux-clang
         keep the full sizes. The GitHub workflow still runs whole stages
         cold: give it the tiers, with ccache and `build/ci-state/` cached between runs.
         Also open (2026-12-13):
-        - The linux-tsan build fails to link. `tests/audio-model/contour_model_test.cpp`
-          (from the Contour merge, f7be1444) defines its own `operator new` and
-          `delete`, which clash with TSan's runtime. Until that is fixed, the fiber
-          checker's TSan annotations and the threaded tests have not run under TSan.
+        - The linux-tsan build failed to link. `tests/audio-model/contour_model_test.cpp`
+          (from the Contour merge, f7be1444) defined its own `operator new` and
+          `delete`, which clash with TSan's runtime. Done 2026-12-13: under TSan the test
+          counts C++ allocation through the sanitizer's malloc hooks (a muted hook is
+          killed by `tools/mutate.py`); linux-tsan builds. The threaded tests run under
+          TSan again in the outer run below.
         - The GPSDO HAT merge (03e39a1a) has only been configured and checked for
           dependencies and compliance, not built or tested on any preset.
         - What is left before M4 is declared: run `tools/ci.sh outer`, then
