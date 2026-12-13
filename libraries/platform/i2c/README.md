@@ -9,8 +9,9 @@ I²C as an asynchronous, transaction-level interface: a controller binds a devic
 to four segments joined by repeated STARTs. Every bus condition a driver has to tell
 apart has its own error: NACK of the address and of a data byte, arbitration loss, clock
 stretching past the bound, and a stuck bus. The in-flight operation owns the lease
-(`async-io` op slots). The no-OS controllers (BCM BSC, RP1 DesignWare I²C) come with the
-phase 13f drivers and pass this library's contract suite; the synchronous `serial-bus`
+(`async-io` op slots). The no-OS controllers come with the phase 13f drivers and pass
+this library's contract suite: the BCM BSC (`hal/bcm2835`, `bsc.hpp`, decision 0094) does,
+over its register model and on QEMU raspi3b; RP1's DesignWare I²C is to come. The synchronous `serial-bus`
 library stays the profile for drivers that block on a bus (decision 0036).
 
 - `address`: `seven(a)` (0x08 to 0x77) or `ten(a)`; `valid()`.
@@ -70,7 +71,7 @@ target models in the simulator. A transaction that has not ended within
 - Target (slave) mode, SMBus PEC, alerts and host notify, general call, high-speed mode
   (3.4 MHz), multi-controller beyond reporting arbitration loss.
 - Linux i2c-dev and the no-OS controllers: those are the phase 13f drivers (decision
-  0088).
+  0088; the BCM BSC is `hal/bcm2835`, decision 0094).
 
 ## Verification
 - `i2c_test`: the simulated controller passes the contract suite (attach checks; write;
