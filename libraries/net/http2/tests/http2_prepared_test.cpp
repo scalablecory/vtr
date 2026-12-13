@@ -1,6 +1,6 @@
 // Prepared HPACK header sets: the images decode to the fields given (lowercased), static
 // matches are indexed, nothing touches the dynamic table, and refused fields are refused at
-// run time as at compile time (prepared_refused.cpp).
+// run time as at compile time (http2_prepared_refused.cpp).
 #include <vtr/http2/connection.hpp>
 #include <vtr/http2/prepared.hpp>
 #include <vtr/testing/testing.hpp>

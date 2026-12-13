@@ -25,7 +25,7 @@
  "functions": {
   "libraries/net/http/src/parser.cpp:head_parser::parse": 151,
   "libraries/net/http2/src/hpack.cpp:decoder::decode": 156,
-  "libraries/net/http2/tests/connection_test.cpp:TEST_CASE(\"h2 frames: errors of every frame type are connection or stream errors (5.4)\")": 199,
+  "libraries/net/http2/tests/http2_connection_test.cpp:TEST_CASE(\"h2 frames: errors of every frame type are connection or stream errors (5.4)\")": 199,
   "libraries/net/mdns/include/vtr/mdns/responder.hpp:handle": 290,
   "libraries/net/netstack/fuzz/stack_input6_fuzz.cpp:LLVMFuzzerTestOneInput": 204,
   "libraries/net/netstack/fuzz/stack_input_fuzz.cpp:LLVMFuzzerTestOneInput": 166,

@@ -1,0 +1,26 @@
+[
+ {
+  "file": "hal/ti/include/vtr/ti/tmp117.hpp",
+  "from": "    return cycle <= 7 && static_cast<std::uint8_t>(conversion_mode) <= 1 &&",
+  "to": "    return true || static_cast<std::uint8_t>(conversion_mode) <= 1 &&",
+  "test": "ti_test",
+  "filter": "valid refuses",
+  "why": "config::valid accepts everything"
+ },
+ {
+  "file": "hal/ti/include/vtr/ti/tmp117.hpp",
+  "from": "           static_cast<std::uint8_t>(average) <= 3;",
+  "to": "           true;",
+  "test": "ti_test",
+  "filter": "valid refuses",
+  "why": "an averaging past x64 is accepted and masked into another"
+ },
+ {
+  "file": "hal/ti/include/vtr/ti/tmp117.hpp",
+  "from": "    if (!c.valid())\n      return std::unexpected(serial_bus::device_error::out_of_range);",
+  "to": "    if (false)\n      return std::unexpected(serial_bus::device_error::out_of_range);",
+  "test": "ti_test",
+  "filter": "configuration out of range",
+  "why": "configure does not check valid() before the bus"
+ }
+]

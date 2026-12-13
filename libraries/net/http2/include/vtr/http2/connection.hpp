@@ -55,6 +55,19 @@ struct config {
   std::uint32_t control_frame_budget = 1000; // frames without progress
   std::uint32_t max_pending_pings = 4;
   std::uint32_t max_pending_settings_acks = 4;
+
+  // Refuses settings outside RFC 9113 6.5.2's ranges (an initial window over 2^31 - 1, a
+  // frame size outside 2^14 to 2^24 - 1), a connection window under the initial 65,535 or
+  // over 2^31 - 1, a header list size of 0, and a budget of 0 for control frames, PINGs or
+  // SETTINGS acknowledgements (the first would end any connection). A connection built
+  // with an invalid config starts failed (counted in connection_errors) and writes nothing,
+  // not even its SETTINGS.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return initial_window_size <= max_window && max_frame_size >= min_max_frame_size &&
+           max_frame_size <= max_max_frame_size && connection_window >= default_window &&
+           connection_window <= max_window && max_header_list_size > 0 &&
+           control_frame_budget > 0 && max_pending_pings > 0 && max_pending_settings_acks > 0;
+  }
 };
 
 struct stats {

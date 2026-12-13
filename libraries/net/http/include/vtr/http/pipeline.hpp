@@ -115,6 +115,14 @@ struct pipeline_config : client_config {
   time::duration drain_timeout = time::seconds(5);
   // How long wait_continue() waits for 100 Continue before the body is sent anyway.
   time::duration continue_timeout = time::seconds(1);
+
+  // Refuses what client_config::valid refuses, no batch target or send rounds, and a
+  // drain or continue timeout that is not positive. begin() fails with invalid_argument
+  // when the config is not valid.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return client_config::valid() && batch_target > 0 && send_rounds > 0 &&
+           drain_timeout > time::duration{} && continue_timeout > time::duration{};
+  }
 };
 
 struct pipeline_stats : client_stats {
@@ -315,7 +323,8 @@ public:
   };
 
   // Waits for send ownership and eligibility, then starts a request (nothing is written
-  // yet). Errors: invalid_argument (an invalid method, target or host), canceled, or the
+  // yet). Errors: invalid_argument (an invalid method, target or host, or a config that is
+  // not valid), canceled, or the
   // connection's error once it is retired or closing.
   vtr::task<io::result<request>> begin(std::string_view method, std::string_view target,
                                        std::string_view host, begin_options o = {},
@@ -493,7 +502,7 @@ private:
         detail::invalid_target_char(target) != target.size() || !detail::prepared_value_ok(host) ||
         host.find(' ') != std::string_view::npos ||
         (!prepared.empty() && prepared.use != prepared_for::request) ||
-        (host.empty() && !prepared.has(has_host)))
+        (host.empty() && !prepared.has(has_host)) || !cfg_->valid())
       co_return std::unexpected(io::error::invalid_argument);
     const time::instant requested = now();
     {

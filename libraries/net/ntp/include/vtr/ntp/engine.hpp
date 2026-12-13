@@ -60,6 +60,18 @@ struct engine_config {
   double bias_frequency_sigma = 1e-6;
   // The system poll grows only once the frequency standard deviation is below this.
   double poll_frequency_sigma = 1e-7;
+
+  // Refuses a discipline that is not valid, polls outside 0 <= min_poll <= max_poll <=
+  // max_poll_limit, a burst interval, a bias or a poll sigma that is not positive and
+  // finite, and no unreach polls or sources. An engine with an invalid config adds no
+  // association (`engine::add` returns nullopt), so it sends nothing.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return discipline.valid() && min_poll >= 0 && min_poll <= max_poll &&
+           max_poll <= max_poll_limit && positive_finite(burst_interval) && unreach_polls > 0 &&
+           min_sources > 0 && positive_finite(bias_frequency_sigma) &&
+           positive_finite(poll_frequency_sigma);
+  }
+  static constexpr int max_poll_limit = 17; // RFC 5905 MAXPOLL, log2 s
 };
 
 struct association_stats {
@@ -98,8 +110,11 @@ public:
   explicit constexpr engine(const engine_config& c) noexcept
       : cfg_(c), rng_(c.seed), discipline_(c.discipline), poll_(c.min_poll) {}
 
-  // A new association, polled at once (with a burst). nullopt when all N are in use.
+  // A new association, polled at once (with a burst). nullopt when all N are in use, or
+  // when the config is not valid (`engine_config::valid`).
   constexpr std::optional<std::size_t> add() noexcept {
+    if (!cfg_.valid())
+      return std::nullopt;
     for (std::size_t i = 0; i < N; ++i)
       if (!a_[i].used) {
         a_[i] = association{};

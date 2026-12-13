@@ -2,6 +2,9 @@
 
 Status: experimental (0.1.0). Decision 0070.
 
+Names: images `web_app_rpi_3b`, `web_app_rpi_3b_test`, `web_app_rpi_3b_lan`, `rpi_3b_bench`,
+`rpi_3b_sd`.
+
 The Raspberry Pi 3 Model B as a board composition: the M1 web application (DHCPv4,
 mDNS, HTTP/1.1 with a greeting and uptime) as an arm64 kernel image on the aarch64-kernel
 platform, its network a USB CDC-ECM function behind the hub on the BCM2837's DWC2 root

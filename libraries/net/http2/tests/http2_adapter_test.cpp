@@ -8,6 +8,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/http2/client.hpp>
 #include <vtr/http2/server.hpp>
+#include <vtr/io/testing/failing.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
@@ -395,4 +396,110 @@ TEST_CASE("h2 twin: an HTTP/1.1 request on the h2 server is a PROTOCOL_ERROR GOA
   CHECK_EQ(static_cast<int>(got[got.size() - 14]), 0x7); // the GOAWAY type octet
   CHECK_EQ(static_cast<int>(got.back()), 1);
   CHECK_EQ(f.sstats.protocol.connection_errors, 1u);
+}
+
+TEST_CASE("h2 server_config and client_config: valid refuses what the loops cannot run with") {
+  CHECK(http2::server_config{}.valid());
+  CHECK(http2::client_config{}.valid());
+  const auto server_with = [](auto set) {
+    http2::server_config c;
+    set(c);
+    return c.valid();
+  };
+  CHECK(!server_with([](auto& c) { c.protocol.max_frame_size = 1000; }));
+  CHECK(!server_with([](auto& c) { c.limits.max_fields = http::max_fields_storage + 1; }));
+  CHECK(!server_with([](auto& c) { c.idle_timeout = duration{}; }));
+  CHECK(!server_with([](auto& c) { c.read_timeout = duration{}; }));
+  CHECK(!server_with([](auto& c) { c.write_timeout = duration{}; }));
+  CHECK(!server_with([](auto& c) { c.linger = seconds(-1); }));
+  CHECK(!server_with([](auto& c) { c.accept_backoff = duration{}; }));
+  CHECK(!server_with([](auto& c) { c.max_request_buffers = 0; }));
+  CHECK(server_with([](auto& c) { c.linger = duration{}; })); // close without draining
+  http2::client_config cc;
+  cc.protocol.connection_window = 1000;
+  CHECK(!cc.valid());
+  cc = {};
+  cc.read_timeout = duration{};
+  CHECK(!cc.valid());
+  cc = {};
+  cc.write_timeout = seconds(-1);
+  CHECK(!cc.valid());
+}
+
+namespace {
+// Counts accepts; has nothing to hand out (which ends serve()).
+struct counting_listener {
+  using stream_type = sim::stream;
+  using endpoint_type = io::ipv4_endpoint;
+  unsigned accepts = 0;
+  io::testing::ready<io::result<sim::stream>> accept(io::cancel_token = {}) {
+    ++accepts;
+    return {std::unexpected(io::error::closed)};
+  }
+  io::ipv4_endpoint local_endpoint() const noexcept { return {}; }
+};
+task<void> serve_loop(fixture& f, counting_listener& l) {
+  co_await http2::serve(l, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats, 4,
+                        f.stop.token());
+}
+task<void> read_to_end(sim::stream& s, std::size_t* got) {
+  static std::byte in[512];
+  lease r = lease::borrow(in);
+  r.clear();
+  for (;;) {
+    auto c = co_await s.read(std::move(r), {});
+    r = std::move(c.buffer);
+    if (!c.status || *c.status == 0)
+      break;
+  }
+  *got = r.size();
+}
+} // namespace
+
+TEST_CASE("h2 twin: with an invalid server_config, serve accepts nothing and a connection is "
+          "closed at once, unanswered") {
+  {
+    fixture f;
+    f.scfg.accept_backoff = duration{};
+    counting_listener l;
+    REQUIRE(f.run(serve_loop(f, l)));
+    CHECK_EQ(l.accepts, 0u);
+    f.scfg.accept_backoff = milliseconds(100);
+    REQUIRE(f.run(serve_loop(f, l)));
+    CHECK_EQ(l.accepts, 1u);
+  }
+  {
+    fixture f;
+    f.scfg.max_request_buffers = 0;
+    auto s = f.serve();
+    std::size_t got = 99;
+    REQUIRE(f.run(read_to_end(s, &got)));
+    CHECK_EQ(got, 0u); // not even SETTINGS
+    CHECK_EQ(f.sstats.invalid_config, 1u);
+    CHECK_EQ(f.sstats.protocol.connection_errors, 0u);
+  }
+}
+
+TEST_CASE("h2 twin: a client with an invalid config sends nothing and fails every response") {
+  for (int which = 0; which < 2; ++which) {
+    fixture f;
+    if (which == 0)
+      f.ccfg.read_timeout = duration{};
+    else
+      f.ccfg.protocol.max_frame_size = http2::max_max_frame_size + 1;
+    auto s = f.serve();
+    client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+    CHECK_EQ(c.protocol().failed(), which == 1); // a protocol config fails the core at once
+    const http2::client_request rq[] = {{.authority = "h", .path = "/"},
+                                        {.authority = "h", .path = "/2"}};
+    slot a, b;
+    http2::client_response rs[] = {a.r, b.r};
+    bool ok = true;
+    REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+    CHECK(!ok);
+    CHECK(rs[0].result == http2::outcome::failed);
+    CHECK(rs[1].result == http2::outcome::failed);
+    CHECK_EQ(f.cstats.requests, 0u);
+    CHECK_EQ(f.sstats.requests, 0u);
+  }
 }

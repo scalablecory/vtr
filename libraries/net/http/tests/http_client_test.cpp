@@ -836,3 +836,112 @@ TEST_CASE("http server: add_field refuses the fields the connection writes (no s
   CHECK(seen.find("Transfer-Encoding") == std::string::npos);
   CHECK(seen.find("X-Other: 1") != std::string::npos);
 }
+
+// --- configurations that are not valid -----------------------------------------------------
+
+TEST_CASE("http client_config: valid refuses empty limits, timeouts that are not positive and "
+          "no room for a request head") {
+  CHECK(http::client_config{}.valid());
+  const auto with = [](auto set) {
+    http::client_config c;
+    set(c);
+    return c.valid();
+  };
+  CHECK(!with([](auto& c) { c.lim.max_head = 0; }));
+  CHECK(!with([](auto& c) { c.lim.max_fields = http::max_fields_storage + 1; }));
+  CHECK(!with([](auto& c) { c.write_timeout = duration{}; }));
+  CHECK(!with([](auto& c) { c.read_timeout = seconds(-1); }));
+  CHECK(!with([](auto& c) { c.head_timeout = duration{}; }));
+  CHECK(!with([](auto& c) { c.body_timeout = duration{}; }));
+  CHECK(!with([](auto& c) { c.max_request_head = 38; }));
+  CHECK(with([](auto& c) { c.max_request_head = 39; }));
+}
+
+TEST_CASE("http client: with an invalid config begin refuses every request and nothing is sent") {
+  fixture f;
+  f.ccfg.read_timeout = duration{};
+  auto s = f.serve();
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  CHECK(!c.begin("GET", "/", "example.com"));
+  CHECK(c.reusable()); // nothing started
+  CHECK_EQ(f.cstats.requests, 0u);
+  f.ccfg.read_timeout = seconds(5);
+  CHECK(c.begin("GET", "/", "example.com"));
+}
+
+TEST_CASE("http server_config: valid refuses empty limits, timeouts that are not positive, no "
+          "requests and a server name that would inject a field") {
+  CHECK(http::server_config{}.valid());
+  const auto with = [](auto set) {
+    http::server_config c;
+    set(c);
+    return c.valid();
+  };
+  CHECK(!with([](auto& c) { c.limits.max_head = 0; }));
+  CHECK(!with([](auto& c) { c.limits.max_fields = http::max_fields_storage + 1; }));
+  CHECK(!with([](auto& c) { c.idle_timeout = duration{}; }));
+  CHECK(!with([](auto& c) { c.head_timeout = duration{}; }));
+  CHECK(!with([](auto& c) { c.body_timeout = duration{}; }));
+  CHECK(!with([](auto& c) { c.write_timeout = duration{}; }));
+  CHECK(!with([](auto& c) { c.linger = seconds(-1); }));
+  CHECK(!with([](auto& c) { c.max_requests_per_connection = 0; }));
+  CHECK(!with([](auto& c) { c.server_name = "vtr\r\nSet-Cookie: x=1"; }));
+  CHECK(!with([](auto& c) { c.accept_backoff = duration{}; }));
+  CHECK(!with([](auto& c) { c.reject_timeout = duration{}; }));
+  CHECK(with([](auto& c) { c.server_name = ""; })); // no Server field
+  CHECK(with([](auto& c) { c.linger = duration{}; }));
+}
+
+namespace {
+// Counts accepts; has nothing to hand out (which ends serve()).
+struct counting_listener {
+  using stream_type = sim::stream;
+  using endpoint_type = io::ipv4_endpoint;
+  unsigned accepts = 0;
+  io::testing::ready<io::result<sim::stream>> accept(io::cancel_token = {}) {
+    ++accepts;
+    return {std::unexpected(io::error::closed)};
+  }
+  io::ipv4_endpoint local_endpoint() const noexcept { return {}; }
+};
+task<void> serve_loop(fixture& f, counting_listener& l) {
+  co_await http::serve(l, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats, 4,
+                       f.stop.token());
+}
+task<void> read_to_end(sim::stream& s, std::size_t* got) {
+  static std::byte in[512];
+  lease r = lease::borrow(in);
+  r.clear();
+  for (;;) {
+    auto c = co_await s.read(std::move(r), {});
+    r = std::move(c.buffer);
+    if (!c.status || *c.status == 0)
+      break;
+  }
+  *got = r.size();
+}
+} // namespace
+
+TEST_CASE("http server: with an invalid config serve accepts nothing and a connection is closed "
+          "at once, unanswered") {
+  {
+    fixture f;
+    f.scfg.accept_backoff = duration{};
+    counting_listener l;
+    REQUIRE(f.run(serve_loop(f, l)));
+    CHECK_EQ(l.accepts, 0u);
+    f.scfg.accept_backoff = milliseconds(100);
+    REQUIRE(f.run(serve_loop(f, l)));
+    CHECK_EQ(l.accepts, 1u);
+  }
+  {
+    fixture f;
+    f.scfg.server_name = "a\nb";
+    auto s = f.serve();
+    std::size_t got = 99;
+    REQUIRE(f.run(read_to_end(s, &got)));
+    CHECK_EQ(got, 0u);
+    CHECK_EQ(f.sstats.invalid_config, 1u);
+    CHECK_EQ(f.sstats.requests, 0u);
+  }
+}

@@ -628,3 +628,59 @@ TEST_CASE("ntp engine: samples the filter held back or ignored do not reach the 
   CHECK_EQ(r.eng.discipline().updates(), updates);
   CHECK_EQ(r.eng.discipline().held(), held);
 }
+
+TEST_CASE("ntp discipline: valid refuses each setting the filter or the steering cannot use") {
+  using dc = ntp::discipline_config;
+  CHECK(dc{}.valid());
+  CHECK(dc{.stepout = 0.0}.valid()); // step as soon as the threshold is crossed
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  CHECK(!dc{.noise = {.r = 0.0, .q1 = -1e-18, .q2 = 1e-17, .q3 = 0.0}}.valid());
+  CHECK(!dc{.noise = {.r = 0.0, .q1 = 1e-18, .q2 = nan, .q3 = 0.0}}.valid());
+  CHECK(!dc{.initial_frequency_sigma = 0.0}.valid());
+  CHECK(!dc{.step_threshold = inf}.valid());
+  CHECK(!dc{.stepout = -1.0}.valid());
+  CHECK(!dc{.panic_threshold = 0.1}.valid()); // under the step threshold
+  CHECK(!dc{.max_frequency = -500e-6}.valid());
+  CHECK(!dc{.time_constant_polls = nan}.valid());
+  CHECK(!dc{.min_time_constant = 0.0}.valid());
+  CHECK(!dc{.min_time_constant = 100.0, .max_time_constant = 10.0}.valid());
+  CHECK(!dc{.gate = 0.0}.valid());
+  CHECK(!dc{.max_holds = 0}.valid());
+  CHECK(!dc{.min_variance = 0.0}.valid());
+}
+
+TEST_CASE("ntp discipline: one built with an invalid config refuses every update") {
+  ntp::clock_discipline d(ntp::discipline_config{.gate = 0.0});
+  const auto a = d.update(day(), 0.001, 1e-8, 64);
+  CHECK(a.what == kind::refused);
+  CHECK_EQ(a.frequency, 0.0);
+  CHECK(!d.started());
+  CHECK_EQ(d.refusals(), 1u);
+  CHECK(d.update(after(64), 0.2, 1e-8, 64).what == kind::refused);
+  CHECK_EQ(d.steps(), 0u);
+  CHECK_EQ(d.updates(), 0u);
+}
+
+TEST_CASE("ntp engine: valid refuses polls out of order or past MAXPOLL and empty settings") {
+  using ec = ntp::engine_config;
+  const random::key k{1, 2};
+  CHECK(ec{.seed = k}.valid());
+  CHECK(ec{.seed = k, .min_poll = 1, .max_poll = 1}.valid());
+  CHECK(!ec{.seed = k, .discipline = {.max_holds = 0}}.valid());
+  CHECK(!ec{.seed = k, .min_poll = -1}.valid());
+  CHECK(!ec{.seed = k, .min_poll = 8, .max_poll = 7}.valid());
+  CHECK(!ec{.seed = k, .max_poll = ec::max_poll_limit + 1}.valid());
+  CHECK(!ec{.seed = k, .burst_interval = 0.0}.valid());
+  CHECK(!ec{.seed = k, .unreach_polls = 0}.valid());
+  CHECK(!ec{.seed = k, .min_sources = 0}.valid());
+  CHECK(!ec{.seed = k, .bias_frequency_sigma = -1.0}.valid());
+  CHECK(!ec{.seed = k, .poll_frequency_sigma = std::numeric_limits<double>::infinity()}.valid());
+}
+
+TEST_CASE("ntp engine: one built with an invalid config adds no association") {
+  ntp::engine<4> bad(ntp::engine_config{.seed = random::key{1, 2}, .min_poll = 8, .max_poll = 7});
+  CHECK(!bad.add().has_value());
+  ntp::engine<4> good(ntp::engine_config{.seed = random::key{1, 2}});
+  CHECK(good.add().has_value());
+}

@@ -84,6 +84,16 @@ class NamesLine(unittest.TestCase):
         got = [item.split(' ')[0] for _, item in rc.names_line_findings(self.comp, self.d, text)]
         self.assertEqual(got, ['target', 'include', 'namespace'])
 
+    def test_a_board_platform_names_its_images(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {'CMakeLists.txt': 'vtr_kernel_image(NAME app_b SOURCES x.cpp)\n'})
+            comp = {'name': 'b', 'dir': str(d), 'kind': 'platform'}
+            self.assertEqual(rc.names_line_findings(comp, d, 'Names: images `app_b`.\n'), [])
+            self.assertEqual(rc.names_line_findings(comp, d, 'Names: images `app_c`.\n'),
+                             [('names-line', 'image app_c is not defined in CMakeLists.txt')])
+            self.assertEqual(rc.names_line_findings(comp, d, 'Names: target `vtr::b`.\n'),
+                             [('names-line', 'a platform without include/ names its images')])
+
 
 class Identifiers(unittest.TestCase):
     def find(self, text, **kw):

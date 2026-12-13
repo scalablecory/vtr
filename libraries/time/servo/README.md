@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.0). Decision 0032.
 
+Names: target `vtr::servo`, include `<vtr/servo/...>`, namespace `vtr::servo`.
+
 Control for clock disciplining, independent of what is being steered.
 
 - `pi.hpp`: `pi_controller` (anti-windup by back-calculation, output and slew limits,
@@ -32,14 +34,6 @@ dithered EFC DAC and an NCO addend).
 
 Untrusted input: none (control values, not bytes)
 Footprint gate: `servo_footprint`
-
-## Not supported
-PID derivative action (phase measurements are too noisy for it), LQR/LQG gain design,
-gain scheduling policy (the caller switches gains bumplessly with `set_gains`), sigma-delta
-orders above 2. In `two_dac_actuator`: learning the coarse filter's time constant (it is
-configured, with a tolerated relative error), a ratio that drifts (with temperature or
-age: the estimate's variance only shrinks), changing the fine gain while running (set it
-from the EFC model at construction), and outlier rejection of the ratio estimates.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation.
@@ -75,6 +69,14 @@ Values only; no allocation.
   variance comes from the regression's residuals, treated as white: with white PM
   measurement noise (differenced into frequency) it is overstated, which is safe.
 
+## Not supported
+PID derivative action (phase measurements are too noisy for it), LQR/LQG gain design,
+gain scheduling policy (the caller switches gains bumplessly with `set_gains`), sigma-delta
+orders above 2. In `two_dac_actuator`: learning the coarse filter's time constant (it is
+configured, with a tolerated relative error), a ratio that drifts (with temperature or
+age: the estimate's variance only shrinks), changing the fine gain while running (set it
+from the EFC model at construction), and outlier rejection of the ratio estimates.
+
 ## Verification
 `tests/servo_test.cpp` (`servo_test`): the PI loop removes a frequency offset from a
 simulated oscillator and settles in its time constant; anti-windup keeps the integrator
@@ -87,7 +89,7 @@ takes a measured gain at a code (`set_gain`) keeping its curvature and level; th
 realizes 1/38 of an addend step on average; feed-forward learns a temperature
 coefficient.
 
-`tests/two_dac_test.cpp` (`two_dac_test`), with the HAT's numbers (16-bit coarse DAC over
+`tests/servo_two_dac_test.cpp` (`two_dac_test`), with the HAT's numbers (16-bit coarse DAC over
 4 V, 16-bit fine DAC over 40 mV, 1 ppm/V: 6.1e-13 a fine code, 100 fine codes a coarse
 one, 100 s coarse filter, excursion bound 1e-11), against a pin model whose ratio,
 filter and fine gain are set apart from the actuator's:
@@ -126,7 +128,7 @@ not limited to the range; the saturation side not mapped through the gain's sign
 dither; a non-finite request not held; a too-wide ratio accepted; a refused measurement
 not counted.
 
-## Performance
+## Benchmarks
 `benchmarks/servo_bench.cpp` (`servo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
 pinned, under the machine lock at a load average of 1.0 to 1.2:

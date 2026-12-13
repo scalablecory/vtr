@@ -24,6 +24,13 @@ struct client_config {
   config protocol{};                                // its side is taken as client
   time::duration read_timeout = time::seconds(30);  // each read while responses are due
   time::duration write_timeout = time::seconds(30); // each write
+
+  // Refuses a protocol config that is not valid and a timeout that is not positive.
+  // exchange() sends nothing for a config that is not valid: it returns false with every
+  // response `failed`.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return protocol.valid() && read_timeout > time::duration{} && write_timeout > time::duration{};
+  }
 };
 
 struct client_stats {
@@ -243,6 +250,11 @@ vtr::task<bool> client<Stream, Timers, Storage>::exchange(std::span<const client
   if (in_.empty() || out_.empty() || in_.capacity() < pcfg_.max_frame_size + frame_header_size ||
       rs.size() < rq.size())
     co_return false;
+  if (!cfg_->valid()) { // nothing is sent, not even the preface
+    for (std::size_t i = 0; i < rq.size(); ++i)
+      rs[i].result = outcome::failed;
+    co_return false;
+  }
   std::size_t next = 0;
   for (;;) {
     // Control frames first (the preface and SETTINGS precede every stream, 3.4).

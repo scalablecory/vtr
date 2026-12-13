@@ -1,5 +1,15 @@
-// Register models of the TI parts, written from their datasheets, for the driver tests and
-// the example: byte-level targets on the simulated buses of vtr/serial_bus/sim.hpp.
+// Register model of the TMP117 (SNOSD82D), written from its datasheet, for the driver tests,
+// the example and the GPSDO HAT's twin: a byte-level target on the simulated I2C bus of
+// vtr/serial_bus/sim.hpp.
+//
+// Modelled: registers 0x00 to 0x08 and 0x0F behind the pointer; a POR load of 1.5 ms
+// (EEPROM_Busy set, configuration and limit writes ignored); conversions of 15.5 ms per
+// averaged conversion; Data_Ready set at the end of one and cleared by reading the
+// configuration or temperature register; one-shot mode returns to shutdown afterwards;
+// the soft reset reloads the EEPROM's values (2 ms). Not modelled: the alert limits'
+// comparison, the ALERT pin, EEPROM programming's effect on the stored values, SMBus
+// timeout and general-call reset. Fault switches: another identity (`device_id`), a
+// conversion that never finishes, an EEPROM that stays busy, an address that is NAKed.
 #pragma once
 
 #include <algorithm>
@@ -12,49 +22,10 @@ namespace vtr::ti::model {
 
 namespace sb = vtr::serial_bus;
 
-// DAC8830 (SLAS449D). A 16-bit shift register clocked while CS is low; CS rising moves it
-// into the DAC latch, whatever it holds: a word cut short leaves old bits in it ("if less
-// than 16 are loaded, bits will remain from the previous word"). No MISO: reads float high.
-class dac8830 final : public sb::sim::spi_target {
+class tmp117_model final : public sb::sim::i2c_target {
 public:
-  void select(const sb::spi_config& c) noexcept override {
-    if (c.mode != sb::spi_mode::mode0)
-      ++wrong_mode;
-    if (c.max_hz > 50'000'000)
-      ++too_fast;
-    bits_ = 0;
-  }
-  std::uint8_t exchange(std::uint8_t mosi) noexcept override {
-    shift_ = static_cast<std::uint16_t>(shift_ << 8 | mosi);
-    bits_ += 8;
-    return 0xFF;
-  }
-  void deselect() noexcept override {
-    if (bits_ != 16)
-      ++odd_words;
-    latch = shift_;
-    ++updates;
-  }
-  // The output, for a reference voltage.
-  [[nodiscard]] double volts(double vref) const noexcept { return vref * latch / 65536.0; }
-
-  std::uint16_t latch = 0; // power-on: zero code
-  std::uint64_t updates = 0, wrong_mode = 0, too_fast = 0, odd_words = 0;
-
-private:
-  std::uint16_t shift_ = 0xA5C3; // undefined at power-up
-  unsigned bits_ = 0;
-};
-
-// TMP117 (SNOSD82D). Registers 0x00 to 0x08 and 0x0F behind the pointer; a POR load of
-// 1.5 ms (EEPROM_Busy set, configuration and limit writes ignored); conversions of 15.5 ms
-// per averaged conversion; Data_Ready set at the end of one and cleared by reading the
-// configuration or temperature register; one-shot mode returns to shutdown afterwards;
-// the soft reset reloads the EEPROM's values (2 ms). Faults: another identity, a
-// conversion that never finishes, an EEPROM that stays busy, an address that is NAKed.
-class tmp117 final : public sb::sim::i2c_target {
-public:
-  explicit tmp117(const sb::sim::clock& c) noexcept : clock_(&c) { power_on(); }
+  // `c` must outlive the model.
+  explicit tmp117_model(const sb::sim::clock& c) noexcept : clock_(&c) { power_on(); }
 
   // The die's temperature, °C.
   double celsius = 25.0;

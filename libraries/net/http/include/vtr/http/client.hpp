@@ -68,6 +68,17 @@ struct client_config {
   // and the framing field): a request that would exceed it is refused by begin() or
   // add_field(), not sent.
   std::uint32_t max_request_head = 1024;
+
+  // Refuses limits with no head size or more fields than a head stores
+  // (max_fields_storage), a timeout that is not positive, and a max_request_head with no
+  // room beyond the framing field (detail::max_framing_field). begin() refuses every
+  // request when the config is not valid (pipelined_client::begin with invalid_argument).
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    const time::duration zero{};
+    return lim.max_head > 0 && lim.max_fields <= max_fields_storage && write_timeout > zero &&
+           read_timeout > zero && head_timeout > zero && body_timeout > zero &&
+           max_request_head > detail::max_framing_field;
+  }
 };
 
 struct client_stats {
@@ -97,7 +108,7 @@ public:
 
   // Starts a request (the previous response must have been read to its end). Nothing is
   // sent yet. False, with nothing started, for an invalid method, target or host, a busy
-  // or broken client, or no buffer.
+  // or broken client, no buffer, or a config that is not valid.
   bool begin(std::string_view method, std::string_view target, std::string_view host) noexcept {
     return start(method, target, host, {});
   }
@@ -456,7 +467,7 @@ private:
 
   bool start(std::string_view method, std::string_view target, std::string_view host,
              prepared_view prepared) noexcept {
-    if (!reusable())
+    if (!reusable() || !cfg_->valid())
       return false;
     if (!detail::prepared_name_ok(method) || target.empty() ||
         detail::invalid_target_char(target) != target.size() || !detail::prepared_value_ok(host) ||

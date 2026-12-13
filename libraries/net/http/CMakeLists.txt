@@ -4,16 +4,16 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME http KIND portable DEPS core allocators coro time async-io pools buffer SOURCES src/parser.cpp)
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
-vtr_test(NAME http_prepared_test SOURCES tests/prepared_test.cpp DEPS http)
-vtr_test(NAME http_client_test SOURCES tests/client_test.cpp DEPS http executor simulation)
-vtr_test(NAME http_pipeline_test SOURCES tests/pipeline_test.cpp DEPS http executor simulation sync)
+vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)
+vtr_test(NAME http_client_test SOURCES tests/http_client_test.cpp DEPS http executor simulation)
+vtr_test(NAME http_pipeline_test SOURCES tests/http_pipeline_test.cpp DEPS http executor simulation sync)
 # A prepared set with an invalid or owned field must not compile: each case is compiled
 # and must fail with prepare's own diagnostic (case 0, a valid set, must compile).
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   foreach(n 0 1 2 3 4) # prepared.hpp needs only the standard library and parser.hpp
     add_test(NAME http_prepared_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/prepared_refused.cpp)
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/http_prepared_refused.cpp)
     if(NOT n EQUAL 0)
       set_tests_properties(http_prepared_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a prepared set holds an invalid field")

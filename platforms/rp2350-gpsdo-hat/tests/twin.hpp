@@ -26,7 +26,8 @@
 #include <vector>
 
 #include <as6500_model.hpp>
-#include <models.hpp>
+#include <dac8830_model.hpp>
+#include <tmp117_model.hpp>
 #include <vtr/clocksim/hat.hpp>
 #include <vtr/gpsdo_hat/firmware.hpp>
 #include <vtr/hatproto/frame.hpp>
@@ -89,9 +90,10 @@ private:
 public:
   std::array<sciosense::model::as6500, 2> tdc_model{sciosense::model::as6500(delay),
                                                     sciosense::model::as6500(delay)};
-  std::array<ti::model::dac8830, 2> dac_model{};
-  std::array<ti::model::tmp117, 3> sensor_model{ti::model::tmp117(delay), ti::model::tmp117(delay),
-                                                ti::model::tmp117(delay)};
+  std::array<ti::model::dac8830_model, 2> dac_model{};
+  std::array<ti::model::tmp117_model, 3> sensor_model{
+      ti::model::tmp117_model(delay), ti::model::tmp117_model(delay),
+      ti::model::tmp117_model(delay)};
   spi tdc1, tdc2, dac_coarse, dac_fine;
   std::array<i2c, 3> sensor;
 

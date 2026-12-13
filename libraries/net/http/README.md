@@ -3,6 +3,8 @@
 Status: preview (0.4.0). HTTP/1.1 server and client; HTTP/2 is the `http2`
 library (decision 0048), which reuses this one's handler types; HTTP/3 in Phase 11.
 
+Names: target `vtr::http`, include `<vtr/http/...>`, namespace `vtr::http`.
+
 HTTP client and server, intended to stand on its own on conventional operating systems. The
 library depends only on `core`, `coro`, `time`, `buffer`, `pools` and the `async-io`
 concepts: no executor, TCP, `uring`, TLS or platform code.
@@ -155,7 +157,7 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   NEON (`VTR_HTTP_NO_SIMD` selects the portable ones).
 - `src/parser.cpp`: the request head, chunked, trailer and response parsers.
 
-## Ownership and lifetime
+## Ownership, cancellation, allocation
 Each connection takes one buffer from `conn_pool` for its whole life (its capacity bounds
 the head, plus the body for buffered handlers) and one from `resp_pool` per response (per
 piece when streaming). A buffered handler sees the head and body borrowed from the
@@ -174,6 +176,100 @@ connection's frame (HALO): fewer, larger frames. Frames are freed as each corout
 so a connection holds at most its call depth at once. `serve()` allocates the connection's
 outermost frame (which holds its state) from the resource too; `serve_connection()` uses
 the default for that one.
+
+## Limits and frames
+`http::limits` (per server, defaults): a request head of 8192 bytes and 64 fields, a
+decoded body of 64 KiB, 256 bytes of chunk extensions per chunk line, 4096 bytes of
+trailers; each also bounded by the connection buffer. A response head is built in the
+first 512 bytes of a response buffer (`response::header_room`: a longer one gets 500 and
+counts `oversized_heads`), with at most 8 extra fields and 4 trailers. 1000 requests per
+connection (`max_requests_per_connection`). Allocation and frames: see "Ownership,
+cancellation, allocation" above.
+
+Each config has a `valid()` saying what it refuses (`server_config::valid`,
+`client_config::valid`, `pipeline_config::valid`: no head size, more fields than a head
+stores, a timeout or the accept backoff that is not positive, a server name with CR, LF
+or NUL, no batch or send rounds). An invalid one is refused where it is used: `serve()`
+returns at once, a connection closes its stream at once (`server_stats::invalid_config`),
+`client::begin` returns false and `pipelined_client::begin` fails with
+`invalid_argument`.
+
+## Known hazards
+- **Slow senders are bounded by time, not per peer.** Head, body and idle timeouts close
+  a connection that stops sending, and the connection pool caps how many are open, but
+  one peer may hold every connection for a timeout each. Per-peer limits are phase 12
+  (decision 0022).
+- **Borrowed response fields.** Response fields and trailers are views: their strings
+  must live until the head is sent, and trailers until `finish()` returns. A streaming
+  handler that leaves `finish()` to the server must pass storage that outlives it
+  (literals, members), not its own locals.
+- **The over-capacity 503 can arrive as a reset, beyond `lingering_rejections`.** A
+  connection over the limit gets its 503. Up to `server_config::lingering_rejections` at
+  once close gracefully in a task of their own (a frame from `frames` and a timer each,
+  for up to `reject_timeout` + `linger`): FIN, then the request drained. Past that, and
+  with the default of 0, the accept loop writes the 503 and closes at once; if the
+  request has already arrived, that close resets the connection (RFC 9293 3.10.4), and a
+  client may report the reset rather than the 503. (Found by the phase 6c review; the
+  option since 2026-12-08. The web app uses 2.)
+- **Trailers on an unflushed stream are dropped.** A streamed response finished before
+  its first flush goes out with a Content-Length, so trailers added to it are not sent.
+- **Pipelined receives wait in order, without their own deadline.** A `receive()` waits
+  for every earlier response; each read has `read_timeout` and each head `head_timeout`,
+  so a stalled server retires the connection, but a caller that holds an earlier request
+  without reading it holds every later one (destroying the handle abandons it, and the
+  next receiver drains it). Read a response to its empty piece to free its slot.
+- **Request handles must not outlive their `pipelined_client`.** They point at it.
+- **A pipelined `finish()` may send.** When it does not hand off (no writer waiting, the
+  batch full, or it is the flush owner) it sends the batch and waits for that one send
+  (decision 0052's deviation from "finish never waits on I/O").
+
+## Not supported
+HTTP/2 and HTTP/3 (phase 11), conditional and range requests. In the client: `Expect:
+100-continue` in the sequential `client` (interim responses are skipped, not awaited;
+`pipelined_client` implements it), redirects, cookies,
+transfer codings other than chunked, a tunnel after `CONNECT` or `101`, and connection
+pooling or name resolution (the composition connects the stream).
+
+## Verification
+- `tests/http_test.cpp`: parser under every segmentation, a rejection table for framing
+  ambiguities and malformed heads, chunked decoding, trailers, the date format, the scans
+  against their portable versions at every alignment, and the server over simulated
+  streams: pipelining, chunked uploads in 3-byte segments, smuggling, slowloris 408, idle
+  close, 100-continue, 413 and 431, trailers, Date only with a wall clock, detach and
+  forward against a budget, streamed uploads of 100 KB through a 16 KiB buffer (length and
+  chunked with trailers), streamed responses (chunked with trailers, declared length,
+  HTTP/1.0, HEAD), unread bodies drained, lazy 100-continue, one buffer held under a slow
+  handler, zero-copy lease writes, and pipelined responses held and sent together (not
+  when the next request is incomplete).
+- `tests/http_client_test.cpp` (`http_client_test`): the sequential client against the
+  server and scripted responses, and each config's `valid()` with its refusal where the
+  config is used (the accept loop, a connection, `begin`).
+- `tests/http_pipeline_test.cpp` (`http_pipeline_test`): `pipelined_client` over a scripted
+  stream (`io::testing::scripted_stream`: each write completed, cut short or failed by
+  the test) and the simulator: batching, budgets, the second buffer, borrowed bodies in
+  place, backpressure (two buffers, one send), the flush reservation (and its canceled
+  wait), partial writes and their timing stamps, abandoned and cut-short responses,
+  Connection: close, eligibility after a non-idempotent request, MaxOutstanding,
+  Expect: 100-continue accepted once or twice, refused, never answered and late, an
+  early 413 stopping a chunked upload, no buffer, failing streams and sends, excess body
+  bytes, an invalid config refused, and a simulated twin against the vtr server.
+  Mutations: `tests/pipeline_mutations.json` and `tests/mutations.json` (the configs'
+  `valid()`; `tools/mutate.py --spec`).
+- `http_pipeline_fuzz`: the pipelined receive side over fuzzed response streams in fuzzed
+  segments (no request left suspended, no spin, pools returned).
+- `tests/pipeline_interop_test.py` (`http_pipeline_interop`):
+  `examples/pipeline_client.cpp` (eight coroutines, one io_uring connection, 60 requests,
+  every fifth HEAD) against Python's http.server, nginx when installed, and the vtr
+  server; each response checked against its own request.
+- Fuzz targets (libFuzzer, `linux-fuzz` preset; corpora replay as tests elsewhere):
+  `http_parser_fuzz` (head and decoder), `http_scan_fuzz` (the selected SIMD scans against portable ones; NEON in the
+  `linux-aarch64` preset's replay,
+  whole against byte-at-a-time parsing), `http_chunked_fuzz` (the decoder alone, the
+  output independent of segmentation).
+- `tests/interop_test.py` (`http_interop`): `examples/hello.cpp` on io_uring sockets
+  against curl (chunked upload, connection reuse, HEAD), Python `http.client` and raw
+  pipelining. The M1 web-app tests repeat this over the native stack on TAP and QEMU, and
+  check Date per composition.
 
 ## Benchmarks
 `benchmarks/http_bench.cpp`, linux-clang (optimized), i7-4810MQ at 2.8 GHz, 2026-12-07
@@ -271,85 +367,3 @@ than one for eight coroutines); `http_bench` "eight pipelined GETs per read" che
 server's one send per eight responses. The interop test reports 60 requests from eight
 coroutines over loopback in 24 sends to Python's http.server and 18 to the vtr server
 (a count, not a timing; it varies with scheduling).
-
-## Not supported
-HTTP/2 and HTTP/3 (phase 11), conditional and range requests. In the client: `Expect:
-100-continue` in the sequential `client` (interim responses are skipped, not awaited;
-`pipelined_client` implements it), redirects, cookies,
-transfer codings other than chunked, a tunnel after `CONNECT` or `101`, and connection
-pooling or name resolution (the composition connects the stream).
-
-## Fixed limits
-`http::limits` (per server, defaults): a request head of 8192 bytes and 64 fields, a
-decoded body of 64 KiB, 256 bytes of chunk extensions per chunk line, 4096 bytes of
-trailers; each also bounded by the connection buffer. A response head is built in the
-first 512 bytes of a response buffer (`response::header_room`: a longer one gets 500 and
-counts `oversized_heads`), with at most 8 extra fields and 4 trailers. 1000 requests per
-connection (`max_requests_per_connection`). Allocation and frames: see "Ownership and
-lifetime" above.
-
-## Known hazards
-- **Slow senders are bounded by time, not per peer.** Head, body and idle timeouts close
-  a connection that stops sending, and the connection pool caps how many are open, but
-  one peer may hold every connection for a timeout each. Per-peer limits are phase 12
-  (decision 0022).
-- **Borrowed response fields.** Response fields and trailers are views: their strings
-  must live until the head is sent, and trailers until `finish()` returns. A streaming
-  handler that leaves `finish()` to the server must pass storage that outlives it
-  (literals, members), not its own locals.
-- **The over-capacity 503 can arrive as a reset, beyond `lingering_rejections`.** A
-  connection over the limit gets its 503. Up to `server_config::lingering_rejections` at
-  once close gracefully in a task of their own (a frame from `frames` and a timer each,
-  for up to `reject_timeout` + `linger`): FIN, then the request drained. Past that, and
-  with the default of 0, the accept loop writes the 503 and closes at once; if the
-  request has already arrived, that close resets the connection (RFC 9293 3.10.4), and a
-  client may report the reset rather than the 503. (Found by the phase 6c review; the
-  option since 2026-12-08. The web app uses 2.)
-- **Trailers on an unflushed stream are dropped.** A streamed response finished before
-  its first flush goes out with a Content-Length, so trailers added to it are not sent.
-- **Pipelined receives wait in order, without their own deadline.** A `receive()` waits
-  for every earlier response; each read has `read_timeout` and each head `head_timeout`,
-  so a stalled server retires the connection, but a caller that holds an earlier request
-  without reading it holds every later one (destroying the handle abandons it, and the
-  next receiver drains it). Read a response to its empty piece to free its slot.
-- **Request handles must not outlive their `pipelined_client`.** They point at it.
-- **A pipelined `finish()` may send.** When it does not hand off (no writer waiting, the
-  batch full, or it is the flush owner) it sends the batch and waits for that one send
-  (decision 0052's deviation from "finish never waits on I/O").
-
-## Verification
-- `tests/http_test.cpp`: parser under every segmentation, a rejection table for framing
-  ambiguities and malformed heads, chunked decoding, trailers, the date format, the scans
-  against their portable versions at every alignment, and the server over simulated
-  streams: pipelining, chunked uploads in 3-byte segments, smuggling, slowloris 408, idle
-  close, 100-continue, 413 and 431, trailers, Date only with a wall clock, detach and
-  forward against a budget, streamed uploads of 100 KB through a 16 KiB buffer (length and
-  chunked with trailers), streamed responses (chunked with trailers, declared length,
-  HTTP/1.0, HEAD), unread bodies drained, lazy 100-continue, one buffer held under a slow
-  handler, zero-copy lease writes, and pipelined responses held and sent together (not
-  when the next request is incomplete).
-- `tests/pipeline_test.cpp` (`http_pipeline_test`): `pipelined_client` over a scripted
-  stream (`io::testing::scripted_stream`: each write completed, cut short or failed by
-  the test) and the simulator: batching, budgets, the second buffer, borrowed bodies in
-  place, backpressure (two buffers, one send), the flush reservation (and its canceled
-  wait), partial writes and their timing stamps, abandoned and cut-short responses,
-  Connection: close, eligibility after a non-idempotent request, MaxOutstanding,
-  Expect: 100-continue accepted once or twice, refused, never answered and late, an
-  early 413 stopping a chunked upload, no buffer, failing streams and sends, excess body
-  bytes, and a simulated twin against the vtr server. Mutations:
-  `tests/pipeline_mutations.json` (`tools/mutate.py --spec`).
-- `http_pipeline_fuzz`: the pipelined receive side over fuzzed response streams in fuzzed
-  segments (no request left suspended, no spin, pools returned).
-- `tests/pipeline_interop_test.py` (`http_pipeline_interop`):
-  `examples/pipeline_client.cpp` (eight coroutines, one io_uring connection, 60 requests,
-  every fifth HEAD) against Python's http.server, nginx when installed, and the vtr
-  server; each response checked against its own request.
-- Fuzz targets (libFuzzer, `linux-fuzz` preset; corpora replay as tests elsewhere):
-  `http_parser_fuzz` (head and decoder), `http_scan_fuzz` (the selected SIMD scans against portable ones; NEON in the
-  `linux-aarch64` preset's replay,
-  whole against byte-at-a-time parsing), `http_chunked_fuzz` (the decoder alone, the
-  output independent of segmentation).
-- `tests/interop_test.py` (`http_interop`): `examples/hello.cpp` on io_uring sockets
-  against curl (chunked upload, connection reuse, HEAD), Python `http.client` and raw
-  pipelining. The M1 web-app tests repeat this over the native stack on TAP and QEMU, and
-  check Date per composition.

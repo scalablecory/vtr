@@ -271,6 +271,29 @@ TEST_CASE("ntp server: only client requests from a real port are answered") {
   CHECK_EQ(sb.stats.no_time, 1u);
 }
 
+TEST_CASE("ntp server: valid refuses no rate limit, no burst, an overflowing tolerance and a "
+          "negative kiss interval") {
+  using sc = ntp::server_config;
+  CHECK(sc{.seed = key}.valid());
+  CHECK(sc{.seed = key, .kiss_interval = time::duration{}}.valid()); // a kiss every time
+  CHECK(!sc{.seed = key, .min_interval = time::duration{}}.valid());
+  CHECK(!sc{.seed = key, .burst = 0}.valid());
+  CHECK(!sc{.seed = key, .min_interval = time::duration::max(), .burst = 2}.valid());
+  CHECK(!sc{.seed = key, .kiss_interval = time::seconds(-1)}.valid());
+}
+
+TEST_CASE("ntp server: with an invalid config every request is dropped unanswered") {
+  server_bench sb;
+  sb.cfg.burst = 0;
+  sb.clock.now = tai(2026, 12, 9);
+  std::array<std::byte, 48> out{};
+  CHECK_EQ(sb.s.respond(request(), client_a, sb.clock.now, sb.clock.now, out), 0u);
+  CHECK_EQ(sb.stats.dropped, 1u);
+  CHECK_EQ(sb.stats.replies, 0u);
+  sb.cfg.burst = 1;
+  CHECK_EQ(sb.s.respond(request(), client_a, sb.clock.now, sb.clock.now, out), 48u);
+}
+
 TEST_CASE("ntp server: a client over its rate gets one kiss, then silence, then replies again") {
   server_bench sb; // 2 s average, bursts of 8, a kiss per 10 s
   sb.clock.now = tai(2026, 12, 9);
@@ -884,4 +907,53 @@ TEST_CASE("ntp: a reply stamped in an announced leap second is not used") {
   ntp::packet e = reply_to(nonce, earlier, earlier);
   e.leap = 1;
   CHECK(ntp::judge_reply(e, nonce, earlier, earlier, leaps).what == ntp::verdict::accepted);
+}
+
+TEST_CASE("ntp: client_config::valid refuses no timeout, no attempts, no poll interval and a "
+          "longest interval under the poll") {
+  using cc = ntp::client_config;
+  CHECK(cc{.seed = key}.valid());
+  CHECK(cc{.seed = key, .poll_interval = time::seconds(1), .max_poll_interval = ntp::min_poll_interval}
+            .valid()); // the poll raised to 15 s fits under the longest
+  CHECK(!cc{.seed = key, .timeout = time::duration{}}.valid());
+  CHECK(!cc{.seed = key, .attempts = 0}.valid());
+  CHECK(!cc{.seed = key, .poll_interval = time::seconds(-1)}.valid());
+  CHECK(!cc{.seed = key, .poll_interval = time::seconds(1), .max_poll_interval = time::seconds(14)}
+             .valid());
+  CHECK(!cc{.seed = key, .poll_interval = time::seconds(64), .max_poll_interval = time::seconds(32)}
+             .valid());
+}
+
+TEST_CASE("ntp: a client with an invalid config sends nothing; query, run and run_named end at "
+          "once with invalid_config") {
+  {
+    sim_fixture f;
+    f.ccfg.attempts = 0;
+    std::expected<ntp::sample, ntp::query_error> r;
+    REQUIRE(f.run(one_query(f, &r)));
+    REQUIRE(!r.has_value());
+    CHECK(r.error() == ntp::query_error::invalid_config);
+    CHECK_EQ(f.cstats.sent, 0u);
+  }
+  {
+    sim_fixture f;
+    f.ccfg.timeout = time::duration{};
+    const auto start = f.w.now();
+    run_result r;
+    REQUIRE(f.run(run_client(f, &r, time::seconds(1000))));
+    CHECK(r.end == ntp::query_error::invalid_config);
+    CHECK_EQ(f.cstats.sent, 0u);
+    CHECK(f.w.now() - start < time::seconds(1));
+  }
+  {
+    sim_fixture f;
+    f.ccfg.timeout = time::duration{};
+    scripted_name name{&f, {{f.server_ep.address(), time::seconds(40)}}};
+    std::size_t samples = 0;
+    const auto start = f.w.now();
+    REQUIRE(f.run(run_named_client(f, name, &samples, time::seconds(1000))));
+    CHECK(name.asked.empty());
+    CHECK_EQ(f.cstats.sent, 0u);
+    CHECK(f.w.now() - start < time::seconds(1));
+  }
 }
