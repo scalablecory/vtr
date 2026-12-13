@@ -56,6 +56,20 @@ struct fixture {
   }
 };
 using transition = at::processor<decltype(fixture::bank)>;
+TEST_CASE("transition: finite double headroom can cancel before final float32 publication") {
+  fixture a, b;
+  a.bind(2);
+  b.bind(-2);
+  std::array<double, 1> source{}, target{};
+  transition stream;
+  REQUIRE(stream.bind(a.bank, 1, {source, target}));
+  REQUIRE(stream.transition_to(b.bank, {3, 0}));
+  const std::array<float, 3> input{1, std::numeric_limits<float>::max(), 1};
+  std::array<float, 3> output{};
+  const auto r = stream.process(input, output);
+  CHECK(r.produced == 3 && r.consumed == 3 && output == std::array<float, 3>{2, 0, -2});
+  CHECK(stream.active_bank() == &b.bank);
+}
 struct dynamic_fixture {
   std::array<ap::section_state, 2> states{};
   std::array<vtr::audio_dynamics::group_state, 1> groups{};

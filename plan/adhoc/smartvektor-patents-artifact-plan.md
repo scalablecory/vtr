@@ -73,7 +73,7 @@ drift >.001 dB) cannot establish stationary distortion/DC. The search also expos
 strong folded-product candidates for near-Nyquist bands with microsecond controls;
 response-matched converged references and any necessary mechanism remain open.
 
-Current zero amount freezes unused band/envelope histories. Re-enabling after
+The original zero amount froze unused band/envelope histories. Re-enabling after
 the input changes can resume a stale filter phase and stale energy estimate.
 Reproduce and quantify this before selecting a replacement policy.
 
@@ -83,6 +83,13 @@ global bypass and startup. A warm selected effect may cost CPU while bypassed;
 an unselected effect must remain free. Preserve exact dry samples during bypass.
 Pick the policy using measured re-enable transients, onset response and declared
 resource costs, not the assumption that zeroing all state is always cleaner.
+
+Execution: default tracking removes all 18 retained re-enable errors (worst old
+error .028643202 FS); 714 other outputs remain byte-identical. Explicit freeze
+remains available. ART-AN-R1..R5 repairs harden configuration/matrix acceptance,
+budget wiring, reference convergence and content-bound resume provenance. All
+23 analyzer/integrity calibrations pass and have independent repaired source
+disposition. Final report, profile and mutation evidence remains active below.
 
 ## 4. Structural changes: review a transition API before implementation
 
@@ -121,6 +128,18 @@ dependencies, queried storage and streaming semantics. Offline reference tools
 need not become runtime dependencies.
 
 ## 6. Close the loop
+
+Analyzer review correction (ART-AN-R2/R4, 2026-12-12): version 2 preserves all
+hard/numerical/regression limits. Half-window mean gain difference is modulation
+asymmetry, not proof of settling for coherent multitone signals. Require three
+consecutive full-period closures; supplemental steady renders also receive a
+40-time-constant horizon informed by actual band/Contour poles and controller
+times. Keep the 186 conservative primary startup failures visible. Record actual
+input cycle mismatch separately; do not mask it with an unjustified gain bound.
+Peak references compare direct long-double finite-record sinc interpolation at
+searched/refined candidates with Fourier padding/grid estimates on the same
+interval, plus wider real neighboring context. These remain finite estimates,
+not independently certified global maxima or upper bounds.
 
 For each proposed behavior change: API review with a concrete caller; reproduce
 the measured problem; implement one change; compare against the baseline over

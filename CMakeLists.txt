@@ -85,13 +85,13 @@ endif()
 if(VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
   add_subdirectory(examples/contour-wav "${CMAKE_BINARY_DIR}/vtr/contour-wav")
 endif()
-vtr_test(NAME contour_model_test SOURCES tests/audio-model/contour_model_test.cpp DEPS contour wav)
+vtr_test(NAME contour_model_test SOURCES tests/audio-model/contour_model_test.cpp DEPS contour wav audio-meter audio-transition)
 if(TARGET contour_model_test)
   target_link_options(contour_model_test PRIVATE
     -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=free)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME audio_artifact_calibration COMMAND ${Python3_EXECUTABLE} -m unittest discover
-    -s ${VTR_ROOT}/tools/audio-artifacts -p test_analysis.py)
+    -s ${VTR_ROOT}/tools/audio-artifacts -p "test_*.py")
   set_tests_properties(audio_artifact_calibration PROPERTIES TIMEOUT 60 LABELS "tools;build-target:contour_model_test")
 endif()
 vtr_test(NAME tcp_differential_test SOURCES tests/interoperability/tcp_differential.cpp

@@ -1227,3 +1227,16 @@ current research/design scope; they are not claimed complete by documentation.
   directory identity and per-case ledger hashes before reuse; keep old first-run
   archives unchanged and ineligible for resume. Extend control fingerprints with
   an explicit versioned freeze/track interpretation for the legacy primary data.
+- 2026-12-12: Repair ART-AN-R1..R5 with strict effective-control/matrix hashes,
+  calibrated versioned acceptance, actual Richardson doubling pairs, independent
+  same-interval/context peak refinement with finite-interpolant grid bounds, and
+  immutable content-bound render checkpoints/child-retained directory leases.
+  All 23 Python calibration/integrity tests pass; fresh source review finds no
+  remaining named defect. Keep the original first-run settled archive immutable.
+  A current schema-2 case-108 rerender matches all five archived data files exactly.
+  Add double-bank cancellation-before-float32 and no-allocation transition/meter
+  coverage. All 79 selected native cases pass in the FMA profile and ASan/UBSan;
+  WAV CLI checks also pass under sanitizers. Updated smoke executes successfully
+  on all four freestanding QEMU profiles. Two 60-second parser campaigns exercise
+  5,231,679 config and 5,676,209 WAV inputs cleanly. Final reconstructed-peak
+  reports, mutations, remaining optimized checks and quiet timing remain active.

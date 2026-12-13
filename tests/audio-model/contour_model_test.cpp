@@ -13,6 +13,8 @@
 #include <limits>
 #include <new>
 #include <span>
+#include <vtr/audio_meter/meter.hpp>
+#include <vtr/audio_transition/processor.hpp>
 #include <vtr/contour/dynamics.hpp>
 #include <vtr/contour/model.hpp>
 #include <vtr/testing/testing.hpp>
@@ -878,6 +880,48 @@ TEST_CASE("audio libraries: public prepare conversion and processing allocate no
          vtr::audio_sample::encode(vtr::audio_sample::format::float32, output, bytes).has_value();
     filter.reset();
     filter.unbind();
+  }
+  CHECK(ok);
+  CHECK(allocation_watch::calls == 0);
+}
+TEST_CASE("audio libraries: transition cancellation metering faults and reset allocate nothing") {
+  using bank = vtr::audio_process::basic_cascade<vtr::audio_process::no_stage, double>;
+  const std::array<vtr::signal_filter::section_coefficients, 1> ca{{{2, 0, 0, 0, 0}}},
+      cb{{{.5, 0, 0, 0, 0}}};
+  std::array<vtr::signal_filter::section_state, 2> sa{}, sb{};
+  std::array<double, 2> wa{}, wb{}, source{}, target{};
+  const std::array<float, 2> input{.25f, -.5f};
+  std::array<float, 2> output{};
+  std::array<vtr::audio_meter::channel_state, 2> meter_states{};
+  bank a, b;
+  vtr::audio_transition::processor<bank> stream;
+  vtr::audio_meter::processor meter;
+  bool ok = true;
+  {
+    allocation_watch::scope watch;
+    ok = vtr::audio_transition::requirements(2).has_value() &&
+         vtr::audio_meter::requirements(2).has_value();
+    ok = ok && a.bind(ca, 2, sa, wa).has_value() && b.bind(cb, 2, sb, wb).has_value();
+    ok = ok && stream.bind(a, 2, {source, target}).has_value() &&
+         meter.bind(2, meter_states).has_value();
+    ok = ok && stream.transition_to(b, {9, 3}).has_value();
+    for (unsigned n = 0; n < 8; ++n)
+      ok = ok && stream.process(input, output).produced == 1 && meter.process(output).has_value();
+    ok = ok && stream.cancel(5).has_value();
+    for (unsigned n = 0; n < 5; ++n)
+      ok = ok && stream.process(input, output).produced == 1 && meter.process(output).has_value();
+    ok = ok && stream.transition_to(b, {2, 0}).has_value();
+    for (unsigned n = 0; n < 2; ++n)
+      ok = ok && stream.process(input, output).produced == 1 && meter.process(output).has_value();
+    ok = ok && meter.read(0).has_value() && meter.read(0)->count == 15;
+    ok = ok && stream.process(std::span(input).first(1), output).why ==
+                   vtr::audio_process::reason::failed;
+    stream.reset();
+    stream.unbind();
+    meter.reset();
+    meter.unbind();
+    a.unbind();
+    b.unbind();
   }
   CHECK(ok);
   CHECK(allocation_watch::calls == 0);

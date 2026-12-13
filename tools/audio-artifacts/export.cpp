@@ -1,29 +1,24 @@
 // Hosted artifact driver. Numeric cases are deterministic code, not a new input format.
 // tools/probe.py tools/audio-artifacts/export.cpp OUTPUT_DIRECTORY [CASE_INDEX [MAX_FRAMES]]
+#include "cases.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <filesystem>
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <vtr/contour/dynamics.hpp>
 
 namespace {
+using audio_artifacts::cases;
+using audio_artifacts::spec;
 constexpr double pi = 3.14159265358979323846;
-struct spec {
-  double rate = 48000, frequency = 120, q = .7, level = .2, amount = 1, punch = .75;
-  double fast = .02, body = .12, engage = .03, recover = .12, rise = .005, fall = .03;
-  double threshold = -24, knee = 6, range = 6, ratio = 3;
-  unsigned channels = 1, stages = 1, variant = 0;
-  const char* signal = "tone";
-  const char* engine = "band";
-  const char* event = "none";
-  const char* group = "linked";
-};
 struct fixture {
   std::array<vtr::signal_filter::section_state, 4> states{};
   std::array<vtr::audio_dynamics::group_state, 4> groups{};
@@ -62,87 +57,18 @@ struct file {
     return p && std::fwrite(data.data(), sizeof(T), data.size(), p) == data.size();
   }
 };
-std::vector<spec> cases() {
-  std::vector<spec> out;
-  for (double rate : {10000., 11111.25, 44100., 48000., 96000., 192000.}) {
-    for (const char* engine : {"identity", "linear", "clip"}) {
-      spec c;
-      c.rate = rate;
-      c.engine = engine;
-      c.level = std::string(engine) == "clip" ? 1.5 : .2;
-      out.push_back(c);
-    }
-    for (double fraction : {.003, .03, .2, .45})
-      for (double q : {.3, .7, 4.})
-        for (double level : {.02, .2, .8})
-          for (const char* signal : {"tone", "two_tone"}) {
-            spec c;
-            c.rate = rate;
-            c.frequency = rate * fraction;
-            c.q = q;
-            c.level = level;
-            c.signal = signal;
-            out.push_back(c);
-          }
-    for (const char* event : {"ramp", "reenable", "silence", "level", "bursts"})
-      for (unsigned variant = 0; variant < 3; ++variant) {
-        spec c;
-        c.rate = rate;
-        c.frequency = 120;
-        c.channels = variant == 0 ? 1 : 2;
-        c.variant = variant;
-        c.event = event;
-        c.level = .7;
-        c.amount = .8;
-        out.push_back(c);
-      }
-    for (unsigned i = 0; i < 24; ++i) {
-      spec c;
-      c.rate = rate;
-      // A fixed integer sequence spreads deterministic stress cases across the surface.
-      const unsigned k = (i * 73 + 19) % 257;
-      c.frequency = rate * (i % 3 == 0 ? .49 : (i % 3 == 1 ? .001 : .08));
-      c.q = i % 4 == 0 ? 32 : (i % 4 == 1 ? .1 : (i % 4 == 2 ? 1 : 8));
-      c.fast = i % 2 ? .005 : .000001;
-      c.body = i % 2 ? .12 : .000002;
-      c.engage = i % 3 ? .03 : .000001;
-      c.recover = i % 3 ? .12 : .000002;
-      c.rise = i % 2 ? .005 : .000001;
-      c.fall = i % 2 ? .03 : .000002;
-      c.threshold = -36. + (k % 4) * 6;
-      c.range = i % 2 ? 6 : 24;
-      c.knee = i % 3 ? 6 : 0;
-      c.ratio = i % 4 ? 3 : 20;
-      c.level = .05 + .8 * (k / 256.);
-      c.signal = i % 2 ? "tone" : "two_tone";
-      c.channels = i % 3 == 0 ? 4 : 2;
-      c.group = i % 3 == 0 ? "independent" : "linked";
-      c.variant = i % 3;
-      c.stages = i % 5 == 0 ? 2 : 1;
-      c.engine = i % 7 == 0 ? "contour" : "band";
-      out.push_back(c);
-    }
-  }
-  for (double rate : {10000., 11111.25, 44100., 48000., 96000., 192000.})
-    for (const char* shape : {"impulse", "step", "sweep", "noise"})
-      for (unsigned variant = 0; variant < 2; ++variant) {
-        spec c;
-        c.rate = rate;
-        c.signal = shape;
-        c.event = "stimulus";
-        c.variant = variant;
-        c.channels = 2;
-        c.engine = "contour";
-        c.stages = variant + 1;
-        c.level = variant ? 1.5 : .7;
-        c.q = variant ? 8 : .7;
-        c.punch = variant ? 0 : 1;
-        out.push_back(c);
-      }
-  return out;
+double pole_seconds(const vtr::signal_filter::section_coefficients& co, double rate) {
+  const long double a1 = co.a1, a2 = co.a2;
+  const auto root = std::sqrt(std::complex<long double>(a1 * a1 - 4 * a2, 0));
+  const auto radius = std::max(std::abs((-a1 + root) / 2.L), std::abs((-a1 - root) / 2.L));
+  if (radius == 0)
+    return 0;
+  if (radius >= 1)
+    return std::numeric_limits<double>::infinity();
+  return static_cast<double>(-1 / (std::log(radius) * rate));
 }
 bool run(const spec& c, std::size_t index, const std::filesystem::path& directory,
-         std::size_t limit) {
+         std::size_t limit, bool settled, bool freeze) {
   using namespace vtr;
   const auto stem = directory / ("case-" + std::to_string(index));
   file metadata(stem.string() + ".json");
@@ -153,10 +79,7 @@ bool run(const spec& c, std::size_t index, const std::filesystem::path& director
     window *= 2;
   const auto event = std::string(c.event);
   const bool temporal = event != "none";
-  const auto begin = temporal ? 0 : static_cast<std::size_t>(c.rate * 1.5);
-  const auto full = temporal ? static_cast<std::size_t>(c.rate * 1.5) : begin + window;
-  const auto total = std::min(full, limit);
-  const auto count = total > begin ? total - begin : 0;
+  auto begin = temporal ? 0 : static_cast<std::size_t>(c.rate * 1.5);
   const auto bin =
       std::max<std::size_t>(1, static_cast<std::size_t>(std::round(c.frequency * window / c.rate)));
   const double frequency = temporal ? 120 : bin * c.rate / window;
@@ -175,10 +98,33 @@ bool run(const spec& c, std::size_t index, const std::filesystem::path& director
   cfg.relief_rise_seconds = c.rise;
   cfg.relief_fall_seconds = c.fall;
   cfg.curve = {c.threshold, c.ratio, c.knee, c.range};
+  if (freeze)
+    cfg.bypass = audio_dynamics::bypass_mode::freeze;
   auto plan = audio_dynamics::prepare(c.rate, cfg);
   const auto co = filter_design::peaking(c.rate, c.frequency, c.q, 6);
   auto eq = contour::prepare(c.rate);
   const bool ready = plan && co && eq;
+  double slowest = 0;
+  if (ready && settled && !temporal) {
+    const auto engine = std::string(c.engine);
+    if (engine == "band" || engine == "contour") {
+      slowest = std::max({pole_seconds(plan->coefficients(), c.rate), c.fast, c.body, c.engage,
+                          c.recover, c.rise, c.fall});
+      if (engine == "contour")
+        for (const auto& section : *eq)
+          slowest = std::max(slowest, pole_seconds(section, c.rate));
+    } else if (engine == "linear")
+      slowest = pole_seconds(*co, c.rate);
+    if (!std::isfinite(slowest))
+      return false;
+    const long double periods = std::ceil(std::max(3.L, 40.L * slowest) * c.rate / window) + 3;
+    if (periods > static_cast<long double>(std::numeric_limits<std::size_t>::max() / window - 1))
+      return false;
+    begin = static_cast<std::size_t>(periods) * window;
+  }
+  const auto full = temporal ? static_cast<std::size_t>(c.rate * 1.5) : begin + window;
+  const auto total = std::min(full, limit);
+  const auto count = total > begin ? total - begin : 0;
   std::fprintf(
       metadata.p,
       "{\"id\":%zu,\"rate\":%.17g,\"frequency\":%.17g,\"tone\":%.17g,\"tone2\":%.17g,\"q\":%.17g,"
@@ -191,6 +137,13 @@ bool run(const spec& c, std::size_t index, const std::filesystem::path& director
       c.body, c.engage, c.recover, c.rise, c.fall, c.threshold, c.ratio, c.knee, c.range,
       c.channels, c.stages, c.variant, c.signal, c.engine, c.event, c.group, begin, count, total,
       bin, bin2, ready ? "true" : "false");
+  std::fprintf(
+      metadata.p,
+      "\"metadata_schema\":2,\"settled_override\":%s,\"slowest_time_constant_seconds\":%.17g,"
+      "\"settling_time_constants\":40,\"closure_pairs_horizon\":3,\"control_seconds\":%.17g,"
+      "\"onset_db\":%.17g,\"onset_width_db\":%.17g,\"floor_db\":%.17g,\"bypass\":\"%s\",",
+      settled && !temporal ? "true" : "false", slowest, cfg.control_seconds, cfg.onset_db,
+      cfg.onset_width_db, cfg.floor_db, freeze ? "freeze" : "track");
   if (!ready) {
     std::fprintf(metadata.p, "\"fault\":\"preparation\"}\n");
     return metadata.close();
@@ -359,21 +312,36 @@ bool integer(const char* s, std::size_t& value) {
 }
 } // namespace
 int main(int argc, char** argv) {
-  if (argc < 2 || argc > 4)
+  if (argc < 2 || argc > 6)
     return 2;
   const auto all = cases();
   std::size_t first = 0, last = all.size(), limit = std::numeric_limits<std::size_t>::max();
-  if (argc >= 3) {
-    if (!integer(argv[2], first) || first >= all.size())
+  bool settled = false, freeze = false;
+  unsigned positional = 0;
+  for (int at = 2; at < argc; ++at) {
+    const std::string_view arg(argv[at]);
+    if (arg == "--settled") {
+      if (settled)
+        return 2;
+      settled = true;
+    } else if (arg == "--freeze") {
+      if (freeze)
+        return 2;
+      freeze = true;
+    } else if (positional++ == 0) {
+      if (!integer(argv[at], first) || first >= all.size())
+        return 2;
+      last = first + 1;
+    } else if (positional == 2) {
+      if (!integer(argv[at], limit) || limit == 0)
+        return 2;
+    } else
       return 2;
-    last = first + 1;
   }
-  if (argc == 4 && (!integer(argv[3], limit) || limit == 0))
-    return 2;
   const std::filesystem::path directory = argv[1];
   std::filesystem::create_directories(directory);
   for (std::size_t i = first; i < last; ++i)
-    if (!run(all[i], i, directory, limit))
+    if (!run(all[i], i, directory, limit, settled, freeze))
       return 1;
   std::printf("exported %zu deterministic artifact cases\n", last - first);
 }

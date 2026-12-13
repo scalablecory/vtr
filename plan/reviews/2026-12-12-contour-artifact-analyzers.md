@@ -163,6 +163,47 @@ worker and synthetic test files without running them. Author-reported calibratio
 passes and completed rerenders were not independently rerun here. Runtime source
 and analyzer files remain untouched by this reviewer; only review reports changed.
 
+## Final source pass: R1/R5 integrity repairs
+
+Read the full new `render_integrity.py`, worker integration, all six integrity
+tests, updated configuration validation/tests, both complete primary profiles and
+supplemental manifest fields, runner integration and revised peak grid criterion.
+No jobs were run and no implementation files changed during this pass.
+
+**R1:** the official v2 manifest now fingerprints every recorded effective
+control, including bypass, in distinct freeze/track profiles. Schema-1 archives
+require a registered preserved renderer identity, explicit fixed-control
+interpretation and the complete raw-record fingerprint; mixed/relabelled archive
+content is rejected. Schema-2 analyzer records must declare the controls.
+Acceptance requires the preserved renderer argument. These source repairs address
+R1's named matrix/configuration/legacy-provenance defects. The original archives
+retain their effective policy rather than being relabelled to match a new default.
+
+**R5:** immutable schema-2 directory identity is checked before reuse; a new
+directory must be empty, and legacy/foreign directories are refused. Per-case
+ledger entries bind configuration plus JSON and all five data-file hashes;
+completion publishes the ledger atomically. The exclusive directory lease is
+passed to native children and released by closing the open description, so a
+surviving child retains ownership after its parent's descriptor closes. Owned
+uncommitted filenames alone may be reclaimed. These address the original
+different-renderer relabelling and same-length content reuse repros.
+
+One remaining completion-boundary strictness issue was reported to the author:
+`render_integrity.request_config()` unconditionally supplies legacy defaults,
+including when `describe_record()` examines schema-2 rendered metadata. A missing
+`control_seconds` field is therefore accepted as complete when its default matches
+the request, although later analyzer normalization rejects it. Require every
+schema-2 effective control at this completion boundary too, and prove omission
+fails before a ledger entry is published. Explicit legacy-source normalization
+can remain separate. This is a remaining R5 validation case, not a new finding ID.
+
+**R4:** the revised Fourier estimate now bounds the finite Fourier interpolant's
+time-grid deficit using the sum of harmonic amplitudes times squared angular
+frequency and `1/(8*factor^2)`. Thus equal adjacent coarse-grid maxima alone
+cannot trigger convergence; method/context checks and finite/candidate-based
+qualifications remain. No concrete algebraic defect was found in that added
+criterion. Author-reported case-330 convergence was not independently rerun.
+
 ## Additional limits observed
 
 The high-rate native reference analytically reconstructs ideal source tones using
@@ -190,9 +231,18 @@ Read all current source in `tools/audio-artifacts`: `analysis.py`,
 `alias_reference.cpp`, `cases.hpp`, the budget JSON, README and pinned dependency
 list. No measurements or performance claims were independently rerun here.
 
-The runner/analyzer acceptance boundary remains **partial: R1 control fingerprint
-completion, ART-AN-R5 resumption/provenance, and final measured evidence**. R2–R4
-have reviewed source repairs as detailed above; final gates remain separate.
+Final omission check: `request_config()` now routes schema-2 records through
+`normalize_config()` before describing or ledgering completion. The new test
+deletes each fixed effective control and bypass in turn and requires rejection.
+Inspected `build/artifact-calibration-final.log`: all 23 analyzer/validation/
+integrity tests pass, including that omission case. These are retained author
+results, not reviewer reruns. **R1 through R5 have reviewed source repairs for
+their named defects; no concrete residual defect was found in this final pass.**
+
+The overall artifact acceptance boundary remains **partial: final full-report
+measurement, convergence evidence, gates and mutations still active**. Repairing
+the verification tools does not itself establish the processor's artifact quality
+or turn finite reference estimates into universal bounds.
 The separate runtime review tracks source/runtime defects. Artifact quality,
 budget completeness, calibrated reference convergence, matrix coverage and final
 gates remain active work; runtime functional tests do not close them.
