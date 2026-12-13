@@ -133,8 +133,13 @@ Each wave's workers branch from main after the previous wave's merges.
             - [ ] `platforms/rp2350-gpsdo-hat/tests/twin.hpp` includes `hal/ti`'s
                   `tests/` models, which `rules/tests.md` forbids ("a test never includes
                   another component's `tests/`"): the models belong in
-                  `include/vtr/ti/testing/` (B8 would flag it). Left as it was before the
+                  `include/vtr/ti/testing/` (held in
+                  `tools/check-deps/foreign-includes.json`). Left as it was before the
                   rename.
+            - [ ] Found here, not caused here: linux-clang `http_test` "a connection's
+                  coroutine frames come from the allocator it is given" fails on main's
+                  `server.hpp` too (largest frame 16552 B, over the 16384 B class; it
+                  passed in main's linux-clang run of 2026-12-12; 16328 B on 2026-12-10).
       - [x] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
             Done 2026-12-13: R-9's six points (Read-before-Edit first, bounded reading,
             mutations in `tests/mutations.json`, the four report fields, the busy list in
