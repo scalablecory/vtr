@@ -1,5 +1,7 @@
 # Contour API implementation: independent code review
 
+Index: ids none. Subject: The Contour API's implementation.
+
 - Date: 2026-12-12
 - Reviewer: Codex, separate session from the author
 - Baseline: in-progress implementation after `debdc18e`

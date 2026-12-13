@@ -60,8 +60,6 @@ Each wave's workers branch from main after the previous wave's merges.
       `tools/testing` (kind `tool`, which the release check does not read), and the
       `capture.hpp` line `gpsdo`'s omitted; the last three (async-io, bcm2835,
       aarch64-kernel) with the release check's B2, which removed `FILES_PENDING`.
-      partial: `async-io`, `bcm2835` and `aarch64-kernel` (7 files) are left for after
-      the workers changing them merge; they are what `FILES_PENDING` still lists.
 - [x] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.
       Fifteen now cite `output_new_data`, `nagle_holds`, `output_handshake`,
       `output_window_probe`, `output_fin`, `ack_update_window` or `mark_urgent`; the
@@ -106,7 +104,10 @@ Each wave's workers branch from main after the previous wave's merges.
       - [ ] Path-scoped loading is untested here: no session has yet run on the new
             layout (E2's "after" numbers will show whether the files load).
 - [ ] Then, in parallel, each into the files C2 created:
-      - [ ] C3: `.claude/rules/code.md` (comments, names, outputs, constants and limits).
+      - [x] C3: `.claude/rules/code.md` (comments, names, outputs, constants and limits).
+            Done 2026-12-13: R-3's text under the four headings, all advice; the
+            inventory gains a `rules/code.md` table naming the B checks that would hold
+            each part (B4, B9, B15, B16).
       - [x] C4: the `new-library` skill (exemplars, reference files, README template).
             One exemplar per kind (the six of R-6 plus `phy`'s README); the domain
             checklists, a conventions table and a README template as reference files;
@@ -123,12 +124,35 @@ Each wave's workers branch from main after the previous wave's merges.
                   D20).
             - [ ] `SKILL.md` is 177 lines, not R-6's about 110: the exemplar table and
                   the two new steps outweigh what moved out.
-      - [ ] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
+      - [x] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
+            Done 2026-12-13: R-9's six points (Read-before-Edit first, bounded reading,
+            mutations in `tests/mutations.json`, the four report fields, the busy list in
+            the brief, findings as unticked sub-items) and the 2026-12-13 self-reviews'
+            agent-tagged recommendations (documents-only items and what they report,
+            `//` edits in `.cpp` files, reserved decision numbers, `decisions.py check`
+            and the removed-API grep after merging main, `--cmd` mutations for tools,
+            surviving defensive mutants, `.claude/` documents versus configuration). The
+            self-review step and every rule added on 2026-12-13 are kept.
+            - [ ] Bounded reading says "the public header's comments"; point it at `check.py
+                  outline` when C13 lands.
       - [x] C6: the `adversarial-review` skill's five close-out questions (section 2a,
             answered in the report; the timer question of decision 0093 kept).
-      - [ ] C7: the skills `upkeep`, `merge-worker`, `add-board`, `session-review`,
+      - [x] C7: the skills `upkeep`, `merge-worker`, `add-board`, `session-review`,
             `measure`. `merge-worker` holds the merge, self-review and worktree-removal
             order.
+            Done 2026-12-13, in `.claude/skills/`. `merge-worker` also holds the brief
+            (busy list, per-worker anchor lines, reserved decision numbers) and the checks
+            after a merge; `CLAUDE.md`'s "Delegated work" bullet points to it.
+            - [ ] None of the five has run yet: the first `upkeep` pass (E3) creates the
+                  "Upkeep passes" table in `plan/upkeep.md`, and the first board item
+                  after this tests `add-board`.
+            - [ ] `merge-worker` reconfigures linux-gcc before `ci.sh deps`; drop that
+                  when wave 3's stale-manifest check lands. `upkeep` grep-scans for
+                  `partial:` until B7 lands.
+            - [ ] Finding: `tools/check.py gate` picks a platform's preset from its
+                  directory name, so `platforms/rpi-3b` and `rpi-zero-2w` gate on
+                  `kvm-x86_64`, where they do not build (`check.py`, `cmd_gate`).
+                  `add-board` passes `--presets` until it reads the registry.
       - [x] C8: `plan/rules.md`'s additions. The timer policy is "arming cannot fail",
             from the intrusive timer heap under way on 2026-12-13. Evidence:
             `plan/rules.md` items 8 and 9, "What a tick claims", "Resource policies",
@@ -138,17 +162,47 @@ Each wave's workers branch from main after the previous wave's merges.
                   decision 0070 line 95, `usb/README.md` line 234, `rfc1035.md` row 23.
             - [ ] READMEs and plan files are not checked against the status
                   vocabulary; only matrices are (`compliance.py check`).
-      - [ ] C9: `tools/wait.py` caps its wait below the Bash limit.
+      - [x] C9: `tools/wait.py` caps its wait below the Bash limit.
+            Done 2026-12-13: one call waits at most `--cap` (100 s; `--cap 0` for none),
+            then prints `[waiting]` with the exact resume command (log `--offset`, the
+            `--timeout` left) and exits 3, not R-5's 0, so `wait.py ... && next` does
+            not run `next` early. `--match REGEX` waits for the processes whose command
+            line matches, skipping itself and its shells; abbreviated options are
+            refused. 15 tests in `tools/tests/test_wait.py`, each bounded by a small
+            `--timeout`; eleven mutations in `tools/tests/wait_mutations.json` (55 s),
+            all killed.
+            - [ ] No CI stage runs `test_wait.py`: `ci.sh` runs `test_check_release.py`
+                  (deps) and `test_decisions.py` (compliance) by name, not the directory.
       - [x] C10: memory and `plan/rules.md` (the repository part). Evidence:
             `plan/rules.md` "The owner's standing directions"; `CLAUDE.md`'s
             "Standing directions" line (C2) and the delegation pointer under "Scope";
             the ad-hoc conflict resolved for "decide and record" in
             `plan/adhoc/README.md` step 2. The machine part is the unticked item above.
-      - [ ] C11: `ARCHITECTURE.md`.
-      - [ ] C12: the hand-written maps (web-app builds, the device index, the area
+      - [x] C11: `ARCHITECTURE.md`.
+      - [x] C12: the hand-written maps (web-app builds, the device index, the area
             READMEs, `libraries/README.md`'s names table, `cmake/README.md`,
             `tools/test-runner/README.md`).
-      - [ ] C15: the small corrections.
+            - [ ] The media READMEs still paste the same ownership and "not supported"
+                  paragraphs (`audio-process`, `audio-sample`, `filter-design`,
+                  `contour`, `wav`); `libraries/media/README.md` now states the
+                  convention, and the copies wait for D20's README pass.
+            - [ ] The library names are listed twice: in `libraries/README.md`'s area
+                  table and in each area README's table. B10 generates the first; the
+                  area tables stay hand-written (they say what each library is for).
+            - [ ] `examples/web-app/README.md` keeps its per-file prose under "Entry
+                  files" rather than per build; the build table is on top.
+            - [ ] Findings while writing them, for D8 and D13: `VTR_WEB_APP_TLS` changes
+                  `native_connections` and `accept_loops` in shared headers (the rule in
+                  `compositions.md` forbids it); `HOSTED_ONLY` is parsed and ignored;
+                  `VTR_UEFI_ARCH` holds non-UEFI profiles; `m1_test.py` and
+                  `interop_test.py` build the x86-64 QEMU line by hand.
+      - [x] C15: the small corrections. Done 2026-12-13: `CLAUDE.md`'s invariants name
+            no phase (the error type, the hardware rule); `tools/README.md` opens with
+            its command table (the ctest-label notes moved under a heading after it);
+            `design/decisions/README.md`'s "accepted" now defers to `plan/rules.md`
+            item 6. Already true before this item: `linux-fma` is in the README's preset
+            list (`CLAUDE.md` points there), `plan/rules.md` no longer cites `peers.md`,
+            and its status vocabulary uses `met`.
 
 ### Wave 3: the checks (light builds; three workers by tool)
 
@@ -176,10 +230,23 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             title "Ownership, interrupts, allocation" to `.claude/rules/readme.md`'s order;
             the rule file should name both and the two `Names:`/`Compliance matrices:`
             lines (C4).
-- [ ] `check_deps.py` and the `deps` stage: B1 (component rows), B6 (anchors), B7 (no
+- [x] `check_deps.py` and the `deps` stage: B1 (component rows), B6 (anchors), B7 (no
       ticked item over a gap, after A7), B8 (no includes into another component's
-      `tests/`, `examples/`, `fuzz/` or `detail/`, ratcheted), B10 (generated indexes),
-      B11 (byte budgets, after C2).
+      `tests/`, `examples/`, `fuzz/` or `detail/`, ratcheted), B10 (generated indexes).
+      Done 2026-12-13: `tools/check-deps/docs_check.py` (B1; B6 as links, anchors and
+      paths in code spans, ratcheted in `missing-paths.json`; B7 on `plan/phase-*.md`
+      and `plan/upkeep.md`), `check_deps.py`'s foreign includes (B8, 31 cases in
+      `foreign-includes.json`) with B17 remedies on its old messages too, and
+      `tools/indexes.py` (B10: the review index from an `Index:` line in each report,
+      the compliance and decision indexes). Each has a unit test in `tools/tests/` and
+      a mutation spec beside it (42 mutations, all killed); `ci.sh deps` runs every
+      `tools/tests/test_*.py`.
+      - [ ] B11 (byte budgets, after C2).
+      - [ ] B10's component rows of the area and backend tables (from the registry and
+            a `Summary:` line per README); B1 checks that the rows exist.
+      - [ ] The 47 paths in `missing-paths.json` (future components, paths relative to
+            a component the text does not name, moved files) corrected or unquoted;
+            `docs_check.py --prune` drops the fixed ones.
 - [ ] lint (`tools/check.py lint`): B3 (size limits ratcheted), B4 (no review ids, phase
       numbers or dates in comments and test names, ratcheted), B9 with E1 (public API
       comment coverage), B14 (oversized implementation headers), B15 (names and
@@ -199,8 +266,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             `ci.sh release` configures only linux-gcc (the manifest).
       - [ ] `compliance.py check` does the same for names it cannot look up in an
             unconfigured build tree.
-      - [ ] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
-            `cmake/registry.json`, and reconfigures or says so.
+      - [x] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
+            `cmake/registry.json`, and reconfigures or says so: it names the newer file
+            and configures again (80 s once, then 8 s).
       - [ ] `tools/probe.py --headers H...` compiles each header alone, and `--like
             TARGET` takes a test target's include paths (A2 workers wrote loops; a twin
             header could not be compiled alone).
@@ -227,6 +295,21 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             history (`plan/history.md`, `plan/done/`, `plan/reviews/`,
             `plan/self-reviews/`, CHANGELOGs). Three "cannot be armed" texts survived
             0093's sweep. Also settle whether the Governs check covers `plan/`.
+      - [ ] `tools/check.py gate` picks a platform's preset from its directory name
+            (`cmd_gate`), so `platforms/rpi-3b` and `rpi-zero-2w` default to
+            `kvm-x86_64`, where they don't build; read the registry's presets instead
+            (the C7 worker, from the code; `add-board` says to pass `--presets` until
+            then). A test with a board platform proves it.
+      - [ ] `deps` without a configure: `cmake_tests.py` reads each component's `KIND`
+            and `DEPS` from `vtr_library(...)` in the CMake files, so `check_deps.py`
+            needs no manifest; until then, the tree-only checks run before the
+            reconfigure (the deps worker: 75 s per CMake-touching merge).
+      - [ ] `tools/indexes.py declare REPORT PREFIX`, so a new review's `Index:` line is
+            one command (84 Read/Edit calls for 42 reports, 2026-12-13).
+      - [ ] `tools/decisions.py`: exempt the area READMEs (`libraries/<area>/README.md`)
+            from the Governs rule as it exempts the top-level indexes, then restore their
+            decision citations; read the working tree, or warn on untracked files (it
+            passed before a commit and found 29 problems after).
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's

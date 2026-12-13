@@ -8,7 +8,8 @@ Linux process running the native stack over TAP (the debugging vehicle for no-OS
 
 This file is the map and the rules every session needs. Rules for one kind of file are in
 `.claude/rules/` and load when such a file is read; procedures are skills;
-`.claude/README.md` lists every rule with its enforcement.
+`.claude/README.md` lists every rule with its enforcement. `ARCHITECTURE.md` explains the
+structure the invariants below protect: the core concepts, the layers, the build shapes.
 
 ## State
 
@@ -69,12 +70,13 @@ Each says what checks it; "not checked" means only review does.
   across `co_await`; named coroutine functions, not capturing lambdas. Not checked.
 - **Freestanding profiles:** no exceptions, RTTI, general-purpose heap, OS threads or
   hosted static init; coroutine frames support caller-provided or bounded storage; errors
-  use `std::expected` (or the project type chosen in Phase 0). Checked: `vtr_profile`'s
+  use `std::expected` (`io::result<T>` for I/O). Checked: `vtr_profile`'s
   `-fno-exceptions -fno-rtti`, and `freestanding_link_probe`.
 - **Single core first:** multicore is additive; the single-core profile has no cross-core
   queues or atomics beyond the interrupt handoff. Checked: the `kvm-x86_64-1core` preset.
-- **No hardware dependency through M5 and phase 13g:** testable here, on QEMU; record
-  hardware assumptions (DMA coherency, ...) rather than block. Not checked.
+- **No hardware dependency:** everything outside the cloud-host and physical-hardware
+  phases is testable here, on QEMU; record hardware assumptions (DMA coherency, ...)
+  rather than block. Not checked.
 - **From scratch:** no third-party code in the runtime, networking or protocol cores (no
   liburing); a third-party dev tool needs a decision record; other projects are research
   references, never copied. Not checked.
@@ -154,11 +156,11 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
   in the same commit as the work.
 - **Commit** each coherent unit of work with its plan tick; say so when it does not build
   or pass. Never commit build output; pushing needs the user's go-ahead.
-- **Delegated work** goes to the `vtr-worker` agent in a worktree; its prompt is the task,
-  what the repository lacks, and the commit trailers. After merging its branch, resume it
-  (SendMessage) with the merge notes; it writes its self-review. Merge that, and only then
-  remove the worktree: a worker whose worktree is gone cannot be resumed.
-- **Skills:** `new-library`, `debug-network`, `adversarial-review`.
+- **Delegated work** goes to the `vtr-worker` agent in a worktree; the brief, the merge
+  and its checks are the `merge-worker` skill. Remove a worktree only after its worker's
+  self-review is merged: a removed worktree cannot be resumed.
+- **Skills:** `new-library`, `add-board`, `debug-network`, `adversarial-review`,
+  `merge-worker`, `upkeep`, `session-review`, `measure`.
 
 When documents disagree, the winner is: checked data (`rules.json`, `registry.json`,
 `exceptions.json`, a tool's vocabulary), then `plan/rules.md`, then this file, then

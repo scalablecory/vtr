@@ -1,5 +1,7 @@
 # Agent workability review, 2026-12-13
 
+Index: ids `AW-` (not counted). Subject: What keeps the code base workable for agents and what is degrading: organization, comments, separation of concerns, anti-patterns, documents, past sessions, rules and skills; its findings are placed in phase 13h by backlog item, not by id.
+
 What makes this code base easy or hard for an agent to work in, what is degrading, and
 what to do about it. Requested by the owner as an ad-hoc review
 ([plan](../../adhoc/agent-workability.md)); the tree reviewed is `730e3108`.

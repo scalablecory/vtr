@@ -1,5 +1,7 @@
 # First EQ profile design review
 
+Index: ids `EQ-`. Subject: The first EQ profile design.
+
 2026-12-11. Fresh read-only review of `design/parametric-eq-profile.md`, checked
 against `design/streaming-filters.md`, the owner's plan requirements and the
 ZD-01/ZD-02 numeric findings. The profile was read in full; related documents

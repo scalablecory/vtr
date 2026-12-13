@@ -1,5 +1,7 @@
 # Independent review: connectable streaming filters for a software ZO
 
+Index: ids `SF-`. Subject: Connectable streaming filters for a software ZO.
+
 - Date: 2026-12-10
 - Reviewed commit: `60f8d02`
 - Scope: documentation/design review, not a code correctness or release review.

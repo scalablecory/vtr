@@ -8,7 +8,10 @@
 # their deadline over to the next run. The GitHub workflow runs single stages in full:
 # Stages:
 #   build-test <preset>   configure, build, ctest for one preset
-#   deps                  dependency-rule check (needs build/linux-gcc configured)
+#   deps                  dependency rules, includes of other components' private
+#                         directories, the documents' rows, links, paths and ticks, the
+#                         generated indexes, every tool's unit tests (configures
+#                         build/linux-gcc when its manifest is older than a CMake file)
 #   compliance            every compliance-matrix claim cites a test that exists; every
 #                         decision record's Governs line and cited items hold
 #   standalone           configure+build+test every library on its own
@@ -69,8 +72,27 @@ stage_packages() {
 }
 
 stage_deps() {
-  [ -f build/linux-gcc/vtr-manifest.json ] || cmake --preset linux-gcc >/dev/null
-  python3 tools/check-deps/check_deps.py --self-test &&
+  # The manifest lists the components and their DEPS as of the last configure: a CMake
+  # file or the registry changed since (an edit, a merge) means configuring again.
+  manifest=build/linux-gcc/vtr-manifest.json
+  if [ -f "$manifest" ]; then
+    newer=$(git ls-files 'CMakeLists.txt' '*/CMakeLists.txt' '*.cmake' cmake/registry.json \
+      CMakePresets.json | while IFS= read -r f; do
+        if [ "$f" -nt "$manifest" ]; then echo "$f"; break; fi
+      done)
+    if [ -n "$newer" ]; then
+      echo "ci: deps: $newer is newer than $manifest; configuring linux-gcc again"
+      cmake --preset linux-gcc >/dev/null
+    fi
+  else
+    cmake --preset linux-gcc >/dev/null
+  fi
+  # The documents (no build tree): component rows, links, anchors and cited paths, ticks
+  # over gaps, and the generated indexes; then every tool's unit tests.
+  python3 tools/check-deps/docs_check.py &&
+    python3 tools/indexes.py check &&
+    python3 -m unittest discover -q -s tools/tests -p 'test_*.py' &&
+    python3 tools/check-deps/check_deps.py --self-test &&
     python3 tools/check-deps/check_deps.py build/linux-gcc &&
     # check.py list's test names without a configure, against ctest's in every configured
     # tree; and the soft size rule's scanner.
@@ -82,8 +104,8 @@ stage_deps() {
 stage_compliance() {
   # Backticked ctest names in the matrices are looked up in the configured linux-gcc tree.
   [ -f build/linux-gcc/build.ninja ] || cmake --preset linux-gcc >/dev/null
+  # (decisions.py's unit tests run with every tool's in `deps`.)
   python3 tools/compliance/compliance.py check &&
-    python3 -m unittest discover -q -s tools/tests -p test_decisions.py &&
     python3 tools/decisions.py check
 }
 

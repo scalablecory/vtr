@@ -4,6 +4,14 @@ The machine-checkable form is [tools/check-deps/rules.json](../tools/check-deps/
 checked by `tools/check-deps/check_deps.py` against the manifest CMake writes for every
 library (`<build>/vtr-manifest.json`) and against `#include <vtr/...>` lines in sources.
 
+A component's `tests/`, `examples/`, `fuzz/` and `detail/` headers are its own: no other
+component reaches them, by an include directory, a quoted `#include` or
+`<vtr/x/detail/...>`. A fake a second component needs moves to the owner's
+`include/vtr/<name>/testing/` and becomes a declared dependency. The cases that predate
+the check are listed in
+[tools/check-deps/foreign-includes.json](../tools/check-deps/foreign-includes.json), to be
+removed one by one (phase 13h D5), never added to.
+
 ## Kinds
 
 Every library declares one kind in its `vtr_library()` call:

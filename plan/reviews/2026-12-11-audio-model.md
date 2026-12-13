@@ -1,5 +1,7 @@
 # Independent software-only audio-model review
 
+Index: ids `AM-`. Subject: The software-only audio model.
+
 2026-12-11. Review of the uncommitted software verification experiment, before
 fixes. This is not a review of a released audio library, a generic streaming
 runner, recovered production circuitry or an identified ZO preset.

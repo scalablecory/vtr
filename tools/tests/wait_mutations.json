@@ -1,0 +1,13 @@
+[
+ {"file": "tools/wait.py", "from": "call_limit = a.timeout if a.cap <= 0 else min(a.timeout, a.cap)", "to": "call_limit = a.timeout", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "one call stops at the cap"},
+ {"file": "tools/wait.py", "from": "call_limit = a.timeout if a.cap <= 0 else min(a.timeout, a.cap)", "to": "call_limit = min(a.timeout, a.cap)", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "--cap 0 waits the whole timeout"},
+ {"file": "tools/wait.py", "from": "            return STILL_WAITING", "to": "            return 0", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "still waiting exits 3, not 0"},
+ {"file": "tools/wait.py", "from": "offset = pos - len(pending) if", "to": "offset = pos if", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "a partial line is searched again on resume"},
+ {"file": "tools/wait.py", "from": "    if a.offset is not None:\n        pos = a.offset\n    elif", "to": "    if", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "resume starts at --offset"},
+ {"file": "tools/wait.py", "from": "        if name == '--from-start':\n            continue\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "the resume command drops --from-start"},
+ {"file": "tools/wait.py", "from": "if not entry.isdigit() or int(entry) in skip:", "to": "if not entry.isdigit():", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "--match skips this script"},
+ {"file": "tools/wait.py", "from": "        pids.add(pid)\n        pid = parent_of(pid)", "to": "        pids.add(pid)\n        break", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "--match skips the shells that ran it"},
+ {"file": "tools/wait.py", "from": "        if not pids:\n            return done(False, 'no running", "to": "        if False:\n            return done(False, 'no running", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "--match with no process fails"},
+ {"file": "tools/wait.py", "from": "        if pids and not any(alive(p) for p in pids):", "to": "        if pids and not all(alive(p) for p in pids):", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "--match waits for every matching process"},
+ {"file": "tools/wait.py", "from": "argparse.ArgumentParser(allow_abbrev=False, ", "to": "argparse.ArgumentParser(", "cmd": "python3 -m unittest -q -f tools/tests/test_wait.py", "why": "abbreviated options are refused"}
+]

@@ -1,5 +1,7 @@
 # Contour artifact API: independent pre-implementation review
 
+Index: ids none. Subject: The Contour artifact API, before implementation.
+
 - Date: 2026-12-12
 - Baseline: `c36ec58e`; proposed artifact API document read before runtime changes
 - Scope: API/acceptance design, not approval of an implementation or measured audio quality

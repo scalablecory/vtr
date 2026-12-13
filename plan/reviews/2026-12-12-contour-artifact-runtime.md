@@ -1,5 +1,7 @@
 # Contour artifact runtime: independent draft review
 
+Index: ids none. Subject: The Contour artifact runtime (draft).
+
 - Date: 2026-12-12
 - Baseline: API resolutions in `17e3ec96`; uncommitted runtime draft read afterward
 - Owning plan: [smartvektor-patents](../adhoc/smartvektor-patents.md)

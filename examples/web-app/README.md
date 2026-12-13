@@ -16,6 +16,60 @@ write (chargen) makes no progress for 30 s (`bulk_idle_timeout`) is closed and c
 in `bulk_timeouts`, so a client that connects and goes silent does not hold one of the
 two sessions (found by the phase 6c review, fixed in phase 7).
 
+## Builds
+
+One application (`app.hpp`), built per platform and NIC. The native builds come in pairs:
+the shipped target, and the same with `_test` appended, which adds the test services
+(`web_app_uefi_tls` and `web_app_uefi_tls_test`). The Linux sockets builds always serve
+them and have no pair, nor does `web_app_rpi_3b_lan`. The names: targets are
+`web_app_*`, their tests `m1_*` (footprint gates `m1_footprint_*`, or `<board>_footprint`
+under `platforms/`), and the twins `m1_sim_*` (namespace `m1_sim`).
+
+| Target | Entry file | Defined in | Preset | Macros | Network | Twin | Acceptance tests |
+|---|---|---|---|---|---|---|---|
+| `web_app_linux` | `linux_sockets.cpp` | this directory | `linux-*` | | kernel sockets (`uring`) | none | `m1_linux_sockets`, `interop_linux_sockets` |
+| `web_app_linux_tls` | `linux_sockets.cpp` | this directory | `linux-*` | `TLS` | kernel sockets | none | `m1_linux_sockets_https`, `m1_tls_startup_refused` |
+| `web_app_tap` | `linux_tap.cpp` | this directory | `linux-*` | | native stack on TAP (`uring/tap.hpp`) | `m1_sim` | `m1_linux_tap(_shipped)`, `interop_linux_tap(_netem_*)` |
+| `web_app_tap_tls` | `linux_tap.cpp` | this directory | `linux-*` | `TLS` | native stack on TAP | `m1_sim_https` | `m1_linux_tap_https(_shipped)` |
+| `web_app_uefi` | `uefi.cpp` | this directory | `kvm-x86_64`, `qemu-aarch64` | | virtio-net (`hal/virtio`) | `m1_sim` | `m1_uefi(_shipped, _idle)`, `interop_uefi(_netem_*)` |
+| `web_app_uefi_tls` | `uefi.cpp` | this directory | `kvm-x86_64`, `qemu-aarch64` | `TLS`, `TLS_CREDENTIALS` | virtio-net | `m1_sim_https` | `m1_uefi_https(_shipped)`, `m1_tls_credentials_*` |
+| `web_app_uefi_e1000e`, `_igb` | `uefi.cpp` | this directory | `kvm-x86_64` | `NIC_E1000E`, `NIC_IGB` | Intel 82574L, 82576 (`hal/e1000`) | `m1_sim_e1000e`, `m1_sim_igb` | `m1_uefi_e1000e(_shipped)`, `m1_uefi_igb(_shipped)` |
+| `web_app_kernel` | `kernel.cpp` | this directory | `qemu-aarch64-kernel` | | Cadence GEM and its PHY (`hal/cadence`, `phy`) on `xlnx-zcu102` | `m1_sim_gem` | `m1_kernel_zcu102(_shipped, _idle)` |
+| `web_app_rpi_3b` | `rpi.cpp` | `platforms/rpi-3b` | `qemu-aarch64-kernel` | `BOARD_RPI_3B` | CDC-ECM behind a hub on DWC2 (`hal/dwc2`, `usb`) | `m1_sim_rpi_3b` | `m1_rpi_3b(_shipped)`, `rpi_3b_*_qemu` |
+| `web_app_rpi_3b_lan` | `rpi.cpp` | `platforms/rpi-3b` | `qemu-aarch64-kernel` | `BOARD_RPI_3B`, `NIC_LAN95XX` | LAN9514 (`hal/lan95xx`) on DWC2; not booted, QEMU has none | `m1_sim_rpi_3b_lan` | footprint gate only |
+| `web_app_rpi_zero_2w` | `rpi.cpp` | `platforms/rpi-zero-2w` | `qemu-aarch64-kernel` | `BOARD_RPI_ZERO_2W` | CDC-ECM on the DWC2 root port, no hub | `m1_sim_rpi_zero_2w` | `m1_rpi_zero_2w(_shipped)`, `rpi_zero_2w_*_qemu` |
+
+Every shipped build has a footprint gate (`tools/check.py list footprint` lists them).
+What differs below the table is in the entry file: the pool sizes are its
+`fixed_buffer_pool` definitions (`rpi_app.hpp` for the Pi), and its comments say where
+entropy and link changes come from. In short: entropy from `getrandom` on Linux,
+RDSEED/RDRAND or RNDR in the UEFI image, the platform's `entropy` in the kernel images
+(FEAT_RNG, the BCM2835 RNG or `/chosen/rng-seed`), the seed in a twin; link
+changes by an MSI-X vector in the UEFI image, a PHY poll once a second on the GEM, the
+USB function's notifications on the Pi, none on TAP.
+
+### Variant macros
+
+Each is `VTR_WEB_APP_<name>`. A build defines them in CMake (`target_compile_definitions`
+in the file of its "Defined in" column) unless the row says otherwise.
+
+| Macro | Set by | Selects |
+|---|---|---|
+| `TEST_SERVICES` | the `_test` images and the Pi twins | discard, chargen and `/stats` (`bulk.hpp`) |
+| `TLS` | the `_tls` builds, `m1_sim_https` | HTTPS on 443 beside HTTP (`https.hpp`). It also changes constants in shared headers: 48 connections, not 32 (`native.hpp`), and 4 accept loops, not 3 (`app.hpp`), so every file of one build must agree on it |
+| `TLS_TEST` | the `_tls_test` builds, `m1_sim_https` | the public test credentials are allowed (`credentials_check.hpp`), and `/stats` |
+| `TLS_CREDENTIALS="file"` | `web_app_uefi_tls(_test)`; for the shipped image, the CMake cache variable of the same name | the header that holds the certificate chain and key |
+| `TLS_THROWAWAY_CREDENTIALS` | the CMake cache variable (the `kvm-x86_64` and `qemu-aarch64` presets set it), passed to `web_app_uefi_tls` | lets a shipped image take throwaway credentials made in the build tree |
+| `TLS_CREDENTIALS_ARE_THROWAWAY` | the header `tools/crypto-vectors/web_app_credentials.py --throwaway` writes | marks those credentials, refused without the previous macro |
+| `NIC_E1000E`, `NIC_IGB` | the Intel UEFI images | the NIC; `uefi.cpp` derives `NIC_INTEL` from them |
+| `NIC_LAN95XX` | `web_app_rpi_3b_lan`, `m1_sim_rpi_3b_lan` | the board's LAN9514 instead of CDC-ECM |
+| `BOARD_RPI_3B`, `BOARD_RPI_ZERO_2W` | the Pi images and their twins | the board: a hub or not, the SD card |
+| `SIM_HTTPS` | `m1_sim_https` | the TLS scenarios and peers of the twin |
+| `SIM_E1000E`, `SIM_IGB`, `SIM_GEM` | the Intel and GEM twins | the twin's board; `sim/board_nic.hpp` derives `SIM_INTEL` |
+| `SIM_SMALL` | `sim/host.hpp`, under AddressSanitizer | the twin's long scenarios at a smaller size |
+
+## Entry files
+
 - `app.hpp`: the application, written once against an environment type's capabilities.
 - `linux_sockets.cpp` (`web_app_linux`): io_uring kernel sockets; no DHCP, no native stack.
 - `linux_tap.cpp` (`web_app_tap`): native stack, DHCP client and the app over a TAP device
