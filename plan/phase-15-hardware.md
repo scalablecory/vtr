@@ -26,7 +26,11 @@ Decisions to close: device firmware.
       - P13BG-7: the GEM's outer-shareable barriers for rings and doorbells (TCG does not
         reorder; ZynqMP and the Pi 5's GEM);
       - P13BS-7: whether the LAN9514 sends its RX zero-length packet (decision 0081);
-      - DWC2, SD and LAN95xx on a board, with an independent check of the LAN95xx model.
+      - DWC2, SD and LAN95xx on a board, with an independent check of the LAN95xx model;
+      - the Pi 3B and Zero 2 W compositions' link flap (QEMU's usb-net models no link
+        changes) and recovery after a USB loss (P13BU-11; QEMU's DWC2 model asserts on
+        `device_del`): both run in the twins, on a board they run for real;
+      - the 3B's LAN9514 build booted (QEMU has no LAN9514).
 - [ ] The 13b review's findings only a board can show (`plan/reviews/2026-12-11-p13b-devices.md`;
       fixed per the manuals, no QEMU or model test can fail without them):
       - P13B-5: the BCM2836 doorbell's mailbox clear ordered by a DSB before the bits are
