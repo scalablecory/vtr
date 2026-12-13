@@ -7,3 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Experimental: simulated oscillators (power-law noise, drift, warm-up, temperature,
   EFC), GNSS receiver PPS (sawtooth, qErr, bias, ionosphere, outages) and capture
   counters (decision 0032, proposed).
+- The GPSDO HAT's twin (`hat.hpp`): the AS6500 channel model (moved from gpsdo's
+  capture tests), the two-DAC EFC chain, board temperatures and TMP117 sensors, and
+  `gpsdo_hat`, driven one second at a time, with faults; closed-loop tests with gpsdo
+  and servo. `oscillator::step` takes an external frequency, `jump_frequency()` steps
+  it, and `gnss_receiver::add_jump()` shifts its time.

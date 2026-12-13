@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "gpsdo-hat")(type "KiCad")(uri "${KIPRJMOD}/gpsdo-hat.pretty")(options "")(descr "Project footprints"))
+)

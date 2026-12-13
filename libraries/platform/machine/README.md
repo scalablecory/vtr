@@ -32,6 +32,7 @@ A new backend (`hal/<backend>/`) implements what its compositions use from this 
 | `pci::config_access` | `pci` | the UEFI platform's port access |
 | `virtio::transport` | `virtio` | `virtio::pci_transport`, the test device |
 | `machine::dma_domain`, `mmio_mapper`, `interrupt_lines`, `console` | `machine` | the UEFI platforms (`identity_dma`, AArch64's `noncoherent_dma`), virtio's `host_dma`, test doubles |
+| `serial_bus::spi_controller`, `i2c_controller`, `delay` | `serial-bus` | `serial_bus::sim` (tests); the RP2350's controllers to come |
 
 ## Ownership, cancellation, allocation
 

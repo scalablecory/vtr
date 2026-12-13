@@ -1,0 +1,10 @@
+# Changelog: skyworks
+
+Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0
+
+- First version (GPSDO HAT, plan item L7): the Si534x driver over a `serial-bus`
+  endpoint (bring-up with IO_VDD_SEL, preamble, register list and postamble; status;
+  phase-continuous DCO steps through an N divider's numerator); a register model of the
+  Si5340, its tests and a fuzz target.

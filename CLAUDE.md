@@ -30,6 +30,11 @@ of branches are in `plan/adhoc/README.md`. In such a branch, its
 plan document takes the place of the phase file (update it in the same commit as the
 work); the rules in `plan/rules.md` apply unchanged.
 
+An author **self-review** is a retrospective kept beside its owning plan, covering
+development approach and code/design choices. The format and naming convention
+are in [plan/adhoc/README.md](plan/adhoc/README.md#self-reviews). It is distinct from
+the independent adversarial review required by `plan/rules.md`.
+
 The
 architecture proposal is imported as `design/architecture.md`. It is a draft; decision records in
 `design/decisions/` override it.
@@ -105,7 +110,9 @@ naming an OS, device, hypervisor or firmware API in `hal/` (`hal/linux/uring`,
 appear (check-deps enforces it). Each has its own
 `CMakeLists.txt` defining `vtr::<name>`, `include/vtr/<name>/`, `src/`, `tests/`,
 `benchmarks/`, `examples/`. Target names and include paths do not mention the area. Top-level
-`tests/`, `benchmarks/`, `examples/` hold only cross-library work.
+`tests/`, `benchmarks/`, `examples/` hold only cross-library work. Board projects are
+in `hardware/<board>/`: KiCad 10 (a user Flatpak) files generated from Python by the
+board's `build.py`; edit the Python, never the KiCad files (`hardware/README.md`).
 
 ## Toolchain on the development machine
 
@@ -234,6 +241,13 @@ appear (check-deps enforces it). Each has its own
   means"): both sides of each interaction tested, every resource failure handled, a named
   test that fails without the behaviour, no hazard left by a deferral. Anything less is
   written `partial: <gap>` or `untested`. Passing gates is necessary, not sufficient.
+- **Production-grade quality is the standing bar (owner, 2026-12-12).** Experimental
+  status does not relax implementation or verification quality. Review the caller/API
+  and acceptance criteria before implementation; validate promised behavior across
+  its supported domain and state transitions. Missing artifact, failure or lifecycle
+  evidence remains incomplete work. Test counts and passing gates cannot close that
+  gap. Intentional capability boundaries need explicit supported behavior and tested
+  consequences. See `plan/rules.md` "Standing quality bar".
 - **Scope belongs to the owner.** Moving PLAN items between phases, marking a phase
   done with items open, or accepting a deferral or deviation needs the owner's approval.
   Ask; don't decide. A decision record you wrote is a proposal until the owner accepts it.

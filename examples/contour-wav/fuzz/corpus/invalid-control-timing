@@ -1,0 +1,4 @@
+dynamics_amount=1
+dynamics_relief_rise_ms=0
+dynamics_relief_fall_ms=nan
+dynamics_control_ms=-1

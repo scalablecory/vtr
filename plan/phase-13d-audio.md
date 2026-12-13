@@ -1,0 +1,164 @@
+# Phase 13d: Contour audio, from the ad-hoc branch to a measured product
+
+From the ad-hoc branch `research/smartvektor-patents` (merged 2026-12-12, f7be1444;
+plan document [`plan/adhoc/smartvektor-patents.md`](adhoc/smartvektor-patents.md), its
+close-out and self-review beside it). Placed by Claude under the delegation, 2026-12-12.
+The branch's 29 open items are carried here, none left only in its document.
+
+What landed: eleven experimental portable components in `libraries/media/`
+(`signal-filter`, `audio-sample`, `wav`, `filter-design`, `audio-process`, `contour`,
+`signal-envelope`, `gain-curve`, `audio-dynamics`, `audio-meter`, `audio-transition`), the
+hosted `examples/contour-wav` application, decisions 0082 to 0085 (proposed), and the
+artifact tooling in `tools/audio-artifacts/`. None is called implemented: quiet-machine
+performance baselines, the extreme-modulation alias gap, and listening validation are
+open (rows below).
+
+This phase is not part of M5. Nothing in it needs a board; items that need a DigiZoid
+ZO unit or calibrated captures say so, and obtaining hardware is not a prerequisite for
+the software work (phase 15 holds physical hardware). Items that need the owner's
+listening say so: listening selects a sound, measurements bound the artifacts, and
+neither stands in for the other.
+
+The order is the close-out's ("Limitations and recommended order of further work"):
+
+## 1. Measure the practical bass use first
+
+- [ ] Compare the supplied bass preset (120 Hz band, 20 ms detection, 5 ms relief rise,
+      at most 3 dB) and faster punch settings against matched, converged references,
+      with kick-over-bass and broadband music-like material at common music rates. Gap:
+      significant aliasing is established only in a stress corner (4.9 kHz band at
+      10 kHz, microsecond controls, 24 dB); for the ordinary preset an audible problem is
+      not established, and the low-bass product-bin measurements do not bound aliasing.
+- [ ] Evaluate the feedforward dynamic band and onset relief by comparative listening
+      against static cuts and sustain reduction without onset relief (needs the owner).
+      Objective sweeps cover 732 primary and 594 supplemental cases; positive attack
+      boost and lookahead stay separate experiments. Keep the defaults and exact bypass.
+- [ ] Bass dynamics (decision 0085) to implemented: the software landed (envelope,
+      gain-curve, linked dynamic band, binary64 wet frames, WAV integration; evidence
+      `research/projects/contour/bass-dynamics-implementation.md`). Partial: the quiet
+      baselines and the alias gap below.
+
+## 2. Extreme-modulation alias control, with a measured budget
+
+- [ ] Resolve the confirmed near-Nyquist/microsecond modulation aliasing without
+      quietly shrinking the accepted parameter surface. First set alias, passband,
+      peak, ringing and timing limits. Then review an optional oversampled or
+      modulation-band-limited path. It needs reusable FIR/polyphase interpolation,
+      decimation and delay as separate components, and must oversample the detector,
+      the gain calculation and the wet correction. Its latency, startup and drain, and
+      storage are queried. Dry and wet paths, and transitioning banks, stay aligned.
+      Choose the factor from measurements. Not an approved deferral.
+- [ ] Specify support across 10 to 192 kHz: coefficient generation and behaviour near
+      Nyquist. Float32 I/O, binary64 internals, invalid samples and fractional rates are
+      tested for the current components; rate-changing composition and the alias gap
+      are open.
+
+## 3. Quiet-machine CPU baselines
+
+- [ ] First benchmark numbers on a quiet machine (CLAUDE.md "Measure on a quiet
+      machine"; three attempts refused at load 10 to 13). Cover active, tracking and
+      frozen bypass, one- and two-bank transitions, and metering at the rate, channel
+      and stage extremes. Then optimize the measured bottlenecks. Until then no
+      throughput claim is made. This closes the code-goal verification (evidence:
+      `research/projects/smartvektor/code-refactor.md`; everything else there passed).
+- [ ] The WAV library and `contour_wav` (the owner's extension) to implemented. Gates,
+      fuzzing, review and 22 mutations passed (`research/projects/smartvektor/wav-example.md`).
+      Partial: the quiet baselines; no production-ZO calibration is claimed.
+
+## 4. The general streaming design, apart from the shipped subset
+
+- [ ] Follow through on the 2026-12-12 self-review, with an API review before the code:
+      - named workspaces and immutable geometry;
+      - independent control evaluation and onset-relief timing;
+      - smooth amount and punch updates;
+      - reusable two-stage composition;
+      - structured faults;
+      - thinner WAV orchestration.
+
+      Caller contract: [API review](adhoc/smartvektor-patents-api-review.md). Evidence:
+      `research/projects/contour/api-follow-through.md`. Partial: the alias gap and
+      the baselines.
+- [ ] The generic streaming contract and bounded serial runner (decision 0082,
+      `design/streaming-filters.md`). The 1:1 processors and homogeneous serial stages
+      are shipped and tested. The general graph runner and count-changing runner are
+      not. Add them through a reviewed caller (a resampler is the next one), not as
+      speculative machinery. Tests: storage, partial progress, backpressure, EOF and
+      tail, count-changing and nonconforming stages.
+- [ ] Prove the revised SF-01 to SF-04 contracts against the code. Put the review's
+      counterexamples in the shared conformance suite.
+- [ ] The moving-window query and advance contract. Tests: partition equivalence,
+      minimal-window progress, startup, EOF and tail, and bounded memory over long
+      streams at the rate endpoints and nonstandard rates. The current processors have
+      the partition and progress tests; general graph and window conformance is open.
+- [ ] Caller-provided storage: sizing, alignment, binding and lifetime, including
+      reconfiguration. Tests: allocation traps over every lifecycle operation, exact,
+      undersized and misaligned buffers, checked sizing overflow, canaries, and
+      repeated advancement without growth. The typed-span APIs have these; raw arenas
+      and general graph binding are open.
+- [ ] Stage composition contracts: channel layout, in-place buffers, state, rate changes
+      and real-time updates. Arbitrary configured counts at a bounded processing cost.
+- [ ] Parameter contracts: physical or normalized values, numeric types, finite and
+      range validation, rate limits, units and control scaling.
+- [ ] The control model: global or per-stage strength, extensible parameters or bands,
+      and the strength endpoints, settled on example configurations with the owner.
+      Global strength, extensible EQ sections and amount and punch ramps exist;
+      per-graph control semantics are design work.
+- [ ] Headroom and output limits: optional protection or loudness adaptation, and
+      graph-wide peak guarantees, each justified separately. Float headroom, explicit
+      integer clipping and optional metering are tested.
+- [ ] Before any further library is called implemented: its decision records, an agreed
+      API scope, examples and validation, then `plan/rules.md`, the library gates and an
+      independent review. That applies to all eleven components.
+- [ ] Maintenance from the rebase:
+      - Split the artifact exporter's 237-line `run` (`tools/audio-artifacts/run.py`)
+        into preparation, rendering and serialization; the size rule flags it.
+      - Rerun the native references on the current `fmath::log`. Twelve
+        representative re-renders match; the 1,326 artifact records were not rerun.
+      - Give each freestanding QEMU smoke test its image as a `build-target:`
+        prerequisite.
+
+## 5. Sound and physical targets, chosen explicitly
+
+- [ ] Identify the cause or causes of the owner's desired "more analogy" character.
+      Use measured, matched-level comparisons and owner listening, then define the
+      target behaviour and acceptance limits. No cause is established yet.
+- [ ] Validate that only the selected character survives cleanup within the artifact
+      limits, with regression measurements and listening references. The mechanisms
+      exist; the character choice and perceptual thresholds don't.
+- [ ] Determine whether texture needs more than linear filtering. Compare contour-only
+      behaviour first, and add mechanisms only with evidence.
+- [ ] Build the next comparison and texture experiment
+      (`research/projects/smartvektor/beyond-patents.md`). First fixed-level WAV
+      comparisons, then separately packaged antialias and texture primitives, then a
+      separate evaluation of bass dynamics. Change a default only on artifacts and the
+      owner's preference.
+- [ ] Evaluate profile-level strength mapping, digital response fitting and live
+      transitions against that study's acceptance experiments. Playback-specific
+      virtual bass stays distinct from original-ZO fidelity.
+- [ ] Characterize noise and artifacts per primitive and per complete configuration:
+      input versus added, operating ranges, unknowns
+      ([artifact plan](adhoc/smartvektor-patents-artifact-plan.md)). The 732 and 594
+      case sweeps pass; full-surface alias control and perceptual acceptance are open.
+- [ ] Design the listening and measurement comparisons: matched levels, representative
+      loads, frequency and phase response, noise, harmonics against level, bass bursts
+      and overload recovery. Hardware measurements wait for access, which the software
+      design doesn't need.
+- [ ] A reproducible contour baseline with stated evidence limits, separating
+      patent-inspired behaviour from measured emulation of a product.
+- [ ] The built-in bass and treble default: curves, initial values, the
+      continuous-strength mapping and rate adaptation. The two-control default and
+      caller-added sections are tested. Calibrated curves and a perceptual mapping are
+      open.
+- [ ] Validate the first EQ profile and EQ-01 to EQ-04 in the code (decision 0083).
+      Open: hardware curve calibration, measured precision costs and the owner's sound
+      choice. General profile and graph acceptance stay open.
+- [ ] ZD-01 and ZD-02 (digitization review). Compare execution forms and precision with
+      the coefficients actually stored, choose error budgets and a mapping at equal
+      frequency, and test transients and control movement. The probes so far prove
+      research counterexamples, not a kernel.
+- [ ] F2 and F4: reference comparisons and owner listening before the two-control
+      default is frozen (SF-06, HZ-02, HZ-03). The ideal topology is neither a recovered
+      production unit nor an established source of the character.
+- [ ] F0 and F3: the target's identity and calibration (SF-05, HZ-01, HZ-04, HZ-05).
+      Needs a ZO unit's behaviour or bill of materials, or calibrated captures. Exact
+      hardware fidelity is unproven.

@@ -69,8 +69,10 @@ flicker PM, unmodified, follows the paper's convention of phase averaged over on
 within 10% of SP 1065's fit up to m = 16 and below it past that, 80 against 99 at
 m = 1000, since point samples of flicker PM depend on the measurement bandwidth: review
 M3T-5), `chi2_interval` (from `fmath`'s
-chi-squared quantiles) and `three_cornered_hat` (individual variances of three clocks
-from their pairwise differences: GNSS, OCXO and TCXO in the GPSDO). These are double
+chi-squared quantiles), `three_cornered_hat` (individual variances of three clocks
+from their pairwise differences: GNSS, OCXO and TCXO in the GPSDO) and `n_cornered_hat`
+(the same for any number of marked clocks, by least squares over every pair: the HAT's
+ensemble). These are double
 precision, after the exact estimate.
 
 The holdover simulation needs the free-running phase; in a steered oscillator that is
@@ -180,7 +182,8 @@ cumulative ADEV still shows the quiet part; a factor whose span exceeds the hist
 white FM and random-walk FM at m = 1, 4, 16 over five seeds, and on exact (Kasdin)
 flicker FM; EDF limits; the 90% chi-squared interval with SP 1065's EDF covers the true
 white-FM AVAR in 84 to 96% of 400 records at m = 4 and 32; the three-cornered hat
-recovers variances 1, 4 and 9 within 10 to 15%. `edf_greenhall` against the EDF of 400
+recovers variances 1, 4 and 9 within 10 to 15%, and the N-cornered hat 1, 4, 9, 16 and
+25 within 15% (an unmarked sixth clock ignored; exact on exact pair sums). `edf_greenhall` against the EDF of 400
 simulated records (2 mean^2 / variance) for AVAR, MVAR and HVAR on white PM, white FM,
 flicker FM and random-walk FM at several m, within 20%; against SP 1065's AVAR formulas
 within 10%; its refusals. The Total bias factors against the ratio of means over 300

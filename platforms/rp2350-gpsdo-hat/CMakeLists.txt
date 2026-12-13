@@ -1,0 +1,53 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-rp2350-gpsdo-hat VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# The GPSDO HAT's firmware (plan/adhoc/gpsdo-hat.md items F3 and F4): a vtr image for the
+# HAT's RP2350, composed here. The composition (include/vtr/gpsdo_hat/) is portable and
+# templated over its board; the RP2350 board and the image are the constrained profile's
+# (the Cortex-M33 build), and the simulated twin runs the same composition on any host.
+vtr_library(NAME rp2350-gpsdo-hat KIND platform HEADER_ONLY
+  DEPS core fmath gpsdo servo nmea hatproto serial-bus sciosense ti rp2350)
+
+# The twin (F4): the composition on the drivers' register models, behind which the L8
+# clock model runs the HAT; closed loop from power-on, with faults, fixed seeds.
+vtr_test(NAME gpsdo_hat_twin_test SOURCES tests/twin_test.cpp
+  DEPS rp2350-gpsdo-hat clocksim TIMEOUT 3600)
+vtr_benchmark(NAME gpsdo_hat_bench SOURCES benchmarks/second_bench.cpp
+  DEPS rp2350-gpsdo-hat clocksim)
+# The drivers' register models are those of their own tests (hal/sciosense, hal/ti).
+foreach(t gpsdo_hat_twin_test gpsdo_hat_bench)
+  if(TARGET ${t})
+    target_include_directories(${t} PRIVATE
+      ${VTR_ROOT}/hal/sciosense/tests ${VTR_ROOT}/hal/ti/tests)
+  endif()
+endforeach()
+
+# The image (F3): the Cortex-M33 build, the constrained profile's compiler and 32-bit
+# rules, linked at the RP2350's flash with its IMAGE_DEF; link.ld fails the link past the
+# flash or RAM budget. QEMU has no RP2350, so it is built and checked, not run (item F5
+# runs the board-independent part on qemu-cortex-m).
+if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
+  include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  vtr_require(rp2350)
+  vtr_mcu_image(NAME gpsdo_hat_fw LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/link.ld
+    SOURCES src/startup.cpp src/runtime.cpp src/main.cpp DEPS rp2350-gpsdo-hat rp2350)
+  # The memory functions must not be recognized as themselves (a loop turned into a call).
+  set_source_files_properties(src/runtime.cpp PROPERTIES COMPILE_OPTIONS
+    "-fno-builtin;-fno-tree-loop-distribute-patterns")
+  target_compile_options(gpsdo_hat_fw PRIVATE -ffunction-sections -fdata-sections)
+  if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # Footprint: the composition and the chip's drivers, nothing of the twin, the
+    # simulated buses, another machine or a heap, and no static constructors.
+    add_test(NAME gpsdo_hat_fw_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:gpsdo_hat_fw>
+      --forbid "vtr::clocksim::" --forbid "vtr::serial_bus::sim::" --forbid "model::"
+      --forbid "vtr::cortex_m::" --forbid "vtr::x86_64::" --forbid "vtr::platform::"
+      --forbid "vtr::alloc::" --forbid "malloc" --no-init-array
+      --require "vtr::gpsdo_hat::" --require "vtr::gpsdo::discipline::"
+      --require "vtr::rp2350::" --require "vtr::sciosense::" --require "vtr::ti::"
+      --require "vtr::nmea::" --require "vtr::hatproto::")
+    set_tests_properties(gpsdo_hat_fw_footprint PROPERTIES LABELS "footprint")
+  endif()
+endif()

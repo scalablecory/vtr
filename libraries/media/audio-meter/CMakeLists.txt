@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-audio-meter VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+vtr_library(NAME audio-meter KIND portable HEADER_ONLY DEPS core fmath)
+vtr_test(NAME audio_meter_test SOURCES tests/test.cpp DEPS audio-meter)
+vtr_benchmark(NAME audio_meter_bench SOURCES benchmarks/bench.cpp DEPS audio-meter)
+vtr_example(NAME audio_meter_example SOURCES examples/example.cpp DEPS audio-meter RUN FOOTPRINT audio-meter)

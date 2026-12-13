@@ -48,7 +48,9 @@ their state, U and D (a 3-state filter is about 120 bytes).
   entry at its prior variance. With the trace cap, collinear features (a feature that
   does not move) let the constant spill onto the other parameters (review NM-1: 29 of
   30 in the test); use priors where a feature may stay constant.
-- `fit_noise`: needs at least five averaging times; non-negativity is enforced, so a
+- `fit_noise`: needs at least five averaging times with a positive AVAR (a point whose
+  AVAR or tau is not positive, such as a cornered hat's unresolved value, is skipped;
+  with fewer than five left the fit is not ok); non-negativity is enforced, so a
   noise type absent from the data fits as zero rather than negative.
 
 ## Known hazards
@@ -65,7 +67,8 @@ variances and covariances to 1e-8 relative); stays positive definite over 10^5 u
 with covariances spanning 30 decades; is NIS-consistent on a simulated clock and keeps
 the true phase within 3 sigma 99% of the time; `fit_noise` recovers r and q1 within 30%
 and q2 within a factor 2.5 from the exact Allan variances (`stability`) of a simulated
-clock with 2^17 samples; the holdover prediction variance matches 400 Monte Carlo runs
+clock with 2^17 samples, and exactly from model points with three spoiled (negative,
+zero, NaN), not ok with five spoiled; the holdover prediction variance matches 400 Monte Carlo runs
 within 20%; exact line fits are exact on exact data and a sliding window equals a fresh
 fit; the weighted line equals QR least squares; RLS identifies and tracks parameters and
 does not wind up; the alpha-beta-gamma filter tracks a quadratic phase.

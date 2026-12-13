@@ -1,0 +1,145 @@
+# Contour WAV example
+
+Bounded-block file processor composing `wav`, `audio-sample`, `filter-design`,
+`audio-process` and `contour`. These are independent portable library
+components under `libraries/media/`; only this app owns filesystem I/O and heap
+allocation. It never reads the whole audio stream into memory.
+
+Build and run from the repository:
+
+```sh
+python3 tools/check.py build contour_wav
+build/linux-gcc/vtr/contour-wav/contour_wav input.wav output.wav examples/contour-wav/default.conf
+```
+
+The output path must be new. The app rejects an existing file, including aliases
+of the input. On read/write/processing/close failure it removes the incomplete
+output it created (or reports the path if cleanup fails). Exit 0 means success;
+exit 1 reports a named error; exit 2 shows usage.
+
+Input accepts PCM8/16/24/32 and IEEE float32/64 RIFF/WAVE, including extensible
+PCM/float with valid bits equal to container bits. Channels are preserved;
+10–192 kHz rates are processed without resampling. Compressed WAV, RF64/RIFX and
+multiple audio data chunks are rejected. Unknown metadata is skipped and not
+copied. Declared chunk sizes, payload truncation, padding, trailer chunks and
+extra bytes beyond RIFF are checked.
+
+The implementation applies the derived loaded-input/feedback/output-coupling
+transfer from the SmartVektor patent study, using its explicitly hypothetical
+component values. It compensates the ideal circuit's global inversion before
+dry/wet mixing. This is an executable reference model; its curves and texture
+are not calibrated to an original ZO. No noise, saturation or denormal flushing
+is added.
+
+The small UTF-8/ASCII config uses `key = value`, `#` comments and decimal numbers:
+
+```ini
+strength = 0.8
+bass = 0.3
+treble = 0.1
+gain_db = -6
+output = float32
+clipping = reject
+tail_frames = 0
+band = 80, 0.7, 3
+band = 3000, 1.0, -2
+```
+
+`strength`, `bass`, `treble` accept continuous [0,1]. The default bass/treble
+values in [default.conf](default.conf) match the research's nominal 10 kOhm
+settings; 0/1 map to 100/100000-ohm rheostats. `strength=0` bypasses the complete
+wet cascade; `strength=1` selects it. Each repeated `band` is an additional
+peaking EQ specified as frequency Hz, Q and dB; frequency must be below Nyquist,
+Q positive, gain within ±120 dB. There is no fixed band count: caller storage and
+the app's 64 KiB text limit bound it. Duplicate scalar keys, unknown keys and
+invalid/nonfinite numbers fail, rather than being silently ignored.
+
+`gain_db` follows the blend and accepts -120..60 dB. Output formats: `pcm8`,
+`pcm16`, `pcm24`, `pcm32`, `float32` (default), `float64`. Floating output preserves
+finite values above full scale. Integer output rejects overrange samples unless
+`clipping=hard` explicitly selects hard clipping. Integer quantization is nearest,
+ties away from zero, with no dither. Float32 processing reduces PCM32/float64
+precision as expected. Downstream playback can still clip float values above one;
+choose gain/headroom deliberately. No automatic limiter hides numerical faults.
+
+`tail_frames` explicitly appends zero input (default zero preserves duration).
+The app preflights the RIFF output byte count. Runtime work uses 256-frame blocks:
+4+band-count coefficients, channel-count × section-count binary64 states,
+channel-count double scratch, 256 × channel-count float32 samples and
+256 × channel-count × 8 byte workspace. All allocation failures are checked before
+opening output. All library calls remain allocation-free.
+
+The memory-source/sink simulated twin (`contour_wav_sim`) runs the same
+`app.hpp` composition under partial reads/writes and failures. The CLI integration
+test decodes PCM and float output independently in Python, checks bypass/DSP,
+config errors, truncation and input/output alias preservation. Native reference
+tests use committed 80-digit fixtures; fuzz targets cover WAV, sample decoding
+and config parsing. Exact validation results and open performance measurements
+are tracked in the owning [plan](../../plan/adhoc/smartvektor-patents.md).
+
+## Optional bass dynamics
+
+Append `--meter` to the command to report each channel's processed float32 sample
+peak, DC, RMS, frame count and over-unity count before output encoding. The report
+includes a sample-peak gain recommendation; no gain is applied. This is not a
+reconstructed true-peak or loudness meter. Integer encoding/clamping can change
+the final WAV's metrics. Metered and unmetered runs produce identical audio.
+The reusable implementation is the independent `audio-meter` library. The app's
+optional synchronous render observer compiles away for ordinary simulated callers.
+The generic `render_with_stage` helper preserves selected typed stage failures
+by value, including nested serial paths in `stage_detail`. Existing diagnostics
+show the leaf dynamics cause and outermost stage index; the no-stage error type
+and layout stay unchanged. Observer rejection stops before encoding/writing the
+current block; an already-written WAV header is not rolled back by the helper.
+
+Use [bass-dynamics.conf](bass-dynamics.conf) as an experimental starting point:
+
+```sh
+build/linux-gcc/vtr/contour-wav/contour_wav input.wav output.wav examples/contour-wav/bass-dynamics.conf
+```
+
+This applies a fixed-pole dynamic bass band after static EQ and before global
+strength/output gain. It reduces sustained energy above threshold and relaxes
+that reduction during rising energy. It does not boost attacks above the static
+contour. All channels share a mean-power detector/gain; opposite-polarity channels
+do not cancel in detection. The library separately supports explicit link groups.
+
+| Key | Meaning / accepted domain |
+| --- | --- |
+| `dynamics_amount` | [0,1], default 0 disables the stage |
+| `dynamics_frequency_hz`, `dynamics_q` | Center strictly between zero and Nyquist; positive Q |
+| `dynamics_threshold_db` | Post-EQ band mean-square level, -600..600 dBFS |
+| `dynamics_ratio` | At least one; one gives no reduction |
+| `dynamics_knee_db`, `dynamics_range_db` | Soft-knee width and maximum reduction, 0..120 dB |
+| `dynamics_punch` | [0,1] onset relief, not positive attack boost |
+| `dynamics_fast_ms`, `dynamics_body_ms` | Positive power time constants; body greater than fast |
+| `dynamics_engage_ms`, `dynamics_recover_ms` | Positive dB gain-smoothing time constants |
+| `dynamics_relief_rise_ms`, `dynamics_relief_fall_ms` | Independent onset-relief time constants, positive; defaults 5/30 ms |
+| `dynamics_control_ms` | Live amount/punch ramp duration, positive; default 10 ms (file settings initialize immediately) |
+| `dynamics_onset_db`, `dynamics_onset_width_db` | Nonnegative onset threshold and positive transition width |
+| `dynamics_floor_db` | -600..0 dB control floor; does not gate audio |
+
+Tau is time to reach 1-1/e of a step, not a hold or full-settling time. A full-scale
+sine is -3.0103 dBFS in this power-level convention. Threshold depends on the
+post-EQ signal; the example is not a preferred/calibrated voicing. Global strength
+zero uses the original dry path and needs no dynamics workspace.
+
+The selected application path queries C band states, one five-double group state,
+one separate group-geometry object, C band doubles and one energy double in
+addition to existing storage. There is no lookahead or added buffering
+latency. Histories still affect response and explicit zero tails. Libraries allocate
+nothing; the host checks every additional allocation before creating output.
+
+Gain modulation can create harmonics/IMD and transient overshoot. Bounded gain
+is not a peak limiter, and a causal recovery cannot guarantee unchanged kicks
+arriving over preexisting reduction. Integer clipping policy remains explicit.
+The [artifact investigation](../../research/projects/contour/artifact-validation.md)
+quantifies recovery with default versus faster existing timing controls, confirms
+strong folding at extreme near-Nyquist/microsecond settings, and records the
+meter/headroom scope. Those corners do not have a general antialias guarantee.
+
+Implementation boundaries: `config.hpp` parses settings, `prepare.hpp` prepares
+the composition, `io.hpp` handles bounded partial transfers/WAV inspection, and
+`app.hpp` orchestrates rendering. Render/preparation errors retain their base
+category plus origin and optional typed filter/dynamics details by value. The
+CLI prints named causes and available stage/channel/group context.

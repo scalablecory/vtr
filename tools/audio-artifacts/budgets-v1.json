@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "baseline": "baseline-v2: 732 deterministic cases; preserved baseline-renderer binary",
+  "units": "linear full scale unless specified",
+  "hard": {
+    "processor_faults_in_valid_matrix": 0,
+    "identity_error": 0,
+    "reenable_error_against_tracked_history": 0.000002,
+    "meter_rms_relative_error": 0.000000000002,
+    "meter_dc_error_divided_by_peak": 0.000000000002,
+    "transition_noop_error": 0,
+    "transition_endpoint_error": 0,
+    "window_event_trajectory_error": 0
+  },
+  "analysis": {
+    "linear_reference_error": 0.000002,
+    "steady_gain_half_mean_drift_db_max": 0.001,
+    "reconstructed_peak_absolute_convergence": 0.0001,
+    "reconstructed_peak_relative_convergence": 0.0001
+  },
+  "regressions": {
+    "unchanged_stationary_output_error": 0,
+    "unchanged_non_bypass_event_output_error": 0
+  },
+  "interpretation": "Engineering invariants, reference/convergence criteria and unchanged-law regressions, not audibility thresholds. Nonsteady windows and unresolved folded-product collisions are reported, not accepted as transparent. Fast/full-band alias reference and protection decisions remain open investigation; no universal spectral ceiling claimed. Limits are frozen before bypass tuning."
+}

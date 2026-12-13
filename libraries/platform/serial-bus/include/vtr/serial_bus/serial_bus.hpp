@@ -1,0 +1,160 @@
+// SPI and I2C as drivers see them (decision 0036, "Buses"): a controller serializes the
+// devices on one bus; a device binding owns its chip select or address and its
+// configuration, and is what a device driver holds. Selection is static: a driver is a
+// template over an endpoint concept, so a board's controller (the RP2350's, later) and the
+// register models of the tests (sim.hpp) plug in alike, and an unselected bus adds nothing.
+//
+//   bus_error           how a transfer failed: a NAK, a lost or stuck bus, a timeout
+//   device_error        what a device driver reports: the bus errors, then the device's
+//                       own (wrong identity, a read-back that differs, never ready, ...)
+//   spi_controller      transfer(config, write, read): one chip-select assertion
+//   spi_device<C>       a binding: one chip select, mode and clock on a controller
+//   spi_endpoint        what an SPI driver takes: transfer(write, read)
+//   i2c_controller      write_read(address, write, read): one transaction
+//   i2c_device<C>       a binding: one 7-bit address on a controller
+//   i2c_endpoint        what an I2C driver takes: write_read, write, read
+//   delay               wait_us(n): how a driver waits for a device; every wait a driver
+//                       makes on a device is a bounded number of these
+#pragma once
+
+#include <concepts>
+#include <cstdint>
+#include <expected>
+#include <span>
+
+namespace vtr::serial_bus {
+
+// How a bus transfer failed. A controller reports one of these and nothing else.
+enum class bus_error : std::uint8_t {
+  nak_address, // I2C: nothing acknowledged the address (no device, or one busy and silent)
+  nak_data,    // I2C: the device refused a byte written to it
+  arbitration, // I2C: arbitration lost, or a line held low (a stuck bus)
+  timeout,     // the controller did not finish within its own bound (clock stretching, DMA)
+  fault,       // any other controller failure (an SPI transfer that did not complete)
+};
+
+// What a device driver reports. The first five are the bus errors, in the same order.
+enum class device_error : std::uint8_t {
+  nak_address,
+  nak_data,
+  arbitration,
+  timeout,
+  fault,
+  wrong_id,      // the device answered as another part (an identity register, or a
+                 // configuration that reads back as all zeros or all ones: nothing there)
+  verify_failed, // a register read back other than it was written
+  not_ready,     // the device did not become ready within the driver's bound
+  empty,         // nothing to read (an empty FIFO)
+  bad_value,     // the device reported a value it never reports
+  unsupported,   // the device cannot do what was asked (an integer-only divider)
+  out_of_range,  // an argument outside what the device accepts; nothing was sent
+  sequence,      // called out of the order the device needs (a register list before the
+                 // preamble); nothing was sent
+};
+
+template <class T>
+using bus_result = std::expected<T, bus_error>;
+template <class T>
+using result = std::expected<T, device_error>;
+
+constexpr device_error to_device_error(bus_error e) noexcept {
+  return static_cast<device_error>(static_cast<std::uint8_t>(e));
+}
+// The bus error a device error came from, if it is one.
+constexpr bool is_bus_error(device_error e) noexcept {
+  return static_cast<std::uint8_t>(e) <= static_cast<std::uint8_t>(device_error::fault);
+}
+
+// --- SPI --------------------------------------------------------------------------------
+
+// CPOL (bit 1) and CPHA (bit 0), as numbered by Motorola.
+enum class spi_mode : std::uint8_t { mode0 = 0, mode1 = 1, mode2 = 2, mode3 = 3 };
+
+struct spi_config {
+  unsigned chip_select = 0; // the controller's numbering
+  spi_mode mode = spi_mode::mode0;
+  std::uint32_t max_hz = 0; // the device's limit; the controller may run slower
+  friend constexpr bool operator==(const spi_config&, const spi_config&) = default;
+};
+
+// One transfer: chip select asserted, `write` clocked out (what arrives meanwhile is
+// discarded), then read.size() bytes clocked in while 0x00 goes out, chip select
+// released. Either span may be empty. The chip select is released between two transfers,
+// so a device that needs a select pulse per command (the AS6500) sees one per call.
+// Full duplex (keeping the bytes that arrive during `write`) is not offered.
+template <class C>
+concept spi_controller = requires(C& c, const spi_config& cfg, std::span<const std::uint8_t> w,
+                                  std::span<std::uint8_t> r) {
+  { c.transfer(cfg, w, r) } noexcept -> std::same_as<bus_result<void>>;
+};
+
+template <class D>
+concept spi_endpoint = requires(D& d, std::span<const std::uint8_t> w, std::span<std::uint8_t> r) {
+  { d.transfer(w, r) } noexcept -> std::same_as<bus_result<void>>;
+};
+
+template <spi_controller C>
+class spi_device {
+public:
+  constexpr spi_device(C& c, spi_config cfg) noexcept : c_(&c), cfg_(cfg) {}
+  bus_result<void> transfer(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
+    return c_->transfer(cfg_, w, r);
+  }
+  [[nodiscard]] constexpr const spi_config& config() const noexcept { return cfg_; }
+
+private:
+  C* c_;
+  spi_config cfg_;
+};
+
+// --- I2C --------------------------------------------------------------------------------
+
+// One transaction with a 7-bit address: START, the address with write, `write`, then (if
+// read is not empty) a repeated START, the address with read, read.size() bytes (the last
+// one not acknowledged), STOP. With `write` empty only the read half happens; with `read`
+// empty only the write half. A NAK of the address or of a written byte ends the
+// transaction with a STOP and the matching error.
+template <class C>
+concept i2c_controller =
+    requires(C& c, std::uint8_t addr, std::span<const std::uint8_t> w, std::span<std::uint8_t> r) {
+      { c.write_read(addr, w, r) } noexcept -> std::same_as<bus_result<void>>;
+    };
+
+template <class D>
+concept i2c_endpoint = requires(D& d, std::span<const std::uint8_t> w, std::span<std::uint8_t> r) {
+  { d.write_read(w, r) } noexcept -> std::same_as<bus_result<void>>;
+  { d.write(w) } noexcept -> std::same_as<bus_result<void>>;
+  { d.read(r) } noexcept -> std::same_as<bus_result<void>>;
+};
+
+template <i2c_controller C>
+class i2c_device {
+public:
+  // `address` is the 7-bit address (0x08 to 0x77; the reserved ones are the caller's).
+  constexpr i2c_device(C& c, std::uint8_t address) noexcept : c_(&c), addr_(address) {}
+  bus_result<void> write_read(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
+    return c_->write_read(addr_, w, r);
+  }
+  bus_result<void> write(std::span<const std::uint8_t> w) noexcept {
+    return c_->write_read(addr_, w, {});
+  }
+  bus_result<void> read(std::span<std::uint8_t> r) noexcept { return c_->write_read(addr_, {}, r); }
+  [[nodiscard]] constexpr std::uint8_t address() const noexcept { return addr_; }
+
+private:
+  C* c_;
+  std::uint8_t addr_;
+};
+
+// --- waiting ----------------------------------------------------------------------------
+
+// Waits at least `us` microseconds. On a board, a timer busy-wait for the short waits the
+// drivers make (100 us to 2 ms) or a cooperative sleep; in the tests, a simulated clock the
+// device models read. A driver's long waits (the Si534x's 300 ms) are split so a caller
+// that cannot block may do them itself (see each driver).
+template <class D>
+concept delay = requires(D& d, std::uint32_t us) {
+  { d.wait_us(us) } noexcept;
+};
+
+} // namespace vtr::serial_bus

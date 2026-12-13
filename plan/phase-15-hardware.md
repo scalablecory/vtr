@@ -62,6 +62,11 @@ Decisions to close: device firmware.
       (`qemu-riscv32`, decision 0041, from the `rp2350-riscv` branch merged 2026-12-10).
       For the RISC-V half, the assumptions QEMU cannot model are listed in
       `hal/riscv/README.md` (Xh3irq, the SIO's `mtime`).
+- [ ] The GPSDO HAT (phase 13e): order the board once B7 and B8 are done (sending the
+      files needs the owner's go-ahead), populate it, bring up its firmware on the
+      RP2350, and answer the datasheet questions in its components' READMEs (AS6500,
+      Si534x, the PIO timing, the LC99T's qErr sign and pulse, the salvage OCXO's
+      output and control range). Measure its stability against the twin's predictions.
 - [ ] ESP32 family bring-up. Espressif's QEMU fork models some ESP32 parts. Evaluating it
       as a development tool (a decision record) comes before this item, so the portable
       part can run in emulation first.
