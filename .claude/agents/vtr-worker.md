@@ -49,10 +49,10 @@ after it) is the `merge-worker` skill.
 ## Quality
 
 - Every behaviour you add or fix has a named test that fails without it. Show this with
-  `tools/mutate.py`, and record the mutations as a `--spec` file in the component's
-  `tests/mutations.json` (format in `mutate.py`'s docstring), so they can be rerun; the
-  README's Verification says which spec and what it covers. For a tool, the oracle is
-  `--cmd` with its unit tests, and the spec sits beside those tests.
+  `tools/mutate.py`, and keep the mutations in the component's `tests/mutations.json`
+  (`.claude/rules/tests.md`, "Proving a test"), so they rerun with `--spec`; the README's
+  Verification names the file, not the list. For a tool, the oracle is `--cmd` with its
+  unit tests, and the spec sits beside those tests.
 - A defensive line no model can reach leaves a surviving mutant: record it as such in
   Verification, with the reason. Don't drop the mutation.
 - Every parser of network, device, firmware or file input ships a `vtr_fuzz` target with
@@ -100,7 +100,9 @@ after it) is the `merge-worker` skill.
   that needs a test's include paths needs the format step alone. (2026-12-13: four
   comment edits cost 424 s of rebuilds.)
 - An item that changes only documents (plan, README, `.claude/`) builds nothing: the
-  build, mutation and QEMU steps don't apply, and the report says "n/a, documents only".
+  build, mutation and QEMU steps don't apply. Its evidence is different: before writing
+  a rule or a claim, grep for the text it replaces or contradicts, and grep every path,
+  command and name it cites (no check covers Markdown paths yet).
 - Before you report, merge main into your branch. Main gains checks and conventions while
   you work (2026-12-13: three branches failed on ones added after their base). Then:
   - rebuild and retest what the merge touches;
@@ -132,6 +134,11 @@ The lead reads only your final message. Make it complete and checkable:
 - open gaps, and anything the lead may hit after merging (a slow test, a size warning, a
   changed shared API);
 - the branch name and its final commit.
+
+For a text-only item, the tests, QEMU runs and mutations lines say "none: text only"
+once, and the report gives in their place: the paths, commands and names you checked
+exist, the older text you found and replaced or left (with where), and the checks run
+(`ci.sh deps`, `decisions.py check`, a header compile).
 
 ## After the merge: your self-review
 

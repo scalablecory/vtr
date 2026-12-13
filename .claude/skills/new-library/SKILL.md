@@ -5,9 +5,32 @@ description: Checklist for adding a library or driver to vtr (libraries/<area>/<
 
 # Adding or finishing a vtr library
 
-Read `libraries/README.md`, decision 0010 (layout) and one finished neighbour first:
-`libraries/net/dhcp` (header-only, protocol), `libraries/net/http` (compiled sources, fuzz,
-interop test), `hal/virtio` (driver with a simulated device).
+Read `libraries/README.md`, decision 0010 (layout) and the one exemplar of your kind
+below. Copy the exemplar's shape, not a neighbour's: an agent generalizes from what it
+reads nearby, and the tree holds several variants of most jobs.
+
+| Kind | Exemplar | Copy from it |
+|---|---|---|
+| Small device driver with a register model | `hal/ti` | header comment with datasheet revision and operation order (`tmp117.hpp`); behaviour-named test cases; the fuzz target over the bus |
+| Protocol with timers | `libraries/net/ntp` | the sans-I/O core taking time as an argument (`engine.hpp`) and the coroutine driver around it (`client.hpp`) |
+| Header-only template with split bodies | `libraries/net/http` | `server.hpp` holds declarations and contracts, `detail/` the bodies; one corpus directory per fuzz target |
+| Compiled library with split sources | `libraries/net/http2` | `src/connection_*.cpp` by concern; `tests/mutations.json` |
+| Numerical library | `libraries/time/servo` | accuracy stated as measured; the example (`examples/steer.cpp`) |
+| Board composition shared with its twin | `examples/web-app/rpi_app.hpp` with `platforms/rpi-3b` | one `composition` class used by the image and the simulated twin |
+| README | `libraries/net/phy/README.md` | the section order; start from `readme-template.md` |
+
+The exemplars do not yet pass every check: each has entries in
+`tools/check-release/ratchet.json` (no `Names:` line; headings, test file names or a
+config without `valid()`), and `hal/ti`'s model is `tests/models.hpp`. Where one
+disagrees with `conventions.md`, the rule files or the release check, those win.
+
+Reference files beside this one, each read when the work is of its kind:
+- `conventions.md`: one way to do each recurring job (errors, config, `stats()`, names
+  of fixtures, models, test files and corpora, mutation specs). Read it before writing
+  the first public type.
+- `readme-template.md`: the README skeleton.
+- `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md`: the domain
+  checklists (step 2).
 
 ## 0. Caller/API review and acceptance criteria
 
@@ -25,6 +48,16 @@ run, release label or passing gate does not resolve them. Use the owner's scope/
 deferral rules for proposed exceptions. A blocked timing run does not block
 sample-based artifact measurements or other feasible correctness work.
 
+**The second of a family.** Before writing a second implementation of something the tree
+already has (a second file system, a second NIC driver, a second board, the IPv6 side of
+an IPv4 path), list what the first already has: its cache, converters, value types,
+test fixture and model. Extract what both need into a shared component or a
+`testing/` header first, in its own commit, then write the second against it. Copies
+diverge: fat's and exfat's copied sector caches already differ in a bounds check
+(review 2026-12-13, AW-17). If extracting is out of the item's scope, say
+so in the report and put a "mirrored in `<path>`: change both" comment on each copied
+block.
+
 ## 1. Layout and registration
 - A portable library goes in `libraries/<area>/<name>/`, the area (decisions 0024, 0031,
   0033, 0045, 0051) being `core`, `io`, `net`, `platform`, `time`, `media`, `security` or `storage`. Anything that names an OS, device, hypervisor or
@@ -39,11 +72,17 @@ sample-based artifact measurements or other feasible correctness work.
 - `CMakeLists.txt` follows `libraries/net/http/CMakeLists.txt`:
   `vtr_library(NAME <name> KIND portable|driver|hosted|machine|platform|tool [HEADER_ONLY] DEPS ... SOURCES ...)`,
   `vtr_test`, `vtr_fuzz`, `vtr_benchmark`, `vtr_example`. Dependencies are component names
-  (`async-io`), never target names.
+  (`async-io`), never target names. `platform` is a board or firmware composition root
+  under `platforms/`; `tool` is development support (`tools/testing`, `tools/bench`),
+  which is not installed or packaged.
 - Add the name to the `portable`, `driver`, `hosted` or `native` list in
   `cmake/registry.json`, the one registry CMake and the tools read (`tools/registry.py`).
+  The registry's `native` list holds the `KIND machine` components and the platforms.
   Portable and driver components are then linked into the freestanding link probe
   automatically.
+- Before naming the component, a public type or a header, run `tools/check.py list
+  NAME`, and pick another name if it is taken: `pool_stats`, `lease`, `secret` and
+  `address.hpp` each mean two things today, and every search for them costs a wrong turn.
 - If the library has a dependency rule from CLAUDE.md (like `http` not needing the
   executor), add it to `tools/check-deps/rules.json`.
 - Its footprint namespace is derived from the `namespace vtr::x` its headers open. One
@@ -59,40 +98,24 @@ sample-based artifact measurements or other feasible correctness work.
 The invariants are in `CLAUDE.md`. The rules for source, public headers, drivers and
 protocols are in `.claude/rules/` (`code.md`, `headers.md`, `drivers.md`,
 `protocols.md`) and load when you open a file of that kind; read the one for your
-component's kind before writing it. Read the header of every API you call first.
+component's kind before writing it. Read the header of every API you call first. The
+recurring choices (errors, config, statistics, names) are in `conventions.md` beside
+this file.
 
-Domain checklists: walk the one that applies before the review does. Fresh reviews found
-these in work that had passed its own tests (review 2026-12-09):
-- **Wire protocols and text framing** (HTTP, DNS, DHCP, NTP, anything with lengths): every
-  length and count field at 0, 1, its maximum and maximum + 1; duplicated and conflicting
-  framing fields (Content-Length with Transfer-Encoding, two Content-Lengths); CR, LF and
-  NUL in any value the code writes into a header or a name (response splitting, header
-  injection); a value that crosses a buffer boundary; replies from a source that was not
-  asked (spoofing, broadcast and multicast sources); a peer whose clock or counter steps
-  backwards.
-- **Numerical code** (`fmath`, `linalg`, `color`, the `time` area): test against a
-  higher-precision reference (`long double`, or mpmath tables in `tests/reference.py`), not
-  glibc's double functions; search for the worst arguments (near multiples of pi/2, the
-  overflow and underflow thresholds, subnormals, huge arguments, exact halfway cases),
-  not only random samples; check special values (NaN, infinities, signed zeros) of every
-  function and every branch boundary of piecewise functions (transfer functions, hue
-  wrap); state accuracy in ulp as measured, not as hoped. Check that `constexpr` and run
-  time give the same answer, and run the accuracy tests with an FMA build too
-  (`tools/probe.py --flags="-march=x86-64-v3 -ffp-contract=fast"` shows what contraction
-  would change).
-- **Audio/DSP:** define and validate artifact budgets over the supported parameter,
-  rate, level and state/event domain. Cover control updates, bypass/re-enable,
-  structural transitions/reset and stage interactions as applicable. Distinguish
-  intended response/control modulation and source quantization from added noise,
-  aliasing, DC, ringing, discontinuities and peak growth. Calibrate analyzers and
-  validate reference convergence. Preserve worst cases as regressions. A few
-  stationary tones do not establish the quality of a general processing surface;
-  subjective voicing remains separate from objective numerical/artifact evidence.
+Domain checklists, beside this file: walk the one that applies before the review does.
+Fresh reviews found each item in work that had passed its own tests (review 2026-12-09).
+- `checklist-wire.md`: wire protocols and text framing (HTTP, DNS, DHCP, NTP, anything
+  with lengths).
+- `checklist-numerical.md`: numerical code (`fmath`, `linalg`, `color`, the `time` area).
+- `checklist-audio.md`: audio and DSP.
 
 ## 3. Tests (all in the same change as the code)
 How tests, fuzz targets and benchmarks are written is `.claude/rules/tests.md` (it loads
 when you open a file under `tests/`, `fuzz/` or `benchmarks/`). For a new library:
-- unit tests for every behaviour, each proved with `tools/mutate.py`;
+- unit tests for every behaviour, each proved with `tools/mutate.py`, the mutations
+  kept in `tests/mutations.json` so a reviewer reruns them with `--spec`;
+- a search of the shared helpers in `tests.md` before writing a fake, a model, a run
+  loop or an RNG;
 - implementations of an I/O abstraction pass the shared contract suite
   (`vtr/io/testing/*_contract.hpp`);
 - a **fuzz target** with seeds for every parser of network, device or file input;
@@ -135,7 +158,11 @@ If a composition selects the library, add or extend a footprint gate
 ## 5. Docs (same commit)
 - `CHANGELOG.md` with an entry for the `project()` version; a new library starts at
   `0.1.0`, experimental (decision 0003 has the levels).
-- `README.md`: the sections and their order are in `.claude/rules/readme.md`.
+- `README.md`: start from `readme-template.md`; the sections and their order are in
+  `.claude/rules/readme.md`. It describes what the component is; how it got there goes
+  in the commit message and the CHANGELOG, not the README (no review ids, phases or
+  dates). Verification is a summary of at most fifteen lines; measured results and
+  per-test evidence go in `tests/README.md`.
 - Standards and compliance matrices: `.claude/rules/protocols.md`.
 - A performance change lands with `tools/perf/ab.py diff base change` in the commit
   message (two runs each when the machine is loaded).

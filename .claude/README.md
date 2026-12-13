@@ -21,6 +21,7 @@ not loaded; it is the inventory (phase 13h's C1).
 | `rules/plan.md` | `PLAN.md`, `plan/` | where plan records live, what to update when work lands, ad-hoc branches |
 | `rules/toolchain.md` | toolchains, image builder, QEMU runners, `platforms/`, CPU backends | cross compilers, UEFI build, QEMU boot |
 | `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `add-board`, `adversarial-review`, `debug-network`, `measure`, `merge-worker`, `session-review`, `upkeep` |
+| `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
 | `agents/vtr-worker.md` | a worker's prompt | machine share, plan records, report, self-review |
 
 `plan/rules.md` is outside this directory and loads with neither: it binds every phase,
@@ -152,8 +153,14 @@ two places names the second as a pointer.
 | Skill | State | Note |
 |---|---|---|
 | `new-library` steps 0 to 5 | advice (a procedure); step 4's gate enforced when run | code and test rules moved to `rules/code.md`, `rules/tests.md`; README shape to `rules/readme.md`; matrices to `rules/protocols.md` |
-| `new-library` domain checklists (wire, numerical, audio) | advice | stay in the skill (phase 13h's C4 moves them to reference files) |
+| `new-library` exemplars, one per kind | advice | not yet conforming themselves (phase 13h's C4 sub-item) |
+| `new-library` "second of a family: extract first" | advice | review; the lead's merge |
+| `new-library` "`check.py list NAME` before naming" | advice | |
+| `new-library` domain checklists (wire, numerical, audio) | advice | reference files `checklist-*.md` |
+| `new-library` conventions table | advice for new code; two rows ratcheted | `check_release.py` (`test-files`, `config-valid`; backlog in `ratchet.json`) |
+| `new-library` README template | ratcheted | `check_release.py` (its fields; `Names:` line, matrix line and `HEADINGS` in `readme_checks.py`) |
 | `adversarial-review` | advice (a procedure) | |
+| `adversarial-review` close-out questions (five) | advice | the report must answer each |
 | `debug-network` | advice (a procedure and known traps) | the freestanding-runtime trap is also in `rules/toolchain.md` |
 | `merge-worker`: the brief (busy list, per-worker anchor lines, reserved decision numbers), merge, resume for the self-review, then remove the worktree | advice | |
 | `merge-worker`: checks after a merge | enforced when run | `tools/decisions.py check`, `ci.sh deps` (reconfigure first while it cannot detect a stale manifest), `ci.sh compliance`, `ci.sh outer` |
@@ -183,6 +190,6 @@ two places names the second as a pointer.
 | Don't edit `PLAN.md`, `history.md`, `milestones.md` unless the item names them | advice | |
 | Update READMEs, CHANGELOGs and indexes | enforced for fields | `check_release.py` |
 | Decision records are `proposed`; the number the brief reserves, else `ls` at commit | advice | |
-| A comment-only change: format and a header compile (a `//` edit in a `.cpp`: format only); a documents-only item builds nothing | advice | |
+| A comment-only change: format and a header compile (a `//` edit in a `.cpp`: format only); a documents-only item builds nothing, greps the text it replaces and every path it cites, and reports those in place of tests and mutations | advice | |
 | Merge main; rerun what it touches; `ci.sh deps` (reconfigure on false errors); `decisions.py check` when a record or a citation changed; `ci.sh compliance` when a matrix, a cited file or a cited decision changed | enforced when run | |
 | The report: items, tests, mutations, gates, code copied, index files edited, decisions added, upkeep items done; the self-review after the merge | advice | |

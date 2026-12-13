@@ -107,19 +107,35 @@ Each wave's workers branch from main after the previous wave's merges.
             layout (E2's "after" numbers will show whether the files load).
 - [ ] Then, in parallel, each into the files C2 created:
       - [ ] C3: `.claude/rules/code.md` (comments, names, outputs, constants and limits).
-      - [ ] C4: the `new-library` skill (exemplars, reference files, README template).
+      - [x] C4: the `new-library` skill (exemplars, reference files, README template).
+            One exemplar per kind (the six of R-6 plus `phy`'s README); the domain
+            checklists, a conventions table and a README template as reference files;
+            the steps "extract before the second of a family" and "`check.py list`
+            before naming"; the `KIND` list with `platform` and `tool`. The template,
+            `rules/readme.md` and `readme_checks.py`'s `HEADINGS` agree (`Names:`, the
+            matrix line, `Benchmarks` last, the driver ownership title); mutations go to
+            `tests/mutations.json` in `rules/tests.md` too.
+            - [ ] The six exemplars do not pass every check yet: each but `phy` has
+                  `ratchet.json` entries (`names-line`, `headings`, `test-files`,
+                  `config-valid`), `phy` lacks a `Names:` line, and `hal/ti`'s model is
+                  `tests/models.hpp`, not `<dev>_model.hpp`. R-6 asked for them to
+                  conform first; it is README and rename work in those components (D12,
+                  D20).
+            - [ ] `SKILL.md` is 177 lines, not R-6's about 110: the exemplar table and
+                  the two new steps outweigh what moved out.
       - [x] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
             Done 2026-12-13: R-9's six points (Read-before-Edit first, bounded reading,
             mutations in `tests/mutations.json`, the four report fields, the busy list in
             the brief, findings as unticked sub-items) and the 2026-12-13 self-reviews'
-            agent-tagged recommendations (documents-only items, `//` edits in `.cpp`
-            files, reserved decision numbers, `decisions.py check` and the removed-API
-            grep after merging main, `--cmd` mutations for tools, surviving defensive
-            mutants, `.claude/` documents versus configuration). The self-review step and
-            every rule added on 2026-12-13 are kept.
+            agent-tagged recommendations (documents-only items and what they report,
+            `//` edits in `.cpp` files, reserved decision numbers, `decisions.py check`
+            and the removed-API grep after merging main, `--cmd` mutations for tools,
+            surviving defensive mutants, `.claude/` documents versus configuration). The
+            self-review step and every rule added on 2026-12-13 are kept.
             - [ ] Bounded reading says "the public header's comments"; point it at `check.py
                   outline` when C13 lands.
-      - [ ] C6: the `adversarial-review` skill's five close-out questions.
+      - [x] C6: the `adversarial-review` skill's five close-out questions (section 2a,
+            answered in the report; the timer question of decision 0093 kept).
       - [x] C7: the skills `upkeep`, `merge-worker`, `add-board`, `session-review`,
             `measure`. `merge-worker` holds the merge, self-review and worktree-removal
             order.

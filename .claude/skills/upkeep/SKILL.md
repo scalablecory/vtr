@@ -21,7 +21,7 @@ Each prints a short result; keep the counts for step 4.
 | Dependency rules, links, hooks' self-tests | `tools/ci.sh deps` (reconfigure linux-gcc first if it names files nobody touched) | failures |
 | Decision records | `tools/decisions.py check`; `ls design/decisions` against the `proposed` rows of its README | failures; records still `proposed` |
 | Compliance matrices | `tools/compliance/compliance.py check` and `summary` | problems; rows per status |
-| `## Files` sections | `FILES_PENDING` in `tools/check-release/check_release.py` | names left |
+| README and test conventions (`## Files`, `Names:`, headings, test file names, `valid()`) | `tools/ci.sh release`; the backlog is `tools/check-release/ratchet.json` | entries per scan in the ratchet |
 | Plan gaps under ticks | `grep -n "partial:\|untested" plan/phase-*.md` (until phase 13h's B7 makes it a check) | lines under a ticked item |
 | Ad-hoc branches | `tools/adhoc.py list` | open branches; index and document disagreements |
 | Outer tier | `tools/ci.sh status outer` | units not passed at this tree |
