@@ -267,6 +267,12 @@ else()
     set_tests_properties(m1_tls_credentials_throwaway_asked PROPERTIES
       PASS_REGULAR_EXPRESSION "web-app TLS credentials: throwaway")
   endif()
+  # The twins' hand-written tests take vtr_test's time scale (vtr.cmake: three times under
+  # ASan, twenty under an emulator); `seconds` is the plain build's limit.
+  function(m1_sim_props test labels seconds)
+    math(EXPR t "${seconds} * ${VTR_TEST_TIME_SCALE}")
+    set_tests_properties(${test} PROPERTIES LABELS "${labels}" TIMEOUT ${t})
+  endfunction()
   # The simulated twin: the same app on the native stack and virtio driver over the
   # simulator (M1b item 4). m1_sim runs the link fault matrix in every preset; the
   # seven-day run (m1_sim_week, label "long") takes about 12 s optimized and minutes in
@@ -277,11 +283,11 @@ else()
     target_include_directories(m1_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
       ${VTR_ROOT}/hal/virtio/tests)
     add_test(NAME m1_sim_exhaustion COMMAND m1_sim "resource exhaustion")
-    set_tests_properties(m1_sim_exhaustion PROPERTIES LABELS "m1;sim" TIMEOUT 900)
+    m1_sim_props(m1_sim_exhaustion "m1;sim" 900)
     # One test per resource (L5.16): together they took 695 s of a 900 s timeout under
     # ASan. Each filter names one TEST_CASE in sim.cpp ("m1-sim exhausted: <what> ...").
     # The buffer cases took 257 s alone under ASan at load 30 (2026-12-11) and timed out at
-    # 300 s inside ci.sh beside other tests: 600 s.
+    # 300 s inside ci.sh beside other tests: 600 s (before the ASan scale).
     foreach(r IN ITEMS "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
                        "transmit buffer" "device receive" "receive swap" "reassembly pool"
                        "coroutine frame" "device transmit ring" "timer heap"
@@ -289,16 +295,16 @@ else()
       string(REPLACE " " "_" n "${r}")
       string(TOLOWER "${n}" n)
       add_test(NAME m1_sim_exhausted_${n} COMMAND m1_sim "m1-sim exhausted: ${r}")
-      set_tests_properties(m1_sim_exhausted_${n} PROPERTIES LABELS "m1;sim" TIMEOUT 600)
+      m1_sim_props(m1_sim_exhausted_${n} "m1;sim" 600)
     endforeach()
     add_test(NAME m1_sim_accept COMMAND m1_sim "failing bulk accept")
-    set_tests_properties(m1_sim_accept PROPERTIES LABELS "m1;sim" TIMEOUT 60)
+    m1_sim_props(m1_sim_accept "m1;sim" 60)
     add_test(NAME m1_sim_bulk_idle COMMAND m1_sim "after the idle timeout")
-    set_tests_properties(m1_sim_bulk_idle PROPERTIES LABELS "m1;sim" TIMEOUT 120)
+    m1_sim_props(m1_sim_bulk_idle "m1;sim" 120)
     add_test(NAME m1_sim_stats COMMAND m1_sim "/stats")
-    set_tests_properties(m1_sim_stats PROPERTIES LABELS "m1;sim" TIMEOUT 120)
+    m1_sim_props(m1_sim_stats "m1;sim" 120)
     add_test(NAME m1_sim_week COMMAND m1_sim "seven virtual days")
-    set_tests_properties(m1_sim_week PROPERTIES LABELS "m1;sim;long" TIMEOUT 1800)
+    m1_sim_props(m1_sim_week "m1;sim;long" 1800)
   endif()
   # The TLS build's twin (M4): the same app serving HTTP on 80 and HTTPS on 443 under one
   # budget, 40 HTTPS clients beside the 1,000 plain ones, the link fault matrix; then a
@@ -313,16 +319,16 @@ else()
     target_compile_definitions(m1_sim_https PRIVATE VTR_WEB_APP_SIM_HTTPS VTR_WEB_APP_TLS
       VTR_WEB_APP_TLS_TEST)
     add_test(NAME m1_sim_https_budget COMMAND m1_sim_https "m1-sim https: a flood")
-    set_tests_properties(m1_sim_https_budget PROPERTIES LABELS "m1;sim" TIMEOUT 1800)
+    m1_sim_props(m1_sim_https_budget "m1;sim" 1800)
     # Review M4R-1: peers that vanish after the handshake on one port, more than the TCP
     # table holds, while the other port is served (decision 0064).
     add_test(NAME m1_sim_https_vanishing COMMAND m1_sim_https "m1-sim https: peers that vanish")
-    set_tests_properties(m1_sim_https_vanishing PROPERTIES LABELS "m1;sim" TIMEOUT 1800)
+    m1_sim_props(m1_sim_https_vanishing "m1;sim" 1800)
     # Review M4RR-1: 48 peers that read the server's flight slowly after it closes them
     # (decision 0065's drain limit).
     add_test(NAME m1_sim_https_slow_readers
              COMMAND m1_sim_https "m1-sim https: peers that read the server's flight slowly")
-    set_tests_properties(m1_sim_https_slow_readers PROPERTIES LABELS "m1;sim" TIMEOUT 1800)
+    m1_sim_props(m1_sim_https_slow_readers "m1;sim" 1800)
     # The rest of the review's findings: a plain connection over the budget gets its 503
     # (M4R-2), the handshake deadline (M4R-5), DNS-SD and the key/leaf check (M4R-8), and
     # KeyUpdate clients that never read giving their HTTPS slots back (M4R-9).
@@ -332,12 +338,12 @@ else()
       list(GET pair 0 n)
       list(GET pair 1 f)
       add_test(NAME m1_sim_https_${n} COMMAND m1_sim_https "m1-sim https: ${f}")
-      set_tests_properties(m1_sim_https_${n} PROPERTIES LABELS "m1;sim" TIMEOUT 600)
+      m1_sim_props(m1_sim_https_${n} "m1;sim" 600)
     endforeach()
     # 36,000 KeyUpdates: six minutes under ASan on a loaded machine.
     add_test(NAME m1_sim_https_keyupdate
              COMMAND m1_sim_https "m1-sim https: clients that request KeyUpdates")
-    set_tests_properties(m1_sim_https_keyupdate PROPERTIES LABELS "m1;sim" TIMEOUT 1800)
+    m1_sim_props(m1_sim_https_keyupdate "m1;sim" 1800)
     # The resource-exhaustion matrix on the TLS twin (M4R-6), with its HTTPS checks: the
     # HTTPS clients served again after each shortage, TLS slots and budget back to their
     # quiet values, and under a full timer heap handshakes refused, not run unbounded.
@@ -348,7 +354,7 @@ else()
       string(REPLACE " " "_" n "${r}")
       string(TOLOWER "${n}" n)
       add_test(NAME m1_sim_https_exhausted_${n} COMMAND m1_sim_https "m1-sim exhausted: ${r}")
-      set_tests_properties(m1_sim_https_exhausted_${n} PROPERTIES LABELS "m1;sim" TIMEOUT 900)
+      m1_sim_props(m1_sim_https_exhausted_${n} "m1;sim" 900)
     endforeach()
   endif()
   # The Intel images' twins (decision 0060): the same scenarios on the e1000 driver over its
@@ -362,7 +368,7 @@ else()
         ${VTR_ROOT}/hal/e1000/tests)
       target_compile_definitions(m1_sim_${nic} PRIVATE VTR_WEB_APP_SIM_${nic_upper})
       add_test(NAME m1_sim_${nic}_stats COMMAND m1_sim_${nic} "/stats")
-      set_tests_properties(m1_sim_${nic}_stats PROPERTIES LABELS "m1;sim" TIMEOUT 120)
+      m1_sim_props(m1_sim_${nic}_stats "m1;sim" 120)
     endif()
   endforeach()
   if(TARGET web_app_linux AND VTR_BUILD_TESTS)
