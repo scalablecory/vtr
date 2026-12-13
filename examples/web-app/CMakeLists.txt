@@ -37,8 +37,14 @@ if(VTR_FREESTANDING AND VTR_PLATFORM STREQUAL "aarch64-kernel")
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
       kernel $<TARGET_FILE_DIR:web_app_kernel>/web_app_kernel.img --shipped
       --machine xlnx-zcu102 --dtb ${VTR_DTB_zcu102})
-    set_tests_properties(m1_kernel_zcu102 m1_kernel_zcu102_shipped PROPERTIES
-      LABELS "netns;m1;qemu" TIMEOUT 300)
+    # Idle, as m1_uefi_idle: one timer wakeup between two counter dumps (the dump) and 30
+    # PHY polls, which the run loop makes (gem_link.hpp), not the timers.
+    add_test(NAME m1_kernel_zcu102_idle COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
+      kernel $<TARGET_FILE_DIR:web_app_kernel>/web_app_kernel.img --idle
+      --machine xlnx-zcu102 --dtb ${VTR_DTB_zcu102})
+    set_tests_properties(m1_kernel_zcu102 m1_kernel_zcu102_shipped m1_kernel_zcu102_idle
+      PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 300)
     # Pay-for-use: the GEM image carries the GEM and the clause 22 PHY driver, and none of
     # virtio, the Intel NICs, io_uring, storage, IPv6 or TLS.
     add_test(NAME m1_footprint_kernel COMMAND ${Python3_EXECUTABLE}
@@ -296,9 +302,32 @@ else()
   # minutes in debug and sanitizer builds, so CI runs it in the linux-clang stage
   # (tools/ci.sh).
   set(m1_fault_rows loss duplication corruption "vouched corruption" jitter "every fault")
-  # The twin's sources (sim/twin.hpp): the host, the peers, the scenarios and the long runs;
-  # the TLS build's twin adds its own scenarios (sim/https.cpp).
-  set(m1_sim_sources sim/host.cpp sim/peers.cpp sim/scenarios.cpp sim/long_runs.cpp)
+  # The twin's sources (sim/twin.hpp): the peers, the scenarios and the long runs, with a
+  # board's host (sim/board_*.cpp) and, but on the Pi boards, the app's environment
+  # (sim/env.cpp); the TLS build's twin adds its own scenarios (sim/https.cpp).
+  set(m1_sim_common sim/peers.cpp sim/scenarios.cpp sim/long_runs.cpp)
+  set(m1_sim_sources ${m1_sim_common} sim/env.cpp sim/board_nic.cpp)
+  # A board's twin runs what depends on its device path (README "The twins"): the fault
+  # matrix (its rows given to m1_sim_fault_rows), /stats with the board's own groups, the
+  # shortages of the resources its driver touches (ARGN: the TEST_CASE names' "<what>"), the
+  # idle app's wakeups, and a long run with flaps (sim/long_runs.cpp; 60 virtual hours, 10
+  # on the Pi boards). The scenarios that do not
+  # (the app's own pools, the bulk services' timeouts and accept, a week) are the virtio
+  # twin's.
+  function(m1_sim_board binary)
+    add_test(NAME ${binary}_stats COMMAND ${binary} "/stats")
+    m1_sim_props(${binary}_stats "m1;sim" 60)
+    add_test(NAME ${binary}_idle COMMAND ${binary} "an idle app wakes")
+    m1_sim_props(${binary}_idle "m1;sim" 60)
+    add_test(NAME ${binary}_long COMMAND ${binary} "a long run with renewals")
+    m1_sim_props(${binary}_long "m1;sim" 90)
+    foreach(r IN LISTS ARGN)
+      string(REPLACE " " "_" n "${r}")
+      string(TOLOWER "${n}" n)
+      add_test(NAME ${binary}_exhausted_${n} COMMAND ${binary} "m1-sim exhausted: ${r}")
+      m1_sim_props(${binary}_exhausted_${n} "m1;sim" 60)
+    endforeach()
+  endfunction()
   vtr_test(NAME m1_sim SOURCES ${m1_sim_sources} ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
     DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry TIMEOUT 120)
   if(TARGET m1_sim)
@@ -330,6 +359,8 @@ else()
     m1_sim_props(m1_sim_stats "m1;sim" 120)
     add_test(NAME m1_sim_week COMMAND m1_sim "seven virtual days")
     m1_sim_props(m1_sim_week "m1;sim;long" 1800)
+    add_test(NAME m1_sim_idle COMMAND m1_sim "an idle app wakes")
+    m1_sim_props(m1_sim_idle "m1;sim" 60)
   endif()
   # The TLS build's twin (M4): the same app serving HTTP on 80 and HTTPS on 443 under one
   # budget, 40 HTTPS clients beside the 1,000 plain ones through the link fault matrix (one
@@ -385,8 +416,12 @@ else()
       m1_sim_props(m1_sim_https_exhausted_${n} "m1;sim" 120)
     endforeach()
   endif()
+  # The driver-path shortages: the transmit pool (the driver's transmit path), the receive
+  # pools (the ring's refill), the transmit ring (the device's), the timer heap (the board's
+  # link path must survive it).
+  set(m1_board_shortages "transmit buffer" "receive swap" "device transmit ring" "timer heap")
   # The Intel images' twins (decision 0060): the same scenarios on the e1000 driver over its
-  # register model; the fault matrix and /stats run here, the rest is the virtio twin's.
+  # register model.
   foreach(nic e1000e igb)
     string(TOUPPER ${nic} nic_upper)
     vtr_test(NAME m1_sim_${nic} SOURCES ${m1_sim_sources} ARGS "m1-sim fault matrix: clean link"
@@ -397,8 +432,44 @@ else()
         ${VTR_ROOT}/hal/e1000/tests)
       target_compile_definitions(m1_sim_${nic} PRIVATE VTR_WEB_APP_SIM_${nic_upper})
       m1_sim_fault_rows(m1_sim_${nic} m1-sim 120 ${m1_fault_rows})
-      add_test(NAME m1_sim_${nic}_stats COMMAND m1_sim_${nic} "/stats")
-      m1_sim_props(m1_sim_${nic}_stats "m1;sim" 120)
+      m1_sim_board(m1_sim_${nic} ${m1_board_shortages} "device receive")
+    endif()
+  endforeach()
+  # The zcu102 kernel image's twin: the Cadence GEM driver over its register model, the
+  # PHY driver over the model's PHY, and the image's link path (gem_link.hpp). No vouched
+  # row: the GEM vouches for no checksum.
+  vtr_test(NAME m1_sim_gem SOURCES ${m1_sim_common} sim/env.cpp sim/board_gem.cpp
+    ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
+    DEPS http mdns dhcp netstack cadence phy executor simulation pools random telemetry
+    TIMEOUT 120)
+  if(TARGET m1_sim_gem)
+    target_include_directories(m1_sim_gem PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
+      ${VTR_ROOT}/hal/cadence/tests ${VTR_ROOT}/libraries/net/phy/tests)
+    target_compile_definitions(m1_sim_gem PRIVATE VTR_WEB_APP_SIM_GEM)
+    m1_sim_fault_rows(m1_sim_gem m1-sim 120 loss duplication corruption jitter "every fault")
+    m1_sim_board(m1_sim_gem ${m1_board_shortages})
+  endif()
+  # The Raspberry Pi images' twins (platforms/rpi-3b, platforms/rpi-zero-2w): the image's
+  # composition (rpi_app.hpp) over the DWC2 driver on its register model, the function
+  # behind a simulated hub on the 3B and on the root port on the Zero 2 W. Built as the
+  # test image is (the test services). The USB requests' pool joins the shortages; a full
+  # timer heap does not (sim/board_rpi.hpp: the USB path's loops spin, finding P13B-C1).
+  foreach(board 3b zero_2w)
+    string(TOUPPER ${board} board_upper)
+    set(t m1_sim_rpi_${board})
+    vtr_test(NAME ${t} SOURCES ${m1_sim_common} sim/board_rpi.cpp sim/rpi.cpp
+      ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim" TIMEOUT 120
+      DEPS http mdns dhcp netstack dwc2 usb lan95xx executor simulation pools random telemetry)
+    if(TARGET ${t})
+      target_include_directories(${t} PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
+        ${VTR_ROOT}/hal/dwc2/tests ${VTR_ROOT}/hal/lan95xx/tests)
+      target_compile_definitions(${t} PRIVATE VTR_WEB_APP_BOARD_RPI_${board_upper}
+        VTR_WEB_APP_TEST_SERVICES)
+      m1_sim_fault_rows(${t} m1-sim 120 loss duplication corruption jitter "every fault")
+      m1_sim_board(${t} "transmit buffer" "receive swap" "device transmit ring"
+        "USB request pool")
+      add_test(NAME ${t}_usb COMMAND ${t} "USB bring-up")
+      m1_sim_props(${t}_usb "m1;sim" 60)
     endif()
   endforeach()
   if(TARGET web_app_linux AND VTR_BUILD_TESTS)

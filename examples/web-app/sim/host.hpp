@@ -1,8 +1,36 @@
-// The simulated twin's application host (twin.hpp has the whole picture): the device model
-// and driver the build selects, the native stack, the DHCP client and the app, with the
-// same pool sizes as the bootable image. Built with VTR_WEB_APP_SIM_E1000E or
-// VTR_WEB_APP_SIM_IGB, the Intel driver of the image of that name over its register model;
-// otherwise virtio-net over its device model. host.cpp holds the definitions.
+// The simulated twin's application host (twin.hpp has the whole picture): what every board's
+// host shares, and the board the build selects. Each board header defines `app_host`, the
+// app's machine: the device model and the image's driver, the native stack, the DHCP client
+// and the app, with the image's pool sizes. What the world and the scenarios use of it:
+//
+//   app_host(network&, std::uint64_t seed)
+//   static constexpr: nic_group (the /stats group of the device), device_segments (the
+//     stack hands the device large frames), brings_up (the stack waits for a bring-up:
+//     bring_up(), usb_up and build_stack(network&), as the Pi images do), client_divisor
+//     (the world's clients divided by it), idle_polls_per_minute (the board's own wakeups
+//     when idle), full_timer_heap_ok (the board survives a full timer heap without a
+//     spin), long_run_period_hours, work_per_frame (passes a frame may cost)
+//   own_ex (the app's executor), st, dhcp, a, mac, port, bridge_pool, bridged (frames
+//     from the segment), vouch_all (checksum vouching where the device offers it)
+//   link_changes(): the link changes the board's link path passed to DHCP and mDNS
+//   pool(resource): the pool of that name, or nullptr where the board has none
+//   device_step(): the device model's own progress (none where it works inside the
+//     driver's register accesses)
+//   step(): one pass of the driver (the image's interrupt work) and the board's polled
+//     sources, the frames the device sent moved onto the segment; true if anything moved
+//   next_deadline(): the earliest the host's polled sources (the stack, a PHY poll) need a
+//     pass
+//   set_link(up), hold_tx(), release_tx(): what the scenarios do to the device
+//   device_clean(): the model saw no broken device rule (printing those it did)
+//   gso_pieces(), gso_frames(): large frames the device cut, and the pieces
+//   stats_keys: lines the board's /stats must hold
+//   run_app(app_host&, stop): the app's tasks
+//
+// Boards: VTR_WEB_APP_SIM_E1000E or VTR_WEB_APP_SIM_IGB (board_nic.hpp: the Intel driver
+// of the image of that name over its register model), VTR_WEB_APP_SIM_GEM (board_gem.hpp:
+// the GEM driver and the PHY over the GEM's register model, as kernel.cpp on
+// xlnx-zcu102), VTR_WEB_APP_BOARD_RPI_3B or _ZERO_2W (board_rpi.hpp: rpi.cpp's
+// composition over the DWC2 register model), otherwise virtio-net (board_nic.hpp).
 #pragma once
 
 #include "../app.hpp"
@@ -17,12 +45,6 @@
 
 #include <vtr/random/entropy.hpp>
 #include <vtr/tls/client.hpp>
-#endif
-#if defined(VTR_WEB_APP_SIM_E1000E) || defined(VTR_WEB_APP_SIM_IGB)
-#define VTR_WEB_APP_SIM_INTEL 1
-#include "sim_nic.hpp"
-#else
-#include "sim_device.hpp"
 #endif
 
 #include <algorithm>
@@ -39,9 +61,6 @@
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/udp/udp.hpp>
-#ifndef VTR_WEB_APP_SIM_INTEL
-#include <vtr/virtio/net.hpp>
-#endif
 
 using namespace vtr;
 using namespace vtr::time;
@@ -53,43 +72,6 @@ constexpr duration hours(std::int64_t v) noexcept { return seconds(v * 3600); }
 constexpr duration days(std::int64_t v) noexcept { return seconds(v * 86400); }
 
 using network = net::testing::basic_sim_network<4096>;
-// The device model and driver, and what the scenarios do to the device through them.
-#ifdef VTR_WEB_APP_SIM_INTEL
-#ifdef VTR_WEB_APP_SIM_E1000E
-using nic_chip = e1000::e1000e_chip;
-constexpr const char* nic_group = "e1000e";
-#else
-using nic_chip = e1000::igb_chip;
-constexpr const char* nic_group = "igb";
-#endif
-using device_model = e1000::testing::sim_nic<nic_chip>;
-using device_dma = e1000::testing::host_dma;
-using nic_type = e1000::nic_device<device_model::space::bus_type, device_dma, nic_chip>;
-constexpr bool device_segments = false;
-constexpr std::size_t ring_align = 128;
-inline void set_device_link(device_model& d, bool up) { d.set_link(up); }
-inline void hold_device_tx(device_model& d) { d.tx_paused = true; }
-inline void release_device_tx(device_model& d) {
-  d.tx_paused = false;
-  d.run_tx();
-}
-inline std::uint64_t device_gso_pieces(const device_model&) { return 0; }
-[[maybe_unused]] inline std::uint64_t device_gso_frames(const device_model&) { return 0; }
-#else
-using device_model = virtio::testing::sim_net_device;
-using device_dma = virtio::testing::host_dma;
-using nic_type = virtio::net_device<device_model, device_dma>;
-constexpr const char* nic_group = "virtio";
-constexpr bool device_segments = true;
-constexpr std::size_t ring_align = 64;
-inline void set_device_link(device_model& d, bool up) { d.link = up; }
-inline void hold_device_tx(device_model& d) { d.hold_tx = true; }
-inline void release_device_tx(device_model& d) { d.release_tx(); }
-inline std::uint64_t device_gso_pieces(const device_model& d) { return d.gso_pieces; }
-[[maybe_unused]] inline std::uint64_t device_gso_frames(const device_model& d) {
-  return d.gso_frames;
-}
-#endif
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 
 constexpr unsigned client_hosts = 10;
@@ -112,32 +94,27 @@ constexpr bool sanitized = false;
 #endif
 constexpr std::uint8_t server_octet = 1, resolver_octet = 9, first_client_octet = 10;
 
-struct app_host;
-
-struct env {
-  app_host* h;
-  static constexpr bool address_events = true; // app_host wires the DHCP host's hook
-  exec::executor& timers();
-  exec::executor& spawner();
-  net::tcp_listener& http_listener();
-  net::udp_socket& mdns_socket();
-  io::ipv4_address address() const noexcept;
-  bool on_link(io::ipv4_address a) const noexcept;
-  buffer_pool& conn_pool();
-  buffer_pool& resp_pool();
-  buffer_pool& mdns_pool();
-  const char* name() const { return "simulated"; }
-  const char* hostname() const { return "vtr"; }
-  random::generator& rng();
-  task<void> configure_network(io::cancel_token stop);
-  static constexpr bool stats_route = true;
-  template <class Emit>
-  void report_counters(Emit&& emit) const;
-#ifdef VTR_WEB_APP_SIM_HTTPS
-  web_app::https_server<net::tcp_listener>& https();
-  net::tcp_listener& https_listener();
-#endif
+// What a scenario can exhaust: the app's pools, the driver's (where the board has them),
+// the coroutine frame classes, the device's transmit ring and the app's timer heap.
+enum class resource : std::uint8_t {
+  conn_pool,
+  resp_pool,
+  mdns_pool,
+  dhcp_pool,
+  tx_pool,
+  nic_rx_pool, // posted to the device, where the board posts from its own pool
+  rx_pool,     // the receive loop's swaps (and on boards without nic_rx_pool, what is posted)
+  reasm_pool,
+  tso_pool,
+  usb_pool, // the USB requests' scratch (the Pi boards)
+  frame_pools,
+  tx_ring,
+  timer_heap
 };
+constexpr resource pool_resources[] = {
+    resource::conn_pool, resource::resp_pool,   resource::mdns_pool, resource::dhcp_pool,
+    resource::tx_pool,   resource::nic_rx_pool, resource::rx_pool,   resource::reasm_pool,
+    resource::tso_pool,  resource::usb_pool};
 
 #ifdef VTR_WEB_APP_SIM_HTTPS
 // Wall time in the simulation: 2026-12-01 plus the virtual time, inside the test
@@ -168,106 +145,29 @@ struct server_tls {
 };
 #endif
 
-// The app's machine: the virtio device model, the driver, the stack, the DHCP client and
-// the app, with the same pool sizes as the bootable image.
-struct app_host {
-  app_host(network& n, std::uint64_t seed);
-
-  // Moves frames between the device model and the segment; true if any moved.
-  bool pump() {
-    bool moved = false;
-    while (!dev->sent.empty()) {
-      auto f = std::move(dev->sent.front());
-      dev->sent.pop_front();
-      lease l = bridge_pool.try_acquire();
-      if (l.empty())
-        break;
-      std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
-      (void)port.try_transmit(std::move(l));
-      moved = true;
-    }
-    return moved;
+// Frames the device sent, from `sent` (front first) onto the segment through `bridge`;
+// true if any moved.
+template <class Queue>
+bool pump_frames(Queue& sent, buffer_pool& bridge, sim::packet_port& port) {
+  bool moved = false;
+  while (!sent.empty()) {
+    auto f = std::move(sent.front());
+    sent.erase(sent.begin());
+    lease l = bridge.try_acquire();
+    if (l.empty())
+      break;
+    std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
+    (void)port.try_transmit(std::move(l));
+    moved = true;
   }
-
-  const io::mac_address mac{{0x02, 0x76, 0x74, 0x72, 0x00, 0x02}};
-  // Pools first: the driver, the stack and the sockets declared below hold their leases
-  // until they are destroyed, so the pools must outlive them.
-  fixed_buffer_pool<16384, 40> conn_pool;
-  fixed_buffer_pool<4096, 40> resp_pool;
-  fixed_buffer_pool<2048, 16> mdns_pool;
-  fixed_buffer_pool<2048, 8> dhcp_pool;
-  fixed_buffer_pool<2048, 256> tx_pool;
-  fixed_buffer_pool<2048, 160> nic_rx_pool; // posted to the device (128, MRG_RXBUF)
-  // Swapped in by the receive loop: the ring ends up holding 128 of these, so 128 more
-  // are spare, as in the image (384, 256 posted).
-  fixed_buffer_pool<2048, 256> rx_pool;
-  fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
-  // Segmentation offload, as the image (review P9R-5): the device model offers HOST_TSO4/6
-  // and cuts each large frame; a response longer than one segment (/stats) uses it.
-  fixed_buffer_pool<65536, 8> tso_pool;
-  fixed_buffer_pool<2048, 64> bridge_pool;
-  sim::packet_port port;
-  random::generator rng;
-  // The app's own executor, sized as on the images: its tasks and timers only (the
-  // simulated hosts run on the network's), so its timer heap can be filled on its own.
-  exec::fixed_executor<web_app::executor_timers> own_ex;
-  exec::executor* ex;
-  std::unique_ptr<device_model> dev;
-  device_dma dma;
-  std::vector<std::byte> dma_mem;
-  nic_type nic;
-  std::vector<std::byte> tcp_mem;
-  std::optional<native_stack> st;
-  std::optional<net::tcp_listener> listener;
-  std::optional<net::udp_socket> mdns, dhcp_sock;
-  std::optional<notifying_dhcp_host> adapter;
-  std::optional<dhcp_client> dhcp;
-#ifdef VTR_WEB_APP_SIM_HTTPS
-  std::unique_ptr<server_tls> tls;
-  std::optional<net::tcp_listener> secure;
-#endif
-  env e{};
-  std::optional<web_app::app<env>> a;
-  bool link_up = true;
-  unsigned link_events = 0;
-  // Mark every frame DATA_VALID, corrupted ones included: what the stack sees of a hostile
-  // peer that sends garbage headers with correct checksums.
-  bool vouch_all = false;
-};
-
-// The same groups as the bootable image (uefi.cpp).
-template <class Emit>
-void env::report_counters(Emit&& emit) const {
-  web_app::report::stack(emit, *h->st);
-  web_app::report::dhcp(emit, h->dhcp->stats());
-  const auto& v = h->nic.stats();
-#ifdef VTR_WEB_APP_SIM_INTEL
-  const telemetry::counter vc[] = {{"rx_frames", v.rx_frames},
-                                   {"tx_frames", v.tx_frames},
-                                   {"tx_full", v.tx_full},
-                                   {"rx_errors", v.rx_errors},
-                                   {"rx_fragmented", v.rx_fragmented},
-                                   {"rx_bad_length", v.rx_bad_length},
-                                   {"interrupt_rearms", v.interrupt_rearms},
-                                   {"link_changes", v.link_changes}};
-#else
-  const telemetry::counter vc[] = {
-      {"rx_frames", v.rx_frames}, {"tx_frames", v.tx_frames},       {"tx_full", v.tx_full},
-      {"bad_used", v.bad_used},   {"link_changes", v.link_changes}, {"needs_reset", v.needs_reset}};
-#endif
-  emit(nic_group, std::span<const telemetry::counter>(vc));
-  web_app::report::executor(emit, *h->ex);
-  web_app::report::pool(emit, "pool.conn", h->conn_pool);
-  web_app::report::pool(emit, "pool.resp", h->resp_pool);
-  web_app::report::pool(emit, "pool.mdns", h->mdns_pool);
-  web_app::report::pool(emit, "pool.dhcp", h->dhcp_pool);
-  web_app::report::pool(emit, "pool.tx", h->tx_pool);
-  web_app::report::pool(emit, "pool.rx", h->rx_pool);
-  web_app::report::pool(emit, "pool.reasm", h->reasm_pool);
-  web_app::report::pool(emit, "pool.tso", h->tso_pool);
+  return moved;
 }
-
-// The app's tasks: the receive loop, the bridge from the segment, the link watch and the
-// app itself.
-task<void> run_app(app_host& h, io::cancel_token stop);
 } // namespace m1_sim
+
+#if defined(VTR_WEB_APP_SIM_GEM)
+#include "board_gem.hpp"
+#elif defined(VTR_WEB_APP_BOARD_RPI_3B) || defined(VTR_WEB_APP_BOARD_RPI_ZERO_2W)
+#include "board_rpi.hpp"
+#else
+#include "board_nic.hpp"
+#endif

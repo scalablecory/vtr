@@ -1,5 +1,6 @@
-// The simulated twin's long runs and idle timeouts (twin.hpp): seven virtual days with
-// renewals and flaps, and the bulk services' idle timeouts and accept backoff.
+// The simulated twin's long runs and idle timeouts (twin.hpp): virtual days with renewals
+// and flaps (seven on the virtio twin, two on the boards'), an idle app's wakeups, and the
+// bulk services' idle timeouts and accept backoff.
 #include "twin.hpp"
 
 #include <sys/wait.h>
@@ -8,51 +9,108 @@
 
 using namespace m1_sim;
 
-TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no growth") {
+namespace {
+// `periods` periods of `period_hours` with one-hour leases (renewed every 30 minutes),
+// light loss, a link flap after each of the first `periods` - 1 and a burst where all
+// clients start at once; `periods` + 1 periods in all. Pool, slot, timer and task counts
+// sampled at quiet points after period 2 and at the end must be equal.
+void long_run(int period_hours, int periods, std::uint64_t seed, unsigned clients_per_host) {
+  const duration period = hours(period_hours);
   world_cfg c;
-  c.seed = 7;
+  c.seed = seed;
   c.link.loss = 0.002;
   c.link.jitter = microseconds(200);
   c.clients = {minutes(60), minutes(180), instant{seconds(60).ns}};
+  c.clients_per_host = clients_per_host;
   sim_world w(c);
   w.start();
-  // Day 1 with a flap at hour 12; then the first sample.
-  w.run_for(hours(12));
+  // Two periods with a flap between them; then the first sample.
+  w.run_for(period);
   w.flap(seconds(60));
-  w.run_for(hours(12) - seconds(60) - minutes(10));
-  const snapshot day1 = w.quiet_snapshot();
-  w.report("day 1");
+  w.run_for(period - seconds(60) - minutes(10));
+  const snapshot first = w.quiet_snapshot();
+  w.report("first sample");
   const std::uint64_t ok1 = w.sh.ok;
-  // Days 2 to 7, a flap every 12 hours.
-  for (int half = 2; half < 14; ++half) {
-    w.run_for(hours(12) - seconds(60));
+  for (int p = 2; p < periods; ++p) {
+    w.run_for(period - seconds(60));
     w.flap(seconds(60));
   }
-  w.run_for(hours(12) - minutes(10));
-  const snapshot day7 = w.quiet_snapshot();
-  w.report("day 7");
-  CHECK(w.n->w.now().ns >= days(7).ns);
-  CHECK(day1 == day7);
-  if (!(day1 == day7))
+  w.run_for(period - minutes(10));
+  const snapshot last = w.quiet_snapshot();
+  w.report("last sample");
+  const unsigned flaps = static_cast<unsigned>(periods - 1);
+  const unsigned total_hours = static_cast<unsigned>(period_hours * periods);
+  CHECK(w.n->w.now().ns >= hours(total_hours).ns);
+  CHECK(first == last);
+  if (!(first == last))
     std::fprintf(stderr,
                  "  pools conn %u/%u resp %u/%u mdns %u/%u dhcp %u/%u tx %u/%u nic %u/%u rx %u/%u "
-                 "conns %zu/%zu clients %zu/%zu timers %zu/%zu tasks %zu/%zu\n",
-                 day1.conn, day7.conn, day1.resp, day7.resp, day1.mdns, day7.mdns, day1.dhcp,
-                 day7.dhcp, day1.tx, day7.tx, day1.nic_rx, day7.nic_rx, day1.rx, day7.rx,
-                 day1.app_conns, day7.app_conns, day1.client_conns, day7.client_conns, day1.timers,
-                 day7.timers, day1.tasks, day7.tasks);
-  CHECK_EQ(day7.conn, 40u); // every connection buffer back
-  CHECK_EQ(day7.app_conns, 0u);
-  CHECK(w.server_stats.renewals >= 300u); // one-hour leases renewed at T1, 7 days
+                 "usb %u/%u conns %zu/%zu clients %zu/%zu timers %zu/%zu tasks %zu/%zu\n",
+                 first.conn, last.conn, first.resp, last.resp, first.mdns, last.mdns, first.dhcp,
+                 last.dhcp, first.tx, last.tx, first.nic_rx, last.nic_rx, first.rx, last.rx,
+                 first.usb, last.usb, first.app_conns, last.app_conns, first.client_conns,
+                 last.client_conns, first.timers, last.timers, first.tasks, last.tasks);
+  CHECK_EQ(last.conn, 40u); // every connection buffer back
+  CHECK_EQ(last.app_conns, 0u);
+  // One-hour leases renewed at T1: 300 in seven days (168 hours).
+  CHECK(w.server_stats.renewals >= 300u * total_hours / 168);
   CHECK(w.app->dhcp->current() == dhcp::state::bound);
   CHECK(w.app->st->interface().address == addr(50));
-  CHECK_EQ(w.server_stats.discovers, 1u); // never lost the lease: flaps confirm it
-  CHECK_EQ(w.server_stats.reboots, 13u);  // one INIT-REBOOT per link return (13 flaps)
+  CHECK_EQ(w.server_stats.discovers, 1u);  // never lost the lease: flaps confirm it
+  CHECK_EQ(w.server_stats.reboots, flaps); // one INIT-REBOOT per link return
   CHECK_EQ(w.clients_served(), w.clients_total());
-  CHECK(w.sh.ok - ok1 > 50000u);
+  // Each client a session every two hours on average: at least one every three hours
+  // between the samples (52,000 for 1,000 clients in the week's 156 hours).
+  const unsigned between = static_cast<unsigned>(period_hours * (periods - 1));
+  CHECK(w.sh.ok - ok1 > std::uint64_t{w.clients_total()} * between / 3);
   CHECK_EQ(w.sh.gave_up, 0u);
   CHECK_EQ(w.sh.wrong_answers, 0u);
-  CHECK_EQ(w.app->link_events, 26u);
+  CHECK_EQ(w.app->link_changes(), 2 * flaps);
+  CHECK(w.app->device_clean());
+}
+} // namespace
+
+TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no growth") {
+  long_run(12, 14, 7, 100); // 7.5 days, 13 flaps
+}
+
+// The boards' twins (their drivers across many flaps and frames): periods of the board's
+// length (12 hours, 60 in all; 2 hours on the Pi boards, whose USB path wakes the twin 12
+// times a second), three flaps, 200 clients (20 on the Pi boards).
+TEST_CASE("m1-sim: a long run with renewals and flaps through the board's driver, no growth") {
+  long_run(app_host::long_run_period_hours, 4, 9, 20);
+}
+
+// An idle app (the lease far from renewal, the name announced, no clients): what wakes it is
+// its own timers and its board's polls, nothing else (the images' idle tests, m1_uefi_idle and
+// m1_kernel_zcu102_idle, measure the same on QEMU). The virtio and Intel boards take their
+// link changes on an interrupt (no poll); the GEM polls its PHY once a second; the Pi
+// boards' USB path polls 12 times a second (board_rpi.hpp).
+TEST_CASE("m1-sim: an idle app wakes only for its board's polls") {
+  world_cfg c;
+  c.seed = 13;
+  c.clients_per_host = 0;
+  c.resolve_every = hours(2); // one query at the start, then none in the window
+  c.lease_seconds = 3600;     // T1 at about 30 minutes: outside the window
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(5)); // bound, probed, announced
+  REQUIRE(w.app->dhcp->current() == dhcp::state::bound);
+  const auto wakeups0 = w.app_wakeups;
+  const auto fired0 = w.app->own_ex.stats().timers_fired;
+  const duration window = minutes(10);
+  w.run_for(window);
+  const auto wakeups = w.app_wakeups - wakeups0;
+  const auto fired = w.app->own_ex.stats().timers_fired - fired0;
+  const std::uint64_t polls = app_host::idle_polls_per_minute * 10;
+  std::fprintf(stderr,
+               "  idle for 10 minutes: %llu wakeups, %llu timers fired (the board polls %llu)\n",
+               static_cast<unsigned long long>(wakeups), static_cast<unsigned long long>(fired),
+               static_cast<unsigned long long>(polls));
+  CHECK_EQ(w.spins, 0u);
+  // The board's polls and at most a handful of protocol timers (none are due).
+  CHECK(wakeups <= polls + 5);
+  CHECK(wakeups + 5 >= polls); // the polls happen: the link would be noticed
 }
 
 namespace {

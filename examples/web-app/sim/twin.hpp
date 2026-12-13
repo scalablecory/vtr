@@ -16,12 +16,17 @@
 //   - the long run: seven virtual days with one-hour leases (renewed every 30 minutes),
 //     light loss, a link flap every 12 hours and a burst where all clients start at once;
 //     pool, slot, timer and task counts sampled at quiet points on day 1 and day 7 must be
-//     equal.
+//     equal;
+//   - an idle app: what wakes it is its own timers and its board's polls.
 //
-// Built with VTR_WEB_APP_SIM_E1000E or VTR_WEB_APP_SIM_IGB (m1_sim_e1000e, m1_sim_igb),
-// the twin runs the Intel driver of the image of that name over its register model
-// (hal/e1000/tests/sim_nic.hpp) in place of virtio-net, without segmentation offload (the
-// driver offers none) or checksum vouching; the link faults and flaps are the same.
+// The board is the build's (host.hpp): built with VTR_WEB_APP_SIM_E1000E or
+// VTR_WEB_APP_SIM_IGB (m1_sim_e1000e, m1_sim_igb), the twin runs the Intel driver of the
+// image of that name over its register model (hal/e1000/tests/sim_nic.hpp) in place of
+// virtio-net, without segmentation offload (the driver offers none) or checksum vouching;
+// with VTR_WEB_APP_SIM_GEM (m1_sim_gem) the zcu102 kernel image's GEM and PHY drivers and
+// link path; with VTR_WEB_APP_BOARD_RPI_3B or _ZERO_2W (m1_sim_rpi_3b, m1_sim_rpi_zero_2w)
+// the Pi images' composition over the DWC2 model. The boards' twins run the scenarios
+// whose behaviour depends on the device path (CMakeLists.txt's m1_sim_board).
 //
 // Built with VTR_WEB_APP_SIM_HTTPS (m1_sim_https), the twin is the TLS build's (M4,
 // https.hpp): the app serves plain HTTP on port 80 and HTTPS on 443 under one connection
@@ -29,11 +34,12 @@
 // the 1,000 plain ones, and the "m1-sim https" cases run both under the link faults and
 // check that a flood on either port does not starve the other.
 //
-// Files: host.hpp and host.cpp, the application host; this header, the peers on the
+// Files: host.hpp, what the application hosts share, and board_*.hpp/.cpp (with env.hpp
+// and env.cpp for the NIC and GEM boards), the hosts; this header, the peers on the
 // segment (peers.cpp: the DHCP server, the mDNS resolver, HTTP and HTTPS clients,
 // attackers) and the world; scenarios.cpp, the fault matrix, /stats and resource
-// exhaustion; long_runs.cpp, the seven-day run and the bulk services' idle timeouts;
-// https.cpp, the TLS build's scenarios.
+// exhaustion; long_runs.cpp, the long runs, the idle app and the bulk services' idle
+// timeouts; https.cpp, the TLS build's scenarios; rpi.cpp, the Pi boards' USB bring-up.
 #pragma once
 
 #include "host.hpp"
@@ -179,7 +185,7 @@ constexpr std::uint8_t first_attacker_octet = 100;
 constexpr unsigned slow_per_attacker = 25;
 
 struct snapshot {
-  std::uint32_t conn, resp, mdns, dhcp, tx, nic_rx, rx, reasm, tso, bridge;
+  std::uint32_t conn, resp, mdns, dhcp, tx, nic_rx, rx, reasm, tso, usb, bridge;
   std::size_t app_conns, client_conns, timers, tasks, frames;
   // The TLS builds' twin: TLS slots busy, and each listener's share of the budget.
   unsigned tls_slots, plain_active, tls_active;
@@ -188,6 +194,10 @@ struct snapshot {
 
 struct sim_world {
   explicit sim_world(const world_cfg& c) : cfg(c), n(std::make_unique<network>(c.seed, c.link)) {
+    // A board whose device model is slow to run (the USB one moves a packet a pass) takes
+    // a fraction of the clients: a thousand would measure the model, not the composition.
+    if (c.clients_per_host > 0)
+      cfg.clients_per_host = std::max(1u, c.clients_per_host / app_host::client_divisor);
     n->add_host(server_octet);
     n->add_host(resolver_octet);
     for (unsigned i = 0; i < client_hosts; ++i)
@@ -249,6 +259,16 @@ struct sim_world {
 
   void start() {
     auto& ex = n->ex;
+    [&](auto& h) { // generic: the branch not taken is not compiled
+      if constexpr (std::remove_cvref_t<decltype(h)>::brings_up) {
+        // The image's first phase (rpi.cpp): the USB bring-up, then the stack with the
+        // MAC address it found.
+        h.own_ex.spawn(h.bring_up());
+        run_for(seconds(10));
+        VTR_ASSERT(h.usb_up);
+        h.build_stack(*n);
+      }
+    }(*app);
     app->own_ex.spawn(run_app(*app, stop.token()));
     ex.spawn(dhcp_server(n->hosts[0]->net, cfg.lease_seconds, server_stats, stop.token()));
     ex.spawn(resolver(*n, n->hosts[1]->net, *app, sh, cfg.resolve_every, stop.token()));
@@ -301,10 +321,9 @@ struct sim_world {
   // timer that never fires. release() gives everything back.
   void starve(buffer_pool& p) { starved.push_back(&p); }
   void starve_all_pools() {
-    for (buffer_pool* p : std::initializer_list<buffer_pool*>{
-             &app->conn_pool, &app->resp_pool, &app->mdns_pool, &app->dhcp_pool, &app->tx_pool,
-             &app->nic_rx_pool, &app->rx_pool, &app->reasm_pool, &app->tso_pool})
-      starve(*p);
+    for (resource r : pool_resources)
+      if (buffer_pool* p = app->pool(r))
+        starve(*p);
   }
   void fill_timer_heap() { filling = true; }
   // Every block of the app's frame classes taken: its frames go to the fallback (counted).
@@ -346,19 +365,22 @@ struct sim_world {
 
   bool pass() {
     ++passes;
-    bool p = n->pass();
+    // The device model's own progress (the USB model moves a packet a pass, which silicon
+    // does without the core) is progress, not the app's work.
+    bool p = n->pass() | app->device_step();
     bool a = app->own_ex.fire_timers() > 0;
     a |= app->own_ex.run_ready(64) > 0;
-    a |= app->nic.poll();
-    a |= app->pump();
-    a |= app->st->poll();
+    a |= app->step();
+    if (app->st)
+      a |= app->st->poll();
     app_passes += a ? 1 : 0;
     hold_resources();
     return p || a;
   }
   // Runs `d` of virtual time. A loop that makes progress on every pass without letting
   // time advance (a spin on the single core) is stopped after a million passes and
-  // counted in `spins`.
+  // counted in `spins`. A wait that ends at one of the app's own deadlines (its timers,
+  // its polled sources) is counted in `app_wakeups`: what wakes the image's idle core.
   void run_for(duration d) {
     const instant end = n->w.now() + d;
     instant last = n->w.now();
@@ -373,18 +395,19 @@ struct sim_world {
       }
       if (pass())
         continue;
-      instant next = std::min(
-          {n->deadline(), app->own_ex.next_timer(), app->st->next_deadline(), n->w.next_event()});
+      const instant app_next = std::min(app->own_ex.next_timer(), app->next_deadline());
+      instant next = std::min({n->deadline(), app_next, n->w.next_event()});
       if (next > end)
         next = end;
       if (n->w.now() >= end)
         return;
+      app_wakeups += next == app_next ? 1 : 0;
       n->w.wait(next);
     }
   }
 
   void set_link(bool up) {
-    set_device_link(*app->dev, up);
+    app->set_link(up);
     n->seg.config().loss = up ? cfg.link.loss : 1.0;
   }
   void flap(duration down) {
@@ -401,15 +424,20 @@ struct sim_world {
 #endif
     run_for(minutes(10));
     snapshot s{};
-    s.conn = app->conn_pool.available();
-    s.resp = app->resp_pool.available();
-    s.mdns = app->mdns_pool.available();
-    s.dhcp = app->dhcp_pool.available();
-    s.tx = app->tx_pool.available();
-    s.nic_rx = app->nic_rx_pool.available();
-    s.rx = app->rx_pool.available();
-    s.reasm = app->reasm_pool.available();
-    s.tso = app->tso_pool.available();
+    auto avail = [&](resource r) -> std::uint32_t {
+      const buffer_pool* p = app->pool(r);
+      return p ? p->available() : 0;
+    };
+    s.conn = avail(resource::conn_pool);
+    s.resp = avail(resource::resp_pool);
+    s.mdns = avail(resource::mdns_pool);
+    s.dhcp = avail(resource::dhcp_pool);
+    s.tx = avail(resource::tx_pool);
+    s.nic_rx = avail(resource::nic_rx_pool);
+    s.rx = avail(resource::rx_pool);
+    s.reasm = avail(resource::reasm_pool);
+    s.tso = avail(resource::tso_pool);
+    s.usb = avail(resource::usb_pool);
     s.bridge = app->bridge_pool.available();
     s.app_conns = app->st->connections_in_use();
     s.frames = app->a->frame_storage.in_use();
@@ -449,7 +477,7 @@ struct sim_world {
         static_cast<unsigned long long>(sh.local_busy), static_cast<unsigned long long>(sh.gave_up),
         clients_served(), sh.resolved, sh.resolve_failures, sh.wrong_answers, sh.browsed,
         sh.browse_failures, server_stats.renewals, server_stats.reboots, server_stats.discovers,
-        static_cast<unsigned long long>(d.acks), app->link_events,
+        static_cast<unsigned long long>(d.acks), app->link_changes(),
         static_cast<unsigned long long>(app->a->http_stats.requests),
         static_cast<unsigned long long>(app->a->http_stats.rejected_connections));
   }
@@ -499,7 +527,7 @@ struct sim_world {
   std::uint64_t harness_fallbacks = 0;
   std::vector<lease> held;
   std::array<exec::timer, web_app::executor_timers> fillers{};
-  std::uint64_t passes = 0, app_passes = 0, spins = 0;
+  std::uint64_t passes = 0, app_passes = 0, spins = 0, app_wakeups = 0;
 #ifdef VTR_WEB_APP_SIM_HTTPS
   std::unique_ptr<client_tls> tls_side;
   std::vector<std::unique_ptr<client_slot>> tls_slots;

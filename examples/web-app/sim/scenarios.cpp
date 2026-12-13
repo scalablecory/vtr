@@ -82,14 +82,14 @@ void fault_matrix(fault f) {
   w.run_for(minutes(25));
   // A response the device cuts (segmentation offload) through the same faults.
   const auto tso0 = w.app->st->stats().tso_frames;
-  const auto gso0 = device_gso_pieces(*w.app->dev);
+  const auto gso0 = w.app->gso_pieces();
   std::string stats;
   duration spent{};
   const bool stats_whole = fetch_stats(w, stats, spent);
-  // Without segmentation offload (the Intel twins): none used, nothing cut.
-  const bool segmented = device_segments ? w.app->st->stats().tso_frames > tso0 &&
-                                               device_gso_pieces(*w.app->dev) > gso0
-                                         : w.app->st->stats().tso_frames == tso0;
+  // Without segmentation offload (every board but virtio-net): none used, nothing cut.
+  const bool segmented = app_host::device_segments
+                             ? w.app->st->stats().tso_frames > tso0 && w.app->gso_pieces() > gso0
+                             : w.app->st->stats().tso_frames == tso0;
   w.flap(seconds(30));
   w.run_for(minutes(10) - spent); // the rows' timelines as before the fetch
   // Two more columns: every pool of the app empty for 10 s, then its timer heap full
@@ -100,16 +100,21 @@ void fault_matrix(fault f) {
   w.release();
   const auto ok_pools = w.sh.ok;
   w.run_for(minutes(5));
-  const bool served_after_pools = w.sh.ok > ok_pools + 50;
+  // Sessions for one in twenty clients at least (50 of the 1,000): clients come back.
+  const std::uint64_t some_sessions = w.clients_total() / 20;
+  const bool served_after_pools = w.sh.ok > ok_pools + some_sessions;
   w.run_for(minutes(5));
   const auto arm_failures = w.app->own_ex.stats().timer_arm_failures;
-  w.fill_timer_heap();
-  w.run_for(seconds(10));
-  const bool heap_was_full = w.app->own_ex.armed_timers() == w.app->own_ex.timer_capacity();
-  w.release();
+  bool heap_was_full = true, served_after_timers = true;
+  if constexpr (app_host::full_timer_heap_ok) { // the board's note says why not
+    w.fill_timer_heap();
+    w.run_for(seconds(10));
+    heap_was_full = w.app->own_ex.armed_timers() == w.app->own_ex.timer_capacity();
+    w.release();
+  }
   const auto ok_timers = w.sh.ok;
   w.run_for(minutes(5));
-  const bool served_after_timers = w.sh.ok > ok_timers + 50;
+  served_after_timers = w.sh.ok > ok_timers + some_sessions;
   w.run_for(minutes(9));
   w.report(r.name);
   std::fprintf(
@@ -123,7 +128,7 @@ void fault_matrix(fault f) {
     w.report_connections();
   CHECK(stats_whole);
   CHECK(segmented);
-  CHECK(w.app->dev->violations.empty());
+  CHECK(w.app->device_clean());
   CHECK(pools_were_empty);
   CHECK(heap_was_full);
   CHECK(served_after_pools);
@@ -140,7 +145,10 @@ void fault_matrix(fault f) {
   CHECK(w.sh.browse_failures * 10 <= w.sh.browsed);
   CHECK_EQ(w.clients_served(), w.clients_total());
   CHECK_EQ(w.sh.gave_up, 0u);
-  CHECK_EQ(w.app->link_events, 2u);
+  // Down, then up, through the board's link path (an interrupt, the PHY poll, the
+  // function's notification); the lease confirmed when the link came back.
+  CHECK_EQ(w.app->link_changes(), 2u);
+  CHECK_EQ(w.app->dhcp->stats().reboots, 1u);
 }
 } // namespace
 
@@ -182,7 +190,9 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
         "\npool.conn.count 40 gauge\n", "\npool.reasm.available 4 gauge\n",
         "\nhttp.active 1 gauge\n", "\nexec.stalls "}) // gauges marked; this request is active
     CHECK(got.find(key) != got.npos);
-  CHECK(got.find("\n" + std::string(nic_group) + ".rx_frames ") != got.npos);
+  CHECK(got.find("\n" + std::string(app_host::nic_group) + ".rx_frames ") != got.npos);
+  for (const char* key : app_host::stats_keys) // the board's own groups
+    CHECK(got.find(key) != got.npos);
   // High-water marks are peaks (telemetry format 2), so per-core sums do not add them.
   for (const char* key : {"\npool.conn.high_water ", "\nexec.longest_resume_us "}) {
     const auto at = got.find(key);
@@ -196,11 +206,11 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
   std::printf("  /stats body: %zu bytes\n", got.size() - got.find("\r\n\r\n") - 4);
   // Longer than a segment: the stack handed it to the device in a large frame, which the
   // model cut (review P9R-5: the twin used no segmentation offload).
-  if constexpr (device_segments) {
+  if constexpr (app_host::device_segments) {
     CHECK(w.app->st->stats().tso_frames > 0u);
-    CHECK(device_gso_pieces(*w.app->dev) > device_gso_frames(*w.app->dev));
+    CHECK(w.app->gso_pieces() > w.app->gso_frames());
   }
-  CHECK(got.find("\npool.tso.count 8 gauge\n") != got.npos);
+  CHECK(w.app->device_clean());
 }
 
 TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floods; recovery") {
@@ -312,23 +322,10 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
 // full, for two virtual minutes under the clients' load. The app must refuse work rather
 // than fail: no spin (passes per virtual second stay near those of the minutes before),
 // and afterwards every client is served again, names resolve, the lease is held, and the
-// pools, connections, timers and tasks are back where they were.
+// pools, connections, timers and tasks are back where they were. Then a link flap: the
+// board's link path (an interrupt, the PHY poll, the function's notification) still
+// reaches DHCP and mDNS after every shortage.
 namespace {
-enum class resource : std::uint8_t {
-  conn_pool,
-  resp_pool,
-  mdns_pool,
-  dhcp_pool,
-  tx_pool,
-  nic_rx_pool,
-  rx_pool,
-  reasm_pool,
-  tso_pool,
-  frame_pools,
-  tx_ring,
-  timer_heap
-};
-
 void exhaust(resource r) {
   world_cfg c;
   c.seed = 20 + static_cast<std::uint64_t>(r);
@@ -353,45 +350,24 @@ void exhaust(resource r) {
 
   app_host& a = *w.app;
   switch (r) {
-  case resource::conn_pool:
-    w.starve(a.conn_pool);
-    break;
-  case resource::resp_pool:
-    w.starve(a.resp_pool);
-    break;
-  case resource::mdns_pool:
-    w.starve(a.mdns_pool);
-    break;
-  case resource::dhcp_pool:
-    w.starve(a.dhcp_pool);
-    break;
-  case resource::tx_pool:
-    w.starve(a.tx_pool);
-    break;
-  case resource::nic_rx_pool:
-    w.starve(a.nic_rx_pool);
-    break;
-  case resource::rx_pool:
-    w.starve(a.rx_pool);
-    break;
-  case resource::reasm_pool:
-    w.starve(a.reasm_pool);
-    break;
-  case resource::tso_pool:
-    w.starve(a.tso_pool);
-    break;
   case resource::frame_pools:
     w.starve_frames();
     break;
   case resource::tx_ring:
-    hold_device_tx(*a.dev);
+    a.hold_tx();
     break;
   case resource::timer_heap:
     w.fill_timer_heap();
     break;
+  default: { // a pool: the board has it (ctest names only those it has)
+    buffer_pool* p = a.pool(r);
+    REQUIRE(p != nullptr);
+    w.starve(*p);
+  }
   }
   p0 = work();
   const auto rx0 = w.app->st->stats().rx_frames;
+  const auto offered0 = w.app->bridged;
 #ifdef VTR_WEB_APP_SIM_HTTPS
   const auto tls0 = w.app->tls->server.stats();
   const auto tls_ok0 = w.sh.tls_ok;
@@ -399,8 +375,11 @@ void exhaust(resource r) {
   w.run_for(minutes(2));
   const std::uint64_t starved = work() - p0;
   const std::uint64_t frames = w.app->st->stats().rx_frames - rx0;
-  std::fprintf(stderr, "    app frames received while exhausted: %llu\n",
-               static_cast<unsigned long long>(frames));
+  // The frames the clients sent the device: the app's work follows them (each wakes the
+  // bridge, and the device's driver) whether or not the shortage lets the stack have them.
+  const std::uint64_t offered = w.app->bridged - offered0;
+  std::fprintf(stderr, "    app frames received while exhausted: %llu (offered %llu)\n",
+               static_cast<unsigned long long>(frames), static_cast<unsigned long long>(offered));
   if (r == resource::tso_pool) {
     // No large frame free: a response of several segments goes as ordinary frames.
     const auto tso0 = a.st->stats().tso_frames;
@@ -426,7 +405,7 @@ void exhaust(resource r) {
 #endif
   w.release();
   if (r == resource::tx_ring)
-    release_device_tx(*a.dev);
+    a.release_tx();
   // The classes are sized for every connection at its deepest: only taking their blocks
   // sends the app's frames to the fallback, where they are counted.
   if (r == resource::frame_pools)
@@ -441,7 +420,7 @@ void exhaust(resource r) {
   CHECK_EQ(w.spins, 0u);
   // Work follows traffic (clients retry into a refusing app), not the shortage: a retry
   // every millisecond would add 120,000.
-  CHECK(starved <= normal + 2 * frames);
+  CHECK(starved <= normal + app_host::work_per_frame * std::max(frames, offered));
 
   std::fill(w.sh.client_succeeded.begin(), w.sh.client_succeeded.end(), false);
 #ifdef VTR_WEB_APP_SIM_HTTPS
@@ -461,19 +440,27 @@ void exhaust(resource r) {
   CHECK(w.app->dhcp->current() == dhcp::state::bound ||
         w.app->dhcp->current() == dhcp::state::renewing);
   CHECK(w.app->st->interface().address == addr(50));
+  // A link flap after the shortage: noticed both ways, and the lease confirmed on return.
+  const unsigned events = w.app->link_changes();
+  const auto reboots = w.app->dhcp->stats().reboots;
+  w.flap(seconds(30));
+  w.run_for(seconds(30));
+  CHECK_EQ(w.app->link_changes(), events + 2);
+  CHECK_EQ(w.app->dhcp->stats().reboots, reboots + 1);
   const snapshot after = w.quiet_snapshot();
   CHECK(after == before);
   if (!(after == before))
     std::fprintf(stderr,
                  "    before/after: conn %u/%u resp %u/%u mdns %u/%u dhcp %u/%u tx %u/%u nic %u/%u "
-                 "rx %u/%u reasm %u/%u app_conns %zu/%zu frames %zu/%zu timers %zu/%zu tasks "
-                 "%zu/%zu tls slots %u/%u budget %u+%u/%u+%u\n",
+                 "rx %u/%u reasm %u/%u usb %u/%u app_conns %zu/%zu frames %zu/%zu timers %zu/%zu "
+                 "tasks %zu/%zu tls slots %u/%u budget %u+%u/%u+%u\n",
                  before.conn, after.conn, before.resp, after.resp, before.mdns, after.mdns,
                  before.dhcp, after.dhcp, before.tx, after.tx, before.nic_rx, after.nic_rx,
-                 before.rx, after.rx, before.reasm, after.reasm, before.app_conns, after.app_conns,
-                 before.frames, after.frames, before.timers, after.timers, before.tasks,
-                 after.tasks, before.tls_slots, after.tls_slots, before.plain_active,
-                 before.tls_active, after.plain_active, after.tls_active);
+                 before.rx, after.rx, before.reasm, after.reasm, before.usb, after.usb,
+                 before.app_conns, after.app_conns, before.frames, after.frames, before.timers,
+                 after.timers, before.tasks, after.tasks, before.tls_slots, after.tls_slots,
+                 before.plain_active, before.tls_active, after.plain_active, after.tls_active);
+  CHECK(w.app->device_clean());
 }
 } // namespace
 
@@ -486,6 +473,7 @@ TEST_CASE("m1-sim exhausted: device receive pool empty") { exhaust(resource::nic
 TEST_CASE("m1-sim exhausted: receive swap pool empty") { exhaust(resource::rx_pool); }
 TEST_CASE("m1-sim exhausted: reassembly pool empty") { exhaust(resource::reasm_pool); }
 TEST_CASE("m1-sim exhausted: segmentation frame pool empty") { exhaust(resource::tso_pool); }
+TEST_CASE("m1-sim exhausted: USB request pool empty") { exhaust(resource::usb_pool); }
 TEST_CASE("m1-sim exhausted: coroutine frame classes empty") { exhaust(resource::frame_pools); }
 TEST_CASE("m1-sim exhausted: device transmit ring full") { exhaust(resource::tx_ring); }
 TEST_CASE("m1-sim exhausted: timer heap full") { exhaust(resource::timer_heap); }

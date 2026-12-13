@@ -1,24 +1,8 @@
-// The simulated twin's application host (host.hpp): its construction, the app's environment
-// and the tasks that move frames and link changes between the device model and the app.
+// The twin's host for the UEFI images (board_nic.hpp): its construction and the tasks that
+// move frames between the segment and the device model.
 #include "host.hpp"
 
 namespace m1_sim {
-
-#ifdef VTR_WEB_APP_SIM_HTTPS
-crypto::hmac_drbg make_drbg(random::seeded_source& s) {
-  auto d = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(s)});
-  VTR_ASSERT(d.has_value());
-  return std::move(*d);
-}
-web_app::tls_signer test_key() {
-  std::array<std::byte, 32> d{};
-  for (std::size_t i = 0; i < d.size(); ++i)
-    d[i] = static_cast<std::byte>(web_app::credentials::key[i]);
-  auto k = web_app::tls_signer::from_private(d);
-  VTR_ASSERT(k.has_value());
-  return std::move(*k);
-}
-#endif
 
 app_host::app_host(network& n, std::uint64_t seed)
     : port(n.seg, mac), rng(random::key{seed, 0x617070}), own_ex(time::clock_ref(n.clock)),
@@ -77,21 +61,44 @@ app_host::app_host(network& n, std::uint64_t seed)
                      this);
 }
 
-exec::executor& env::timers() { return *h->ex; }
-exec::executor& env::spawner() { return *h->ex; }
-net::tcp_listener& env::http_listener() { return *h->listener; }
-net::udp_socket& env::mdns_socket() { return *h->mdns; }
-io::ipv4_address env::address() const noexcept { return h->st->interface().address; }
-bool env::on_link(io::ipv4_address a) const noexcept { return h->st->interface().on_link(a); }
-buffer_pool& env::conn_pool() { return h->conn_pool; }
-buffer_pool& env::resp_pool() { return h->resp_pool; }
-buffer_pool& env::mdns_pool() { return h->mdns_pool; }
-random::generator& env::rng() { return h->rng; }
-task<void> env::configure_network(io::cancel_token stop) { co_await h->dhcp->run(stop); }
-#ifdef VTR_WEB_APP_SIM_HTTPS
-web_app::https_server<net::tcp_listener>& env::https() { return h->tls->server; }
-net::tcp_listener& env::https_listener() { return *h->secure; }
-#endif
+bool app_host::step() {
+  bool progress = nic.poll();
+  progress |= pump_frames(dev->sent, bridge_pool, port);
+  // The image's link-change interrupt (uefi.cpp's watch_link), here checked on every pass:
+  // no timer, so a full timer heap cannot stop it.
+  if (auto up = nic.link_changed()) {
+    ++link_events;
+    dhcp->link_changed(*up);
+    a->responder.link_changed(*up);
+    progress = true;
+  }
+  return progress;
+}
+
+buffer_pool* app_host::pool(resource r) noexcept {
+  switch (r) {
+  case resource::conn_pool:
+    return &conn_pool;
+  case resource::resp_pool:
+    return &resp_pool;
+  case resource::mdns_pool:
+    return &mdns_pool;
+  case resource::dhcp_pool:
+    return &dhcp_pool;
+  case resource::tx_pool:
+    return &tx_pool;
+  case resource::nic_rx_pool:
+    return &nic_rx_pool;
+  case resource::rx_pool:
+    return &rx_pool;
+  case resource::reasm_pool:
+    return &reasm_pool;
+  case resource::tso_pool:
+    return &tso_pool;
+  default:
+    return nullptr;
+  }
+}
 
 namespace {
 // Whether a host backend with checksum validation would mark this frame DATA_VALID: an
@@ -111,12 +118,13 @@ namespace {
   return false;
 }
 
-// Segment frames to the device model (the other direction is pump()).
+// Segment frames to the device model (the other direction is step()).
 task<void> bridge_in(app_host& h, io::cancel_token stop) {
   while (!stop.requested()) {
     auto c = co_await h.port.receive(h.bridge_pool.try_acquire(), stop);
     if (!c.status)
       co_return;
+    ++h.bridged;
 #ifndef VTR_WEB_APP_SIM_INTEL
     h.dev->rx_flags =
         h.vouch_all || l4_checksum_valid(c.buffer.bytes()) ? virtio::net_hdr::data_valid : 0;
@@ -124,25 +132,11 @@ task<void> bridge_in(app_host& h, io::cancel_token stop) {
     (void)h.dev->deliver(c.buffer.bytes());
   }
 }
-
-// What the bootable image does on a config-change interrupt, here by polling.
-task<void> watch_link(app_host& h, io::cancel_token stop) {
-  while (!stop.requested()) {
-    if (!co_await h.ex->sleep_for(milliseconds(100), stop))
-      co_return;
-    if (auto up = h.nic.link_changed()) {
-      ++h.link_events;
-      h.dhcp->link_changed(*up);
-      h.a->responder.link_changed(*up);
-    }
-  }
-}
 } // namespace
 
 task<void> run_app(app_host& h, io::cancel_token stop) {
   h.ex->spawn(net::receive_loop(*h.st, h.nic, h.rx_pool, stop));
   h.ex->spawn(bridge_in(h, stop));
-  h.ex->spawn(watch_link(h, stop));
   co_await h.a->run(stop);
 }
 } // namespace m1_sim

@@ -72,18 +72,19 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
   a channel still retried after a NAK).
 - `rpi_zero_2w_footprint`: no hub driver, no GEM, virtio or Intel NIC code; the DWC2
   host, ECM and the stack present.
-- Simulated twin (`examples/web-app/sim_rpi.cpp`): the composition's stack, DHCP, mDNS
-  and HTTP over CDC-ECM and the DWC2 driver against its register model, on the simulated
-  segment with fixed seeds. `m1_sim_rpi_zero_2w_usb` (bring-up as the image does it),
-  `m1_sim_rpi_zero_2w` (six seeds of link faults with a cable pull reported by ECM
-  notifications and starved pools, for 25 simulated minutes each), and
-  `m1_sim_rpi_zero_2w_stats`. The USB path is the image's: the same path and
-  `ecm_supervisor` (bring-up and recovery), and `examples/web-app/rpi_usb.hpp` (the
-  bring-up report, the link watch, the ECM, recovery and DWC2 counters), compiled by the
-  image and the twin alike; no twin test unplugs the function. Partial: the rest of `rpi.cpp` is mirrored, not compiled (the twin polls the
-  controller every pass, DMA without cache maintenance, heap coroutine frames, no serial
-  counter dump or test services: `sim_rpi.cpp`'s header); exhaustion, idle and week
-  scenarios stay with the virtio twin.
+- Simulated twin `m1_sim_rpi_zero_2w` (`examples/web-app/sim/board_rpi.hpp`, defined in
+  `examples/web-app/CMakeLists.txt` beside the other twins): the image's composition
+  (`examples/web-app/rpi_app.hpp`: pools, the ECM device and `ecm_supervisor`, the stack,
+  DHCP, the app, the link watch; and `rpi_usb.hpp`), compiled by the image and the twin
+  alike, over the DWC2 driver against its register model, on the simulated segment with
+  fixed seeds. `m1_sim_rpi_zero_2w_usb` (bring-up as the image does it), the fault matrix
+  (`m1_sim_rpi_zero_2w` and `_<row>`, a cable pull reported by ECM notifications),
+  `_stats`, `_idle`, `_long` and the driver-path shortages
+  (`examples/web-app/README.md`, the boards' twins). What differs from the image: the
+  twin services the controller every pass, DMA without cache maintenance, heap coroutine
+  frames, no serial counter dump, no power domain or tree (`sim/board_rpi.hpp`'s header);
+  no twin test unplugs the function (usb_test's recovery cases do); not a full timer
+  heap (finding P13B-C1).
 
 ## Benchmarks
 

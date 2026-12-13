@@ -12,27 +12,19 @@
 // bus address of RAM (dma-ranges) the controller's DMA goes through, non-coherent.
 // After a USB loss (the function or the hub unplugged, a port disabled) the supervisor
 // (vtr/usb/recovery.hpp) tears the ECM device down, waits for the function and brings it
-// up again; DHCP and mDNS see the link go down and come back (review P13BU-11). The USB
-// path (the path type, the bring-up's report, the link watch, the USB counters) is
-// rpi_usb.hpp, which the simulated twin (sim_rpi.cpp) compiles too.
-#include "app.hpp"
-#include "native.hpp"
-#include "report_net.hpp"
-#include "rpi_usb.hpp"
+// up again; DHCP and mDNS see the link go down and come back (review P13BU-11). The
+// machine above the controller (pools, ECM, supervisor, stack, DHCP, the app, the link
+// watch) is rpi_app.hpp and the USB path rpi_usb.hpp, which the simulated twin
+// (sim/board_rpi.hpp) compiles too; this file holds the platform's part.
+#include "rpi_app.hpp"
 
 #include <optional>
 #include <vtr/bcm2835/firmware.hpp>
-#include <vtr/dhcp/dhcp.hpp>
 #include <vtr/dwc2/dwc2.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
-#include <vtr/net/device.hpp>
-#include <vtr/net/host_adapters.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/telemetry/counters.hpp>
-#include <vtr/usb/cdc_ecm.hpp>
-#include <vtr/usb/enumerate.hpp>
-#include <vtr/usb/recovery.hpp>
 
 using namespace vtr;
 
@@ -40,74 +32,12 @@ namespace {
 using bus = regs::mmio_bus<>;
 using dma_t = machine::linear_dma_domain<aarch64::noncoherent_memory>;
 using host_t = dwc2::host<bus, dma_t>;
-using nic_type = usb::cdc::ecm_device<host_t, exec::executor, 32>;
-using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 using web_app::rpi::board_name;
-using path_t = web_app::rpi::path_for<host_t>;
 
-fixed_buffer_pool<16384, 40> conn_pool;
-fixed_buffer_pool<4096, 40> resp_pool;
-fixed_buffer_pool<2048, 16> mdns_pool;
-fixed_buffer_pool<2048, 8> dhcp_pool;
-fixed_buffer_pool<2048, 64> tx_pool;
-fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
-// One receive in flight on the bulk IN endpoint at a time (receive_loop), the rest for the
-// stack's swaps; and the USB requests' scratch.
-fixed_buffer_pool<2048, 32> rx_pool;
-fixed_buffer_pool<2048, 4> usb_pool;
-using supervisor_t = usb::cdc::ecm_supervisor<nic_type, path_t, exec::executor, decltype(usb_pool)>;
-const supervisor_t* usb_recovery = nullptr; // for the counters
-alignas(64) std::byte tcp_memory[native_tcp_memory];
-constexpr unsigned usb_line = 0;
-random::generator root_rng(random::key{0, 0});
-random::key new_key() noexcept { return random::key{root_rng.next(), root_rng.next()}; }
-
-host_t hc;
-
-struct env {
-  exec::executor& ex;
-  net::stack& st;
-  net::tcp_listener& listener;
-  net::udp_socket& mdns;
-  dhcp_client& dhcp;
-  const nic_type& nic;
-#ifdef VTR_WEB_APP_TEST_SERVICES
-  net::tcp_listener& discard;
-  net::tcp_listener& chargen;
-  static constexpr bool stats_route = true;
-  net::tcp_listener& discard_listener() { return discard; }
-  net::tcp_listener& chargen_listener() { return chargen; }
-#endif
-  static constexpr bool address_events = true;
-  void on_mdns_state(mdns::state s, const char* hostname) noexcept;
-
-  exec::executor& timers() { return ex; }
-  exec::executor& spawner() { return ex; }
-  net::tcp_listener& http_listener() { return listener; }
-  net::udp_socket& mdns_socket() { return mdns; }
-  io::ipv4_address address() const noexcept { return st.interface().address; }
-  bool on_link(io::ipv4_address a) const noexcept { return st.interface().on_link(a); }
-  buffer_pool& conn_pool() { return ::conn_pool; }
-  buffer_pool& resp_pool() { return ::resp_pool; }
-  buffer_pool& mdns_pool() { return ::mdns_pool; }
-  const char* name() const { return board_name; }
-  const char* hostname() const { return "vtr"; }
-  random::generator& rng() { return root_rng; }
-  task<void> configure_network(io::cancel_token stop) { co_await dhcp.run(stop); }
-
+// The platform's frame allocator, beside the composition's groups.
+struct platform_counters {
   template <class Emit>
-  void report_counters(Emit&& emit) const {
-    web_app::report::stack(emit, st);
-    web_app::report::dhcp(emit, dhcp.stats());
-    web_app::rpi::report_usb(emit, nic, usb_recovery, hc);
-    web_app::report::executor(emit, ex);
-    web_app::report::pool(emit, "pool.conn", ::conn_pool);
-    web_app::report::pool(emit, "pool.resp", ::resp_pool);
-    web_app::report::pool(emit, "pool.mdns", ::mdns_pool);
-    web_app::report::pool(emit, "pool.dhcp", ::dhcp_pool);
-    web_app::report::pool(emit, "pool.tx", ::tx_pool);
-    web_app::report::pool(emit, "pool.rx", ::rx_pool);
-    web_app::report::pool(emit, "pool.reasm", ::reasm_pool);
+  void operator()(Emit& emit) const {
     const auto fr = platform::default_frames();
     const telemetry::counter f[] = {{"allocated", fr.allocations},
                                     {"fallbacks", fr.fallbacks},
@@ -116,26 +46,19 @@ struct env {
     emit("platform_frames", std::span<const telemetry::counter>(f));
   }
 };
+using composition = web_app::rpi::composition<host_t, platform_counters>;
+using app_type = web_app::app<composition::env>;
+
+alignas(64) std::byte tcp_memory[native_tcp_memory];
+constexpr unsigned usb_line = 0;
+random::generator root_rng(random::key{0, 0});
+
+host_t hc;
 
 void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }
 long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000); }
 
-void address_changed(void* ctx) noexcept {
-  auto& a = *static_cast<web_app::app<env>*>(ctx);
-  char text[16];
-  text[io::format(a.env->address(), text)] = 0;
-  platform::print("address %s at %lld ms since power-on\n", text, ms(a.env->ex.now()));
-  a.address_changed();
-}
-bool reported_ready = false;
-void env::on_mdns_state(mdns::state s, const char* hostname) noexcept {
-  if (s != mdns::state::serving || std::exchange(reported_ready, true))
-    return;
-  platform::print("ready: %s.local serving HTTP at %lld ms since power-on\n", hostname,
-                  ms(ex.now()));
-}
-
-task<void> dump_counters(exec::executor& ex, web_app::app<env>& a, io::cancel_token stop) {
+task<void> dump_counters(exec::executor& ex, app_type& a, io::cancel_token stop) {
   while (co_await ex.sleep_for(time::seconds(30), stop)) {
     platform::print("vtr.dump\n");
     a.counters(web_app::report::to_sink{to_serial, nullptr});
@@ -155,38 +78,18 @@ task<void> service_usb(exec::interrupt_source& irq, io::cancel_token stop) {
   }
 }
 
-unsigned link_events = 0; // watch_link's count
-
-// The path to the CDC-ECM function (rpi_usb.hpp's path_for). The devices live as long as
-// the image (the function's pipes point into them).
-path_t& usb_path(exec::executor& ex) {
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
-  static path_t path(hc, ex, usb_pool.try_acquire());
-#else
-  static path_t path(hc, ex);
-#endif
-  return path;
-}
-
 // The USB bring-up runs first, on its own: the stack needs the function's MAC address.
 // The device connects some time after init powered the port: reset_root_port waits for it
 // (root_connect_limit) and its debounce.
-bool usb_up = false;
-task<void> bring_up(exec::executor& ex, exec::interrupt_source& irq, supervisor_t& sup,
+task<void> bring_up(exec::executor& ex, exec::interrupt_source& irq, composition& c,
                     io::cancel_token stop) {
   ex.spawn(service_usb(irq, stop));
-  const auto r = co_await sup.attempt({});
-  usb_up = web_app::rpi::report_bring_up(usb_path(ex), r, &platform::print);
+  co_await c.bring_up();
 }
 
-task<void> serve(exec::executor& ex, net::stack& st, nic_type& nic, dhcp_client& dhcp,
-                 web_app::app<env>& a, supervisor_t& sup, io::cancel_source& stop) {
-  ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
-  ex.spawn(nic.run(stop.token()));
-  ex.spawn(sup.run(stop.token()));
-  ex.spawn(web_app::rpi::watch_link(ex, nic, dhcp, a, &platform::print, link_events, stop.token()));
-  ex.spawn(dump_counters(ex, a, stop.token()));
-  co_await a.run(stop.token());
+task<void> serve(exec::executor& ex, composition& c, io::cancel_token stop) {
+  ex.spawn(dump_counters(ex, *c.a, stop));
+  co_await c.serve(stop);
 }
 
 // The USB controller's power domain is the firmware's (the "USB HCD" power device): it is
@@ -262,49 +165,11 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
   platform::idle_source idle;
-  static nic_type nic(hc, ex);
-  static supervisor_t sup(nic, usb_path(ex), ex, usb_pool);
-  usb_recovery = &sup;
+  static composition c(hc, ex, root_rng, &platform::print);
   io::cancel_source stop;
-  exec::run(ex, bring_up(ex, irq, sup, stop.token()), idle, irq, hc);
-  if (!usb_up)
+  exec::run(ex, bring_up(ex, irq, c, stop.token()), idle, irq, hc);
+  if (!c.usb_up || !c.build_stack(time::clock_ref(clock), tcp_memory))
     return 1;
-  const auto mac = nic.mac();
-  platform::print("%s: CDC-ECM %02x:%02x:%02x:%02x:%02x:%02x over DWC2, MTU %u, at %lld ms since "
-                  "power-on\n",
-                  board_name, mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3], mac.bytes[4],
-                  mac.bytes[5], nic.capabilities().mtu, ms(clock.now()));
-
-  net::stack_config scfg{.secret = new_key()};
-  scfg.mac = mac;
-  apply_native_config(scfg);
-  static native_stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
-  net::attach_device(st, nic);
-  st.enable_reassembly(reasm_pool);
-  auto listener = st.tcp_listen(80);
-  auto mdns_sock = st.udp_bind(mdns::port);
-  auto dhcp_sock = st.udp_bind(dhcp::client_port);
-  if (!listener || !mdns_sock || !dhcp_sock)
-    return 1;
-#ifdef VTR_WEB_APP_TEST_SERVICES
-  auto discard = st.tcp_listen(9);
-  auto chargen = st.tcp_listen(19);
-  if (!discard || !chargen)
-    return 1;
-#endif
-  st.join_group(mdns::group);
-  notifying_dhcp_host host(st);
-  dhcp::config dc{.seed = new_key()};
-  dc.hostname = "vtr";
-  static dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
-  net::report_address_loss(st, dhcp);
-#ifdef VTR_WEB_APP_TEST_SERVICES
-  static env e{ex, st, *listener, *mdns_sock, dhcp, nic, *discard, *chargen};
-#else
-  static env e{ex, st, *listener, *mdns_sock, dhcp, nic};
-#endif
-  static web_app::app<env> a(e);
-  host.on_change(&address_changed, &a);
-  exec::run(ex, serve(ex, st, nic, dhcp, a, sup, stop), idle, irq, hc, st);
+  exec::run(ex, serve(ex, c, stop.token()), idle, irq, hc, *c.st, c.link);
   return 0;
 }

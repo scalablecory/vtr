@@ -1,8 +1,8 @@
 // The Raspberry Pi compositions' USB path, shared by the kernel images (rpi.cpp) and their
-// simulated twin (sim_rpi.cpp) so that both run this code rather than two copies of it:
-// the path to the CDC-ECM function the supervisor (vtr/usb/recovery.hpp) brings up and
-// keeps up (on the root port, or behind the hub there), what the bring-up prints, the
-// link watch, and the ECM, recovery and DWC2 counter groups. The board is chosen as in
+// simulated twin (through rpi_app.hpp) so that both run this code rather than two copies
+// of it: the path to the CDC-ECM function the supervisor (vtr/usb/recovery.hpp) brings up
+// and keeps up (on the root port, or behind the hub there), what the bring-up prints, and
+// the ECM, recovery and DWC2 counter groups. The board is chosen as in
 // rpi.cpp: VTR_WEB_APP_BOARD_RPI_3B (behind a hub) or VTR_WEB_APP_BOARD_RPI_ZERO_2W (on
 // the root port; no hub code). `print` is printf-like: the platform's serial print on the
 // image.
@@ -60,23 +60,6 @@ bool report_bring_up([[maybe_unused]] Path& path, const io::result<void>& r, pri
     return false;
   }
   return true;
-}
-
-// The function's link notifications (ECM's NETWORK_CONNECTION), read by nic.run, and the
-// supervisor's detach and start, reach DHCP and mDNS as the virtio composition's link
-// interrupts do. The ECM driver records them; this looks at the record every 250 ms.
-// `events` counts the changes passed on.
-template <class Nic, class Dhcp, class App>
-task<void> watch_link(exec::executor& ex, Nic& nic, Dhcp& dhcp, App& a, print_fn print,
-                      unsigned& events, io::cancel_token stop) {
-  while (co_await ex.sleep_for(time::milliseconds(250), stop)) {
-    if (auto up = nic.link_changed()) {
-      ++events;
-      print("link %s\n", *up ? "up" : "down");
-      dhcp.link_changed(*up);
-      a.responder.link_changed(*up);
-    }
-  }
 }
 
 // The "ecm", "usb_recovery" (when there is a supervisor) and "dwc2" counter groups.

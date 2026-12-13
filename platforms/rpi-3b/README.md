@@ -88,12 +88,15 @@ again on every port, the first ECM function taken), TLS, IPv6.
   `rpi_3b_no_card_qemu`: without a card the image says so and stops. The pin routing is
   shown to matter: with the pins at ALT0 QEMU gives the card to SDHOST and the test
   fails (`tools/mutate.py`).
-- Simulated twin (`examples/web-app/sim_rpi.cpp`, as `platforms/rpi-zero-2w`'s, with a
-  four-port hub model between the DWC2 model and the function, the LAN9514's own
-  Ethernet function (hal/lan95xx's model) on its first port, which the image passes over
-  as it must on a board, and the ECM function on its third): `m1_sim_rpi_3b_usb`,
-  `m1_sim_rpi_3b`, `m1_sim_rpi_3b_stats`. Its USB path is `rpi_usb.hpp`, the image's;
-  partial in the same way as the Zero 2 W's for the rest.
+- Simulated twin `m1_sim_rpi_3b` (`examples/web-app/sim/board_rpi.hpp`, defined in
+  `examples/web-app/CMakeLists.txt` beside the other twins): the image's composition
+  (`rpi_app.hpp`, `rpi_usb.hpp`) over the DWC2 register model, a four-port hub model
+  between it and the function, the LAN9514's own Ethernet function (hal/lan95xx's model)
+  on its first port, which the image passes over as it must on a board, and the ECM
+  function on its third. `m1_sim_rpi_3b_usb` (the bring-up), the fault matrix
+  (`m1_sim_rpi_3b` and `_<row>`, a cable pull reported by ECM), `_stats`, `_idle`,
+  `_long` and the driver-path shortages (`examples/web-app/README.md`, the boards'
+  twins). Not a full timer heap: finding P13B-C1.
 - `rpi_3b_sd_sim`: the `rpi_3b_sd` image's twin; the demo's checks
   (`platforms/aarch64-kernel/demo/sd_check.hpp`, compiled by both) over the SDHCI register
   model and an SDSC card model of the QEMU test's shape, with and without a card. It does
