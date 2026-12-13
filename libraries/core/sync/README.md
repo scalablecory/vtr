@@ -84,7 +84,8 @@ under simulation (identical trace hashes for a seed), mutex exclusion across sus
 cancellation of event and semaphore waits, channel handoff against a barging sender and a
 barging receiver, and queued senders failing on cancel and close.
 
-`tests/rings_test.cpp` (`sync_rings_test`): the real ring and wake-flag code under the
+`tests/rings_test.cpp` (`sync_rings_test`, run as three shards, `sync_rings_test_1` to
+`_3`): the real ring and wake-flag code under the
 model checker in `tests/model.hpp` (every schedule with up to 3 preemptions: spsc three
 values into two cells, 1450 schedules; mpsc two producers racing for two cells, 29776;
 the wake flag with two producers and a consumer going to sleep, 85150, and under TSO with

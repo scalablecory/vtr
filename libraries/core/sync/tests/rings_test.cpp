@@ -17,6 +17,14 @@ using namespace vtr;
 
 namespace {
 constexpr std::uint64_t max_runs = 2'000'000;
+// The wake flag's search (85150 schedules) takes over a minute under TSan, which adds only
+// the fiber annotations' checks to a single-threaded model: there it runs its first 15000
+// schedules, and every other preset runs all of them (2026-12-13).
+#if defined(VTR_MODEL_TSAN)
+constexpr std::uint64_t wake_flag_runs = 15'000;
+#else
+constexpr std::uint64_t wake_flag_runs = max_runs;
+#endif
 } // namespace
 
 TEST_CASE("sync rings (model): spsc keeps order and loses nothing, in every interleaving") {
@@ -135,10 +143,13 @@ TEST_CASE("sync rings (model): the wake flag loses no wakeup and rings once per 
           return st->rings <= 1;
         };
       },
-      max_runs, &violation);
+      wake_flag_runs, &violation);
   std::printf("wake flag: %llu interleavings\n", static_cast<unsigned long long>(runs));
   CHECK(!violation);
-  CHECK(runs < max_runs);
+  if constexpr (wake_flag_runs == max_runs)
+    CHECK(runs < max_runs); // explored to the end
+  else
+    CHECK(runs == wake_flag_runs); // the TSan prefix, all of it run
 }
 
 TEST_CASE("sync rings (model, TSO): the wake flag's fences keep a wakeup from being lost") {

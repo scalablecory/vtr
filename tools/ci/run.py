@@ -58,7 +58,7 @@ MIN_START = 15
 JOBS = os.cpu_count() or 8
 
 NUMERIC = '^(fmath|linalg|color|wide|stability|timebase|robust|estimation|servo|clocksim|gpsdo)_test$'
-TSAN = '^(allocator_family|sync_rings|core_cache|executor|uring|topology_linux)_test$'
+TSAN = '^(allocator_family|sync_rings|core_cache|executor|uring|topology_linux)_test(_[0-9]+)?$'
 # (preset, ctest selection). The order is the priority: what catches the most per second
 # first. Tests labelled "long" (the simulated week) run optimized only (linux-clang).
 # qemu-user (linux-aarch64) has no io_uring and the namespace tests re-exec host tools.
