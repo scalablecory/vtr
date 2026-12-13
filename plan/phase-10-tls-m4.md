@@ -236,6 +236,17 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
           the whole tree builds on linux-gcc, and `tools/ci.sh inner` passes for each of
           its components (rp2350, sciosense, skyworks, ti, gpsdo, rp2350-gpsdo-hat). The
           other presets come with the outer and last-line runs below.
+        - The first outer runs (2026-12-13, load 15 to 17) found three more tests over a
+          minute. Done 2026-12-13: the GPSDO twin tests (`gpsdo_hat_twin_test` 288 s,
+          `gpsdo_ensemble_test` 252 s, `clocksim_hat_loop_test` 171 s,
+          `gpsdo_capture_test` 90 s, all header-only simulations) build at -O2 as
+          `gpsdo_test` does: 7 to 21 s alone. `sync_rings_test` timed out under TSan;
+          it runs as three shards, and under TSan the wake flag's model search runs its
+          first 15000 of 85150 schedules (the other presets run them all): 0.7 to 3.5 s
+          per shard. `ntp_interop_ntpsec` was skipped for want of ntpsec: fetched with
+          `tools/interop/fetch-ntpsec.sh`, it passes in 8 s. And `tools/ci.sh inner` ran
+          no tests of a new module, whose executables ctest cannot name before they are
+          built: it now builds every executable in their directory.
         - What is left before M4 is declared: run `tools/ci.sh outer`, then
           `last-line`, until `status last-line` shows everything passed, fixing what
           they find; then declare M4. (Phase 9 was closed on 2026-12-13 by the owner,
