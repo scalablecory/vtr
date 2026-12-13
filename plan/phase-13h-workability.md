@@ -275,7 +275,17 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             (D7), 39 out-parameter names, 17 header comments (the audio libraries, D11),
             the 37 size outliers. Convert a file when it is next opened, or in a D-item
             pass.
-      - [ ] B15's tidy half: TIDY_RESULT.
+      - [ ] B15's tidy half is not adopted yet. The sizing run (both checks over main's
+            linux-clang database, 2 jobs, stopped after 160 of 558 translation units, 55
+            minutes on a machine at load 24): `readability-identifier-length` with a
+            two-letter minimum for parameters gave 5,162 distinct warnings (3,417 in
+            headers; `s`, `c`, `n`, `r`, `t`, `v` lead), which counts every definition
+            and lambda, beyond the rule's public declarations: the text scan
+            (`short-name`) holds the rule's part instead. `readability-non-const-parameter`
+            gave one (`wide.hpp:458`, `char* last`). Enabling it in `.clang-tidy` needs
+            the full run first (an unseen hit would fail the outer tier's tidy stage,
+            which reruns every unit when `.clang-tidy` changes); about 3 hours at 2 jobs
+            on a loaded machine.
       - [ ] B4 matches ids, phases, project dates (2026 to 2029) and "review 2026" /
             "M3 review"; it misses a bare id without a dash (`L5.16`, "items F3 and
             F4") and history told in words ("used to", "before the storage review").
