@@ -67,8 +67,7 @@ task<void> serve(exec::executor& ex, exec::interrupt_source& irq, nic_type::net_
                  per_core& c) {
   io::cancel_source stop;
   exec::task_scope s(ex);
-  s.spawn(mq_echo::echo(ex, q, c.pool, static_cast<mq_echo::counts&>(c), &ring_stop,
-                        stop.token()));
+  s.spawn(mq_echo::echo(ex, q, c.pool, static_cast<mq_echo::counts&>(c), &ring_stop, stop.token()));
   s.spawn(watch_stop(irq, stop));
   co_await s.join();
 }

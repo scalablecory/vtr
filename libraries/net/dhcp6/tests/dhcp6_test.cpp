@@ -969,8 +969,8 @@ TEST_CASE("dhcp6: a socket whose every operation fails is retried on the backoff
   broken6_socket sock;
   managed_host host;
   dhcp6::config cfg{.seed = {0x6468, 0x6336}};
-  dhcp6::client<broken6_socket, exec::executor, managed_host> c(sock, t.n.ex, host,
-                                                                t.client_stack().mac(), t.pool, cfg);
+  dhcp6::client<broken6_socket, exec::executor, managed_host> c(
+      sock, t.n.ex, host, t.client_stack().mac(), t.pool, cfg);
   io::cancel_source stop;
   t.n.ex.spawn(c.run(stop.token()));
   (void)t.n.run_until([&] { return t.n.ex.now() >= instant{seconds(60).ns}; });

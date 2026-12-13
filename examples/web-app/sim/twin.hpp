@@ -270,8 +270,8 @@ struct sim_world {
       }
     }(*app);
     app->own_ex.spawn(run_app(*app, stop.token()));
-    app->own_ex.spawn(web_app::report::every(app->own_ex, seconds(30), counter_dump{this},
-                                             stop.token()));
+    app->own_ex.spawn(
+        web_app::report::every(app->own_ex, seconds(30), counter_dump{this}, stop.token()));
     ex.spawn(dhcp_server(n->hosts[0]->net, cfg.lease_seconds, server_stats, stop.token()));
     ex.spawn(resolver(*n, n->hosts[1]->net, *app, sh, cfg.resolve_every, stop.token()));
     for (unsigned h = 0; h < client_hosts; ++h)

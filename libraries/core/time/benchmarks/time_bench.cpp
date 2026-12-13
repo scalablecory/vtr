@@ -131,8 +131,7 @@ public:
       return instant{};
     int lvl = 0;
     const std::uint64_t d = next_expiration(lvl);
-    return d == ~std::uint64_t{0} ? instant::max()
-                                  : instant{static_cast<std::int64_t>(d << shift)};
+    return d == ~std::uint64_t{0} ? instant::max() : instant{static_cast<std::int64_t>(d << shift)};
   }
   wheel_node* pop_expired(instant now) noexcept {
     if (!due_)
@@ -179,8 +178,7 @@ private:
       const std::uint64_t level_range = slot_range << bits;
       const auto now_slot = static_cast<int>((elapsed_ >> (lvl * bits)) & (slots - 1));
       const int slot = (std::countr_zero(std::rotr(occ, now_slot)) + now_slot) % slots;
-      const std::uint64_t level_start =
-          lvl * bits + bits >= 64 ? 0 : elapsed_ & ~(level_range - 1);
+      const std::uint64_t level_start = lvl * bits + bits >= 64 ? 0 : elapsed_ & ~(level_range - 1);
       std::uint64_t deadline = level_start + static_cast<std::uint64_t>(slot) * slot_range;
       if (deadline <= elapsed_ && lvl > 0)
         deadline += level_range;
@@ -332,15 +330,9 @@ BENCHMARK("time: timing wheel insert+pop (1024 live)", n) { wheel_insert_pop<102
 BENCHMARK("time: timer heap timeouts, 90% cancelled (16 live)", n) { pairing_timeouts<16>(n); }
 BENCHMARK("time: binary heap timeouts, 90% cancelled (16 live)", n) { binary_timeouts<16>(n); }
 BENCHMARK("time: timing wheel timeouts, 90% cancelled (16 live)", n) { wheel_timeouts<16>(n); }
-BENCHMARK("time: timer heap timeouts, 90% cancelled (1024 live)", n) {
-  pairing_timeouts<1024>(n);
-}
-BENCHMARK("time: binary heap timeouts, 90% cancelled (1024 live)", n) {
-  binary_timeouts<1024>(n);
-}
-BENCHMARK("time: timing wheel timeouts, 90% cancelled (1024 live)", n) {
-  wheel_timeouts<1024>(n);
-}
+BENCHMARK("time: timer heap timeouts, 90% cancelled (1024 live)", n) { pairing_timeouts<1024>(n); }
+BENCHMARK("time: binary heap timeouts, 90% cancelled (1024 live)", n) { binary_timeouts<1024>(n); }
+BENCHMARK("time: timing wheel timeouts, 90% cancelled (1024 live)", n) { wheel_timeouts<1024>(n); }
 BENCHMARK("time: timer heap timeouts, 90% cancelled (65536 live)", n) {
   pairing_timeouts<65536>(n);
 }

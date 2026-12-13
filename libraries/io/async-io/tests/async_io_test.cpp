@@ -483,7 +483,8 @@ TEST_CASE("async-io: pause_until is the service's sleep, suspended until it ends
   // passes the instant and token through, and ends with no result on expiry or on
   // cancellation alike (the caller checks its token).
   static_assert(sizeof(decltype(pause_until(std::declval<manual_timers&>(), vtr::time::instant{},
-                                            cancel_token{}))) == sizeof(manual_timers::sleep_awaiter));
+                                            cancel_token{}))) ==
+                sizeof(manual_timers::sleep_awaiter));
   static_assert(std::is_void_v<decltype(pause_until(std::declval<manual_timers&>(),
                                                     vtr::time::instant{}, cancel_token{})
                                             .await_resume())>);

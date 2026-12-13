@@ -513,8 +513,8 @@ TEST_CASE("executor: arming never fails: 5000 sleeps and deadlines at once all f
   std::vector<std::unique_ptr<exec::executor::deadline>> dls;
   for (int i = 0; i < n; ++i) {
     srcs.push_back(std::make_unique<io::cancel_source>());
-    dls.push_back(std::make_unique<exec::executor::deadline>(
-        e.ex, *srcs.back(), e.ex.now() + milliseconds(1 + i)));
+    dls.push_back(std::make_unique<exec::executor::deadline>(e.ex, *srcs.back(),
+                                                             e.ex.now() + milliseconds(1 + i)));
   }
   CHECK_EQ(e.ex.armed_timers(), static_cast<std::size_t>(2 * n));
   while (e.ex.next_timer() != instant::max()) {

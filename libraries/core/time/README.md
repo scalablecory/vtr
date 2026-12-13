@@ -7,7 +7,9 @@ not the `time` area (`libraries/time/`, the timekeeping algorithms; decision 003
 
 Monotonic time for every profile (decision 0015): `vtr::time::duration` and `instant`
 (signed nanoseconds, no `<chrono>`, freestanding), the `clock` concept, `clock_ref` for
-untemplated code, and `timer_heap`, a bounded intrusive min-heap of timer nodes.
+untemplated code, and `timer_heap`, an intrusive pairing heap of timer nodes whose links
+live in the nodes, so it has no storage and no capacity: `insert` cannot fail
+(decision 0092).
 `tick_scale.hpp` converts hardware counter ticks (the TSC, the Arm generic timer) to and
 from nanoseconds with 128-bit multiplies and no division, saturating (tested by
 `tsc_math_test`).
@@ -21,14 +23,19 @@ Footprint gate: `time_footprint`
 
 ## Ownership and lifetime
 
-The heap never owns nodes; a node must be erased before it is destroyed. Capacity is the
-storage span given at construction; `insert` returns false when full, and nothing
-allocates. Single owner, no synchronization. Arithmetic on `duration` and `instant`
+The heap never owns nodes; a node must be erased before it is destroyed. Its links are
+in the nodes (`timer_node`: the deadline and three pointers, 32 bytes on 64-bit targets
+and 24 on 32-bit ones, from 16), and the heap is a root pointer and a count, so nothing
+allocates and nothing can be full. Inserting an armed node, or erasing one that is not
+in this heap, panics (`VTR_ASSERT`). Single owner, no synchronization. Arithmetic on `duration` and `instant`
 saturates instead of overflowing (`instant::max()` is "never"). Header-only.
 
 ## Limits and frames
-A `timer_heap` holds as many nodes as its storage span (`insert` fails when full).
-`duration` and `instant` are signed 64-bit nanoseconds (about 292 years either way),
+A `timer_heap` holds any number of nodes. `insert` and `next` are O(1); `erase` and
+`pop_expired` are amortized O(log n), and one of them after n inserts with no removal
+merges a list of n (iteratively: time, never stack). Equal deadlines pop in an order
+fixed by the sequence of operations, not necessarily insertion order (the binary heap
+did not promise it either). `duration` and `instant` are signed 64-bit nanoseconds (about 292 years either way),
 saturating at the ends. No coroutines, no frames, no allocation.
 
 ## Known hazards
@@ -44,8 +51,17 @@ saturating at the ends. No coroutines, no frames, no allocation.
 
 ## Verification
 
-- `tests/time_test.cpp`: arithmetic and saturation, heap order, erase and bounds,
-  expiry against `now`.
+- `tests/time_test.cpp`: arithmetic and saturation, heap order, erase, expiry against
+  `now`; 100,000 nodes inserted in descending and ascending order, the root and every
+  other node erased, all popped in order with no recursion ("insert never refuses");
+  400 random sequences of arm, disarm, pop and drain checked after every operation
+  against a sorted reference (size, `next()`, `armed()` of every node, pop order:
+  "random operation sequences agree with a reference model", `tests/heap_model.hpp`);
+  erasing an unarmed node or another heap's node panics.
+- `fuzz/timer_heap_fuzz.cpp` (`timer_heap_fuzz`): the same model driven by the fuzzer's
+  bytes, seeded from `fuzz/corpus/` (random operations, ties, a descending fill with
+  erases and a drain).
+- MUTATIONS_PLACEHOLDER
 - The clock contract runs against each clock in its own library (`uring`, the platform's
   TSC math test, `simulation`).
 

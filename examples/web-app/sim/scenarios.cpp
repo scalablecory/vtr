@@ -374,7 +374,8 @@ void exhaust(resource r) {
 #ifdef VTR_WEB_APP_SIM_HTTPS
   // The HTTPS side under the shortage (review M4R-6).
   const auto& tls1 = w.app->tls->server.stats();
-  std::fprintf(stderr, "    https while exhausted: handshakes %llu, failed %llu, sessions ok %llu\n",
+  std::fprintf(stderr,
+               "    https while exhausted: handshakes %llu, failed %llu, sessions ok %llu\n",
                static_cast<unsigned long long>(tls1.handshakes - tls0.handshakes),
                static_cast<unsigned long long>(tls1.handshake_failures - tls0.handshake_failures),
                static_cast<unsigned long long>(w.sh.tls_ok - tls_ok0));
