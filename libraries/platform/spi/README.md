@@ -37,15 +37,11 @@ Footprint gate: `spi_footprint`
 - `include/vtr/spi/testing/contract.hpp`: the contract suite and its `recorder` target.
 
 ## Transactions
-A transaction asserts the chip select, waits `cs_setup_ns`, moves every segment's words,
-waits `cs_hold_ns` and releases it; the same chip select stays released at least
-`cs_idle_ns` before its next transaction (another chip select does not wait). Write
-segments keep their bytes; read segments are overwritten with what was clocked in while
-`fill` went out; exchange segments do both. A half-duplex device has no exchange. With
-`bit_order::lsb_first` each word goes out least significant bit first; the buffer always
-holds words in their natural value. The controller runs a device at the fastest rate its
-divider reaches at or below `max_hz` (`clock_hz()`), and serializes transactions in
-submission order.
+The buffer layout of a message's segments, the chip-select timing (`cs_setup_ns`,
+`cs_hold_ns`, `cs_idle_ns`), the clock rate and the cancellation rules are in the comment
+at the top of `vtr/spi/spi.hpp`. Two things it leaves implicit: another chip select does
+not wait out this one's `cs_idle_ns`, and the controller runs transactions in submission
+order.
 
 `attach` refuses a configuration that is not one (`invalid_argument`: no clock, a word
 size of 0 or past 32, a chip select past the count), one the controller cannot run
@@ -92,11 +88,7 @@ its own: `transfer` returns an awaiter in the caller's frame.
   mid-word; a controller that cannot cancel; an abandoned lease kept until the end; a
   stall timing out; a stuck MISO and no target; a fault after some bytes; the word
   helpers.
-- Mutations (`tools/mutate.py`, 2026-12-13), each killed by `spi_test`: no bit reversal
-  for LSB first; a second device on a chip select; the clock rounded above `max_hz`; no
-  idle time; no setup or hold time; zeros instead of the fill word; write segments
-  overwritten; a cancel never stopping a transfer; half duplex accepted where unsupported; an exchange allowed on a
-  half-duplex device; partial words allowed; a message not covering the lease allowed.
+- The mutation specs, each killed by `spi_test`, are in `tests/mutations.json`.
 
 ## Benchmarks
 See `spi_bench`: the per-transaction cost of the machinery (slot, queue, completion)

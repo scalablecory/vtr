@@ -2,19 +2,18 @@
 
 Status: experimental (0.1.0). Decision 0029 (heap topology).
 
-Per-core allocation caches with batched remote return, in
-`vtr/core-cache/core_cache.hpp`. `core_heaps<Cores, Batch, Ring>` splits one region (from
-a NUMA node's memory provider) into equal per-core spans; `on(i)` is core i's `cache`:
-- `allocate(n, align)`: size classes of 16 B to 4 KiB (powers of two), 16-byte aligned,
-  from the core's own span or its free lists. No atomics, no locks.
-- `deallocate(p)`: the core's own block goes back to its free list; another core's goes
-  into a batch for that core (owner = the span holding `p`), sent through the owner's
-  `sync::mpsc_ring` when the batch fills.
-- `flush()` (send every partial batch) and `collect()` (free the blocks other cores
-  returned): call both at the loop's idle point.
+Per-core allocation caches with batched remote return. One region (from a NUMA node's
+memory provider) is split into equal per-core spans. A core allocates from its own span
+with no atomics or locks; a block freed on another core travels back to its owner in
+batches. It is a separate library from `allocators` so single-core users do not depend
+on `sync`.
 
-A separate library from `allocators` so single-core users do not depend on `sync`
-(decided 2026-12-09 under the owner's delegation for that session).
+- Size classes of 16 B to 4 KiB (powers of two), 16-byte aligned.
+- Remote frees batched per owner and sent through the owner's `sync::mpsc_ring`.
+- `flush` and `collect`, called at the loop's idle point, send and reclaim them.
+
+API: `vtr/core-cache/core_cache.hpp` (`core_heaps<Cores, Batch, Ring>`, its `on(i)`
+returning core i's `cache`).
 
 When to choose it over `allocators::default_pool` (decision 0040, Consequences): the
 default pool is the default (coroutine frames included). It is unbounded, needs no
@@ -60,7 +59,7 @@ classes, alignment and LIFO reuse; a span running out and recovering; a double f
 foreign pointer panicking; remote frees in batches collected and reused by their owner;
 a full ring deferring a batch, which goes at the next flush; four threads allocating and
 passing blocks to each other for 20,000 rounds with every byte back at the end (over a
-thousand remote frees). Treating every free as local was shown to fail the tests.
+thousand remote frees). The mutation specs, each killed, are in `tests/mutations.json`.
 
 ## Benchmarks
 `benchmarks/core_cache_bench.cpp` (`core_cache_bench`). 2026-12-09, Intel Core i7-4810MQ

@@ -41,12 +41,8 @@ automatic gain, integer sample decoding, asynchronous cancellation.
 
 ## Verification
 
-Long-double references across float32 maximum/subnormal values, cancellation,
-independent stereo counts, atomic bad-channel rejection, corrupted state, aliasing,
-counter exhaustion, reset and failed rebind. Artifact API review ART-API-R6.
-The full library gate passes GCC, optimized Clang, ASan/UBSan, four freestanding
-links, lint, dependencies, standalone and release checks. Independent review
-ART-RUN-R2 exposed contradictory caller-state validation; its failing-first test
-now passes. Allocation/FMA, WAV observer/CLI and mutation evidence lives in the
-[artifact report](../../../research/projects/contour/artifact-validation.md).
-Benchmark timing awaits a quiet machine; no CPU baseline claimed.
+`audio_meter_test` checks against long-double references across float32 extremes,
+cancellation, stereo counts, bad-channel rejection, corrupted state, aliasing, counter
+exhaustion, reset and a failed rebind. Benchmark `audio_meter_bench`, with no numbers
+recorded yet: its first baseline needs a quiet machine. Per-test evidence, the gates, and
+the composition spec that holds this library's mutations are in `tests/README.md`.

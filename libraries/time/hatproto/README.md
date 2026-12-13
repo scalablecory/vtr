@@ -25,25 +25,12 @@ Untrusted input: frames from the SPI link (`hatproto_frame_fuzz`, the frame deco
 every payload decoder) and `$PVTRC` lines from the UART (`hatproto_command_fuzz`).
 Footprint gate: `hatproto_footprint`
 
-## API
-- `crc32c(bytes)`, `crc32c_update(state, bytes)`, `crc32c_final(state)`.
-- `encode_frame(out, type, seq, payload)`, `seal_frame(out, type, seq, n)` (payload
-  already at `out[8..]`), and `encode_frame(out, seq, message)` for any payload type.
-- `frame_decoder::next(in)`: consumes from the front of `in` and returns the next frame
-  (`frame_view`: type, sequence number, payload view valid until the next call);
-  `counters()` (`frames`, `noise_bytes`, `bad_version`, `bad_length`, `bad_crc`),
-  `buffered()`, `reset()`.
-- Payload types `hello`, `epoch`, `cross`, `stability_request`, `stability_table`,
-  `receiver`, `fw_begin`, `fw_chunk`, `fw_commit`, `fw_status_request`, `fw_status`,
-  `gnss_bridge`, `ack`, `error_reply`, each with `encode(out, t)`, `decode(in, t)` and
-  its `type`; `check(t)` validates one before encoding.
-- `config_frame` (`decode`, `op()`, `count()`, `entries().next(e)`), `config_writer`
-  (`add`, `add_key`, `finish`), `config_values` with `apply(frame, values)` and
-  `write(writer, values)`.
-- `format_sentence(out, pvtrt|pvtrs|pvtrx)`, `format_command(out, name, args)`,
-  `parse_command(line)`.
-- Errors are `hatproto::error` in `std::expected`: `no_room`, `too_long`, `truncated`,
-  `trailing`, `bad_count`, `bad_value`, `bad_syntax`, `bad_checksum`.
+API: `vtr/hatproto/frame.hpp` (`encode_frame`, `seal_frame`, `frame_decoder`),
+`vtr/hatproto/payloads.hpp` (each payload type's `encode`, `decode` and `check`),
+`vtr/hatproto/config.hpp` (`config_frame`, `config_writer`, `config_values`, `apply`),
+`vtr/hatproto/text.hpp` (`format_sentence`, `format_command`, `parse_command`),
+`vtr/hatproto/crc32c.hpp`; errors are `hatproto::error` (`vtr/hatproto/error.hpp`) in
+`std::expected`. Each header's comments give the contracts.
 
 ## Files
 - `include/vtr/hatproto/crc32c.hpp`: CRC-32C, slice-by-8 and byte at a time.
@@ -94,31 +81,15 @@ next `next()` or `reset()`, or as long as the input.
   command set is in the protocol document.
 
 ## Verification
-`tests/hatproto_test.cpp`: CRC-32C against the RFC 3720 B.4 vectors and the check value
-(and slice-by-8 against byte at a time at every length and alignment); the frame against
-a CRC from an independent bitwise implementation; the decoder fed whole, byte by byte, in
-random chunks with idle bytes and noise (20 seeds, 40 frames each), every single-bit
-corruption of every byte of a frame (that frame alone dropped, under the right counter),
-payload lengths 0, 1024, 1025 and 0xFFFF, other versions, a false sync before a real
-frame, and reset; every payload type's round trip (encode, decode, encode gives the same
-bytes; every proper prefix and one extra byte refused) at count 0, 1 and the maximum,
-and every decoder rejection; `config` writing, decoding, applying (unknown keys skipped,
-all or nothing); the sentences against checksums from an independent implementation,
-rounding at exact halves, the 82-character bound reached exactly, the fraction's carry;
-`$PVTRC` round trips and refusals. `fuzz/frame_fuzz.cpp` (`hatproto_frame_fuzz`): the
-decoder whole against chunked (same frames, same counters, every byte accounted for) and
-every payload decoder canonical (decode then encode gives the input).
-`fuzz/command_fuzz.cpp` (`hatproto_command_fuzz`): parse, format and parse again; the
-formatters' output always a valid sentence of at most 82 characters.
-
-Mutations (`tools/mutate.py` on `hatproto_test`, each killed): the decoder's CRC check
-removed; its length bound raised to 1025; `seal_frame`'s bound raised to 1025; the
-rescan after a bad CRC replaced by skipping the whole candidate; `bad_version` not
-counted; the payload count checked against its maximum only, and against the remaining
-length only; `config` decode without the entry-header and value bounds; `apply`
-ignoring a known key of the wrong size; the `$PVTRC` checksum not compared; the text ns
-range at `>` instead of `>=`. Swapping two slice-by-8 tables does not compile: the
-`static_assert` on the check value refuses it.
+- `hatproto_test`: CRC-32C against the RFC 3720 vectors and an independent
+  implementation; the decoder whole, byte by byte, in random chunks with noise, under
+  every single-bit corruption, at the length limits and with other versions; every
+  payload type's round trip and every rejection; `config` writing, decoding and
+  applying; the sentences and `$PVTRC` round trips and refusals.
+- `hatproto_frame_fuzz`: the decoder whole against chunked, and every payload decoder
+  canonical; `hatproto_command_fuzz`: parse, format and parse again.
+- Per-test evidence: `tests/README.md`; mutation specs, each killed by `hatproto_test`:
+  `tests/mutations.json`.
 
 ## Benchmarks
 

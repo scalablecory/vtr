@@ -79,5 +79,5 @@ linear search. One injected fault at a time. No coroutines.
 
 ## Benchmarks
 See `serial_bus_bench`: a binding's forwarding cost against a direct controller call.
-First numbers: not yet taken on a quiet machine (this machine's load was 20 to 30 when
-the library landed, 2026-12-12).
+No numbers yet: they go here, with the machine and its load, once `serial_bus_bench`
+runs on a quiet machine (the `measure` skill).

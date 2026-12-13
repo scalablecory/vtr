@@ -40,18 +40,9 @@ Positive expansion/makeup gain, detectors, parameter automation, I/O and limitin
 
 ## Verification
 
-`prepared_compression::prepare(config)` validates once and caches ratio/knee
-constants; its `reduction(level_db)` checks the supplied level and returns bounded
-attenuation. The existing `reduction(config,level_db)` convenience function
-prepares and evaluates the same transfer. Both are checked against the independent
-long-double oracle. No throughput improvement is claimed without measurements.
-
-`gain_curve_test` covers hard/soft knee and capped transfer against independent
-long-double formulas, attenuation conversion and invalid/unrepresentable domains.
-Standalone example: `gain_curve_example`. Benchmark: `gain_curve_bench`.
-Profile/FMA/mutation/freestanding/standalone/review results and the first quiet
-benchmark baseline are tracked in the owning
-[plan](../../../plan/adhoc/smartvektor-patents.md).
-The 2026-12-12 first-baseline guard refused at load 15.03 (limit 1.00) on an
-Intel Core i7-4810MQ; no timing was taken. Full evidence and limits:
-[implementation report](../../../research/projects/contour/bass-dynamics-implementation.md).
+`gain_curve_test` checks the hard and soft knee and the capped transfer, through both
+`prepared_compression` and the one-shot `reduction`, against independent long-double
+formulas, with attenuation conversion and the invalid domains. Example
+`gain_curve_example`; benchmark `gain_curve_bench`, with no numbers recorded yet: its
+first baseline needs a quiet machine. Per-test evidence and the composition spec that
+holds this library's mutations are in `tests/README.md`.

@@ -19,10 +19,10 @@ not do SDIO or UHS signalling.
 - Only 32-bit register accesses (the BCM2835 drops narrower writes); card detect, or a
   slot without it.
 
-Entry points: `init(bus, clock, options)`, `submit(sd::request&)`, `poll()`, `card_present()`,
-`set_clock(hz)`, `set_bus_width(bits)`, `shutdown()`, `stats()`. The composition binds the
-controller's interrupt and calls `poll()` when it fires (all status enables and signal
-enables are on, so a level line asserts while anything is pending).
+API: `vtr/sdhci/sdhci.hpp` (`host`, `options`, `host_stats`, `init_error`); the contracts
+are in its comments. The composition binds the controller's interrupt and calls `poll()`
+when it fires (all status enables and signal enables are on, so a level line asserts
+while anything is pending).
 
 Untrusted input: the controller's interrupt status while a request runs, fuzzed by `sdhci_status_fuzz`
 Footprint gate: `sdhci_footprint`
@@ -75,29 +75,16 @@ host version 4 enable), eMMC boot partitions, more than one slot.
 
 ## Verification
 
-`sdhci_test` (linux-gcc, linux-clang, linux-asan): every case runs over the register
-model and fails on any register access the core would refuse or any controller or card
-rule broken. Initialization and its failures, both clock dividers, the block contract
-suite for SDHC and SDSC cards over the controller, multi-block transfers, every error
-mapping (command and data timeouts, CRC errors, removal), cancellation, a stuck
-inhibit failed at `inhibit_limit` (not before), the interrupt line, shutdown and the
-requests after it (closed at once, also through `sd::card`), stale status before a
-command, an early Transfer Complete (the model's `end_transfer_after`), the DAT line
-reset after a canceled read (the model's `dat_busy()`). `sdhci_status_fuzz` raises hostile status bits
-while requests run. On QEMU raspi3b: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu`.
+- `sdhci_test` (linux-gcc, linux-clang, linux-asan): every case runs over the register
+  model, which fails on any access the core would refuse or any controller or card rule
+  broken: initialization, both clock dividers, the block contract for SDHC and SDSC
+  cards, multi-block transfers, every error mapping, cancellation, the bounded inhibit
+  wait, the interrupt line, shutdown and the requests after it.
+- `sdhci_status_fuzz`: hostile status bits while requests run.
+- QEMU raspi3b: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu`.
 
-Mutations (`tools/mutate.py` on `include/vtr/sdhci/sdhci.hpp`, each `[killed]` by
-`sdhci_test` with the filter given):
-- R2 not shifted to the register's numbering (`SDHC card initializes`);
-- errors completed as success (`command timeout`);
-- `card_detect_broken` ignored (`card detect broken`);
-- requests after shutdown never completed (`request after shutdown`, `shut-down host
-  fails at once`); the inhibit wait unbounded, or ended at half the limit
-  (`inhibit_limit`); no line reset on cancel (`canceled read resets the DAT line`);
-  stale status not cleared (`stale completion status`); an early Transfer Complete
-  accepted (`Transfer Complete before every block`);
-- in `platforms/aarch64-kernel/demo/sd_demo.cpp`, the card pins at ALT0 instead of ALT3
-  (QEMU then gives the card to SDHOST): `rpi_3b_sd_qemu` fails.
+Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
+`tests/mutations.json`.
 
 ## Benchmarks
 

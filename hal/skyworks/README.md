@@ -26,23 +26,11 @@ other parts are in `hal/ti` and `hal/sciosense`. The register model is
 
 ## API
 `vtr/skyworks/si534x.hpp` (`vtr::skyworks::si534x`):
-- `synth<I2c, Delay>(bus, delay, options, timing)`: `wait_ready()`, `select_io_3v3()`,
-  `identify()` (`wrong_id` unless PN_BASE is `options::part`), `preamble()`,
-  `write_registers(list)`, `postamble()`, `wait_lock()`, `clear_sticky()`, or all of them
-  through `bring_up(list)` (the 300 ms through the delay). A step called out of order is
-  `sequence` and sends nothing. `read_status()`, `enable_outputs(on)`
-  (OUTALL_DISABLE_LOW), `read8`/`write8`.
-- The register list (`reg_write{address, value}`) must not write PAGE, DEVICE_READY, the
-  resets or the preamble registers, nor clear IO_VDD_SEL on a 3.3 V host:
-  `list_writable` checks, and a list that fails is refused whole (`out_of_range`).
-- N dividers: `read_divider(n)`, `check_dco(n)` (a fractional grade, N_PIBYP clear),
-  `write_numerator(n, num)` (the six NUM bytes in one burst, then Nx_UPDATE only if the
-  burst succeeded).
-- `dco<Synth>::open(synth, n, max_offset)`: the divider's nominal; `set_offset(y)` makes
-  the output nominal x (1 + y) through NUM' = NUM / (1 + y), rounded, and returns the
-  offset applied; `set_numerator`, `resolution()` (about 1 / NUM, 7e-13 for the HAT's
-  plan), `known()` (false after a failed update until the next success).
-- `i2c_address(a1, a0)`: 0x74 on the HAT.
+`synth` (bring-up as separate steps or through `bring_up`, status, outputs, the N
+dividers), `list_writable`, `dco` (offsets from a fractional divider's nominal) and
+`i2c_address`; the header's opening comment gives the bring-up order and the frequency
+step, and each declaration its contract. A step called out of order is `sequence` and
+sends nothing. On the HAT the address is 0x74, and a DCO's resolution is about 7e-13.
 
 ## Files
 - `include/vtr/skyworks/si534x.hpp`: registers, bring-up, status, N dividers and `dco`.
@@ -116,10 +104,9 @@ Bursts of at most 32 bytes. Waits: DEVICE_READY at most `ready_max_us` (20 ms) /
 - `skyworks_si534x_fuzz`: a synthesizer whose every byte and acknowledgement comes from
   the input; bring-up within its bound of waits, DCO offsets within their bound, and no
   update written after a failed numerator burst.
-- Mutations (`tools/mutate.py`, each killed by `skyworks_test`): listed in the commit
-  message that added them.
+- The mutation specs, each killed by `skyworks_test`, are in `tests/mutations.json`.
 
 ## Benchmarks
 See `skyworks_bench` (bring-up steps with a 400-write list, one DCO step, over a bus that
-answers at once). First numbers: not yet taken on a quiet machine (load 20 to 30 on
-2026-12-12).
+answers at once). No numbers are recorded yet: the first ones go here, taken on a quiet
+machine (the `measure` skill).

@@ -1,0 +1,390 @@
+[
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "    bus_.template write<std::uint32_t>(gpio_regs::pud, code);\n    settle();",
+  "to": "    bus_.template write<std::uint32_t>(gpio_regs::pud, code);",
+  "test": "bcm2835_gpio_test",
+  "filter": "the pull follows GPPUD's set-up and hold",
+  "why": "GPPUD's set-up wait before its clock"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "    p.write(level);\n    (void)select(p.index(), gpio_function::output);",
+  "to": "    (void)select(p.index(), gpio_function::output);\n    p.write(level);",
+  "test": "bcm2835_gpio_test",
+  "filter": "an output's level is set before its function",
+  "why": "an output's level is written before its function"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "      for (std::uint32_t m = unowned; m != 0; m &= m - 1)\n        ++e_.stray;",
+  "to": "",
+  "test": "bcm2835_gpio_test",
+  "filter": "a status bit nobody armed",
+  "why": "status bits on pins nobody armed are counted"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "      bus_.template write<std::uint32_t>(gpio_regs::event + off, status); // write 1 to clear",
+  "to": "      // status not cleared",
+  "test": "bcm2835_gpio_test",
+  "why": "poll clears the event status it reads"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "    if (now == before)\n      return gpio::edge::both;",
+  "to": "",
+  "test": "bcm2835_gpio_test",
+  "filter": "a pin armed for both edges",
+  "why": "a pin armed for both edges whose level did not change reports both"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "    if constexpr (Edges)\n      (void)arm(n, gpio::edge::none);\n    if (const auto f",
+  "to": "    if (const auto f",
+  "test": "bcm2835_gpio_test",
+  "filter": "giving back an armed pin disarms it",
+  "why": "giving a pin back disarms its edges"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "    if (const auto f = function(n); f && *f == gpio_function::output)\n      (void)select(gpio::dynamic_index{n}, gpio_function::input);",
+  "to": "",
+  "test": "bcm2835_gpio_test",
+  "filter": "given back as inputs",
+  "why": "an output given back becomes an input"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "    if (c.drive_ma != 0 || c.slew != gpio::slew::leave || c.schmitt != gpio::schmitt::leave)",
+  "to": "    if (false)",
+  "test": "bcm2835_gpio_test",
+  "filter": "group options are refused",
+  "why": "per-pin pad options the bank cannot set are refused"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "        off, (v & ~fsel_bits::mask(d)) | (static_cast<std::uint32_t>(f) << fsel_bits::shift(d)));",
+  "to": "        off, v | (static_cast<std::uint32_t>(f) << fsel_bits::shift(d)));",
+  "test": "bcm2835_gpio_test",
+  "filter": "the function select writes one 3-bit field",
+  "why": "the GPFSEL field is cleared before the function is written"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "bus_.template write<std::uint32_t>(off, pads_regs::password | v);",
+  "to": "bus_.template write<std::uint32_t>(off, v);",
+  "test": "bcm2835_gpio_test",
+  "filter": "with the password",
+  "why": "every PADS write carries the PM password"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/cprman.hpp",
+  "from": "bus_.template write<std::uint32_t>(off, cprman_regs::password | (v & 0x00ffffffu));",
+  "to": "bus_.template write<std::uint32_t>(off, v & 0x00ffffffu);",
+  "test": "bcm2835_soc_test",
+  "why": "every CPRMAN write carries the password"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/cprman.hpp",
+  "from": "      if ((read(c.ctl) & cprman_regs::busy) == 0)",
+  "to": "      if (true)",
+  "test": "bcm2835_soc_test",
+  "filter": "bcm2835 cprman",
+  "why": "stop waits for BUSY to clear"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/cprman.hpp",
+  "from": "    write(c.ctl, ctl);\n    write(c.ctl, ctl | cprman_regs::enab);",
+  "to": "    write(c.ctl, ctl | cprman_regs::enab);",
+  "test": "bcm2835_soc_test",
+  "filter": "then enables alone",
+  "why": "ENAB is set in a write of its own"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/cprman.hpp",
+  "from": "    if (read(p.ana1) & p.prediv_bit) {",
+  "to": "    if (false) {",
+  "test": "bcm2835_soc_test",
+  "filter": "the PLLs and channels as QEMU raspi3b starts them",
+  "why": "the PLL's prescaler doubles NDIV and FRAC"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/cprman.hpp",
+  "from": "static constexpr std::uint32_t min_divi[4] = {1, 2, 3, 5};",
+  "to": "static constexpr std::uint32_t min_divi[4] = {1, 1, 1, 1};",
+  "test": "bcm2835_soc_test",
+  "why": "each MASH order has its minimum integer divisor"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/cprman.hpp",
+  "from": "const std::uint32_t step = mash == 0 ? 4096u : 1u << (12 - c.frac_bits);",
+  "to": "const std::uint32_t step = 1u << (12 - c.frac_bits);",
+  "test": "bcm2835_soc_test",
+  "filter": "divisor_for rounds",
+  "why": "with MASH 0 the divisor is rounded to an integer"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/thermal.hpp",
+  "from": "      if (s & thermal_regs::valid)",
+  "to": "      if (true)",
+  "test": "bcm2835_soc_test",
+  "filter": "no valid conversion",
+  "why": "the temperature is read only once STAT's VALID is set"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/thermal.hpp",
+  "from": "    if ((c & thermal_regs::rstb) && !(c & thermal_regs::pwrdn))\n      return false;",
+  "to": "",
+  "test": "bcm2835_soc_test",
+  "filter": "a sensor the firmware started is left alone",
+  "why": "a sensor the firmware started is not restarted"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/revision.hpp",
+  "from": "  if (r.soc != built_soc)\n    return board_match::other_soc;",
+  "to": "",
+  "test": "bcm2835_soc_test",
+  "filter": "the running board checked",
+  "why": "a board with another SoC is other_soc"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/revision.hpp",
+  "from": "  if (!r.new_style) {",
+  "to": "  if (false) {",
+  "test": "bcm2835_soc_test",
+  "filter": "old-style codes",
+  "why": "old-style revision codes are looked up in the first Pi's table"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
+  "from": "  i.phys = i.bus_address & 0x3fffffffu;",
+  "to": "  i.phys = i.bus_address;",
+  "test": "bcm2835_firmware_test",
+  "filter": "bcm2835 framebuffer",
+  "why": "the framebuffer's bus address is taken out of its cache alias"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
+  "from": "  if (i.phys < arm_memory_end)",
+  "to": "  if (false)",
+  "test": "bcm2835_firmware_test",
+  "filter": "bcm2835 framebuffer",
+  "why": "a framebuffer in the ARM's memory is refused"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
+  "from": " || (*offset)[0] != 0 || (*offset)[1] != 0)",
+  "to": ")",
+  "test": "bcm2835_firmware_test",
+  "filter": "bcm2835 framebuffer",
+  "why": "a virtual offset other than the one asked is refused"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
+  "from": "  if (i.pitch < line || std::uint64_t{i.pitch}",
+  "to": "  if (std::uint64_t{i.pitch}",
+  "test": "bcm2835_firmware_test",
+  "filter": "bcm2835 framebuffer",
+  "why": "a pitch shorter than a line is refused"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/firmware.hpp",
+  "from": "    if ((*v)[0] != req[0])",
+  "to": "    if (false)",
+  "test": "bcm2835_firmware_test",
+  "filter": "an answer naming another clock or device",
+  "why": "an answer must echo the id the call named"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/firmware.hpp",
+  "from": "    if (s->on != on)",
+  "to": "    if (false)",
+  "test": "bcm2835_firmware_test",
+  "why": "a domain or clock that did not reach the state asked is not_changed"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/firmware.hpp",
+  "from": "    if (!s->exists)",
+  "to": "    if (false)",
+  "test": "bcm2835_firmware_test",
+  "why": "a domain or clock the firmware lacks is no_device"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/firmware.hpp",
+  "from": "    if ((*v)[1] == 0)\n      return std::unexpected(firmware_error::of(firmware_refusal::no_device));",
+  "to": "",
+  "test": "bcm2835_firmware_test",
+  "filter": "setting a clock's rate",
+  "why": "a set rate of 0 means the clock does not exist"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/firmware.hpp",
+  "from": "    if (out.empty() || first >= customer_otp_rows || out.size() > customer_otp_rows - first)",
+  "to": "    if (out.empty())",
+  "test": "bcm2835_firmware_test",
+  "filter": "customer OTP rows",
+  "why": "OTP rows past the customer rows are refused before asking"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/firmware.hpp",
+  "from": "    if ((*v)[0] != first || (*v)[1] != n)",
+  "to": "    if (false)",
+  "test": "bcm2835_firmware_test",
+  "why": "the OTP answer must echo the rows asked"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "        if ((st & bsc_regs::s_done) == 0 && (st & bsc_regs::s_txe) != 0 && rd(bsc_regs::dlen) == 0)",
+  "to": "        if ((st & bsc_regs::s_done) == 0)",
+  "test": "bcm2835_bsc_test",
+  "why": "the next segment is chained only once every byte has left the FIFO"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "    if (chained_ &&\n        (st & (bsc_regs::s_done | bsc_regs::s_ta)) == (bsc_regs::s_done | bsc_regs::s_ta)) {",
+  "to": "    if (false) {",
+  "test": "bcm2835_bsc_test",
+  "why": "a START the controller took after its STOP is not started again"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "          ++missed_restarts_; // it sent STOP: the next segment is a new transfer",
+  "to": "          // not counted",
+  "test": "bcm2835_bsc_test",
+  "why": "a repeated START that became STOP and START is counted"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "    tout = tout < 1 ? 1 : tout > 0xffff ? 0xffff : tout;",
+  "to": "    tout = tout < 1 ? 1 : tout;",
+  "test": "bcm2835_bsc_test",
+  "why": "CLKT saturates at its 16 bits"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "    if (!began)\n",
+  "to": "    if (false)\n",
+  "test": "bcm2835_bsc_test",
+  "why": "a NACK before a queued segment began is placed in the segment before"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "    if (clock_->now() < deadline_)\n      return false;\n    ++timeouts_;",
+  "to": "    if (true)\n      return false;\n    ++timeouts_;",
+  "test": "bcm2835_bsc_test",
+  "why": "a transaction past its bound times out"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "      if (pos_ == seg_len() && last_segment() && !rest) {",
+  "to": "      if (pos_ == seg_len() && last_segment()) {",
+  "test": "bcm2835_bsc_test",
+  "why": "DONE with a byte left in the FIFO is a fault"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
+  "from": "    wr(bsc_regs::del, (fedl << 16) | redl);",
+  "to": "    wr(bsc_regs::del, 0);",
+  "test": "bcm2835_bsc_test",
+  "why": "DEL is programmed for the rate"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp",
+  "from": "    if (released_[cs] != time::instant::min() && now < idle_until_)",
+  "to": "    if (false)",
+  "test": "bcm2835_spi_test",
+  "why": "a device's next transaction waits for its chip select's idle time"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp",
+  "from": "cspol_ = cfg.cs == spi::cs_polarity::active_high ? cspol_ | bit : cspol_ & ~bit;",
+  "to": "cspol_ = cspol_ & ~bit;",
+  "test": "bcm2835_spi_test",
+  "why": "an active-high chip select sets its CSPOLn bit"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp",
+  "from": "return complete(total, extra ? spi::error::fault : spi::error{});",
+  "to": "return complete(total, spi::error{});",
+  "test": "bcm2835_spi_test",
+  "why": "a stray byte in the receive FIFO is a fault"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp",
+  "from": "wr(sent_ + 1 == words_ ? r::io : r::txhold, entry);",
+  "to": "wr(r::io, entry);",
+  "test": "bcm2835_aux_spi_test",
+  "why": "every entry but the last goes through TXHOLD, keeping the chip select"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp",
+  "from": "aux_spi_regs::enables, aux_.template read<std::uint32_t>(aux_spi_regs::enables) | bit);",
+  "to": "aux_spi_regs::enables, bit);",
+  "test": "bcm2835_aux_spi_test",
+  "why": "AUX_ENABLES is read-modify-written (the mini UART shares it)"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp",
+  "from": "return complete(words_ * wb_, extra ? spi::error::fault : spi::error{});",
+  "to": "return complete(words_ * wb_, spi::error{});",
+  "test": "bcm2835_aux_spi_test",
+  "why": "a stray word in the receive FIFO is a fault"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp",
+  "from": "    if (released_[cs] != time::instant::min() && now < idle_until_)\n      return false;\n    q_.pop();",
+  "to": "    if (false)\n      return false;\n    q_.pop();",
+  "test": "bcm2835_aux_spi_test",
+  "why": "a device's next transaction waits for its chip select's idle time"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp",
+  "from": "(w << (24u - bits_))",
+  "to": "w",
+  "test": "bcm2835_aux_spi_test",
+  "why": "a variable-width entry's bits are MSB-aligned at bit 23"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
+  "from": "    if (mapped_second_)\n      domain_->unmap(active_->payload.second, dir::from_device);",
+  "to": "",
+  "test": "bcm2835_dma_test",
+  "why": "the destination is unmapped (invalidated) after the engine is done"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
+  "from": "    return i * per + (left <= len ? len - left : 0);",
+  "to": "    return (left <= len ? len - left : 0);",
+  "test": "bcm2835_dma_test",
+  "why": "bytes moved count the blocks before the current one"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
+  "from": "    if (k == dma_max_polls)\n      ++stuck_writes_;",
+  "to": "",
+  "test": "bcm2835_dma_test",
+  "why": "writes that never land are counted"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
+  "from": "const std::uint32_t hw = lite_ ? dma_lite_max : dma_full_max;",
+  "to": "const std::uint32_t hw = dma_full_max;",
+  "test": "bcm2835_dma_test",
+  "why": "a lite channel's block holds at most TXFR_LEN's 16 bits"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
+  "from": "                 dst_inc ? to + off : to,",
+  "to": "                 to + off,",
+  "test": "bcm2835_dma_test",
+  "why": "a peripheral address stays fixed across chained blocks"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/dma.hpp",
+  "from": "    if ((cfg_.channel_mask & (1u << cfg_.channel)) == 0)",
+  "to": "    if (false)",
+  "test": "bcm2835_dma_test",
+  "why": "a channel the firmware keeps (not in dma-channel-mask) is refused"
+ }
+]

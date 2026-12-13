@@ -34,53 +34,25 @@ Footprint gate: `allocators_footprint`
 
 ## Files
 
-Providers, heaps and arenas over caller-given memory (decision 0014):
-- `include/vtr/allocators/provider.hpp`: `memory_provider` concept, `alloc_error`,
-  `span_provider` (regions from one fixed span), `region_provider<N>` (from up to N spans,
-  first fit in the order added; nothing spans two).
-- `include/vtr/allocators/arena.hpp`: `span_arena`, a bump arena over one span with mark/rewind
-  (formerly `arena`).
-- `include/vtr/allocators/heap.hpp`: `heap` interface for independent heaps; `free_list_heap`.
-- `include/vtr/allocators/testing/provider_contract.hpp`: contract suite for providers.
+Each header opens with its contract; these lines say only what lives where.
 
-The allocator family (decision 0040), all sharing one concept, `void* allocate(size,
-align)` and `void deallocate(p, size, align)` with the size and alignment given to
-allocate, and nullptr for out of memory. `align` defaults to `natural`: the size rounded
-up to a power of two from 16 to 64 bytes, so a block under a cache line never crosses
-one and a larger block starts on one (coroutine frames, which know no type, get this);
-a caller that knows its type passes `alignof(T)` and gets at least 16. Every type also
-has `allocate<Size, Align>()` and `deallocate<Size, Align>(p)`, with the rounding,
-bucket choice and alignment arithmetic done at compile time; `alloc::allocate<S, A>(a)`,
-`create<T>(a, args...)` and `destroy(a, p)` use them.
-- `include/vtr/allocators/allocator.hpp`: the `allocator` and `allocation_source` concepts,
-  `natural_alignment`, `create`/`destroy`, `deallocate_is_noop`, `allocator_ref`, the
-  `concurrent` and `local` sync policies.
-- `include/vtr/allocators/pages.hpp`: `page_heap<Sync>` (lock-free page runs over one region:
-  tracked runs of power-of-two pages aligned to their size, on per-order Treiber stacks
-  with tagged heads, the pages skipped for alignment pushed on the smaller orders'
-  stacks; untracked aligned pages by compare-and-swap bump), and the singletons `pages`
-  (tracked: deallocate returns the memory) and `untracked_pages` (no deallocation; for
-  the per-CPU allocators). Hosted, they are aligned `::operator new`; freestanding,
-  `system_page_heap()`, which the platform fills at start (`install_system_pages`).
-- `include/vtr/allocators/arena.hpp` (continued): `arena<Source, Sync>`, chunks from a source handed out by
-  a bump pointer, deallocate a no-op, every chunk returned by the destructor; lock-free
-  with `concurrent` (the default), no atomic instructions with `local`.
-- `include/vtr/allocators/pool.hpp`: `buckets` (40 classes, 16 B to 32 KiB, each block aligned
-  to the largest power of two dividing its class up to 64, constexpr `index(n, align)`;
-  alignments above 64 go to pages), `bucket_pool<Source>` (one owner), `default_pool`
-  (the thread-safe singleton:
-  a state per CPU, or per thread hosted, over that CPU's arena, with a lock-free inbox for
-  blocks freed on other CPUs; `allocate<N>()` picks the bucket at compile time), and
-  `cpu_arena` (the per-CPU arena as an allocator).
-- `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`, one block reused
-  by every allocation (for a coroutine called in a loop): allocate is one compare and the
-  block's address, deallocate does nothing (`deallocate_is_noop`), the destructor returns
-  the block if one was taken. The block is aligned naturally for its size (more only if a
-  request asked for more), so every smaller natural request fits it; a larger or more
-  aligned request replaces it.
-- `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>` and `memory_resource_adapter<A>`
-  (the family as standard and pmr allocators), `from_std<Alloc>` and `from_pmr` (the
-  other way).
+- `include/vtr/allocators/provider.hpp`: backing-memory providers (decision 0014):
+  `memory_provider`, `span_provider`, `region_provider<N>`.
+- `include/vtr/allocators/heap.hpp`: independent heaps, `heap` and `free_list_heap`.
+- `include/vtr/allocators/allocator.hpp`: the family's concept (decision 0040),
+  `allocator` and `allocation_source`, natural alignment, `create`/`destroy`,
+  `allocator_ref`, the `concurrent` and `local` sync policies.
+- `include/vtr/allocators/pages.hpp`: `page_heap<Sync>` and the `pages` and
+  `untracked_pages` singletons.
+- `include/vtr/allocators/arena.hpp`: `span_arena` (one span, mark and rewind) and
+  `arena<Source, Sync>` (chunks from a source).
+- `include/vtr/allocators/pool.hpp`: `buckets`, `bucket_pool<Source>`, `default_pool`
+  and `cpu_arena`.
+- `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
+- `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>`,
+  `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
+- `include/vtr/allocators/testing/provider_contract.hpp`: the contract suite for
+  providers.
 
 ## Ownership
 Providers and heaps never track ownership beyond their own bookkeeping; freeing memory the
@@ -100,11 +72,11 @@ undefined (the page heap asserts its range).
   no atomic instruction) and defines `vtr_cpu_index()` when it is above 1. The value is
   per build, not per image: compiled libraries include the pool, so a UEFI image that
   starts no core still carries the multi-CPU path; the single-core x86 profile is a
-  build of its own, the `kvm-x86_64-1core` preset (review CA-4). `VTR_ALLOC_MAX_CPUS`
+  build of its own, the `kvm-x86_64-1core` preset. `VTR_ALLOC_MAX_CPUS`
   and `VTR_ALLOC_CPU_CHUNK_BYTES` are integer literals, the same in every translation
   unit: the per-CPU state is in an inline namespace named after them, and the platform
   runtime defines the configuration's symbol with `VTR_ALLOC_DEFINE_CONFIG`, so a
-  translation unit built with other values fails to link (review CA-3). Hosted, a thread's state is abandoned at its exit and adopted by
+  translation unit built with other values fails to link. Hosted, a thread's state is abandoned at its exit and adopted by
   the next thread, with whatever was freed to it meanwhile.
 - `bucket_pool`, `single_instance_pool`, `span_arena`, `arena<S, local>` and the heaps
   have one owner. Per-core caches with batched remote frees and a fixed span per core are
@@ -157,28 +129,16 @@ undefined (the page heap asserts its range).
 - Growth of a `span_arena` or a heap beyond its region.
 
 ## Verification
-- `tests/allocators_test.cpp`: the span provider against the provider contract
+- `allocators_test`: the span provider against the provider contract
   (`vtr/allocators/testing/provider_contract.hpp`, also run by `allocators-hosted` and
-  the simulated faulty provider), span arena mark and rewind, a randomized heap workload
-  that must coalesce back to one block, over-aligned requests refused.
-- `tests/family_test.cpp` (`allocator_family_test`, also under linux-asan and
-  linux-tsan): every size's bucket; the page heap's orders, reuse, alignment, exhaustion,
-  and four threads allocating and freeing runs (no page handed out twice); arenas'
-  chunks, lone chunks, out of memory, aligned chunks naming their owner, and four
-  threads allocating at once (no byte handed out twice, every chunk returned); bucket
-  pools; the default pool's reuse at both bucket paths, a block freed on another thread
-  merged by allocation and by `collect()`, a thread's state adopted with its inbox by
-  the next thread, allocation in a thread-local destructor after the pool's exit hook,
-  and four threads trading blocks; the single-instance pool's reuse (run-time and
-  compile-time sizes), growth, failure and recovery, natural block alignment (a block
-  taken for a small explicit alignment still natural for its size) and realignment,
-  one block at a time through the alignment sweep; the standard and pmr adapters,
-  over-aligned types included;
-  every allocator against sizes 1 to 40000 at alignments natural, 1 to 64 KiB (each block
-  aligned, none overlapping, each freed with its size and alignment, which a recording
-  source checks); natural alignment keeping small blocks inside one cache line; the
-  compile-time and run-time forms picking the same bucket; `create`/`destroy`; the page
-  heap's aligned runs and recycled gaps.
+  the simulated faulty provider), span arenas, a randomized heap workload, over-aligned
+  requests refused.
+- `allocator_family_test` (also under linux-asan and linux-tsan): every member of the
+  family, its buckets, exhaustion and failure, four-thread runs (no block handed out
+  twice), cross-thread frees and thread exit, the adapters, and every allocator against
+  sizes 1 to 40000 at every alignment up to 64 KiB.
+
+Per-test evidence is in `tests/README.md`.
 
 ## Benchmarks
 

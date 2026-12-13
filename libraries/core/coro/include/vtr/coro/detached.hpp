@@ -10,7 +10,10 @@ namespace vtr {
 
 // Called when a detached task finishes. Intrusive, so starting needs no allocation beyond
 // the starter frame itself.
+// The hook must outlive the task.
 struct detached_hook {
+  // Called once, from the starter's frame after the task finished and just before that
+  // frame frees itself; null calls nothing.
   void (*on_done)(detached_hook* self) noexcept = nullptr;
 };
 

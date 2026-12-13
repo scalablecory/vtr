@@ -1,3 +1,18 @@
+// The RIFF/WAVE container: an incremental reader of the header chunks around the
+// sample data, and a header writer. Sample bytes are converted by audio-sample, and
+// files are read and written by the caller; nothing here needs the whole file.
+//
+// Formats: little-endian PCM 8/16/24/32 bits and IEEE float 32/64, in the classic
+// `fmt ` chunk or WAVE_FORMAT_EXTENSIBLE (valid bits equal to the container's, the PCM
+// or float subformat GUID). The reader checks every extent (RIFF and chunk sizes,
+// padding), channels, rate, byte rate, block alignment, the channel mask's bit count,
+// duplicate `fmt ` or `data`, and that the data is whole frames; unknown chunks are
+// skipped in bounded windows before and after the data. A classic 16-byte float `fmt `
+// and a missing `fact` are accepted on input; the writer always emits the extended
+// float `fmt ` and `fact` (WAVE_FORMAT_EXTENSIBLE for more than two channels, PCM
+// above 16 bits or a channel mask). Its input is untrusted
+// (fuzzed by `wav_fuzz`). Not supported: compression, RIFX, RF64/BW64, `wavl`, packed
+// valid bits, more than one data chunk, keeping metadata.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -10,6 +25,14 @@
 
 namespace vtr::wav {
 using audio_sample::format;
+// `signature`: not RIFF....WAVE; `truncated`: the input ended inside the header, or
+// too little RIFF remains for a chunk header; `chunk_bounds`: a chunk (or the RIFF
+// size) beyond its container; `missing_format`: data before `fmt `;
+// `duplicate_format`: a second `fmt `; `unsupported`: a valid format this library does
+// not read; `malformed_format`: an inconsistent or out-of-range format;
+// `malformed_data`: data not whole frames, a second data chunk, or a call out of
+// order; `size_overflow`: a header the 32-bit RIFF sizes cannot express;
+// `short_output`: the header buffer is too small.
 enum class error {
   signature,
   truncated,
@@ -22,6 +45,8 @@ enum class error {
   size_overflow,
   short_output
 };
+// A stream's sample format: encoding, channel count, frames per second and the
+// speaker mask (one bit per channel when given).
 struct description {
   format encoding = format::pcm_s16;
   std::uint16_t channels = 0;
@@ -31,16 +56,21 @@ struct description {
     return channels * audio_sample::bytes_per_sample(encoding);
   }
 };
+// True when the four bytes at `p` are the chunk id `s` (four characters).
 inline bool id(const std::byte* p, const char* s) noexcept {
   for (unsigned i = 0; i < 4; ++i)
     if (p[i] != static_cast<std::byte>(s[i]))
       return false;
   return true;
 }
+// Writes the four-character chunk id `s` at `p`.
 inline void put_id(std::byte* p, const char* s) noexcept {
   for (unsigned i = 0; i < 4; ++i)
     p[i] = static_cast<std::byte>(s[i]);
 }
+// `malformed_format` unless the encoding is known, channels and rate are nonzero, a
+// frame is at most 65535 bytes, the byte rate fits 32 bits, and a nonzero channel mask
+// has one bit per channel.
 inline std::expected<void, error> validate(description d) noexcept {
   const auto width = audio_sample::bytes_per_sample(d.encoding);
   if (!width || !d.channels || !d.sample_rate || d.frame_bytes() > 65535 ||
@@ -52,15 +82,30 @@ inline std::expected<void, error> validate(description d) noexcept {
 }
 // Incremental preamble scanner. Stops immediately after the first data header;
 // payload/trailing bytes remain with the caller. No read ever needs a whole file.
+//
+// Use: offer at least `window()` bytes to `feed` (it takes what it needs and says how
+// many) until `ready()`; read `info()` and exactly `data_bytes()` of sample data from
+// the transport yourself; call `resume_after_data()`; feed the pad and trailing chunks
+// until `complete()`; `finish()` at end of input says whether the file ended where it
+// may. A failure is sticky: every later `feed` and `finish` returns it.
 class reader {
+  // Where the scan is: the 12-byte RIFF header, a chunk header, the `fmt ` body,
+  // skipping bytes, stopped at the data, past the last chunk, or failed.
   enum class phase { riff, chunk, body, skip, ready, done, failed } phase_ = phase::riff;
+  // The header or `fmt ` body being assembled (at most 40 bytes are kept), how much of
+  // it has arrived and how much the current phase needs.
   std::array<std::byte, 40> buffer_{};
   std::size_t have_ = 0, need_ = 12;
+  // Bytes of the RIFF body not yet scanned (payload included until resumed), and bytes
+  // left to skip in the current chunk.
   std::uint64_t remaining_ = 0, skip_ = 0;
+  // The size field of the chunk being read.
   std::uint32_t chunk_size_ = 0;
   bool have_format_ = false;
   bool have_data_ = false;
+  // The sticky failure (meaningful in phase failed).
   error fault_ = error::truncated;
+  // The parsed format and the data chunk's size.
   description format_{};
   std::uint32_t data_bytes_ = 0;
   std::expected<void, error> parse_format() noexcept {
@@ -126,7 +171,9 @@ class reader {
   }
 
 public:
+  // Stopped just after the data chunk's header; the payload is the caller's to read.
   bool ready() const noexcept { return phase_ == phase::ready; }
+  // Every chunk after the data has been scanned to the end of the RIFF body.
   bool complete() const noexcept { return phase_ == phase::done; }
   // Caller has consumed exactly data_bytes() from its transport. The scanner
   // now validates pad/trailing chunks, including rejecting a second data chunk.
@@ -145,12 +192,18 @@ public:
   std::uint64_t trailing_bytes() const noexcept {
     return !have_data_ ? 0 : ready() ? remaining_ - data_bytes_ : remaining_;
   }
+  // How many bytes the next `feed` can use: the rest of the header being assembled, or
+  // up to 4096 bytes of a chunk being skipped; 0 when ready, complete or failed.
   std::size_t window() const noexcept {
     if (phase_ == phase::ready || phase_ == phase::done || phase_ == phase::failed)
       return 0;
     return phase_ == phase::skip ? static_cast<std::size_t>(std::min<std::uint64_t>(skip_, 4096))
                                  : need_ - have_;
   }
+  // Scans the next bytes of the file and returns how many it used; it stops at the
+  // data header (`ready`), at the end of the RIFF body (`complete`) or when `bytes`
+  // runs out. Bytes not used belong to the caller (the payload, after `ready`). Any
+  // `error` but `short_output` and `size_overflow`; sticky.
   std::expected<std::size_t, error> feed(std::span<const std::byte> bytes) noexcept {
     if (phase_ == phase::failed)
       return std::unexpected(fault_);
@@ -250,6 +303,8 @@ public:
       return std::unexpected(fault_);
     return used;
   }
+  // At end of input: success when ready or complete (it cannot know whether the caller
+  // read the payload), otherwise `truncated` (sticky), or the earlier failure.
   std::expected<void, error> finish() noexcept {
     if (phase_ == phase::failed)
       return std::unexpected(fault_);
@@ -262,12 +317,18 @@ public:
 };
 // Writer emits an extensible fmt for >2 channels, PCM >16 bits or a channel mask.
 // Float output includes fact. Caller supplies known frame count and header storage.
+// The size of the header `write_header` writes for `d` (not validated).
 inline std::size_t header_bytes(description d) noexcept {
   const bool ext = d.channels > 2 || d.channel_mask ||
                    ((d.encoding == format::pcm_s24) || (d.encoding == format::pcm_s32));
   const bool floating = d.encoding == format::float32 || d.encoding == format::float64;
   return 12 + 8 + (ext ? 40 : floating ? 18 : 16) + (floating ? 12 : 0) + 8;
 }
+// Writes the RIFF, `fmt ` (and for float, `fact`) and data chunk headers for `frames`
+// frames of `d` into `out` and returns their size. The caller then writes the payload
+// and, when its size is odd, one pad byte. Errors: `validate`'s, `size_overflow` when
+// the RIFF size exceeds 32 bits, `short_output` when `out` is smaller than
+// `header_bytes(d)` (nothing written then).
 inline std::expected<std::size_t, error> write_header(description d, std::uint64_t frames,
                                                       std::span<std::byte> out) noexcept {
   if (auto r = validate(d); !r)

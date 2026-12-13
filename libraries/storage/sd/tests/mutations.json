@@ -1,0 +1,130 @@
+[
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "const std::uint32_t arg = ocr::voltage_window | (info_.version2 ? ocr::ccs : 0);",
+  "to": "const std::uint32_t arg = ocr::voltage_window;",
+  "test": "sd_test",
+  "filter": "SDHC card is identified",
+  "why": "ACMD41 carries HCS on a version 2 card"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "auto s = co_await command(cmd::stop_transmission, 0, response_type::r1b, none);",
+  "to": "auto s = co_await command(cmd::send_status, std::uint32_t{info_.rca} << 16, response_type::r1, none);",
+  "test": "sd_test",
+  "filter": "multi-block",
+  "why": "CMD12, not CMD13, ends a multi-block transfer"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "if (!write && r)\n      co_return r;",
+  "to": "if (r)\n      co_return r;",
+  "test": "sd_test",
+  "filter": "programming state",
+  "why": "a write waits for the card to leave the programming state"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "if (s && (state_of(*s) == card_state::data || state_of(*s) == card_state::rcv))",
+  "to": "if (true)",
+  "test": "sd_test",
+  "filter": "not sent CMD12",
+  "why": "after a failure CMD12 goes only to a card still in a data state, not one back in tran"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "for (int i = 0; i < 3 && info_.rca == 0; ++i) {",
+  "to": "for (int i = 0; i < 1 && info_.rca == 0; ++i) {",
+  "test": "sd_test",
+  "filter": "relative address of 0",
+  "why": "a relative address of 0 is asked for again with CMD3"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "if (r && l.size() - before != *bytes) {",
+  "to": "if (false) {",
+  "test": "sd_test",
+  "filter": "loses a block",
+  "why": "a short read the controller reports as success fails"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "      if (s)\n        seen |= *s & status::errors;",
+  "to": "      if (s && state_of(*s) == card_state::tran)\n        seen |= *s & status::errors;",
+  "test": "sd_test",
+  "filter": "while the card is in prg",
+  "why": "every CMD13 after a write is checked, not only the final one"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "seen |= *s & status::errors;",
+  "to": "seen = *s & status::errors;",
+  "test": "sd_test",
+  "filter": "during programming",
+  "why": "errors seen while the card is in prg are kept until it is back in tran"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "if (r && seen != 0) {",
+  "to": "if (false) {",
+  "test": "sd_test",
+  "filter": "back in tran",
+  "why": "the CMD13 statuses after a write are checked at all"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "if (!(*a & status::app_cmd) || (*a & status::errors & ~previous)) {",
+  "to": "if (*a & status::errors & ~previous) {",
+  "test": "sd_test",
+  "filter": "CMD55 the card does not take",
+  "why": "a CMD55 answered without APP_CMD fails"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "constexpr std::uint32_t previous = status::illegal_command | status::com_crc_error;",
+  "to": "constexpr std::uint32_t previous = status::com_crc_error;",
+  "test": "sd_test",
+  "filter": "version 1 card reporting CMD8",
+  "why": "ILLEGAL_COMMAND on CMD55 is the previous command's and does not fail init"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "if (*r & r6_errors) {",
+  "to": "if (false) {",
+  "test": "sd_test",
+  "filter": "R6",
+  "why": "error bits in CMD3's R6 fail init"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "      co_return std::unexpected(io::error::no_buffer_space);\n    }\n    ready_ = false;",
+  "to": "      ready_ = false;\n      co_return std::unexpected(io::error::no_buffer_space);\n    }\n    ready_ = false;",
+  "test": "sd_test",
+  "filter": "init refused",
+  "why": "an init refused while a request runs leaves the card ready"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "if (l.size() > before) // the blocks that came before the failure",
+  "to": "if (false)",
+  "test": "sd_test",
+  "filter": "failed read returns the lease",
+  "why": "a failed read returns the lease without the blocks that came"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "    if (!lost_)\n      co_return io::result<void>{};",
+  "to": "    if (true)\n      co_return io::result<void>{};",
+  "test": "sd_test",
+  "filter": "identified again",
+  "why": "a card marked lost is checked before the next request (pulled and put back; the slot reports it)"
+ },
+ {
+  "file": "libraries/storage/sd/include/vtr/sd/card.hpp",
+  "from": "if (s && state_of(*s) == card_state::tran) {\n      lost_ = false;",
+  "to": "if (false) {\n      lost_ = false;",
+  "test": "sd_test",
+  "filter": "only timed out once",
+  "why": "a card still in tran after one timeout is not identified again"
+ }
+]

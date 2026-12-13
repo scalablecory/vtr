@@ -1,0 +1,31 @@
+# partition tests
+
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec libraries/storage/partition/tests/mutations.json`).
+
+## partition_test
+
+`tests/partition_test.cpp`:
+
+- CRC-32 and GUID byte order; a GPT at 512- and 4096-byte blocks.
+- A damaged primary header or entry array read from the backup, and both damaged
+  refused.
+- Every header field with a correct CRC but a wrong value refused (signature, revision,
+  size, MyLBA, usable range, entry array position and size); entries outside the range,
+  reversed or overlapping refused; more partitions than the table holds counted.
+- MBR primary and logical partitions; bad MBRs, EBRs outside their partition, and EBR
+  loops (with and without a partition in the EBR) refused; a logical partition over the
+  next EBR and a GPT usable range over the backup header refused.
+- FAT32 and exFAT boot sectors with boot code read as `kind::none`, a damaged one still
+  refused; a failing device.
+- sgdisk's GPT and sfdisk's MBR read, and sgdisk accepting ours (`sgdisk -v`; a skip
+  without the tools).
+
+The EBR forward-only mutation survived until the test gained a loop through an EBR
+holding no partition.
+
+## partition_fuzz
+
+Random disks (up to 128 blocks, sizes biased so headers can point past the data); every
+partition returned lies inside the disk. Seeds: a GPT made by sgdisk and an MBR with
+logical partitions made by sfdisk.

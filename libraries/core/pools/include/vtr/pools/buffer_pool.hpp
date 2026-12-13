@@ -4,6 +4,10 @@
 // Every buffer has a state byte so double releases and foreign pointers are caught
 // (checked ownership transitions). Accounting separates live (leased), cached (free in the
 // pool) and reserved (total) bytes. Single-core: no synchronization.
+//
+// Ownership: the caller's memory must outlive the pool, and every lease must be released
+// before the pool is destroyed (the destructor asserts no live bytes). A release of a buffer
+// that is not leased panics.
 #pragma once
 
 #include <cstddef>
@@ -14,16 +18,20 @@
 
 namespace vtr {
 
+// A buffer_pool's accounting, in bytes of usable buffer (buffer_size each, not the stride).
 struct pool_stats {
-  std::size_t reserved_bytes = 0;
-  std::size_t live_bytes = 0;
-  std::size_t cached_bytes = 0;
-  std::size_t high_water_live = 0;
-  std::size_t acquire_failures = 0;
+  std::size_t reserved_bytes = 0;   // every buffer: buffer_size * count
+  std::size_t live_bytes = 0;       // buffers leased now
+  std::size_t cached_bytes = 0;     // buffers free in the pool now
+  std::size_t high_water_live = 0;  // the largest live_bytes seen
+  std::size_t acquire_failures = 0; // try_acquire calls that found the pool empty
 };
 
+// Hands out fixed-size buffers as leases (`vtr/buffer/lease.hpp`) from memory the caller
+// provides; see the top of this file for ownership.
 class buffer_pool {
 public:
+  // Every buffer starts on this boundary (bytes); buffer sizes are rounded up to it.
   static constexpr std::size_t alignment = 64;
 
   // Bytes of memory needed for `count` buffers of `buffer_size` bytes (buffer_size is
@@ -33,6 +41,8 @@ public:
     return round(buffer_size) * count + count + alignment;
   }
 
+  // Carves `count` buffers of `buffer_size` bytes out of `memory`, which must hold at least
+  // memory_required(buffer_size, count) bytes (asserted) and outlive the pool.
   buffer_pool(std::span<std::byte> memory, std::uint32_t buffer_size, std::uint32_t count) noexcept
       : stride_(static_cast<std::uint32_t>(round(buffer_size))), size_(buffer_size), count_(count) {
     VTR_ASSERT(memory.size() >= memory_required(buffer_size, count));
@@ -50,7 +60,9 @@ public:
   buffer_pool& operator=(const buffer_pool&) = delete;
   ~buffer_pool() { VTR_ASSERT(stats_.live_bytes == 0); }
 
-  // An empty lease when exhausted.
+  // A lease on one free buffer with its active region empty and placed `headroom` bytes
+  // into it; destroying the lease returns the buffer. An empty lease when exhausted (counted
+  // in acquire_failures); the caller suspends before retrying.
   [[nodiscard]] lease try_acquire(std::uint32_t headroom = 0) noexcept {
     if (!free_) {
       ++stats_.acquire_failures;
@@ -75,6 +87,7 @@ public:
     return static_cast<std::uint32_t>(stats_.cached_bytes / size_);
   }
   [[nodiscard]] const pool_stats& stats() const noexcept { return stats_; }
+  // Whether `p` points into the pool's buffer area (any byte of any buffer, leased or free).
   [[nodiscard]] bool owns(const std::byte* p) const noexcept {
     return p >= buffers_ && p < buffers_ + std::size_t{stride_} * count_;
   }
@@ -116,16 +129,18 @@ private:
     self->push(storage);
   }
 
-  std::byte* buffers_ = nullptr;
+  std::byte* buffers_ = nullptr; // the first buffer, aligned; set by the constructor
+  // One byte per buffer after the buffers: free_state or leased_state, changed by
+  // try_acquire and release_thunk.
   std::uint8_t* state_ = nullptr;
-  node* free_ = nullptr;
-  std::uint32_t stride_;
-  std::uint32_t size_;
+  node* free_ = nullptr; // the free list, threaded through the free buffers themselves
+  std::uint32_t stride_; // bytes from one buffer to the next: size_ rounded to alignment
+  std::uint32_t size_;   // usable bytes per buffer
   std::uint32_t count_;
-  pool_stats stats_{};
+  pool_stats stats_{}; // updated on every acquire and release
 };
 
-// A buffer pool with inline storage.
+// A buffer pool with inline storage: Count buffers of Size bytes inside the object.
 template <std::uint32_t Size, std::uint32_t Count>
 class fixed_buffer_pool : public buffer_pool {
 public:

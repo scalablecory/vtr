@@ -18,9 +18,9 @@ so the USB core's enumeration and class drivers (CDC-ECM) run over it. It is not
 - Every buffer mapped through the DMA domain for its stage (cache maintenance on a
   non-coherent domain); a per-channel bounce buffer for unaligned stages.
 
-Entry points: `init(bus, dma)`, `port()`, `set_port_reset(bool)`, `submit(transfer&)`,
-`poll()`, `shutdown()`, `stats()`. The composition binds the core's interrupt and calls
-`poll()` when it fires (a level-triggered line is re-armed after it).
+API: `vtr/dwc2/dwc2.hpp` (`host`, `host_stats`, `init_error`); the contracts are in its
+comments. The composition binds the core's interrupt and calls `poll()` when it fires (a
+level-triggered line is re-armed after it).
 
 Untrusted input: what the core reports at the end of a stage (HCINT, HCTSIZ's remaining size and packets), fuzzed by `dwc2_channel_fuzz`
 Footprint gate: `dwc2_footprint`
@@ -84,40 +84,19 @@ transfers, high-bandwidth endpoints, descriptor DMA, slave mode, device mode, OT
 switching (HNP, SRP), suspend and resume, the core's power gating.
 
 ## Verification
-Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the DMA barriers).
+- `dwc2_test` (linux-gcc, linux-clang, linux-asan): every case runs over the register
+  model, which fails on any access the core would refuse, any device rule broken, any
+  data toggle out of step and any mapping left behind. It covers enumeration, control,
+  bulk and interrupt transfers, cancellation, port loss and the bounded halts, the
+  bounce buffer, low-speed devices, the packet contract for CDC-ECM over the driver, the
+  ECM transmit deadline and recovery after a loss.
+- `dwc2_channel_fuzz`: hostile halt status (HCINT, HCTSIZ) for running channels; no
+  transfer reports more than it asked for.
+- QEMU raspi3b: `kernel_usb_raspi3b_qemu` and the Pi compositions (`platforms/rpi-3b`,
+  `platforms/rpi-zero-2w`).
 
-`dwc2_test` (linux-gcc, linux-clang, linux-asan): every case runs over the register model
-and fails on any register access the core would refuse, any device rule broken (a
-channel re-enabled while running, a misaligned HCDMA, a status stage the wrong way, an
-access outside the stage's mapping), any data toggle out of step, and any mapping left
-behind. The shared packet contract runs for CDC-ECM over the driver. The
-`dwc2_channel_fuzz` target feeds hostile halt status (HCINT, HCTSIZ) to running channels
-and checks that no transfer reports more than it asked for (a control read: wLength).
-The model also checks HCCHAR.LSPDDEV against the device's speed and restarts an
-endpoint's toggle at CLEAR_FEATURE(ENDPOINT_HALT), as a device does.
-Over the driver, the ECM transmit deadline (review P13BU-12: a function that NAKs its
-OUT data for good, the running send's channel halted at the deadline, and with CHDIS
-ignored the slot and the mapping kept until the channel completes) and recovery after a
-loss (P13BU-11: the device detached mid-transfer, the supervisor re-enumerating it; a
-teardown that waits for a channel that does not halt, and a restart refused meanwhile).
-On QEMU raspi3b: `kernel_usb_raspi3b_qemu` and the Pi compositions (`platforms/rpi-3b`,
-`platforms/rpi-zero-2w`).
-
-Mutations (`tools/mutate.py` on `include/vtr/dwc2/dwc2.hpp`, each `[killed]` by
-`dwc2_test` with the filter given):
-- the toggle not flipped after an odd packet count (`data toggles`);
-- `park` writing nothing (`canceled receive`);
-- a lost port not marked `lost` (`detached device`);
-- unaligned stages not bounced (`bounce buffer`);
-- `halt` writing CHDIS to a channel that stopped (`port lost after a transfer completed`);
-- a halt taking precedence over a completed bulk transfer (`completes as it is canceled`);
-- in `cdc_ecm.hpp`, SET_CONFIGURATION sending the scratch lease's bytes (`ECM comes up`);
-- review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`): a control IN not cut to
-  wLength (`review P13BU-6`); a bulk IN not capped at 1023 packets (`review P13BU-7`);
-  no bound on the halt after a port loss, and a given-up channel reused while it reads
-  enabled (`review P13BU-9`); a connected but disabled port taken as healthy (`review
-  P13BU-10`); `reap_canceled` not called (`canceled while every channel is busy`);
-  HCCHAR.LSPDDEV never set (`low-speed device`).
+Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
+`tests/mutations.json`.
 
 ## Benchmarks
 

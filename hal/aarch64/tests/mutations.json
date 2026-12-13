@@ -1,0 +1,18 @@
+[
+ {
+  "file": "hal/arm/include/vtr/arm/gicv2.hpp",
+  "from": "      d_.bus().template write<std::uint8_t>(d::itargetsr + id, mask);",
+  "to": "      (void)mask;",
+  "test": "arm_test",
+  "filter": "per-SPI routing",
+  "why": "an SPI is routed to the core that asked for it"
+ },
+ {
+  "file": "hal/aarch64/include/vtr/aarch64/page_tables.hpp",
+  "from": "const bool whole = s == lo && e == hi && ((lo + offset_) & (size - 1)) == 0;",
+  "to": "const bool whole = s == lo && e == hi;",
+  "test": "aarch64_drivers_test",
+  "filter": "a window maps elsewhere",
+  "why": "a window onto a target that is not block aligned is mapped by pages, not whole blocks"
+ }
+]

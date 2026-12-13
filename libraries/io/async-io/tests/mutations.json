@@ -1,0 +1,10 @@
+[
+ {
+  "file": "libraries/io/async-io/include/vtr/io/timer.hpp",
+  "from": "{t.sleep_until(at, tok)};",
+  "to": "{t.sleep_until(at, cancel_token{})};",
+  "test": "async_io_test",
+  "filter": "pause_until is the service's sleep",
+  "why": "pause_until passes the caller's token to the service's sleep"
+ }
+]

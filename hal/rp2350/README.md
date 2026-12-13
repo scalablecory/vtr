@@ -167,106 +167,22 @@ None.
   than the defaults.
 
 ## Verification
-Register models in `tests/` written from the datasheet, behind a bus with the atomic
-aliases (`model_bus.hpp`):
-- `clocks_model.hpp`: the clock tree with its glitch rules (8.1.3.2: an aux mux changed
-  while its clock runs from it, a glitchless mux moved onto a source that is not ready,
-  a PLL changed under a running clock, XIN changed under the XOSC's users), PLL lock
-  after a number of reads, the XOSC's STABLE and COUNT, the resets. `clocks_test.cpp`:
-  the PLL limits; start from the boot state; the TCXO to OCXO switch both ways with no
-  glitch, everything checked on the ROSC inside `change_xin`; a dead OCXO found by the
-  counter, then recovery on the TCXO; a PLL that never locks; a stuck mux; a bad plan
-  refused before any write.
-- `models.hpp`: the timer (a count that moves on each read, carries between the reads,
-  alarms matching on equality, ARMED, INTR) and GPIO (the isolation latch, SIO with its
-  set/clear/XOR registers, the pads, edges and levels latched into INTR, contention and
-  every pin transition logged). `timer_gpio_test.cpp`.
-- `pio_model.hpp`: a PIO block that executes instructions cycle by cycle (all nine
-  instructions, delay and side-set, wrap, FIFOs and joins, autopush and autopull as
-  11.5.4's pseudocode, the fractional divider, two-cycle input synchronisers and their
-  bypass, the output priority, forced and EXEC'd instructions with their stall).
-  `pio_test.cpp`: the encoder against hand-encoded words and the datasheet's pioasm
-  output; the driver; the edge capture for an edge at each phase, a pulse train, a pin
-  high at the start, X wrapping in each loop, a full FIFO; the divider's period and high
-  time to the cycle; the placer's moves by +7 and -5 cycles for exactly one period; a
-  capture and a divider started together reading one count.
-- `spi_model.hpp`: a PL022 whose frames take time (status reads), devices on chip
-  selects that check the mode and rate of every frame, the CPU taken away mid-transfer,
-  a stuck shifter, a lost reply, the block reset through RESETS; misuse counted
-  (configuration written while enabled, a full or empty FIFO touched, a frame with no
-  device selected, a select changed while busy, an overrun). `spi_test.cpp`: the rate
-  search against brute force; write-then-read framing; three devices of different modes
-  and rates; 32 + 32 bytes with the CPU away at several points and no overrun; bad
-  requests touching nothing; timeout with nothing left queued, and recovery; a clock
-  change; the GPIO chip selects; the slave in both directions with underrun and overrun.
-- `i2c_model.hpp`: a DW_apb_i2c master and its bus: commands that take time, register
-  devices (the TMP117's 16-bit registers, the Si5340's 8-bit ones), NAKs of the address
-  and of data, clock stretching, another master winning arbitration, a device holding
-  SDA until clocked, SCL held low (ABORT never ends, the block never disables), the
-  abort rules of 12.2.10.4 (TX FIFO flushed and held until IC_CLR_TX_ABRT), the recovery
-  lines; misuse counted (configuration written while enabled, commands lost, RX FIFO
-  under- and overflow). `i2c_test.cpp`: the counts across clocks and modes; reads from
-  each TMP117 and the Si5340; 100 bytes with the bus running ahead of the CPU and no
-  overflow; each NAK with a STOP and the bus working after; stretching within and past
-  the bound; arbitration loss; SDA freed in five pulses, or not in nine; SCL held low
-  idle and mid-transfer. `timer_gpio_test.cpp` checks `gpio_i2c_lines` (open drain:
-  only ever pulled low).
-- `uart_test.cpp` uses `hal/arm`'s PL011 model (`hal/arm/tests/pl011_model.hpp`, the
-  r1p5's 32-entry FIFOs): the divisors from clk_peri, both ports moving bytes to their
-  peers, a rate refused; the pins; the switch's rules against the GPIO model, the order
-  of TX and UART_SEL changes read from the model's pin transition log.
-- `dma_model.hpp`: 16 channels moving data in steps (each register read), SRAM, the
-  SPI and PIO models reached through ports and paced by their FIFO levels, HIGH_PRIORITY
-  served first, bus errors that halt without chaining, MODE trigger-self, rings, the
-  abort with RP2350-E5's behaviours (the last writer's CHAIN_TO firing as its abort
-  ends; a trigger in the abort's last step completing empty) and BUSY dropping before
-  CHAN_ABORT clears; misuse counted (a running channel reprogrammed, a restart during an
-  abort, unaligned transfers). `dma_test.cpp`: a copy; refused configs touching
-  nothing; a busy channel; chaining and a multi-channel trigger; read and write errors
-  and their clearing; an abort of a stalled channel that had written, with no chain
-  firing and an immediate restart that transfers; an abort that never ends; an SPI
-  frame to a TDC by DMA, 64 bytes with a slow shifter and no overrun, an exchange past
-  its deadline with nothing going out later, a DMA error in an exchange; the edge
-  captures streamed into an eight-word ring through many wraps, each 300 cycles after
-  the last, the FIFO kept empty; a lapped consumer told and resynced; bad rings.
-  The ring's period being a multiple of its size (positions kept across the count's
-  reload every 2^28 words) is a static_assert: the model cannot run that far.
-
-Mutations killed (`tools/mutate.py`): clk_sys left on the PLL while XIN changes; no wait
-for PLL lock; clk_usb and clk_adc left running; clk_sys's aux mux changed after its
-glitchless mux selects it; post dividers left off; the timer's carry check removed; the
-alarm compared unsigned across the wrap; a stale alarm interrupt not cleared at arm; a
-GPIO level written after the output enable; the isolation latch opened before the
-function; a stale edge not cleared when enabling an interrupt; the edge capture's
-wait-for-low pair without a decrement, its capture path one decrement short, an edge in
-the wrap pair missed, a blocking PUSH; the divider's period off by one; the placer's
-blocking PULL; JMPs not relocated; overlapping loads; `put` into a full FIFO; a running
-state machine reconfigured; optional side-set without its enable bit; SPI: nine frames
-in flight; write replies kept as read data; divider and mode written while enabled;
-stale words not drained; the transfer's poll bound removed (the stuck-shifter test
-hangs); a chip select past the last; mode and rate
-never changed; MS set while enabled; chip selects starting asserted; a lost reply
-reported as a timeout; no block reset on a timeout. I2C: each abort source mapped to
-another error; the lines not checked after an arbitration loss; reads outstanding not
-bounded by the RX FIFO; no STOP on the last command; TAR written without disabling; no
-ABORT on no progress; no block reset when ABORT cannot finish; eight recovery pulses;
-pulses past SDA's release; no STOP after recovery; the SCL wait unbounded; an idle bus
-clocked; the speed mode; disable not waiting for IC_EN; LCNT and HCNT minimums; the
-recovery pins' output enable inverted or their pads output-disabled. UART: TX driven
-before UART_SEL falls; the receiver given to an unpowered Pi path; power off not taking
-the receiver back; RX or TX not released; the RX pad's output left enabled. DMA: CHAIN_TO
-left in place at an abort (RP2350-E5); CHAN_ABORT not polled clear; the abort's poll
-unbounded (the test hangs); INTR not cleared after an abort or at a start; a restart
-allowed with an error uncleared, or an abort not clearing it; `arm` triggering; a zero
-count, an unaligned ring or a bad ring sequence accepted; the overrun check; the FIFO
-read address incremented; the ring not restarting itself; HIGH_PRIORITY not set; the SPI
-exchange's RX channel not started, its DMA requests left on, no block reset at its
-abort, a transfer allowed during it, a TX channel error missed. Not killed, and why: EN
-cleared at an abort (CHAIN_TO pointed at itself already stops E5's chain; EN is kept
-cleared as the erratum's workaround says); the TX order of UART_SEL rising (only one of
-the two orders is a single-site mutation; the test checks both).
+Nothing has run on the chip (QEMU has no RP2350): each block is tested against a register
+model in `tests/` written from the datasheet, behind a bus with the atomic aliases.
+- `rp2350_clocks_test`: the clock tree's glitch rules (8.1.3.2), start from the boot
+  state, the TCXO and OCXO switches, a dead OCXO, a PLL that never locks, a stuck mux.
+- `rp2350_timer_gpio_test`: the carry-safe count, alarms across the wrap, the isolation
+  latch and output ordering, interrupts, the open-drain I2C recovery lines.
+- `rp2350_pio_test`: a cycle-by-cycle PIO model running the encoder's output, the edge
+  capture, the PPS divider and placer to the cycle.
+- `rp2350_spi_test`, `rp2350_i2c_test`, `rp2350_uart_test`: frames that take time, misuse
+  counted, timeouts, NAKs, arbitration, bus recovery, the receiver switch's pin order.
+- `rp2350_dma_test`: chaining, bus errors, aborts with RP2350-E5, SPI exchanges by DMA,
+  the edge-capture ring.
+- `rp2350_target_probe` compiles every block for the Cortex-M33 over the real addresses.
+The models and cases are in `tests/README.md`; the mutation specs in `tests/mutations.json`.
 
 ## Benchmarks
 `benchmarks/rp2350_bench.cpp` times the 64-bit timer read, a GPIO write and an edge
-capture's conversion over a bus that answers at once. Not yet measured: the machine was
-shared and loaded while this landed; numbers go here at the first quiet run.
+capture's conversion over a bus that answers at once. No numbers are recorded yet; they
+go here from a run on a quiet machine (the `measure` skill).

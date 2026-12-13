@@ -5,21 +5,19 @@ Status: experimental (0.1.0). Decision 0041 (the RV32 constrained profile).
 The RV32 machine backend for the constrained profile on the RP2350's Hazard3 cores:
 machine mode, one hart, no MMU, no heap, no networking. It runs on QEMU's riscv32 `virt`
 board today. The register-level drivers are generic over a `regs` bus, so the host tests
-run them against simulated registers. It provides:
-- one direct-mode trap vector, running every trap on a stack of its own (`mscratch`);
-- a clock from the 64-bit machine timer (`mtime`), which does not wrap;
-- a one-shot idle deadline on `mtimecmp`, armed before WFI;
-- interrupt lines handed to an `exec::interrupt_source` through the machine software
-  interrupt (`msip`) and a pending word;
-- device lines through a PLIC (`plic.hpp`, linked only when a board calls
-  `plic::setup`): a source that fires is claimed and raised as the sink line after the
-  software lines, and stays claimed; its driver completes it with `plic::enable_line`
-  once it serviced the device, so a level-triggered source does not storm (enable bits
-  never change: a conforming PLIC ignores a completion for a disabled source);
-- a guard region below the main stack: PMP entry 0, locked, no access;
-- exception reports (cause, `mepc`, `mtval`, the interrupted `sp`) that name a stack
-  overflow when the faulting address is in the guard;
-- an NS16550 console and semihosting exit.
+run them against simulated registers.
+
+- One direct-mode trap vector, every trap on a stack of its own (`mscratch`).
+- A clock from the 64-bit machine timer, which does not wrap.
+- A one-shot idle deadline on `mtimecmp`, armed before WFI.
+- Interrupt lines handed to an `exec::interrupt_source` through the machine software
+  interrupt.
+- Device lines through a PLIC, linked only when a board calls `plic::setup`; a source
+  stays claimed until its driver completes it with `plic::enable_line`, so a level
+  source does not storm.
+- A guard region below the main stack (PMP entry 0, locked, no access).
+- Exception reports that name a stack overflow when the faulting address is in the guard.
+- An NS16550 console and semihosting exit.
 
 The board's composition root (`platforms/riscv32-virt`) owns reset: it installs the trap
 vector and its stack before anything can trap, then calls `setup` with the SoC's addresses.
@@ -129,29 +127,15 @@ on the chip in phase 15:
 
 ## Verification
 
-- Host tests: `riscv_drivers_test`.
-  - NS16550 init: register writes in order, the divisor in the latch and not
-    transmitted, a zero divisor clamped.
-  - NS16550 transmit: a busy transmitter is bounded and counted.
-  - `mtime` read across a carry into the high word, and bounded when the high word
-    never holds still.
-  - `mtimecmp` written low (to its maximum), then high, then low; `disarm`.
-- Booted through `platforms/riscv32-virt` (`qemu-riscv32` preset):
-  - `rv_constrained_qemu`: timer sleeps that really sleep (timer interrupts and idle
-    waits counted), ten software-raised lines handed to a task, frames all returned.
-  - `rv_overflow_qemu`: a runaway recursion faults in the PMP guard and is reported.
-  - `rv_frames_qemu`: a frame the page region cannot hold panics.
-  - `rv_guard_top_qemu`, `rv_guard_load_qemu`: a store at the guard's top word and a
-    load from its first word are reported as stack overflows.
-  - `rv_halt_qemu`, `rv_overflow_halt_qemu`, `rv_frames_halt_qemu`: without
-    semihosting the exit, a fault and a panic halt (`qemu_run.py --halts`).
-  - `rv_smp2_qemu`: with two harts the second parks; `rv_plic_qemu`: device lines.
-- Mutations (`tools/mutate.py`) that the tests kill: no guard, a guard half its size,
-  a load fault not named, `msip` not cleared, the idle wait not sleeping, not arming
-  its deadline or not masking, `mtime` read without the retry, `mtimecmp` written
-  without the low word first, a full transmitter not counted, the exit and the nested
-  report re-trapping, the PLIC completing at once, masking, not completing in
-  `enable_line`, no threshold reset, a stray source left enabled, harts not parked.
+- Host: `riscv_drivers_test` drives the NS16550, `mtime` and `mtimecmp` against
+  simulated registers (the carry retry, the write order, a stuck transmitter counted).
+- Booted on `qemu-riscv32` (`platforms/riscv32-virt`): sleeps that sleep and software
+  lines (`rv_constrained_qemu`), the PMP guard's faults (`rv_overflow_qemu`,
+  `rv_guard_top_qemu`, `rv_guard_load_qemu`), frame exhaustion (`rv_frames_qemu`),
+  halting without semihosting (`rv_*halt_qemu`), a second hart parked
+  (`rv_smp2_qemu`) and PLIC device lines (`rv_plic_qemu`).
+- Per-test evidence is in `tests/README.md`; the mutation specs, most of them QEMU runs,
+  are in `tests/mutations.json`.
 
 ## Benchmarks
 

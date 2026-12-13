@@ -1,0 +1,9 @@
+[
+ {
+  "file": "hal/x86_64/src/smp.cpp",
+  "from": "      cores[i].index = next;",
+  "to": "      cores[i].index = 1;",
+  "cmd": "tools/check.py test -p kvm-x86_64 smp_qemu",
+  "why": "each started core gets its own index"
+ }
+]

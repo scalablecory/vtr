@@ -1,0 +1,31 @@
+# sd tests
+
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec libraries/storage/sd/tests/mutations.json`),
+each on `include/vtr/sd/card.hpp` and killed by `sd_test` with the filter given.
+
+## sd_test
+
+`tests/sd_test.cpp` (linux-gcc, linux-clang, linux-asan), against
+`vtr/sd/testing/sim_card.hpp`:
+
+- CSD and CID parsing; initialization of each card kind and each init failure.
+- The block contract suite for SDHC and SDSC cards.
+- Every error path: command timeout, response and data CRC, status error bits, busy
+  timeout, removal, a controller that never completes, cancellation.
+- Error bits in a CMD13 during and after programming; CMD55 without APP_CMD and a
+  version 1 card's ILLEGAL_COMMAND; R6 status bits; a refused init; a failed read's
+  lease; a card pulled and put back with and without card detect.
+
+## Other runs of the card driver
+
+`sdhci_test` runs the same card driver behind the SDHCI register model, and
+`rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile
+answers.
+
+## Mutations not in mutations.json
+
+- "Requests before init not refused" (`before init`): `read_blocks` and `write_blocks`
+  check `ready_` and then `enter()` checks it again, so neither check alone is a mutant
+  the test kills; the test reads only, and `flush` (checked by `enter()` alone) has no
+  before-init case.

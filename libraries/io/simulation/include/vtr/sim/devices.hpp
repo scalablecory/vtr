@@ -3,6 +3,10 @@
 // (io_backend), so they exercise the same ownership machinery as the io_uring backend:
 // buffers live in backend slots, completions arrive as world events, and abandoned
 // operations keep their buffers until terminal completion.
+//
+// Every device belongs to one io_backend, which belongs to one world; the backend must
+// outlive its devices and keeps each device's shared state alive until it is destroyed,
+// since scheduled events still point at it. Hosted only, like world.hpp.
 #pragma once
 
 #include <cstdint>
@@ -19,12 +23,15 @@
 
 namespace vtr::sim {
 
+// What a simulated operation keeps in its slot.
 struct op_payload {
-  void* object = nullptr; // device-specific endpoint
-  std::uint32_t kind = 0;
-  io::ipv4_endpoint peer{};
+  void* object = nullptr;   // the device endpoint a pending receive waits on (cancel finds it)
+  std::uint32_t kind = 0;   // not read or written by these devices
+  io::ipv4_endpoint peer{}; // a received datagram's source
 };
 
+// The op table (1024 slots) shared by every simulated device of one world, and the owner
+// of their state. Single-threaded, as the world.
 class io_backend {
 public:
   using table_type = io::op_table<op_payload, 1024>;
@@ -54,8 +61,8 @@ public:
 private:
   world* w_;
   table_type table_;
-  std::vector<std::shared_ptr<void>> owned_;
-  std::uint64_t tags_ = 0;
+  std::vector<std::shared_ptr<void>> owned_; // what make() created, freed with the backend
+  std::uint64_t tags_ = 0;                   // the last tag next_tag() handed out
 };
 
 // Raw result encoding in slots: >= 0 success value, < 0 is -(io::error).
@@ -65,8 +72,9 @@ inline io::error decode(std::int64_t r) noexcept { return static_cast<io::error>
 // ---------------------------------------------------------------------------------------
 // Byte streams
 
+// Both ends of a stream pair share it.
 struct stream_config {
-  vtr::time::duration latency = vtr::time::microseconds(50);
+  vtr::time::duration latency = vtr::time::microseconds(50); // from a write to the peer's read
   std::uint32_t max_chunk = 0; // split writes into chunks of at most this size (0: no)
   double partial_write = 0.0;  // probability that a write accepts only part
 };
@@ -75,6 +83,9 @@ namespace detail {
 struct stream_end;
 }
 
+// One end of a simulated byte stream (make_stream_pair): io::owned_write_stream and
+// io::gather_write_stream. Writes complete at once (copied to the peer, arriving after the
+// latency); reads wait for data, EOF or close.
 class stream {
 public:
   stream() noexcept = default;
@@ -107,7 +118,10 @@ public:
   struct gather_write_ops;
   io::slot_awaiter<gather_write_ops> write_gather(vtr::lease l, io::cancel_token t = {},
                                                   io::write_option o = io::write_option::none);
+  // Sends EOF after the data written so far; closed after close(). Repeating it is a no-op.
   io::result<void> shutdown_write();
+  // Shuts writes down, drops unread data and fails this end's pending reads with closed;
+  // the peer's later writes fail with connection_reset.
   void close();
   // The options of the writes accepted so far, for tests to assert on.
   struct option_counts {
@@ -119,10 +133,13 @@ public:
 
 private:
   io_backend* b_ = nullptr;
-  detail::stream_end* e_ = nullptr;
+  detail::stream_end* e_ = nullptr; // this end's state, owned by the backend; null once closed
 };
 
+// Two connected stream ends on `b`.
 std::pair<stream, stream> make_stream_pair(io_backend& b, stream_config cfg = {});
+
+// The slot_awaiter policies of stream's operations.
 
 struct stream::read_ops {
   using backend_type = io_backend;
@@ -160,6 +177,7 @@ struct stream::owned_write_ops : stream::write_ops {
 // ---------------------------------------------------------------------------------------
 // Datagram sockets
 
+// One datagram_network's delivery; loss and duplicate are probabilities per datagram.
 struct datagram_config {
   vtr::time::duration latency = vtr::time::microseconds(100);
   vtr::time::duration jitter = vtr::time::duration::zero(); // uniform extra delay (reorders)
@@ -172,6 +190,8 @@ struct datagram_net;
 struct datagram_end;
 } // namespace detail
 
+// The address space datagram sockets bind in: a datagram goes to the socket bound to its
+// destination, or to one bound to the wildcard address on that port, or nowhere.
 class datagram_network {
 public:
   datagram_network(io_backend& b, datagram_config cfg = {});
@@ -183,6 +203,8 @@ private:
   detail::datagram_net* n_;
 };
 
+// A simulated UDP socket: io::datagram_socket. Sends complete at once; received datagrams
+// queue without a bound until read.
 class datagram_socket {
 public:
   using endpoint_type = io::ipv4_endpoint;
@@ -198,6 +220,8 @@ public:
   }
   ~datagram_socket() { close(); }
 
+  // Binds to `ep`; port 0 takes the next unbound port, counting up from the dynamic range
+  // (RFC 6335). address_in_use when the endpoint is taken.
   static io::result<datagram_socket> bind(datagram_network& n, io::ipv4_endpoint ep);
 
   struct recv_ops;
@@ -205,12 +229,15 @@ public:
   io::slot_awaiter<recv_ops> receive_from(vtr::lease l, io::cancel_token t = {});
   io::slot_awaiter<send_ops> send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t = {});
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
+  // Unbinds and fails pending receives with closed; datagrams in flight to it are dropped.
   void close();
 
 private:
   io_backend* b_ = nullptr;
-  detail::datagram_end* e_ = nullptr;
+  detail::datagram_end* e_ = nullptr; // owned by the backend; null once closed
 };
+
+// The slot_awaiter policies of datagram_socket's operations.
 
 struct datagram_socket::recv_ops {
   using backend_type = io_backend;
@@ -247,9 +274,11 @@ struct datagram_socket::send_ops {
 // ---------------------------------------------------------------------------------------
 // Ethernet segment and packet devices
 
+// An Ethernet segment's delivery. loss, duplicate and corrupt are probabilities per frame
+// and receiving port; a corrupted frame has one byte flipped by a nonzero mask.
 struct link_config {
   vtr::time::duration latency = vtr::time::microseconds(20);
-  vtr::time::duration jitter = vtr::time::duration::zero();
+  vtr::time::duration jitter = vtr::time::duration::zero(); // uniform extra delay (reorders)
   double loss = 0.0;
   double duplicate = 0.0;
   double corrupt = 0.0;
@@ -267,6 +296,7 @@ public:
   ethernet_segment(io_backend& b, link_config cfg = {});
   io_backend& backend() noexcept { return *b_; }
   detail::segment_impl* impl() noexcept { return s_; }
+  // The live configuration: a change applies to frames sent after it.
   link_config& config() noexcept;
 
 private:
@@ -274,6 +304,10 @@ private:
   detail::segment_impl* s_;
 };
 
+// A NIC on a segment: io::packet_device. It stays attached to the segment for the
+// backend's life (its state is the backend's); no offloads. A port's queue of received
+// frames is bounded (port_impl::rx_limit in devices.cpp); frames past it are dropped and
+// counted in rx_queue_drops.
 class packet_port {
 public:
   packet_port(ethernet_segment& seg, io::mac_address mac);
@@ -282,10 +316,14 @@ public:
 
   struct recv_ops;
   io::slot_awaiter<recv_ops> receive(vtr::lease l, io::cancel_token t = {});
+  // Copies the frame and frees the lease at once, delivering to every other port after the
+  // latency. no_buffer_space (counted in tx_dropped) with tx_queue frames in flight.
   io::result<void> try_transmit(vtr::lease l);
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {}; }
 
+  // Frames sent and queued for receive, and those refused at try_transmit or dropped at a
+  // full receive queue.
   struct stats_t {
     std::uint64_t tx_frames = 0, rx_frames = 0, tx_dropped = 0, rx_queue_drops = 0;
   };
@@ -296,9 +334,11 @@ public:
 
 private:
   io_backend* b_;
-  detail::port_impl* p_;
+  detail::port_impl* p_; // the port's queues and counters, owned by the backend
   io::mac_address mac_;
 };
+
+// The slot_awaiter policy of packet_port::receive.
 
 struct packet_port::recv_ops {
   using backend_type = io_backend;

@@ -78,12 +78,11 @@ a raw router port sending advertisements. Bind and renew, the Solicit's timing a
 backoff, preference, SOL_MAX_RT, ignored Advertises, DAD and Decline, an exhausted Request,
 Renew to Rebind, expiry, NoBinding, withdrawal, the information mode and its refresh,
 flags arriving late, Confirm on link return, Release, an empty buffer pool, a socket
-whose every operation fails (retried on the backoff, not in a spin: `wait_out` made to
-return at once is `[killed]`, 2026-12-13), the codec's
-rules, and the frames. Each rule's mutation is killed (`build/dhcp6-mut.json` lists
-them). `fuzz/message_fuzz.cpp` (`dhcp6_message_fuzz`) fuzzes the parser and a build
-check, seeded from `fuzz/corpus/`. `netstack_ipv6_test` covers the stack's side
-(`set_ipv6_address`, the flags).
+whose every operation fails (retried on the backoff, not in a spin), the codec's rules,
+and the frames. `fuzz/message_fuzz.cpp` (`dhcp6_message_fuzz`) fuzzes the parser and a
+build check, seeded from `fuzz/corpus/`. `netstack_ipv6_test` covers the stack's side
+(`set_ipv6_address`, the flags). The mutation specs, each killed, are in
+`tests/mutations.json`.
 
 ## Benchmarks
 

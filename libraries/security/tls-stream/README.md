@@ -10,27 +10,15 @@ is the `http` library over it (`examples/https`). Not reviewed for production us
 
 ## API
 
-- `vtr/tls_stream/stream.hpp`:
-  - `stream_state<Conn, Inner, Frames>`: owns the transport (`Inner`), refers to a
-    `tls::client` or `tls::server` (`Conn`) and to three caller buffers
-    (`stream_buffers`: `in`, at least `max_record`; `out`, at least `min_out` and the
-    largest flight; `plain`, any size). `handshake(token)` runs the handshake (a client
-    sends its ClientHello first); `handle()` gives a `stream`; `update_key(ask_peer)`
-    sends a KeyUpdate; `failure()` and `peer_failed()` name the alert that ended the
-    connection; `quiesce()` completes when nothing is being sent; `close()`.
-  - `stream<Conn, Inner, Frames>`: the `io::byte_stream` (`read`, `write` with the
-    decision 0027 options, `shutdown_write`, `close`), a movable handle to the state.
-  - `stream_connection`: what the adapter needs of a connection (both sides have it).
-- Write options: `flush` completes once everything written has been sealed and accepted
-  by the transport (whose last write carries `flush`); `flush_and_shutdown_write` and
-  `shutdown_write()` send close_notify (RFC 8446 6.1) in the transport write that carries
-  the last record, with the transport's `flush_and_shutdown_write` (TCP: the FIN rides
-  with it). A write with no option leaves at once when the transport is idle; writes made
-  while it is busy are coalesced into one record (Nagle's rule, per record).
-- Reads: application data, as much as the lease's room takes; 0 at the peer's
-  close_notify; a transport EOF without close_notify is connection_reset (a truncation);
-  a failed connection gives connection_aborted (our alert) or connection_reset (the
-  peer's). A KeyUpdate request read is answered.
+`vtr/tls_stream/stream.hpp`, whose file comment states the buffers, the write options
+and what each read result means: `stream_state<Conn, Inner, Frames>` owns the transport
+and runs the handshake; `stream<Conn, Inner, Frames>` is the `io::byte_stream` handle to
+it.
+
+- Writes coalesce into one record while the transport is busy; `flush` and
+  `flush_and_shutdown_write` (decision 0027) carry through to the transport, with
+  close_notify in the same transport write as the last record.
+- A transport EOF without close_notify is a truncation (`connection_reset`).
 
 Example: `examples/stream_example.cpp` (a client and a server over a simulated stream
 pair: handshake, a line each way, close_notify each way with the last record).
@@ -98,25 +86,18 @@ inside the first read or write (the composition runs `handshake()` and bounds it
 
 ## Verification
 
-- `tls_stream_test`: the byte_stream contract suite (`vtr/io/testing/stream_contract.hpp`,
-  every case) between a TLS client and server over simulated streams, ideal and over a
-  transport that splits writes into 700-byte chunks and accepts 30% of writes partly;
-  then flush reaching the transport, a flush write completing only once a busy
-  transport has taken it, close_notify with the last record and the FIN in one
-  transport write, a shutdown write larger than `out` sent whole before the FIN,
-  coalescing while the transport is busy (a gated transport), a truncation, a failed
-  handshake on both sides with its alert (also over partial writes, and with the
-  transport busy when the alert is written), a record read through a small lease, the
-  states before the handshake and after close, and a KeyUpdate request answered by the
-  reading side.
-- Mutations (`tools/mutate.py`, 14; 13 killed): the flush option, the FIN with the last
-  record, close_notify, the last-write rule, a flush write waiting for the transport,
-  one pump (coalescing), truncation as connection_reset, the alert finished after a
-  failure, the peer's alert told from ours, the KeyUpdate answer sent from a read.
-  Survivor, equivalent: the rule that a handshake flight waits for `out` to empty (a
-  peer answers a flight only after receiving all of it, so `out` is already empty).
-  Specs: `build/tls_stream_mutations*.json`.
+- `tls_stream_test`: the byte_stream contract suite, every case, between a TLS client
+  and server over ideal and partial-write transports; then flush, shutdown and
+  close_notify, coalescing, truncation, failed handshakes with their alerts, small
+  leases and KeyUpdate.
 - `https`, `https_sim`, `https_interop` (`examples/https`): the HTTP server and client
-  over it on io_uring and on the native stack in the simulator (with loss, duplication
-  and reordering), curl against the server and the client against `openssl s_server`.
-- Benchmark `tls_stream_bench`: not yet measured (the development machine is shared).
+  over it on io_uring and the simulated native stack, and against curl and
+  `openssl s_server`.
+
+Per-test evidence is in `tests/README.md`, with the mutations run so far (not in the
+tree as `tests/mutations.json` specs) and the equivalent mutant.
+
+## Benchmarks
+
+`tls_stream_bench`. No numbers are recorded yet; they go in this section, with the
+machine and its load.

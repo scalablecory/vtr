@@ -12,9 +12,10 @@
 namespace vtr {
 
 namespace detail {
+// Shared by a when_all awaiter and its children.
 struct when_all_state {
-  std::size_t remaining;
-  std::coroutine_handle<> parent;
+  std::size_t remaining;          // children not finished, plus one while starting them
+  std::coroutine_handle<> parent; // resumed by the child that brings remaining to zero
 };
 
 struct when_all_child {
@@ -85,6 +86,9 @@ struct when_all_awaiter {
 };
 } // namespace detail
 
+// An awaitable that runs every task and resumes the awaiter when all have finished; await
+// it at once (`co_await when_all(f(), g())`). The awaiter must not be destroyed while a
+// child still runs (asserted); never awaited, it frees the children unstarted.
 template <class... T>
 detail::when_all_awaiter<sizeof...(T)> when_all(task<T>... tasks) {
   return {{detail::when_all_run(std::move(tasks))...}};

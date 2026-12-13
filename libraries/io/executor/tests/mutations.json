@@ -1,5 +1,27 @@
 [
  {
+  "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
+  "from": "ex.arm(*this, at);",
+  "to": "",
+  "test": "executor_test",
+  "why": "a deadline arms its timer"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
+  "from": "ex_->arm(*this, when);",
+  "to": "ex_->post(node_);",
+  "test": "executor_test",
+  "why": "a sleep arms its timer instead of posting itself"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/timer.hpp",
+  "from": "{t.sleep_until(at, tok)};",
+  "to": "{t.sleep_until(at, cancel_token{})};",
+  "test": "executor_test",
+  "filter": "pause_until waits out every period",
+  "why": "io::pause_until passes the caller's token, on the executor"
+ },
+ {
   "file": "libraries/io/executor/include/vtr/exec/event_loop.hpp",
   "from": "return ex.stats().live_tasks == 0;",
   "to": "return true;",

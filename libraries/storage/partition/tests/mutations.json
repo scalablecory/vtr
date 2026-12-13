@@ -1,0 +1,23 @@
+[
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/partition.hpp",
+  "from": "  if (c != load_le32(s.data() + 16))\n    return std::unexpected(error::bad_crc);",
+  "to": "  if (false)\n    return std::unexpected(error::bad_crc);",
+  "test": "partition_test",
+  "why": "the GPT header CRC is checked"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/partition.hpp",
+  "from": "if (crc32_final(crc) != h->entries_crc)",
+  "to": "if (false)",
+  "test": "partition_test",
+  "why": "the GPT entry array CRC is checked"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/partition.hpp",
+  "from": "if (!next.extended() || at <= ebr || at >= end ||",
+  "to": "if (!next.extended() || at >= end ||",
+  "test": "partition_test",
+  "why": "the EBR chain only moves forward (a loop through an EBR holding no partition)"
+ }
+]

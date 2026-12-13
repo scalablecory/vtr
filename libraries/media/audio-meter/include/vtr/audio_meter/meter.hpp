@@ -1,3 +1,12 @@
+// A streaming float32 meter: per channel, the cumulative sample peak, signed DC (mean),
+// RMS, sample count and count of samples above unity, from interleaved frames.
+//
+// The caller owns one `channel_state` per channel (`requirements`), binds it, feeds one
+// frame per `process` and reads any channel at any time. Sums are Neumaier-compensated
+// in binary64; values are promoted to double before squaring, so no finite float input
+// can overflow before the count does. A refused frame changes no channel, and errors
+// are not sticky. Sample peak is not true peak; nothing here is loudness (BS.1770).
+// No allocation, no audio retained, no lookahead.
 #pragma once
 #include <algorithm>
 #include <cstddef>
@@ -9,6 +18,10 @@
 #include <vtr/fmath/fmath.hpp>
 
 namespace vtr::audio_meter {
+// `invalid_channels`: zero channels, or a channel index out of range; `storage`: a
+// short state span; `malformed_frame`: a frame whose size is not the channel count;
+// `invalid_state`: a channel state that fails `valid`; `count_overflow`: a channel has
+// counted 2^64 - 1 samples.
 enum class error {
   unbound,
   invalid_channels,
@@ -20,23 +33,33 @@ enum class error {
   invalid_state,
   count_overflow
 };
+// A refused frame: the error and the channel it was found on (0 when not per channel).
 struct fault {
   error code;
   std::size_t channel = 0;
 };
+// The number of `channel_state` objects a binding needs, and their alignment.
 struct storage {
   std::size_t states;
   static constexpr auto alignment = alignof(double);
 };
+// One channel's running totals, owned by the caller and written only by `process` and
+// `reset`: the compensated sum of samples and of their squares (each a value plus its
+// Neumaier correction), the largest magnitude seen, the sample count and the count of
+// samples with magnitude above 1. Value-initialized is the empty state.
 struct channel_state {
   double sum = 0, sum_correction = 0, squares = 0, squares_correction = 0, peak = 0;
   std::uint64_t count = 0, over_unity = 0;
   friend bool operator==(const channel_state&, const channel_state&) = default;
 };
+// One channel's metrics: peak magnitude, mean (signed DC), root mean square and the two
+// counts; all zero before the first sample.
 struct reading {
   double sample_peak = 0, dc = 0, rms = 0;
   std::uint64_t count = 0, over_unity = 0;
 };
+// The storage for `channels` channels: `invalid_channels` for zero, `size_overflow`
+// when the state array's byte size would overflow.
 inline std::expected<storage, error> requirements(std::size_t channels) noexcept {
   if (!channels)
     return std::unexpected(error::invalid_channels);
@@ -44,6 +67,10 @@ inline std::expected<storage, error> requirements(std::size_t channels) noexcept
     return std::unexpected(error::size_overflow);
   return storage{channels};
 }
+// True when `s` is consistent with some sequence of finite float samples: every value
+// finite, peak in [0, FLT_MAX], over-unity counts agreeing with the peak, the sums
+// within what count samples of at most peak could give (with 1e-12 slack), and the
+// empty state exactly zero. It cannot tell a forged consistent state from a real one.
 inline bool valid(const channel_state& s) noexcept {
   for (double x : {s.sum, s.sum_correction, s.squares, s.squares_correction, s.peak})
     if (!fmath::isfinite(x))
@@ -68,6 +95,8 @@ inline bool valid(const channel_state& s) noexcept {
          s.squares + s.squares_correction >= 0 &&
          s.squares + s.squares_correction <= square_limit * slack;
 }
+// Neumaier's compensated addition: adds `x` to `sum` and the rounding error to
+// `correction`; the total is sum + correction.
 inline void accumulate(double x, double& sum, double& correction) noexcept {
   const double next = sum + x;
   correction += fmath::fabs(sum) >= fmath::fabs(x) ? (sum - next) + x : (x - next) + sum;
@@ -76,6 +105,7 @@ inline void accumulate(double x, double& sum, double& correction) noexcept {
 // A meter borrows caller state until unbind/destruction; it never stores audio.
 // Processing is one frame, all channels atomically. Errors are nonsticky.
 class processor {
+  // The borrowed per-channel states; empty while unbound.
   std::span<channel_state> state_{};
 
 public:
@@ -84,8 +114,12 @@ public:
   processor& operator=(const processor&) = delete;
   processor(processor&&) = delete;
   processor& operator=(processor&&) = delete;
+  // One frame per call; no lookahead.
   static constexpr std::size_t input_window_frames = 1;
   std::size_t channels() const noexcept { return state_.size(); }
+  // Borrows the first `channels` states of `state` and clears them. Refusals keep the
+  // old binding: `requirements`' errors, `storage` for a short span, `alias` when the
+  // span overlaps the processor.
   std::expected<void, error> bind(std::size_t channels, std::span<channel_state> state) noexcept {
     const auto size = requirements(channels);
     if (!size)
@@ -99,8 +133,12 @@ public:
     reset();
     return {};
   }
+  // Clears every bound channel to the empty state.
   void reset() noexcept { std::fill(state_.begin(), state_.end(), channel_state{}); }
+  // Releases the states (their contents are left as they are).
   void unbind() noexcept { state_ = {}; }
+  // The metrics of `channel` so far: `invalid_channels` when it is not bound (or the
+  // meter is unbound), `invalid_state` when its state fails `valid`.
   std::expected<reading, error> read(std::size_t channel) const noexcept {
     if (channel >= state_.size())
       return std::unexpected(error::invalid_channels);
@@ -113,6 +151,10 @@ public:
     return reading{s.peak, (s.sum + s.sum_correction) / n,
                    fmath::sqrt((s.squares + s.squares_correction) / n), s.count, s.over_unity};
   }
+  // Adds one interleaved frame (one sample per channel) to every channel, or to none:
+  // `unbound`, `malformed_frame`, `alias` (the frame overlaps the processor or its
+  // states), and per channel `nonfinite_input`, `invalid_state` or `count_overflow`
+  // are all found before any channel changes.
   std::expected<void, fault> process(std::span<const float> frame) noexcept {
     if (state_.empty())
       return std::unexpected(fault{error::unbound});

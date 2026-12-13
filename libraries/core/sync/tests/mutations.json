@@ -1,0 +1,51 @@
+[
+ {
+  "file": "libraries/core/sync/include/vtr/sync/rings.hpp",
+  "from": "if (t - head_cache_ == N)\n        return false;",
+  "to": "if (false)\n        return false;",
+  "cmd": "tools/check.py test sync_rings_test_1,sync_rings_test_2,sync_rings_test_3",
+  "why": "spsc_ring::try_push refuses when full"
+ },
+ {
+  "file": "libraries/core/sync/include/vtr/sync/rings.hpp",
+  "from": "if (tail_.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed))",
+  "to": "if ((tail_.store(pos + 1, std::memory_order_relaxed), true))",
+  "cmd": "tools/check.py test sync_rings_test_1,sync_rings_test_2,sync_rings_test_3",
+  "why": "an mpsc producer claims its cell with a CAS; a load and a store lose a value"
+ },
+ {
+  "file": "libraries/core/sync/include/vtr/sync/rings.hpp",
+  "from": "return sleeping_.load(std::memory_order_relaxed) != 0 &&",
+  "to": "return false &&",
+  "cmd": "tools/check.py test sync_rings_test_1,sync_rings_test_2,sync_rings_test_3",
+  "why": "a wake flag that never rings loses a wakeup"
+ },
+ {
+  "file": "libraries/core/sync/include/vtr/sync/rings.hpp",
+  "from": "sleeping_.store(1, std::memory_order_relaxed);\n    A::fence();",
+  "to": "sleeping_.store(1, std::memory_order_relaxed);",
+  "cmd": "tools/check.py test sync_rings_test_1,sync_rings_test_2,sync_rings_test_3",
+  "why": "the consumer's fence in prepare_sleep (the TSO model loses a wakeup without it)"
+ },
+ {
+  "file": "libraries/core/sync/include/vtr/sync/rings.hpp",
+  "from": "[[nodiscard]] bool should_ring() noexcept {\n    A::fence();",
+  "to": "[[nodiscard]] bool should_ring() noexcept {",
+  "cmd": "tools/check.py test sync_rings_test_1,sync_rings_test_2,sync_rings_test_3",
+  "why": "the producer's fence in should_ring (the TSO model loses a wakeup without it)"
+ },
+ {
+  "file": "libraries/core/sync/include/vtr/sync/rings.hpp",
+  "from": "::new (cell(t)) T(std::move(v));\n    tail_.store(t + 1, std::memory_order_release);",
+  "to": "tail_.store(t + 1, std::memory_order_release);\n    ::new (cell(t)) T(std::move(v));",
+  "cmd": "tools/check.py test sync_rings_test_1,sync_rings_test_2,sync_rings_test_3",
+  "why": "the spsc ring writes the value before it publishes it"
+ },
+ {
+  "file": "libraries/core/sync/include/vtr/sync/rings.hpp",
+  "from": "::new (c->value()) T(std::move(v));\n    c->seq.store(pos + 1, std::memory_order_release);",
+  "to": "c->seq.store(pos + 1, std::memory_order_release);\n    ::new (c->value()) T(std::move(v));",
+  "cmd": "tools/check.py test sync_rings_test_1,sync_rings_test_2,sync_rings_test_3",
+  "why": "the mpsc ring writes the value before it publishes it"
+ }
+]
