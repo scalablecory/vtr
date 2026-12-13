@@ -57,6 +57,7 @@ Each failure message carries its remedy (R-4).
 | B11 | Byte budget for `CLAUDE.md`, `PLAN.md` and each skill | enforced | AW-38 | S |
 | B12 | The same `struct` name defined in three or more components' test directories is reported | report | AW-26 | S |
 | B13 | A `PostToolUse` hook runs B3, B4 and the stranded-comment check on the edited file | hook | R-5 | M |
+| B14 | A public header over about 400 lines with more than half its lines in function bodies fails unless listed, and a listed one may not grow; `check-deps` refuses an include of another component's `detail/` | ratcheted | AW-42 | S |
 
 Suggested home: one ad-hoc branch, `workability-checks`, after A1. B1 to B4, B6 to B8
 and B11 are a session.
@@ -77,6 +78,7 @@ and B11 are a session.
 | C10 | Memory: rewrite `owner-delegations.md` as current rules; resolve the conflict with `plan/adhoc/README.md` | R-10 | S, owner's machine |
 | C11 | Write the short `ARCHITECTURE.md`: invariants, absences, the core concepts, in one or two screens | AW-35 | M |
 | C12 | Add the three missing maps: the web-app build table, the device-to-component index in `hal/README.md`, READMEs for the areas (first `libraries/media`); a "names that differ" table; `cmake/README.md` and a test-driver reference | AW-3, AW-5, AW-6, AW-7 | M |
+| C13 | `tools/check.py outline <component> [header]`: a header's declarations with their comments, bodies elided; named in `CLAUDE.md` and `vtr-worker.md` as the way to learn a library you are not changing. State the header-split rule in the skill (declarations and contracts in the public header, non-template bodies in `src/`, template bodies in `detail/`) | chapter 13; AW-42 | M |
 
 C1 and C2 change how every session works, so they are the owner's to approve, and they
 should be measured (E2) rather than assumed.
@@ -94,7 +96,7 @@ as pure moves where possible, and each belongs in `plan/upkeep.md`.
 | D4 | Revise `usb/host.hpp` for two controllers; add the abandonment case to the stream, datagram and packet contract suites | AW-18 | M |
 | D5 | Shared test helpers: `run_until`, seeded RNG, `host_dma`, frame allocator, timer fakes, report printer; move cross-used fakes to `include/vtr/<name>/testing/` | AW-24, AW-26 | M |
 | D6 | One address-family-parameterized listener and cookie path in netstack; family-neutral transport codecs | AW-17, AW-18 | L |
-| D7 | Split `class stack` (open upkeep item), `mdns/responder.hpp`, `xhci.hpp` into declarations plus `detail/` | AW-19 | L |
+| D7 | Split `class stack` (open upkeep item), `mdns/responder.hpp`, `xhci.hpp` into declarations plus `detail/` or `src/`, then the rest of the B14 list largest first, each with its contracts written in the same change | AW-19, AW-42 | L |
 | D8 | A `native_composition` class for every board, generalizing `rpi_app.hpp`; declare the variant macros; no macro changes a constant in a shared header | AW-17, AW-22 | L |
 | D9 | A USB bulk packet-device core shared by `ecm_device` and `lan95xx` | AW-17 | M |
 | D10 | Resolve each "two components, one job" row: merge, or one sentence in both headers | AW-21 | S to M each |

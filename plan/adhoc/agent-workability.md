@@ -82,3 +82,6 @@ the tree in depth; counts are of the sample. The report's README lists the limit
 - 2026-12-13: report written: twelve chapters, eight sets of reviewer notes, 41
   findings (AW-1 to AW-41), eleven rule proposals, an ordered backlog and a scorecard
   against the research rubric. Links and anchors in the report checked (none broken).
+- 2026-12-13: the owner asked two follow-up questions (are patterns applied
+  consistently; signatures in `foo.hpp` with implementation in `detail/`). Measured and
+  answered in chapter 13 (AW-42; backlog items B14 and C13, D7 widened).

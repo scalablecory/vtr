@@ -50,6 +50,8 @@ instructions today say how to add; nothing says how to maintain.
 | What anti-patterns need correcting? | Convention drift between sessions, re-typed test scaffolding, process narration in code and READMEs, soft rules, dead code and pre-release shims, silent limits, shared index files as collision points | [6](06-anti-patterns.md) |
 | What rules, skills and so on need updating? | Sort every rule into enforced, ratcheted or advice; cut `CLAUDE.md` to a map with path-scoped rules; fix the `new-library` skill's exemplars; four new skills; changes to `vtr-worker`, the review skill, `plan/rules.md`, one tool and memory. Draft text is given | [9](09-rules-and-skills.md) |
 | What other questions should be asked? | Fourteen, starting with "is what is written true?" and "which rules are actually followed?" | [11](11-questions-not-asked.md) |
+| Are patterns applied consistently? (follow-up) | In shape, yes: what a tool creates or checks is at 98 of 98 components. In idiom, no: error types, config validation, statistics and where a protocol's state machine lives are followed by a third to a half | [13](13-follow-up-questions.md) |
+| Signatures in `foo.hpp`, implementation in `detail/`? (follow-up) | Yes, with conditions. 53% of public header text is function bodies, and where bodies are already out of the header agents stay out of them (65 reads of another component's `src/` against 1,090 of its headers). The declaration must carry its contract, the rule applies past a size threshold, non-template code goes to `src/`, and an outline tool gives most of the benefit at once | [13](13-follow-up-questions.md) |
 
 ## Chapters
 
@@ -67,6 +69,7 @@ instructions today say how to add; nothing says how to maintain.
 | 10 | [10-degradation.md](10-degradation.md) | Whether it is degrading, the seven mechanisms, and the controls |
 | 11 | [11-questions-not-asked.md](11-questions-not-asked.md) | Fourteen further questions, with answers; what could not be answered |
 | 12 | [12-recommendations.md](12-recommendations.md) | The ordered backlog, groups A to E, and the five to do first |
+| 13 | [13-follow-up-questions.md](13-follow-up-questions.md) | Two follow-up questions: pattern consistency, measured; and the declarations-in-`foo.hpp`, bodies-in-`detail/` layout: AW-42 |
 
 Reviewer notes, as written by the eight read-only reviewers (the chapters cite them
 as "notes N, finding M"). They hold the per-file evidence, the tables of wrong
@@ -131,6 +134,7 @@ Severity is the cost to a fresh agent. Recommendation numbers are in
 | AW-39 | A task is told to read more documents than TCP has source | medium | C2, C5 |
 | AW-40 | Hand-kept indexes and small falsehoods | medium | A1, A8, B6, B10 |
 | AW-41 | The "why" is findable coarsely and one way | medium | C8 (decision template) |
+| AW-42 | Half of the public header text is implementation; 18 of 98 components separate it | high for the largest headers | B14, C13, D7 |
 
 ## Scorecard
 
