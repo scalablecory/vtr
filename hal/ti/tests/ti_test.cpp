@@ -1,7 +1,8 @@
-// The DAC8830 and TMP117 drivers against their register models (tests/models.hpp), on the
-// simulated buses, with the HAT's wiring: two DACs on one SPI bus (coarse and fine), three
-// sensors at 0x48, 0x49 and 0x4A on one I2C bus.
-#include "models.hpp"
+// The DAC8830 and TMP117 drivers against their register models (tests/dac8830_model.hpp,
+// tests/tmp117_model.hpp), on the simulated buses, with the HAT's wiring: two DACs on one
+// SPI bus (coarse and fine), three sensors at 0x48, 0x49 and 0x4A on one I2C bus.
+#include "dac8830_model.hpp"
+#include "tmp117_model.hpp"
 #include <array>
 #include <cstdint>
 #include <vtr/serial_bus/sim.hpp>
@@ -24,7 +25,7 @@ using i2c_dev = sb::i2c_device<i2c_bus>;
 
 struct dacs {
   spi_bus bus;
-  m::dac8830 coarse_hw, fine_hw;
+  m::dac8830_model coarse_hw, fine_hw;
   spi_dev coarse_dev{bus, {2, d::spi_mode_required, 25'000'000}};
   spi_dev fine_dev{bus, {3, d::spi_mode_required, 25'000'000}};
   d::dac<spi_dev> coarse{coarse_dev}, fine{fine_dev};
@@ -37,7 +38,7 @@ struct dacs {
 struct sensors {
   sb::sim::clock clock;
   i2c_bus bus;
-  m::tmp117 ocxo{clock}, tcxo{clock}, ref{clock};
+  m::tmp117_model ocxo{clock}, tcxo{clock}, ref{clock};
   i2c_dev ocxo_dev{bus, 0x48}, tcxo_dev{bus, 0x49}, ref_dev{bus, 0x4A};
   t::sensor<i2c_dev, sb::sim::clock> s48{ocxo_dev, clock}, s49{tcxo_dev, clock},
       s4a{ref_dev, clock};
@@ -167,6 +168,21 @@ TEST_CASE("tmp117: a configuration out of range is refused before the bus") {
   sensors h;
   const auto before = h.bus.transactions();
   const auto r = h.s48.configure({t::mode::shutdown, 8, t::averaging::none, false});
+  REQUIRE(!r);
+  CHECK(r.error() == sb::device_error::out_of_range);
+  CHECK_EQ(h.bus.transactions(), before);
+}
+
+TEST_CASE("tmp117: valid refuses a cycle over 7 and a mode or averaging past its enumerators") {
+  CHECK(t::config{}.valid());
+  CHECK(t::config{t::mode::continuous, 7, t::averaging::x64, true}.valid());
+  CHECK(!t::config{t::mode::shutdown, 8, t::averaging::none, false}.valid());
+  CHECK(!t::config{static_cast<t::mode>(2), 4, t::averaging::x8, false}.valid());
+  CHECK(!t::config{t::mode::shutdown, 4, static_cast<t::averaging>(4), false}.valid());
+  // Masked into the register, averaging 4 would be written as 0 and read back as such.
+  sensors h;
+  const auto before = h.bus.transactions();
+  const auto r = h.s48.configure({t::mode::shutdown, 4, static_cast<t::averaging>(4), false});
   REQUIRE(!r);
   CHECK(r.error() == sb::device_error::out_of_range);
   CHECK_EQ(h.bus.transactions(), before);

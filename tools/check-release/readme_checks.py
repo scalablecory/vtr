@@ -35,7 +35,8 @@ REMEDY = {
              'example: libraries/net/phy/README.md',
     'names-line': 'add one line "Names: target `vtr::<name>`, include `<vtr/<dir>/...>`, '
                   'namespace `vtr::<ns>`." that matches the CMake target, the include '
-                  'directory and the namespace the headers open; example: '
+                  'directory and the namespace the headers open (a board platform without '
+                  'include/: "Names: images `a`, `b`."); example: '
                   'libraries/io/async-io/README.md',
     'identifiers': 'correct or remove the name; a name that is generated, external or '
                    'mentioned as absent goes under "known" in tools/check-release/ratchet.json '
@@ -106,11 +107,21 @@ def files_findings(d, text):
 
 
 def names_line_findings(comp, d, text):
-    """B5: `Names: target ..., include ..., namespace ...` is present and matches the code."""
+    """B5: `Names: target ..., include ..., namespace ...` is present and matches the code.
+    A platform with no include/ (a board composition: images only) names its images
+    instead, `Names: images `a`, `b`.`, each a NAME its CMakeLists.txt defines."""
     m = re.search(r'^Names: (.*(?:\n(?!\n).*)*)', text, re.M)
     if not m:
         return [('names-line', 'no Names: line')]
     line, out = m.group(1), []
+    if comp.get('kind') == 'platform' and not (d / 'include').is_dir():
+        images = re.findall(r'`([\w-]+)`', line) if line.startswith('images ') else []
+        if not images:
+            return [('names-line', 'a platform without include/ names its images')]
+        cm = (d / 'CMakeLists.txt').read_text() if (d / 'CMakeLists.txt').exists() else ''
+        defined = set(re.findall(r'\(NAME\s+([\w-]+)', cm))
+        return [('names-line', 'image %s is not defined in CMakeLists.txt' % i)
+                for i in images if i not in defined]
     target = re.search(r'target\s+`vtr::([\w-]+)`', line)
     if not target or target.group(1) != comp['name']:
         out.append(('names-line', 'target is not `vtr::%s`' % comp['name']))

@@ -5,7 +5,8 @@
 //                    otherwise); then waits, bounded, for EEPROM_Busy to clear (the POR
 //                    load takes about 1.5 ms, and writes made during it are ignored)
 //   configure        mode (continuous or shutdown), conversion cycle, averaging; written
-//                    and read back (verify_failed if the writable bits differ)
+//                    and read back (verify_failed if the writable bits differ); a config
+//                    that is not valid() is out_of_range, before the bus
 //   start_one_shot   one conversion, after which the sensor shuts down
 //   data_ready       Data_Ready (configuration bit 13; reading the register clears it)
 //   read             the temperature register; refuses the reset value 0x8000 (-256 °C:
@@ -38,7 +39,7 @@ inline constexpr std::uint8_t device_id = 0x0F;
 } // namespace reg
 
 // EEPROM_Busy, bit 14 of reg::eeprom_unlock (SNOSD82D): set while the EEPROM is programmed
-// or loaded after power-on. tests/models.hpp's model sets the same bit.
+// or loaded after power-on. tests/tmp117_model.hpp sets the same bit.
 inline constexpr std::uint16_t unlock_eeprom_busy = 1u << 14;
 
 namespace cfg {
@@ -67,12 +68,19 @@ constexpr std::uint32_t conversions(averaging a) noexcept {
   return n[static_cast<std::size_t>(a) & 3];
 }
 
+// What `sensor::configure` writes to the configuration register.
 struct config {
   mode conversion_mode = mode::shutdown;
   std::uint8_t cycle = 4; // CONV[2:0], 0 to 7 (Table 7-7: 1 s by default)
   averaging average = averaging::x8;
   bool data_ready_on_alert = false; // DR/Alert: the ALERT pin follows Data_Ready
   friend constexpr bool operator==(const config&, const config&) = default;
+  // Refuses a cycle over 7 and a mode or averaging outside its enumerators: each would
+  // otherwise be masked into another field's bits or another setting.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return cycle <= 7 && static_cast<std::uint8_t>(conversion_mode) <= 1 &&
+           static_cast<std::uint8_t>(average) <= 3;
+  }
 };
 
 // The configuration register's writable bits for `c` with mode bits `mod`.
@@ -137,7 +145,7 @@ public:
   }
 
   serial_bus::result<void> configure(const config& c) noexcept {
-    if (c.cycle > 7)
+    if (!c.valid())
       return std::unexpected(serial_bus::device_error::out_of_range);
     const std::uint16_t w = config_word(c, static_cast<std::uint8_t>(c.conversion_mode));
     if (auto r = write16(reg::configuration, w); !r)

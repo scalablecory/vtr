@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.0). Decision 0066.
 
+Names: target `vtr::phy`, include `<vtr/phy/...>`, namespace `vtr::phy`.
+
 Generic Ethernet PHY drivers over MDIO: what a MAC driver or a composition needs to bring
 a link up and follow it (identify, reset, negotiate, read speed, duplex and pause), from
 the standard IEEE 802.3 registers alone. Portable and header-only: a PHY driver is generic

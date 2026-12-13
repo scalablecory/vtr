@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.0).
 
+Names: target `vtr::ntp`, include `<vtr/ntp/...>`, namespace `vtr::ntp`.
+
 SNTP (RFC 4330 behaviour over the NTPv4 wire format of RFC 5905) in `vtr/ntp/ntp.hpp`,
 which includes `packet.hpp` (timestamps, the header codec), `client.hpp` and
 `server.hpp` (a composition may include only the one it needs):
@@ -86,13 +88,11 @@ Full NTP (decision 0056):
   discipline that turns the combined offset into a step or a frequency correction.
 - `include/vtr/ntp/engine.hpp`: `engine`, the sans-I/O protocol core: associations with
   their polls, reach registers and filters, and the system process over them.
+- `include/vtr/ntp/detail/engine_select.hpp`: `engine::clock_select`, the selection after
+  a sample, each source's bias, the sample's variance and a step's effect on the
+  associations (part of `engine.hpp`).
 - `include/vtr/ntp/full_client.hpp`: `full_client`, the engine's associations over one
   datagram socket, and `steered_clock`.
-
-## Not supported
-Symmetric and broadcast modes, the server's own synchronization from the full client
-(a composition can feed `server_status` from `engine::status`), NTPv5, NTS and MACs (extension fields and MACs are ignored), IPv6 endpoints in a
-composition (the code is generic over `io::endpoint`; no IPv6 socket exists yet).
 
 ## Ownership, cancellation, allocation
 Values only; no allocation. Each datagram is a lease from the caller's pool; the server
@@ -105,6 +105,15 @@ answers in the request's buffer. `query` and `run` end on their token.
 - Frames: `query` (with its receive), `run`, and the server's `run`, from the client's or
   server's `Frames` allocator (a template parameter, the default pool by default; the
   object a constructor argument).
+- Each config has a `valid()` saying what it refuses, and an invalid one is refused where
+  it is used: `client_config` (no timeout or attempts, a longest poll under the poll):
+  `query`, `run` and `run_named` return `invalid_config` at once, sending nothing;
+  `server_config` (no rate limit, a burst of 0 or one whose tolerance overflows, a
+  negative kiss interval): every request is dropped; `discipline_config` (noise, sigmas,
+  thresholds and bounds that are negative, zero or not finite, a panic threshold under
+  the step threshold): every update is refused; `engine_config` (an invalid discipline,
+  polls outside 0 to 17 or out of order, no unreach polls or sources): no association is
+  added.
 
 ## Known hazards
 - **A reused client seed makes stale replies acceptable.** The transmit timestamps a
@@ -129,6 +138,11 @@ answers in the request's buffer. `query` and `run` end on their token.
   timestamps when another client takes the slot: the next reply is basic, as after a
   loss.
 
+## Not supported
+Symmetric and broadcast modes, the server's own synchronization from the full client
+(a composition can feed `server_status` from `engine::status`), NTPv5, NTS and MACs (extension fields and MACs are ignored), IPv6 endpoints in a
+composition (the code is generic over `io::endpoint`; no IPv6 socket exists yet).
+
 ## Verification
 `tests/ntp_test.cpp` (`ntp_test`): the codec field for field; timestamp round trips within
 2^-32 s, the 2036 wrap in both directions, era resolution about a pivot, the inserted second
@@ -152,8 +166,10 @@ on its interval (its pause made to end at the query's start, `[killed]`, 2026-12
 query had waited unbounded; arming cannot fail since decision 0093); a reply stamped in
 an announced leap second is not used (it was a second off, failing before its fix). Interoperability: `ntp_interop_chrony` (examples/sntp-tool) in a network
 namespace, chronyd 4.5 as server to our client and as client (`chronyd -Q`) to our server.
+`client_config::valid` and `server_config::valid`, each refusal tested, and an invalid
+client (query, run, run_named) or server (every request dropped) tested where it is used.
 
-Full client. `tests/full_test.cpp` (`ntp_full_test`): interleaved mode without a network
+Full client. `tests/ntp_full_test.cpp` (`ntp_full_test`): interleaved mode without a network
 (exact to the timestamps where basic mode is 50 us off for a 100 us late transmit; a
 lost reply falls back to basic and recovers; a server without it answers basic; a
 replayed or stale interleaved reply is ignored); then the simulated twin
@@ -172,7 +188,10 @@ on loopback) within 1 ppm from 12 to 28 s. Unit tests of the clock filter (least
 jitter, popcorn), the selection, the discipline (stepout, panic, holds) and the engine
 (loop detection, unsynchronized and unreachable servers, only samples the filter took
 reach the discipline, the interleaved resets and move to now). DENY and RSTR end an
-association's polling, RATE lengthens it. `tests/full_client_test.cpp`
+association's polling, RATE lengthens it. `discipline_config::valid` and
+`engine_config::valid`, and a discipline (every update refused) or engine (no association
+added) built with an invalid config. Mutations of every `valid()` and its refusal:
+`tests/mutations.json` (`tools/mutate.py --spec`). `tests/ntp_full_client_test.cpp`
 (`ntp_full_client_test`): the driver in the simulator, four servers 1.5 s ahead on one
 socket: one step, then slews, within 1 ms after ten minutes. Without correcting a
 request in flight across a step the clock stepped three times (0.75 s back and forth).

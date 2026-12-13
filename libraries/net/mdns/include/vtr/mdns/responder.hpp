@@ -39,6 +39,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
+#include <vtr/mdns/names.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 
@@ -57,7 +58,7 @@ struct config {
   // Keys the responder's generator for the random initial probe delay (RFC 6762 8.1) and
   // response delays. From the platform entropy source; no default.
   random::key seed;
-  const char* hostname = "vtr"; // without ".local"
+  const char* hostname = "vtr"; // without ".local"; valid_hostname() says which are taken
   std::uint32_t ttl = 120;      // RFC 6762 10: host address records (and SRV, which names one)
   time::duration probe_interval = time::milliseconds(250);
   time::duration max_initial_probe_delay = time::milliseconds(250); // RFC 6762 8.1
@@ -210,11 +211,11 @@ public:
       detail::service_entry& e = svc_.s[i];
       e = {};
       e.def = &list[i];
-      if (!list[i].instance || !list[i].type || !valid_type(list[i].type) ||
+      if (!list[i].instance || !list[i].type || !valid_service_type(list[i].type) ||
           !valid_txt(list[i].txt))
         return false; // the label's length is checked by build_instance
       char t[32];
-      const std::size_t tl = std::strlen(list[i].type); // at most 21 (valid_type)
+      const std::size_t tl = std::strlen(list[i].type); // at most 21 (valid_service_type)
       std::memcpy(t, list[i].type, tl);
       std::memcpy(t + tl, ".local", 7);
       if (!e.type_name.assign(t))
@@ -273,7 +274,7 @@ public:
     handle_frames frames(frames_.get());
     if constexpr (with_services)
       svc_.running = true;
-    while (!stop.requested()) {
+    while (!stop.requested() && label_[0] != '\0') { // no label: an invalid hostname
       const address_set a = read_addresses();
       if (relink_ && a == address_ && !a.empty()) {
         relink_ = false;
@@ -575,11 +576,13 @@ private:
       observer_.state_changed(s, label_);
   }
 
-  // label_ = hostname, or hostname-(n+1) after n conflicts; name_ = label_.local
+  // label_ = hostname, or hostname-(n+1) after n conflicts; name_ = label_.local. With an
+  // invalid hostname both stay empty, and run() refuses to start.
   void set_label(unsigned n) noexcept {
-    std::size_t i = 0;
-    for (const char* p = cfg_.hostname; *p && i < 50; ++p)
-      label_[i++] = *p;
+    if (!valid_hostname(cfg_.hostname))
+      return;
+    std::size_t i = std::strlen(cfg_.hostname);
+    std::memcpy(label_, cfg_.hostname, i);
     if (n > 0) {
       char digits[12];
       int d = 0;
@@ -596,35 +599,6 @@ private:
     name_.assign(full);
   }
 
-  // The instance name: the label as one label (dots and all), then the type name.
-  // `_name._tcp` or `_name._udp`, the name 1-15 bytes of letters, digits and hyphens with
-  // at least one letter, no hyphen first, last or next to another (RFC 6763 7, RFC 6335 5.1).
-  static bool valid_type(const char* t) noexcept {
-    if (t[0] != '_')
-      return false;
-    std::size_t n = 1;
-    bool letter = false;
-    while (t[n] != '\0' && t[n] != '.') {
-      const char c = t[n];
-      const bool alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
-      letter = letter || alpha;
-      if (c == '-' ? (n == 1 || t[n - 1] == '-') : !(alpha || (c >= '0' && c <= '9')))
-        return false;
-      ++n;
-    }
-    if (!letter || n > 16 || t[n] != '.' || t[n - 1] == '-') // no letter: also empty
-      return false;
-    const char* p = t + n + 1; // the freestanding runtimes have no strcmp
-    return p[0] == '_' && ((p[1] == 't' && p[2] == 'c') || (p[1] == 'u' && p[2] == 'd')) &&
-           p[3] == 'p' && p[4] == '\0';
-  }
-  // TXT rdata: length-prefixed strings that end exactly at its end (RFC 6763 6.1).
-  static bool valid_txt(std::span<const std::byte> txt) noexcept {
-    std::size_t at = 0;
-    while (at < txt.size())
-      at += 1 + std::to_integer<std::size_t>(txt[at]);
-    return at == txt.size();
-  }
   // Whether the largest message we send (a probe or an announcement carrying every record,
   // the names at their longest after renames, every IPv6 address) fits one of the pool's
   // buffers: a message that does not fit is not sent at all.
@@ -650,6 +624,7 @@ private:
     }
     return need <= pool_->buffer_size();
   }
+  // The instance name: the label as one label (dots and all), then the type name.
   static bool build_instance(detail::service_entry& e) noexcept {
     const std::size_t len = std::strlen(e.label);
     if (len == 0 || len > 63 || 1 + len + e.type_name.size > dns::max_name)

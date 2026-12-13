@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 
 #include <vtr/clocksim/clocksim.hpp>
@@ -430,6 +432,43 @@ TEST_CASE("gpsdo: isolated outliers are rejected and do not disturb the output")
   }
   CHECK(rejected >= 6 * 3600 / 500 - 3);
   CHECK(std::fabs(rms(e2) - rms(e1)) < 0.5e-9);
+}
+
+// Quarantines a monitor with a run of large positive residuals, then feeds it a steady
+// one: the number of steady samples it takes to offer the source back.
+static int samples_to_reacquire(int recover) {
+  monitor_config c;
+  c.recover = recover;
+  source_monitor m(c);
+  while (m.state() != source_state::quarantined)
+    (void)m.assess({1.0, 1e-4});
+  for (int n = 1; n <= 2 * max_recover; ++n)
+    if (m.assess({0.5, 1e-4}).reacquire)
+      return n;
+  return -1;
+}
+
+TEST_CASE("gpsdo: monitor_config::recover is taken from min_recover to max_recover, every "
+          "sample of it used, and refused outside") {
+  monitor_config c;
+  for (const int r : {min_recover, max_recover}) {
+    c.recover = r;
+    CHECK(source_monitor::valid(c));
+    CHECK_EQ(samples_to_reacquire(r), r);
+  }
+  c.recover = min_recover - 1;
+  CHECK(!source_monitor::valid(c));
+  c.recover = max_recover + 1;
+  CHECK(!source_monitor::valid(c));
+  // Constructed anyway, it panics (in a child process).
+  const ::pid_t pid = ::fork();
+  if (pid == 0) {
+    source_monitor m(c);
+    vtr::testing::exit_child(0);
+  }
+  int status = 0;
+  ::waitpid(pid, &status, 0);
+  CHECK(!(WIFEXITED(status) && WEXITSTATUS(status) == 0));
 }
 
 TEST_CASE("gpsdo: a GNSS step is quarantined, then accepted deliberately") {

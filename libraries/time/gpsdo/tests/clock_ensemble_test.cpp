@@ -102,6 +102,9 @@ TEST_CASE("clock ensemble: configurations that contradict themselves are refused
   bad.members[2].group = 0;
   CHECK(!E::valid(bad));
   bad = c;
+  bad.monitor.recover = max_recover + 1; // its members' monitors would refuse it
+  CHECK(!E::valid(bad));
+  bad = c;
   bad.members[2].same_clock = 1;
   CHECK(E::valid(bad));
 }

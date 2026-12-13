@@ -23,6 +23,7 @@
 // caller provides (else illegal_parameter). Nothing allocates.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -79,6 +80,26 @@ enum class ext_context : std::uint8_t {
 
 inline constexpr std::size_t max_extensions = 32;
 inline constexpr std::size_t max_key_shares = 16;
+
+// The extension types a ClientHello carried, any of the 2^16, for the rule that a server
+// answers only what was asked (RFC 8446 4.2). Up to max_extensions, as many as
+// parse_client_hello takes: add() refuses one more and leaves the set as it was.
+struct extension_types {
+  std::array<std::uint16_t, max_extensions> types{};
+  std::uint8_t count = 0;
+  constexpr bool add(std::uint16_t type) noexcept {
+    if (count == max_extensions)
+      return false;
+    types[count++] = type;
+    return true;
+  }
+  [[nodiscard]] constexpr bool contains(std::uint16_t type) const noexcept {
+    for (std::size_t i = 0; i < count; ++i)
+      if (types[i] == type)
+        return true;
+    return false;
+  }
+};
 
 struct extension {
   std::uint16_t type = 0;

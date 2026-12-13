@@ -1,0 +1,130 @@
+[
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/client.hpp",
+  "from": "  return timeout > time::duration{} && attempts > 0 && poll_interval > time::duration{} &&",
+  "to": "  return attempts > 0 && poll_interval > time::duration{} &&",
+  "test": "ntp_test",
+  "filter": "client_config::valid",
+  "why": "a timeout of 0 is accepted"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/client.hpp",
+  "from": "  return timeout > time::duration{} && attempts > 0 && poll_interval > time::duration{} &&",
+  "to": "  return timeout > time::duration{} && poll_interval > time::duration{} &&",
+  "test": "ntp_test",
+  "filter": "client_config::valid",
+  "why": "no attempts is accepted"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/client.hpp",
+  "from": "      poll_interval < min_poll_interval ? min_poll_interval : poll_interval;",
+  "to": "      poll_interval;",
+  "test": "ntp_test",
+  "filter": "client_config::valid",
+  "why": "a longest interval under min_poll_interval is accepted"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/client.hpp",
+  "from": "    ++stats_->queries;\n    if (!cfg_->valid())",
+  "to": "    ++stats_->queries;\n    if (false)",
+  "test": "ntp_test",
+  "filter": "invalid config sends nothing",
+  "why": "query sends with an invalid config"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/client.hpp",
+  "from": "  vtr::task<query_error> run(endpoint server, void (*on_sample)(void* ctx, const sample&) noexcept,\n                             void* ctx, io::cancel_token stop) {\n    if (!cfg_->valid())",
+  "to": "  vtr::task<query_error> run(endpoint server, void (*on_sample)(void* ctx, const sample&) noexcept,\n                             void* ctx, io::cancel_token stop) {\n    if (false)",
+  "test": "ntp_test",
+  "filter": "invalid config sends nothing",
+  "why": "run polls on with an invalid config"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/client.hpp",
+  "from": "                                   void* ctx, io::cancel_token stop) {\n    if (!cfg_->valid())",
+  "to": "                                   void* ctx, io::cancel_token stop) {\n    if (false)",
+  "test": "ntp_test",
+  "filter": "invalid config sends nothing",
+  "why": "run_named looks the name up with an invalid config"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/server.hpp",
+  "from": "    return min_interval > time::duration{} && burst > 0 &&",
+  "to": "    return min_interval > time::duration{} &&",
+  "test": "ntp_test",
+  "filter": "valid refuses no rate limit",
+  "why": "a burst of 0 is accepted"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/server.hpp",
+  "from": "           min_interval.ns <= std::numeric_limits<std::int64_t>::max() / burst &&",
+  "to": "           true &&",
+  "test": "ntp_test",
+  "filter": "valid refuses no rate limit",
+  "why": "a tolerance that overflows is accepted"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/server.hpp",
+  "from": "    ++stats_->requests;\n    if (!cfg_->valid()) {",
+  "to": "    ++stats_->requests;\n    if (false) {",
+  "test": "ntp_test",
+  "filter": "invalid config every request is dropped",
+  "why": "the responder answers with an invalid config"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/discipline.hpp",
+  "from": "           panic_threshold >= step_threshold && positive_finite(max_frequency) &&",
+  "to": "           positive_finite(max_frequency) &&",
+  "test": "ntp_full_test",
+  "filter": "valid refuses each setting",
+  "why": "a panic threshold under the step threshold is accepted"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/discipline.hpp",
+  "from": "           positive_finite(max_time_constant) && min_time_constant <= max_time_constant &&",
+  "to": "           positive_finite(max_time_constant) &&",
+  "test": "ntp_full_test",
+  "filter": "valid refuses each setting",
+  "why": "time-constant bounds out of order are accepted"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/discipline.hpp",
+  "from": "  return value > 0.0 && value <= std::numeric_limits<double>::max();",
+  "to": "  return value > 0.0;",
+  "test": "ntp_full_test",
+  "filter": "valid refuses each setting",
+  "why": "an infinite setting is accepted"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/discipline.hpp",
+  "from": "    if (!valid_) {",
+  "to": "    if (false) {",
+  "test": "ntp_full_test",
+  "filter": "invalid config refuses every update",
+  "why": "a discipline with an invalid config steers"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/engine.hpp",
+  "from": "    return discipline.valid() && min_poll >= 0 && min_poll <= max_poll &&",
+  "to": "    return discipline.valid() && min_poll >= 0 &&",
+  "test": "ntp_full_test",
+  "filter": "valid refuses polls out of order",
+  "why": "polls out of order are accepted"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/engine.hpp",
+  "from": "    return discipline.valid() && min_poll >= 0",
+  "to": "    return min_poll >= 0",
+  "test": "ntp_full_test",
+  "filter": "valid refuses polls out of order",
+  "why": "an invalid discipline is accepted by the engine"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/engine.hpp",
+  "from": "    if (!cfg_.valid())\n      return std::nullopt;",
+  "to": "    if (false)\n      return std::nullopt;",
+  "test": "ntp_full_test",
+  "filter": "invalid config adds no association",
+  "why": "an engine with an invalid config polls"
+ }
+]

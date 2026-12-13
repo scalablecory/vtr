@@ -324,17 +324,19 @@ private:
         std::memcpy(msg.data() + msg.size() - d, b.data(), d);
       });
     };
+    // What we sent, for the rule that the server answers only what was asked (4.2); a
+    // hello the record cannot hold whole fails the handshake (no answer refused wrongly).
+    bool recorded = true;
     const auto after = [&](std::span<const std::byte> msg) {
       this->hash_message(msg);
-      // What we sent, for the rule that the server answers only what was asked (4.2).
-      sent_ = 0;
+      sent_ = {};
       client_hello ch;
-      if (parse_client_hello(msg.subspan(handshake_header_size), ch))
-        for (const auto& e : ch.extensions.all())
-          if (e.type < 64)
-            sent_ |= std::uint64_t{1} << e.type;
+      recorded = parse_client_hello(msg.subspan(handshake_header_size), ch).has_value();
+      for (std::size_t i = 0; recorded && i < ch.extensions.all().size(); ++i)
+        recorded = sent_.add(ch.extensions.all()[i].type);
     };
-    return this->emit(handshake_type::client_hello, body, patch, after);
+    auto r = this->emit(handshake_type::client_hello, body, patch, after);
+    return r && !recorded ? result<void>(std::unexpected(alert::internal_error)) : r;
   }
 
   // Middlebox compatibility mode (D.4): never with QUIC (RFC 9001 8.4).
@@ -345,9 +347,7 @@ private:
       return cfg_.middlebox_compat;
   }
 
-  [[nodiscard]] bool sent(std::uint16_t type) const noexcept {
-    return type < 64 && ((sent_ >> type) & 1) != 0;
-  }
+  [[nodiscard]] bool sent(std::uint16_t type) const noexcept { return sent_.contains(type); }
 
   // --- Handshake ---------------------------------------------------------------------
 
@@ -793,7 +793,7 @@ private:
   std::byte session_id_[32]{};
   std::string_view sni_;
   std::string_view host_; // server_name without a trailing dot
-  std::uint64_t sent_ = 0;
+  extension_types sent_;  // the extensions of our last ClientHello (write_hello)
   std::size_t alpn_index_ = static_cast<std::size_t>(-1);
   std::uint16_t share_group_ = 0;
   std::uint16_t scheme_ = 0;

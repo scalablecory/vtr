@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 
 #include <vtr/estimation/clock_model.hpp>
 #include <vtr/estimation/kalman.hpp>
@@ -30,6 +31,12 @@
 
 namespace vtr::ntp {
 
+// Over zero and finite (false for NaN): the test the configs' valid() apply to a double.
+constexpr bool positive_finite(double value) noexcept {
+  return value > 0.0 && value <= std::numeric_limits<double>::max();
+}
+
+// What a clock_discipline is built with; copied into it.
 struct discipline_config {
   // The local oscillator's noise (q1 white FM, s; q2 random-walk FM, 1/s; r unused). The
   // defaults suit a computer's uncompensated crystal: 1e-9 at 1 s, wandering about 2e-7
@@ -47,6 +54,22 @@ struct discipline_config {
   double gate = 5.0;           // innovations beyond this many standard deviations are held
   unsigned max_holds = 3;      // in a row, then taken
   double min_variance = 1e-14; // floor of a measurement's variance (s^2): 100 ns
+
+  // Refuses process noise that is negative or not finite; an initial sigma, step or panic
+  // threshold, frequency bound, time-constant factor or bound, gate or variance floor that
+  // is not positive and finite; a stepout that is negative or not finite; a panic
+  // threshold under the step threshold; a minimum time constant over the maximum; no
+  // holds. A clock_discipline built with an invalid config refuses every update.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    const auto nonnegative = [](double x) { return x == 0.0 || positive_finite(x); };
+    return nonnegative(noise.q1) && nonnegative(noise.q2) &&
+           positive_finite(initial_frequency_sigma) && positive_finite(step_threshold) &&
+           nonnegative(stepout) && positive_finite(panic_threshold) &&
+           panic_threshold >= step_threshold && positive_finite(max_frequency) &&
+           positive_finite(time_constant_polls) && positive_finite(min_time_constant) &&
+           positive_finite(max_time_constant) && min_time_constant <= max_time_constant &&
+           positive_finite(gate) && max_holds > 0 && positive_finite(min_variance);
+  }
 };
 
 struct adjustment {
@@ -54,7 +77,7 @@ struct adjustment {
     slewed,  // a new frequency correction (from the update)
     stepped, // the clock steps by `step`, and the correction is `frequency`
     held,    // a spike or an offset waiting out the stepout: nothing changes
-    refused, // beyond the panic threshold: nothing changes
+    refused, // beyond the panic threshold, or the config is not valid: nothing changes
   } what = kind::held;
   double step = 0.0;      // s, to add to the clock now
   double frequency = 0.0; // the clock's rate correction from now on (+: runs faster)
@@ -63,11 +86,16 @@ struct adjustment {
 class clock_discipline {
 public:
   constexpr explicit clock_discipline(const discipline_config& c = {}) noexcept
-      : cfg_(c), steps_left_(c.initial_steps) {}
+      : cfg_(c), valid_(c.valid()), steps_left_(c.initial_steps) {}
 
   // The combined offset (server minus local, s) measured at local time t, with variance
   // r (s^2), polled every `poll` seconds.
+  // Refused (and counted in refusals()) when the config is not valid.
   constexpr adjustment update(instant t, double offset, double r, double poll) noexcept {
+    if (!valid_) {
+      ++refusals_;
+      return {adjustment::kind::refused, 0.0, correction_};
+    }
     if (r < cfg_.min_variance)
       r = cfg_.min_variance;
     const double mag = fmath::fabs(offset);
@@ -211,6 +239,7 @@ private:
   }
 
   discipline_config cfg_;
+  bool valid_; // cfg_.valid(), at construction: false refuses every update
   estimation::ud_kalman<2> kf_{};
   instant last_{}, spike_since_{};
   double correction_ = 0.0;

@@ -158,5 +158,45 @@
   "test": "gpsdo_test",
   "filter": "divides",
   "why": "the margin keeps 21 s at tau 0.35 at 60 updates"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/monitor.hpp",
+  "from": "config.recover <= max_recover;",
+  "to": "config.recover <= max_recover + 1;",
+  "test": "gpsdo_test",
+  "filter": "recover is taken",
+  "why": "a recover one past max_recover is refused"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/monitor.hpp",
+  "from": "config.recover >= min_recover &&",
+  "to": "config.recover >= min_recover - 1 &&",
+  "test": "gpsdo_test",
+  "filter": "recover is taken",
+  "why": "a recover one under min_recover is refused"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/monitor.hpp",
+  "from": "    VTR_ASSERT(valid(c));",
+  "to": "",
+  "test": "gpsdo_test",
+  "filter": "recover is taken",
+  "why": "constructing a monitor from a refused configuration panics"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/monitor.hpp",
+  "from": "    if (count_ < need)",
+  "to": "    if (count_ + 1 < need)",
+  "test": "gpsdo_test",
+  "filter": "recover is taken",
+  "why": "the window uses every one of `recover` samples, max_recover included"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/clock_ensemble.hpp",
+  "from": "if (!(c.tau > 0) || !source_monitor::valid(c.monitor))",
+  "to": "if (!(c.tau > 0))",
+  "test": "gpsdo_ensemble_test",
+  "filter": "contradict themselves",
+  "why": "an ensemble's valid() refuses a monitor configuration the monitor refuses"
  }
 ]

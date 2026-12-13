@@ -103,5 +103,29 @@
   "to": "        return false;",
   "test": "mdns6_test",
   "why": "a mapped IPv4 unicast source on the link is answered"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/names.hpp",
+  "from": "  return n >= 1 && n <= max_hostname;",
+  "to": "  return n >= 1 && n <= max_hostname + 1;",
+  "test": "mdns_sd_test",
+  "filter": "a hostname of max_hostname bytes",
+  "why": "a hostname one byte over max_hostname is refused"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "    if (!valid_hostname(cfg_.hostname))\n      return;\n",
+  "to": "",
+  "test": "mdns_sd_test",
+  "filter": "a hostname of max_hostname bytes",
+  "why": "the responder keeps no label for an invalid hostname"
+ },
+ {
+  "file": "libraries/net/mdns/include/vtr/mdns/responder.hpp",
+  "from": "while (!stop.requested() && label_[0] != '\\0') {",
+  "to": "while (!stop.requested()) {",
+  "test": "mdns_sd_test",
+  "filter": "a hostname of max_hostname bytes",
+  "why": "run() sends nothing without a label"
  }
 ]

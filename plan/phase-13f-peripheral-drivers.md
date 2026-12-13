@@ -21,6 +21,10 @@ Order within the phase (the dependencies its items state; everything else is fre
 - clocks, thermal, OTP, the BCM DMA engine, the framebuffer, SDIO, PMU, Xh3irq and the
   TRNG wait for nothing.
 
+Each open item's sources, register subset, model and test plan, and a recommended order,
+are in [research/drivers-13f.md](../research/drivers-13f.md) (2026-12-13): read the
+item's section before starting it.
+
 ## Carried from 13b
 
 The gaps of 13b's driver items that no composition needs (moved 2026-12-13, Claude
@@ -172,8 +176,9 @@ QEMU models the blocks of the first six items; the last has register models.
             checks it in a screendump (`qemu_run.py --screendump-after`, `--pixel`).
             QEMU has no palette mode, so the palette is checked on the model only.
             - [ ] The adversarial review.
-- [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. None is modelled in QEMU
-      8.2 (the I²C controller is in QEMU 9), so each gets a register model from the
+- [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. QEMU 9 and later model SPI0
+      (`hw/ssi/bcm2835_spi.c`) and the I²C controller, so `spi0.hpp` gets a raspi3b
+      run (research/drivers-13f.md); the rest get a register model from the
       BCM2835 peripherals manual (with its errata). These need portable SPI, I²C, I²S
       and PWM concept libraries.
       - [x] The portable concept libraries landed (decision 0088, proposed, 2026-12-13),
@@ -279,7 +284,8 @@ QEMU models the blocks of the first six items; the last has register models.
 
 ## Measurement
 
-- [ ] PMU cycle and event counting as a `time` source for measurement.
+- [ ] PMU cycle and event counting for measurement, as a counter concept of its own (a
+      cycle count is not a `time::clock`; research/drivers-13f.md).
 
 ## RP1 against register models (Pi 5)
 

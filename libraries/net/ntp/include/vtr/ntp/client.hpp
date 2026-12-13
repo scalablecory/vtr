@@ -29,8 +29,20 @@ struct client_config {
   time::duration poll_interval = time::seconds(64);
   // run(): the longest interval after RATE kisses double it.
   time::duration max_poll_interval = time::seconds(131072); // RFC 5905 MAXPOLL, 36 h
+
+  // Refuses a timeout that is not positive, no attempts, a poll interval that is not
+  // positive, and a longest interval under the poll interval as run() raises it. query()
+  // and run() return query_error::invalid_config for a config that is not valid.
+  [[nodiscard]] constexpr bool valid() const noexcept;
 };
 inline constexpr time::duration min_poll_interval = time::seconds(15);
+
+constexpr bool client_config::valid() const noexcept {
+  const time::duration floor =
+      poll_interval < min_poll_interval ? min_poll_interval : poll_interval;
+  return timeout > time::duration{} && attempts > 0 && poll_interval > time::duration{} &&
+         max_poll_interval >= floor;
+}
 
 // One measurement (RFC 4330 5): offset = ((T2 - T1) + (T3 - T4)) / 2 (add it to the local
 // clock to match the server), delay = (T4 - T1) - (T3 - T2), both exact.
@@ -52,6 +64,7 @@ enum class query_error : std::uint8_t {
   no_buffer,      // the pool was empty for every attempt
   io,             // the socket failed for every attempt
   canceled,
+  invalid_config, // client_config::valid() is false: nothing was sent
 };
 
 struct client_stats {
@@ -139,6 +152,8 @@ public:
   vtr::task<std::expected<sample, query_error>> query(std::allocator_arg_t, A&, endpoint server,
                                                       io::cancel_token stop = {}) {
     ++stats_->queries;
+    if (!cfg_->valid())
+      co_return std::unexpected(query_error::invalid_config);
     query_error last = query_error::timeout;
     for (unsigned attempt = 0; attempt < cfg_->attempts; ++attempt) {
       if (stop.requested())
@@ -204,9 +219,11 @@ public:
   // 10.2 and 8: exponential backoff with no alternate), and returns to the configured
   // one after a reply; a RATE kiss doubles it for good (the floor it returns to).
   // Local failures (no buffer, a socket error) retry at the current interval. Returns why
-  // it ended.
+  // it ended; invalid_config at once, without a query, for a config that is not valid.
   vtr::task<query_error> run(endpoint server, void (*on_sample)(void* ctx, const sample&) noexcept,
                              void* ctx, io::cancel_token stop) {
+    if (!cfg_->valid())
+      co_return query_error::invalid_config;
     time::duration floor =
         cfg_->poll_interval < min_poll_interval ? min_poll_interval : cfg_->poll_interval;
     time::duration interval = floor;
@@ -248,6 +265,8 @@ public:
   template <class Name>
   vtr::task<query_error> run_named(Name& name, void (*on_sample)(void* ctx, const sample&) noexcept,
                                    void* ctx, io::cancel_token stop) {
+    if (!cfg_->valid())
+      co_return query_error::invalid_config;
     time::duration floor =
         cfg_->poll_interval < min_poll_interval ? min_poll_interval : cfg_->poll_interval;
     time::duration interval = floor;
