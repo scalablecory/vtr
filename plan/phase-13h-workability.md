@@ -146,8 +146,9 @@ Each wave's workers branch from main after the previous wave's merges.
             then prints `[waiting]` with the exact resume command (log `--offset`, the
             `--timeout` left) and exits 3, not R-5's 0, so `wait.py ... && next` does
             not run `next` early. `--match REGEX` waits for the processes whose command
-            line matches, skipping itself and its shells. 14 tests in
-            `tools/tests/test_wait.py`; ten mutations in `tools/tests/wait_mutations.json`,
+            line matches, skipping itself and its shells; abbreviated options are
+            refused. 15 tests in `tools/tests/test_wait.py`, each bounded by a small
+            `--timeout`; eleven mutations in `tools/tests/wait_mutations.json` (55 s),
             all killed.
             - [ ] No CI stage runs `test_wait.py`: `ci.sh` runs `test_check_release.py`
                   (deps) and `test_decisions.py` (compliance) by name, not the directory.

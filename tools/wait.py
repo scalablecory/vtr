@@ -120,7 +120,8 @@ def resume_command(argv, timeout_left, offset):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
+    # No abbreviations: resume_command rewrites --timeout and --offset by their full names.
+    ap = argparse.ArgumentParser(allow_abbrev=False, description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n\n', 1)[1])
     ap.add_argument('--file')
