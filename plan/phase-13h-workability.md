@@ -427,6 +427,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
             output, and `--union` for merging specs.
       - [ ] `check_release.py` enforces the 15-line Verification limit.
+      - [ ] `mutate.py` builds an entry's test target before deciding it is a script
+            test, and stops with "test binary not built" rather than building the tree
+            and reporting INVALID; `--stale` lists entries whose `from` is gone;
+            `--spec F --match TEXT` runs a subset.
       - [ ] A mutation spec entry may be marked as an expected survivor (an unreachable
             branch, with its reason), so `mutate.py --spec` passes on a spec that records
             one (tls has one).
