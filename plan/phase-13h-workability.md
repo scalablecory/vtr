@@ -268,11 +268,14 @@ test or a decision record. Builds are needed.
         Counting them was not taken: a scope already has join, and run()'s task must
         join its scopes before returning. Test "drain waits for a scope's children
         through the spawned task that owns it" (drain predicate mutation killed).
-  - [ ] Area 01: the datagram contract's IPv6 adapter (`simulation/tests/
+  - [x] Area 01: the datagram contract's IPv6 adapter (`simulation/tests/
         contracts_test.cpp:61-64`) says the contract runs unchanged "as it will over phase
         9's IPv6 sockets"; phase 9 closed and netstack's `udp6_socket` does not run
         `io::testing::run_datagram_case` (`netstack_test` runs it over IPv4 only). Run
-        it there, or drop the claim.
+        it there, or drop the claim. `netstack_ipv6_test` now runs the four cases
+        ("UDP datagram contract: ...") between two IPv6 hosts; the adapter only names
+        the link-local address in `local_endpoint()` (a udp6 socket reports `::`). The
+        comment points there. Two mutations of `udp6_socket`'s receive killed.
 
 ## Measuring (E)
 
