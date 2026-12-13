@@ -17,7 +17,8 @@ decision record settles what this note leaves open.
   BOT 1.0, CDC NCM 1.0, xHCI 1.2; Arm ARM DDI 0487 (PMU), Arm SMMUv3 IHI 0070. Linux and
   U-Boot drivers are behavioural references only (from scratch: read, never copied).
 - **Reproduced:** no. Nothing was built or run; QEMU behaviour is read from its source.
-  The claims marked "unverified" or "a lead" are not checked first-hand.
+  The claims marked "unverified" or "a lead" are not checked first-hand. Sizes (S, M, L)
+  are estimates from the scope, not measured.
 
 Not read, and to be read by the worker first: elinux.org's "BCM2835 datasheet errata"
 (the fetch was refused in this session); SD Host Controller 4.20 (sdcard.org refuses
