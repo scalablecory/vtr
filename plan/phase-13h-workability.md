@@ -371,6 +371,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] `test_wait.py`'s `test_waits_for_every_matching_process` saw 1 process, not 2,
             twice at load 17 to 30 in a worktree (it passes on main at load 15): find
             the race and make the test wait for both processes to exist.
+      - [ ] `mutate.py`: `--check --compile` (each mutant's file compiled alone), a
+            per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
+            output, and `--union` for merging specs.
+      - [ ] `check_release.py` enforces the 15-line Verification limit.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's

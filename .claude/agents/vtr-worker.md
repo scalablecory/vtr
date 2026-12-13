@@ -45,6 +45,12 @@ after it) is the `merge-worker` skill.
 - You cannot see other worktrees (the hook refuses git outside your own). The lead's
   prompt names the components and files other workers are changing; don't touch them.
   If you need their state, or the prompt names none and you are unsure, ask the lead.
+- Forks you start share your tree. Give each fork a set small enough to run its own checks
+  (mutation specs included) before it reports, and state the edit rule in its brief:
+  files change only through Write and Edit. A script may compute content into the
+  scratchpad, which the fork then Writes; no script, `cp` or redirect writes into the
+  checkout. A mutation entry rebuilt from prose is a claim until `mutate.py` shows it
+  `[killed]`; commit only run entries.
 
 ## Quality
 
