@@ -63,25 +63,27 @@ TSAN = '^(allocator_family|sync_rings|core_cache|executor|uring|topology_linux)_
 # first. Tests labelled "long" (the simulated week) run optimized only (linux-clang).
 # Tests labelled "quiet" measure accuracy in real time against a reference (the chrony
 # comparison): on a loaded host they measure the load, so they run in a quiet-machine
-# session (`ctest -L quiet` with nothing else running), never in a tier.
+# session (`ctest -L '^quiet$'` with nothing else running), never in a tier.
 # qemu-user (linux-aarch64) has no io_uring (tests driving an io_uring program are
 # labelled uring) and the namespace tests re-exec host tools.
+# A label regex matches whole labels (^...$): every test also carries build-target:<target>
+# (cmake/vtr.cmake), and a target's name may contain a label's word (core_example).
 PRESETS = [
-    ('linux-gcc', ['-LE', 'long|quiet']),
-    ('linux-asan', ['-LE', 'long|quiet']),
-    ('linux-clang', ['-LE', 'quiet']),
+    ('linux-gcc', ['-LE', '^(long|quiet)$']),
+    ('linux-asan', ['-LE', '^(long|quiet)$']),
+    ('linux-clang', ['-LE', '^quiet$']),
     # The tests that start threads (std::thread in their sources). Until 2026-12-12 this
     # was `-L tsan`, a label no test carried: the stage built for fifteen minutes and
     # ran nothing.
     ('linux-tsan', ['-R', TSAN]),
     ('linux-fma', ['-R', NUMERIC]),
-    ('kvm-x86_64', ['-LE', 'long']),
-    ('kvm-x86_64-1core', ['-LE', 'long']),
-    ('qemu-aarch64', ['-LE', 'long']),
-    ('qemu-aarch64-kernel', ['-LE', 'long']),
-    ('qemu-cortex-m', ['-LE', 'long']),
-    ('qemu-riscv32', ['-LE', 'long']),
-    ('linux-aarch64', ['-LE', 'long|netns|example|uring|quiet']),
+    ('kvm-x86_64', ['-LE', '^long$']),
+    ('kvm-x86_64-1core', ['-LE', '^long$']),
+    ('qemu-aarch64', ['-LE', '^long$']),
+    ('qemu-aarch64-kernel', ['-LE', '^long$']),
+    ('qemu-cortex-m', ['-LE', '^long$']),
+    ('qemu-riscv32', ['-LE', '^long$']),
+    ('linux-aarch64', ['-LE', '^(long|netns|example|uring|quiet)$']),
 ]
 
 
@@ -727,7 +729,7 @@ def inner(components, budget):
     print('ci: [%s] format (%d files)%s' % ('FAIL' if bad else 'ok', len(files),
                                             ': ' + ', '.join(bad[:5]) if bad else ''))
     # The tests defined under the module's directories, and the build outputs they run.
-    p = subprocess.run(['ctest', '--show-only=json-v1', '-LE', 'long'], cwd=bdir, capture_output=True, text=True)
+    p = subprocess.run(['ctest', '--show-only=json-v1', '-LE', '^long$'], cwd=bdir, capture_output=True, text=True)
     j = json.loads(p.stdout)
     nodes, gfiles = j['backtraceGraph']['nodes'], j['backtraceGraph']['files']
     names, targets, unbuilt = [], set(), set()

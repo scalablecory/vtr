@@ -2,8 +2,11 @@
 import argparse
 import contextlib
 import io
+import json
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -55,6 +58,38 @@ class ScriptBuildTargets(unittest.TestCase):
         with patch.object(check, 'test_build_targets', return_value=None):
             with self.assertRaises(AssertionError):
                 self.test_script_builds_declared_app_without_whole_tree()
+
+
+class FreshTree(unittest.TestCase):
+    """ctest gives no command for a test whose executable does not exist yet: the target
+    comes from its build-target label, else from CTestTestfile.cmake."""
+
+    def test_a_labelled_binary_test_builds_its_target_alone(self):
+        result, build = ScriptBuildTargets.run_plan(self, {'core_test': (
+            [], {'LABELS': ['build-target:core_test']})})
+        self.assertEqual(result, 0)
+        build.assert_called_once_with('linux-asan', ['core_test'])
+
+    def test_the_command_comes_from_the_ctest_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sub = Path(tmp) / 'vtr/web-app'
+            sub.mkdir(parents=True)
+            (sub / 'CTestTestfile.cmake').write_text(
+                'add_test([=[m1_sim]=] "%s/m1_sim" "clean")\n'
+                'add_test("m1_sim_week" "%s/m1_sim" "seven virtual days")\n' % (sub, sub))
+            self.assertEqual(check.ctest_file_command(tmp, 'm1_sim_week'), [str(sub / 'm1_sim')])
+            self.assertEqual(check.ctest_file_command(tmp, 'm1_sim'), [str(sub / 'm1_sim')])
+            self.assertEqual(check.ctest_file_command(tmp, 'm1_sim_we'), [])
+            self.assertEqual(check.test_build_targets(
+                check.ctest_file_command(tmp, 'm1_sim_week'), {}, tmp), {'m1_sim'})
+
+    def test_ctest_info_falls_back_when_ctest_omits_the_command(self):
+        listing = json.dumps({'tests': [{'name': 'm1_sim_week', 'properties': []}]})
+        done = subprocess.CompletedProcess([], 0, listing, '')
+        with patch.object(check.subprocess, 'run', return_value=done), \
+                patch.object(check, 'ctest_file_command', return_value=['/b/m1_sim']) as f:
+            self.assertEqual(check.ctest_info('linux-gcc', 'm1_sim_week'), (['/b/m1_sim'], {}))
+        f.assert_called_once()
 
 
 class TidyBuildsNothing(unittest.TestCase):

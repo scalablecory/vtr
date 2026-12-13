@@ -42,7 +42,7 @@ stage_build_test() {
   cmake --preset "$preset"
   cmake --build --preset "$preset"
   case "$preset" in
-    linux-tsan) ctest --preset "$preset" -L tsan ;;
+    linux-tsan) ctest --preset "$preset" -L '^tsan$' ;;
     # x86-64-v3 (FMA): the numeric libraries must give the baseline's results (C-FMA1).
     linux-fma) ctest --preset "$preset" -R "$NUMERIC_TESTS" ;;
     # AArch64 under qemu-aarch64 (user mode): weak memory ordering, the double FMA, 64-bit
@@ -51,10 +51,11 @@ stage_build_test() {
     # host tools, so those are left to x86-64 and to the phase-14 Arm cloud hosts. Scripts
     # run target binaries through the emulator they are given (CMAKE_CROSSCOMPILING_EMULATOR).
     linux-aarch64)
-      ctest --preset "$preset" -LE "long|netns|example" ;;
-    # Tests labelled "long" (the simulated week) run optimized only.
+      ctest --preset "$preset" -LE '^(long|netns|example)$' ;;
+    # Tests labelled "long" (the simulated week) run optimized only. A label regex matches
+    # whole labels: every test also has build-target:<target>, whose name may hold a word.
     linux-clang) ctest --preset "$preset" ;;
-    *) ctest --preset "$preset" -LE long ;;
+    *) ctest --preset "$preset" -LE '^long$' ;;
   esac
 }
 
@@ -125,7 +126,7 @@ stage_standalone() {
     fi
     cmake -S "$d" -B "$b" -G Ninja -DCMAKE_CXX_COMPILER=/usr/bin/g++-14 -DVTR_WERROR=ON >/dev/null
     cmake --build "$b" >/dev/null
-    (cd "$b" && ctest --output-on-failure -j8 -LE 'netns|qemu' >/dev/null) || { echo "standalone $name: tests failed"; exit 1; }
+    (cd "$b" && ctest --output-on-failure -j8 -LE '^(netns|qemu)$' >/dev/null) || { echo "standalone $name: tests failed"; exit 1; }
   done
 }
 

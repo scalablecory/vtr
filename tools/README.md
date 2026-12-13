@@ -62,8 +62,13 @@ Script tests with known build prerequisites can declare CTest labels such as
 targets and native test binaries, avoiding an unrelated whole-tree build for a
 Python integration driver. Legacy QEMU/netns scripts without declarations retain
 the whole-tree fallback. Regression checks:
-`python3 -m unittest discover -s tools/tests -p test_check_targets.py -v`.
+`python3 -m unittest discover -s tools/tests -p test_check_targets.py -v`; mutations:
+`tools/tests/check_mutations.json` (their CMake oracle is
+`tools/tests/build_target_labels.py PRESET TEST=TARGET ...`, which with `--unlabelled`
+lists the tests that have no label).
 
-CTest may omit a native test's command until its executable exists. Build newly
-added or renamed native test targets explicitly once before `check.py test`;
-otherwise the conservative whole-tree fallback can apply.
+In a fresh tree ctest gives no command for a test whose executable does not exist yet.
+The test helpers of `cmake/vtr.cmake` label each test with its target, and for a
+hand-written `add_test` of a target (the web app's `m1_sim_*`) `check.py` reads the
+command from `CTestTestfile.cmake`, so a fresh tree builds the test's closure, not the
+tree.

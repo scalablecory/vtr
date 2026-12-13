@@ -216,6 +216,14 @@ function(_vtr_link_common target)
   target_link_libraries(${target} PRIVATE vtr_warnings vtr_profile)
 endfunction()
 
+# Appends the label build-target:TARGET to TEST: `check.py test` builds that target alone.
+# ctest gives no command for a test whose executable does not exist yet, so in a fresh tree
+# the label is the only way to know what to build. A selection by label matches it whole
+# (`-LE '^(long|quiet)$'`), since the target's name may contain another label's word.
+function(_vtr_build_target test target)
+  set_property(TEST ${test} APPEND PROPERTY LABELS "build-target:${target}")
+endfunction()
+
 # Hosted test executable registered with ctest. Skipped in freestanding builds. ARGS are
 # passed to the test (a test-case filter, for instance).
 function(vtr_test)
@@ -260,6 +268,7 @@ function(vtr_test)
     if(A_LABELS)
       set_tests_properties(${t} PROPERTIES LABELS "${A_LABELS}")
     endif()
+    _vtr_build_target(${t} ${A_NAME})
   endforeach()
 endfunction()
 
@@ -282,6 +291,7 @@ function(vtr_benchmark)
   if(VTR_BUILD_TESTS AND NOT (uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS))
     add_test(NAME ${A_NAME}_smoke COMMAND ${A_NAME} --quick)
     set_tests_properties(${A_NAME}_smoke PROPERTIES LABELS bench-smoke TIMEOUT 120)
+    _vtr_build_target(${A_NAME}_smoke ${A_NAME})
   endif()
 endfunction()
 
@@ -310,6 +320,7 @@ function(vtr_example)
   if(A_RUN AND NOT (uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS))
     add_test(NAME ${A_NAME}_runs COMMAND ${A_NAME} ${A_ARGS})
     set_tests_properties(${A_NAME}_runs PROPERTIES LABELS example TIMEOUT 60)
+    _vtr_build_target(${A_NAME}_runs ${A_NAME})
   endif()
   if(A_FOOTPRINT)
     set(also "")
@@ -320,6 +331,7 @@ function(vtr_example)
       ${VTR_ROOT}/tools/footprint/footprint.py consumer $<TARGET_FILE:${A_NAME}>
       --component ${A_FOOTPRINT} --manifest ${CMAKE_BINARY_DIR}/vtr-manifest.json ${also})
     set_tests_properties(${A_FOOTPRINT}_footprint PROPERTIES LABELS footprint TIMEOUT 60)
+    _vtr_build_target(${A_FOOTPRINT}_footprint ${A_NAME})
   endif()
 endfunction()
 
@@ -348,6 +360,7 @@ function(vtr_fuzz)
     target_link_libraries(${A_NAME} PRIVATE vtr_fuzz_replay)
     if(VTR_BUILD_TESTS)
       add_test(NAME ${A_NAME}_replay COMMAND ${A_NAME} ${A_CORPUS})
+      _vtr_build_target(${A_NAME}_replay ${A_NAME})
     endif()
   endif()
 endfunction()

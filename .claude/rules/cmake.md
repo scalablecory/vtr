@@ -37,7 +37,10 @@ the file.
 ## Test labels
 
 A script test with known build prerequisites declares `build-target:<target>` labels
-(one per target), so `check.py test` builds only those (`tools/README.md`).
+(one per target), so `check.py test` builds only those (`tools/README.md`); the
+`vtr_test`, `vtr_benchmark`, `vtr_example` and `vtr_fuzz` helpers add their own. Every
+test so carries a label holding a target's name: select by whole label,
+`ctest -LE '^(long|quiet)$'`, never `-LE long` (`tools/tests/test_ci_labels.py`).
 
 ## Presets
 

@@ -53,7 +53,7 @@ def build_and_test(jobs):
     shutil.rmtree(PROFILES, ignore_errors=True)
     PROFILES.mkdir(parents=True)
     env = dict(os.environ, LLVM_PROFILE_FILE=str(PROFILES / "%p-%m.profraw"))
-    rc = sh(["ctest", "--preset", "linux-coverage", "-LE", "long|qemu", "-j", str(jobs)],
+    rc = sh(["ctest", "--preset", "linux-coverage", "-LE", "^(long|qemu)$", "-j", str(jobs)],
             env=env, stdout=sys.stderr).returncode
     if rc:
         print("warning: some tests failed; coverage still reported", file=sys.stderr)

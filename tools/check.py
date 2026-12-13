@@ -213,8 +213,27 @@ def ctest_info(preset, name):
     for t in json.loads(p.stdout).get('tests', []):
         if t['name'] == name:
             props = {pr['name']: pr['value'] for pr in t.get('properties', [])}
-            return t.get('command', []), props
+            command = t.get('command') or \
+                ctest_file_command(os.path.join(ROOT, 'build', preset), name)
+            return command, props
     return None
+
+
+_CTEST_ADD = re.compile(r'^add_test\((?:\[=\[(.*?)\]=\]|"([^"]*)") "([^"]*)"', re.M)
+
+
+def ctest_file_command(build_dir, name):
+    """[executable] of test `name` as the CTestTestfile.cmake files under `build_dir` give
+    it, or []. ctest's JSON leaves out the command of a test whose executable does not
+    exist yet (a fresh tree); the file names it, so the target is known before it is
+    built (a hand-written add_test with no build-target label, as the web app's)."""
+    for d, _, files in os.walk(build_dir):
+        if 'CTestTestfile.cmake' in files:
+            with open(os.path.join(d, 'CTestTestfile.cmake'), errors='replace') as f:
+                for m in _CTEST_ADD.finditer(f.read()):
+                    if name in (m.group(1), m.group(2)):
+                        return [m.group(3)]
+    return []
 
 
 def test_names(preset):
@@ -714,7 +733,7 @@ def cmd_gate(args):
             '-DVTR_WERROR=ON']) and gate_script(
                 'standalone build ' + name, ['cmake', '--build', b]) and gate_script(
                     'standalone tests ' + name,
-                    ['ctest', '--test-dir', b, '--output-on-failure', '-j8', '-LE', 'netns|qemu'])
+                    ['ctest', '--test-dir', b, '--output-on-failure', '-j8', '-LE', '^(netns|qemu)$'])
     print('gate %s: %s' % (name, 'all steps passed (necessary, not sufficient: see '
                            'plan/rules.md "What implemented means")' if ok else 'FAILED'))
     return 0 if ok else 1

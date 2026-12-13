@@ -463,10 +463,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       Landed: a gcc compile is a ccache miss and write, then a direct hit from a second
       checkout; `check.py lint` regenerates `build.ninja` before clang-tidy instead of
       building the whole linux-clang tree (no module map to build first).
-- [ ] F2 (S): `check.py test` builds a binary test's target in a fresh tree. ctest gives
+- [x] F2 (S): `check.py test` builds a binary test's target in a fresh tree. ctest gives
       no command before the executable exists, so it builds the whole tree (939 s and
       2706 edges, against 18 for `lan95xx_test`). Either infer the target, or have
       `vtr_test`/`vtr_benchmark`/`vtr_example`/`vtr_fuzz` add a `build-target:` label.
+      Landed: both (the labels, and `CTestTestfile.cmake` for a hand-written `add_test`);
+      label selections anchored (`-LE '^long$'`). A fresh linux-clang tree's
+      `check.py test lan95xx_test`: configure 5.2 s, build 0.9 s (9 edges, ccache hits).
 - [ ] F3 (M): `build-target:` labels on the script tests (200 on linux-gcc, 54 of 55 on
       qemu-aarch64-kernel); `check.py` refuses a whole-tree build for a named test unless
       asked.
