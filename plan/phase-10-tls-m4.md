@@ -218,6 +218,12 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         slot) and the budget case 26 hogs (not 30), while linux-gcc and linux-clang
         keep the full sizes. The GitHub workflow still runs whole stages
         cold: give it the tiers, with ccache and `build/ci-state/` cached between runs.
+        2026-12-13, untested (not pushed; pushing is the owner's): `ci.yml` runs the
+        outer tier on every push, one stage per job (`ci.sh outer --only`), and
+        `scheduled.yml` the last line nightly, both through
+        `tools/ci/setup-github.sh`, with ccache cached. The ledgers are not cached: they
+        fingerprint by size and modification time, which a fresh checkout changes, so a
+        cached ledger would match nothing (the item's own suggestion was wrong there).
         Also open (2026-12-13):
         - The linux-tsan build failed to link. `tests/audio-model/contour_model_test.cpp`
           (from the Contour merge, f7be1444) defined its own `operator new` and

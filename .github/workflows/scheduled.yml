@@ -1,7 +1,8 @@
 name: scheduled
-# Long-running checks that do not fit in every push (M1b): a fuzz campaign over every
-# target, the simulated week of the M1 composition, and the impairment (netem) matrix of
-# both native compositions, repeated. Nightly, or by hand.
+# Nightly, or by hand: the last line (tools/ci.sh last-line; CLAUDE.md, "Three tiers of
+# testing"), one stage per job, and the long checks that fit no tier: a fuzz campaign over
+# every target, the simulated week of the M1 composition, and the impairment matrix
+# repeated.
 on:
   schedule:
     - cron: '17 3 * * *'
@@ -10,15 +11,56 @@ on:
       fuzz_seconds:
         description: 'seconds per fuzz target'
         default: '1200'
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  VTR_CI_VERBOSE: '1'
 jobs:
+  last-line:
+    # The stages the outer tier does not run. Each job configures and builds its preset
+    # cold (ccache warm); release, packages and standalone read every preset's
+    # configuration, so their job installs every toolchain.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stages: linux-asan
+            setup: --peers
+          - stages: fuzz
+            setup: ''
+          - stages: boot-netns,kvm-x86_64-1core
+            setup: --peers
+          - stages: qemu-aarch64
+            setup: --peers --qemu11
+          - stages: qemu-aarch64-kernel
+            setup: --peers --qemu11
+          - stages: qemu-cortex-m,qemu-riscv32
+            setup: --peers --qemu11 --cross
+          - stages: linux-aarch64
+            setup: --qemu11
+          - stages: release,packages,standalone
+            setup: --peers --qemu11 --cross
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          # QEMU 11.1.4 is built from source (decision 0049): an hour cold, so it is kept.
+          path: ~/.local/opt/qemu-11.1.4
+          key: qemu-11.1.4-${{ hashFiles('tools/qemu/build-qemu.sh') }}
+      - run: tools/ci/setup-github.sh ${{ matrix.setup }}
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-last-line-${{ matrix.stages }}-${{ github.sha }}
+          restore-keys: ccache-last-line-${{ matrix.stages }}-
+      - run: tools/ci.sh last-line --only ${{ matrix.stages }} --budget 16000
   fuzz-campaign:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y clang-20 llvm-20 ninja-build cmake
+      - run: tools/ci/setup-github.sh
       # Every libFuzzer target in parallel from its committed corpus. The corpus is not
       # merged back here (that is a reviewed commit, tools/fuzz/campaigns.md); crashes and
       # the grown corpora are kept as artifacts.
@@ -39,9 +81,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y clang-20 lld-20 llvm-20 g++-14 ninja-build cmake
+      - run: tools/ci/setup-github.sh
       - run: cmake --preset linux-clang && cmake --build --preset linux-clang --target m1_sim
       # Seven virtual days with 1,000 clients, renewals, flaps and loss (label "long"),
       # plus the fault matrix and exhaustion runs.
@@ -51,14 +91,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain, QEMU and interop peers
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang-20 lld-20 llvm-20 g++-14 ninja-build cmake \
-            qemu-system-x86 ovmf mtools dosfstools dnsmasq bind9-dnsutils curl wget \
-            udhcpd avahi-daemon avahi-utils wrk iproute2
-          sudo chmod 666 /dev/kvm
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: tools/ci/setup-github.sh --peers
       - run: |
           cmake --preset kvm-x86_64 && cmake --build --preset kvm-x86_64
           cmake --preset linux-clang && cmake --build --preset linux-clang

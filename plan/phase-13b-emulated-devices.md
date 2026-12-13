@@ -60,7 +60,10 @@ copied.
             index, unpacked into `~/.local/opt/pixman-0.42.2-dev`; no root. xlnx-zcu102
             runs on QEMU 11.1.4 (`kernel_*_zcu102_qemu`).
       - [ ] the other targets and `make install`;
-      - [ ] CI installs it; the I²C controller check.
+      - [ ] CI installs it; the I²C controller check. 2026-12-13, untested (not
+            pushed): `tools/qemu/build-qemu.sh` builds the pinned version from the
+            checksummed tarball, and `scheduled.yml`'s last-line jobs build it once and
+            cache it. The I²C check waits for 13f's BSC I²C driver.
 - [x] A QEMU test harness for the AArch64 machines, as `check.py -p kvm-x86_64` does for
       x86-64: boot an image on `raspi3b`, `xlnx-zcu102` and `virt`, read the serial
       log, exit with a status. (`virt` under UEFI is done in phase 8: preset

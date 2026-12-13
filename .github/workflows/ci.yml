@@ -1,50 +1,57 @@
 name: ci
+# The outer tier (tools/ci.sh outer; CLAUDE.md, "Three tiers of testing") on every push and
+# pull request, one stage per job so that the stages run side by side on GitHub's
+# runners. Each job runs `tools/ci.sh outer --only <stages>` with a budget that fits a
+# cold four-core runner; exit 3 (the budget came first) fails the job like a failure.
+#
+# ccache is cached between runs. The tier's ledgers (build/ci-state/) are not: they
+# fingerprint files by size and modification time, which a fresh checkout changes, so a
+# cached ledger would match nothing. The last line runs nightly (scheduled.yml).
 on: [push, pull_request]
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  VTR_CI_VERBOSE: '1'
 jobs:
-  build-test:
+  outer:
     runs-on: ubuntu-24.04
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        preset: [linux-gcc, linux-clang, linux-asan, linux-tsan, linux-fma, linux-aarch64]
+        stage: [linux-gcc, linux-clang, linux-tsan, linux-fma, kvm-x86_64]
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y g++-14 clang-20 lld-20 llvm-20 ninja-build cmake \
-            g++-aarch64-linux-gnu qemu-user
-      - run: tools/ci.sh build-test ${{ matrix.preset }}
-  native-qemu:
+      - run: tools/ci/setup-github.sh --peers
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.stage }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.stage }}-
+      - run: tools/ci.sh outer --only ${{ matrix.stage }} --budget 13000
+  checks:
+    # The outer tier's tree-wide stages: format, the dependency rules, the compliance
+    # matrices and clang-tidy over every unit.
     runs-on: ubuntu-24.04
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain and QEMU
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang-20 lld-20 llvm-20 g++-14 ninja-build cmake \
-            qemu-system-x86 ovmf mtools dosfstools dnsmasq bind9-dnsutils curl wget chrony
-          # ntpsec conflicts with chrony as a package: fetched into build/ instead.
-          tools/interop/fetch-ntpsec.sh
-          sudo chmod 666 /dev/kvm
-          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: tools/ci.sh build-test kvm-x86_64
-      - run: tools/ci.sh build-test linux-gcc
-      - run: tools/ci.sh release
-      - run: tools/ci.sh boot-netns
+      - run: tools/ci/setup-github.sh
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-checks-${{ github.sha }}
+          restore-keys: ccache-checks-
+      - run: tools/ci.sh outer --only format,regenerate,deps,compliance,tidy --budget 13000
   lint:
     # The developer's own gate (tools/check.py lint) on what this push or pull request
     # changed: format, and tidy on the changed units (and on every unit of a library whose
-    # header changed). The checks job below still runs both over every source.
+    # header changed).
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y g++-14 clang-20 clang-format-20 clang-tidy-20 ninja-build cmake
+      - run: tools/ci/setup-github.sh
       - name: tools/check.py lint on the changed files
         env:
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
@@ -53,23 +60,3 @@ jobs:
             BEFORE=$(git rev-list --max-parents=0 HEAD | tail -1)  # new branch: everything
           fi
           tools/check.py lint --base "$BEFORE"
-  checks:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y g++-14 clang-20 clang-format-20 clang-tidy-20 ninja-build cmake
-      - run: tools/ci.sh deps
-      - run: tools/ci.sh compliance
-      - run: tools/ci.sh format
-      - run: tools/ci.sh tidy
-      - run: tools/ci.sh standalone
-  fuzz:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y clang-20 llvm-20 ninja-build cmake
-      - run: tools/ci.sh fuzz
