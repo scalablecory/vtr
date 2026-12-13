@@ -118,13 +118,28 @@ Each wave's workers branch from main after the previous wave's merges.
             order.
       - [ ] C8: `plan/rules.md`'s additions. The timer policy is "arming cannot fail",
             from the intrusive timer heap under way on 2026-12-13.
-      - [ ] C9: `tools/wait.py` caps its wait below the Bash limit.
+      - [x] C9: `tools/wait.py` caps its wait below the Bash limit.
+            Done 2026-12-13: one call waits at most `--cap` (100 s; `--cap 0` for none),
+            then prints `[waiting]` with the exact resume command (log `--offset`, the
+            `--timeout` left) and exits 3, not R-5's 0, so `wait.py ... && next` does
+            not run `next` early. `--match REGEX` waits for the processes whose command
+            line matches, skipping itself and its shells. 14 tests in
+            `tools/tests/test_wait.py`; ten mutations in `tools/tests/wait_mutations.json`,
+            all killed.
+            - [ ] No CI stage runs `test_wait.py` (nor the other `tools/tests` but
+                  `test_decisions.py`); the `deps` stage belongs to the check worker.
       - [ ] C10: memory and `plan/rules.md` (the repository part).
       - [ ] C11: `ARCHITECTURE.md`.
       - [ ] C12: the hand-written maps (web-app builds, the device index, the area
             READMEs, `libraries/README.md`'s names table, `cmake/README.md`,
             `tools/test-runner/README.md`).
-      - [ ] C15: the small corrections.
+      - [x] C15: the small corrections. Done 2026-12-13: `CLAUDE.md`'s invariants name
+            no phase (the error type, the hardware rule); `tools/README.md` opens with
+            its command table (the ctest-label notes moved under a heading after it);
+            `design/decisions/README.md`'s "accepted" now defers to `plan/rules.md`
+            item 6. Already true before this item: `linux-fma` is in the README's preset
+            list (`CLAUDE.md` points there), `plan/rules.md` no longer cites `peers.md`,
+            and its status vocabulary uses `met`.
 
 ### Wave 3: the checks (light builds; three workers by tool)
 

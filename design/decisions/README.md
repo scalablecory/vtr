@@ -5,8 +5,9 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 ## Process
 
 1. Copy [template.md](template.md) to the next free number. Status starts as `proposed`.
-2. A decision is `accepted` when it is committed with the code or plan change that relies on
-   it. The project owner may reopen any record.
+2. A record becomes `accepted` when the owner accepts it (`plan/rules.md`, 'What "implemented"
+   means', item 6); one an agent writes stays `proposed` until then, even when committed
+   with the code that relies on it. The project owner may reopen any record.
 3. A record is never deleted. A replaced record gets status `superseded by NNNN` and the new
    record links back.
 4. Where a record and [architecture.md](../architecture.md) disagree, the record wins and the
