@@ -10,16 +10,21 @@
 using namespace m1_sim;
 
 namespace {
-// `periods` periods of `period_hours` with one-hour leases (renewed every 30 minutes),
-// light loss, a link flap after each of the first `periods` - 1 and a burst where all
-// clients start at once; `periods` + 1 periods in all. Pool, slot, timer and task counts
-// sampled at quiet points after period 2 and at the end must be equal.
+// `periods` periods of `period` with one-hour leases (renewed every 30 minutes), light
+// loss, a link flap after each of the first `periods` - 1 and a burst where all clients
+// start at once. Pool, slot, timer and task counts sampled at quiet points after period 2
+// and at the end must be equal. A period under 3 hours (the Pi twins under ASan) scales
+// the lease (a third of the period) and the clients' think time (half to one and a half
+// periods) with it, so that renewals and sessions still fall between the flaps.
 void long_run(duration period, int periods, std::uint64_t seed, unsigned clients_per_host) {
+  const duration lease = std::min(hours(1), duration{period.ns / 3});
   world_cfg c;
   c.seed = seed;
+  c.lease_seconds = static_cast<std::uint32_t>(lease.ns / seconds(1).ns);
   c.link.loss = 0.002;
   c.link.jitter = microseconds(200);
-  c.clients = {minutes(60), minutes(180), instant{seconds(60).ns}};
+  c.clients = {std::min(minutes(60), duration{period.ns / 2}),
+               std::min(minutes(180), duration{period.ns * 3 / 2}), instant{seconds(60).ns}};
   c.clients_per_host = clients_per_host;
   sim_world w(c);
   w.start();
@@ -51,8 +56,10 @@ void long_run(duration period, int periods, std::uint64_t seed, unsigned clients
                  last.client_conns, first.timers, last.timers, first.tasks, last.tasks);
   CHECK_EQ(last.conn, 40u); // every connection buffer back
   CHECK_EQ(last.app_conns, 0u);
-  // One-hour leases renewed at T1: 300 in seven days (168 hours).
-  CHECK(w.server_stats.renewals >= static_cast<std::uint64_t>(300 * total_ns / hours(168).ns));
+  // One-hour leases renewed at T1: 300 in seven days (168 hours); shorter leases as often
+  // more, less one a flap (its INIT-REBOOT starts T1 again).
+  CHECK(w.server_stats.renewals + flaps >=
+        static_cast<std::uint64_t>(300 * total_ns / hours(168).ns * hours(1).ns / lease.ns));
   CHECK(w.app->dhcp->current() == dhcp::state::bound);
   CHECK(w.app->st->interface().address == addr(50));
   CHECK_EQ(w.server_stats.discovers, 1u);  // never lost the lease: flaps confirm it

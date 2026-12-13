@@ -103,11 +103,12 @@ struct app_host {
   // retrying at once (finding P13B-C1 in plan/phase-13b-emulated-devices.md: through
   // io::pause_until they spun, and the twin counted it).
   static constexpr bool full_timer_heap_ok = true;
-  // The twin wakes 10 to 12 times a second: 8 hours (long_run's periods + 1 periods, two
-  // flaps) keep `_long` under a minute under the inner loop's parallel load (81 s with
-  // 10 hours, 2026-12-13). Under ASan (`sanitized`) one virtual hour (four periods of 15
-  // minutes) and half the clients: the 8 hours took over 270 s there.
-  static constexpr duration long_run_period = sanitized ? minutes(15) : hours(2);
+  // The twin wakes 10 to 12 times a second: three periods of 2 hours (two flaps) keep
+  // `_long` under a minute under the inner loop's parallel load (81 s with 10 hours,
+  // 2026-12-13). Under ASan (`sanitized`) three periods of 30 minutes (long_run scales the
+  // lease and the think time with them) and half the clients: 8 hours took over 270 s
+  // there.
+  static constexpr duration long_run_period = sanitized ? minutes(30) : hours(2);
   static constexpr int long_run_periods = 3;
   static constexpr unsigned long_run_clients = sanitized ? 10 : 20;
   // A frame over USB is a bulk transfer: the bridge, the driver servicing the transfer's
