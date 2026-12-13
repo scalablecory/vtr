@@ -75,10 +75,11 @@ TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no gro
 }
 
 // The boards' twins (their drivers across many flaps and frames): periods of the board's
-// length (12 hours, 60 in all; 2 hours on the Pi boards, whose USB path wakes the twin 12
-// times a second), three flaps, 200 clients (20 on the Pi boards).
+// length and number (12 hours, 60 in all, three flaps; on the Pi boards, whose USB path
+// wakes the twin 12 times a second, 2 hours, 8 in all, two flaps), 200 clients (20 on the
+// Pi boards).
 TEST_CASE("m1-sim: a long run with renewals and flaps through the board's driver, no growth") {
-  long_run(app_host::long_run_period_hours, 4, 9, 20);
+  long_run(app_host::long_run_period_hours, app_host::long_run_periods, 9, 20);
 }
 
 // An idle app (the lease far from renewal, the name announced, no clients): what wakes it is

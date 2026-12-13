@@ -102,7 +102,10 @@ struct app_host {
   // endpoint, a check), so the core spins for as long as the heap stays full (finding
   // P13B-C1 in plan/phase-13b-emulated-devices.md; the twin counted it).
   static constexpr bool full_timer_heap_ok = false;
-  static constexpr int long_run_period_hours = 2; // the twin wakes 10 to 12 times a second
+  // The twin wakes 10 to 12 times a second: 8 hours (long_run's periods + 1 periods, two
+  // flaps) keep `_long` under a minute under the inner loop's parallel load (81 s with
+  // 10 hours, 2026-12-13).
+  static constexpr int long_run_period_hours = 2, long_run_periods = 3;
   // A frame over USB is a bulk transfer: the bridge, the driver servicing the transfer's
   // end, the Ethernet device completing it, the receive loop and the stack, and a reply's
   // bulk OUT transfer the same way back; measured, a client's retransmission into a

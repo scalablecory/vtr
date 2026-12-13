@@ -9,7 +9,8 @@
 //     bring_up(), usb_up and build_stack(network&), as the Pi images do), client_divisor
 //     (the world's clients divided by it), idle_polls_per_minute (the board's own wakeups
 //     when idle), full_timer_heap_ok (the board survives a full timer heap without a
-//     spin), long_run_period_hours, work_per_frame (passes a frame may cost)
+//     spin), long_run_period_hours and long_run_periods (`_long`'s shape), work_per_frame
+//     (passes a frame may cost)
 //   own_ex (the app's executor), st, dhcp, a, mac, port, bridge_pool, bridged (frames
 //     from the segment), vouch_all (checksum vouching where the device offers it)
 //   link_changes(): the link changes the board's link path passed to DHCP and mDNS

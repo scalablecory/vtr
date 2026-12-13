@@ -348,8 +348,8 @@ devices, firmware or KVM.
   boards with CDC-ECM; the LAN9514 build has neither that nor `_device_transmit_ring`),
   each followed by a link flap that must reach DHCP and mDNS (a DHCP reboot and an mDNS
   reprobe), and `_long`: 60
-  virtual hours with three flaps and 200 clients (10 hours and 20 clients on the Pi
-  boards, whose USB model moves a packet a pass and wakes 12 times a second), pools,
+  virtual hours with three flaps and 200 clients (8 hours, two flaps and 20 clients on
+  the Pi boards, whose USB model moves a packet a pass and wakes 12 times a second), pools,
   slots, timers and tasks equal at the two samples. What stays with the virtio twin does
   not depend on the device: the app's own pools (connection, response, mDNS, DHCP,
   reassembly, segmentation, coroutine frames), slowloris and the floods (the stack's and
@@ -359,8 +359,8 @@ devices, firmware or KVM.
   both retry at once and the core spins while the heap stays full (finding P13B-C1 in
   `plan/phase-13b-emulated-devices.md`). The 3B twins also hold the SD slot (the SDHCI
   and card models): `_usb` checks the boot read, `_no_card` an empty slot. Alone on
-  linux-gcc the rows take 2 to 9 s and `_long` 21 s (the 3B's LAN9514 build) to 52 s
-  (the 3B with CDC-ECM, at load 22; 28 s at load 12) on 2026-12-13; the GEM's 11 s.
+  linux-gcc the rows take 2 to 9 s and the Pi `_long` 10 s (Zero 2 W, the LAN9514 build)
+  to 30 s (the 3B with CDC-ECM) at load 16 on 2026-12-13; the GEM's `_long` 11 s.
 - `tests/interop_test.py <kind> <target> [--netem|--netem-only 1|2]`
   (`interop_linux_sockets`, `interop_linux_tap`, `interop_uefi`, and the impairment rows
   alone, three to a test, as `interop_linux_tap_netem_1`/`_2` and
