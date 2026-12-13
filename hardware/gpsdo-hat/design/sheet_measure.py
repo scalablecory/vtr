@@ -11,7 +11,7 @@ from __future__ import annotations
 import symbols as symlib
 from symbols import IN, NC as NCT, OUT, PAS, PIN, POUT, TRI, Pin
 
-from design.bom_gnss_measure import c, flag_supplies, r, stub_inputs
+from design.bom_gnss_measure import c, flag_supplies, r, rn, stub_inputs
 from design.common import NC, footprint, kicad_symbol, own_footprint
 
 AS6500_DS = "https://www.sciosense.com/wp-content/uploads/2023/12/AS6500-Datasheet.pdf"
@@ -105,14 +105,16 @@ def build(d):
     # Clock and timing inputs from other sheets whose driver can be off or high-impedance
     # (the Pi-side translators with the Pi off, Si5340 outputs disabled at reset, the LC99T
     # unpowered, the fan-out's XIN output): 100 kohm to ground keeps the CMOS inputs here
-    # from floating. Negligible load at 10 to 54 MHz.
-    for n in ("PI_GPCLK_H", "MARKER_H", "ENS_10M_RB", "GNSS_CLK10", "CLK_OCXO_XIN", "OCXO_PPS"):
+    # from floating. Negligible load at 10 to 54 MHz. MARKER_H and OCXO_PPS get theirs from
+    # the array at the external-input multiplexers below.
+    for n in ("PI_GPCLK_H", "ENS_10M_RB", "GNSS_CLK10", "CLK_OCXO_XIN"):
         r(s, "100k", n, "GND")
 
-    # Control lines with defined states while the MCU is in reset (interfaces.md).
+    # Control lines with defined states while the MCU is in reset (interfaces.md). EXT_SEL
+    # (marker and OCXO PPS, not the external inputs) is in the multiplexers' array.
     r(s, "100k", "PICK_ARM", "GND")      # every picker cleared
     r(s, "100k", "XIN_SEL", "GND")       # XIN from the TCXO
-    r(s, "100k", "EXT_SEL", "GND")       # marker and OCXO PPS, not the external inputs
+    r(s, "100k", "TDC_RSTIDX", "GND")    # shared by both TDCs: one pull-down
     r(s, "10k", "TDC1_CS_N", V)          # TDCs deselected
     r(s, "10k", "TDC2_CS_N", V)
 
@@ -137,11 +139,15 @@ def build(d):
     _picker(s, d, "ENS_10M_RB", "TDC2_STOP2_SRC")
     _picker(s, d, "EXT_10M_IN", "EXT_10M_PICKED")
 
-    # External inputs (U.FL, not populated in v1) and their multiplexers.
-    _ext_input(s, d, "EXT_PPS")
+    # External inputs (U.FL, not populated in v1) and their multiplexers. The two
+    # multiplexers share EXT_SEL and sit together; one 4 x 100k array beside them holds
+    # the pull-downs of every input of theirs that can float: MARKER_H (Pi off),
+    # EXT_PPS_IN (U.FL not fitted), EXT_SEL (MCU in reset) and OCXO_PPS.
+    _ext_input(s, d, "EXT_PPS", pull=False)
     _ext_input(s, d, "EXT_10M")
     _mux(s, d, "MARKER_H", "EXT_PPS_IN", "EXT_SEL", "TDC2_STOP3_SRC")
     _mux(s, d, "OCXO_PPS", "EXT_10M_PICKED", "EXT_SEL", "TDC2_STOP4_SRC")
+    rn(s, "100k", [(n, "GND") for n in ("MARKER_H", "EXT_PPS_IN", "EXT_SEL", "OCXO_PPS")])
 
     _tdc(s, d, 1, ["TDC1_STOP1_SRC", "ENS_PPS", "TDC1_STOP3_SRC", "TDC1_STOP4_SRC"])
     _tdc(s, d, 2, ["TDC2_STOP1_SRC", "TDC2_STOP2_SRC", "TDC2_STOP3_SRC", "TDC2_STOP4_SRC"])
@@ -197,9 +203,10 @@ def _mux(s, d, i0, i1, sel, out):
     c(s, "100n", V, "GND")
 
 
-def _ext_input(s, d, name):
+def _ext_input(s, d, name, pull=True):
     """U.FL, then 100 ohm series and a BAT54S clamp to the rails; all not populated in v1.
-    A populated 100 kohm pull-down holds the multiplexer or picker input low meanwhile."""
+    A populated 100 kohm pull-down holds the multiplexer or picker input low meanwhile
+    (`pull=False`: the caller places it, in an array)."""
     kicad_symbol(d, "Connector", "Conn_Coaxial")
     j = s.part("J", "Conn_Coaxial", footprint("Connector_Coaxial", "U.FL_Hirose_U.FL-R-SMT-1_Vertical"),
                f"U.FL {name}", dnp=True, Manufacturer="Hirose", MPN="U.FL-R-SMT-1(80)", LCSC="C88374",
@@ -216,14 +223,16 @@ def _ext_input(s, d, name):
     k["A"] = "GND"
     k["K"] = V
     k["COM"] = f"{name}_IN"
-    r(s, "100k", f"{name}_IN", "GND")
+    if pull:
+        r(s, "100k", f"{name}_IN", "GND")
 
 
 def _tdc(s, d, n, stops):
     """AS6500 as in DS000640 section 9.3 Figure 56 (single 3.3 V supply, section 9.4):
     DVDD33 and RVDD33 from +3V3_CLK; TVDD33 through 10 ohm; VDD18O feeds DVDD18, and
     TVDD18/CVDD18 through 10 ohm from it; 10 ohm in series and 100 kohm to ground on
-    each STOP and on REFCLK; 100 kohm to ground on RSTIDX and DISABLE; no quartz."""
+    each STOP (the four in one 4 x 100k array beside the chip) and on REFCLK; RSTIDX
+    pulled down once in build(); DISABLE grounded; no quartz."""
     d.drawn_symbol(AS6500)
     u = s.part("U", "AS6500", footprint("Package_DFN_QFN", "QFN-40-1EP_6x6mm_P0.5mm_EP4.6x4.6mm"), "AS6500",
                Manufacturer="ScioSense", MPN="AS6500-FQFM", LCSC="C17394132", Datasheet=AS6500_DS)
@@ -259,19 +268,23 @@ def _tdc(s, d, n, stops):
     c(s, "100n", p + "TVDD18", "GND")      # TVDD18 pin 31
     c(s, "22u", p + "TVDD18", "GND", size="0805")
 
-    # Inputs: 10 ohm series at the pin side of the line, 100 kohm to ground at the pin.
+    # Inputs: 10 ohm series at the pin side of the line (discrete: they carry the timed
+    # edges), 100 kohm to ground at the pin. The four STOP pull-downs are one array: STOP1
+    # to STOP4 are pins 29, 28, 22 and 21, all on the chip's third side.
+    pins = []
     for i, src in enumerate(stops, start=1):
         pin = f"{p}STOP{i}"
         r(s, "10", src, pin)
-        r(s, "100k", pin, "GND")
         u[f"STOP{i}"] = pin
+        pins.append(pin)
+    rn(s, "100k", [(x, "GND") for x in pins])
     r(s, "10", f"TDC{n}_REFCLK", p + "REFCLK_PIN")
     r(s, "100k", p + "REFCLK_PIN", "GND")
     u["REFCLK"] = p + "REFCLK_PIN"
     u["RSTIDX"] = "TDC_RSTIDX"
-    r(s, "100k", "TDC_RSTIDX", "GND")
-    u["DISABLE"] = p + "DISABLE"
-    r(s, "100k", p + "DISABLE", "GND")     # the pin is enabled only by PIN_ENA_DISABLE
+    # DISABLE acts only when PIN_ENA_DISABLE is set, and then high disables the STOPs
+    # (DS000640 8.4.4): grounded, the stops are never disabled.
+    u["DISABLE"] = "GND"
 
     # SPI and interrupt.
     u["SSN"] = f"TDC{n}_CS_N"

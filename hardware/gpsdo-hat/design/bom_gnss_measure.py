@@ -52,6 +52,22 @@ IND = {
 }
 
 
+# 4-resistor 0402x4 convex arrays (UNI-ROYAL 4D02: "D" is the convex type, data sheet
+# JLC-01-015 3.2), value -> (manufacturer, MPN, LCSC, datasheet, tolerance).
+RNET = {
+    "100k": ("UNI-ROYAL", "4D02WGJ0104TCE", "C25724",
+             "https://datasheet.lcsc.com/datasheet/pdf/27ea7f29d169b3fd0e42802e546ced43.pdf?productCode=C25724",
+             "5%"),
+}
+
+
+def rn(s, value, pairs):
+    """A 4 x `value` array; `pairs` holds four (a, b) nets."""
+    from design.common import RN4
+    mfr, mpn, lcsc, ds, tol = RNET[value]
+    return RN4(s, value, pairs, tol=tol, Manufacturer=mfr, MPN=mpn, LCSC=lcsc, Datasheet=ds)
+
+
 def r(s, value, a, b, *, size="0402", dnp=False):
     mfr, mpn, lcsc, ds, tol = RES[(value, size)]
     return R(s, value, a, b, size=size, tol=tol, dnp=dnp, Manufacturer=mfr, MPN=mpn, LCSC=lcsc, Datasheet=ds)
