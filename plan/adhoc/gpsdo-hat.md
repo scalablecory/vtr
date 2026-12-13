@@ -215,6 +215,14 @@ phase 15 measures it.
       keep-outs: placement from R9, the GNSS front end and the OCXO control node kept
       from the digital and switching parts, unbroken return paths under the clock lines.
       Design rule check clean, no unrouted nets.
+      Open within B6 (2026-12-12):
+      - Pours for the high-current supplies: VBUS and the TPS2121 output to the boost,
+        up to 1.8 A at the OCXO's start, on In2/In3. The Power class routes at 0.25 mm
+        (about 1 A), so these paths need the pours.
+      - Stitching vias along the 50 ohm line.
+      - The board went to six layers (JLC06161H-1080) and the schematic from 478 parts to
+        402 (the owner accepted either, 2026-12-12). Placement fits every part, 326 of
+        them underneath.
 - [ ] B7. Review before the board is called done: the `adversarial-review` skill adapted
       to a board (a fresh session reads the schematic and layout against the datasheets,
       not this checklist), and the owner looks at rendered images of both.

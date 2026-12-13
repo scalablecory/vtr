@@ -49,8 +49,14 @@ RULES = {
 
 NETCLASSES = [
     _netclass("Default", 0.15, 0.13, priority=2147483647),
-    # Supplies: wider for current and lower impedance.
-    _netclass("Power", 0.4, 0.15, 0.8, 0.4, priority=1),
+    # Supplies. Freerouting keeps one width from pad to pad (no neck-down at a pin), so
+    # the class must fit the finest pins it reaches: the RP2350's 0.4 mm-pitch QFN and
+    # the AS6500's QFN. At 0.4 mm the first routing pass ran over two hours without
+    # finishing (2026-12-12). 0.25 mm carries about 1 A at a 10 K rise on 1 oz outer
+    # copper (IPC-2152). The paths that carry more (VBUS and the TPS2121 output to the
+    # boost, up to 1.8 A at the OCXO's start) need pours on In2/In3 after routing: an
+    # open board item in plan/adhoc/gpsdo-hat.md (B6), not yet drawn.
+    _netclass("Power", 0.25, 0.15, 0.6, 0.3, priority=1),
     # 50 ohm line on L1 over the In1 ground, 0.0764 mm of 1080 (Dk 3.91) in JLC06161H-1080.
     # A 0.20 mm gap is wide against that height, so the line is close to a microstrip:
     # Hammerstad-Jensen with the 35 um copper gives 0.124 mm. Confirm in JLCPCB's
