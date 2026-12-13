@@ -238,6 +238,21 @@ test or a decision record. Builds are needed.
 - [ ] E1: the three scratch scans in `tools/` (with B9 and B12), plus document growth.
 - [ ] E2: four session numbers (calls before the first edit, searches, text read, tool
       error rate) for leads and workers, before and after C2, and at each milestone.
+      - [x] The method: `tools/sessions/stats.py` (`--until`/`--since` select sessions
+            by start; tests in `tools/tests/test_session_stats.py`). It counts tool calls
+            by id, so its numbers are lower than chapter 8's, which counted lines.
+      - [x] Before C2 (`stats.py --until 2026-12-13T19:25`, run at 19:30 UTC):
+
+            | Median per session | Lead (18) | Sub-agent (159) |
+            |---|---|---|
+            | Calls before the first edit | 13.5 | 28 |
+            | Searches | 125 | 35 |
+            | Text returned by Read | 0.268 MB | 0.204 MB |
+            | Tool error rate (pooled) | 1.60% (1.74%) | 1.61% (2.21%) |
+
+      - [ ] After C2: `stats.py --since <C2's merge time>`, once about ten lead
+            sessions and fifty sub-agents have run on the new layout.
+      - [ ] At M5.
 - [ ] E3: the `upkeep` pass (C7) after each batch of merges, its counts kept as a trend.
 - [ ] E5: the review's scorecard repeated at M5.
 
