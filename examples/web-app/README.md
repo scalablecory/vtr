@@ -357,7 +357,7 @@ devices, firmware or KVM.
   The Pi twins take a full timer heap too: the USB path's notification read and
   supervisor check wait with `io::backoff_until`, suspended until a timer can be armed
   (through `io::pause_until` they spun while the heap stayed full: finding P13B-C1 in
-  `plan/phase-13b-emulated-devices.md`). Each Pi twin also loses its function on the bus
+  `plan/done/phase-13b-emulated-devices.md`). Each Pi twin also loses its function on the bus
   and gets it back (`_usb_loss`: unplugged from the hub's port on the 3B, from the root
   port on the Zero 2 W; the supervisor tears it down and brings it back, the link goes
   down and up to DHCP and mDNS, the clients are served again), the LAN9514 build

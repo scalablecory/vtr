@@ -41,8 +41,14 @@ Each wave's workers branch from main after the previous wave's merges.
 - [ ] A2: the 81 wrong comments and README lines, one worker per area note
       (`areas/01` to `areas/08`). Eight workers. Where a comment states the intent and the
       code differs, the worker records a code finding under A5 instead of editing.
-- [ ] A7: plan items ticked over `partial:`/`untested` text become unticked sub-items;
+- [x] A7: plan items ticked over `partial:`/`untested` text become unticked sub-items;
       13b's ticked body moves to `plan/done/`. One worker; it owns `plan/phase-*.md`.
+      Done 2026-12-13 in phases 10, 11, 12, 13, 13b and 13f (13f's BCM serial buses, DMA
+      and "Waits that still spin" items left to their workers). 13b's body is
+      `plan/done/phase-13b-emulated-devices.md`; its stub lists the eight gaps no other
+      phase file carries. Closed gaps were deleted where the body showed them closed
+      (for example the "adversarial review not run" notes on `nvme`, `exfat`, GEM and
+      PHY, all reviewed since).
 - [ ] D17: the 19 missing `## Files` sections, split across two or three workers by
       component.
 - [ ] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.

@@ -16,7 +16,8 @@
         server calls the buffered HTTP/1.1 handler type; simulated twin
         (`http2_adapter_test`); `http2_hello` on io_uring passes h2spec 2.6.0 (146/146)
         and curl `--http2-prior-knowledge` (`http2_interop`); fuzz targets
-        `http2_connection_fuzz`, `http2_hpack_fuzz`; benchmark (not yet measured).
+        `http2_connection_fuzz`, `http2_hpack_fuzz`; a benchmark.
+        - [ ] The benchmark's first numbers (not yet measured).
   - [x] HTTP/2 over TLS: ALPN "h2" from the TLS library, then h2spec over TLS.
         (2026-12-12) `examples/https` builds `https_h2`: the server offers "h2" and
         "http/1.1" and serves an "h2" connection with `http2::serve_connection`
@@ -279,7 +280,7 @@ Adopted from the note, with what the code changes about it:
       records it as an extension of 0027. First users: the server's and the client's
       chunked borrowed writes (one send), and the client's buffered prefix (the head too)
       with large borrowed content (one gather, `http_client_test` "a borrowed body leaves
-      with the buffered head and its framing in one write"). Open:
+      with the buffered head and its framing in one write").
       - [ ] TLS (phase 10) frames a gather into records without joining it first: its
             stream adapter does not exist yet.
       - [ ] The server's head (and buffered prefix) with a borrowed body still goes as its
