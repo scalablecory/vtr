@@ -8,6 +8,13 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 13i added (2026-12-13)
+
+- A general-purpose heap, from the research in `research/general-purpose-allocator.md`.
+  The owner wants huge pages used where the CPU supports them and the heap done before
+  hardware work; the design choices were delegated to Claude (recorded in the phase
+  file). Not part of M5.
+
 ## Phase 13h added (2026-12-13)
 
 - The agent-workability review merged (ad-hoc branch `agent-workability`). The owner

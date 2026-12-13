@@ -614,6 +614,13 @@ Where it goes is the owner's decision.
 
 ## 6. Open questions for the owner
 
+Answered 2026-12-13: the owner delegated these to Claude, requiring only huge pages
+(5.3a) and implementation before hardware work. The answers are in
+[phase 13i](../plan/phase-13i-general-heap.md): beside `default_pool` (re-basing decided
+by the frame-churn benchmark); the shim, for testing only; per-page remote lists,
+amending 0029 point 11 for this heap; hardened by default; a phase of its own after M5,
+with the coalescing page allocator in it.
+
 1. **One per-CPU size-class layer or two?** Build the heap beside `default_pool` (frames
    keep their pool, the heap serves unsized and variable-size use), or make the heap's
    class layer the default pool (one design; frames gain memory return; a free must then
