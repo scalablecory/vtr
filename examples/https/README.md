@@ -35,10 +35,10 @@ fetches openssl `s_server -www`'s page, with certificates made fresh for the run
 
 Third-party suites against `https serve` (decision 0088; each a skip without its tool,
 fetched by `tools/interop/fetch-tlsfuzzer.sh` and `fetch-testssl.sh`):
-`tlsfuzzer_test.py` (ctest `https_tlsfuzzer`) runs tlsfuzzer's TLS 1.3 scripts through
+`tlsfuzzer_test.py` (ctests `https_tlsfuzzer_1` to `_3`, a third of the scripts each) runs tlsfuzzer's TLS 1.3 scripts through
 `tlsfuzzer_run.py`, which gives their signature_algorithms lists our schemes, and fails
 on any probe not listed with its reason; `--tickets N` has the server send N tickets per
-handshake for its resumption scripts. `testssl_test.py` (ctest `https_testssl`) runs
+handshake for its resumption scripts. `testssl_test.py` (ctests `https_testssl_1` and `_2`, half the checks each) runs
 testssl.sh with the run's CA added and fails on any finding not OK, INFO or listed.
 
 HTTP/2 over TLS (RFC 9113 3.2): `https_h2` is the same program built with `HTTPS_H2`

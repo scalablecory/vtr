@@ -10,7 +10,9 @@ tlsfuzzer: $VTR_TLSFUZZER, or the newest ~/.local/opt/tlsfuzzer-* (made by
 tools/interop/fetch-tlsfuzzer.sh): its venv's bin/python and the source in src/. Without
 it, or without openssl: exit 77, a skip, never a pass.
 
-Usage: tlsfuzzer_test.py HTTPS INTEROP_PEER [SCRIPT...] (default: every script below)."""
+Usage: tlsfuzzer_test.py HTTPS [N/M | SCRIPT...] (default: every script below; N/M:
+the Nth of M parts, so that ctest runs them in parallel, each under a minute), with
+tls_interop_peer's path in $VTR_TLS_INTEROP_PEER."""
 import ast
 import glob
 import os
@@ -23,8 +25,15 @@ import tempfile
 import time
 
 SKIP = 77
-https, peer = sys.argv[1], sys.argv[2]
-only = sys.argv[3:]
+https = sys.argv[1]
+peer = os.environ.get('VTR_TLS_INTEROP_PEER', '')
+only = sys.argv[2:]
+part = None
+if len(only) == 1 and re.fullmatch(r'\d+/\d+', only[0]):
+    part = tuple(int(x) for x in only[0].split('/'))
+    only = []
+if not os.path.exists(peer):
+    raise SystemExit('VTR_TLS_INTEROP_PEER does not name tls_interop_peer')
 here = os.path.dirname(os.path.abspath(__file__))
 openssl = shutil.which('openssl')
 roots = [os.environ.get('VTR_TLSFUZZER', '')] + sorted(
@@ -39,6 +48,7 @@ print('tlsfuzzer at ' + root)
 
 # Reasons a probe may fail. Every probe named in a script's list fails for this reason.
 NO_GROUP = 'group outside decision 0045 (X25519, P-256, P-384): no common group'
+OTHER_GROUPS = r'x448|secp521r1|ffdhe|brainpool'  # the scripts sample which ones run
 NO_SUITE = 'cipher suite outside decision 0045 (AES-GCM, ChaCha20-Poly1305)'
 TLS12 = 'TLS 1.2 and older are outside decision 0045: protocol_version'
 STORAGE = ('a handshake message larger than the 16 KiB reassembly storage (decision 0047): ' +
@@ -97,9 +107,9 @@ SCRIPTS = [
     ('test-tls13-connection-abort', 'https', [], [(r'^After NewSessionTicket$', NO_MODES)]),
     ('test-tls13-count-tickets', 'https', ['-t', '2'], []),
     ('test-tls13-crfg-curves', 'https', [],
-     [(r'x448', NO_GROUP), (r'^empty x25519 key share$', EMPTY_SHARE)]),
-    ('test-tls13-dhe-shared-secret-padding', 'https', [], [(r'ffdhe|x448', NO_GROUP)]),
-    ('test-tls13-ecdhe-curves', 'https', [], [(r'x448|secp521r1', NO_GROUP)]),
+     [(OTHER_GROUPS, NO_GROUP), (r'^empty x25519 key share$', EMPTY_SHARE)]),
+    ('test-tls13-dhe-shared-secret-padding', 'https', [], [(OTHER_GROUPS, NO_GROUP)]),
+    ('test-tls13-ecdhe-curves', 'https', [], [(OTHER_GROUPS, NO_GROUP)]),
     ('test-tls13-ecdsa-support', 'https', [],
      [(r'brainpool|secp521r1', 'signature scheme outside decision 0045'),
       (r'secp384r1', 'the P-256 key signs only ecdsa_secp256r1_sha256 (the p384 run covers it)')]),
@@ -133,7 +143,7 @@ SCRIPTS = [
     ('test-tls13-pkcs-signature', 'https', [], []),
     ('test-tls13-record-layer-limits', 'https', [], []),
     ('test-tls13-record-padding', 'https', [], []),
-    ('test-tls13-serverhello-random', 'https', [], [(r'ffdhe|secp521r1|x448', NO_GROUP)]),
+    ('test-tls13-serverhello-random', 'https', [], [(OTHER_GROUPS, NO_GROUP)]),
     ('test-tls13-session-resumption', 'https', [],
      [(r'TLS 1\.2', TLS12), (r'PSK_ONLY', NO_MODES)]),
     ('test-tls13-shuffled-extentions', 'https', [],
@@ -148,6 +158,11 @@ SCRIPTS = [
     ('test-tls13-zero-content-type', 'https', [], []),
     ('test-tls13-zero-length-data', 'https', [], []),
 ]
+
+# The slowest scripts (5 to 25 s each), placed so the three parts take about as long; the
+# others go by their index.
+HEAVY = {'test-tls13-signature-algorithms': 0, 'test-tls13-serverhello-random': 1,
+         'test-tls13-lengths': 2, 'test-tls13-connection-abort': 2}
 
 # Probes not run (-e), with the reason: they would wait out tlsfuzzer's timeout.
 CCS = ('RFC 8446 5: every change_cipher_spec 0x01 between the first ClientHello and the ' +
@@ -251,8 +266,10 @@ def probes(text, header):
 
 failures = []
 total_pass = 0
-for script, kind, args, allowed in SCRIPTS:
+for index, (script, kind, args, allowed) in enumerate(SCRIPTS):
     if only and script not in only:
+        continue
+    if part and HEAVY.get(script, index) % part[1] != part[0] - 1:
         continue
     port = start(kind)
     t0 = time.time()

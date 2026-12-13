@@ -38,7 +38,7 @@ and `s_server`), from the system's package, OpenSSL 3.0.13 on the development ma
   wheels. `tools/interop/fetch-tlsfuzzer.sh` downloads them, checks each against the
   SHA-256 it records (the wheels' are PyPI's published digests; the source archive's was
   taken at the first fetch) and makes a venv in `~/.local/opt/tlsfuzzer-51aad6e`.
-  `examples/https/tlsfuzzer_test.py` (ctest `https_tlsfuzzer`) runs the TLS 1.3 scripts
+  `examples/https/tlsfuzzer_test.py` (ctests `https_tlsfuzzer_1` to `_3`, a third of the scripts each) runs the TLS 1.3 scripts
   against `https serve` and, for the P-384 and Ed25519 keys and the echo scripts,
   `tls_interop_peer`. `examples/https/tlsfuzzer_run.py` runs one script with its
   signature_algorithms lists given our servers' schemes in place of rsa_pss_pss_* (the
@@ -47,7 +47,7 @@ and `s_server`), from the system's package, OpenSSL 3.0.13 on the development ma
 - **testssl.sh** (github.com/testssl/testssl.sh, GPL-2.0) release 3.2.5, the source
   archive checked against the SHA-256 recorded in `tools/interop/fetch-testssl.sh` (no
   digest is published; taken at the first fetch), unpacked to
-  `~/.local/opt/testssl-3.2.5`. `examples/https/testssl_test.py` (ctest `https_testssl`)
+  `~/.local/opt/testssl-3.2.5`. `examples/https/testssl_test.py` (ctests `https_testssl_1` and `_2`, half the checks each)
   scans `https serve` and checks its findings against the expected ones.
 - **OpenSSL** as a peer stays the system's package (3.x), as decisions 0045 and 0048
   have it.

@@ -45,10 +45,14 @@ constexpr unsigned allowed_contexts(std::uint16_t type) noexcept {
     return 0;
   }
 }
-// The number of types allowed_contexts recognizes.
+// The number of types allowed_contexts recognizes. Every one is below 256 (the largest,
+// quic_transport_parameters, is 57); a loop over all 65536 passes clang's constexpr step
+// limit.
+constexpr std::uint32_t recognized_below = 256;
+static_assert(ext::quic_transport_parameters < recognized_below);
 constexpr std::size_t count_recognized() noexcept {
   std::size_t n = 0;
-  for (std::uint32_t t = 0; t <= 0xffff; ++t)
+  for (std::uint32_t t = 0; t < recognized_below; ++t)
     n += allowed_contexts(static_cast<std::uint16_t>(t)) != 0 ? 1 : 0;
   return n;
 }

@@ -41,15 +41,24 @@ if(VTR_BUILD_TESTS AND TARGET https)
     # tlsfuzzer (decision 0088) against `https serve` and, for other keys and its echo
     # scripts, tls_interop_peer (exit 77, a skip, without tlsfuzzer or openssl).
     if(TARGET tls_interop_peer)
-      add_test(NAME https_tlsfuzzer COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tlsfuzzer_test.py $<TARGET_FILE:https>
-        $<TARGET_FILE:tls_interop_peer>)
-      set_tests_properties(https_tlsfuzzer PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+      # The peer's path goes in the environment: a test whose command names a binary of
+      # tls would count as one of tls' tests (`check.py gate tls`).
+      # Three parts, so that each runs under a minute.
+      foreach(part 1 2 3)
+        add_test(NAME https_tlsfuzzer_${part} COMMAND ${Python3_EXECUTABLE}
+          ${CMAKE_CURRENT_SOURCE_DIR}/tlsfuzzer_test.py $<TARGET_FILE:https> ${part}/3)
+        set_tests_properties(https_tlsfuzzer_${part} PROPERTIES TIMEOUT 300
+          SKIP_RETURN_CODE 77
+          ENVIRONMENT "VTR_TLS_INTEROP_PEER=$<TARGET_FILE:tls_interop_peer>")
+      endforeach()
     endif()
     # testssl.sh (decision 0088) against `https serve` (exit 77 without it or openssl).
-    add_test(NAME https_testssl COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/testssl_test.py $<TARGET_FILE:https>)
-    set_tests_properties(https_testssl PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+    # Two parts, so that each runs under a minute.
+    foreach(part 1 2)
+      add_test(NAME https_testssl_${part} COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/testssl_test.py $<TARGET_FILE:https> ${part})
+      set_tests_properties(https_testssl_${part} PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+    endforeach()
   endif()
   if(TARGET https_h2)
     if(VTR_URING_RUNS)

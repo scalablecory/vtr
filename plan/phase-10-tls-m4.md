@@ -377,7 +377,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
   - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), before M4 is
         declared (tools in decision 0088, proposed; results in `rfc8446.md`, "External
         suites"). partial: the surveys' remaining gaps, below.
-    - [x] tlsfuzzer against the server: ctest `https_tlsfuzzer`, 39 TLS 1.3 scripts
+    - [x] tlsfuzzer against the server: ctests `https_tlsfuzzer_1` to `_3`, 39 TLS 1.3 scripts
           (51aad6e) against `https serve` and `tls_interop_peer` (P-384, Ed25519, echo).
           It found nine deviations, all fixed with tests of our own proven by
           `tools/mutate.py`; each probe left fails for a listed reason (a feature
@@ -388,7 +388,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
           scheme of decision 0045, HelloRetryRequest, resumption (after a
           HelloRetryRequest too), KeyUpdate asked by either side, record padding, small
           fragments and close_notify from either side.
-    - [x] testssl.sh against the HTTPS composition: ctest `https_testssl` (3.2.5),
+    - [x] testssl.sh against the HTTPS composition: ctests `https_testssl_1` and `_2` (3.2.5),
           grade A+, every finding OK or listed with its reason.
     - [ ] Surveys of BoringSSL's, rustls', OpenSSL's, s2n-tls' and Go's TLS and X.509
           tests, as behaviour checklists in `research/protocols/compliance/surveys/`.

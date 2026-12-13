@@ -10,7 +10,10 @@ testssl.sh: $VTR_TESTSSL, or the newest ~/.local/opt/testssl-*/testssl.sh (made 
 tools/interop/fetch-testssl.sh). Without it, or without openssl: exit 77, a skip, never
 a pass.
 
-Usage: testssl_test.py HTTPS"""
+Usage: testssl_test.py HTTPS [1|2] (1: protocols, suites, forward secrecy, preferences,
+the certificate and the HTTP headers; 2: vulnerabilities, each suite and the client
+simulations; neither: a whole scan with its grade). ctest runs the two parts in
+parallel, each under a minute."""
 import glob
 import json
 import os
@@ -23,6 +26,8 @@ import time
 
 SKIP = 77
 https = sys.argv[1]
+PARTS = {'1': ['-p', '-s', '-f', '-P', '-S', '-h'], '2': ['-U', '-E', '-c']}
+checks = PARTS[sys.argv[2]] if len(sys.argv) > 2 else []
 openssl = shutil.which('openssl')
 roots = [os.environ.get('VTR_TESTSSL', '')] + sorted(
     glob.glob(os.path.expanduser('~/.local/opt/testssl-*')), reverse=True)
@@ -111,8 +116,8 @@ if port is None:
 
 t0 = time.time()
 report = path('testssl.json')
-r = subprocess.run([os.path.join(root, 'testssl.sh'), '--color', '0', '--quiet', '--warnings',
-                    'off', '--add-ca', path('ca.pem'), '--jsonfile-pretty', report, '--ip',
+r = subprocess.run([os.path.join(root, 'testssl.sh'), *checks, '--color', '0', '--quiet',
+                    '--warnings', 'off', '--add-ca', path('ca.pem'), '--jsonfile-pretty', report, '--ip',
                     '127.0.0.1', 'localhost:%d' % port],
                    capture_output=True, text=True, timeout=900, cwd=work)
 server.terminate()
