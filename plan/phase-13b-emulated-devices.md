@@ -59,7 +59,11 @@ copied.
             Ubuntu's `libpixman-1-dev` headers, checksum-checked against the signed
             index, unpacked into `~/.local/opt/pixman-0.42.2-dev`; no root. xlnx-zcu102
             runs on QEMU 11.1.4 (`kernel_*_zcu102_qemu`).
-      - [ ] the other targets and `make install`;
+      - [x] the other targets and `make install`. Done 2026-12-13: aarch64, arm, x86_64
+            and riscv32 built (at nice 19) and installed into
+            `~/.local/opt/qemu-11.1.4` with its data files; `tools/qemu/build-qemu.sh`
+            reports it installed. The older profiles still use the system QEMU unless
+            `VTR_QEMU_PREFIX` names this one (decision 0049).
       - [ ] CI installs it; the I²C controller check. 2026-12-13, untested (not
             pushed): `tools/qemu/build-qemu.sh` builds the pinned version from the
             checksummed tarball, and `scheduled.yml`'s last-line jobs build it once and
