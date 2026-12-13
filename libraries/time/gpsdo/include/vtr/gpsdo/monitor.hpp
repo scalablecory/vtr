@@ -104,6 +104,10 @@ public:
     cusum_.reset(index_ + 1);
     run_ = 0;
   }
+  // The prediction this source's residuals are measured against moved (the caller
+  // re-aligned another source's states): the residuals watched so far are stale, so a
+  // quarantined source starts its recovery window again. No effect when healthy.
+  void rewatch() noexcept { count_ = 0; }
 
 private:
   void quarantine() noexcept {

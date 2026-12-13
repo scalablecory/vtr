@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- gpsdo-hat L4: `fit_noise` skips points whose AVAR or tau is not positive (a cornered
+  hat's unresolved value) and is not ok with fewer than five left.
+
 - Phase 13: `rls::set_theta`, an estimate known better from elsewhere (the covariance
   kept), for `servo::efc_model::set_gain`.
 - Experimental: UD Kalman filter, Zucca-Tavella clock model with noise fitting and
