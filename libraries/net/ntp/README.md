@@ -155,7 +155,9 @@ socket: one step, then slews, within 1 ms after ten minutes. Without correcting 
 request in flight across a step the clock stepped three times (0.75 s back and forth).
 A socket whose send completions come 50 to 450 us late (a loaded host): T1 is read
 before the send, and the frequency holds within 0.02 ppm; read after the completion it
-was 2.8 ppm off. Interop: `ntp_full_interop_chrony` (examples/sntp-tool).
+was 2.8 ppm off. Interop (examples/sntp-tool): `ntp_full_interop_chrony_server` (our
+client against chronyd and two of ours) and `ntp_full_interop_chrony` (chronyd -x and
+ours tracking one server at the same time for 50 s).
 
 ## Benchmarks
 `benchmarks/ntp_bench.cpp` (`ntp_bench`). 2026-12-09, Intel Core i7-4810MQ (2.8 GHz, not
