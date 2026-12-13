@@ -455,6 +455,37 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
             decision number (the timer heap: 0092 to 0093 took about 110 edits).
 
+### Build and test time (from research/build-and-test-time.md; first in the build slots)
+
+- [ ] F1 (S): `CMAKE_CXX_SCAN_FOR_MODULES OFF` in `cmake/vtr.cmake` for every preset
+      (decision 0005: no modules), then reconfigure. Every gcc compile is uncacheable
+      today (`-fmodules-ts`, 18,667 ccache misses), and the scan edges cost 753 s.
+- [ ] F2 (S): `check.py test` builds a binary test's target in a fresh tree. ctest gives
+      no command before the executable exists, so it builds the whole tree (939 s and
+      2706 edges, against 18 for `lan95xx_test`). Either infer the target, or have
+      `vtr_test`/`vtr_benchmark`/`vtr_example`/`vtr_fuzz` add a `build-target:` label.
+- [ ] F3 (M): `build-target:` labels on the script tests (200 on linux-gcc, 54 of 55 on
+      qemu-aarch64-kernel); `check.py` refuses a whole-tree build for a named test unless
+      asked.
+- [ ] F4 (S): drop `<memory>` from `coro/frame.hpp`, `io/stream_util.hpp` and
+      `sim/devices.hpp` (77k preprocessed lines each; about 450 CPU-s per tree and
+      preset), and add a lint rule against heavy standard headers in public headers.
+- [ ] F5 (S): `find_package(Python3)` once at the top level (126 calls, about 127 s of
+      each 130 to 160 s configure and regeneration).
+- [ ] F7 (S): `-fuse-ld=lld` on the hosted presets; measure link time before and after.
+- [ ] F8 (S): after each merge, the lead prebuilds main at low priority so the cache
+      holds main's state for the next worker.
+- [ ] F9 (S): `max_size=60G` in the user's `ccache.conf` (the default 5 GiB applies to
+      any call without the launcher's settings); reconfigure main's trees that have no
+      launcher (linux-fuzz, qemu-cortex-m, qemu-riscv32, linux-coverage).
+- [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
+      test; `tests.md` says at what load and preset the one-minute limit is measured.
+- [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja
+      graph, naming the outer tier when the closure is over budget.
+- [ ] F6 (M, the owner's call): an optimization level for linux-gcc and linux-asan
+      (`-Og`/`-O1`, or `-O2` on twins and numeric targets). Twins run 10 to 23 times
+      slower at `-O0` (`m1_sim_igb`: 5.10 s user on gcc, 0.49 s on clang). Measure first.
+
 ### Wave 4: structural code work (the two build slots, in turn)
 
 Comment-only items first; they can run beside the others, because each needs only its
