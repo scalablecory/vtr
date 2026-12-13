@@ -112,8 +112,11 @@ after it) is the `merge-worker` skill.
   comment edits cost 424 s of rebuilds.)
 - An item that changes only documents (plan, README, `.claude/`) builds nothing: the
   build, mutation and QEMU steps don't apply. Its evidence is different: before writing
-  a rule or a claim, grep for the text it replaces or contradicts, and grep every path,
-  command and name it cites (no check covers Markdown paths yet).
+  a rule or a claim, grep for the text it replaces or contradicts, and run
+  `tools/check-deps/docs_check.py` (paths, links, rows, ticks in Markdown). A file that
+  does not exist yet (a proposal) is written as plain text, not in backticks.
+- Never filter a check's output to its last lines: a tier's failures may be at the top.
+  Read the log the check names, or its summary, whole.
 - Before you report, merge main into your branch. Main gains checks and conventions while
   you work (2026-12-13: three branches failed on ones added after their base). Then:
   - rebuild and retest what the merge touches;

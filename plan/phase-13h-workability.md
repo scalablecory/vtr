@@ -436,6 +436,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             the `Names: images ...` line.
       - [ ] `check.py` warns when a preset is unconfigured and says how much it will
             build.
+      - [ ] Every `ci.sh` tier ends with a one-line verdict naming the failed stages, so a
+            truncated read still shows a failure; `docs_check.py --files F...` for
+            text-only work.
       - [ ] `ci.sh deps` skips its build-manifest stages when the diff has no code or
             CMake (211 s for a text-only branch); `check.py list` with no argument says
             how many components it shows (42 of 99).
