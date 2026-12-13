@@ -106,7 +106,10 @@ Each wave's workers branch from main after the previous wave's merges.
       - [ ] Path-scoped loading is untested here: no session has yet run on the new
             layout (E2's "after" numbers will show whether the files load).
 - [ ] Then, in parallel, each into the files C2 created:
-      - [ ] C3: `.claude/rules/code.md` (comments, names, outputs, constants and limits).
+      - [x] C3: `.claude/rules/code.md` (comments, names, outputs, constants and limits).
+            Done 2026-12-13: R-3's text under the four headings, all advice; the
+            inventory gains a `rules/code.md` table naming the B checks that would hold
+            each part (B4, B9, B15, B16).
       - [x] C4: the `new-library` skill (exemplars, reference files, README template).
             One exemplar per kind (the six of R-6 plus `phy`'s README); the domain
             checklists, a conventions table and a README template as reference files;
@@ -161,7 +164,16 @@ Each wave's workers branch from main after the previous wave's merges.
                   decision 0070 line 95, `usb/README.md` line 234, `rfc1035.md` row 23.
             - [ ] READMEs and plan files are not checked against the status
                   vocabulary; only matrices are (`compliance.py check`).
-      - [ ] C9: `tools/wait.py` caps its wait below the Bash limit.
+      - [x] C9: `tools/wait.py` caps its wait below the Bash limit.
+            Done 2026-12-13: one call waits at most `--cap` (100 s; `--cap 0` for none),
+            then prints `[waiting]` with the exact resume command (log `--offset`, the
+            `--timeout` left) and exits 3, not R-5's 0, so `wait.py ... && next` does
+            not run `next` early. `--match REGEX` waits for the processes whose command
+            line matches, skipping itself and its shells. 14 tests in
+            `tools/tests/test_wait.py`; ten mutations in `tools/tests/wait_mutations.json`,
+            all killed.
+            - [ ] No CI stage runs `test_wait.py`: `ci.sh` runs `test_check_release.py`
+                  (deps) and `test_decisions.py` (compliance) by name, not the directory.
       - [x] C10: memory and `plan/rules.md` (the repository part). Evidence:
             `plan/rules.md` "The owner's standing directions"; `CLAUDE.md`'s
             "Standing directions" line (C2) and the delegation pointer under "Scope";
@@ -171,7 +183,13 @@ Each wave's workers branch from main after the previous wave's merges.
       - [ ] C12: the hand-written maps (web-app builds, the device index, the area
             READMEs, `libraries/README.md`'s names table, `cmake/README.md`,
             `tools/test-runner/README.md`).
-      - [ ] C15: the small corrections.
+      - [x] C15: the small corrections. Done 2026-12-13: `CLAUDE.md`'s invariants name
+            no phase (the error type, the hardware rule); `tools/README.md` opens with
+            its command table (the ctest-label notes moved under a heading after it);
+            `design/decisions/README.md`'s "accepted" now defers to `plan/rules.md`
+            item 6. Already true before this item: `linux-fma` is in the README's preset
+            list (`CLAUDE.md` points there), `plan/rules.md` no longer cites `peers.md`,
+            and its status vocabulary uses `met`.
 
 ### Wave 3: the checks (light builds; three workers by tool)
 
