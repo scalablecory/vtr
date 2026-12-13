@@ -8,8 +8,9 @@ Asked after the first twelve chapters were written:
    library X use library Y without reading Y's implementation?
 
 Both were measured for this chapter. The scripts are heuristics over the 98
-components under `libraries/` and `hal/`; section 13.4 gives their error. A third
-question, on marking output parameters, is answered in section 13.3.
+components under `libraries/` and `hal/`; section 13.5 gives their error. Two more
+questions followed: marking output parameters (section 13.3) and variable naming
+(section 13.4).
 
 ## 13.1 Are patterns applied consistently?
 
@@ -254,7 +255,82 @@ is this review's recurring result:
 4. Do not require `/* out */` at declarations. At a call site it is harmless and
    optional; a rule requiring it would add several hundred unchecked comments.
 
-## 13.4 Method and error
+## 13.4 Are variables named efficiently?
+
+A fourth follow-up: one-letter names can be fine and can quickly stop being fine.
+Where is this tree?
+
+**Short answer.** One-letter names are the house style for locals, and most uses are
+the fine kind: short-lived, one meaning. About one in ten is not, and those sit in
+the largest files. Nothing states a rule: decision 0002 covers the case of names, not
+their length, and `.clang-tidy` has no identifier check.
+
+Counts for non-test code (a regex survey; section 13.5 gives its error):
+
+| Kind | One-letter names | How long they stay in use |
+|---|---|---|
+| Loop variables | about 1,800 (half are `i`) | 95% for 10 lines or fewer |
+| Other locals | about 5,300 (`r`, `s`, `n`, `c`, `t`, `e`, `p`, `v` lead) | 74% for 10 lines or fewer; 16% for 11 to 30; **10% (about 540) for more than 30** |
+| Parameters of declarations without a body | about 670 (`s`, `w`, `n`, `p`, `r`, `h`) | the declaration is all a caller reads |
+| Two-letter locals | about 2,000 (`id`, `st`, `ok`, `at`, `lo`, `hi`) | 78% for 10 lines or fewer |
+
+Test code has the same shape (77% of one-letter locals live 10 lines or fewer).
+
+Where it stops being fine, with examples read for this section:
+
+- **One letter, several meanings in one file.** In 33 files a single letter is
+  declared with three or more different types. `exfat.hpp` uses `n` for a `name16`, a
+  `std::byte*`, and 8-, 32- and 64-bit counts; `nvme.hpp` uses `c` for capabilities,
+  a command, a completion entry and the controller identity; `xhci.hpp` uses `r` for
+  a ring index and, seven lines later, a `trb*`, and `c` for a context pointer and
+  then a cycle bit. Nine files use 15 or more different one-letter names.
+- **Long lives.** `quic/src/send.cpp` and `connection.cpp`, `exfat.hpp`, `fat.hpp` and
+  `xhci.hpp` each have more than fifteen one-letter names in use over 30 lines or
+  more. These are the same files chapter 5 lists as too large (AW-19).
+- **One-letter members.** `v6v().s`, `t.p`, `s.tx`: a member name is read far from its
+  declaration by definition.
+- **`l`.** 155 locals are named `l` (usually a `level` or a length), which reads as
+  `1` in `lvl(l)` and `spaces_[lvl(l)]`.
+- **One-letter parameters in public declarations.** `bool digits(std::string_view s,
+  std::size_t at, std::size_t n, unsigned& out)`: `out` tells the caller something;
+  `s`, `at` and `n` leave it to the comment.
+
+Why this matters more for an agent than for a person: an agent reads a window of a
+file, so a name declared sixty lines above the window arrives with no meaning; a
+one-letter name cannot be searched for; and an agent infers the local convention from
+what it sees, so `s` begets `s`.
+
+Where it is right and should stay: loop indices; mathematics that follows a cited
+formula (`fmath`, `linalg`, `wide`, the curve arithmetic in `crypto`), where `r`, `s`,
+`k` are the specification's own names and renaming them would hide the
+correspondence; and a value used within a few lines of its declaration.
+
+*Recommendation.* A rule by reach, not by length, for the scoped header rule and the
+skill:
+
+> A name is as long as its reach. One letter is fine for a loop index, for a symbol
+> taken from a cited formula or specification, and for a local used within about ten
+> lines. A parameter in a public declaration, a data member, and a local that is still
+> in use thirty lines on, or across a `co_await`, gets a word. Within one function a
+> letter means one thing. Do not use `l`.
+
+What can be checked: clang-tidy's `readability-identifier-length` can require longer
+names for parameters and members while exempting loop counters and a list of allowed
+names; a text scan like this section's can report a one-letter local in use past
+thirty lines. Both start as ratchets, since the backlog is several hundred names.
+Splitting the large functions (AW-19) removes many of the long lives on its own, so
+the renames are best done in the same change as each split rather than as a pass of
+their own.
+
+## 13.5 Method and error
+
+- **Names**: declarations are found by regular expression and a local's life is the
+  distance from its declaration to its last mention before the enclosing block
+  closes. Shadowing by an inner block of the same name lengthens a life; the survey
+  cannot tell a formula's symbol from an arbitrary abbreviation. Lives of parameters
+  were measured and are not reported: a parameter of an inline one-line function was
+  often matched to the enclosing class. Treat the shares as within a few points and
+  the absolute counts as approximate.
 
 - **Body share**: a brace-depth scan that treats a `{` following a parameter list (or
   a lambda introducer) as a function body and counts non-blank, non-comment lines
