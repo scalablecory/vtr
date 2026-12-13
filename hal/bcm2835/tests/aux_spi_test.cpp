@@ -1,0 +1,169 @@
+// bcm2835 AUX SPI: SPI1 and SPI2 against decision 0088's SPI contract suite over the
+// register model (aux_spi_model.hpp), and what the contract does not reach: the speed
+// field, AUX_ENABLES shared with the mini UART, the chip select held across FIFO entries
+// (TXHOLD) and released by the last (IO), 12- and 24-bit words, the modes the block has,
+// a stall, a stray word and the queue.
+#include "aux_spi_model.hpp"
+#include "bus_drive.hpp"
+
+#include <cstdio>
+#include <vtr/bcm2835/aux_spi.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/spi/testing/contract.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using bcm2835::model::aux_spi_model;
+using bcm2835::model::drive;
+using spi::error;
+using spi::message;
+using spi::testing::recorder;
+
+namespace {
+
+using model_bus = aux_spi_model::space::bus_type;
+using aux_t = bcm2835::aux_spi<model_bus, model_bus, bcm2835::model::vclock>;
+
+struct fixture {
+  explicit fixture(unsigned which = 1) : m(which), ctl(m.aux.bus(), m.s.bus(), m.clock, cfg(which)) {
+    m.connect(0, t0);
+    m.connect(1, t1);
+  }
+  static bcm2835::aux_spi_config cfg(unsigned which) {
+    return {.which = which, .core_hz = 250'000'000};
+  }
+  using controller_type = aux_t;
+  fixed_buffer_pool<256, 16> pool;
+  recorder t0, t1;
+  aux_spi_model m;
+  aux_t ctl;
+  aux_t& controller() { return ctl; }
+  recorder& target(std::uint32_t cs) { return cs == 0 ? t0 : t1; }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) { return drive(ctl, m, std::move(t)); }
+  void inject(error e, std::uint32_t after) {
+    if (e == error::timeout) {
+      m.stall_armed = true;
+      m.stall_after = after;
+    } else {
+      m.extra_next = true;
+    }
+  }
+};
+
+static_assert(spi::controller<aux_t>);
+
+lease filled(fixture& f, std::uint32_t n, std::uint8_t first = 1) {
+  lease l = f.buffer();
+  auto s = l.append(n);
+  for (std::uint32_t i = 0; i < n; ++i)
+    s[i] = static_cast<std::byte>(first + i);
+  return l;
+}
+
+template <class D>
+task<void> send(D& d, lease l, message m, spi::completion& out) {
+  out = co_await d.transfer(std::move(l), m);
+}
+
+spi::device_config at(std::uint32_t cs, std::uint32_t hz = 1'000'000) {
+  return {.chip_select = cs, .max_hz = hz};
+}
+
+} // namespace
+
+TEST_CASE("aux spi: SPI1 and SPI2 pass the SPI contract over the register model") {
+  for (unsigned which : {1u, 2u})
+    for (const char* name : spi::testing::case_names) {
+      fixture f(which);
+      const auto r = spi::testing::run_case(f, name);
+      if (!r.ok())
+        std::fprintf(stderr, "  spi contract case %s (SPI%u) failed at line %d: %s\n",
+                     r.suite_case, which, r.line, r.expr);
+      CHECK(r.ok());
+      CHECK_EQ(f.m.violations, 0u);
+      CHECK_EQ(f.m.s.faults() + f.m.aux.faults(), 0u);
+    }
+}
+
+TEST_CASE("aux spi: the speed field and AUX_ENABLES") {
+  static_assert(bcm2835::aux_spi_speed(250'000'000, 1'000'000) == 124);
+  static_assert(bcm2835::aux_spi_speed(250'000'000, 125'000'000) == 0);
+  static_assert(bcm2835::aux_spi_speed(250'000'000, 30'518) == 4095);
+  static_assert(bcm2835::aux_spi_speed(250'000'000, 30'517) == -1);
+  static_assert(bcm2835::aux_spi_speed(250'000'000, 3'000'000) == 41); // 2.976 MHz
+  fixture one(1), two(2);
+  CHECK_EQ(one.m.aux.peek(bcm2835::aux_spi_regs::enables), 3u); // the mini UART kept
+  CHECK_EQ(two.m.aux.peek(bcm2835::aux_spi_regs::enables), 5u);
+  auto d = one.ctl.attach(at(0, 3'000'000));
+  REQUIRE(d.has_value());
+  CHECK_EQ(d->clock_hz(), 250'000'000u / 84);
+  CHECK_EQ(one.ctl.attach(at(1, 30'000)).error(), error::unsupported);
+}
+
+TEST_CASE("aux spi: the chip select stays asserted across entries; the last releases it") {
+  fixture f;
+  auto d = f.ctl.attach(at(0));
+  REQUIRE(d.has_value());
+  spi::completion c;
+  CHECK(f.run(send(*d, filled(f, 10), message::write_read(3, 7), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(f.m.selects, 1u); // one assertion for ten entries
+  CHECK_EQ(f.t0.selects, 1u);
+  CHECK_EQ(f.t0.deselects, 1u);
+  CHECK_EQ(f.t0.received_count, 10u);
+  CHECK_EQ(f.m.asserted, -1);
+}
+
+TEST_CASE("aux spi: words of 12 and 24 bits, and the modes it has") {
+  fixture f;
+  spi::device_config c = at(0);
+  c.word_bits = 24;
+  auto d = f.ctl.attach(c);
+  REQUIRE(d.has_value());
+  f.t0.respond({0xabcdef});
+  lease l = f.buffer();
+  auto s = l.append(4);
+  s[0] = std::byte{0x56};
+  s[1] = std::byte{0x34};
+  s[2] = std::byte{0x12};
+  s[3] = std::byte{0xff}; // above the word: not sent
+  spi::completion r;
+  CHECK(f.run(send(*d, std::move(l), message::exchange(4), r)));
+  REQUIRE(r.status.has_value());
+  CHECK(f.t0.got({0x123456}));
+  CHECK(r.buffer.bytes()[0] == std::byte{0xef} && r.buffer.bytes()[3] == std::byte{0});
+  c.word_bits = 25;
+  CHECK_EQ(f.ctl.attach(c).error(), error::unsupported);
+  c = at(1);
+  c.mode = spi::mode::mode1; // CPHA: the block has none
+  CHECK_EQ(f.ctl.attach(c).error(), error::unsupported);
+  c.mode = spi::mode::mode2;
+  CHECK(f.ctl.attach(c).has_value());
+  c = at(2);
+  c.cs = spi::cs_polarity::active_high;
+  CHECK_EQ(f.ctl.attach(c).error(), error::unsupported);
+  CHECK_EQ(f.ctl.attach(at(3)).error(), error::invalid_argument);
+}
+
+TEST_CASE("aux spi: a stall is timeout; a stray word is fault; the bus works after") {
+  fixture f;
+  auto d = f.ctl.attach(at(0));
+  REQUIRE(d.has_value());
+  f.m.stall_armed = true;
+  f.m.stall_after = 1;
+  const auto t0 = f.m.clock.t;
+  spi::completion c;
+  CHECK(f.run(send(*d, filled(f, 3), message::write(3), c)));
+  CHECK_EQ(c.status.error(), error::timeout);
+  CHECK_EQ(c.transferred, 1u);
+  CHECK_EQ(f.ctl.timeouts(), 1u);
+  CHECK_EQ(f.m.asserted, -1);
+  CHECK_EQ((f.m.clock.t - t0).ns, 2 * 26 * 1'000 + time::milliseconds(2).ns);
+  f.m.extra_next = true;
+  CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
+  CHECK_EQ(c.status.error(), error::fault);
+  CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(f.m.violations, 0u);
+}
