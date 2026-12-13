@@ -86,11 +86,17 @@ barging receiver, and queued senders failing on cancel and close.
 
 `tests/rings_test.cpp` (`sync_rings_test`): the real ring and wake-flag code under the
 model checker in `tests/model.hpp` (every schedule with up to 3 preemptions: spsc three
-values into two cells, 199 schedules; mpsc two producers racing for two cells, 3836; the
-wake flag with two producers and a consumer going to sleep, 10754; each checks order,
-conservation and no lost wakeup). Each was shown able to fail: without the spsc full
-check, with the mpsc claim as a load and a store instead of a CAS (a value lost), and with
-a wake flag that never rings (a lost wakeup). Then real threads: a million values through
+values into two cells, 1450 schedules; mpsc two producers racing for two cells, 29776;
+the wake flag with two producers and a consumer going to sleep, 85150, and under TSO with
+one producer, 1196; each checks order, conservation and no lost wakeup). Each was shown
+able to fail: without the spsc full check, with the mpsc claim as a load and a store
+instead of a CAS (a value lost), with a wake flag that never rings (a lost wakeup),
+without either of the wake flag's fences (TSO), and with either ring publishing before it
+writes the value (all seven killed again on 2026-12-12, after the checker moved to
+fibers). The model threads are fibers on one OS thread, so the run is CPU-bound and does
+not slow down with the machine's load: 7 s on linux-gcc and 15 s on linux-asan at load
+7 (2026-12-12; 126 s on linux-gcc at load 20 when each step was a handoff between OS
+threads). Then real threads: a million values through
 an spsc ring and four producers through an mpsc ring, in order, none lost; under TSan
 (linux-tsan), where a relaxed instead of release publication is reported as a race.
 
