@@ -7,7 +7,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # templated over its board; the RP2350 board and the image are the constrained profile's
 # (the Cortex-M33 build), and the simulated twin runs the same composition on any host.
 vtr_library(NAME rp2350-gpsdo-hat KIND platform HEADER_ONLY
-  DEPS core fmath gpsdo servo nmea hatproto serial-bus sciosense ti)
+  DEPS core fmath gpsdo servo nmea hatproto serial-bus sciosense ti rp2350)
 
 # The twin (F4): the composition on the drivers' register models, behind which the L8
 # clock model runs the HAT; closed loop from power-on, with faults, fixed seeds.

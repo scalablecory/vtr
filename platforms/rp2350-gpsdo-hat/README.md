@@ -116,5 +116,11 @@ seed; the bounds are L8's, from the model's figures:
 - an OCXO frequency step of 1e-10: worst excursion 21.6 ns (bound 103 ns);
 - a DAC write cut short on the bus: rewritten the next second.
 
+Mutations (`tools/mutate.py`), each failing its case: the DACs written only at start; the
+coarse windows not cleared each second; the receiver's qErr ignored; the CUSUM threshold
+at 4; the ensemble started before the lock. One survives: learning the coarse-to-fine
+ratio in every mode, not only warm-up and lock, still passes (untested: the twin's DAC gain
+error is too small for acquisition to leak into the fit within the lock case's bounds).
+
 `gpsdo_hat_bench` (linux-clang; load 11 to 18, not a quiet machine): the measurement core
 22 us a second, the whole composition on its twin 195 us a second.
