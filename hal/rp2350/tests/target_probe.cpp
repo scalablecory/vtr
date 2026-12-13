@@ -93,9 +93,9 @@ bool rp2350_probe_i2c() {
                           mmio_bus<>(rp::base::sio)});
   rp::timer<mmio_bus<>> t{mmio_bus<>(rp::base::timer0)};
   using lines_t = rp::gpio_i2c_lines<mmio_bus<>>;
-  rp::i2c_master<mmio_bus<>, lines_t, timer_delay> i2c(mmio_bus<>(rp::base::i2c1), mmio_bus<>(rp::base::resets),
-                                                       rp::block_reset::i2c1, lines_t(g, 38, 39),
-                                                       timer_delay{&t}, 150'000'000, 400'000);
+  rp::i2c_master<mmio_bus<>, lines_t, timer_delay> i2c(
+      mmio_bus<>(rp::base::i2c1), mmio_bus<>(rp::base::resets), rp::block_reset::i2c1,
+      lines_t(g, 38, 39), timer_delay{&t}, 150'000'000, 400'000);
   if (!i2c.open())
     return false;
   const std::uint8_t ptr[1] = {0x00};

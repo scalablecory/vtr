@@ -27,7 +27,9 @@ struct gbus {
       m->sio.bus().write<T>(off, v);
   }
 };
-inline gpio<gbus> make_gpio(gpio_model& m) { return gpio<gbus>({gbus{&m, 0}, gbus{&m, 1}, gbus{&m, 2}}); }
+inline gpio<gbus> make_gpio(gpio_model& m) {
+  return gpio<gbus>({gbus{&m, 0}, gbus{&m, 1}, gbus{&m, 2}});
+}
 inline unsigned faults(const gpio_model& m) {
   return m.io.faults() + m.pads.faults() + m.sio.faults() + m.io.alias_reads + m.pads.alias_reads;
 }

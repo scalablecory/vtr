@@ -40,7 +40,8 @@ std::vector<i2c_device> hat() {
 struct rig {
   i2c_model m{hat()};
   std::uint64_t waited = 0;
-  master i2c{m.s.bus(), m.resets.bus(), block_reset::i2c1, model_lines{&m}, count_delay{&waited}, clk, 400'000};
+  master i2c{m.s.bus(), m.resets.bus(), block_reset::i2c1, model_lines{&m}, count_delay{&waited},
+             clk,       400'000};
   rig() { REQUIRE(i2c.open()); }
 };
 
@@ -64,8 +65,8 @@ std::array<std::uint8_t, 2> read_temp(master& i2c, std::uint8_t addr, bool& ok) 
 // --- timing (12.2.14) -------------------------------------------------------------------------
 
 TEST_CASE("rp2350 i2c: the SCL counts meet the mode's low and high times and the rate") {
-  for (std::uint32_t c : {150'000'000u, 125'000'000u, 48'000'000u, 24'000'000u, 12'000'000u, 6'000'000u,
-                          2'000'000u}) {
+  for (std::uint32_t c : {150'000'000u, 125'000'000u, 48'000'000u, 24'000'000u, 12'000'000u,
+                          6'000'000u, 2'000'000u}) {
     for (std::uint32_t baud : {100'000u, 400'000u, 1'000'000u}) {
       const i2c_timing t = i2c_timing_for(c, baud);
       REQUIRE(t.ok);
@@ -94,14 +95,16 @@ TEST_CASE("rp2350 i2c: open programs the fast-mode counts with the block disable
   CHECK_EQ(r.m.s.peek(i2c_regs::fs_scl_hcnt), t.hcnt);
   CHECK_EQ(r.m.s.peek(i2c_regs::fs_scl_lcnt), t.lcnt);
   CHECK_EQ(r.m.s.peek(i2c_regs::fs_spklen), t.spklen);
-  CHECK_EQ(r.m.s.peek(i2c_regs::con), 0x165u); // master, fast, RESTART_EN, slave disabled, TX_EMPTY_CTRL
+  CHECK_EQ(r.m.s.peek(i2c_regs::con),
+           0x165u); // master, fast, RESTART_EN, slave disabled, TX_EMPTY_CTRL
   CHECK(!r.m.enabled());
   check_clean(r.m);
 }
 
 // --- transfers ----------------------------------------------------------------------------
 
-TEST_CASE("rp2350 i2c: each TMP117 reads back its temperature: pointer, repeated START, two bytes") {
+TEST_CASE(
+    "rp2350 i2c: each TMP117 reads back its temperature: pointer, repeated START, two bytes") {
   rig r;
   for (unsigned i = 0; i < 3; ++i) {
     bool ok = false;
@@ -160,17 +163,21 @@ TEST_CASE("rp2350 i2c: misuse is refused with nothing sent") {
   // Not opened: refused, nothing written.
   i2c_model m2{hat()};
   std::uint64_t w = 0;
-  master closed{m2.s.bus(), m2.resets.bus(), block_reset::i2c1, model_lines{&m2}, count_delay{&w}, clk, 400'000};
+  master closed{m2.s.bus(), m2.resets.bus(), block_reset::i2c1, model_lines{&m2}, count_delay{&w},
+                clk,        400'000};
   CHECK(closed.write_read(0x48, b, {}).error() == bus_error::fault);
   CHECK_EQ(m2.s.writes(), 0u);
   // A rate no counts reach: open refuses.
-  master slow{m2.s.bus(), m2.resets.bus(), block_reset::i2c1, model_lines{&m2}, count_delay{&w}, clk, 1'000};
+  master slow{
+      m2.s.bus(), m2.resets.bus(), block_reset::i2c1, model_lines{&m2}, count_delay{&w}, clk,
+      1'000};
   CHECK(!slow.open());
 }
 
 // --- NAKs ---------------------------------------------------------------------------------
 
-TEST_CASE("rp2350 i2c: an address nobody acknowledges is nak_address, with a STOP, and the bus works after") {
+TEST_CASE("rp2350 i2c: an address nobody acknowledges is nak_address, with a STOP, and the bus "
+          "works after") {
   rig r;
   std::array<std::uint8_t, 2> t{};
   const std::array<std::uint8_t, 1> ptr{0x00};
@@ -184,7 +191,8 @@ TEST_CASE("rp2350 i2c: an address nobody acknowledges is nak_address, with a STO
   check_clean(r.m);
 }
 
-TEST_CASE("rp2350 i2c: a refused data byte is nak_data, the rest not sent, and the bus works after") {
+TEST_CASE(
+    "rp2350 i2c: a refused data byte is nak_data, the rest not sent, and the bus works after") {
   rig r;
   r.m.devices[3].nak_after = 2; // the register address and one byte
   const std::array<std::uint8_t, 4> w{0x30, 1, 2, 3};
@@ -210,7 +218,8 @@ TEST_CASE("rp2350 i2c: a device stretching the clock within the bound is waited 
   check_clean(r.m);
 }
 
-TEST_CASE("rp2350 i2c: a device stretching past the bound is aborted: timeout, and the bus works after") {
+TEST_CASE(
+    "rp2350 i2c: a device stretching past the bound is aborted: timeout, and the bus works after") {
   rig r;
   r.m.stretch_ticks = max_polls + max_polls / 2;
   bool ok = false;

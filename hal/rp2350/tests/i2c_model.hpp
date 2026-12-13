@@ -38,11 +38,11 @@ public:
   sp s;
   sp resets;
   std::vector<i2c_device> devices;
-  unsigned stretch_ticks = 0;   // per byte
+  unsigned stretch_ticks = 0;     // per byte
   unsigned commands_per_tick = 1; // more: the CPU stalled while the bus ran on
-  unsigned arb_lose_at = ~0u;   // the bus byte (counted from 0) another master wins
-  bool scl_stuck = false;       // SCL held low: nothing moves on the bus, ABORT never ends
-  unsigned sda_stuck_pulses = 0; // a device holds SDA low until this many SCL pulses
+  unsigned arb_lose_at = ~0u;     // the bus byte (counted from 0) another master wins
+  bool scl_stuck = false;         // SCL held low: nothing moves on the bus, ABORT never ends
+  unsigned sda_stuck_pulses = 0;  // a device holds SDA low until this many SCL pulses
   unsigned config_live = 0, lost_cmds = 0, rx_under = 0, rx_over = 0;
   unsigned starts = 0, restarts = 0, stops = 0, block_resets = 0, bus_bytes = 0;
   bool last_read_nakd = false; // the last read byte before a STOP was not acknowledged
@@ -73,7 +73,8 @@ public:
     s.add(r::tx_abrt_source, 4, regs::access::ro, 0, &r_abrt_src, nullptr, this);
     s.add(r::enable_status, 4, regs::access::ro, 0, &r_en_status, nullptr, this);
     resets.add(resets_regs::reset::offset, 4, regs::access::rw, 0, nullptr, &w_reset, this);
-    resets.add(resets_regs::reset_done::offset, 4, regs::access::ro, 0, &r_reset_done, nullptr, this);
+    resets.add(resets_regs::reset_done::offset, 4, regs::access::ro, 0, &r_reset_done, nullptr,
+               this);
   }
   i2c_model(const i2c_model&) = delete;
   i2c_model& operator=(const i2c_model&) = delete;

@@ -56,7 +56,8 @@ public:
     s.add(r::dmacr, 4, regs::access::rw, 0);
     // RESETS (7.5): the block's bit cycled empties the FIFOs and the registers.
     resets.add(resets_regs::reset::offset, 4, regs::access::rw, 0, nullptr, &w_reset, this);
-    resets.add(resets_regs::reset_done::offset, 4, regs::access::ro, 0, &r_reset_done, nullptr, this);
+    resets.add(resets_regs::reset_done::offset, 4, regs::access::ro, 0, &r_reset_done, nullptr,
+               this);
   }
   spi_model(const spi_model&) = delete;
 
@@ -237,7 +238,8 @@ private:
       m.progress_ = 0;
       m.ris_ = 0;
       m.cr1_old_ = 0;
-      for (std::uint32_t off : {spi_regs::cr0, spi_regs::cr1, spi_regs::cpsr, spi_regs::imsc, spi_regs::dmacr})
+      for (std::uint32_t off :
+           {spi_regs::cr0, spi_regs::cr1, spi_regs::cpsr, spi_regs::imsc, spi_regs::dmacr})
         m.s.poke(off, 0);
     }
   }

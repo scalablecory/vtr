@@ -31,9 +31,9 @@ namespace i2c_regs { // Table 1108
 inline constexpr std::uint32_t con = 0x00, tar = 0x04, data_cmd = 0x10, ss_scl_hcnt = 0x14,
                                ss_scl_lcnt = 0x18, fs_scl_hcnt = 0x1c, fs_scl_lcnt = 0x20,
                                intr_mask = 0x30, raw_intr_stat = 0x34, clr_intr = 0x40,
-                               clr_tx_abrt = 0x54, clr_stop_det = 0x60, enable = 0x6c, status = 0x70,
-                               txflr = 0x74, rxflr = 0x78, sda_hold = 0x7c, tx_abrt_source = 0x80,
-                               enable_status = 0x9c, fs_spklen = 0xa0;
+                               clr_tx_abrt = 0x54, clr_stop_det = 0x60, enable = 0x6c,
+                               status = 0x70, txflr = 0x74, rxflr = 0x78, sda_hold = 0x7c,
+                               tx_abrt_source = 0x80, enable_status = 0x9c, fs_spklen = 0xa0;
 // IC_CON (Table 1109): master, speed 2:1 (1 standard, 2 fast and fast plus), RESTART
 // enabled, slave disabled, TX_EMPTY_CTRL.
 inline constexpr std::uint32_t con_master = 1u << 0, con_speed_shift = 1, con_restart_en = 1u << 5,
@@ -65,7 +65,9 @@ constexpr i2c_timing i2c_timing_for(std::uint32_t clk_hz, std::uint32_t baud) no
   i2c_timing t;
   if (clk_hz == 0 || baud == 0 || baud > 1'000'000)
     return t;
-  auto cycles_ns = [&](std::uint64_t ns) { return (std::uint64_t{clk_hz} * ns + 999'999'999) / 1'000'000'000; };
+  auto cycles_ns = [&](std::uint64_t ns) {
+    return (std::uint64_t{clk_hz} * ns + 999'999'999) / 1'000'000'000;
+  };
   // Minimum tLOW and tHIGH (ns) by mode: standard, fast, fast plus.
   const bool fast = baud > 100'000;
   const std::uint64_t min_low = baud <= 100'000 ? 4'700 : baud <= 400'000 ? 1'300 : 500;
@@ -118,7 +120,8 @@ concept i2c_lines = requires(L& l, bool on) {
 template <regs::bus GB>
 class gpio_i2c_lines {
 public:
-  gpio_i2c_lines(gpio<GB>& g, std::uint8_t sda, std::uint8_t scl) noexcept : g_(&g), sda_(sda), scl_(scl) {}
+  gpio_i2c_lines(gpio<GB>& g, std::uint8_t sda, std::uint8_t scl) noexcept
+      : g_(&g), sda_(sda), scl_(scl) {}
   void to_gpio() noexcept {
     pad_config pad; // output allowed at the pad: the SIO output enable alone pulls low
     pad.pull_mode = pull::up;
@@ -163,7 +166,8 @@ public:
     using namespace i2c_regs;
     auto& b = r_.bus();
     b.template write<std::uint32_t>(con, con_master | (t.fast ? 2u : 1u) << con_speed_shift |
-                                             con_restart_en | con_slave_disable | con_tx_empty_ctrl);
+                                             con_restart_en | con_slave_disable |
+                                             con_tx_empty_ctrl);
     b.template write<std::uint32_t>(t.fast ? fs_scl_hcnt : ss_scl_hcnt, t.hcnt);
     b.template write<std::uint32_t>(t.fast ? fs_scl_lcnt : ss_scl_lcnt, t.lcnt);
     b.template write<std::uint32_t>(fs_spklen, t.spklen);
@@ -296,7 +300,8 @@ private:
   // bus is checked: a stuck line is arbitration, a device that stretched too long timeout.
   bus_result<void> give_up() noexcept {
     auto& b = r_.bus();
-    b.template write<std::uint32_t>(i2c_regs::enable, i2c_regs::enable_enable | i2c_regs::enable_abort);
+    b.template write<std::uint32_t>(i2c_regs::enable,
+                                    i2c_regs::enable_enable | i2c_regs::enable_abort);
     bool aborted = false;
     for (unsigned i = 0; i < max_polls && !aborted; ++i)
       aborted = (b.template read<std::uint32_t>(i2c_regs::enable) & i2c_regs::enable_abort) == 0;

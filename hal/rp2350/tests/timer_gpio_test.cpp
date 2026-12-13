@@ -293,7 +293,8 @@ TEST_CASE("rp2350 gpio: a level interrupt follows the pin and needs no acknowled
   CHECK_EQ(faults(m), 0u);
 }
 
-TEST_CASE("rp2350 gpio: the I2C recovery lines are open drain on SIO, then the I2C function again") {
+TEST_CASE(
+    "rp2350 gpio: the I2C recovery lines are open drain on SIO, then the I2C function again") {
   gpio_model m;
   auto g = make(m);
   gpio_i2c_lines<gbus> lines(g, 38, 39);
