@@ -113,10 +113,11 @@ def _mux(s, d):
     C(s, "1u", "MUX_SS", "GND")
     # ST is open drain (RST 6 to 20 kohm): high = IN1 (Pi) or no output, low = IN2 (USB).
     R(s, "10k", "PWR_SRC_ST", "+3V3")
-    # Input capacitors: VBUS at most 10 uF (USB Type-C sink cBulk limit).
-    decouple(s, "+5V_PI", ("10u", "0805"), "100n")
-    decouple(s, "VBUS", ("4.7u", "0603"), "100n")
-    decouple(s, "+5V_SYS", ("22u", "1206"), ("22u", "1206"), "100n")
+    # Input capacitors: VBUS at most 10 uF (USB Type-C sink cBulk limit). SLVSEA3F 11 asks
+    # only for low-ESR X5R/X7R ceramics close to IN1, IN2 and OUT: one each, no 100 nF.
+    decouple(s, "+5V_PI", ("10u", "0805"))
+    decouple(s, "VBUS", ("4.7u", "0603"))
+    decouple(s, "+5V_SYS", ("22u", "1206"), ("22u", "1206"))
     # V5_SYS_ADC: +5V_SYS / 2 (5.5 V max -> 2.75 V), 10 nF for the ADC's sampling.
     R(s, "100k", "+5V_SYS", "V5_SYS_ADC")
     R(s, "100k", "V5_SYS_ADC", "GND")
@@ -138,7 +139,7 @@ def _tlv757(s, d, out, en):
     u["2"] = NC
     u["5"] = NC
     decouple(s, "+5V_SYS", "1u")
-    decouple(s, out, ("10u", "0603"), "100n")
+    decouple(s, out, ("10u", "0603"))     # COUT 1 to 200 uF (5.3); no 100 nF asked for
 
 
 def _tps7a94(s, d, vin, out, rnr, fb_top, en):
@@ -172,8 +173,9 @@ def _tps7a94(s, d, vin, out, rnr, fb_top, en):
     # RFB_PG(TOP) = 12.4k x (VOUT / 0.2 V x 0.95 - 1) puts PG at 95 %.
     R(s, fb_top, out, fb)
     R(s, "12.4k", fb, "GND")
-    decouple(s, vin, ("10u", "0805"), "100n")
-    decouple(s, out, ("10u", "0805"), "100n")
+    # CIN, COUT 10 uF nominal (4.7 to 1000 uF, 6.3); no 100 nF asked for.
+    decouple(s, vin, ("10u", "0805"))
+    decouple(s, out, ("10u", "0805"))
 
 
 def _boost(s, d):
@@ -260,8 +262,8 @@ def _ocxo_ldo(s, d):
     for n in ("6P4V2", "6P4V1", "1P6V", "0P8V", "0P2V", "0P1V", "NC"):
         u[n] = NC   # "If not used, leave this pin floating"
     C(s, "1u", "OCXO_LDO_NR", "GND", size="0603")  # NR: 1 uF recommended (Table 4-1)
-    decouple(s, "+6V_FILT", ("10u", "0805"), "100n")   # IN: 10 uF recommended
-    decouple(s, "+5V_OCXO", ("47u", "1206"), "100n")   # OUT: 47 uF highly recommended
+    decouple(s, "+6V_FILT", ("10u", "0805"))   # IN: 10 uF recommended (Table 4-1)
+    decouple(s, "+5V_OCXO", ("47u", "1206"))   # OUT: 47 uF highly recommended (Table 4-1)
 
 
 def _ref_ldo(s, d):
@@ -287,8 +289,8 @@ def _ref_ldo(s, d):
     R(s, "100k", "REF_LDO_FB", "GND")
     C(s, "10n", "+5V_REF", "REF_LDO_FB")   # CFF 10 nF (characterized value)
     C(s, "10n", "REF_LDO_NR", "GND")       # CNR/SS 10 nF (0 to 10 nF recommended)
-    decouple(s, "+6V_FILT", ("10u", "0805"), "100n")
-    decouple(s, "+5V_REF", ("10u", "0805"), "100n")   # COUT >= 2.2 uF
+    decouple(s, "+6V_FILT", ("10u", "0805"))    # CIN 2.2 uF min, 10 uF typ (6.3)
+    decouple(s, "+5V_REF", ("10u", "0805"))     # COUT >= 2.2 uF
 
 
 def build(d):
