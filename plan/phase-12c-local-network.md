@@ -35,12 +35,11 @@ work, and it is not part of M5.
         `rfc792.md` row 7).
   - [ ] Routing: a route cache, several default gateways, and dead-gateway detection
         with switch-over (`rfc1122.md` rows 87, 90, 101; RFC 1122 3.3.1.4).
-  - [ ] Source routing (`rfc1122.md` rows 62, 70, 127; `rfc791.md` row 11;
-        `rfc9293.md` MUST-52, MUST-53, SHLD-24). RFC 7126 (BCP 186) recommends
-        dropping source-routed datagrams, which is input filtering for security, not
-        compatibility. A decision record sets out whether that BCP counts as a later
-        standard (like RFC 6633) or the RFC 1122 behaviour is implemented behind an
-        option; it is the owner's to accept.
+  - [ ] Source routing stays dropped, by RFC 7126 (BCP 186): the owner (2026-12-13)
+        takes a BCP as a valid reason to deviate. Reword `rfc1122.md` rows 62, 70 and
+        127, `rfc791.md` row 11 and `rfc9293.md` MUST-52, MUST-53 and SHLD-24 to cite
+        BCP 186 instead of decision 0022, and check that the drop is silent, as the BCP
+        says.
   - [ ] `rfc5280.md` row 13: names compared by RFC 5280 7.1 (RFC 4518 preparation) in
         chain building, not byte for byte (decision 0046). Strict comparison rejects
         CAs that re-encode names, which is the compatibility case.
