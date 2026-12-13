@@ -223,12 +223,16 @@ test or a decision record. Builds are needed.
         count `update()` calls: with `tau != 1` every duration is off by the factor
         `tau`. Either scale the counts by `tau` or document them as updates and refuse
         `tau != 1`; a test at `tau = 10` decides it.
-  - [ ] Area 06: `regs.hpp:22-23` states the policy "Barriers are the bus's policy:
+  - [x] Area 06: `regs.hpp:22-23` states the policy "Barriers are the bus's policy:
         hal/ supplies the instructions a device needs", but the ring drivers (gem, xhci,
         nvme, e1000, virtio) issue their own fences or `dmb` inline, not through the bus
         or the machine backend. Settle it with the DMA-barrier item above: the barriers
         move behind the bus or `machine` (finding 4's recommendation), or the comment
-        narrows to register access and names where DMA ordering lives.
+        narrows to register access and names where DMA ordering lives. Closed with the
+        DMA-barrier item: the comment now says `mmio_bus` emits no barrier and names
+        `hal/barrier` (decision 0095), which every ring driver calls. Barriers behind
+        the bus or `machine` were not taken (0095, alternative 4): every bus, domain
+        and model would change, and `machine` is portable (no assembly).
   - [ ] Area 03: `dhcp::build` (`dhcp/dhcp.hpp`, "at least 548 bytes") never checks `out.size()`:
         it clears 300 bytes and writes up to about 345 (the options with a 63-byte
         hostname), and `client::send` passes a pool lease's `spare()` whose size nothing
@@ -241,15 +245,22 @@ test or a decision record. Builds are needed.
         only that the example links no component outside tcp's closure. Add a check so the number
         cannot drift (a test printing it against the README, or `static_assert`s per
         configuration).
-  - [ ] Area 01: `buffer::share` (`buffer/shared.hpp:126-130`) documents "Requires
+  - [x] Area 01: `buffer::share` (`buffer/shared.hpp:126-130`) documents "Requires
         headroom() >= share_headroom<Counter>" but asserts only `>= sizeof(shared_control)`,
         a weaker bound; assert the documented one, or document the weaker one and say
-        what the rounding in `share_headroom` is for.
-  - [ ] Area 01: `exec::drain` (`event_loop.hpp:86`) says it runs "until no spawned task
+        what the rounding in `share_headroom` is for. The weaker bound is the real one
+        (the control block sits at the storage's start); the comments now say so and
+        that the rounding keeps the payload aligned. Test "share needs only the control
+        block's size of headroom, and panics short of it" (both mutations killed).
+  - [x] Area 01: `exec::drain` (`event_loop.hpp:86`) says it runs "until no spawned task
         is left", but `live_tasks` counts only `executor::spawn`; `task_scope::spawn`
         children and `run`'s task are invisible to it (area note, finding 2). Count them,
         or say in `drain`'s and `task_scope`'s comments that a scope is joined, not
-        drained.
+        drained. Documented (drain, task_scope, README): a scope's children are drained
+        through a spawned owner, which joins before it ends, and are otherwise joined.
+        Counting them was not taken: a scope already has join, and run()'s task must
+        join its scopes before returning. Test "drain waits for a scope's children
+        through the spawned task that owns it" (drain predicate mutation killed).
   - [ ] Area 01: the datagram contract's IPv6 adapter (`simulation/tests/
         contracts_test.cpp:61-64`) says the contract runs unchanged "as it will over phase
         9's IPv6 sockets"; phase 9 closed and netstack's `udp6_socket` does not run

@@ -88,6 +88,11 @@ void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) {
 // or an event source under them resumes them into freed memory (an I/O backend's
 // destructor cancels and completes what is pending). Request the stop those tasks
 // observe, then drain, then tear down. Returns at once if nothing is live.
+// "Spawned" means executor::spawn: stats().live_tasks counts only those. A task_scope's
+// children are not counted; they are covered when the scope's owner is a spawned task,
+// which joins the scope before it ends. A scope owned outside any spawned task (by
+// run()'s task, which must join it before returning, or by a caller's object) is joined,
+// not drained.
 template <io::blocking_event_source Blocking, io::event_source... Polled>
 void drain(executor& ex, Blocking& blocking, Polled&... polled) {
   event_loop(ex, loop_config{}, [&] { return ex.stats().live_tasks == 0; }, blocking, polled...);

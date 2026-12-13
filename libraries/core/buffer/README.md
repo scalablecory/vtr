@@ -53,6 +53,10 @@ segments inline. No coroutines, no frames, no allocation.
 - `tests/buffer_test.cpp`: lease regions, prepend and release; borrowed leases never
   release; shared slices keep storage alive until the last one; atomic slices across
   copies; chain find, copy and consume; io_vector bounds; type sizes asserted.
+- "share needs only the control block's size of headroom, and panics short of it":
+  `share()` with headroom exactly `sizeof(shared_control)` keeps the payload, and one
+  byte less panics (in a child process). Mutations (`tools/mutate.py`), both killed: the
+  assertion raised to `share_headroom`, and the assertion removed.
 
 ## Benchmarks
 

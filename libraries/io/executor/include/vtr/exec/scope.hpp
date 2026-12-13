@@ -1,6 +1,9 @@
 // Structured concurrency: a task_scope owns a group of child tasks. join() waits for all of
 // them; cancel() requests cancellation through the scope's token, which children receive
-// explicitly. A scope must be joined before it is destroyed (asserted).
+// explicitly. A scope must be joined before it is destroyed (asserted). Children are not
+// counted in the executor's stats().live_tasks, so exec::drain() does not wait for them;
+// a scope is joined, not drained (drain covers them only through a spawned owner, which
+// joins before it ends).
 #pragma once
 
 #include <vtr/exec/executor.hpp>

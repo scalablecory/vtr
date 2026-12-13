@@ -6,6 +6,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Breaking: `device_address` and the `dma_mapper` concept are gone; a device's view of
   a lease is `machine::dma_domain` (decision 0039).
+- `share()`'s comment states the bound it asserts (headroom of `sizeof(shared_control)`)
+  and what `share_headroom`'s rounding is for (the payload's alignment); a test covers
+  both sides of the bound (phase 13h A5).
 
 ## 0.4.0 (2026-12-09, milestone M2)
 
