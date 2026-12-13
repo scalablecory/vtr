@@ -285,6 +285,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             `kvm-x86_64`, where they don't build; read the registry's presets instead
             (the C7 worker, from the code; `add-board` says to pass `--presets` until
             then). A test with a board platform proves it.
+      - [ ] `deps` without a configure: `cmake_tests.py` reads each component's `KIND`
+            and `DEPS` from `vtr_library(...)` in the CMake files, so `check_deps.py`
+            needs no manifest; until then, the tree-only checks run before the
+            reconfigure (the deps worker: 75 s per CMake-touching merge).
+      - [ ] `tools/indexes.py declare REPORT PREFIX`, so a new review's `Index:` line is
+            one command (84 Read/Edit calls for 42 reports, 2026-12-13).
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
