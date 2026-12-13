@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `blob::map_interrupt(nexus, unit, irq)`: an `interrupt-map` lookup (mask, parent
+  unit address and interrupt cells; refuses wrong cell counts, dangling phandles and
+  truncated maps), for PCI INTx (phase 13f, decision 0090).
+
 - 13b review fixes: `blob::reservation(i)` reads the memory reservation block, which
   `parse` now checks (P13B-3); `dma_address` composes every bus level's `dma-ranges`
   (P13B-13).

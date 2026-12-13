@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- PCI Express (phase 13f, decision 0090): `board::find_pci_host` and `src/pci.cpp`
+  (`pci_host`, `pci_config` with the ECAM mapped on first use, `pci_bridge`,
+  `pci_resources`, `pci_bind_intx`, `pci_dma`); `boot_info` loses its ECAM fields.
+  `demo/pci_demo.cpp` with `kernel_pci_virt_qemu`, `kernel_pci_aer_virt_qemu` and
+  `kernel_pci_footprint`; `kernel_validate` enumerates and lists each port's link.
+  `qemu_run.py --monitor` multiplexes the console with QEMU's monitor.
+
 - GEM review fixes (`plan/reviews/2026-12-12-p13b-gem-phy.md`): `board::find_gem` (the
   first enabled GEM, its `phy-handle` and `pclk`) for the GEM demo and the web app
   (P13BG-3); `board::rng_seed` refuses one byte repeated and `board::wipe_seed` is

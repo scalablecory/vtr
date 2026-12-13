@@ -23,8 +23,10 @@ configuration table; the same reader serves a direct (`-kernel`) boot.
   absent unless NUL-terminated), `has_string(s)` (a string list).
 - `blob::cpu_reg(n, i)` (a `reg` entry translated through every bus's `ranges`),
   `dma_address(n, phys)` (what a DMA master at `n` puts on its bus: through every bus
-  level's `dma-ranges`, root first), `interrupt`, `clock`, `clock_rate`, `resolve`, and
-  `reservation(i)` (the header's memory reservation block, `/memreserve/`).
+  level's `dma-ranges`, root first), `interrupt`, `clock`, `clock_rate`, `resolve`,
+  `map_interrupt(nexus, unit, irq)` (one `interrupt-map` lookup, masked by
+  `interrupt-map-mask`; Devicetree Specification 2.4.3), and `reservation(i)` (the
+  header's memory reservation block, `/memreserve/`).
 
 Untrusted input: the blob (fuzz target `devicetree_fuzz`). `parse` checks the header
 (magic, version 16 or 17, totalsize within the bytes, each block inside totalsize and
@@ -54,8 +56,10 @@ not a hot path. `each_node` recurses once per level, so its stack is bounded by
   8-byte aligned, past the header, its terminating pair inside the blob) but excluding
   it is the caller's: `platforms/aarch64-kernel` does (with `/reserved-memory`); the
   UEFI platform takes RAM from the UEFI memory map, which already excludes them.
-- `interrupt-map` is returned raw; `cpu_reg` and `dma_address` translate through every
-  bus level's `ranges` and `dma-ranges` (the PCIe host driver decodes its own `ranges`).
+- `map_interrupt` does one level: a map whose parent is itself a nexus is the caller's
+  to follow (none on the machines here). `cpu_reg` and `dma_address` translate through
+  every bus level's `ranges` and `dma-ranges` (the PCIe host driver decodes its own
+  `ranges`).
 
 ## Not supported
 

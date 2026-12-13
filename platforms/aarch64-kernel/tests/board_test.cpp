@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <vtr/pci/topology.hpp>
 #include <vtr/platform/board.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -99,6 +100,59 @@ TEST_CASE("aarch64-kernel board: QEMU's virt tree: GICv2 with v2m, PSCI by HVC")
   CHECK(d.v2m != 0);
   CHECK(d.psci);
   CHECK_EQ(d.memory[0].base, 0x40000000u);
+}
+
+TEST_CASE("aarch64-kernel board: QEMU's virt tree: the PCIe host's ECAM, windows and DMA") {
+  const auto bytes = seed("qemu_virt");
+  const auto t = dt::blob::parse(bytes);
+  REQUIRE(t.has_value());
+  const auto h = board::find_pci_host(*t);
+  REQUIRE(h.has_value());
+  CHECK_EQ(h->ecam, 0x40'1000'0000u); // the high ECAM: 256 buses
+  CHECK_EQ(h->ecam_size, 0x1000'0000u);
+  CHECK_EQ(h->first_bus, 0u);
+  CHECK_EQ(h->last_bus, 255u);
+  CHECK_EQ(h->bridge.windows(), 3u);
+  CHECK_EQ(h->windows_ignored, 0u);
+  CHECK(h->bridge.io_to_phys(vtr::bus_addr{0x1000}, 0x20) == vtr::phys_addr{0x3eff'1000});
+  CHECK(h->bridge.to_phys(vtr::bus_addr{0x1000'0000}, 0x1000) == vtr::phys_addr{0x1000'0000});
+  const auto r = vtr::pci::resources_of(h->bridge, h->first_bus, h->last_bus);
+  CHECK_EQ(r.io.size, 0x1'0000u);
+  CHECK_EQ(r.memory.base, 0x1000'0000u);
+  CHECK_EQ(r.prefetchable.base, 0x80'0000'0000u);
+  CHECK(h->coherent);
+  CHECK(!h->iommu);
+  CHECK(h->dma_identity);
+  // INTx of slot 1, INTA (a root port at 00:01.0) is SPI 4.
+  const auto unit = board::pci_unit({0, 1, 0});
+  const std::uint32_t pin[1] = {1};
+  const auto s = t->map_interrupt(h->node, unit, pin);
+  REQUIRE(s.has_value());
+  CHECK_EQ(s->cells[1], 4u);
+  // A tree without a host bridge has none.
+  CHECK(!board::find_pci_host(*dt::blob::parse(seed("qemu_raspi3b"))).has_value());
+}
+
+TEST_CASE("aarch64-kernel board: a PCIe host's bus range is clipped to its ECAM window") {
+  dt::testing::builder b;
+  b.begin("").prop_cells("#address-cells", {2}).prop_cells("#size-cells", {2});
+  b.begin("pcie@1")
+      .prop_strings("compatible", "pci-host-ecam-generic")
+      .prop_cells("reg", {0, 0x3000'0000, 0, 0x0100'0000}) // 16 MiB: 16 buses
+      .prop_cells("bus-range", {0, 0xff})
+      .prop_cells("#address-cells", {3})
+      .prop_cells("#size-cells", {2})
+      .prop_cells("iommu-map", {0, 1, 0, 0x10000})
+      .end();
+  b.end();
+  const auto bytes = b.finish();
+  const auto t = dt::blob::parse(bytes);
+  REQUIRE(t.has_value());
+  const auto h = board::find_pci_host(*t);
+  REQUIRE(h.has_value());
+  CHECK_EQ(h->last_bus, 15u);
+  CHECK(h->iommu); // the platform offers no DMA domain for it
+  CHECK(!h->coherent);
 }
 
 namespace {

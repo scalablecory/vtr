@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vtr/bcm2835/firmware.hpp>
 #include <vtr/cadence/gem.hpp>
+#include <vtr/pci/pcie.hpp>
+#include <vtr/pci/topology.hpp>
 #include <vtr/phy/phy.hpp>
 #include <vtr/platform/platform.hpp>
 
@@ -70,36 +72,36 @@ void description() {
       print("board: cpu %u spin-table release at 0x%llx\n", i, static_cast<ull>(b.release[i]));
 }
 
-// The PCIe host bridge (virt): every function of bus 0 by ECAM.
-void pci_bus0() {
-  const auto& t = tree();
-  std::uint64_t ecam = 0, size = 0;
-  t.each_compatible("pci-host-ecam-generic", [&](const devicetree::node& n) {
-    if (const auto r = t.cpu_reg(n, 0)) {
-      ecam = r->address;
-      size = r->size;
-    }
-    return false;
-  });
-  if (!ecam) {
+// The PCIe host bridge (virt): every function below it, enumerated and assigned
+// (pci::assign), and the link state of each PCI Express port and endpoint.
+pci::topology<32> pci_topology;
+void pci_bus() {
+  if (!pci_host()) {
     print("pci: no PCIe host bridge in the tree\n");
     return;
   }
-  const auto* cfg = static_cast<volatile std::uint32_t*>(map_mmio(phys_addr{ecam}, 1u << 20));
-  if (!cfg || size < (1u << 20)) {
-    print("pci: ECAM 0x%llx cannot be mapped\n", static_cast<ull>(ecam));
+  auto c = pci_config();
+  if (!c.base) {
+    print("pci: ECAM 0x%llx cannot be mapped\n", static_cast<ull>(pci_host()->ecam));
     return;
   }
-  unsigned found = 0;
-  for (unsigned dev = 0; dev < 32; ++dev) {
-    const std::uint32_t id = cfg[(dev << 15) / 4];
-    if ((id & 0xffff) == 0xffff)
-      continue;
-    const std::uint32_t cls = cfg[((dev << 15) + 8) / 4];
-    print("pci: 00:%02x.0 %04x:%04x class %06x\n", dev, id & 0xffff, id >> 16, cls >> 8);
-    ++found;
+  const auto res = pci::assign(c, pci_resources(), pci_topology);
+  for (const auto& n : pci_topology) {
+    print("pci: %02x:%02x.%x %04x:%04x class %06x\n", n.addr.bus, n.addr.device, n.addr.function,
+          n.vendor, n.device_id, n.class_code);
+    const auto l =
+        n.pcie_cap ? pci::read_link(pci::device<config_access>(c, n.addr)) : std::nullopt;
+    if (l)
+      print("pci link: %02x:%02x.%x %u MT/s x%u of %u MT/s x%u, %s\n", n.addr.bus, n.addr.device,
+            n.addr.function, pci::speed_mtps(l->speed), l->width, pci::speed_mtps(l->max_speed),
+            l->max_width,
+            !l->active_reporting ? "active not reported"
+            : l->active          ? "active"
+                                 : "down");
   }
-  print("pci: ECAM 0x%llx, %u device(s) on bus 0\n", static_cast<ull>(ecam), found);
+  print("pci: ECAM 0x%llx, %u function(s), %u bridge(s), buses 0-%u%s\n",
+        static_cast<ull>(pci_host()->ecam), res.functions, res.bridges, res.last_bus,
+        res.complete() ? "" : ", incomplete");
 }
 
 // The GEM's module ID and its PHY, found by scanning its MDIO port (clause 22): the PHY's
@@ -199,7 +201,7 @@ void entropy_check() {
 int vtr::platform::app_main() noexcept {
   cpu_registers();
   description();
-  pci_bus0();
+  pci_bus();
   controllers();
   firmware();
   entropy_check();

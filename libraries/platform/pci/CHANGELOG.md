@@ -4,6 +4,28 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Enumeration with assignment (decision 0090): `pci::assign` numbers buses through
+  bridges and root ports, sizes and places BARs and bridge windows from `resources`
+  (`resources_of(host_bridge, ...)`) and programs them, into a fixed-capacity
+  `topology<N>` that answers `find`, `intx` (the swizzle), `program` and `restore`.
+- `pcie.hpp`: the PCI Express capability and link state (`read_link`), error reporting
+  (`read_errors`, `clear_errors`, `enable_error_reporting`, AER), and the secondary bus
+  reset (`secondary_reset` stepper, `reset_secondary_bus`) with bounded waits.
+- `device`: extended capability walk, MSI (`read_msi`, `enable_msi`, `disable_msi`,
+  `mask_msi`), `msix_info::table_fits`, `bar_count` (bridges' two BARs are sized),
+  `write16` with the other half's write-1-to-clear bits. Offsets are `unsigned`; past
+  4 KiB they read all ones and write nothing.
+- Breaking: `enable_msix(m, true)` also sets INTx Disable. BAR sizes are the mask's
+  lowest set bit (a mask with holes no longer gives a size that is not a power of two);
+  a 64-bit BAR in the last slot reads as 32-bit. `host_bridge::add` takes the window's
+  kind; `to_phys` uses memory windows only, `io_to_phys` the I/O ones.
+- `vtr/pci/testing/sim_config.hpp`: a simulated configuration space (write masks,
+  write-1-to-clear, routing by programmed bus numbers, secondary bus reset with retries,
+  link state, a clock) for host tests and simulated devices.
+- `pci_topology_fuzz` with an assignment oracle; corpus `fuzz/topology_corpus/`.
+- Known hazards (README): `assign` reprograms everything;
+  a BAR that did not fit has no address but still decodes if enabled;
+  `reset_secondary_bus` blocks.
 - Breaking (decision 0039): `bar::base` is a `bus_addr`. `host_bridge` holds up to four
   bus-to-physical memory windows and translates a BAR range through them, or refuses it;
   `host_bridge::identity()` is a PC's. Depends on `core`.

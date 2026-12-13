@@ -540,6 +540,61 @@ public:
       s.cells[k] = *p->cell(i * *c + k);
     return s;
   }
+  // An interrupt through a nexus's `interrupt-map` (Devicetree Specification 2.4.3; a PCI
+  // host bridge maps each slot's INTx this way): `unit` is the child's unit address in
+  // the nexus's #address-cells (PCI: phys.hi, mid, lo) and `irq` its specifier in the
+  // nexus's #interrupt-cells (PCI: the pin), both masked by `interrupt-map-mask` (all ones
+  // without one). Each entry is child unit address, child specifier, the parent's
+  // phandle, the parent's unit address in its #address-cells (none without the property)
+  // and the parent's specifier in its #interrupt-cells. The first matching entry's parent
+  // and specifier; nothing if none matches, the cell counts are wrong (unit and irq
+  // must have the nexus's counts; at most 3 address cells, 4 interrupt cells) or an entry
+  // names a parent that is not there (the rest of the map cannot be decoded).
+  [[nodiscard]] std::optional<specifier>
+  map_interrupt(const node& nexus, std::span<const std::uint32_t> unit,
+                std::span<const std::uint32_t> irq) const noexcept {
+    const auto map = nexus.find("interrupt-map");
+    const auto ic = nexus.find("#interrupt-cells");
+    const auto ac = nexus.find("#address-cells");
+    const std::uint32_t nac = ac ? ac->cell(0).value_or(99) : 0;
+    const std::uint32_t nic = ic ? ic->cell(0).value_or(99) : 99;
+    if (!map || nac > 3 || nic == 0 || nic > 4 || unit.size() != nac || irq.size() != nic)
+      return std::nullopt;
+    const auto mask = nexus.find("interrupt-map-mask");
+    const std::size_t child = std::size_t{nac} + nic;
+    std::uint32_t want[7];
+    for (std::size_t k = 0; k < child; ++k) {
+      const std::uint32_t m = mask ? mask->cell(k).value_or(0xffffffffu) : 0xffffffffu;
+      want[k] = (k < nac ? unit[k] : irq[k - nac]) & m;
+    }
+    for (std::size_t at = 0; at + child < map->cells();) {
+      bool match = true;
+      for (std::size_t k = 0; k < child; ++k) {
+        const std::uint32_t m = mask ? mask->cell(k).value_or(0xffffffffu) : 0xffffffffu;
+        match = match && (*map->cell(at + k) & m) == want[k];
+      }
+      const auto parent = by_phandle(*map->cell(at + child));
+      if (!parent)
+        return std::nullopt;
+      const auto pa = parent->find("#address-cells");
+      const auto pi = parent->find("#interrupt-cells");
+      const std::uint32_t pac = pa ? pa->cell(0).value_or(99) : 0;
+      const std::uint32_t pic = pi ? pi->cell(0).value_or(99) : 99;
+      if (pac > 3 || pic == 0 || pic > 4)
+        return std::nullopt;
+      const std::size_t spec = at + child + 1 + pac;
+      if (spec + pic > map->cells())
+        return std::nullopt;
+      if (match) {
+        specifier s{*parent, {}, pic};
+        for (std::uint32_t k = 0; k < pic; ++k)
+          s.cells[k] = *map->cell(spec + k);
+        return s;
+      }
+      at = spec + pic;
+    }
+    return std::nullopt;
+  }
   // The i-th entry of `clocks`: the provider (its phandle) and its #clock-cells (0 to 4).
   [[nodiscard]] std::optional<specifier> clock(const node& n, std::size_t i) const noexcept {
     const auto p = n.find("clocks");

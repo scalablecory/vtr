@@ -1,6 +1,6 @@
 // The board's devices, as the device tree names them: the console UART, the BCM2836 and
 // BCM2835 interrupt controllers (their IRQ dispatch), the entropy source, power-off and
-// reset through PSCI or the BCM2835 PM block, PCI configuration on virt.
+// reset through PSCI or the BCM2835 PM block. PCI Express is src/pci.cpp.
 #include "board_detail.hpp"
 #include <new>
 #include <vtr/bcm2835/aux_uart.hpp>
@@ -313,7 +313,5 @@ void reset() noexcept {
   }
   aarch64::system_reset();
 }
-
-config_access pci_config() noexcept { return {}; }
 
 } // namespace vtr::platform
