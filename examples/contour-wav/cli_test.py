@@ -8,7 +8,8 @@ import wave
 import math
 import re
 
-binary = pathlib.Path(sys.argv[1]).resolve()
+# The command: the emulator's words in a cross build (linux-aarch64), then the binary.
+command = [*sys.argv[1:-1], str(pathlib.Path(sys.argv[-1]).resolve())]
 with tempfile.TemporaryDirectory() as directory:
     root = pathlib.Path(directory)
     source, output, config = (root / x for x in ('input.wav', 'output.wav', 'config.txt'))
@@ -18,7 +19,7 @@ with tempfile.TemporaryDirectory() as directory:
         f.writeframes(struct.pack('<'+'h'*len(values), *values))
     config.write_text('strength=0\noutput=pcm16\n')
     def run(*args):
-        return subprocess.run([str(binary), *(str(x) for x in args)], capture_output=True, timeout=30)
+        return subprocess.run([*command, *(str(x) for x in args)], capture_output=True, timeout=30)
     result=run(source, output, config)
     assert result.returncode == 0, result.stderr
     with wave.open(str(output),'rb') as f:

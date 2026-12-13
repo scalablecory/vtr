@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 SKIP = 77
-hq = sys.argv[1]
+hq = sys.argv[1:]  # the command: the emulator's words in a cross build, then the binary
 peer = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'aioquic_peer.py')
 openssl = shutil.which('openssl')
 candidates = [os.environ.get('VTR_AIOQUIC_PYTHON', '')] + sorted(
@@ -103,7 +103,7 @@ def stop(p):
 # --- aioquic's client against the vtr server -------------------------------------------------
 
 def vtr_server(connections, *extra):
-    p = subprocess.Popen([hq, 'serve', '--chain', path('leaf.der'), '--key-file',
+    p = subprocess.Popen([*hq, 'serve', '--chain', path('leaf.der'), '--key-file',
                           path('leaf.raw'), '--connections', str(connections), *extra],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     return p, p.stdout.readline().strip()
@@ -160,12 +160,12 @@ check('the vtr server sent a Retry and served the connection',
 asrv = subprocess.Popen([python, peer, 'server', path('leaf.pem'), path('leaf.key'), '2'],
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 aport = asrv.stdout.readline().strip()
-c1 = subprocess.run([hq, 'get', aport, '--anchor', path('ca.der'), '--path', '/hello'],
+c1 = subprocess.run([*hq, 'get', aport, '--anchor', path('ca.der'), '--path', '/hello'],
                     capture_output=True, timeout=120)
 check('the vtr client GETs from the aioquic server',
       c1.returncode == 0 and c1.stdout == b'hello from aioquic: /hello\n',
       repr(c1.stdout[-200:]) + c1.stderr.decode(errors='replace'))
-c2 = subprocess.run([hq, 'get', aport, '--anchor', path('ca.der'), '--path', '/70000'],
+c2 = subprocess.run([*hq, 'get', aport, '--anchor', path('ca.der'), '--path', '/70000'],
                     capture_output=True, timeout=120)
 check('the vtr client reads 70000 bytes from the aioquic server',
       c2.returncode == 0 and c2.stdout == pattern(70000),
@@ -183,7 +183,7 @@ def aioquic_server(n, *args):
 
 
 def vtr_get(port, *args):
-    return subprocess.run([hq, 'get', port, '--anchor', path('ca.der'), '--path', '/hello',
+    return subprocess.run([*hq, 'get', port, '--anchor', path('ca.der'), '--path', '/hello',
                            *args], capture_output=True, timeout=120)
 
 

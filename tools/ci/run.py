@@ -64,7 +64,8 @@ TSAN = '^(allocator_family|sync_rings|core_cache|executor|uring|topology_linux)_
 # Tests labelled "quiet" measure accuracy in real time against a reference (the chrony
 # comparison): on a loaded host they measure the load, so they run in a quiet-machine
 # session (`ctest -L quiet` with nothing else running), never in a tier.
-# qemu-user (linux-aarch64) has no io_uring and the namespace tests re-exec host tools.
+# qemu-user (linux-aarch64) has no io_uring (tests driving an io_uring program are
+# labelled uring) and the namespace tests re-exec host tools.
 PRESETS = [
     ('linux-gcc', ['-LE', 'long|quiet']),
     ('linux-asan', ['-LE', 'long|quiet']),
@@ -80,7 +81,7 @@ PRESETS = [
     ('qemu-aarch64-kernel', ['-LE', 'long']),
     ('qemu-cortex-m', ['-LE', 'long']),
     ('qemu-riscv32', ['-LE', 'long']),
-    ('linux-aarch64', ['-LE', 'long|netns|example']),
+    ('linux-aarch64', ['-LE', 'long|netns|example|uring|quiet']),
 ]
 
 

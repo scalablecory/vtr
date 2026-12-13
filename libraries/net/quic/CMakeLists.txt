@@ -41,9 +41,14 @@ if(TARGET quic_hq)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # aioquic (an independent QUIC and TLS implementation) against both sides; exit 77, a
     # skip, without it (VTR_AIOQUIC_PYTHON, or ~/.local/opt/aioquic-*/bin/python).
+    # The script runs quic_hq itself: through the emulator in a cross build (linux-aarch64).
     add_test(NAME quic_interop COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:quic_hq>)
-    set_tests_properties(quic_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py ${CMAKE_CROSSCOMPILING_EMULATOR}
+      $<TARGET_FILE:quic_hq>)
+    # quic_hq runs on io_uring, which qemu-user lacks: labelled uring, so linux-aarch64
+    # leaves it out (tools/ci/run.py).
+    set_tests_properties(quic_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77
+      LABELS uring)
   endif()
 endif()
 # Pay-for-use (phase 11, decision 0063): HTTP/1.1 and HTTP/2 servers link no QUIC.
