@@ -21,6 +21,7 @@ not loaded; it is the inventory (phase 13h's C1).
 | `rules/plan.md` | `PLAN.md`, `plan/` | where plan records live, what to update when work lands, ad-hoc branches |
 | `rules/toolchain.md` | toolchains, image builder, QEMU runners, `platforms/`, CPU backends | cross compilers, UEFI build, QEMU boot |
 | `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `adversarial-review`, `debug-network` |
+| `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
 | `agents/vtr-worker.md` | a worker's prompt | machine share, plan records, report, self-review |
 
 `plan/rules.md` is outside this directory and loads with neither: it binds every phase,
@@ -146,8 +147,14 @@ two places names the second as a pointer.
 | Skill | State | Note |
 |---|---|---|
 | `new-library` steps 0 to 5 | advice (a procedure); step 4's gate enforced when run | code and test rules moved to `rules/code.md`, `rules/tests.md`; README shape to `rules/readme.md`; matrices to `rules/protocols.md` |
-| `new-library` domain checklists (wire, numerical, audio) | advice | stay in the skill (phase 13h's C4 moves them to reference files) |
+| `new-library` exemplars, one per kind | advice | not yet conforming themselves (phase 13h's C4 sub-item) |
+| `new-library` "second of a family: extract first" | advice | review; the lead's merge |
+| `new-library` "`check.py list NAME` before naming" | advice | |
+| `new-library` domain checklists (wire, numerical, audio) | advice | reference files `checklist-*.md` |
+| `new-library` conventions table | advice for new code | phase 13h's B18 will scan three rows |
+| `new-library` README template | advice; its fields enforced | `check_release.py` (the fields it lists); `Names:` after B5 |
 | `adversarial-review` | advice (a procedure) | |
+| `adversarial-review` close-out questions (five) | advice | the report must answer each |
 | `debug-network` | advice (a procedure and known traps) | the freestanding-runtime trap is also in `rules/toolchain.md` |
 
 ### `agents/vtr-worker.md`

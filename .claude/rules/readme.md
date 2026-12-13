@@ -13,9 +13,12 @@ lines, `## Files`, and the CHANGELOG entry. The list is not repeated here.
 
 ## Sections, in order
 
-Copy the shape of `libraries/net/phy/README.md`:
+Copy the shape of `libraries/net/phy/README.md`; the skeleton is
+`.claude/skills/new-library/readme-template.md`:
 
 - Status line: `Status: experimental (0.1.0).` (decision 0003 has the levels).
+- A `Names:` line: target, include path and namespace, and the area when it could
+  mislead (`libraries/core/time/README.md`). Phase 13h's B5 will check it.
 - An opening of two to four sentences: what the library is for and what it is not.
 - A short feature list, one line each, no file paths; then the API entry points.
 - `## Files`: one list item per header and source file saying what lives there
@@ -26,7 +29,9 @@ Copy the shape of `libraries/net/phy/README.md`:
   measured where a test can check the count.
 - "Known hazards" (`plan/rules.md`, "What implemented means" item 5): "None known" with
   the reason when there are none.
-- "Not supported", then "Verification".
+- "Not supported", then "Verification": a summary of at most fifteen lines. Measured
+  results and per-test evidence go in `tests/README.md`, mutation specs in
+  `tests/mutations.json` (phase 13h's D20 moves the existing long sections).
 
 ## What a README says
 
