@@ -30,28 +30,55 @@ Not a correctness review: it does not look for bugs, and it ran no build or test
 machine was at load 23 from other sessions).
 
 ## Work items
-- [ ] Measurements at 730e3108: comment coverage of types and functions, comment content,
+- [x] Measurements at 730e3108: comment coverage of types and functions, comment content,
       sizes, duplication, growth and churn from git, and tool use in the past sessions'
-      transcripts.
-- [ ] Code read by area (core and io; net; security and storage; time and media;
-      platform and hal; compositions and the build system) against one rubric.
-- [ ] Audit of the documents and the plan as an agent's map.
-- [ ] Outside research: vendor guidance, empirical studies and practitioner reports on
-      code bases agents work in.
-- [ ] The report directory, with a README that indexes it, and its row in
+      transcripts (chapters 2 and 8).
+- [x] Code read by area (core and io; net; security and storage; time and media;
+      platform and hal; compositions and the build system) against one rubric
+      (`areas/01` to `07`; chapters 3 to 6).
+- [x] Audit of the documents and the plan as an agent's map (`areas/08`; chapter 7).
+- [x] Outside research: vendor guidance, empirical studies and practitioner reports on
+      code bases agents work in (chapter 1).
+- [x] The report directory, with a README that indexes it, and its row in
       `plan/reviews/README.md`.
+- [ ] At close: carry the open items into the plan. The correctness questions the
+      review surfaced but did not verify (chapter 12, A5) go to the next phase on the
+      M5 path as review findings; the rest of chapter 12 is referenced from
+      `plan/upkeep.md`. Not done while the branch is open.
 
 ## Decisions
-None.
+- The review proposes and changes nothing: no code, tool, rule, skill or roadmap file
+  is edited here, because every recommendation is scope the owner decides.
+- A blanket "comment every type and function" rule is not recommended; chapter 4,
+  section 4.3 gives the narrower rule and why.
+- Reviewer notes are kept verbatim under `areas/` as the evidence the chapters cite,
+  not rewritten into them.
+- The measurement scripts stay outside the checkout; chapter 12 (E1) proposes
+  promoting three of them to `tools/` as its own piece of work.
 
 ## Changes to shared rules
 None made. The report proposes changes to `CLAUDE.md`, the skills, `vtr-worker`, the
-hooks, `plan/rules.md` and the lint and release checks.
+hooks, `plan/rules.md`, memory and the lint and release checks (chapter 9, R-1 to R-11).
+
+## Overlap with `plan/upkeep.md`
+The upkeep list already holds the `class stack` split, the `fat.hpp` and `exfat.hpp`
+splits and the remaining `## Files` sections. The review found six of its split items
+finished but still listed as open (chapter 12, A1).
 
 ## Open questions
-None yet.
+None blocks the review. For the owner, from the report: whether to accept the forty
+`proposed` decision records (A4), and whether to approve the restructure of
+`CLAUDE.md` into a map with path-scoped rules (C2).
+
+## Not verified
+Nothing was built or run. Claims that code is wrong are unverified (the AArch64
+DMA-barrier idiom, the `lan95xx` transmit deadline). Reviewers read about a fifth of
+the tree in depth; counts are of the sample. The report's README lists the limits.
 
 ## Log
 - 2026-12-13: branch and worktree created (`git cow add`). Seven code reviewers, a
   document auditor and a research pass started as read-only agents; measurements run
   from scripts kept outside the checkout.
+- 2026-12-13: report written: twelve chapters, eight sets of reviewer notes, 41
+  findings (AW-1 to AW-41), eleven rule proposals, an ordered backlog and a scorecard
+  against the research rubric. Links and anchors in the report checked (none broken).
