@@ -31,6 +31,7 @@ a finding's item is ticked, and add one per new report.
 | [2026-12-12-p13b-sd-lan95xx.md](2026-12-12-p13b-sd-lan95xx.md) | Phase 13b: SD card driver, SDHCI, LAN95xx, the HID keyboard, the Pi twins (repros: `.patch` and `-mutations.json` beside it) | 2026-12-12 | 19 (P13BS-) | 19 (not yet placed; phase 13b) |
 | [2026-12-11-gaps/](2026-12-11-gaps/README.md) | Gaps: protocols, radio, io_uring, I/O backends, buffers, streams, parsing, testing | 2026-12-11 | 37 (GAP-) | 36 (all but GAP-24, the owner's ruling on Meshtastic; placed in phases 10 to 14, 11b and 13c) |
 | [2026-12-11-navigability.md](2026-12-11-navigability.md) | How well an agent finds its way in the code base | 2026-12-11 | 7 (numbered) | 4 (1, 3; 4 and 5 partial; `plan/upkeep.md`) |
+| [2026-12-13-agent-workability/](2026-12-13-agent-workability/README.md) | What keeps the code base workable for agents and what is degrading: organization, comments, separation of concerns, anti-patterns, documents, past sessions, rules and skills | 2026-12-13 | 44 (AW-), 11 rule proposals (R-) | 44 (not yet placed; backlog in its chapter 12) |
 
 ## How the open findings were counted
 
