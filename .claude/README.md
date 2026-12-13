@@ -61,7 +61,7 @@ two places names the second as a pointer.
 | Freestanding: no exceptions, RTTI | enforced | `vtr_profile` (`-fno-exceptions -fno-rtti`) |
 | Freestanding: no heap, OS threads, hosted static init | enforced for portable and driver kinds | `freestanding_link_probe` |
 | Single core first | enforced for what the profile builds | `kvm-x86_64-1core` preset (`VTR_MAX_CORES=1`) |
-| No hardware dependency through M5 and 13g | advice | |
+| No hardware dependency outside the cloud-host and physical-hardware phases | advice | |
 | From scratch; third-party dev tools need a decision record | advice | |
 | Untrusted input is fuzzed | enforced when the README declares the input | `check_release.py` (`Untrusted input:` line) |
 | Secrets and seeds from entropy; config fields without default | enforced per field by the compiler; advice for new fields | |
@@ -85,7 +85,7 @@ two places names the second as a pointer.
 | Build through `check.py`; don't filter its output | advice | |
 | `check.py list` before guessing names | advice | phase 13h's B17 puts it in the tools' error messages |
 | Keep output out of the context; long jobs in the background | advice | |
-| Never `sleep N; cat log` | deleted from `CLAUDE.md` | the harness blocks some forms of foreground sleep; `wait.py`'s cap is phase 13h's C9 |
+| Never `sleep N; cat log` | deleted from `CLAUDE.md` | the harness blocks some forms of foreground sleep; `tools/wait.py` caps each call at 100 s (under the Bash tool's 120 s) and prints the command that resumes the wait |
 | Dependent commands in sequence; no commit with conflict markers | enforced for markers, advice otherwise | `tools/hooks/no_conflict_markers.py` |
 | At most two build-heavy agents; quiet machine for measurements | advice | |
 | Three tiers under 5, 20 and 60 minutes | enforced | `tools/ci/run.py` stops a tier at its budget |
@@ -162,6 +162,20 @@ two places names the second as a pointer.
 | `adversarial-review` | advice (a procedure) | |
 | `adversarial-review` close-out questions (five) | advice | the report must answer each |
 | `debug-network` | advice (a procedure and known traps) | the freestanding-runtime trap is also in `rules/toolchain.md` |
+
+### `rules/code.md`
+
+| Rule | State | Check or note |
+|---|---|---|
+| Correctness rules reviews keep catching | advice | |
+| Comments say what the code cannot; public header, type, contract and member comments | advice | phase 13h's B9 plans a ratcheted coverage scan |
+| No review id, phase, date or history in a comment; prose names a constant | advice | phase 13h's B4 plans the ratchet |
+| Comment still on its subject after an insertion | advice | phase 13h's B16 |
+| Mirrored blocks and must-match tables name each other | advice | |
+| Names as long as their reach; no `l` | advice | phase 13h's B15 plans tidy options |
+| Outputs by value; out-parameters named `out`; unwritten parameters `const` | advice | phase 13h's B15 |
+| Named constants with unit and source; units in config names; designated initializers; limits refuse | advice | |
+| File and function size | advice; lint warns | home `plan/rules.md` |
 
 ### `agents/vtr-worker.md`
 

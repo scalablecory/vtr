@@ -69,12 +69,13 @@ Each says what checks it; "not checked" means only review does.
   across `co_await`; named coroutine functions, not capturing lambdas. Not checked.
 - **Freestanding profiles:** no exceptions, RTTI, general-purpose heap, OS threads or
   hosted static init; coroutine frames support caller-provided or bounded storage; errors
-  use `std::expected` (or the project type chosen in Phase 0). Checked: `vtr_profile`'s
+  use `std::expected` (`io::result<T>` for I/O). Checked: `vtr_profile`'s
   `-fno-exceptions -fno-rtti`, and `freestanding_link_probe`.
 - **Single core first:** multicore is additive; the single-core profile has no cross-core
   queues or atomics beyond the interrupt handoff. Checked: the `kvm-x86_64-1core` preset.
-- **No hardware dependency through M5 and phase 13g:** testable here, on QEMU; record
-  hardware assumptions (DMA coherency, ...) rather than block. Not checked.
+- **No hardware dependency:** everything outside the cloud-host and physical-hardware
+  phases is testable here, on QEMU; record hardware assumptions (DMA coherency, ...)
+  rather than block. Not checked.
 - **From scratch:** no third-party code in the runtime, networking or protocol cores (no
   liburing); a third-party dev tool needs a decision record; other projects are research
   references, never copied. Not checked.
