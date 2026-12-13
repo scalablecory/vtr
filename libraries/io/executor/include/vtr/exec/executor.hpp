@@ -245,13 +245,15 @@ public:
     mutable bool checked_ = false; // active() was asked
   };
 
+  // A room_awaiter's link in the queue of waiters for a timer slot.
+  struct room_hook : queue_hook {};
+
   // Suspends until the timer heap has a free slot, or cancellation (error::canceled);
   // ready at once when it has one. The wake source for a wait whose timer was refused
   // (io::backoff_until): a slot frees when a timer fires or is disarmed, and that wakes
   // one waiter (FIFO), with no timer of its own and no polling. A woken waiter is not
   // promised the slot (whatever runs first may arm into it): it arms and, refused again,
   // waits again. One destroyed after it was woken, before it ran, passes the wake on.
-  struct room_hook : queue_hook {};
   class room_awaiter : public room_hook, io::cancel_registration {
   public:
     room_awaiter(executor& ex, io::cancel_token t) noexcept : ex_(&ex), token_(t) {}

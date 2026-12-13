@@ -37,10 +37,11 @@ inline constexpr crc32c_tables_t crc32c_tables = make_crc32c_tables();
 
 } // namespace detail
 
-// Continues a CRC over `data`. `state` is the running register (start with
-// crc32c_init); crc32c_final turns it into the check value. Byte at a time.
+// The running register's starting value.
 constexpr std::uint32_t crc32c_init = 0xFFFFFFFFu;
 
+// Continues a CRC over `data`. `state` is the running register (start with
+// crc32c_init); crc32c_final turns it into the check value. Byte at a time.
 constexpr std::uint32_t crc32c_update_bytewise(std::uint32_t state,
                                                std::span<const std::byte> data) noexcept {
   const auto& t = detail::crc32c_tables[0];
@@ -66,6 +67,7 @@ constexpr std::uint32_t crc32c_update(std::uint32_t state,
   return crc32c_update_bytewise(state, {p, n});
 }
 
+// The check value of a finished running register.
 constexpr std::uint32_t crc32c_final(std::uint32_t state) noexcept { return state ^ 0xFFFFFFFFu; }
 
 // The check value of `data`: crc32c("123456789") == 0xE3069283.

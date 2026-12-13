@@ -320,7 +320,7 @@ inline std::optional<message> parse(std::span<const std::byte> d) noexcept {
   return m;
 }
 
-// Builds a client message into `out` (at least 548 bytes); returns its size.
+// The fields of a client message, for `build`.
 struct request_fields {
   message_type type = message_type::discover;
   std::uint32_t xid = 0;
@@ -332,6 +332,7 @@ struct request_fields {
   std::uint16_t secs = 0;
 };
 
+// Builds a client message into `out` (at least 548 bytes); returns its size.
 inline std::size_t build(std::span<std::byte> out, const request_fields& f) noexcept {
   std::memset(out.data(), 0, 300);
   out[0] = std::byte{1};
@@ -706,9 +707,10 @@ private:
     return true;
   }
 
-  // INIT -> SELECTING -> REQUESTING; ends in PROBING (ACK) or back in INIT.
+  // The one frame block the state coroutines below take turns in (decision 0040).
   using state_frames = vtr::alloc::single_instance_over<Frames>;
 
+  // INIT -> SELECTING -> REQUESTING; ends in PROBING (ACK) or back in INIT.
   vtr::task<void> do_init(std::allocator_arg_t, state_frames&, io::cancel_token stop) {
     state_ = state::selecting;
     const std::uint32_t xid = next_xid();

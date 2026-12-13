@@ -29,12 +29,14 @@ struct ready {
   server s;
 };
 
-// Feeds what `p` built and returns the error event (connection or stream) it caused.
+// An error event: its kind (connection or stream), code and stream.
 struct outcome {
   event_kind kind = event_kind::none;
   error_code code = error_code::no_error;
   std::uint32_t stream = 0;
 };
+
+// Feeds what `p` built and returns the error event (connection or stream) it caused.
 outcome run(server& s, peer& p) {
   outcome o;
   for (const auto& e : s.feed(p))

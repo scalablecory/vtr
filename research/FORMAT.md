@@ -1,33 +1,21 @@
-# Research record format
+# Research document format
 
-One file per record under the subdirectory that fits (`projects/`, `protocols/`,
-`hardware/`, `community/`, `benchmarks/`, `failure-patterns/`), named `R-NNNN-short-title.md`.
+A research document is a Markdown file in the directory of `research/` that fits it
+([README.md](README.md)), named for its subject (`projects/digizoid-smartvektor.md`).
+A compliance matrix follows its own format instead
+([protocols/compliance/README.md](protocols/compliance/README.md)).
 
-```markdown
-# R-NNNN: Title
+It opens with:
 
-- Status: lead | verified | rejected | superseded by R-NNNN
-- Observed: YYYY-MM-DD
-- Sources: primary source URLs with version, commit or revision; source location (file:line,
-  section, issue comment)
-- Reproduced: no | yes (how, where, when)
+- **Observed:** the date, and the version, commit or revision of each source;
+- **Sources:** primary sources (specification, datasheet, source tree, issue), each with
+  the location of what is cited (section, `file:line`, issue comment);
+- **Reproduced:** no, or how, where and when (the probe or measurement program beside the
+  document, its machine and load).
 
-## Observation
-What the source actually says or what was measured. Quote sparingly; never copy code.
+Then what the source says or what was measured, then what it implies for vtr: a
+requirement (`design/requirements.md`), a decision record, a plan item or a test, each
+linked. Quote sparingly; never copy code.
 
-## Requirement
-The requirement this implies for vtr, or "none". Link it into design/requirements.md once
-verified.
-
-## Alternatives
-How other projects handle it; what vtr could do.
-
-## Verification
-The test, fuzz target or benchmark that guards the requirement.
-
-## Acceptance
-Who accepted the record and when; the decision record it feeds, if any.
-```
-
-A record stays a `lead` until its source has been checked first-hand. Leads are never cited
-as justification in decision records.
+A claim not yet checked first-hand is a lead (`register.md`) and is never cited as the
+justification in a decision record.

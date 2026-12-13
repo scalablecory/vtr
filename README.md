@@ -5,11 +5,12 @@ A from-scratch C++23 ecosystem of independently shippable, coroutine-native syst
 composed into a self-contained application image that boots directly on a VM or on physical
 hardware, with no guest operating system.
 
-> **Status: preview.** Milestones M1, M1b, M1c (M1, hardened), M2 (multicore, the HTTP
-> client, SNTP, standalone releases) and M3 (AArch64, native multicore, a Cortex-M33
-> constrained profile) are declared; libraries on the M1 path are preview 0.4.0. Phase 9
-> (protocol completeness) is next. No API is final, nothing is
-> released or licensed yet, and no platform support is claimed beyond the tested ones. See [PLAN.md](PLAN.md) for status.
+> **Status: preview.** Milestones M1 to M4 are declared: the M1 web application, hardened
+> (M1c); multicore, the HTTP client, SNTP and standalone releases (M2); AArch64, native
+> multicore and a Cortex-M33 constrained profile (M3); HTTPS on the project's own TLS 1.3
+> (M4). Libraries on the M1 path are preview 0.4.0. No API is final, nothing is released
+> or licensed yet, and no platform support is claimed beyond the tested ones. What is
+> under way is in [PLAN.md](PLAN.md).
 
 ## The idea
 
@@ -51,7 +52,10 @@ Compilers, firmware, standards, test vectors and interoperability peers are not 
 
 ## Targets
 
-Planned, in rough order of arrival. None are supported today.
+In rough order of arrival. Tested today: Linux (io_uring, and the native stack over a TAP
+device) and the QEMU machines `q35` (x86-64 UEFI), `virt` (AArch64 UEFI and kernel
+images), `raspi3b`, `raspi4b`, `xlnx-zcu102`, `mps2-an505` and riscv32 `virt`. None is supported
+yet: no release claims a platform.
 
 | Kind | Targets |
 |---|---|
@@ -66,13 +70,14 @@ Planned, in rough order of arrival. None are supported today.
 
 ```text
 cmake/        Shared CMake modules, toolchain files and presets support
-libraries/    Portable, independently shippable libraries by area (core, io, net, platform, time, media)
+libraries/    Portable, independently shippable libraries by area (core, io, net, platform,
+              time, media, security, storage)
 hal/          Hardware abstraction layer: OS, device and machine backends (linux, virtio, ...)
 platforms/    Composition roots for bootable targets (boot, CPU, memory, interrupts)
 examples/     Standalone hosted examples and bootable applications
 tests/        Cross-library conformance, interoperability, simulation and integration tests
-benchmarks/   Cross-library and end-to-end benchmarks, pay-for-use footprint checks
-research/     Research records on existing projects, protocols and hardware
+benchmarks/   Cross-library and end-to-end benchmark comparisons
+research/     Standards register, compliance matrices, studies of other projects
 design/       Architecture, requirements, threat model and decision records
 hardware/     Board projects (KiCad, generated from Python): what a manufacturer needs
 tools/        Image builder, test runner and other development tooling
@@ -80,8 +85,9 @@ tools/        Image builder, test runner and other development tooling
 
 Each directory has a README describing what belongs there. Per-library unit tests, benchmarks
 and examples live inside the library; the top-level `tests/`, `benchmarks/` and `examples/`
-hold only what spans libraries. Only a few early libraries have directories so far; the
-full planned set is listed in [libraries/README.md](libraries/README.md).
+hold only what spans libraries. The libraries are listed by area in
+[libraries/README.md](libraries/README.md), the hardware backends in
+[hal/README.md](hal/README.md).
 
 ## First milestone
 
@@ -107,7 +113,7 @@ cmake --preset qemu-cortex-m && cmake --build --preset qemu-cortex-m && ctest --
 ```
 
 A hosted preset (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`,
-`linux-coverage`)
+`linux-coverage`, `linux-fma`, and `linux-aarch64` under qemu-user)
 produces ordinary executables and tests; `kvm-x86_64` produces bootable UEFI images and runs
 them under QEMU/KVM (`kvm-x86_64-1core` the single-core profile, whose allocators have no
 atomics), and `qemu-aarch64` does the same for AArch64 on QEMU's `virt` machine
@@ -126,8 +132,8 @@ C++26 facilities and C++ modules are not assumed. Testing has three tiers: `tool
   exit criteria, milestone definitions and open decisions in [plan/](plan/).
 - [design/](design/README.md): architecture, principles, requirements, threat model and
   decision records.
-- [research/](research/README.md): how findings from other projects are recorded and traced
-  to requirements and tests.
+- [research/](research/README.md): the standards register, the compliance matrices and
+  studies of other projects.
 
 ## License
 

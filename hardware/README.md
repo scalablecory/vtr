@@ -11,4 +11,4 @@ positions, BOM) are not committed; `build.py fab` makes them.
 
 | Board | Profile | Status |
 |---|---|---|
-| [gpsdo-hat](gpsdo-hat/README.md) | `design/hardware/gpsdo-hat.md` | In design (ad-hoc branch `gpsdo-hat`) |
+| [gpsdo-hat](gpsdo-hat/README.md) | `design/hardware/gpsdo-hat.md` | In design ([phase 13e](../plan/phase-13e-gpsdo-hat.md)) |

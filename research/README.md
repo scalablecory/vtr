@@ -1,25 +1,17 @@
 # research
 
-Records of what was learned from existing projects, standards and hardware, and how each
-finding traces to a requirement, a decision and a test.
+What was learned from standards, other projects and products, and what was measured,
+kept where the code and plan can cite it. How a document here states its sources is in
+[FORMAT.md](FORMAT.md).
 
-```text
-source or issue -> verified observation -> failure pattern or unmet need
-  -> requirement and alternatives -> decision -> implementation and test -> measured outcome
-```
+| Path | What it holds | How to query it |
+|---|---|---|
+| [`protocols/standards.md`](protocols/standards.md) | The standards register: each RFC or other specification the code follows, the parts implemented, the deviations, dated | read the entry for the specification |
+| [`protocols/compliance/`](protocols/compliance/README.md) | One requirement-level matrix per specification: section, level, status, code and the test that proves it | `tools/compliance/compliance.py show <spec> <regex>`; `check` audits the claims |
+| [`projects/`](projects/) | Studies of other products and projects, with their probes and measurement programs: the DigiZoid SmartVektor patents and hardware, and the Contour audio work (`contour/`, `smartvektor/`) | by file; the owning plan (`plan/adhoc/`, phase 13d) links each |
+| [`benchmarks/`](benchmarks/) | Published comparisons against tuned alternatives, with their machine, load and method (`m2.md`, decision 0030) | by file |
+| [`coverage.md`](coverage.md) | Code coverage of the M1-path libraries, and the reason for each uncovered error path | `tools/coverage/coverage.py` reproduces it |
+| [`register.md`](register.md) | Leads from the architecture proposal that nobody has verified; none may justify a decision | by id (`R-0004`) |
 
-Planned organization:
-
-- `projects/`: per-project studies (Seastar, Tokio, smoltcp, liburing, and others).
-- `protocols/`: standards register with RFCs, errata and extension status.
-- `hardware/`: board, device and hypervisor notes, verified against primary documentation.
-- `community/`: user needs and recurring requests.
-- `benchmarks/`: published results and methodology from other systems.
-- `failure-patterns/`: recurring classes of defect and the tests that guard against them.
-
-A record states the project version or commit, the source location, the date observed and
-whether the claim was reproduced. Nothing is relied on until it is checked against its primary
-source. Other projects are references and test peers; their code is not copied, and their
-licenses are respected.
-
-The record format is defined in Phase 0.
+Nothing is relied on until it is checked against its primary source. Other projects are
+references and test peers; their code is not copied, and their licenses are respected.
