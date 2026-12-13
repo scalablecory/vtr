@@ -81,6 +81,16 @@ over the real addresses (`rp2350_target_probe`). The composition root is item F3
   SIO open drain, up to nine SCL pulses until SDA is released, a STOP, the pins back;
   SCL held low cannot be cleared (12.2.13.2) and is `arbitration`. It runs after an
   arbitration loss and after a block reset. `gpio_i2c_lines` are the pins for it.
+- `vtr/rp2350/uart.hpp`: UART0/UART1. Each is a PL011 r1p5 with 32-entry FIFOs and
+  UARTCLK from clk_peri (12.1), so the port is `hal/arm`'s `arm::pl011::uart` as is
+  (`rp2350::uart<B>`; `open(clk_peri_hz, baud)`). Added here: `connect_uart` (the pins
+  as function 2, RX pulled up) and `uart_switch`, the HAT's receiver UART (UART1, GPIO
+  4 and 5) and its TS5A23157 select (UART_SEL, GPIO 2), kept to the hardware's rules:
+  UART1's TX is driven only while the receiver is powered and connected to the RP2350;
+  UART_SEL is high only while the receiver is powered and given to the Pi; with the
+  receiver unpowered both pins are released with pull-downs; TX is released before
+  UART_SEL rises and UART_SEL falls before TX is driven. UART0 (GPIO 0 and 1) is the
+  Pi's port.
 
 Example: `examples/rp2350_example.cpp` (the TCXO to OCXO switch over the clock model).
 
@@ -120,7 +130,9 @@ at each step and clocks at most nine pulses.
 None.
 
 ## Not supported
-- `partial: UART and DMA are not written yet` (item F2's later blocks).
+- `partial: DMA is not written yet` (item F2's later block).
+- UART: what `arm::pl011` leaves out (hardware flow control, DMA, formats other than
+  8N1); `uart_switch` is called before the receiver's power changes, not after.
 - I2C: 10-bit addresses, the slave mode, high speed (3.4 MHz), general call and START
   byte, interrupts and DMA (the master polls); a transaction with both halves empty.
 - SPI: frames other than 8 bits, the TI and Microwire formats, the SSP's own CSn, DMA
@@ -178,6 +190,10 @@ aliases (`model_bus.hpp`):
   the bound; arbitration loss; SDA freed in five pulses, or not in nine; SCL held low
   idle and mid-transfer. `timer_gpio_test.cpp` checks `gpio_i2c_lines` (open drain:
   only ever pulled low).
+- `uart_test.cpp` uses `hal/arm`'s PL011 model (`hal/arm/tests/pl011_model.hpp`, the
+  r1p5's 32-entry FIFOs): the divisors from clk_peri, both ports moving bytes to their
+  peers, a rate refused; the pins; the switch's rules against the GPIO model, the order
+  of TX and UART_SEL changes read from the model's pin transition log.
 
 Mutations killed (`tools/mutate.py`): clk_sys left on the PLL while XIN changes; no wait
 for PLL lock; clk_usb and clk_adc left running; clk_sys's aux mux changed after its
@@ -199,7 +215,9 @@ bounded by the RX FIFO; no STOP on the last command; TAR written without disabli
 ABORT on no progress; no block reset when ABORT cannot finish; eight recovery pulses;
 pulses past SDA's release; no STOP after recovery; the SCL wait unbounded; an idle bus
 clocked; the speed mode; disable not waiting for IC_EN; LCNT and HCNT minimums; the
-recovery pins' output enable inverted or their pads output-disabled.
+recovery pins' output enable inverted or their pads output-disabled. UART: TX driven
+before UART_SEL falls; the receiver given to an unpowered Pi path; power off not taking
+the receiver back; RX or TX not released; the RX pad's output left enabled.
 
 ## Benchmarks
 `benchmarks/rp2350_bench.cpp` times the 64-bit timer read, a GPIO write and an edge

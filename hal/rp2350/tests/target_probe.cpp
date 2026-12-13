@@ -11,6 +11,7 @@
 #include <vtr/rp2350/rp2350.hpp>
 #include <vtr/rp2350/spi.hpp>
 #include <vtr/rp2350/timer.hpp>
+#include <vtr/rp2350/uart.hpp>
 
 namespace rp = vtr::rp2350;
 using vtr::regs::mmio_bus;
@@ -20,6 +21,22 @@ unsigned long long rp2350_probe_timer();
 bool rp2350_probe_pio();
 bool rp2350_probe_spi();
 bool rp2350_probe_i2c();
+bool rp2350_probe_uart();
+
+// UART1 to the receiver behind its switch, UART0 to the Pi.
+bool rp2350_probe_uart() {
+  rp::gpio<mmio_bus<>> g({mmio_bus<>(rp::base::io_bank0), mmio_bus<>(rp::base::pads_bank0),
+                          mmio_bus<>(rp::base::sio)});
+  rp::uart_switch<mmio_bus<>> sw(g);
+  sw.open();
+  sw.set_powered(true);
+  rp::uart<mmio_bus<>> receiver{mmio_bus<>(rp::base::uart1)};
+  rp::uart<mmio_bus<>> pi{mmio_bus<>(rp::base::uart0)};
+  if (!rp::connect_uart(g, rp::uart0_pins) || !receiver.open(150'000'000, 115'200) ||
+      !pi.open(150'000'000, 115'200))
+    return false;
+  return receiver.put('$') && pi.put('>');
+}
 
 bool rp2350_probe_clocks() {
   rp::clocks<mmio_bus<>> c({mmio_bus<>(rp::base::clocks), mmio_bus<>(rp::base::xosc),

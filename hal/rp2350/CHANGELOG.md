@@ -19,3 +19,5 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - The I2C master (DW_apb_i2c): `serial_bus::i2c_controller` with NAK, arbitration and
   bounded-timeout reporting, an abort or block reset when the bus stops, and the
   12.2.13 bus clear by hand on the pins.
+- The UARTs: `hal/arm`'s PL011 port on clk_peri (a new dependency on `arm`), the pins,
+  and the HAT's receiver UART switch with its power rules.
