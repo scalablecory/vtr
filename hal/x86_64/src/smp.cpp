@@ -216,6 +216,9 @@ unsigned start_cores(std::uint64_t trampoline, core_spec* cores, unsigned count,
   const std::uint64_t cr3 = read_cr(3);
   if (cr3 >> 32)
     panic("page tables above 4 GiB: the core-start trampoline cannot load them");
+#if VTR_MAX_CORES > 1
+  share_console(); // before any other core can print
+#endif
 
   // Every page-table change before the first core runs: the guard pages, and the
   // trampoline's page made executable.

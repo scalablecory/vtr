@@ -51,5 +51,9 @@ void unmap_page(std::uint64_t addr) noexcept;
 // Set once a second core runs: from then on, changing a present page-table entry would
 // need a TLB shootdown the machine does not do, so those changes assert it is clear.
 extern bool other_cores_started;
+#if VTR_MAX_CORES > 1
+// console.cpp: from here on, writes to the console are serialized across cores.
+void share_console() noexcept;
+#endif
 
 } // namespace vtr::x86_64::detail

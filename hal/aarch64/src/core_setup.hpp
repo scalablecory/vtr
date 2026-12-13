@@ -54,6 +54,8 @@ core_block& boot_core() noexcept;
 // Set once a second core runs; from then on unmapping (which may split a live block
 // without break-before-make) asserts it is clear.
 extern bool other_cores_started;
+// console.cpp: from here on, writes to the console are serialized across cores.
+void share_console() noexcept;
 // Every running core's block by index (the boot core's at 0), and how many run: a
 // started core's block is stored before `running` counts it (release), so a core that
 // reads `running` (acquire) finds the block.

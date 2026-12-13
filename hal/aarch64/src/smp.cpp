@@ -233,6 +233,7 @@ unsigned start_cores(const core_spec* cores, unsigned count, core_entry entry, v
     return 0;
   if (count > max_started_cores)
     count = max_started_cores;
+  share_console(); // before any other core can print
   // The SPIs, shared out by index: the boot core keeps the first share.
   const std::uint32_t total = boot_core().spi_count;
   const std::uint32_t share = total / (count + 1);

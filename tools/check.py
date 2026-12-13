@@ -193,6 +193,12 @@ def build(preset, targets, keep_going=False):
         cmd += ['--', '-k', '0']
     log = log_path(preset + '-build')
     st, out, secs = run(cmd, log)
+    if st != 0 and "rebuilding 'build.ninja': subcommand failed" in out:
+        # ninja's regeneration keeps the old cache, so a cache variable a preset gained
+        # since this tree was configured never reaches it: configure from the preset.
+        cst, cout, _ = run(['cmake', '--preset', preset], log_path(preset + '-configure'))
+        if cst == 0:
+            st, out, secs = run(cmd, log)
     what = 'build %s%s' % (preset, (' ' + ' '.join(targets)) if targets else '')
     report(st == 0, what, secs, log, compiler_errors(out, limit=40 if keep_going else 6))
     return st == 0

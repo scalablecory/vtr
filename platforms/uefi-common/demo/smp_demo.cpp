@@ -43,6 +43,24 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq, int* got) {
   co_await s.join();
 }
 
+#ifdef VTR_SMP_CONSOLE
+// Every core prints lines at once: each must reach the console whole (the test forbids a
+// broken one). Lines are <core:number:the core's digit 32 times>.
+std::atomic<unsigned> console_done{0};
+void console_work(unsigned core) noexcept {
+  char digits[33];
+  for (int i = 0; i < 32; ++i)
+    digits[i] = static_cast<char>('0' + core % 10);
+  digits[32] = 0;
+  ready.fetch_add(1, std::memory_order_acq_rel);
+  while (ready.load(std::memory_order_acquire) < expected_cores)
+    platform::cpu::pause();
+  for (unsigned line = 0; line < 100; ++line)
+    platform::print("<%u:%03u:%s>\n", core, line, digits);
+  console_done.fetch_add(1, std::memory_order_acq_rel);
+}
+#endif
+
 #ifdef VTR_SMP_OVERFLOW
 [[gnu::noinline]] int recurse(volatile int* p, int n) {
   volatile int pad[256];
@@ -179,6 +197,21 @@ int vtr::platform::app_main() noexcept {
   const bool short_ok = started < want && done == started;
   platform::print(short_ok ? "smp short ok\n" : "smp short FAILED\n");
   return short_ok ? 0 : 1;
+#endif
+#ifdef VTR_SMP_CONSOLE
+  expected_cores = want;
+  const unsigned on = platform::start_cores(want, &console_work);
+  if (on != want)
+    return 1;
+  console_work(0);
+  const auto console_until = platform::clock{}.now() + time::seconds(10);
+  while (console_done.load(std::memory_order_acquire) < on &&
+         platform::clock{}.now() < console_until)
+    platform::cpu::pause();
+  const bool console_ok = console_done.load(std::memory_order_acquire) == on;
+  platform::print("smp console: %u cores printed\n", on);
+  platform::print(console_ok ? "smp console ok\n" : "smp console FAILED\n");
+  return console_ok ? 0 : 1;
 #endif
 #ifdef VTR_SMP_DOORBELL
   // Core 1 waits for core 0's ready, which follows start_cores' return: interrupt_core

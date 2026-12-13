@@ -49,6 +49,13 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   target_compile_definitions(smp_doorbell_demo PRIVATE VTR_SMP_DOORBELL)
   vtr_qemu_test(NAME smp_doorbell_qemu IMAGE smp_doorbell_demo TIMEOUT 60 ARGS --smp 2
     EXPECT "smp doorbell: 2000 and 2000 of 2000 messages" "smp doorbell ok")
+  # Four cores print at once; no line may reach the console broken (one write or print
+  # at a time once other cores run; smp_overflow_qemu lost its expected line to that).
+  vtr_uefi_image(NAME smp_console_demo SOURCES ${smp_demo} DEPS x86_64-uefi)
+  target_compile_definitions(smp_console_demo PRIVATE VTR_SMP_CONSOLE)
+  vtr_qemu_test(NAME smp_console_qemu IMAGE smp_console_demo TIMEOUT 60 ARGS --smp 4
+    --forbid "^(?!<([0-9]):[0-9]{3}:\\1{32}>\\r?$).*[<>].*$"
+    EXPECT "<3:099:3{32}>" "smp console: 4 cores printed" "smp console ok")
   vtr_uefi_image(NAME smp_overflow_demo SOURCES ${smp_demo} DEPS x86_64-uefi)
   target_compile_definitions(smp_overflow_demo PRIVATE VTR_SMP_OVERFLOW)
   vtr_qemu_test(NAME smp_overflow_qemu IMAGE smp_overflow_demo TIMEOUT 60 ARGS --smp 2

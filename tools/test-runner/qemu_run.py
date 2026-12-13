@@ -338,6 +338,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--image', required=True)
     ap.add_argument('--expect', action='append', default=[])
+    ap.add_argument('--forbid', action='append', default=[],
+                    help='a regex (multiline: ^ and $ match at each line) the output must not match')
     ap.add_argument('--timeout', type=float, default=60)
     ap.add_argument('--netdev', help='a QEMU -netdev with id n0 (the board NIC or virtio-net)')
     ap.add_argument('--expect-status', type=int, default=SUCCESS)
@@ -392,6 +394,11 @@ def main():
         for e in args.expect:
             if not re.search(e, g.output):
                 print('qemu_run: missing expected output: %r' % e)
+                ok = False
+        for f in args.forbid:
+            m = re.search(f, g.output, re.MULTILINE)
+            if m:
+                print('qemu_run: forbidden output: %r matched %r' % (f, m.group(0)[:200]))
                 ok = False
         return 0 if ok else 1
     finally:
