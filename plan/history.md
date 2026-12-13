@@ -15,7 +15,8 @@ fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
   corrected that the same day: the whole library uses exceptions, appropriately, and it is
   part of the design, not an option. The owner wants it done before hardware work. The
   design choices are recorded in the phase file. Not part of M5; it is the first phase
-  after it. The `noexcept` checks went into 13h as D23.
+  after it. The `noexcept` checks went into 13h as D23. The owner also asked for RTTI
+  explicitly, so the runtime implements type info and `dynamic_cast`.
 
 ## Phase 13i added (2026-12-13)
 

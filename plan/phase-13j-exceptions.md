@@ -1,7 +1,7 @@
-# Phase 13j: designing vtr around C++ exceptions
+# Phase 13j: designing vtr around C++ exceptions, with RTTI
 
-vtr moves from error values everywhere to C++ exceptions as its error mechanism, in every
-build: hosted, freestanding and simulated. Exceptions are not an opt-in mode. Each API is
+vtr moves from error values everywhere to C++ exceptions as its error mechanism, with
+RTTI, in every build: hosted, freestanding and simulated. Exceptions are not an opt-in mode. Each API is
 designed around them, and error values remain only where this phase's taxonomy says an
 error value is the right design. The owner's direction (2026-12-13): the whole library
 uses exceptions, appropriately, and the phase is done before any hardware work (phase
@@ -35,10 +35,17 @@ What the measurements say, and so what the design must respect:
 
    Exception objects come from a fixed per-core pool; exhaustion is a panic. It uses no
    general-purpose heap and no TLS.
-3. **No RTTI.** A closed hierarchy of vtr exception types, rooted in one base that
-   carries the `io::error` code, is matched by the runtime without `type_info`. Code
-   outside vtr that throws other types is caught at vtr's boundaries and treated as a
-   panic.
+3. **RTTI is on everywhere** (the owner, 2026-12-13). `-fno-rtti` leaves `vtr_profile`
+   with `-fno-exceptions`. The no-OS runtime implements the `__cxxabiv1` type-info
+   classes (`__class_type_info`, `__si_class_type_info`, `__vmi_class_type_info`, the
+   fundamental and pointer type-infos), `__dynamic_cast`, `typeid` and `std::type_info`
+   comparison. The personality routine matches handlers through them, as the platform
+   ABI does.
+
+   vtr's own exceptions form one hierarchy, rooted in a base that carries the
+   `io::error` code. This is an API convention, not a limit of the runtime: any type may
+   be thrown and caught. `dynamic_cast` is allowed where a design needs it. It is not a
+   substitute for static composition on a hot path ("Strict pay-for-use").
 4. **What throws and what stays a value** (the taxonomy):
    - **Throw:** failures, meaning an operation that could not do what it promised.
      These include I/O failure, a reset or timed-out connection, malformed stored input
@@ -69,12 +76,12 @@ What the measurements say, and so what the design must respect:
    These are checked by `static_assert(std::is_nothrow_invocable_v<...>)` in the
    concepts that accept them (13h's D23). An exception escaping a detached task is a
    panic with the task's name.
-7. **The freestanding rule changes** from "no exceptions" to "exceptions through the
-   in-tree runtime, no RTTI, no heap". It changes in `CLAUDE.md`, `plan/rules.md`,
+7. **The freestanding rule changes** from "no exceptions, RTTI" to "exceptions and RTTI
+   through the in-tree runtime, no general-purpose heap". It changes in `CLAUDE.md`, `plan/rules.md`,
    `.claude/rules/code.md`, the `new-library` gates and `freestanding_link_probe`, all in
    E1's commit.
-8. **Fuzz targets** treat an exception outside the closed set, or one escaping the
-   target's documented entry, as a crash. Executions per second before and after are
+8. **Fuzz targets** treat an exception escaping the target's documented entry, or of a
+   type the entry does not document, as a crash. Executions per second before and after are
    recorded for every parser.
 
 ## Items
@@ -88,13 +95,20 @@ What the measurements say, and so what the design must respect:
 - [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
       two-phase raise and resume): x86-64 first, then AArch64 and RV32.
 - [ ] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
-      stack, and closed-hierarchy matching.
+      stack.
+- [ ] E4b. RTTI in the no-OS runtime:
+      - [ ] the `__cxxabiv1` type-info classes, `__dynamic_cast` (including virtual and
+            ambiguous bases) and `std::type_info`;
+      - [ ] handler matching through them;
+      - [ ] tests against the hosted ABI's results for the same hierarchies, on every
+            no-OS preset;
+      - [ ] the size of type-info data in the M1 images recorded.
 - [ ] E5. The EHABI unwinder and `__aeabi_unwind_cpp_pr0/1/2` for Cortex-M.
 - [ ] E6. Runtime tests on all five no-OS presets:
       - [ ] both sides, nested throws, pool exhaustion, an ISR frame, a frame with no
             table;
       - [ ] fuzz targets for the CFI and LSDA parsers;
-      - [ ] `-fno-exceptions` removed from `vtr_profile`, every footprint gate
+      - [ ] `-fno-exceptions` and `-fno-rtti` removed from `vtr_profile`, every footprint gate
             re-baselined, and the M1 sizes recorded.
 - [ ] E7. `task`, `task_scope` and the executors: propagation across `co_await`, the
       detached-task panic, cancellation as a value. Tests, the coroutine-chain
