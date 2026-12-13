@@ -7,11 +7,10 @@ Calculations, part choices and open items: `design/notes_synth.md`.
 
 from __future__ import annotations
 
-from symbols import IN, OUT, BIDI, PIN, NC as NCT, Pin, SymbolSpec
+from symbols import IN, OUT, BIDI, PIN, PAS, TRI, NC as NCT, Pin, SymbolSpec
 
-from design.common import L, NC, TP, footprint, kicad_symbol
-from design.sheet_ocxo import (PASSIVES, TI, bypass, c, lcsc, lvc125, lvc74, r, supply_flags,
-                               ti)
+from design.common import L, NC, RN4, footprint, kicad_symbol
+from design.sheet_ocxo import (PASSIVES, TI, bypass, c, lcsc, lvc74, r, supply_flags, ti)
 
 SI5340_DS = ("https://www.skyworksinc.com/-/media/Skyworks/SL/documents/public/data-sheets/"
              "si5341-40-d-datasheet.pdf")
@@ -102,28 +101,58 @@ def _esd(s, net):
     return dz
 
 
-def lvc1t45(s, a, b, *, vcca="+3V3_CLK", vccb="+5V_SYS"):
-    """A 3.3 V to 5 V buffer: A in (thresholds on VCCA), B out at VCCB; DIR high = A to B."""
-    # SN74LVC1T45 SCES515N (rev. Jun 2024), Table 4-1 Pin Functions, DBV (SOT-23-6):
-    # 1 VCCA, 2 GND, 3 A, 4 B, 5 DIR, 6 VCCB. KiCad's SN74LVC1T45DBV matches.
-    sym = kicad_symbol(s.design, "Logic_LevelTranslator", "SN74LVC1T45DBV")
-    u = s.part("U", sym, footprint("Package_TO_SOT_SMD", "SOT-23-6"), "SN74LVC1T45",
-               Manufacturer=TI, MPN="SN74LVC1T45DBVR", LCSC="C7843", Datasheet=ti("sn74lvc1t45"))
-    u.connect(**{"1": vcca, "2": "GND", "3": a, "4": b, "5": vcca, "6": vccb})
-    bypass(s, vcca)
-    bypass(s, vccb)
-    return u
+# The series resistors of the paralleled output gates: one 4 x 180 ohm 1 % array per SMA
+# output, next to its driver (YAGEO YC124 convex 0402x4, 62.5 mW per element).
+RN180 = dict(Manufacturer="YAGEO", MPN="YC124-FR-07180RL", LCSC="C728709", Datasheet=lcsc("C728709"))
+NX125_DS = ("https://datasheet.lcsc.com/datasheet/pdf/afac30e71dba4b76082cd4ce6ef1d804.pdf"
+            "?productCode=C282343")
+
+
+def _lvc125a_symbol(d):
+    # Nexperia 74LVC125A, product data sheet Rev. 11 (12 Feb 2024), Table 2 Pin description
+    # and Fig. 5 (DHVQFN14, SOT762-1): 1/4/10/13 1OE..4OE (active low), 2/5/9/12 1A..4A,
+    # 3/6/8/11 1Y..4Y, 7 GND, 14 VCC. The centre pad "is not a ground pin ... should remain
+    # floating or connected to GND": KiCad's DHVQFN-14 footprint numbers it 15.
+    if "74LVC125A_BQ" in d._symbols:
+        return "74LVC125A_BQ"
+    pins = [Pin("14", "VCC", PIN, "T"), Pin("7", "GND", PIN, "B"), Pin("15", "EP", PAS, "B")]
+    for n, (oe, a, y) in enumerate((("1", "2", "3"), ("4", "5", "6"), ("10", "9", "8"),
+                                    ("13", "12", "11")), start=1):
+        pins += [Pin(a, f"{n}A", IN, "L"), Pin(oe, f"~{{{n}OE}}", IN, "L"), Pin(y, f"{n}Y", TRI, "R")]
+    return d.drawn_symbol(SymbolSpec("74LVC125A_BQ", pins, datasheet=NX125_DS,
+                                     description="Quad buffer, 3-state, 5 V tolerant inputs, DHVQFN-14"))
+
+
+def _lvc8t245_symbol(d):
+    # SN74LVC8T245, SCES584D (rev. May 2026), Table 4-1 Pin Functions (PW, TSSOP-24):
+    # 1 VCCA, 2 DIR, 3..10 A1..A8, 11 12 13 GND, 14..21 B8..B1, 22 OE (active low),
+    # 23 24 VCCB. The A and B pins are I/O; drawn as inputs and outputs because this board
+    # ties DIR high (A to B, Table 7-1).
+    if "SN74LVC8T245PW" in d._symbols:
+        return "SN74LVC8T245PW"
+    pins = [Pin("1", "VCCA", PIN, "T"), Pin("23", "VCCB", PIN, "T"), Pin("24", "VCCB", PIN, "T"),
+            Pin("2", "DIR", IN, "L"), Pin("22", "~{OE}", IN, "L"),
+            Pin("11", "GND", PIN, "B"), Pin("12", "GND", PIN, "B"), Pin("13", "GND", PIN, "B")]
+    pins += [Pin(str(2 + i), f"A{i}", IN, "L") for i in range(1, 9)]
+    pins += [Pin(str(22 - i), f"B{i}", TRI, "R") for i in range(1, 9)]
+    return d.drawn_symbol(SymbolSpec("SN74LVC8T245PW", pins, datasheet=ti("sn74lvc8t245"),
+                                     description="8-bit dual-supply bus transceiver, 3-state, TSSOP-24"))
 
 
 def sine_output(s, src, tag, name):
-    """Three SN74LVC1G125 in parallel, 140 ohm each (50 ohm source with their ~10 to
-    15 ohm output resistance), AC coupled into a 7th-order 50 ohm Butterworth
-    low-pass (fc 14 MHz) and an edge SMA: about +10 dBm sine at 10 MHz."""
+    """One 74LVC125A, its four gates in parallel at 3.3 V through 4 x 180 ohm (a 48 to
+    53 ohm source with their 10 to 33 ohm output resistance), AC coupled into a 7th-order
+    50 ohm Butterworth low-pass (fc 14 MHz) and an edge SMA: about +10 dBm sine at 10 MHz."""
     node = f"{tag}_SUM"
-    for i in range(3):
-        y = f"{tag}_DRV{i}"
-        lvc125(s, src, y)
-        r(s, "140", y, node)
+    u = s.part("U", _lvc125a_symbol(s.design),
+               footprint("Package_DFN_QFN", "DHVQFN-14-1EP_2.5x3mm_P0.5mm_EP1x1.5mm"), "74LVC125A",
+               Manufacturer="Nexperia", MPN="74LVC125ABQ,115", LCSC="C282343", Datasheet=NX125_DS)
+    u.connect(VCC="+3V3_CLK", GND="GND", EP="GND")
+    ys = [f"{tag}_DRV{i}" for i in range(4)]
+    for n, y in enumerate(ys, start=1):
+        u[f"{n}A"], u[f"~{{{n}OE}}"], u[f"{n}Y"] = src, "GND", y
+    bypass(s, "+3V3_CLK")
+    RN4(s, "180", [(y, node) for y in ys], tol="1%", **RN180)
     c(s, "100n", node, f"{tag}_F0")                      # DC block (0.16 ohm at 10 MHz)
     c(s, "100p", f"{tag}_F0", "GND")                     # C1  101 pF ideal
     _ind(s, "680n", f"{tag}_F0", f"{tag}_F1", "0805")    # L2  709 nH
@@ -137,14 +166,25 @@ def sine_output(s, src, tag, name):
 
 
 def pps_output(s, src, tag, name):
-    """Four SN74LVC1T45 (A at 3.3 V, B at 5 V), 180 ohm each: with their <= 22 ohm
-    output resistance a ~50 ohm source; about 2.5 V into 50 ohm (12 mA per gate,
-    recommended limit 32 mA) and 5 V into a high impedance."""
+    """One SN74LVC8T245 (A at 3.3 V, B at 5 V; DIR high = A to B, OE low), four of its
+    bits in parallel through 4 x 180 ohm: with their <= 22 ohm output resistance a
+    ~50 ohm source; about 2.5 V into 50 ohm (12.6 mA per bit, recommended limit 32 mA)
+    and 5 V into a high impedance. Bits 5 to 8 unused: A held at GND (SCES584D 5.3
+    note 3), B open (driven low)."""
     node = f"{tag}_RF"
-    for i in range(4):
-        y = f"{tag}_DRV{i}"
-        lvc1t45(s, src, y)
-        r(s, "180", y, node)
+    u = s.part("U", _lvc8t245_symbol(s.design), footprint("Package_SO", "TSSOP-24_4.4x7.8mm_P0.65mm"),
+               "SN74LVC8T245", Manufacturer=TI, MPN="SN74LVC8T245PWR", LCSC="C27643",
+               Datasheet=ti("sn74lvc8t245"))
+    u.connect(VCCA="+3V3_CLK", VCCB="+5V_SYS", GND="GND", DIR="+3V3_CLK")
+    u["~{OE}"] = "GND"
+    ys = [f"{tag}_DRV{i}" for i in range(4)]
+    for i, y in enumerate(ys, start=1):
+        u[f"A{i}"], u[f"B{i}"] = src, y
+    for i in range(5, 9):
+        u[f"A{i}"], u[f"B{i}"] = "GND", NC
+    bypass(s, "+3V3_CLK")
+    bypass(s, "+5V_SYS")
+    RN4(s, "180", [(y, node) for y in ys], tol="1%", **RN180)
     _esd(s, node)
     _sma(s, node, name)
 
@@ -164,8 +204,10 @@ def build(d):
                footprint("Package_DFN_QFN", "QFN-44-1EP_7x7mm_P0.5mm_EP5.2x5.2mm_ThermalVias"),
                "Si5340B-D-GM", Manufacturer="Skyworks", MPN="SI5340B-D-GM", LCSC="C3607873",
                Datasheet=SI5340_DS)
-    # Supplies (RM 12.2: a 0402 1.0 uF per supply pin; an optional 0603 0 ohm in series
-    # with each supply, a ferrite later if needed).
+    # Supplies (RM 12.2: a 0402 1.0 uF per supply pin, "sufficient unless the power supply
+    # has very high noise"; an optional 0603 0 ohm in series with each supply, a ferrite
+    # later if needed). No bulk capacitor: the RM asks for none, and the TPS7A94 outputs
+    # carry their 10 uF.
     r(s, "0", "+1V8_SYN", "SYN_VDD", size="0603")
     r(s, "0", "+3V3_CLK", "SYN_VDDA", size="0603")
     r(s, "0", "+3V3_CLK", "SYN_VDDO", size="0603")
@@ -182,8 +224,6 @@ def build(d):
         c(s, "1u", "SYN_VDDO", "GND")
     u["26"] = "+3V3_CLK"            # VDDS: LOLb/LOS levels at 3.3 V; 0.1 to 1 uF
     c(s, "1u", "+3V3_CLK", "GND")
-    c(s, "10u", "SYN_VDDA", "GND", size="0805")
-    c(s, "10u", "SYN_VDD", "GND", size="0805")
     u["45"] = "GND"
 
     # IN0, single-ended LVCMOS 3.3 V (RM Figure 4.2 "Standard AC-Coupled Single-Ended"):
@@ -219,19 +259,20 @@ def build(d):
     u["12"] = "SYN_OE_N"
     r(s, "2.2k", "+3V3_CLK", "SYN_OE_N")
     u["33"] = "SYN_INT_N"
-    u["27"], u["28"] = "TP_SYN_LOL_N", "TP_SYN_LOS_N"
-    TP(s, "TP_SYN_LOL_N")
-    TP(s, "TP_SYN_LOS_N")
+    # LOLb and LOS_XAXBb (status outputs) unconnected: INTRb reaches the MCU and the
+    # same status is in the live and sticky registers 0x000C and 0x0011 (RM 4.5.1).
+    u["27"], u["28"] = NC, NC
 
     # Outputs, LVCMOS 3.3 V, OUTx_CMOS_DRV = 3 (22 ohm, RM 5.3.5 Table): 27 ohm series
-    # makes ~50 ohm. The complementary OUTxb pins are left unconnected.
+    # makes ~50 ohm. The complementary OUTxb pins are left unconnected. OUT3 is unused,
+    # powered down by register and left open (RM 5.3.9: "Unused outputs may be left
+    # unconnected").
     for p, raw, net in (("20", "SYN_OUT0", "ENS_10M"), ("25", "SYN_OUT1", "ENS_PPS_CLK"),
-                        ("31", "SYN_OUT2", "ENS_10M_RB"), ("36", "SYN_OUT3", "TP_SYN_OUT3")):
+                        ("31", "SYN_OUT2", "ENS_10M_RB")):
         u[p] = raw
         r(s, "27", raw, net)
-    for p in ("19", "24", "30", "35"):
+    for p in ("19", "24", "30", "35", "36"):
         u[p] = NC
-    TP(s, "TP_SYN_OUT3")
 
     # ---- Ensemble PPS: PIO pulse retimed on OUT1 ----------------------------------------
     lvc74(s, "ENS_PPS_CLK", "ENS_PPS_PIO", "ENS_PPS")
@@ -243,9 +284,9 @@ def build(d):
     pps_output(s, "ENS_PPS", "ENSPPS", "SMA ENS PPS")
 
     # ---- Header 10 MHz gates: LMK1C1102, synchronous (glitch-free) 1G ------------------
-    # 1G has a 300 k internal pull-down; 10 k to GND adds the board's own (off by
-    # default; the RP2350 pull-down is also low). Y0 through 15 ohm (Rout 50 ohm typ);
-    # Y1 unused, left floating (SNAS791D 9.3).
+    # 1G has a 300 k internal pull-down (SNAS791D Table 6-1), and the RP2350's GPIO comes
+    # out of reset pulled down too: off by default with no board resistor. Y0 through
+    # 15 ohm (Rout 50 ohm typ); Y1 unused, left floating (SNAS791D 9.3).
     for src, en, out in (("OCXO_10M_HDR", "HDR_OCXO10M_EN", "OCXO_10M_GATED"),
                          ("ENS_10M", "HDR_ENS10M_EN", "ENS_10M_GATED")):
         sym = _lmk1c1102_symbol(d) if "LMK1C1102" not in d._symbols else "LMK1C1102"
@@ -254,6 +295,5 @@ def build(d):
         raw = f"{out}_Y0"
         g.connect(**{"1": src, "2": en, "3": raw, "4": "GND", "5": NC, "6": "+3V3_CLK",
                      "7": NC, "8": NC})
-        r(s, "10k", en, "GND")
         r(s, "15", raw, out)
         bypass(s, "+3V3_CLK")

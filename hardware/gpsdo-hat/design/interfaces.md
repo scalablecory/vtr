@@ -102,7 +102,7 @@ A net's pull resistor is placed once, on the sheet named here; no other sheet ad
 | Down | OCXO_PWR_EN (100k) | `power` |
 | Up | PI_SPI_CS_N_H, PI_TXD_H (10k to +3V3) | `pi` |
 | Up | SYN_OE_N (2.2k: beats the Si5340's internal 20k pull-down and the RP2350's) | `synth` |
-| Down | HDR_OCXO10M_EN, HDR_ENS10M_EN (10k) | `synth` |
+| Down | HDR_OCXO10M_EN, HDR_ENS10M_EN: no board resistor; the LMK1C1102's internal 300k on 1G and the RP2350's reset pull-down | `synth` |
 | Up | RUN_N (10k), I2C_SDA, I2C_SCL (2.2k) | `mcu` |
 
 Local nets: GNSS_RXD (`gnss`), +6V_FILT (`power`). The module's TXD is the net
