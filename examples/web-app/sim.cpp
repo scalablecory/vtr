@@ -2,9 +2,9 @@
 // app.hpp, native stack, DHCP client and mDNS responder as the bootable image, on the
 // virtio-net driver over the simulated device model (with event indexes, checksum offload
 // and segmentation offload negotiated, the large frames from the image's pool), bridged onto a
-// simulated Ethernet segment. On the segment: a DHCP server, an mDNS resolver and 1,000 HTTP
-// clients on ten client hosts, all on the native stack, all in virtual time and driven by fixed
-// seeds.
+// simulated Ethernet segment. On the segment: a DHCP server, an mDNS resolver and up to 1,000
+// HTTP clients on ten client hosts (world_cfg::clients_per_host: a scenario takes as few as
+// prove its claim), all on the native stack, all in virtual time and driven by fixed seeds.
 //
 // Scenarios (ctest cases):
 //   - the link fault matrix: one virtual hour each under loss, duplication, corruption,
@@ -1565,11 +1565,13 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   c.attacker_hosts = 8; // 200 slowloris connections against 32 slots
   c.lease_seconds = 600;
   c.clients = {minutes(1), minutes(4), instant{seconds(60).ns}};
-  // 200 clients (100 under ASan) beside the attack: the attack, not the clients, is what
+  // 200 clients (50 under ASan) beside the attack: the attack, not the clients, is what
   // the app must shed, and every client must be served again afterwards.
-  c.clients_per_host = sanitized ? 10 : 20;
-  // Each phase of the attack: two and a half minutes (75 s under ASan).
-  const duration attack_phase = sanitized ? seconds(75) : seconds(150);
+  c.clients_per_host = sanitized ? 5 : 20;
+  // Each phase of the attack: two and a half minutes (a minute under ASan). The ten
+  // minutes before the first sample stay: after five, the receive swap pool has not
+  // settled and the quiet samples differ.
+  const duration attack_phase = sanitized ? seconds(60) : seconds(150);
   sim_world w(c);
   w.start();
   w.run_for(minutes(10));
@@ -2035,21 +2037,26 @@ TEST_CASE("m1-sim https: a flood on either port does not starve the other") {
   c.lease_seconds = 3600;
   c.resolve_every = seconds(30); // the clients start once the resolver has the address
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
-  c.clients_per_host = 20; // 200 plain clients, 40 HTTPS ones
-  // Each flood: two minutes, long enough to hold its share and be refused past it.
+  // 200 plain clients (150 under ASan) and 40 HTTPS ones. Each flood: two minutes, long
+  // enough to hold its share and be refused past it; 30 silent connections (26 under
+  // ASan: each one past the 24 is refused and reopened five times a second, the flood's
+  // cost), with two minutes between and four before (one and two under ASan).
+  c.clients_per_host = sanitized ? 15 : 20;
   const duration flood = minutes(2);
+  const unsigned hogs = sanitized ? 26 : 30;
+  const duration rest = sanitized ? minutes(1) : minutes(2);
   sim_world w(c);
   w.start();
-  w.run_for(minutes(4));
+  w.run_for(sanitized ? minutes(2) : minutes(4));
   const auto& b = w.app->tls->server.budget();
   const unsigned plain_before = w.clients_served(), tls_before = w.tls_clients_served();
 
-  // Port 443 flooded: 30 silent connections (6 more than it may hold), re-opened as the
+  // Port 443 flooded: `hogs` silent connections (more than it may hold), re-opened as the
   // handshake deadline or the budget closes them; the HTTPS clients rest, the plain ones
   // carry on.
   w.sh.tls_paused = true;
   const auto ok0 = w.sh.ok, failed0 = w.sh.failed, refused0 = w.sh.refused;
-  w.start_hogs(443, 30);
+  w.start_hogs(443, hogs);
   w.run_for(flood);
   const unsigned tls_held = b.active[1];
   const auto plain_ok = w.sh.ok - ok0;
@@ -2057,13 +2064,13 @@ TEST_CASE("m1-sim https: a flood on either port does not starve the other") {
   const auto tls_refused = b.refused[1];
   w.stop_hogs();
   w.sh.tls_paused = false;
-  w.run_for(minutes(2));
+  w.run_for(rest);
 
   // Port 80 flooded: the plain clients rest, the HTTPS ones carry on.
   w.sh.paused = true;
   const auto tok0 = w.sh.tls_ok, tfailed0 = w.sh.tls_failed + w.sh.tls_refused;
   const auto plain_refused0 = b.refused[0];
-  w.start_hogs(80, 30);
+  w.start_hogs(80, hogs);
   w.run_for(flood);
   const unsigned plain_held = b.active[0];
   const auto tls_ok = w.sh.tls_ok - tok0;
@@ -2071,7 +2078,7 @@ TEST_CASE("m1-sim https: a flood on either port does not starve the other") {
   const auto plain_refused = b.refused[0] - plain_refused0;
   w.stop_hogs();
   w.sh.paused = false;
-  w.run_for(minutes(2));
+  w.run_for(rest);
 
   std::string stats;
   w.n->ex.spawn(fetch(*w.n, w.n->hosts[2]->net, *w.client_pools[0], addr(50), "/stats", stats));
@@ -2267,19 +2274,23 @@ TEST_CASE("m1-sim https: peers that read the server's flight slowly after it clo
   c.lease_seconds = 3600;
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
-  // 500 plain clients and 60 HTTPS ones; the attack measured for 30 s once the table is
-  // full, and both ports for 90 s after it (each handshake the peers start costs the
-  // server a key exchange and a signature: the attack's length is the test's cost).
-  c.clients_per_host = 50;
-  c.tls_clients_per_host = 6;
-  constexpr unsigned attacked_seconds = 30;
+  // 500 plain clients and 60 HTTPS ones; the attack measured for 30 s after 30 s of
+  // closes and drains, and both ports for 90 s after it, from two minutes in. Under ASan
+  // 1,200 plain and 80 HTTPS clients (the same sessions in shorter windows), from 40 s
+  // in, 15 s and 15 s of attack and 45 s after.
+  c.clients_per_host = sanitized ? 120 : 50;
+  c.tls_clients_per_host = sanitized ? 8 : 6;
+  const duration start = sanitized ? seconds(40) : minutes(2);
+  const duration settle = sanitized ? seconds(15) : seconds(30);
+  const unsigned attacked_seconds = sanitized ? 15 : 30;
+  const duration after = sanitized ? seconds(45) : seconds(90);
   sim_world w(c);
   // Port 443 under attack; the HTTPS clients rest until it ends (the budget refuses them
   // while the attackers hold its TLS share: the flood tests cover that), the plain ones
   // carry on.
   w.sh.tls_paused = true;
   w.start();
-  w.run_for(minutes(2));
+  w.run_for(start);
   const auto server = w.app->st->interface().address;
   unsigned opened = 0;
   io::cancel_source attack, readers;
@@ -2291,7 +2302,7 @@ TEST_CASE("m1-sim https: peers that read the server's flight slowly after it clo
                                 readers.token()));
     w.run_for(milliseconds(200));
   }
-  w.run_for(seconds(30)); // the first closes, and their drains, are under way
+  w.run_for(settle); // the first closes, and their drains, are under way
   const auto ok0 = w.sh.ok, failed0 = w.sh.failed + w.sh.refused;
   std::size_t table_attacked = 0; // the most the table held, sampled every second
   for (unsigned s = 0; s < attacked_seconds; ++s) {
@@ -2306,7 +2317,7 @@ TEST_CASE("m1-sim https: peers that read the server's flight slowly after it clo
   w.run_for(seconds(10));
   const auto aok0 = w.sh.ok, afailed0 = w.sh.failed + w.sh.refused;
   const auto tok0 = w.sh.tls_ok, tfailed0 = w.sh.tls_failed + w.sh.tls_refused;
-  w.run_for(seconds(90));
+  w.run_for(after);
   const auto after_ok = w.sh.ok - aok0, after_failed = w.sh.failed + w.sh.refused - afailed0;
   const auto tls_ok = w.sh.tls_ok - tok0;
   const auto tls_failed = w.sh.tls_failed + w.sh.tls_refused - tfailed0;
@@ -2490,20 +2501,23 @@ task<void> key_update_flooder(network& n, net::stack& st, client_slot& sl,
 }
 } // namespace
 
-// 24 such clients take every HTTPS slot (6 under ASan); the server must still close each at its
-// HTTP idle deadline (the read waiting for room in `out` honours its cancellation, P10T-1), so the
-// slots come back while the clients are still there, and HTTPS is served again.
+// 24 such clients take every HTTPS slot (3 under ASan); the server must still close each at
+// its HTTP idle deadline (the read waiting for room in `out` honours its cancellation,
+// P10T-1), so the slots come back while the clients are still there, and HTTPS is served
+// again.
 TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not hold the "
           "HTTPS slots") {
   world_cfg c;
   c.seed = 81;
-  // Every HTTPS slot (24); under ASan, where each KeyUpdate costs five times as much, 6 of
-  // them (the same read waiting for room in `out`, in fewer connections).
-  c.attacker_hosts = sanitized ? 6 : web_app::max_https_connections;
+  // Every HTTPS slot (24); under ASan, where a KeyUpdate costs about five times as much,
+  // 3 of them (the same read waiting for room in `out`, in fewer connections).
+  c.attacker_hosts = sanitized ? 3 : web_app::max_https_connections;
   c.attacker_rx_buffer = 512; // a small window: fewer KeyUpdates fill the path
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
-  c.clients_per_host = 10; // 100 plain clients beside the flood, 40 HTTPS ones after it
+  // Plain clients beside the flood (100; 20 under ASan), HTTPS ones after it (40; 30).
+  c.clients_per_host = sanitized ? 2 : 10;
+  c.tls_clients_per_host = sanitized ? 3 : 4;
   sim_world w(c);
   w.sh.tls_paused = true; // until the flood has had its minute
   w.start();

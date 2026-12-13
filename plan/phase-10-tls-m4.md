@@ -198,7 +198,12 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         `sync_rings_test` 311 s, `gpsdo_test` 182 s, `ntp_full_interop_chrony` 177 s and
         `crypto_ecdsa_test` 96 s. `tools/ci.sh inner examples/web-app` does not fit in 5
         minutes today. Under ASan the long scenarios run at a small size: the full size
-        runs on linux-gcc and linux-clang. The GitHub workflow still runs whole stages
+        runs on linux-gcc and linux-clang. Web-app twin part done 2026-12-13: the fault
+        matrices run one test per row, the scenarios run at the smallest sizes that keep
+        their claims and the mutations their documents cite (all still killed), smaller
+        under ASan (`sanitized` in `sim.cpp`); every twin test under 30 s alone on
+        linux-gcc and under 60 s on linux-asan, `tools/ci.sh inner examples/web-app` in
+        about four minutes (examples/web-app/README.md). The GitHub workflow still runs whole stages
         cold: give it the tiers, with ccache and `build/ci-state/` cached between runs.
 
 - [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3

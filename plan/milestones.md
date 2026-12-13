@@ -63,8 +63,9 @@ HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:
    once, and floods each port with 30 silent connections while fetching from the other
    (`m1_linux_sockets_https`, `m1_linux_tap_https`, `m1_uefi_https`, the image also
    across a link flap). The twin runs 1,000 HTTP and 40 HTTPS clients through the link
-   fault matrix with fixed seeds and a flood of each port in turn
-   (`m1_sim_https`, `m1_sim_https_budget`).
+   fault matrix with fixed seeds (`m1_sim_https` and `m1_sim_https_<row>`, one test per
+   row), and a flood of each port in turn beside 200 HTTP and 40 HTTPS clients
+   (`m1_sim_https_budget`).
 5. **Pay-for-use.** The footprint gates confirm that the plaintext builds link no TLS,
    X.509, cryptographic primitive (`vtr::crypto::`), DRBG or HTTPS composition code (`m1_footprint_linux`, `_tap`, `_uefi` and the
    Intel and test images), and positive controls that the TLS builds link the TLS
@@ -125,6 +126,20 @@ fallback with all 24 TLS connections past their handshakes (`m1_sim_https_keyupd
 16 KiB class high water 25 of 40, M4RR-6). After these fixes `m1_uefi_https` and
 `m1_uefi_https_shipped` (throwaway credentials asked for by the preset) pass on
 kvm-x86_64; `tools/ci.sh all` was not run.
+
+The twin's tests fit the tiers (2026-12-13; the numbers above are from the larger sizes
+before). The fault matrix runs one test per row at the same size (`m1_sim_https`,
+`m1_sim_https_<row>`). The others run at the smallest size that keeps their claim and the
+mutations cited above, all still killed (`tools/mutate.py`): `m1_sim_https_budget`
+floods each port for two minutes beside 200 HTTP and 40 HTTPS clients (443 flooded: 24
+held, plain ok 204 failed 0; 80 flooded: 24 held, HTTPS ok 39 failed 0);
+`m1_sim_https_vanishing` measures two minutes per port (plain ok 204, HTTPS ok 40, none
+failed); `m1_sim_https_slow_readers` 30 s of attack with 500 plain clients, the table
+now checked at 48 of 48 (plain ok 144 failed 0; afterwards plain ok 376 and HTTPS ok 48,
+none failed; 121 orphans reset); `m1_sim_https_keyupdate` 24 clients asking 1,100
+KeyUpdates each through 512-byte windows (24 held at 10 s, 0 at 70 s, HTTPS ok 41 after;
+16 KiB class high water 0 of 40, 4 KiB 27 of 40, no fallback). Under ASan they run
+smaller still (`sim.cpp`, `sanitized`; 3 KeyUpdate clients).
 
 ## M3 definition
 

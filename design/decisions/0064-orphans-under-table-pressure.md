@@ -117,6 +117,10 @@ drain limit (0065).
   vanished on 443, plain ok 0, failed 909, the table 48 of 48 in FIN-WAIT-1, 1,234 SYN
   cookies sent and none accepted; port 80 served nothing until minute 6. After: 443 then
   80, plain ok 1,463 and failed 0, HTTPS ok 55 and failed 0, 75 orphans reset in all.
+  Since the test tiers (2026-12-13) each port's window is two minutes beside 200 plain and
+  40 HTTPS clients (linux-gcc: plain ok 204 failed 0, HTTPS ok 40 failed 0, 75 orphans
+  reset, the table 48 of 48); the reset removed still fails it (`tools/mutate.py`, on
+  linux-gcc and linux-asan).
 - `netstack_ipv4_test` "a closed connection whose peer stopped acknowledging is reset for
   a new one on a full table (decision 0064)": with and without SYN cookies; a fresh orphan
   (no timeout yet) still makes a SYN wait. Mutations killed (`tools/mutate.py`): the reset

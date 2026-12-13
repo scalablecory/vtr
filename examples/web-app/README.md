@@ -154,11 +154,18 @@ acknowledging after the handshake on 443 while port 80 is still served, and on t
 an HTTPS GET after a link flap. The floods' silent peers are cooperative (they acknowledge
 the server's FIN); the vanishing peers are not. `m1_linux_tap_https_shipped` and
 `m1_uefi_https_shipped` run the shipped TLS builds (no `/stats`). The twin: `m1_sim_https`
-(1,000 HTTP and 40 HTTPS clients through the link fault matrix with fixed seeds and a link
-flap; DHCP renews, mDNS answers, every client of both kinds served, no frame fallback),
-`m1_sim_https_budget` (30 silent connections on 443, then on 80: the flood holds exactly
-24, the other port's clients are all served), `m1_sim_https_vanishing` (56 peers vanish
-after the handshake on 443, then 56 on 80; the other port is served throughout),
+and `m1_sim_https_<row>` (1,000 HTTP and 40 HTTPS clients through the link fault matrix
+with fixed seeds and a link flap, one test per row; DHCP renews, mDNS answers, every client
+of both kinds served, no frame fallback), `m1_sim_https_budget` (30 silent connections on
+443, then on 80, two minutes each, beside 200 HTTP and 40 HTTPS clients: the flood holds
+exactly 24, the other port's clients are all served), `m1_sim_https_vanishing` (56 peers
+vanish after the handshake on 443, then 56 on 80; the other port is served throughout,
+two minutes each), `m1_sim_https_slow_readers` (48 peers read the server's flight slowly
+after it closes them: the table reaches 48 of 48 and the plain clients are served
+throughout, both ports after), `m1_sim_https_keyupdate` (24 clients that ask for 1,100
+KeyUpdates each through a 512-byte window and never read give their slots back at the
+idle deadline; 3 under ASan, where every long scenario runs at a smaller size:
+`sanitized` in `sim.cpp`),
 `m1_sim_https_deadline` (a silent TLS connection closed at 10 s, not before),
 `m1_sim_https_reject`, `m1_sim_https_dnssd`, `m1_sim_https_key`, and the twelve
 `m1_sim_https_exhausted_*` cases (each pool, the frame classes, the transmit ring and the
@@ -253,10 +260,12 @@ devices, firmware or KVM.
   compositions polls: the address reaches the console and the mDNS responder from the DHCP
   host's hook (`notifying_dhcp_host`, `address_events`), readiness from the responder's
   observer (`on_mdns_state`), and Linux signals from a signalfd read on the ring.
-- `m1_sim` (every preset): the link fault matrix, one virtual hour per row with five-minute leases: clean, 2%
-  loss, 2% duplication, 1% corruption, 1% corruption that the device vouches for (garbage
+- `m1_sim` and `m1_sim_<row>` (every preset): the link fault matrix, one virtual hour per
+  row with five-minute leases, one test per row: clean (`m1_sim`), 2% loss, 2%
+  duplication, 1% corruption, 1% corruption that the device vouches for (garbage
   headers with valid checksums, as a hostile peer sends them), 3 ms jitter (reordering),
-  and all of them together, each with a 30 s link flap. Every row: the lease renewed and
+  and all of them together (`_every_fault`), each with a 30 s link flap; the same for
+  `m1_sim_e1000e_<row>` and `m1_sim_igb_<row>`. Every row: the lease renewed and
   kept across the flap (INIT-REBOOT), mDNS answers always the leased address, all 1,000
   clients served, no client gives up after five tries, and a /stats response (several
   segments) arrives whole through the faults, sent as a large frame the device model
@@ -266,8 +275,9 @@ devices, firmware or KVM.
   twin the app has its own executor, sized as on the images (`executor_timers`), so its
   heap fills without starving the simulated hosts.
 - `m1_sim_exhausted_<resource>` (every preset): one resource at a time, kept exhausted
-  for two virtual minutes under the clients' load, one test case and one ctest test
-  each: the connection,
+  for two virtual minutes under the load of 200 clients (100 under ASan; the TLS twin's
+  `m1_sim_https_exhausted_<resource>` adds 10 HTTPS ones), one test case and one ctest
+  test each: the connection,
   response, mDNS, DHCP, transmit, device receive, receive swap, reassembly and
   segmentation (large frame) pools empty (without large frames /stats still arrives
   whole, in ordinary frames), the coroutine frame classes empty (frames go to the counted fallback), the
@@ -281,12 +291,15 @@ devices, firmware or KVM.
   the retry now backs off to 64 ms.
 - `m1_sim_exhaustion` (every preset): eight attacker hosts run 200 slowloris
   connections (a request head one byte every 5 s) against the app's 32 connection slots
-  for five virtual minutes, then add a spoofed SYN flood (200 a second from addresses
-  nobody answers ARP for), mDNS queries and 1,000-byte pings (100 a second each) for five
-  more, while the 1,000 clients carry on. The app must stay bound and refuse what it
-  cannot take (head timeouts, SYNs dropped or displacing half-open ones); afterwards every
+  for 150 virtual seconds, then add a spoofed SYN flood (200 a second from addresses
+  nobody answers ARP for), mDNS queries and 1,000-byte pings (100 a second each) for 150
+  more, while 200 clients carry on (60 s each phase and 50 clients under ASan). The app
+  must stay bound and refuse what it cannot take (head timeouts; five in six flood SYNs
+  or more answered with cookies, dropped or displacing half-open ones); afterwards every
   client is served again and pools, slots, timers and tasks at a quiet point equal the
-  pre-attack sample. First run: under slowloris the clients got 68 sessions through in
+  pre-attack sample (2026-12-12: 861 slowloris connections, 30,001 SYNs, 319 sessions
+  served during the attack; five minutes a phase with 1,000 clients until then). First
+  run: under slowloris the clients got 68 sessions through in
   ten minutes (about 3,000 normally), mDNS answered 2 of 4 queries under the query flood,
   and everything recovered. Fixed-slot servers lose to slowloris from enough addresses;
   the requirement is that it is load shed, not a failure.
