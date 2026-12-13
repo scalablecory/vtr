@@ -14,7 +14,7 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 | `core/` | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, random |
 | `io/` | async-io, executor, simulation |
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, http2, quic, ntp, phy |
-| `platform/` | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus (firmware, bus and machine description; HAL concepts; the portable USB host core) |
+| `platform/` | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio (firmware, bus and machine description; HAL concepts; the portable USB host core) |
 | `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto (clock statistics, representation, estimation and control; GNSS receiver protocol; the GPSDO HAT's host protocol; PTP to come). Added by decision 0031, extended by 0032, 0049 and 0086 |
 | `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats, Y'CbCr video signals, BT.2100 HDR; images to come); signal-filter (section kernels); audio-sample (PCM/float conversion); wav (RIFF/WAVE); filter-design (coefficient preparation); audio-process (caller-backed cascade); audio-transition (two-bank structural changes); signal-envelope (power/smoothing); gain-curve (bounded compression transfer); audio-dynamics (linked dynamic band); audio-meter (caller-backed sample peak/DC/RMS); contour (enhancement profile preparation; patent-inspired initial default). The area was added by decision 0033 |
 | `security/` | crypto (hashes, MACs, KDFs, AEADs, key exchange, signatures, HMAC-DRBG), x509 (certificates, path validation; decision 0046), x509-crypto (x509's signature verifier on crypto), tls (TLS 1.3 client and server, sans-I/O, decision 0047), tls-stream (TLS over any byte stream, as a byte stream; decision 0047 amendment 2). Added by decision 0045 |
@@ -107,6 +107,7 @@ first is the subset needed for M1.
 | `machine` | Machine-service concepts a HAL backend implements (DMA, MMIO, interrupts, console) | 7 |
 | `regs` | Typed device registers and fields with access policies; native, simulated and traced buses | 8 |
 | `serial-bus` | SPI and I2C controller, binding and endpoint concepts, the driver delay concept, simulated controllers (decision 0036's buses) | GPSDO HAT |
+| `gpio` | GPIO pins with static or run-time indexes, digital input, output and toggle, edge interrupts as an awaitable, pin mux and pads, claims, the set/clear/level layout, a simulated bank, the contract suite (decision 0088) | 13f |
 | `devicetree` | Validating flattened device tree reader (Arm machine description) | 8 |
 | `collections` | Specialized queues, maps and rings | As needed |
 | `arch-x86`, `arch-arm`, `device-tree` | CPU, MMU and interrupt primitives; discovery | 8 |

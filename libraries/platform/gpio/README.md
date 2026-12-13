@@ -1,0 +1,112 @@
+# gpio
+
+Status: experimental (0.1.0). Decision 0088.
+
+Names: target `vtr::gpio`, include `<vtr/gpio/...>`, namespace `vtr::gpio`.
+
+GPIO as drivers and applications see it: pins named by a compile-time or run-time index,
+digital input, output and toggle as separate concepts, edge interrupts as an awaitable,
+and pin mux and pads as concepts of their own. It is not a controller driver: the
+BCM2835 and RP1 GPIO drivers (phase 13f) implement these concepts in `hal/`, with this
+library's register arithmetic and contract suite.
+
+- `static_index<N>` and `dynamic_index`: a static pin is an empty type whose offsets are
+  constants; a run-time one is a `uint32_t` and pays for its index.
+- `bank_bit<I, PinsPerWord, BitsPerPin>`: a pin's word, shift and mask in a bank.
+- `claims<Count>`: each pin of a bank handed out once; `claim_static<N...>()` refuses
+  out-of-range and repeated pins at compile time.
+- `digital_input`, `digital_output`, `toggle_output`, `pin_mux`, `pad_control`.
+- `mmio_pin<Bus, Layout, Index>`: the pin of a set/clear/level register layout (the
+  BCM2835's, the RP2350's SIO); a static one's write is one store of a constant.
+- `edge_input`, `edge_latch`, `edge_awaiter`: armed edges latched, awaited, coalesced.
+- `sim::bank<Count>`: a simulated bank with test-driven inputs and faults.
+- `testing::run_case`: the contract suite every implementation passes.
+
+Untrusted input: none (pin levels are booleans)
+Footprint gate: `gpio_footprint`
+
+## Files
+- `include/vtr/gpio/gpio.hpp`: errors, pin indexes, `bank_bit`, `claims`, the digital,
+  mux and pad concepts, `pad_config`, `mmio_pin`.
+- `include/vtr/gpio/edge.hpp`: `edge`, `edge_event`, `edge_latch`, `edge_awaiter`, the
+  `edge_input` concept.
+- `include/vtr/gpio/sim.hpp`: the simulated bank, its pins and faults.
+- `include/vtr/gpio/testing/contract.hpp`: the contract suite.
+
+## Pins and claims
+A driver claims a pin from its bank's `claims<Count>` when it hands out a handle and
+releases it when the handle goes; a second claim is `in_use`, a pin past the bank
+`invalid_argument`. `claim_static<N...>()` is all or nothing, and its pins are checked at
+compile time (`gpio_refused_1`, `gpio_refused_2`). A claim costs one bit store when it is
+made and nothing on access. The concept a pin meets is its capability: a BCM2835 pin is a
+`digital_output` but not a `toggle_output` (the block has no toggle register; a
+read-modify-write of GPLEV would lose a concurrent write), so code that needs a toggle
+does not compile against it (`gpio_refused_3`).
+
+`mmio_pin` is the access path drivers of set/clear/level blocks share. Over
+`regs::fixed_mmio_bus<Base>` with a `static_index`, `write(true)` is `movl $mask, addr`,
+one instruction, and `read()` a load, a shift and a mask; with a `dynamic_index` the word
+and the mask are computed (`gpio_asm_check` checks both on GCC and Clang).
+
+## Edges
+`arm(e)` latches edges `e` from now; anything latched before is discarded (the driver
+clears the hardware status before enabling detection). `wait_edge(token)` completes with
+the edges seen since the last completion and the number of times the driver observed
+them; edges that come while no task waits are kept, so none is lost between two waits,
+and a burst is one completion. One task waits a pin at a time (`busy` for a second);
+`not_armed` on a disarmed pin; `disarmed` when the pin is disarmed under a waiter;
+`canceled` on the token. `count` counts observations (the polls that found the status bit
+set), not edges on the wire: hardware latches a bit, it does not count.
+
+A driver's interrupt handler only raises its `exec::interrupt_source` line; its `poll()`
+reads and acknowledges the status, calls `edge_latch::deliver` for each pin and
+`service()` on each latch, which resumes the waiter. Completions come from poll, never
+from the handler.
+
+## Ownership, cancellation, allocation
+Nothing is allocated. A pin handle holds its bank (and its index when dynamic) and must
+not outlive the bank. The edge awaiter is an intrusive registration in its pin's latch and
+in the cancel token; its destructor removes both, so a task destroyed while waiting
+leaves nothing behind and its pin's edges stay latched for the next wait. A latch
+destroyed under a waiter detaches it (the waiter is never resumed and does not touch the
+latch). A cancel callback only marks the waiter; the next `service()` resumes it.
+
+## Limits and frames
+`claims<Count>`: `(Count + 31) / 32` words. `edge_latch`: 16 bytes and a pointer; its
+count saturates at `UINT32_MAX`. `sim::bank<Count>`: fixed arrays of pins and latches.
+No coroutine frames of its own: `wait_edge` is an awaiter in the caller's frame.
+
+## Known hazards
+- **Edges are latched, not counted.** Two edges between polls are one observation; a
+  protocol that needs every edge (a counter, a decoder) needs a counting peripheral (PWM
+  capture, PIO), not GPIO edges.
+
+## Not supported
+- Level-triggered interrupts (edges only).
+- Open-drain emulation, debouncing, glitch filters (a driver or caller's job).
+- More than one task waiting on one pin's edges.
+- Linux GPIO character device and no-OS implementations: the BCM2835 and RP1 drivers of
+  phase 13f bring the no-OS ones (decision 0088).
+
+## Verification
+- `gpio_test`: the simulated bank passes the contract suite with static and run-time
+  pins (levels, toggle, input, rising and falling edges, edges latched before the wait,
+  arm discarding older edges, not armed, one waiter, cancel while waiting and before,
+  disarm while waiting, mux and pads); claims; release on handle destruction; abandoned
+  waiter; latch destroyed under a waiter; a stuck line; a lost interrupt; a pin without
+  edge detection; a refused pad option changing nothing; contention; `mmio_pin` over a
+  register model; `bank_bit`.
+- `gpio_refused_1` to `_3`: a repeated or out-of-range static claim and a toggle on a
+  layout without one do not compile; `gpio_refused_0`, the allowed uses, does.
+- `gpio_asm_check`: the code generated for static and run-time pins.
+- Mutations (`tools/mutate.py`, 2026-12-13), each killed by `gpio_test`: arm not
+  discarding latched edges (latch and simulated status), edges not armed for kept, a
+  second waiter allowed, a wait on a disarmed pin allowed, a cancel never resuming, a
+  disarm not completing the waiter, an abandoned waiter left registered, a latched edge
+  not completing at once, a static claim not all or nothing, set and clear swapped, a
+  lost interrupt delivered, a pin without edge detection armed.
+
+## Benchmarks
+See `gpio_bench`: a static and a run-time pin's write through `mmio_pin`, and an edge
+delivered through the latch to a waiting task. First numbers: not yet taken on a quiet
+machine (load 30 to 35 from other sessions when the library landed, 2026-12-13).

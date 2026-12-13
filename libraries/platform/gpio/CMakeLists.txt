@@ -1,0 +1,34 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-gpio VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+# GPIO concepts (decision 0088): pins with static or run-time indexes, digital input,
+# output and toggle, edge interrupts as an awaitable, pin mux and pads, claims, the
+# set/clear/level register layout, a simulated bank and the contract suite.
+vtr_library(NAME gpio KIND portable HEADER_ONLY DEPS core buffer coro time async-io regs)
+vtr_test(NAME gpio_test SOURCES tests/gpio_test.cpp DEPS gpio)
+vtr_benchmark(NAME gpio_bench SOURCES benchmarks/gpio_bench.cpp DEPS gpio)
+vtr_example(NAME gpio_example SOURCES examples/gpio_example.cpp DEPS gpio RUN FOOTPRINT gpio)
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+  # Uses the concepts do not allow must not compile (case 0, the allowed ones, must).
+  set(gpio_includes -I${CMAKE_CURRENT_SOURCE_DIR}/include
+    -I${CMAKE_CURRENT_SOURCE_DIR}/../regs/include)
+  foreach(n 0 1 2 3)
+    add_test(NAME gpio_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+      -DVTR_CASE=${n} ${gpio_includes} ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpio_refused.cpp)
+    # The compiler is all it needs; the label keeps check.py from building the tree.
+    set_tests_properties(gpio_refused_${n} PROPERTIES LABELS "build-target:gpio_test")
+    if(NOT n EQUAL 0)
+      set_tests_properties(gpio_refused_${n} PROPERTIES WILL_FAIL TRUE)
+    endif()
+  endforeach()
+  # A static pin's write is one store of a constant to a constant address (x86-64 code).
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME gpio_asm_check COMMAND Python3::Interpreter
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_check.py ${CMAKE_CXX_COMPILER}
+      ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/../regs/include --
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_probe.cpp)
+    set_tests_properties(gpio_asm_check PROPERTIES LABELS "build-target:gpio_test")
+  endif()
+endif()
