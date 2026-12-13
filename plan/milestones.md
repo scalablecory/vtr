@@ -141,6 +141,24 @@ KeyUpdates each through 512-byte windows (24 held at 10 s, 0 at 70 s, HTTPS ok 4
 16 KiB class high water 0 of 40, 4 KiB 27 of 40, no fallback). Under ASan they run
 smaller still (`sanitized` in the twin, now `sim/host.hpp`; 3 KeyUpdate clients).
 
+Declared by Claude on 2026-12-13. The owner moved the last-line validation to once M5 is
+done (2026-12-13: the runs were taking too long), so item 7's run is now the last line
+before M5 is declared. That run covers both milestones. At declaration the outer tier had
+passed at the tree, and so had every last-line stage once, though not all at one tree:
+- format, deps, compliance, linux-gcc, linux-clang, tidy, linux-tsan, linux-fma and
+  kvm-x86_64;
+- fuzz (63 targets) and boot-netns;
+- kvm-x86_64-1core, qemu-aarch64, qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32;
+- linux-aarch64, after its two Python-driven tests were fixed to run through the
+  emulator;
+- packages and standalone (97);
+- release, after three READMEs were completed;
+- linux-asan, its last failures fixed and the fixed tests passing alone.
+
+Still open: the AArch64 TLS image has not been run. Phase 10's other open items
+(benchmarks on a quiet machine, the hazards record, QUIC's handshake interface, the
+independent security review) do not gate M4.
+
 ## M3 definition
 
 Portable and constrained ([phase 8](done/phase-08-second-arch-m3.md)). M3 is reached

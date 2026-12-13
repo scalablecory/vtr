@@ -6,11 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 M3 is declared (2026-12-09; phases 0 to 8 done; the M1-path libraries are preview 0.4.0,
 and the 24-hour soak is deferred indefinitely). Phase 9 is closed (2026-12-13).
-M4's work is done and reviewed, but M4 is not declared: the tests were shrunk to
-fit the new tiers, and the last line has not yet passed (phase 10's "Fit the test
-tiers" item lists what is left). The phases were restructured on 2026-12-13 (the owner):
-the path to M5 is phase 10 (M4), then 13b (the board compositions) and 13f (the drivers
-no composition needs). The other open phases (11 to 11c, 12 to 12d, 13, 13c to 13e, 13g)
+M4 is declared (2026-12-13). The owner moved the last-line validation to once M5 is
+done, and that one run stands for both milestones. Until then, don't run the last line:
+gate work on the inner and outer tiers. The phases were restructured on 2026-12-13 (the
+owner): the path to M5 is 13b (the board compositions, items complete) and 13f (the
+drivers no composition needs). The other open phases (11 to 11c, 12 to 12d, 13, 13c to 13e, 13g)
 do not gate M5; 13d (Contour audio) and 13e (the GPSDO HAT) came from merged ad-hoc
 branches. Repository upkeep outside the phases is in `plan/upkeep.md`. Open review
 findings go back into the
@@ -212,7 +212,8 @@ board's `build.py`; edit the Python, never the KiCad files (`hardware/README.md`
     outer`. It runs format, deps, compliance and tidy, plus linux-gcc, linux-clang, TSan
     (the threaded tests), FMA (the numeric tests) and the kvm-x86_64 images, over
     several modules.
-  - **Last line**, under 60 minutes, only before a milestone is declared: `tools/ci.sh
+  - **Last line**, under 60 minutes, only before a milestone is declared (next: before
+    M5, standing for M4 too; the owner, 2026-12-13): `tools/ci.sh
     last-line`. It adds ASan, fuzzing, the other QEMU and cross presets, the standalone
     libraries, and the release and package checks.
 
@@ -240,8 +241,9 @@ board's `build.py`; edit the Python, never the KiCad files (`hardware/README.md`
   driver code, lint (format, then tidy), the dependency rules, the standalone build and
   the release check `ci.sh release` makes (benchmark, example, fuzz target, README and
   CHANGELOG fields). Matrices it touches pass `tools/compliance/compliance.py check <spec>`. A feature
-  is done when `tools/ci.sh status outer` reports everything passed; a phase or
-  milestone, when `tools/ci.sh status last-line` does.
+  is done when `tools/ci.sh status outer` reports everything passed; a milestone, when
+  `tools/ci.sh status last-line` does. Until M5, a phase's items are done on the outer
+  tier, and its last-line run waits for M5's (the owner, 2026-12-13).
 - **Implemented means complete and robust.** "Implemented", "met" and "done" are claims
   about every input and failure in scope, defined in `plan/rules.md` ("What implemented
   means"): both sides of each interaction tested, every resource failure handled, a named

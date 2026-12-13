@@ -8,6 +8,16 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## M4 declared (2026-12-13)
+
+- M4 (HTTPS) declared by Claude. The owner moved the last-line validation to once M5 is
+  done: one run before M5's declaration stands for both milestones. The outer tier had
+  passed, and each last-line stage once, not all at one tree.
+- Phase 13b: every item complete; gaps moved to 13f and phase 15. Done once the last
+  line and the M5 review pass.
+- Phase 13f, started: the serial-bus concepts, PCIe enumeration on virt and xHCI on
+  qemu-xhci (both partial).
+
 ## Matter and Zigbee (added 2026-12-13)
 
 - The owner added Matter and Zigbee to phase 13c. Matter starts over Ethernet, which

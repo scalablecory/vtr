@@ -188,7 +188,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
   - The `ntp_full_interop_chrony` miss under load (an NTP discipline bug) moved to
     phase 13 on 2026-12-13 (the owner): it is not about HTTPS. The test passes at its
     50 s size, so the tiers below do not wait for the fix.
-  - [ ] Fit the test tiers (the owner, 2026-12-12; `tools/ci/run.py`). Inner loop under 5
+  - [x] Fit the test tiers (the owner, 2026-12-12; `tools/ci/run.py`). Inner loop under 5
         minutes, outer under 20, last line under 60. Before M4 is declared, `tools/ci.sh
         status last-line` must show everything passed. The 31 tests over a minute on
         linux-gcc are defects to shrink or split, not reasons to raise a limit. 22 of them
@@ -252,8 +252,13 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
           `last-line`, until `status last-line` shows everything passed, fixing what
           they find; then declare M4. (Phase 9 was closed on 2026-12-13 by the owner,
           ahead of this run: it had no open item, and what its review left is here.)
+          Done 2026-12-13. The outer tier passed. Every last-line stage passed at least
+          once, after fixes to the ASan twin limits, the linux-aarch64 test commands and
+          three READMEs, though not all at one tree. The owner then moved the last-line
+          validation to once M5 is done, because the runs took too long, and M4 was
+          declared ([milestones.md](milestones.md#m4-definition)).
 
-- [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
+- [x] M4 itself (declared 2026-12-13): the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
       and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
       the same handlers, under one stated connection budget, with neither listener able
       to starve the other. It does so in each of its compositions: Linux io_uring, Linux native stack over TAP, the
