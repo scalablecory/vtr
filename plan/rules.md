@@ -85,6 +85,11 @@ or a plan item gets one of these words only when all of the following hold:
    only the owner accepts it, and the record carries the owner's approval and date. A
    decision record written and accepted in the same session by the implementer is a
    proposal.
+   Protocol deviations (the owner, 2026-12-13): none on output. On input, a specific
+   deviation is acceptable where strictness would break compatibility with real peers,
+   named in its matrix row with the peers it serves. Any other `deviation` row is work
+   to fix. A requirement that a later RFC formally updates (RFC 6633 on Source Quench)
+   is not a deviation: its row cites the update.
 7. **Someone who did not write it has attacked it.** Before a phase or milestone is
    declared, the code (not the checklist) is reviewed in a fresh session with the brief
    "find what breaks this", and each finding is fixed or deferred by the owner.

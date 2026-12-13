@@ -18,6 +18,35 @@ work, and it is not part of M5.
       real Linux NIC, and on veth in the namespace lab, with zero-copy semantics close to
       the drivers'. It is the packet-device contract's fourth implementation, and it
       gives the TAP path's per-frame cost (GAP-27 item 7) its real answer.
+- [ ] Fix the protocol deviations (the owner, 2026-12-13: none on output; on input, only
+      a named compatibility exception; `plan/rules.md` rule 6). There are 24 `deviation`
+      rows in the compliance matrices. Most cite decision 0022 (M1b scope), whose
+      acceptance of them the owner does not recognise. Each row becomes the RFC
+      behaviour with a test that fails without it, or is reworded as below:
+  - [ ] Output: the initial window. `rfc5681.md` row 4 (IW of 10 segments by default;
+        RFC 5681 allows 2 to 4). The default becomes RFC 5681's, and RFC 6928's IW10 is
+        an explicit option.
+  - [ ] Output: IP options from the transport and the application (`rfc1122.md` rows
+        25, 4.1.3.2 rows 3 and 4; `rfc9293.md` MUST-51).
+  - [ ] Input: received IP options passed up to the transport and the application
+        (`rfc1122.md` rows 26, 142, 4.1.3.2 row 2).
+  - [ ] Input: ICMP Redirects update a route cache, Host and Net, accepted only from
+        the current first-hop gateway (RFC 1122 3.2.2.2) (`rfc1122.md` rows 44, 45;
+        `rfc792.md` row 7).
+  - [ ] Routing: a route cache, several default gateways, and dead-gateway detection
+        with switch-over (`rfc1122.md` rows 87, 90, 101; RFC 1122 3.3.1.4).
+  - [ ] Source routing (`rfc1122.md` rows 62, 70, 127; `rfc791.md` row 11;
+        `rfc9293.md` MUST-52, MUST-53, SHLD-24). RFC 7126 (BCP 186) recommends
+        dropping source-routed datagrams, which is input filtering for security, not
+        compatibility. A decision record sets out whether that BCP counts as a later
+        standard (like RFC 6633) or the RFC 1122 behaviour is implemented behind an
+        option; it is the owner's to accept.
+  - [ ] `rfc5280.md` row 13: names compared by RFC 5280 7.1 (RFC 4518 preparation) in
+        chain building, not byte for byte (decision 0046). Strict comparison rejects
+        CAs that re-encode names, which is the compatibility case.
+  - [ ] Reworded, not a deviation: `rfc1122.md` rows 48 and 49 (Source Quench), which
+        RFC 6633 formally updates; their status cites it.
+  - [ ] Decisions 0022 and 0046 amended to say these deviations are withdrawn.
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), as catch-up for the
       libraries declared since M1:
   - [ ] The baseline: a table of what is tested against which peer today
