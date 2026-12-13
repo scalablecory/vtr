@@ -1,0 +1,11 @@
+# Changelog: spi
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0
+
+- First version (phase 13f, decision 0088): device configuration (mode, bit order, word
+  size, duplex, chip-select polarity and timing, clock, fill word), multi-segment
+  transactions over one lease, the device and controller concepts, a simulated controller
+  with faults, and the contract suite.
+- Known hazards: the bytes moved before a fault went out.
