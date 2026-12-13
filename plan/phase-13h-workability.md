@@ -426,6 +426,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
             output, and `--union` for merging specs.
       - [ ] `check_release.py` enforces the 15-line Verification limit.
+      - [ ] A mutation spec entry may be marked as an expected survivor (an unreachable
+            branch, with its reason), so `mutate.py --spec` passes on a spec that records
+            one (tls has one).
       - [ ] `mutate.py --check-spec`, run by `ci.sh deps`: every entry's `from` occurs
             exactly once in its file (14 http2 entries went stale after a file split
             with nothing to say so). `tests.md`: a spec must still apply after code

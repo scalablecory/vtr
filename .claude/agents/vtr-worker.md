@@ -115,6 +115,9 @@ after it) is the `merge-worker` skill.
   a rule or a claim, grep for the text it replaces or contradicts, and run
   `tools/check-deps/docs_check.py` (paths, links, rows, ticks in Markdown). A file that
   does not exist yet (a proposal) is written as plain text, not in backticks.
+- Before the first gate, run every test `tools/check.py list <component>` names, not the
+  ones whose names look relevant (2026-12-13: a guessed set missed the one RFC trace test
+  a change broke).
 - Never filter a check's output to its last lines: a tier's failures may be at the top.
   Read the log the check names, or its summary, whole.
 - Before you report, merge main into your branch. Main gains checks and conventions while
