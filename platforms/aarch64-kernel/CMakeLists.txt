@@ -92,6 +92,22 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_qemu_test(NAME kernel_bcm_raspi3b_qemu IMAGE kernel_bcm_demo TIMEOUT 60
     ARGS ${raspi3b} EXPECT "system timer: 5 of 5 matches by interrupt"
     "generic timer: woke [0-9]+ times" "entropy: bcm2835-rng, 64 bytes" "bcm demo ok")
+  # The BCM2837's SoC blocks (phase 13f): board detection, GPIO, CPRMAN, the thermal
+  # sensor, the firmware's clocks, power and throttling, and the framebuffer, whose
+  # quadrants (red, green / blue, white) are checked in a screendump.
+  vtr_kernel_image(NAME kernel_soc_demo SOURCES demo/soc_demo.cpp DEPS aarch64-kernel)
+  target_compile_definitions(kernel_soc_demo PRIVATE VTR_SOC_DEMO_SCREEN)
+  vtr_qemu_test(NAME kernel_soc_raspi3b_qemu IMAGE kernel_soc_demo TIMEOUT 60
+    ARGS ${raspi3b} --screendump-after "ready for a screendump"
+    --pixel 10,10,ff0000 --pixel 630,10,00ff00 --pixel 10,470,0000ff --pixel 630,470,ffffff
+    EXPECT "board: Raspberry Pi 3 Model B, BCM2837, 1024 MB, revision 0xa02082"
+    "the tree names the board and names the SoC; MIDR part 0xd03 matches"
+    "running on the board it was built for" "gpio: pin 17"
+    "cprman: crystal 19200000 Hz, PLLD [0-9]+ Hz, PLLD per [0-9]+ Hz, UART 4[78][0-9]{6} Hz"
+    "cprman: GP0 at 1010526 Hz" "thermal: sensor 20.17[0-9] C"
+    "firmware 25.000 C, limit 99.000 C, throttled 0x0" "firmware power: USB domain on"
+    "framebuffer: 640x480, 32 bits, pitch 2560" "framebuffer: drawn and read back"
+    "soc demo ok")
   # USB (phase 13b, decision 0070): the DWC2 host with QEMU's usb-net on its root port,
   # enumerated and brought up as CDC-ECM; an ARP exchange with the user network's
   # gateway proves both bulk directions, the DMA through dma-ranges and the interrupt.

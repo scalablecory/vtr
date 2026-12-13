@@ -128,9 +128,23 @@
 			reg = <0x7e100000 0x114>;
 		};
 
+		cprman: cprman@7e101000 {
+			compatible = "brcm,bcm2835-cprman";
+			#clock-cells = <1>;
+			reg = <0x7e101000 0x2000>;
+			clocks = <&clk_osc>;
+		};
+
 		rng@7e104000 {
 			compatible = "brcm,bcm2835-rng";
 			reg = <0x7e104000 0x10>;
+		};
+
+		thermal: thermal@7e212000 {
+			compatible = "brcm,bcm2837-thermal";
+			reg = <0x7e212000 0x8>;
+			clocks = <&cprman 27>; // BCM2835_CLOCK_TSENS
+			#thermal-sensor-cells = <0>;
 		};
 
 		gpio@7e200000 {

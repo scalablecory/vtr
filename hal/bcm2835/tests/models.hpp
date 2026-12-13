@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 #include <vtr/bcm2835/bcm2835.hpp>
@@ -303,6 +304,8 @@ struct mailbox_model {
   std::vector<std::uint32_t> foreign_before; // messages on other channels queued first
   std::uint32_t revision = 0xa02082, arm_mem = 0x3c000000, clock = 48'000'000;
   std::uint32_t calls = 0;
+  // A fuller firmware (firmware_model.hpp) answering the property channel instead.
+  std::function<void(std::uint32_t*, std::uint32_t)> firmware;
 
   mailbox_model() {
     namespace r = mailbox_regs;
@@ -361,8 +364,12 @@ struct mailbox_model {
     if ((msg & 0xf) == property_channel) {
       std::uint32_t n = 0;
       std::uint32_t* w = words_at(msg & ~0xfu, n);
-      if (w && w[0] / 4 <= n)
-        process(w, w[0] / 4);
+      if (w && w[0] / 4 <= n) {
+        if (firmware)
+          firmware(w, w[0] / 4);
+        else
+          process(w, w[0] / 4);
+      }
     }
     to_arm.push_back(msg);
   }

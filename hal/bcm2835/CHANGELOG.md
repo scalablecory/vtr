@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- Phase 13f (decision 0092, proposed): the GPIO bank as the no-OS implementation of the
+  portable GPIO concepts (static and run-time pins, pin mux, the pull, edge interrupts)
+  and the pad groups; CPRMAN's rates and the ARM's generators; the thermal sensor; the
+  board revision code and the composition check; the framebuffer through the property
+  channel; the firmware's serial, model, OTP rows, clocks, power domains, temperature
+  limit and throttling state, with `firmware_refusal`. Firmware, GPIO and clock models;
+  `bcm2835_firmware_fuzz`; `bcm2835_gpio_asm_check`; booted on QEMU raspi3b
+  (`kernel_soc_raspi3b_qemu`, a screendump checked).
 - 13b review fixes: `next_pending` decodes the shortcut interrupts (P13B-8); the system
   timer's `arm` reports a compare the counter already passed (`compare::passed`,
   P13B-10); a mailbox call that timed out leaves its buffer to the VideoCore until its

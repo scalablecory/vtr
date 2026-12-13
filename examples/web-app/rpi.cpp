@@ -31,6 +31,7 @@
 
 #include <optional>
 #include <vtr/bcm2835/firmware.hpp>
+#include <vtr/bcm2835/revision.hpp>
 #include <vtr/dwc2/dwc2.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
@@ -154,8 +155,38 @@ task<void> serve(exec::executor& ex, composition& c, io::cancel_token stop) {
 // stacks and Linux's raspberrypi-power domain do. A tree without the mailbox leaves it
 // as the firmware set it (both boards' trees, and QEMU's, have one). QEMU answers the
 // call; that the domain really comes up is checked on a board in phase 15.
-constexpr std::uint32_t usb_power_device = 3;
+//
+// Before that, the board the firmware reports (its revision code) is checked against the
+// one this image was composed for: another SoC is refused (its peripherals and cores are
+// not the ones the image drives), another board with the same SoC is reported and runs
+// (QEMU has no Zero 2 W: its image runs on raspi3b, which reports a Pi 3 Model B). A
+// firmware that does not answer is reported and the image runs.
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+constexpr auto built_for = bcm2835::board_type::pi3_b;
+#else
+constexpr auto built_for = bcm2835::board_type::zero_2_w;
+#endif
 alignas(16) std::uint32_t property_words[16];
+bool board_matches(bcm2835::firmware<bus, aarch64::noncoherent_memory>& fw) {
+  const auto code = fw.board_revision();
+  if (!code) {
+    platform::print("board: the firmware does not report the revision; not checked\n");
+    return true;
+  }
+  const auto r = bcm2835::decode_revision(*code);
+  const auto m = bcm2835::check_board(r, built_for, bcm2835::soc::bcm2837);
+  char name[48]{};
+  const auto n = bcm2835::board_name(r.type);
+  for (std::size_t i = 0; i < n.size() && i + 1 < sizeof name; ++i)
+    name[i] = n[i];
+  const auto what = bcm2835::match_name(m);
+  char match[48]{};
+  for (std::size_t i = 0; i < what.size() && i + 1 < sizeof match; ++i)
+    match[i] = what[i];
+  platform::print("board: revision 0x%06x, %s: %s\n", *code, name, match);
+  return m == bcm2835::board_match::same_board || m == bcm2835::board_match::same_soc;
+}
+
 bool power_usb() {
   const auto& b = platform::info().board;
   if (!b.mailbox) {
@@ -168,10 +199,12 @@ bool power_usb() {
   }
   bcm2835::firmware<bus, aarch64::noncoherent_memory> fw(bus(b.mailbox), property_words,
                                                          b.mailbox_dma_offset);
-  const auto r = fw.set_power(usb_power_device, true);
-  if (!r || (*r & 3) != 1) { // bit 0: on; bit 1: no such device
+  if (!board_matches(fw))
+    return false;
+  const auto r = fw.set_power_domain(bcm2835::power_device::usb_hcd, true);
+  if (!r) {
     platform::print("usb: the firmware did not power the USB domain (%d)\n",
-                    r ? static_cast<int>(*r) : -1);
+                    static_cast<int>(r.error().what));
     return false;
   }
   platform::print("usb: power domain on\n");
