@@ -93,5 +93,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0085](0085-bass-dynamics-and-wet-frame-stages.md) | Caller-backed bass dynamics and optional wet frame stages | proposed |
 | [0086](0086-gpsdo-hat-architecture.md) | The GPSDO HAT: three tiers, the measurement core, the control voltage and the boot clock | proposed |
 | [0087](0087-board-tools-kicad-and-freerouting.md) | Board design tools: KiCad 10, boards generated from Python, Freerouting | proposed |
+| [0088](0088-peripheral-bus-concepts.md) | Portable peripheral concepts: GPIO, SPI, I²C, I²S and PWM, five libraries over the async-io op slots | proposed |
 
 Records are added to this index as they land.
