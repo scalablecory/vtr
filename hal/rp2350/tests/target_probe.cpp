@@ -62,7 +62,8 @@ bool rp2350_probe_spi() {
   cs_t cs(g, {9, 12, 13, 14});
   if (!cs.open())
     return false;
-  rp::spi_master<mmio_bus<>, cs_t> m(mmio_bus<>(rp::base::spi1), cs, 150'000'000);
+  rp::spi_master<mmio_bus<>, cs_t> m(mmio_bus<>(rp::base::spi1), mmio_bus<>(rp::base::resets),
+                                     rp::block_reset::spi1, cs, 150'000'000);
   m.open();
   const std::uint8_t w[2] = {0x81, 0x00};
   std::uint8_t r[3] = {};

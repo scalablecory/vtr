@@ -112,8 +112,10 @@ private:
 template <regs::bus B, chip_selects CS>
 class spi_master {
 public:
-  // `clk_hz` is clk_peri's rate (clocks<B>::peri_hz()).
-  spi_master(B bus, CS cs, std::uint32_t clk_hz) noexcept : r_(bus), cs_(cs), clk_hz_(clk_hz) {}
+  // `clk_hz` is clk_peri's rate (clocks<B>::peri_hz()); `resets_bus` and `which` (spi0 or
+  // spi1) reset the block after a timeout.
+  spi_master(B bus, B resets_bus, block_reset which, CS cs, std::uint32_t clk_hz) noexcept
+      : r_(bus), resets_(resets_bus), block_(which), cs_(cs), clk_hz_(clk_hz) {}
 
   // The SSP disabled as a master with its interrupts and DMA requests off; every chip
   // select deselected. Call with the block out of reset and clk_peri running.
@@ -180,16 +182,23 @@ public:
     for (unsigned i = 0;
          !stuck && (b.template read<std::uint32_t>(spi_regs::sr) & spi_regs::sr_bsy); ++i)
       stuck = i >= max_polls;
-    cs_.deselect(cfg.chip_select);
-    if (!stuck)
+    if (!stuck) {
+      cs_.deselect(cfg.chip_select);
       return {};
-    current_ = {}; // reprogram (and so re-enable) next time
+    }
     // A reply lost to an overrun (which the eight-frame bound rules out, short of another
     // reader of the FIFO) also stops the count short: fault, not timeout.
-    if (b.template read<std::uint32_t>(spi_regs::ris) & spi_regs::ris_ror) {
-      b.template write<std::uint32_t>(spi_regs::icr, spi_regs::ris_ror);
+    const bool lost = (b.template read<std::uint32_t>(spi_regs::ris) & spi_regs::ris_ror) != 0;
+    // The PL022 cannot flush its FIFOs: the frames still queued would go out whenever the
+    // clock came back, after the select is gone. Stop the SSP and reset the block (which
+    // empties both FIFOs) before the select is released; the next transfer reprograms it.
+    b.template write<std::uint32_t>(spi_regs::cr1, 0);
+    resets<B> rs(resets_);
+    const bool reset_ok = rs.cycle(reset_bit(block_));
+    cs_.deselect(cfg.chip_select);
+    current_ = {};
+    if (lost || !reset_ok)
       return std::unexpected(bus_error::fault);
-    }
     return std::unexpected(bus_error::timeout);
   }
 
@@ -223,6 +232,8 @@ private:
     std::uint8_t cpsdvsr = 0;
   };
   regs::block<B> r_;
+  B resets_;
+  block_reset block_;
   CS cs_;
   std::uint32_t clk_hz_;
   programmed current_{};

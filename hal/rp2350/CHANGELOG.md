@@ -12,5 +12,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   frames in flight; a `serial_bus::spi_controller`) and slave. Each tested against a register model written from the
   datasheet; nothing has run on the chip.
 - Known hazards: XIN changes while the ROSC runs the chip; RP2350-E9 (pull-down inputs);
-  the edge capture's count wraps every 2^33 cycles; a full RX FIFO drops an edge capture;
-  a timed-out SPI transfer leaves its frames queued.
+  the edge capture's count wraps every 2^33 cycles; a full RX FIFO drops an edge capture.
+- A timed-out SPI transfer stops the SSP and resets the block before releasing the chip
+  select, so no queued frame goes out later unselected (`spi_master` now takes the
+  RESETS bus and the block's reset bit).

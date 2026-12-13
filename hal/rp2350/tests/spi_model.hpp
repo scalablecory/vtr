@@ -54,8 +54,15 @@ public:
     s.add(r::mis, 4, regs::access::ro, 0);
     s.add(r::icr, 4, regs::access::wo, 0, nullptr, &w_icr, this);
     s.add(r::dmacr, 4, regs::access::rw, 0);
+    // RESETS (7.5): the block's bit cycled empties the FIFOs and the registers.
+    resets.add(resets_regs::reset::offset, 4, regs::access::rw, 0, nullptr, &w_reset, this);
+    resets.add(resets_regs::reset_done::offset, 4, regs::access::ro, 0, &r_reset_done, nullptr, this);
   }
   spi_model(const spi_model&) = delete;
+
+  sp resets;
+  unsigned block_resets = 0;
+  static constexpr unsigned reset_bit_n = 19; // SPI1
 
   // The chip-select lines, as the CS object drives them.
   void select(unsigned i, bool on) {
@@ -219,6 +226,24 @@ private:
     self(c).ris_ &= ~static_cast<std::uint32_t>(v & (spi_regs::ris_ror | spi_regs::ris_rt));
   }
   std::uint32_t cr1_old_ = 0;
+
+  static void w_reset(void* c, sp::slot& sl, std::uint64_t) noexcept {
+    auto& m = self(c);
+    if ((sl.value >> reset_bit_n) & 1u) {
+      ++m.block_resets;
+      m.tx_.clear();
+      m.rx_.clear();
+      m.shifting_ = false;
+      m.progress_ = 0;
+      m.ris_ = 0;
+      m.cr1_old_ = 0;
+      for (std::uint32_t off : {spi_regs::cr0, spi_regs::cr1, spi_regs::cpsr, spi_regs::imsc, spi_regs::dmacr})
+        m.s.poke(off, 0);
+    }
+  }
+  static std::uint64_t r_reset_done(void* c, sp::slot&) noexcept {
+    return ~self(c).resets.peek(resets_regs::reset::offset) & 0x1fffffffu;
+  }
 };
 
 // The chip selects of a test: each change goes to the model's lines.

@@ -95,9 +95,6 @@ after `max_polls` reads with an error. The PIO FIFO calls never wait: `put` on a
   of their edge.
 - A full RX FIFO drops an edge capture (PUSH NOBLOCK keeps the timebase running);
   `take_flags(sm).rx_stall` reports it.
-- A timed-out SPI transfer (a stuck shifter) leaves its frames in the TX FIFO, which the
-  PL022 cannot flush: they go out with no device selected once the clock returns, and
-  their replies are drained at the next transfer. Resetting the block clears them.
 
 ## Allocation
 None.
