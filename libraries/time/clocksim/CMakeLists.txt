@@ -8,7 +8,13 @@ vtr_test(NAME clocksim_test SOURCES tests/clocksim_test.cpp DEPS clocksim stabil
 # closed loop with gpsdo's discipline and servo's two-DAC actuator.
 vtr_test(NAME clocksim_hat_test SOURCES tests/hat_test.cpp DEPS clocksim gpsdo TIMEOUT 300)
 vtr_test(NAME clocksim_hat_loop_test SOURCES tests/hat_loop_test.cpp
-         DEPS clocksim gpsdo servo stability TIMEOUT 1800)
+         DEPS clocksim gpsdo servo stability)
+# The closed loop runs days of one-second updates through header-only code: optimized in
+# every preset, as gpsdo_test is (-ffp-contract=off keeps the arithmetic as written). 171 s
+# at -O0 under the outer tier's load, 11 s at -O2 alone at load 4 (2026-12-13).
+if(TARGET clocksim_hat_loop_test)
+  target_compile_options(clocksim_hat_loop_test PRIVATE -O2)
+endif()
 vtr_benchmark(NAME clocksim_bench SOURCES benchmarks/clocksim_bench.cpp DEPS clocksim)
 vtr_example(NAME clocksim_example SOURCES examples/free_run.cpp DEPS clocksim
             RUN FOOTPRINT clocksim)

@@ -12,7 +12,7 @@ vtr_library(NAME rp2350-gpsdo-hat KIND platform HEADER_ONLY
 # The twin (F4): the composition on the drivers' register models, behind which the L8
 # clock model runs the HAT; closed loop from power-on, with faults, fixed seeds.
 vtr_test(NAME gpsdo_hat_twin_test SOURCES tests/twin_test.cpp
-  DEPS rp2350-gpsdo-hat clocksim TIMEOUT 3600)
+  DEPS rp2350-gpsdo-hat clocksim)
 vtr_benchmark(NAME gpsdo_hat_bench SOURCES benchmarks/second_bench.cpp
   DEPS rp2350-gpsdo-hat clocksim)
 # The drivers' register models are those of their own tests (hal/sciosense, hal/ti).
@@ -22,6 +22,12 @@ foreach(t gpsdo_hat_twin_test gpsdo_hat_bench)
       ${VTR_ROOT}/hal/sciosense/tests ${VTR_ROOT}/hal/ti/tests)
   endif()
 endforeach()
+# The twin runs the loop for simulated hours through header-only code: optimized in every
+# preset, as gpsdo_test is (-ffp-contract=off keeps the arithmetic as written). 288 s at
+# -O0 under the outer tier's load, 21 s at -O2 alone at load 4 (2026-12-13).
+if(TARGET gpsdo_hat_twin_test)
+  target_compile_options(gpsdo_hat_twin_test PRIVATE -O2)
+endif()
 
 # The image (F3): the Cortex-M33 build, the constrained profile's compiler and 32-bit
 # rules, linked at the RP2350's flash with its IMAGE_DEF; link.ld fails the link past the
