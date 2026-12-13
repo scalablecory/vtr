@@ -1,7 +1,7 @@
 # Phase 12e: a transactional store (files, ordered collections, embeddings)
 
-**Draft, under discussion with the owner (started 2026-12-13). Nothing here is scheduled
-or accepted as scope yet; the items are a proposal.**
+**Draft, under discussion with the owner (started 2026-12-13). The owner has placed it
+before hardware bring-up (decision 9); the design and the items are still a proposal.**
 
 One device-local database, in the role SQLite plays, over a `block_device`: a
 transactional filesystem, ordered key-value collections and embedding (vector)
@@ -9,8 +9,8 @@ collections, all inside one optimistic transaction. The owner's example is the b
 a file, create a new file from it, add an object for it, add its embeddings, and mark
 the source file as processed, in one transaction that commits or does not.
 
-Working name `vtr::txstore` (`libraries/storage/txstore/`); whether it is one component
-or several is open question 6. It started from the owner's research synthesis "Hybrid
+Working name `vtr::txstore` (`libraries/storage/txstore/`), one component (decision 10).
+It started from the owner's research synthesis "Hybrid
 Filesystem Database" (not in the repository), whose architecture this keeps where the
 decisions below do not replace it.
 
@@ -38,6 +38,14 @@ decisions below do not replace it.
    the HAL concepts stay generic (reductions over spans, nothing that names vector
    search).
 8. **It must work on embedded targets that cannot hold the data in RAM.**
+9. **Order:** it is executed before hardware bring-up (phase 15). The owner has no
+   opinion on where else it falls; that is Claude's (proposal 9).
+10. **One component.** The views are parts of it, not libraries of their own. (The
+    reductions' accelerated implementations still live in `hal/`, which the dependency
+    rule requires.)
+11. **The smallest RAM target is the Raspberry Pi Zero 2 W** (512 MB, four Cortex-A53
+    cores, storage on an SD card; the `rpi-zero-2w` composition). Nothing is tuned for
+    less.
 
 ## Proposals (Claude; each stands until the owner changes it)
 
@@ -45,8 +53,10 @@ decisions below do not replace it.
    (more conflicts, never a wrong commit). `nearest` and `within` are not validated.
 2. The engine lives on one executor (one core); other cores message it. Parallel writers
    are not designed.
-3. First target is `block_device` (SD, virtio-blk, NVMe). Raw flash needs its own
-   allocator policy and comes later, with phase 12's raw-flash item.
+3. The store runs on `block_device` only (SD, virtio-blk, NVMe). Decision 11's floor has
+   an SD card, so nothing here needs raw flash: phase 12's raw-flash and
+   littlefs-compatible item stays what the constrained targets use, independent of this
+   phase.
 4. Identifiers (file, entry, partition) are 64-bit and never reused, so a dangling
    reference stays dangling.
 5. Keys of ordered collections are encoded to bytes whose bytewise order is the type's
@@ -58,6 +68,11 @@ decisions below do not replace it.
 7. A `nearest` cursor yields non-decreasing distances; a closer entry found after a
    farther one was yielded is skipped and counts as lost recall.
 8. File copies that share extents (reference-counted extents) are deferred.
+9. Order, under decision 9: not part of M5; after phase 13j, so it is written
+   exception-first, and after phase 12's block and SD work it stands on.
+10. Memory is still fixed arenas sized by configuration, but sized for decision 11: a
+    delta and page cache of megabytes by default. No algorithm is bent to fit tens of
+    KiB.
 
 ## API (draft)
 
@@ -177,8 +192,8 @@ Why this shape:
 - A small commit is one sequential log write, not a path copy to the root. (A pure
   shadow-root tree, as LMDB has, makes every writer conflict at the root, so it cannot
   carry decision 2.)
-- The delta's size is the scaling knob: tens of KiB on a microcontroller (frequent
-  checkpoints), megabytes on larger devices.
+- The delta's size is the scaling knob: a larger one means fewer checkpoints and less
+  write amplification. Megabytes at decision 11's floor.
 
 What conflicts, by store:
 
@@ -235,9 +250,9 @@ Operations:
   not aborted for it.
 - **Split:** balanced 2-means on an overfull partition, two partitions written, a
   centroid added to the parent (which may split in turn), then boundary vectors that now
-  sit closer to a neighbouring centroid are moved (SPFresh's reassignment). The 2-means
-  runs as streaming passes that re-read the vectors, holding only two centroids and their
-  sums (about 6 KiB at 384 dimensions), not the partition's vectors (about 384 KiB).
+  sit closer to a neighbouring centroid are moved (SPFresh's reassignment). The split
+  holds the partition's vectors in RAM (about 384 KiB for 256 entries at 384 dimensions),
+  which decision 11's floor affords; a streaming 2-means that re-reads them is not built.
 - **Merge:** an underfull partition's entries go to siblings and it is removed.
 - **Search:** best-first from the root with a bounded frontier; scan a partition's codes,
   keep candidates by estimated distance, rerank the best against full vectors. "Centroid
@@ -255,13 +270,14 @@ product and squared L2 widening to `i32`; popcount of XOR; popcount of AND.
 
 Memory, estimated and not measured: a query at 384 dimensions holds about 13 KiB (the
 rotated query, its bit planes, a 64-slot frontier, a 128-slot candidate heap, two pinned
-pages) plus the tree's working pages. RAM buys speed, not capability: with little cache
-each lookup walks two or three tree levels from storage.
+pages) plus the tree's working pages. The data need not fit in RAM (decision 8): cache
+buys speed, and at decision 11's floor the trees' interior pages stay cached for
+collections of millions of vectors, so a lookup is about one read.
 
 ## Items (proposed; none accepted)
 
 - [ ] Decision record: the store's model (decisions 1 to 8 and the accepted proposals),
-      its relation to decision 0051's durability contract, and the component split.
+      and its relation to decision 0051's durability contract.
 - [ ] The byte-comparable key encoding, with its fuzz target.
 - [ ] The storage layer: superblocks, segments, the extent allocator with checksums, the
       page cache with pins, on the block contract.
@@ -273,7 +289,8 @@ each lookup walks two or three tree levels from storage.
 - [ ] The ordered-collection view.
 - [ ] The file view: directories, files, sparse I/O, attributes, open by ID.
 - [ ] The generic reductions: the portable reference and contract suite, then the `hal/`
-      implementations (AVX2, NEON, RVV) where a benchmark shows a meaningful gain.
+      implementations (NEON for decision 11's floor, AVX2) where a benchmark shows a
+      meaningful gain.
 - [ ] The embedding view: the partition tree, RaBitQ codes and the rotation, insert,
       search, split, merge, reassignment, exact erase.
 - [ ] Crash testing on `block::memory_device`: a power cut after every persistence
@@ -286,26 +303,28 @@ each lookup walks two or three tree levels from storage.
       data.
 - [ ] Benchmarks against SQLite and LMDB on Linux with equal durability, and against
       `exfat` for file I/O; write amplification reported at the engine and at the device.
+- [ ] The store in the `rpi-zero-2w` composition on QEMU, on its SD card. (On the board
+      itself it is phase 15's.)
 
 ## Open questions
 
-1. The RAM floor. The embedding index runs in tens of KiB; the commit pipeline (write
-   sets, read sets, the delta) sets the real floor. What is the smallest target?
-2. Whether a Hadamard-based rotation keeps RaBitQ's error bound. Implementations use
-   one; the paper proves the bound for a dense random rotation. To be tested.
-3. Collections under 128 dimensions: one-bit codes lose accuracy and may need more bits
+1. Whether a Hadamard-based rotation keeps RaBitQ's error bound. Implementations use
+   one; the paper proves the bound for a dense random rotation. To be tested. (At
+   decision 11's floor a dense matrix, about 590 KiB at 384 dimensions, is affordable if
+   the test fails.)
+2. Collections under 128 dimensions: one-bit codes lose accuracy and may need more bits
    per dimension.
-4. How much boundary reassignment keeps recall from eroding under churn.
-5. Error reporting once phase 13j lands: `conflict` and `snapshot_expired` are expected
+3. How much boundary reassignment keeps recall from eroding under churn.
+4. Error reporting once phase 13j lands: `conflict` and `snapshot_expired` are expected
    outcomes and stay values; which failures become exceptions follows 13j's taxonomy.
-6. Component split: one `txstore`, or the engine, the file view, the embedding view and
-   the reductions as separate components (pay-for-use says an image with only files
-   links no vector code either way).
-7. Relation to phase 12's raw-flash and littlefs-compatible item: does this store
-   replace that filesystem on flash targets, sit beside it, or wait for it?
-8. Order: where this runs relative to M5 and phases 13i and 13j.
-9. Cosine collections: whether the stored key is the caller's vector or its normalized
+5. Cosine collections: whether the stored key is the caller's vector or its normalized
    form (it decides what "matches exactly by its bits" means there).
+6. The other cores. The floor has four; proposal 2 keeps the engine on one. Is one core's
+   worth of commit and search throughput enough, or do read-only searches need to run on
+   the others?
+
+Closed: the RAM floor (decision 11), the component split (decision 10), the order
+(decision 9, proposal 9), the relation to raw flash (proposal 3).
 
 ## References
 
@@ -322,3 +341,6 @@ each lookup walks two or three tree levels from storage.
 ## Log
 
 - 2026-12-13: drafted from the discussion with the owner. No code.
+- 2026-12-13: the owner set the order (before hardware bring-up), one component, and the
+  Pi Zero 2 W as the smallest RAM target. The microcontroller tuning left the design:
+  megabyte arenas, an in-RAM split, block devices only.

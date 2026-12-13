@@ -12,8 +12,9 @@ fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
 - A transactional store (files, ordered collections, embedding collections, optimistic
   concurrency), from a discussion with the owner. A draft on the `transactional-store`
-  branch: the owner's decisions and Claude's proposals are in the phase file; its scope
-  and order are not accepted yet.
+  branch: the owner's decisions and Claude's proposals are in the phase file. The owner
+  placed it before hardware bring-up, as one component, with the Pi Zero 2 W as its
+  smallest RAM target; the design and items are not accepted yet.
 
 ## Phase 13i: the heap is available to no-OS code (2026-12-13)
 
