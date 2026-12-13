@@ -97,9 +97,10 @@ inline constexpr std::size_t out_size = 2 * max_record + 4096;
 
 // Feeds `s.inbox` to `e` until it needs more input or fails; what it writes goes to
 // `peer`. `on_event` sees each step with an event. Bounded, so a spin fails the test.
+// `room`: the output each step may fill.
 template <class E, class F>
-void feed(E& e, side& s, bytes& peer, F&& on_event) {
-  bytes out(out_size);
+void feed(E& e, side& s, bytes& peer, F&& on_event, std::size_t room = out_size) {
+  bytes out(room);
   for (int guard = 0; guard < 100000; ++guard) {
     auto st = e.receive(s.inbox, out);
     ++s.steps;
@@ -136,10 +137,10 @@ void feed(E& e, side& s, bytes& peer) {
 // Feeds `records` to an endpoint and returns what it wrote. All of it is consumed unless
 // the endpoint failed.
 template <class E>
-bytes deliver(E& e, side& s, const bytes& records) {
+bytes deliver(E& e, side& s, const bytes& records, std::size_t room = out_size) {
   s.inbox = records;
   bytes out;
-  feed(e, s, out);
+  feed(e, s, out, [](const tls::step&) {}, room);
   CHECK(s.inbox.empty() || s.failed);
   return out;
 }

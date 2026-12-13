@@ -22,9 +22,114 @@ using der::reader;
 
 std::uint8_t u8(std::byte b) { return static_cast<std::uint8_t>(b); }
 
+// Whether `s` is well-formed UTF-8 (RFC 3629 3: shortest forms, no surrogates, at most
+// U+10FFFF).
+bool valid_utf8(bytes s) {
+  std::size_t i = 0;
+  while (i < s.size()) {
+    const std::uint32_t c = u8(s[i]);
+    if (c < 0x80) {
+      ++i;
+      continue;
+    }
+    std::size_t n;
+    std::uint32_t cp, min;
+    if ((c & 0xe0) == 0xc0) {
+      n = 1;
+      cp = c & 0x1f;
+      min = 0x80;
+    } else if ((c & 0xf0) == 0xe0) {
+      n = 2;
+      cp = c & 0x0f;
+      min = 0x800;
+    } else if ((c & 0xf8) == 0xf0) {
+      n = 3;
+      cp = c & 0x07;
+      min = 0x10000;
+    } else {
+      return false;
+    }
+    if (s.size() - i <= n)
+      return false;
+    for (std::size_t k = 1; k <= n; ++k) {
+      const std::uint32_t b = u8(s[i + k]);
+      if ((b & 0xc0) != 0x80)
+        return false;
+      cp = (cp << 6) | (b & 0x3f);
+    }
+    if (cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+      return false;
+    i += n + 1;
+  }
+  return true;
+}
+
+// X.680 41.4 PrintableString, with '*' and '&', which certificates in service carry in
+// common names and organization names (Go accepts both too).
+bool printable(std::uint8_t c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' ||
+         c == '\'' || c == '(' || c == ')' || c == '+' || c == ',' || c == '-' || c == '.' ||
+         c == '/' || c == ':' || c == '=' || c == '?' || c == '*' || c == '&';
+}
+
+// An attribute value of a string type, checked against its type's character set (X.680
+// 41, 43): PrintableString, NumericString, IA5String, VisibleString, UTF8String, BMPString
+// (UCS-2: even length, no surrogates) and UniversalString (UCS-4). Another type
+// (TeletexString, a non-string) is not interpreted. A constructed string is not DER.
+result<void> check_string(const der::element& v) {
+  constexpr std::uint8_t numeric = 0x12, teletex = 0x14, visible = 0x1a, universal = 0x1c,
+                         bmp = 0x1e;
+  const std::uint8_t number = v.tag & 0x1f;
+  if ((v.tag & 0xc0) == 0 && (v.tag & der::tag::constructed) != 0 &&
+      (number == (der::tag::utf8_string & 0x1f) || (number >= numeric && number <= bmp)))
+    return std::unexpected(error::bad_tag);
+  auto all = [&](auto ok) {
+    for (auto b : v.content)
+      if (!ok(u8(b)))
+        return false;
+    return true;
+  };
+  bool good = true;
+  switch (v.tag) {
+  case der::tag::printable_string:
+    good = all(printable);
+    break;
+  case numeric:
+    good = all([](std::uint8_t c) { return (c >= '0' && c <= '9') || c == ' '; });
+    break;
+  case der::tag::ia5_string:
+    good = all([](std::uint8_t c) { return c < 0x80; });
+    break;
+  case visible:
+    good = all([](std::uint8_t c) { return c >= 0x20 && c < 0x7f; });
+    break;
+  case der::tag::utf8_string:
+    good = valid_utf8(v.content);
+    break;
+  case bmp:
+  case universal: {
+    const std::size_t unit = v.tag == bmp ? 2 : 4;
+    good = v.content.size() % unit == 0;
+    for (std::size_t i = 0; good && i < v.content.size(); i += unit) {
+      std::uint32_t cp = 0;
+      for (std::size_t k = 0; k < unit; ++k)
+        cp = (cp << 8) | u8(v.content[i + k]);
+      good = cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff);
+    }
+    break;
+  }
+  case teletex:
+  default:
+    break;
+  }
+  if (!good)
+    return std::unexpected(error::bad_string);
+  return {};
+}
+
 // Name ::= SEQUENCE OF RelativeDistinguishedName; RDN ::= SET SIZE (1..MAX) OF
-// AttributeTypeAndValue ::= SEQUENCE { type OID, value ANY }. The attribute values are not
-// interpreted (names compare byte for byte).
+// AttributeTypeAndValue ::= SEQUENCE { type OID, value ANY }. String values are checked
+// against their type (check_string); names compare byte for byte in path building.
 result<void> check_name(bytes encoding) {
   reader outer{encoding};
   VTR_X509_TRY(name, outer.enter(der::tag::sequence));
@@ -36,8 +141,9 @@ result<void> check_name(bytes encoding) {
     while (!rdn->empty()) {
       VTR_X509_TRY(atv, rdn->enter(der::tag::sequence));
       VTR_X509_CHECK(atv->oid());
-      VTR_X509_CHECK(atv->next());
+      VTR_X509_TRY(value, atv->next());
       VTR_X509_CHECK(atv->finish());
+      VTR_X509_CHECK(check_string(*value));
     }
   }
   return {};
@@ -380,9 +486,13 @@ result<void> parse_basic_constraints(certificate& c, bytes v) {
     if (!c.is_ca)
       return std::unexpected(error::bad_extension);
     VTR_X509_TRY(n, seq->integer());
-    VTR_X509_TRY(len, der::to_u64(*n));
-    c.max_path_length = *len >= certificate::no_path_limit ? certificate::no_path_limit - 1
-                                                           : static_cast<std::uint32_t>(*len);
+    if (u8((*n)[0]) >= 0x80) // INTEGER (0..MAX)
+      return std::unexpected(error::bad_integer);
+    // A value past 64 bits is legal and, like any past 2^32 - 2, no limit in practice.
+    const auto len = der::to_u64(*n);
+    c.max_path_length = !len || *len >= certificate::no_path_limit
+                            ? certificate::no_path_limit - 1
+                            : static_cast<std::uint32_t>(*len);
   }
   return seq->finish();
 }
@@ -613,8 +723,9 @@ result<certificate> parse_impl(bytes input, const parse_limits& limits, bool anc
     VTR_X509_TRY(v, tbs.enter(der::tag::context_constructed(0)));
     VTR_X509_TRY(n, v->integer());
     VTR_X509_CHECK(v->finish());
-    VTR_X509_TRY(value, der::to_u64(*n));
-    if (*value != 2) // v3 only; v1 is DER-encoded by omission, v2 is refused
+    // v3 (the value 2) only: v1 is DER-encoded by omission; v2, the values past v3 (none
+    // is defined), negative values and values too large for any integer are refused.
+    if (n->size() != 1 || u8((*n)[0]) != 2)
       return std::unexpected(error::bad_version);
     c.version = 3;
   }
@@ -655,12 +766,14 @@ result<certificate> parse_impl(bytes input, const parse_limits& limits, bool anc
   VTR_X509_TRY(spki, tbs.read(der::tag::sequence));
   VTR_X509_TRY(key, parse_public_key(spki->encoding));
   c.key = *key;
-  // Unique identifiers: v2 and v3 only, unused by this profile.
+  // issuerUniqueID [1] and subjectUniqueID [2], IMPLICIT BIT STRING, in that order: v2
+  // and v3 only; checked as bit strings and otherwise ignored (RFC 5280 4.1.2.8).
   for (std::uint8_t n : {std::uint8_t{1}, std::uint8_t{2}}) {
     if (tbs.peek() == der::tag::context(n)) {
       if (c.version == 1)
         return std::unexpected(error::bad_version);
-      VTR_X509_CHECK(tbs.next());
+      VTR_X509_TRY(id, tbs.next());
+      VTR_X509_CHECK(der::decode_bit_string(id->content));
     }
   }
   if (tbs.peek() == der::tag::context_constructed(3)) {

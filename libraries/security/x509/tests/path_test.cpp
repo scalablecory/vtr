@@ -5,6 +5,7 @@
 // OpenSSL's libcrypto when it is found) where a case is about signatures, and through an
 // accept-everything verifier where a case is about the path logic.
 #include "support.hpp"
+#include <array>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -429,4 +430,113 @@ TEST_CASE("path: name constraints with real signatures") {
   CHECK_EQ(real({"ncleaf_ok", "nc_ip_permitted"}, {"root"}, "192.0.2.5"), "ok");
   CHECK_EQ(real({"ncleaf_ip_outside", "nc_ip_permitted"}, {"root"}, "a.example.com"),
            "name_constraints");
+}
+
+// --- Behaviours from other implementations' suites (surveys/x509.md) --------------------
+
+namespace {
+
+void constraint_rows(std::initializer_list<std::array<const char*, 3>> rows) {
+  for (const auto& [ca, leaf, expect] : rows) {
+    const auto got = run({leaf, ca}, {"root"}, "");
+    if (got != expect)
+      std::printf("  %s under %s: %s, expected %s\n", leaf, ca, got.c_str(), expect);
+    CHECK_EQ(got, expect);
+  }
+}
+
+} // namespace
+
+TEST_CASE("path: a critical subjectAltName beside a subject is accepted (survey 31)") {
+  CHECK_EQ(real({"leaf_san_critical", "ica"}, {"root"}), "ok");
+}
+
+TEST_CASE("path: anyExtendedKeyUsage beside serverAuth on the leaf is accepted (survey 50)") {
+  CHECK_EQ(run({"leaf_eku_server_any", "ica"}, {"root"}), "ok");
+  CHECK_EQ(run({"leaf_eku_any", "ica"}, {"root"}), "extended_key_usage");
+}
+
+TEST_CASE("path: a critical extKeyUsage on the leaf is accepted (survey 51)") {
+  CHECK_EQ(real({"leaf_eku_critical", "ica"}, {"root"}), "ok");
+  verify_options o;
+  o.purpose = key_purpose::client_auth;
+  CHECK_EQ(run({"leaf_eku_critical", "ica"}, {"root"}, "example.com", now, o),
+           "extended_key_usage");
+}
+
+TEST_CASE("path: an anchor whose extKeyUsage names serverAuth anchors (survey 54)") {
+  CHECK_EQ(real({"leaf", "ica"}, {"root_eku_server"}), "ok");
+  verify_options o;
+  o.purpose = key_purpose::client_auth;
+  CHECK_EQ(run({"leaf_eku_server_client", "ica"}, {"root_eku_server"}, "example.com", now, o),
+           "extended_key_usage");
+}
+
+TEST_CASE("path: SHA-1 and MD5 signatures fail on the leaf and intermediates (survey 74)") {
+  CHECK_EQ(run({"leaf_ecdsa_sha1", "ica"}, {"root"}), "unsupported_signature_algorithm");
+  CHECK_EQ(run({"leaf", "ica_ecdsa_sha1"}, {"root"}), "unsupported_signature_algorithm");
+  CHECK_EQ(run({"leaf_rsa_sha1"}, {"root_rsa"}), "unsupported_signature_algorithm");
+  CHECK_EQ(run({"leaf_rsa_md5"}, {"root_rsa"}), "unsupported_signature_algorithm");
+}
+
+TEST_CASE("path: an anchor's own signature is not checked (survey 75)") {
+  // root_sha1 is the root's name and key, self-signed with ecdsa-with-SHA1.
+  REQUIRE(parse_trust_anchor(der_of("root_sha1"))->sig_alg == signature_algorithm::unsupported);
+  CHECK_EQ(real({"leaf", "ica"}, {"root_sha1"}), "ok");
+}
+
+TEST_CASE("path: an RSA key over 4096 bits is unsupported where used (survey 77)") {
+  CHECK_EQ(run({"key_rsa8192", "ica"}, {"root"}), "unsupported_public_key");
+  CHECK_EQ(run({"key_rsa4104", "ica"}, {"root"}), "unsupported_public_key");
+}
+
+TEST_CASE("path: key identifiers are hints; a mismatched one still chains (survey 112)") {
+  CHECK_EQ(real({"leaf_aki_mismatch", "ica"}, {"root"}), "ok");
+}
+
+TEST_CASE("path: a leaf in the trust store is not a pin (survey 117)") {
+  // An anchor is an issuer: a leaf that is not self-signed, configured as an anchor, does
+  // not validate itself; the path to the root it chains to still builds.
+  CHECK_EQ(run({"leaf"}, {"leaf"}), "unknown_issuer");
+  CHECK_EQ(run({"leaf", "ica"}, {"leaf"}), "unknown_issuer");
+  accept_all v;
+  auto r = run_with(v, {"leaf", "ica"}, {"leaf", "root"});
+  CHECK_EQ(r.what, "ok");
+  CHECK_EQ(r.path.anchor, 1u);
+}
+
+TEST_CASE("path: the empty dNSName constraint covers every DNS name (survey 128)") {
+  constraint_rows({{"nc_dns_empty_excluded", "ncleaf_ok", "name_constraints"},
+                   {"nc_dns_empty_excluded", "ncleaf_wildcard", "name_constraints"},
+                   {"nc_dns_empty_excluded", "ncleaf_ip_only", "ok"},
+                   {"nc_dns_empty_permitted", "ncleaf_dns_outside", "ok"},
+                   {"nc_dns_empty_permitted", "ncleaf_ok", "ok"}});
+}
+
+TEST_CASE("path: a wildcard under a narrower permitted subtree is refused (survey 130)") {
+  constraint_rows({{"nc_dns_permitted_host", "ncleaf_wildcard", "name_constraints"},
+                   {"nc_dns_permitted_host", "ncleaf_dns_a", "ok"},
+                   {"nc_dns_permitted", "ncleaf_wildcard", "ok"}});
+}
+
+TEST_CASE("path: iPAddress constraint edge cases (survey 132)") {
+  constraint_rows({// Host bits in the constraint's address are masked off: 192.0.2.77/24.
+                   {"nc_ip_host_bits", "ncleaf_ip_only", "ok"},
+                   {"nc_ip_host_bits", "ncleaf_ip_outside", "name_constraints"},
+                   // /0 permits every IPv4 address, and no IPv6 one.
+                   {"nc_ip_all", "ncleaf_ip_outside", "ok"},
+                   {"nc_ip_all", "ncleaf_ok", "name_constraints"},
+                   // /32 is one host.
+                   {"nc_ip_single", "ncleaf_ip_only", "ok"},
+                   {"nc_ip_single", "ncleaf_ip_6", "name_constraints"},
+                   // An IPv4-mapped IPv6 subtree does not hold IPv4 addresses.
+                   {"nc_ip_mapped_excluded", "ncleaf_ip_only", "ok"}});
+}
+
+TEST_CASE("path: multi-valued RDNs in directoryName constraints (survey 134)") {
+  // Permitted: one RDN {O=vtr, OU=x}.
+  constraint_rows({{"nc_dn_multi_permitted", "ncleaf_dn_multi_exact", "ok"},
+                   {"nc_dn_multi_permitted", "ncleaf_dn_multi_reordered", "ok"},
+                   {"nc_dn_multi_permitted", "ncleaf_dn_multi_extra", "name_constraints"},
+                   {"nc_dn_multi_permitted", "ncleaf_dn_multi_dupe", "name_constraints"}});
 }

@@ -15,7 +15,11 @@
 //                   application data, valid until the bytes are dropped), client::ticket()
 //                   the session
 //   peer_closed     the peer sent close_notify: it sends nothing more; later records are
-//                   ignored. Our side may still send (TLS 1.3 half-close, RFC 8446 6.1)
+//                   ignored. Our side may still send (TLS 1.3 half-close, RFC 8446 6.1).
+//                   Before handshake_done it means the handshake will never complete
+//                   (connected() stays false): the caller ends it as a failure, as
+//                   tls::stream's handshake() does (connection_reset). It is not `failed`:
+//                   close_notify is not an error alert, and none is sent back
 //   peer_canceled   the peer sent user_canceled (a warning; 6.1)
 //   failed          the connection failed: `error` is the alert, sent by us (written into
 //                   `out` when there was room) or, with `from_peer`, received

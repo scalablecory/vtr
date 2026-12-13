@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Other implementations' tests (`surveys/x509.md`, 2026-12-13): its 27 gaps closed, each
+  with a test named "(survey N)", and an RFC 5280 compliance matrix. Fixed: name
+  attribute values are checked against their string type (`bad_string`); a version too
+  large for 64 bits is `bad_version`; unique identifiers are checked as bit strings; a
+  pathLenConstraint past 64 bits is no limit instead of an error (RFC 5280: 0..MAX); in
+  a directoryName constraint, an RDN's attributes pair one to one (a repeated attribute
+  no longer matches an RDN holding it once). New: `der::decode_bit_string`.
 - Review fixes (`plan/reviews/2026-12-11-p10-crypto-x509.md`): excluded directoryName
   constraints no longer fail open; directory names compare per RFC 5280 7.1 (RFC 4518
   preparation for ASCII values, failing closed otherwise; decision 0046 amended, P10C-2).

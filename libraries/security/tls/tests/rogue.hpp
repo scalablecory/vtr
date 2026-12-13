@@ -5,6 +5,7 @@
 #pragma once
 
 #include "harness.hpp"
+#include <algorithm>
 #include <cstring>
 #include <optional>
 #include <vector>
@@ -107,6 +108,17 @@ struct rogue {
     auto n = write_plaintext_record(type, content, out);
     REQUIRE(n.has_value());
     out.resize(*n);
+    return out;
+  }
+  // `content` in plaintext records of at most 2^14 bytes each.
+  static bytes plain_split(content_type type, const bytes& content) {
+    bytes out;
+    for (std::size_t at = 0; at < content.size(); at += max_plaintext) {
+      const auto end = std::min(content.size(), at + max_plaintext);
+      const bytes rec = plain(type, bytes(content.begin() + static_cast<std::ptrdiff_t>(at),
+                                          content.begin() + static_cast<std::ptrdiff_t>(end)));
+      out.insert(out.end(), rec.begin(), rec.end());
+    }
     return out;
   }
   bytes seal(content_type type, const bytes& content) {

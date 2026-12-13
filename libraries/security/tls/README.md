@@ -130,7 +130,21 @@ connection (send `close` first for a clean close).
   ServerHello, but the replayer cannot finish the handshake (no 0-RTT is accepted, so no
   data is processed). There is no single-use list.
 - A client may offer one session more than once (C.4 is a SHOULD left to the caller,
-  which holds the sessions): a passive observer can link the connections.
+  which holds the sessions): the client offers `config.resume` as given, each time, so
+  a passive observer can link the connections that carry it. Each connection hands back
+  fresh tickets (`event::ticket`, `client::ticket()`); a caller that uses each ticket
+  once replaces the session it offered with a fresh one (tested: `tls_connection_test`,
+  "the client offers the session it is given; using a ticket once is the caller's").
+- close_notify during the handshake (RFC 8446 6.1) is reported as `peer_closed`, not
+  `failed`; `connected()` stays false and the handshake never completes. A caller that
+  waits for `handshake_done` must stop on `peer_closed` too (`tls::stream`'s
+  `handshake()` returns `connection_reset`).
+- A HelloRetryRequest larger than the reassembly storage is refused
+  (illegal_parameter, decision 0047): the default 16 KiB holds cookies of about 16 KB.
+  With larger storage and output room, a cookie of up to about 65,000 bytes is echoed
+  in a second ClientHello split across records; the largest one a HelloRetryRequest can
+  carry does not fit a ClientHello's extensions, and the client fails with
+  internal_error.
 - The padding of a received record is stripped by scanning from the end (5.4's known
   channel); the record length bounds it.
 - `step::data` dangles once the caller compacts its input buffer: use it first.
@@ -211,6 +225,11 @@ compression.
   not run: the client's early_data clause in EncryptedExtensions (early_data is never
   sent, so the unsolicited-extension check refuses it too). Specs:
   `build/tls_sm_mutations*.json` in the session; rerun with `tools/mutate.py --spec`.
+- Mutations of the survey's last seven (2026-12-13; 7, all killed): no
+  wait_finished after an accepted PSK (rows 82, 83), no hash check of the resumed suite
+  (163), no unsolicited-extension check (107), no cookie echo (45), close_notify as a
+  failure in the core and success in `tls::stream`'s handshake (145), and no session
+  offered (170).
 - Mutations of amendment 2 (24; 23 killed): the client's binding check, its trailing-dot
   and ALPN-free binding, the server's binding refusal (name and ALPN) and its binding
   input, case folding; the exporter's connected check, kept secret, context and label

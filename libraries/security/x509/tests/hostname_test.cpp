@@ -212,3 +212,32 @@ TEST_CASE("hostname: wildcards over a top-level domain match nothing") {
   CHECK(!matches("leaf_wildcards", "example.com"));
   CHECK(matches("leaf_wildcards", "www.example.org"));
 }
+
+// --- Behaviours from other implementations' suites (surveys/x509.md) --------------------
+
+TEST_CASE("hostname: a U-label reference identity is refused; A-labels are the form (survey "
+          "97)") {
+  // "bücher.example" in UTF-8: the caller converts it to its A-label first.
+  CHECK_EQ(to_string(reference_identity::from_host("b\xc3\xbc"
+                                                   "cher.example")
+                         .error()),
+           "bad_reference_identity");
+  CHECK(!reference_identity::from_host("\xe2\x98\x83.example").has_value());
+  auto a = reference_identity::from_host("xn--bcher-kva.example");
+  REQUIRE(a.has_value());
+  CHECK_EQ(a->dns(), "xn--bcher-kva.example");
+}
+
+TEST_CASE("hostname: a NUL or control character is refused in either name (survey 98)") {
+  using namespace std::string_view_literals;
+  // The null-prefix attack: a presented or reference name that a C string would cut short.
+  CHECK(!valid_dns_name("example.com\0.evil.example"sv, false));
+  CHECK(!valid_dns_name("example.com\0"sv, true));
+  CHECK(!valid_dns_name("exa\x07mple.com"sv, false));
+  CHECK(!valid_dns_name("exa\x7fmple.com"sv, false));
+  CHECK(!reference_identity::from_host("example.com\0.evil.example"sv).has_value());
+  CHECK(!reference_identity::from_host("example.com\0"sv).has_value());
+  CHECK(!reference_identity::from_host("exa\nmple.com"sv).has_value());
+  // And the matcher never sees one: a certificate carrying it does not parse.
+  CHECK(!parse(der_of("san_nul")).has_value());
+}

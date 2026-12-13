@@ -322,6 +322,123 @@ TEST_CASE("certificate: ECDSA signatures convert to r || s") {
   CHECK(!decode_ecdsa_signature(sig, std::span(rs).first(3)).has_value());
 }
 
+// --- Behaviours from other implementations' suites (surveys/x509.md) --------------------
+
+TEST_CASE("certificate: an Extension's critical field encoded as FALSE is not DER (survey 9)") {
+  CHECK_EQ(err_name("ext_critical_false"), "bad_extension");
+  CHECK(p("leaf").has_value());
+}
+
+TEST_CASE("certificate: the signatureValue BIT STRING has no unused bits (survey 13)") {
+  CHECK_EQ(err_name("signature_unused_bits"), "bad_bit_string");
+}
+
+TEST_CASE("certificate: RDNs are non-empty SETs of one type and one value (survey 15)") {
+  CHECK_EQ(err_name("name_empty_rdn"), "bad_name");
+  CHECK_EQ(err_name("name_rdn_not_set"), "unexpected_tag");
+  CHECK_EQ(err_name("name_atv_short"), "truncated");
+  CHECK_EQ(err_name("name_atv_long"), "trailing_data");
+}
+
+TEST_CASE("certificate: name attribute values are valid for their string type (survey 16)") {
+  for (const char* bad :
+       {"name_printable_bad", "name_utf8_bad", "name_utf8_overlong", "name_utf8_surrogate",
+        "name_utf8_above_max", "name_utf8_truncated", "name_bmp_odd", "name_bmp_surrogate",
+        "name_universal_bad_length", "name_universal_above_max", "name_ia5_bad", "name_numeric_bad",
+        "name_visible_bad", "issuer_bad_printable", "san_dir_bad_utf8"}) {
+    const auto got = err_name(bad);
+    if (got != "bad_string")
+      std::printf("  %s: %.*s\n", bad, static_cast<int>(got.size()), got.data());
+    CHECK_EQ(got, "bad_string");
+  }
+  // '*' and '&' in a PrintableString are accepted (certificates in service carry them);
+  // TeletexString is not interpreted.
+  for (const char* good : {"name_printable_star_amp", "name_utf8_ok", "name_bmp_ok",
+                           "name_universal_ok", "name_numeric_ok", "name_teletex"}) {
+    const auto got = err_name(good);
+    if (got != "ok")
+      std::printf("  %s: %.*s\n", good, static_cast<int>(got.size()), got.data());
+    CHECK_EQ(got, "ok");
+  }
+}
+
+TEST_CASE("certificate: versions past v3 are refused (survey 24)") {
+  CHECK_EQ(err_name("version_4"), "bad_version");
+  CHECK_EQ(err_name("version_huge"), "bad_version");
+  CHECK_EQ(err_name("version_negative"), "bad_version");
+}
+
+TEST_CASE("certificate: unique identifiers are ignored in v3 and refused in v1 (survey 26)") {
+  CHECK(p("unique_ids_v3").has_value());
+  CHECK(p("unique_id_subject_only").has_value());
+  CHECK_EQ(err_name("unique_ids_reversed"), "trailing_data");
+  CHECK_EQ(err_name("unique_id_constructed"), "trailing_data");
+  CHECK_EQ(err_name("unique_id_bad_bits"), "bad_bit_string");
+  CHECK_EQ(to_string(parse_trust_anchor(der_of("unique_ids_v1")).error()), "bad_version");
+}
+
+TEST_CASE("certificate: no extensions field parses; an empty one is refused (survey 36)") {
+  auto c = p("v3_no_extensions");
+  REQUIRE(c.has_value());
+  CHECK_EQ(c->version, 3);
+  CHECK(!c->has_san && !c->has_key_usage && !c->has_basic_constraints);
+  CHECK_EQ(err_name("extensions_empty"), "bad_extension");
+}
+
+TEST_CASE("certificate: data after an extension structure is refused (survey 37)") {
+  for (const char* name :
+       {"extensions_trailing", "extension_entry_trailing", "ext_trailing_ku", "ext_trailing_eku",
+        "ext_trailing_san", "ext_trailing_ski", "ext_trailing_aki", "ext_trailing_bc",
+        "ext_trailing_aia", "ext_trailing_nc", "bc_unconsumed"}) {
+    const auto got = err_name(name);
+    if (got != "trailing_data")
+      std::printf("  %s: %.*s\n", name, static_cast<int>(got.size()), got.data());
+    CHECK_EQ(got, "trailing_data");
+  }
+}
+
+TEST_CASE("certificate: pathLenConstraint past 255, past 64 bits and negative (survey 41)") {
+  CHECK_EQ(p("ica_pathlen_255")->max_path_length, 255u);
+  CHECK_EQ(p("ica_pathlen_256")->max_path_length, 256u);
+  // INTEGER (0..MAX): a value past 64 bits is legal and no limit in practice.
+  CHECK_EQ(p("ica_pathlen_huge")->max_path_length, certificate::no_path_limit - 1);
+  CHECK_EQ(err_name("ica_pathlen_negative"), "bad_integer");
+}
+
+TEST_CASE("certificate: SHA-1 and MD5 signature algorithms parse as unsupported (survey 74)") {
+  for (const char* name : {"leaf_ecdsa_sha1", "ica_ecdsa_sha1", "leaf_rsa_sha1", "leaf_rsa_md5"}) {
+    auto c = p(name);
+    REQUIRE(c.has_value());
+    CHECK(c->sig_alg == signature_algorithm::unsupported);
+  }
+}
+
+TEST_CASE("certificate: RSA moduli over 4096 bits are unsupported (survey 77)") {
+  CHECK(p("key_rsa4096")->key.algorithm == key_algorithm::rsa);
+  CHECK(p("key_rsa4104")->key.algorithm == key_algorithm::unsupported);
+  CHECK(p("key_rsa8192")->key.algorithm == key_algorithm::unsupported);
+}
+
+TEST_CASE("certificate: NULL parameters only where the algorithm has them (survey 83)") {
+  CHECK_EQ(err_name("sig_ecdsa_null_params"), "bad_algorithm_parameters");
+  CHECK_EQ(err_name("sig_ed25519_null_params"), "bad_algorithm_parameters");
+  CHECK_EQ(err_name("key_rsa_no_null"), "bad_algorithm_parameters");
+}
+
+TEST_CASE("certificate: RSASSA-PSS hash parameters (survey 85)") {
+  // The SHA-1 default hash, and an MGF1 hash other than the hash: unsupported.
+  CHECK(p("leaf_pss_no_hash")->sig_alg == signature_algorithm::unsupported);
+  CHECK(p("leaf_pss_mgf_mismatch")->sig_alg == signature_algorithm::unsupported);
+  // Hash AlgorithmIdentifiers with NULL parameters, as with none (RFC 4055 2.1).
+  CHECK(p("leaf_pss_hash_null")->sig_alg == signature_algorithm::rsa_pss_sha256);
+  CHECK(p("leaf_pss256")->sig_alg == signature_algorithm::rsa_pss_sha256);
+}
+
+TEST_CASE("certificate: a NUL or control character in a dNSName is refused (survey 98)") {
+  CHECK_EQ(err_name("san_nul"), "bad_extension");
+  CHECK_EQ(err_name("san_control"), "bad_extension");
+}
+
 TEST_CASE("certificate: every error maps to a TLS alert") {
   CHECK(to_alert(error::expired) == alert::certificate_expired);
   CHECK(to_alert(error::unknown_issuer) == alert::unknown_ca);

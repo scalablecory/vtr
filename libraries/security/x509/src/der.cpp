@@ -162,7 +162,10 @@ result<bit_string> reader::bits() {
   auto e = read(tag::bit_string);
   if (!e)
     return std::unexpected(e.error());
-  const auto c = e->content;
+  return decode_bit_string(e->content);
+}
+
+result<bit_string> decode_bit_string(bytes c) {
   if (c.empty())
     return std::unexpected(error::bad_bit_string);
   const auto unused = u8(c[0]);

@@ -206,8 +206,11 @@ match atv_match(bytes a, bytes b) {
   return eq ? match::yes : match::no;
 }
 
-// Two RDNs (SET encodings): the same number of attributes, each of one matching one of
-// the other's.
+// Two RDNs (SET encodings): the same number of attributes, paired one to one, each with
+// one that matches it, in any order (so a repeated attribute matches only a repeated
+// one). Values compare as an equivalence, so pairing each with the first free match is
+// exact when every comparison is decided; when one was unknown and the pairing fails,
+// the answer is unknown (failing closed). An RDN of more than 64 attributes is unknown.
 match rdn_match(bytes a, bytes b) {
   auto content = [](bytes enc, der::reader& r) {
     der::reader outer{enc};
@@ -229,19 +232,33 @@ match rdn_match(bytes a, bytes b) {
       return match::unknown;
   if (na != nb)
     return match::no;
-  bool unknown = false;
+  if (nb > 64)
+    return match::unknown;
+  std::uint64_t used = 0;
+  bool unknown = false, saw_unknown = false;
   while (!ra.empty()) {
     const auto x = ra.next();
-    match best = match::no;
-    for (der::reader r = rb; !r.empty() && best != match::yes;) {
+    // The first free attribute that matches; else the first free one that may.
+    std::size_t yes = nb, maybe = nb, k = 0;
+    bool any = false;
+    for (der::reader r = rb; !r.empty() && yes == nb; ++k) {
       const auto y = r.next();
       const match m = atv_match(x->encoding, y->encoding);
-      if (m != match::no)
-        best = m;
+      saw_unknown = saw_unknown || m == match::unknown;
+      any = any || m != match::no;
+      const bool free = (used >> k & 1u) == 0;
+      if (free && m == match::yes)
+        yes = k;
+      else if (free && m == match::unknown && maybe == nb)
+        maybe = k;
     }
-    if (best == match::no)
+    if (!any) // nothing in `b` can match it
       return match::no;
-    unknown = unknown || best == match::unknown;
+    const std::size_t pick = yes != nb ? yes : maybe;
+    if (pick == nb) // its matches are taken
+      return saw_unknown ? match::unknown : match::no;
+    used |= std::uint64_t{1} << pick;
+    unknown = unknown || pick != yes;
   }
   return unknown ? match::unknown : match::yes;
 }
