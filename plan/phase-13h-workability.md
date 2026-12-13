@@ -473,8 +473,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 - [ ] F4 (S): drop `<memory>` from `coro/frame.hpp`, `io/stream_util.hpp` and
       `sim/devices.hpp` (77k preprocessed lines each; about 450 CPU-s per tree and
       preset), and add a lint rule against heavy standard headers in public headers.
-- [ ] F5 (S): `find_package(Python3)` once at the top level (126 calls, about 127 s of
-      each 130 to 160 s configure and regeneration).
+- [x] F5 (S): `find_package(Python3)` once at the top level (126 calls, about 127 s of
+      each 130 to 160 s configure and regeneration). Landed: found once in
+      `cmake/vtr.cmake`, the other 44 calls removed, `check.py lint`'s `find-python`
+      refuses a new one; a fresh linux-gcc configure fell from 89.8 s to 11.3 s wall
+      (41.7 to 3.8 s user, load 13 to 19).
 - [ ] F7 (S): `-fuse-ld=lld` on the hosted presets; measure link time before and after.
 - [ ] F8 (S): after each merge, the lead prebuilds main at low priority so the cache
       holds main's state for the next worker.

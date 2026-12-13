@@ -70,7 +70,6 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   # Footprint gate: the constrained image carries the RISC-V backend, no other machine,
   # no firmware, no general-purpose heap and no static constructors.
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # The idle wait masks interrupts before its WFI, so one raised between its check and
     # the WFI stays pending and ends it (review RV-3). QEMU's TCG takes interrupts only
     # between translation blocks, so no run reaches that window: the order is read from

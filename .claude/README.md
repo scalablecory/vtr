@@ -187,6 +187,8 @@ two places names the second as a pointer.
 | Named constants with unit and source; units in config names; designated initializers; limits refuse | advice | |
 | File and function size | ratcheted | home `plan/rules.md`; `check.py lint`: `size` (`tools/size/exceptions.json`) |
 | A public header over 400 non-blank lines, half in bodies, is split (`rules/headers.md`) | ratcheted | `check.py lint`: `header-bodies` |
+| No `<memory>`, `<chrono>`, `<thread>` or stream header in a header under `include/` (`rules/headers.md`) | ratcheted | `check.py lint`: `heavy-include` |
+| Python is found once, in `cmake/vtr.cmake` (`rules/cmake.md`) | checked | `check.py lint`: `find-python` |
 
 ### `agents/vtr-worker.md`
 

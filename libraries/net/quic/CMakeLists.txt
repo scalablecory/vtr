@@ -38,7 +38,6 @@ vtr_example(NAME quic_hq SOURCES examples/hq.cpp DEPS quic uring executor random
 if(TARGET quic_hq)
   target_include_directories(quic_hq PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # aioquic (an independent QUIC and TLS implementation) against both sides; exit 77, a
     # skip, without it (VTR_AIOQUIC_PYTHON, or ~/.local/opt/aioquic-*/bin/python).
     # The script runs quic_hq itself: through the emulator in a cross build (linux-aarch64).
@@ -53,7 +52,6 @@ if(TARGET quic_hq)
 endif()
 # Pay-for-use (phase 11, decision 0063): HTTP/1.1 and HTTP/2 servers link no QUIC.
 if(VTR_BUILD_TESTS)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   foreach(app http_hello http2_hello)
     if(TARGET ${app})
       add_test(NAME ${app}_no_quic_footprint COMMAND ${Python3_EXECUTABLE}

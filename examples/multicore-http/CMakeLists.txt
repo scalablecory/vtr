@@ -12,7 +12,6 @@ if(TARGET multicore_http_sim)
 endif()
 # The control for the M1 gates' forbids (web-app): a multicore composition links them.
 if(TARGET multicore_http AND VTR_BUILD_TESTS)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME multicore_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:multicore_http>
     --require "uring::doorbell" --require "pin_this_thread")

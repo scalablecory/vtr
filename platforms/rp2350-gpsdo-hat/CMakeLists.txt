@@ -43,7 +43,6 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     "-fno-builtin;-fno-tree-loop-distribute-patterns")
   target_compile_options(gpsdo_hat_fw PRIVATE -ffunction-sections -fdata-sections)
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # Footprint: the composition and the chip's drivers, nothing of the twin, the
     # simulated buses, another machine or a heap, and no static constructors.
     add_test(NAME gpsdo_hat_fw_footprint COMMAND ${Python3_EXECUTABLE}

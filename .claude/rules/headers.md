@@ -10,7 +10,12 @@ more than half of them in function bodies (`header-bodies`, `tools/lint/source_l
 a listed one may not grow), one that does not open with a comment, and a public type
 with a body or a concept that has no comment (`header-comment`, `type-comment`).
 `ci.sh deps` refuses an include of another component's `detail/` (`check_deps.py`,
-`foreign-includes.json`). The rest of this file is advice.
+`foreign-includes.json`). Ratcheted: a header under `include/` (`detail/` too) that
+includes `<memory>`, `<chrono>`, `<thread>`, `<format>` or a stream header (`heavy-include`,
+the list is `HEAVY_HEADERS` in `source_lint.py`): in libstdc++ each pulls `<ostream>` and
+`<format>`, about 2 s of compile in every object that reaches it. Use the narrow header
+(`<tuple>` declares `std::allocator_arg_t`; `__builtin_addressof` for `std::addressof`).
+The rest of this file is advice.
 
 ## What goes where
 

@@ -27,6 +27,12 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # ccache refuse every compile ("unsupported compiler option"), so nothing was cached.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
+# Python runs the generators and the script tests (Python3_EXECUTABLE). Found here once,
+# in the top directory's scope, so every directory below inherits it: no other CMake file
+# calls find_package(Python3), because each call reruns the interpreter checks (about a
+# second each; 126 calls were most of a configure).
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
 if(VTR_BUILD_TESTS)
   enable_testing()
 endif()
@@ -306,7 +312,6 @@ function(vtr_example)
     set_tests_properties(${A_NAME}_runs PROPERTIES LABELS example TIMEOUT 60)
   endif()
   if(A_FOOTPRINT)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(also "")
     foreach(d IN LISTS A_DEPS)
       list(APPEND also --also ${d})

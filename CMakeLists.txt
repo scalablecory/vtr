@@ -93,7 +93,6 @@ if(TARGET contour_model_test)
   # TSan through the sanitizer's hooks (the source says why).
   target_link_options(contour_model_test PRIVATE
     -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=free)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME audio_artifact_calibration COMMAND ${Python3_EXECUTABLE} -m unittest discover
     -s ${VTR_ROOT}/tools/audio-artifacts -p "test_*.py")
   set_tests_properties(audio_artifact_calibration PROPERTIES TIMEOUT 60 LABELS "tools;build-target:contour_model_test")
@@ -102,7 +101,6 @@ vtr_test(NAME tcp_differential_test SOURCES tests/interoperability/tcp_different
   DEPS netstack executor simulation)
 if(TARGET tcp_differential_test)
   target_include_directories(tcp_differential_test PRIVATE libraries/net/netstack/tests)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   # Linux's TCP is reached through vtrtap0 in a network namespace.
   set_tests_properties(tcp_differential_test PROPERTIES DISABLED TRUE)
   add_test(NAME tcp_differential_netns COMMAND ${Python3_EXECUTABLE}

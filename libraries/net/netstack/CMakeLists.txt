@@ -73,7 +73,6 @@ set_property(GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS ${netstack_ipv6_symbols}
   "stack::find_conn6" "stack::send_cookie6" "stack::accept_cookie6"
   "stack::tcp6_" "stack::udp6_" "vtr::ip::v6::" "vtr::ip::icmp6::")
 if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(forbid "")
   set(require "")
   set(require6 "")

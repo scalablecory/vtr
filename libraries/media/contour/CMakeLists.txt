@@ -8,7 +8,6 @@ vtr_benchmark(NAME contour_bench SOURCES benchmarks/bench.cpp DEPS contour)
 vtr_example(NAME contour_example SOURCES examples/example.cpp DEPS contour RUN FOOTPRINT contour)
 vtr_example(NAME contour_chain_example SOURCES examples/chain.cpp DEPS contour RUN)
 if(TARGET contour_example AND VTR_BUILD_TESTS)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME contour_static_no_dynamics COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:contour_example>
     --forbid "vtr::(audio_dynamics|signal_envelope|gain_curve)::")

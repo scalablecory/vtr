@@ -24,7 +24,6 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   endforeach()
   # A static pin's write is one store of a constant to a constant address (x86-64 code).
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-    find_package(Python3 COMPONENTS Interpreter REQUIRED)
     add_test(NAME gpio_asm_check COMMAND Python3::Interpreter
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_check.py ${CMAKE_CXX_COMPILER}
       ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/../regs/include --

@@ -19,6 +19,13 @@ in `CLAUDE.md` ("The map") and the `new-library` skill (step 1).
 - A component's `CMakeLists.txt` is a project of its own (`tools/ci.sh standalone`
   builds it alone; `check_release.py` checks it).
 
+## Python
+
+`cmake/vtr.cmake` finds Python once for every directory: use `${Python3_EXECUTABLE}` or
+`Python3::Interpreter`, and never call `find_package(Python3)` (each call reruns the
+interpreter checks; 126 of them were most of a configure). Checked: `check.py lint`,
+`find-python`.
+
 ## The registry
 
 `cmake/registry.json` is the one list of components that CMake and the tools read

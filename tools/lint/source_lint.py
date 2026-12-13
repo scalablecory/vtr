@@ -38,6 +38,12 @@ Checks (the name is the key in ratchet.json and in --checks):
                     30 lines after its declaration (loop variables exempt), or a name `l`.
   out-name          B15: a public function's out-parameter (a non-const reference or
                     pointer to a scalar) not named `out` or `out_<what>`.
+  heavy-include     F4: a header under `include/` (`detail/` too: its includers pay the
+                    same) includes a standard header that drags in `<ostream>` and
+                    `<format>` (HEAVY_HEADERS): tens of thousands of preprocessed lines in
+                    every object that reaches it (research/build-and-test-time.md, 4).
+  find-python       F5: a CMake file other than cmake/vtr.cmake calls
+                    find_package(Python3); vtr.cmake finds it once for every directory.
 
 ratchet.json holds the findings of the day each check landed (2026-12-13), per check and
 file, as items without line numbers (a multiset: an item found twice is listed twice). A
@@ -63,9 +69,10 @@ RATCHET = os.path.join(HERE, 'ratchet.json')
 SOURCE_DIRS = size_check.SOURCE_DIRS
 CXX_SUFFIXES = ('.cpp', '.hpp', '.h', '.c')
 CHECKS = ('size', 'history', 'header-comment', 'type-comment', 'header-bodies',
-          'stranded-comment', 'short-name', 'out-name')
+          'stranded-comment', 'short-name', 'out-name', 'heavy-include', 'find-python')
 # The checks an edit hook runs on one file (B13): fast and local to the file.
-EDIT_CHECKS = ('size', 'history', 'header-bodies', 'stranded-comment')
+EDIT_CHECKS = ('size', 'history', 'header-bodies', 'stranded-comment', 'heavy-include',
+               'find-python')
 
 HEADER_LINES, HEADER_BODY_SHARE = 400, 0.5
 LOCAL_REACH = 30
@@ -96,6 +103,14 @@ REMEDY = {
     'out-name': 'return the value (io::result, std::optional), or name the out-parameter '
                 '`out` or `out_<what>` (.claude/rules/code.md, "Outputs"). Example: '
                 '`unsigned& out` in libraries/net/http/include/vtr/http/parse.hpp',
+    'heavy-include': 'include the narrow header that declares what the file uses: <tuple> for '
+                     'std::allocator_arg_t, <utility> for std::move, __builtin_addressof for '
+                     'std::addressof, <cstdint> and a count for a duration; leave the heavy one '
+                     'to the .cpp that needs it. Example: libraries/core/coro/include/vtr/coro/'
+                     'frame.hpp, which needs neither <memory> nor <chrono>',
+    'find-python': 'delete the call and use ${Python3_EXECUTABLE} or Python3::Interpreter, '
+                   'which cmake/vtr.cmake defines for every directory (each call reruns the '
+                   'interpreter checks). Example: libraries/net/http/CMakeLists.txt',
 }
 
 # ---- B4 ----------------------------------------------------------------------------------
@@ -345,12 +360,54 @@ def check_out_name(path, src, decls):
     return out
 
 
+# ---- F4 ----------------------------------------------------------------------------------
+
+# Standard headers that pull <ostream> and <format> into libstdc++ 14 at C++23 (<memory>
+# through unique_ptr.h, <chrono> and <thread> through their stream operators): about 77,000
+# preprocessed lines and 2 s of CPU in each object that reaches one.
+HEAVY_HEADERS = ('memory', 'ostream', 'iostream', 'istream', 'sstream', 'fstream', 'format',
+                 'print', 'chrono', 'thread', 'regex')
+_INCLUDE = re.compile(r'^\s*#\s*include\s*<(%s)>' % '|'.join(HEAVY_HEADERS))
+
+
+def is_include_header(path):
+    return '/include/' in path and path.endswith(('.hpp', '.h'))
+
+
+def check_heavy_include(path, src, decls):
+    out = []
+    for n, line in enumerate(src.lines, 1):
+        m = _INCLUDE.match(line)
+        if not m:
+            continue
+        at = src.starts[n - 1] + len(line) - len(line.lstrip())  # the `#`
+        if any(a <= at < b for a, b in src.comment_spans):
+            continue  # inside a /* */ comment
+        out.append((n, 'include <%s>' % m.group(1), 'includes <%s>' % m.group(1)))
+    return out
+
+
+# ---- F5 ----------------------------------------------------------------------------------
+
+PYTHON_FINDER = 'cmake/vtr.cmake'
+_FIND_PYTHON = re.compile(r'^\s*find_package\s*\(\s*Python3?\b', re.I)
+
+
+def check_find_python(path, text):
+    if path == PYTHON_FINDER:
+        return []
+    return [(n, 'find_package(Python3)', 'finds Python again (%s finds it once for every '
+             'directory)' % PYTHON_FINDER)
+            for n, line in enumerate(text.split('\n'), 1) if _FIND_PYTHON.match(line)]
+
+
 # ---- running -----------------------------------------------------------------------------
 
 DECL_CHECKS = {'header-comment': check_header_comment, 'type-comment': check_type_comment,
                'stranded-comment': check_stranded, 'short-name': check_short_name,
-               'out-name': check_out_name}
+               'out-name': check_out_name, 'heavy-include': check_heavy_include}
 PUBLIC_HEADER_ONLY = ('header-comment', 'type-comment')
+INCLUDE_HEADER_ONLY = ('heavy-include',)
 
 
 def is_source(path):
@@ -370,10 +427,13 @@ def scan(path, text, checks=CHECKS, src=None):
         src = cxx.Source(text)
     if 'history' in checks:
         found['history'] = check_history(path, src, text)
+    if 'find-python' in checks and is_cmake(path):
+        found['find-python'] = check_find_python(path, text)
     if src is None:
         return found
     for c in checks:
-        if c in DECL_CHECKS and (c not in PUBLIC_HEADER_ONLY or is_public_header(path)):
+        if c in DECL_CHECKS and (c not in PUBLIC_HEADER_ONLY or is_public_header(path)) and \
+                (c not in INCLUDE_HEADER_ONLY or is_include_header(path)):
             found[c] = DECL_CHECKS[c](path, src, src.declarations())
     return found
 

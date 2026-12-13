@@ -346,6 +346,54 @@ class OutName(unittest.TestCase):
         self.assertEqual(self.check(text), [])
 
 
+class HeavyInclude(unittest.TestCase):
+    """F4: no header under include/ pulls in <memory>, <chrono> and the stream headers."""
+
+    def check(self, text, path=HEADER, ratchet=None):
+        return fails(path, PREAMBLE + text, ('heavy-include',), ratchet)
+
+    def test_a_heavy_standard_header_fails_with_its_line(self):
+        self.assertEqual(self.check('#include <cstdint>\n#include <memory>\n'),
+                         [(5, 'heavy-include', 'includes <memory>')])
+        self.assertEqual(len(self.check('# include <chrono>\n#include<ostream>\n')), 2)
+
+    def test_a_detail_header_is_checked_too(self):
+        self.assertEqual(len(self.check('#include <format>\n',
+                                        'libraries/net/x/include/vtr/x/detail/a.hpp')), 1)
+
+    def test_narrow_headers_sources_and_comments_pass(self):
+        self.assertEqual(self.check('#include <tuple>\n#include <memory_resource>\n'
+                                    '#include <vtr/x/memory>\n'), [])
+        self.assertEqual(self.check('#include <memory>\n', SOURCE), [])
+        self.assertEqual(self.check('#include <memory>\n', TEST), [])
+        self.assertEqual(self.check('// #include <memory> is not needed\n'
+                                    '/*\n#include <thread>\n*/\n'), [])
+
+    def test_a_held_include_passes_until_it_is_removed(self):
+        ratchet = {'heavy-include': {HEADER: ['include <memory>']}}
+        self.assertEqual(self.check('#include <memory>\n', ratchet=ratchet), [])
+        self.assertEqual(len(self.check('', ratchet=ratchet)), 1)
+
+
+class FindPython(unittest.TestCase):
+    """F5: Python is found once, in cmake/vtr.cmake."""
+
+    def test_a_second_find_fails_with_its_line(self):
+        text = 'if(VTR_BUILD_TESTS)\n  find_package(Python3 REQUIRED COMPONENTS Interpreter)\n'
+        self.assertEqual(fails('libraries/net/x/CMakeLists.txt', text, ('find-python',)),
+                         [(2, 'find-python', 'finds Python again (cmake/vtr.cmake finds it '
+                           'once for every directory)')])
+        self.assertEqual(len(fails('cmake/vtr-native.cmake', 'find_package( Python3)\n',
+                                   ('find-python',))), 1)
+
+    def test_vtr_cmake_and_comments_pass(self):
+        self.assertEqual(fails('cmake/vtr.cmake', 'find_package(Python3 REQUIRED)\n',
+                               ('find-python',)), [])
+        self.assertEqual(fails('libraries/net/x/CMakeLists.txt',
+                               '# no find_package(Python3) here\nadd_test(NAME a COMMAND '
+                               '${Python3_EXECUTABLE} a.py)\n', ('find-python',)), [])
+
+
 class Whole(unittest.TestCase):
     def test_an_entry_for_a_file_that_is_gone_fails(self):
         ratchet = {'history': {'gone.cpp': ['comment: CA-4'], SOURCE: ['comment: CA-3']}}

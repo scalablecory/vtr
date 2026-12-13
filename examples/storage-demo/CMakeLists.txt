@@ -5,7 +5,6 @@ if(VTR_FREESTANDING)
   vtr_uefi_image(NAME storage_demo_uefi SOURCES uefi.cpp
     DEPS ${VTR_PLATFORM} virtio nvme block partition fat pools pci)
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(timeout 120)
     if(VTR_UEFI_ARCH STREQUAL "aarch64")
       set(timeout 360)
