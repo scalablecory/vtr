@@ -1,9 +1,11 @@
-// HTTP/1.1 request parsing (RFC 9110, RFC 9112), sans-I/O and transport-agnostic.
+// HTTP/1.1 message parsing (RFC 9110, RFC 9112), sans-I/O and transport-agnostic.
 //
 // head_parser finds the end of the request head incrementally (each call scans only new
 // bytes, so arbitrary segmentation costs linear time), then parses the complete head once
 // into a request_head whose strings borrow from the caller's buffer. chunked_decoder
-// decodes a chunked body incrementally, in place.
+// decodes a chunked body incrementally, in place. response_parser and response_head do the
+// same for a response, on the client side (the "responses" section below). The file also
+// holds the shared helpers: is_tchar, iequal, reason_phrase and format_http_date.
 //
 // Framing is strict, to leave no room for request smuggling: CR LF line endings only, no
 // obs-fold, no whitespace between field name and colon, one Content-Length value (repeats
@@ -75,7 +77,8 @@ struct request_head {
   [[nodiscard]] std::string_view find_trailer(std::string_view name) const noexcept;
 };
 
-// Outcome of parsing: `status` is the HTTP status to answer with when `ok` is false.
+// Why parsing failed (head_state::failed, chunked_decoder::result::failed, or a false
+// return): `status` is the HTTP status to answer with and `reason` a static description.
 struct parse_error {
   std::uint16_t status = 400;
   const char* reason = "";

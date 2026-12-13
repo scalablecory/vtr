@@ -178,6 +178,12 @@ test or a decision record. Builds are needed.
 - [ ] The missing ECM transmit deadline in `lan95xx`.
 - [ ] exfat's bounds check, absent from fat.
 - [ ] Any code finding that A2's workers record.
+  - [ ] `dhcp::build` (`dhcp/dhcp.hpp`, "at least 548 bytes") never checks `out.size()`:
+        it clears 300 bytes and writes up to about 345 (the options with a 63-byte
+        hostname), and `client::send` passes a pool lease's `spare()` whose size nothing
+        compares with that. A composition whose pool buffers are smaller writes past the
+        buffer. A size check (or a constructor check of the pool's buffer size), and a
+        test with a short buffer, close it. (A2, area 03.)
 
 ## Measuring (E)
 

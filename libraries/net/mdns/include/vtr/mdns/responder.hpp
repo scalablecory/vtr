@@ -21,6 +21,9 @@
 // while probing. Answers for PTR queries carry the SRV, TXT and address records as
 // additional data, answers for SRV the address records (RFC 6763 12), and answers holding
 // shared records wait 20-120 ms (RFC 6762 6).
+//
+// A bare section number in this file, such as "(8.2)", is RFC 6762's; RFC 6763 sections
+// are always written with the RFC number.
 #pragma once
 
 #include <algorithm>
@@ -94,7 +97,7 @@ struct service {
   const char* instance = nullptr; // the instance label, UTF-8, may hold dots ("Living room")
   const char* type = nullptr;     // service and protocol labels, "_http._tcp"
   std::uint16_t port = 0;
-  // TXT rdata: length-prefixed strings ("\x07path=/a"); empty: one empty string (6.1).
+  // TXT rdata: length-prefixed strings ("\x07path=/a"); empty: one empty string (RFC 6763 6.1).
   std::span<const std::byte> txt = {};
 };
 
