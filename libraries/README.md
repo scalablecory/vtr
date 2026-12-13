@@ -119,6 +119,6 @@ first is the subset needed for M1.
 | `block`, `partition`, `fat`, `exfat` | Storage and filesystems | 12 |
 | `web` | Routing, middleware, service lifecycle | 12 |
 | `iocp` | Windows completion-port backend | 13 |
-| `usb` | USB host core (chapter 9, transfers, enumeration) and the CDC-ECM class driver (decision 0070); controllers in `hal/` (`hal/dwc2`), the LAN95xx in `hal/lan95xx` (decision 0081) | 13b |
+| `usb` | USB host core (chapter 9, transfers, enumeration) and the CDC-ECM class driver (decision 0070); controllers in `hal/` (`hal/dwc2`; `hal/xhci`, decision 0091), the LAN95xx in `hal/lan95xx` (decision 0081) | 13b |
 | `sd` | SD memory card protocol as a block device (decision 0080); controllers in `hal/` (`hal/sdhci`) | 13b |
 | `flash` | Raw flash | 14 |

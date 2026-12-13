@@ -191,6 +191,63 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     set_tests_properties(kernel_pci_footprint kernel_pci_demo_footprint PROPERTIES LABELS "footprint")
   endif()
 
+  # xHCI on virt (phase 13f, decision 0091): qemu-xhci on the PCIe host (MSI-X), the USB
+  # core and class drivers over hal/xhci. usb-net on a USB 2 port (ECM, ARP with the user
+  # network's gateway) and usb-storage on a USB 3 port (enumerated at super speed); a
+  # usb-kbd typed on through the monitor; usb-net behind a usb-hub.
+  # QEMU's bus port n is xHCI port n for a USB 3 device and 4 + n for the others.
+  set(xhci_bus --device qemu-xhci,id=xhci,addr=4)
+  vtr_kernel_image(NAME kernel_xhci_demo SOURCES demo/xhci_demo.cpp
+    DEPS aarch64-kernel xhci usb pools executor)
+  vtr_qemu_test(NAME kernel_xhci_net_virt_qemu IMAGE kernel_xhci_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} --netdev user,id=n0
+    --device usb-net,netdev=n0,bus=xhci.0,port=2
+    --blockdev driver=null-co,node-name=d0,size=16777216
+    --device usb-storage,drive=d0,bus=xhci.0,port=1
+    EXPECT "xhci: 1b36:000d at 00:04.0, 8 ports .4 USB 3., [0-9]+ slots, 32-byte contexts, 0 scratchpads, interrupts by MSI-X"
+    "xhci: port 1: device 46f4:0001 class 00 at address 1 .slot [0-9]+., super speed, EP0 512 bytes"
+    "xhci: port 6: device 0525:a4a2 class 02 at address 2 .slot [0-9]+., (high|full) speed, EP0 64 bytes"
+    "xhci: ECM MAC [0-9a-f]{2}(:[0-9a-f]{2}){5}, MTU 1500"
+    "xhci: ARP reply from 10.0.2.2 at [0-9a-f]{2}(:[0-9a-f]{2}){5}"
+    "xhci: usb-storage enumerated at super speed" "xhci demo ok")
+  vtr_kernel_image(NAME kernel_xhci_kbd_demo SOURCES demo/xhci_demo.cpp
+    DEPS aarch64-kernel xhci usb pools executor)
+  target_compile_definitions(kernel_xhci_kbd_demo PRIVATE VTR_XHCI_KBD)
+  vtr_qemu_test(NAME kernel_xhci_kbd_virt_qemu IMAGE kernel_xhci_kbd_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} --device usb-kbd,bus=xhci.0,port=1 --monitor
+    --input "\\x01csendkey v\\nsendkey t\\nsendkey r\\n\\x01c"
+    --input-after "xhci: keyboard ready for keys"
+    EXPECT "xhci: port 5: device 0627:0001 class 00 at address 1 .slot [0-9]+., full speed"
+    "xhci: typed 'vtr'" "xhci demo ok")
+  vtr_kernel_image(NAME kernel_xhci_hub_demo SOURCES demo/xhci_demo.cpp
+    DEPS aarch64-kernel xhci usb pools executor)
+  target_compile_definitions(kernel_xhci_hub_demo PRIVATE VTR_XHCI_HUB)
+  vtr_qemu_test(NAME kernel_xhci_hub_virt_qemu IMAGE kernel_xhci_hub_demo TIMEOUT 120
+    ARGS ${virt} ${xhci_bus} --netdev user,id=n0
+    --device usb-hub,bus=xhci.0,port=1 --device usb-net,netdev=n0,bus=xhci.0,port=1.1
+    EXPECT "xhci: port 5: device 0409:55aa class 09 at address 1"
+    "xhci: hub with 8 ports on port 5" "xhci: behind hub port 1: xhci: port 5: device 0525:a4a2"
+    "xhci: ARP reply from 10.0.2.2" "xhci demo ok")
+  # Pay for use: an image without xHCI links none of it, and the DWC2 image (the Pis'
+  # USB) none either.
+  if(VTR_BUILD_TESTS)
+    add_test(NAME kernel_xhci_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_pci_demo>
+      --forbid "vtr::xhci::")
+    add_test(NAME kernel_xhci_dwc2_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_usb_demo>
+      --forbid "vtr::xhci::" --require "vtr::dwc2::")
+    add_test(NAME kernel_xhci_demo_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_xhci_demo>
+      --require "vtr::xhci::host<" --forbid "vtr::dwc2::")
+    set_tests_properties(kernel_xhci_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_pci_demo")
+    set_tests_properties(kernel_xhci_dwc2_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_usb_demo")
+    set_tests_properties(kernel_xhci_demo_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_xhci_demo")
+  endif()
+
   # The mini UART as the console, as on a Pi 3 whose PL011 serves Bluetooth: the tree's
   # stdout-path names serial1, QEMU's second serial port (--serial 1).
   vtr_dtb(NAME raspi3b_mini_uart SOURCE ${CMAKE_CURRENT_LIST_DIR}/dts/raspi3b.dts

@@ -19,6 +19,7 @@
     "i2c": ["executor"],
     "i2s": ["executor"],
     "pwm": ["executor"],
+    "xhci": ["executor", "pci", "dwc2"],
     "tls": ["executor", "uring", "tcp", "netstack", "http"]
   },
   "forbidden_kinds_transitive": {

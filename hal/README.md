@@ -28,6 +28,7 @@ only here.
 | `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off | driver |
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+, the Pi 5's RP1): the UART, the GEM Ethernet MAC and its MDIO port | driver |
 | `dwc2/` | Synopsys DesignWare USB 2.0 OTG core as a host (BCM283x; QEMU `raspi3b`), a `usb::host_controller` (decision 0070) | driver |
+| `xhci/` | xHCI 1.2 USB host controller (QEMU `qemu-xhci`; the Pi 4's VL805 and the Pi 5's RP1 controllers), a `usb::host_controller` with a `usb::root_hub` per root port (decision 0091) | driver |
 | `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
 | `rp2350/` | Raspberry Pi RP2350 peripherals for the GPSDO HAT: clocks and PLLs with a glitch-free XIN switch, the 64-bit timer, GPIO and pads, PIO (encoder, block driver, edge capture and PPS programs), the SPI master and slave, the I2C master with bus recovery, the UARTs (on `arm`'s PL011) and the receiver's UART switch, DMA (paced and chained channels, the capture ring, SPI by DMA); tested against register models | driver |
 | `ti/` | Texas Instruments parts on SPI and I2C: the DAC8830 DAC and the TMP117 temperature sensor (GPSDO HAT) | driver |
@@ -51,7 +52,7 @@ Planned (phase numbers refer to [PLAN.md](../PLAN.md)):
 | `ena`, `mana` | AWS and Azure accelerated NICs | 13 |
 | `rpi/`, `rp2350/`, `esp32/`, `hyperv/` | Second architecture and boards | 8, 14 |
 | `ethernet` | Physical NICs, including GENET and RP1 | 14 |
-| `usb` | More host controllers (xHCI, DWC3) and device classes, including LAN9514 (`hal/dwc2` and `libraries/platform/usb` exist, decision 0070) | 13b, 14 |
+| `usb` | More host controllers (DWC3) and device classes (`hal/dwc2`, `hal/xhci`, `hal/lan95xx` and `libraries/platform/usb` exist, decisions 0070 and 0091) | 13b, 14 |
 | `sd`, `flash` | SD/eMMC and raw flash | 14 |
 
 A component is `hal/<backend>/<name>/` when a backend has several (`hal/linux/uring/`), or

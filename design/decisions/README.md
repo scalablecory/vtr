@@ -96,5 +96,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0088](0088-peripheral-bus-concepts.md) | Portable peripheral concepts: GPIO, SPI, I²C, I²S and PWM, five libraries over the async-io op slots | proposed |
 | [0089](0089-tls-external-test-tools.md) | TLS external test tools: tlsfuzzer, testssl.sh, OpenSSL as a peer | proposed |
 | [0090](0090-pcie-enumeration-and-assignment.md) | PCIe enumeration and resource assignment, and what PCI functions attach to | proposed |
+| [0091](0091-xhci-host-controller.md) | The xHCI host controller under the USB core: the USB 2 conversation mapped onto slots and contexts | proposed |
 
 Records are added to this index as they land.

@@ -1,0 +1,335 @@
+// USB through xHCI on QEMU's virt (phase 13f, decision 0091): qemu-xhci on the PCIe host,
+// placed by pci::assign, its BAR 0 mapped, its interrupt by MSI-X (MSI, then INTx, when a
+// function offers less), DMA through the host's identity domain (coherent), and the
+// hal/xhci driver over it with the USB core's enumeration and class drivers. The test's
+// --device arguments put devices on its ports; the demo resets each connected root port
+// in turn and enumerates what it finds:
+// - default: usb-net (CDC-ECM) brought up, and an ARP exchange with QEMU's user network
+//   gateway (both bulk directions, the DMA, the interrupt); a usb-storage on a USB 3 port
+//   enumerated at super speed (no mass-storage class driver: its descriptors only);
+// - VTR_XHCI_KBD: usb-kbd (HID boot keyboard): keys the test types through the monitor
+//   (sendkey) arrive as characters;
+// - VTR_XHCI_HUB: usb-hub with usb-net behind its port 1 (a route string, the hub's slot
+//   fields): ARP through the hub.
+#include <cstring>
+#include <optional>
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/interrupt.hpp>
+#include <vtr/exec/scope.hpp>
+#include <vtr/pci/pcie.hpp>
+#include <vtr/pci/topology.hpp>
+#include <vtr/platform/platform.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/usb/cdc_ecm.hpp>
+#include <vtr/usb/enumerate.hpp>
+#include <vtr/usb/recovery.hpp>
+#include <vtr/xhci/xhci.hpp>
+#ifdef VTR_XHCI_KBD
+#include <vtr/usb/hid_keyboard.hpp>
+#endif
+#ifdef VTR_XHCI_HUB
+#include <vtr/usb/hub.hpp>
+#endif
+
+namespace {
+using namespace vtr;
+using ull = unsigned long long;
+using bus = regs::mmio_bus<>;
+using dma_t = platform::identity_dma;
+using host_t = xhci::host<bus, dma_t>;
+using ecm_t = usb::cdc::ecm_device<host_t, exec::executor, 8>;
+using cfg = platform::config_access;
+
+constexpr unsigned usb_line = 4;
+// 4 KiB slots: an ECM receive at high speed needs 2.5 KiB (receive_room: the segment in
+// whole 512-byte packets and one more).
+fixed_buffer_pool<4096, 16> pool;
+pci::topology<16> topo;
+host_t hc;
+bool level = false; // INTx: rearm after each service
+bool done_ok = false;
+
+task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
+  for (;;) {
+    auto r = co_await irq.wait(usb_line, stop);
+    hc.poll();
+    if (level)
+      platform::rearm_irq(usb_line);
+    if (!r)
+      co_return;
+  }
+}
+
+const char* speed_name(usb::speed s) {
+  return s == usb::speed::super  ? "super"
+         : s == usb::speed::high ? "high"
+         : s == usb::speed::full ? "full"
+                                 : "low";
+}
+
+void put16(std::byte* p, std::uint16_t v) {
+  p[0] = static_cast<std::byte>(v >> 8);
+  p[1] = static_cast<std::byte>(v);
+}
+
+task<bool> arp(ecm_t& e, exec::executor& ex) {
+  const io::mac_address me = e.mac();
+  constexpr std::uint8_t my_ip[4] = {10, 0, 2, 15}, gateway[4] = {10, 0, 2, 2};
+  for (int attempt = 0; attempt < 5; ++attempt) {
+    lease out = pool.try_acquire();
+    std::byte* f = out.append(60).data();
+    std::memset(f, 0, 60);
+    std::memset(f, 0xff, 6);
+    std::memcpy(f + 6, me.bytes.data(), 6);
+    put16(f + 12, 0x0806);
+    put16(f + 14, 1);
+    put16(f + 16, 0x0800);
+    f[18] = std::byte{6};
+    f[19] = std::byte{4};
+    put16(f + 20, 1);
+    std::memcpy(f + 22, me.bytes.data(), 6);
+    std::memcpy(f + 28, my_ip, 4);
+    std::memcpy(f + 38, gateway, 4);
+    if (!e.try_transmit(std::move(out)))
+      co_return false;
+    io::cancel_source src;
+    exec::executor::deadline dl(ex, src, ex.now() + time::seconds(1));
+    for (;;) {
+      auto c = co_await e.receive(pool.try_acquire(), src.token());
+      if (!c.status)
+        break;
+      const auto b = c.buffer.bytes();
+      if (b.size() >= 42 && b[12] == std::byte{0x08} && b[13] == std::byte{0x06} &&
+          b[21] == std::byte{2} && std::memcmp(b.data() + 28, gateway, 4) == 0) {
+        platform::print("xhci: ARP reply from 10.0.2.2 at %02x:%02x:%02x:%02x:%02x:%02x\n",
+                        std::to_integer<unsigned>(b[22]), std::to_integer<unsigned>(b[23]),
+                        std::to_integer<unsigned>(b[24]), std::to_integer<unsigned>(b[25]),
+                        std::to_integer<unsigned>(b[26]), std::to_integer<unsigned>(b[27]));
+        co_return true;
+      }
+    }
+  }
+  co_return false;
+}
+
+void describe(const usb::device& d, unsigned port) {
+  platform::print("xhci: port %u: device %04x:%04x class %02x at address %u (slot %u), %s "
+                  "speed, EP0 %u bytes\n",
+                  port, d.descriptor.vendor, d.descriptor.product, d.descriptor.device_class,
+                  d.address, hc.slot_of(d.address), speed_name(d.speed), d.ep0.max_packet);
+}
+
+// ECM on an enumerated device: start it and ARP. True if the reply came.
+task<bool> network(exec::executor& ex, usb::device& d, lease scratch) {
+  auto f = co_await usb::find_function(hc, ex, d, scratch, {});
+  if (!f) {
+    platform::print("xhci: no CDC-ECM function (%d)\n", static_cast<int>(f.error()));
+    co_return false;
+  }
+  ecm_t e(hc, ex);
+  if (auto st = co_await e.start(d, *f, std::move(scratch), {}); !st) {
+    platform::print("xhci: ECM start failed (%d)\n", static_cast<int>(st.error()));
+    co_return false;
+  }
+  const auto m = e.mac();
+  platform::print("xhci: ECM MAC %02x:%02x:%02x:%02x:%02x:%02x, MTU %u\n", m.bytes[0], m.bytes[1],
+                  m.bytes[2], m.bytes[3], m.bytes[4], m.bytes[5], e.capabilities().mtu);
+  const bool ok = co_await arp(e, ex);
+  (void)co_await e.detach({});
+  co_return ok;
+}
+
+#ifdef VTR_XHCI_KBD
+task<bool> keyboard(exec::executor& ex, usb::device& d, lease scratch) {
+  if (!co_await usb::read_configuration(hc, ex, d, 0, scratch, {}))
+    co_return false;
+  const auto kf = usb::hid::find_keyboard(scratch.bytes());
+  if (!kf) {
+    platform::print("xhci: no boot keyboard interface\n");
+    co_return false;
+  }
+  usb::hid::keyboard<host_t, exec::executor> k(hc, ex);
+  if (auto r = co_await k.start(d, *kf, std::move(scratch), {}); !r) {
+    platform::print("xhci: keyboard start failed (%d)\n", static_cast<int>(r.error()));
+    co_return false;
+  }
+  io::cancel_source stop;
+  exec::task_scope s(ex);
+  s.spawn(k.run(stop.token()));
+  platform::print("xhci: keyboard ready for keys\n");
+  char typed[16]{};
+  std::size_t n = 0;
+  const auto end = ex.now() + time::seconds(20);
+  while (n < 3 && ex.now() < end) {
+    co_await ex.sleep_for(time::milliseconds(10));
+    while (auto e = k.next())
+      if (e->pressed && e->ascii != 0 && n < sizeof(typed) - 1)
+        typed[n++] = e->ascii;
+  }
+  stop.request_cancel();
+  co_await s.join();
+  platform::print("xhci: typed '%s', %llu reports\n", typed,
+                  static_cast<ull>(k.stats().reports));
+  co_return std::strcmp(typed, "vtr") == 0;
+}
+#endif
+
+task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
+  io::cancel_source stop;
+  exec::task_scope s(ex);
+  s.spawn(service(irq, stop.token()));
+  bool ok = false;
+  bool storage_seen = false;
+  std::uint8_t next_address = 1;
+  // Let the ports settle (a USB 3 link trains; a USB 2 connection shows).
+  co_await ex.sleep_for(time::milliseconds(200));
+  for (unsigned p = 1; p <= hc.ports(); ++p) {
+    if (!hc.port(p).connected)
+      continue;
+    auto view = hc.root_port(p);
+    auto spd = co_await usb::reset_root_port(view, ex, {}, time::milliseconds(100));
+    if (!spd) {
+      platform::print("xhci: port %u reset failed (%d)\n", p, static_cast<int>(spd.error()));
+      continue;
+    }
+    lease scratch = pool.try_acquire();
+    usb::device d;
+    const std::uint8_t address = next_address++;
+    if (auto r = co_await usb::enumerate(hc, ex, *spd, address, scratch, d, {}); !r) {
+      platform::print("xhci: port %u enumeration failed (%d)\n", p, static_cast<int>(r.error()));
+      continue;
+    }
+    describe(d, p);
+#if defined(VTR_XHCI_KBD)
+    ok |= co_await keyboard(ex, d, std::move(scratch));
+#elif defined(VTR_XHCI_HUB)
+    if (d.descriptor.device_class != usb::class_hub)
+      continue;
+    usb::hub_device<host_t, exec::executor> hub(hc, ex);
+    if (auto r = co_await hub.start(d, pool.try_acquire(), {}); !r) {
+      platform::print("xhci: hub start failed (%d)\n", static_cast<int>(r.error()));
+      continue;
+    }
+    platform::print("xhci: hub with %u ports on port %u\n", hub.ports(), p);
+    for (std::uint8_t hp = 1; hp <= hub.ports() && !ok; ++hp) {
+      usb::device fd;
+      if (!co_await hub.enumerate_port(hp, next_address++, scratch, fd, {}))
+        continue;
+      platform::print("xhci: behind hub port %u: ", hp);
+      describe(fd, p);
+      ok = co_await network(ex, fd, std::move(scratch));
+      scratch = pool.try_acquire();
+    }
+#else
+    if (d.descriptor.device_class == 0 && d.speed == usb::speed::super &&
+        d.descriptor.vendor == 0x46f4) { // QEMU's usb-storage
+      storage_seen = true;
+      continue;
+    }
+    ok |= co_await network(ex, d, std::move(scratch));
+#endif
+  }
+#if !defined(VTR_XHCI_KBD) && !defined(VTR_XHCI_HUB)
+  platform::print("xhci: usb-storage %s\n", storage_seen ? "enumerated at super speed" : "absent");
+#else
+  (void)storage_seen;
+#endif
+  done_ok = ok;
+  stop.request_cancel();
+  co_await s.join();
+}
+
+// MSI-X (entry 0), then MSI, then INTx; the method's name, or nullptr.
+const char* bind_interrupt(cfg& c, std::size_t i) {
+  const auto& n = topo[i];
+  pci::device<cfg> d(c, n.addr);
+  pci::msix_info x;
+  if (d.read_msix(x) && x.table_fits(d.read_bar(x.table_bar))) {
+    const auto& tb = n.bar[x.table_bar];
+    const auto tp = platform::pci_bridge().to_phys(bus_addr{tb.base + x.table_offset},
+                                                   std::uint64_t{x.table_size} * 16);
+    auto* table = tp ? static_cast<volatile std::uint32_t*>(
+                           platform::map_mmio(*tp, std::uint64_t{x.table_size} * 16))
+                     : nullptr;
+    if (table) {
+      const auto msg = platform::msi_for_line(usb_line);
+      pci::write_msix_entry(table, 0, msg.address.value, msg.data);
+      d.enable_msix(x, true);
+      return "MSI-X";
+    }
+  }
+  pci::msi_info m;
+  if (d.read_msi(m)) {
+    const auto msg = platform::msi_for_line(usb_line);
+    if (d.enable_msi(m, msg.address, msg.data))
+      return "MSI";
+  }
+  const auto route = topo.intx(i);
+  if (route && platform::pci_bind_intx(*route, usb_line)) {
+    level = true;
+    return "INTx";
+  }
+  return nullptr;
+}
+} // namespace
+
+int vtr::platform::app_main() noexcept {
+  cfg c = platform::pci_config();
+  if (!platform::pci_host()) {
+    print("xhci: no PCIe host bridge in the tree\n");
+    return 1;
+  }
+  const auto res = pci::assign(c, platform::pci_resources(), topo);
+  std::optional<std::size_t> found;
+  for (std::size_t i = 0; i < topo.size(); ++i)
+    if (topo[i].class_code == 0x0c0330 && !found)
+      found = i;
+  if (!res.complete() || !found || !topo[*found].complete()) {
+    print("xhci: no xHCI controller placed on the PCIe host\n");
+    return 1;
+  }
+  const auto& n = topo[*found];
+  const auto& b0 = n.bar[0];
+  const auto phys = platform::pci_bridge().to_phys(bus_addr{b0.base}, b0.size);
+  if (!phys || !platform::map_mmio(*phys, b0.size)) {
+    print("xhci: BAR 0 cannot be mapped\n");
+    return 1;
+  }
+  pci::device<cfg> d(c, n.addr);
+  d.set_command(pci::cmd::memory | pci::cmd::bus_master);
+  auto dma = platform::pci_dma();
+  if (!dma) {
+    print("xhci: no DMA domain for PCI functions\n");
+    return 1;
+  }
+  platform::clock clock;
+  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::interrupt_source irq(ex);
+  platform::interrupt_lines lines;
+  lines.set_sink(&irq);
+  const char* how = bind_interrupt(c, *found);
+  if (auto r = hc.init(bus(phys->value), *dma, time::clock_ref(clock)); !r) {
+    print("xhci: init failed (%d)\n", static_cast<int>(r.error()));
+    return 1;
+  }
+  unsigned usb3 = 0;
+  for (unsigned p = 1; p <= hc.ports(); ++p)
+    usb3 += hc.port_major(p) == 3;
+  print("xhci: %04x:%04x at %02x:%02x.%u, %u ports (%u USB 3), %u slots, %u-byte contexts, "
+        "%u scratchpads, interrupts by %s\n",
+        n.vendor, n.device_id, n.addr.bus, n.addr.device, n.addr.function, hc.ports(), usb3,
+        hc.slots_enabled_limit(), hc.context_bytes(), hc.scratchpads(), how ? how : "polling");
+  platform::idle_source idle;
+  exec::run(ex, app(ex, irq), idle, irq, hc);
+  const auto& s = hc.stats();
+  print("xhci: %llu transfers, %llu TDs, %llu commands, %llu short packets, %llu stalls, "
+        "%llu cancels, %llu stray events\n",
+        static_cast<ull>(s.transfers), static_cast<ull>(s.tds), static_cast<ull>(s.commands),
+        static_cast<ull>(s.short_packets), static_cast<ull>(s.stalls), static_cast<ull>(s.cancels),
+        static_cast<ull>(s.stray_events));
+  hc.shutdown();
+  if (!done_ok)
+    return 1;
+  print("xhci demo ok\n");
+  return 0;
+}

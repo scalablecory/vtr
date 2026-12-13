@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-xhci VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# The xHCI host controller (phase 13f, decision 0091): QEMU's qemu-xhci, the Pi 4's VL805
+# and the Pi 5's RP1 controllers. A usb::host_controller with a usb::root_hub per root
+# port. Header-only.
+vtr_library(NAME xhci KIND driver HEADER_ONLY DEPS core buffer async-io machine regs time usb)
+vtr_test(NAME xhci_test SOURCES tests/xhci_test.cpp tests/xhci_error_test.cpp
+  DEPS xhci executor pools simulation)
+vtr_fuzz(NAME xhci_event_fuzz SOURCES fuzz/event_fuzz.cpp DEPS xhci executor pools simulation
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_benchmark(NAME xhci_bench SOURCES benchmarks/xhci_bench.cpp DEPS xhci executor pools
+  simulation)
+vtr_example(NAME xhci_example SOURCES examples/xhci_example.cpp DEPS xhci executor pools
+  simulation RUN FOOTPRINT xhci)
+foreach(t xhci_test xhci_event_fuzz xhci_bench xhci_example)
+  if(TARGET ${t})
+    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  endif()
+endforeach()

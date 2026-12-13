@@ -1,0 +1,21 @@
+# Changelog: xhci
+
+Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0
+
+- First version (phase 13f, decision 0091): an xHCI 1.2 host controller driver, a
+  `usb::host_controller` with a `usb::root_hub` per root port (`port_view`), under the
+  USB core unchanged: bring-up with bounded waits (legacy handoff, CNR, HCRST, HCH),
+  DCBAA, scratchpads, 32- and 64-byte contexts, the command ring, interrupter 0 with one
+  event ring segment; ports and speeds from the supported protocol capabilities (PSIs);
+  the USB core's addressing mapped onto Enable Slot and Address Device (BSR=1, then
+  BSR=0 for SET_ADDRESS); endpoints configured on first use and again when the device
+  reset their toggles (SET_CONFIGURATION, SET_INTERFACE, CLEAR_FEATURE(ENDPOINT_HALT));
+  Evaluate Context; hubs (route strings, hub slot fields, TT fields); control, bulk and
+  interrupt transfers on rings with link TRBs, split at 64 KiB lines; short packets,
+  stalls (Reset Endpoint), babble and transaction errors (TSP), other errors (Stop
+  Endpoint), each followed by Set TR Dequeue Pointer; cancellation by Stop Endpoint;
+  port loss (Disable Slot); a command timeout and host errors halt the controller. A
+  register model of the controller for tests, an event-ring fuzz target, and QEMU `virt`
+  tests with `qemu-xhci` (usb-net, usb-storage, usb-kbd, usb-hub).
