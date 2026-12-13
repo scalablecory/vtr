@@ -29,7 +29,6 @@ if(VTR_FREESTANDING AND VTR_PLATFORM STREQUAL "aarch64-kernel")
   vtr_kernel_image(NAME web_app_kernel_test SOURCES kernel.cpp DEPS ${kernel_app_deps})
   target_compile_definitions(web_app_kernel_test PRIVATE VTR_WEB_APP_TEST_SERVICES)
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # DHCP, mDNS, HTTP, ping and a link flap through the QEMU monitor, as m1_uefi, on
     # xlnx-zcu102 (TCG: slower than KVM, hence the longer timeout).
     add_test(NAME m1_kernel_zcu102 COMMAND ${Python3_EXECUTABLE}
@@ -87,7 +86,6 @@ elseif(VTR_FREESTANDING)
   if(m1_tls_choice STREQUAL "deployment")
     set(m1_tls_credentials ${VTR_WEB_APP_TLS_CREDENTIALS})
   else()
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(m1_tls_credentials ${CMAKE_CURRENT_BINARY_DIR}/ci_credentials.hpp)
     set(m1_tls_ca ${CMAKE_CURRENT_BINARY_DIR}/ci_ca.pem)
     add_custom_command(OUTPUT ${m1_tls_credentials} ${m1_tls_ca}
@@ -119,7 +117,6 @@ elseif(VTR_FREESTANDING)
       VTR_WEB_APP_TEST_SERVICES)
   endforeach()
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     foreach(nic IN LISTS m1_intel_nics)
       # DHCP, mDNS, HTTP, ping and a link flap through the QEMU monitor, as m1_uefi.
       add_test(NAME m1_uefi_${nic} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
@@ -150,7 +147,6 @@ elseif(VTR_FREESTANDING)
       set_tests_properties(m1_footprint_uefi_e1000e m1_footprint_uefi_igb PROPERTIES
         LABELS "m1;footprint")
     endif()
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME m1_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
       uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --arch ${VTR_UEFI_ARCH})
     set_tests_properties(m1_uefi PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
@@ -489,7 +485,6 @@ else()
     endif()
   endforeach()
   if(TARGET web_app_linux AND VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # The run tests: not under qemu-user, which has no io_uring (VTR_URING_RUNS).
     if(VTR_URING_RUNS)
       add_test(NAME m1_linux_sockets COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py

@@ -24,7 +24,6 @@ vtr_fuzz(NAME http2_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS http2 
 vtr_benchmark(NAME http2_bench SOURCES benchmarks/http2_bench.cpp DEPS http2)
 vtr_example(NAME http2_hello SOURCES examples/hello.cpp DEPS http2 uring executor pools FOOTPRINT http2)
 if(TARGET http2_hello AND VTR_BUILD_TESTS)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   # h2spec (pinned by SHA-256, decision 0048) and curl against the server on io_uring
   # sockets; each tool that is absent is skipped, never passed. Not under qemu-user, which
   # has no io_uring (VTR_URING_RUNS).

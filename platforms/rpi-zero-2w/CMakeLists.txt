@@ -34,7 +34,6 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ARGS ${raspi3b} --netdev user,id=n0 --device usb-net,netdev=n0,port=1
     EXPECT "usb bench: [0-9]+ ARP exchanges, mean [0-9]+ us" "usb demo ok")
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # The other boards' drivers are absent: no hub driver (the board has none), no GEM,
     # virtio or Intel NIC; the USB host, ECM and the stack are there.
     add_test(NAME rpi_zero_2w_footprint COMMAND ${Python3_EXECUTABLE}

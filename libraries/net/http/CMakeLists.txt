@@ -30,7 +30,6 @@ vtr_benchmark(NAME http_pipeline_bench SOURCES benchmarks/pipeline_bench.cpp DEP
 vtr_example(NAME http_hello SOURCES examples/hello.cpp DEPS http uring executor pools FOOTPRINT http)
 # The interop tests run the examples on io_uring: not under qemu-user (VTR_URING_RUNS).
 if(TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME http_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py $<TARGET_FILE:http_hello>)
   set_tests_properties(http_interop PROPERTIES TIMEOUT 60)

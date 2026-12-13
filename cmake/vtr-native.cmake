@@ -1,7 +1,6 @@
 # Helpers for bootable images (freestanding profiles only): UEFI on x86-64 and AArch64,
 # a bare ELF on the constrained profiles (Cortex-M, RV32).
 include_guard(GLOBAL)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # A cache variable: the include guard runs this once, and every directory needs the value.
 # It is also qemu_run.py's --arch.
 if(VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")

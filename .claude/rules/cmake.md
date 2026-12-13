@@ -19,6 +19,13 @@ in `CLAUDE.md` ("The map") and the `new-library` skill (step 1).
 - A component's `CMakeLists.txt` is a project of its own (`tools/ci.sh standalone`
   builds it alone; `check_release.py` checks it).
 
+## Python
+
+`cmake/vtr.cmake` finds Python once for every directory: use `${Python3_EXECUTABLE}` or
+`Python3::Interpreter`, and never call `find_package(Python3)` (each call reruns the
+interpreter checks; 126 of them were most of a configure). Checked: `check.py lint`,
+`find-python`.
+
 ## The registry
 
 `cmake/registry.json` is the one list of components that CMake and the tools read
@@ -30,7 +37,10 @@ the file.
 ## Test labels
 
 A script test with known build prerequisites declares `build-target:<target>` labels
-(one per target), so `check.py test` builds only those (`tools/README.md`).
+(one per target), so `check.py test` builds only those (`tools/README.md`); the
+`vtr_test`, `vtr_benchmark`, `vtr_example` and `vtr_fuzz` helpers add their own. Every
+test so carries a label holding a target's name: select by whole label,
+`ctest -LE '^(long|quiet)$'`, never `-LE long` (`tools/tests/test_ci_labels.py`).
 
 ## Presets
 

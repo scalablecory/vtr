@@ -4,7 +4,8 @@
 - Date: 2026-12-06
 - Phase: 0
 - Governs: `cmake/toolchains/cortex-m33-freestanding.cmake`,
-  `cmake/toolchains/riscv32-freestanding.cmake`, `tests/freestanding/probe.cpp`
+  `cmake/toolchains/riscv32-freestanding.cmake`, `cmake/vtr.cmake`,
+  `tests/freestanding/probe.cpp`
 
 ## Decision
 - Hosted: GCC 14 (`/usr/bin/g++-14`) and Clang 20 (`/usr/bin/clang++-20`), both on

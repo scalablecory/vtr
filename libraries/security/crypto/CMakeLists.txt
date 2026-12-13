@@ -104,7 +104,6 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND CMAKE_SYSTEM_PROCESSOR STREQUAL 
     target_compile_options(crypto_aes_gcm_guaranteed_test PRIVATE -maes -mpclmul -mssse3)
     target_compile_definitions(crypto_aes_gcm_guaranteed_test PRIVATE
       VTR_CRYPTO_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME crypto_footprint_aes_guaranteed COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:crypto_aes_gcm_guaranteed_test> --forbid "portable_" --forbid "clmul32"
@@ -121,7 +120,6 @@ vtr_example(NAME crypto_example SOURCES examples/digest.cpp DEPS crypto RUN FOOT
 # P-384, Ed25519, RSA or AEAD code.
 vtr_example(NAME crypto_tls_keys_example SOURCES examples/tls_keys.cpp DEPS crypto random RUN)
 if(TARGET crypto_tls_keys_example AND VTR_BUILD_TESTS)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME crypto_footprint_tls_minimal COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:crypto_tls_keys_example>
     --forbid "p384_params" --forbid "ed25519" --forbid "rsa_p" --forbid "rsa_public_op"

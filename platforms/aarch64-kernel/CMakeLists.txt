@@ -209,7 +209,6 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "pci aer: the source's correctable status 0x1" "pci aer: cleared" "pci demo ok")
   # Pay for use: an image that never asks for PCI links none of it.
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME kernel_pci_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_uart_demo>
       --forbid "vtr::pci::" --forbid "vtr::platform::pci_")
@@ -303,7 +302,6 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   # Footprint gate: a kernel image carries the AArch64 backend and the board drivers, and
   # none of UEFI, x86 or ACPI.
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME kernel_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_validate>
       --forbid "vtr::x86_64::" --forbid "vtr::uefi::" --forbid "vtr::acpi::"
@@ -322,7 +320,6 @@ elseif(NOT VTR_FREESTANDING)
     VTR_DEVICETREE_CORPUS="${VTR_ROOT}/libraries/platform/devicetree/fuzz/corpus")
   # The tree compiler the boards' trees go through (tools/image-builder/dts2dtb.py).
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME dts2dtb_test COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/image-builder/dts2dtb_test.py)
   endif()

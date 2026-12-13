@@ -115,6 +115,13 @@ after it) is the `merge-worker` skill.
   a rule or a claim, grep for the text it replaces or contradicts, and run
   `tools/check-deps/docs_check.py` (paths, links, rows, ticks in Markdown). A file that
   does not exist yet (a proposal) is written as plain text, not in backticks.
+- Waiting: run a long build or test with `run_in_background` and act on its completion
+  notice. Foreground `sleep` is refused, and a foreground loop is moved to the background
+  after about 3 minutes, so don't build waiters and monitors around jobs. One background
+  job per command, and no polling of its output.
+- Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`,
+  not a full gate; a changed or added behaviour needs the gate. To remove an overload,
+  delete it first and let `check.py build -k` list its callers.
 - Before the first gate, run every test `tools/check.py list <component>` names, not the
   ones whose names look relevant (2026-12-13: a guessed set missed the one RFC trace test
   a change broke).

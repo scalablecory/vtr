@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `stream_util.hpp` includes `<tuple>` and `<utility>` in place of `<memory>`, which
+  pulled `<ostream>` and `<format>` into each includer (breaking only for a file that used
+  `<memory>` through it).
 - `testing/stream_contract.hpp`: `stream_cases::fill`, never called, is replaced by
   `stream_cases::pattern_byte`, which every case's byte pattern now uses.
 

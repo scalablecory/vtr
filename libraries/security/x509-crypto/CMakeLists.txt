@@ -39,7 +39,6 @@ if(TARGET x509_crypto_example)
   target_include_directories(x509_crypto_example PRIVATE ${x509_dir}/examples)
   if(VTR_BUILD_TESTS)
     # Pay-for-use: a verifier for P-256 only links no RSA, Ed25519 or P-384 code.
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME x509_crypto_footprint_p256 COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:x509_crypto_example>
       --forbid "p384_params" --forbid "ed25519" --forbid "rsa_p" --forbid "rsa_public_op"

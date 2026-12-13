@@ -10,7 +10,6 @@ if(TARGET sntp_sim)
 endif()
 # Not under qemu-user, which has no io_uring (VTR_URING_RUNS).
 if(TARGET sntp_tool AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME ntp_interop_chrony COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/interop_test.py $<TARGET_FILE:sntp_tool>)
   set_tests_properties(ntp_interop_chrony PROPERTIES LABELS "netns;interop" TIMEOUT 120

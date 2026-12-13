@@ -427,6 +427,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
             output, and `--union` for merging specs.
       - [ ] `check_release.py` enforces the 15-line Verification limit.
+      - [ ] `mutate.py` builds an entry's test target before deciding it is a script
+            test, and stops with "test binary not built" rather than building the tree
+            and reporting INVALID; `--stale` lists entries whose `from` is gone;
+            `--spec F --match TEXT` runs a subset.
       - [ ] A mutation spec entry may be marked as an expected survivor (an unreachable
             branch, with its reason), so `mutate.py --spec` passes on a spec that records
             one (tls has one).
@@ -461,27 +465,52 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 
 ### Build and test time (from research/build-and-test-time.md; first in the build slots)
 
-- [ ] F1 (S): `CMAKE_CXX_SCAN_FOR_MODULES OFF` in `cmake/vtr.cmake` for every preset
+- [x] F1 (S): `CMAKE_CXX_SCAN_FOR_MODULES OFF` in `cmake/vtr.cmake` for every preset
       (decision 0005: no modules), then reconfigure. Every gcc compile is uncacheable
       today (`-fmodules-ts`, 18,667 ccache misses), and the scan edges cost 753 s.
-- [ ] F2 (S): `check.py test` builds a binary test's target in a fresh tree. ctest gives
+      Landed: a gcc compile is a ccache miss and write, then a direct hit from a second
+      checkout; `check.py lint` regenerates `build.ninja` before clang-tidy instead of
+      building the whole linux-clang tree (no module map to build first).
+- [x] F2 (S): `check.py test` builds a binary test's target in a fresh tree. ctest gives
       no command before the executable exists, so it builds the whole tree (939 s and
       2706 edges, against 18 for `lan95xx_test`). Either infer the target, or have
       `vtr_test`/`vtr_benchmark`/`vtr_example`/`vtr_fuzz` add a `build-target:` label.
+      Landed: both (the labels, and `CTestTestfile.cmake` for a hand-written `add_test`);
+      label selections anchored (`-LE '^long$'`). A fresh linux-clang tree's
+      `check.py test lan95xx_test`: configure 5.2 s, build 0.9 s (9 edges, ccache hits).
 - [ ] F3 (M): `build-target:` labels on the script tests (200 on linux-gcc, 54 of 55 on
       qemu-aarch64-kernel); `check.py` refuses a whole-tree build for a named test unless
       asked.
-- [ ] F4 (S): drop `<memory>` from `coro/frame.hpp`, `io/stream_util.hpp` and
+- [x] F4 (S): drop `<memory>` from `coro/frame.hpp`, `io/stream_util.hpp` and
       `sim/devices.hpp` (77k preprocessed lines each; about 450 CPU-s per tree and
       preset), and add a lint rule against heavy standard headers in public headers.
-- [ ] F5 (S): `find_package(Python3)` once at the top level (126 calls, about 127 s of
-      each 130 to 160 s configure and regeneration).
-- [ ] F7 (S): `-fuse-ld=lld` on the hosted presets; measure link time before and after.
+      Landed: none of the three reaches `<memory>`, `<ostream>` or `<format>` now
+      (`-fsyntax-only` of each alone on gcc: 2.0, 2.1, 2.3 s before; 0.8, 1.0, 1.3 s
+      after, load 11 to 14); `check.py lint`'s `heavy-include`, its backlog 4 items in
+      2 files.
+  - [ ] The backlog: `<memory>` in `allocators/std_adapter.hpp`, `<chrono>`,
+        `<fstream>` and `<thread>` in `bench/bench.hpp`.
+- [x] F5 (S): `find_package(Python3)` once at the top level (126 calls, about 127 s of
+      each 130 to 160 s configure and regeneration). Landed: found once in
+      `cmake/vtr.cmake`, the other 44 calls removed, `check.py lint`'s `find-python`
+      refuses a new one; a fresh linux-gcc configure fell from 89.8 s to 11.3 s wall
+      (41.7 to 3.8 s user, load 13 to 19).
+- [x] F7 (S): `-fuse-ld=lld` on the hosted presets; measure link time before and after.
+      Landed: `CMAKE_LINKER_TYPE=LLD` (preset `hosted-lld`) on the seven hosted presets;
+      `linux-gcc` adds `-B/usr/lib/llvm-20/bin/`, because GCC takes `ld.lld` from `PATH`,
+      where it is llvm-mos's. Relinking linux-gcc's 507 executables: BFD 25.2 s wall
+      (sum 248 s, median 0.39 s), LLD 9.3 and 9.7 s (sum 92 and 94 s, median 0.14 s),
+      load 13 to 16.
 - [ ] F8 (S): after each merge, the lead prebuilds main at low priority so the cache
       holds main's state for the next worker.
 - [ ] F9 (S): `max_size=60G` in the user's `ccache.conf` (the default 5 GiB applies to
       any call without the launcher's settings); reconfigure main's trees that have no
       launcher (linux-fuzz, qemu-cortex-m, qemu-riscv32, linux-coverage).
+  - [x] Main's four trees reconfigured from their presets (configure only): each has the
+        launcher now.
+  - [x] `README.md` ("Building") says what the user's `ccache.conf` should hold.
+  - [ ] `max_size = 60G` in `~/.config/ccache/ccache.conf` (the file `ccache -sv` names;
+        it does not exist): the user's file, outside the repository, for the owner.
 - [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja

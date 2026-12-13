@@ -20,6 +20,10 @@ builds are in `toolchains/`.
 Every executable and compiled library the helpers below make links both privately. A
 header-only library cannot: its headers are compiled with its consumer's flags.
 
+`vtr.cmake` also turns off C++ module scanning (`CMAKE_CXX_SCAN_FOR_MODULES`, decision
+0005: no modules), which would add a scan step to every object and, on gcc, a
+`-fmodules-ts` flag that ccache refuses.
+
 ## Component helpers (`vtr.cmake`)
 
 A component's `CMakeLists.txt` is a project of its own (see `libraries/net/http` for a
@@ -87,6 +91,7 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 | `VTR_MAX_CORES` | `x86_64-freestanding.cmake` (16; the `kvm-x86_64-1core` preset sets 1) | the core count an image supports |
 | `VTR_TEST_TIME_SCALE` | `vtr.cmake` | 20 under an emulator, 3 under ASan, else 1; a hand-written `add_test` multiplies its own `TIMEOUT` |
 | `VTR_URING_RUNS` | `vtr.cmake` | false under qemu-user (no io_uring); tests that need a ring are not registered |
+| `Python3_EXECUTABLE`, `Python3::Interpreter` | `vtr.cmake`, its one `find_package(Python3)` | the interpreter for generators and script tests; no other file finds it again (`check.py lint`: `find-python`) |
 | `VTR_NETSTACK_IPV6_SYMBOLS` (global property) | `netstack` | the symbols the web app's footprint gates forbid in IPv4-only builds |
 
 ## The registry (`registry.json`)
@@ -107,12 +112,16 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 
 | Label | Meaning | Who uses it |
 |---|---|---|
-| `build-target:<target>` | the test needs only this target built (one label per target) | `tools/check.py test` builds those targets instead of the tree. A script test adds it by hand; `vtr_qemu_test` adds it for a kernel image booted without `--dtb` |
+| `build-target:<target>` | the test needs only this target built (one label per target) | `tools/check.py test` builds those targets instead of the tree, in a fresh tree too (ctest gives no command before the executable exists). `vtr_test`, `vtr_benchmark`, `vtr_example` (its run test and footprint gate) and `vtr_fuzz` add it; a script test adds it by hand; `vtr_qemu_test` adds it for a kernel image booted without `--dtb` |
 | `long` | longer than a tier allows (the simulated week) | the tiers exclude it; linux-clang runs it |
 | `quiet` | measures real time against a reference | run only on a quiet machine, never in a tier |
 | `qemu`, `netns`, `sim`, `m1`, `footprint`, `interop`, `example`, `bench-smoke`, `storage`, `tools` | what kind of test it is | `ctest -L` selection |
 | `uring` | drives an io_uring program | excluded on `linux-aarch64` (qemu-user) |
 
+A selection matches whole labels, `ctest -LE '^(long|quiet)$'`: an unanchored `-LE long`
+also matches `build-target:<target>` when the target's name holds the word
+(`build-target:core_example` under `-LE example`). `tools/tests/test_ci_labels.py`
+checks the tiers' selections.
 ## To add
 
 - **A library or driver:** the `new-library` skill; its row in `registry.json`

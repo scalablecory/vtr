@@ -1378,5 +1378,9 @@
   "libraries/storage/fat/include/vtr/fat/name.hpp": ["out `lossy` of `basis_name`"],
   "libraries/storage/sd/include/vtr/sd/testing/sim_card.hpp": ["out `crc` of `sim_card::read_block`", "out `crc` of `sim_card::write_block`"],
   "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/rp2350_board.hpp": ["out `b` of `byte_ring::get`"]
+ },
+ "heavy-include": {
+  "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp": ["include <memory>"],
+  "tools/bench/include/vtr/bench/bench.hpp": ["include <chrono>", "include <fstream>", "include <thread>"]
  }
 }

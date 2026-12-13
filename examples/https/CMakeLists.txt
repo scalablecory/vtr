@@ -30,7 +30,6 @@ if(TARGET https_h2_sim)
     ${VTR_ROOT}/libraries/security/tls/examples)
 endif()
 if(VTR_BUILD_TESTS AND TARGET https)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   # curl against the HTTPS server, the HTTPS client against openssl s_server -www (exit
   # 77, a skip, without curl or openssl). Not under qemu-user, which has no io_uring
   # (VTR_URING_RUNS).

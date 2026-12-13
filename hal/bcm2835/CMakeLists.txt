@@ -32,7 +32,6 @@ vtr_fuzz(NAME bcm2835_firmware_fuzz SOURCES fuzz/firmware_fuzz.cpp DEPS bcm2835
 # take_gpio<17>() over the board's mmio_bus: a write is one store of a constant at a
 # constant offset from the bank's base, in AArch64 code (clang-20, -O2).
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND EXISTS /usr/bin/clang++-20)
-  find_package(Python3 COMPONENTS Interpreter REQUIRED)
   add_test(NAME bcm2835_gpio_asm_check COMMAND Python3::Interpreter
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpio_asm_check.py /usr/bin/clang++-20 ${VTR_ROOT}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/gpio_asm_probe.cpp)

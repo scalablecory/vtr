@@ -15,7 +15,6 @@ vtr_example(NAME barrier_example SOURCES examples/barrier_example.cpp DEPS barri
 # -O2), and the code the ring drivers emit for them: no inner-shareable or C++ fence where
 # a device observes (TCG and the models cannot tell the domains apart; decision 0095).
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND EXISTS /usr/bin/clang++-20)
-  find_package(Python3 COMPONENTS Interpreter REQUIRED)
   add_test(NAME barrier_asm_check COMMAND Python3::Interpreter
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_check.py /usr/bin/clang++-20 ${VTR_ROOT}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/barrier_asm_probe.cpp)

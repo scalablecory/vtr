@@ -45,7 +45,6 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   add_executable(tls_interop_peer tests/interop_peer.cpp)
   target_link_libraries(tls_interop_peer PRIVATE ${tls_target})
   _vtr_link_common(tls_interop_peer)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   # The script runs the peer itself: through the emulator in a cross build (linux-aarch64).
   add_test(NAME tls_interop COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py ${CMAKE_CROSSCOMPILING_EMULATOR}
@@ -66,7 +65,6 @@ vtr_example(NAME tls_client_only_example SOURCES examples/client_only.cpp DEPS t
 # the client's chain validation and verification, the server's signing and ticket sealing,
 # and the algorithms' (crypto's translation units).
 if(VTR_BUILD_TESTS AND TARGET tls_handshake_example)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(fp ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check)
   add_test(NAME tls_footprint_no_rsa COMMAND ${fp} $<TARGET_FILE:tls_handshake_example>
     --forbid "rsa" --forbid "p384" --forbid "ed25519" --forbid "chacha20"

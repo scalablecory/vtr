@@ -57,7 +57,6 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     EXPECT "usb: hub 0409:55aa, 8 ports" "usb bench: [0-9]+ ARP exchanges, mean [0-9]+ us"
     "usb demo ok")
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     # The other boards' drivers are absent (no GEM, virtio or Intel NIC); the hub driver,
     # the USB host, ECM and the stack are there.
     add_test(NAME rpi_3b_footprint COMMAND ${Python3_EXECUTABLE}

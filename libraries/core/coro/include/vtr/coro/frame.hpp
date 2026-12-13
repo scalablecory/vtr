@@ -34,9 +34,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <memory>
 #include <new>
-#include <tuple>
+#include <tuple> // std::allocator_arg_t, which tuple's allocator constructors take
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
@@ -120,7 +119,7 @@ VTR_ALLOC_FORCE_INLINE inline void* frame_allocate(std::size_t n, A&& a) noexcep
   auto* t = static_cast<std::byte*>(p) + off;
   std::memcpy(t, &tag, sizeof tag);
   if constexpr (!std::same_as<T, alloc::default_pool> && detail::frame_needs_self<T>) {
-    const void* self = std::addressof(a);
+    const void* self = __builtin_addressof(a); // std::addressof without <memory>'s <ostream>
     std::memcpy(t + frame_word, &self, sizeof self);
   }
   return p;

@@ -79,7 +79,6 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
     EXPECT "runtime bench ok")
   # Footprint gate: an AArch64 image carries the AArch64 backend and none of the x86 one.
   if(VTR_BUILD_TESTS)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME a64_footprint COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
       $<TARGET_FILE:a64_boot_smoke> --forbid "vtr::x86_64::" --forbid "vtr::acpi::"
       --require "vtr::aarch64::" --require "vtr::devicetree::" --require "vtr::platform::")
