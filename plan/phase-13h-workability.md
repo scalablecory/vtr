@@ -361,6 +361,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             passed before a commit and found 29 problems after).
       - [ ] `fat_test` (80 s at load 20, 42 s quieter) and `gpsdo_test` (48 s) are near
             or past the one-minute limit: split or shrink their scenarios.
+      - [ ] `.clang-tidy`'s `HeaderFilterRegex` names `drivers/`, which does not exist,
+            so tidy never reports in `hal/` headers: name `hal/` and ratchet the backlog
+            it surfaces.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
