@@ -140,6 +140,21 @@ Each wave's workers branch from main after the previous wave's merges.
                   coroutine frames come from the allocator it is given" fails on main's
                   `server.hpp` too (largest frame 16552 B, over the 16384 B class; it
                   passed in main's linux-clang run of 2026-12-12; 16328 B on 2026-12-10).
+                  The owner (2026-12-13): a frame should not carry byte buffers or large
+                  tables; they come from the buffer pool, and large frames are not
+                  encouraged. The work:
+                  - [ ] Measure each http coroutine's frame on gcc and clang, and name
+                        what makes up the largest. Candidates: `request_head`'s 2 KiB
+                        field table held across a suspension; the 512-byte head arrays
+                        and other locals clang keeps in the frame because their address
+                        escapes.
+                  - [ ] Move them to the connection's pool lease or to a plain
+                        (non-coroutine) callee.
+                  - [ ] Replace the test's "fits the 16 KiB class" with a per-coroutine
+                        budget that fails on growth (a few hundred bytes over the
+                        coroutine's own state), on both compilers.
+                  - [ ] The same scan over the other protocol servers (http2, tls,
+                        netstack), with findings recorded.
       - [x] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
             Done 2026-12-13: R-9's six points (Read-before-Edit first, bounded reading,
             mutations in `tests/mutations.json`, the four report fields, the busy list in
