@@ -268,6 +268,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             history (`plan/history.md`, `plan/done/`, `plan/reviews/`,
             `plan/self-reviews/`, CHANGELOGs). Three "cannot be armed" texts survived
             0093's sweep. Also settle whether the Governs check covers `plan/`.
+      - [ ] `tools/check.py gate` picks a platform's preset from its directory name
+            (`cmd_gate`), so `platforms/rpi-3b` and `rpi-zero-2w` default to
+            `kvm-x86_64`, where they don't build; read the registry's presets instead
+            (the C7 worker, from the code; `add-board` says to pass `--presets` until
+            then). A test with a board platform proves it.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
