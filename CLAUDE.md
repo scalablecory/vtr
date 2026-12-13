@@ -188,7 +188,9 @@ appear (check-deps enforces it). Each has its own
   and tests on its own (the presets use ccache, shared across worktrees). Run at most two
   build-heavy agents at once. Beyond that, nothing finishes sooner: ASan and QEMU tests
   time out and get rerun (2026-12-12: load 40 to 50, a 1.9-hour tidy). Agents gate on
-  their component; the full preset matrix is one `ci.sh all` on main after merging.
+  their component. After a merge, run the inner loop (`ci.sh inner`, ten minutes); the
+  full preset matrix (`ci.sh all`, the outer loop, hours) runs before a phase or milestone
+  is declared, not after every merge.
 - **Long jobs run in the background and report when done.** Start CI stages, fuzz
   campaigns, soaks and QEMU runs with `run_in_background`, carry on with other work, and
   act on the completion notice. Never `sleep N; cat log` to poll, and don't start a job
@@ -261,7 +263,8 @@ tools/perf/ab.py run base; ... diff base change # before/after performance, one 
 tools/soak/summary.py                           # newest soak run in a screenful
 tools/release/bump.py --version V --level L --milestone M --from OLD  # release bump (--dry-run)
 tools/wait.py --file LOG --until REGEX          # block on an external job's log line
-tools/ci.sh all                                 # every CI stage, one line each
+tools/ci.sh inner                               # inner loop, ~10 min: gcc + asan, fast tests
+tools/ci.sh all                                 # outer loop: every CI stage, hours
 tools/netns/m1_lab.py --help                    # network debugging lab
 ```
 Plain `cmake --preset P && cmake --build --preset P && ctest --preset P` still works;
