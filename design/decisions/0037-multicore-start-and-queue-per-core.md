@@ -72,21 +72,21 @@ before phase 14, so QEMU (KVM on x86-64, TCG on AArch64) is the test bed.
   per packet.
 
 ## Decision
-- `platform::cores()`, `platform::this_core()`, `platform::this_core_id()`,
+- **1.** `platform::cores()`, `platform::this_core()`, `platform::this_core_id()`,
   `platform::interrupts_taken()` and `platform::start_cores(n, main)` on both UEFI
   platforms; `start_cores` is called once, from the boot core, after the drivers' MMIO
   mappings. Each started core runs `main(index)` with interrupts enabled; it sets its own
   interrupt sink and runs its own executor.
-- At most 16 cores on x86-64 (`platform::max_cores`), 8 on AArch64.
-- No TLB shootdown: page mappings are settled before the first core starts. On x86-64,
+- **2.** At most 16 cores on x86-64 (`platform::max_cores`), 8 on AArch64.
+- **3.** No TLB shootdown: page mappings are settled before the first core starts. On x86-64,
   changing a present mapping afterwards (splitting a huge page, unmapping, making a page
   executable or uncached) panics; on AArch64, map_mmio still adds new mappings (invalid
   entries only), which needs none.
-- Single-core profile unchanged apart from the per-core block: `start_cores`, the
+- **4.** Single-core profile unchanged apart from the per-core block: `start_cores`, the
   trampoline, the per-core frame allocator and the core start code are in files of their
   own and link only into images that call `start_cores`; the footprint gates of the
   single-core images still pass.
-- What stays boot-core only: PCI configuration through ports 0xcf8/0xcfc on x86-64 (an
+- **5.** What stays boot-core only: PCI configuration through ports 0xcf8/0xcfc on x86-64 (an
   address-then-data pair, not atomic), `map_mmio` and the memory provider (not
   synchronized), `finish`. The serial console is not synchronized: lines printed by
   several cores at once interleave (output only, nothing is corrupted).

@@ -68,12 +68,12 @@ NVMe in `hal/nvme`, the Linux file backend in `hal/linux/uring` (it is ring oper
 
 ## Decision
 **The concept** (`io::block_device`, async-io):
-- `geometry()` returns `block_geometry`: `block_size` (a power of two, at least 512),
+- **1.** `geometry()` returns `block_geometry`: `block_size` (a power of two, at least 512),
   `block_count`, `max_transfer_blocks` (at least 1), `buffer_alignment` (a power of two:
   the address the data must start at), `queue_depth` (operations that can be in flight
   at once), `read_only`, `volatile_cache` (whether completed writes can be lost before a
   flush), `native_fua` (whether FUA costs a flush or not).
-- `read_blocks(lba, count, lease, token)`: appends `count * block_size` bytes to the
+- **2.** `read_blocks(lba, count, lease, token)`: appends `count * block_size` bytes to the
   lease's active region. `write_blocks(lba, lease, token, option)`: writes the active
   region, a whole number of blocks. Status is the byte count, all or nothing: a short
   transfer is `io_failure`. Range, size, count, alignment and transfer-limit violations
@@ -81,29 +81,29 @@ NVMe in `hal/nvme`, the Linux file backend in `hal/linux/uring` (it is ring oper
   unchanged; a write to a read-only device fails with `unsupported`; a full queue with
   `no_buffer_space` (at once, as `op_table` does: callers that issue one request at a
   time never see it); a device or media error with `io_failure`.
-- `flush(token)`: every write that completed before the flush was issued is durable when
+- **3.** `flush(token)`: every write that completed before the flush was issued is durable when
   it completes. `block_write::fua`: this write is durable when it completes (a backend
   without native FUA issues the write and then a flush, which is stronger).
-- Ordering: none between operations in flight. A read issued after a write completed
+- **4.** Ordering: none between operations in flight. A read issued after a write completed
   returns that write's data, flushed or not. Overlapping operations in flight at once
   have an unspecified outcome.
-- Durability: after power loss, a completed write that was neither flushed nor FUA may be
+- **5.** Durability: after power loss, a completed write that was neither flushed nor FUA may be
   absent, present, or present in part (whole blocks of it, in any subset), and a block
   being written may be torn (part old, part new); unflushed writes may land in any
   order. Flushed and FUA writes are present. Atomicity below a block is not promised.
-- Cancellation: best effort. A cancelled operation completes with `canceled` or with its
+- **6.** Cancellation: best effort. A cancelled operation completes with `canceled` or with its
   real result; a cancelled write leaves its range unspecified, as a failed one does. A
   backend that cannot abort (virtio-blk) completes the operation when the device does.
   The operation owns the lease until terminal completion (decision 0011), so abandoning
   an awaiter never frees memory the device still writes.
-- Ownership of buffers by the in-flight operation (op_table slots), completions from
+- **7.** Ownership of buffers by the in-flight operation (op_table slots), completions from
   `poll()` of the backend or its event source, never inline from the starting call.
 
-**Contract suite** `vtr/io/testing/block_contract.hpp`, run on the simulated device
+**8. Contract suite** `vtr/io/testing/block_contract.hpp`, run on the simulated device
 (`block::memory_device`), the Linux file backend (`uring::block_file`, buffered and
 `O_DIRECT`), virtio-blk against its simulated device and on QEMU, and NVMe when it lands.
 
-**Simulated device and fault injection** (`block::memory_device`): RAM over caller
+**9. Simulated device and fault injection** (`block::memory_device`): RAM over caller
 storage, completions from `poll()`, a modelled volatile cache of bounded unflushed writes
 (each with its data), and injection of: power loss with a seeded choice per unflushed
 write of kept, lost or torn (a prefix of whole blocks, and optionally one block cut
@@ -120,7 +120,7 @@ bytes before, after or between old ones, in any number of its blocks; every unfl
 write can be kept, lost or torn whatever its size. The narrower tear survives as an
 option (`tear_shape::new_prefix`).
 
-**Storage libraries are generic over the concept, sans-heap and bounded**: partition
+**10. Storage libraries are generic over the concept, sans-heap and bounded**: partition
 tables parse from byte spans with an async reader over the concept; FAT keeps a fixed
 sector cache in caller memory and orders its writes with completions and flushes (its
 README states what survives power loss; FAT has no journal and no transactional claim is

@@ -40,50 +40,50 @@ Constraints already fixed elsewhere:
 A for phase 7; B stays out until a measured imbalance needs it (recorded under Revisit).
 
 Scheduling:
-- `exec::executor` is unchanged and stays single-threaded. A multicore composition owns N
+- **1.** `exec::executor` is unchanged and stays single-threaded. A multicore composition owns N
   of them, one per selected logical CPU, each on its own pinned thread (hosted) or its own
   core (native, started by the platform's application-processor bring-up).
-- Cross-core messages go through `sync::spsc_ring<T, N>` (one per ordered pair that
+- **2.** Cross-core messages go through `sync::spsc_ring<T, N>` (one per ordered pair that
   talks) or `sync::mpsc_ring<T, N>` (many producers into one core), both bounded, with a
   `try_push` that fails when full (the caller decides: drop, retry later, or backpressure)
   and batched `drain`. A message is a value (`T` trivially relocatable) or an owned lease;
   never a reference into another core's state.
-- Targeted wakeup: each executor's idle source gains a doorbell. Hosted: an `eventfd`
+- **3.** Targeted wakeup: each executor's idle source gains a doorbell. Hosted: an `eventfd`
   (or an io_uring `MSG_RING`) per executor; native: an IPI to that core's APIC. The
   producer rings only when the consumer has published that it is about to sleep (a
   sequence-checked flag: no lost wakeup, no doorbell per message).
-- Tasks and coroutine frames are core-affine: created, resumed and destroyed on one core.
+- **4.** Tasks and coroutine frames are core-affine: created, resumed and destroyed on one core.
 
 Shared state and reclamation:
-- Default is ownership transfer: data crosses cores by moving it through a queue.
-- Read-mostly configuration is published as an immutable snapshot with an epoch per core
+- **5.** Default is ownership transfer: data crosses cores by moving it through a queue.
+- **6.** Read-mostly configuration is published as an immutable snapshot with an epoch per core
   (each core advances its epoch at its loop's quiescent point; a snapshot is freed when
   every core has passed the epoch it was replaced in). No reference count on reads.
-- Shared mutable state needs a record of its own in the library that adds it, stating
+- **7.** Shared mutable state needs a record of its own in the library that adds it, stating
   linearization points, memory ordering (for AArch64 too), progress and reclamation.
-- Buffers: `lease` stays core-local; a lease sent to another core is returned to its
+- **8.** Buffers: `lease` stays core-local; a lease sent to another core is returned to its
   pool through that pool's remote-return queue (below), never freed in place.
 
 Locality (first cut):
-- Placement is explicit in the composition: which CPUs run executors, which device queue
+- **9.** Placement is explicit in the composition: which CPUs run executors, which device queue
   or listening socket each one owns. `topology` reports CPUs, SMT siblings, caches and
   NUMA nodes (hosted from sysfs; native from ACPI MADT and SRAT; simulated for tests) and
   offers a default: one executor per physical core of one node, SMT siblings unused.
-- Connections stay on the core that accepted them. Hosted: one `SO_REUSEPORT` listener per
+- **10.** Connections stay on the core that accepted them. Hosted: one `SO_REUSEPORT` listener per
   executor. Native: one virtio-net queue pair per executor with RSS where the device
   offers it, else software steering by flow hash on core 0 (measured, recorded).
 
 Heap topology:
-- A backing memory provider per NUMA node; per core, a size-class cache over that node's
+- **11.** A backing memory provider per NUMA node; per core, a size-class cache over that node's
   heap (frames, pools and general allocation). Allocation and local free touch only the
   core's cache (no atomics). A free of memory owned by another core goes into a per-core
   batch and is sent, when the batch fills or the loop goes idle, through an MPSC
   remote-return queue to the owner, which frees it locally.
-- Teardown order is fixed: stop producers, drain every remote-return queue, then free the
+- **12.** Teardown order is fixed: stop producers, drain every remote-return queue, then free the
   caches; an executor that has stopped is never the destination of a free.
 
 Single-core profile:
-- None of the above is linked unless a composition selects more than one executor: the
+- **13.** None of the above is linked unless a composition selects more than one executor: the
   queues, doorbells, epochs and remote-return paths are separate targets or
   `if constexpr` branches; footprint tooling checks that the M1 images and the
   single-core `sizeof` of hot types do not change (phase 7 exit criterion).

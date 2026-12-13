@@ -103,29 +103,29 @@ template argument." Alternative 3 records the change.
 ## Decision
 1a, 2b (with a constant tag, 1, for allocators whose free does nothing), 3a, 4b and the
 hook, 5b, 6b, 7b, 8c, 9b, 10b, 11b. In `allocators`:
-- `allocator`/`allocation_source` concepts with size and alignment (`natural` by
+- **1.** `allocator`/`allocation_source` concepts with size and alignment (`natural` by
   default; at least 16 bytes always), compile-time `allocate<Size, Align>()` members and
   the free `allocate<Size, Align>(a)`, `create<T>`/`destroy`, `deallocate_is_noop`,
   `allocator_ref`, sync policies `concurrent` and `local` (one algorithm, no atomic
   instructions when local).
-- `page_heap<Sync>`: lock-free tracked runs (power-of-two page counts, a Treiber stack
+- **2.** `page_heap<Sync>`: lock-free tracked runs (power-of-two page counts, a Treiber stack
   per order with a version tag in the head and links in a side table) and untracked
   aligned pages (bump by compare-and-swap). `pages` (tracked) and `untracked_pages`
   singletons: hosted, aligned `::operator new` and delete (the hosted profile names no
   OS API, and the sanitizers see every page); freestanding, `system_page_heap()`, which
   the platform fills with `install_system_pages(region)` at start.
-- `arena<Source, Sync>`: chunks from a source, a compare-and-swap bump that prepads an
+- **3.** `arena<Source, Sync>`: chunks from a source, a compare-and-swap bump that prepads an
   unaligned bump pointer exactly (the owner, 2026-12-09: "when bumping a pointer, the
   alignment code should be able to handle the base pointer not yet being aligned. it
   just adds prepadding. we shouldn't align everything to 64 just to avoid that."; a
   fetch-add that reserved the worst-case padding came first), compare-and-swap chunk
   installation with a spare slot, push-only chunk list freed by the destructor; options
   for chunk size, alignment and an owner tag. `span_arena` is the former `arena`.
-- `buckets` (40 classes, 16 B to 32 KiB, constexpr `index`), `bucket_pool<Source>`
+- **4.** `buckets` (40 classes, 16 B to 32 KiB, constexpr `index`), `bucket_pool<Source>`
   (single owner), `default_pool` (the thread-safe singleton: per-CPU state, inbox,
   adoption), `cpu_arena` (the per-CPU arena as an allocator), compile-time
   `allocate<N>()`.
-- `single_instance_pool<Source>` (and `single_instance_over<A>`, holding a stateful A by
+- **5.** `single_instance_pool<Source>` (and `single_instance_over<A>`, holding a stateful A by
   reference), `held_allocator<A>`, `std_allocator`, `memory_resource_adapter` (the only
   type erasure), `from_std`, `from_pmr`.
 In `coro`: the tagged trailer, `operator new` overloads for `std::allocator_arg, A&` with

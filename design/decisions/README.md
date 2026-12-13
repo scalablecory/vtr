@@ -12,6 +12,13 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 4. Where a record and [architecture.md](../architecture.md) disagree, the record wins and the
    architecture document gets a pointer to it.
 5. Any accepted pay-for-use cost must be stated under Consequences.
+6. The header's `Governs:` line names the code and build files the record rules.
+   `tools/decisions.py governs --write` adds every component, tool or file that cites
+   the record ("decision NNNN"); paths written by hand stay. The sub-decisions of a
+   record with more than one are numbered (`tools/decisions.py number NNNN`), so code
+   cites "decision 0022 item 14"; a number is never changed or reused. `tools/decisions.py
+   check`, in `ci.sh compliance`, fails on a missing line, a dead path, a citing path
+   the line does not cover, and a cited item that does not exist.
 
 ## Index
 

@@ -32,7 +32,7 @@ The library runs freestanding: no allocation, bounded work on hostile input.
 ## Decision
 C. Details:
 
-**Parsing.** Strict DER (X.690 10): definite minimal lengths up to four octets, no
+**1. Parsing.** Strict DER (X.690 10): definite minimal lengths up to four octets, no
 high-tag-number form, minimal INTEGERs, BOOLEAN 0x00/0xff, BIT STRINGs with zero unused
 bits, DEFAULT values omitted (an explicit cA FALSE or critical FALSE is refused), no
 trailing data. Version 3 only; version 1 for trust anchors (no extensions, no unique
@@ -43,7 +43,7 @@ Serial numbers positive and at most 20 octets. Issuer non-empty, a CA's subject
 non-empty, an empty subject needs a critical subjectAltName. The TBS and outer signature
 AlgorithmIdentifiers equal byte for byte.
 
-**Extensions.** basicConstraints, keyUsage, extKeyUsage, subjectAltName, nameConstraints,
+**2. Extensions.** basicConstraints, keyUsage, extKeyUsage, subjectAltName, nameConstraints,
 authority and subject key identifiers, and authorityInfoAccess (structure only) are
 processed; any other critical extension is refused, and a repeated extension OID is
 refused. keyCertSign needs cA; nameConstraints only in a CA; the key identifiers and
@@ -54,14 +54,14 @@ nameConstraints extension that is not critical is still applied (RFC 5280 says C
 mark it critical; refusing such a CA would only lose the constraint's protection for
 nothing, which is webpki's answer too).
 
-**Algorithms** (decision 0045's set): EC P-256 and P-384 (named curves, uncompressed
+**3. Algorithms** (decision 0045's set): EC P-256 and P-384 (named curves, uncompressed
 points), Ed25519, RSA with 2048- to 4096-bit moduli that are a multiple of 8; signatures
 ecdsa-with-SHA256/384, Ed25519, PKCS#1 v1.5 with SHA-256/384/512 (NULL parameters), and
 RSASSA-PSS with SHA-256/384/512, MGF1 with the same hash and a salt of the hash length
 (TLS 1.3's rsa_pss_rsae_*). Other algorithms parse as unsupported and fail only where used:
 an anchor signed with SHA-1 still anchors.
 
-**Path building.** Depth first from the leaf; candidate issuers by byte-equal names
+**4. Path building.** Depth first from the leaf; candidate issuers by byte-equal names
 (issuer to subject; no RFC 4518 string preparation: CAs copy their subject into what
 they issue), anchors before the peer's intermediates, matching key identifiers first.
 A failing candidate is skipped and the search backtracks. Bounded by a maximum number of
@@ -70,7 +70,7 @@ costs at most that many signature checks. The peer's chain may be unordered and 
 extras; an intermediate that does not parse is left out (it cannot be in a path), the
 leaf must parse. The error returned is the deepest failure.
 
-**Checks.** Every CA in the path, the trust anchor included (anchors are checked as
+**5. Checks.** Every CA in the path, the trust anchor included (anchors are checked as
 certificates, as limbo and Chrome expect, so an expired root or a root without
 basicConstraints fails): validity, critical basicConstraints with cA, keyCertSign when
 keyUsage is present, the purpose or anyExtendedKeyUsage when extKeyUsage is present
@@ -89,7 +89,7 @@ has serial 0). `max_intermediates` counts logical intermediates: self-issued one
 key rollover) do not count, as limbo's max-chain-depth cases expect. The keyUsage the
 leaf needs (digitalSignature, RFC 8446 4.4.2.2) is an option.
 
-**Name constraints.** dNSName (a subtree is the name and every name with more labels on
+**6. Name constraints.** dNSName (a subtree is the name and every name with more labels on
 its left; no leading-dot form), iPAddress (address and prefix mask; non-prefix masks are
 malformed) and directoryName (RDN prefix; RDNs compared per RFC 5280 7.1 where the
 values are ASCII, failing closed elsewhere, as amended below), permitted and excluded,
@@ -99,12 +99,12 @@ name is not treated as a DNS name (host names come only from subjectAltName). A
 constraint of another type (rfc822Name, URI, otherName, ...) cannot be evaluated: it
 refuses a certificate that has a subjectAltName of that type, and is otherwise inert.
 
-**Host names** (RFC 9525): subjectAltName only, never the common name; ASCII without
+**7. Host names** (RFC 9525): subjectAltName only, never the common name; ASCII without
 case; A-labels as they are; a wildcard only as the whole leftmost label, matching one
 label, and only over at least two labels ("*.com" matches nothing; "*.co.uk" matches,
 since there is no public suffix list). IP references match iPAddress entries only.
 
-**Not in scope:** revocation (CRLs, OCSP), certificate policies, RFC 4518 name
+**8. Not in scope:** revocation (CRLs, OCSP), certificate policies, RFC 4518 name
 comparison beyond ASCII values (amended below), client-certificate identities (email), RSASSA-PSS keys (id-RSASSA-PSS
 SubjectPublicKeyInfo), compressed EC points, the public suffix list.
 

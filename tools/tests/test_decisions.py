@@ -32,8 +32,6 @@ RECORD = """# 0007: A record
 - not an item: fenced
 ```
 
-1. an ordered list stays as it is
-
 ## Consequences
 - not numbered either
 """
@@ -54,7 +52,7 @@ class Citations(unittest.TestCase):
 
 class Units(unittest.TestCase):
     def test_component_file_and_directory(self):
-        dirs = {'libraries/net/tcp', 'tools/fuzz'}
+        dirs = {'libraries/net/tcp', 'tools/fuzz', 'cmake', 'tools'}  # top level: not units
         files = ['libraries/net/tcp/src/tcp.cpp', 'libraries/net/tcp/README.md',
                  'tools/fuzz/run.py', 'cmake/vtr.cmake', 'tools/check.py',
                  'cmake/toolchains/a.cmake', 'cmake/toolchains/b.cmake',
@@ -65,7 +63,7 @@ class Units(unittest.TestCase):
 
     def test_collapse_past_the_limit(self):
         with tempfile.TemporaryDirectory() as root:
-            cited = {'libraries/x%02d/' % i for i in range(decisions.MAX_PATHS)}
+            cited = {'libraries/x%02d/' % i for i in range(12)}  # 13 paths with hal/y/
             cited.add('hal/y/')
             self.assertEqual(decisions.wanted(None, cited, root), ['hal/', 'libraries/'])
 
@@ -108,7 +106,6 @@ class Numbering(unittest.TestCase):
         self.assertIn('**3. Lone paragraph.** It stands alone.', text)
         self.assertIn('- **Not numbered**: outside', text)
         self.assertIn('```\n- not an item: fenced\n```', text)
-        self.assertIn('1. an ordered list stays as it is', text)
         self.assertIn('- not numbered either', text)
         self.assertEqual([k for k, _ in decisions.items(text)], [1, 2, 3])
 
@@ -116,11 +113,16 @@ class Numbering(unittest.TestCase):
         text, _ = decisions.number(RECORD)
         again, done = decisions.number(text)
         self.assertEqual((again, done), (text, 0))
-        grown = text.replace('1. an ordered', '- **New rule**: added later\n\n1. an ordered')
+        grown = text.replace('```\n\n## Cons', '```\n\n- **New rule**: added later\n\n## Cons')
         grown, done = decisions.number(grown)
         self.assertEqual(done, 1)
         self.assertIn('- **4. New rule**', grown)
         self.assertIn('- **1. First rule**', grown)
+
+    def test_an_ordered_list_is_already_numbered(self):
+        text = '# 0009: X\n\n## Decision\n1. **First**: a\n   more\n2. second\n'
+        self.assertEqual(decisions.number(text), (text, 0))
+        self.assertEqual([k for k, _ in decisions.items(text)], [1, 2])
 
 
 class CheckCommand(unittest.TestCase):
@@ -131,8 +133,11 @@ class CheckCommand(unittest.TestCase):
         self.root = self.tmp.name
         os.makedirs(os.path.join(self.root, 'design/decisions'))
         os.makedirs(os.path.join(self.root, 'libraries/a/src'))
+        os.makedirs(os.path.join(self.root, 'plan'))
         self.write('libraries/a/CMakeLists.txt', '')
         self.write('libraries/a/src/a.cpp', '// decision 0007 item 1; decision 0007 item 9\n')
+        self.write('libraries/README.md', '| a | see decision 0007 |\n')  # an index
+        self.write('plan/phase-1.md', 'decision 0007\n')  # not governed
         self.write('design/decisions/0007-a-record.md', decisions.number(RECORD)[0])
         subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
         subprocess.run(['git', 'add', '-A'], cwd=self.root, check=True)
@@ -157,6 +162,8 @@ class CheckCommand(unittest.TestCase):
         self.assertNotIn('item 1,', p.stdout)
         w = self.run_tool('governs', '--write')
         self.assertIn('1 rewritten: 0007', w.stdout)
+        record = open(os.path.join(self.root, 'design/decisions/0007-a-record.md')).read()
+        self.assertEqual(decisions.parse_governs(record), ['libraries/a/'])
         p = self.run_tool('check')
         self.assertNotIn('Governs line', p.stdout)
         self.assertIn('1 problem(s)', p.stdout)

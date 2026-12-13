@@ -27,8 +27,9 @@ Items. The sub-decisions in a record's `## Decision` or `## Decisions` sections 
 numbered so code can cite one ("decision 0022 item 14"). A top-level list item reads
 `- **14. Label**: ...` or `- **14.** text`, a paragraph `**14. Label.** ...`. Numbers
 are never reused or changed; `number` gives each unnumbered top-level list item (and
-each paragraph led by a bold label that no list follows) the next free number. Ordered
-lists and fenced code are left alone.
+each paragraph led by a bold label that no list follows) the next free number. The
+items of an ordered list (`1. `, as 0009 and 0032 write them) are numbered already and
+count as items; fenced code is left alone. `check` reports a number used twice.
 """
 import argparse
 import os
@@ -47,6 +48,7 @@ CITE = re.compile(r'\b[Dd]ecisions?\s+(?P<list>' + REF + r'(?:' + SEP + REF + r'
                   r'|\b(?P<item>' + NUM + r'),? items? \d+')
 ITEM_CITE = re.compile(r'\b(?:[Dd]ecision\s+)?\[?(' + NUM + r')\]?(?:\([^)]*\))?,? items? (\d+)')
 SKIP_DIRS = ('plan/', 'design/', 'research/', '.claude/')
+SELF = ('tools/decisions.py', 'tools/tests/test_decisions.py')  # their numbers are examples
 MAX_PATHS = 12
 WIDTH = 90
 GOVERNS = re.compile(r'^- Governs: (.*(?:\n  .*)*)', re.M)
@@ -78,6 +80,8 @@ def read(root, rel):
 def cited_numbers(text):
     """Every record number `text` cites."""
     out = set()
+    if 'ecision' not in text and ' item' not in text:
+        return out  # most files: skip the scan (seconds over the tree)
     for m in CITE.finditer(text):
         if m.group('list'):
             out.update(re.findall(NUM, re.sub(r'\([^)]*\)', '', m.group('list'))))
@@ -90,7 +94,7 @@ def citations(root, files):
     """{record number: set of citing files} outside the skipped trees."""
     out = {}
     for f in files:
-        if f.startswith(SKIP_DIRS) or (f.endswith('.md') and '/' not in f):
+        if f.startswith(SKIP_DIRS) or f in SELF or (f.endswith('.md') and '/' not in f):
             continue
         if f.count('/') == 1 and os.path.basename(f) == 'README.md':
             continue  # a top-level index (libraries/README.md) describes, it does not obey
@@ -107,9 +111,9 @@ def units(files, cmake_dirs):
     out, loose = set(), {}
     for f in files:
         d = os.path.dirname(f)
-        while d and '/' in d and d not in cmake_dirs:
+        while d and d not in cmake_dirs:
             d = os.path.dirname(d)
-        if d and '/' in d:
+        if '/' in d:  # below the top level
             out.add(d + '/')
         else:
             loose.setdefault(os.path.dirname(f), []).append(f)
@@ -199,13 +203,14 @@ def decision_spans(lines):
 
 
 def items(text):
-    """[(number, first line)] of a record's numbered items, in order of appearance."""
+    """[(number, first line)] of a record's numbered items, in order of appearance: the
+    bold numbers `number` writes, and the items of an ordered list (0009, 0032)."""
     lines = text.split('\n')
     out = []
     for i in decision_spans(lines):
-        m = re.match(r'^(?:- |### )?\*\*(\d+)\.', lines[i])
+        m = re.match(r'^(?:- )?\*\*(\d+)\.|^(\d+)\. ', lines[i])
         if m:
-            out.append((int(m.group(1)), lines[i]))
+            out.append((int(m.group(1) or m.group(2)), lines[i]))
     return out
 
 
@@ -286,10 +291,10 @@ def cmd_check(a):
         for k in sorted({k for k in seen if seen.count(k) > 1}):
             problems.append('%s: item %d is numbered twice' % (n, k))
     for f in files:
-        if f.startswith(DECISIONS + '/README') or f.endswith(('.png', '.pdf')):
+        if f in SELF or f.endswith(('.png', '.pdf')):
             continue
         text = read(ROOT, f)
-        if text is None or '\0' in text[:1024]:
+        if text is None or ' item' not in text or '\0' in text[:1024]:
             continue
         for m in ITEM_CITE.finditer(text):
             n, k = m.group(1), int(m.group(2))
@@ -312,7 +317,7 @@ def cmd_items(a):
         return 1
     found = items(read(ROOT, recs[a.record]))
     for k, ln in found:
-        title = re.sub(r'^(?:- |### )?\*\*\d+\.\s*', '', ln).replace('**', '')
+        title = re.sub(r'^(?:- )?\*\*\d+\.\s*|^\d+\.\s*', '', ln).replace('**', '')
         print('%3d %s' % (k, title[:80]))
     if not found:
         print('%s has no numbered items' % a.record)

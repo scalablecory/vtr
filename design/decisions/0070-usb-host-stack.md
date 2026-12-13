@@ -50,50 +50,50 @@ bounce copy, or the lease with a per-channel bounce buffer only when the address
 4-byte aligned (a frame after an odd headroom).
 
 ## Decision
-- `libraries/platform/usb` (portable, header-only): chapter 9 types and parsers, the
+- **1.** `libraries/platform/usb` (portable, header-only): chapter 9 types and parsers, the
   `transfer` request, `transfer_queue`, the `host_controller` and `root_hub` concepts, the
   awaiter adapter, root-port reset and enumeration (`enumerate`, `read_configuration`,
   `read_string`), and `usb::cdc::ecm_device<Host, Timers, Slots>`, an `io::packet_device`.
   A simulated host and functions (`vtr/usb/testing/sim_host.hpp`) are the simulated
   implementation for tests.
-- `hal/dwc2` (driver): `dwc2::host<Bus, Dma>`, a `host_controller` and `root_hub` in buffer
+- **2.** `hal/dwc2` (driver): `dwc2::host<Bus, Dma>`, a `host_controller` and `root_hub` in buffer
   DMA mode, one transfer per channel, toggles tracked from the packets each stage moved
   (PKTCNT counts down; QEMU leaves the PID alone), the caller's lease mapped per stage,
   and a per-channel bounce buffer only for unaligned stages. A cancellation halts the
   channel and completes at the halt; the channel is then pointed at nothing (size 0) so
   a core that still services the stale request moves no data.
-- Errors: STALL is `unsupported`, an interrupt endpoint's NAK `timed_out`, babble
+- **3.** Errors: STALL is `unsupported`, an interrupt endpoint's NAK `timed_out`, babble
   `message_too_long`, transaction and AHB errors `io_failure`, no device or a lost port
   `not_connected`, a refused mapping `no_buffer_space`. A control IN's data stage is
   reported as at most wLength (a device that sends past it inside the last packet is cut).
-- Halted endpoints are the class driver's: the controller reports the STALL; the class
+- **4.** Halted endpoints are the class driver's: the controller reports the STALL; the class
   driver sends CLEAR_FEATURE(ENDPOINT_HALT) and sets the pipe's toggle back to DATA0
   (9.4.5). `ecm_device` does it for its bulk endpoints (once per receive; a stalled send
   clears the OUT endpoint) and its notification endpoint.
-- Port loss: the controller fails running transfers with `not_connected`; DWC2 does not
+- **5.** Port loss: the controller fails running transfers with `not_connected`; DWC2 does not
   wait past a bounded number of reads for a channel's halt once the port is gone. The
   root port's connect is waited for (up to 2 s, then the 100 ms attach debounce) before
   the reset, since a device connects some time after the port is powered.
-- Hubs: `usb::hub_device<Host, Timers>` (`hub.hpp`) configures a hub, powers its ports
+- **6.** Hubs: `usb::hub_device<Host, Timers>` (`hub.hpp`) configures a hub, powers its ports
   and resets one port at a time; `enumerate_port` enumerates the function behind a port
   and disables the port of one that fails, so it cannot answer at address 0 beside the
   next (addresses are the composition's to hand out). Its status-change endpoint is not
   read, so there is no hot-plug. The Pi 3B composition links it (the board's LAN9514
   hub; `usb-hub` on QEMU); the Zero 2 W composition does not, and its footprint gate
   checks that.
-- Split transactions, isochronous transfers and other classes are not in this decision:
+- **7.** Split transactions, isochronous transfers and other classes are not in this decision:
   QEMU's raspi3b runs the bus at full speed, so a hub there needs no split transactions;
   a high-speed hub with a full- or low-speed function is refused with `unsupported`. On
   a Pi 3B the LAN9514's hub is high speed, so the board path needs a high-speed function
   behind it (or split transactions, not designed here).
-- Transmit deadline (review P13BU-12): each ECM send arms a deadline (`tx_limit`, 2 s)
+- **8.** Transmit deadline (review P13BU-12): each ECM send arms a deadline (`tx_limit`, 2 s)
   on its slot's own cancel source; at the deadline the transfer is canceled like any
   other (the controller halts the channel), and the slot and its lease are free only at
   the terminal completion. Alternatives were one watchdog on the OUT pipe (a periodic
   task, recurring work even when idle) and a deadline on the running transfer only
   (queued sends would then wait for each other's deadlines in turn: 32 slots, a minute).
   A send whose deadline cannot be armed is refused, not queued without a bound.
-- Recovery after a loss (review P13BU-11): the class driver tears down and restarts
+- **9.** Recovery after a loss (review P13BU-11): the class driver tears down and restarts
   (`ecm_device::detach`, which cancels everything in flight and returns when it has
   completed; `start` again), and a supervisor (`cdc::ecm_supervisor`, `recovery.hpp`)
   decides when, from the driver's `gone()` (a transfer failed with `not_connected`) and a
@@ -107,11 +107,11 @@ bounce copy, or the lease with a per-channel bounce buffer only when the address
   the original. While detached, sends and receives fail with `not_connected` (not
   `closed`, which ends `net::receive_loop`), and the link is reported down, then up
   (`link_changed()` keeps a short outage visible to a caller that looks less often).
-- Not decided yet (why this record stays proposed): halt recovery on silicon and the
+- **10.** Not decided yet (why this record stays proposed): halt recovery on silicon and the
   bounded wait for a channel halted by a cancellation with the port up (P13BU-4 and 9
   are fixed on QEMU and the model; the board is phase 15), and an owner's review of the
   recovery design above.
-- QEMU chains a `usb-hub` in front of a device that would take the bus's last free port
+- **11.** QEMU chains a `usb-hub` in front of a device that would take the bus's last free port
   unless the device names its port; the Zero 2 W tests put usb-net on `port=1`, the 3B
   tests put a `usb-hub` on port 1 and usb-net on `port=1.1`.
 

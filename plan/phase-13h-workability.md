@@ -51,8 +51,18 @@ Each wave's workers branch from main after the previous wave's merges.
       keep-alive row (#93) still cites `next_output`, which holds that branch.
       Open: 22 rows of six other TCP matrices still cite `next_output` (rfc3168 8,
       rfc5681 4, rfc7323 4, rfc2018 3, rfc8985 2, rfc6298 1); not re-checked here.
-- [ ] C14: the decision template's "Governs:" line, backfilled by script; numbered
-      sub-decisions in the long records.
+- [x] C14: the decision template's "Governs:" line, backfilled by script; numbered
+      sub-decisions in the long records. `tools/decisions.py` (`governs --write`,
+      `number`, `items`, `check`; tests in `tools/tests/test_decisions.py`, run by
+      `ci.sh compliance` with the check). All 81 records carry the line; eight cited
+      nowhere were filled by hand, and 0082 (`stream-filter`, not built) says
+      `none cited`. Twenty records were numbered (0022, 0029, 0031, 0036, 0037, 0039,
+      0040, 0042, 0045, 0046, 0047, 0051 to 0054, 0056, 0066, 0070, 0088, 0091);
+      0009, 0032, 0064, 0065 and 0092 already used ordered lists, which count.
+      Open: 0048 and 0063 decide "A in each group", so their sub-decisions are the
+      `###` groups under Alternatives, not numbered; 111 numbered lines now run past
+      90 columns (not reflowed); the dead paths inside record bodies (AW-41 counted
+      14) are not checked, only the Governs paths.
 
 ### Wave 2: the instructions (no build; C1 and C2 first, then wide)
 

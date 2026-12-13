@@ -41,39 +41,39 @@ one record).
 closest rule in section 6 and what deployed stacks send, so a peer's logs read sensibly.
 
 ## Decision
-- Suites are types carrying `max_records` (floor(2^24.5) = 23,726,566 for AES-GCM; the
+- **1.** Suites are types carrying `max_records` (floor(2^24.5) = 23,726,566 for AES-GCM; the
   sequence limit for ChaCha20-Poly1305, which 5.5 says wraps first). `key_update_due()`
   is true from half the limit; `seal` refuses (`internal_error`) at the limit, so a
   connection layer that ignores the hint stops sending rather than exceeding the bound
   (B). The receive side enforces only the sequence limit: 5.5 bounds what a sender
   encrypts, and a forgery attempt ends the connection (bad_record_mac).
-- Sequence numbers stop at 2^64 - 2 in both directions (B): `seal` then refuses
+- **2.** Sequence numbers stop at 2^64 - 2 in both directions (B): `seal` then refuses
   (`internal_error`), and `open` refuses the record that would need 2^64 - 1
   (`unexpected_message`: the peer failed to rekey, 5.3).
-- `legacy_record_version` is ignored on receipt, as 5.1 requires ("MUST be ignored for
+- **3.** `legacy_record_version` is ignored on receipt, as 5.1 requires ("MUST be ignored for
   all purposes"); for protected records the received header is the AEAD's associated
   data, so a changed version fails the tag. Records are written with 0x0303, and the
   caller may ask for 0x0301 on the first ClientHello.
-- The key schedule is three types (B). Secrets are move-only, wiped on destruction and on
+- **4.** The key schedule is three types (B). Secrets are move-only, wiped on destruction and on
   move, and copied only by `clone()`.
-- Reassembly is zero-copy for whole messages (B); the caller's storage size is the
+- **5.** Reassembly is zero-copy for whole messages (B); the caller's storage size is the
   message limit.
-- Alerts where RFC 8446 names none: a ciphertext shorter than a tag is `bad_record_mac`
+- **6.** Alerts where RFC 8446 names none: a ciphertext shorter than a tag is `bad_record_mac`
   (it cannot be deprotected, 5.2; a lone valid tag opens to an empty inner plaintext,
   refused as `unexpected_message` by 5.4's rule); a duplicated extension, a binder count
   that differs from the identity count, a message larger than the reassembly storage and
   more key shares than the limit are `illegal_parameter`; more extensions than the limit
   in one block is `decode_error`; refusals of the caller's own requests (sealing too much,
   a short output buffer) are `internal_error`.
-- Fixed limits: 32 extensions per block (a ClientHello from a current browser carries
+- **7.** Fixed limits: 32 extensions per block (a ClientHello from a current browser carries
   about 18 including GREASE), 16 key shares per ClientHello (clients send one to three),
   the caller's storage for a message split across records. A certificate list is read
   lazily (no table, no count limit).
-- Rejecting 0-RTT (decision 0045) needs the server to skip the client's early data (RFC
+- **8.** Rejecting 0-RTT (decision 0045) needs the server to skip the client's early data (RFC
   8446 4.2.10): `receive_rules::early_data_skip` counts the bytes of undecryptable (or,
   after a HelloRetryRequest, unprotected application_data) records skipped, refusing with
   `unexpected_message` past the budget; the first record that decrypts ends the skipping.
-- The padding is stripped by scanning from the end, which takes time proportional to the
+- **9.** The padding is stripped by scanning from the end, which takes time proportional to the
   padding (5.4 notes this as a known channel). It is listed as a hazard in the README
   rather than made constant-time: the scan touches only the padding, whose length the
   record length already bounds.

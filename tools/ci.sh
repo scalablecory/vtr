@@ -84,7 +84,7 @@ stage_compliance() {
   # Backticked ctest names in the matrices are looked up in the configured linux-gcc tree.
   [ -f build/linux-gcc/build.ninja ] || cmake --preset linux-gcc >/dev/null
   python3 tools/compliance/compliance.py check &&
-    python3 -m unittest -q discover -s tools/tests -p test_decisions.py &&
+    python3 -m unittest discover -q -s tools/tests -p test_decisions.py &&
     python3 tools/decisions.py check
 }
 

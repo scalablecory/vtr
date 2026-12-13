@@ -38,26 +38,26 @@ composition source.
 
 ## Decision
 **Layers.**
-- `libraries/platform/`: portable contracts and description readers: `machine` (DMA
+- **1.** `libraries/platform/`: portable contracts and description readers: `machine` (DMA
   mapper, MMIO mapper, interrupt lines, console concepts), `pci` (configuration access,
   devices, now `ecam_access` beside the x86 port access), `regs` (typed registers over a
   bus), `acpi` and `devicetree` (firmware descriptions, fuzzed).
-- `hal/<arch>` (`x86_64`, `aarch64`): one machine backend per architecture: CPU and MMU
+- **2.** `hal/<arch>` (`x86_64`, `aarch64`): one machine backend per architecture: CPU and MMU
   setup, interrupt controller, timer, console, entropy, power. Pure logic sits in
   headers with no instructions, tested on any host (`page_tables.hpp`, `gicv2.hpp`,
   `pl011.hpp`, `tsc_math.hpp`).
-- `hal/uefi`: the firmware handoff, arch-neutral except the calling convention
+- **3.** `hal/uefi`: the firmware handoff, arch-neutral except the calling convention
   (`VTR_EFIAPI` is `ms_abi` on x86-64 and the AAPCS64 default on AArch64).
-- `platforms/<arch>-<firmware>`: composition roots that put the boot in order and own the
+- **4.** `platforms/<arch>-<firmware>`: composition roots that put the boot in order and own the
   memory provider and heap; what both share is in `platforms/uefi-common` (the runtime:
   frame allocator, C memory functions, panic handler). One platform per build tree
   (`VTR_PLATFORM`), all with the include path `<vtr/platform/platform.hpp>`.
-- Arch-neutral code moved out of the x86 backend: the console formatter
+- **5.** Arch-neutral code moved out of the x86 backend: the console formatter
   (`vtr/core/printf.hpp`), counter scaling (`time::tick_scale`), the linker script
   (`tools/image-builder/uefi.ld`), the image tools (`elf2efi.py` takes AArch64,
   `mkesp.sh` an architecture).
 
-**The arch-neutral platform names.** Every platform header defines `clock`, `entropy`,
+**6. The arch-neutral platform names.** Every platform header defines `clock`, `entropy`,
 `interrupt_lines`, `mmio`, `config_access` with `pci_config()`, `identity_dma`,
 `idle_source`, `memory()`, `heap_bytes`, `default_frames()`, `print`/`write`,
 `print_boot_timing()`, `disable_interrupts()`, `finish()` and the application's
@@ -66,50 +66,50 @@ composition source.
 code that is about that machine.
 
 **Drivers.**
-- A driver is named for its IP block, not its board (`pl011`, `gicv2`), takes its
+- **7.** A driver is named for its IP block, not its board (`pl011`, `gicv2`), takes its
   registers through a `regs` bus, and is tested against `regs::sim_space`. It lives with
   the architecture backend until a second backend or board needs it; then it moves to
   its own component (`hal/arm/<block>`), with no change to its interface.
-- SoC wiring (addresses, interrupt numbers) comes from the firmware's description in the
+- **8.** SoC wiring (addresses, interrupt numbers) comes from the firmware's description in the
   platform (`describe()` in aarch64-uefi), or from constants in a board's composition
   root where there is no description (the Cortex-M board).
-- Buses (SPI, I²C, MDIO, SDIO, PCIe, USB) get a controller concept and a device concept:
+- **9.** Buses (SPI, I²C, MDIO, SDIO, PCIe, USB) get a controller concept and a device concept:
   a device binding owns its chip select and configuration, and the controller
   serializes devices. PCIe already has this shape (`config_access` and `pci::device`);
   the others land with their first driver (phase 13b), in `libraries/platform/` beside
   `machine`.
-- Resources (pins, clocks, resets, power domains, interrupt lines, DMA channels) are
+- **10.** Resources (pins, clocks, resets, power domains, interrupt lines, DMA channels) are
   move-only values the composition hands out: a static resource is a type, so a second
   claim does not compile; a resource chosen at run time is claimed from a pool and a
   second claim returns an error. A driver holds leases on its clocks and resets rather
   than assuming them on. First used by the phase-13b board drivers.
-- Errors are per semantic layer (a SPI transfer failed, not a raw status register);
+- **11.** Errors are per semantic layer (a SPI transfer failed, not a raw status register);
   optional capabilities (timestamping, checksum offload, more queues) are concept
   refinements, so a minimal device carries none of them.
 
 **AArch64 specifics** (hal/aarch64, platforms/aarch64-uefi).
-- Boots at EL1 from AAVMF; refuses EL2 (a hypervisor-mode entry is not handled).
-- Its own identity tables: 4 KiB granule, 48-bit addresses, RAM write-back no-execute,
+- **12.** Boots at EL1 from AAVMF; refuses EL2 (a hypervisor-mode entry is not handled).
+- **13.** Its own identity tables: 4 KiB granule, 48-bit addresses, RAM write-back no-execute,
   text read-execute, rodata read-only, nothing at address 0, device registers mapped
   on demand as device-nGnRE and never over RAM. The MAIR keeps EDK2's first four
   indexes, and the switch happens with the MMU briefly off, so no instruction is fetched
   through half of two configurations.
-- Code runs on SP_EL0 and exceptions on SP_EL1 (16 KiB), so an overflow into the main
+- **14.** Code runs on SP_EL0 and exceptions on SP_EL1 (16 KiB), so an overflow into the main
   stack's guard page is diagnosed. Exception entry saves the SIMD registers: handlers are
   ordinary code.
-- Interrupts: GICv2, the virtual timer's PPI, device MSIs through the v2m frame (64 lines,
+- **15.** Interrupts: GICv2, the virtual timer's PPI, device MSIs through the v2m frame (64 lines,
   edge-triggered).
-- Entropy: FEAT_RNG (RNDRRS as the seed, RNDR as the DRBG) behind
+- **16.** Entropy: FEAT_RNG (RNDRRS as the seed, RNDR as the DRBG) behind
   `random::hardware_source`; QEMU runs `-cpu max`. Without FEAT_RNG a composition stops
   at start-up; virtio-rng or EFI_RNG_PROTOCOL as a fallback is an open item.
-- End of run: semihosting exit with the x86 statuses (33, 35), a trap without
+- **17.** End of run: semihosting exit with the x86 statuses (33, 35), a trap without
   semihosting caught and skipped, then PSCI SYSTEM_OFF. UEFI runtime services are not
   called.
-- Tests run under TCG (the development host is x86-64), with timeouts three times the
+- **18.** Tests run under TCG (the development host is x86-64), with timeouts three times the
   x86 ones.
 
 **The assumptions review C-PF2 asked to check on Arm.**
-- Weak memory ordering: code shared between contexts outside `sync` is the interrupt
+- **19.** Weak memory ordering: code shared between contexts outside `sync` is the interrupt
   handoff (`exec::interrupt_source`, C++ atomics with release/acquire) and the virtqueue
   (C++ fences around descriptor and index writes). Both use the standard's orderings, which
   compile to `dmb ish` and `ldar`/`stlr`, not to x86's implicit order. The virtqueue's
@@ -119,12 +119,12 @@ code that is about that machine.
   (phase 13b or 15) adds that to its DMA domain (the typed-address item). TCG on an
   x86-64 host keeps the host's stronger order, so no test here can expose a missing
   barrier: that check is the phase-14 Arm cloud hosts.
-- Double FMA: present on every AArch64 core; `-ffp-contract=off` keeps results equal to
+- **20.** Double FMA: present on every AArch64 core; `-ffp-contract=off` keeps results equal to
   x86-64's (the `linux-aarch64` preset runs the numeric tests).
-- Cache line: `sync::cache_line` is 64 bytes, right for the Cortex-A and Neoverse cores
+- **21.** Cache line: `sync::cache_line` is 64 bytes, right for the Cortex-A and Neoverse cores
   in scope (QEMU, Graviton, Raspberry Pi 4 and 5); a core with 128-byte lines (Apple)
   shares lines between padded fields, which costs speed, not correctness.
-- Page size: the platform uses the 4 KiB granule; the memory providers take the page size
+- **22.** Page size: the platform uses the 4 KiB granule; the memory providers take the page size
   as a parameter, and no portable library assumes one.
 
 ## Consequences

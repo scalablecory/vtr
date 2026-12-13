@@ -63,13 +63,13 @@ Entropy on xlnx-zcu102:
   fallback after FEAT_RNG and a SoC RNG.
 
 ## Decision
-- `libraries/net/phy` (component `phy`, portable, header-only): `mdio_bus` and
+- **1.** `libraries/net/phy` (component `phy`, portable, header-only): `mdio_bus` and
   `mdio45_bus` concepts, clause 45 over clause 22 (registers 13 and 14),
   `c22_phy<Bus>` (identify, bounded reset, advertisement and restart of
   auto-negotiation, forced 10/100, loopback, status with the annex 28B resolution and
   the pause table, `link_changed()` that reports a latched drop) and `c45_phy<Bus>`
   (identify by the devices-in-package registers, status from the PMA, PCS and AN MMDs).
-- `hal/cadence` `gem_device<Bus, Dma>`: one receive and one transmit queue, 64-bit
+- **2.** `hal/cadence` `gem_device<Bus, Dma>`: one receive and one transmit queue, 64-bit
   descriptors, 2048-byte receive buffers posted one per descriptor (frames over one
   buffer are dropped), copy into a smaller lease, every write-back checked (only posted
   descriptors read, start and end of frame both required, lengths bounded), priority
@@ -89,13 +89,13 @@ Entropy on xlnx-zcu102:
   inner-shareable domain, so a C++ fence (`dmb ish`) does not order for it.
   `gem_mdio<Bus>` is its MDIO port. The driver needs a coherent DMA domain (a
   `static_assert`).
-- The web app on the kernel platform (`examples/web-app/kernel.cpp`,
+- **3.** The web app on the kernel platform (`examples/web-app/kernel.cpp`,
   `web_app_kernel`): the first GEM the tree enables (`board::find_gem`, which honours
   `status`, the `phy-handle` and the `pclk` clock), its SPI bound with `bind_irq`, the
   PHY its `phy-handle` names (else the first found on the port), polled once a second
   while it answers and with a doubling interval up to 64 s while it does not
   (`phy::poll_backoff`).
-- `board_entropy` on the kernel platform falls back to `/chosen/rng-seed` (at least 32
+- **4.** `board_entropy` on the kernel platform falls back to `/chosen/rng-seed` (at least 32
   bytes, not the placeholder, not one byte repeated).
 
 ## Consequences

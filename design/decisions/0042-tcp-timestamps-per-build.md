@@ -36,17 +36,17 @@ netstack embeds it in its connection slots.
    for peers and tests.
 
 ## Decision
-3. With `VTR_TCP_TIMESTAMPS` (the default), connections offer timestamps (RFC 7323 3.2)
+Option 3. With `VTR_TCP_TIMESTAMPS` (the default), connections offer timestamps (RFC 7323 3.2)
 and use them when both SYNs carry the option:
-- **On every segment.** Each segment carries them, and the effective MSS drops by 12
+- **1. On every segment.** Each segment carries them, and the effective MSS drops by 12
   bytes (RFC 6691).
-- **PAWS (5.3 R1).** It runs before the acceptability test. An old segment is answered
+- **2. PAWS (5.3 R1).** It runs before the acceptability test. An old segment is answered
   with an ACK and dropped. TS.Recent goes stale after 24 days (5.5).
-- **Missing option (3.2).** A non-RST segment without the option is dropped silently.
-- **TS.Recent update (4.3).** It follows the segment that the last ACK sent covers.
-- **RTT samples.** The precise timer stays the source while it runs. TSecr gives a
+- **3. Missing option (3.2).** A non-RST segment without the option is dropped silently.
+- **4. TS.Recent update (4.3).** It follows the segment that the last ACK sent covers.
+- **5. RTT samples.** The precise timer stays the source while it runs. TSecr gives a
   sample where Karn's rule stopped the timer, once a window, at 1 ms resolution.
-- **Clock offset.** It is the other half of the stack's keyed ISN hash of the four-tuple
+- **6. Clock offset.** It is the other half of the stack's keyed ISN hash of the four-tuple
   (7.1).
 
 The netstack then offers window scaling to every peer. Off the local link, a window
@@ -111,7 +111,7 @@ definitions of `vtr::tcp`, so the netstack and every composition see the same va
 
 Two phase 9 mechanisms of the netstack stay runtime choices, each for its reason
 (review P9R-2; decided by Claude under the owner's delegation, 2026-12-11):
-- **SYN cookies** (`stack_config::syn_cookies`, on by default). They are a listener's
+- **7. SYN cookies** (`stack_config::syn_cookies`, on by default). They are a listener's
   defence against SYN floods (RFC 4987), which every composition that accepts
   connections needs; "off" exists to test decision 0022's eviction alone, not as a
   feature a listening composition leaves out. Their cost in a stack with TCP: about 2.2
@@ -121,7 +121,7 @@ Two phase 9 mechanisms of the netstack stay runtime choices, each for its reason
   switch would have to cover the netstack's IPv6 path too and is not worth that for a
   composition class (TCP clients only, no listener) none of the current ones is.
   Revisit when one is.
-- **Segmentation offload** (`use_segmentation(pool)`). Whether the device segments is
+- **8. Segmentation offload** (`use_segmentation(pool)`). Whether the device segments is
   known only at run time: virtio-net offers `HOST_TSO4`/`HOST_TSO6` or not as the host
   decides, so one image must handle both. A device type that cannot segment
   (`segmenting_packet_device` not modelled) already gets none of the device side
