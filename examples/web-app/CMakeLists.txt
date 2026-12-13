@@ -273,15 +273,27 @@ else()
     math(EXPR t "${seconds} * ${VTR_TEST_TIME_SCALE}")
     set_tests_properties(${test} PROPERTIES LABELS "${labels}" TIMEOUT ${t})
   endfunction()
+  # The link fault matrix, one test per row after the first (the target's own test runs the
+  # clean row): `binary`'s "<prefix> fault matrix: <row>" as test <binary>_<row>.
+  function(m1_sim_fault_rows binary prefix seconds)
+    foreach(row IN LISTS ARGN)
+      string(REPLACE " " "_" n "${row}")
+      add_test(NAME ${binary}_${n} COMMAND ${binary} "${prefix} fault matrix: ${row}")
+      m1_sim_props(${binary}_${n} "m1;sim" ${seconds})
+    endforeach()
+  endfunction()
   # The simulated twin: the same app on the native stack and virtio driver over the
-  # simulator (M1b item 4). m1_sim runs the link fault matrix in every preset; the
-  # seven-day run (m1_sim_week, label "long") takes about 12 s optimized and minutes in
-  # debug and sanitizer builds, so CI runs it in the linux-clang stage (tools/ci.sh).
-  vtr_test(NAME m1_sim SOURCES sim.cpp ARGS "fault matrix" LABELS "m1;sim"
-    DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry TIMEOUT 900)
+  # simulator (M1b item 4). m1_sim and m1_sim_<row> run the link fault matrix in every
+  # preset; the seven-day run (m1_sim_week, label "long") takes about 12 s optimized and
+  # minutes in debug and sanitizer builds, so CI runs it in the linux-clang stage
+  # (tools/ci.sh).
+  set(m1_fault_rows loss duplication corruption "vouched corruption" jitter "every fault")
+  vtr_test(NAME m1_sim SOURCES sim.cpp ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
+    DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry TIMEOUT 120)
   if(TARGET m1_sim)
     target_include_directories(m1_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
       ${VTR_ROOT}/hal/virtio/tests)
+    m1_sim_fault_rows(m1_sim m1-sim 120 ${m1_fault_rows})
     add_test(NAME m1_sim_exhaustion COMMAND m1_sim "resource exhaustion")
     m1_sim_props(m1_sim_exhaustion "m1;sim" 900)
     # One test per resource (L5.16): together they took 695 s of a 900 s timeout under
@@ -307,14 +319,17 @@ else()
     m1_sim_props(m1_sim_week "m1;sim;long" 1800)
   endif()
   # The TLS build's twin (M4): the same app serving HTTP on 80 and HTTPS on 443 under one
-  # budget, 40 HTTPS clients beside the 1,000 plain ones, the link fault matrix; then a
-  # flood on each port in turn while the other's clients are served.
-  vtr_test(NAME m1_sim_https SOURCES sim.cpp ARGS "m1-sim https: both ports" LABELS "m1;sim"
+  # budget, 40 HTTPS clients beside the 1,000 plain ones, the link fault matrix (one test
+  # per row); then a flood on each port in turn while the other's clients are served.
+  vtr_test(NAME m1_sim_https SOURCES sim.cpp ARGS "m1-sim https fault matrix: clean link"
+    LABELS "m1;sim"
     DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry tls tls-stream
-    TIMEOUT 1800)
+    TIMEOUT 120)
   if(TARGET m1_sim_https)
     target_include_directories(m1_sim_https PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
       ${VTR_ROOT}/hal/virtio/tests)
+    m1_sim_fault_rows(m1_sim_https "m1-sim https" 120 loss duplication corruption jitter
+      "every fault")
     # A test build: the test credentials are allowed (credentials_check.hpp).
     target_compile_definitions(m1_sim_https PRIVATE VTR_WEB_APP_SIM_HTTPS VTR_WEB_APP_TLS
       VTR_WEB_APP_TLS_TEST)
@@ -361,12 +376,14 @@ else()
   # register model; the fault matrix and /stats run here, the rest is the virtio twin's.
   foreach(nic e1000e igb)
     string(TOUPPER ${nic} nic_upper)
-    vtr_test(NAME m1_sim_${nic} SOURCES sim.cpp ARGS "fault matrix" LABELS "m1;sim"
-      DEPS http mdns dhcp netstack e1000 executor simulation pools random telemetry TIMEOUT 900)
+    vtr_test(NAME m1_sim_${nic} SOURCES sim.cpp ARGS "m1-sim fault matrix: clean link"
+      LABELS "m1;sim"
+      DEPS http mdns dhcp netstack e1000 executor simulation pools random telemetry TIMEOUT 120)
     if(TARGET m1_sim_${nic})
       target_include_directories(m1_sim_${nic} PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
         ${VTR_ROOT}/hal/e1000/tests)
       target_compile_definitions(m1_sim_${nic} PRIVATE VTR_WEB_APP_SIM_${nic_upper})
+      m1_sim_fault_rows(m1_sim_${nic} m1-sim 120 ${m1_fault_rows})
       add_test(NAME m1_sim_${nic}_stats COMMAND m1_sim_${nic} "/stats")
       m1_sim_props(m1_sim_${nic}_stats "m1;sim" 120)
     endif()
