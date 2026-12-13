@@ -8,8 +8,10 @@
 // The time and the temperature regressors are scaled (t in units of `time_scale`, T in
 // kelvin) so the problem stays well conditioned. With aging in the model, a temperature
 // swing is not mistaken for aging nor aging for a temperature coefficient (the confusion
-// of review M3T-1); while the temperature does not move, c1 and c2 stay at their prior
-// (zero-mean, `tempco_sigma`), which the RLS prior caps. Without a temperature the model
+// of review M3T-1). c1 and c2 start at zero with prior standard deviation `tempco_sigma`,
+// which caps their covariance (estimation::rls): while the temperature does not move
+// they take only small steps, but nothing pulls them back to zero, and a constant
+// temperature offset from Tref is collinear with y0. Without a temperature the model
 // is y0 and d only (`no_temperature`).
 #pragma once
 

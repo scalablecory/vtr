@@ -180,7 +180,10 @@ public:
   // A prior variance per parameter. Each diagonal entry of P is also capped at its prior
   // (P scaled by a diagonal, which keeps it positive semidefinite), so a direction the
   // data do not excite does not wind up past what the prior allows: a parameter the
-  // data are silent about stays near its prior instead of taking a large gain from noise.
+  // data are silent about takes no larger gain from noise than its prior variance gives.
+  // The cap bounds the step size only; nothing pulls theta back toward theta0, so data
+  // that excite a parameter only together with another (collinear regressors) can still
+  // move it away from theta0 over many updates.
   constexpr rls(const vec& theta0, const vec& prior_variance, double lambda) noexcept
       : theta_(theta0), p_(mat{}), lambda_(lambda), p0_(0.0), cap_(prior_variance),
         per_parameter_(true) {

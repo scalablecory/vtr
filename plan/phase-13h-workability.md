@@ -178,6 +178,12 @@ test or a decision record. Builds are needed.
 - [ ] The missing ECM transmit deadline in `lan95xx`.
 - [ ] exfat's bounds check, absent from fat.
 - [ ] Any code finding that A2's workers record.
+  - [ ] Area 05: `gpsdo::discipline`'s `lock_dwell`, `warmup_min`, `warmup_max` and
+        `holdover_after` are documented in seconds (`discipline.hpp:55-60`), and the
+        warm-up history samples every 60 updates as if 60 s (`:265-274`), but all of them
+        count `update()` calls: with `tau != 1` every duration is off by the factor
+        `tau`. Either scale the counts by `tau` or document them as updates and refuse
+        `tau != 1`; a test at `tau = 10` decides it.
 
 ## Measuring (E)
 
