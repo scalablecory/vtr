@@ -72,6 +72,13 @@ task<void> main_task(exec::executor& ex, uring::ring& ring, web_app::app<env>& a
 
 int main(int argc, char** argv) {
   const auto opt = lh::parse(argc, argv);
+#ifdef VTR_WEB_APP_TLS
+  // The credentials first: a bad option, chain or key exits before anything is opened
+  // (m1_tls_startup_refused).
+  const auto topt = lh::parse_tls(argc, argv);
+  static lh::tls_material material;
+  lh::load_tls(topt, material);
+#endif
   lh::install_signals();
   uring::sized_ring<> ring;
   if (!ring.init())
@@ -96,9 +103,6 @@ int main(int argc, char** argv) {
     return 1;
   }
 #ifdef VTR_WEB_APP_TLS
-  const auto topt = lh::parse_tls(argc, argv);
-  static lh::tls_material material;
-  lh::load_tls(topt, material);
   static web_app::https_server<uring::tcp_listener> tls(lh::tls_config(material));
   auto secure = uring::tcp_listener::listen(ring, {io::ipv4_address::any(), topt.port});
   if (!secure) {

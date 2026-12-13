@@ -3,7 +3,8 @@
 // device and the run loop's blocking source differ. The development vehicle for the no-OS
 // path. Usage: web_app_tap --interface tap0 [--port 80] [--hostname vtr]
 // [--lease-file path]
-// The TLS build (web_app_tap_tls, VTR_WEB_APP_TLS) also serves HTTPS (https.hpp):
+// The TLS builds (web_app_tap_tls, and web_app_tap_tls_test with /stats; VTR_WEB_APP_TLS)
+// also serve HTTPS (https.hpp):
 //   web_app_tap_tls ... --tls-chain FILE --tls-key FILE [--https-port 443]
 #include "app.hpp"
 #include "linux_common.hpp"
@@ -86,9 +87,12 @@ struct env {
   net::tcp_listener& chargen_listener() { return chargen; }
 #endif
 #ifdef VTR_WEB_APP_TLS
-  // The TLS build serves /stats (its tests read the https and frame counters there), not
-  // the bulk services.
+#ifdef VTR_WEB_APP_TLS_TEST
+  // The TLS test build (web_app_tap_tls_test) serves /stats (its tests read the https and
+  // frame counters there); as the shipped web_app_tap, web_app_tap_tls does not (review
+  // M4R-7). No TLS build serves the bulk services.
   static constexpr bool stats_route = true;
+#endif
   web_app::https_server<net::tcp_listener>& tls;
   net::tcp_listener& secure;
   web_app::https_server<net::tcp_listener>& https() { return tls; }
@@ -155,6 +159,13 @@ task<void> main_task(exec::executor& ex, uring::ring& ring, net::stack& st, urin
 
 int main(int argc, char** argv) {
   const auto opt = lh::parse(argc, argv);
+#ifdef VTR_WEB_APP_TLS
+  // The credentials first: a bad option, chain or key exits before anything is opened
+  // (m1_tls_startup_refused).
+  const auto topt = lh::parse_tls(argc, argv);
+  static lh::tls_material material;
+  lh::load_tls(topt, material);
+#endif
   lh::install_signals();
   uring::sized_ring<> ring;
   if (!ring.init())
@@ -169,7 +180,7 @@ int main(int argc, char** argv) {
   }
   net::stack_config cfg{.secret = lh::new_key()};
   cfg.mac = mac;
-  apply_native_buffers(cfg);
+  apply_native_config(cfg);
   native_stack st(cfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, *tap);
   st.enable_reassembly(reasm_pool);
@@ -193,9 +204,6 @@ int main(int argc, char** argv) {
   dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc, file_lease_store{opt.lease_file});
   net::report_address_loss(st, dhcp);
 #ifdef VTR_WEB_APP_TLS
-  const auto topt = lh::parse_tls(argc, argv);
-  static lh::tls_material material;
-  lh::load_tls(topt, material);
   static web_app::https_server<net::tcp_listener> tls(lh::tls_config(material));
   auto secure = st.tcp_listen(topt.port);
   if (!secure)

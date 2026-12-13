@@ -57,6 +57,7 @@ void stack(Emit&& emit, const vtr::net::stack& st) {
                          {"resets_sent", s.tcp_resets_sent},
                          {"syn_dropped", s.tcp_syn_dropped},
                          {"syn_evicted", s.tcp_syn_evicted},
+                         {"orphans_reset", s.tcp_orphans_reset},
                          {"challenge_acks_suppressed", s.challenge_acks_suppressed}};
   emit("tcp", std::span<const counter>(tcp));
 }

@@ -85,6 +85,10 @@ std::size_t strlen(const char* s) noexcept {
 }
 
 [[noreturn]] void __cxa_pure_virtual() { vtr_panic_handler("pure virtual call", "", 0); }
+// libstdc++'s throw helpers under -fno-exceptions call abort (a std::variant's valueless
+// check, unreachable without exceptions; the TLS record layer links it): the panic, not
+// newlib's (review M4R-11, as in uefi-common's runtime).
+[[noreturn]] void abort() { vtr_panic_handler("abort", "", 0); }
 
 [[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
   vtr::platform::disable_interrupts();

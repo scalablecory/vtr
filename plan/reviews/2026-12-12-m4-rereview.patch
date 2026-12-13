@@ -1,0 +1,146 @@
+diff --git a/libraries/net/netstack/tests/ipv4_test_tcp.cpp b/libraries/net/netstack/tests/ipv4_test_tcp.cpp
+index d23df2ee..2c88f545 100644
+--- a/libraries/net/netstack/tests/ipv4_test_tcp.cpp
++++ b/libraries/net/netstack/tests/ipv4_test_tcp.cpp
+@@ -893,3 +893,141 @@ TEST_CASE("netstack-ipv4: frames waiting on evicted ARP resolutions are released
+   out.frames.clear();
+   CHECK_EQ(tx.available(), 64u);
+ }
++
++namespace {
++// Review M4RR-1: the acknowledgment numbers a raw peer owes, per source port 43000..43031.
++void ack_what_arrived(raw_peer& peer, net::testing::sim_host& h, std::array<std::uint32_t, 32>& acked,
++                      std::uint16_t window) {
++  for (auto& f : peer.captured) {
++    if (f.size() < 54 || load_be16(f.data() + 12) != 0x0800 ||
++        std::to_integer<std::uint8_t>(f[23]) != ip::proto::tcp)
++      continue;
++    const std::uint16_t port = load_be16(f.data() + 36);
++    if (port < 43000 || port >= 43032)
++      continue;
++    const std::size_t ihl = (std::to_integer<std::size_t>(f[14]) & 0xf) * 4;
++    const std::size_t total = load_be16(f.data() + 16);
++    const std::size_t doff = (std::to_integer<std::size_t>(f[14 + ihl + 12]) >> 4) * 4;
++    const std::uint8_t flags = std::to_integer<std::uint8_t>(f[14 + ihl + 13]);
++    const std::uint32_t seq = load_be32(f.data() + 14 + ihl + 4);
++    const std::uint32_t end =
++        seq + static_cast<std::uint32_t>(total - ihl - doff) + ((flags & tcp::flag::fin) ? 1u : 0u);
++    auto& a = acked[port - 43000];
++    if (static_cast<std::int32_t>(end - a) > 0)
++      a = end;
++  }
++  peer.captured.clear();
++  for (std::uint16_t i = 0; i < 32; ++i)
++    peer.send(tcp_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(43000 + i), 1001,
++                        acked[i], tcp::flag::ack, window));
++}
++} // namespace
++
++TEST_CASE("review M4RR-1: closed connections a slow reader drains keep a full table from new "
++          "clients") {
++  // 32 peers each take a 2,000-byte response through an 8-byte window and acknowledge what
++  // arrives every 100 ms, as a slow but live reader does. The application has closed every
++  // connection; none ever times out (each ACK is new), so none is a stuck orphan
++  // (decision 0064), and all count as draining: a SYN that finds the table full is dropped
++  // for the minutes the responses take, with or without SYN cookies.
++  for (const bool cookies : {false, true}) {
++    sim_network n(29);
++    n.syn_cookies = cookies;
++    auto& h = n.add_host(2);
++    auto l = h.net.tcp_listen(80);
++    REQUIRE(l.has_value());
++    raw_peer peer(n.seg);
++    n.ex.spawn(capture(peer));
++    peer.send(arp_reply_to(h.port.mac(), addr(2)));
++    advance(n, milliseconds(1));
++    std::vector<net::tcp_stream> accepted;
++    io::cancel_source stop;
++    n.ex.spawn(accept_all(*l, &accepted, stop.token()));
++    std::array<std::uint32_t, 32> acked{};
++    for (std::uint16_t i = 0; i < 32; ++i) {
++      acked[i] = handshake(n, peer, h, static_cast<std::uint16_t>(43000 + i));
++      REQUIRE(acked[i] != 0);
++    }
++    advance(n, milliseconds(1));
++    REQUIRE(accepted.size() == 32u);
++    peer.captured.clear();
++    ack_what_arrived(peer, h, acked, 8); // the window closes to 8 bytes
++    advance(n, milliseconds(1));
++    fixed_buffer_pool<2048, 40> pool;
++    for (auto& s : accepted)
++      n.ex.spawn(write_n(s, pool, 2000));
++    advance(n, milliseconds(1));
++    for (auto& s : accepted)
++      s.close();
++    for (int r = 0; r < 300; ++r) { // 30 s
++      advance(n, milliseconds(100));
++      ack_what_arrived(peer, h, acked, 8);
++      if (r % 50 == 0)
++        peer.send(arp_reply_to(h.port.mac(), addr(2)));
++    }
++    const auto st0 = h.net.stats();
++    std::fprintf(stderr, "  cookies %d: in use %zu, orphans reset %llu, first acked %u\n",
++                 cookies ? 1 : 0, h.net.connections_in_use(),
++                 static_cast<unsigned long long>(st0.tcp_orphans_reset), acked[0]);
++    CHECK_EQ(h.net.connections_in_use(), 32u); // all still draining after 30 s
++    // A new client: its handshake does not complete.
++    const std::uint32_t next = handshake(n, peer, h, 44000);
++    advance(n, milliseconds(1));
++    const auto st1 = h.net.stats();
++    std::fprintf(stderr,
++                 "  cookies %d: new client %s; syn dropped %llu, cookies sent %llu accepted %llu, "
++                 "evicted %llu, orphans reset %llu\n",
++                 cookies ? 1 : 0, next != 0 && accepted.size() == 33 ? "admitted" : "refused",
++                 static_cast<unsigned long long>(st1.tcp_syn_dropped - st0.tcp_syn_dropped),
++                 static_cast<unsigned long long>(st1.tcp_syn_cookies_sent),
++                 static_cast<unsigned long long>(st1.tcp_syn_cookies_accepted),
++                 static_cast<unsigned long long>(st1.tcp_syn_evicted),
++                 static_cast<unsigned long long>(st1.tcp_orphans_reset));
++    CHECK_EQ(accepted.size(), 33u); // fails: the new client is refused
++    stop.request_cancel();
++    peer.stop.request_cancel();
++    advance(n, milliseconds(1));
++  }
++}
++
++TEST_CASE("review M4RR-2: with SYN cookies, a spoofed SYN resets a closed connection that "
++          "timed out once instead of getting a cookie") {
++  // One client's response (100 bytes and the FIN) loses a segment: its first retransmission
++  // timeout passes. Meanwhile spoofed SYNs (sources that will never complete a handshake)
++  // fill the table's free slots. The next spoofed SYN resets the client's connection to
++  // take its slot, where a cookie would have cost nothing; the client loses its response.
++  sim_network n(30);
++  n.syn_cookies = true;
++  auto& h = n.add_host(2);
++  auto l = h.net.tcp_listen(80);
++  REQUIRE(l.has_value());
++  raw_peer peer(n.seg);
++  n.ex.spawn(capture(peer));
++  peer.send(arp_reply_to(h.port.mac(), addr(2)));
++  advance(n, milliseconds(1));
++  const std::uint32_t next = handshake(n, peer, h, 43000);
++  REQUIRE(next != 0);
++  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
++  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
++  REQUIRE(r.has_value());
++  fixed_buffer_pool<2048, 4> pool;
++  n.ex.spawn(write_n(*r, pool, 100));
++  advance(n, milliseconds(1));
++  r->close(); // FIN-WAIT-1, 100 bytes and the FIN unacknowledged (the segment was lost)
++  for (std::uint16_t i = 0; i < 31; ++i) // spoofed SYNs take the free slots
++    peer.send(syn_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(45000 + i), 7000));
++  advance(n, milliseconds(1));
++  CHECK_EQ(h.net.connections_in_use(), 32u);
++  advance(n, milliseconds(300)); // one retransmission timeout (rto_min 200 ms)
++  const auto st0 = h.net.stats();
++  peer.send(syn_frame(h.port.mac(), addr(2), 46000, 7000)); // one more spoofed SYN
++  advance(n, milliseconds(1));
++  const auto st1 = h.net.stats();
++  std::fprintf(stderr, "  spoofed SYN: orphans reset %llu, cookies sent %llu\n",
++               static_cast<unsigned long long>(st1.tcp_orphans_reset - st0.tcp_orphans_reset),
++               static_cast<unsigned long long>(st1.tcp_syn_cookies_sent - st0.tcp_syn_cookies_sent));
++  CHECK_EQ(st1.tcp_orphans_reset, st0.tcp_orphans_reset); // fails: the client's connection is reset
++  CHECK_EQ(st1.tcp_syn_cookies_sent, st0.tcp_syn_cookies_sent + 1);
++  peer.stop.request_cancel();
++  advance(n, milliseconds(1));
++}

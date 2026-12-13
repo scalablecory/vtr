@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `connection::probes_unanswered()`: zero-window probes sent since the peer's last ACK
+  (netstack's full-table rule tells a silent zero-window peer from one that answers;
+  review M4RR-3). An accessor; no new state.
 - `connection::set_link_mtu(mtu)`: the interface's MTU bounds the send MSS of a live
   connection at `mtu - 40` with no 536 floor (RFC 9293 3.7.1, MMS_S), resending what is in
   flight at once on a decrease, so a DHCP option 26 under 576 applies to connections open

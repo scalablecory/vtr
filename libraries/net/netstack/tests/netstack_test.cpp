@@ -132,7 +132,11 @@ TEST_CASE("netstack: the configuration's small fields sit in padding") {
   if constexpr (sizeof(void*) == 8) {
     constexpr std::size_t al = alignof(decltype(cfg::neighbors));
     CHECK_EQ(offsetof(cfg, neighbors), (offsetof(cfg, icmp_error_burst) + 4 + al - 1) / al * al);
-    CHECK_EQ(sizeof(cfg), offsetof(cfg, reassembly_timeout) + sizeof(time::duration));
+    // The durations close the struct, with no padding (the drain limit is the last,
+    // decision 0065: 8 bytes, one per stack).
+    CHECK_EQ(offsetof(cfg, tcp_orphan_drain_limit),
+             offsetof(cfg, reassembly_timeout) + sizeof(time::duration));
+    CHECK_EQ(sizeof(cfg), offsetof(cfg, tcp_orphan_drain_limit) + sizeof(time::duration));
   }
 }
 

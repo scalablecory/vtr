@@ -4,6 +4,27 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `stack_config::tcp_orphan_drain_limit` (decision 0065, review M4RR-1): a connection the
+  application has closed that still has data or its FIN unacknowledged that long after
+  the close is reset when a full table needs its slot, however its peer behaves (a slow
+  reader acknowledging a few bytes at a time held the table indefinitely). Default
+  `duration::max()`: none. One 8-byte configuration field; `conn_slot::opened` holds the
+  close time once closed (no new field per connection). With SYN cookies on, a SYN on a
+  full table now gets its cookie before any orphan is reset (M4RR-2: a spoofed SYN reset
+  a real client's closed connection). A zero window whose probes the peer answers no
+  longer makes a closed connection reclaimable (M4RR-3, RFC 9293 MUST-37); an unanswered
+  probe does (`tcp::connection::probes_unanswered()`). Tests: `netstack_ipv4_test`
+  "closed connections that slow readers drain are reset past the application's drain
+  limit ...", "with SYN cookies, a SYN on a full table gets a cookie ...", "a closed
+  connection held by a zero window whose peer answers the probes is not reset ...".
+- A connection the application has closed whose peer stopped acknowledging (its data or
+  FIN timed out at least once, or a zero window holds it) is reset when the table is full
+  and its slot given to the new connection, with or without SYN cookies (decision 0064,
+  review M4R-1; `stack_stats::tcp_orphans_reset`). Peers that vanished after the handshake
+  held FIN-WAIT-1 entries for about five minutes and kept every new client out; a
+  connection that has timed out no longer counts as draining. Cost: one 8-byte counter and
+  272 bytes of code in `alloc_conn`'s full-table path (x86-64, clang 20 -O2) (netstack_ipv4_test "a closed
+  connection whose peer stopped acknowledging is reset for a new one on a full table").
 - `stack::ping` (RFC 1122 3.2.2.6, RFC 4443 4.1; review P9V6-19): echo requests over ICMP
   or ICMPv6 with the reply's source, identifier, sequence, data and round-trip time;
   `net::echo_reply`. Linked only by a composition that pings (`src/stack_echo.cpp`); the

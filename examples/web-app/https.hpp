@@ -39,6 +39,7 @@
 #include <vtr/http/server.hpp>
 #include <vtr/tls/server.hpp>
 #include <vtr/tls_stream/stream.hpp>
+#include <vtr/x509/certificate.hpp>
 
 namespace web_app {
 
@@ -82,6 +83,18 @@ struct tls_credentials {
   tls::certificate_chain chain;
   const tls_signer* key;
 };
+
+// True when `key` is the private half of the key in the leaf's (chain[0]) certificate. A
+// mismatch would start cleanly and fail every handshake at the client (review M4R-8), so
+// https_server refuses it at construction and the Linux builds at startup.
+inline bool key_matches_leaf(tls::certificate_chain chain, const tls_signer& key) noexcept {
+  if (chain.empty())
+    return false;
+  const auto cert = x509::parse(chain[0]);
+  if (!cert || cert->key.algorithm != x509::key_algorithm::ec_p256)
+    return false;
+  return std::ranges::equal(cert->key.key, std::span<const std::byte>(key.public_key()));
+}
 
 // What a TLS build configures. The generator, the clock and the credentials have no
 // default, so a composition that forgets one fails to compile; the generator is an
@@ -140,6 +153,8 @@ public:
       chain += cert.size() + 8;
     if (c.credentials.chain.empty() || chain > max_chain_bytes)
       vtr::panic("web-app: no certificate chain, or one over max_chain_bytes");
+    if (!key_matches_leaf(c.credentials.chain, *c.credentials.key))
+      vtr::panic("web-app: the key is not the leaf certificate's (or the leaf is not P-256)");
   }
   https_server(const https_server&) = delete;
   https_server& operator=(const https_server&) = delete;
@@ -207,8 +222,11 @@ private:
         continue;
       }
       if (!budget_.admit(connection_budget::plain)) {
-        // As http::serve: a 503 written by the accept loop under a short deadline, then
-        // the close.
+        // As http::serve: a 503. Up to cfg.lingering_rejections close gracefully at once,
+        // each in a task of its own (the 503, FIN, the request drained), so a request
+        // already received does not turn the close into a reset the client may see instead
+        // of the 503 (RFC 9293 3.10.4; review M4R-2). Past them, the accept loop writes the
+        // 503 under a short deadline and closes at once.
         ++st.rejected_connections;
         static constexpr std::string_view busy = "HTTP/1.1 503 Service Unavailable\r\n"
                                                  "Content-Length: 0\r\n"
@@ -218,6 +236,12 @@ private:
         if (reply.capacity() >= busy.size()) {
           std::memcpy(reply.append(static_cast<std::uint32_t>(busy.size())).data(), busy.data(),
                       busy.size());
+          if (st.rejecting < cfg.lingering_rejections) {
+            ++st.rejecting;
+            sp.spawn(reject_plain<stream>(std::allocator_arg, frames, std::move(*s), t,
+                                          std::move(reply), cfg, st, stop));
+            continue;
+          }
           io::cancel_source src;
           typename Timers::deadline dl(t, src, t.now() + cfg.reject_timeout);
           if (dl.active())
@@ -234,6 +258,37 @@ private:
       sp.spawn(run_plain<stream>(std::allocator_arg, frames, std::move(*s), t, cp, rp, h, cfg, st,
                                  budget_, stop));
     }
+  }
+
+  // A rejected plain connection's graceful close, as http::serve's: the 503, FIN, then input
+  // discarded into the reply's own buffer until the client's FIN, an error or the deadline
+  // (reject_timeout + linger). Its frame comes from `frames` (frame_users counts
+  // lingering_rejections), its deadline from the timer heap (timers_needed counts them).
+  template <class Stream, class Timers, class Frames>
+  static vtr::task<void> reject_plain(std::allocator_arg_t, Frames&, Stream s, Timers& t,
+                                      vtr::lease reply, const http::server_config& cfg,
+                                      http::server_stats& st, io::cancel_token stop) {
+    {
+      io::linked_cancel_source src(stop);
+      typename Timers::deadline dl(t, src.source(), t.now() + cfg.reject_timeout + cfg.linger);
+      if (!dl.active())
+        ++st.timer_failures; // nothing waits without a bound: close at once
+      else {
+        auto w = co_await s.write(std::move(reply), src.token());
+        if (w.status && s.shutdown_write()) {
+          vtr::lease drain = std::move(w.buffer);
+          while (!drain.empty() && !src.token().requested()) {
+            drain.clear();
+            auto r = co_await s.read(std::move(drain), src.token());
+            if (!r.status || *r.status == 0)
+              break;
+            drain = std::move(r.buffer);
+          }
+        }
+      }
+      s.close();
+    }
+    --st.rejecting;
   }
 
   template <class Stream, class Timers, class Handler, class Frames>

@@ -4,6 +4,7 @@
     tools/mutate.py FILE --from OLD --to NEW TEST [FILTER] [-p PRESET]
     tools/mutate.py --spec MUTATIONS.json [-p PRESET]
     tools/mutate.py --restore
+    tools/mutate.py --self-test    the verdict rules on sample outputs (ci.sh deps)
 
 Each mutation replaces OLD (which must occur exactly once in FILE) by NEW, runs
 `tools/check.py test TEST [FILTER]`, and puts FILE back byte for byte, whatever happens
@@ -83,24 +84,62 @@ def mutate(m, preset):
         with open(path, 'wb') as f:
             f.write(original)
         os.remove(saved_path(rel))
-    if '[FAIL] build' in out or '[FAIL] configure' in out:
-        print('[INVALID] %s: the mutant did not build' % label)
-        return 'invalid'
-    # A failure that is not the test failing proves nothing about the test.
-    for marker, why in (('no ctest test named', 'no such test'),
-                        ('FILTER only applies', 'FILTER on a script test'),
-                        ('FILTER applies to one', 'FILTER with several tests'),
-                        ('no test case ran', 'the filter matches no test case'),
-                        ('SKIPPED', 'the test skipped'),
-                        ('timed out after', 'the run timed out (a hang is not a failed check)')):
-        if marker in out:
-            print('[INVALID] %s: %s' % (label, why))
-            return 'invalid'
-    if p.returncode == 0:
+    verdict, why = classify(out, p.returncode)
+    if verdict == 'invalid':
+        print('[INVALID] %s: %s' % (label, why))
+    elif verdict == 'survived':
         print('[SURVIVED] %s: %s still passes' % (label, m['test']))
-        return 'survived'
-    print('[killed] %s' % label)
-    return 'killed'
+    else:
+        print('[killed] %s' % label)
+    return verdict
+
+
+# A failure that is not the test failing proves nothing about the test. A timeout is
+# check.py's own (`check.py: timed out after N s`) or ctest's (`***Timeout`): a test's
+# output may say "timed out after" itself (curl's "Operation timed out after 5002
+# milliseconds" in a test that fails through it; review M4RR-7), which is a failed check.
+INVALID_MARKERS = (('no ctest test named', 'no such test'),
+                   ('FILTER only applies', 'FILTER on a script test'),
+                   ('FILTER applies to one', 'FILTER with several tests'),
+                   ('no test case ran', 'the filter matches no test case'),
+                   ('SKIPPED', 'the test skipped'),
+                   ('check.py: timed out after', 'the run timed out (a hang is not a failed check)'),
+                   ('***Timeout', 'the run timed out (a hang is not a failed check)'))
+
+
+def classify(out, returncode):
+    """('killed' | 'survived' | 'invalid', why) for check.py's output and exit status."""
+    if '[FAIL] build' in out or '[FAIL] configure' in out:
+        return 'invalid', 'the mutant did not build'
+    for marker, why in INVALID_MARKERS:
+        if marker in out:
+            return 'invalid', why
+    if returncode == 0:
+        return 'survived', ''
+    return 'killed', ''
+
+
+def self_test():
+    cases = [
+        # M4RR-7: a composition test that fails through curl's own timeout is killed.
+        ('[FAIL] test linux-gcc m1_linux_tap_https (32.0 s)\n    M1 FAILED: curl '
+         'http://192.168.100.77/: curl: (28) Operation timed out after 5002 milliseconds\n', 1,
+         'killed'),
+        ('[FAIL] test linux-gcc x (60.0 s)\n    check.py: timed out after 60 s\n', 124, 'invalid'),
+        ('1/1 Test #7: m1_sim ......***Timeout 900.01 sec\n', 8, 'invalid'),
+        ('[FAIL] build linux-gcc (3.0 s)\n', 1, 'invalid'),
+        ('[FAIL] test linux-gcc x: every matching case was SKIPPED\n', 1, 'invalid'),
+        ('[ok] test linux-gcc x (1.0 s)\n', 0, 'survived'),
+        ('[FAIL] test linux-gcc x (1.0 s)\n    a.cpp:3: check failed\n', 1, 'killed'),
+    ]
+    bad = 0
+    for out, rc, want in cases:
+        got = classify(out, rc)[0]
+        if got != want:
+            print('mutate self-test: %r (status %d): %s, expected %s' % (out[:70], rc, got, want))
+            bad += 1
+    print('mutate self-test: %d of %d cases ok' % (len(cases) - bad, len(cases)))
+    return 1 if bad else 0
 
 
 def main():
@@ -114,8 +153,11 @@ def main():
     ap.add_argument('--to', dest='new')
     ap.add_argument('--spec')
     ap.add_argument('--restore', action='store_true')
+    ap.add_argument('--self-test', action='store_true')
     ap.add_argument('-p', '--preset', default='linux-gcc')
     a = ap.parse_intermixed_args()  # FILE --from A --to B TEST: positionals around options
+    if a.self_test:
+        return self_test()
     if a.restore:
         print('%d file(s) restored' % restore_all())
         return 0
