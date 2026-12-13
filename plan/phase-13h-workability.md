@@ -375,6 +375,14 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
             output, and `--union` for merging specs.
       - [ ] `check_release.py` enforces the 15-line Verification limit.
+      - [ ] `check.py test` and `gate` build only the targets the selected tests depend
+            on. Label the rpi-3b script tests (`build-target:`); a one-driver worker
+            built 2706 targets (939 s) and the whole clang tree (1841 s) for 5 tests.
+      - [ ] `size_check.py --headroom COMPONENT`: files at or near their size entry, so
+            a brief can say "split first, as a move".
+      - [ ] D9: one deadline on the oldest send, re-armed at each completion, in place
+            of a timer per slot (about 1 to 1.5 KB per lan95xx device for 16 slots);
+            measure `sizeof(device)` before and after for both drivers.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's

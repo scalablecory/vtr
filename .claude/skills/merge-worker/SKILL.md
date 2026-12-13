@@ -32,6 +32,9 @@ and what the repository does not hold:
 - the goal of a check rather than only its tier ("format, and prove the diff is comments
   only"), so the worker can choose the cheapest check that meets it;
 - for a phase meant to close, where a gap with no home goes;
+- files the task will grow that sit at their ratchet entry (`tools/size/exceptions.json`,
+  `tools/lint/ratchet.json` `header-bodies`): say "split first, as a move" (2026-12-13:
+  the lan95xx deadline hit the size ratchet mid-task);
 - the session's commit trailers.
 
 A brief's scope is fixed when the worker starts. Findings that land under a running
