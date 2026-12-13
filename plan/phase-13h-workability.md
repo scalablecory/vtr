@@ -436,6 +436,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             the `Names: images ...` line.
       - [ ] `check.py` warns when a preset is unconfigured and says how much it will
             build.
+      - [ ] `ci.sh deps` skips its build-manifest stages when the diff has no code or
+            CMake (211 s for a text-only branch); `check.py list` with no argument says
+            how many components it shows (42 of 99).
       - [ ] `check.py test` and `gate` build only the targets the selected tests depend
             on. Label the rpi-3b script tests (`build-target:`); a one-driver worker
             built 2706 targets (939 s) and the whole clang tree (1841 s) for 5 tests.
