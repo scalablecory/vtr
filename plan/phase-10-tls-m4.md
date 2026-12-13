@@ -189,6 +189,17 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         delay, not only a slow-machine flake. Find the input that produces it (for
         example, a sample taken while the process was descheduled), or show it cannot.
         Log (local, not committed): `build/ci-logs/chrony-asan-fail-2026-12-12.log`.
+  - [ ] Fit the test tiers (the owner, 2026-12-12; `tools/ci/run.py`). Inner loop under 5
+        minutes, outer under 20, last line under 60. Before M4 is declared, `tools/ci.sh
+        status last-line` must show everything passed. The 31 tests over a minute on
+        linux-gcc are defects to shrink or split, not reasons to raise a limit. 22 of them
+        are web-app twin scenarios (`m1_sim_https_slow_readers` 319 s, the
+        `m1_sim_https_exhausted_*` cases 126 to 200 s each, `m1_sim_https` 114 s); also
+        `sync_rings_test` 311 s, `gpsdo_test` 182 s, `ntp_full_interop_chrony` 177 s and
+        `crypto_ecdsa_test` 96 s. `tools/ci.sh inner examples/web-app` does not fit in 5
+        minutes today. Under ASan the long scenarios run at a small size: the full size
+        runs on linux-gcc and linux-clang. The GitHub workflow still runs whole stages
+        cold: give it the tiers, with ccache and `build/ci-state/` cached between runs.
 
 - [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
       and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
