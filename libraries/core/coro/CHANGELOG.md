@@ -2,7 +2,7 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (ad-hoc branch coro-alloc)
+## Unreleased
 
 - Frames from any allocator of the family (decision 0040), its type a template argument:
   `std::allocator_arg, A&` first, or a member coroutine's `coroutine_frame_allocator()`

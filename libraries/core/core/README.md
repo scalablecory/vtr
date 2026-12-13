@@ -29,8 +29,8 @@ Footprint gate: `core_footprint`
   `intrusive_queue`.
 - `include/vtr/core/memory.hpp`: `memory_overlaps`, whether two byte ranges overlap
   (no dereference, no overflowing end address).
-- `include/vtr/core/endian.hpp`: `load_be16/32/64`, `store_be*` and the little-endian
-  forms, constexpr.
+- `include/vtr/core/endian.hpp`: `load_be16/32`, `store_be16/32`, `load_le16/32/64`
+  and `store_le16/32/64`, constexpr (no 64-bit big-endian form).
 - `include/vtr/core/printf.hpp`: `vprintf_to`, the machine consoles' printf subset over
   any char sink, and `buffer_sink`; its tests are `x86_64_console_test`.
 - `include/vtr/core/address.hpp`: `phys_addr`, `bus_addr`, `dma_addr` (one type per

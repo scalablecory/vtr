@@ -99,8 +99,8 @@ concept gather_write_stream =
       { s.write_gather(std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
     };
 
-// Accepts inbound streams. Its endpoints are `L::endpoint_type` (an io::endpoint: IPv4
-// today, IPv6 later; decision 0026).
+// Accepts inbound streams. Its endpoints are `L::endpoint_type` (an io::endpoint:
+// `ipv4_endpoint` or `ipv6_endpoint`; decision 0026).
 template <class L>
 concept stream_listener = requires(L& l, cancel_token t) {
   typename L::stream_type;

@@ -18,7 +18,8 @@ leased, or a pointer the pool does not own, panics (checked ownership transition
 pool must outlive every lease it issued (asserted on destruction).
 
 ## Locality and concurrency
-Single core, no synchronization. Per-core caches and remote frees are phase 7.
+Single core, no synchronization. Per-core caches with remote frees are a separate
+component, `core-cache` (`libraries/core/core-cache`).
 
 ## Allocation
 None after construction; capacity is fixed. Exhaustion is reported, never fatal.
@@ -32,7 +33,7 @@ releasing what was not leased, or destroying a pool with leases outstanding.
 
 ## Not supported
 
-- Per-core caches and remote frees (phase 7).
+- Per-core caches and remote frees: use `core-cache`.
 - Growing a pool after construction; variable-sized buffers within one pool (use pools of
   different sizes).
 

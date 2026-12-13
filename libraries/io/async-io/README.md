@@ -20,7 +20,8 @@ Footprint gate: `async-io_footprint`
   segments of a given size: `try_transmit_segmented`, up to
   `packet_capabilities::tso_max_frame` bytes; its contract suite,
   `vtr/io/testing/segmentation_contract.hpp`, is passed by virtio-net, the Linux
-  `uring::segmenting_tap_device` and the simulator's offload port), `block_device`
+  `uring::segmenting_tap_device` and netstack's test `offload_port` over a simulator
+  port, `libraries/net/netstack/tests/sim_network.hpp`), `block_device`
   (decision 0051: `geometry()`, `read_blocks(lba, count, lease)`,
   `write_blocks(lba, lease[, fua])`, `flush()`; the geometry and the shared argument
   checks in `vtr/io/block.hpp`; the durability model, unflushed writes lost, torn or
@@ -50,7 +51,8 @@ Footprint gate: `async-io_footprint`
   has it, otherwise `write_all` and release). Both take the option and pass it with each
   write, so it applies to the last bytes; with an empty region it is still written once.
 - Example: `examples/async_io_example.cpp`.
-- `vtr/io/testing/*.hpp`: contract suites (stream, datagram, packet, clock), used by every
+- `vtr/io/testing/*.hpp`: contract suites (stream, datagram, packet, clock, block,
+  segmentation, socket source, stream source), used by every
   implementation's tests; `socket_source_contract.hpp` for sources of fresh datagram
   sockets (`dns::socket_source`: each on its own port, ports with no stride between them;
   `dns_test` on the native stack, `uring_test` on kernel sockets);
@@ -88,7 +90,9 @@ Single core; no atomics.
 
 - Discard (TRIM), write zeroes and zoned block devices.
 - IPv6 zones (`fe80::1%eth0`): one interface, so a link-local address needs none.
-- Cross-core cancellation or completion (phase 7).
+- Cross-core cancellation or completion: multicore (phase 7, decision 0029) gives each
+  core its own I/O backend and keeps tasks on one core, so an operation is started,
+  canceled and completed on the same core.
 
 ## Limits and frames
 - Fixed limits: an `op_table<N>` holds N operations in flight; a backend refuses the

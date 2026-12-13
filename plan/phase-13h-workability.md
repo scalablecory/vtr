@@ -178,6 +178,20 @@ test or a decision record. Builds are needed.
 - [ ] The missing ECM transmit deadline in `lan95xx`.
 - [ ] exfat's bounds check, absent from fat.
 - [ ] Any code finding that A2's workers record.
+  - [ ] Area 01: `buffer::share` (`buffer/shared.hpp:126-130`) documents "Requires
+        headroom() >= share_headroom<Counter>" but asserts only `>= sizeof(shared_control)`,
+        a weaker bound; assert the documented one, or document the weaker one and say
+        what the rounding in `share_headroom` is for.
+  - [ ] Area 01: `exec::drain` (`event_loop.hpp:86`) says it runs "until no spawned task
+        is left", but `live_tasks` counts only `executor::spawn`; `task_scope::spawn`
+        children and `run`'s task are invisible to it (area note, finding 2). Count them,
+        or say in `drain`'s and `task_scope`'s comments that a scope is joined, not
+        drained.
+  - [ ] Area 01: the datagram contract's IPv6 adapter (`simulation/tests/
+        contracts_test.cpp:61-64`) says the contract runs unchanged "as it will over phase
+        9's IPv6 sockets"; phase 9 closed and netstack's `udp6_socket` does not run
+        `io::testing::run_datagram_case` (`netstack_test` runs it over IPv4 only). Run
+        it there, or drop the claim.
 
 ## Measuring (E)
 

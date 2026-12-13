@@ -11,7 +11,7 @@ background work: a composition lists its sources at compile time
 `examples/telemetry_example.cpp`; the web app's reporters (`examples/web-app/report.hpp`)
 are the real user.
 
-## Text format (version 1, stable)
+## Text format (version 2, stable)
 
 ```text
 <group>.<name> <value>          a counter: only grows while the program runs
