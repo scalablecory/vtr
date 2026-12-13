@@ -1,0 +1,131 @@
+[
+ {
+  "file": "hal/riscv/src/machine.cpp",
+  "from": "const std::uint32_t cfg = 0x80u /* L */ | 0x18u /* A = NAPOT */;",
+  "to": "const std::uint32_t cfg = 0x80u /* L */;",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_overflow_qemu",
+  "why": "the stack guard's PMP entry is on (A = NAPOT); with A = OFF there is no guard"
+ },
+ {
+  "file": "hal/riscv/src/machine.cpp",
+  "from": "| ((n >> 3) - 1);",
+  "to": "| ((n >> 4) - 1);",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_guard_top_qemu",
+  "why": "the guard covers all of stack_guard_bytes, not half of it"
+ },
+ {
+  "file": "hal/riscv/src/machine.cpp",
+  "from": "(cause == 5 || cause == 7) &&",
+  "to": "(cause == 7) &&",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_guard_load_qemu",
+  "why": "a load fault in the guard is named a stack overflow"
+ },
+ {
+  "file": "hal/riscv/src/machine.cpp",
+  "from": "*msip = 0; // before taking the bits: a raise after this traps again",
+  "to": "// msip left set",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_constrained_qemu",
+  "why": "the software interrupt is cleared before its lines are taken"
+ },
+ {
+  "file": "hal/riscv/src/machine.cpp",
+  "from": "      cpu::wfi(); // wakes on a pending enabled interrupt even with mstatus.MIE clear",
+  "to": "      // no wfi",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_constrained_qemu",
+  "why": "the idle wait sleeps"
+ },
+ {
+  "file": "hal/riscv/src/machine.cpp",
+  "from": "      mtimer::set_compare(mtimecmp_regs, at);",
+  "to": "      (void)at;",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_constrained_qemu",
+  "why": "the idle wait arms its deadline before WFI"
+ },
+ {
+  "file": "hal/riscv/src/machine.cpp",
+  "from": "  const std::uint32_t p = cpu::mask_interrupts();\n  if (!(sink && sink->pending())",
+  "to": "  const std::uint32_t p = 0;\n  if (!(sink && sink->pending())",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_constrained_qemu",
+  "why": "the idle wait masks interrupts between its check and WFI"
+ },
+ {
+  "file": "hal/riscv/include/vtr/riscv/mtimer.hpp",
+  "from": "    if (h2 == h)",
+  "to": "    if (true)",
+  "test": "riscv_drivers_test",
+  "filter": "read_time is consistent across a carry",
+  "why": "mtime is read again when the high word changed"
+ },
+ {
+  "file": "hal/riscv/include/vtr/riscv/mtimer.hpp",
+  "from": "  c.template write<lo>(0xffffffffu);\n  c.template write<hi>(static_cast<std::uint32_t>(when >> 32));",
+  "to": "  c.template write<hi>(static_cast<std::uint32_t>(when >> 32));",
+  "test": "riscv_drivers_test",
+  "filter": "set_compare writes low to max",
+  "why": "mtimecmp's low word goes to its maximum before the high word is written"
+ },
+ {
+  "file": "hal/riscv/include/vtr/riscv/ns16550.hpp",
+  "from": "        ++dropped_;\n        return false;",
+  "to": "        return false;",
+  "test": "riscv_drivers_test",
+  "filter": "riscv ns16550",
+  "why": "a character dropped on a full transmitter is counted"
+ },
+ {
+  "file": "hal/riscv/src/machine.cpp",
+  "from": "  if (cause == 3 && exiting) {",
+  "to": "  if (false) {",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_halt_qemu",
+  "why": "the exit's breakpoint without a semihosting host halts instead of trapping again"
+ },
+ {
+  "file": "hal/riscv/src/machine.cpp",
+  "from": "  if (reporting) {",
+  "to": "  if (false) {",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_overflow_halt_qemu",
+  "why": "an exception while one is reported halts instead of reporting again"
+ },
+ {
+  "file": "hal/riscv/src/plic.cpp",
+  "from": "                          ++raised;",
+  "to": "                          reg(claim_register()) = id;\n                          ++raised;",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_plic_qemu",
+  "why": "a routed source stays claimed until its driver completes it, not completed at once"
+ },
+ {
+  "file": "hal/riscv/src/plic.cpp",
+  "from": "                          ++raised;",
+  "to": "                          set_enabled(id, false);\n                          ++raised;",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_plic_qemu",
+  "why": "a routed source's enable bit never changes"
+ },
+ {
+  "file": "hal/riscv/src/plic.cpp",
+  "from": "  reg(claim_register()) = sources[line - first_line];\n  cpu::fence();",
+  "to": "  cpu::fence();",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_plic_qemu",
+  "why": "enable_line completes the source's claim"
+ },
+ {
+  "file": "hal/riscv/src/plic.cpp",
+  "from": "  reg(context_offset + 0x1000u * context) = 0; // threshold: every priority above 0",
+  "to": "",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_plic_qemu",
+  "why": "setup resets the context's threshold a boot stage may have left raised"
+ },
+ {
+  "file": "hal/riscv/src/plic.cpp",
+  "from": "                            set_enabled(id, false);\n                            ++empties;",
+  "to": "                            ++empties;",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_plic_qemu",
+  "why": "a claimed source that is not routed is completed and disabled"
+ },
+ {
+  "file": "platforms/riscv32-virt/src/startup.cpp",
+  "from": "  bnez t0, 1f\n",
+  "to": "",
+  "cmd": "tools/check.py test -p qemu-riscv32 rv_smp2_qemu",
+  "why": "every hart but hart 0 parks before it touches a stack"
+ }
+]
