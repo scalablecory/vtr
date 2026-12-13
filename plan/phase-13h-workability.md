@@ -216,13 +216,18 @@ test or a decision record. Builds are needed.
       the volume..." and "chains and entries out of range never reach past the volume"
       (a disk with a fenced tail); `fat_fuzz` traps on any request past the volume, seed
       `fat12_short_volume` (a volume shorter than its disk, a chain one past the end).
-- [ ] Any code finding that A2's workers record.
-  - [ ] Area 05: `gpsdo::discipline`'s `lock_dwell`, `warmup_min`, `warmup_max` and
+- [x] Any code finding that A2's workers record (the seven below, as of 2026-12-13).
+  - [x] Area 05: `gpsdo::discipline`'s `lock_dwell`, `warmup_min`, `warmup_max` and
         `holdover_after` are documented in seconds (`discipline.hpp:55-60`), and the
         warm-up history samples every 60 updates as if 60 s (`:265-274`), but all of them
         count `update()` calls: with `tau != 1` every duration is off by the factor
         `tau`. Either scale the counts by `tau` or document them as updates and refuse
-        `tau != 1`; a test at `tau = 10` decides it.
+        `tau != 1`; a test at `tau = 10` decides it. Scaled: each duration becomes
+        ceil(seconds / tau) updates at construction, the history's spacing too, and
+        `max_slew` (per second, also applied per update) allows `max_slew * tau`. Tests:
+        acquire, lock and holdover at the same seconds for tau 1 and 10; tau 0.35 not
+        rounded up; the slew limit. Five mutations killed (`tests/mutations.json`). The
+        monitor's `step_run` and `recover` are documented as samples and stay counts.
   - [x] Area 06: `regs.hpp:22-23` states the policy "Barriers are the bus's policy:
         hal/ supplies the instructions a device needs", but the ring drivers (gem, xhci,
         nvme, e1000, virtio) issue their own fences or `dmb` inline, not through the bus

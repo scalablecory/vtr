@@ -36,7 +36,10 @@ namespace vtr::gpsdo {
 enum class mode : std::uint8_t { warmup, acquire, lock, holdover, recovery };
 
 struct discipline_config {
-  double tau = 1.0;               // update interval, s
+  // Update interval, s: the time between update() calls. Every duration below is in
+  // seconds and counts update() calls times tau; max_slew is per second, so one update may
+  // change the steering by max_slew * tau.
+  double tau = 1.0;
   estimation::clock_noise ocxo{}; // the oscillator's q1, q2, q3 (r unused)
   // While warming up the oscillator is far from its steady-state model (its drift itself
   // changes by ~1e-12/s^2): the filter uses this inflated noise until warm-up ends.
@@ -87,7 +90,12 @@ struct discipline_output {
 class discipline {
 public:
   explicit discipline(const discipline_config& c) noexcept
-      : c_(c), monitor_(c.monitor), gross_gate_(robust::nis_gate(1, c.gross_gate)) {
+      : c_(c), monitor_(c.monitor), lock_dwell_n_(updates_in(c.lock_dwell, c.tau)),
+        warmup_min_n_(updates_in(c.warmup_min, c.tau)),
+        warmup_max_n_(updates_in(c.warmup_max, c.tau)),
+        holdover_after_n_(updates_in(c.holdover_after, c.tau)),
+        history_every_n_(updates_in(60, c.tau) > 0 ? updates_in(60, c.tau) : 1),
+        gross_gate_(robust::nis_gate(1, c.gross_gate)) {
     kf_.init(linalg::vector<3>{}, linalg::matrix<3, 3>::diagonal({1e-6, 1e-12, 1e-18}));
   }
 
@@ -127,7 +135,7 @@ public:
       n.q2 += dy * dy / c_.tau;
     }
     kf_.predict(f, estimation::clock_process_noise(n, c_.tau));
-    ++seconds_;
+    ++updates_;
     bool used = false;
     if (s.valid) {
       const double z = s.phase + output_offset_;
@@ -160,7 +168,7 @@ public:
         kf_.update(h, z, c_.measurement_variance);
         used = true;
         rejected_run_ = 0;
-      } else if (++rejected_run_ >= c_.holdover_after) {
+      } else if (++rejected_run_ >= holdover_after_n_) {
         // Before lock a run of gross rejections means the estimate, not the source, is
         // wrong (a warm-up the model did not foresee): restart the phase on the data.
         auto x = kf_.state();
@@ -190,7 +198,8 @@ public:
       target = target > lim ? lim : (target < -lim ? -lim : target);
       // The deliberate perturbation (perturbed()) is not the loop's to remove.
       double change = target - (kf_.state()[1] - perturbation_);
-      change = change > c_.max_slew ? c_.max_slew : (change < -c_.max_slew ? -c_.max_slew : change);
+      const double slew = c_.max_slew * c_.tau;
+      change = change > slew ? slew : (change < -slew ? -slew : change);
       // Keep the loop's own steering in range.
       const double own = steer_ - perturbation_;
       if (own + change > c_.max_steer)
@@ -260,9 +269,10 @@ private:
   void advance_mode(bool used) noexcept {
     switch (m_) {
     case mode::warmup: {
-      // The frequency estimate every 60 s; its change over 600 s is the settled drift
-      // (far less noisy than the drift state under the loose warm-up model).
-      if (seconds_ % 60 == 0 && started_) {
+      // The frequency estimate every 60 s (every update when tau is longer); its change
+      // over the history's span (600 s) is the settled drift (far less noisy than the
+      // drift state under the loose warm-up model).
+      if (updates_ % history_every_n_ == 0 && started_) {
         y_hist_[hist_n_ % y_hist_.size()] = kf_.state()[1];
         ++hist_n_;
       }
@@ -270,16 +280,17 @@ private:
       if (hist_n_ > y_hist_.size() - 1) {
         const double newest = y_hist_[(hist_n_ - 1) % y_hist_.size()];
         const double oldest = y_hist_[hist_n_ % y_hist_.size()];
-        settled = fmath::fabs(newest - oldest) / (60.0 * static_cast<double>(y_hist_.size() - 1)) <
-                  c_.warmup_drift;
+        const double span = static_cast<double>(history_every_n_) * c_.tau *
+                            static_cast<double>(y_hist_.size() - 1);
+        settled = fmath::fabs(newest - oldest) / span < c_.warmup_drift;
       }
-      if (seconds_ >= c_.warmup_max || (seconds_ >= c_.warmup_min && settled))
+      if (updates_ >= warmup_max_n_ || (updates_ >= warmup_min_n_ && settled))
         m_ = mode::acquire;
       break;
     }
     case mode::acquire:
     case mode::recovery:
-      if (since_good_ >= c_.holdover_after) {
+      if (since_good_ >= holdover_after_n_) {
         m_ = mode::holdover;
         dwell_ = 0;
         break;
@@ -288,13 +299,13 @@ private:
         ++dwell_;
       else
         dwell_ = 0;
-      if (dwell_ >= c_.lock_dwell) {
+      if (dwell_ >= lock_dwell_n_) {
         m_ = mode::lock;
         locked_once_ = true;
       }
       break;
     case mode::lock:
-      if (since_good_ >= c_.holdover_after) {
+      if (since_good_ >= holdover_after_n_) {
         m_ = mode::holdover;
         dwell_ = 0;
       }
@@ -308,15 +319,28 @@ private:
     }
   }
 
+  // The updates that last `seconds` at `tau` s each: ceil(seconds / tau), with a margin so
+  // that a tau such as 0.1 does not round 5 s up to 51 updates.
+  static std::int64_t updates_in(int seconds, double tau) noexcept {
+    if (seconds <= 0)
+      return 0;
+    const double exact = static_cast<double>(seconds) / tau - 1e-9;
+    auto n = static_cast<std::int64_t>(exact);
+    return static_cast<double>(n) < exact ? n + 1 : n;
+  }
+
   discipline_config c_;
   estimation::ud_kalman<3> kf_;
   source_monitor monitor_;
   mode m_ = mode::warmup;
-  std::int64_t seconds_ = 0;
-  int since_good_ = 0;
-  int dwell_ = 0;
-  int rejected_run_ = 0;
-  std::array<double, 11> y_hist_{}; // 600 s of frequency estimates, one per minute
+  // The configured durations in updates (updates_in), fixed at construction.
+  std::int64_t lock_dwell_n_, warmup_min_n_, warmup_max_n_, holdover_after_n_;
+  std::int64_t history_every_n_;    // updates between warm-up history samples (60 s)
+  std::int64_t updates_ = 0;        // update() calls so far
+  std::int64_t since_good_ = 0;     // updates since the last one that used its sample
+  std::int64_t dwell_ = 0;          // updates in a row inside the lock thresholds
+  std::int64_t rejected_run_ = 0;   // gross rejections in a row before the first lock
+  std::array<double, 11> y_hist_{}; // frequency estimates, history_every_n_ updates apart
   std::size_t hist_n_ = 0;
   double gross_gate_;
   bool started_ = false;

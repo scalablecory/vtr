@@ -244,6 +244,97 @@ TEST_CASE("gpsdo: a free-running clock 1e-5 off is accepted for 1e5 edges") {
   CHECK(std::fabs(last - 1.0) < 1e-12);
 }
 
+namespace {
+// The seconds (update() calls times tau) at which a discipline fed perfect samples reaches
+// acquire and lock, and then, with the samples gone, holdover.
+struct mode_times {
+  double acquire = -1, lock = -1, holdover = -1;
+};
+mode_times run_perfect(double tau) {
+  discipline_config c;
+  c.tau = tau;
+  c.measurement_variance = 1e-18;
+  discipline d(c);
+  mode_times t;
+  double now = 0;
+  for (std::int64_t k = 1; now < 2000; ++k) {
+    now = static_cast<double>(k) * tau;
+    phase_sample s;
+    s.valid = now < 1500; // the source goes away at 1500 s
+    s.second = k;
+    s.phase = 0.0;
+    const auto out = d.update(s);
+    if (t.acquire < 0 && out.m == mode::acquire)
+      t.acquire = now;
+    if (t.lock < 0 && out.m == mode::lock)
+      t.lock = now;
+    if (t.holdover < 0 && out.m == mode::holdover)
+      t.holdover = now - 1500 + tau; // since the first update without a sample
+  }
+  return t;
+}
+} // namespace
+
+TEST_CASE("gpsdo: the discipline's durations are seconds at any update interval") {
+  // warmup_min, lock_dwell, holdover_after and the warm-up history counted update() calls,
+  // as if tau were 1 s: at tau = 10 each lasted ten times its configured seconds.
+  const auto one = run_perfect(1.0);
+  const auto ten = run_perfect(10.0);
+  std::printf("tau 1: acquire %g lock %g holdover %g; tau 10: acquire %g lock %g holdover %g\n",
+              one.acquire, one.lock, one.holdover, ten.acquire, ten.lock, ten.holdover);
+  // The history fills after 600 s of samples 60 s apart, from the first at 60 s.
+  CHECK_EQ(one.acquire, 660.0);
+  CHECK_EQ(ten.acquire, 660.0);
+  // lock_dwell (300 s) inside the thresholds.
+  CHECK_EQ(one.lock, 960.0);
+  CHECK_EQ(ten.lock, 960.0);
+  // holdover_after (5 s): five missed updates at 1 s, the first missed one at 10 s.
+  CHECK_EQ(one.holdover, 5.0);
+  CHECK_EQ(ten.holdover, 10.0);
+}
+
+TEST_CASE("gpsdo: a duration that tau divides is not lengthened by the division's rounding") {
+  // 21 / 0.35 is 60.00000000000001 in double: ceil would make it 61 updates.
+  discipline_config c;
+  c.tau = 0.35;
+  c.measurement_variance = 1e-18;
+  c.warmup_max = 1; // acquire after a second's updates (three)
+  c.holdover_after = 21;
+  discipline d(c);
+  phase_sample s;
+  s.valid = true;
+  for (int k = 0; k < 3; ++k) {
+    ++s.second;
+    (void)d.update(s);
+  }
+  REQUIRE(d.current_mode() == mode::acquire);
+  s.valid = false;
+  int missed = 0;
+  while (d.current_mode() != mode::holdover && missed < 100) {
+    ++s.second;
+    (void)d.update(s);
+    ++missed;
+  }
+  CHECK_EQ(missed, 60);
+}
+
+TEST_CASE("gpsdo: max_slew is per second: one update of tau seconds slews max_slew * tau") {
+  for (const double tau : {1.0, 10.0}) {
+    discipline_config c;
+    c.tau = tau;
+    c.measurement_variance = 1e-18;
+    c.warmup_max = 1; // acquire from the first update
+    discipline d(c);
+    phase_sample s;
+    s.valid = true;
+    s.second = 1;
+    s.phase = 5e-7; // under step_threshold; -phase / tc_acquire is far past the slew limit
+    const auto out = d.update(s);
+    REQUIRE(out.m == mode::acquire);
+    CHECK(std::fabs(std::fabs(out.request) - c.max_slew * tau) < 1e-15);
+  }
+}
+
 TEST_CASE("gpsdo: the loop time constant is the GNSS / OCXO stability crossover") {
   // 3 ns white PM (AVAR 3r / tau^2) against 1e-12 white FM (q1 / tau): equal at
   // tau = 3 r / q1 = 2.7e7 s, beyond the search range, which then returns its end.
