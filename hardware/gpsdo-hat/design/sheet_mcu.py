@@ -149,8 +149,9 @@ def build(d):
     u["VREG_PGND"] = "GND"        # layout: its own return to the pad, [DS] 6.3.8.1
     for _ in range(8):
         cap(s, "100n", "+3V3")    # one per IOVDD pin
-    cap(s, "100n", "+3V3")        # QSPI_IOVDD (the Minimal design shares one with USB_OTP_VDD)
-    cap(s, "100n", "+3V3")        # USB_OTP_VDD
+    # USB_OTP_VDD and QSPI_IOVDD (pins 68 and 69, adjacent) share one, as C12 in the
+    # Minimal design ([HW] 2.2.1).
+    cap(s, "100n", "+3V3")
     cap(s, "10u", "+3V3")         # bulk, as C19 in the Minimal design
 
     # ADC_AVDD through an RC filter, as Pico 2 ([P2] 5.3: 200 ohm into 2.2 uF).

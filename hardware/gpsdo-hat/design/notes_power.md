@@ -24,7 +24,7 @@ Loads are those `interfaces.md` puts on each rail. "Bound" uses datasheet maxima
 | | **sum** | **776 mA** | **413 mA** | |
 | +3V3 | RP2350, flash, logic, translators, TMP117 | 150 mA | 100 mA | profile |
 | +3V3_GNSS | LC99T + antenna (TPS2553 at 130 mA) | 430 mA | 340 mA | profile |
-| PPS SMA drivers (+5V_SYS direct) | 2 x 3 x 74AHCT1G125, 5 V into 100 ohm | 100 mA | 10 mA | 50 mA each during the pulse |
+| PPS SMA drivers (+5V_SYS direct) | 2 x SN74LVC8T245 (4 bits each), 5 V into 100 ohm | 100 mA | 10 mA | 50 mA each during the pulse |
 | Boost input | OCXO 600 mA start / 250 mA steady at 5.0 V + 15 mA +5V_REF, out at 5.96 V, eff 0.88, in at 4.75 V | 880 mA | 370 mA steady | profile, TPS61089 efficiency curves |
 
 Totals from 5 V: **bound 2.34 A** at the OCXO's start; **estimate 1.8 A** at the start and
@@ -67,7 +67,10 @@ but are disabled by the same line, and EN never exceeds IN (TPS7A49: "VEN <= VIN
   is 13 mA.
 - Hold-up at a switchover: 2.34 A x 5 us / (44 uF + about 60 uF of regulator inputs) = 0.11 V.
 - ST: open drain, 10k to +3V3 (RST 6 to 20 kohm): high = the Pi's 5 V or no output.
-- VBUS capacitance 4.7 uF + 0.1 uF (Type-C sink limit 10 uF).
+- VBUS capacitance 4.7 uF (Type-C sink limit 10 uF). Input and output capacitors are one
+  ceramic each (10 uF on IN1, 4.7 uF on IN2, 2 x 22 uF on OUT): section 11 asks for
+  low-ESR X5R/X7R ceramics close to the pins and names no 100 nF, so the earlier
+  parallel 100 nF on each went.
 - Dissipation: 1.3 A^2 x 85 mohm = 0.14 W.
 
 **V5_SYS_ADC.** 100k/100k: 5.5 V -> 2.75 V (below the 3.2 V the mcu sheet asks for), 10 nF.
@@ -78,12 +81,14 @@ but are disabled by the same line, and EN never exceeds IN (TPS7A49: "VEN <= VIN
 **TPS7A94 (x 2), SBVS336C.** VOUT = INR/SS x RNR/SS, INR/SS = 150 uA +/-1 % (Equation 6):
 3.3 V -> 22.0k, 1.8 V -> 12.0k, both 0.1 % 25 ppm thin film. FB_PG bottom 12.4k (100 %
 current limit, 0.96 A min); top = 12.4k x (VOUT/0.2 V x 0.95 - 1): 187k (TI's Table 8-1
-value) and 93.6k -> 93.1k. CNR/SS 4.7 uF, CIN and COUT 10 uF. EN_UV tied to IN (1.22 V).
+value) and 93.6k -> 93.1k. CNR/SS 4.7 uF, CIN and COUT 10 uF (6.3: 4.7 uF minimum,
+10 uF nominal; no 100 nF in parallel, which the data sheet does not ask for). EN_UV tied to IN (1.22 V).
 PG unused (open drain, left open).
 Dissipation at the estimate: +3V3_CLK (5.1 - 3.3) x 0.41 A = 0.74 W, +34 C at 46 C/W;
 at the bound 1.4 W, +64 C. +1V8_SYN 1.5 V x 0.12 A = 0.18 W.
 
-**TLV757P (x 2), SBVS322C.** CIN 1 uF, COUT 10 uF + 0.1 uF (1 to 200 uF).
+**TLV757P (x 2), SBVS322C.** CIN 1 uF, COUT 10 uF (5.3: 1 to 200 uF; the earlier
+parallel 0.1 uF is not asked for and went).
 Dissipation: +3V3_GNSS (5.1 - 3.3) x 0.34 A = 0.61 W, **+61 C** at 100 C/W (JEDEC);
 0.84 W, +84 C, with the antenna at its 130 mA limit. This is the hottest part on the sheet.
 
@@ -110,6 +115,16 @@ Dissipation: +3V3_GNSS (5.1 - 3.3) x 0.34 A = 0.61 W, **+61 C** at 100 C/W (JEDE
 **LC filter.** 1 uH (SWPA4020S1R0NT, 38 mohm, Isat 4.78 A) into 22 uF + the LDO inputs:
 f0 = 1 / (2 pi sqrt(1 uH x 30 uF)) = 29 kHz, about -50 dB at 500 kHz. Z0 = sqrt(L/C) =
 0.18 ohm; a 0.22 ohm + 22 uF leg damps the peak. DC drop 0.62 A x 38 mohm = 24 mV.
+One 100 nF at the filter output stays (the only one on +6V_FILT, against the boost's
+switching edges above the 22 uF's self-resonance); the LDOs' inputs take their bulk
+capacitors only.
+
+**Decoupling rule on this sheet.** Each regulator gets the capacitors its data sheet
+asks for (Table 4-1 of the TPS7A47, 6.3 of the TPS7A94 and TPS7A49, 5.3 of the TLV757P,
+section 11 of the TPS2121); none of them asks for a 100 nF beside the ceramic bulk, so
+the 13 such capacitors went. The TPS61089 keeps its 0.1 uF at VIN (9.2.2.6, "recommended
+as close as possible to the VIN pin") and the 100 nF at VOUT (11.1: the output capacitor
+must be close to VOUT and GND against SW overshoot).
 
 **TPS7A4701 (+5V_OCXO), SBVS204G.** ANY-OUT (Equation 2): 1.4 V + 3P2V + 0P4V = 5.00 V,
 SENSE to OUT, other program pins open. NR 1 uF, IN 10 uF, OUT 47 uF 10 V 1206 (about 20 uF

@@ -47,14 +47,17 @@ on the same day.
 
 ## Fan-out
 - **LMK1C1108** (8 outputs). Seven are needed: XIN mux, TDC1 and TDC2 REFCLK, Si5340
-  IN0, OCXO SMA driver, header gate, and the OCXO PPS retime clock. The eighth goes to a
-  test point (spare; a DMTD reference later). The LMK1C1106 has six and does not fit.
+  IN0, OCXO SMA driver, header gate, and the OCXO PPS retime clock. The eighth (Y7) is
+  a spare left open ("Unused outputs can be left floating", SNAS814A 8.3); its test
+  point and 15 ohm went to save parts (a DMTD reference later would need them back).
+  The LMK1C1106 has six and does not fit.
 - **Terminations.** The LMK1C110x output impedance is 50 ohm typical at 3.3 V
   (SNAS814A 6.5), so a large series resistor would overshoot 50 ohm: 15 ohm in series
   on each output (about 65 ohm source; slows the edge, damps the trace). The
   SN74LVC1G125 (about 15 ohm) gets 33 ohm.
-- **Enable.** 1G (synchronous output enable, 300 kohm internal pull-down) is pulled up
-  by 10 kohm to +3V3_CLK: always on. Not an MCU net.
+- **Enable.** 1G (synchronous output enable, 300 kohm internal pull-down) is tied to
+  FAN_VDD, the chip's own supply: always on. Not an MCU net, so the earlier 10 kohm
+  pull-up did nothing a direct tie does not.
 - **Supply.** A 120 ohm ferrite (BLM18PG121SN1D) from +3V3_CLK, 100 nF per VDD pin
   (three) and 10 uF: SNAS814A section 10 recommends one 0.1 uF per supply pin and,
   optionally, a ferrite.
@@ -112,7 +115,10 @@ DAC fine   --> OPA2387#2A --> 100 k  --+-- EFC_SUM --> 47.0 k --+-- OPA2387#2B -
 - Offset from the output buffer's bias current: 150 pA max x 47 kohm = 7 uV (7e-12),
   static, taken out by the loop.
 - REF7040: VIN = +5V_REF (dropout 250 mV at 5 mA), EN tied to VIN, OUTS joined to OUTF at
-  the output capacitor, COUT 10 uF (stable 1 to 100 uF), CIN 100 nF + 1 uF. Its output
+  the output capacitor, COUT 10 uF (stable 1 to 100 uF), CIN 100 nF (SNAS781G 9.4.1
+  asks for one bypass capacitor of 0.1 to 10 uF, and the specifications are tested with
+  0.1 uF; the earlier parallel 1 uF went, and each DAC's 1 uF sits on the same rail
+  beside it). Its output
   capacitor is X5R: TI notes the piezoelectric (microphonic) contribution of class II
   capacitors in SNAS781G; a C0G or film part of 1 uF or more would avoid it. **(bench)**
 - Power-up: both DAC8830 reset to code 0, so EFC starts at 0 V (OCXO at its low end)

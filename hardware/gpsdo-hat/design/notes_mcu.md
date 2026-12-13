@@ -76,8 +76,9 @@ GPIO. Every one of the 48 GPIOs is used, so none is left for a test point.
 
 ## Circuit
 - **Supplies.** IOVDD (8 pins), QSPI_IOVDD, USB_OTP_VDD and VREG_VIN from +3V3. 100 nF
-  per supply pin ([HW] 2.2.1; QSPI_IOVDD and USB_OTP_VDD get one each rather than the
-  Minimal design's shared one), 10 uF bulk.
+  per supply pin ([HW] 2.2.1), except that QSPI_IOVDD and USB_OTP_VDD (pins 68 and 69,
+  adjacent) share one, as C12 does in the Minimal design ([HW] 2.2.1 names exactly this
+  pair as its one exception); 10 uF bulk.
 - **ADC_AVDD** through 200 ohm into 2.2 uF (as Pico 2, [P2] 5.3) plus 100 nF at the pin.
   The ADC's reference is ADC_AVDD, so its accuracy is the 3.3 V rail's, and about
   150 uA x 200 ohm = 30 mV is lost in the filter.

@@ -11,15 +11,20 @@ Datasheets (downloaded 2026-12-12, read with `pdftotext -layout`):
 | Si5340 | Skyworks Si5341/40 Rev D data sheet, Rev. 1.1 (30 Nov 2021) | 2 Ordering Guide, 5.2 to 5.4, 9.1 Pin Descriptions, 10.2, 11.1 Land Pattern |
 | Si5340 | Skyworks Si5341/40 Rev D Family Reference Manual, Rev. 1.3 (7 Dec 2021) | 4.1 to 4.3 (inputs), 5.3.4 to 5.3.7 (LVCMOS), 8.1 (I2C), 12.2 to 12.4 (supplies, vias) |
 | LMK1C1102 | TI SNAS791D (Feb 2022) | Figure 6-1, Table 6-1, 6.x |
-| SN74LVC1G125 | TI SCES223U | Pin Functions, 5.5 |
-| SN74LVC1T45 | TI SCES515N (Jun 2024) | Table 4-1 Pin Functions (DBV), 5.1 Absolute Maximum Ratings, 5.3 Recommended Operating Conditions, 5.5 Electrical Characteristics |
+| 74LVC125A | Nexperia product data sheet Rev. 11 (12 Feb 2024), from LCSC (C282343) | Table 2 Pin description, Fig. 5 (DHVQFN14 centre pad), Table 3, 9 Static characteristics |
+| SN74LVC8T245 | TI SCES584D (May 2026) | Table 4-1 Pin Functions (PW), 5.1 Absolute Maximum Ratings, 5.3 Recommended Operating Conditions (notes 3, 4), 5.5 Electrical Characteristics, Table 7-1 |
+| YC124 array | YAGEO YC/TC 124 data sheet (from LCSC, C728709) | dimensions (2.0 x 1.0 mm convex), ratings (62.5 mW per element) |
 | SN74LVC1G74 | TI SCES794G | Pin Functions |
 | TPD1E10B06 | TI SLLSEB1G (Aug 2024) | Table 4-1 Pin Functions, 5.6 Electrical Characteristics, DYA0002A drawing |
 | Amphenol 132289 | Amphenol RF drawing for 132289 (the link in KiCad's footprint) | |
 
 Considered and not used: SN74AHCT1G125 (SCLS378P; recommended IOH only 8 mA, see the
 PPS section) and SN74LV1T125 (SCLS745D, Mar 2024: TTL-level inputs at 5 V, but its
-recommended output current at 5 V is also 8 mA).
+recommended output current at 5 V is also 8 mA). The first drafts' single-gate drivers
+(three SN74LVC1G125, SCES223U, per 10 MHz output; four SN74LVC1T45, SCES515N, per PPS
+output, each with its own bypass capacitors and resistors) were replaced by one
+multi-gate package and one resistor array per output to cut the part count (24 parts
+per PPS output and 18 per 10 MHz pair became 4 and 3).
 
 Both Skyworks documents downloaded directly from skyworksinc.com.
 
@@ -30,8 +35,10 @@ Both Skyworks documents downloaded directly from skyworksinc.com.
   LCSC C3607873 lists it with **0 in stock** on 2026-12-12 (Digi-Key and Mouser stock
   it): consign or hand-place.
 - **Supplies.** VDD (pins 21, 32, 39, 40) = +1V8_SYN; VDDA (8, 9), VDDO0..3 (18, 23,
-  29, 34) = +3V3_CLK; VDDS (26) = +3V3_CLK (LOLb and LOS_XAXBb at 3.3 V). Each supply
-  pin has its own 1.0 uF 0402 (RM 12.2), plus 10 uF on VDD and VDDA. Each supply group
+  29, 34) = +3V3_CLK; VDDS (26) = +3V3_CLK. Each supply pin has its own 1.0 uF 0402,
+  which RM 12.2 calls "sufficient unless the power supply has very high noise"; the
+  earlier 10 uF on VDD and VDDA went (the RM asks for none, and both rails come from
+  TPS7A94s with 10 uF at their outputs). Each supply group
   (VDD, VDDA, VDDO) enters through a 0603 0 ohm link that can become a ferrite (RM
   12.2's optional series part). No sequencing is required (RM 12.4).
 - **Ground pad** = pad 45, KiCad's QFN-44 7x7 EP 5.2 with 27 thermal vias (RM 12.3: at
@@ -70,21 +77,35 @@ Both Skyworks documents downloaded directly from skyworksinc.com.
     pull-up must win against 20 k || 36 k = 12.9 k: **2.2 kohm** gives 2.8 V, above
     0.7 x 3.3 V = 2.31 V. (10 kohm would give 1.85 V: outputs on in the 3.3 V mode.)
   - INTRb = SYN_INT_N, push-pull.
-  - LOLb and LOS_XAXBb to test points.
+  - LOLb and LOS_XAXBb are left open (their test points went): INTRb reaches the MCU,
+    and the same flags are in the live and sticky status registers 0x000C and 0x0011
+    (RM 4.5.1).
 - **Outputs**, LVCMOS 3.3 V, OUTx_CMOS_DRV = 3 (22 ohm, the setting Skyworks recommends,
   RM 5.3.5), 27 ohm series each (about 50 ohm). OUT0 = ENS_10M, OUT1 = ENS_PPS_CLK
-  (local), OUT2 = ENS_10M_RB, OUT3 = test point. The complementary OUTxb pins are left
-  open; the firmware can disable them or set them in phase (RM 5.3.7).
+  (local), OUT2 = ENS_10M_RB. OUT3 is unused: powered down by register and left open
+  (RM 5.3.9, "Unused outputs may be left unconnected"; its test point and 27 ohm went).
+  The complementary OUTxb pins are left open; the firmware can disable them or set them
+  in phase (RM 5.3.7).
 - **Ensemble PPS:** 74LVC1G74, D = ENS_PPS_PIO, CLK = OUT1, Q = ENS_PPS. The same timing
   note as the OCXO PPS applies: the PIO is clocked from the OCXO, OUT1 is the OCXO
   steered by up to a few ppb, so the D edge drifts against OUT1 by under 1 ns per
   second; the firmware keeps it mid-cycle.
 
 ## 10 MHz SMA outputs (OCXO 10 MHz, ensemble 10 MHz)
-- **Driver:** three SN74LVC1G125 in parallel at 3.3 V, 140 ohm each. The LVC1G125's
-  output resistance at 3.3 V is about 10 to 15 ohm typical (from 5.5: VOH >= 2.3 V at
-  -24 mA, VCC 3.0 V gives 29 ohm worst case): (140 + 12) / 3 = 51 ohm. Each gate carries
-  at most 3.3 V / 2 / 152 ohm = 11 mA, inside +/-24 mA.
+- **Driver:** one Nexperia 74LVC125ABQ (quad 3-state buffer, DHVQFN-14 2.5 x 3 mm,
+  LCSC C282343) at 3.3 V, all four gates driven by the same input with their OE tied
+  low, each through one element of a 4 x 180 ohm 1 % array (YAGEO YC124-FR-07180RL,
+  C728709) into the summing node. The array sits by the buffer; the centre pad is
+  grounded (Fig. 5 note: "should remain floating or connected to GND").
+  - Output resistance at 3.3 V: about 10 to 15 ohm typical; worst case from Table 6
+    (VOH >= 2.2 V at -24 mA, VCC 3.0 V) (3.0 - 2.2) / 24 mA = 33 ohm. Source:
+    (180 + 12) / 4 = 48 ohm typical, (180 + 33) / 4 = 53 ohm worst (was (140 + 12) / 3
+    = 51 ohm with three LVC1G125).
+  - Each gate carries at most 1.65 V / (48 + 50 ohm) / 4 = 4.2 mA into the AC-coupled
+    50 ohm load, far inside the 24 mA Table 6 is specified at (absolute maximum
+    +/-50 mA, Table 4).
+  - Edges: the same LVC output stage as the LVC1G125 (tpd 2.5 ns typ at 3.3 V into
+    50 pF); the filter sets the waveform at the SMA.
 - **DC block:** 100 nF ahead of the filter, so the gates see no DC load and the SMA has
   no DC (the profile's driver had none; a 0-to-3.3 V square into 50 ohm would put
   0.8 V DC on the cable).
@@ -114,6 +135,9 @@ Both Skyworks documents downloaded directly from skyworksinc.com.
 - **Level:** a 3.3 V square from a 50 ohm source into 50 ohm has a fundamental of
   (4/pi) x 1.65 V / 2 = 1.05 V peak: +10.4 dBm; after the filter +9.7 dBm (Q 30).
   Harmonics at the SMA: 3rd -54 dBc, 5th -89 dBc, 7th -113 dBc.
+  With the quad driver's source (same script, Q 30, C7 91 + 12 pF): 48 ohm gives
+  +9.9 dBm, f-3dB 13.49 MHz, 3rd -54.1 dBc, 5th -89.5 dBc; 53 ohm gives +9.4 dBm,
+  13.35 MHz, -53.8 and -89.6 dBc. Within 0.3 dB of the 51 ohm design.
 - Inductor Q at 10 MHz is not in the FH listings (assumed >= 20; the 0603 1.2 uH has
   1.7 ohm DCR, about 0.1 dB). **(bench)**
 - **C7 and the ESD diode:** the TPD1E10B06 at the SMA adds CIO = 12 pF typ (5.6, at
@@ -136,19 +160,33 @@ return loss at the SMA from Zout = (D R0 + B) / (C R0 + A) with the source end
 terminated in 50 ohm.
 
 ## PPS SMA outputs (GNSS PPS, ensemble PPS)
-- **Driver:** four SN74LVC1T45 per output, **180 ohm** each into the SMA node. A port
-  at +3V3_CLK (the input; DIR tied to VCCA = A to B), B port at +5V_SYS (the output).
-  The A input's thresholds follow VCCA (VIH 2.0 V at VCCA 3.0 to 3.6 V), so the 3.3 V
-  PPS drives it; the B output swings 0 to 5 V. 100 nF on each supply pin.
-- **Per-gate current against the recommended limit** (SCES515N 5.3: IOH/IOL = -32 /
-  +32 mA at VCCO 4.5 to 5.5 V; 5.1 absolute maximum IO = +/-50 mA continuous):
+- **Driver:** one SN74LVC8T245PWR per output (TSSOP-24, LCSC C27643), four of its bits
+  in parallel, each through one element of a **4 x 180 ohm** 1 % array (YC124-FR-07180RL,
+  the same part as the 10 MHz drivers) into the SMA node. A port at +3V3_CLK (the input;
+  DIR tied to VCCA = A to B, OE tied low, Table 7-1), B port at +5V_SYS (the output).
+  The A input's thresholds follow VCCA (VIH 2.0 V at VCCA 3.0 to 3.6 V, 5.3), so the
+  3.3 V PPS drives it; the B output swings 0 to 5 V: the level translation the profile
+  asks for (5 V into a high impedance, about 2.5 V into 50 ohm) is kept. Bits 5 to 8 are
+  unused: their A inputs are grounded (5.3 note 3, "unused ... inputs must be held at
+  logic HIGH or LOW"), their B outputs open. One 100 nF on VCCA and one on VCCB (pins
+  23 and 24 are adjacent). This replaces four SN74LVC1T45 per output, which had the same
+  B-port drive (both SCES515N and SCES584D give -32/+32 mA at 4.5 to 5.5 V).
+- **Per-gate current against the recommended limit** (SCES584D 5.3: IOH/IOL = -32 /
+  +32 mA at VCCO 4.5 to 5.5 V; 5.1 absolute maximum IO = +/-50 mA continuous, and
+  +/-100 mA through each VCCA, VCCB and GND pin):
   - Output resistance at 5 V: from 5.5, VOH >= 3.8 V at -32 mA and 4.5 V, so at most
     (4.5 - 3.8) / 32 mA = 22 ohm; the source is (180 + 10..22) / 4 = 47.5 to 50.5 ohm.
   - Into 50 ohm (terminated cable): 5 V / (50 + 49) = 50 mA in all, **12.6 mA per
     gate, 39 % of the 32 mA recommended limit**. Pulse 2.5 V at the load (5 V into a
     high impedance).
   - Into a short at the SMA: 5.5 V (VCC max) / 190 ohm = **29 mA per gate, still inside
-    the 32 mA limit**, so a shorted cable is within the recommended conditions too.
+    the 32 mA limit**, so a shorted cable is within the recommended conditions too. The
+    package then carries 116 mA, shared by two VCCB pins (58 mA each) and three GND
+    pins, inside the 100 mA per pin rating. Each array element dissipates
+    (29 mA)^2 x 180 ohm = 0.15 W while the pulse is high (100 ms per second: 15 mW
+    average against 62.5 mW), the same as the discrete 180 ohm resistors before.
+  - Edges: the same LVC B-port output stage as the LVC1T45 (SCES584D 5.9: A to B tpd
+    0.5 to 4.4 ns at VCCA 3.3 V, VCCB 5 V).
   - Why not the others: the SN74AHCT1G125 (the first draft) and the SN74LV1T125 both
     specify only 8 mA at 5 V, so a 50 ohm load needs 6 or more gates; the SN74LVC1G125
     at 5 V has VIH = 0.7 x VCC = 3.5 V and does not accept a 3.3 V input.
@@ -165,8 +203,8 @@ ground next to the connector:
   to -1.05 V (a unidirectional diode would conduct its forward half and clip it); the
   PPS (0 to 5 V) is inside 5.5 V too, so one part serves all four outputs.
 - 12 pF on the PPS line with the 50 ohm source: 2.2 x 25 ohm x 12 pF = 0.7 ns added
-  to the edge (25 ohm = source parallel with the load), below the LVC1T45's own edge.
-- Behind the diode: on the PPS outputs the 180 ohm resistors limit what reaches a B pin
+  to the edge (25 ohm = source parallel with the load), below the LVC8T245's own edge.
+- Behind the diode: on the PPS outputs the 180 ohm array elements limit what reaches a B pin
   during a clamp event ((10 V - 5.5 V) / 180 ohm = 25 mA per gate at 1 A); on the sine
   outputs the filter's inductors and the DC block sit between the diode and the gates.
 - Pins 1 and 2 are interchangeable (Table 4-1); the board puts pin 1 on the signal.
@@ -174,8 +212,11 @@ ground next to the connector:
 
 ## Header 10 MHz gates
 LMK1C1102 (synchronous output enable 1G: outputs start and stop on full cycles, no runt
-pulses). CLKIN = OCXO_10M_HDR or ENS_10M, 1G = HDR_OCXO10M_EN / HDR_ENS10M_EN with a
-10 kohm pull-down (off at reset; the RP2350's own pull-down agrees), Y0 through 15 ohm
+pulses). CLKIN = OCXO_10M_HDR or ENS_10M, 1G = HDR_OCXO10M_EN / HDR_ENS10M_EN, held
+low at reset by 1G's internal 300 kohm pull-down (SNAS791D Table 6-1) and the RP2350's
+reset pull-down (36 to 113 kohm): the board's 10 kohm pull-downs were a third, duplicate
+pull and went. A floating or late enable only puts 10 MHz on two Pi GPIO inputs through
+the translator, which is harmless. Y0 through 15 ohm
 to OCXO_10M_GATED / ENS_10M_GATED, Y1 open (SNAS791D: unused outputs may float). 100 nF
 at VDD.
 
@@ -191,11 +232,11 @@ pads 2 the body; KiCad's Conn_Coaxial symbol: 1 In, 2 Ext). The first draft's Mo
 |---|---|---|---|
 | +1V8_SYN | Si5340 IDD | 115 mA | 230 mA |
 | +3V3_CLK | Si5340 IDDA | 120 mA | 130 mA |
-| +3V3_CLK | Si5340 IDDO, 4 LVCMOS outputs at 10 MHz (22/30 mA each at 156 MHz) | ~40 mA | 120 mA |
-| +3V3_CLK | 6 x LVC1G125 into two AC-coupled 50 ohm loads | 17 mA | 25 mA |
+| +3V3_CLK | Si5340 IDDO, 3 LVCMOS outputs at 10 MHz (22/30 mA each at 156 MHz) | ~30 mA | 90 mA |
+| +3V3_CLK | 2 x 74LVC125A into two AC-coupled 50 ohm loads | 17 mA | 25 mA |
 | +3V3_CLK | 2 x LMK1C1102, LVC1G74 | 6 mA | 20 mA |
-| +3V3_CLK | 8 x LVC1T45 A side (ICCA, static) | < 0.1 mA | 0.03 mA |
-| +5V_SYS | 8 x LVC1T45, PPS into 50 ohm (100 ms pulses) | 10 mA average, 100 mA during the pulse | 100 mA |
+| +3V3_CLK | 2 x LVC8T245 A side (ICCA, static) | < 0.1 mA | 0.05 mA |
+| +5V_SYS | 2 x LVC8T245, PPS into 50 ohm (100 ms pulses) | 10 mA average, 100 mA during the pulse | 100 mA |
 
 **+3V3_CLK totals about 185 mA typical and 300 mA worst from this sheet alone** (plus
 about 25 mA from `ocxo` and the TDCs, TCXO and logic on `measure`). Resolved: the
@@ -207,8 +248,10 @@ about 25 mA from `ocxo` and the TDCs, TCXO and logic on `measure`). Resolved: th
   thresholds for a 1.8 V host (VDD); this board's I2C bus is 3.3 V, and RM section 8
   ("Serial Interface", Table 8.1) says a 3.3 V host must write the bit to the VDDA
   option.
-- Outputs: OUTx_CMOS_DRV = 3 (22 ohm) on OUT0 to OUT3; the 27 ohm series resistors
-  assume it.
+- Outputs: OUTx_CMOS_DRV = 3 (22 ohm) on OUT0 to OUT2; the 27 ohm series resistors
+  assume it. OUT3 is unconnected: power it down.
+- LOLb and LOS_XAXBb have no test points: read the status registers (0x000C live,
+  0x0011 sticky) or unmask them onto INTRb.
 
 ## Interface and power changes needed (for the owner / other sheets)
 1. SYN_OE_N's pull-up is 2.2 kohm on this sheet (interfaces.md says "pull-up"; the
@@ -220,8 +263,10 @@ about 25 mA from `ocxo` and the TDCs, TCXO and logic on `measure`). Resolved: th
 ## Unverified and open items
 - Si5340B-D-GM stock at LCSC (0 on 2026-12-12).
 - The LCSC FH inductors' Q at 10 MHz; the filter's real response (measure S21).
-- The PPS level into 50 ohm with four LVC1T45 in parallel (the output resistance is
-  bounded at 22 ohm by the data sheet; the typical value is assumed near 10 ohm).
+- The PPS level into 50 ohm with four LVC8T245 bits in parallel (the output resistance
+  is bounded at 22 ohm by the data sheet; the typical value is assumed near 10 ohm).
+- The 10 MHz level with the 74LVC125A (its output resistance is bounded at 33 ohm;
+  the typical value is assumed near 12 ohm).
 - The TPD1E10B06's capacitance spread (typical only).
 - Si5340 noise close in (1 to 100 Hz) is unpublished (r3): the ensemble 10 MHz is
   compared with the OCXO on the bench.
