@@ -73,10 +73,30 @@ saturating at the ends. No coroutines, no frames, no allocation.
 
 ## Benchmarks
 
-2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py time_bench`.
+2026-12-13, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20.1.2
+optimized (linux-clang), median of 5 runs at a 1-minute load average of 4.7 to 7.9 (the
+machine is shared; a first run at a load of 9 to 18 gave the same numbers within 7%).
+Reproduce with `tools/bench/collect.py time_bench`.
 
-| Benchmark | ns/op |
-|---|---|
-| timer heap insert+pop (1024 live) | 34.9 |
+The pairing heap (`timer_heap`) against the two structures decision 0092 weighed, both
+reference copies in `benchmarks/time_bench.cpp`: the bounded binary heap it replaced
+and a hierarchical timing wheel (9 levels of 64 slots, 1.024 us ticks, cascading).
+"insert+pop" re-arms a random one of 1024 nodes with a random deadline each step, then
+pops them all. "timeouts" is the executor's pattern: every armed before the first step;
+each step the clock moves 10 us, what is due fires, `next()` is read, and one operation
+completes, its timer erased if still armed and armed again; 90% of deadlines are 10 to
+60 s (cancelled long before they fire), 10% are 10 us to 1 ms (most fire). A step's
+cost includes the generator and the loop. A probe checked that all three fire the same
+timers, none early and none later than a step (and a tick for the wheel), on 2 million
+steps at each size.
+
+| Benchmark | timer heap (pairing) | binary heap (old) | timing wheel |
+|---|---|---|---|
+| insert+pop (1024 live), ns/op | 26.7 | 37.4 | 15.1 |
+| timeouts, 90% cancelled (16 live), ns/step | 43.5 | 51.0 | 54.3 |
+| timeouts, 90% cancelled (1024 live), ns/step | 66.5 | 60.3 | 50.7 |
+| timeouts, 90% cancelled (65536 live), ns/step | 102.5 | 100.5 | 63.2 |
+
+At the sizes the compositions run (tens to a few hundred timers) the pairing heap is the
+fastest of the three or within 10% of the binary heap; the wheel is faster from about a
+thousand live timers (24% at 1024, 38% at 65536) at the costs decision 0092 lists.

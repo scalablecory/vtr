@@ -80,12 +80,20 @@ index needs nothing of its own if its links live in the node too.
   executor's capacity bound on concurrent timers.
 - Amortized, not worst-case, bounds: one pop after n inserts with no pop in between
   merges a list of n. Iterative, so it costs time, not stack.
-- Revisit for the timing wheel if a workload with tens of thousands of live timers and
-  a measured hot `pop` shows up (see Evidence: at 65536 live timers it is the faster).
+- Speed (Evidence): on the mostly-cancelled timeout mix the pairing heap is the fastest
+  of the three at 16 live timers (43.5 ns a step against 51.0 for the binary heap and
+  54.3 for the wheel), 10% slower than the binary heap at 1024 (66.5 against 60.3) and
+  even at 65536 (102.5 against 100.5); on insert+pop it is 29% faster than the binary
+  heap. The wheel is faster from about a thousand live timers (50.7 at 1024, 63.2 at
+  65536). The compositions run tens to a few hundred timers.
+- Revisit for the timing wheel if a workload with thousands of live timers and a
+  measured hot timer path shows up, weighing its tick rounding, early wakeups and slot
+  table against the 24 to 38% it saves there.
 
 ## Evidence
 `libraries/core/time/benchmarks/time_bench.cpp` (2026-12-13; the binary heap and the
-wheel are reference copies in that file). The numbers, the machine and its load are in
+wheel are reference copies in that file, checked by a probe to fire the same timers as
+the pairing heap). The numbers, the machine and its load are in
 `libraries/core/time/README.md` (Benchmarks). `timeouts` is the mix that matters: every
 10 us the loop fires what is due and asks for the next deadline, then one operation
 completes, erasing its timer if still armed and arming the next; 90% of deadlines are

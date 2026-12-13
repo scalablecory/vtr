@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking (decision 0092): `timer_heap` is an intrusive pairing heap. Its links live in
+  `timer_node` (32 bytes on 64-bit targets, 24 on 32-bit, from 16), so it takes no
+  storage: `timer_heap()` has no arguments, `insert` returns nothing and cannot fail,
+  and `fixed_timer_heap` and `capacity()` are gone. Inserting an armed node or erasing
+  another heap's node panics. `timer_heap_fuzz` (a fuzz target with seeds) checks it
+  against a sorted reference, as `time_test` does; the benchmark compares it with the
+  binary heap it replaced and a timing wheel.
 - `vtr/time/tick_scale.hpp`: counter ticks to and from nanoseconds without 128-bit
   division, saturating (hal/x86_64's `tsc_scale`, now shared with the Arm generic timer;
   `to_tsc` is `to_ticks`).
