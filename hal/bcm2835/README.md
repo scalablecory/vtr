@@ -38,7 +38,7 @@ nodes' `reg` through the bus ranges); nothing here knows a board.
 - `vtr/bcm2835/pm.hpp`: the power-management block's watchdog, reset and power-off
   (`pm<B>`), every write carrying the PM password.
 
-Phase 13f (decision 0092, proposed):
+Phase 13f (decision 0092):
 
 - `vtr/bcm2835/gpio.hpp`: `gpio_bank<B, Edges = false>`, the no-OS implementation of
   the portable GPIO concepts (`vtr::gpio`, decision 0088) over GPFSEL, GPSET, GPCLR,

@@ -1,6 +1,6 @@
 # nvme
 
-Status: experimental (0.1.0). Decision 0051 (proposed).
+Status: experimental (0.1.0). Decision 0051.
 
 An NVMe driver (NVM Express Base 2.0, NVM Command Set 1.0) for one namespace of a
 controller: `nvme::device<Registers, Dma, QueueDepth = 32>` is an `io::block_device` and

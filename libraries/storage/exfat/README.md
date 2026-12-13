@@ -1,6 +1,6 @@
 # exfat
 
-Status: experimental (0.1.0). Decision 0051 (proposed).
+Status: experimental (0.1.0). Decision 0051.
 
 exFAT (Microsoft exFAT File System Specification, 2019), read and write, over any
 `io::block_device`: a whole disk, or a partition through `block::slice`. Portable and

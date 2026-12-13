@@ -1,12 +1,5 @@
 # Standards register
 
-RIFF/WAVE (Microsoft/IBM, PCM/IEEE float/extensible profile), 2026-12-11:
-`wav` and `audio-sample` implement the scoped reader/writer/conversion mechanisms;
-[matrix](compliance/riff-wave.md) records passing functional verification and
-the remaining first quiet performance baselines.
-Compressed, RIFX/RF64 and unequal-valid-bit packing are not offered. Sources are
-linked in decision 0061; legacy float fmt16/missing fact are tolerated on read.
-
 The RFCs (and other specifications) the implementation follows, with the parts implemented
 and the deviations. Dated; update the date of an entry when its scope changes. Errata: none
 of the verified errata for these documents is implemented specifically yet; entries say so
@@ -87,3 +80,4 @@ under `compliance/`. Rows change when the work lands.
 | SD Physical Layer Simplified Specification 9.10 | sd | Card initialization (CMD0, CMD8, ACMD41 with HCS, CMD2, CMD3, CMD9, CMD7, ACMD6, CMD16), R1/R2/R3/R6/R7 responses, card states, CSD versions 1 and 2, CID, CMD17/18/24/25 with CMD12, the busy wait through CMD13 after writes (4.6.2.2 limits) | Default speed only (no CMD6 switch, UHS, 1.8 V); no erase, locking, write-protect, cache or command queue; SPI mode, SDIO and MMC not supported (decision 0080) | 2026-12-12 |
 | SD Host Controller Simplified Specification 4.20 | sdhci | Software reset, power, the version 2 and 3 clock dividers, bus width, command issue with every response type and the inhibit rules, PIO through the buffer data port, the interrupt status and error status, CMD and DAT line resets after errors | No SDMA, ADMA2, auto CMD12/CMD23, tuning, preset values or version 4 registers; 32-bit register accesses only (decision 0080) | 2026-12-12 |
 | LAN9500/LAN9500A and LAN9512/LAN9514 datasheets (Microchip) | lan95xx | Vendor register requests, HW_CFG, PM_CTRL, MAC_CR, TX_CFG, INT_STS and INT_EP_CTL, the RX status word and TX command words, MII access to the internal PHY (BMCR, BMSR, ADVERTISE, LPA, interrupt source and mask) | One frame per transfer (no MEF or burst cap), no checksum offload, VLAN, hash filter or flow control; not checked against hardware or an independent model (decision 0081) | 2026-12-12 |
+| RIFF/WAVE (Microsoft/IBM): PCM, IEEE float and extensible profile | wav, audio-sample | The scoped reader, writer and sample conversions; legacy float `fmt ` chunks of 16 bytes and a missing `fact` chunk tolerated on read; [matrix](compliance/riff-wave.md) (functional verification passing; the first quiet performance baselines outstanding) | Compressed formats, RIFX, RF64 and unequal valid-bit packing not offered; sources linked in decision 0061 | 2026-12-11 |
