@@ -311,7 +311,24 @@ phase 15 measures it.
 - [ ] L6. Ensemble outputs: the PPS delay trim closed on its read-back, and the
       synthesizer's control.
 - [ ] L7. Device drivers against register models: the converter, the DACs, the
-      synthesizer, the temperature sensor.
+      synthesizer, the temperature sensor. **Partial:**
+      - The adversarial review has not run.
+      - No benchmark numbers yet (load 20 to 30).
+      - The models are written from datasheets. Their open questions are listed in
+        each README:
+        - AS6500: CFG2, CFG7, CFG13, the REFID width, tPOR.
+        - Si534x: the NUM width, the FSTEPW sign, the Rev D postamble extras.
+      - No real ClockBuilder register list has been tried.
+      - AS6500 overruns are inferred (the chip has no flag).
+
+      What landed 2026-12-12 (merge a3468e8b):
+      - `vtr::serial_bus`: SPI and I2C controller concepts, plus simulated controllers
+        with fault injection at any byte.
+      - `hal/ti` (DAC8830, TMP117), `hal/sciosense` (AS6500 on `gpsdo::decode_result`)
+        and `hal/skyworks` (Si534x bring-up and a phase-continuous DCO).
+      - Evidence: 71 test cases against register models with NAKs, bus errors, wrong
+        IDs, never-ready devices and FIFO faults. Three fuzz targets. 34 of 34
+        mutations killed. All four gates passed.
 - [ ] L8. Simulated twin in `clocksim`: the HAT's clocks, converter noise, control
       voltage chain and temperature, closed loop, in ctest with fixed seeds.
 
