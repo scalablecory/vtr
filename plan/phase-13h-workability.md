@@ -244,12 +244,14 @@ test or a decision record. Builds are needed.
         into a buffer shorter than max_request_size writes nothing", "the longest
         message build writes is max_request_size", "a pool of buffers too short for a
         message sends nothing, paced"; three mutations killed.
-  - [ ] Area 02: `libraries/net/tcp/README.md`'s "`connection` is 848 bytes (1488 by
+  - [x] Area 02: `libraries/net/tcp/README.md`'s "`connection` is 848 bytes (1488 by
         default)" is right today (measured 2026-12-13 with `tools/probe.py`, every
         `VTR_TCP_*` off and at the defaults) but nothing checks it: `tcp_footprint` checks
         only that the example links no component outside tcp's closure. Add a check so the number
         cannot drift (a test printing it against the README, or `static_assert`s per
-        configuration).
+        configuration). `tcp_test` "connection's size is the one recorded for this
+        build" holds a table of the six test builds' sizes (LP64; the default and the
+        minimal rows are the README's) and runs in each; a field added was killed.
   - [x] Area 01: `buffer::share` (`buffer/shared.hpp:126-130`) documents "Requires
         headroom() >= share_headroom<Counter>" but asserts only `>= sizeof(shared_control)`,
         a weaker bound; assert the documented one, or document the weaker one and say

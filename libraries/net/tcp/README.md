@@ -25,7 +25,9 @@ build tree chooses them as CMake cache variables of those names (`-DVTR_TCP_SACK
 empty keeps the default), public definitions of `vtr::tcp`, so the netstack and every
 composition get the same values; the inline namespace (`ts1_sack1_ecn1_rack1_cubic0_pace0`
 by default) makes a mismatch a link error. A feature built out has none of its fields,
-counters or code: with every one off, `connection` is 848 bytes (1488 by default).
+counters or code: with every one off, `connection` is 848 bytes (1488 by default) on
+LP64; `tcp_test` "connection's size is the one recorded for this build" checks these and
+the other test builds' sizes (a field added to `connection` was `[killed]`).
 Footprint gate: `tcp_footprint`
 
 ## Files

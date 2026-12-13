@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The README's `connection` sizes (848 bytes with every feature off, 1488 by default) are
+  checked: `tcp_test` and its variant builds compare `sizeof(connection)` with a table
+  per feature set (phase 13h A5).
+
 - `connection::probes_unanswered()`: zero-window probes sent since the peer's last ACK
   (netstack's full-table rule tells a silent zero-window peer from one that answers;
   review M4RR-3). An accessor; no new state.
