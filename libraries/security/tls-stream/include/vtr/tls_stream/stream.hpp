@@ -1,4 +1,4 @@
-// TLS over any io::byte_stream (phase 10). tls::stream is itself an io::byte_stream, so a
+// TLS over any io::byte_stream. tls::stream is itself an io::byte_stream, so a
 // protocol written against the concept (http) runs over TLS unchanged: the composition
 // runs the handshake, then hands the stream over.
 //

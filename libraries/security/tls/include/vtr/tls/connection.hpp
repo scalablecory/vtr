@@ -130,9 +130,10 @@ struct connection_stats {
   std::uint64_t key_updates_received = 0;
 };
 
-// The size of a signature scheme's CertificateVerify input: 64 spaces, the context
-// string, a zero byte, the transcript hash (RFC 8446 4.4.3).
+// The context string a server's CertificateVerify signs (RFC 8446 4.4.3); 33 bytes.
 inline constexpr std::string_view server_signature_context = "TLS 1.3, server CertificateVerify";
+// The largest CertificateVerify input: 64 spaces, the context string (33), a zero byte,
+// the transcript hash (at most 64 bytes).
 inline constexpr std::size_t max_signed_content = 64 + 33 + 1 + 64;
 
 // Builds the content a server's CertificateVerify signs; its size.

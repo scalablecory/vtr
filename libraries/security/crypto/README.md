@@ -185,7 +185,8 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   inversion in GF(2^8)) and the portable GHASH multiplies with integer products of
   operands with every fourth bit kept, so neither indexes a table by a secret. Both are
   slower than the accelerated paths; a target with neither instruction set pays that
-  (benchmark numbers pending). A target that guarantees the instructions (`-maes
+  (not yet measured: `tls_bench` seals 16 KiB records with the portable AES-GCM, and has
+  no numbers yet). A target that guarantees the instructions (`-maes
   -mpclmul -mssse3` or a -march with them; `__ARM_FEATURE_AES`) compiles neither, and its
   keys carry no bitsliced round keys (272 bytes instead of 1,232). Integer multiplication is assumed constant-time; that
   holds on x86-64 and the Cortex-A cores but not on some small cores (Cortex-M0's
@@ -341,7 +342,9 @@ debug build); the 1,000-iteration one is.
 ## Benchmarks
 
 `crypto_bench`: SHA-256 and SHA-512 of 16 KiB, HMAC-SHA-256 of 64 bytes with the key
-set up once, one HKDF-SHA-256 expansion. Not yet measured: the machine's load was 42 on
-2026-12-11 (other sessions' builds); the numbers land with the AEAD benchmarks, on a
-quiet machine. Also X25519 agreement, P-256 ECDSA signing and verification, Ed25519
-signing and verification, RSA-2048 PKCS#1 v1.5 verification: not yet measured (load 23 to 28 on 2026-12-11).
+set up once, one HKDF-SHA-256 expansion; X25519 agreement, P-256 ECDSA signing and
+verification, Ed25519 signing and verification, RSA-2048 PKCS#1 v1.5 verification.
+None is measured yet: the machine's load was 23 to 42 on 2026-12-11 (other sessions'
+builds), and the numbers wait for a quiet machine. The AEADs have no case here; they are
+timed through `tls_bench` (a 16 KiB record sealed and opened with each suite), which has
+no numbers yet either.
