@@ -58,7 +58,8 @@ adds none). Size does not need the lock.
 - A job longer than a few minutes runs with `run_in_background`; act on its completion
   notice. A job the harness does not report on (a lab, a QEMU image, a run started
   elsewhere) is waited on with `tools/wait.py --file LOG --until REGEX` (or `--pid`,
-  `--exists`), never `sleep; cat`.
+  `--match`, `--exists`), never `sleep; cat`. One call waits at most 100 s; on exit 3 it
+  prints the command that resumes the wait.
 - The web-app soak: `examples/web-app/tests/soak_test.py <image> [--hours H]`, results in
   `build/soak/<timestamp>/`; `tools/soak/summary.py [DIR]` reduces it to a screenful
   (gauges first and last with leak marks, counters that grew, failures). The 24-hour soak
