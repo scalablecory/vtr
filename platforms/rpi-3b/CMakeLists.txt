@@ -10,7 +10,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   vtr_require(aarch64-kernel)
   set(app ${VTR_ROOT}/examples/web-app)
-  set(deps aarch64-kernel http mdns dhcp netstack dwc2 usb telemetry executor pools)
+  # The SD card (sdhci, sd) is read at boot (examples/web-app/rpi_sd.hpp).
+  set(deps aarch64-kernel http mdns dhcp netstack dwc2 usb telemetry executor pools sdhci sd)
   vtr_kernel_image(NAME web_app_rpi_3b SOURCES ${app}/rpi.cpp DEPS ${deps})
   vtr_kernel_image(NAME web_app_rpi_3b_test SOURCES ${app}/rpi.cpp DEPS ${deps})
   target_compile_definitions(web_app_rpi_3b PRIVATE VTR_WEB_APP_BOARD_RPI_3B)
@@ -61,6 +62,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --forbid "vtr::virtio::" --forbid "vtr::e1000::" --forbid "vtr::cadence::gem"
       --forbid "serve_bulk" --forbid "vtr::tls::" --forbid "vtr::lan95xx::"
       --require "hub_device<" --require "vtr::dwc2::host<" --require "ecm_device<"
+      --require "vtr::sd::card<" --require "vtr::sdhci::host<"
       --require "vtr::net::stack" --require "vtr::platform::")
     # The LAN9514 build: the LAN95xx driver and the hub, and no CDC-ECM (device, supervisor
     # or path) and no other board's NIC.
@@ -70,7 +72,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --forbid "serve_bulk" --forbid "vtr::tls::" --forbid "ecm_device<"
       --forbid "ecm_supervisor<" --forbid "hub_path<"
       --require "vtr::lan95xx::device<" --require "hub_device<" --require "vtr::dwc2::host<"
-      --require "vtr::net::stack" --require "vtr::platform::")
+      --require "vtr::sd::card<" --require "vtr::net::stack" --require "vtr::platform::")
     set_tests_properties(rpi_3b_footprint rpi_3b_lan_footprint PROPERTIES
       LABELS "m1;footprint")
     # DHCP, mDNS, HTTP and ping over usb-net behind a usb-hub, on a tap in a namespace.

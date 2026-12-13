@@ -44,4 +44,39 @@ TEST_CASE("m1-sim rpi: USB bring-up finds the CDC-ECM function as the image does
                 web_app::rpi::nic_name, m.bytes[0], m.bytes[1], m.bytes[2], m.bytes[3], m.bytes[4],
                 m.bytes[5]);
   CHECK(serial.find(line) != std::string::npos);
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  // The SD card read at boot (rpi_sd.hpp): its size and the digest of its first 8 blocks,
+  // the line rpi_3b's QEMU test looks for.
+  REQUIRE(w.app->sd.present());
+  const auto want = sd_reader_t::digest_of(std::span(w.app->sc.block(0).data(), 8 * 512));
+  CHECK_EQ(w.app->sd.digest(), want);
+  std::snprintf(line, sizeof line, "sd: 8192 blocks, the first 8 read at boot, digest %08x\n",
+                want);
+  CHECK(serial.find(line) != std::string::npos);
+  CHECK_EQ(w.app->c.conn_pool.available(), w.app->c.conn_pool.count()); // its buffer back
+#endif
 }
+
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+TEST_CASE("m1-sim rpi: an empty SD slot is reported and the image comes up all the same") {
+  sd_card_inserted = false;
+  world_cfg c;
+  c.clients_per_host = 0;
+  sim_world w(c);
+  sd_card_inserted = true;
+  w.app->own_ex.spawn(w.app->bring_up());
+  w.run_for(seconds(10));
+  REQUIRE(w.app->usb_up);
+  CHECK(!w.app->sd.present());
+  CHECK(serial.find("sd: no card") != std::string::npos);
+  std::string stats = "\n";
+  web_app::report::to_sink sink{
+      [](void* s, std::string_view v) noexcept { static_cast<std::string*>(s)->append(v); },
+      &stats};
+  w.app->build_stack(*w.n);
+  w.app->a->counters(sink);
+  CHECK(stats.find("\nsd.present 0 gauge\n") != std::string::npos);
+  CHECK(stats.find("\nsd.blocks_read 0\n") != std::string::npos);
+  CHECK(w.app->device_clean());
+}
+#endif

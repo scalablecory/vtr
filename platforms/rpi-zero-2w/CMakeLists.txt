@@ -38,6 +38,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_rpi_zero_2w>
       --forbid "hub_device" --forbid "vtr::virtio::" --forbid "vtr::e1000::"
       --forbid "vtr::cadence::gem" --forbid "serve_bulk" --forbid "vtr::tls::"
+      --forbid "vtr::sd::" --forbid "vtr::sdhci::" --forbid "vtr::lan95xx::"
       --require "vtr::dwc2::host<" --require "ecm_device<" --require "vtr::net::stack"
       --require "vtr::platform::")
     set_tests_properties(rpi_zero_2w_footprint PROPERTIES LABELS "m1;footprint")

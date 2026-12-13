@@ -19,7 +19,12 @@ void print(const char* fmt, ...) noexcept {
 
 app_host::app_host(network& n, std::uint64_t seed)
     : port(n.seg, mac), rng(random::key{seed, 0x727069}), own_ex(time::clock_ref(n.clock)),
-      dev(dma), fn(function_options()), c(hc, own_ex, rng, &print) {
+      dev(dma), fn(function_options()),
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+      c(hc, own_ex, rng, &print, sd_counters{&sd}) {
+#else
+      c(hc, own_ex, rng, &print) {
+#endif
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
   hub_fn.plug(1, &fn); // the LAN9514's own Ethernet, as on the board
   dev.attach(&hub_fn);
@@ -28,10 +33,31 @@ app_host::app_host(network& n, std::uint64_t seed)
   hub_fn.plug(function_port, &fn);
   dev.attach(&hub_fn);
 #else
-  dev.attach(&fn);
+      dev.attach(&fn);
 #endif
   VTR_ASSERT(hc.init(dev.bus(), dma).has_value());
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  // The card's first blocks: content the digest can tell apart from zeros or a shift.
+  for (std::uint32_t lba = 0; lba < 16; ++lba)
+    for (std::uint32_t j = 0; j < 512; ++j)
+      sc.block(lba)[j] = static_cast<std::byte>((lba * 131) ^ (j * 7) ^ (j >> 8));
+  sdev.inserted = sd_card_inserted;
+  sc.removed = !sd_card_inserted;
+  sdhci::options o;
+  o.base_clock_hz = 250'000'000; // the tree's clock for the BCM2837's EMMC block
+  o.card_detect_broken = true;
+  VTR_ASSERT(sdhc.init(sdev.bus(), time::clock_ref(n.clock), o).has_value());
+#endif
 }
+
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+bool sd_card_inserted = true;
+
+task<void> app_host::bring_up() {
+  co_await c.bring_up();
+  co_await sd.read_at_boot(c.conn_pool.try_acquire(), &print);
+}
+#endif
 
 void app_host::build_stack(network& n) {
   tcp_mem.resize(native_tcp_memory);
@@ -40,6 +66,9 @@ void app_host::build_stack(network& n) {
 
 bool app_host::step() {
   bool progress = hc.poll();
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  progress |= sdhc.poll(); // the image's SD interrupt
+#endif
   progress |= pump_frames(fn.from_host, bridge_pool, port);
   progress |= c.link.poll();
   return progress;
@@ -76,6 +105,14 @@ bool app_host::device_clean() const {
   for (const char* v : fn.violations)
     std::fprintf(stderr, "  the driver broke a LAN95xx rule: %s\n", v);
   function_clean = fn.violations.empty();
+#endif
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  for (const char* v : sdev.violations)
+    std::fprintf(stderr, "  the driver broke an SDHCI rule: %s\n", v);
+  for (const char* v : sc.violations)
+    std::fprintf(stderr, "  the driver broke a card rule: %s\n", v);
+  function_clean =
+      function_clean && sdev.violations.empty() && sc.violations.empty() && sdev.s.faults() == 0;
 #endif
   return dev.violations.empty() && dev.s.faults() == 0 && dev.toggle_mismatches == 0 &&
          dma.mismatched == 0 && function_clean;

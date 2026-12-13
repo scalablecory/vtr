@@ -8,7 +8,11 @@
 // hub driver finds it there, as on the board (the LAN9514's hub) and QEMU's usb-hub; port 1
 // holds what a 3B has there, the LAN9514's own Ethernet function (0424:EC00, vendor class:
 // hal/lan95xx's model), which the image passes over. With VTR_WEB_APP_BOARD_RPI_ZERO_2W the
-// function is on the root port, no hub linked.
+// function is on the root port, no hub linked. With VTR_WEB_APP_NIC_LAN95XX (the 3B's
+// LAN9514 build) the function is hal/lan95xx's model on the hub's port 1. The 3B twins
+// also hold the SD slot: the image's boot read (rpi_sd.hpp) over the SDHCI register model
+// (hal/sdhci/tests/sim_sdhci.hpp) and the card model; not the image's pin routing or
+// interrupt binding.
 //
 // What differs from the image: the controller is serviced on every pass (the image polls
 // it on its interrupt and as a run-loop source), DMA goes through dwc2::testing::host_dma
@@ -21,7 +25,9 @@
 #include "../rpi_app.hpp"
 #include "sim_dwc2.hpp"
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
+#include "../rpi_sd.hpp"
 #include "sim_lan95xx.hpp"
+#include "sim_sdhci.hpp"
 #endif
 
 #include <vtr/dwc2/dwc2.hpp>
@@ -30,11 +36,29 @@
 namespace m1_sim {
 using model_bus = dwc2::testing::sim_dwc2::space::bus_type;
 using host_t = dwc2::host<model_bus, dwc2::testing::host_dma>;
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+using sd_host_t = sdhci::host<sdhci::testing::sim_sdhci::space::bus_type>;
+using sd_reader_t = web_app::rpi::sd_reader<sd_host_t>;
+// The SD card's group, as the image's platform_counters adds it (rpi.cpp).
+struct sd_counters {
+  const sd_reader_t* sd;
+  template <class Emit>
+  void operator()(Emit& emit) const {
+    sd->report(emit);
+  }
+};
+using composition = web_app::rpi::composition<host_t, sd_counters>;
+#else
 using composition = web_app::rpi::composition<host_t>;
+#endif
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
 inline constexpr std::uint8_t function_port = 1; // the LAN9514's, as on the board
 #elif defined(VTR_WEB_APP_BOARD_RPI_3B)
 inline constexpr std::uint8_t function_port = 3; // not the first: the image tries each port
+#endif
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+// Whether the next app_host's slot holds a card (a test empties it before starting).
+extern bool sd_card_inserted;
 #endif
 
 // The twin's serial line (what the image would print on its UART).
@@ -50,18 +74,28 @@ struct app_host {
   // The LAN95xx device reads the interrupt endpoint every 100 ms (lan95xx.hpp's
   // notify_period); there is no supervisor.
   static constexpr unsigned idle_polls_per_minute = 600;
-  static constexpr const char* stats_keys[] = {"\nlan95xx.halts 0\n", "\nlan95xx.rx_bad 0\n",
-                                               "\ndwc2.transfers ", "\ndwc2.port_losses 0\n",
-                                               "\npool.rx.count 32 gauge\n"};
+  static constexpr const char* stats_keys[] = {
+      "\nlan95xx.halts 0\n",        "\nlan95xx.rx_bad 0\n",
+      "\ndwc2.transfers ",          "\ndwc2.port_losses 0\n",
+      "\npool.rx.count 32 gauge\n", "\nsd.present 1 gauge\n",
+      "\nsd.blocks_read 8\n",       "\nsd.errors 0\n"};
 #else
   static constexpr const char* nic_group = "ecm";
   // The USB path's polls: the ECM device reads the function's interrupt endpoint every
   // 100 ms (cdc_ecm.hpp's notify_period) and the supervisor checks the function every
   // 250 ms (recovery.hpp); they fall together twice a second: 12 wakeups a second.
   static constexpr unsigned idle_polls_per_minute = 720;
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  static constexpr const char* stats_keys[] = {
+      "\necm.tx_timeouts 0\n",      "\nusb_recovery.losses 0\n",
+      "\ndwc2.transfers ",          "\ndwc2.port_losses 0\n",
+      "\npool.rx.count 32 gauge\n", "\nsd.present 1 gauge\n",
+      "\nsd.blocks_read 8\n",       "\nsd.errors 0\n"};
+#else
   static constexpr const char* stats_keys[] = {"\necm.tx_timeouts 0\n", "\nusb_recovery.losses 0\n",
                                                "\ndwc2.transfers ", "\ndwc2.port_losses 0\n",
                                                "\npool.rx.count 32 gauge\n"};
+#endif
 #endif
   // Not with a full timer heap: those loops wait through io::pause_until, which yields
   // once when no timer can be armed, and retry at once (a USB transfer on the notification
@@ -76,7 +110,12 @@ struct app_host {
   static constexpr unsigned work_per_frame = 6;
 
   app_host(network& n, std::uint64_t seed);
-  ~app_host() { hc.shutdown(); }
+  ~app_host() {
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+    sdhc.shutdown();
+#endif
+    hc.shutdown();
+  }
   app_host(const app_host&) = delete;
   app_host& operator=(const app_host&) = delete;
 
@@ -90,12 +129,22 @@ struct app_host {
   static io::mac_address function_mac() { return function_options().mac; }
 #endif
 
-  // The image's first phase (twin.hpp's start), then its stack (rpi.cpp's app_main).
+  // The image's first phase (twin.hpp's start), then its stack (rpi.cpp's app_main). On
+  // the 3B the first phase also reads the SD card (the image does it after the stack is
+  // built, before it serves; nothing between depends on the order).
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  task<void> bring_up();
+#else
   task<void> bring_up() { return c.bring_up(); }
+#endif
   void build_stack(network& n);
 
   // The model moves a packet per enabled channel (what the controller does on its own).
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  bool device_step() { return dev.step() | sdev.step(); }
+#else
   bool device_step() { return dev.step(); }
+#endif
   // One pass of the image's work: the driver services what halted (the image does this on
   // the core's interrupt), the frames the function took go onto the segment, and the link
   // watch looks at the ECM device's record.
@@ -138,6 +187,20 @@ struct app_host {
 #endif
   host_t hc;
   composition c;
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  // The SD slot: the card model (an SDSC card of 8192 blocks, as the QEMU test's) on the
+  // SDHCI register model, the driver with the tree's base clock and no card detect.
+  static sd::testing::card_options card_options() {
+    sd::testing::card_options o;
+    o.high_capacity = false;
+    o.blocks = 8192;
+    return o;
+  }
+  sd::testing::sim_card sc{card_options()};
+  sdhci::testing::sim_sdhci sdev{sc};
+  sd_host_t sdhc;
+  sd_reader_t sd{sdhc, own_ex};
+#endif
   std::vector<std::byte> tcp_mem;
   // The composition's, under the names the twin's world uses.
   std::optional<native_stack>& st = c.st;

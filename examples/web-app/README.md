@@ -46,7 +46,11 @@ two sessions (found by the phase 6c review, fixed in phase 7).
   The machine above the controller (pools, the ECM device and its supervisor, the stack,
   DHCP, the app and the link watch) is `rpi_app.hpp` and the USB path `rpi_usb.hpp`, both
   compiled by the twins `m1_sim_rpi_3b` and `m1_sim_rpi_zero_2w`; `rpi.cpp` keeps the
-  platform's part (tree, power domain, controller init, interrupt, counter dump).
+  platform's part (tree, power domain, controller init, interrupt, counter dump). The 3B
+  reads its SD card at boot (`rpi_sd.hpp`, shared with its twins; the card pins and the
+  SDHCI from the tree in `rpi.cpp`). `web_app_rpi_3b_lan` is the 3B built for the
+  board's LAN9514 (`VTR_WEB_APP_NIC_LAN95XX`, `hal/lan95xx`; not booted, QEMU has none;
+  twin `m1_sim_rpi_3b_lan`).
 - `sim/` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
   DHCP client and mDNS responder on the virtio-net driver over the simulated device model
   (event indexes, checksum offload and segmentation offload negotiated; the stack gets
@@ -341,7 +345,9 @@ devices, firmware or KVM.
   checksum), `/stats` with the board's own groups, `_idle`, the shortages of what the
   driver touches (`_exhausted_transmit_buffer`, `_receive_swap`, `_device_transmit_ring`,
   `_timer_heap`; `_device_receive` on the Intel NICs, `_usb_request_pool` on the Pi
-  boards), each followed by a link flap that must reach DHCP and mDNS, and `_long`: 60
+  boards with CDC-ECM; the LAN9514 build has neither that nor `_device_transmit_ring`),
+  each followed by a link flap that must reach DHCP and mDNS (a DHCP reboot and an mDNS
+  reprobe), and `_long`: 60
   virtual hours with three flaps and 200 clients (10 hours and 20 clients on the Pi
   boards, whose USB model moves a packet a pass and wakes 12 times a second), pools,
   slots, timers and tasks equal at the two samples. What stays with the virtio twin does
@@ -351,8 +357,10 @@ devices, firmware or KVM.
   The Pi twins skip a full timer heap: the USB path's notification read and supervisor
   check wait through `io::pause_until`, which yields once when no timer can be armed, so
   both retry at once and the core spins while the heap stays full (finding P13B-C1 in
-  `plan/phase-13b-emulated-devices.md`). Alone on linux-gcc each takes under 30 s
-  (2026-12-13, load 5 to 12: the Pi rows 2 to 5 s, `_long` 28 s on the 3B, the GEM's 11 s).
+  `plan/phase-13b-emulated-devices.md`). The 3B twins also hold the SD slot (the SDHCI
+  and card models): `_usb` checks the boot read, `_no_card` an empty slot. Alone on
+  linux-gcc the rows take 2 to 9 s and `_long` 21 s (the 3B's LAN9514 build) to 52 s
+  (the 3B with CDC-ECM, at load 22; 28 s at load 12) on 2026-12-13; the GEM's 11 s.
 - `tests/interop_test.py <kind> <target> [--netem|--netem-only 1|2]`
   (`interop_linux_sockets`, `interop_linux_tap`, `interop_uefi`, and the impairment rows
   alone, three to a test, as `interop_linux_tap_netem_1`/`_2` and

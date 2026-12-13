@@ -11,6 +11,8 @@
 // With VTR_WEB_APP_NIC_LAN95XX the 3B's image uses its own Ethernet instead, the LAN9514's
 // function on the hub's port 1 (hal/lan95xx; `web_app_rpi_3b_lan`), its address from the
 // tree; QEMU has no LAN95xx, so that build is footprint-gated and twin-tested, not booted.
+// The 3B's images also read their SD card at boot (rpi_sd.hpp: the Arasan SDHCI, the card
+// pins routed to it) and report it in the "sd" counter group.
 // Everything else is the board's tree: the controller's address and interrupt, and the
 // bus address of RAM (dma-ranges) the controller's DMA goes through, non-coherent.
 // After a USB loss (the function or the hub unplugged, a port disabled) the supervisor
@@ -20,6 +22,11 @@
 // watch) is rpi_app.hpp and the USB path rpi_usb.hpp, which the simulated twin
 // (sim/board_rpi.hpp) compiles too; this file holds the platform's part.
 #include "rpi_app.hpp"
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+#include "rpi_sd.hpp"
+
+#include <vtr/sdhci/sdhci.hpp>
+#endif
 
 #include <optional>
 #include <vtr/bcm2835/firmware.hpp>
@@ -36,11 +43,23 @@ using bus = regs::mmio_bus<>;
 using dma_t = machine::linear_dma_domain<aarch64::noncoherent_memory>;
 using host_t = dwc2::host<bus, dma_t>;
 using web_app::rpi::board_name;
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+using sd_host_t = sdhci::host<bus>;
+using sd_reader_t = web_app::rpi::sd_reader<sd_host_t>;
+sd_host_t sdhc;
+const sd_reader_t* sd_card = nullptr; // for the counters, once the controller is up
+constexpr unsigned sd_line = 1;
+#endif
 
-// The platform's frame allocator, beside the composition's groups.
+// The platform's frame allocator (and on the 3B the SD card), beside the composition's
+// groups.
 struct platform_counters {
   template <class Emit>
   void operator()(Emit& emit) const {
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+    if (sd_card != nullptr)
+      sd_card->report(emit);
+#endif
     const auto fr = platform::default_frames();
     const telemetry::counter f[] = {{"allocated", fr.allocations},
                                     {"fallbacks", fr.fallbacks},
@@ -151,6 +170,76 @@ bool power_usb() {
   platform::print("usb: power domain on\n");
   return true;
 }
+
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+// GPIO 48 to 53 to ALT3 (the Arasan block's SD1 signals), as the `mmc` overlay does:
+// GPFSEL4 holds pins 40 to 49, GPFSEL5 pins 50 to 59, three bits each (BCM2835 ARM
+// Peripherals 6.1); QEMU routes the card to SDHOST unless they move. As the rpi_3b_sd
+// image's (platforms/aarch64-kernel/demo/sd_demo.cpp).
+bool route_card_pins() {
+  const auto g = node_of("brcm,bcm2835-gpio");
+  const auto reg = g ? platform::tree().cpu_reg(*g, 0) : std::nullopt;
+  if (!reg || !platform::map_mmio(phys_addr{reg->address}, 0x1000))
+    return false;
+  bus gpio(reg->address);
+  constexpr std::uint32_t alt3 = 7, gpfsel4 = 0x10, gpfsel5 = 0x14;
+  std::uint32_t f4 = gpio.read<std::uint32_t>(gpfsel4);
+  for (unsigned pin : {48u, 49u})
+    f4 = (f4 & ~(7u << (3 * (pin - 40)))) | (alt3 << (3 * (pin - 40)));
+  gpio.write<std::uint32_t>(gpfsel4, f4);
+  std::uint32_t f5 = gpio.read<std::uint32_t>(gpfsel5);
+  for (unsigned pin : {50u, 51u, 52u, 53u})
+    f5 = (f5 & ~(7u << (3 * (pin - 50)))) | (alt3 << (3 * (pin - 50)));
+  gpio.write<std::uint32_t>(gpfsel5, f5);
+  return true;
+}
+
+// The SD host controller from the tree (its base clock from the node's clock: the
+// BCM2835's capabilities register gives none; no card detect), its interrupt bound to
+// sd_line. False, said on the serial line, if the board has none: the image serves
+// without its card.
+bool start_sd(time::clock_ref clock) {
+  const auto& t = platform::tree();
+  const auto n = node_of("brcm,bcm2835-sdhci");
+  const auto reg = n ? t.cpu_reg(*n, 0) : std::nullopt;
+  const auto spec = n ? t.interrupt(*n, 0) : std::nullopt;
+  const auto rate = n ? t.clock_rate(*n, 0) : std::nullopt;
+  if (!reg || !spec || !rate || !platform::map_mmio(phys_addr{reg->address}, 0x1000) ||
+      !route_card_pins()) {
+    platform::print("sd: no SD host controller in the tree\n");
+    return false;
+  }
+  sdhci::options o;
+  o.base_clock_hz = static_cast<std::uint32_t>(*rate);
+  o.card_detect_broken = true;
+  if (auto r = sdhc.init(bus(reg->address), clock, o); !r) {
+    platform::print("sd: SDHCI init failed (%d)\n", static_cast<int>(r.error()));
+    return false;
+  }
+  if (!platform::bind_irq(*spec, sd_line)) {
+    platform::print("sd: interrupt <%u %u> cannot be bound\n", spec->cells[0], spec->cells[1]);
+    return false;
+  }
+  return true;
+}
+
+task<void> service_sd(exec::interrupt_source& irq, io::cancel_token stop) {
+  for (;;) {
+    auto r = co_await irq.wait(sd_line, stop);
+    sdhc.poll();
+    platform::rearm_irq(sd_line);
+    if (!r)
+      co_return;
+  }
+}
+
+// The card read at boot, into a connection buffer the app has not yet taken.
+task<void> read_sd(exec::executor& ex, exec::interrupt_source& irq, sd_reader_t& sd, composition& c,
+                   io::cancel_token stop) {
+  ex.spawn(service_sd(irq, stop));
+  co_await sd.read_at_boot(c.conn_pool.try_acquire(), &platform::print);
+}
+#endif
 } // namespace
 
 int vtr::platform::app_main() noexcept {
@@ -192,6 +281,13 @@ int vtr::platform::app_main() noexcept {
   exec::run(ex, bring_up(ex, irq, c, stop.token()), idle, irq, hc);
   if (!c.usb_up || !c.build_stack(time::clock_ref(clock), tcp_memory))
     return 1;
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  if (start_sd(time::clock_ref(clock))) {
+    static sd_reader_t sd(sdhc, ex);
+    exec::run(ex, read_sd(ex, irq, sd, c, stop.token()), idle, irq, hc, sdhc);
+    sd_card = &sd;
+  }
+#endif
   exec::run(ex, serve(ex, c, stop.token()), idle, irq, hc, *c.st, c.link);
   return 0;
 }

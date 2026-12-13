@@ -542,12 +542,17 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       (`examples/web-app/rpi.cpp`): `m1_rpi_3b` and `m1_rpi_3b_shipped` (DHCP, mDNS,
       HTTP, ping in the netns lab), `rpi_3b_no_function_qemu`, `rpi_3b_empty_hub_qemu`,
       `rpi_3b_bench_qemu`, `rpi_3b_footprint`. Reviewed 2026-12-12 (P13BU-1, 3, 8 fixed).
-      SD block reads are the separate `rpi_3b_sd` image (`rpi_3b_sd_qemu`, twin
-      `rpi_3b_sd_sim`). The twin (`m1_sim_rpi_3b`) compiles the image's composition
+      SD block reads: the separate `rpi_3b_sd` image (`rpi_3b_sd_qemu`, twin
+      `rpi_3b_sd_sim`), and since 2026-12-13 the web image too (`rpi_sd.hpp`: the card
+      identified and its first 8 blocks read at boot, the `sd` counter group):
+      `m1_rpi_3b` checks the size and digest against the card image it put in the slot;
+      the twin's `_usb`, `_stats` and `_no_card` the same over the SDHCI and card models.
+      The twin (`m1_sim_rpi_3b`) compiles the image's composition
       (`examples/web-app/rpi_app.hpp` and `rpi_usb.hpp`, P13BS-13). The LAN95xx driver
       is selected by the board build `web_app_rpi_3b_lan` (footprint-gated and
-      twin-tested, not booted: QEMU has none). Gaps: SD not in the web image, no
-      link-flap test on QEMU (usb-net models no link changes);
+      twin-tested, not booted: QEMU has none). Gaps: the web image reads the card only
+      at boot (no use of it after, no re-detection); no link-flap test on QEMU (usb-net
+      models no link changes);
       recovery after a USB loss (P13BU-11) is not exercised on QEMU (its DWC2 model
       asserts on `device_del`).
 - [ ] `platforms/rpi-zero-2w` on `raspi3b`: the same silicon composed as another board,

@@ -471,15 +471,20 @@ else()
     endif()
     vtr_test(NAME ${t} SOURCES ${m1_sim_common} sim/board_rpi.cpp sim/rpi.cpp
       ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim" TIMEOUT 120
-      DEPS http mdns dhcp netstack dwc2 usb lan95xx executor simulation pools random telemetry)
+      DEPS http mdns dhcp netstack dwc2 usb lan95xx sdhci sd executor simulation pools random
+      telemetry)
     if(TARGET ${t})
       target_include_directories(${t} PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
-        ${VTR_ROOT}/hal/dwc2/tests ${VTR_ROOT}/hal/lan95xx/tests)
+        ${VTR_ROOT}/hal/dwc2/tests ${VTR_ROOT}/hal/lan95xx/tests ${VTR_ROOT}/hal/sdhci/tests)
       target_compile_definitions(${t} PRIVATE ${defs})
       m1_sim_fault_rows(${t} m1-sim 120 loss duplication corruption jitter "every fault")
       m1_sim_board(${t} ${shortages})
       add_test(NAME ${t}_usb COMMAND ${t} "USB bring-up")
       m1_sim_props(${t}_usb "m1;sim" 60)
+      if(NOT board STREQUAL "zero_2w") # the 3B's SD card (rpi_sd.hpp), its slot empty
+        add_test(NAME ${t}_no_card COMMAND ${t} "empty SD slot")
+        m1_sim_props(${t}_no_card "m1;sim" 60)
+      endif()
     endif()
   endforeach()
   if(TARGET web_app_linux AND VTR_BUILD_TESTS)

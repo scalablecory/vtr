@@ -261,6 +261,29 @@ def check_frames(native, addr):
         raise RuntimeError('/stats without platform frame counters')
 
 
+SD_MIB = 4  # the 3B's card: an SDSC card of 8192 blocks, qemu_run.sd_pattern_image's
+
+
+def sd_digest(path, blocks=8):
+    # FNV-1a (32 bits) over the card's first blocks, as examples/web-app/rpi_sd.hpp reads them.
+    h = 2166136261
+    with open(path, 'rb') as f:
+        for b in f.read(blocks * 512):
+            h = ((h ^ b) * 16777619) & 0xffffffff
+    return h
+
+
+def check_sd(out, card):
+    # The 3B read its card at boot: its size and the digest of its first 8 blocks.
+    want = 'sd: %d blocks, the first 8 read at boot, digest %08x\n' % (SD_MIB * 2048,
+                                                                       sd_digest(card))
+    out.seek(0)
+    text = out.read()
+    if want not in text:
+        lines = [l for l in text.splitlines() if l.startswith('sd:')]
+        raise RuntimeError('the SD card was not read at boot (want %r): %s' % (want, lines))
+
+
 def check_idle(out, phy_polls=False):
     # The image dumps its counters every 30 s. Between two dumps of an idle image (a lease
     # far from renewal, the name announced, no connections) the executor's timers fire only
@@ -357,6 +380,10 @@ def main():
                     if board == '3b':
                         net += ['-device', 'usb-hub,port=1',
                                 '-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1.1']
+                        # The board's SD card, which the image reads at boot (rpi_sd.hpp).
+                        sd_card = os.path.join(tempfile.mkdtemp(prefix='vtr-m1-'), 'sd.img')
+                        qemu_run.sd_pattern_image(sd_card, SD_MIB)
+                        net += ['-drive', 'if=sd,format=raw,file=' + sd_card]
                     else:
                         net += ['-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1']
                     cmd = qemu_run.qemu_command_kernel(target, 'raspi3b', dtb) + net
@@ -401,6 +428,8 @@ def main():
         t_resolved = time.time() - started
         if kind != 'linux-sockets' and not addr.startswith('192.168.100.'):
             raise RuntimeError('resolved to %s, not a DHCP address' % addr)
+        if board == '3b':
+            check_sd(out, sd_card)
         if idle:
             check_idle(out, phy_polls=kind == 'kernel' and not board)
             print('M1 %s idle ok: %s.local -> %s' % (kind, NAME, addr))
