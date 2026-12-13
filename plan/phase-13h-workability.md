@@ -163,6 +163,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             skipping it (four CHANGELOGs had one; made bare 2026-12-13).
       - [ ] Fan-out prompts give each parallel worker its own anchor line in a shared plan
             file (four A2 merges conflicted at one line).
+      - [ ] After C3 to C15: each rule's state (enforced, ratcheted, advice) is a tag on
+            its line in its home file, and `.claude/README.md`'s inventory is generated
+            from the tags (the C1/C2 self-review: the state is kept twice and will
+            drift); then CLAUDE.md drops its "Checked:" notes, toward ~120 lines.
+      - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
+            "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
             decision number (the timer heap: 0092 to 0093 took about 110 edits).
 
