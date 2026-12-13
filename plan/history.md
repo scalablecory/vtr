@@ -8,6 +8,13 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 13j added (2026-12-13)
+
+- C++ exceptions as an opt-in mode per image, from the research in
+  `research/cxx-exceptions-hot-paths.md`. The owner wants it done before hardware work.
+  The design choices are recorded in the phase file. Not part of M5. Its E2 (`noexcept`
+  checks) went into 13h.
+
 ## Phase 13i added (2026-12-13)
 
 - A general-purpose heap, from the research in `research/general-purpose-allocator.md`.
