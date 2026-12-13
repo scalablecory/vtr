@@ -119,6 +119,32 @@ Example: `examples/firmware_example.cpp` (the property calls over the mailbox mo
 Untrusted input: the firmware's property-channel answers (`property_buffer::find_in`), fuzzed by `bcm2835_property_fuzz`; the board revision code, the throttling word and the framebuffer's answer (`decode_revision`, `throttle_state`, `parse_framebuffer`), fuzzed by `bcm2835_firmware_fuzz`
 Footprint gate: `bcm2835_footprint`, `kernel_footprint`
 
+## Files
+
+Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
+
+- `bcm2835.hpp`: the umbrella header.
+- `aux_uart.hpp`: the auxiliary mini UART, the Pi 3's and Zero 2 W's console when
+  Bluetooth holds the PL011.
+- `aux_spi.hpp`: the auxiliary SPI masters SPI1 and SPI2 (decision 0088's SPI controller).
+- `spi0.hpp`: the SPI0 block (decision 0088's SPI controller).
+- `bsc.hpp`: the BSC I2C masters BSC0 to BSC2 (decision 0088's I2C controller).
+- `gpio.hpp`: the GPIO block's 54 pins (decision 0088's GPIO concepts).
+- `pins.hpp`: the pins each bus block reaches and their alternative functions.
+- `op_queue.hpp`: the submission queue the bus drivers (BSC, SPI0, the AUX SPIs, DMA)
+  share.
+- `dma.hpp`: the DMA engine's legacy channels 0 to 14.
+- `intc.hpp`: the BCM2835 interrupt controller and the BCM2836 per-core local one.
+- `system_timer.hpp`: the 1 MHz system timer and its four compare channels.
+- `cprman.hpp`: the clock manager: the PLLs read, the per-peripheral clocks set.
+- `pm.hpp`: the power-management block's watchdog, reset and power-off.
+- `rng.hpp`: the hardware random-number generator, an entropy source.
+- `thermal.hpp`: the on-chip temperature sensor.
+- `mailbox.hpp`: the VideoCore mailbox and the firmware's property channel on it.
+- `firmware.hpp`: the property channel as calls, over a request buffer the caller owns.
+- `framebuffer.hpp`: a framebuffer through the property channel's framebuffer tags.
+- `revision.hpp`: board and SoC detection from the board revision code.
+
 ## Ownership and lifetime
 The drivers own no memory. `firmware` borrows the caller's 16-byte-aligned word buffer
 for the property message and owns it for the duration of one call: it cleans the buffer

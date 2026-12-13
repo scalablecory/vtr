@@ -27,6 +27,9 @@ composition get the same values; the inline namespace (`ts1_sack1_ecn1_rack1_cub
 by default) makes a mismatch a link error. A feature built out has none of its fields,
 counters or code: with every one off, `connection` is 848 bytes (1488 by default).
 Footprint gate: `tcp_footprint`
+Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.md`, `rfc3168.md`,
+`rfc5681.md`, `rfc5961.md`, `rfc6298.md`, `rfc6582.md`, `rfc7323.md`, `rfc8985.md`,
+`rfc9438.md`.
 
 ## Files
 

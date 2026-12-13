@@ -59,6 +59,22 @@ faults. What each machine reports: `design/hardware/qemu-boards.md`.
 Untrusted input: none (the firmware's tree is parsed by `devicetree`, which is fuzzed with these machines' trees as seeds; the firmware's property answers by `bcm2835`, fuzzed)
 Footprint gate: `kernel_footprint`
 
+## Files
+
+- `include/vtr/platform/platform.hpp`: the platform an image is written against (decision
+  0050): `app_main`, `start_cores` and decision 0036's arch-neutral names.
+- `include/vtr/platform/board.hpp`: what the platform reads from a board's device tree,
+  the same way on every machine (raspi3b, raspi4b, virt, xlnx-zcu102).
+- `src/entry.cpp`: the arm64 Image header, the drop to EL1, relocation, the device tree,
+  the machine and memory, then the call into the application.
+- `src/board.cpp`: the board's devices as the tree names them: the console UART, the
+  BCM2836 and BCM2835 interrupt controllers and their dispatch, entropy, power-off.
+- `src/board_detail.hpp`: internal: what `entry.cpp` asks of `board.cpp`.
+- `src/pci.cpp`: PCI Express from the tree's ECAM host bridge (decision 0090): the
+  windows as resources for `pci::assign`, INTx routing.
+- `src/smp.cpp`: core start from the tree's cpu nodes and enable-method (spin-table or
+  PSCI; decision 0037), in its own file so an image that starts no core links none of it.
+
 ## Ownership, interrupts, allocation
 The boot stack is 16 KiB in bss until `hal/aarch64` switches to the main stack. The
 device drivers live in static storage, constructed in place when the tree names them;

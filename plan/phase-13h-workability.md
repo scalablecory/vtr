@@ -54,12 +54,12 @@ Each wave's workers branch from main after the previous wave's merges.
       conditions. Closed gaps were deleted where the body showed them closed
       (for example the "adversarial review not run" notes on `nvme`, `exfat`, GEM and
       PHY, all reviewed since).
-- [ ] D17: the 19 missing `## Files` sections, split across two or three workers by
+- [x] D17: the 19 missing `## Files` sections, split across two or three workers by
       component. 16 written (crypto, quic, netstack, tls, http2, stability, http, x509,
       uring, aarch64, ntp, tcp, virtio, fat, exfat, e1000), a README with one for
       `tools/testing` (kind `tool`, which the release check does not read), and the
-      `capture.hpp` line `gpsdo`'s omitted. `FILES_PENDING` is down from 33 names (15 of
-      them stale) to three.
+      `capture.hpp` line `gpsdo`'s omitted; the last three (async-io, bcm2835,
+      aarch64-kernel) with the release check's B2, which removed `FILES_PENDING`.
       partial: `async-io`, `bcm2835` and `aarch64-kernel` (7 files) are left for after
       the workers changing them merge; they are what `FILES_PENDING` still lists.
 - [x] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.
@@ -136,10 +136,21 @@ Each wave's workers branch from main after the previous wave's merges.
                   directory name, so `platforms/rpi-3b` and `rpi-zero-2w` gate on
                   `kvm-x86_64`, where they do not build (`check.py`, `cmd_gate`).
                   `add-board` passes `--presets` until it reads the registry.
-      - [ ] C8: `plan/rules.md`'s additions. The timer policy is "arming cannot fail",
-            from the intrusive timer heap under way on 2026-12-13.
+      - [x] C8: `plan/rules.md`'s additions. The timer policy is "arming cannot fail",
+            from the intrusive timer heap under way on 2026-12-13. Evidence:
+            `plan/rules.md` items 8 and 9, "What a tick claims", "Resource policies",
+            the two library obligations, the status vocabulary; rows in
+            `.claude/README.md`. All advice except where a row names a check.
+            - [ ] Stale "deadline cannot be armed" text outside `plan/rules.md`:
+                  decision 0070 line 95, `usb/README.md` line 234, `rfc1035.md` row 23.
+            - [ ] READMEs and plan files are not checked against the status
+                  vocabulary; only matrices are (`compliance.py check`).
       - [ ] C9: `tools/wait.py` caps its wait below the Bash limit.
-      - [ ] C10: memory and `plan/rules.md` (the repository part).
+      - [x] C10: memory and `plan/rules.md` (the repository part). Evidence:
+            `plan/rules.md` "The owner's standing directions"; `CLAUDE.md`'s
+            "Standing directions" line (C2) and the delegation pointer under "Scope";
+            the ad-hoc conflict resolved for "decide and record" in
+            `plan/adhoc/README.md` step 2. The machine part is the unticked item above.
       - [ ] C11: `ARCHITECTURE.md`.
       - [ ] C12: the hand-written maps (web-app builds, the device index, the area
             READMEs, `libraries/README.md`'s names table, `cmake/README.md`,
@@ -151,8 +162,27 @@ Each wave's workers branch from main after the previous wave's merges.
 Each check's failure message carries its remedy and an example path (B17). A check
 lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 
-- [ ] `check_release.py`: B2 (`## Files` both ways, ratcheted), B5 (README identifiers
-      resolve, after A2), B18 (convention scans).
+- [x] `check_release.py`: B2 (`## Files` both ways, ratcheted), B5 (README identifiers
+      resolve, after A2), B18 (convention scans). The scans are in
+      `tools/check-release/readme_checks.py`, their backlog in `ratchet.json` (521
+      findings, only shrinks; an entry may carry an end date), each failing scan prints its
+      remedy and an example (B17); `tools/tests/test_check_release.py`, 20 mutations
+      killed. B2's backlog cleared (the last three sections written, `FILES_PENDING`
+      gone); B5's matrix links written for seven READMEs and one stale name fixed. The
+      open parts:
+      - [ ] The ratcheted backlog: the `Names:` line in 90 READMEs, 229 headings outside
+            the fixed set or out of order in 83, 138 test files not named for their
+            component in 53, 66 config structs without `valid()` in 34. Convert a
+            component when it is next opened (AW-25), or in a D-item pass.
+      - [ ] B5's name check is a heuristic: a name resolves if its last `::` segment is
+            any word in the tracked code, CMake or tools (not the component's own
+            namespace), and single plain words, UPPER_CASE and camelCase names are not
+            checked. Paths and test names are checked exactly.
+      - [ ] B18's README-heading half is in `check_release.py`, not in lint, and the
+            fixed set (`readme_checks.HEADINGS`) adds `Benchmarks` last and the driver
+            title "Ownership, interrupts, allocation" to `.claude/rules/readme.md`'s order;
+            the rule file should name both and the two `Names:`/`Compliance matrices:`
+            lines (C4).
 - [ ] `check_deps.py` and the `deps` stage: B1 (component rows), B6 (anchors), B7 (no
       ticked item over a gap, after A7), B8 (no includes into another component's
       `tests/`, `examples/`, `fuzz/` or `detail/`, ratcheted), B10 (generated indexes),
@@ -170,8 +200,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             Python tool's unit tests can be the oracle. Each tool's mutations go in a
             spec beside its tests. A `.py` mutant that does not compile, a run of no
             test, an all-skipped run and a timeout are `[INVALID]` (`--self-test`).
-      - [ ] `compliance.py check` and `check_release.py` report names they cannot look
-            up in an unconfigured build tree as unchecked, not as failures.
+      - [x] `check_release.py` reads every preset's test names from its CMake files
+            (`tools/cmake_tests.py`), falls back to ctest where a tree is configured, and
+            reports a preset it can read neither way as unchecked, not as failures;
+            `ci.sh release` configures only linux-gcc (the manifest).
+      - [ ] `compliance.py check` does the same for names it cannot look up in an
+            unconfigured build tree.
       - [ ] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
             `cmake/registry.json`, and reconfigures or says so.
       - [ ] `tools/probe.py --headers H...` compiles each header alone, and `--like
@@ -186,6 +220,22 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             skipping it (four CHANGELOGs had one; made bare 2026-12-13).
       - [ ] Fan-out prompts give each parallel worker its own anchor line in a shared plan
             file (four A2 merges conflicted at one line).
+      - [ ] After C3 to C15: each rule's state (enforced, ratcheted, advice) is a tag on
+            its line in its home file, and `.claude/README.md`'s inventory is generated
+            from the tags (the C1/C2 self-review: the state is kept twice and will
+            drift); then CLAUDE.md drops its "Checked:" notes, toward ~120 lines.
+      - [ ] The release ratchet (521 held, 2026-12-13) shrinks: one pass fills the 90
+            `Names:` lines; one reorders the time and media READMEs' headings (~100);
+            the test-file rule narrows to "no generic file name, the ctest target starts
+            with the component" (~15 held, not 138); `check_release.py --findings`
+            prints the ratchet JSON and `--prune` drops only fixed entries.
+      - [ ] A decision record that retires a concept lists the retired phrases on a
+            `Retires:` line, and `tools/decisions.py check` fails on a new hit outside
+            history (`plan/history.md`, `plan/done/`, `plan/reviews/`,
+            `plan/self-reviews/`, CHANGELOGs). Three "cannot be armed" texts survived
+            0093's sweep. Also settle whether the Governs check covers `plan/`.
+      - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
+            "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
             decision number (the timer heap: 0092 to 0093 took about 110 edits).
 

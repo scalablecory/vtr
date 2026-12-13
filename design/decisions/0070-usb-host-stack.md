@@ -92,7 +92,8 @@ bounce copy, or the lease with a per-channel bounce buffer only when the address
   the terminal completion. Alternatives were one watchdog on the OUT pipe (a periodic
   task, recurring work even when idle) and a deadline on the running transfer only
   (queued sends would then wait for each other's deadlines in turn: 32 slots, a minute).
-  A send whose deadline cannot be armed is refused, not queued without a bound.
+  (A send whose deadline could not be armed was refused; since decision 0093 arming
+  cannot fail.)
 - **9.** Recovery after a loss (review P13BU-11): the class driver tears down and restarts
   (`ecm_device::detach`, which cancels everything in flight and returns when it has
   completed; `start` again), and a supervisor (`cdc::ecm_supervisor`, `recovery.hpp`)
