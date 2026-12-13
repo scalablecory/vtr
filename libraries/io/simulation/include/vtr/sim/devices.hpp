@@ -25,7 +25,6 @@ namespace vtr::sim {
 // What a simulated operation keeps in its slot.
 struct op_payload {
   void* object = nullptr;   // the device endpoint a pending receive waits on (cancel finds it)
-  std::uint32_t kind = 0;   // not read or written by these devices
   io::ipv4_endpoint peer{}; // a received datagram's source
 };
 

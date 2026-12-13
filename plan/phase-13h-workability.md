@@ -245,7 +245,8 @@ Each wave's workers branch from main after the previous wave's merges.
                   files" rather than per build; the build table is on top.
             - [ ] Findings while writing them, for D8 and D13: `VTR_WEB_APP_TLS` changes
                   `native_connections` and `accept_loops` in shared headers (the rule in
-                  `compositions.md` forbids it); `HOSTED_ONLY` is parsed and ignored;
+                  `compositions.md` forbids it); `HOSTED_ONLY` was parsed and ignored
+                  (removed by D13);
                   `VTR_UEFI_ARCH` holds non-UEFI profiles; `m1_test.py` and
                   `interop_test.py` build the x86-64 QEMU line by hand.
       - [x] C15: the small corrections. Done 2026-12-13: `CLAUDE.md`'s invariants name
@@ -426,6 +427,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
             output, and `--union` for merging specs.
       - [ ] `check_release.py` enforces the 15-line Verification limit.
+      - [ ] `mutate.py` builds an entry's test target before deciding it is a script
+            test, and stops with "test binary not built" rather than building the tree
+            and reporting INVALID; `--stale` lists entries whose `from` is gone;
+            `--spec F --match TEXT` runs a subset.
+      - [ ] A mutation spec entry may be marked as an expected survivor (an unreachable
+            branch, with its reason), so `mutate.py --spec` passes on a spec that records
+            one (tls has one).
       - [ ] `mutate.py --check-spec`, run by `ci.sh deps`: every entry's `from` occurs
             exactly once in its file (14 http2 entries went stale after a file split
             with nothing to say so). `tests.md`: a spec must still apply after code
@@ -507,9 +515,33 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       test; `tests.md` says at what load and preset the one-minute limit is measured.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja
       graph, naming the outer tier when the closure is over budget.
-- [ ] F6 (M, the owner's call): an optimization level for linux-gcc and linux-asan
-      (`-Og`/`-O1`, or `-O2` on twins and numeric targets). Twins run 10 to 23 times
-      slower at `-O0` (`m1_sim_igb`: 5.10 s user on gcc, 0.49 s on clang). Measure first.
+- [ ] F12 (S): build-cost tools: `check.py build` prints its edge count before it builds;
+      a `check.py ccache TARGET` mode (one compile with ccache's log, its verdict); edge,
+      header fan-out and test cost scans from the research's scratch scripts.
+- [ ] F6 (M): optimization levels for the debug presets. Decided by Claude, 2026-12-13,
+      under the owner's delegation:
+      - linux-gcc builds at `-Og`, GCC's level for the edit-compile-debug cycle, which
+        keeps variables and stepping usable;
+      - linux-asan and linux-tsan build at `-O1`, the level the sanitizers' own docs
+        recommend, with frame pointers kept for their traces;
+      - linux-coverage stays at `-O0`, so line counts stay exact;
+      - linux-clang stays `RelWithDebInfo`.
+
+      Why: the tiers' time limits are the owner's rule, and twins run 10 to 23 times
+      slower at `-O0` (`m1_sim_igb`: 5.10 s user on gcc, 0.49 s on clang). The sanitizers
+      still catch at `-O1` what they catch at `-O0`. And `-Og` and `-O1` exercise the
+      optimizer's view of undefined behaviour, which `-O0` hides.
+
+      How:
+      - per preset, in `CMakePresets.json` (`CMAKE_CXX_FLAGS_DEBUG`), not per target,
+        so no test runs at a level its preset doesn't name;
+      - test, ASan and TSan times are measured before and after on the same load and
+        recorded in research/build-and-test-time.md;
+      - new `-Wmaybe-uninitialized` or other warnings that `-Werror` turns into failures
+        are fixed in the code where real. A false positive is suppressed at its site,
+        with a comment, never preset-wide.
+
+      Kept as-is if the measured test time falls by less than half.
 
 ### Wave 4: structural code work (the two build slots, in turn)
 
@@ -576,8 +608,28 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 
 - [ ] D5: shared test helpers; fakes used across components into
       `include/vtr/<name>/testing/`.
-- [ ] D13: dead items, `HOSTED_ONLY`, pre-release shims.
-- [ ] D14: limits refuse instead of truncating.
+- [x] D13: dead items, `HOSTED_ONLY`, pre-release shims. Done 2026-12-13, each item
+      re-verified first: `vtr_library`'s `HOSTED_ONLY`; `executor::schedule()`;
+      `sim::op_payload::kind`; `stream_cases::fill` (now `pattern_byte`, used by the six
+      copies of the pattern); `write_all_gather`'s two `(void)a;`; `tmp117::cfg::eeprom_busy`
+      (the polled bit is named `unlock_eeprom_busy`); `request_fields::broadcast` defaults
+      to false; `x509::decode_ecdsa_signature` (survey row 88 cites crypto's DER tests);
+      `audio-process`'s shims (the positional `bind`, the `basic_progress` specialization,
+      `overlap`, the `conflicts`/`conflict_fault` serial-child protocol, the pre-detail
+      layout assertion, now a pay-for-use one). Mutations in the components' specs.
+- [x] D14: limits refuse instead of truncating. The mdns hostname (`valid_hostname`,
+      `max_hostname`), `monitor_config::recover` (`source_monitor::valid`, 3 to
+      `max_recover`), the TLS client's extension record (`extension_types`, any type); `dhcp::build`
+      was done by A5 (`max_request_size`, commit e5db186f). `http::limits::max_fields`
+      capped at `max_fields_storage` is superseded by the http frame work of this phase
+      (the owner: the header limit becomes total header bytes; `max_fields` and
+      `max_fields_storage` go). Other truncations of the same shape found:
+  - [ ] `dhcp::build` cuts `request_fields::hostname` to 63 octets for option 12
+        without a word (`dhcp.hpp`, the `opt(12, ...)` line).
+  - [ ] `stability` telemetry cuts an estimator's `prefix` to `max_prefix` bytes
+        (`telemetry.hpp`, `format_name`; documented, not refused).
+  - [ ] `http2::connection_config::max_pending_pings` over the PING storage is capped
+        by `pings_.size()` without a word (`connection_receive.cpp`).
 - [ ] D12: the cheap renames.
 - [ ] D19: `mdns_test.cpp`'s boolean scenarios record and check fields.
 - [ ] D22: `allocators/pool.hpp`'s freestanding shape in a preset the inner tier builds.

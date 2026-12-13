@@ -57,11 +57,19 @@
   },
   {
     "file": "libraries/media/audio-process/include/vtr/audio_process/serial.hpp",
-    "from": "stages_[i].conflicts(stages_[j])",
-    "to": "stages_[i].conflicts(stages_[j]) && false",
+    "from": "if (const auto cause = stages_[i].conflict_with(stages_[j]))",
+    "to": "if (const auto cause = std::optional<typename Stage::fault_detail>{})",
     "test": "contour_dynamics_test",
     "filter": "shared immutable plan",
     "why": "Conflicting writable stage scratch is rejected before reset."
+  },
+  {
+    "file": "libraries/media/contour/include/vtr/contour/dynamics.hpp",
+    "from": "    if (conflicts(other))",
+    "to": "    if (false && conflicts(other))",
+    "test": "contour_dynamics_test",
+    "filter": "shared immutable plan",
+    "why": "A dynamics stage reports its processors' conflict to the serial stage as an alias."
   },
   {
     "file": "libraries/media/audio-dynamics/include/vtr/audio_dynamics/processor.hpp",

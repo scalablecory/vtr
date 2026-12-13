@@ -131,7 +131,6 @@ public:
     void await_resume() const noexcept {}
   };
   yield_awaiter yield() noexcept { return {this}; }
-  yield_awaiter schedule() noexcept { return {this}; }
 
   // Suspends until `when` (or cancellation). Result: success or error::canceled.
   class sleep_awaiter : timer, io::cancel_registration {

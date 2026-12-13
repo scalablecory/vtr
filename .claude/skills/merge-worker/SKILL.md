@@ -35,6 +35,7 @@ and what the repository does not hold:
 - files the task will grow that sit at their ratchet entry (`tools/size/exceptions.json`,
   `tools/lint/ratchet.json` `header-bodies`): say "split first, as a move" (2026-12-13:
   the lan95xx deadline hit the size ratchet mid-task);
+- the cases a later plan item supersedes, so the worker doesn't build them;
 - for research, whether estimates are acceptable or each figure must be measured;
 - for a rule change, grep `tools/` for the literal text first: checked data (a tool's
   vocabulary, `HEADINGS`) wins over prose;

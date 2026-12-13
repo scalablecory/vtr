@@ -7,7 +7,7 @@ BENCHMARK("audio-process: representative operation", n) {
   std::array<double, 2> w{};
   std::array<float, 2> x{.1f, .2f}, y{};
   vtr::audio_process::cascade c;
-  auto bound = c.bind(co, 2, s, w);
+  auto bound = c.bind(co, 2, {s, w});
   vtr::bench::do_not_optimize(bound);
   for (std::uint64_t i = 0; i < n; ++i) {
     auto r = c.process(x, y);

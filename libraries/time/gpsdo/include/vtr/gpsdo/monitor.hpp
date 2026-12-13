@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <vtr/core/panic.hpp>
 #include <vtr/estimation/kalman.hpp>
 #include <vtr/fmath/fmath.hpp>
 #include <vtr/robust/change.hpp>
@@ -29,12 +30,18 @@ namespace vtr::gpsdo {
 enum class source_state : std::uint8_t { healthy, quarantined };
 enum class fault : std::uint8_t { none, outlier, step, noisy };
 
+// The bounds of monitor_config::recover: a line needs three points, and the window of
+// residuals a quarantined source keeps holds max_recover.
+inline constexpr int min_recover = 3, max_recover = 128;
+
 struct monitor_config {
-  double gate_alpha = 1e-4;    // per-sample false rejection probability
-  double cusum_k = 0.5;        // allowance, standard deviations
-  double cusum_h = 8.0;        // alarm threshold (a long in-control run length)
-  int step_run = 4;            // consecutive same-sign outliers that mean a step
-  int recover = 60;            // stable samples before a quarantined source returns
+  double gate_alpha = 1e-4; // per-sample false rejection probability
+  double cusum_k = 0.5;     // allowance, standard deviations
+  double cusum_h = 8.0;     // alarm threshold (a long in-control run length)
+  int step_run = 4;         // consecutive same-sign outliers that mean a step
+  // Stable samples before a quarantined source returns, min_recover to max_recover
+  // (source_monitor::valid); the monitor refuses any other.
+  int recover = 60;
   double recover_spread = 3.0; // stable: residual MAD within this many predicted sigmas
   // A bounded bias the measurement may carry that is not a fault (s): a locked
   // oscillator's capture quantization does not average (half a capture count), nor, with
@@ -55,9 +62,17 @@ struct verdict {
 
 class source_monitor {
 public:
+  // `recover` is within its bounds.
+  [[nodiscard]] static constexpr bool valid(const monitor_config& config) noexcept {
+    return config.recover >= min_recover && config.recover <= max_recover;
+  }
+
+  // Panics on a configuration valid() refuses.
   explicit source_monitor(monitor_config c = {}) noexcept
       : c_(c), gate_(robust::nis_gate(1, c.gate_alpha)), cusum_(c.cusum_k, c.cusum_h),
-        nis_(1, 1e-3) {}
+        nis_(1, 1e-3) {
+    VTR_ASSERT(valid(c));
+  }
 
   verdict assess(const estimation::innovation& inn) noexcept {
     verdict v;
@@ -125,11 +140,8 @@ private:
     v.state = state_;
     window_[count_ % window_.size()] = residual;
     ++count_;
-    const std::size_t m = count_ < window_.size() ? count_ : window_.size();
-    const std::size_t need = static_cast<std::size_t>(c_.recover) < window_.size()
-                                 ? static_cast<std::size_t>(c_.recover)
-                                 : window_.size();
-    if (m < need || m < 3)
+    const auto need = static_cast<std::size_t>(c_.recover); // within the window (valid)
+    if (count_ < need)
       return v;
     // The last `need` samples in arrival order, index 0 the oldest.
     auto at = [&](std::size_t i) { return window_[(count_ - need + i) % window_.size()]; };
@@ -144,7 +156,7 @@ private:
     const double n = static_cast<double>(need);
     const double slope = (n * sty - st * sy) / (n * stt - st * st);
     const double icept = (sy - slope * st) / n;
-    std::array<double, 128> a{};
+    std::array<double, max_recover> a{};
     for (std::size_t i = 0; i < need; ++i)
       a[i] = fmath::fabs(at(i) - (icept + slope * static_cast<double>(i)));
     sort(a, need);
@@ -156,7 +168,7 @@ private:
     }
     return v;
   }
-  static void sort(std::array<double, 128>& a, std::size_t m) noexcept {
+  static void sort(std::array<double, max_recover>& a, std::size_t m) noexcept {
     for (std::size_t i = 1; i < m; ++i) {
       const double x = a[i];
       std::size_t j = i;
@@ -175,7 +187,7 @@ private:
   source_state state_ = source_state::healthy;
   std::uint64_t index_ = 0;
   int run_ = 0, run_sign_ = 0;
-  std::array<double, 128> window_{};
+  std::array<double, max_recover> window_{}; // the last residuals while quarantined
   std::size_t count_ = 0;
 };
 

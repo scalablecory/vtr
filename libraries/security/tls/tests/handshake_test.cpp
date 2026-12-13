@@ -381,6 +381,20 @@ alert ch_error(const bytes& body) {
 }
 } // namespace
 
+TEST_CASE("extension_types holds max_extensions types of any value and refuses one more, "
+          "unchanged") {
+  extension_types set;
+  for (std::size_t i = 0; i < max_extensions; ++i) // 0, 2049, ..., 63519: past any mask
+    CHECK(set.add(static_cast<std::uint16_t>(i * 2049)));
+  CHECK(set.contains(0));
+  CHECK(set.contains(2049));
+  CHECK(set.contains(static_cast<std::uint16_t>((max_extensions - 1) * 2049)));
+  CHECK(!set.add(0xff01));
+  CHECK_EQ(std::size_t{set.count}, max_extensions);
+  CHECK(!set.contains(0xff01));
+  CHECK(!set.contains(1));
+}
+
 TEST_CASE("duplicate extensions are refused with illegal_parameter") {
   CHECK(ch_error(hello(versions())) == alert::close_notify);
   CHECK(ch_error(hello(cat({versions(), versions()}))) == alert::illegal_parameter);

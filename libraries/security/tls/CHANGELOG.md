@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The client's record of the extensions it sent is an `extension_types` list holding any
+  type, up to `max_extensions` (as many as `parse_client_hello` takes); a ClientHello it
+  could not record whole would fail the handshake with internal_error. It was a 64-bit
+  mask that dropped types of 64 and above, so a server's answer to one would have been
+  refused as unsolicited.
 - Other implementations' tests (`surveys/rfc8446.md`, 2026-12-13): its last 7 gaps
   closed with tests named "(survey N)": a HelloRetryRequest cookie near 2^16 bytes, a
   Certificate, a CertificateRequest and a suite of another hash in a resumed client

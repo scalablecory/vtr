@@ -250,7 +250,7 @@ TEST_CASE("contour-wav: bounded partial IO composition matches independent 80 di
     std::array<signal_filter::section_state, 4> state{};
     std::array<double, 1> scratch{};
     audio_process::cascade processor;
-    REQUIRE(processor.bind(*co, 1, state, scratch));
+    REQUIRE(processor.bind(*co, 1, {state, scratch}));
     // Fixture input is identical to the original contract-model input_at.
     std::array<float, 128> input{}, actual{};
     for (std::size_t i = 0; i < input.size(); ++i)

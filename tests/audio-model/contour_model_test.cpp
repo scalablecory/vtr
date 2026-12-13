@@ -820,8 +820,8 @@ TEST_CASE("audio libraries: optional dynamics moving windows preserve output and
   REQUIRE(node_a.bind(*plan, {2}, {band_a, group_a, links_a, bands_a, energy_a}));
   REQUIRE(node_b.bind(*plan, {2}, {band_b, group_b, links_b, bands_b, energy_b}));
   contour::dynamic_cascade a, b;
-  REQUIRE(a.bind(*co, 2, states_a, scratch_a, .73, .8, {&node_a}));
-  REQUIRE(b.bind(*co, 2, states_b, scratch_b, .73, .8, {&node_b}));
+  REQUIRE(a.bind(*co, 2, {states_a, scratch_a}, .73, .8, {&node_a}));
+  REQUIRE(b.bind(*co, 2, {states_b, scratch_b}, .73, .8, {&node_b}));
   std::array<float, 400> input{}, whole{}, partitioned{};
   for (std::size_t i = 0; i < input.size(); ++i)
     input[i] = input_at(i) * .25f;
@@ -876,7 +876,7 @@ TEST_CASE("audio libraries: optional dynamics preparation and streaming allocate
     ok = co.has_value() && p.has_value() && size.has_value();
     ok = ok && dynamics.bind(*p, {2}, {band, groups, links, bands, energy}).has_value();
     vtr::contour::dynamic_cascade filter;
-    ok = ok && filter.bind(*co, 2, states, scratch, .73, 1, {&dynamics}).has_value();
+    ok = ok && filter.bind(*co, 2, {states, scratch}, .73, 1, {&dynamics}).has_value();
     for (unsigned i = 0; i < 100; ++i)
       ok = ok && filter.process(input, output).produced == 64;
     filter.reset();
@@ -904,7 +904,7 @@ TEST_CASE("audio libraries: public prepare conversion and processing allocate no
     auto size = vtr::audio_process::requirements(2, 4);
     ok = coefficients.has_value() && band.has_value() && size.has_value();
     vtr::audio_process::cascade filter;
-    ok = ok && filter.bind(*coefficients, 2, states, scratch, .73).has_value();
+    ok = ok && filter.bind(*coefficients, 2, {states, scratch}, .73).has_value();
     auto n = vtr::wav::write_header({vtr::wav::format::pcm_s16, 2, 48000}, 64, header);
     vtr::wav::reader reader;
     ok = ok && n.has_value() && reader.feed(std::span(header).first(*n)).has_value() &&
@@ -939,7 +939,7 @@ TEST_CASE("audio libraries: transition cancellation metering faults and reset al
     allocation_watch::scope watch;
     ok = vtr::audio_transition::requirements(2).has_value() &&
          vtr::audio_meter::requirements(2).has_value();
-    ok = ok && a.bind(ca, 2, sa, wa).has_value() && b.bind(cb, 2, sb, wb).has_value();
+    ok = ok && a.bind(ca, 2, {sa, wa}).has_value() && b.bind(cb, 2, {sb, wb}).has_value();
     ok = ok && stream.bind(a, 2, {source, target}).has_value() &&
          meter.bind(2, meter_states).has_value();
     ok = ok && stream.transition_to(b, {9, 3}).has_value();

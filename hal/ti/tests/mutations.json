@@ -30,5 +30,13 @@
   "test": "ti_test",
   "filter": "configuration out of range",
   "why": "configure does not check valid() before the bus"
+ },
+ {
+  "file": "hal/ti/include/vtr/ti/tmp117.hpp",
+  "from": "inline constexpr std::uint16_t unlock_eeprom_busy = 1u << 14;",
+  "to": "inline constexpr std::uint16_t unlock_eeprom_busy = 1u << 12;",
+  "test": "ti_test",
+  "filter": "tmp117: probe checks the identity and waits out the EEPROM load",
+  "why": "probe waits on EEPROM_Busy, bit 14 of the unlock register"
  }
 ]

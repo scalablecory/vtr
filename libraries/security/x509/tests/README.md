@@ -16,7 +16,7 @@ NULL, OID minimality and termination, BIT STRING unused bits, UTCTime and Genera
 The generated certificates (`tests/certs`, from `tools/x509-certs/generate.py`): each
 profile rule's accepted and refused side, every truncation of a certificate, trailing
 data, each limit at its value and one over, the algorithm set and the unsupported ones,
-ECDSA signature conversion, the alert map.
+the alert map.
 
 ## x509_hostname_test
 

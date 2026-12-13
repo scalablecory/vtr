@@ -36,8 +36,7 @@ Footprint gate: `x509_footprint`
 - `include/vtr/x509/der.hpp`: the strict DER `reader` and typed decoders (integers, bit
   strings, OIDs, times), zero-copy over the caller's bytes.
 - `include/vtr/x509/certificate.hpp`: `certificate`, `parse` and `parse_trust_anchor`, the
-  signature and key algorithms, `general_name`, the `signature_verifier` concept and
-  `decode_ecdsa_signature`.
+  signature and key algorithms, `general_name` and the `signature_verifier` concept.
 - `include/vtr/x509/path.hpp`: `verify_chain` (depth-first path building and RFC 5280
   6.1 validation), `verify_options`, `verified_path` and `check_name_constraints`.
 - `include/vtr/x509/hostname.hpp`: `reference_identity` and `match_host`, RFC 9525

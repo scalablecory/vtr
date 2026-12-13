@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `tmp117::cfg::eeprom_busy` (configuration bit 12), never used, is removed; the busy bit
+  the driver polls is named `tmp117::unlock_eeprom_busy` (unlock register bit 14).
 - `tmp117::config::valid()`: refuses a cycle over 7 and a mode or averaging past its
   enumerators; `configure` refuses an invalid config with `out_of_range` before the bus
   (an averaging of 4 had been masked to 0 and written).

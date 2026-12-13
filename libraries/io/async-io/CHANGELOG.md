@@ -7,6 +7,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `stream_util.hpp` includes `<tuple>` and `<utility>` in place of `<memory>`, which
   pulled `<ostream>` and `<format>` into each includer (breaking only for a file that used
   `<memory>` through it).
+- `testing/stream_contract.hpp`: `stream_cases::fill`, never called, is replaced by
+  `stream_cases::pattern_byte`, which every case's byte pattern now uses.
+
 - Breaking (decision 0093): arming a timer cannot fail. `timer_service` no longer
   requires `deadline::active()`; `io::pause_until` returns the service's sleep awaiter
   with its result dropped (no frame, `void`), and its yield-once fallback is gone;

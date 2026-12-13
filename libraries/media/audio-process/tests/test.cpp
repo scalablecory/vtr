@@ -4,13 +4,9 @@
 #include <vtr/audio_process/cascade.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::audio_process;
-static_assert([] {
-  progress positional{1, 1, reason::need_input, {error::unbound, 2, 3}};
-  progress designated{
-      .consumed = 1, .produced = 1, .why = reason::need_input, .detail = {error::unbound, 2, 3}};
-  return positional.detail.channel == designated.detail.channel && designated.detail.section == 3;
-}());
-struct pre_detail_cascade_layout {
+// Pay-for-use: the cascade without a stage holds its own fields and nothing for the
+// stage or its detail.
+struct stage_free_fields {
   std::span<const section_coefficients> coefficients;
   std::span<section_state> states;
   std::span<double> scratch;
@@ -19,14 +15,15 @@ struct pre_detail_cascade_layout {
   phase lifecycle;
   fault failure;
 };
-static_assert(sizeof(cascade) == sizeof(pre_detail_cascade_layout));
-static_assert(alignof(cascade) == alignof(pre_detail_cascade_layout));
+static_assert(sizeof(cascade) == sizeof(stage_free_fields));
+static_assert(alignof(cascade) == alignof(stage_free_fields));
+static_assert(std::is_empty_v<fault_context<no_stage_detail>>); // so `progress` has no detail
 TEST_CASE("audio-process: selected double publisher preserves finite headroom and array calls") {
   const std::array<section_coefficients, 1> co{{{2, 0, 0, 0, 0}}};
   std::array<section_state, 1> state{};
   std::array<double, 1> scratch{}, output{};
   basic_cascade<no_stage, double> bank;
-  REQUIRE(bank.bind(co, 1, state, scratch));
+  REQUIRE(bank.bind(co, 1, {state, scratch}));
   const std::array<float, 1> input{std::numeric_limits<float>::max()};
   auto r = bank.process(input, output);
   CHECK(r.produced == 1 && r.consumed == 1 && output[0] == 2. * input[0]);
@@ -42,7 +39,7 @@ struct test_stage {
   bool residual = false, fail = false;
   bool valid(std::size_t c) const noexcept { return c == 1 && calls; }
   bool aliases(const void* p, std::size_t n) const noexcept {
-    return overlap(p, n, calls, sizeof(*calls));
+    return vtr::memory_overlaps(p, n, calls, sizeof(*calls));
   }
   void reset() noexcept {
     if (calls)
@@ -63,12 +60,12 @@ TEST_CASE(
   std::array<double, 1> work{};
   std::size_t calls = 0;
   basic_cascade<test_stage> f;
-  REQUIRE(f.bind(co, 1, state, work, 1, 1, {&calls, true, false}));
+  REQUIRE(f.bind(co, 1, {state, work}, 1, 1, {&calls, true, false}));
   std::array<float, 1> in{1}, out{7};
   auto p = f.process(in, out);
   CHECK(p.produced == 1 && out[0] == 1 && calls == 1); // A float32 intermediate would produce zero.
   co[0].b0 = 2;
-  REQUIRE(f.bind(co, 1, state, work, .5, .5, {&calls, false, false}));
+  REQUIRE(f.bind(co, 1, {state, work}, .5, .5, {&calls, false, false}));
   in[0] = .25f;
   REQUIRE(f.process(in, out).produced == 1);
   CHECK(out[0] == .4375f);
@@ -81,15 +78,15 @@ TEST_CASE(
   std::array<double, 1> work{};
   std::size_t calls = 0;
   basic_cascade<test_stage> f;
-  CHECK(!f.bind(co, 1, state, work, 1, 1, {}));
-  REQUIRE(f.bind(co, 1, state, work, 1, 1, {&calls, false, true}));
+  CHECK(!f.bind(co, 1, {state, work}, 1, 1, {}));
+  REQUIRE(f.bind(co, 1, {state, work}, 1, 1, {&calls, false, true}));
   std::array<float, 1> in{2}, out{7};
   auto p = f.process(in, out);
   CHECK(p.consumed == 1 && p.produced == 0 && out[0] == 7 &&
         p.detail.code == error::stage_failure && calls == 1);
   CHECK(f.process(in, out).why == reason::failed && calls == 1);
   co[0].b0 = std::numeric_limits<double>::max();
-  REQUIRE(f.bind(co, 1, state, work, 0, 1, {&calls, false, true}));
+  REQUIRE(f.bind(co, 1, {state, work}, 0, 1, {&calls, false, true}));
   p = f.process(in, out);
   CHECK(p.produced == 1 && out == in && calls == 0 && state[0] == section_state{});
 }
@@ -103,8 +100,8 @@ TEST_CASE("audio-process: caller storage many sections and partition invariance"
   for (std::size_t i = 0; i < input.size(); ++i)
     input[i] = static_cast<float>(i % 17) / 32;
   cascade first, second;
-  REQUIRE(first.bind(co, 2, sa, wa, .4));
-  REQUIRE(second.bind(co, 2, sb, wb, .4));
+  REQUIRE(first.bind(co, 2, {sa, wa}, .4));
+  REQUIRE(second.bind(co, 2, {sb, wb}, .4));
   auto r = first.process(input, a);
   CHECK(r.consumed == 100 && r.produced == 100);
   long double gain = 1;
@@ -132,7 +129,7 @@ TEST_CASE("audio-process: frame atomic failure counts sticky fault and reset") {
   std::array<section_state, 2> state{};
   std::array<double, 2> work{};
   cascade filter;
-  REQUIRE(filter.bind(co, 2, state, work));
+  REQUIRE(filter.bind(co, 2, {state, work}));
   std::array<float, 4> input{.1f, .2f, .3f, std::numeric_limits<float>::max()}, out{7, 7, 7, 7};
   auto r = filter.process(input, out);
   CHECK(r.why == reason::failed && r.consumed == 2 && r.produced == 1);
@@ -152,12 +149,12 @@ TEST_CASE("audio-process: bind rejection is atomic and memory sizes are checked"
   std::array<double, 1> work{};
   CHECK(!requirements(0, 1));
   CHECK(!requirements(std::numeric_limits<std::size_t>::max(), 2));
-  CHECK(!filter.bind(co, 1, {}, work));
+  CHECK(!filter.bind(co, 1, {{}, work}));
   CHECK(state[0] == section_state{3, 4});
-  REQUIRE(filter.bind(co, 1, state, work, 0));
+  REQUIRE(filter.bind(co, 1, {state, work}, 0));
   auto bad = co;
   bad[0].a2 = 1;
-  CHECK(!filter.bind(bad, 1, state, work));
+  CHECK(!filter.bind(bad, 1, {state, work}));
   std::array<float, 1> value{.25f}, output{};
   REQUIRE(filter.process(value, output).produced == 1);
   CHECK(output == value);
@@ -172,7 +169,7 @@ TEST_CASE("audio-process: zero strength bypass skips overflowing wet arithmetic"
   std::array<section_state, 1> state{};
   std::array<double, 1> scratch{};
   cascade filter;
-  REQUIRE(filter.bind(co, 1, state, scratch, 0));
+  REQUIRE(filter.bind(co, 1, {state, scratch}, 0));
   std::array<float, 1> input{2}, output{-7};
   auto r = filter.process(input, output);
   CHECK(r.produced == 1 && r.consumed == 1 && r.why != reason::failed && output == input &&
@@ -186,7 +183,7 @@ TEST_CASE("audio-process: alias malformed frames failed rebind and caller canari
   states.back() = {456, 456};
   std::array<double, 4> scratch{123, 0, 0, 456};
   cascade filter;
-  REQUIRE(filter.bind(co, 2, std::span(states).subspan(1, 2), std::span(scratch).subspan(1, 2)));
+  REQUIRE(filter.bind(co, 2, {std::span(states).subspan(1, 2), std::span(scratch).subspan(1, 2)}));
   std::array<float, 6> samples{.25f, .5f, .75f, 1, .5f, .25f};
   const auto before = samples;
   auto r = filter.process(std::span(samples).first(4), std::span(samples).subspan(1, 4));
@@ -200,7 +197,7 @@ TEST_CASE("audio-process: alias malformed frames failed rebind and caller canari
   const auto excited = states;
   auto bad = co;
   bad[0].a2 = 1;
-  CHECK(!filter.bind(bad, 2, std::span(states).subspan(1, 2), std::span(scratch).subspan(1, 2)));
+  CHECK(!filter.bind(bad, 2, {std::span(states).subspan(1, 2), std::span(scratch).subspan(1, 2)}));
   CHECK(states == excited && filter.lifecycle() == phase::open);
   CHECK(states.front() == section_state{123, 123} && states.back() == section_state{456, 456} &&
         scratch.front() == 123 && scratch.back() == 456);

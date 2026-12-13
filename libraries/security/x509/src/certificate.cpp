@@ -806,27 +806,4 @@ result<certificate> parse_trust_anchor(bytes der, const parse_limits& limits) {
   return parse_impl(der, limits, true);
 }
 
-result<void> decode_ecdsa_signature(bytes sig, std::span<std::byte> out) {
-  reader outer{sig};
-  VTR_X509_TRY(seq, outer.enter(der::tag::sequence));
-  VTR_X509_CHECK(outer.finish());
-  if (out.empty() || out.size() % 2 != 0)
-    return std::unexpected(error::bad_integer);
-  const std::size_t half = out.size() / 2;
-  for (std::size_t part = 0; part < 2; ++part) {
-    VTR_X509_TRY(v, seq->integer());
-    bytes m = *v;
-    if (u8(m[0]) >= 0x80)
-      return std::unexpected(error::bad_integer);
-    if (u8(m[0]) == 0)
-      m = m.subspan(1);
-    if (m.empty() || m.size() > half)
-      return std::unexpected(error::bad_integer);
-    auto dst = out.subspan(part * half, half);
-    for (std::size_t i = 0; i < half; ++i)
-      dst[i] = i < half - m.size() ? std::byte{0} : m[i - (half - m.size())];
-  }
-  return seq->finish();
-}
-
 } // namespace vtr::x509

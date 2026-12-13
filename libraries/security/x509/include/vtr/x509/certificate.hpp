@@ -63,9 +63,8 @@ struct public_key_view {
 
 // Signature verification as x509 needs it (decision 0045: x509 names no algorithm).
 // `signature` is the signatureValue BIT STRING's octets: for ECDSA the DER
-// Ecdsa-Sig-Value (RFC 3279 2.2.3; `decode_ecdsa_signature` converts it), for Ed25519 the
-// 64-byte signature, for RSA the big-endian signature. `verify` returns true only for a
-// valid signature of `message` under `key` with `alg`.
+// Ecdsa-Sig-Value (RFC 3279 2.2.3), for Ed25519 the 64-byte signature, for RSA the big-endian
+// signature. `verify` returns true only for a valid signature of `message` under `key` with `alg`.
 template <class V>
 concept signature_verifier = requires(V& v, signature_algorithm alg, const public_key_view& key,
                                       bytes message, bytes signature) {
@@ -92,10 +91,6 @@ constexpr bool compatible(signature_algorithm a, key_algorithm k) {
   }
   return false;
 }
-
-// Converts a DER Ecdsa-Sig-Value to r || s, each left-padded to `out.size() / 2` octets
-// (32 for P-256, 48 for P-384). bad_integer if r or s is not positive or does not fit.
-result<void> decode_ecdsa_signature(bytes der, std::span<std::byte> out);
 
 // keyUsage bits (RFC 5280 4.2.1.3), as `1 << n`.
 namespace key_usage {

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `request_fields::broadcast` defaults to false, the value the client always sent; the
+  client no longer sets it in three places. A caller of `build` that wants the BROADCAST
+  bit sets it.
+
 - `build` wrote up to 344 octets into whatever span it was given (its comment said "at
   least 548"), and the client passed a pool buffer of any size. `max_request_size` (344)
   is the bound; `build` returns 0 and writes nothing below it, and the client counts

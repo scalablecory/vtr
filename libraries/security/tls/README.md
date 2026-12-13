@@ -180,8 +180,8 @@ compression.
   `tls_fuzz_seed_test`.
 - Requirement matrix: `research/protocols/compliance/rfc8446.md`.
 
-Per-test evidence is in `tests/README.md`, with the mutations run so far (not in the
-tree as `tests/mutations.json` specs) and the equivalent mutants.
+Per-test evidence is in `tests/README.md`, with the mutations run so far and the
+equivalent mutants; `tests/mutations.json` holds the specs of the extension record's.
 
 ## Benchmarks
 
