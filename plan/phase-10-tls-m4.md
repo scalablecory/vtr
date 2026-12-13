@@ -263,11 +263,11 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
       32-connection budget, 8 guaranteed per listener); tests `m1_linux_sockets_https`,
       `m1_linux_tap_https`, `m1_uefi_https`, `m1_sim_https`, `m1_sim_https_budget`; gates
       `m1_footprint_*_tls` and the plaintext gates' TLS forbids. The evidence is in the
-      [M4 definition](milestones.md#m4-definition).
+      [M4 definition](milestones.md#m4-definition). Fixes for the review
+      `plan/reviews/2026-12-12-m4-web-app-https.md` (2026-12-12), which found that no
+      starvation held only on Linux io_uring (M4R-1), each with the test that fails
+      first (placed by Claude under the delegation, 2026-12-12), are the sub-items below.
   - [ ] The AArch64 TLS image tested (no test runs it).
-      Fixes for the review `plan/reviews/2026-12-12-m4-web-app-https.md` (2026-12-12),
-      which found that no starvation held only on Linux io_uring (M4R-1), each with the
-      test that fails first (placed by Claude under the delegation, 2026-12-12):
   - [x] M4R-1 (blocker): peers that stop acknowledging after the server's FIN keep
         FIN-WAIT-1 entries for minutes, fill the native stack's TCP table and starve the
         other port (TAP, UEFI, twin). Reclaim orphaned closing connections under table
