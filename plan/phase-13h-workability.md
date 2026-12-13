@@ -306,6 +306,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             reconfigure (the deps worker: 75 s per CMake-touching merge).
       - [ ] `tools/indexes.py declare REPORT PREFIX`, so a new review's `Index:` line is
             one command (84 Read/Edit calls for 42 reports, 2026-12-13).
+      - [ ] `tools/decisions.py`: exempt the area READMEs (`libraries/<area>/README.md`)
+            from the Governs rule as it exempts the top-level indexes, then restore their
+            decision citations; read the working tree, or warn on untracked files (it
+            passed before a commit and found 29 problems after).
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
