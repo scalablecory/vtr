@@ -124,7 +124,15 @@ Toolchains: GCC 14 and Clang 20 on Linux; Clang 20 for the UEFI images; an
 `arm-none-eabi` GCC (devkitARM's 16.1 here) for Cortex-M and a `riscv-none-elf` GCC
 (xPack's 15.2) for RV32 (see [design/decisions](design/decisions/README.md), 0038 and
 0041). The language baseline is C++23;
-C++26 facilities and C++ modules are not assumed. Testing has three tiers: `tools/ci.sh inner <component>` (one module, under 5 minutes), `tools/ci.sh outer` (under 20 minutes) and `tools/ci.sh last-line` (ASan, fuzzing and every preset, under 60 minutes).
+C++26 facilities and C++ modules are not assumed.
+
+Every preset compiles through ccache (the `base` preset's launcher: `base_dir` is the
+checkout, so worktrees share hits, and `max_size=60G`). A ccache call without those
+settings (`ccache -c`, another project) uses the user's `~/.config/ccache/ccache.conf`,
+whose default limit of 5 GiB would clean the shared cache: that file should say
+`max_size = 60G` too. The hosted presets link with LLD 20 (`CMAKE_LINKER_TYPE=LLD`, the
+`hosted-lld` preset); `linux-gcc` adds `-B/usr/lib/llvm-20/bin/` so that GCC finds LLD
+20's `ld.lld` and not the llvm-mos one on `PATH`. Testing has three tiers: `tools/ci.sh inner <component>` (one module, under 5 minutes), `tools/ci.sh outer` (under 20 minutes) and `tools/ci.sh last-line` (ASan, fuzzing and every preset, under 60 minutes).
 
 ## Documentation
 

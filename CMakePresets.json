@@ -14,17 +14,23 @@
       }
     },
     {
+      "name": "hosted-lld",
+      "hidden": true,
+      "cacheVariables": { "CMAKE_LINKER_TYPE": "LLD" }
+    },
+    {
       "name": "linux-gcc",
-      "inherits": "base",
+      "inherits": ["base", "hosted-lld"],
       "displayName": "Linux, GCC 14, debug",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/g++-14",
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXE_LINKER_FLAGS": "-B/usr/lib/llvm-20/bin/"
       }
     },
     {
       "name": "linux-clang",
-      "inherits": "base",
+      "inherits": ["base", "hosted-lld"],
       "displayName": "Linux, Clang 20, optimized with debug info",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -33,7 +39,7 @@
     },
     {
       "name": "linux-asan",
-      "inherits": "base",
+      "inherits": ["base", "hosted-lld"],
       "displayName": "Linux, Clang 20, ASan + UBSan",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -44,7 +50,7 @@
     },
     {
       "name": "linux-tsan",
-      "inherits": "base",
+      "inherits": ["base", "hosted-lld"],
       "displayName": "Linux, Clang 20, TSan",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -55,7 +61,7 @@
     },
     {
       "name": "linux-fuzz",
-      "inherits": "base",
+      "inherits": ["base", "hosted-lld"],
       "displayName": "Linux, Clang 20, libFuzzer + ASan",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -68,7 +74,7 @@
     },
     {
       "name": "linux-coverage",
-      "inherits": "base",
+      "inherits": ["base", "hosted-lld"],
       "displayName": "Linux, Clang 20, source-based coverage (tools/coverage/coverage.py)",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -80,7 +86,7 @@
     },
     {
       "name": "linux-fma",
-      "inherits": "base",
+      "inherits": ["base", "hosted-lld"],
       "displayName": "Linux, Clang 20, optimized for x86-64-v3 (FMA, AVX2): results must equal the baseline's",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",

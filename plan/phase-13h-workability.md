@@ -487,12 +487,22 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       `cmake/vtr.cmake`, the other 44 calls removed, `check.py lint`'s `find-python`
       refuses a new one; a fresh linux-gcc configure fell from 89.8 s to 11.3 s wall
       (41.7 to 3.8 s user, load 13 to 19).
-- [ ] F7 (S): `-fuse-ld=lld` on the hosted presets; measure link time before and after.
+- [x] F7 (S): `-fuse-ld=lld` on the hosted presets; measure link time before and after.
+      Landed: `CMAKE_LINKER_TYPE=LLD` (preset `hosted-lld`) on the seven hosted presets;
+      `linux-gcc` adds `-B/usr/lib/llvm-20/bin/`, because GCC takes `ld.lld` from `PATH`,
+      where it is llvm-mos's. Relinking linux-gcc's 507 executables: BFD 25.2 s wall
+      (sum 248 s, median 0.39 s), LLD 9.3 and 9.7 s (sum 92 and 94 s, median 0.14 s),
+      load 13 to 16.
 - [ ] F8 (S): after each merge, the lead prebuilds main at low priority so the cache
       holds main's state for the next worker.
 - [ ] F9 (S): `max_size=60G` in the user's `ccache.conf` (the default 5 GiB applies to
       any call without the launcher's settings); reconfigure main's trees that have no
       launcher (linux-fuzz, qemu-cortex-m, qemu-riscv32, linux-coverage).
+  - [x] Main's four trees reconfigured from their presets (configure only): each has the
+        launcher now.
+  - [x] `README.md` ("Building") says what the user's `ccache.conf` should hold.
+  - [ ] `max_size = 60G` in `~/.config/ccache/ccache.conf` (the file `ccache -sv` names;
+        it does not exist): the user's file, outside the repository, for the owner.
 - [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja
