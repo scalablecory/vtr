@@ -98,9 +98,10 @@ Each wave's workers branch from main after the previous wave's merges.
       - [ ] `CLAUDE.md` is 164 lines, not about 120: the owner's directions kept whole
             (floating point, the tiers, the quality bar's pointer, the merge order) and a
             "Checked:" note on each invariant take the difference. B11 sets the budget.
-      - [ ] Two rules the review drafted wait for their checks to be true: "no include
+      - [x] Two rules the review drafted wait for their checks to be true: "no include
             of another component's `detail/` or `tests/`" (B8) and the header size rule
             (B14) are written in `headers.md` and `tests.md` as advice until then.
+            Done 2026-12-13: both checks landed; `headers.md` names them as ratcheted.
       - [ ] Path-scoped loading is untested here: no session has yet run on the new
             layout (E2's "after" numbers will show whether the files load).
 - [ ] Then, in parallel, each into the files C2 created:
@@ -247,10 +248,48 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] The 47 paths in `missing-paths.json` (future components, paths relative to
             a component the text does not name, moved files) corrected or unquoted;
             `docs_check.py --prune` drops the fixed ones.
-- [ ] lint (`tools/check.py lint`): B3 (size limits ratcheted), B4 (no review ids, phase
+- [x] lint (`tools/check.py lint`): B3 (size limits ratcheted), B4 (no review ids, phase
       numbers or dates in comments and test names, ratcheted), B9 with E1 (public API
       comment coverage), B14 (oversized implementation headers), B15 (names and
       outputs; it needs a tidy run to size), B16 (comments above the wrong declaration).
+      Done 2026-12-13: `tools/lint/source_lint.py` (a text scan, no build; one file in
+      about 0.2 s, the tree in about 5 s) with the checks `size` (B3: the size rule now
+      fails; `tools/size/exceptions.json` is its ratchet, regenerated once at landing with
+      19 files and 18 functions, then `--prune` only), `history` (B4: C++ comments, test
+      names and CMake comments; 776 held in 305 files), `header-comment` and
+      `type-comment` (B9: 17 headers, 1,008 types held), `header-bodies` (B14: 42
+      headers held at their line count), `stranded-comment` (B16: none in the tree),
+      `short-name` and `out-name` (B15's text scans: 4,989 and 39 held). Backlog in
+      `tools/lint/ratchet.json`, shrink-only (a fixed entry fails until `--prune`; an
+      entry of a file that is gone fails in `ci.sh deps`, which runs `--all`). Every
+      failure prints file and line, every failing check one remedy with an example
+      (B17). `--coverage` is E1's comment-coverage scan per component (today 37% of
+      public types, 47% of multi-line public functions). `check.py lint` (and `gate`)
+      runs them on the changed C++ and CMake files, `--format-only` included. Tests:
+      `tools/tests/test_source_lint.py`; mutations:
+      `tools/tests/source_lint_mutations.json` (47, all killed). B13 calls
+      `source_lint.py --checks size,history,header-bodies,stranded-comment FILE`.
+      - [ ] The ratcheted backlog: 4,989 short names (about 3,030 public parameters, 877 `l`,
+            537 one-letter members, 543 long-lived locals, tests included), 1,008
+            undocumented public types, 776 history citations, 42 headers of bodies
+            (D7), 39 out-parameter names, 17 header comments (the audio libraries, D11),
+            the 37 size outliers. Convert a file when it is next opened, or in a D-item
+            pass.
+      - [ ] B15's tidy half: TIDY_RESULT.
+      - [ ] B4 matches ids, phases, project dates (2026 to 2029) and "review 2026" /
+            "M3 review"; it misses a bare id without a dash (`L5.16`, "items F3 and
+            F4") and history told in words ("used to", "before the storage review").
+      - [ ] B16 is narrower than the review's draft: a comment above a type, alias or
+            concept fails only when its first word is a verb naming an uncommented
+            function declared at the same scope within 60 lines below. The draft
+            (any third-person verb above `using`, `struct`, `enum`, `concept`) flagged
+            22 correct type comments ("Appends to a fixed buffer" above `class
+            writer`) and no stranded one; other strandings are not caught.
+      - [ ] The scanner is heuristic (`tools/lint/cxx.py`): a comment over a group of
+            declarations documents only the first, macros that declare are not seen, a
+            long-lived local's uses include a shadowing lambda's. It has no escape for
+            a misread declaration: one would need a `known` list like
+            `check-release/ratchet.json`'s.
 - [ ] Then: B13 (the `PostToolUse` hook running B3, B4, B14 and B16 on the edited file),
       B12 with E1 (upkeep reports: shared test structs, uncalled public functions,
       clones) and C13 (`tools/check.py outline`).
