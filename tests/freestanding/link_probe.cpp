@@ -35,8 +35,15 @@
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/exec/when_any.hpp>
+#include <vtr/gpio/edge.hpp>
+#include <vtr/gpio/gpio.hpp>
+#include <vtr/gpio/sim.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/i2c/i2c.hpp>
+#include <vtr/i2c/sim.hpp>
+#include <vtr/i2s/i2s.hpp>
+#include <vtr/i2s/sim.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
@@ -55,7 +62,11 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
+#include <vtr/pwm/pwm.hpp>
+#include <vtr/pwm/sim.hpp>
 #include <vtr/signal_filter/section.hpp>
+#include <vtr/spi/sim.hpp>
+#include <vtr/spi/spi.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -161,6 +172,25 @@ int vtr::platform::app_main() noexcept {
   const auto reading = meter.read(0);
   if (!reading || reading->count != 6 || reading->rms <= 0)
     return 16;
+  // The peripheral concepts (decision 0088): a simulated GPIO bank, and the checks and
+  // arithmetic the SPI, I2C, I2S and PWM controllers share.
+  gpio::sim::bank<4> pins;
+  auto led = pins.take_output<1>(false);
+  if (!led)
+    return 17;
+  led->write(true);
+  if (!pins.level(1) || pins.take_output<1>(false).error() != gpio::error::in_use)
+    return 18;
+  const auto spi_message = spi::message::write_read(2, 2);
+  if (!spi::check({}, 4, spi_message) || !i2c::address::seven(0x48).valid())
+    return 19;
+  std::array<std::byte, 4> sample_bytes{};
+  i2s::store_sample(sample_bytes, 0, 24, -5);
+  volatile std::uint32_t pwm_clock = 19'200'000;
+  const auto pwm_wave =
+      pwm::quantize({1'000'000, 250'000, pwm::polarity::normal, true}, pwm_clock, 2, 0xffff'ffff);
+  if (i2s::load_sample(sample_bytes, 0, 24) != -5 || !pwm_wave || pwm_wave->period_ns != 1'000'000)
+    return 20;
   platform::print("freestanding link probe ok\n");
   return 0;
 }

@@ -37,6 +37,15 @@ QEMU models the blocks of the first six items; the last has register models.
       - edge interrupts.
 
       There is a portable GPIO concept library with contract tests that check behavior.
+      - [x] The portable GPIO concept library, `libraries/platform/gpio` (decision 0088,
+            proposed, 2026-12-13). It has static and run-time pin indexes. Over
+            `regs::fixed_mmio_bus`, a static pin's write is one store of a constant
+            (`gpio_asm_check`). It also provides claims, digital input, output and toggle
+            concepts, pin mux and pad concepts, and `mmio_pin` for set/clear/level
+            layouts. Edge interrupts are an awaitable that holds only intrusive links
+            across `co_await`. A simulated bank with faults passes the contract suite
+            (`gpio_test`). `partial: one implementation (simulated)`: the BCM2835 GPIO
+            driver above is the no-OS one, and the adversarial review is pending.
 - [ ] Clocks (CPRMAN, or the mailbox where the firmware owns a clock); power domains
       through the firmware.
 - [ ] Thermal sensor, and the firmware's throttling state.
@@ -51,6 +60,23 @@ QEMU models the blocks of the first six items; the last has register models.
       8.2 (the I²C controller is in QEMU 9), so each gets a register model from the
       BCM2835 peripherals manual (with its errata). These need portable SPI, I²C, I²S
       and PWM concept libraries.
+      - [x] The portable concept libraries landed (decision 0088, proposed, 2026-12-13),
+            each with a simulated controller with fault injection that passes its
+            contract suite:
+            - `libraries/platform/spi`: mode, bit order, word size, duplex, chip-select
+              polarity and timing (`spi_test`).
+            - `libraries/platform/i2c`: 7- and 10-bit addresses, repeated START, and
+              errors for NACK of address and data, arbitration loss, clock-stretch
+              timeout and a stuck bus (`i2c_test`).
+            - `libraries/platform/i2s`: back-to-back streams with underrun and overrun
+              reported, I²S, justified and DSP/TDM formats, and stop (`i2s_test`).
+            - `libraries/platform/pwm`: waveforms applied at period boundaries,
+              supersede, and cancel restoring the old waveform (`pwm_test`).
+
+            The in-flight operation owns the lease (async-io op slots). Waits are
+            bounded, and completions come from `poll()`.
+            `partial: one implementation (simulated)`: the drivers of this item and
+            RP1's are the no-OS ones, and the adversarial review is pending.
 
 ## Portable buses and protocols
 

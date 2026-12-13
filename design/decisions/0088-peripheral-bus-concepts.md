@@ -79,7 +79,8 @@ controller as an async one that completes at the next poll.
 - An operation is an awaiter of a per-library `completion { result<void> status;
   std::uint32_t transferred; vtr::lease buffer; }`. `transferred` is the bytes of the
   message moved before the end (all of them on success), so an I²C write refused at its
-  third byte says so.
+  third byte says so. I²S's adds `discontinuity`; PWM's apply moves no buffer and
+  completes with `result<waveform>`.
 - Per-library error enums (decision 0036: errors per semantic layer). Every one has
   `canceled`, `invalid_argument`, `unsupported`, `in_use`, `no_buffer_space` (the
   controller's queue is full), `timeout` (the controller did not finish within its own
@@ -107,8 +108,9 @@ controller as an async one that completes at the next poll.
   (`configure_pad(pin, pad_config)`: pull, drive, slew, Schmitt, each "leave as is" or
   a value; one the pin cannot do is `unsupported` and changes nothing).
 - Claims (decision 0036's resources): `claims<Count>` hands out each pin once.
-  `take<N...>()` checks at compile time that the pins are in range and distinct and at
-  run time that none is taken; `take(n)` checks both at run time. A claim costs one bit
+  `claim_static<N...>()` checks at compile time that the pins are in range and distinct
+  and at run time that none is taken (all or nothing); `claim(n)` checks both at run
+  time. A bank's `take_output<N>()` and `take_output(n)` (inputs alike) claim through it. A claim costs one bit
   store when it is made, nothing on access.
 - Edges: an armed pin latches every edge; `wait_edge` completes with the edges seen and
   their count since the last wait, so an edge between two waits is not lost and a burst
@@ -150,10 +152,15 @@ complete `stopped`.
 
 ### PWM
 A channel's `waveform`: period and duty (ns), polarity, enabled. `apply(waveform)`
-completes when the new waveform is in effect, at the end of the current period (no runt
-or stretched period), with the waveform the hardware produces (quantized to its counter);
-`quantize` says what that would be without applying it. An apply made while one is
-pending supersedes it (`superseded`); a canceled apply restores the previous waveform.
+completes when the new waveform is in effect, at the first period boundary after the
+driver loaded it (no runt or stretched period; at once from a disabled channel), with the
+waveform the hardware produces (quantized to its counter); `quantize` says what that
+would be without applying it. An apply made while one is pending supersedes it
+(`superseded`, never in effect). A canceled apply restores the waveform in effect and
+completes `canceled` once the restore is loaded, unless the boundary came first, when it
+completes with its waveform: the result says what happened. Drivers share
+`pwm::update_slot`, which keeps the requested, loaded and in-effect waveforms and decides
+each waiting apply from what the driver's poll reports (loaded, boundary, failed).
 
 ### Contract suites and simulated implementations
 Each library has `vtr/<name>/testing/contract.hpp`: coroutine cases with a fixture that
