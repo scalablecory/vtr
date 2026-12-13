@@ -217,8 +217,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         `ntp_full_interop_chrony_server` (17 s and 18 s), both clients at once: 53 s and
         53 s, over the 40 s aimed at: our client needs 20 to 40 s to settle (the chrony
         item above).
-        `tools/ci.sh inner examples/web-app` does not fit in 5
-        minutes today. Under ASan the long scenarios run at a small size: the full size
+        Under ASan the long scenarios run at a small size: the full size
         runs on linux-gcc and linux-clang. Web-app twin part done 2026-12-13: the fault
         matrices run one test per row, the scenarios run at the smallest sizes that keep
         their claims and the mutations their documents cite (all still killed), smaller
@@ -231,6 +230,16 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         slot) and the budget case 26 hogs (not 30), while linux-gcc and linux-clang
         keep the full sizes. The GitHub workflow still runs whole stages
         cold: give it the tiers, with ccache and `build/ci-state/` cached between runs.
+        Also open (2026-12-13):
+        - The linux-tsan build fails to link. `tests/audio-model/contour_model_test.cpp`
+          (from the Contour merge, f7be1444) defines its own `operator new` and
+          `delete`, which clash with TSan's runtime. Until that is fixed, the fiber
+          checker's TSan annotations and the threaded tests have not run under TSan.
+        - The GPSDO HAT merge (03e39a1a) has only been configured and checked for
+          dependencies and compliance, not built or tested on any preset.
+        - What is left before M4 is declared: run `tools/ci.sh outer`, then
+          `last-line`, until `status last-line` shows everything passed, fixing what
+          they find; then close phase 9 and declare M4.
 
 - [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
       and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
