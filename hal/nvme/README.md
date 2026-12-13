@@ -8,11 +8,9 @@ an `io::event_source`, polled, over one I/O queue pair. It reaches the controlle
 the `nvme::registers` concept (32-bit register reads and writes, and turning the
 controller's bus mastering on and off) and maps buffers through a `machine::dma_domain`.
 
-- `vtr/nvme/nvme.hpp`: the driver; `nvme::pci_registers<C>` (BAR0 of a PCI function of
-  class 01h/08h/02h, mapped through a `pci::host_bridge`, at most 64 KiB, accesses past
-  it reading all ones); `parse_cap`, `parse_identify_controller`,
-  `parse_identify_namespace` and `decode_completion`, the parsers of what the controller
-  writes.
+API: `vtr/nvme/nvme.hpp` (`device`, `pci_registers`, and the parsers of what the
+controller writes: `parse_cap`, `parse_identify_controller`, `parse_identify_namespace`,
+`decode_completion`); the contracts are in its comments.
 
 Example: `examples/nvme_example.cpp` (the driver over the simulated controller). On QEMU:
 `examples/storage-demo`, which drives QEMU's `-device nvme` with it.
@@ -105,36 +103,16 @@ request (a namespace or controller change is noticed only by `check_device()`).
 
 ## Verification
 
-`nvme_test` against the simulated controller (`tests/sim_controller.hpp`), which checks
-the driver's own rules (queue and PRP alignment, entry sizes in CC, doorbell values,
-transfers within MDTS and the namespace) and reports any it breaks: the geometry and
-initialization; the block contract with a volatile cache, without one (no Flush sent),
-with 4 KiB blocks and a doorbell stride, with a queue of four entries, and with
-completions held and reversed; a PRP list from a misaligned start and PRP2 as a page;
-FUA and Flush on the wire; failure statuses; a write-protected namespace; forged
-completions (a tag not in flight, a stale generation, another queue, a repeat); a head
-pointer out of range; the stale phase; a full queue of forged entries; a full queue;
-a DMA mapping refused; an abandoned request; shutdown with a request in flight; a
-controller that never disables (DMA stopped, a late answer not written); a fatal status;
-a controller that never becomes ready, never answers an admin command, answers stray
-ones, fails one, is absent or unusable; a doorbell stride past an 8 KiB register window
-and an MDTS below one block refused (P12S-23, P12S-24), the bounds themselves accepted;
-the namespace chosen or missing; identify data
-with metadata, a bad block size or format index; a controller left enabled by firmware;
-the PCI register window. `nvme_fuzz` drives identify data (with a doorbell stride and
-register window from its first byte; init must keep transfers within MDTS and doorbells
-mapped) and the controller's answers with the fuzzer's bytes. On QEMU: `storage_demo_uefi` runs the block contract on the
-namespace of QEMU's emulated controller, formats a FAT volume on it and writes a file
-that the host then checks with fsck.fat and reads with mtools.
+- `nvme_test` against the simulated controller (`tests/sim_controller.hpp`), which
+  reports any rule of the driver's it breaks (alignment, entry sizes, doorbell values,
+  transfers within MDTS and the namespace): initialization and its every failure, the
+  block contract in several geometries and with completions reordered, PRP lists, FUA
+  and Flush, failure statuses, forged completions, a full queue, DMA refusals, shutdown
+  with a request in flight, and controllers that never disable, never become ready, are
+  fatal, absent or left enabled by firmware.
+- `nvme_fuzz`: identify data and the controller's answers from the fuzzer's bytes.
+- QEMU: `storage_demo_uefi` runs the block contract on QEMU's emulated controller and
+  writes a FAT volume the host checks with fsck.fat and mtools.
 
-Mutations (`tools/mutate.py FILE --from A --to B nvme_test`, on `nvme.hpp`), each
-killed: the generation check on the command identifier; completions for another queue
-ignored; the head pointer bounded by the tail; the phase tag deciding what is new, and
-its flip at the wrap; `stop_dma` before buffers return; the FUA bit; a PRP list past two
-pages; no Flush without a volatile cache; metadata formats and a format index past
-NLBAF refused; CSTS.CFS at enable; the unsupported status mapping; the shutdown
-notification; stray admin completions skipped; `check_device` finding CFS; the disable
-before taking over an enabled controller; the doorbell-window and MDTS refusals at init
-(P12S-23, P12S-24). One survives as an equivalent mutant: the
-free-tag check in `submit` (the op_table, sized QueueDepth, already refuses a request
-past the depth, and with fewer queue entries the submission-queue check does).
+Per-test evidence is in `tests/README.md`; the mutation specs, each killed by
+`nvme_test`, are in `tests/mutations.json`.

@@ -1,0 +1,184 @@
+[
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "halted(e, io::error::unsupported, false);",
+  "to": "halted(e, io::error::unsupported, true);",
+  "test": "xhci_test",
+  "why": "Reset Endpoint after a STALL resets the toggle (TSP clear)"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "halted(e, io::error::io_failure, true);",
+  "to": "halted(e, io::error::io_failure, false);",
+  "test": "xhci_test",
+  "why": "Reset Endpoint after a transaction error keeps the toggle (TSP set)"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "e.reset_tsp = keep_toggle;\n    e.need_dequeue = true;",
+  "to": "e.reset_tsp = keep_toggle;\n    e.need_dequeue = false;",
+  "test": "xhci_test",
+  "why": "a halted endpoint gets Set TR Dequeue Pointer before its transfer completes"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "mark_stale(s, [&](unsigned d) { return m == nullptr || m->iface[d] == iface; });",
+  "to": "(void)m;",
+  "test": "xhci_test",
+  "why": "SET_INTERFACE reconfigures the interface's endpoints"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "mark_stale(s, [](unsigned) { return true; });\n      e.need_deconfigure = true;",
+  "to": "e.need_deconfigure = true;",
+  "test": "xhci_test",
+  "why": "SET_CONFIGURATION reconfigures the endpoints"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "mark_stale(s, [&](unsigned x) { return x == d; });",
+  "to": "(void)d;",
+  "test": "xhci_test",
+  "why": "CLEAR_FEATURE(ENDPOINT_HALT) reconfigures the endpoint (its toggle reset)"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "s.hub = true; // what the Configure Endpoint below tells the controller",
+  "to": "s.hub = false;",
+  "test": "xhci_test",
+  "why": "the hub's slot is marked a hub when its hub descriptor is read"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "if (s.speed == usb::speed::high) {\n      w.tt_slot = s.id;",
+  "to": "if (false) {\n      w.tt_slot = s.id;",
+  "test": "xhci_test",
+  "why": "a full-speed device behind a high-speed hub names that hub's TT"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "w.route = s.where.route | (std::uint32_t{port} << (4 * s.where.tier));",
+  "to": "w.route = s.where.route | std::uint32_t{port};",
+  "test": "xhci_test",
+  "why": "the route string has one nibble per tier"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "length - done_bytes, max_trb_bytes - (at & (max_trb_bytes - 1))));",
+  "to": "length - done_bytes, max_trb_bytes));",
+  "test": "xhci_test",
+  "why": "no TRB crosses a 64 KiB line"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "ctl::toggle_cycle | (t.control & ctl::chain) |",
+  "to": "ctl::toggle_cycle |",
+  "test": "xhci_test",
+  "why": "a link TRB inside a TD carries the chain bit"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "e.moved = bytes_before(e, pos) + (len - residue);",
+  "to": "e.moved = len - residue;",
+  "test": "xhci_test",
+  "why": "a short packet's residue counts the TRBs before it"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "if (!e.queued && !e.cmd_busy) {\n            e.done = true;",
+  "to": "if (!e.cmd_busy) {\n            e.done = true;",
+  "test": "xhci_test",
+  "why": "a canceled TD on the ring completes only after the controller stopped"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "if (e.need_stop) // a stop asked for lost the race: the data is delivered\n      e.need_stop = false;",
+  "to": "if (false)\n      e.need_stop = false;",
+  "test": "xhci_test",
+  "why": "no stop is sent for a TD that completed while it waited"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "if (pos < 0) {\n      ++stats_.stray_events;",
+  "to": "if (false) {\n      ++stats_.stray_events;",
+  "test": "xhci_test",
+  "why": "an event outside the running TD is not taken"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "if (!usable && !(v & bits::portsc_pr))\n      doom(",
+  "to": "if (false)\n      doom(",
+  "test": "xhci_test",
+  "why": "a lost port ends its slots (Disable Slot, not_connected)"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "if (cmd_.active && clock_.now() - cmd_.issued > command_limit) {",
+  "to": "if (false) {",
+  "test": "xhci_test",
+  "why": "a command that never completes halts the controller after command_limit"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "if (sts & (bits::sts_hse | bits::sts_hce)) {",
+  "to": "if (sts & bits::sts_hce) {",
+  "test": "xhci_test",
+  "why": "a host system error halts the controller"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "e.need_address = is_set_address(t);",
+  "to": "e.need_address = false;",
+  "test": "xhci_test",
+  "why": "SET_ADDRESS is Address Device with BSR=0, not a request on the ring"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "if (scratchpads_ > 0)\n      mem_.dcbaa[0] = bus_of(mem_.scratch_array);",
+  "to": "if (false)\n      mem_.dcbaa[0] = bus_of(mem_.scratch_array);",
+  "test": "xhci_test",
+  "why": "the scratchpad array is given to the controller in DCBAA entry 0"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "stride_ = (hcc_ & bits::hcc_csz) ? 64 : 32;",
+  "to": "stride_ = 32;",
+  "test": "xhci_test",
+  "why": "64-byte contexts (HCCPARAMS1.CSZ) are honoured"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "if (psi_[p.psi_first + i].value == psiv)",
+  "to": "if (false && psi_[p.psi_first + i].value == psiv)",
+  "test": "xhci_test",
+  "why": "a port's speeds come from its PSIs"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "if (d == 1 && s.st == slot_state::addressed && p.max_packet != s.ep0_mps) {",
+  "to": "if (false) {",
+  "test": "xhci_test",
+  "why": "EP0's packet size is updated by Evaluate Context"
+ },
+ {
+  "file": "hal/xhci/include/vtr/xhci/xhci.hpp",
+  "from": "wr(at + 4, (ctl & ~ext::legctl_smi_enables) | ext::legctl_smi_status);",
+  "to": "wr(at + 4, ctl | ext::legctl_smi_status);",
+  "test": "xhci_test",
+  "why": "the legacy handoff turns the SMIs off"
+ },
+ {
+  "file": "libraries/platform/usb/include/vtr/usb/usb.hpp",
+  "from": "if (m == 9 && detail::u16(s, 2) >= 0x0300)\n    return std::uint16_t{512};",
+  "to": "if (m == 9 && detail::u16(s, 2) >= 0x0300)\n    return std::uint16_t{9};",
+  "test": "xhci_test",
+  "why": "usb core: a USB 3 device's bMaxPacketSize0 of 09h is 512 bytes"
+ },
+ {
+  "file": "libraries/platform/usb/include/vtr/usb/hub.hpp",
+  "from": "if (!translates_transactions<H> &&",
+  "to": "if (true &&",
+  "test": "xhci_test",
+  "why": "usb core: a full-speed device behind a high-speed hub is reached over xHCI (the controller translates)"
+ }
+]
