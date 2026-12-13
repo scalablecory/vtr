@@ -1,6 +1,18 @@
 // Lazy, move-only coroutine task (decision 0013). A task does nothing until awaited;
 // awaiting transfers control symmetrically and resumes the awaiter when the task finishes.
 // No scheduler is involved: who resumes a suspended task is decided by whatever it awaits.
+//
+// Contract:
+//  - A task is awaited at most once, as an rvalue (`co_await std::move(t)` or
+//    `co_await f()`), while it holds a frame that has not finished (asserted).
+//  - The task object owns the frame, before, during and after the await: the frame is freed
+//    when the task is destroyed or assigned over, not when the coroutine finishes. Its
+//    result is read once by the await.
+//  - Destroying a task frees its frame whatever its state. Destroying one suspended inside
+//    an operation abandons that operation; the operation, not the frame, owns its buffer
+//    until terminal completion (async-io).
+//  - An exception escaping the coroutine body panics.
+// Frames come from the allocation chosen in `vtr/coro/frame.hpp`.
 #pragma once
 
 #include <coroutine>
@@ -16,7 +28,11 @@ class task;
 
 namespace detail {
 
+// The promise part shared by every task: lazy start, and symmetric transfer back to the
+// awaiter at the end.
 struct task_promise_base : frame_allocation {
+  // Resumed when the body finishes: the awaiting coroutine, set by task::awaiter; a no-op
+  // coroutine for a task started by a runner that does not await it.
   std::coroutine_handle<> continuation = std::noop_coroutine();
 
   std::suspend_always initial_suspend() noexcept { return {}; }
@@ -32,6 +48,7 @@ struct task_promise_base : frame_allocation {
   [[noreturn]] void unhandled_exception() noexcept { vtr::panic("exception escaped a task"); }
 };
 
+// Holds the co_return value of a task<T> until the awaiter takes it.
 template <class T>
 struct task_promise : task_promise_base {
   task_promise() noexcept {}
@@ -46,14 +63,15 @@ struct task_promise : task_promise_base {
     ::new (static_cast<void*>(&value)) T(std::forward<U>(v));
     has_value = true;
   }
+  // Moves the result out; the body must have returned a value (asserted).
   T take() noexcept {
     VTR_ASSERT(has_value);
     return std::move(value);
   }
   union {
-    T value;
+    T value; // constructed by return_value, destroyed with the promise
   };
-  bool has_value = false;
+  bool has_value = false; // whether `value` is constructed
 };
 
 template <>
@@ -65,6 +83,7 @@ struct task_promise<void> : task_promise_base {
 
 } // namespace detail
 
+// A lazy coroutine producing a T; the contract is at the top of this file.
 template <class T>
 class [[nodiscard]] task {
 public:
@@ -84,9 +103,11 @@ public:
   }
   ~task() { destroy(); }
 
-  [[nodiscard]] bool valid() const noexcept { return static_cast<bool>(h_); }
-  [[nodiscard]] bool done() const noexcept { return h_ && h_.done(); }
+  [[nodiscard]] bool valid() const noexcept { return static_cast<bool>(h_); } // holds a frame
+  [[nodiscard]] bool done() const noexcept { return h_ && h_.done(); }        // the body finished
 
+  // Starts (or resumes) the task by symmetric transfer and returns its result when it
+  // finishes; the awaiting coroutine is resumed from the task's final suspend.
   struct awaiter {
     handle_type h;
     bool await_ready() noexcept { return false; }
@@ -96,13 +117,17 @@ public:
     }
     T await_resume() noexcept { return h.promise().take(); }
   };
+  // Rvalue only, once: the task must hold an unfinished frame (asserted). The task keeps
+  // owning the frame after the await.
   awaiter operator co_await() && noexcept {
     VTR_ASSERT(h_ && !h_.done());
     return awaiter{h_};
   }
 
-  // For runners (executor, detached starters): give up ownership of the frame.
+  // For runners (executor, detached starters): give up ownership of the frame; the caller
+  // then destroys it.
   handle_type release() noexcept { return std::exchange(h_, {}); }
+  // The frame, still owned by the task (null when it holds none).
   handle_type handle() const noexcept { return h_; }
 
 private:
@@ -111,7 +136,7 @@ private:
       h_.destroy();
     h_ = {};
   }
-  handle_type h_{};
+  handle_type h_{}; // the owned frame; null when empty, moved from or released
 };
 
 namespace detail {

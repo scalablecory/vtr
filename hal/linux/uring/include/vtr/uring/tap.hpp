@@ -1,12 +1,19 @@
 // A Linux TAP device driven by the ring: a packet_device for running the native network
 // stack as an ordinary process (the "Linux, native stack" composition). Opening a TAP needs
 // CAP_NET_ADMIN, which a user+network namespace provides.
+//
+// Both devices belong to the ring they were opened on, which must outlive them. Transmits
+// are fire and forget: the ring releases each frame's lease at its terminal completion.
+// The destructor closes the descriptor and blocks in ring::wait until the transmits in
+// flight have completed (their counters live on the heap). Sources: the kernel's
+// Documentation/networking/tuntap.rst and include/uapi/linux/virtio_net.h.
 #pragma once
 
 #include <vtr/uring/net.hpp>
 
 namespace vtr::uring {
 
+// The plain TAP: io::packet_device, no offloads.
 class tap_device {
 public:
   tap_device() noexcept = default;
@@ -15,9 +22,14 @@ public:
   static io::result<tap_device> open(ring& r, const char* name, io::mac_address mac,
                                      std::uint32_t tx_queue = 128) noexcept;
 
+  // One frame read into the lease's spare region; the operation owns the lease until it
+  // completes.
   io::slot_awaiter<read_ops> receive(vtr::lease l, io::cancel_token t = {}) noexcept {
     return {h_.owner(), std::move(l), h_.fd(), t};
   }
+  // Queues the lease's active region as one frame and returns at once. no_buffer_space
+  // (counted in tx_dropped, the lease freed) when `tx_queue` frames are in flight or the
+  // ring has no slot or SQE; a write that fails later counts in tx_errors.
   io::result<void> try_transmit(vtr::lease l) noexcept;
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   // The interface's MTU as it was at open (it was always reported as 1500), at most 1500:
@@ -25,19 +37,21 @@ public:
   // IFF_VNET_HDR, so checksums are computed and checked by the stack (README).
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {.mtu = mtu_}; }
 
+  // Frames queued, refused at try_transmit, and failed in the kernel.
   struct stats_t {
     std::uint64_t tx_frames = 0, tx_dropped = 0, tx_errors = 0;
   };
   [[nodiscard]] const stats_t& stats() const noexcept { return *stats_; }
 
 private:
+  // Written by try_transmit and by the completion hook of each transmit.
   struct shared {
     stats_t stats;
-    std::uint32_t in_flight = 0;
+    std::uint32_t in_flight = 0; // transmits submitted and not yet completed
   };
-  fd_handle h_;
+  fd_handle h_; // the TAP descriptor and the ring it belongs to
   io::mac_address mac_{};
-  std::uint32_t tx_queue_ = 0;
+  std::uint32_t tx_queue_ = 0; // the most transmits in flight at once
   std::uint16_t mtu_ = 1500;
   // Heap-allocated so in-flight completion hooks keep a stable pointer across moves.
   shared* shared_ = nullptr;
@@ -52,7 +66,7 @@ static_assert(io::packet_device<tap_device>);
 
 // A TAP opened with IFF_VNET_HDR: every frame, both ways, follows a 12-byte virtio_net_hdr
 // (TUNSETVNETHDRSZ), so frames go to the kernel with checksum and segmentation offload,
-// the Linux implementation of io::segmenting_packet_device (review P9R-3). TUNSETOFFLOAD
+// the Linux implementation of io::segmenting_packet_device. TUNSETOFFLOAD
 // is set to none: the kernel hands this device complete frames with their checksums
 // computed, never a coalesced one, and the header on received frames is stripped. Frames
 // sent:
@@ -68,7 +82,7 @@ static_assert(io::packet_device<tap_device>);
 // of it.
 class segmenting_tap_device {
 public:
-  static constexpr std::uint32_t vnet_header = 12;
+  static constexpr std::uint32_t vnet_header = 12; // bytes of virtio_net_hdr per frame
   // The largest frame try_transmit_segmented takes: an Ethernet header and an IP packet of
   // 65,535 bytes.
   static constexpr std::uint32_t max_segmented_frame = 14 + 65535;
@@ -79,6 +93,8 @@ public:
   static io::result<segmenting_tap_device> open(ring& r, const char* name, io::mac_address mac,
                                                 std::uint32_t tx_queue = 128) noexcept;
 
+  // As tap_device's, plus frames sent for segmentation, unsegmented frames sent NEEDS_CSUM, and
+  // reads too short to hold the header (completed with io_failure).
   struct stats_t {
     std::uint64_t tx_frames = 0, tx_dropped = 0, tx_errors = 0, tx_segmented = 0,
                   tx_csum_offloaded = 0, rx_short = 0;
@@ -101,6 +117,10 @@ public:
   receive_awaiter receive(vtr::lease l, io::cancel_token t = {}) noexcept {
     return {h_.owner(), std::move(l), h_.fd(), t, stats_};
   }
+  // As tap_device::try_transmit; also message_too_long for an empty frame or one over the
+  // MTU (try_transmit) or max_segmented_frame (try_transmit_segmented), and
+  // invalid_argument for a segment size of 0 or over 65535 or a frame the header cannot
+  // describe (see the class comment).
   io::result<void> try_transmit(vtr::lease l) noexcept { return send(std::move(l), 0); }
   io::result<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) noexcept {
     if (segment_size == 0 || segment_size > 0xffff)
@@ -116,10 +136,10 @@ public:
 private:
   struct state; // tap.cpp: the counters and a header and iovec pair per frame in flight
   io::result<void> send(vtr::lease l, std::uint32_t segment_size) noexcept;
-  fd_handle h_;
+  fd_handle h_; // the TAP descriptor and the ring it belongs to
   io::mac_address mac_{};
-  std::uint16_t mtu_ = 1500;
-  state* state_ = nullptr; // heap: in-flight completions keep a stable pointer across moves
+  std::uint16_t mtu_ = 1500; // as tap_device's
+  state* state_ = nullptr;   // heap: in-flight completions keep a stable pointer across moves
   stats_t* stats_ = nullptr;
 
 public:

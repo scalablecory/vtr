@@ -1,6 +1,8 @@
 // Deterministic simulation core: virtual clock, seeded randomness, totally ordered events
 // (by time, then insertion order) and an event trace whose hash identifies a run.
 // Same seed + same inputs => same trace. Hosted-only (uses the standard library heap).
+// Single-threaded: a world and everything attached to it run on the calling thread, and
+// events run only inside poll(), wait() and run().
 #pragma once
 
 #include <cstdint>
@@ -13,7 +15,8 @@
 
 namespace vtr::sim {
 
-// xoshiro256** seeded through splitmix64.
+// xoshiro256** seeded through splitmix64 (Blackman and Vigna, prng.di.unimi.it): the
+// world's one source of randomness, so a seed fixes every random choice of a run.
 class rng {
 public:
   explicit rng(std::uint64_t seed) noexcept {
@@ -35,7 +38,10 @@ public:
     s_[3] = rotl(s_[3], 45);
     return r;
   }
+  // A value in [0, n) (by modulo, so very slightly biased for n not a power of two); 0
+  // for n = 0.
   std::uint64_t below(std::uint64_t n) noexcept { return n ? next() % n : 0; }
+  // True with probability p (never for p <= 0, always for p >= 1).
   bool chance(double p) noexcept {
     return p > 0 && static_cast<double>(next() >> 11) * 0x1p-53 < p;
   }
@@ -45,6 +51,9 @@ private:
   std::uint64_t s_[4];
 };
 
+// The simulated world: virtual time, its event queue, its randomness and its trace. The
+// devices (devices.hpp) and clocks attached to it keep a pointer to it: it must outlive
+// them.
 class world {
 public:
   explicit world(std::uint64_t seed = 1) : rng_(seed) {}
@@ -54,25 +63,33 @@ public:
   [[nodiscard]] vtr::time::instant now() const noexcept { return now_; }
   rng& random() noexcept { return rng_; }
 
+  // Schedules `fn` to run at `when` (a time already past is taken as now); events at one
+  // time run in the order they were scheduled.
   void at(vtr::time::instant when, std::function<void()> fn);
   void after(vtr::time::duration d, std::function<void()> fn) { at(now_ + d, std::move(fn)); }
 
   // event_source: runs every event due at the current time. True if any ran.
   bool poll();
   // blocking_event_source: advances virtual time to the next event or `deadline`,
-  // whichever is first, then runs what is due. Never blocks the host.
+  // whichever is first, then runs what is due. Never blocks the host. With no event and no
+  // deadline it returns at once, time unchanged: the caller sees the stall.
   void wait(vtr::time::instant deadline);
 
   // Starts `t` and drives events until it finishes. False if the simulation runs out of
-  // events first (deadlock) or virtual time passes `limit`.
+  // events first (deadlock) or the next event lies more than `limit` past the start. After
+  // false the task is left suspended and its frame is not freed; the completion flag it
+  // would set lived in run's frame, so no event that could finish it may run afterwards.
   bool run(vtr::task<void> t, vtr::time::duration limit = vtr::time::seconds(24 * 3600));
 
   [[nodiscard]] std::size_t pending_events() const noexcept { return events_.size(); }
+  // When the earliest event is due; instant::max() with none.
   [[nodiscard]] vtr::time::instant next_event() const noexcept {
     return events_.empty() ? vtr::time::instant::max() : events_.front().when;
   }
 
   // Trace: every component records what it did; the hash summarises a run for replay checks.
+  // Each record folds the current time, `kind` and the two values into an FNV-1a hash and
+  // goes to the sink, when one is set.
   void trace(std::string_view kind, std::uint64_t a = 0, std::uint64_t b = 0) noexcept;
   [[nodiscard]] std::uint64_t trace_hash() const noexcept { return hash_; }
   [[nodiscard]] std::uint64_t trace_count() const noexcept { return trace_count_; }
@@ -95,11 +112,11 @@ private:
   };
   bool run_due();
 
-  vtr::time::instant now_{};
+  vtr::time::instant now_{}; // virtual time: advanced by wait() and run() only
   rng rng_;
-  std::vector<event> events_;
-  std::uint64_t seq_ = 0;
-  std::uint64_t hash_ = 0xcbf29ce484222325ull;
+  std::vector<event> events_;                  // a min-heap under `later`
+  std::uint64_t seq_ = 0;                      // the next event's insertion number (ties in time)
+  std::uint64_t hash_ = 0xcbf29ce484222325ull; // FNV-1a over every trace record
   std::uint64_t trace_count_ = 0;
   std::function<void(vtr::time::instant, std::string_view, std::uint64_t, std::uint64_t)> sink_;
 };
