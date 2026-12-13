@@ -53,7 +53,6 @@ Each wave's workers branch from main after the previous wave's merges.
       (for example the "adversarial review not run" notes on `nvme`, `exfat`, GEM and
       PHY, all reviewed since).
 - [ ] D17: the 19 missing `## Files` sections, split across two or three workers by
-<<<<<<< HEAD
       component. 16 written (crypto, quic, netstack, tls, http2, stability, http, x509,
       uring, aarch64, ntp, tcp, virtio, fat, exfat, e1000), a README with one for
       `tools/testing` (kind `tool`, which the release check does not read), and the
