@@ -23,7 +23,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   write-1-to-clear, routing by programmed bus numbers, secondary bus reset with retries,
   link state, a clock) for host tests and simulated devices.
 - `pci_topology_fuzz` with an assignment oracle; corpus `fuzz/topology_corpus/`.
-
+- Known hazards (README): `assign` reprograms everything;
+  a BAR that did not fit has no address but still decodes if enabled;
+  `reset_secondary_bus` blocks.
 - Breaking (decision 0039): `bar::base` is a `bus_addr`. `host_bridge` holds up to four
   bus-to-physical memory windows and translates a BAR range through them, or refuses it;
   `host_bridge::identity()` is a PC's. Depends on `core`.

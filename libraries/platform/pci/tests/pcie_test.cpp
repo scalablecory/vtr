@@ -84,7 +84,7 @@ TEST_CASE("pci: the extended capability walk stops at a loop, a pointer below 0x
   CHECK(s.reads <= 961u);
   // A next pointer into the standard space ends the walk.
   s.set32(i, 0x100, 0x0400'0000u | 0x000d); // next 0x040
-  s.set32(i, 0x040, pci::ext_cap::aer);      // which would read as the capability sought
+  s.set32(i, 0x040, pci::ext_cap::aer);     // which would read as the capability sought
   CHECK_EQ(d.find_ext_capability(pci::ext_cap::aer), 0);
   CHECK_EQ(d.find_ext_capability(pci::ext_cap::aer, 0x100), 0); // the same from `after`
   // No extended space (an access past 256 bytes reads all ones): none.
@@ -97,7 +97,8 @@ TEST_CASE("pci: the extended capability walk stops at a loop, a pointer below 0x
   CHECK_EQ(s.writes, 0u);
 }
 
-TEST_CASE("pci: a BAR whose mask has holes sizes as its lowest bit; a 64-bit BAR in slot 5 is 32-bit") {
+TEST_CASE(
+    "pci: a BAR whose mask has holes sizes as its lowest bit; a 64-bit BAR in slot 5 is 32-bit") {
   static sim s;
   const auto i = endpoint(s);
   s.wmask32(i, pci::reg::bar0, 0xf0f0'0000u); // holes: decodes as 1 MiB
@@ -142,10 +143,10 @@ TEST_CASE("pci: MSI refuses what the capability cannot carry, and changes nothin
   pci::device<sim> d(s, {0, 1, 0});
   pci::msi_info m;
   REQUIRE(d.read_msi(m));
-  CHECK(!d.enable_msi(m, dma_addr{0x1'0000'0000}, 64)); // above 4 GiB on a 32-bit one
-  CHECK(!d.enable_msi(m, dma_addr{0x0800'0040}, 64, 2)); // four vectors: more than offered
-  CHECK(!d.enable_msi(m, dma_addr{0x0800'0040}, 65, 1)); // data not aligned to two vectors
-  CHECK(!d.enable_msi(m, dma_addr{0x0800'0042}, 64));   // address not dword aligned
+  CHECK(!d.enable_msi(m, dma_addr{0x1'0000'0000}, 64));    // above 4 GiB on a 32-bit one
+  CHECK(!d.enable_msi(m, dma_addr{0x0800'0040}, 64, 2));   // four vectors: more than offered
+  CHECK(!d.enable_msi(m, dma_addr{0x0800'0040}, 65, 1));   // data not aligned to two vectors
+  CHECK(!d.enable_msi(m, dma_addr{0x0800'0042}, 64));      // address not dword aligned
   CHECK(!d.enable_msi(m, dma_addr{0x0800'0040}, 0x10000)); // data past 16 bits
   CHECK(!d.mask_msi(m, 0, true));
   CHECK_EQ(d.read16(c + 2u) & 1, 0);
@@ -211,16 +212,17 @@ TEST_CASE("pci: link state comes from the PCI Express capability; none without a
   CHECK(!pci::read_link(pci::device<sim>(s, {0, 3, 0})).has_value());
 }
 
-TEST_CASE("pci: errors are read from status, device status and AER, and only what was read is cleared") {
+TEST_CASE(
+    "pci: errors are read from status, device status and AER, and only what was read is cleared") {
   static sim s;
   const auto i = endpoint(s);
   const auto c = s.pcie(i, pci::port_type::endpoint);
   const auto a = s.aer(i);
   s.set32(i, pci::reg::command,
           s.get32(i, pci::reg::command) | std::uint32_t{pci::status::received_master_abort} << 16);
-  s.set32(i, c + pci::pcie_reg::device_control, 0x0001'0000u); // correctable detected
-  s.set32(i, a + pci::aer_reg::correctable_status, 0x41u);       // receiver error, bad TLP
-  s.set32(i, a + pci::aer_reg::uncorrectable_status, 1u << 12);  // poisoned TLP
+  s.set32(i, c + pci::pcie_reg::device_control, 0x0001'0000u);  // correctable detected
+  s.set32(i, a + pci::aer_reg::correctable_status, 0x41u);      // receiver error, bad TLP
+  s.set32(i, a + pci::aer_reg::uncorrectable_status, 1u << 12); // poisoned TLP
   s.set32(i, a + pci::aer_reg::uncorrectable_severity, 1u << 12);
   s.set32(i, a + pci::aer_reg::control, 12);
   s.set32(i, a + pci::aer_reg::header_log, 0x4a000001u);
@@ -250,8 +252,8 @@ TEST_CASE("pci: a root port's AER names the function an error message came from"
   static sim s;
   auto p = port(s);
   const auto a = s.aer(p.rp, true);
-  s.set32(p.rp, a + pci::aer_reg::root_status, 0x1u);        // ERR_COR received
-  s.set32(p.rp, a + pci::aer_reg::source_id, 0x0100u);       // from 01:00.0
+  s.set32(p.rp, a + pci::aer_reg::root_status, 0x1u);  // ERR_COR received
+  s.set32(p.rp, a + pci::aer_reg::source_id, 0x0100u); // from 01:00.0
   pci::device<sim> rp(s, {0, 1, 0});
   REQUIRE(pci::enable_error_reporting(rp));
   CHECK_EQ(s.get32(p.rp, a + pci::aer_reg::root_command), 7u);

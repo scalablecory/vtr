@@ -18,11 +18,8 @@ constexpr std::size_t none = sim::none;
 
 // QEMU virt's host bridge apertures: I/O at bus 0 (64 KiB), 32-bit memory at 0x1000_0000,
 // 64-bit memory at 512 GiB.
-constexpr pci::resources virt_resources{{0, 0x10000},
-                                        {0x1000'0000, 0x2eff'0000},
-                                        {0x80'0000'0000, 0x80'0000'0000},
-                                        0,
-                                        255};
+constexpr pci::resources virt_resources{
+    {0, 0x10000}, {0x1000'0000, 0x2eff'0000}, {0x80'0000'0000, 0x80'0000'0000}, 0, 255};
 
 std::size_t root_port(sim& s, std::size_t parent, std::uint8_t dev) {
   const auto i = s.add(parent, dev, 0, 0x1b36, 0x000c, 0x060400, 1);
@@ -139,9 +136,8 @@ void layout_ok(sim& s, const pci::topology_view& t, const pci::resources& r) {
     pci::device<sim> d(s, n.addr);
     for (unsigned b = 0; b < 6; ++b)
       if (n.bar[b].present() && n.bar[b].assigned) {
-        const std::uint64_t lo = d.read32(pci::reg::bar0 + 4 * b) & (n.bar[b].kind == pci::space::io
-                                                                         ? 0xfffffffcu
-                                                                         : 0xfffffff0u);
+        const std::uint64_t lo = d.read32(pci::reg::bar0 + 4 * b) &
+                                 (n.bar[b].kind == pci::space::io ? 0xfffffffcu : 0xfffffff0u);
         const std::uint64_t hi = n.bar[b].is64 ? d.read32(pci::reg::bar0 + 4 * b + 4) : 0;
         CHECK_EQ(lo | hi << 32, n.bar[b].base);
       }
@@ -189,7 +185,8 @@ TEST_CASE("pci topology: buses are numbered depth first through root ports and b
   layout_ok(s, t, virt_resources);
 }
 
-TEST_CASE("pci topology: bus numbers firmware left in bridges are cleared before any bus is scanned") {
+TEST_CASE(
+    "pci topology: bus numbers firmware left in bridges are cleared before any bus is scanned") {
   static sim s;
   const auto v = build(s);
   // Both root ports with devices claim bus 1 (stale numbers): until each is renumbered a
@@ -234,10 +231,10 @@ TEST_CASE("pci topology: a window is aligned to its largest BAR, so the BAR's al
   s.clear();
   const auto rp = root_port(s, none, 1);
   const auto dev = s.add(rp, 0, 0, 0x1234, 0x5678, 0x020000);
-  s.bar(dev, 0, 0x10'0000, bar_kind::mem32);  // 1 MiB
-  s.bar(dev, 1, 0x40'0000, bar_kind::mem32);  // 4 MiB
-  s.bar(dev, 2, 0x1000, bar_kind::mem32);     // 4 KiB
-  const auto rp2 = root_port(s, none, 2);     // takes the space just after
+  s.bar(dev, 0, 0x10'0000, bar_kind::mem32); // 1 MiB
+  s.bar(dev, 1, 0x40'0000, bar_kind::mem32); // 4 MiB
+  s.bar(dev, 2, 0x1000, bar_kind::mem32);    // 4 KiB
+  const auto rp2 = root_port(s, none, 2);    // takes the space just after
   const auto dev2 = s.add(rp2, 0, 0, 0x1234, 0x5678, 0x020000);
   s.bar(dev2, 0, 0x10'0000, bar_kind::mem32);
   s.snapshot();
@@ -249,7 +246,7 @@ TEST_CASE("pci topology: a window is aligned to its largest BAR, so the BAR's al
   const auto& w = t[*t.find({0, 1, 0})].window[1];
   CHECK_EQ(w.align, 0x40'0000u);
   CHECK_EQ(w.base % 0x40'0000, 0u);
-  CHECK_EQ(w.size, 0x60'0000u); // 4 + 1 MiB + 4 KiB, rounded to 1 MiB
+  CHECK_EQ(w.size, 0x60'0000u);                        // 4 + 1 MiB + 4 KiB, rounded to 1 MiB
   CHECK_EQ(t[*t.find({1, 0, 0})].bar[1].base, w.base); // the largest first
   layout_ok(s, t, r);
 }
@@ -281,7 +278,8 @@ TEST_CASE("pci topology: 64-bit prefetchable BARs go above 4 GiB through 64-bit 
   (void)v;
 }
 
-TEST_CASE("pci topology: behind a 32-bit prefetchable window a 64-bit prefetchable BAR takes memory") {
+TEST_CASE(
+    "pci topology: behind a 32-bit prefetchable window a 64-bit prefetchable BAR takes memory") {
   static sim s;
   s.clear();
   const auto rp = s.add(none, 1, 0, 0x1b36, 0x000c, 0x060400, 1);
@@ -449,7 +447,8 @@ TEST_CASE("pci topology: a bridge with nothing below it has every window closed"
   pci::device<sim> d(s, {0, 3, 0});
   CHECK(mem_window_base(d) > mem_window_limit(d));
   CHECK((d.read8(pci::reg::io_base) & 0xf0) > (d.read8(pci::reg::io_limit) & 0xf0));
-  CHECK((d.read16(pci::reg::prefetch_base) & 0xfff0) > (d.read16(pci::reg::prefetch_limit) & 0xfff0));
+  CHECK((d.read16(pci::reg::prefetch_base) & 0xfff0) >
+        (d.read16(pci::reg::prefetch_limit) & 0xfff0));
   CHECK_EQ(d.read16(pci::reg::command) & (pci::cmd::io | pci::cmd::memory), 0);
   (void)v;
 }

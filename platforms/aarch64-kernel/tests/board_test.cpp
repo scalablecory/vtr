@@ -151,7 +151,7 @@ TEST_CASE("aarch64-kernel board: a PCIe host's bus range is clipped to its ECAM 
   const auto h = board::find_pci_host(*t);
   REQUIRE(h.has_value());
   CHECK_EQ(h->last_bus, 15u);
-  CHECK(h->iommu);    // the platform offers no DMA domain for it
+  CHECK(h->iommu); // the platform offers no DMA domain for it
   CHECK(!h->coherent);
 }
 

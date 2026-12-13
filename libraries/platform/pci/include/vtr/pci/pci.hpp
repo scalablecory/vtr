@@ -40,15 +40,14 @@ inline constexpr std::uint16_t primary_bus = 0x18, secondary_bus = 0x19, subordi
 inline constexpr std::uint16_t extended = 0x100;
 } // namespace reg
 namespace cmd {
-inline constexpr std::uint16_t io = 1u << 0, memory = 1u << 1, bus_master = 1u << 2,
-                               serr = 1u << 8, intx_disable = 1u << 10;
+inline constexpr std::uint16_t io = 1u << 0, memory = 1u << 1, bus_master = 1u << 2, serr = 1u << 8,
+                               intx_disable = 1u << 10;
 }
 // The status and secondary status registers: the capability-list flag, and the error bits
 // (write 1 to clear).
 namespace status {
 inline constexpr std::uint16_t capability_list = 1u << 4, master_data_parity = 1u << 8,
-                               signaled_target_abort = 1u << 11,
-                               received_target_abort = 1u << 12,
+                               signaled_target_abort = 1u << 11, received_target_abort = 1u << 12,
                                received_master_abort = 1u << 13, signaled_system_error = 1u << 14,
                                detected_parity = 1u << 15, errors = 0xf900;
 } // namespace status
@@ -343,8 +342,8 @@ public:
   // 32-bit capability (or not dword aligned).
   bool enable_msi(const msi_info& m, dma_addr address, std::uint32_t data,
                   unsigned log2 = 0) noexcept {
-    if (log2 > m.max_log2 || data > 0xffff || (data & ((1u << log2) - 1)) ||
-        (address.value & 3) || (!m.is64 && address.value > 0xffffffffull))
+    if (log2 > m.max_log2 || data > 0xffff || (data & ((1u << log2) - 1)) || (address.value & 3) ||
+        (!m.is64 && address.value > 0xffffffffull))
       return false;
     const std::uint8_t c = m.cap_offset;
     std::uint16_t ctl = read16(c + 2);

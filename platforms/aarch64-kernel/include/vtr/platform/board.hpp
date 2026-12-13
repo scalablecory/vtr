@@ -513,7 +513,8 @@ inline std::optional<pci_host> find_pci_host(const devicetree::blob& t) noexcept
 // The child unit address interrupt-map matches for a PCI function (phys.hi: bus,
 // device, function; mid and low zero).
 inline std::array<std::uint32_t, 3> pci_unit(pci::address a) noexcept {
-  return {std::uint32_t{a.bus} << 16 | std::uint32_t{a.device} << 11 | std::uint32_t{a.function} << 8,
+  return {std::uint32_t{a.bus} << 16 | std::uint32_t{a.device} << 11 |
+              std::uint32_t{a.function} << 8,
           0, 0};
 }
 

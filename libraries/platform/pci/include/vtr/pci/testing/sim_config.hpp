@@ -28,11 +28,11 @@ public:
     std::size_t parent = none;
     std::uint8_t device = 0, function = 0;
     std::array<std::uint8_t, 4096> cfg{}, wmask{}, w1c{}, reset{};
-    std::uint8_t last_cap = 0;          // the last standard capability's offset
-    std::uint16_t last_ext = 0;         // the last extended capability's offset
-    std::uint8_t next_cap = 0x40;       // where the next standard capability goes
-    std::uint16_t next_ext = 0x100;     // where the next extended capability goes
-    std::uint8_t pcie = 0;              // its PCI Express capability's offset
+    std::uint8_t last_cap = 0;           // the last standard capability's offset
+    std::uint16_t last_ext = 0;          // the last extended capability's offset
+    std::uint8_t next_cap = 0x40;        // where the next standard capability goes
+    std::uint16_t next_ext = 0x100;      // where the next extended capability goes
+    std::uint8_t pcie = 0;               // its PCI Express capability's offset
     std::uint64_t ready_after_reset = 0; // retries this long after a secondary bus reset
     std::uint64_t ready_at = 0;          // answering retries until then
     std::uint64_t link_after_reset = 0;  // a downstream port: link back this long after
@@ -192,7 +192,8 @@ public:
   }
   // The MSI capability: 32- or 64-bit, per-vector masking or not, 2^log2 vectors.
   std::uint8_t msi(std::size_t i, bool is64, bool per_vector_mask, std::uint8_t log2 = 0) {
-    const std::uint8_t len = static_cast<std::uint8_t>(10 + (is64 ? 4 : 0) + (per_vector_mask ? 10 : 0));
+    const std::uint8_t len =
+        static_cast<std::uint8_t>(10 + (is64 ? 4 : 0) + (per_vector_mask ? 10 : 0));
     const std::uint8_t c = capability(i, cap::msi, len);
     function& f = f_[i];
     put16(f.cfg, c + 2u,
@@ -279,8 +280,8 @@ public:
 
 private:
   static std::uint32_t get(const std::array<std::uint8_t, 4096>& a, unsigned off) {
-    return std::uint32_t{a[off]} | std::uint32_t{a[off + 1]} << 8 | std::uint32_t{a[off + 2]} << 16 |
-           std::uint32_t{a[off + 3]} << 24;
+    return std::uint32_t{a[off]} | std::uint32_t{a[off + 1]} << 8 |
+           std::uint32_t{a[off + 2]} << 16 | std::uint32_t{a[off + 3]} << 24;
   }
   static void put(std::array<std::uint8_t, 4096>& a, unsigned off, std::uint32_t v) {
     for (unsigned k = 0; k < 4; ++k)
@@ -290,7 +291,9 @@ private:
     a[off] = static_cast<std::uint8_t>(v);
     a[off + 1] = static_cast<std::uint8_t>(v >> 8);
   }
-  [[nodiscard]] bool bridge(std::size_t i) const { return (f_[i].cfg[reg::header_type] & 0x7f) == 1; }
+  [[nodiscard]] bool bridge(std::size_t i) const {
+    return (f_[i].cfg[reg::header_type] & 0x7f) == 1;
+  }
   [[nodiscard]] bool held(std::size_t i) const {
     return bridge(i) && (f_[i].cfg[reg::bridge_control] & bridge_ctl::secondary_reset);
   }
@@ -322,7 +325,8 @@ private:
     f_[b].link_at = now + f_[b].link_after_reset;
   }
   [[nodiscard]] bool below(std::size_t j, std::size_t b) const {
-    for (std::size_t p = f_[j].parent, guard = 0; p != none && guard <= N; p = f_[p].parent, ++guard)
+    for (std::size_t p = f_[j].parent, guard = 0; p != none && guard <= N;
+         p = f_[p].parent, ++guard)
       if (p == b)
         return true;
     return false;

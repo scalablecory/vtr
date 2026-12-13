@@ -87,15 +87,17 @@ void pci_bus() {
   }
   const auto res = pci::assign(c, pci_resources(), pci_topology);
   for (const auto& n : pci_topology) {
-    print("pci: %02x:%02x.%x %04x:%04x class %06x\n", n.addr.bus, n.addr.device,
-          n.addr.function, n.vendor, n.device_id, n.class_code);
-    const auto l = n.pcie_cap ? pci::read_link(pci::device<config_access>(c, n.addr))
-                              : std::nullopt;
+    print("pci: %02x:%02x.%x %04x:%04x class %06x\n", n.addr.bus, n.addr.device, n.addr.function,
+          n.vendor, n.device_id, n.class_code);
+    const auto l =
+        n.pcie_cap ? pci::read_link(pci::device<config_access>(c, n.addr)) : std::nullopt;
     if (l)
       print("pci link: %02x:%02x.%x %u MT/s x%u of %u MT/s x%u, %s\n", n.addr.bus, n.addr.device,
             n.addr.function, pci::speed_mtps(l->speed), l->width, pci::speed_mtps(l->max_speed),
             l->max_width,
-            !l->active_reporting ? "active not reported" : l->active ? "active" : "down");
+            !l->active_reporting ? "active not reported"
+            : l->active          ? "active"
+                                 : "down");
   }
   print("pci: ECAM 0x%llx, %u function(s), %u bridge(s), buses 0-%u%s\n",
         static_cast<ull>(pci_host()->ecam), res.functions, res.bridges, res.last_bus,

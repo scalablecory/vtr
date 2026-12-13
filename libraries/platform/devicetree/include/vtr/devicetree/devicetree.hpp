@@ -550,9 +550,9 @@ public:
   // and specifier; nothing if none matches, the cell counts are wrong (unit and irq
   // must have the nexus's counts; at most 3 address cells, 4 interrupt cells) or an entry
   // names a parent that is not there (the rest of the map cannot be decoded).
-  [[nodiscard]] std::optional<specifier> map_interrupt(
-      const node& nexus, std::span<const std::uint32_t> unit,
-      std::span<const std::uint32_t> irq) const noexcept {
+  [[nodiscard]] std::optional<specifier>
+  map_interrupt(const node& nexus, std::span<const std::uint32_t> unit,
+                std::span<const std::uint32_t> irq) const noexcept {
     const auto map = nexus.find("interrupt-map");
     const auto ic = nexus.find("#interrupt-cells");
     const auto ac = nexus.find("#address-cells");

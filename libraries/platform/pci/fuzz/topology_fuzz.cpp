@@ -21,11 +21,8 @@ vtr::pci::topology<8> topo;
 constexpr std::size_t header = 3, cfg_bytes = 128, mask_bytes = 64, ext_bytes = 32;
 constexpr std::size_t per_function = header + cfg_bytes + mask_bytes + ext_bytes;
 
-constexpr vtr::pci::resources apertures{{0, 0x10000},
-                                        {0x1000'0000, 0x2eff'0000},
-                                        {0x80'0000'0000, 0x80'0000'0000},
-                                        0,
-                                        255};
+constexpr vtr::pci::resources apertures{
+    {0, 0x10000}, {0x1000'0000, 0x2eff'0000}, {0x80'0000'0000, 0x80'0000'0000}, 0, 255};
 
 void check(bool ok) {
   if (!ok)

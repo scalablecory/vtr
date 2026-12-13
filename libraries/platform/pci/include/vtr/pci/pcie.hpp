@@ -26,9 +26,9 @@ enum class port_type : std::uint8_t {
 
 namespace pcie_reg { // offsets inside the PCI Express capability (7.5.3)
 inline constexpr std::uint8_t capabilities = 0x02, device_capabilities = 0x04,
-                              device_control = 0x08, device_status = 0x0a,
-                              link_capabilities = 0x0c, link_control = 0x10, link_status = 0x12,
-                              root_control = 0x1c, root_capabilities = 0x1e;
+                              device_control = 0x08, device_status = 0x0a, link_capabilities = 0x0c,
+                              link_control = 0x10, link_status = 0x12, root_control = 0x1c,
+                              root_capabilities = 0x1e;
 }
 namespace aer_reg { // offsets inside the AER extended capability (7.8.4)
 inline constexpr std::uint16_t uncorrectable_status = 0x04, uncorrectable_mask = 0x08,
@@ -71,7 +71,7 @@ struct link_status {
   std::uint8_t max_speed = 0, max_width = 0; // what the port can do (Link Capabilities)
   bool training = false;                     // Link Training
   bool active = false;                       // Data Link Layer Link Active
-  bool active_reporting = false; // whether the port reports `active` (else it reads 0)
+  bool active_reporting = false;             // whether the port reports `active` (else it reads 0)
 };
 // Megatransfers a second of a speed encoding; 0 for one outside 1 to 6.
 [[nodiscard]] constexpr std::uint32_t speed_mtps(std::uint8_t speed) noexcept {
@@ -252,8 +252,7 @@ public:
         reporting_ = l->active_reporting;
         had_link_ = l->active;
       }
-      if (p->type == port_type::root_port &&
-          (d_.read16(pcie_ + pcie_reg::root_capabilities) & 1)) {
+      if (p->type == port_type::root_port && (d_.read16(pcie_ + pcie_reg::root_capabilities) & 1)) {
         root_control_ = d_.read16(pcie_ + pcie_reg::root_control);
         crs_ = true;
         d_.write16(pcie_ + pcie_reg::root_control,

@@ -97,9 +97,17 @@ unsigned show_and_check(cfg& c, const pci::resources& r) {
 }
 
 void links(cfg& c) {
-  static const char* const types[] = {"endpoint", "legacy endpoint", "?", "?", "root port",
-                                      "upstream port", "downstream port", "PCIe-to-PCI bridge",
-                                      "PCI-to-PCIe bridge", "RC endpoint", "RC event collector"};
+  static const char* const types[] = {"endpoint",
+                                      "legacy endpoint",
+                                      "?",
+                                      "?",
+                                      "root port",
+                                      "upstream port",
+                                      "downstream port",
+                                      "PCIe-to-PCI bridge",
+                                      "PCI-to-PCIe bridge",
+                                      "RC endpoint",
+                                      "RC event collector"};
   for (const auto& n : topo) {
     if (!n.pcie_cap)
       continue;
@@ -115,7 +123,9 @@ void links(cfg& c) {
     platform::print("pci link: %s %s, %u MT/s x%u (up to %u MT/s x%u), %s\n", a,
                     t < 11 ? types[t] : "?", pci::speed_mtps(l->speed), l->width,
                     pci::speed_mtps(l->max_speed), l->max_width,
-                    !l->active_reporting ? "active not reported" : l->active ? "active" : "down");
+                    !l->active_reporting ? "active not reported"
+                    : l->active          ? "active"
+                                         : "down");
   }
 }
 
@@ -144,9 +154,7 @@ struct waiter {
   }
 };
 
-std::uint64_t now_us() {
-  return static_cast<std::uint64_t>(platform::clock{}.now().ns) / 1000;
-}
+std::uint64_t now_us() { return static_cast<std::uint64_t>(platform::clock{}.now().ns) / 1000; }
 void sleep_us(std::uint64_t us) {
   const std::uint64_t end = now_us() + us;
   while (now_us() < end) {
@@ -158,8 +166,8 @@ bool nic_interrupts(cfg& c, std::size_t i, waiter& w) {
   pci::device<cfg> d(c, n.addr);
   const auto& b0 = n.bar[0];
   const auto phys = platform::pci_bridge().to_phys(bus_addr{b0.base}, 0x20000);
-  auto* regs = phys ? static_cast<volatile std::uint32_t*>(platform::map_mmio(*phys, 0x20000))
-                    : nullptr;
+  auto* regs =
+      phys ? static_cast<volatile std::uint32_t*>(platform::map_mmio(*phys, 0x20000)) : nullptr;
   if (!regs || !n.complete()) {
     platform::print("pci: the e1000e's BAR0 cannot be mapped\n");
     return false;

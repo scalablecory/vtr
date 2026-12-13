@@ -276,7 +276,7 @@ TEST_CASE("devicetree: QEMU's virt machine tree (dumpdtb, QEMU 8.2, 256 MiB, cor
     CHECK(spi(0, 1) == 3u);
     CHECK(spi(1, 1) == 4u);
     CHECK(spi(2, 2) == 6u);
-    CHECK(spi(3, 4) == 5u); // (3 + 3) mod 4 = 2
+    CHECK(spi(3, 4) == 5u);    // (3 + 3) mod 4 = 2
     CHECK(spi(5, 1, 3) == 4u); // slot 5 is slot 1 under the mask; the function is masked
     // A pin out of range matches no entry; cell counts other than the nexus's are refused.
     CHECK(!spi(0, 5).has_value());

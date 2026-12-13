@@ -15,11 +15,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vtr/aarch64/aarch64.hpp>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/devicetree/devicetree.hpp>
-#include <optional>
 #include <vtr/pci/pci.hpp>
 #include <vtr/pci/topology.hpp>
 #include <vtr/platform/board.hpp>

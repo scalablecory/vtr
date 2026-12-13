@@ -91,10 +91,10 @@ struct node {
   address addr{};
   std::uint16_t parent = none; // index of the bridge above it; none on the root bus
   std::uint16_t vendor = 0, device_id = 0;
-  std::uint32_t class_code = 0; // class, subclass and programming interface
-  std::uint8_t header = 0;      // header type (0 function, 1 bridge), without bit 7
-  std::uint8_t pin = 0;         // INTx pin, 1 to 4 for INTA to INTD; 0: none
-  std::uint8_t pcie_cap = 0;    // the PCI Express capability's offset; 0: conventional
+  std::uint32_t class_code = 0;         // class, subclass and programming interface
+  std::uint8_t header = 0;              // header type (0 function, 1 bridge), without bit 7
+  std::uint8_t pin = 0;                 // INTx pin, 1 to 4 for INTA to INTD; 0: none
+  std::uint8_t pcie_cap = 0;            // the PCI Express capability's offset; 0: conventional
   port_type type = port_type::endpoint; // with a PCI Express capability
   resource bar[6]{};
   // A bridge's: its secondary and subordinate bus (both 0 while it routes nothing), its
@@ -152,8 +152,8 @@ constexpr std::uint64_t add_sat(std::uint64_t a, std::uint64_t b) noexcept {
 template <config_access C>
 void set_buses(device<C>& f, unsigned primary, unsigned secondary, unsigned subordinate) noexcept {
   const std::uint32_t d = f.read32(reg::primary_bus);
-  f.write32(reg::primary_bus,
-            (d & 0xff000000u) | (subordinate & 0xffu) << 16 | (secondary & 0xffu) << 8 | (primary & 0xffu));
+  f.write32(reg::primary_bus, (d & 0xff000000u) | (subordinate & 0xffu) << 16 |
+                                  (secondary & 0xffu) << 8 | (primary & 0xffu));
 }
 } // namespace detail
 
@@ -233,8 +233,8 @@ public:
     const resource& io = x.window[0];
     if (io.present() && io.assigned) {
       const std::uint64_t last = io.base + io.size - 1;
-      f.write32(reg::io_base, static_cast<std::uint32_t>(((last >> 8) & 0xf0) << 8 |
-                                                         ((io.base >> 8) & 0xf0)));
+      f.write32(reg::io_base,
+                static_cast<std::uint32_t>(((last >> 8) & 0xf0) << 8 | ((io.base >> 8) & 0xf0)));
       if (x.io32)
         f.write32(reg::io_base_upper,
                   static_cast<std::uint32_t>((last >> 16) << 16 | ((io.base >> 16) & 0xffff)));
@@ -373,9 +373,8 @@ private:
     const std::uint16_t vendor = f.vendor();
     if (absent(vendor))
       return;
-    f.write16(reg::command,
-              static_cast<std::uint16_t>(f.read16(reg::command) &
-                                         ~(cmd::io | cmd::memory | cmd::bus_master)));
+    f.write16(reg::command, static_cast<std::uint16_t>(f.read16(reg::command) &
+                                                       ~(cmd::io | cmd::memory | cmd::bus_master)));
     const std::uint8_t header = f.header_type();
     if (header == 1)
       detail::set_buses(f, 0, 0, 0);
@@ -405,7 +404,7 @@ private:
       resource& r = x.bar[i];
       r.size = r.align = b.size;
       r.is64 = b.is64;
-      r.kind = !b.memory                              ? space::io
+      r.kind = !b.memory                             ? space::io
                : b.prefetchable && b.is64 && pref_ok ? space::prefetchable
                                                      : space::memory;
       if (b.is64)
