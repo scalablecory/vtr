@@ -97,17 +97,29 @@ void pss_all() {
 
 } // namespace
 
-TEST_CASE("crypto rsa: Wycheproof PKCS#1 v1.5, 2048 to 4096 bits, both limb widths") {
+// The Wycheproof sets run one limb width per case, so that the shards of the test
+// (CMakeLists.txt) each stay well under a minute under ASan.
+TEST_CASE("crypto rsa: Wycheproof PKCS#1 v1.5, 2048 to 4096 bits, 32-bit limbs") {
   pkcs1_all<std::uint32_t>();
+}
+
+TEST_CASE("crypto rsa: Wycheproof PKCS#1 v1.5, 2048 to 4096 bits, 64-bit limbs") {
 #if defined(__SIZEOF_INT128__)
   pkcs1_all<std::uint64_t>();
+#else
+  SKIP("no 64-bit limbs without __int128");
 #endif
 }
 
-TEST_CASE("crypto rsa: Wycheproof PSS with MGF1, salts 0 to 64, both limb widths") {
+TEST_CASE("crypto rsa: Wycheproof PSS with MGF1, salts 0 to 64, 32-bit limbs") {
   pss_all<std::uint32_t>();
+}
+
+TEST_CASE("crypto rsa: Wycheproof PSS with MGF1, salts 0 to 64, 64-bit limbs") {
 #if defined(__SIZEOF_INT128__)
   pss_all<std::uint64_t>();
+#else
+  SKIP("no 64-bit limbs without __int128");
 #endif
 }
 

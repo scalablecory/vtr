@@ -3,12 +3,14 @@
 namespace (loopback). Neither touches the system clock: our client disciplines a software
 clock over it (`sntp_tool sync`), chronyd runs with -x.
 
-1. chronyd serves (local reference); `sntp_tool sync xleave` polls it and two of our
-   servers: it must update its clock, stay within 2 ms of the system clock (all three
-   serve it), and use interleaved replies (chrony answers interleaved requests).
-2. The comparison on the same input: our server serves a time 0.25 s ahead and 30 ppm
-   fast (`serve skew= ppm= xleave`). chronyd -x (`xleave`, logging its tracking) and our
-   full client each track it for the same time at the same poll (2 s). chronyd must end
+1. `server` (ctest ntp_full_interop_chrony_server): chronyd serves (local reference);
+   `sntp_tool sync xleave` polls it and two of our servers: it must update its clock,
+   stay within 2 ms of the system clock (all three serve it), and use interleaved
+   replies (chrony answers interleaved requests).
+2. `comparison` (ctest ntp_full_interop_chrony), on the same input: our server serves a
+   time 0.25 s ahead and 30 ppm fast (`serve skew= ppm= xleave`). chronyd -x (`xleave`,
+   logging its tracking) and our full client track it at the same time, for the same
+   time, at the same poll (2 s). chronyd must end
    within 0.5 ppm of the 30 ppm (else the comparison is void: chronyd is the control, and
    on a loaded host it sometimes ends 1 to 2 ppm off; a void comparison is run again, up
    to ATTEMPTS times, and fails only if chronyd never converges), ours within 2 ppm and
@@ -17,7 +19,7 @@ clock over it (`sntp_tool sync`), chronyd runs with -x.
    kernel; ntp_full_test compares the algorithms at chrony's noise ("at poll 1 with
    chrony's noise"). The server must have answered chronyd in interleaved mode.
 
-Usage: full_interop_test.py SNTP_TOOL
+Usage: full_interop_test.py SNTP_TOOL server|comparison
 """
 import calendar
 import os
@@ -31,7 +33,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import netns  # noqa: E402
 
 CHRONYD = '/usr/sbin/chronyd'
-RUN = 60  # seconds each client runs in part 2
+SERVER_RUN = 15  # seconds our client runs in part 1 (about 20 updates at poll 1)
+# Seconds both clients run in part 2, at the same time. On linux-gcc (2026-12-13, load 4
+# to 10) chronyd settled within 1 ppm in 2 to 24 s, ours in 16 to 40 s: at 35 s ours
+# ended 5.8 ppm off in one of seven runs (chronyd converged on the same input), at 55 s
+# within 0.4 ppm in four of four. Ours needs this long; see phase 10's chrony item.
+RUN = 50
 ATTEMPTS = 3  # comparisons run when chronyd (the control) does not converge
 
 
@@ -91,10 +98,11 @@ def against_chrony_server(tool):
                           'allow 127.0.0.1', 'local stratum 8', 'cmdport 0',
                           'pidfile /run/chrony/server.pid'],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    ours = [start_server(tool, 12321 + k, 40) for k in range(2)]
+    ours = [start_server(tool, 12321 + k, SERVER_RUN + 5) for k in range(2)]
     try:
         time.sleep(2)  # chronyd selects its local reference
-        p = subprocess.run([tool, 'sync', '30', '1', '1', 'xleave', '127.0.0.1:%d' % port,
+        p = subprocess.run([tool, 'sync', str(SERVER_RUN), '1', '1', 'xleave',
+                            '127.0.0.1:%d' % port,
                             '127.0.0.1:12321', '127.0.0.1:12322'],
                            capture_output=True, text=True, timeout=90)
         _, final = parse_sync(p.stdout)
@@ -117,7 +125,7 @@ def comparison(tool, attempt):
     port = 12330 + attempt
     skew, ppm = 0.25, 30.0
     # The server outlives both clients by a little, then prints its counters and ends.
-    srv = start_server(tool, port, 2 * RUN + 25, 'skew=%g' % skew, 'ppm=%g' % ppm, 'xleave')
+    srv = start_server(tool, port, RUN + 3, 'skew=%g' % skew, 'ppm=%g' % ppm, 'xleave')
     start = time.time()
     # AppArmor lets chronyd write only its own directories; /run is the namespace's tmpfs.
     logdir = '/run/chrony'
@@ -126,14 +134,22 @@ def comparison(tool, attempt):
     if os.path.exists(tracking):
         os.remove(tracking)  # a previous attempt's
     try:
-        # chronyd -x: it tracks the server's time without touching the clock.
+        # chronyd -x: it tracks the server's time without touching the clock. Ours runs at
+        # the same time, so both see the same server under the same host load. chronyd
+        # sends from 127.0.0.2: the server limits each client address to a request every
+        # 2 s, and two clients sharing 127.0.0.1 were kissed (chronyd then stopped
+        # tracking after 6 s).
         c = subprocess.Popen([CHRONYD, '-d', '-x', '-u', 'root',
                               'server 127.0.0.1 port %d iburst minpoll 1 maxpoll 1 xleave' % port,
+                              'bindacqaddress 127.0.0.2',
                               'cmdport 0', 'logdir %s' % logdir, 'log tracking measurements',
                               'pidfile %s' % os.path.join(logdir, 'client.pid')],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         c_start = time.time()
-        time.sleep(RUN)
+        s = subprocess.Popen([tool, 'sync', str(RUN), '1', '1', '127.0.0.1:%d' % port],
+                             stdout=subprocess.PIPE, text=True)
+        out = s.communicate(timeout=RUN + 60)[0]
+        s_end = time.time()
         c.terminate()
         c.wait(timeout=10)
         chrony_freq = []
@@ -156,20 +172,15 @@ def comparison(tool, attempt):
         chrony_settle = settled(chrony_freq, chrony_target, 1.0)
         print('chronyd -x: frequency %.3f ppm at the end (target %.1f), within 1 ppm from %s s'
               % (chrony_end, chrony_target, chrony_settle))
-        if abs(chrony_end - chrony_target) > 0.5:
-            raise Void()
-
-        s_start = time.time()
-        p = subprocess.run([tool, 'sync', str(RUN), '1', '1', '127.0.0.1:%d' % port],
-                           capture_output=True, text=True, timeout=RUN + 60)
-        s_end = time.time()
-        adjust, final = parse_sync(p.stdout)
+        adjust, final = parse_sync(out)
         ours = [(t, f * 1e6) for t, _, f in adjust]
         our_settle = settled(ours, ppm, 1.0)
         expected = skew + ppm * 1e-6 * (s_end - start)
         print('sync: frequency %.3f ppm at the end, within 1 ppm from %s s; offset %.6f s '
               '(server %.6f s)' % (final['frequency'] * 1e6, our_settle, final['offset'],
                                     expected))
+        if abs(chrony_end - chrony_target) > 0.5:
+            raise Void()
         if abs(final['frequency'] * 1e6 - ppm) > 2.0:
             fail('our frequency is off by more than 2 ppm')
         if abs(final['offset'] - expected) > 2e-3:
@@ -187,11 +198,10 @@ def comparison(tool, attempt):
     print('server: %d replies, %d interleaved' % (replies, interleaved))
     if interleaved == 0:
         fail('chronyd (xleave) was never answered in interleaved mode')
-    _ = s_start
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3 or sys.argv[2] not in ('server', 'comparison'):
         fail(__doc__)
     if not os.path.exists(CHRONYD):
         print('SKIP: chronyd not installed')
@@ -199,7 +209,10 @@ def main():
     netns.reexec_in_netns(mount=True)
     netns.sh('mount', '-t', 'tmpfs', 'tmpfs', '/run/chrony')
     netns.sh('ip', 'link', 'set', 'lo', 'up')
-    against_chrony_server(sys.argv[1])
+    if sys.argv[2] == 'server':
+        against_chrony_server(sys.argv[1])
+        print('PASS')
+        return 0
     for attempt in range(ATTEMPTS):
         try:
             comparison(sys.argv[1], attempt)

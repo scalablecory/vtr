@@ -173,7 +173,8 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         has margin (P9D-13's change is not the cause: the base version also timed out).
         Done 2026-12-11: the wake-flag model case took over 900 s at -O0 and 17 s at -O2;
         the test is built with -O2 in every preset (27 s on linux-gcc, 131 s on
-        linux-asan, at load 10 to 20).
+        linux-asan, at load 10 to 20). 2026-12-12: the model threads are fibers, not OS
+        threads (7 s on linux-gcc, 15 s on linux-asan; the same schedules).
   - [ ] Benchmark numbers for the phase 9 paths (steering, segmentation, SYN cookies, TCP
         bursts and SACK/RACK repair, `try_push_with`), on a quiet machine (P9R-14,
         P9D-13).
@@ -189,6 +190,18 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         delay, not only a slow-machine flake. Find the input that produces it (for
         example, a sample taken while the process was descheduled), or show it cannot.
         Log (local, not committed): `build/ci-logs/chrony-asan-fail-2026-12-12.log`.
+        2026-12-13, partial: not the wrong sign (ours is the server's rate, +30; chronyd
+        reports the clock's own error, −30), but a real miss, now reproduced. With both
+        clients tracking the server at the same time (the test does so now; chronyd
+        sends from 127.0.0.2, since the server's per-address limit kissed two clients on
+        127.0.0.1), runs of 35 s under ASan at load 8 to 12 ended ours at 15.2 and 36.3
+        ppm while chronyd, on the same input, ended within 0.3 ppm; once at 39.7 ppm for
+        25 s. On linux-gcc at load 10, once 24.3 ppm. In the 15.2 ppm run ours fell 420
+        us behind the server and kept falling while it slewed: its offsets did not show
+        the error, so its samples (user-space T1/T4) or their selection are biased, not
+        only noisy. Next: log each sample (T1 to T4, delay, the filter's choice) in
+        `sntp_tool sync` and replay a failing run into the twin. At 50 s, on linux-gcc
+        ours settled within 1 ppm in 20 to 40 s and passed every run.
   - [ ] Fit the test tiers (the owner, 2026-12-12; `tools/ci/run.py`). Inner loop under 5
         minutes, outer under 20, last line under 60. Before M4 is declared, `tools/ci.sh
         status last-line` must show everything passed. The 31 tests over a minute on
@@ -196,7 +209,15 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         are web-app twin scenarios (`m1_sim_https_slow_readers` 319 s, the
         `m1_sim_https_exhausted_*` cases 126 to 200 s each, `m1_sim_https` 114 s); also
         `sync_rings_test` 311 s, `gpsdo_test` 182 s, `ntp_full_interop_chrony` 177 s and
-        `crypto_ecdsa_test` 96 s. `tools/ci.sh inner examples/web-app` does not fit in 5
+        `crypto_ecdsa_test` 96 s. Done 2026-12-13 for six of them, alone on linux-gcc and
+        linux-asan at load 3 to 15: `sync_rings_test` 7 s and 15 s (fibers);
+        `gpsdo_test` 16 s and 38 s (-O2); `crypto_ecdsa_test_1` to `_6` and
+        `crypto_rsa_test_1` to `_4` (vtr_test SHARDS) at most 9 s and 37 s;
+        `tls_connection_test` 6 s and 24 s; `ntp_full_interop_chrony` split from
+        `ntp_full_interop_chrony_server` (17 s and 18 s), both clients at once: 53 s and
+        53 s, over the 40 s aimed at: our client needs 20 to 40 s to settle (the chrony
+        item above).
+        `tools/ci.sh inner examples/web-app` does not fit in 5
         minutes today. Under ASan the long scenarios run at a small size: the full size
         runs on linux-gcc and linux-clang. Web-app twin part done 2026-12-13: the fault
         matrices run one test per row, the scenarios run at the smallest sizes that keep

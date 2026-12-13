@@ -240,16 +240,23 @@ TEST_CASE("crypto ec: point decoding refuses bad prefixes, sizes, coordinates >=
   CHECK(!W::decode(P, hex("04" + x_of_y5 + plus_p)));
 }
 
-TEST_CASE("crypto ecdh: Wycheproof P-256 and P-384 ecpoint sets, both limb widths") {
+// The Wycheproof sets run one limb width per case, so that the shards of the test
+// (CMakeLists.txt) each stay well under a minute under ASan.
+TEST_CASE("crypto ecdh: Wycheproof P-256 ecpoint set, 32-bit limbs") {
   // 32-bit limbs run P-256 here and P-384 through the ECDSA sets: the run time under ASan
   // on a loaded machine passed 15 minutes with every set at both widths.
   CHECK_EQ((ecdh_wycheproof<weierstrass<p256_params, std::uint32_t>>("wycheproof_ecdh_p256.rsp")),
            355);
+}
+
+TEST_CASE("crypto ecdh: Wycheproof P-256 and P-384 ecpoint sets, 64-bit limbs") {
 #if defined(__SIZEOF_INT128__)
   CHECK_EQ((ecdh_wycheproof<weierstrass<p256_params, std::uint64_t>>("wycheproof_ecdh_p256.rsp")),
            355);
   CHECK_EQ((ecdh_wycheproof<weierstrass<p384_params, std::uint64_t>>("wycheproof_ecdh_p384.rsp")),
            790);
+#else
+  SKIP("no 64-bit limbs without __int128");
 #endif
 }
 
@@ -335,10 +342,13 @@ TEST_CASE("crypto ecdsa: Wycheproof P-256 SHA-256, DER and P1363, both limb widt
 #endif
 }
 
-TEST_CASE("crypto ecdsa: Wycheproof P-384 SHA-384, DER and P1363, both limb widths") {
+TEST_CASE("crypto ecdsa: Wycheproof P-384 SHA-384, DER, 32-bit limbs") {
   using W32 = weierstrass<p384_params, std::uint32_t>;
   CHECK_EQ((ecdsa_wycheproof<W32, crypto::sha384, true>("wycheproof_ecdsa_secp384r1_sha384.rsp")),
            504194);
+}
+
+TEST_CASE("crypto ecdsa: Wycheproof P-384 SHA-384, DER and P1363, 64-bit limbs") {
 #if defined(__SIZEOF_INT128__)
   using W64 = weierstrass<p384_params, std::uint64_t>;
   CHECK_EQ((ecdsa_wycheproof<W64, crypto::sha384, true>("wycheproof_ecdsa_secp384r1_sha384.rsp")),
@@ -346,6 +356,8 @@ TEST_CASE("crypto ecdsa: Wycheproof P-384 SHA-384, DER and P1363, both limb widt
   CHECK_EQ(
       (ecdsa_wycheproof<W64, crypto::sha384, false>("wycheproof_ecdsa_secp384r1_sha384_p1363.rsp")),
       280193);
+#else
+  SKIP("no 64-bit limbs without __int128");
 #endif
 }
 

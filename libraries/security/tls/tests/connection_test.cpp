@@ -6,6 +6,7 @@
 #include "rogue.hpp"
 #include <array>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vtr/crypto/x25519.hpp>
 #include <vtr/testing/testing.hpp>
@@ -1089,13 +1090,33 @@ bool all_zero(std::span<const std::byte, N> s) {
   return true;
 }
 
-// Whether `obj` holds the X25519 private key of public key `pub`, at any offset.
-bool holds_x25519_key(std::span<const std::byte> obj, std::span<const std::byte> pub) {
+// The X25519 private key of public key `pub` that `obj` holds, at any offset, if any.
+std::optional<std::array<std::byte, 32>> find_x25519_key(std::span<const std::byte> obj,
+                                                         std::span<const std::byte> pub) {
   const std::byte base[32] = {std::byte{9}};
   for (std::size_t i = 0; i + 32 <= obj.size(); ++i) {
     std::array<std::byte, 32> out;
     crypto::x25519_function(out, std::span<const std::byte, 32>(obj.data() + i, 32), base);
-    if (std::memcmp(out.data(), pub.data(), 32) == 0)
+    if (std::memcmp(out.data(), pub.data(), 32) == 0) {
+      std::array<std::byte, 32> key;
+      std::memcpy(key.data(), obj.data() + i, 32);
+      return key;
+    }
+  }
+  return std::nullopt;
+}
+
+// Whether `obj` holds `key` at any offset, as X25519 reads it: the bits the scalar's
+// clamping replaces (RFC 7748 5) may differ, so a clamped or unclamped copy is found as
+// well. Every window that is a private key of the same public key is one of these (the
+// other scalars with that public key lie outside the clamped range); a byte compare, not
+// a scalar multiplication per offset (8.8 s of the test's 11 at -O0).
+bool holds_x25519_key(std::span<const std::byte> obj, const std::array<std::byte, 32>& key) {
+  for (std::size_t i = 0; i + 32 <= obj.size(); ++i) {
+    const std::byte* w = obj.data() + i;
+    if (((w[0] ^ key[0]) & std::byte{0xf8}) == std::byte{0} &&
+        std::memcmp(w + 1, key.data() + 1, 30) == 0 &&
+        ((w[31] ^ key[31]) & std::byte{0x3f}) == std::byte{0})
       return true;
   }
   return false;
@@ -1118,13 +1139,15 @@ TEST_CASE("connection: the client wipes its handshake and master secrets and its
   const auto pub = shares.entries[0].key_exchange;
   REQUIRE(pub.size() == 32);
   const std::span<const std::byte> obj(reinterpret_cast<const std::byte*>(&*d.c), sizeof(*d.c));
-  REQUIRE(holds_x25519_key(obj, pub)); // the scan finds the key while it is in use
+  const auto key = find_x25519_key(obj, pub); // the scan finds the key while it is in use
+  REQUIRE(key.has_value());
+  REQUIRE(holds_x25519_key(obj, *key));
   pump(*d.c, d.cs, *d.s, d.ss);
   REQUIRE(d.connected());
   CHECK(all_zero(((*d.c).*peek_client::c_hs()).view()));
   CHECK(all_zero(((*d.c).*peek_client::s_hs()).view()));
   CHECK(all_zero(((*d.c).*peek_client::master()).view()));
-  CHECK(!holds_x25519_key(obj, pub));
+  CHECK(!holds_x25519_key(obj, *key));
 }
 
 TEST_CASE("connection: the server wipes its handshake and master secrets after the handshake") {

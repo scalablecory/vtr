@@ -205,7 +205,9 @@ debug build); the 1,000-iteration one is.
   limbs run the DER sets and ECDH P-256, the rest at 64 bits only, to keep the ASan run
   under 15 minutes on a loaded machine); RFC 6979
   A.2.5 and A.2.6; key generation's rejection sampling with scripted candidates; hedged
-  signatures differ and verify; strict DER; r and s of 0 and n refused.
+  signatures differ and verify; strict DER; r and s of 0 and n refused. It runs as six
+  ctest shards, `crypto_ecdsa_test_1` to `_6` (vtr_test's SHARDS: every case in one of
+  them), and `crypto_rsa_test` as four: each fits well under a minute under ASan.
 - `crypto_ed25519_test`, both limb widths: RFC 8032 7.1 (5 cases); Wycheproof Ed25519
   (210 cases); non-canonical encodings, x = 0 with the sign bit, S + L; every flipped
   bit; the wide reduction mod L at 2^512 - 1.
