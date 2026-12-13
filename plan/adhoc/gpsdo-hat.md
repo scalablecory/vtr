@@ -331,6 +331,32 @@ phase 15 measures it.
         mutations killed. All four gates passed.
 - [ ] L8. Simulated twin in `clocksim`: the HAT's clocks, converter noise, control
       voltage chain and temperature, closed loop, in ctest with fixed seeds.
+      **Partial:**
+      - The adversarial review has not run.
+      - The benchmark was taken at load 21 to 27.
+      - Not modelled: the XIN mux and the TCXO during warm-up, the ensemble outputs and
+        Pi inputs, supply sensitivity, CLK_OUT in an outage, FIFO and SPI timing.
+      - The qErr convention is an assumption until the bench.
+
+      What landed 2026-12-12 (merge 53260270):
+      - `clocksim/hat.hpp`: `gpsdo_hat`, driven one second at a time. It models the
+        AS6500 channels, the EFC chain and the board's temperature, with faults
+        (outage, time jump, stuck converter, OCXO step, temperature step).
+      - Closed-loop results from power-on, each against its prediction:
+        - lock in 3310 s (3167 s predicted);
+        - phase 1.33 ns rms (2.95 ns predicted);
+        - ADEV at or below the free OCXO;
+        - 20 ns after a 2 h outage (3σ 380 ns);
+        - 14.6 ns after a +3 K step (bound 78 ns).
+      - 14 of 14 loop mutations fail a named test; `gate clocksim` and `gate gpsdo`
+        passed.
+
+      Findings carried into later items:
+      - gpsdo's default `cusum_h = 8` false-alarms about 9 times a day at 1 Hz (the
+        loop uses 15). The default needs revisiting.
+      - `two_dac_actuator` must learn its ratio only in warm-up and lock: pull-in biases
+        the fit.
+      - An untrained AS6500 table doubles the TCXO channel's 1 s AVAR for about 46 h.
 
 ### The RP2350 firmware is a vtr image (the owner's direction, 2026-12-12)
 The RP2350 runs vtr: no vendor SDK, no RTOS. The HAT's firmware is a vtr application
