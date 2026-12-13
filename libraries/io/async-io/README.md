@@ -8,6 +8,35 @@ Names: target `vtr::async-io`, include `<vtr/io/...>`, namespace `vtr::io` (deci
 Untrusted input: none
 Footprint gate: `async-io_footprint`
 
+## Files
+
+Every header is in `include/vtr/io/`; the library is header-only.
+
+- `concepts.hpp`: the I/O concepts (streams, listeners, datagram sockets, packet and
+  block devices, event sources).
+- `address.hpp`: MAC, IPv4 and IPv6 addresses and endpoints, the `endpoint` concept,
+  their text forms.
+- `block.hpp`: the block-device geometry, write option and shared argument checks.
+- `cancel.hpp`: `cancel_source`, `cancel_token`, `cancel_registration`.
+- `completion.hpp`: `completion<T>`, an operation's status with its buffer.
+- `error.hpp`: `io::error`, `result<T>`, and what an accept loop does after a failure.
+- `gather.hpp`: the `io::gather` table of a gather write.
+- `op_table.hpp`: operation slots with generation IDs for completion-based backends.
+- `slot_awaiter.hpp`: the awaiter over an `op_table` slot (ownership, cancellation,
+  abandonment).
+- `stream_util.hpp`: `write_all`, `send_owned` and `write_all_gather` over any stream.
+- `timer.hpp`: the timer service protocol clients need, and `pause_until`.
+- `testing/report.hpp`: result reporting for the contract suites.
+- `testing/stream_contract.hpp`, `testing/datagram_contract.hpp`,
+  `testing/packet_contract.hpp`, `testing/segmentation_contract.hpp`,
+  `testing/block_contract.hpp`, `testing/clock_contract.hpp`: the contract suites every
+  implementation's tests run.
+- `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites
+  for sources of fresh datagram sockets and of TCP connections.
+- `testing/scripted_stream.hpp`: a byte-stream test double driven one operation at a time.
+- `testing/failing.hpp`: I/O objects whose every operation fails at once, to test that a
+  retry loop suspends on failure.
+
 ## Public API
 - `vtr/io/concepts.hpp`: `byte_stream`, `owned_write_stream` (`write_owned(lease)`:
   the stream takes the lease and sends it without a copy), `gather_write_stream`

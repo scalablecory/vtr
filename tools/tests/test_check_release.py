@@ -1,0 +1,199 @@
+"""tools/check-release: the README and convention scans (review AW B2, B5, B18) and the
+ratchet that holds their backlog."""
+import datetime
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'check-release'))
+import check_release  # noqa: E402
+import readme_checks as rc  # noqa: E402
+
+
+def make(root, files):
+    """Writes {relative path: text} under root; returns root as a Path."""
+    root = pathlib.Path(root)
+    for rel, text in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    return root
+
+
+def tree(words=(), tests=(), files=(), presets=()):
+    t = rc.Tree.__new__(rc.Tree)
+    t.words, t.tests, t.files, t.presets = set(words), set(tests), list(files), set(presets)
+    t.top = {f.split('/')[0] for f in files} | {'libraries'}
+    return t
+
+
+HEADERS = {'include/vtr/x/a.hpp': '', 'include/vtr/x/b.hpp': '', 'include/vtr/x/detail/c.hpp': '',
+           'src/d.cpp': ''}
+
+
+class Files(unittest.TestCase):
+    def test_every_file_named_in_any_of_three_forms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, HEADERS)
+            text = ('## Files\n- `include/vtr/x/a.hpp`: a\n- `vtr/x/b.hpp`: b\n'
+                    '- `detail/c.hpp`: c\n- `src/d.cpp`: d\n')
+            self.assertEqual(rc.files_findings(d, text), [])
+
+    def test_an_unnamed_file_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, HEADERS)
+            text = '## Files\n- `vtr/x/a.hpp`\n- `vtr/x/b.hpp`\n- `detail/c.hpp`\n'
+            self.assertEqual(rc.files_findings(d, text), [('files', 'does not name src/d.cpp')])
+
+    def test_a_named_file_that_does_not_exist_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {'include/vtr/x/a.hpp': ''})
+            text = '## Files\n- `vtr/x/a.hpp`\n- `src/gone.cpp`: removed\n'
+            self.assertEqual(rc.files_findings(d, text),
+                             [('files', 'names src/gone.cpp, which does not exist')])
+
+    def test_a_section_is_required_above_the_threshold_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, HEADERS)
+            self.assertEqual(rc.files_findings(d, '# x\n'), [('files', 'no Files section')])
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {'include/vtr/x/a.hpp': ''})
+            self.assertEqual(rc.files_findings(d, '# x\n'), [])
+
+
+class NamesLine(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = make(self.tmp.name, {'include/vtr/x/a.hpp': 'namespace vtr::x {}\n'})
+        self.comp = {'name': 'x-lib', 'dir': str(self.d)}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_true_line_passes_even_across_a_line_break(self):
+        text = 'Names: target `vtr::x-lib`, include `<vtr/x/...>`, namespace\n`vtr::x`.\n'
+        self.assertEqual(rc.names_line_findings(self.comp, self.d, text), [])
+
+    def test_a_missing_line(self):
+        self.assertEqual(rc.names_line_findings(self.comp, self.d, '# x\n'),
+                         [('names-line', 'no Names: line')])
+
+    def test_each_wrong_field(self):
+        text = 'Names: target `vtr::y`, include `<vtr/y/...>`, namespace `vtr::y`.\n'
+        got = [item.split(' ')[0] for _, item in rc.names_line_findings(self.comp, self.d, text)]
+        self.assertEqual(got, ['target', 'include', 'namespace'])
+
+
+class Identifiers(unittest.TestCase):
+    def find(self, text, **kw):
+        with tempfile.TemporaryDirectory() as tmp:
+            return [i for _, i in rc.unresolved_names(pathlib.Path(tmp), text, tree(**kw))]
+
+    def test_names_that_resolve(self):
+        text = ('`ns::run()`, `load_be16`, `x_test`, `x_fuzz`, `shard_test`, `linux-gcc`, '
+                '`libraries/a/b.hpp`, `co_yield`, `write`, `GRND_RANDOM`, `currentUtc`')
+        self.assertEqual(self.find(text, words={'run', 'load_be16'},
+                                   tests={'x_test', 'x_fuzz_replay', 'shard_test_1'},
+                                   files=['libraries/a/b.hpp'], presets={'linux-gcc'}), [])
+
+    def test_names_that_do_not(self):
+        text = '`ns::gone()`, `gone_too`, `libraries/a/gone.hpp`, `old()`'
+        self.assertEqual(self.find(text, files=['libraries/a/b.hpp']),
+                         ['ns::gone()', 'gone_too', 'libraries/a/gone.hpp', 'old()'])
+
+    def test_code_blocks_are_not_read(self):
+        self.assertEqual(self.find('```\n`gone_name`\n```\n'), [])
+
+
+class Matrices(unittest.TestCase):
+    def test_scope_names_components_three_ways(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            m = make(tmp, {
+                'm/rfc1.md': 'Scope: `tcp::connection` and its use in `netstack`.\n\n| a |\n',
+                'm/rfc2.md': 'Scope: the codec in `libraries/net/dhcp`.\n\n',
+                'tcp/include/vtr/tcp/t.hpp': 'namespace vtr::tcp {}\n',
+                'netstack/x': '', 'dhcp/x': ''})
+            root = rc.ROOT
+            comps = [{'name': 'tcp', 'dir': str(m / 'tcp')},
+                     {'name': 'netstack', 'dir': str(m / 'netstack')},
+                     {'name': 'dhcp', 'dir': str(root / 'libraries/net/dhcp')}]
+            self.assertEqual(rc.matrix_scopes(comps, m / 'm'),
+                             {'tcp': ['rfc1'], 'netstack': ['rfc1'], 'dhcp': ['rfc2']})
+
+    def test_a_readme_must_name_its_matrices(self):
+        comp = {'name': 'tcp'}
+        scopes = {'tcp': ['rfc9293', 'rfc793']}
+        self.assertEqual(rc.matrix_findings(comp, 'see `rfc9293.md`', scopes),
+                         [('matrices', 'does not link rfc793.md')])
+
+
+class Headings(unittest.TestCase):
+    def test_the_fixed_set_in_order(self):
+        text = ('## Files\n## Ownership, interrupts, allocation\n## Limits and frames\n'
+                '## Known hazards\n## Not supported\n## Verification\n## Benchmarks\n')
+        self.assertEqual(rc.heading_findings(text), [])
+
+    def test_a_topic_heading_and_one_out_of_order(self):
+        text = '## Files\n## SYN cookies\n## Not supported\n## Known hazards\n'
+        self.assertEqual(rc.heading_findings(text),
+                         [('headings', 'SYN cookies'),
+                          ('headings', 'Known hazards after Not supported')])
+
+
+class TestFiles(unittest.TestCase):
+    def test_named_for_the_component(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {'tests/serial_bus_test.cpp': '', 'tests/serial_bus2_x.cpp': '',
+                           'tests/serial_bus.cpp': '', 'tests/test.cpp': '',
+                           'tests/serial_busy_test.cpp': '', 'tests/helper.hpp': ''})
+            self.assertEqual(rc.test_file_findings({'name': 'serial-bus'}, d),
+                             [('test-files', 'tests/serial_busy_test.cpp'),
+                              ('test-files', 'tests/test.cpp')])
+
+
+class ConfigValid(unittest.TestCase):
+    def test_member_free_and_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {'include/vtr/x/a.hpp': (
+                'struct a_config {\n  int n;\n  bool valid() const noexcept;\n};\n'
+                'struct b_config {\n  struct inner { int m; };\n};\n'
+                'bool valid(const b_config& c) noexcept;\n'
+                'struct c_config {\n  int n;\n};\n'
+                'struct d_config;\n')})
+            self.assertEqual(rc.config_findings(d), [('config-valid', 'vtr/x/a.hpp c_config')])
+
+
+class Ratchet(unittest.TestCase):
+    TODAY = datetime.date(2026, 12, 13)
+
+    def test_held_new_fixed_and_expired(self):
+        ratchet = {'headings': {'held': {'c': ['API', 'Old']}},
+                   'files': {'until': '2026-12-01', 'held': {'c': ['no Files section']}}}
+        found = [('headings', 'API'), ('headings', 'New'), ('files', 'no Files section')]
+        fails, held = check_release.hold('c', found, ratchet, self.TODAY)
+        self.assertEqual(held, 1)
+        self.assertEqual(fails, ['headings: New',
+                                 'files: no Files section (the ratchet ended 2026-12-01)',
+                                 'headings: "Old" is fixed; remove it from ratchet.json'])
+
+    def test_known_names_and_skipped_checks(self):
+        ratchet = {'known': {'c': {'gen_name': 'generated', 'now_real': 'generated'}},
+                   'identifiers': {'held': {'c': ['stale']}}}
+        fails, held = check_release.hold('c', [('identifiers', 'gen_name')], ratchet,
+                                         self.TODAY)
+        self.assertEqual(fails, ['identifiers: "stale" is fixed; remove it from ratchet.json',
+                                 'identifiers: "now_real" now resolves; remove it from known'])
+        self.assertEqual(check_release.hold('c', [], ratchet, self.TODAY,
+                                            skip=('identifiers',)), ([], 0))
+
+
+class TestNames(unittest.TestCase):
+    def test_a_preset_that_cannot_be_read_is_reported_not_failed(self):
+        names, unread = check_release.registered_tests(('no-such-preset',))
+        self.assertEqual(names, set())
+        self.assertIn('no-such-preset', unread)
+
+
+if __name__ == '__main__':
+    unittest.main()

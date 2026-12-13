@@ -54,12 +54,12 @@ Each wave's workers branch from main after the previous wave's merges.
       conditions. Closed gaps were deleted where the body showed them closed
       (for example the "adversarial review not run" notes on `nvme`, `exfat`, GEM and
       PHY, all reviewed since).
-- [ ] D17: the 19 missing `## Files` sections, split across two or three workers by
+- [x] D17: the 19 missing `## Files` sections, split across two or three workers by
       component. 16 written (crypto, quic, netstack, tls, http2, stability, http, x509,
       uring, aarch64, ntp, tcp, virtio, fat, exfat, e1000), a README with one for
       `tools/testing` (kind `tool`, which the release check does not read), and the
-      `capture.hpp` line `gpsdo`'s omitted. `FILES_PENDING` is down from 33 names (15 of
-      them stale) to three.
+      `capture.hpp` line `gpsdo`'s omitted; the last three (async-io, bcm2835,
+      aarch64-kernel) with the release check's B2, which removed `FILES_PENDING`.
       partial: `async-io`, `bcm2835` and `aarch64-kernel` (7 files) are left for after
       the workers changing them merge; they are what `FILES_PENDING` still lists.
 - [x] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.
@@ -112,8 +112,27 @@ Each wave's workers branch from main after the previous wave's merges.
 Each check's failure message carries its remedy and an example path (B17). A check
 lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 
-- [ ] `check_release.py`: B2 (`## Files` both ways, ratcheted), B5 (README identifiers
-      resolve, after A2), B18 (convention scans).
+- [x] `check_release.py`: B2 (`## Files` both ways, ratcheted), B5 (README identifiers
+      resolve, after A2), B18 (convention scans). The scans are in
+      `tools/check-release/readme_checks.py`, their backlog in `ratchet.json` (521
+      findings, only shrinks; an entry may carry an end date), each failing scan prints its
+      remedy and an example (B17); `tools/tests/test_check_release.py`, 19 mutations
+      killed. B2's backlog cleared (the last three sections written, `FILES_PENDING`
+      gone); B5's matrix links written for seven READMEs and one stale name fixed. The
+      open parts:
+      - [ ] The ratcheted backlog: the `Names:` line in 90 READMEs, 229 headings outside
+            the fixed set or out of order in 83, 138 test files not named for their
+            component in 53, 66 config structs without `valid()` in 34. Convert a
+            component when it is next opened (AW-25), or in a D-item pass.
+      - [ ] B5's name check is a heuristic: a name resolves if its last `::` segment is
+            any word in the tracked code, CMake or tools (not the component's own
+            namespace), and single plain words, UPPER_CASE and camelCase names are not
+            checked. Paths and test names are checked exactly.
+      - [ ] B18's README-heading half is in `check_release.py`, not in lint, and the
+            fixed set (`readme_checks.HEADINGS`) adds `Benchmarks` last and the driver
+            title "Ownership, interrupts, allocation" to `.claude/rules/readme.md`'s order;
+            the rule file should name both and the two `Names:`/`Compliance matrices:`
+            lines (C4).
 - [ ] `check_deps.py` and the `deps` stage: B1 (component rows), B6 (anchors), B7 (no
       ticked item over a gap, after A7), B8 (no includes into another component's
       `tests/`, `examples/`, `fuzz/` or `detail/`, ratcheted), B10 (generated indexes),
@@ -131,8 +150,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             Python tool's unit tests can be the oracle. Each tool's mutations go in a
             spec beside its tests. A `.py` mutant that does not compile, a run of no
             test, an all-skipped run and a timeout are `[INVALID]` (`--self-test`).
-      - [ ] `compliance.py check` and `check_release.py` report names they cannot look
-            up in an unconfigured build tree as unchecked, not as failures.
+      - [x] `check_release.py` reads every preset's test names from its CMake files
+            (`tools/cmake_tests.py`), falls back to ctest where a tree is configured, and
+            reports a preset it can read neither way as unchecked, not as failures;
+            `ci.sh release` configures only linux-gcc (the manifest).
+      - [ ] `compliance.py check` does the same for names it cannot look up in an
+            unconfigured build tree.
       - [ ] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
             `cmake/registry.json`, and reconfigures or says so.
       - [ ] `tools/probe.py --headers H...` compiles each header alone, and `--like
