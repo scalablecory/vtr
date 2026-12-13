@@ -5,7 +5,10 @@
   close-out's recommended order; the unchecked boxes below are kept as the record.
 - Started: 2026-12-10, from 1d40f19
 - Branch: `research/smartvektor-patents`
-- Worktree: `/tmp/vtr-smartvektor-patents`
+- Worktree: `/tmp/vtr-smartvektor-patents`, removed 2026-12-12 after the merge. Its
+  untracked research scratch (patent and product PDFs, archived DigiZoid pages, review
+  notes: `tmp/`, 11 MB) is kept outside the repository, on the owner's machine, in
+  `~/.local/share/vtr/smartvektor-patents-scratch/`.
 - Plan/index key: `smartvektor-patents` (the final component of the branch name)
 
 The owner selected **Contour** (`contour`) as the engine name on 2026-12-11.
