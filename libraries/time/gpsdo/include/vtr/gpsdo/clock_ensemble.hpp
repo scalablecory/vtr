@@ -143,9 +143,9 @@ public:
   static constexpr double pinned = 1e-30;
 
   // The declarations are consistent: indices in range, a same-clock member names an
-  // oscillator with its own clock, every variance positive, 0 <= phi < 1.
+  // oscillator with its own clock, every variance positive, 0 <= phi < 1, monitor valid.
   [[nodiscard]] static constexpr bool valid(const config& c) noexcept {
-    if (!(c.tau > 0))
+    if (!(c.tau > 0) || !source_monitor::valid(c.monitor))
       return false;
     for (std::size_t i = 0; i < N; ++i) {
       const member_config& m = c.members[i];

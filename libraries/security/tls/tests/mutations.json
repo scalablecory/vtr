@@ -1,0 +1,26 @@
+[
+ {
+  "file": "libraries/security/tls/include/vtr/tls/handshake.hpp",
+  "from": "    if (type >= limit)\n      return false;",
+  "to": "    if (type > limit)\n      return false;",
+  "test": "tls_handshake_test",
+  "filter": "extension_mask holds types",
+  "why": "add() refuses the limit itself"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/handshake.hpp",
+  "from": "    return type < limit && ((bits >> type) & 1) != 0;",
+  "to": "    return ((bits >> (type & 63)) & 1) != 0;",
+  "test": "tls_handshake_test",
+  "filter": "extension_mask holds types",
+  "why": "contains() is false at the limit"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "return r && !recorded ?",
+  "to": "return false ?",
+  "test": "tls_peer_test",
+  "filter": "client: extensions it did not send",
+  "why": "SURVIVES by design: every type the client writes is below extension_mask::limit (a handshake_test case checks each type in ext), so no test can make the record incomplete"
+ }
+]

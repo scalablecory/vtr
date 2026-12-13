@@ -381,6 +381,25 @@ alert ch_error(const bytes& body) {
 }
 } // namespace
 
+TEST_CASE("extension_mask holds types up to limit - 1 and refuses the limit, unchanged") {
+  extension_mask m;
+  CHECK(m.add(0));
+  CHECK(m.add(extension_mask::limit - 1));
+  CHECK(m.contains(extension_mask::limit - 1));
+  const std::uint64_t before = m.bits;
+  CHECK(!m.add(extension_mask::limit));
+  CHECK_EQ(m.bits, before);
+  CHECK(!m.contains(extension_mask::limit));
+  CHECK(!m.contains(1));
+  // Every type in `ext` fits.
+  for (const std::uint16_t t :
+       {ext::server_name, ext::supported_groups, ext::signature_algorithms, ext::alpn,
+        ext::record_size_limit, ext::pre_shared_key, ext::early_data, ext::supported_versions,
+        ext::cookie, ext::psk_key_exchange_modes, ext::signature_algorithms_cert, ext::key_share,
+        ext::quic_transport_parameters})
+    CHECK(m.add(t));
+}
+
 TEST_CASE("duplicate extensions are refused with illegal_parameter") {
   CHECK(ch_error(hello(versions())) == alert::close_notify);
   CHECK(ch_error(hello(cat({versions(), versions()}))) == alert::illegal_parameter);

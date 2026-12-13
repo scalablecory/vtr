@@ -10,6 +10,7 @@
 #include <string_view>
 #include <sys/signalfd.h>
 #include <vtr/exec/executor.hpp>
+#include <vtr/mdns/names.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/random/getrandom.hpp>
@@ -54,9 +55,14 @@ inline options parse(int argc, char** argv) {
     const std::string_view k = argv[i];
     if (k == "--interface")
       o.interface = argv[i + 1];
-    else if (k == "--hostname")
+    else if (k == "--hostname") {
       o.hostname = argv[i + 1];
-    else if (k == "--lease-file")
+      if (!vtr::mdns::valid_hostname(o.hostname)) { // the responder would not start
+        std::fprintf(stderr, "--hostname: 1 to %zu bytes: %s\n", vtr::mdns::max_hostname,
+                     o.hostname);
+        std::exit(2);
+      }
+    } else if (k == "--lease-file")
       o.lease_file = argv[i + 1];
     else if (k == "--port")
       o.port = parse_port(k, argv[i + 1]);

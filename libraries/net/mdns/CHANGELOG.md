@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `config::hostname` over `max_hostname` (50) bytes, or empty, is refused: the responder
+  has no name, `run()` returns at once and nothing is sent (`valid_hostname()` says which
+  are taken). It was cut to 50 bytes without a word. The checks of a hostname, a service
+  type and TXT data are public in the new `vtr/mdns/names.hpp` (`valid_hostname`,
+  `valid_service_type`, `valid_txt`); the web app's Linux builds refuse such a
+  `--hostname` at start.
 - Decision 0093 (arming a timer cannot fail): `stats().timer_failures` is removed, and
   so is the known hazard of an empty pool with a full timer heap.
 - Review P9A (2026-12-11): two queriers' QU answers merged into one plan go by multicast,

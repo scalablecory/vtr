@@ -393,7 +393,17 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 - [ ] D5: shared test helpers; fakes used across components into
       `include/vtr/<name>/testing/`.
 - [ ] D13: dead items, `HOSTED_ONLY`, pre-release shims.
-- [ ] D14: limits refuse instead of truncating.
+- [x] D14: limits refuse instead of truncating. The mdns hostname (`valid_hostname`,
+      `max_hostname`), `http::limits::max_fields` (`field_limit`, compile-time),
+      `monitor_config::recover` (`source_monitor::valid`, 3 to `max_recover`), the TLS
+      client's extension record (`extension_mask`); `dhcp::build` was done by A5
+      (`max_request_size`, commit e5db186f). Other truncations of the same shape found:
+  - [ ] `dhcp::build` cuts `request_fields::hostname` to 63 octets for option 12
+        without a word (`dhcp.hpp`, the `opt(12, ...)` line).
+  - [ ] `stability` telemetry cuts an estimator's `prefix` to `max_prefix` bytes
+        (`telemetry.hpp`, `format_name`; documented, not refused).
+  - [ ] `http2::connection_config::max_pending_pings` over the PING storage is capped
+        by `pings_.size()` without a word (`connection_receive.cpp`).
 - [ ] D12: the cheap renames.
 - [ ] D19: `mdns_test.cpp`'s boolean scenarios record and check fields.
 - [ ] D22: `allocators/pool.hpp`'s freestanding shape in a preset the inner tier builds.

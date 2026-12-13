@@ -63,6 +63,23 @@ inline constexpr std::uint16_t key_share = 51;
 inline constexpr std::uint16_t quic_transport_parameters = 57; // RFC 9001 8.2
 } // namespace ext
 
+// A set of extension types below `limit`, as a mask: those a ClientHello carried, for the
+// rule that a server answers only what was asked (RFC 8446 4.2). add() refuses a type at
+// or above `limit` and leaves the set as it was.
+struct extension_mask {
+  static constexpr std::uint16_t limit = 64;
+  std::uint64_t bits = 0;
+  constexpr bool add(std::uint16_t type) noexcept {
+    if (type >= limit)
+      return false;
+    bits |= std::uint64_t{1} << type;
+    return true;
+  }
+  [[nodiscard]] constexpr bool contains(std::uint16_t type) const noexcept {
+    return type < limit && ((bits >> type) & 1) != 0;
+  }
+};
+
 inline constexpr std::uint16_t tls13 = 0x0304;
 inline constexpr std::uint16_t tls12 = 0x0303;
 

@@ -19,6 +19,18 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
         PASS_REGULAR_EXPRESSION "a prepared set holds an invalid field")
     endif()
   endforeach()
+  # A limits::max_fields over max_fields_storage must not compile (case 0, the limit,
+  # must), and the diagnostic must be field_limit's.
+  foreach(n 0 1 2)
+    add_test(NAME http_limits_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/limits_refused.cpp)
+    set_tests_properties(http_limits_refused_${n} PROPERTIES LABELS "build-target:http_test")
+    if(NOT n EQUAL 0)
+      set_tests_properties(http_limits_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "max_fields_over_max_fields_storage")
+    endif()
+  endforeach()
 endif()
 vtr_fuzz(NAME http_parser_fuzz SOURCES fuzz/parser_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME http_scan_fuzz SOURCES fuzz/scan_fuzz.cpp DEPS http CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/scan_corpus)

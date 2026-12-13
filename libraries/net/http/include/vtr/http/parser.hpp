@@ -21,15 +21,33 @@
 
 namespace vtr::http {
 
-struct limits {
-  std::uint32_t max_head = 8192; // request line + fields + terminating empty line
-  std::uint16_t max_fields = 64;
-  std::uint64_t max_body = 64 * 1024; // decoded body bytes
-  std::uint32_t max_chunk_ext = 256;  // bytes of chunk extensions per chunk line
-  std::uint32_t max_trailer = 4096;   // bytes of trailer section
+// The fields a request_head or response_head holds, trailers included.
+inline constexpr std::uint16_t max_fields_storage = 64;
+
+namespace detail {
+// Never defined: field_limit calls it for a count over max_fields_storage, which makes the
+// constant expression fail, with this name in the diagnostic.
+void max_fields_over_max_fields_storage() noexcept;
+} // namespace detail
+
+// limits::max_fields: a constant from 0 to max_fields_storage. A larger one does not
+// compile, so a configuration never asks for more fields than a head can hold.
+struct field_limit {
+  consteval field_limit(unsigned n) noexcept : value(static_cast<std::uint16_t>(n)) {
+    if (n > max_fields_storage)
+      detail::max_fields_over_max_fields_storage();
+  }
+  constexpr operator std::uint16_t() const noexcept { return value; }
+  std::uint16_t value;
 };
 
-inline constexpr std::uint16_t max_fields_storage = 64;
+struct limits {
+  std::uint32_t max_head = 8192;               // request line + fields + terminating empty line
+  field_limit max_fields = max_fields_storage; // fields and trailers of one message
+  std::uint64_t max_body = 64 * 1024;          // decoded body bytes
+  std::uint32_t max_chunk_ext = 256;           // bytes of chunk extensions per chunk line
+  std::uint32_t max_trailer = 4096;            // bytes of trailer section
+};
 
 struct field {
   std::string_view name, value;

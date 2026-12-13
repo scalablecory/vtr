@@ -180,7 +180,9 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   an input period (41 ms for a 12 MHz input at 1e-6 and 1 ns): arm the picker more
   often than that.
 - `skew_calibration`: up to 2^20 pairs, each within 256 periods of the first.
-- `source_monitor`: a 128-sample recovery window; a 300-sample NIS window.
+- `source_monitor`: a recovery window of `monitor_config::recover` samples, 3 to
+  `max_recover` (128; outside, `source_monitor::valid` refuses it and the constructor
+  panics); a 300-sample NIS window.
 - The loop runs once per PPS (`tau` = 1 s by default); every update is O(1). The
   discipline's durations (`lock_dwell`, `warmup_min`, `warmup_max`, `holdover_after`, the
   warm-up history's 60 s) are seconds at any `tau`: each becomes ceil(seconds / tau)

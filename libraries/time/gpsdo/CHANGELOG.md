@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `monitor_config::recover` outside `min_recover` to `max_recover` (3 to 128) is refused:
+  `source_monitor::valid()` says so, `clock_ensemble::valid()` includes it, and the
+  monitor's constructor panics on it. It was clamped to that range without a word.
 - `discipline`'s durations (`lock_dwell`, `warmup_min`, `warmup_max`, `holdover_after`,
   the warm-up history's spacing) counted `update()` calls as seconds, and `max_slew`
   applied per update: with `tau` other than 1 each was off by the factor `tau`. They are

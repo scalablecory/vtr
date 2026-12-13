@@ -108,7 +108,10 @@ that), and in a rival's probe of the host name, records other than A and AAAA (t
 tie-break compares those two types only).
 
 ## Limits and frames
-- Fixed limits: names up to 255 bytes (`dns::max_name`), one hostname, one A record and
+- Fixed limits: names up to 255 bytes (`dns::max_name`), one hostname of 1 to
+  `max_hostname` (50) bytes, so that a rename's `-N` fits the 63-byte label (a longer or
+  empty one is refused, never cut: `run()` returns at once; `valid_hostname()` in
+  `vtr/mdns/names.hpp`), one A record and
   up to 4 AAAA records (an IPv4 responder has no storage for them), `MaxServices` service
   instances (at most 8: a 32-bit mask holds their four records each); one
   planned (delayed) answer at a time, which later plans merge into; multicast answers

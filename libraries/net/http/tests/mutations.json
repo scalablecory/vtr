@@ -1,0 +1,18 @@
+[
+ {
+  "file": "libraries/net/http/include/vtr/http/parser.hpp",
+  "from": "    if (n > max_fields_storage)",
+  "to": "    if (n > max_fields_storage + 1)",
+  "test": "http_limits_refused_1",
+  "filter": "",
+  "why": "a max_fields one past max_fields_storage does not compile"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/parser.hpp",
+  "from": "    if (n > max_fields_storage)",
+  "to": "    if (n >= max_fields_storage)",
+  "test": "http_limits_refused_0",
+  "filter": "",
+  "why": "max_fields_storage itself compiles"
+ }
+]

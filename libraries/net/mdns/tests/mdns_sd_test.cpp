@@ -155,10 +155,11 @@ task<void> send_task(net::udp_socket& s, crafted m, io::ipv4_endpoint to, bool* 
 const std::byte web_txt[] = {std::byte{7},   std::byte{'p'}, std::byte{'a'}, std::byte{'t'},
                              std::byte{'h'}, std::byte{'='}, std::byte{'/'}, std::byte{'a'}};
 
-// Host 1 runs the responder "box" with the services in `list`; host 2 is the querier.
+// Host 1 runs the responder `host` ("box") with the services in `list`; host 2 is the
+// querier.
 struct lab {
   explicit lab(std::vector<mdns::service> list = {{"Web", "_http._tcp", 80, web_txt}},
-               bool start = true)
+               bool start = true, const char* host = "box")
       : services(std::move(list)) {
     rh = &n.add_host(1);
     qh = &n.add_host(2);
@@ -171,7 +172,7 @@ struct lab {
     rsock = std::move(*rs);
     q.sock = std::move(*qs);
     mdns::config c{.seed = random::key{0x5d, 1}};
-    c.hostname = "box";
+    c.hostname = host;
     c.on_link = &net::interface_on_link;
     r.emplace(rsock, n.ex, pool, &net::interface_address, static_cast<net::stack*>(&rh->net), c);
     ok = r->set_services(services);
@@ -384,6 +385,29 @@ TEST_CASE("mdns-sd: set_services refuses control characters in an instance label
   static const char one_label[] = "_http\0_tcp";
   lab t({{"Web", one_label, 80, {}}}, false);
   CHECK(!t.ok);
+}
+
+TEST_CASE("mdns-sd: a hostname of max_hostname bytes is probed and announced; one byte more is "
+          "refused: run() returns and nothing is sent") {
+  CHECK(!mdns::valid_hostname(nullptr));
+  CHECK(!mdns::valid_hostname(""));
+  const std::string longest(mdns::max_hostname, 'h'), over(mdns::max_hostname + 1, 'h');
+  CHECK(mdns::valid_hostname(longest.c_str()));
+  CHECK(!mdns::valid_hostname(over.c_str()));
+  {
+    lab t({}, true, longest.c_str());
+    REQUIRE(t.serving());
+    CHECK_EQ(std::string(t.r->hostname()), longest);
+    const dns::name host = named((longest + ".local").c_str());
+    const auto sent = t.responses(0);
+    CHECK(
+        std::ranges::any_of(sent, [&](const message& m) { return m.find(host, dns::type_a, 1); }));
+  }
+  lab t({}, true, over.c_str());
+  t.advance(seconds(5));
+  CHECK_EQ(std::string(t.r->hostname()), std::string());
+  CHECK(t.r->current() == mdns::state::waiting_address);
+  CHECK_EQ(t.q.got.size(), 0u); // not even a probe
 }
 
 // --- browsing and resolving
