@@ -52,7 +52,8 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
 A **self-review** is an author's retrospective companion to a plan. It records
 what the author would change about the development approach and the actual code,
 with reasons. It is distinct from the fresh-session adversarial reports in
-`plan/reviews/` and does not replace their evidence or release gates.
+`plan/reviews/` and does not replace their evidence or release gates. Delegated
+roadmap workers write theirs into [../self-reviews/](../self-reviews/README.md).
 
 Keep it beside its owning plan as `<plan-stem>-self-review.md`; for example,
 [smartvektor-patents-self-review.md](smartvektor-patents-self-review.md). Include
