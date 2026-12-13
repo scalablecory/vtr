@@ -182,6 +182,13 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         through the API: TCP SYN to a joined multicast group (review M1), dns
         "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
         (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
+  - [ ] `ntp_full_interop_chrony` failed once in phase 9's outer CI (linux-asan, load
+        about 18, 2026-12-12). Our clock ended at +25.8 ppm against chronyd's −30 ppm
+        target, with a 0.25 s offset. Rerun alone, it passed (178 s). That is the wrong
+        sign, not a missed margin, so this is a plausible discipline bug under scheduling
+        delay, not only a slow-machine flake. Find the input that produces it (for
+        example, a sample taken while the process was descheduled), or show it cannot.
+        Log: `build/linux-asan/Testing/Temporary/LastTest.log` of that run.
 
 - [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
       and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
