@@ -3,12 +3,15 @@
 Status: experimental (0.1.0). Decision 0070.
 
 The portable half of a USB host: what a class driver and a host controller driver share,
-with no controller in it (DWC2 is `hal/dwc2`). It is the core the Raspberry Pi
+with no controller in it (DWC2 is `hal/dwc2`, xHCI `hal/xhci`). It is the core the Raspberry Pi
 compositions use to bring up a CDC-ECM network function, directly on a root port or
 behind a hub; it is not a device-side (gadget) stack.
 
 - Chapter 9 setup packets, request builders and descriptor parsers (device,
-  configuration walk, interface, endpoint, strings, the MAC address string).
+  configuration walk, interface, endpoint, strings, the MAC address string). Speeds low
+  to super; a USB 3 device descriptor's bMaxPacketSize0 of 09h (bcdUSB 3.0 or later) is
+  a 512-byte control endpoint (USB 3.2 9.6.1), for xHCI's super speed ports (decision
+  0091).
 - `usb::transfer`, a callback request a controller completes, and `usb::submit`, the
   awaiter over any `host_controller`.
 - `usb::transfer_queue`: pending list, one transfer at a time per pipe, cancellation
@@ -185,10 +188,11 @@ terminal completion.
 Hot-plug beyond the recovery of the one function (a second function, a function first
 plugged in after the bring-up failed: the compositions stop then), hubs behind hubs in
 the compositions (the
-class driver allows it; nothing tests it), split transactions (a high-speed hub with a
-full- or low-speed function is refused with `unsupported`: on a Pi 3B, whose LAN9514 hub
-is high speed, only a high-speed function behind it works), low-speed functions behind a
-hub, isochronous
+class driver allows it; nothing tests it), split transactions over DWC2 (a high-speed hub
+with a full- or low-speed function is refused with `unsupported`: on a Pi 3B, whose LAN9514
+hub is high speed, only a high-speed function behind it works), low-speed functions behind a
+hub over DWC2 (a controller with `translates_transactions`, xHCI, enumerates both:
+`xhci_test`), isochronous
 transfers, suspend and remote wake-up, device mode, RNDIS, NCM, multiple
 configurations in use at once, string languages other than the first offered.
 

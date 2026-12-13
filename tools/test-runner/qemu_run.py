@@ -236,7 +236,7 @@ class Guest:
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
-                 sd_mib=0, monitor=False):
+                 sd_mib=0, monitor=False, blockdevs=()):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         sd_card = None
         if sd_mib:
@@ -252,6 +252,8 @@ class Guest:
                            queues=queues, semihosting=semihosting, machine=machine,
                            devices=devices, dtb=dtb, serial=serial, drives=drives,
                            nvme_drives=nvme_drives, sd_card=sd_card)
+        for b in blockdevs:
+            cmd += ['-blockdev', b]
         if monitor:
             # The console multiplexed with QEMU's monitor: input Ctrl-A c switches between
             # them (the monitor's replies land in the output too).
@@ -369,6 +371,9 @@ def main():
                          'by reset or power-off)')
     ap.add_argument('--device', action='append', default=[],
                     help='an extra QEMU -device (repeatable)')
+    ap.add_argument('--blockdev', action='append', default=[],
+                    help='an extra QEMU -blockdev (repeatable), for a --device to name: '
+                         'driver=null-co,node-name=d0,size=1M for a usb-storage, say')
     ap.add_argument('--input', help='text typed into the console (backslash escapes: \\n)')
     ap.add_argument('--input-after', help='type --input once the output matches this regex')
     ap.add_argument('--monitor', action='store_true',
@@ -386,7 +391,7 @@ def main():
               queues=args.queues, semihosting=not (args.halts or args.no_semihosting),
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
               input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern,
-              monitor=args.monitor)
+              monitor=args.monitor, blockdevs=args.blockdev)
     try:
         if args.halts:
             return halts(g, args)

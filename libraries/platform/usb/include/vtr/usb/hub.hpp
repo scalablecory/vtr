@@ -15,10 +15,14 @@
 // (a port poll beside a reset), but a request made while another is in flight fails with
 // no_buffer_space; a caller that polls while it resets retries.
 //
-// Not supported: a high-speed hub with a full- or low-speed device behind it (split
-// transactions: unsupported), a low-speed device behind a full-speed hub (PRE packets:
-// unsupported), hubs behind hubs beyond what the caller wires itself (each hub_device is
-// one hub; a device behind it gets its own address from the caller).
+// Not supported over a controller the core schedules packet by packet (DWC2): a
+// high-speed hub with a full- or low-speed device behind it (split transactions:
+// unsupported), a low-speed device behind a full-speed hub (PRE packets: unsupported). A
+// controller that reaches them itself (xHCI: the hub's transaction translator from the
+// slot context) says so with `static constexpr bool translates_transactions = true`
+// (decision 0091), and then they are enumerated like any other. Hubs behind hubs beyond
+// what the caller wires itself are not supported (each hub_device is one hub; a device
+// behind it gets its own address from the caller).
 #pragma once
 
 #include <cstddef>
@@ -38,6 +42,11 @@ namespace vtr::usb {
 
 inline constexpr std::uint8_t class_hub = 9;
 inline constexpr std::uint8_t hub_max_ports = 15; // what this driver keeps state for
+
+// Whether controller H reaches full- and low-speed devices behind hubs itself (split
+// transactions and PRE handled by the controller and the hubs' TTs).
+template <class H>
+inline constexpr bool translates_transactions = requires { requires H::translates_transactions; };
 
 namespace hub_feature { // 11.24.2, table 11-17
 inline constexpr std::uint16_t port_connection = 0, port_enable = 1, port_suspend = 2,
@@ -227,7 +236,8 @@ public:
     if (!st->enabled())
       co_return std::unexpected(io::error::io_failure);
     const usb::speed s = st->speed();
-    if ((dev_->speed == usb::speed::high && s != usb::speed::high) || s == usb::speed::low)
+    if (!translates_transactions<H> &&
+        ((dev_->speed == usb::speed::high && s != usb::speed::high) || s == usb::speed::low))
       co_return std::unexpected(io::error::unsupported);
     if (auto r = co_await timers_->sleep_until(timers_->now() + reset_recovery, stop); !r)
       co_return std::unexpected(r.error());

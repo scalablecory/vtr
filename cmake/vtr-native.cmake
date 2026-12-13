@@ -158,5 +158,11 @@ function(vtr_qemu_test)
     COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/test-runner/qemu_run.py
             --arch ${VTR_UEFI_ARCH} --timeout ${guest_timeout}
             --image ${image} ${expect_args} ${A_ARGS})
-  set_tests_properties(${A_NAME} PROPERTIES TIMEOUT ${A_TIMEOUT} LABELS qemu)
+  set(labels qemu)
+  # A kernel image on a board without our device tree needs only its image built
+  # (tools/check.py builds the build-target, not the whole tree).
+  if(VTR_UEFI_ARCH STREQUAL "aarch64-kernel" AND NOT "--dtb" IN_LIST A_ARGS)
+    list(APPEND labels build-target:${A_IMAGE})
+  endif()
+  set_tests_properties(${A_NAME} PROPERTIES TIMEOUT ${A_TIMEOUT} LABELS "${labels}")
 endfunction()
