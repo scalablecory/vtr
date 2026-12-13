@@ -138,7 +138,9 @@ class Tree:
         self.top = {f.split('/')[0] for f in files}
         self.words = set()
         for f in files:
-            if f.split('/')[0] in ('research', 'plan', 'design') or not re.search(
+            # Not ratchet.json: its "known" names would resolve themselves.
+            if f.split('/')[0] in ('research', 'plan', 'design') or \
+                    f == 'tools/check-release/ratchet.json' or not re.search(
                     r'(\.(hpp|cpp|h|c|S|cmake|py|json|ld|sh|dts)|CMakeLists\.txt)$', f):
                 continue
             try:

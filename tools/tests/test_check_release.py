@@ -188,6 +188,14 @@ class Ratchet(unittest.TestCase):
                                             skip=('identifiers',)), ([], 0))
 
 
+class RatchetFile(unittest.TestCase):
+    def test_known_names_do_not_resolve_through_the_ratchet_itself(self):
+        import json
+        known = json.loads(check_release.RATCHET.read_text())['known']
+        words = rc.Tree(set(), set()).words
+        self.assertEqual([n for names in known.values() for n in names if n in words], [])
+
+
 class TestNames(unittest.TestCase):
     def test_a_preset_that_cannot_be_read_is_reported_not_failed(self):
         names, unread = check_release.registered_tests(('no-such-preset',))

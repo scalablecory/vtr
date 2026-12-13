@@ -132,7 +132,7 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       resolve, after A2), B18 (convention scans). The scans are in
       `tools/check-release/readme_checks.py`, their backlog in `ratchet.json` (521
       findings, only shrinks; an entry may carry an end date), each failing scan prints its
-      remedy and an example (B17); `tools/tests/test_check_release.py`, 19 mutations
+      remedy and an example (B17); `tools/tests/test_check_release.py`, 20 mutations
       killed. B2's backlog cleared (the last three sections written, `FILES_PENDING`
       gone); B5's matrix links written for seven READMEs and one stale name fixed. The
       open parts:

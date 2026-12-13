@@ -63,7 +63,7 @@ Footprint gate: `x509_footprint`
   search.
 - `src/hostname.cpp`: DNS name validity and matching, IP literal parsing.
 
-## The profile (decision 0046)
+## The profile
 
 Decided by Claude under the owner's delegation; decision 0046 has the alternatives.
 

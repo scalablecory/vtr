@@ -8,7 +8,7 @@
     "rightly gives that resolve nowhere in the tree, each with the reason; it is reviewed, not a backlog."
   ],
   "known": {
-    "async-io": {"timer_room_service": "named as removed (decision 0093)"},
+    "async-io": {"timer_room_service": "named as removed"},
     "netstack": {"udp6_connect": "named as not offered (the partial IPv6 list)"},
     "tcp": {"ts0_sack0_ecn0_rack0_cubic1_pace1": "an inline namespace generated from the feature macros"}
   },
@@ -129,7 +129,7 @@
     "virtio": ["Ownership and lifetime", "Cancellation", "Features", "Locality and concurrency", "Allocation", "virtio-blk"],
     "wav": ["Ownership"],
     "wide": ["Ownership, cancellation, allocation after Not supported", "Limits and frames after Not supported", "Known hazards after Not supported", "Performance"],
-    "x509": ["API", "The profile (decision 0046)"],
+    "x509": ["API", "The profile"],
     "x509-crypto": ["API"],
     "x86_64": ["Several cores"]
   }},
