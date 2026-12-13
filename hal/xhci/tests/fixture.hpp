@@ -136,9 +136,7 @@ struct basic_fixture {
   static task<void> sleep_task(exec::executor& ex, time::duration span) {
     co_await ex.sleep_for(span);
   }
-  void settle(time::duration span = time::milliseconds(30)) {
-    REQUIRE(run(sleep_task(ex, span)));
-  }
+  void settle(time::duration span = time::milliseconds(30)) { REQUIRE(run(sleep_task(ex, span))); }
   // Polls without the executor (the model and the driver only).
   void spin(int n = 50) {
     for (int i = 0; i < n; ++i) {

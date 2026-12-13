@@ -38,7 +38,7 @@ task<void> bring_up(driver& hc, exec::executor& ex, usb::device& d, ecm& e, int&
   lease scratch = pool.try_acquire();
   if (!spd || !co_await usb::enumerate(hc, ex, *spd, 1, scratch, d, {}))
     co_return;
-  auto f = co_await usb::find_function(hc, ex, d, scratch, {});
+  auto f = co_await usb::cdc::find_function(hc, ex, d, scratch, {});
   if (!f || !co_await e.start(d, *f, std::move(scratch), {}))
     co_return;
   lease out = pool.try_acquire();
@@ -91,8 +91,7 @@ int main() {
   std::printf("ECM %02x:%02x:%02x:%02x:%02x:%02x at address %u (slot %u) on a %u-port xHC: "
               "%llu TDs, %llu commands, %llu frame sent (%zu on the wire), status %d\n",
               m.bytes[0], m.bytes[1], m.bytes[2], m.bytes[3], m.bytes[4], m.bytes[5], d.address,
-              hc.slot_of(d.address), hc.ports(),
-              static_cast<unsigned long long>(hc.stats().tds),
+              hc.slot_of(d.address), hc.ports(), static_cast<unsigned long long>(hc.stats().tds),
               static_cast<unsigned long long>(hc.stats().commands),
               static_cast<unsigned long long>(e.stats().tx_frames), fn.from_host.size(), status);
   hc.shutdown();

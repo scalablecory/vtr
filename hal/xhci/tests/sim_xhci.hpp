@@ -66,7 +66,7 @@ struct host_dma {
   };
   std::vector<entry> maps;
   long refused = 0, mismatched = 0;
-  long capacity = -1;     // transfer mappings available (-1: unlimited)
+  long capacity = -1; // transfer mappings available (-1: unlimited)
   bool refuse_static = false;
   std::uint64_t offset = 0; // added to every bus address (an address above 4 GiB, say)
 
@@ -112,8 +112,8 @@ struct host_dma {
     for (const auto& m : maps) {
       const auto base = reinterpret_cast<std::uint64_t>(m.p);
       if (h >= base && h + n <= base + m.n &&
-          (m.dir == direction::both || (write ? m.dir == direction::from_device
-                                              : m.dir == direction::to_device)))
+          (m.dir == direction::both ||
+           (write ? m.dir == direction::from_device : m.dir == direction::to_device)))
         return reinterpret_cast<std::byte*>(h);
     }
     return nullptr;
@@ -151,7 +151,7 @@ public:
   std::vector<std::string> violations;
   unsigned faults = 0; // register accesses the controller would not accept
   unsigned toggle_mismatches = 0, events_posted = 0, commands = 0, doorbells_rung = 0;
-  std::map<std::uint8_t, unsigned> command_counts; // by TRB type
+  std::map<std::uint8_t, unsigned> command_counts;             // by TRB type
   std::vector<std::pair<std::uint8_t, bool>> address_commands; // (slot, BSR)
 
   sim_xhci(host_dma& dma, options o = {}) : dma_(dma), o_(o) {
@@ -326,8 +326,8 @@ private:
     bool ccs = true, kicked = false;
     bool host_toggle = false;
     std::uint8_t halt_code = 0; // what halted it
-    std::uint32_t off = 0;   // bytes done in the TRB at deq (bulk and interrupt)
-    bool started = false;    // a TD is in progress
+    std::uint32_t off = 0;      // bytes done in the TRB at deq (bulk and interrupt)
+    bool started = false;       // a TD is in progress
   };
   struct slot_state {
     bool enabled = false;
@@ -1011,7 +1011,8 @@ private:
     if (f == nullptr)
       return cc::transaction;
     for (unsigned i = 0; i < slots_.size(); ++i)
-      if (i + 1 != id && slots_[i].enabled && slots_[i].f == f && slots_[i].state != slot_ctx::enabled) {
+      if (i + 1 != id && slots_[i].enabled && slots_[i].f == f &&
+          slots_[i].state != slot_ctx::enabled) {
         violation("two slots for one device");
         return cc::trb;
       }

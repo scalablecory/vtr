@@ -21,8 +21,9 @@ struct pipes : fixture {
     REQUIRE(enumerate_on(*this, port, 1, d).has_value());
     REQUIRE(request(*this, d.ep0, usb::set_configuration(2), pool.try_acquire()).status);
     REQUIRE(request(*this, d.ep0, usb::set_interface(1, 1), pool.try_acquire()).status);
-    in = usb::pipe{1, 2, usb::direction::in, usb::transfer_type::bulk, fn.o_.bulk_packet, 0,
-                   d.speed, false, false};
+    in = usb::pipe{
+        1,     2,    usb::direction::in, usb::transfer_type::bulk, fn.o_.bulk_packet, 0, d.speed,
+        false, false};
     out = in;
     out.dir = usb::direction::out;
     slot = drv.slot_of(1);
@@ -137,8 +138,8 @@ TEST_CASE("xhci: other completion codes stop the endpoint and move past the TD")
   REQUIRE(!hook.done);
   const unsigned dci = 4; // OUT 2
   f.dev.inject({f.dev.dequeue(f.slot, dci), std::uint32_t{xhci::cc::data_buffer} << 24,
-                xhci::ctl::type(xhci::trb_type::transfer_event) |
-                    xhci::ctl::slot(f.slot) | xhci::ctl::endpoint(dci)});
+                xhci::ctl::type(xhci::trb_type::transfer_event) | xhci::ctl::slot(f.slot) |
+                    xhci::ctl::endpoint(dci)});
   f.spin(20);
   REQUIRE(hook.done);
   REQUIRE(!o.status);
@@ -264,7 +265,8 @@ TEST_CASE("xhci: stray, forged and unknown events are counted and ignored") {
   // A transfer event for a slot that does not exist, for an endpoint with no TD, and a
   // pointer outside any ring; a completion for no command; an unknown type.
   f.dev.inject({0x1000, 0, ctl::type(trb_type::transfer_event) | ctl::slot(30) | ctl::endpoint(4)});
-  f.dev.inject({0x1000, 0, ctl::type(trb_type::transfer_event) | ctl::slot(f.slot) | ctl::endpoint(4)});
+  f.dev.inject(
+      {0x1000, 0, ctl::type(trb_type::transfer_event) | ctl::slot(f.slot) | ctl::endpoint(4)});
   f.dev.inject({0x2000, 1u << 24, ctl::type(trb_type::command_completion)});
   f.dev.inject({0, 0, ctl::type(40)});
   f.drv.poll();
@@ -345,8 +347,8 @@ TEST_CASE("xhci: a failed Enable Slot or Address Device fails the enumeration") 
     ecm_model fn(ecm_at(usb::speed::high));
     make_speed(fn, usb::speed::high);
     f.dev.attach(usb2_port, &fn);
-    f.dev.fail_next[type] = type == xhci::trb_type::enable_slot ? xhci::cc::no_slots
-                                                                 : xhci::cc::transaction;
+    f.dev.fail_next[type] =
+        type == xhci::trb_type::enable_slot ? xhci::cc::no_slots : xhci::cc::transaction;
     usb::device d;
     CHECK(!enumerate_on(f, usb2_port, 1, d).has_value());
     // The next reset tries again and works.
@@ -446,7 +448,8 @@ TEST_CASE("xhci: slots and rings run out cleanly") {
   // Two EP0 rings taken; one left for one bulk endpoint, none for a second.
   REQUIRE(request(f, da.ep0, usb::set_configuration(2), f.pool.try_acquire()).status);
   REQUIRE(request(f, da.ep0, usb::set_interface(1, 1), f.pool.try_acquire()).status);
-  usb::pipe out{1, 2, usb::direction::out, usb::transfer_type::bulk, 512, 0, da.speed, false, false};
+  usb::pipe out{1,     2,    usb::direction::out, usb::transfer_type::bulk, 512, 0, da.speed,
+                false, false};
   usb::pipe in = out;
   in.dir = usb::direction::in;
   lease l = f.pool.try_acquire();

@@ -58,13 +58,12 @@ inline constexpr std::uint64_t crcr_rcs = 1u << 0, crcr_cs = 1u << 1, crcr_ca = 
 inline constexpr std::uint32_t portsc_ccs = 1u << 0, portsc_ped = 1u << 1, portsc_oca = 1u << 3,
                                portsc_pr = 1u << 4, portsc_pls_shift = 5, portsc_pp = 1u << 9,
                                portsc_speed_shift = 10, portsc_pic_mask = 3u << 14,
-                               portsc_lws = 1u << 16, portsc_csc = 1u << 17,
-                               portsc_pec = 1u << 18, portsc_wrc = 1u << 19,
-                               portsc_occ = 1u << 20, portsc_prc = 1u << 21,
+                               portsc_lws = 1u << 16, portsc_csc = 1u << 17, portsc_pec = 1u << 18,
+                               portsc_wrc = 1u << 19, portsc_occ = 1u << 20, portsc_prc = 1u << 21,
                                portsc_plc = 1u << 22, portsc_cec = 1u << 23,
                                portsc_wake_mask = 7u << 25, portsc_wpr = 1u << 31;
-inline constexpr std::uint32_t portsc_changes = portsc_csc | portsc_pec | portsc_wrc |
-                                                portsc_occ | portsc_prc | portsc_plc | portsc_cec;
+inline constexpr std::uint32_t portsc_changes =
+    portsc_csc | portsc_pec | portsc_wrc | portsc_occ | portsc_prc | portsc_plc | portsc_cec;
 // The bits a PORTSC write keeps by writing them back as read; every other bit is written
 // 0 (PED is RW1C: a 1 disables the port; PR and WPR start resets; the changes clear).
 inline constexpr std::uint32_t portsc_preserve = portsc_pp | portsc_pic_mask | portsc_wake_mask;
@@ -183,14 +182,14 @@ inline constexpr std::uint8_t invalid = 0, success = 1, data_buffer = 2, babble 
 // zero.
 struct event {
   std::uint8_t kind = 0;
-  std::uint8_t code = 0;        // completion code
-  std::uint8_t slot = 0;        // transfer and command completion events
-  std::uint8_t endpoint = 0;    // transfer events: the DCI
-  std::uint8_t port = 0;        // port status change events
-  bool event_data = false;      // transfer events: ED (parameter is an Event Data TRB's)
-  std::uint32_t residue = 0;    // transfer events: bytes not moved (24 bits)
-  std::uint32_t parameter = 0;  // command completion: the completion parameter
-  std::uint64_t pointer = 0;    // the TRB the event is about
+  std::uint8_t code = 0;       // completion code
+  std::uint8_t slot = 0;       // transfer and command completion events
+  std::uint8_t endpoint = 0;   // transfer events: the DCI
+  std::uint8_t port = 0;       // port status change events
+  bool event_data = false;     // transfer events: ED (parameter is an Event Data TRB's)
+  std::uint32_t residue = 0;   // transfer events: bytes not moved (24 bits)
+  std::uint32_t parameter = 0; // command completion: the completion parameter
+  std::uint64_t pointer = 0;   // the TRB the event is about
 };
 constexpr event parse_event(const trb& t) noexcept {
   event e;
@@ -273,7 +272,8 @@ constexpr std::uint8_t interval(usb::transfer_type t, usb::speed s, std::uint8_t
 constexpr std::uint32_t dw0(std::uint8_t interval, std::uint32_t esit_hi = 0) noexcept {
   return (std::uint32_t{interval} << 16) | (esit_hi << 24);
 }
-constexpr std::uint32_t dw1(std::uint8_t type, std::uint16_t max_packet, unsigned cerr = 3) noexcept {
+constexpr std::uint32_t dw1(std::uint8_t type, std::uint16_t max_packet,
+                            unsigned cerr = 3) noexcept {
   return (cerr << 1) | (std::uint32_t{type} << 3) | (std::uint32_t{max_packet} << 16);
 }
 constexpr std::uint32_t dw4(std::uint16_t average, std::uint16_t esit_lo) noexcept {

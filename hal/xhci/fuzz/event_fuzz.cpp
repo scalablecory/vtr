@@ -22,7 +22,7 @@ using namespace vtr;
 namespace {
 using sim = xhci::testing::sim_xhci;
 using drv_t = xhci::host<sim::bus_type, xhci::testing::host_dma>;
-struct clock_t {
+struct ticking_clock {
   time::instant t{};
   time::instant now() noexcept {
     t = t + time::microseconds(100);
@@ -51,8 +51,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   fn.speed = usb::speed::high;
   fn.device_descriptor[7] = std::byte{64};
   dev.attach(5, &fn);
-  fixed_buffer_pool<2048, 4> pool;
-  clock_t clock;
+  fixed_buffer_pool<2048, 5> pool; // two setup requests and three in flight
+  ticking_clock clock;
   {
     drv_t drv;
     if (!drv.init(dev.bus(), dma, time::clock_ref(clock)))

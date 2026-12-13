@@ -253,7 +253,8 @@ TEST_CASE("xhci: transfer rings wrap through their link TRBs") {
   f.settle();
   REQUIRE(f.fn.from_host.size() == 150u);
   for (int i = 0; i < 150; ++i)
-    CHECK_EQ(f.fn.from_host[static_cast<std::size_t>(i)].size(), 100u + static_cast<std::size_t>(i));
+    CHECK_EQ(f.fn.from_host[static_cast<std::size_t>(i)].size(),
+             100u + static_cast<std::size_t>(i));
 }
 
 // A bulk pipe straight on the ECM model's data endpoints (alternate 1 of interface 1).
@@ -266,8 +267,9 @@ struct bulk_fixture : fixture {
     REQUIRE(enumerate_on(*this, port, 1, d).has_value());
     configure(2);
     alternate(1);
-    in = usb::pipe{1, 2, usb::direction::in, usb::transfer_type::bulk, fn.o_.bulk_packet, 0,
-                   d.speed, false, false};
+    in = usb::pipe{
+        1,     2,    usb::direction::in, usb::transfer_type::bulk, fn.o_.bulk_packet, 0, d.speed,
+        false, false};
     out = in;
     out.dir = usb::direction::out;
   }
@@ -576,7 +578,8 @@ TEST_CASE("xhci: a hub port's reset or disable takes the device behind it away")
   CHECK(!f.dev.slot(id).enabled); // Disable Slot
   // A transfer to the old address fails at once.
   lease l = f.pool.try_acquire();
-  auto c = request(f, f.fn_d.ep0, usb::get_descriptor(usb::descriptor::device, 0, 18), std::move(l));
+  auto c =
+      request(f, f.fn_d.ep0, usb::get_descriptor(usb::descriptor::device, 0, 18), std::move(l));
   CHECK(!c.status && c.status.error() == io::error::not_connected);
   // Enumerated again on the same port.
   REQUIRE(f.enumerate_port(2, 4, f.fn_d).has_value());

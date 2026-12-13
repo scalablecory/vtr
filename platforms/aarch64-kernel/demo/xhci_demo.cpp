@@ -167,8 +167,7 @@ task<bool> keyboard(exec::executor& ex, usb::device& d, lease scratch) {
   }
   stop.request_cancel();
   co_await s.join();
-  platform::print("xhci: typed '%s', %llu reports\n", typed,
-                  static_cast<ull>(k.stats().reports));
+  platform::print("xhci: typed '%s', %llu reports\n", typed, static_cast<ull>(k.stats().reports));
   co_return n == 3 && typed[0] == 'v' && typed[1] == 't' && typed[2] == 'r';
 }
 #endif

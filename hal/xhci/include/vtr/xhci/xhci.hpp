@@ -127,8 +127,7 @@ enum class init_error : std::uint8_t {
 
 struct host_stats {
   std::uint64_t transfers = 0, tds = 0, commands = 0;
-  std::uint64_t short_packets = 0, stalls = 0, babble = 0, transaction_errors = 0,
-                other_errors = 0;
+  std::uint64_t short_packets = 0, stalls = 0, babble = 0, transaction_errors = 0, other_errors = 0;
   std::uint64_t cancels = 0;          // Stop Endpoint for a cancellation
   std::uint64_t resets = 0;           // Reset Endpoint after a halt
   std::uint64_t dequeues = 0;         // Set TR Dequeue Pointer
@@ -137,16 +136,16 @@ struct host_stats {
   std::uint64_t evaluations = 0;      // Evaluate Context (EP0's packet size)
   std::uint64_t hub_updates = 0;      // slots marked hubs
   std::uint64_t slots_enabled = 0, slots_disabled = 0;
-  std::uint64_t command_failures = 0; // a completion code other than success
+  std::uint64_t command_failures = 0;   // a completion code other than success
   std::uint64_t recovery_fallbacks = 0; // a recovery command failed: endpoint left stale
-  std::uint64_t stray_events = 0;     // naming no running TD or outstanding command
-  std::uint64_t unknown_events = 0;   // of a type this driver does not use
+  std::uint64_t stray_events = 0;       // naming no running TD or outstanding command
+  std::uint64_t unknown_events = 0;     // of a type this driver does not use
   std::uint64_t event_ring_full = 0;
   std::uint64_t port_changes = 0, port_losses = 0; // slots doomed by a loss
-  std::uint64_t no_slot = 0;          // no slot record or controller slot free
-  std::uint64_t no_ring = 0;          // no transfer ring free
+  std::uint64_t no_slot = 0;                       // no slot record or controller slot free
+  std::uint64_t no_ring = 0;                       // no transfer ring free
   std::uint64_t dma_map_failures = 0;
-  std::uint64_t no_route = 0;         // a hub deeper than the route string's five tiers
+  std::uint64_t no_route = 0; // a hub deeper than the route string's five tiers
   std::uint64_t command_timeouts = 0, host_errors = 0, halt_timeouts = 0;
   std::uint64_t handoff_timeouts = 0; // the firmware kept the controller past reset_limit
 };
@@ -233,8 +232,8 @@ public:
       return std::unexpected(init_error::unsupported);
 
     std::memset(static_cast<void*>(&mem_), 0, sizeof(mem_));
-    const auto span = std::span<const std::byte>(reinterpret_cast<const std::byte*>(&mem_),
-                                                 sizeof(mem_));
+    const auto span =
+        std::span<const std::byte>(reinterpret_cast<const std::byte*>(&mem_), sizeof(mem_));
     const auto base = dma.map_static(span);
     if (!base)
       return std::unexpected(init_error::no_memory);
@@ -395,8 +394,8 @@ private:
   struct path {
     std::uint8_t root_port = 0;
     std::uint32_t route = 0;
-    std::uint8_t tier = 0;       // hubs between the root port and the device
-    std::int8_t parent = -1;     // the hub's slot record, -1 on a root port
+    std::uint8_t tier = 0;   // hubs between the root port and the device
+    std::int8_t parent = -1; // the hub's slot record, -1 on a root port
     std::uint8_t parent_port = 0;
     std::uint8_t tt_slot = 0, tt_port = 0; // the high-speed hub whose TT serves it
   };
@@ -429,7 +428,7 @@ private:
   };
   enum class slot_state : std::uint8_t { free, wanted, enabling, enabled, default_, addressed };
   struct config_map {
-    std::uint8_t value = 0; // bConfigurationValue, 0: none
+    std::uint8_t value = 0;               // bConfigurationValue, 0: none
     std::array<std::uint8_t, 32> iface{}; // by DCI: the interface, 0xff none
   };
   struct slot {
@@ -485,7 +484,9 @@ private:
   };
 
   // --- registers -------------------------------------------------------------------------------
-  std::uint32_t rd(std::uint32_t off) noexcept { return r_.bus().template read<std::uint32_t>(off); }
+  std::uint32_t rd(std::uint32_t off) noexcept {
+    return r_.bus().template read<std::uint32_t>(off);
+  }
   void wr(std::uint32_t off, std::uint32_t v) noexcept {
     r_.bus().template write<std::uint32_t>(off, v);
   }
@@ -653,14 +654,20 @@ private:
     return at;
   }
 
-  void issue(trb t, std::uint8_t kind, int slot_index, unsigned dci, std::uint8_t variant) noexcept {
+  void issue(trb t, std::uint8_t kind, int slot_index, unsigned dci,
+             std::uint8_t variant) noexcept {
     trb& at = mem_.commands[cmd_enq_];
     at.parameter = t.parameter;
     at.status = t.status;
     std::atomic_thread_fence(std::memory_order_release);
     at.control = (t.control & ~ctl::cycle) | (cmd_cycle_ ? ctl::cycle : 0);
-    cmd_ = command{true,        kind, static_cast<std::int8_t>(slot_index), static_cast<std::uint8_t>(dci),
-                   variant,     bus_of(&at), clock_.now()};
+    cmd_ = command{true,
+                   kind,
+                   static_cast<std::int8_t>(slot_index),
+                   static_cast<std::uint8_t>(dci),
+                   variant,
+                   bus_of(&at),
+                   clock_.now()};
     if (++cmd_enq_ == command_trbs - 1) {
       trb& link = mem_.commands[command_trbs - 1];
       link.control = ctl::type(trb_type::link) | ctl::toggle_cycle | (cmd_cycle_ ? ctl::cycle : 0);
@@ -735,8 +742,7 @@ private:
   int default_slot() noexcept {
     for (unsigned i = 0; i < L::slots; ++i) {
       const slot& s = slots_[i];
-      if (!s.doomed && s.st != slot_state::free && s.st != slot_state::addressed &&
-          s.address == 0)
+      if (!s.doomed && s.st != slot_state::free && s.st != slot_state::addressed && s.address == 0)
         return static_cast<int>(i);
     }
     return -1;
@@ -836,8 +842,8 @@ private:
     endpoint& e = s.ep[dci];
     usb::transfer* t = e.t;
     if (e.mapped)
-      dma_->unmap(t->buffer, e.in ? machine::dma_direction::from_device
-                                  : machine::dma_direction::to_device);
+      dma_->unmap(t->buffer,
+                  e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device);
     e.mapped = false;
     e.t = nullptr;
     e.queued = false;
@@ -923,8 +929,8 @@ private:
       slot& s = slots_[i];
       if (s.doomed && s.id != 0 && !s.disabling) {
         s.disabling = true;
-        issue({0, 0, ctl::type(trb_type::disable_slot) | ctl::slot(s.id)},
-              trb_type::disable_slot, static_cast<int>(i), 0, 0);
+        issue({0, 0, ctl::type(trb_type::disable_slot) | ctl::slot(s.id)}, trb_type::disable_slot,
+              static_cast<int>(i), 0, 0);
         return true;
       }
     }
@@ -1024,7 +1030,8 @@ private:
             trb_type::evaluate_context, si, d, 0);
       return true;
     }
-    if (d >= 2 && s.st == slot_state::addressed && (!e.configured || e.stale || !matches(s, e, p))) {
+    if (d >= 2 && s.st == slot_state::addressed &&
+        (!e.configured || e.stale || !matches(s, e, p))) {
       const bool drop = e.configured;
       if (drop)
         ++stats_.reconfigurations;
@@ -1120,7 +1127,9 @@ private:
       std::memcpy(&setup.parameter, raw.data(), 8);
       setup.status = 8;
       setup.control = ctl::type(trb_type::setup) | ctl::idt |
-                      (length == 0 ? ctl::trt_none : in ? ctl::trt_in : ctl::trt_out);
+                      (length == 0 ? ctl::trt_none
+                       : in        ? ctl::trt_in
+                                   : ctl::trt_out);
       put(setup);
     }
     std::uint32_t done_bytes = 0;
@@ -1355,13 +1364,14 @@ private:
     if (e.need_stop) // a stop asked for lost the race: the data is delivered
       e.need_stop = false;
     if (e.mapped)
-      dma_->unmap(t.buffer, e.in ? machine::dma_direction::from_device
-                                 : machine::dma_direction::to_device);
+      dma_->unmap(t.buffer,
+                  e.in ? machine::dma_direction::from_device : machine::dma_direction::to_device);
     e.mapped = false;
     const bool control = t.p->type == usb::transfer_type::control;
     if (e.in) {
-      const std::uint32_t cap =
-          control ? std::min<std::uint32_t>(t.setup.length, t.buffer.tailroom()) : t.buffer.tailroom();
+      const std::uint32_t cap = control
+                                    ? std::min<std::uint32_t>(t.setup.length, t.buffer.tailroom())
+                                    : t.buffer.tailroom();
       moved = std::min<std::size_t>(moved, cap);
       t.buffer.commit(static_cast<std::uint32_t>(moved));
     }
@@ -1424,7 +1434,8 @@ private:
     if (r.request_type == to_port && s.dev_class == usb::class_hub && r.index >= 1 &&
         r.index <= 15) {
       const auto port = static_cast<std::uint8_t>(r.index);
-      const bool reset = r.request == usb::request::set_feature && r.value == usb::hub_feature::port_reset;
+      const bool reset =
+          r.request == usb::request::set_feature && r.value == usb::hub_feature::port_reset;
       const bool disable =
           r.request == usb::request::clear_feature && r.value == usb::hub_feature::port_enable;
       if (!reset && !disable)
@@ -1560,8 +1571,8 @@ private:
         e->result = std::size_t{0};
       } else {
         e->need_address = false;
-        finish_now(s, 1, ev.code == cc::transaction ? io::error::io_failure
-                                                    : io::error::not_connected);
+        finish_now(s, 1,
+                   ev.code == cc::transaction ? io::error::io_failure : io::error::not_connected);
       }
       return;
     case trb_type::evaluate_context:
