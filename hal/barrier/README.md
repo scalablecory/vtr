@@ -1,6 +1,7 @@
 # barrier
 
 Status: experimental (0.1.0). Decisions 0025, 0095.
+Names: target `vtr::barrier`, include `<vtr/barrier/...>`, namespace `vtr::barrier`.
 
 The ordering a driver needs between the CPU and a bus-master device: three barriers,
 `dma_wmb`, `dma_rmb` and `dma_mb`, with each architecture's instruction (Linux's
@@ -17,18 +18,7 @@ map and unmap, decision 0039).
 - A test seam: with `VTR_BARRIER_TRACE` each call counts itself, and a register model's
   `doorbell_check` says whether a store-ordering barrier came before each doorbell.
 
-Untrusted input: none (no input).
-Footprint gate: `barrier_footprint`
-
-## Where it lives, and why
-`hal/barrier`, a driver component: it is inline assembly, which decision 0025 allows only
-in `hal/` and `platforms/`, and the ring drivers (`hal/cadence`, `hal/dwc2`, `hal/e1000`,
-`hal/nvme`, `hal/virtio`, `hal/xhci`) are drivers, which may depend on drivers but not on
-a machine backend. `machine` (portable) could not hold it. Decision 0095 has the
-alternatives, among them barriers supplied by the bus or DMA-domain type.
-
-## API
-`vtr/barrier/dma.hpp` (`vtr::barrier`):
+API: `vtr/barrier/dma.hpp` (`vtr::barrier`):
 - `dma_wmb()`: earlier stores before later stores. Between what the device will read and
   the word, index or doorbell that hands it over.
 - `dma_rmb()`: earlier loads before later loads and stores. After the word, index or
@@ -42,11 +32,21 @@ alternatives, among them barriers supplied by the bus or DMA-domain type.
 Decision 0095 item 3 says where each goes in a ring driver; the drivers' header comments
 say where they put them.
 
+Untrusted input: none (no input).
+Footprint gate: `barrier_footprint`
+
 ## Files
 - `include/vtr/barrier/dma.hpp`: the three barriers and the test trace.
 - `tests/barrier_test.cpp`: the trace and `doorbell_check`.
-- `tests/asm_check.py`, `tests/asm_probe.cpp`: `barrier_asm_check`, the instructions per
-  target and the source scan of the drivers that use them.
+- `tests/asm_check.py`, `tests/barrier_asm_probe.cpp`: `barrier_asm_check`, the
+  instructions per target and the source scan of the drivers that use them.
+
+### Where it lives, and why
+`hal/barrier`, a driver component: it is inline assembly, which decision 0025 allows only
+in `hal/` and `platforms/`, and the ring drivers (`hal/cadence`, `hal/dwc2`, `hal/e1000`,
+`hal/nvme`, `hal/virtio`, `hal/xhci`) are drivers, which may depend on drivers but not on
+a machine backend. `machine` (portable) could not hold it. Decision 0095 has the
+alternatives, among them barriers supplied by the bus or DMA-domain type.
 
 ## Ownership, cancellation, allocation
 None: inline functions, no state outside `VTR_BARRIER_TRACE` builds.
@@ -95,4 +95,6 @@ removing both is killed (above). `dma_mb` (virtio's notification check) and ever
 `virtio_blk_test`. Those are held by `barrier_asm_check` and review only.
 
 ## Benchmarks
-See below (`barrier_bench`).
+`benchmarks/barrier_bench.cpp` (`barrier_bench`): a store, a barrier and a doorbell
+store in a loop, for no barrier and each of the three. No numbers recorded yet: the
+machine was shared (load 8 to 24) throughout the work that added it.

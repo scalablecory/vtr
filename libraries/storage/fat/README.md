@@ -209,7 +209,7 @@ Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the sector bou
   written, read, truncated and removed and a directory made; every call must end, and no
   request may reach past the volume's last sector (`tests/fenced_device.hpp`). Seeds:
   `mkfs.fat` images of each type with a directory and long names, and
-  `fat12_short_volume` (a volume 200 sectors long on the 256-block disk, the first
+  `fuzz/corpus/fat12_short_volume` (a volume 200 sectors long on the 256-block disk, the first
   file's chain one cluster past the end).
 - The volume's bounds (phase 13h A5): "a handle naming a sector past the volume is
   refused" (a `file` whose entry names the sector after the volume: the write is

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the DMA barriers' code and their use (barrier_asm_check, decision 0095).
 
-Usage: asm_check.py CLANG VTR_ROOT asm_probe.cpp
+Usage: asm_check.py CLANG VTR_ROOT barrier_asm_probe.cpp
 
 1. Compiles the probe with clang-20 at -O2 for AArch64, x86-64, RV32 and Armv8-M and
    checks each barrier's instructions: on AArch64 dmb oshst, dmb oshld, dmb osh (never an
