@@ -17,8 +17,13 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
 endif()
 foreach(t key_schedule record handshake connection trace peer ticket quic)
   # The state machines' tests run handshakes with every combination of suite, group and
-  # scheme in a debug build: generous on a loaded machine.
-  vtr_test(NAME tls_${t}_test SOURCES tests/${t}_test.cpp DEPS tls random TIMEOUT 600)
+  # scheme in a debug build: generous on a loaded machine. tls_connection_test: 5.5 s on
+  # linux-gcc, 24 s on linux-asan alone (2026-12-12).
+  set(timeout 600)
+  if(t STREQUAL "connection")
+    set(timeout 60)
+  endif()
+  vtr_test(NAME tls_${t}_test SOURCES tests/${t}_test.cpp DEPS tls random TIMEOUT ${timeout})
   if(TARGET tls_${t}_test)
     target_compile_definitions(tls_${t}_test PRIVATE
       VTR_TLS_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
