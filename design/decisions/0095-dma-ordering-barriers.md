@@ -4,8 +4,7 @@
 - Date: 2026-12-13
 - Phase: 13h (A5)
 - Governs: `hal/barrier/`, `hal/cadence/`, `hal/dwc2/`, `hal/e1000/`, `hal/nvme/`,
-  `hal/virtio/`, `hal/xhci/` (their ring and doorbell ordering), `libraries/platform/regs/`
-  (that the memory-mapped bus emits no barrier)
+  `hal/virtio/`, `hal/xhci/`, `libraries/platform/regs/`
 
 ## Context
 

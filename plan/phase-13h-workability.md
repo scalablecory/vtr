@@ -493,8 +493,11 @@ test or a decision record. Builds are needed.
       - [ ] A send canceled at its deadline after some packets moved leaves the device
             inside a frame; whether it resynchronizes at the next short packet or
             misframes until a restart is undocumented and unmodelled (README, Known
-            hazards). If it misframes, a timeout should stop the device for the
-            supervisor's detach and start (Lite Reset); a board (phase 15) decides.
+            hazards). Decided (the lead, 2026-12-13): assume it misframes. A timeout
+            after any bytes of the transfer moved stops the device, so the supervisor
+            runs detach and start (Lite Reset). One with nothing moved only frees the
+            slot. Phase 15 may relax this once a board shows the device resynchronizes.
+            Implement it with a model case and a mutation.
       - [ ] The slot kept until a controller that ignores the cancel lets go is tested
             for `ecm_device` over the DWC2 model (`dwc2_test`), not for `lan95xx`: the
             code path is the same, and D9 shares it.
