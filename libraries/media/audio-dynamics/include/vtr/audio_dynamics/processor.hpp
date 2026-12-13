@@ -1,16 +1,38 @@
+// The dynamic band's execution: a processor bound to a prepared plan, a link layout and
+// caller storage runs one interleaved binary64 frame at a time, in place.
+//
+// Per frame: each channel's band-pass output B feeds its group's mean power; each
+// group's controller (control.hpp) gives a gain g in (0, 1]; each sample becomes
+// x + (g - 1) B(x), and exactly x when g is 1. The band is reduced, never boosted; the
+// poles never move.
+//
+// Lifecycle: unbound -> `bind` (all checks before any state changes, so a refused bind
+// keeps the old binding) -> processing -> failed (sticky, every later `process` returns
+// the same fault) -> `reset` (clears histories and the failure) or `unbind`. The plan,
+// the layout's map and the workspace are borrowed and must outlive the binding; the
+// processor itself is neither copyable nor movable, since stages hold its address.
+// Single-threaded and synchronous; no allocation.
 #pragma once
 #include <array>
 #include <vtr/audio_dynamics/prepare.hpp>
 #include <vtr/audio_dynamics/workspace.hpp>
 
 namespace vtr::audio_dynamics {
+// A bound dynamic band (see the top of this file for the lifecycle).
 class processor {
+  // The borrowed plan; null while unbound.
   const prepared* plan_ = nullptr;
+  // The bound layout (its map borrowed) and storage, trimmed to `requirements`.
   link_layout layout_{};
   workspace_view work_{};
+  // The live controls and their ramp toward a `set_controls` target.
   control_ramp ramp_{};
+  // Set by a failed `process`, cleared by `reset`; `fault_` is the failure, or
+  // `unbound` when there is none.
   bool failed_ = false;
   fault fault_{error::unbound};
+  // A memory region the processor uses, and whether it writes it (exclusive) or only
+  // reads it (the plan and the map).
   struct region {
     const void* data;
     std::size_t bytes;
@@ -36,8 +58,12 @@ public:
   processor& operator=(const processor&) = delete;
   processor(processor&&) = delete;
   processor& operator=(processor&&) = delete;
+  // One frame in, one frame out: no lookahead or history the caller must supply.
   static constexpr std::size_t input_window_frames = 1, output_window_frames = 1;
+  // True when bound with exactly `channels` channels.
   bool bound(std::size_t channels) const noexcept { return plan_ && layout_.channels == channels; }
+  // True when bound, not failed, every band history finite and every group's controller
+  // state in its domain: `process` would run. A passive query; it changes nothing.
   bool ready() const noexcept {
     if (!plan_ || failed_)
       return false;
@@ -49,6 +75,9 @@ public:
         return false;
     return true;
   }
+  // True when both are ready, neither is ramping, and they have the same rate, channel
+  // and group counts, settings (with the live controls in place of the initial ones)
+  // and channel-to-group mapping. Histories are not configuration and are not compared.
   bool same_configuration(const processor& other) const noexcept {
     if (!ready() || !other.ready() || ramp_remaining() || other.ramp_remaining() ||
         layout_.channels != other.layout_.channels || layout_.groups != other.layout_.groups ||
@@ -66,10 +95,14 @@ public:
         return false;
     return true;
   }
+  // The sticky failure, or `{error::unbound}` when none.
   fault last_fault() const noexcept { return fault_; }
   controls current_controls() const noexcept { return ramp_.current(); }
   controls target_controls() const noexcept { return ramp_.target(); }
   std::uint32_t ramp_remaining() const noexcept { return ramp_.remaining(); }
+  // Ramps the live controls to `target` over the plan's `ramp_frames()` frames.
+  // `unbound` when unbound, the sticky fault's code when failed, `invalid_parameter`
+  // for invalid controls.
   std::expected<void, error> set_controls(controls target) noexcept {
     if (!plan_)
       return std::unexpected(error::unbound);
@@ -77,12 +110,16 @@ public:
       return std::unexpected(fault_.code);
     return ramp_.retarget(target, plan_->control().ramp_frames());
   }
+  // True when [data, data + bytes) overlaps the processor, its plan, its map or its
+  // workspace.
   bool aliases(const void* data, std::size_t bytes) const noexcept {
     for (const auto& v : regions())
       if (memory_overlaps(data, bytes, v.data, v.bytes))
         return true;
     return false;
   }
+  // True when the two processors' regions overlap where either writes: sharing a plan or
+  // a map is allowed, sharing any storage (or being the same processor) is not.
   bool conflicts(const processor& other) const noexcept {
     for (const auto& a : regions())
       for (const auto& b : other.regions())
@@ -90,12 +127,19 @@ public:
           return true;
     return false;
   }
+  // True when [p, p + n) overlaps a region the processor writes, or, when the caller
+  // will write it (`exclusive`), any region the processor uses.
   bool conflicts_region(const void* p, std::size_t n, bool exclusive) const noexcept {
     for (const auto& r : regions())
       if ((exclusive || r.exclusive) && memory_overlaps(p, n, r.data, r.bytes))
         return true;
     return false;
   }
+  // Binds to `plan`, `layout` and `work`, then resets. Refusals change nothing:
+  // `invalid_groups` or `size_overflow` from `requirements`, `storage` for a short span,
+  // `invalid_groups` for a malformed map (wrong length, an id out of range, an empty
+  // group, or no map with more than one group), `alias` when any two of the processor,
+  // the plan, the map and the spans overlap. The spans are trimmed to the sizes needed.
   std::expected<void, error> bind(const prepared& plan, link_layout layout,
                                   workspace_view work) noexcept {
     const auto size = requirements(layout.channels, layout.groups);
@@ -145,6 +189,8 @@ public:
     reset();
     return {};
   }
+  // Clears the band histories and controller states, puts the live controls back to the
+  // plan's initial ones with no ramp, and clears the failure. Keeps the binding.
   void reset() noexcept {
     std::fill(work_.band_states.begin(), work_.band_states.end(), signal_filter::section_state{});
     std::fill(work_.controls.begin(), work_.controls.end(), group_state{});
@@ -156,6 +202,7 @@ public:
     failed_ = false;
     fault_ = {error::unbound};
   }
+  // Releases every borrow; the processor is as default-constructed.
   void unbind() noexcept {
     plan_ = nullptr;
     layout_ = {};
@@ -165,6 +212,12 @@ public:
     fault_ = {error::unbound};
   }
   // Synchronous one-frame admission; samples commit together, histories may advance on failure.
+  // `frame` holds one sample per channel and is rewritten in place only on success.
+  // Faults (all sticky): `unbound`, `malformed_frame` (wrong size), `alias` (the frame
+  // overlaps the processor's regions), `nonfinite_input`, `invalid_state` (a history
+  // not finite), `overflow`, or a controller error, each with its channel and group.
+  // With `amount` 0 under `bypass_mode::freeze`, or a curve with no range or ratio 1,
+  // the frame passes unchanged and the gains are set to 0 dB; the ramp still advances.
   std::expected<void, fault> process(std::span<double> frame) noexcept {
     auto fail = [&](fault f) -> std::expected<void, fault> {
       failed_ = true;

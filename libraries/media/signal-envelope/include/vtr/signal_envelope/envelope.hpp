@@ -1,16 +1,31 @@
+// One-pole smoothing of a signed value and of a nonnegative power estimate, per sample:
+// next = previous + step (target - previous), with step from a time constant.
+//
+// Pure functions: the caller owns every state and coefficient (reset a power estimate
+// with `power_state{}`), nothing is retained, nothing allocates. A non-finite or
+// out-of-domain state is refused, never repaired.
 #pragma once
 #include <expected>
 #include <limits>
 #include <vtr/fmath/fmath.hpp>
 
 namespace vtr::signal_envelope {
+// `invalid_parameter`: a rate or time outside its domain; `unrepresentable`: the update
+// fraction rounds to 0 or to no change; `invalid_state`: the previous value is not
+// finite (or a power is negative); `invalid_input`: the target is not finite (or a power
+// is negative); `overflow`: the update left the finite range.
 enum class error { invalid_parameter, unrepresentable, invalid_state, invalid_input, overflow };
 // A time constant reaches 1-1/e of a step. Stored as the small update fraction.
 class smoothing {
+  // The per-sample update fraction, in (0, 1]: -expm1(-1 / (rate * seconds)).
   double step_;
   explicit constexpr smoothing(double s) : step_(s) {}
 
 public:
+  // A time constant of `seconds` at `rate` samples per second, both finite and
+  // positive (`invalid_parameter` otherwise). A product too small to invert gives an
+  // instantaneous step of 1; a product of 0, or a step that would leave a value
+  // unchanged, is `unrepresentable`.
   static std::expected<smoothing, error> prepare(double rate, double seconds) noexcept {
     if (!fmath::isfinite(rate) || !fmath::isfinite(seconds) || rate <= 0 || seconds <= 0)
       return std::unexpected(error::invalid_parameter);
@@ -26,6 +41,9 @@ public:
   }
   double step() const noexcept { return step_; }
 };
+// One step from `previous` toward `target`; exactly `target` when they are equal or the
+// step is 1. `invalid_state` for a non-finite previous, `invalid_input` for a
+// non-finite target, `overflow` when the result is not finite.
 inline std::expected<double, error> smooth(smoothing c, double previous, double target) noexcept {
   if (!fmath::isfinite(previous))
     return std::unexpected(error::invalid_state);
@@ -38,10 +56,14 @@ inline std::expected<double, error> smooth(smoothing c, double previous, double 
     return std::unexpected(error::overflow);
   return next;
 }
+// A smoothed mean power (linear, >= 0), carried by the caller from sample to sample.
 struct power_state {
   double value = 0;
   friend bool operator==(const power_state&, const power_state&) = default;
 };
+// The state after one sample of `power` (finite, >= 0); `s` is not modified.
+// `invalid_state` for a negative or non-finite state, `invalid_input` for such a power,
+// and `smooth`'s errors.
 inline std::expected<power_state, error> evaluate(smoothing c, power_state s,
                                                   double power) noexcept {
   if (!fmath::isfinite(s.value) || s.value < 0)
