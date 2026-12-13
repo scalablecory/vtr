@@ -19,10 +19,10 @@
 //   0                    the default pool                            one word
 //   1                    nothing to free: A's deallocate does nothing  one word
 //                        (arenas, a single-instance pool): no call
-//   &ops<A> | 1          A stateless                                 one word
-//   &ops<A> | 3          A stateful: the object's address follows      two words
-// ops<A> is a constant per allocator type holding its deallocate function (aligned to a
-// pointer, so &ops<A> | 1 is never 1).
+//   &ops_for<A> | 1      A stateless                                 one word
+//   &ops_for<A> | 3      A stateful: the object's address follows      two words
+// detail::ops_for<A> is a constant per allocator type holding its deallocate function
+// (aligned to a pointer, so &ops_for<A> | 1 is never 1).
 // A frame is aligned naturally (alloc::natural: its size with the trailer rounded up to a
 // power of two, from 16 to 64 bytes), since the size is all operator new is given: a frame
 // under 64 bytes shares no cache line with another, a larger one starts on a line.

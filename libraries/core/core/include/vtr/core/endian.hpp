@@ -1,5 +1,6 @@
-// Network byte order loads and stores on unaligned byte pointers. constexpr, so tables and
-// test vectors can be built at compile time.
+// Big-endian (network byte order: 16 and 32 bits) and little-endian (16, 32 and 64 bits)
+// loads and stores on unaligned byte pointers. constexpr, so tables and test vectors can
+// be built at compile time.
 #pragma once
 
 #include <cstddef>
