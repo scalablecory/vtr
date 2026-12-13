@@ -5,7 +5,7 @@
 - Date: 2026-12-10
 - Phase: ad hoc (overlaps phase 15's RP2350 item)
 - Governs: `hal/riscv/`, `platforms/riscv32-virt/`, `tools/check.py`, `tools/ci.sh`,
-  `tools/ci/setup-github.sh`, `tools/test-runner/qemu_run.py`
+  `tools/ci/setup-github.sh`, `tools/test-runner/`, `tools/test-runner/qemu_run.py`
 
 ## Context
 The RP2350 has two Arm Cortex-M33 cores and two Hazard3 RISC-V cores; the boot image

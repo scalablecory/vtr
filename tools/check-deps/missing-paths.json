@@ -39,7 +39,6 @@
     "plan/phase-12c-local-network.md: research/protocols/peers.md",
     "plan/phase-13d-audio.md: research/smartvektor-patents",
     "plan/phase-13f-peripheral-drivers.md: hal/bcm2835/firmware.hpp",
-    "plan/phase-13h-workability.md: tools/test-runner/README.md",
     "plan/phase-13i-general-heap.md: hal/linux/malloc-shim",
     "plan/phase-13i-general-heap.md: libraries/core/gheap/",
     "plan/upkeep.md: examples/web-app/sim.cpp",

@@ -8,7 +8,8 @@ Linux process running the native stack over TAP (the debugging vehicle for no-OS
 
 This file is the map and the rules every session needs. Rules for one kind of file are in
 `.claude/rules/` and load when such a file is read; procedures are skills;
-`.claude/README.md` lists every rule with its enforcement.
+`.claude/README.md` lists every rule with its enforcement. `ARCHITECTURE.md` explains the
+structure the invariants below protect: the core concepts, the layers, the build shapes.
 
 ## State
 

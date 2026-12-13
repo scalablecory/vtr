@@ -24,13 +24,14 @@ config field for one has no default).
   gate for that board, and the application's source stays under `examples/<app>/`. Today
   the UEFI and GEM images are still defined in `examples/web-app/CMakeLists.txt`, and the
   `rp2350-gpsdo-hat` application lives in `platforms/` (phase 13h's D8 moves them).
-- The web app's builds are described in `examples/web-app/README.md` (phase 13h's C12
-  makes that a table: build, preset, platform, macros, tests).
+- The web app's builds are the table in `examples/web-app/README.md` ("Builds": target,
+  entry file, where it is defined, preset, macros, network, twin, tests). A new build is
+  a row there in the same commit.
 
 ## Variant macros
 
-- A compile-time variant macro is declared in its application README's build table, with
-  who sets it and what it selects. Advice: not checked.
+- A compile-time variant macro is declared in its application README (the web app's
+  "Variant macros" table), with who sets it and what it selects. Advice: not checked.
 - A macro never changes a constant in a shared header; pass such a value as a template
   parameter or a config struct, so a mismatch is a compile error.
 

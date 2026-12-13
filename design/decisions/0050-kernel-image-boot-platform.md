@@ -5,7 +5,7 @@
 - Phase: 13b
 - Governs: `cmake/toolchains/aarch64-kernel.cmake`, `cmake/vtr-native.cmake`,
   `examples/web-app/`, `hal/aarch64/`, `hal/bcm2835/`, `hal/cadence/`,
-  `platforms/aarch64-kernel/`, `tools/test-runner/qemu_run.py`
+  `platforms/aarch64-kernel/`, `tools/test-runner/`, `tools/test-runner/qemu_run.py`
 
 ## Context
 The Raspberry Pi 3 and 4 have no UEFI: their firmware loads `kernel8.img` and enters it
