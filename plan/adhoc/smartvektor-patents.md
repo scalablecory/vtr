@@ -150,9 +150,14 @@ checks, not a claim to have rerun all 1,326 earlier artifact records or their
 36 reconstruction checks. Full original evidence remains tied to its renderers.
 
 While verification ran, main gained two CI/documentation commits (`9165c5bd`,
-`a8cdea13`). Replay onto that newer tip next; it changes CI tiers/instructions,
-not the audio or numerical primitives just tested. The final ancestry/status
-check is recorded in the log after that replay.
+`a8cdea13`). The second replay succeeds onto
+`a8cdea13c8606992ea367bce2943e438b21de696`, including its new CI-tier instructions.
+It changes CI/documentation only; audio, numerical, CMake, test and artifact-tool
+source content matches the just-tested first rebase. All 72 branch commits are
+retained before this final log update. Local main is an ancestor of the rebased
+branch; the backup preserves the original history. No roadmap changes beyond
+main's own commits are introduced. The scoped checks above do not claim an
+entire-repository `outer` or `last-line` CI ledger is green.
 
 ## Request
 
