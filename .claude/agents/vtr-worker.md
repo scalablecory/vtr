@@ -38,16 +38,22 @@ because you are one of several agents.
   seeds.
 - Every wait suspends on failure as well as on expiry. If no timer can be armed, use
   `io::backoff_until`, not `io::pause_until` (CLAUDE.md, "Failures are not timeouts").
-- If an item proves much bigger than expected, finish the rest fully. Write the remainder
-  as `partial: <gap>` rather than half-doing everything.
-- Write `untested` or `partial` wherever a claim is less than complete. A gate passing is
-  not evidence of completeness.
+- If an item proves much bigger than expected, finish the rest fully, and leave the
+  remainder as open gaps rather than half-doing everything.
+- Wherever a claim is less than complete, say so. A gate passing is not evidence of
+  completeness.
 
 ## Plan and records
 
-- Tick the checkboxes of your item in its phase file in the same commit as the work, or
-  write `partial: <gap>` under it. Record findings that you leave open there too.
-- Do not edit `PLAN.md`, `plan/history.md` or `plan/milestones.md`: the lead does.
+- In the same commit as the work, tick what landed in its phase file. Each gap left is
+  an unticked sub-item under it, never `partial:` or `untested` text under a tick (the
+  convention of phase 13h's A7). Record findings that you leave open there too.
+- Do not edit `PLAN.md`, `plan/history.md` or `plan/milestones.md`: the lead does. The
+  exception is an item that names one of them as its work: edit what it names, and say
+  so in your report.
+- If you need a component's or file's state in another worktree, ask the lead: the
+  hook refuses git outside your own worktree. The lead's prompt names the components
+  other workers are changing.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
   (`hal/README.md`, `libraries/README.md`, registries) when you add one.
 - A decision record you write is `proposed`. Take its number from
