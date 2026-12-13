@@ -22,7 +22,17 @@ Build and run with the `qemu-aarch64-kernel` preset (`tools/check.py test -p
 qemu-aarch64-kernel m1_rpi_3b`).
 
 Untrusted input: none of its own (the network, USB and SD input is parsed by netstack, dhcp, mdns, http, usb, dwc2, sd and sdhci, each fuzzed by its own targets)
-Footprint gate: `rpi_3b_footprint`
+Footprint gate: `rpi_3b_footprint`, `rpi_3b_lan_footprint`
+
+The board's own Ethernet build, `web_app_rpi_3b_lan` (`VTR_WEB_APP_NIC_LAN95XX`): the
+same composition over the LAN9514's Ethernet function on the hub's port 1 (`hal/lan95xx`)
+instead of CDC-ECM, its address from the tree's `usb424,ec00` node
+(`local-mac-address`, as the firmware gives it; a board's chip has no EEPROM). QEMU has
+no LAN95xx, so it is not booted: `rpi_3b_lan_footprint` checks it holds the LAN95xx
+driver and the hub and none of CDC-ECM (device, supervisor, hub path) or another
+board's NIC, and its twin `m1_sim_rpi_3b_lan` runs it over hal/lan95xx's function model.
+It has no supervisor (recovery.hpp's is CDC-ECM's), so a USB loss is not recovered from
+in this build.
 
 ## Ownership, interrupts, allocation
 
@@ -81,7 +91,12 @@ again on every port, the first ECM function taken), TLS, IPv6.
   composition's `hub_path` and supervisor. Not on QEMU: unplugging usb-net
   (`device_del`) makes QEMU 11.1.4's DWC2 model assert (`usb_ep_get`, a channel still
   retried after a NAK).
-- `rpi_3b_footprint`: the hub driver present; no GEM, virtio or Intel NIC code.
+- `rpi_3b_footprint`: the hub driver present; no GEM, virtio, Intel NIC or LAN95xx code.
+- `rpi_3b_lan_footprint`: the LAN9514 build holds the LAN95xx driver and the hub; no
+  CDC-ECM, GEM, virtio or Intel NIC code.
+- `m1_sim_rpi_3b_lan` (and its `_<row>`, `_stats`, `_idle`, `_long`, `_usb` and
+  shortages): the LAN9514 build's twin, the function model on the hub's port 1, the
+  cable pulled through the PHY's interrupt.
 - `rpi_3b_sd_qemu` (QEMU raspi3b with a 4 MiB patterned card from `qemu_run.py
   --sd-pattern`): an SDSC v2 card of 8192 blocks at 25 MHz on a 4-bit bus, 337 blocks
   read one, eight and 128 at a time and checked, two written and read back;

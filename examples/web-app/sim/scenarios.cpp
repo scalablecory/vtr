@@ -90,8 +90,11 @@ void fault_matrix(fault f) {
   const bool segmented = app_host::device_segments
                              ? w.app->st->stats().tso_frames > tso0 && w.app->gso_pieces() > gso0
                              : w.app->st->stats().tso_frames == tso0;
+  const auto reprobes0 = w.app->a->responder.stats().reprobes;
   w.flap(seconds(30));
   w.run_for(minutes(10) - spent); // the rows' timelines as before the fetch
+  // The link's return reached mDNS: the name probed and announced again (RFC 6762 13).
+  const bool reprobed = w.app->a->responder.stats().reprobes > reprobes0;
   // Two more columns: every pool of the app empty for 10 s, then its timer heap full
   // for 10 s; after each, sessions succeed again within five minutes.
   w.starve_all_pools();
@@ -128,6 +131,7 @@ void fault_matrix(fault f) {
     w.report_connections();
   CHECK(stats_whole);
   CHECK(segmented);
+  CHECK(reprobed);
   CHECK(w.app->device_clean());
   CHECK(pools_were_empty);
   CHECK(heap_was_full);
@@ -443,10 +447,12 @@ void exhaust(resource r) {
   // A link flap after the shortage: noticed both ways, and the lease confirmed on return.
   const unsigned events = w.app->link_changes();
   const auto reboots = w.app->dhcp->stats().reboots;
+  const auto reprobes = w.app->a->responder.stats().reprobes;
   w.flap(seconds(30));
   w.run_for(seconds(30));
   CHECK_EQ(w.app->link_changes(), events + 2);
   CHECK_EQ(w.app->dhcp->stats().reboots, reboots + 1);
+  CHECK(w.app->a->responder.stats().reprobes > reprobes);
   const snapshot after = w.quiet_snapshot();
   CHECK(after == before);
   if (!(after == before))

@@ -31,7 +31,9 @@ namespace m1_sim {
 using model_bus = dwc2::testing::sim_dwc2::space::bus_type;
 using host_t = dwc2::host<model_bus, dwc2::testing::host_dma>;
 using composition = web_app::rpi::composition<host_t>;
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+inline constexpr std::uint8_t function_port = 1; // the LAN9514's, as on the board
+#elif defined(VTR_WEB_APP_BOARD_RPI_3B)
 inline constexpr std::uint8_t function_port = 3; // not the first: the image tries each port
 #endif
 
@@ -40,35 +42,53 @@ extern std::string serial;
 void print(const char* fmt, ...) noexcept __attribute__((format(printf, 1, 2)));
 
 struct app_host {
-  static constexpr const char* nic_group = "ecm";
   static constexpr bool device_segments = false;
   static constexpr bool brings_up = true;
   static constexpr unsigned client_divisor = 10;
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+  static constexpr const char* nic_group = "lan95xx";
+  // The LAN95xx device reads the interrupt endpoint every 100 ms (lan95xx.hpp's
+  // notify_period); there is no supervisor.
+  static constexpr unsigned idle_polls_per_minute = 600;
+  static constexpr const char* stats_keys[] = {"\nlan95xx.halts 0\n", "\nlan95xx.rx_bad 0\n",
+                                               "\ndwc2.transfers ", "\ndwc2.port_losses 0\n",
+                                               "\npool.rx.count 32 gauge\n"};
+#else
+  static constexpr const char* nic_group = "ecm";
   // The USB path's polls: the ECM device reads the function's interrupt endpoint every
   // 100 ms (cdc_ecm.hpp's notify_period) and the supervisor checks the function every
   // 250 ms (recovery.hpp); they fall together twice a second: 12 wakeups a second.
   static constexpr unsigned idle_polls_per_minute = 720;
-  // Not with a full timer heap: those two loops wait through io::pause_until, which yields
-  // once when no timer can be armed, and both retry at once (a USB transfer on the
-  // notification endpoint, a check), so the core spins for as long as the heap stays full
-  // (finding P13B-C1 in plan/phase-13b-emulated-devices.md; the twin counted it).
-  static constexpr bool full_timer_heap_ok = false;
-  static constexpr int long_run_period_hours = 2; // the twin wakes 12 times a second
-  // A frame over ECM is a bulk transfer: the bridge, the driver servicing the transfer's
-  // end, the ECM device completing it, the receive loop and the stack, and a reply's bulk
-  // OUT transfer the same way back; measured, a client's retransmission into a refusing
-  // app costs up to 5 passes (2 on the NIC boards).
-  static constexpr unsigned work_per_frame = 6;
   static constexpr const char* stats_keys[] = {"\necm.tx_timeouts 0\n", "\nusb_recovery.losses 0\n",
                                                "\ndwc2.transfers ", "\ndwc2.port_losses 0\n",
                                                "\npool.rx.count 32 gauge\n"};
+#endif
+  // Not with a full timer heap: those loops wait through io::pause_until, which yields
+  // once when no timer can be armed, and retry at once (a USB transfer on the notification
+  // endpoint, a check), so the core spins for as long as the heap stays full (finding
+  // P13B-C1 in plan/phase-13b-emulated-devices.md; the twin counted it).
+  static constexpr bool full_timer_heap_ok = false;
+  static constexpr int long_run_period_hours = 2; // the twin wakes 10 to 12 times a second
+  // A frame over USB is a bulk transfer: the bridge, the driver servicing the transfer's
+  // end, the Ethernet device completing it, the receive loop and the stack, and a reply's
+  // bulk OUT transfer the same way back; measured, a client's retransmission into a
+  // refusing app costs up to 5 passes (2 on the NIC boards).
+  static constexpr unsigned work_per_frame = 6;
 
   app_host(network& n, std::uint64_t seed);
   ~app_host() { hc.shutdown(); }
   app_host(const app_host&) = delete;
   app_host& operator=(const app_host&) = delete;
 
-  static usb::testing::ecm_options function_options() { return {}; } // QEMU's -device mac
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+  using function_type = lan95xx::testing::lan95xx_model;          // on the hub's port 1
+  static function_type::options function_options() { return {}; } // the EEPROM's address
+  static io::mac_address function_mac() { return function_options().eeprom_mac; }
+#else
+  using function_type = usb::testing::ecm_model;
+  static function_type::options function_options() { return {}; } // QEMU's -device mac
+  static io::mac_address function_mac() { return function_options().mac; }
+#endif
 
   // The image's first phase (twin.hpp's start), then its stack (rpi.cpp's app_main).
   task<void> bring_up() { return c.bring_up(); }
@@ -84,27 +104,37 @@ struct app_host {
   buffer_pool* pool(resource r) noexcept;
   unsigned link_changes() const noexcept { return c.link.events; }
 
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+  // The cable: the PHY's interrupt reports it on the interrupt endpoint.
+  void set_link(bool up) { fn.set_cable(up); }
+  // The model cannot hold its bulk OUT endpoint (not in the twin's shortages).
+  void hold_tx() { VTR_ASSERT(false); }
+  void release_tx() {}
+#else
   // The function reports the cable (ECM NETWORK_CONNECTION).
   void set_link(bool up) { fn.notify_connection(up); }
   // The function NAKs every bulk OUT packet (review P13BU-12's case): the transmit path
   // stops at the device.
   void hold_tx() { fn.nak_bulk_out = true; }
   void release_tx() { fn.nak_bulk_out = false; }
+#endif
   bool device_clean() const;
   std::uint64_t gso_pieces() const { return 0; }
   std::uint64_t gso_frames() const { return 0; }
 
-  const io::mac_address mac = function_options().mac;
+  const io::mac_address mac = function_mac();
   fixed_buffer_pool<2048, 64> bridge_pool;
   sim::packet_port port;
   random::generator rng;
   exec::fixed_executor<web_app::executor_timers> own_ex;
   dwc2::testing::host_dma dma;
   dwc2::testing::sim_dwc2 dev;
-  usb::testing::ecm_model fn;
+  function_type fn;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
   usb::testing::hub_model hub_fn{4};
+#if !defined(VTR_WEB_APP_NIC_LAN95XX)
   lan95xx::testing::lan95xx_model lan9514_eth; // the board's port 1: no ECM configuration
+#endif
 #endif
   host_t hc;
   composition c;

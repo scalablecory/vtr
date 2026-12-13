@@ -20,7 +20,10 @@ void print(const char* fmt, ...) noexcept {
 app_host::app_host(network& n, std::uint64_t seed)
     : port(n.seg, mac), rng(random::key{seed, 0x727069}), own_ex(time::clock_ref(n.clock)),
       dev(dma), fn(function_options()), c(hc, own_ex, rng, &print) {
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+  hub_fn.plug(1, &fn); // the LAN9514's own Ethernet, as on the board
+  dev.attach(&hub_fn);
+#elif defined(VTR_WEB_APP_BOARD_RPI_3B)
   hub_fn.plug(1, &lan9514_eth); // enumerated, its configurations read, and passed over
   hub_fn.plug(function_port, &fn);
   dev.attach(&hub_fn);
@@ -68,8 +71,14 @@ buffer_pool* app_host::pool(resource r) noexcept {
 bool app_host::device_clean() const {
   for (const char* v : dev.violations)
     std::fprintf(stderr, "  the driver broke a device rule: %s\n", v);
+  bool function_clean = true;
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+  for (const char* v : fn.violations)
+    std::fprintf(stderr, "  the driver broke a LAN95xx rule: %s\n", v);
+  function_clean = fn.violations.empty();
+#endif
   return dev.violations.empty() && dev.s.faults() == 0 && dev.toggle_mismatches == 0 &&
-         dma.mismatched == 0;
+         dma.mismatched == 0 && function_clean;
 }
 
 namespace {

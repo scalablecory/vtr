@@ -454,20 +454,30 @@ else()
   # behind a simulated hub on the 3B and on the root port on the Zero 2 W. Built as the
   # test image is (the test services). The USB requests' pool joins the shortages; a full
   # timer heap does not (sim/board_rpi.hpp: the USB path's loops spin, finding P13B-C1).
-  foreach(board 3b zero_2w)
-    string(TOUPPER ${board} board_upper)
+  # m1_sim_rpi_3b_lan is the 3B's LAN9514 build (web_app_rpi_3b_lan, not booted: QEMU has
+  # no LAN95xx) over hal/lan95xx's function model on the hub's port 1; its model cannot hold
+  # its bulk OUT endpoint, so no full transmit path there.
+  foreach(board 3b zero_2w 3b_lan)
     set(t m1_sim_rpi_${board})
+    set(defs VTR_WEB_APP_TEST_SERVICES)
+    set(shortages "transmit buffer" "receive swap" "device transmit ring" "USB request pool")
+    if(board STREQUAL "3b_lan")
+      list(APPEND defs VTR_WEB_APP_BOARD_RPI_3B VTR_WEB_APP_NIC_LAN95XX)
+      # Nor the USB request pool: without a supervisor only the bring-up takes from it.
+      list(REMOVE_ITEM shortages "device transmit ring" "USB request pool")
+    else()
+      string(TOUPPER ${board} board_upper)
+      list(APPEND defs VTR_WEB_APP_BOARD_RPI_${board_upper})
+    endif()
     vtr_test(NAME ${t} SOURCES ${m1_sim_common} sim/board_rpi.cpp sim/rpi.cpp
       ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim" TIMEOUT 120
       DEPS http mdns dhcp netstack dwc2 usb lan95xx executor simulation pools random telemetry)
     if(TARGET ${t})
       target_include_directories(${t} PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
         ${VTR_ROOT}/hal/dwc2/tests ${VTR_ROOT}/hal/lan95xx/tests)
-      target_compile_definitions(${t} PRIVATE VTR_WEB_APP_BOARD_RPI_${board_upper}
-        VTR_WEB_APP_TEST_SERVICES)
+      target_compile_definitions(${t} PRIVATE ${defs})
       m1_sim_fault_rows(${t} m1-sim 120 loss duplication corruption jitter "every fault")
-      m1_sim_board(${t} "transmit buffer" "receive swap" "device transmit ring"
-        "USB request pool")
+      m1_sim_board(${t} ${shortages})
       add_test(NAME ${t}_usb COMMAND ${t} "USB bring-up")
       m1_sim_props(${t}_usb "m1;sim" 60)
     endif()

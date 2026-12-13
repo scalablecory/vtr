@@ -227,10 +227,13 @@ PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
       PHY link interrupts; `lan95xx_test` against a function model
       (`tests/sim_lan95xx.hpp`) with the packet contract at 64- and 512-byte packets,
       `lan95xx_rx_fuzz`; halted endpoints cleared, `stop()`, `idle()` and disconnects.
-      Reviewed 2026-12-12 (P13BS-5, 7, 10, 11, 12, 18). Gaps: not selected by the
-      `rpi-3b` composition (QEMU has no LAN95xx; the image stays on CDC-ECM; the twin
-      passes over the model on hub port 1, as the image must on a board); no independent
-      model or board run; the TX zero-length packet and the device's RX zero-length
+      Reviewed 2026-12-12 (P13BS-5, 7, 10, 11, 12, 18). Selected by the 3B's board build
+      `web_app_rpi_3b_lan` (2026-12-13; the QEMU image stays on CDC-ECM, QEMU has no
+      LAN95xx): `rpi_3b_lan_footprint` (LAN95xx and hub, no CDC-ECM) and its twin
+      `m1_sim_rpi_3b_lan` (bring-up on hub port 1, fault rows with a cable pull through
+      the PHY interrupt, `_stats`, `_idle`, `_long`, two shortages). Gaps: not booted;
+      no recovery after a USB loss in that build (no supervisor for LAN95xx); no
+      independent model or board run; the TX zero-length packet and the device's RX zero-length
       packet rest on the USB rule, not the datasheet (P13BS-5, 7: decision 0081).
 
 ## Ethernet MACs and PHYs
@@ -541,8 +544,10 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       `rpi_3b_bench_qemu`, `rpi_3b_footprint`. Reviewed 2026-12-12 (P13BU-1, 3, 8 fixed).
       SD block reads are the separate `rpi_3b_sd` image (`rpi_3b_sd_qemu`, twin
       `rpi_3b_sd_sim`). The twin (`m1_sim_rpi_3b`) compiles the image's composition
-      (`examples/web-app/rpi_app.hpp` and `rpi_usb.hpp`, P13BS-13). Gaps: SD not in the web image, LAN95xx
-      not selected, no link-flap test on QEMU (usb-net models no link changes);
+      (`examples/web-app/rpi_app.hpp` and `rpi_usb.hpp`, P13BS-13). The LAN95xx driver
+      is selected by the board build `web_app_rpi_3b_lan` (footprint-gated and
+      twin-tested, not booted: QEMU has none). Gaps: SD not in the web image, no
+      link-flap test on QEMU (usb-net models no link changes);
       recovery after a USB loss (P13BU-11) is not exercised on QEMU (its DWC2 model
       asserts on `device_del`).
 - [ ] `platforms/rpi-zero-2w` on `raspi3b`: the same silicon composed as another board,
@@ -584,8 +589,8 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       the fault rows with a cable pull, `_stats`, `_idle` (720 wakeups a minute: the ECM
       notification read every 100 ms and the supervisor's check every 250 ms), `_long`
       (10 hours, 3 flaps) and the driver-path shortages including the USB request pool.
-      The GEM image: `m1_footprint_kernel`, twin `m1_sim_gem`; the Intel images: done
-      above. Gaps: the Pi twins skip a full timer heap (finding P13B-C1 below).
+      The 3B's LAN9514 build: `rpi_3b_lan_footprint`, twin `m1_sim_rpi_3b_lan`. The GEM
+      image: `m1_footprint_kernel`, twin `m1_sim_gem`; the Intel images: done above. Gaps: the Pi twins skip a full timer heap (finding P13B-C1 below).
       Finding P13B-C1 (2026-12-13, the Pi twins): `ecm_device::run`'s notification read
       and `ecm_supervisor::run` wait through `io::pause_until`, which yields once when no
       timer can be armed; both then retry at once (an interrupt transfer, a check), so

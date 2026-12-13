@@ -8,6 +8,9 @@
 // - VTR_WEB_APP_BOARD_RPI_ZERO_2W (platforms/rpi-zero-2w): the OTG port as a host with
 //   the function on it directly; the image holds no hub driver (its footprint gate
 //   checks).
+// With VTR_WEB_APP_NIC_LAN95XX the 3B's image uses its own Ethernet instead, the LAN9514's
+// function on the hub's port 1 (hal/lan95xx; `web_app_rpi_3b_lan`), its address from the
+// tree; QEMU has no LAN95xx, so that build is footprint-gated and twin-tested, not booted.
 // Everything else is the board's tree: the controller's address and interrupt, and the
 // bus address of RAM (dma-ranges) the controller's DMA goes through, non-coherent.
 // After a USB loss (the function or the hub unplugged, a port disabled) the supervisor
@@ -78,13 +81,41 @@ task<void> service_usb(exec::interrupt_source& irq, io::cancel_token stop) {
   }
 }
 
+std::optional<devicetree::node> node_of(const char* compatible) {
+  std::optional<devicetree::node> found;
+  platform::tree().each_compatible(compatible, [&](const devicetree::node& n) {
+    found = n;
+    return false;
+  });
+  return found;
+}
+
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+// The LAN9514's address: a board's chip has no EEPROM, and the firmware puts the address
+// in the tree's node for the function (local-mac-address); without one, the chip's own.
+std::optional<io::mac_address> tree_mac() {
+  const auto n = node_of("usb424,ec00");
+  const auto p = n ? n->find("local-mac-address") : std::nullopt;
+  if (!p || p->value.size() != 6)
+    return std::nullopt;
+  io::mac_address m;
+  for (std::size_t i = 0; i < 6; ++i)
+    m.bytes[i] = std::to_integer<std::uint8_t>(p->value[i]);
+  return m;
+}
+#endif
+
 // The USB bring-up runs first, on its own: the stack needs the function's MAC address.
 // The device connects some time after init powered the port: reset_root_port waits for it
 // (root_connect_limit) and its debounce.
 task<void> bring_up(exec::executor& ex, exec::interrupt_source& irq, composition& c,
                     io::cancel_token stop) {
   ex.spawn(service_usb(irq, stop));
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+  co_await c.bring_up(tree_mac());
+#else
   co_await c.bring_up();
+#endif
 }
 
 task<void> serve(exec::executor& ex, composition& c, io::cancel_token stop) {
@@ -119,15 +150,6 @@ bool power_usb() {
   }
   platform::print("usb: power domain on\n");
   return true;
-}
-
-std::optional<devicetree::node> node_of(const char* compatible) {
-  std::optional<devicetree::node> found;
-  platform::tree().each_compatible(compatible, [&](const devicetree::node& n) {
-    found = n;
-    return false;
-  });
-  return found;
 }
 } // namespace
 

@@ -334,7 +334,8 @@ devices, firmware or KVM.
   interrupt endpoint every 100 ms and the supervisor checks it every 250 ms; they fall
   together twice a second).
 - The boards' twins (`m1_sim_e1000e`, `m1_sim_igb`, `m1_sim_gem`, `m1_sim_rpi_3b`,
-  `m1_sim_rpi_zero_2w`; CMake's `m1_sim_board`) run what depends on the device path: the
+  `m1_sim_rpi_zero_2w`, `m1_sim_rpi_3b_lan` for the 3B's LAN9514 build; CMake's
+  `m1_sim_board`) run what depends on the device path: the
   fault matrix (with the link flap through the board's link path: an interrupt, the
   PHY poll, ECM's notification; no vouched row where the device vouches for no
   checksum), `/stats` with the board's own groups, `_idle`, the shortages of what the

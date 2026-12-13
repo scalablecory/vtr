@@ -1,11 +1,12 @@
 // The Raspberry Pi compositions' machine above the USB host controller, shared by the
 // kernel images (rpi.cpp) and their simulated twin (sim/board_rpi.hpp) so that both run
 // this code rather than two copies of it: the pools at the image's sizes, the CDC-ECM
-// device and the supervisor on rpi_usb.hpp's path, the USB bring-up, the stack built with
-// the function's MAC address, the DHCP client, the app and its environment, the link watch,
-// and the tasks that serve. What stays in rpi.cpp is the platform's: the tree, the power
-// domain, the controller's init with its DMA window, its interrupt, the clock, the
-// entropy, the frame allocator's counters (Extra) and the 30 s counter dump.
+// device and the supervisor on rpi_usb.hpp's path (or, in the 3B's LAN9514 build,
+// VTR_WEB_APP_NIC_LAN95XX, the LAN95xx device on its own path, without a supervisor), the USB
+// bring-up, the stack built with the function's MAC address, the DHCP client, the app and its
+// environment, the link watch, and the tasks that serve. What stays in rpi.cpp is the platform's:
+// the tree, the power domain, the controller's init with its DMA window, its interrupt, the clock,
+// the entropy, the frame allocator's counters (Extra) and the 30 s counter dump.
 //
 // `Host` is the DWC2 host driver over the board's registers (the image) or over the
 // register model (the twin). Under VTR_WEB_APP_TEST_SERVICES the app also serves TCP
@@ -41,11 +42,16 @@ struct no_extra_counters {
 template <class Host, class Extra = no_extra_counters>
 class composition {
 public:
+  using usb_pool_type = vtr::fixed_buffer_pool<2048, 4>;
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+  using nic_type = vtr::lan95xx::device<Host, exec::executor, 16>;
+  using path_type = lan_path<Host>;
+#else
   using nic_type = usb::cdc::ecm_device<Host, exec::executor, 32>;
   using path_type = path_for<Host>;
-  using usb_pool_type = vtr::fixed_buffer_pool<2048, 4>;
   using supervisor_type =
       usb::cdc::ecm_supervisor<nic_type, path_type, exec::executor, usb_pool_type>;
+#endif
   using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 
   // The app's environment: the executor, the sockets, the pools and the DHCP client.
@@ -80,7 +86,11 @@ public:
     void report_counters(Emit&& emit) const {
       web_app::report::stack(emit, *c->st);
       web_app::report::dhcp(emit, c->dhcp->stats());
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+      report_lan(emit, c->nic, c->hc);
+#else
       report_usb(emit, c->nic, &c->sup, c->hc);
+#endif
       web_app::report::executor(emit, c->ex);
       web_app::report::pool(emit, "pool.conn", c->conn_pool);
       web_app::report::pool(emit, "pool.resp", c->resp_pool);
@@ -93,9 +103,10 @@ public:
     }
   };
 
-  // The function's link notifications (ECM's NETWORK_CONNECTION, read by nic.run) and the
-  // supervisor's detach and start reach DHCP and mDNS as the virtio composition's link
-  // interrupts do: the ECM driver records them, and this event source of the run loop
+  // The function's link notifications (ECM's NETWORK_CONNECTION, or the LAN9514's PHY
+  // interrupt, read by nic.run) and the supervisor's detach and start reach DHCP and mDNS
+  // as the virtio composition's link interrupts do: the driver records them, and this
+  // event source of the run loop
   // looks at the record after every wake (no timer, so no wakeup of its own, and a full
   // timer heap cannot stop it). `events` counts the changes passed on.
   struct link_watch {
@@ -118,6 +129,10 @@ public:
   composition(Host& host, exec::executor& executor, random::generator& generator, print_fn out,
               Extra more = {}) noexcept
       : hc(host), ex(executor), rng(&generator), print(out), extra(more), nic(host, executor),
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+        path(host, executor, usb_pool.try_acquire()) {
+  }
+#else
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
         path(host, executor, usb_pool.try_acquire()),
 #else
@@ -125,24 +140,43 @@ public:
 #endif
         sup(nic, path, executor, usb_pool) {
   }
+#endif
   composition(const composition&) = delete;
   composition& operator=(const composition&) = delete;
 
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+  // The image's first phase: the LAN9514's function found behind the hub and started, with
+  // `mac` (the address the firmware put in the tree) or else the one the chip loaded (the
+  // stack needs it). Sets usb_up.
+  task<void> bring_up(std::optional<io::mac_address> mac = std::nullopt) {
+    vtr::lease scratch = usb_pool.try_acquire();
+    io::result<void> r = std::unexpected(io::error::no_buffer_space);
+    if (!scratch.empty()) {
+      auto f = co_await path.attach(scratch, {});
+      if (!f)
+        r = std::unexpected(f.error());
+      else
+        r = co_await nic.start(path.function(), *f, std::move(scratch), {}, mac);
+    }
+    usb_up = report_bring_up(path, r, print);
+  }
+#else
   // The image's first phase: the supervisor's first attempt at the function (the stack
   // needs its MAC address). Sets usb_up.
   task<void> bring_up() {
     const auto r = co_await sup.attempt({});
     usb_up = report_bring_up(path, r, print);
   }
+#endif
 
   // The stack with the function's MAC address, its sockets, the DHCP client and the app;
   // false if a socket cannot be had. `tcp_memory`: native_tcp_memory bytes.
   bool build_stack(time::clock_ref clock, std::span<std::byte> tcp_memory) {
     const auto mac = nic.mac();
-    print("%s: CDC-ECM %02x:%02x:%02x:%02x:%02x:%02x over DWC2, MTU %u, at %lld ms since "
+    print("%s: %s %02x:%02x:%02x:%02x:%02x:%02x over DWC2, MTU %u, at %lld ms since "
           "power-on\n",
-          board_name, mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3], mac.bytes[4],
-          mac.bytes[5], nic.capabilities().mtu, ms(clock.now()));
+          board_name, nic_name, mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3],
+          mac.bytes[4], mac.bytes[5], nic.capabilities().mtu, ms(clock.now()));
     net::stack_config scfg{.secret = random::key{rng->next(), rng->next()}};
     scfg.mac = mac;
     apply_native_config(scfg);
@@ -177,12 +211,14 @@ public:
     return true;
   }
 
-  // The image's second phase: the receive loop, the ECM device's notifications and
-  // transmit work, the supervisor, and the app.
+  // The image's second phase: the receive loop, the USB Ethernet device's notifications
+  // and transmit work, the supervisor (CDC-ECM), and the app.
   task<void> serve(io::cancel_token stop) {
     ex.spawn(net::receive_loop(*st, nic, rx_pool, stop));
     ex.spawn(nic.run(stop));
+#if !defined(VTR_WEB_APP_NIC_LAN95XX)
     ex.spawn(sup.run(stop));
+#endif
     co_await a->run(stop);
   }
 
@@ -203,8 +239,10 @@ public:
   vtr::fixed_buffer_pool<2048, 32> rx_pool;
   usb_pool_type usb_pool;
   nic_type nic;
-  path_type path;      // the hub's port or the root port (rpi_usb.hpp)
+  path_type path; // the hub's port or the root port (rpi_usb.hpp)
+#if !defined(VTR_WEB_APP_NIC_LAN95XX)
   supervisor_type sup; // the bring-up, and recovery after a loss
+#endif
   bool usb_up = false;
   bool reported_ready = false;
   std::optional<native_stack> st;
