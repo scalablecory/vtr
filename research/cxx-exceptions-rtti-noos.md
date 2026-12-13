@@ -5,6 +5,9 @@ freestanding profiles forbid ([decision 0004](../design/decisions/0004-error-han
 [REQ-S5](../design/requirements.md), `CLAUDE.md` "Freestanding profiles"). Measured on
 the five no-OS targets with small probes; no tree build.
 
+Follow-up: [cxx-exceptions-hot-paths.md](cxx-exceptions-hot-paths.md) measures whether
+exceptions shrink vtr's own hot paths, classifies vtr's errors and designs the runtime.
+
 - **Observed:** 2026-12-13, tree at `70318708`. Compilers: Ubuntu clang 20.1.2 (x86-64
   and AArch64 images), g++-14 14.2.0, devkitARM `arm-none-eabi-g++` 16.1.0, xPack
   `riscv-none-elf-g++` 15.2.0. Runtimes: Ubuntu GCC 14.2.0 `libsupc++.a`,
