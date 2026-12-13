@@ -16,6 +16,8 @@ Example: `examples/ip_example.cpp`.
 
 Untrusted input: packets from the network, fuzzed by `netstack_input_fuzz` (headers, options, ICMP and IGMP, fragments through reassembly) and `ipv6_packet_fuzz` (IPv6 headers, the extension chain, ICMPv6, ND and MLD)
 Footprint gate: `ip_footprint`
+Compliance matrices (`research/protocols/compliance/`): `rfc791.md`, `rfc792.md`, `rfc1122.md`,
+`rfc3810.md`, `rfc4443.md`, `rfc4861.md`, `rfc8200.md`.
 
 ## Files
 

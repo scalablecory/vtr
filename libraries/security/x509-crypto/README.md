@@ -34,6 +34,7 @@ signatures, then refused with one bit of the leaf changed).
 
 Untrusted input: keys and signatures from a peer's certificates, fuzzed by `x509_crypto_verify_fuzz`
 Footprint gate: `x509-crypto_footprint`, `x509_crypto_footprint_p256`
+Compliance matrices (`research/protocols/compliance/`): `rfc5280.md`.
 
 ## Ownership, cancellation, allocation
 
