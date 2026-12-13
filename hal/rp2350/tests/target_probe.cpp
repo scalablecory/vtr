@@ -5,6 +5,7 @@
 #include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/gpio.hpp>
+#include <vtr/rp2350/i2c.hpp>
 #include <vtr/rp2350/pio.hpp>
 #include <vtr/rp2350/pio_programs.hpp>
 #include <vtr/rp2350/rp2350.hpp>
@@ -18,6 +19,7 @@ bool rp2350_probe_clocks();
 unsigned long long rp2350_probe_timer();
 bool rp2350_probe_pio();
 bool rp2350_probe_spi();
+bool rp2350_probe_i2c();
 
 bool rp2350_probe_clocks() {
   rp::clocks<mmio_bus<>> c({mmio_bus<>(rp::base::clocks), mmio_bus<>(rp::base::xosc),
@@ -72,4 +74,31 @@ bool rp2350_probe_spi() {
   rp::spi_slave<mmio_bus<>> s{mmio_bus<>(rp::base::spi0)};
   s.open(rp::spi_mode::mode0);
   return s.put(r[0]);
+}
+
+namespace {
+struct timer_delay {
+  rp::timer<mmio_bus<>>* t;
+  void wait_us(std::uint32_t us) noexcept {
+    const auto end = t->count() + us;
+    while (t->count() < end) {
+    }
+  }
+};
+} // namespace
+
+// I2C1 on GPIO 38 (SDA) and 39 (SCL): a TMP117's temperature.
+bool rp2350_probe_i2c() {
+  rp::gpio<mmio_bus<>> g({mmio_bus<>(rp::base::io_bank0), mmio_bus<>(rp::base::pads_bank0),
+                          mmio_bus<>(rp::base::sio)});
+  rp::timer<mmio_bus<>> t{mmio_bus<>(rp::base::timer0)};
+  using lines_t = rp::gpio_i2c_lines<mmio_bus<>>;
+  rp::i2c_master<mmio_bus<>, lines_t, timer_delay> i2c(mmio_bus<>(rp::base::i2c1), mmio_bus<>(rp::base::resets),
+                                                       rp::block_reset::i2c1, lines_t(g, 38, 39),
+                                                       timer_delay{&t}, 150'000'000, 400'000);
+  if (!i2c.open())
+    return false;
+  const std::uint8_t ptr[1] = {0x00};
+  std::uint8_t temp[2] = {};
+  return i2c.write_read(0x48, ptr, temp).has_value();
 }

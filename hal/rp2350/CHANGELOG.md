@@ -16,3 +16,6 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - A timed-out SPI transfer stops the SSP and resets the block before releasing the chip
   select, so no queued frame goes out later unselected (`spi_master` now takes the
   RESETS bus and the block's reset bit).
+- The I2C master (DW_apb_i2c): `serial_bus::i2c_controller` with NAK, arbitration and
+  bounded-timeout reporting, an abort or block reset when the bus stops, and the
+  12.2.13 bus clear by hand on the pins.

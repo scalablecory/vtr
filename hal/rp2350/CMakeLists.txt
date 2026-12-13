@@ -11,6 +11,7 @@ vtr_test(NAME rp2350_clocks_test SOURCES tests/clocks_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_timer_gpio_test SOURCES tests/timer_gpio_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_pio_test SOURCES tests/pio_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_spi_test SOURCES tests/spi_test.cpp DEPS rp2350 regs)
+vtr_test(NAME rp2350_i2c_test SOURCES tests/i2c_test.cpp DEPS rp2350 regs)
 vtr_benchmark(NAME rp2350_bench SOURCES benchmarks/rp2350_bench.cpp DEPS rp2350)
 vtr_example(NAME rp2350_example SOURCES examples/rp2350_example.cpp DEPS rp2350 regs RUN
   FOOTPRINT rp2350)

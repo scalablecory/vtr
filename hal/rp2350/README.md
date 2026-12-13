@@ -61,9 +61,26 @@ over the real addresses (`rp2350_target_probe`). The composition root is item F3
   device's limit. `spi_master<B, CS>::transfer(cfg, w, r)` is the bus interface's
   `spi_controller`: one selection, the write clocked out, then zeros while the read is
   collected; mode and divider reprogrammed with the SSP disabled only when they change;
-  at most eight frames in flight, so the RX FIFO cannot overrun. `gpio_chip_selects`
-  are active-low SIO chip selects that start deselected. `spi_slave<B>` is SPI0 as the
-  Pi's device: `put` replies, `get` what it sent, `take_overrun`.
+  at most eight frames in flight, so the RX FIFO cannot overrun. A transfer that times
+  out stops the SSP and resets the block through RESETS (the PL022 cannot flush its
+  FIFOs) before releasing the chip select, so no queued frame goes out later.
+  `gpio_chip_selects` are active-low SIO chip selects that start deselected.
+  `spi_slave<B>` is SPI0 as the Pi's device: `put` replies, `get` what it sent,
+  `take_overrun`.
+- `vtr/rp2350/i2c.hpp`: I2C0/I2C1, DW_apb_i2c (12.2), master with 7-bit addresses
+  (the HAT's three TMP117s and the Si5340 on I2C1). `i2c_timing_for` gives the SCL
+  counts (12.2.14) meeting the mode's minimum low and high times, the spike length (50
+  ns) and a 300 ns data hold, at or below the rate; standard, fast and fast-mode plus.
+  `i2c_master<B, Lines, Delay>::write_read(addr, w, r)` is `serial_bus::i2c_controller`:
+  the transaction as IC_DATA_CMD commands (STOP on the last, at most 16 reads
+  outstanding so the RX FIFO cannot overflow), the abort source mapped to `nak_address`,
+  `nak_data` or `arbitration`. No progress for `max_polls` reads (a device stretching
+  too long, SCL held low) is aborted with IC_ENABLE.ABORT (12.2.10.4); an abort or a
+  disable that cannot finish resets the block and reprograms it. `recover()` is 12.2.13's
+  bus clear done by hand (this block has no SDA-stuck recovery register): the pins to
+  SIO open drain, up to nine SCL pulses until SDA is released, a STOP, the pins back;
+  SCL held low cannot be cleared (12.2.13.2) and is `arbitration`. It runs after an
+  arbitration loss and after a block reset. `gpio_i2c_lines` are the pins for it.
 
 Example: `examples/rp2350_example.cpp` (the TCXO to OCXO switch over the clock model).
 
@@ -80,7 +97,10 @@ Every register poll (a reset's RESET_DONE, the glitchless muxes' SELECTED, a gen
 ENABLED, the XOSC's STABLE and COUNT, a PLL's LOCK, the tick generator's RUNNING) gives up
 after `max_polls` reads with an error. The PIO FIFO calls never wait: `put` on a full and
 `get` on an empty FIFO return false. An SPI transfer gives up (`timeout`) after
-`max_polls` status reads without progress; the SPI slave's calls never wait.
+`max_polls` status reads without progress; the SPI slave's calls never wait. An I2C
+transaction gives up after `max_polls` reads without progress; its abort and its disable
+are bounded the same way, and the bus recovery waits at most twenty half periods for SCL
+at each step and clocks at most nine pulses.
 
 ## Known hazards
 - XIN changes while the ROSC runs the chip: `switch_reference`'s `change_xin` runs with
@@ -100,7 +120,9 @@ after `max_polls` reads with an error. The PIO FIFO calls never wait: `put` on a
 None.
 
 ## Not supported
-- `partial: I2C, UART and DMA are not written yet` (item F2's later blocks).
+- `partial: UART and DMA are not written yet` (item F2's later blocks).
+- I2C: 10-bit addresses, the slave mode, high speed (3.4 MHz), general call and START
+  byte, interrupts and DMA (the master polls); a transaction with both halves empty.
 - SPI: frames other than 8 bits, the TI and Microwire formats, the SSP's own CSn, DMA
   and interrupts (the master polls; the slave's caller polls `get`).
 - PIO: MOV to and from the RX FIFO (FJOIN_RX_PUT/GET), the PREV/NEXT IRQ index modes,
@@ -137,13 +159,25 @@ aliases (`model_bus.hpp`):
   capture and a divider started together reading one count.
 - `spi_model.hpp`: a PL022 whose frames take time (status reads), devices on chip
   selects that check the mode and rate of every frame, the CPU taken away mid-transfer,
-  a stuck shifter, a lost reply; misuse counted (configuration written while enabled, a
-  full or empty FIFO touched, a frame with no device selected, a select changed while
-  busy, an overrun). `spi_test.cpp`: the rate search against brute force; write-then-read
-  framing; three devices of different modes and rates; 32 + 32 bytes with the CPU away
-  at several points and no overrun; bad requests touching nothing; timeout and recovery;
-  a clock change; the GPIO chip selects; the slave in both directions with underrun and
-  overrun.
+  a stuck shifter, a lost reply, the block reset through RESETS; misuse counted
+  (configuration written while enabled, a full or empty FIFO touched, a frame with no
+  device selected, a select changed while busy, an overrun). `spi_test.cpp`: the rate
+  search against brute force; write-then-read framing; three devices of different modes
+  and rates; 32 + 32 bytes with the CPU away at several points and no overrun; bad
+  requests touching nothing; timeout with nothing left queued, and recovery; a clock
+  change; the GPIO chip selects; the slave in both directions with underrun and overrun.
+- `i2c_model.hpp`: a DW_apb_i2c master and its bus: commands that take time, register
+  devices (the TMP117's 16-bit registers, the Si5340's 8-bit ones), NAKs of the address
+  and of data, clock stretching, another master winning arbitration, a device holding
+  SDA until clocked, SCL held low (ABORT never ends, the block never disables), the
+  abort rules of 12.2.10.4 (TX FIFO flushed and held until IC_CLR_TX_ABRT), the recovery
+  lines; misuse counted (configuration written while enabled, commands lost, RX FIFO
+  under- and overflow). `i2c_test.cpp`: the counts across clocks and modes; reads from
+  each TMP117 and the Si5340; 100 bytes with the bus running ahead of the CPU and no
+  overflow; each NAK with a STOP and the bus working after; stretching within and past
+  the bound; arbitration loss; SDA freed in five pulses, or not in nine; SCL held low
+  idle and mid-transfer. `timer_gpio_test.cpp` checks `gpio_i2c_lines` (open drain:
+  only ever pulled low).
 
 Mutations killed (`tools/mutate.py`): clk_sys left on the PLL while XIN changes; no wait
 for PLL lock; clk_usb and clk_adc left running; clk_sys's aux mux changed after its
@@ -159,7 +193,13 @@ in flight; write replies kept as read data; divider and mode written while enabl
 stale words not drained; the transfer's poll bound removed (the stuck-shifter test
 hangs); a chip select past the last; mode and rate
 never changed; MS set while enabled; chip selects starting asserted; a lost reply
-reported as a timeout.
+reported as a timeout; no block reset on a timeout. I2C: each abort source mapped to
+another error; the lines not checked after an arbitration loss; reads outstanding not
+bounded by the RX FIFO; no STOP on the last command; TAR written without disabling; no
+ABORT on no progress; no block reset when ABORT cannot finish; eight recovery pulses;
+pulses past SDA's release; no STOP after recovery; the SCL wait unbounded; an idle bus
+clocked; the speed mode; disable not waiting for IC_EN; LCNT and HCNT minimums; the
+recovery pins' output enable inverted or their pads output-disabled.
 
 ## Benchmarks
 `benchmarks/rp2350_bench.cpp` times the 64-bit timer read, a GPIO write and an edge
