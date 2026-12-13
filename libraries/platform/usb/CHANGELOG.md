@@ -7,6 +7,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Super speed (phase 13f, decision 0091): `usb::speed::super`, and a USB 3 device
   descriptor's bMaxPacketSize0 exponent (09h with bcdUSB 3.0 or later: 512 bytes;
   `device_descriptor::max_packet0` is 16 bits) for devices on xHCI's USB 3 ports.
+  `usb::translates_transactions<H>`: a controller that reaches full- and low-speed
+  devices behind hubs itself (xHCI) has `hub_device::reset_port` enumerate them instead
+  of refusing them with `unsupported` (DWC2 still refuses).
 
 - `usb::hid::keyboard`: a keyboard in the HID boot protocol (SET_PROTOCOL, SET_IDLE,
   8-byte reports into press and release events with US-layout characters, the phantom

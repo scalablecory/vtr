@@ -141,3 +141,9 @@ refused over xHCI. 27 of 27 killed.
 
 `xhci_bench`: a 1514-byte frame out and in, and a zero-length OUT TD, over the register
 model (driver plus model, a ceiling, not a board's number).
+
+First numbers (2026-12-13, linux-clang, Intel Core i7-4810MQ, not pinned, load average
+20: other sessions were building, so these are upper bounds; rerun through
+`tools/perf/lock.py` on a quiet machine): a 1514-byte frame out and in, 20.3 µs;
+a zero-length OUT TD, 3.4 µs. Most of it is the model (it walks the rings and copies
+packet by packet).

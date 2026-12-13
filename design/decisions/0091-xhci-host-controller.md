@@ -57,7 +57,9 @@ unchanged, and the DWC2 compositions must not pay for it.
   Ports, TT Think Time, MTT from the device's protocol) before the transfer completes,
   so the hub driver's next port reset can address a device behind it. A device behind a
   high-speed hub at full or low speed names that hub's TT (slot and port). Route strings
-  carry five tiers; deeper fails `no_route`.
+  carry five tiers; deeper fails `no_route`. The host declares
+  `translates_transactions`, so the usb core's `hub_device` enumerates such devices
+  instead of refusing them as it does over DWC2.
 - Transfers: one TD per endpoint, matched to its events by TRB pointer, slot and
   endpoint; an event that names no TRB of the running TD is counted (`stray_events`) and
   ignored. Errors and recovery: a STALL is Reset Endpoint without TSP (the device restarts
