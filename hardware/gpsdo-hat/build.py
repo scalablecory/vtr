@@ -166,6 +166,10 @@ def cmd_pcb(args) -> int:
                    FREEROUTING__GUI__ENABLED="false")
         rr = subprocess.run([FREEROUTING, "-de", dsn, "-do", ses,
                              f"--router.autorouter.max_passes={args.passes}",
+                             # Freerouting's fan-out did not converge on this board
+                             # (nine passes of 10 to 15 minutes); two are enough to
+                             # start the main router from.
+                             "--router.fanout.max_passes=2", "-mt", "3",
                              "--usage_and_diagnostic_data.disable_analytics=true",
                              "--profile.allow_telemetry=false", "--gui.enabled=false"],
                             stdout=f, stderr=subprocess.STDOUT, env=env)
@@ -213,7 +217,7 @@ def cmd_render(args) -> int:
                           timeout=900)
         if r.returncode:
             print(f"render {name}: failed ({r.returncode}) {r.stderr[-300:].strip()}")
-    for layer in ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"):
+    for layer in ("F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "B.Cu"):
         project.kicad("kicad-cli", "pcb", "export", "svg", "--mode-single", "--layers",
                       f"{layer},Edge.Cuts,F.Courtyard", "-o",
                       f"{out}/{layer.replace('.', '_')}.svg", pcb, check=False)

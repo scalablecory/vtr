@@ -33,7 +33,7 @@ def _netclass(name, track, clearance, via_d=0.6, via_drill=0.3, priority=0):
             "schematic_color": "rgba(0, 0, 0, 0.000)", "priority": priority}
 
 
-# JLCPCB 4-layer capabilities (design/hardware/gpsdo-hat-research/b5-fab.md): 0.09 mm
+# JLCPCB multilayer capabilities (the same for 4 and 6 layers) (design/hardware/gpsdo-hat-research/b5-fab.md): 0.09 mm
 # trace/space minimum (0.1 used), 0.3 mm drill / 0.6 mm via without surcharge, 0.15 mm
 # annular ring, 0.2 mm copper to edge.
 RULES = {
@@ -51,8 +51,11 @@ NETCLASSES = [
     _netclass("Default", 0.15, 0.13, priority=2147483647),
     # Supplies: wider for current and lower impedance.
     _netclass("Power", 0.4, 0.15, 0.8, 0.4, priority=1),
-    # 50 ohm grounded coplanar waveguide on L1 over L2 (JLC04161H-7628: 0.34 mm, 0.20 mm gap).
-    _netclass("RF50", 0.34, 0.2, priority=0),
+    # 50 ohm line on L1 over the In1 ground, 0.0764 mm of 1080 (Dk 3.91) in JLC06161H-1080.
+    # A 0.20 mm gap is wide against that height, so the line is close to a microstrip:
+    # Hammerstad-Jensen with the 35 um copper gives 0.124 mm. Confirm in JLCPCB's
+    # impedance calculator before ordering (plan item B5).
+    _netclass("RF50", 0.13, 0.2, priority=0),
 ]
 
 NETCLASS_PATTERNS = [
