@@ -44,8 +44,8 @@ that serves HTTP/1.1 or HTTP/2 links none of it (the footprint gates below).
   whole Handshake flight must fit the connection's `CryptoBuffer` (8192 by default) as
   well as one message `Scratch`. A server endpoint's tls_factory makes one per slot
   (`reset()` or re-construct for a slot used again).
-- `vtr/quic/connection.hpp` (`src/connection.cpp` receives, `src/send.cpp` sends and
-  recovers): `connection` over `connection_storage<Streams, StreamBuffer, CryptoBuffer,
+- `vtr/quic/connection.hpp` (`src/connection.cpp` receives, `src/send.cpp` sends,
+  handles ACK frames and recovers; the other sources are under "Files"): `connection` over `connection_storage<Streams, StreamBuffer, CryptoBuffer,
   SentPackets>`. `receive(datagram, from, local, now)`, `send(out, now)` (one datagram
   of coalesced packets, padded where RFC 9000 14.1 and 8.2 say), `next_timeout` and
   `on_timeout`, `poll_event`; streams with `open_stream`, `write(id, data,

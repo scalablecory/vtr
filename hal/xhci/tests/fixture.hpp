@@ -102,7 +102,7 @@ struct basic_fixture {
   xhci::init_error err{};
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   // 4 KiB slots: an ECM receive at 1024-byte packets needs 3 KiB (receive_room).
   fixed_buffer_pool<4096, 32> pool;
   bool step_model = true;

@@ -1,5 +1,6 @@
 // Freestanding C/C++ runtime support the compiler and the libraries require, shared by
-// the UEFI platforms (x86_64-uefi, aarch64-uefi): the running core's index for the
+// the UEFI platforms (x86_64-uefi, aarch64-uefi) and the arm64 kernel-image platform
+// (aarch64-kernel, which the Pi boards build on): the running core's index for the
 // default allocator's per-CPU state, its counters, the C memory functions, and the panic
 // handler. Each platform compiles it against its own <vtr/platform/platform.hpp>.
 #include <cstddef>

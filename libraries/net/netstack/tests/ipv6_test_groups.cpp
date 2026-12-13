@@ -525,7 +525,7 @@ constexpr net::stack_limits wide_limits = [] {
   l.ipv6_prefixes = 6;
   return l;
 }();
-using wide_network = net::testing::basic_sim_network<256, wide_limits>;
+using wide_network = net::testing::basic_sim_network<wide_limits>;
 } // namespace
 
 TEST_CASE("netstack-ipv6: routers and on-link prefixes are counted by stack_limits; every "

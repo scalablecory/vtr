@@ -1,5 +1,6 @@
-// The native-stack compositions' choices (UEFI, Linux TAP, simulator): the stack's table
-// sizes and TCP buffers, in one place so the three build the same stack.
+// The native-stack compositions' choices (Linux TAP, UEFI, the GEM kernel image, the
+// Raspberry Pi images through rpi_app.hpp, and their simulated twins): the stack's table
+// sizes and TCP buffers, in one place so they all build the same stack.
 #pragma once
 
 #include "app.hpp"

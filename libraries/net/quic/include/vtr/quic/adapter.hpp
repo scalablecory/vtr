@@ -59,7 +59,7 @@ E from_path(const path_address& p) noexcept {
 
 struct driver_stats {
   std::uint64_t datagrams_in = 0, datagrams_out = 0, truncated = 0;
-  std::uint64_t no_buffer = 0, socket_errors = 0, timer_failures = 0;
+  std::uint64_t no_buffer = 0, socket_errors = 0;
   std::uint64_t turns = 0; // server: handler and send-loop runs (one slot each)
 };
 
@@ -211,16 +211,8 @@ private:
     }
     io::linked_cancel_source link(stop);
     std::optional<typename Timers::deadline> dl;
-    if (at != time::instant::max()) {
+    if (at != time::instant::max())
       dl.emplace(*timers_, link.source(), at);
-      if (!dl->active()) {
-        // No timer: wait a bounded time instead, so the connection's timers still run.
-        ++stats_->timer_failures;
-        dl.reset();
-        co_await back_off(backoff, stop);
-        co_return wait_result::timeout;
-      }
-    }
     waiting_ = &link.source();
     auto c = co_await sock_->receive_from(std::move(buf), link.token());
     waiting_ = nullptr;
@@ -243,10 +235,11 @@ private:
     co_return wait_result::datagram;
   }
 
-  vtr::task<void> back_off(time::duration& d, io::cancel_token stop) {
-    if (!co_await io::pause_until(*timers_, timers_->now() + d, stop) && !stop.requested())
-      ++stats_->timer_failures;
+  // The wait after a failure, `d` doubled for the next (up to 1 s).
+  auto back_off(time::duration& d, io::cancel_token stop) noexcept {
+    const time::instant until = timers_->now() + d;
     d = d * 2 > time::seconds(1) ? time::seconds(1) : d * 2;
+    return io::pause_until(*timers_, until, stop);
   }
 
   Socket* sock_;

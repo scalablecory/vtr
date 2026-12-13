@@ -52,14 +52,13 @@ enum class query_error : std::uint8_t {
   no_buffer,      // the pool was empty for every attempt
   io,             // the socket failed for every attempt
   canceled,
-  no_timer, // a deadline or pause could not be armed (the timer heap full): nothing sent
 };
 
 struct client_stats {
   std::uint64_t queries = 0, sent = 0, accepted = 0, kisses = 0, timeouts = 0;
   std::uint64_t ignored = 0;        // replies that did not match (source, nonce) or made no sense
   std::uint64_t unsynchronized = 0; // replies from an unsynchronized server
-  std::uint64_t no_buffer = 0, socket_errors = 0, timer_failures = 0;
+  std::uint64_t no_buffer = 0, socket_errors = 0;
   std::uint64_t lookups = 0, lookup_failures = 0; // run_named: the server's name resolved
 };
 
@@ -147,14 +146,9 @@ public:
       const time::instant until = timers_->now() + cfg_->timeout;
       if (!leaps_->to_utc(clock_->tai_now()))
         co_return std::unexpected(query_error::no_time);
-      // The attempt's deadline first: without it nothing would bound the receive, so
-      // nothing is sent (attempts x timeout bounds a query, or it ends here).
+      // The attempt's deadline bounds the receive (attempts x timeout bounds a query).
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), until);
-      if (!dl.active()) {
-        ++stats_->timer_failures;
-        co_return std::unexpected(query_error::no_timer);
-      }
       vtr::lease out = pool_->try_acquire();
       if (out.empty()) { // not a timeout: the attempt's time is waited out, not spun on
         ++stats_->no_buffer;
@@ -209,9 +203,8 @@ public:
   // max_poll_interval, when the server does not answer or sends another kiss (RFC 4330
   // 10.2 and 8: exponential backoff with no alternate), and returns to the configured
   // one after a reply; a RATE kiss doubles it for good (the floor it returns to).
-  // Local failures (no buffer, a socket error) retry at the current interval. A pause
-  // between queries that cannot be timed (the timer heap full) ends it with no_timer:
-  // querying again at once would break the 15 s floor. Returns why it ended.
+  // Local failures (no buffer, a socket error) retry at the current interval. Returns why
+  // it ended.
   vtr::task<query_error> run(endpoint server, void (*on_sample)(void* ctx, const sample&) noexcept,
                              void* ctx, io::cancel_token stop) {
     time::duration floor =
@@ -229,7 +222,7 @@ public:
         on_sample(ctx, *r);
         interval = floor;
       } else if (r.error() == query_error::kiss_deny || r.error() == query_error::kiss_restrict ||
-                 r.error() == query_error::canceled || r.error() == query_error::no_timer) {
+                 r.error() == query_error::canceled) {
         co_return r.error();
       } else if (r.error() == query_error::kiss_rate) {
         floor = doubled(interval > floor ? interval : floor);
@@ -239,12 +232,9 @@ public:
       }
       // From this query's start, with the interval as the reply left it: a RATE kiss
       // lengthens the pause that follows it, not the one after.
-      if (!co_await io::pause_until(*timers_, started + interval, stop)) {
-        if (stop.requested())
-          co_return query_error::canceled;
-        ++stats_->timer_failures;
-        co_return query_error::no_timer;
-      }
+      co_await io::pause_until(*timers_, started + interval, stop);
+      if (stop.requested())
+        co_return query_error::canceled;
     }
   }
 
@@ -292,7 +282,7 @@ public:
           on_sample(ctx, *r);
           interval = floor;
         } else if (r.error() == query_error::kiss_deny || r.error() == query_error::kiss_restrict ||
-                   r.error() == query_error::canceled || r.error() == query_error::no_timer) {
+                   r.error() == query_error::canceled) {
           co_return r.error();
         } else if (r.error() == query_error::kiss_rate) {
           floor = doubled(interval > floor ? interval : floor);
@@ -301,12 +291,9 @@ public:
           interval = doubled(interval);
         }
       }
-      if (!co_await io::pause_until(*timers_, started + interval, stop)) {
-        if (stop.requested())
-          co_return query_error::canceled;
-        ++stats_->timer_failures;
-        co_return query_error::no_timer;
-      }
+      co_await io::pause_until(*timers_, started + interval, stop);
+      if (stop.requested())
+        co_return query_error::canceled;
     }
   }
 
@@ -345,9 +332,8 @@ private:
     }
     co_return verdict{};
   }
-  vtr::task<void> wait_out(time::instant until, io::cancel_token stop) {
-    if (!co_await io::pause_until(*timers_, until, stop) && !stop.requested())
-      ++stats_->timer_failures;
+  auto wait_out(time::instant until, io::cancel_token stop) noexcept {
+    return io::pause_until(*timers_, until, stop);
   }
 
   Socket* sock_;

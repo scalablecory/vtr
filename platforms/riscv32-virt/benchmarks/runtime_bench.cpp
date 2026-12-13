@@ -41,7 +41,7 @@ int vtr::platform::app_main() noexcept {
     sink = sink + static_cast<std::uint64_t>(clock.now().ns);
   report("clock read", clock.now() - t0, n);
 
-  exec::fixed_executor<4> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   platform::idle_source idle;
   t0 = clock.now();
   exec::run(ex, yielder(ex, n), idle);

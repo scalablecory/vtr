@@ -131,7 +131,7 @@ struct tls_slot {
 };
 
 struct https_stats {
-  std::uint64_t handshakes = 0, handshake_failures = 0, timer_failures = 0;
+  std::uint64_t handshakes = 0, handshake_failures = 0;
 };
 
 template <io::stream_listener Listener>
@@ -183,7 +183,6 @@ public:
   void report(Emit&& emit) const {
     const telemetry::counter c[] = {{"handshakes", stats_.handshakes},
                                     {"handshake_failures", stats_.handshake_failures},
-                                    {"timer_failures", stats_.timer_failures},
                                     telemetry::gauge("plain_active", budget_.active[0]),
                                     telemetry::gauge("tls_active", budget_.active[1]),
                                     telemetry::peak("plain_peak", budget_.peak[0]),
@@ -216,9 +215,8 @@ private:
         if (action == io::accept_action::stop)
           co_return;
         ++st.accept_errors;
-        if (action == io::accept_action::back_off &&
-            !co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop))
-          ++st.timer_failures;
+        if (action == io::accept_action::back_off)
+          co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop);
         continue;
       }
       if (!budget_.admit(connection_budget::plain)) {
@@ -244,10 +242,7 @@ private:
           }
           io::cancel_source src;
           typename Timers::deadline dl(t, src, t.now() + cfg.reject_timeout);
-          if (dl.active())
-            (void)co_await s->write(std::move(reply), src.token());
-          else
-            ++st.timer_failures;
+          (void)co_await s->write(std::move(reply), src.token());
         }
         s->close();
         continue;
@@ -263,7 +258,7 @@ private:
   // A rejected plain connection's graceful close, as http::serve's: the 503, FIN, then input
   // discarded into the reply's own buffer until the client's FIN, an error or the deadline
   // (reject_timeout + linger). Its frame comes from `frames` (frame_users counts
-  // lingering_rejections), its deadline from the timer heap (timers_needed counts them).
+  // lingering_rejections), its deadline in the frame.
   template <class Stream, class Timers, class Frames>
   static vtr::task<void> reject_plain(std::allocator_arg_t, Frames&, Stream s, Timers& t,
                                       vtr::lease reply, const http::server_config& cfg,
@@ -271,19 +266,15 @@ private:
     {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(t, src.source(), t.now() + cfg.reject_timeout + cfg.linger);
-      if (!dl.active())
-        ++st.timer_failures; // nothing waits without a bound: close at once
-      else {
-        auto w = co_await s.write(std::move(reply), src.token());
-        if (w.status && s.shutdown_write()) {
-          vtr::lease drain = std::move(w.buffer);
-          while (!drain.empty() && !src.token().requested()) {
-            drain.clear();
-            auto r = co_await s.read(std::move(drain), src.token());
-            if (!r.status || *r.status == 0)
-              break;
-            drain = std::move(r.buffer);
-          }
+      auto w = co_await s.write(std::move(reply), src.token());
+      if (w.status && s.shutdown_write()) {
+        vtr::lease drain = std::move(w.buffer);
+        while (!drain.empty() && !src.token().requested()) {
+          drain.clear();
+          auto r = co_await s.read(std::move(drain), src.token());
+          if (!r.status || *r.status == 0)
+            break;
+          drain = std::move(r.buffer);
         }
       }
       s.close();
@@ -315,9 +306,8 @@ private:
         if (action == io::accept_action::stop)
           co_return;
         ++st.accept_errors;
-        if (action == io::accept_action::back_off &&
-            !co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop))
-          ++st.timer_failures;
+        if (action == io::accept_action::back_off)
+          co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop);
         continue;
       }
       if (!budget_.admit(connection_budget::secure)) {
@@ -349,12 +339,8 @@ private:
       {
         io::linked_cancel_source src(stop);
         typename Timers::deadline dl(t, src.source(), t.now() + self.timeout_);
-        if (!dl.active())
-          ++self.stats_.timer_failures; // no handshake without a bound
-        else {
-          const io::result<void> shaken = co_await state.handshake(src.token());
-          ok = shaken.has_value();
-        }
+        const io::result<void> shaken = co_await state.handshake(src.token());
+        ok = shaken.has_value();
       }
       if (ok) {
         ++self.stats_.handshakes;

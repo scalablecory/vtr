@@ -49,7 +49,7 @@ task<void> body(usb::testing::sim_host& hc, exec::executor& ex, nic_t& nic, usb:
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   usb::testing::sim_host hc;
   lan95xx::testing::lan95xx_model fn;
   hc.attach(&fn);

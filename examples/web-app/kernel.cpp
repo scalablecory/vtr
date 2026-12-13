@@ -143,7 +143,7 @@ void env::on_mdns_state(mdns::state s, const char* hostname) noexcept {
                   ms(ex.now()));
 }
 
-// Every library's counters every 30 s, through a full timer heap too (report.hpp).
+// Every library's counters every 30 s (report.hpp).
 struct dump {
   exec::executor* ex;
   web_app::app<env>* a;
@@ -186,7 +186,7 @@ int vtr::platform::app_main() noexcept {
   }
   platform::print("entropy: %s\n", platform::entropy_name());
   platform::clock clock;
-  exec::fixed_executor<web_app::executor_timers> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);

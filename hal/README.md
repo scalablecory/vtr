@@ -8,8 +8,10 @@ interrupt and idle sources, and the machine services in `libraries/platform/mach
 Selection is static: a composition names the backend types it uses, so an unselected
 backend adds nothing.
 
-Outside `hal/`, `platforms/` and `examples/`, no non-test source may include an OS or
-hardware header or use inline assembly; `tools/check-deps` enforces it. Components here
+Outside `hal/`, `platforms/` and `tools/`, no non-test source of a component may include
+an OS or hardware header or use inline assembly; `tools/check-deps` enforces it
+([dependency rules](../design/dependency-rules.md)). `examples/` holds no components and
+is not checked. Components here
 have kind `hosted` (an operating system API), `driver` (a device, through explicit bus,
 DMA and interrupt interfaces) or `machine` (CPU and firmware code), and those kinds live
 only here.

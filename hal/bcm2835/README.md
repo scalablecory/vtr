@@ -9,7 +9,8 @@ address, interrupt and clock comes from the device tree (the platform translates
 nodes' `reg` through the bus ranges); nothing here knows a board.
 
 - `vtr/bcm2835/intc.hpp`: `armctrl<B>`, the BCM2835 interrupt controller (two GPU banks
-  and the basic bank, 72 lines named by the binding's `<bank irq>` cells), and
+  and the basic bank, 72 lines numbered `bank * 32 + irq` from the binding's
+  `<bank irq>` cells in a space of 96, `armctrl_lines`, basic 8 to 31 unused), and
   `local_intc<B>`, the BCM2836 per-core controller (the generic-timer, mailbox and GPU
   routing). `armctrl::next_pending()` walks the basic bank, then the GPU interrupts
   basic_pending shows as shortcuts (bits 10 to 20: GPU 7, 9, 10, 18, 19, 53 to 57, 62),
@@ -38,7 +39,7 @@ nodes' `reg` through the bus ranges); nothing here knows a board.
 - `vtr/bcm2835/pm.hpp`: the power-management block's watchdog, reset and power-off
   (`pm<B>`), every write carrying the PM password.
 
-Phase 13f (decision 0092, proposed):
+Phase 13f (decision 0092):
 
 - `vtr/bcm2835/gpio.hpp`: `gpio_bank<B, Edges = false>`, the no-OS implementation of
   the portable GPIO concepts (`vtr::gpio`, decision 0088) over GPFSEL, GPSET, GPCLR,
@@ -191,10 +192,12 @@ enable copies. A static pin is two pointers, a run-time pin three.
 - CPRMAN: programming the PLLs and their channels (the firmware owns them), the VPU,
   H264, ISP, V3D, DSI and HDMI generators.
 - The raw OTP registers; the private-key rows.
-- Interrupt-driven mini UART and mailbox (both polled); the PL011 is in `hal/aarch64`.
-- FIQ routing; the BCM2836 mailboxes as an inter-core doorbell (single core).
+- Interrupt-driven mini UART and VideoCore mailbox (both polled); the PL011 is in
+  `hal/arm`.
+- FIQ routing. (The BCM2836 mailboxes are supported: `local_intc::send`, `mailbox` and
+  `clear`, the inter-core doorbell `platforms/aarch64-kernel` uses.)
 - The BCM2711's RNG200 (a different block; QEMU does not model it) and its GIC-400 path
-  for these peripherals (the GIC is `hal/aarch64`'s).
+  for these peripherals (the GIC driver is `hal/arm`'s `gicv2.hpp`).
 - The watchdog's countdown on QEMU (QEMU resets at once); it is checked against the model.
 - BSC: 10-bit addresses, a read before another segment (as Linux), segments over 65535
   bytes, arbitration loss and bus recovery (the block has neither multi-master support

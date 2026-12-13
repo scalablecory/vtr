@@ -231,8 +231,8 @@ void env::on_mdns_state(mdns::state s, const char* hostname) noexcept {
 
 // Every library's counters every 30 s (the soak test compares the resource gauges among
 // them between quiet points: examples/web-app/tests/soak_test.py). The only timer of the
-// composition itself: an idle image otherwise wakes only for protocol timers. It goes on
-// through a full timer heap (report.hpp's every()).
+// composition itself: an idle image otherwise wakes only for protocol timers
+// (report.hpp's every()).
 struct dump {
   exec::executor* ex;
   web_app::app<env>* a;
@@ -286,7 +286,7 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
   platform::clock clock;
-  exec::fixed_executor<web_app::executor_timers> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   // The machine services through their HAL concepts (decision 0025).
   platform::interrupt_lines lines;

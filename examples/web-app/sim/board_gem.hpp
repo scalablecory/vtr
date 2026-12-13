@@ -35,7 +35,6 @@ struct app_host {
   static constexpr bool brings_up = false;
   static constexpr unsigned client_divisor = 1;
   static constexpr unsigned idle_polls_per_minute = 60; // the PHY, once a second
-  static constexpr bool full_timer_heap_ok = true;      // the PHY poll is no timer
   // 60 virtual hours; under ASan (`sanitized`) 8 hours and half the clients (60 took over
   // 270 s there).
   static constexpr duration long_run_period = sanitized ? hours(2) : hours(12);
@@ -84,7 +83,7 @@ struct app_host {
   fixed_buffer_pool<2048, 64> bridge_pool;
   sim::packet_port port;
   random::generator rng;
-  exec::fixed_executor<web_app::executor_timers> own_ex;
+  exec::executor own_ex;
   device_dma dma;
   device_model dev;
   std::vector<std::byte> dma_mem;

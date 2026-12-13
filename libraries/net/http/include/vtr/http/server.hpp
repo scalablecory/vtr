@@ -317,7 +317,6 @@ struct server_stats {
                 oversized_heads = 0, // responses whose head did not fit: answered with 500
       no_buffer = 0,                 // connections with no connection buffer: answered with 503
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
-      timer_failures = 0,            // reads and sends failed: their deadline could not be armed
       invalid_status = 0,      // handler statuses outside 200 to 599: answered with 500, closed
       batched = 0;             // responses held to leave with the next one (decision 0052)
   std::uint64_t active = 0;    // connections being served now
@@ -508,19 +507,15 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
       {
         io::linked_cancel_source src(stop);
         typename Timers::deadline dl(t, src.source(), t.now() + cfg.reject_timeout + cfg.linger);
-        if (!dl.active())
-          ++st.timer_failures; // nothing waits without a bound: close at once
-        else {
-          auto w = co_await s.write(std::move(reply), src.token());
-          if (w.status && s.shutdown_write()) {
-            vtr::lease drain = std::move(w.buffer);
-            while (!drain.empty() && !src.token().requested()) {
-              drain.clear();
-              auto r = co_await s.read(std::move(drain), src.token());
-              if (!r.status || *r.status == 0)
-                break;
-              drain = std::move(r.buffer);
-            }
+        auto w = co_await s.write(std::move(reply), src.token());
+        if (w.status && s.shutdown_write()) {
+          vtr::lease drain = std::move(w.buffer);
+          while (!drain.empty() && !src.token().requested()) {
+            drain.clear();
+            auto r = co_await s.read(std::move(drain), src.token());
+            if (!r.status || *r.status == 0)
+              break;
+            drain = std::move(r.buffer);
           }
         }
         s.close();
@@ -535,9 +530,8 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
       if (action == io::accept_action::stop)
         co_return;
       ++stats.accept_errors;
-      if (action == io::accept_action::back_off &&
-          !co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop))
-        ++stats.timer_failures;
+      if (action == io::accept_action::back_off)
+        co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop);
       continue;
     }
     if (stats.active >= max_connections) {
@@ -560,10 +554,7 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
         }
         io::cancel_source src;
         typename Timers::deadline dl(t, src, t.now() + cfg.reject_timeout);
-        if (dl.active())
-          (void)co_await s->write(std::move(reply), src.token());
-        else
-          ++stats.timer_failures;
+        (void)co_await s->write(std::move(reply), src.token());
       }
       // Not always orderly: if the request has already arrived, closing with it unread
       // resets the connection (RFC 9293 3.10.4) right after the 503, and a client that

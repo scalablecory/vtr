@@ -2,7 +2,7 @@
 
 Status: experimental (0.1.0).
 
-Names: target `vtr::serial_bus`, include `<vtr/serial_bus/...>`, namespace `vtr::serial_bus`.
+Names: target `vtr::serial-bus`, include `<vtr/serial_bus/...>`, namespace `vtr::serial_bus`.
 
 SPI and I2C as device drivers see them, the shape decision 0036 gives buses: a
 controller serializes the devices on one bus, and a device binding owns its chip select

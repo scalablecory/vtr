@@ -73,7 +73,7 @@ struct twin {
   sim_sdhci dev;
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   host_t hc;
   alignas(64) fixed_buffer_pool<65536, 2> pool; // the image's
   sd_demo::outcome out = sd_demo::outcome::failed;

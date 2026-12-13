@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Decision 0093 (arming a timer cannot fail): `stats().timer_failures` is removed, and
+  so is the known hazard of an empty pool with a full timer heap.
 - Review P9A (2026-12-11): two queriers' QU answers merged into one plan go by multicast,
   and known-answer continuations edit a plan only while it is one querier's (P9A-4);
   answers to probes are rate-limited to one per 250 ms, and a probe is a query whose

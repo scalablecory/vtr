@@ -2,7 +2,7 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 8)
+## Unreleased
 
 - Breaking (decision 0039): `dma_mapper` is replaced by `dma_domain`, one device's view
   of memory, whose `map` and `map_static` take a direction and can fail

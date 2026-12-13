@@ -146,7 +146,7 @@ task<void> pipe_worker(pipe_client& c, std::uint64_t n, std::uint64_t* done) {
 // Runs `n` requests; returns the sends made.
 std::uint64_t run(std::uint64_t n, unsigned workers, bool pipelined) {
   still_clock clk;
-  exec::fixed_executor<64> ex{time::clock_ref(clk)};
+  exec::executor ex{time::clock_ref(clk)};
   fixed_buffer_pool<4096, 8> pool;
   mem_state st{&ex};
   mem_stream s{&st};

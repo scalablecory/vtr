@@ -158,9 +158,9 @@ struct basic_sim_host {
 };
 using sim_host = basic_sim_host<>;
 
-// `Timers` is the executor's timer capacity (one per sleeping task or deadline); `L`, the
-// limits of every host's stack.
-template <std::size_t Timers = 256, stack_limits L = stack_limits{}>
+// `L`: the limits of every host's stack. (The executor's timers need no capacity:
+// decision 0093.)
+template <stack_limits L = stack_limits{}>
 class basic_sim_network {
 public:
   using host_type = basic_sim_host<L>;
@@ -250,7 +250,7 @@ public:
   sim::io_backend b;
   sim::virtual_clock clock;
   sim::ethernet_segment seg;
-  exec::fixed_executor<Timers> ex;
+  exec::executor ex;
   std::vector<std::unique_ptr<host_type>> hosts;
   std::uint32_t tcp_rx_buffer = 8192, tcp_tx_buffer = 8192; // for hosts added after a change
   tcp::config tcp_config{};                                 // likewise

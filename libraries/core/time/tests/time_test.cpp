@@ -4,6 +4,8 @@
 #include <vtr/time/tick_scale.hpp>
 #include <vtr/time/timer_heap.hpp>
 
+#include "heap_model.hpp"
+
 #include <algorithm>
 #include <random>
 #include <type_traits>
@@ -11,7 +13,9 @@
 
 using namespace vtr::time;
 
-static_assert(sizeof(timer_node) == 16);
+// The deadline and three links (decision 0093): 32 bytes on a 64-bit target, 16 before.
+static_assert(sizeof(timer_node) == sizeof(instant) + 3 * sizeof(void*));
+static_assert(sizeof(timer_heap) == sizeof(void*) + sizeof(std::size_t));
 static_assert(sizeof(duration) == 8 && sizeof(instant) == 8);
 
 namespace {
@@ -149,38 +153,37 @@ TEST_CASE("time: clock_ref reads the clock it refers to, once per call") {
 // timer_heap
 
 TEST_CASE("time: an empty heap has no deadline and pops nothing") {
-  fixed_timer_heap<4> h;
+  timer_heap h;
   CHECK(h.empty());
   CHECK_EQ(h.size(), 0u);
-  CHECK_EQ(h.capacity(), 4u);
   CHECK(h.next() == instant::max());
   CHECK(h.pop_expired(instant::max()) == nullptr);
 }
 
 TEST_CASE("time: insert arms a node; next is the earliest deadline") {
-  fixed_timer_heap<4> h;
+  timer_heap h;
   timer_node a, b, c;
   CHECK(!a.armed());
   a.when = instant{30};
   b.when = instant{10};
   c.when = instant{20};
-  REQUIRE(h.insert(a));
+  h.insert(a);
   CHECK(a.armed());
   CHECK(h.next() == instant{30});
-  REQUIRE(h.insert(b));
+  h.insert(b);
   CHECK(h.next() == instant{10});
-  REQUIRE(h.insert(c));
+  h.insert(c);
   CHECK(h.next() == instant{10});
   CHECK_EQ(h.size(), 3u);
 }
 
 TEST_CASE("time: pop_expired returns only nodes due at now, earliest first") {
-  fixed_timer_heap<4> h;
+  timer_heap h;
   timer_node a, b;
   a.when = instant{10};
   b.when = instant{20};
-  REQUIRE(h.insert(b));
-  REQUIRE(h.insert(a));
+  h.insert(b);
+  h.insert(a);
   CHECK(h.pop_expired(instant{5}) == nullptr);
   CHECK(h.pop_expired(instant{9}) == nullptr);
   CHECK(h.pop_expired(instant{10}) == &a); // due exactly at its deadline
@@ -190,26 +193,55 @@ TEST_CASE("time: pop_expired returns only nodes due at now, earliest first") {
   CHECK(h.empty());
 }
 
-TEST_CASE("time: a full heap refuses an insert and leaves the node unarmed") {
-  fixed_timer_heap<2> h;
-  timer_node a, b, c;
-  REQUIRE(h.insert(a));
-  REQUIRE(h.insert(b));
-  CHECK(!h.insert(c));
-  CHECK(!c.armed());
-  CHECK_EQ(h.size(), 2u);
-  h.erase(a);
-  CHECK(h.insert(c)); // room again after an erase
+TEST_CASE("time: insert never refuses: 100000 nodes arm, and pop in order with no recursion") {
+  // The heap has no capacity (decision 0093). Inserted in descending order every node
+  // becomes the new root, so the first pop merges a list of 99999 children: the
+  // merge must be iterative to survive it.
+  timer_heap h;
+  std::vector<timer_node> nodes(100'000);
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    nodes[i].when = instant{static_cast<std::int64_t>(nodes.size() - i)};
+    h.insert(nodes[i]);
+  }
+  CHECK_EQ(h.size(), nodes.size());
+  std::int64_t expect = 1;
+  bool ordered = true;
+  while (auto* p = h.pop_expired(instant::max()))
+    ordered = ordered && p->when.ns == expect++;
+  CHECK(ordered);
+  CHECK_EQ(expect, static_cast<std::int64_t>(nodes.size()) + 1);
+  // Ascending: every node a child of the first, the same long list.
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    nodes[i].when = instant{static_cast<std::int64_t>(i)};
+    h.insert(nodes[i]);
+  }
+  h.erase(nodes[0]); // erasing the root merges them too
+  CHECK(h.next() == instant{1});
+  for (std::size_t i = 1; i < nodes.size(); i += 2)
+    h.erase(nodes[i]); // non-root erases, each a first child or a later sibling
+  expect = 2;
+  ordered = true;
+  while (auto* p = h.pop_expired(instant::max())) {
+    ordered = ordered && p->when.ns == expect;
+    expect += 2;
+  }
+  CHECK(ordered);
+  CHECK(h.empty());
 }
 
 TEST_CASE("time: erasing the root, a middle node or the last node keeps the order") {
   for (std::size_t victim = 0; victim < 7; ++victim) {
-    fixed_timer_heap<8> h;
+    timer_heap h;
     timer_node n[7];
     for (std::size_t i = 0; i < 7; ++i) {
       n[i].when = instant{static_cast<std::int64_t>(10 * (i + 1))};
-      REQUIRE(h.insert(n[i]));
+      h.insert(n[i]);
     }
+    // One pop first, so the rest is a tree with depth (not only the root's child list).
+    timer_node first;
+    first.when = instant{1};
+    h.insert(first);
+    REQUIRE(h.pop_expired(instant{1}) == &first);
     h.erase(n[victim]);
     CHECK(!n[victim].armed());
     std::int64_t last = -1;
@@ -225,30 +257,42 @@ TEST_CASE("time: erasing the root, a middle node or the last node keeps the orde
 }
 
 TEST_CASE("time: equal deadlines all pop, and a popped node can be inserted again") {
-  fixed_timer_heap<4> h;
+  timer_heap h;
   timer_node a, b, c;
   a.when = b.when = c.when = instant{5};
-  REQUIRE(h.insert(a));
-  REQUIRE(h.insert(b));
-  REQUIRE(h.insert(c));
+  h.insert(a);
+  h.insert(b);
+  h.insert(c);
   int popped = 0;
   while (h.pop_expired(instant{5}))
     ++popped;
   CHECK_EQ(popped, 3);
   a.when = instant{8};
-  REQUIRE(h.insert(a));
+  h.insert(a);
   CHECK(h.next() == instant{8});
 }
 
+TEST_CASE("time: random operation sequences agree with a reference model") {
+  // The fuzz target's checker (tests/heap_model.hpp) on seeded random bytes.
+  std::mt19937 rng(3);
+  std::vector<std::uint8_t> ops;
+  for (int round = 0; round < 400; ++round) {
+    ops.resize(1 + rng() % 600);
+    for (auto& b : ops)
+      b = static_cast<std::uint8_t>(rng());
+    REQUIRE(vtr::time::testing::run_heap_ops(ops));
+  }
+}
+
 TEST_CASE("time: random inserts and erases pop in the order of a sorted model") {
-  fixed_timer_heap<64> h;
+  timer_heap h;
   std::vector<timer_node> nodes(64);
   std::mt19937 rng(1);
   for (int round = 0; round < 50; ++round) {
     std::vector<timer_node*> model;
     for (auto& n : nodes) {
       n.when = instant{static_cast<std::int64_t>(rng() % 1000)};
-      REQUIRE(h.insert(n));
+      h.insert(n);
       model.push_back(&n);
     }
     for (std::size_t i = 0; i < nodes.size(); ++i)
@@ -273,29 +317,61 @@ TEST_CASE("time: random inserts and erases pop in the order of a sorted model") 
   }
 }
 
+TEST_CASE("time: contains() finds every node of its heap and none of another's") {
+  // The debug check of erase (VTR_DEBUG_CHECKS, timer_owner_test) rests on this climb.
+  timer_heap h, other;
+  timer_node ns[40], o[5], loose;
+  std::mt19937 rng(7);
+  for (auto& n : ns) {
+    n.when = instant{static_cast<std::int64_t>(rng() % 1000)};
+    h.insert(n);
+  }
+  for (auto& n : o)
+    other.insert(n);
+  // Pops reshape the heap (the merge passes), so the climb is checked on several shapes.
+  for (int round = 0; round < 4; ++round) {
+    for (const auto& n : ns)
+      if (n.armed()) {
+        CHECK(h.contains(n));
+        CHECK(!other.contains(n));
+      }
+    for (const auto& n : o) {
+      CHECK(other.contains(n));
+      CHECK(!h.contains(n));
+    }
+    for (int i = 0; i < 5; ++i)
+      (void)h.pop_expired(instant::max());
+  }
+  CHECK(!h.contains(loose));
+  while (h.pop_expired(instant::max()) != nullptr) {
+  }
+  while (other.pop_expired(instant::max()) != nullptr) {
+  }
+}
+
 TEST_CASE("time: inserting an armed node panics") {
   CHECK(dies([] {
-    fixed_timer_heap<4> h;
+    timer_heap h;
     timer_node a;
-    (void)h.insert(a);
-    (void)h.insert(a); // panics
+    h.insert(a);
+    h.insert(a); // panics
     survived();
   }));
 }
 
-TEST_CASE("time: erasing an unarmed node or another heap's node panics") {
+TEST_CASE("time: erasing an unarmed node or another heap's root panics") {
   CHECK(dies([] {
-    fixed_timer_heap<4> h;
+    timer_heap h;
     timer_node a;
     h.erase(a); // panics
     survived();
   }));
   CHECK(dies([] {
-    fixed_timer_heap<4> h, other;
+    timer_heap h, other;
     timer_node a, b;
-    (void)h.insert(a);
-    (void)other.insert(b);
-    h.erase(b); // b's index 0 is a's slot here: panics
+    h.insert(a);
+    other.insert(b);
+    h.erase(b); // b is other's root, not h's: panics
     survived();
   }));
 }

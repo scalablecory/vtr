@@ -2,7 +2,7 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 8)
+## Unreleased
 
 - `machine::allowed`, the CPUs this process may run on (empty: every CPU), and `usable()`.
   `one_per_core` picks the lowest allowed CPU of each core that has one: placement no

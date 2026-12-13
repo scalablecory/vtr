@@ -297,9 +297,6 @@ lifetime" above.
   must live until the head is sent, and trailers until `finish()` returns. A streaming
   handler that leaves `finish()` to the server must pass storage that outlives it
   (literals, members), not its own locals.
-- **Accept backoff with a full timer heap.** A failed accept waits `accept_backoff`
-  through `io::pause_until`; with the timer heap also full it yields instead of sleeping
-  (see `async-io`), keeping the core busy until one recovers.
 - **The over-capacity 503 can arrive as a reset, beyond `lingering_rejections`.** A
   connection over the limit gets its 503. Up to `server_config::lingering_rejections` at
   once close gracefully in a task of their own (a frame from `frames` and a timer each,

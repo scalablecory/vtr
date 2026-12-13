@@ -21,6 +21,8 @@
 //                          their three pairwise differences (Gray and Allan 1974); a
 //                          negative result means the estimates are too noisy or the clocks
 //                          correlated, and is reported, not clamped
+//   n_cornered_hat         the same for M clocks (at least three marked) by least squares
+//                          over every pair
 #pragma once
 
 #include <array>

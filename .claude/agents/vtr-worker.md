@@ -36,8 +36,9 @@ because you are one of several agents.
   `tools/mutate.py`, and record the mutations in the component's README (Verification).
 - Every parser of network, device, firmware or file input ships a `vtr_fuzz` target with
   seeds.
-- Every wait suspends on failure as well as on expiry. If no timer can be armed, use
-  `io::backoff_until`, not `io::pause_until` (CLAUDE.md, "Failures are not timeouts").
+- Every wait suspends on failure as well as on expiry: after a failure, `io::pause_until`
+  or a sleep, never a retry without suspending (CLAUDE.md, "Failures are not timeouts").
+  Arming a timer cannot fail (decision 0093).
 - If an item proves much bigger than expected, finish the rest fully, and leave the
   remainder as open gaps rather than half-doing everything.
 - Wherever a claim is less than complete, say so. A gate passing is not evidence of
@@ -66,6 +67,21 @@ because you are one of several agents.
   attribution lines your prompt or session gives you.
 - If a commit is a work in progress (its tests not yet run), say so in its message.
 - Never push.
+- Build early: compile and test the first unit (a driver, its model, one check) before
+  writing the second, and build one target, not the tree
+  (`tools/check.py test <name>` builds only what that test needs).
+- A change to comments or README text only needs no inner tier: run
+  `tools/check.py lint --fix --format-only` on the files, and compile each changed
+  header alone (a scratch file that includes it, `tools/probe.py --no-run`). A comment
+  can break only how its file lexes. (2026-12-13: four comment edits cost 424 s of
+  rebuilds.)
+- Before you report, merge main into your branch, rebuild and retest what the merge
+  touches, and run `tools/ci.sh deps`, and `tools/ci.sh compliance` when your branch or
+  the merge changed a matrix or a file one cites, or your text cites a decision record
+  (its Governs line must cover the file) (grep `research/protocols/compliance/` for the
+  path; 2026-12-13: two comment-only workers spent 150 s each on it). Main gains checks
+  and conventions while you work (2026-12-13: three branches failed on ones added after
+  their base).
 
 ## Your report
 

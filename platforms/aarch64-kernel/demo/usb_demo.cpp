@@ -200,7 +200,7 @@ int vtr::platform::app_main() noexcept {
   platform::print("usb: DWC2 host, %u channels, bus address of RAM 0x%llx\n", hc.channels(),
                   static_cast<unsigned long long>(*bus_zero));
   platform::clock clock;
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);

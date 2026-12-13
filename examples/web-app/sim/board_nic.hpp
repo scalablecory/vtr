@@ -34,7 +34,8 @@ using nic_type = virtio::net_device<device_model, device_dma>;
 #endif
 
 // The app's machine: the device model, the driver, the stack, the DHCP client and the app,
-// with the same pool sizes as the bootable image.
+// with the same pool sizes as the bootable image except on the receive side, which is split
+// in two here (posted and spare; see rx_pool below) where the image has one pool.
 struct app_host {
 #ifdef VTR_WEB_APP_SIM_INTEL
 #ifdef VTR_WEB_APP_SIM_E1000E
@@ -55,7 +56,6 @@ struct app_host {
   static constexpr bool brings_up = false;
   static constexpr unsigned client_divisor = 1;
   static constexpr unsigned idle_polls_per_minute = 0; // link changes interrupt
-  static constexpr bool full_timer_heap_ok = true;
   // 60 virtual hours; under ASan (`sanitized`) 8 hours and half the clients (60 took over
   // 270 s there on the Intel twins).
   static constexpr duration long_run_period = sanitized ? hours(2) : hours(12);
@@ -127,9 +127,9 @@ struct app_host {
   fixed_buffer_pool<2048, 64> bridge_pool;
   sim::packet_port port;
   random::generator rng;
-  // The app's own executor, sized as on the images: its tasks and timers only (the
-  // simulated hosts run on the network's), so its timer heap can be filled on its own.
-  exec::fixed_executor<web_app::executor_timers> own_ex;
+  // The app's own executor: its tasks and timers only (the simulated hosts run on the
+  // network's).
+  exec::executor own_ex;
   exec::executor* ex;
   std::unique_ptr<device_model> dev;
   device_dma dma;

@@ -4,10 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- `io::backoff_until(service, at, token)` and the `timer_room_service` concept: a wait
-  for loops that never end on their own; a refused timer suspends the caller until the
-  service has room (`wait_timer_room`), not a yield that a loop would turn into a spin
-  (finding P13B-C1). Returns false when an arm was refused.
+- Breaking (decision 0093): arming a timer cannot fail. `timer_service` no longer
+  requires `deadline::active()`; `io::pause_until` returns the service's sleep awaiter
+  with its result dropped (no frame, `void`), and its yield-once fallback is gone;
+  `io::backoff_until` and `timer_room_service`, added earlier in this release for a full
+  heap (finding P13B-C1), are removed. The README lists every caller.
 
 - Block contract (storage review, 2026-12-11): `write_offset` writes from a lease whose
   data starts 4 KiB into its storage (P12S-8); `flush_durable` checks that flushed and

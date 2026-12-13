@@ -31,7 +31,7 @@ int main() {
   drv_t drv;
   if (!drv.init(dev.bus(), time::clock_ref(clock)))
     return 1;
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   card_t card(drv, ex);
   fixed_buffer_pool<1024, 2> pool;
   bool ok = false, done = false;

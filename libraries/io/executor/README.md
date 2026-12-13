@@ -9,39 +9,37 @@ and does no I/O itself; an event loop drives it together with I/O sources (an io
 ring, a platform's devices, the simulator) and idles in the one blocking source. No
 atomics or locks, except the interrupt handoff.
 
-- a FIFO ready queue and a bounded timer heap, with sleeps and deadlines, and a wait for
-  room in a full heap (`wait_timer_room`: woken, one waiter per slot, when a timer fires
-  or is disarmed);
+- a FIFO ready queue and an intrusive timer heap (`time::timer_heap`, decision 0093),
+  with sleeps and deadlines; arming a timer cannot fail, so a sleep always waits and a
+  deadline always bounds what it guards;
 - the run loop with bounded budgets and race-free idle;
 - structured concurrency: task scopes and races;
-- the interrupt-safe completion handoff from handlers to tasks;
-- for tests, `exec::testing::heap_filler` (`<vtr/exec/testing/heap_filler.hpp>`): a run
-  loop calls its `pass()` after `fire_timers()`, and it takes every slot a timer frees
-  until its instant, so each task's next wait is refused (how the drivers' tests prove a
-  full heap is not a spin).
+- the interrupt-safe completion handoff from handlers to tasks.
 
 Untrusted input: none
 Footprint gate: `executor_footprint`
 
 ## Files
 
-- `include/vtr/exec/executor.hpp`: `executor`, `fixed_executor<N>`, schedule nodes,
-  timers, sleeps, `deadline`, `spawn`, stall detection and statistics.
-- `include/vtr/exec/testing/heap_filler.hpp`: `testing::heap_filler`, a test helper that
-  keeps the timer heap full (every freed slot retaken before a task runs).
+- `include/vtr/exec/executor.hpp`: `executor`, schedule nodes, timers, sleeps,
+  `deadline`, `spawn`, stall detection and statistics.
 - `include/vtr/exec/event_loop.hpp`: `run`, `drain`, `event_loop` and `loop_config`.
 - `include/vtr/exec/scope.hpp`: `task_scope`.
 - `include/vtr/exec/when_any.hpp`: `when_any`, a race over a cancel source.
 - `include/vtr/exec/interrupt.hpp`: `interrupt_source`, the one place the single-core
   profile uses atomics.
+- `tests/executor_test.cpp`: the executor's tests; `tests/timer_owner_test.cpp`: the
+  timer ownership checks, built with `VTR_DEBUG_CHECKS`.
 
 ## Targets and profiles
 Header-only, portable: hosted, freestanding (compiled in the native probe) and simulated.
 
 ## Public API
-- `vtr/exec/executor.hpp`: `executor` / `fixed_executor<N>` (ready queue, timer heap of N),
-  `post`, `run_ready(budget)`, `yield()`, `sleep_for/sleep_until(…, token)`, `deadline`
-  (cancels a source at an instant), `spawn`, stall detection, `stats()`.
+- `vtr/exec/executor.hpp`: `executor(clock)` (ready queue, timer heap; no storage of
+  its own to size), `post`, `run_ready(budget)`, `yield()`, `sleep_for/sleep_until(…,
+  token)` (success at the instant, `canceled` on the token: never refused), `deadline`
+  (cancels a source at an instant; always armed), `arm`/`disarm` (`void`), `spawn`,
+  stall detection, `stats()`.
 - `vtr/exec/event_loop.hpp`: `run(ex, [loop_config,] task, blocking_source,
   polled_sources...)`. `loop_config::ready_budget` (default 64) is the number of
   resumptions between I/O polls. `drain(ex, blocking_source, polled_sources...)` runs the
@@ -52,7 +50,9 @@ Header-only, portable: hosted, freestanding (compiled in the native probe) and s
 - Example: `examples/ticker.cpp`. Benchmark: `benchmarks/executor_bench.cpp`.
 
 ## Ownership and lifetime
-Schedule nodes and timers live in the awaiting frames. Destroying a sleeping task disarms
+Schedule nodes and timers live in the awaiting frames (a sleep's node in the sleeping
+frame, a deadline's in the deadline object), so the heap's links are there too and the
+executor holds only the heap's root. Destroying a sleeping task disarms
 its timer. Destroying a task that was woken but has not yet run takes its node back out of
 the ready queue (`executor::unpost`). A schedule node destroyed while queued, or posted
 twice, panics. Spawned tasks own themselves; scopes must be joined before they are destroyed.
@@ -64,9 +64,16 @@ Sleeps, interrupt waits and scope members take `io::cancel_token`s and return
 ## Locality and concurrency
 One executor per core, never touched from another thread. Only `interrupt_source::raise`
 may be called from interrupt context (or another thread); it is the only atomic.
+A timer is armed and disarmed only by its own executor, on that executor's core
+(decision 0093): another core cancels through a cancel source or a posted message.
+Arming a timer already armed anywhere panics, and so does disarming another executor's
+earliest timer; disarming any other timer of another executor panics under
+`VTR_DEBUG_CHECKS` (the check climbs the heap). The owner's own `arm` called from the
+wrong core is not checked: the executor knows no core identity.
 
 ## Allocation
-None. Timer capacity is fixed by `fixed_executor<N>`; frames follow decision 0013/0016.
+None. Timers need no capacity (their nodes are in their waiters); frames follow decision
+0013/0016.
 
 ## Pay-for-use
 Stall detection costs one branch per resumption when off. `when_any`, scopes and
@@ -79,21 +86,17 @@ interrupts are separate headers.
 - Preemption: a task runs until it awaits.
 
 ## Limits and frames
-- Fixed limits: `fixed_executor<N>` holds N armed timers (sleeps and deadlines); the
-  ready queue is intrusive (its nodes live in the awaiting frames), so it has no
-  capacity; `interrupt_source::max_lines` interrupt lines, one per bit of the widest
+- Fixed limits: the timer heap and the ready queue are intrusive (their nodes live in
+  the awaiting frames), so neither has a capacity; `interrupt_source::max_lines` interrupt lines, one per bit of the widest
   always-lock-free word (64 on 64-bit targets, 32 on Cortex-M; decision 0038).
 - Frames: `spawn` takes over the task's frame (freed when it ends); `when_any` takes one
   frame plus one per entry; sleeping, yielding and deadlines take none.
 
 ## Known hazards
-- **A full timer heap fails sleeps.** `sleep_until` and a deadline report
-  `no_buffer_space` (a deadline is inactive) when the heap holds N timers. Callers handle
-  it (`io::pause_until` yields once instead; a loop that never ends on its own waits with
-  `io::backoff_until`, which suspends on `wait_timer_room()` until a timer leaves the
-  heap, finding P13B-C1), but a composition whose heap is smaller than its concurrent
-  deadlines degrades to unbounded receives and delayed waits. Size N for every timer that
-  can be armed at once.
+- **Timer operations are amortized O(log n), not worst-case.** The pairing heap's
+  `pop_expired` and `erase` restructure the children of the removed node; one of them
+  can take time linear in the live timers after many inserts with no removal (amortized
+  over those inserts). The numbers are in the `time` README.
 - **`run` returns when its task does, not when every task has ended.** Spawned tasks may
   still be suspended on I/O or timers. Request the stop they observe, then
   `exec::drain(ex, sources...)` before destroying the executor or an I/O backend (whose
@@ -102,10 +105,19 @@ interrupts are separate headers.
 
 ## Verification
 `tests/executor_test.cpp` (deterministic under `simulation`, threaded interrupt test
-under TSan), benchmark smoke test. Mutations of `wait_timer_room` (`tools/mutate.py`,
-each `[killed]` by `executor_test`, 2026-12-13): no wake on disarm, no wake on a fired
-timer (`timer room`), a woken waiter destroyed before it ran keeping the wake (`passes
-its wake on`); `io::backoff_until` returning at the refusal (`backoff_until`).
+under TSan), benchmark smoke test. Arming never fails: "arming never fails: 5000
+sleeps and deadlines at once all fire on time" (more than the 256 the bounded heap
+held), and "pause_until waits out every period, and cancellation ends it at once".
+Mutations (`tools/mutate.py`, linux-gcc, 2026-12-13), each `[killed]` by
+`executor_test`: a deadline that does not arm (`ex.arm(*this, at)` removed); a sleep
+that posts itself instead of arming; `io::pause_until` dropping the caller's token
+(`pause_until` filter).
+`tests/timer_owner_test.cpp` (built with `VTR_DEBUG_CHECKS`, its own binary): disarming
+another executor's timer panics, root or not; arming a timer another executor holds
+panics; the owner's own disarm of the same shapes passes. Mutation (2026-12-13): the
+`VTR_DEBUG_ASSERT(contains(n))` in `timer_heap::erase` removed, `[killed]`. (Weakening
+the always-on root check survives this binary, whose debug climb catches the root too;
+`time_test` kills that one.)
 
 ## Benchmarks
 

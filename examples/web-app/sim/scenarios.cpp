@@ -68,7 +68,7 @@ fault_row m1_sim::fault_matrix_row(fault f) {
 
 namespace {
 // One row: a virtual hour with five-minute leases, a link flap, /stats fetched through the
-// faults, and every pool of the app emptied, then its timer heap filled, for 10 s each.
+// faults, and every pool of the app emptied for 10 s.
 void fault_matrix(fault f) {
   const fault_row r = fault_matrix_row(f);
   world_cfg c;
@@ -95,8 +95,8 @@ void fault_matrix(fault f) {
   w.run_for(minutes(10) - spent); // the rows' timelines as before the fetch
   // The link's return reached mDNS: the name probed and announced again (RFC 6762 13).
   const bool reprobed = w.app->a->responder.stats().reprobes > reprobes0;
-  // Two more columns: every pool of the app empty for 10 s, then its timer heap full
-  // for 10 s; after each, sessions succeed again within five minutes.
+  // One more column: every pool of the app empty for 10 s; after it, sessions succeed
+  // again within five minutes.
   w.starve_all_pools();
   w.run_for(seconds(10));
   const bool pools_were_empty = !w.held.empty();
@@ -106,27 +106,9 @@ void fault_matrix(fault f) {
   // Sessions for one in twenty clients at least (50 of the 1,000): clients come back.
   const std::uint64_t some_sessions = w.clients_total() / 20;
   const bool served_after_pools = w.sh.ok > ok_pools + some_sessions;
-  w.run_for(minutes(5));
-  const auto arm_failures = w.app->own_ex.stats().timer_arm_failures;
-  bool heap_was_full = true, served_after_timers = true;
-  if constexpr (app_host::full_timer_heap_ok) { // the board's note says why not
-    w.fill_timer_heap();
-    w.run_for(seconds(10));
-    heap_was_full = w.app->own_ex.armed_timers() == w.app->own_ex.timer_capacity();
-    w.release();
-  }
-  const auto ok_timers = w.sh.ok;
-  w.run_for(minutes(5));
-  served_after_timers = w.sh.ok > ok_timers + some_sessions;
-  w.run_for(minutes(9));
+  w.run_for(minutes(19)); // the rest of the hour
   w.report(r.name);
-  std::fprintf(
-      stderr,
-      "    pools empty: served after %d; timer heap full: %llu arms refused, served "
-      "after %d\n",
-      served_after_pools,
-      static_cast<unsigned long long>(w.app->own_ex.stats().timer_arm_failures - arm_failures),
-      served_after_timers);
+  std::fprintf(stderr, "    pools empty: served after %d\n", served_after_pools);
   if (w.sh.gave_up)
     w.report_connections();
   CHECK(stats_whole);
@@ -134,9 +116,7 @@ void fault_matrix(fault f) {
   CHECK(reprobed);
   CHECK(w.app->device_clean());
   CHECK(pools_were_empty);
-  CHECK(heap_was_full);
   CHECK(served_after_pools);
-  CHECK(served_after_timers);
   CHECK_EQ(w.spins, 0u);
   CHECK(w.app->dhcp->current() == dhcp::state::bound);
   CHECK(w.app->st->interface().address == addr(50));
@@ -284,10 +264,6 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   CHECK(w.app->dhcp->current() == dhcp::state::bound ||
         w.app->dhcp->current() == dhcp::state::renewing);
   CHECK(w.app->st->interface().configured());
-  // Slowloris holds every HTTP connection under a deadline: none failed to arm, and the
-  // app's protocol timeouts all held (http timer_failures would count one that did not).
-  CHECK_EQ(w.app->own_ex.stats().timer_arm_failures, 0u);
-  CHECK_EQ(hs.timer_failures, 0u);
   // Every connection busy at its deepest: each frame still found a block of its class.
   const auto& fr = w.app->a->frame_storage;
   std::fprintf(stderr,
@@ -322,8 +298,8 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
 }
 
 // --- one resource exhausted at a time -----------------------------------------------------
-// Each of the app's pools kept empty, its transmit ring kept full and its timer heap kept
-// full, for two virtual minutes under the clients' load. The app must refuse work rather
+// Each of the app's pools kept empty and its transmit ring kept full, for two virtual
+// minutes under the clients' load. The app must refuse work rather
 // than fail: no spin (passes per virtual second stay near those of the minutes before),
 // and afterwards every client is served again, names resolve, the lease is held, and the
 // pools, connections, timers and tasks are back where they were. Then a link flap: the
@@ -353,16 +329,12 @@ void exhaust(resource r) {
   const std::uint64_t normal = work() - p0;
 
   app_host& a = *w.app;
-  const auto dump_untimed0 = w.dump_untimed;
   switch (r) {
   case resource::frame_pools:
     w.starve_frames();
     break;
   case resource::tx_ring:
     a.hold_tx();
-    break;
-  case resource::timer_heap:
-    w.fill_timer_heap();
     break;
   default: { // a pool: the board has it (ctest names only those it has)
     buffer_pool* p = a.pool(r);
@@ -373,12 +345,17 @@ void exhaust(resource r) {
   p0 = work();
   const auto rx0 = w.app->st->stats().rx_frames;
   const auto offered0 = w.app->bridged;
+  const auto renewals0 = w.server_stats.renewals;
 #ifdef VTR_WEB_APP_SIM_HTTPS
   const auto tls0 = w.app->tls->server.stats();
   const auto tls_ok0 = w.sh.tls_ok;
 #endif
   w.run_for(minutes(2));
   const std::uint64_t starved = work() - p0;
+  // At most one T1 in two minutes, and its retry: a wait for T1 that ended at once (a timer
+  // the old bounded heap refused) renewed 2.3 million times here, each renewal a received
+  // frame, so the work bound below let it through.
+  CHECK(w.server_stats.renewals - renewals0 <= 2u);
   const std::uint64_t frames = w.app->st->stats().rx_frames - rx0;
   // The frames the clients sent the device: the app's work follows them (each wakes the
   // bridge, and the device's driver) whether or not the shortage lets the stack have them.
@@ -395,18 +372,13 @@ void exhaust(resource r) {
   }
   const std::size_t app_fallbacks = a.a->frame_storage.fallbacks() - w.harness_fallbacks;
 #ifdef VTR_WEB_APP_SIM_HTTPS
-  // The HTTPS side under the shortage (review M4R-6). A full timer heap: a handshake whose
-  // deadline cannot be armed is not started (counted), never run unbounded.
+  // The HTTPS side under the shortage (review M4R-6).
   const auto& tls1 = w.app->tls->server.stats();
   std::fprintf(stderr,
-               "    https while exhausted: handshakes %llu, failed %llu, timer failures %llu, "
-               "sessions ok %llu\n",
+               "    https while exhausted: handshakes %llu, failed %llu, sessions ok %llu\n",
                static_cast<unsigned long long>(tls1.handshakes - tls0.handshakes),
                static_cast<unsigned long long>(tls1.handshake_failures - tls0.handshake_failures),
-               static_cast<unsigned long long>(tls1.timer_failures - tls0.timer_failures),
                static_cast<unsigned long long>(w.sh.tls_ok - tls_ok0));
-  if (r == resource::timer_heap)
-    CHECK(tls1.timer_failures > tls0.timer_failures);
 #endif
   const auto dumps_exhausted = w.dumps;
   w.release();
@@ -440,11 +412,9 @@ void exhaust(resource r) {
   w.run_for(minutes(10));
   w.report("recovered");
   CHECK_EQ(w.spins, 0u);
-  // The counter dump goes on after the shortage (finding P13B-C2: a full timer heap
+  // The counter dump goes on after the shortage (finding P13B-C2: a refused timer once
   // ended it for good): 20 in the 10 minutes, give or take the one in flight.
   CHECK(w.dumps >= dumps_exhausted + 19);
-  if (r == resource::timer_heap)
-    CHECK(w.dump_untimed > dump_untimed0); // its wait was refused while the heap was full
   CHECK_EQ(w.clients_served(), w.clients_total());
 #ifdef VTR_WEB_APP_SIM_HTTPS
   // Every HTTPS client is served again after the shortage.
@@ -493,4 +463,3 @@ TEST_CASE("m1-sim exhausted: segmentation frame pool empty") { exhaust(resource:
 TEST_CASE("m1-sim exhausted: USB request pool empty") { exhaust(resource::usb_pool); }
 TEST_CASE("m1-sim exhausted: coroutine frame classes empty") { exhaust(resource::frame_pools); }
 TEST_CASE("m1-sim exhausted: device transmit ring full") { exhaust(resource::tx_ring); }
-TEST_CASE("m1-sim exhausted: timer heap full") { exhaust(resource::timer_heap); }

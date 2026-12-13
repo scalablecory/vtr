@@ -20,7 +20,7 @@ using multicore_app::message;
 
 namespace {
 
-using network = net::testing::basic_sim_network<256>;
+using network = net::testing::sim_network;
 constexpr std::uint16_t http_port = 80;
 constexpr unsigned connections_per_core = 8;
 constexpr std::uint8_t client_octet = 100;
@@ -120,13 +120,13 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t cores, int cl
   // The servers' pools outlive the network, whose stacks hold leases until they go; the
   // executors are emptied (drained) before they go.
   std::vector<std::unique_ptr<core_server>> servers;
-  std::vector<std::unique_ptr<exec::fixed_executor<64>>> exs;
+  std::vector<std::unique_ptr<exec::executor>> exs;
   group g;
   network n(seed, link);
   std::vector<std::optional<net::tcp_listener>> listeners;
   for (std::size_t i = 0; i < cores; ++i) {
     auto& h = n.add_host(static_cast<std::uint8_t>(1 + i));
-    exs.push_back(std::make_unique<exec::fixed_executor<64>>(time::clock_ref(n.clock)));
+    exs.push_back(std::make_unique<exec::executor>(time::clock_ref(n.clock)));
     g.cores.push_back(std::make_unique<core>());
     auto& c = *g.cores.back();
     c.index = static_cast<std::uint16_t>(i);

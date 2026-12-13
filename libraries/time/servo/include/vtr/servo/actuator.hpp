@@ -73,8 +73,9 @@ private:
 
 class efc_model {
 public:
-  // A DAC of code_min..code_max; prior: frequency c0 at mid-scale and a nominal pull of
-  // `pull` (fractional frequency from mid-scale to full-scale), both refined by data.
+  // A DAC of code_min..code_max. The model's c0 is the frequency at mid-scale (prior 0)
+  // and c1 the pull from mid-scale to full-scale (prior `pull`, fractional frequency),
+  // both refined by data.
   // Internally frequencies are in units of the nominal pull, so the estimator works on
   // numbers near 1 (RLS assumes unit-scale measurement noise in its gain). The prior is
   // uninformative (variance 1e6 in those units) for c0 and c1, and 1e2 for the curvature
@@ -201,7 +202,9 @@ public:
       : est_(linalg::vector<N>{}, p0, forgetting) {}
   // A prior variance per coefficient (each also caps that coefficient's covariance; see
   // estimation::rls): coefficients the features may leave unexcited, such as those of a
-  // temperature that does not move, stay near zero instead of absorbing the constant.
+  // temperature that does not move, take only small steps toward absorbing the constant
+  // instead of a large gain. Nothing pulls them back to zero: a small variance slows
+  // the drift, it does not prevent it.
   constexpr learned_feedforward(double forgetting, const linalg::vector<N>& prior_variance) noexcept
       : est_(linalg::vector<N>{}, prior_variance, forgetting) {}
   [[nodiscard]] constexpr double predict(const linalg::vector<N>& features) const noexcept {

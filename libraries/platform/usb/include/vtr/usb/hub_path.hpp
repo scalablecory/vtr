@@ -68,8 +68,9 @@ public:
     if (!rp.connected || !rp.enabled || !hub_.ready() || port_ == 0)
       co_return false;
     const auto s = co_await hub_.port_status(port_, stop);
-    // A request that could not be timed (a full timer heap) or was canceled says nothing
-    // of the port: it counts as present, and the next check asks again.
+    // A request refused for want of a resource (no_buffer_space: a transfer slot, a
+    // buffer) or canceled says nothing of the port: it counts as present, and the next
+    // check asks again.
     if (!s)
       co_return s.error() == io::error::no_buffer_space || s.error() == io::error::canceled;
     co_return s->connected() && s->enabled() && !s->connection_changed();

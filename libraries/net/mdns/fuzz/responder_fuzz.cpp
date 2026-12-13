@@ -55,7 +55,6 @@ struct fake_timers {
   // The stub socket answers at once, so a receive's deadline never has to fire.
   struct deadline {
     deadline(fake_timers&, io::cancel_source&, time::instant) noexcept {}
-    [[nodiscard]] bool active() const noexcept { return true; }
   };
 };
 static_assert(io::timer_service<fake_timers>);

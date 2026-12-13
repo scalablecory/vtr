@@ -1,5 +1,6 @@
 // Byte helpers shared by the primitives: big- and little-endian loads and stores, a wipe
-// the compiler cannot drop, and constant-time comparison and selection.
+// the compiler cannot drop, and a constant-time comparison (constant-time selection is
+// detail/mp.hpp's select and table_select).
 #pragma once
 
 #include <cstddef>

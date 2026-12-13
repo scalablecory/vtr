@@ -69,7 +69,7 @@ struct guest_core {
   fixed_buffer_pool<4096, mq_http::response_buffers> resp_pool;
   fixed_buffer_pool<2048, 4> misc;
   std::vector<std::byte> tcp_mem;
-  std::unique_ptr<exec::fixed_executor<64>> ex;
+  std::unique_ptr<exec::executor> ex;
   std::unique_ptr<net::sized_stack<>> st;
   std::optional<net::tcp_listener> listener;
   core_state state;
@@ -186,7 +186,7 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
             bool on_owner_queues = false, std::uint16_t cores = max_cores) {
   outcome out;
   fixed_buffer_pool<2048, 128> client_pool, dist_pool;
-  net::testing::basic_sim_network<256, net::stack_limits{.connections = 64}> n(seed, link);
+  net::testing::basic_sim_network<net::stack_limits{.connections = 64}> n(seed, link);
   auto& client = n.add_host(1);
   sim::packet_port nic(n.seg, guest_mac);
   const net::flow_steering fs{.key = random::key{seed, ~seed}, .cores = cores};
@@ -201,7 +201,7 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
     cfg.flow_share = static_cast<std::uint8_t>(i);
     cfg.flow_shares = static_cast<std::uint8_t>(cores);
     c.tcp_mem.resize(net::sized_stack<>::tcp_memory_needed(cfg));
-    c.ex = std::make_unique<exec::fixed_executor<64>>(time::clock_ref(n.clock));
+    c.ex = std::make_unique<exec::executor>(time::clock_ref(n.clock));
     c.st = std::make_unique<net::sized_stack<>>(cfg, time::clock_ref(n.clock), c.tx, c.tcp_mem);
     net::attach_device(*c.st, nic);
     auto l = c.st->tcp_listen(mq_http::http_port);
@@ -451,7 +451,7 @@ task<void> witness(const flooded_stack& s, unsigned* seen_at) {
 // keep full still runs its own receive loop, server and timers.
 TEST_CASE("mq-http sim: an inbox kept full does not starve the core's other tasks") {
   fixed_clock clock;
-  exec::fixed_executor<8> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   auto c = std::make_unique<core_state>();
   c->bell.ex = &ex;
   fixed_buffer_pool<2048, 4> rx;

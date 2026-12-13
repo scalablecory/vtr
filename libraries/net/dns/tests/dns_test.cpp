@@ -304,7 +304,7 @@ struct lab {
         seconds(5));
   }
   net::stack& server_stack(unsigned i) { return n.hosts[i == 0 ? 0 : 2]->net; }
-  net::testing::basic_sim_network<256, V6 ? v6_limits : net::stack_limits{}> n;
+  net::testing::basic_sim_network<V6 ? v6_limits : net::stack_limits{}> n;
   server_script scripts[2];
   bool done[2] = {false, false};
   bool tcp_started[2] = {false, false}, tcp_done[2] = {false, false};
@@ -888,63 +888,6 @@ task<void> lookup_into(lab<>::resolver_type& r, bool* finished, dns::status* cod
   *finished = true;
 }
 } // namespace
-
-TEST_CASE("dns: a lookup whose wait cannot be timed fails at once instead of waiting forever") {
-  // The timer heap full: no deadline would end the receive (review P9A-2).
-  lab t;
-  t.scripts[0].silent = true;
-  auto r = t.make();
-  io::cancel_source fill_src;
-  std::vector<std::unique_ptr<exec::executor::deadline>> fill;
-  for (;;) {
-    auto d = std::make_unique<exec::executor::deadline>(t.n.ex, fill_src, instant::max());
-    if (!d->active())
-      break;
-    fill.push_back(std::move(d));
-  }
-  bool finished = false;
-  dns::status code{};
-  t.n.ex.spawn(lookup_into(r, &finished, &code));
-  (void)t.n.run_until([&] { return finished; }, seconds(1));
-  CHECK(finished);
-  CHECK(code == dns::status::no_resources);
-  CHECK(r.stats().timer_failures >= 1u);
-  fill.clear(); // timers are back: the next lookup waits and times out as usual
-  finished = false;
-  t.n.ex.spawn(lookup_into(r, &finished, &code));
-  REQUIRE(t.n.run_until([&] { return finished; }, seconds(60)));
-  CHECK(code == dns::status::timed_out);
-}
-
-TEST_CASE("dns: a TCP retry whose wait cannot be timed fails at once instead of waiting "
-          "forever") {
-  // One timer free: the UDP attempt's deadline takes it, the TCP retry finds none, and its
-  // server stalls (nothing else would end the read).
-  tcp_lab t;
-  t.scripts[0].truncated = true;
-  t.scripts[0].tcp = mode::stall;
-  auto r = t.make();
-  io::cancel_source fill_src;
-  std::vector<std::unique_ptr<exec::executor::deadline>> fill;
-  for (;;) {
-    auto d = std::make_unique<exec::executor::deadline>(t.n.ex, fill_src, instant::max());
-    if (!d->active())
-      break;
-    fill.push_back(std::move(d));
-  }
-  fill.pop_back();
-  io::cancel_source stop;
-  dns::result out;
-  bool finished = false;
-  t.n.ex.spawn(tcp_lookup(r, stop.token(), &out, &finished));
-  (void)t.n.run_until([&] { return finished; }, seconds(1));
-  REQUIRE(finished);
-  CHECK(out.code == dns::status::no_resources);
-  CHECK_EQ(t.scripts[0].queries, 2u); // a UDP query in each round
-  CHECK_EQ(t.scripts[0].tcp_queries, 0u);
-  CHECK_EQ(r.tcp_stats().queries, 2u);
-  CHECK(r.stats().timer_failures >= 2u);
-}
 
 TEST_CASE("dns: a TCP retry with no buffer free fails the attempt as no resources") {
   // One lease left: the UDP exchange takes it and holds the truncated answer in it.

@@ -40,9 +40,11 @@ Each wave's workers branch from main after the previous wave's merges.
       directory READMEs. One worker, because these share index files. A3's scan (a `//`
       block opening with a third-person verb above a non-function declaration) found
       five more, moved; it cannot see a comment above the wrong function.
-- [ ] A2: the 81 wrong comments and README lines, one worker per area note
+- [x] A2: the 81 wrong comments and README lines, one worker per area note
       (`areas/01` to `areas/08`). Eight workers. Where a comment states the intent and the
       code differs, the worker records a code finding under A5 instead of editing.
+      Done 2026-12-13: every row fixed, found already fixed, or recorded as one of seven
+      code findings under A5; self-reviews in `plan/self-reviews/2026-12-13-13h-a2-*`.
 - [x] A7: plan items ticked over `partial:`/`untested` text become unticked sub-items;
       13b's ticked body moves to `plan/done/`. One worker; it owns `plan/phase-*.md`.
       Done 2026-12-13 in phases 10, 11, 12, 13, 13b and 13f (13f's BCM serial buses, DMA
@@ -123,6 +125,30 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 - [ ] Then: B13 (the `PostToolUse` hook running B3, B4, B14 and B16 on the edited file),
       B12 with E1 (upkeep reports: shared test structs, uncalled public functions,
       clones) and C13 (`tools/check.py outline`).
+- [ ] From the workers' self-reviews (2026-12-13), the tool gaps that this phase's own
+      Python checks hit first:
+      - [x] `tools/mutate.py --cmd CMD` (and a `"cmd"` field in `--spec` files), so a
+            Python tool's unit tests can be the oracle. Each tool's mutations go in a
+            spec beside its tests. A `.py` mutant that does not compile, a run of no
+            test, an all-skipped run and a timeout are `[INVALID]` (`--self-test`).
+      - [ ] `compliance.py check` and `check_release.py` report names they cannot look
+            up in an unconfigured build tree as unchecked, not as failures.
+      - [ ] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
+            `cmake/registry.json`, and reconfigures or says so.
+      - [ ] `tools/probe.py --headers H...` compiles each header alone, and `--like
+            TARGET` takes a test target's include paths (A2 workers wrote loops; a twin
+            header could not be compiled alone).
+      - [ ] `tools/review_rows.py REPORT`: each row of a review table with the current
+            text at its cited lines, so rows a later merge fixed show at once (A2 areas
+            05 and 07: 8 of 18 rows were already fixed, found one at a time).
+      - [ ] `ci.sh compliance` skips itself when no matrix and no cited file changed
+            since its last pass.
+      - [ ] `tools/release/bump.py` fails on an `## Unreleased (...)` heading instead of
+            skipping it (four CHANGELOGs had one; made bare 2026-12-13).
+      - [ ] Fan-out prompts give each parallel worker its own anchor line in a shared plan
+            file (four A2 merges conflicted at one line).
+      - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
+            decision number (the timer heap: 0092 to 0093 took about 110 edits).
 
 ### Wave 4: structural code work (the two build slots, in turn)
 
@@ -191,6 +217,44 @@ test or a decision record. Builds are needed.
       (a disk with a fenced tail); `fat_fuzz` traps on any request past the volume, seed
       `fat12_short_volume` (a volume shorter than its disk, a chain one past the end).
 - [ ] Any code finding that A2's workers record.
+  - [ ] Area 05: `gpsdo::discipline`'s `lock_dwell`, `warmup_min`, `warmup_max` and
+        `holdover_after` are documented in seconds (`discipline.hpp:55-60`), and the
+        warm-up history samples every 60 updates as if 60 s (`:265-274`), but all of them
+        count `update()` calls: with `tau != 1` every duration is off by the factor
+        `tau`. Either scale the counts by `tau` or document them as updates and refuse
+        `tau != 1`; a test at `tau = 10` decides it.
+  - [ ] Area 06: `regs.hpp:22-23` states the policy "Barriers are the bus's policy:
+        hal/ supplies the instructions a device needs", but the ring drivers (gem, xhci,
+        nvme, e1000, virtio) issue their own fences or `dmb` inline, not through the bus
+        or the machine backend. Settle it with the DMA-barrier item above: the barriers
+        move behind the bus or `machine` (finding 4's recommendation), or the comment
+        narrows to register access and names where DMA ordering lives.
+  - [ ] Area 03: `dhcp::build` (`dhcp/dhcp.hpp`, "at least 548 bytes") never checks `out.size()`:
+        it clears 300 bytes and writes up to about 345 (the options with a 63-byte
+        hostname), and `client::send` passes a pool lease's `spare()` whose size nothing
+        compares with that. A composition whose pool buffers are smaller writes past the
+        buffer. A size check (or a constructor check of the pool's buffer size), and a
+        test with a short buffer, close it.
+  - [ ] Area 02: `libraries/net/tcp/README.md`'s "`connection` is 848 bytes (1488 by
+        default)" is right today (measured 2026-12-13 with `tools/probe.py`, every
+        `VTR_TCP_*` off and at the defaults) but nothing checks it: `tcp_footprint` checks
+        only that the example links no component outside tcp's closure. Add a check so the number
+        cannot drift (a test printing it against the README, or `static_assert`s per
+        configuration).
+  - [ ] Area 01: `buffer::share` (`buffer/shared.hpp:126-130`) documents "Requires
+        headroom() >= share_headroom<Counter>" but asserts only `>= sizeof(shared_control)`,
+        a weaker bound; assert the documented one, or document the weaker one and say
+        what the rounding in `share_headroom` is for.
+  - [ ] Area 01: `exec::drain` (`event_loop.hpp:86`) says it runs "until no spawned task
+        is left", but `live_tasks` counts only `executor::spawn`; `task_scope::spawn`
+        children and `run`'s task are invisible to it (area note, finding 2). Count them,
+        or say in `drain`'s and `task_scope`'s comments that a scope is joined, not
+        drained.
+  - [ ] Area 01: the datagram contract's IPv6 adapter (`simulation/tests/
+        contracts_test.cpp:61-64`) says the contract runs unchanged "as it will over phase
+        9's IPv6 sockets"; phase 9 closed and netstack's `udp6_socket` does not run
+        `io::testing::run_datagram_case` (`netstack_test` runs it over IPv4 only). Run
+        it there, or drop the claim.
 
 ## Measuring (E)
 

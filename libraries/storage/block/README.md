@@ -1,6 +1,6 @@
 # block
 
-Status: experimental (0.1.0). Decision 0051 (proposed).
+Status: experimental (0.1.0). Decision 0051.
 
 Block devices for the storage area: the simulated device that the block contract, the
 file systems and the crash tests run on, with power-loss and corruption injection, and a

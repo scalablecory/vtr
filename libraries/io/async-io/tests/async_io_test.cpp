@@ -6,6 +6,7 @@
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/failing.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -14,6 +15,8 @@
 #include <deque>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 using namespace vtr::io;
@@ -435,4 +438,71 @@ TEST_CASE("async-io: write_all_gather without write_gather: partial writes and a
     CHECK_EQ(gather::remaining(out.buffer), 11 - sent);
     out.buffer.reset();
   }
+}
+
+namespace {
+// A timer service whose sleeps are completed by hand: the one in flight is held.
+struct manual_timers {
+  vtr::time::instant asked_at{};
+  cancel_token asked_token{};
+  std::coroutine_handle<> waiter{};
+  result<void> outcome{};
+  unsigned sleeps = 0;
+  vtr::time::instant now() const noexcept { return {}; }
+  struct sleep_awaiter {
+    manual_timers* t;
+    bool await_ready() noexcept { return false; }
+    void await_suspend(std::coroutine_handle<> h) noexcept { t->waiter = h; }
+    result<void> await_resume() noexcept { return t->outcome; }
+  };
+  sleep_awaiter sleep_until(vtr::time::instant at, cancel_token tok) {
+    ++sleeps;
+    asked_at = at;
+    asked_token = tok;
+    return {this};
+  }
+  struct deadline {
+    deadline(manual_timers&, cancel_source&, vtr::time::instant) noexcept {}
+  };
+  void complete(result<void> r) {
+    outcome = r;
+    std::exchange(waiter, {}).resume();
+  }
+};
+static_assert(timer_service<manual_timers>);
+
+vtr::task<void> pause_then_count(manual_timers& t, vtr::time::instant at, cancel_token tok,
+                                 int* passes) {
+  co_await pause_until(t, at, tok);
+  ++*passes;
+}
+} // namespace
+
+TEST_CASE("async-io: pause_until is the service's sleep, suspended until it ends either way") {
+  // The wait after a failure (decision 0093): it suspends on the service's own sleep,
+  // passes the instant and token through, and ends with no result on expiry or on
+  // cancellation alike (the caller checks its token).
+  static_assert(sizeof(decltype(pause_until(std::declval<manual_timers&>(), vtr::time::instant{},
+                                            cancel_token{}))) ==
+                sizeof(manual_timers::sleep_awaiter));
+  static_assert(std::is_void_v<decltype(pause_until(std::declval<manual_timers&>(),
+                                                    vtr::time::instant{}, cancel_token{})
+                                            .await_resume())>);
+  manual_timers t;
+  cancel_source src;
+  int passes = 0;
+  vtr::start_detached(pause_then_count(t, vtr::time::instant{42}, src.token(), &passes));
+  CHECK_EQ(t.sleeps, 1u);
+  CHECK(t.asked_at == vtr::time::instant{42});
+  CHECK_EQ(passes, 0); // suspended: nothing ran past the wait
+  REQUIRE(static_cast<bool>(t.waiter));
+  t.complete({});
+  CHECK_EQ(passes, 1);
+  vtr::start_detached(pause_then_count(t, vtr::time::instant{43}, src.token(), &passes));
+  CHECK_EQ(passes, 1);
+  CHECK(!t.asked_token.requested());
+  src.request_cancel(); // the token passed through is the caller's
+  CHECK(t.asked_token.requested());
+  t.complete(std::unexpected(error::canceled));
+  CHECK_EQ(passes, 2);
 }

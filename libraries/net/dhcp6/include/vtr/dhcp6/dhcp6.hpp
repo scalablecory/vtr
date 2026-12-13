@@ -391,7 +391,7 @@ struct client_stats {
   std::uint64_t solicits = 0, advertises = 0, requests = 0, replies = 0, renews = 0, rebinds = 0,
                 confirms = 0, releases = 0, declines = 0, information_requests = 0, expirations = 0,
                 ignored = 0, no_binding = 0, withdrawn = 0, link_changes = 0;
-  std::uint64_t receive_no_buffer = 0, receive_errors = 0, timer_failures = 0, sends_suppressed = 0;
+  std::uint64_t receive_no_buffer = 0, receive_errors = 0;
   std::uint64_t rate_limited = 0; // transmissions over config::rate_limit, not sent
 };
 
@@ -413,9 +413,6 @@ public:
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
   [[nodiscard]] const lease& current_lease() const noexcept { return lease_; }
   [[nodiscard]] bool bound() const noexcept { return bound_; }
-  // The timer service could not time a wait and cannot yield either: run() returned
-  // rather than spin (a failure must suspend, and nothing could).
-  [[nodiscard]] bool stalled() const noexcept { return stalled_; }
   [[nodiscard]] const other_config& configuration() const noexcept { return other_; }
   [[nodiscard]] const client_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] const duid& client_duid() const noexcept { return duid_; }
@@ -443,7 +440,7 @@ public:
   vtr::task<void> run(io::cancel_token stop) {
     running_ = true;
     state_frames frames(frames_.get());
-    while (!stop.requested() && !stalled_) {
+    while (!stop.requested()) {
       io::linked_cancel_source phase(stop);
       wake_ = &phase.source();
       const io::cancel_token t = phase.token();
@@ -535,10 +532,6 @@ private:
   }
 
   vtr::task<bool> send(const request_fields& f) {
-    if (untimed_) { // as dhcp::client: the last wait was not timed, so do not flood
-      ++stats_.sends_suppressed;
-      co_return false;
-    }
     if (!take_token()) {
       ++stats_.rate_limited;
       co_return false;
@@ -556,27 +549,20 @@ private:
   // stop or failure (a failure waits out the attempt, as dhcp::client does).
   vtr::task<std::optional<message>> receive(std::uint32_t xid, message_type want,
                                             time::instant until, io::cancel_token stop) {
-    while (!stop.requested() && !stalled_ && timers_->now() < until) {
+    while (!stop.requested() && timers_->now() < until) {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), until);
-      if (!dl.active()) {
-        // A deadline that could not be armed is a failure of the attempt (not a receive
-        // without a time limit): waited out like the others.
-        ++stats_.timer_failures;
-        co_await wait_out(until, stop, true);
-        co_return std::nullopt;
-      }
       vtr::lease l = pool_->try_acquire();
       if (l.empty()) {
         ++stats_.receive_no_buffer;
-        co_await wait_out(until, stop, true);
+        co_await wait_out(until, stop);
         co_return std::nullopt;
       }
       auto c = co_await sock_->receive_from(std::move(l), src.token());
       if (!c.status) {
         if (c.status.error() != io::error::canceled) {
           ++stats_.receive_errors;
-          co_await wait_out(until, stop, true);
+          co_await wait_out(until, stop);
         }
         co_return std::nullopt;
       }
@@ -590,17 +576,9 @@ private:
     co_return std::nullopt;
   }
 
-  vtr::task<void> wait_out(time::instant until, io::cancel_token stop, bool after_failure = false) {
-    const bool timed = co_await io::pause_until(*timers_, until, stop);
-    if (!timed) {
-      ++stats_.timer_failures;
-      // pause_until yielded if the service can: other work runs and may free a timer. One
-      // that cannot yield gave no suspension at all, and every loop here would spin on the
-      // core: the client stops instead (stalled()).
-      if constexpr (!requires(Timers& t) { t.yield(); })
-        stalled_ = true;
-    }
-    untimed_ = after_failure && !timed;
+  // Every wait, a failure's included: until `until` or `stop` (io::pause_until).
+  auto wait_out(time::instant until, io::cancel_token stop) noexcept {
+    return io::pause_until(*timers_, until, stop);
   }
 
   // One exchange (RFC 8415 15): `f` sent and retransmitted per `r` until a message of type
@@ -611,7 +589,7 @@ private:
     const time::instant started = timers_->now();
     std::optional<message> best;
     time::duration rt = jitter(r.irt, r.collect);
-    for (unsigned sent = 0; !stop.requested() && !stalled_; ++sent) {
+    for (unsigned sent = 0; !stop.requested(); ++sent) {
       const time::instant now = timers_->now();
       if ((r.mrc != 0 && sent >= r.mrc) || now >= r.end)
         co_return std::nullopt;
@@ -619,7 +597,7 @@ private:
       f.elapsed_cs = static_cast<std::uint16_t>(std::min<std::int64_t>(cs, 0xffff));
       co_await send(f);
       const time::instant until = std::min(r.end, now + rt);
-      while (!stop.requested() && !stalled_) {
+      while (!stop.requested()) {
         auto m = co_await receive(f.xid, want, until, stop);
         if (!m)
           break;
@@ -727,9 +705,9 @@ private:
     // ends; its verdict is read only then.
     state_ = state::checking;
     co_await wait_out(timers_->now() + cfg_.dad_wait, stop);
-    while (!stop.requested() && !stalled_ && host_->tentative(lease_.address))
+    while (!stop.requested() && host_->tentative(lease_.address))
       co_await wait_out(timers_->now() + cfg_.dad_poll, stop);
-    if (stop.requested() || stalled_)
+    if (stop.requested())
       co_return; // run() releases it
     if (host_->duplicate(lease_.address)) {
       ++stats_.declines;
@@ -891,8 +869,8 @@ private:
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   io::cancel_source* wake_ = nullptr;
   time::duration sol_max_rt_ = time::seconds(3600), inf_max_rt_ = time::seconds(3600);
-  bool running_ = false, bound_ = false, link_returned_ = false, untimed_ = false;
-  bool stalled_ = false, bucket_started_ = false;
+  bool running_ = false, bound_ = false, link_returned_ = false;
+  bool bucket_started_ = false;
   std::int64_t bucket_ns_ = 0; // the token bucket's content (take_token)
   time::instant bucket_at_{};
   state state_ = state::idle;

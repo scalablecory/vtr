@@ -14,7 +14,8 @@
 //
 // Errors in what the peer sends close the connection with the transport error RFC 9000
 // names (CONNECTION_CLOSE, then the closing state for three PTOs); the reason is in
-// `close_info()` and a `closed` event. Every drop of a packet is counted in `stats`.
+// `close_reason()` (a `close_info`) and a `closed` event. Every drop of a packet is counted
+// in `statistics()` (a `quic::stats`).
 #pragma once
 
 #include <array>
@@ -136,7 +137,7 @@ enum class event_kind : std::uint8_t {
   stream_reset,  // the peer reset `stream` (code)
   stop_sending,  // the peer asked us to stop sending on `stream` (code); we reset it
   migrated,      // the active path changed
-  closed,        // close_info() says why
+  closed,        // close_reason() says why
 };
 
 struct event {
@@ -522,6 +523,7 @@ private:
   bool process_frames(level l, std::span<const std::byte> payload, std::size_t path_index,
                       std::span<const std::byte> dcid, bool& ack_eliciting,
                       bool& probing_only) noexcept;
+  // An ACK frame; defined in send.cpp, beside the recovery it drives.
   bool on_ack(level l, const frame& f, instant now) noexcept;
   bool on_crypto(level l, const frame& f) noexcept;
   bool on_stream(const frame& f) noexcept;

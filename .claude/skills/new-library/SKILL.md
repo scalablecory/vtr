@@ -37,7 +37,7 @@ sample-based artifact measurements or other feasible correctness work.
   `${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake` and the CHANGELOG links start
   `../../../` (one level less in `hal/<name>/`).
 - `CMakeLists.txt` follows `libraries/net/http/CMakeLists.txt`:
-  `vtr_library(NAME <name> KIND portable|driver|hosted|machine [HEADER_ONLY] DEPS ... SOURCES ...)`,
+  `vtr_library(NAME <name> KIND portable|driver|hosted|machine|platform|tool [HEADER_ONLY] DEPS ... SOURCES ...)`,
   `vtr_test`, `vtr_fuzz`, `vtr_benchmark`, `vtr_example`. Dependencies are component names
   (`async-io`), never target names.
 - Add the name to the `portable`, `driver`, `hosted` or `native` list in
@@ -68,8 +68,8 @@ sample-based artifact measurements or other feasible correctness work.
 - Failures are not timeouts. A retry loop (accept, receive, send, pool acquire) suspends
   on every failure, not only when its timer expires; "returns nullopt on timeout or error"
   followed by a loop is a spin. Device waits are bounded. Drops are counted.
-- A `Timers::deadline` can fail to arm when the timer heap is full: check `active()` where
-  the timeout is a protection (slow senders), and count the failure.
+- A timer node is armed and disarmed only by its own executor (decision 0093); arming
+  cannot fail. Another core cancels through a cancel source or a posted message.
 - Coroutines on a per-request or per-packet path take a frame resource
   (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
   frames per operation and where they come from.
@@ -111,7 +111,7 @@ these in work that had passed its own tests (review 2026-12-09):
   per `TEST_CASE`, named for it, so a matrix row can cite it and a failure says what broke.
 - For every exchange with a peer, a test for each thing the peer may do: accept, refuse,
   answer late, answer twice, never answer.
-- For every resource: a test with it exhausted (pool of zero, full queue, full timer heap)
+- For every resource: a test with it exhausted (pool of zero, full queue)
   and with the operation failing every time; the test bounds the steps taken, so a spin
   fails instead of hanging.
 - Network behaviour: the deterministic simulator. Use `libraries/net/netstack/tests/sim_network.hpp`
@@ -179,7 +179,7 @@ If a composition selects the library, add or extend a footprint gate
   "Limits and frames" (every fixed limit, what allocates, coroutine frames per operation,
   measured where a test can check the count), "Known hazards" (`plan/rules.md` item 5;
   "None known" with the reason when there are none), "Not supported" list,
-  "Verification" list. Copy the shape of `libraries/net/dhcp/README.md`.
+  "Verification" list. Copy the shape of `libraries/net/phy/README.md`.
 - Standards implemented: a dated row in `research/protocols/standards.md`, deviations
   stated. Compliance matrix rows are written by hand from the code and its tests, one at
   a time, with the status vocabulary of `plan/rules.md`; never generated in bulk. Query a

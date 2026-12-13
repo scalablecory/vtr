@@ -14,7 +14,7 @@ using namespace vtr;
 
 namespace {
 
-using network = net::testing::basic_sim_network<1024>;
+using network = net::testing::sim_network;
 constexpr std::uint16_t origin_port = 8080, proxy_port = 80;
 
 struct net_connector {

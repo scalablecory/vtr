@@ -64,11 +64,6 @@ The client borrows the socket, timer service, host and buffer pool. No allocatio
   none is left and none fell back.
 
 ## Known hazards
-- **A failure with the timer heap full.** As in `dhcp`: a retry after a failed receive
-  then yields instead of sleeping, and sends nothing meanwhile (`sends_suppressed`). A
-  receive whose deadline cannot be armed is a failure of the attempt, waited out the same
-  way. With a timer service that cannot yield either (no `yield()`), nothing could
-  suspend: `run` returns and `stalled()` is true, rather than spin the core.
 - **An address the table cannot hold is declined.** The host reports an address DAD
   marked duplicate or that could not be added (the stack's address table full) as in
   use, so the client declines it; a table too small for the lease declines every address
@@ -82,7 +77,9 @@ The client borrows the socket, timer service, host and buffer pool. No allocatio
 a raw router port sending advertisements. Bind and renew, the Solicit's timing and
 backoff, preference, SOL_MAX_RT, ignored Advertises, DAD and Decline, an exhausted Request,
 Renew to Rebind, expiry, NoBinding, withdrawal, the information mode and its refresh,
-flags arriving late, Confirm on link return, Release, an empty buffer pool, the codec's
+flags arriving late, Confirm on link return, Release, an empty buffer pool, a socket
+whose every operation fails (retried on the backoff, not in a spin: `wait_out` made to
+return at once is `[killed]`, 2026-12-13), the codec's
 rules, and the frames. Each rule's mutation is killed (`build/dhcp6-mut.json` lists
 them). `fuzz/message_fuzz.cpp` (`dhcp6_message_fuzz`) fuzzes the parser and a build
 check, seeded from `fuzz/corpus/`. `netstack_ipv6_test` covers the stack's side

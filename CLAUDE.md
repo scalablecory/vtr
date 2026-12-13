@@ -234,7 +234,8 @@ board's `build.py`; edit the Python, never the KiCad files (`hardware/README.md`
 - **Failures are not timeouts.** A loop that retries (accept, receive, send, acquire)
   suspends on every failure, not only on expiry of its timer; an error from a socket or an
   empty pool must not turn into a spin on the single core. A wait on a device register has
-  a bound. Check `active()` on a deadline you rely on.
+  a bound. A timer is armed and disarmed only on its own executor's core; arming cannot
+  fail (decision 0093).
 - **Done means gated.** Before ticking a PLAN item for a library, run the gates in the
   `new-library` skill with `tools/check.py gate <name>`: the tests on linux-gcc,
   linux-clang (optimized) and linux-asan, the freestanding link probe for portable and

@@ -40,14 +40,17 @@ under the delegation; each item's history is in the 13b file):
 
 Moved at 13b's close (2026-12-13, Claude under the delegation):
 
-- [ ] Waits that still spin while the executor's timer heap is full ("Failures are not
-      timeouts", CLAUDE.md), found by 13b's P13B-C1 and P13B-C2 work: the protocol
-      loops on `io::pause_until` that a twin retaking every freed timer slot hangs
-      (`m1_sim_exhausted_timer_heap`: the HTTP accept backoff and mDNS are the likely
-      spinners, not isolated), the SD card's busy and power-up polls (`sd/card.hpp`),
-      `examples/multicore-http`'s doorbell wait and `examples/multiqueue-echo`'s
-      pool-empty sleep. Each waits on `io::backoff_until` or another wake source, and
-      the twin then retakes every freed slot (the check that hangs today).
+- [x] Waits that still spin while the executor's timer heap is full: moot (2026-12-13).
+      The executor's timer heap is intrusive and arming cannot fail (decision 0093,
+      proposed), so no wait can be refused and no loop can turn a refusal into a spin;
+      there is no full heap for a twin to hold. `io::backoff_until`, `wait_timer_room`,
+      `heap_filler`, the `_exhausted_timer_heap` twin rows and the heap-full tests went
+      with it. What stays from this item's work: `examples/multiqueue-echo`'s loop moved
+      into `echo.hpp` with a hosted test (`mq_echo_test`, the pool-empty wait paced once
+      a millisecond with 300 other timers armed), the async-io README's table of every
+      `pause_until` caller, and the virtio twin's check that DHCP renews at most twice
+      across the two-minute shortage in `m1_sim_exhausted_*` (a refused T1 wait once
+      renewed 2.3 million times there).
 - [ ] The Pi 3B web image uses its SD card after boot: re-detection of a card changed
       in the slot and reads served (the image reads the card's first 8 blocks at boot
       only).
@@ -56,7 +59,8 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
       QEMU 11 comes with the BSC I²C driver below.
       - [x] The I²C controller check: `kernel_bus_raspi3b_qemu` drives QEMU 11.1.4's
             `bcm2835_i2c` (BSC1, `at24c-eeprom` on `i2c-bus.1`) through `hal/bcm2835`'s
-            `bsc` driver (decision 0094). `partial: the workflows need the owner's push`.
+            `bsc` driver (decision 0094).
+      - [ ] The workflows run on GitHub (they need the owner's push).
 - [ ] P13BG-12: a test of the PHY poll backoff's use in `examples/web-app/kernel.cpp`
       (`phy::poll_backoff` is tested in `phy_test`; the composition's use is not, since
       QEMU's MDIO does not stick).
@@ -151,10 +155,12 @@ QEMU models the blocks of the first six items; the last has register models.
             destination line not written back over the engine's bytes, the destination
             invalidated after), a coherent domain maintains nothing, a domain that
             maintains nothing is caught. On QEMU raspi3b (`kernel_bus_raspi3b_qemu`):
-            a copy and a chain of three blocks through the tree's dma-ranges.
-            `partial: interrupt completion is not used (polled); QEMU has no DREQ
-            pacing, lite channels or pause (the model covers them); the adversarial
-            review has not been run`.
+            a copy and a chain of three blocks through the tree's dma-ranges. QEMU has
+            no DREQ pacing, lite channels or pause: the model covers them.
+            - [ ] Interrupt completion (the driver is polled).
+            - [ ] The model's readings (DEBUG.LITE on channels 7 to 14,
+                  WAITING_FOR_OUTSTANDING_WRITES on a pause) checked on silicon (phase 15).
+            - [ ] The adversarial review.
 - [ ] Framebuffer through the mailbox, with the property channel's framebuffer tags
       (moved from 13b's mailbox item on 2026-12-13: `hal/bcm2835/firmware.hpp` has every
       other tag).
@@ -196,14 +202,17 @@ QEMU models the blocks of the first six items; the last has register models.
             after the STOP; NACK attribution across segments; dividers, DEL and CLKT;
             SPI chip-select polarity and idle time; AUX SPI's TXHOLD, 24-bit words and
             AUX_ENABLES). BSC1 runs on QEMU 11.1.4 raspi3b with `at24c-eeprom`
-            (`kernel_bus_raspi3b_qemu`). `partial: polled only (no interrupt wake-up);
-            the models' readings of the manual (decision 0094) wait for phase 15's
-            silicon; QEMU makes every repeated START a STOP and START; the adversarial
-            review has not been run`.
-      - [ ] `partial: PCM/I²S, PWM and GPCLK are not done`: no driver or model yet
-            for the PCM block (the `i2s` concept), the PWM block (the `pwm` concept) or
-            GP0 to GP2 as a clock output (CPRMAN's `set_rate` programs them; the pin
-            groups are in `pins.hpp`).
+            (`kernel_bus_raspi3b_qemu`); QEMU makes every repeated START a STOP and
+            START, so the bus shape is checked on the model only.
+            - [ ] Interrupt wake-up (the drivers are polled).
+            - [ ] The models' readings of the manual (decision 0094: DLEN counting a byte
+                  at load, a NACK dropping a queued START, DONE write-1-to-clear, the
+                  chip selects' half-clock lead and lag) checked on silicon (phase 15).
+            - [ ] The adversarial review.
+      - [ ] PCM/I²S: a driver and register model for the PCM block (the `i2s` concept).
+      - [ ] PWM: a driver and register model for the PWM block (the `pwm` concept).
+      - [ ] GPCLK: GP0 to GP2 as a clock output (CPRMAN's `set_rate` programs them; the
+            pin groups are in `pins.hpp`).
 
 ## Portable buses and protocols
 

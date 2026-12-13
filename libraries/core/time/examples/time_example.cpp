@@ -1,19 +1,18 @@
-// time: durations and instants, and a bounded timer heap over caller-provided storage.
+// time: durations and instants, and the intrusive timer heap (insert cannot fail).
 #include <cstdio>
+#include <initializer_list>
 #include <vtr/time/timer_heap.hpp>
 
 int main() {
   using namespace vtr::time;
-  vtr::time::timer_node* slots[8];
-  timer_heap heap(slots);
+  timer_heap heap; // no storage of its own: the links live in the nodes
   timer_node a, b, c;
   const instant t0{0};
   a.when = t0 + milliseconds(30);
   b.when = t0 + milliseconds(10);
   c.when = t0 + seconds(1);
   for (timer_node* n : {&a, &b, &c})
-    if (!heap.insert(*n))
-      return 1;
+    heap.insert(*n);
   heap.erase(c); // cancelled before it fires
   std::printf("next deadline at %lld ms\n", static_cast<long long>(heap.next().ns / 1'000'000));
   int fired = 0;

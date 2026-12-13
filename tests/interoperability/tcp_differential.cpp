@@ -325,7 +325,7 @@ private:
     else
       return st.tcp_listen(port);
   }
-  std::conditional_t<Six, nt::basic_sim_network<256, v6_limits>, nt::sim_network> n_{1};
+  std::conditional_t<Six, nt::basic_sim_network<v6_limits>, nt::sim_network> n_{1};
   sim::packet_port port_;
   frame_pool pool_, app_pool_;
   std::vector<frame> got_;

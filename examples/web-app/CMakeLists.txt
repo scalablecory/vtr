@@ -1,4 +1,7 @@
-# The M1 web application: one app source (app.hpp), three composition roots.
+# The M1 web application: one app source (app.hpp), several composition roots: Linux
+# sockets, Linux TAP, the UEFI images (virtio-net and the Intel NICs), the GEM kernel image
+# and the simulated twin (sim/). The Raspberry Pi images (rpi.cpp) are defined in
+# platforms/rpi-3b and platforms/rpi-zero-2w; README.md lists every entry file and image.
 # The native-stack images are IPv4 with TCP: none of IPv6 is linked (decision 0043; review
 # P9R-12). The list is netstack's (netstack_ipv6_linked shows its names match).
 get_property(m1_ipv6_symbols GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS)
@@ -344,8 +347,7 @@ else()
     # ("m1-sim exhausted: <what> ...").
     foreach(r IN ITEMS "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
                        "transmit buffer" "device receive" "receive swap" "reassembly pool"
-                       "coroutine frame" "device transmit ring" "timer heap"
-                       "segmentation frame pool")
+                       "coroutine frame" "device transmit ring" "segmentation frame pool")
       string(REPLACE " " "_" n "${r}")
       string(TOLOWER "${n}" n)
       add_test(NAME m1_sim_exhausted_${n} COMMAND m1_sim "m1-sim exhausted: ${r}")
@@ -405,11 +407,10 @@ else()
     m1_sim_props(m1_sim_https_keyupdate "m1;sim" 180)
     # The resource-exhaustion matrix on the TLS twin (M4R-6), with its HTTPS checks: the
     # HTTPS clients served again after each shortage, TLS slots and budget back to their
-    # quiet values, and under a full timer heap handshakes refused, not run unbounded.
+    # quiet values.
     foreach(r IN ITEMS "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
                        "transmit buffer" "device receive" "receive swap" "reassembly pool"
-                       "coroutine frame" "device transmit ring" "timer heap"
-                       "segmentation frame pool")
+                       "coroutine frame" "device transmit ring" "segmentation frame pool")
       string(REPLACE " " "_" n "${r}")
       string(TOLOWER "${n}" n)
       add_test(NAME m1_sim_https_exhausted_${n} COMMAND m1_sim_https "m1-sim exhausted: ${r}")
@@ -417,9 +418,8 @@ else()
     endforeach()
   endif()
   # The driver-path shortages: the transmit pool (the driver's transmit path), the receive
-  # pools (the ring's refill), the transmit ring (the device's), the timer heap (the board's
-  # link path must survive it).
-  set(m1_board_shortages "transmit buffer" "receive swap" "device transmit ring" "timer heap")
+  # pools (the ring's refill) and the transmit ring (the device's).
+  set(m1_board_shortages "transmit buffer" "receive swap" "device transmit ring")
   # The Intel images' twins (decision 0060): the same scenarios on the e1000 driver over its
   # register model.
   foreach(nic e1000e igb)
@@ -452,8 +452,7 @@ else()
   # The Raspberry Pi images' twins (platforms/rpi-3b, platforms/rpi-zero-2w): the image's
   # composition (rpi_app.hpp) over the DWC2 driver on its register model, the function
   # behind a simulated hub on the 3B and on the root port on the Zero 2 W. Built as the
-  # test image is (the test services). The USB requests' pool joins the shortages, and a
-  # full timer heap (the USB path's loops wait for a timer, finding P13B-C1). Each twin
+  # test image is (the test services). The USB requests' pool joins the shortages. Each twin
   # also loses its function on the bus and gets it back (`_usb_loss`).
   # m1_sim_rpi_3b_lan is the 3B's LAN9514 build (web_app_rpi_3b_lan, not booted: QEMU has
   # no LAN95xx) over hal/lan95xx's function model on the hub's port 1; its model cannot hold
@@ -461,8 +460,7 @@ else()
   foreach(board 3b zero_2w 3b_lan)
     set(t m1_sim_rpi_${board})
     set(defs VTR_WEB_APP_TEST_SERVICES)
-    set(shortages "transmit buffer" "receive swap" "device transmit ring" "USB request pool"
-      "timer heap")
+    set(shortages "transmit buffer" "receive swap" "device transmit ring" "USB request pool")
     if(board STREQUAL "3b_lan")
       list(APPEND defs VTR_WEB_APP_BOARD_RPI_3B VTR_WEB_APP_NIC_LAN95XX)
       list(REMOVE_ITEM shortages "device transmit ring")

@@ -15,7 +15,7 @@ struct still_clock {
 
 BENCHMARK("sync: channel try_send and try_receive", n) {
   still_clock c;
-  exec::fixed_executor<4> ex{time::clock_ref(c)};
+  exec::executor ex{time::clock_ref(c)};
   sync::channel<int, 16> ch(ex);
   for (std::uint64_t i = 0; i < n; ++i) {
     bench::do_not_optimize(ch.try_send(static_cast<int>(i)));
@@ -26,7 +26,7 @@ BENCHMARK("sync: channel try_send and try_receive", n) {
 
 BENCHMARK("sync: semaphore try_acquire and release", n) {
   still_clock c;
-  exec::fixed_executor<4> ex{time::clock_ref(c)};
+  exec::executor ex{time::clock_ref(c)};
   sync::semaphore s(ex, 1);
   for (std::uint64_t i = 0; i < n; ++i) {
     bench::do_not_optimize(s.try_acquire());

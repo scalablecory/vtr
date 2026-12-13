@@ -20,7 +20,7 @@ namespace {
 struct env {
   sim::world w{1};
   sim::virtual_clock clock{w};
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
 };
 
 task<void> sleeper(exec::executor& ex, duration d, std::vector<std::string>& log,
@@ -479,56 +479,7 @@ bool dies(F f) {
 }
 } // namespace
 
-TEST_CASE("executor: a deadline that could not be armed must be checked") {
-  // A deadline over a full timer heap was inactive without a word: an operation it was meant
-  // to bound could wait forever. Asking active() is the contract; not asking panics.
-  struct small {
-    sim::world w{1};
-    sim::virtual_clock clock{w};
-    exec::fixed_executor<1> ex{time::clock_ref(clock)};
-  };
-  CHECK(dies([] {
-    small s;
-    io::cancel_source a, b;
-    exec::executor::deadline first(s.ex, a, s.ex.now() + seconds(1));
-    {
-      exec::executor::deadline second(s.ex, b, s.ex.now() + seconds(1));
-    } // not asked: panics
-  }));
-  CHECK(!dies([] {
-    small s;
-    io::cancel_source a, b;
-    exec::executor::deadline first(s.ex, a, s.ex.now() + seconds(1));
-    exec::executor::deadline second(s.ex, b, s.ex.now() + seconds(1));
-    if (second.active()) // asked: the caller handles the failure
-      vtr::testing::exit_child(1);
-  }));
-  CHECK(!dies([] { // an armed deadline need not be asked
-    small s;
-    io::cancel_source a;
-    exec::executor::deadline first(s.ex, a, s.ex.now() + seconds(1));
-  }));
-}
-
 namespace {
-struct two_slots {
-  sim::world w{1};
-  sim::virtual_clock clock{w};
-  exec::fixed_executor<2> ex{time::clock_ref(clock)};
-};
-// A periodic loop: `n` waits of `period` through io::backoff_until, counting each pass.
-task<void> periodic(exec::executor& ex, duration period, int n, int& passes, int& untimed,
-                    io::cancel_token stop) {
-  for (int i = 0; i < n && !stop.requested(); ++i) {
-    if (!co_await io::backoff_until(ex, ex.now() + period, stop))
-      ++untimed;
-    ++passes;
-  }
-}
-task<void> wait_room(exec::executor& ex, io::cancel_token t, int& done, bool& ok) {
-  ok = (co_await ex.wait_timer_room(t)).has_value();
-  ++done;
-}
 // Runs the executor's work at the current instant until nothing is ready; the resumptions.
 std::uint64_t settle(exec::executor& ex) {
   const auto r0 = ex.stats().resumed;
@@ -536,94 +487,73 @@ std::uint64_t settle(exec::executor& ex) {
     ++i;
   return ex.stats().resumed - r0;
 }
+task<void> timed_sleep(exec::executor& ex, duration d, std::vector<std::int64_t>& woke) {
+  if (co_await ex.sleep_for(d))
+    woke.push_back(ex.now().ns);
+}
+// A periodic loop: `n` waits of `period` through io::pause_until, noting when each ends.
+task<void> periodic(exec::executor& ex, duration period, int n, std::vector<std::int64_t>& at,
+                    io::cancel_token stop) {
+  for (int i = 0; i < n && !stop.requested(); ++i) {
+    co_await io::pause_until(ex, ex.now() + period, stop);
+    at.push_back(ex.now().ns);
+  }
+}
 } // namespace
 
-TEST_CASE("executor: a wait for timer room suspends until a timer leaves the heap") {
-  two_slots s;
-  io::cancel_source a, b;
-  exec::executor::deadline d1(s.ex, a, s.ex.now() + seconds(1));
-  auto d2 = std::make_unique<exec::executor::deadline>(s.ex, b, s.ex.now() + seconds(5));
-  REQUIRE(d1.active());
-  REQUIRE(d2->active());
-  int done = 0;
-  bool ok1 = false, ok2 = false;
-  s.ex.spawn(wait_room(s.ex, {}, done, ok1));
-  s.ex.spawn(wait_room(s.ex, {}, done, ok2));
-  CHECK_EQ(settle(s.ex), 0u); // both suspended, nothing ready
-  CHECK(s.ex.has_room_waiters());
-  // The first timer fires: one slot, one waiter woken (FIFO).
-  s.w.wait(s.ex.next_timer());
-  settle(s.ex);
-  CHECK_EQ(done, 1);
-  CHECK(ok1);
-  // A disarm frees the other.
-  d2.reset(); // disarmed
-  settle(s.ex);
-  CHECK_EQ(done, 2);
-  CHECK(ok2);
-  CHECK(!s.ex.has_room_waiters());
-  // Ready at once while there is room.
-  s.ex.spawn(wait_room(s.ex, {}, done, ok1));
-  CHECK_EQ(done, 3);
-}
-
-TEST_CASE("executor: a wait for timer room ends on cancellation, and a woken waiter "
-          "destroyed before it ran passes its wake on") {
-  two_slots s;
-  io::cancel_source fill;
-  exec::executor::deadline d1(s.ex, fill, s.ex.now() + seconds(1));
-  exec::executor::deadline d2(s.ex, fill, s.ex.now() + seconds(2));
-  REQUIRE(d1.active());
-  REQUIRE(d2.active());
-  int done = 0;
-  bool ok = true;
-  io::cancel_source stop;
-  s.ex.spawn(wait_room(s.ex, stop.token(), done, ok));
-  stop.request_cancel();
-  settle(s.ex);
-  CHECK_EQ(done, 1);
-  CHECK(!ok);
-  CHECK(!s.ex.has_room_waiters());
-  // A waiter destroyed after a slot woke it, before it ran: the next waiter gets the wake.
-  bool ok_a = false, ok_b = false;
-  auto first = std::make_unique<task<void>>(wait_room(s.ex, {}, done, ok_a));
-  first->handle().resume(); // started by hand: suspended in the room queue
-  s.ex.spawn(wait_room(s.ex, {}, done, ok_b));
-  s.w.wait(s.ex.next_timer());
-  CHECK_EQ(s.ex.fire_timers(), 1u); // woke `first`: posted, not run
-  first.reset();
-  settle(s.ex);
-  CHECK_EQ(done, 2);
-  CHECK(ok_b);
-  CHECK(!ok_a);
-}
-
-TEST_CASE("executor: backoff_until with the timer heap full waits for room, not a spin") {
-  // pause_until yields once with the heap full: a loop calling it again at once ran as
-  // fast as the core for as long as the heap stayed full (finding P13B-C1).
-  two_slots s;
-  io::cancel_source fill;
-  auto d1 = std::make_unique<exec::executor::deadline>(s.ex, fill, instant::max());
-  auto d2 = std::make_unique<exec::executor::deadline>(s.ex, fill, instant::max());
-  REQUIRE(d1->active());
-  REQUIRE(d2->active());
-  int passes = 0, untimed = 0;
-  io::cancel_source stop;
-  s.ex.spawn(periodic(s.ex, milliseconds(100), 5, passes, untimed, stop.token()));
-  // Nothing to run however long: the loop is parked on the heap's room.
-  CHECK(settle(s.ex) <= 1u);
-  CHECK_EQ(passes, 0);
-  CHECK(s.ex.has_room_waiters());
-  // A slot frees: the loop arms its timer and runs its passes on time again.
-  d1.reset();
-  for (int i = 0; i < 20 && passes < 5; ++i) {
-    settle(s.ex);
-    if (s.ex.next_timer() != instant::max())
-      s.w.wait(s.ex.next_timer());
+TEST_CASE("executor: arming never fails: 5000 sleeps and deadlines at once all fire on time") {
+  // The heap was bounded (256 by default): past it a sleep completed at once with
+  // no_buffer_space and a deadline did not arm (decision 0093).
+  env e;
+  constexpr int n = 5000;
+  std::vector<std::int64_t> woke;
+  for (int i = 0; i < n; ++i) // deadlines interleaved, so the heap reorders
+    e.ex.spawn(timed_sleep(e.ex, milliseconds(1 + (i * 7919) % n), woke));
+  std::vector<std::unique_ptr<io::cancel_source>> srcs;
+  std::vector<std::unique_ptr<exec::executor::deadline>> dls;
+  for (int i = 0; i < n; ++i) {
+    srcs.push_back(std::make_unique<io::cancel_source>());
+    dls.push_back(std::make_unique<exec::executor::deadline>(e.ex, *srcs.back(),
+                                                             e.ex.now() + milliseconds(1 + i)));
   }
-  CHECK_EQ(passes, 5);
-  CHECK_EQ(untimed, 1);
-  CHECK_EQ(s.ex.stats().live_tasks, 0u);
+  CHECK_EQ(e.ex.armed_timers(), static_cast<std::size_t>(2 * n));
+  while (e.ex.next_timer() != instant::max()) {
+    e.w.wait(e.ex.next_timer());
+    settle(e.ex);
+  }
+  REQUIRE(woke.size() == static_cast<std::size_t>(n));
+  bool on_time = true;
+  for (std::size_t i = 0; i < woke.size(); ++i)
+    on_time = on_time && woke[i] == milliseconds(static_cast<std::int64_t>(i) + 1).ns;
+  CHECK(on_time); // each at its own deadline, in deadline order
+  bool all_expired = true;
+  for (std::size_t i = 0; i < dls.size(); ++i)
+    all_expired = all_expired && dls[i]->expired() && srcs[i]->token().requested();
+  CHECK(all_expired);
+  CHECK_EQ(e.ex.stats().live_tasks, 0u);
+}
+
+TEST_CASE("executor: pause_until waits out every period, and cancellation ends it at once") {
+  env e;
+  std::vector<std::int64_t> at;
+  io::cancel_source stop;
+  e.ex.spawn(periodic(e.ex, milliseconds(100), 3, at, stop.token()));
+  CHECK_EQ(settle(e.ex), 0u); // parked on its timer: nothing to run
+  while (e.ex.next_timer() != instant::max()) {
+    e.w.wait(e.ex.next_timer());
+    settle(e.ex);
+  }
+  REQUIRE(at.size() == 3u);
+  CHECK_EQ(at[0], milliseconds(100).ns);
+  CHECK_EQ(at[2], milliseconds(300).ns);
+  // Canceled mid-wait: it returns at once, and the loop sees its token.
+  at.clear();
+  e.ex.spawn(periodic(e.ex, seconds(10), 5, at, stop.token()));
+  stop.request_cancel();
+  settle(e.ex);
+  CHECK_EQ(at.size(), 1u);
+  CHECK(e.ex.next_timer() == instant::max());
+  CHECK_EQ(e.ex.stats().live_tasks, 0u);
 }
 
 TEST_CASE("executor: raising an interrupt line past max_lines panics") {

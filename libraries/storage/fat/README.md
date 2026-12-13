@@ -1,6 +1,6 @@
 # fat
 
-Status: experimental (0.1.0). Decision 0051 (proposed).
+Status: experimental (0.1.0). Decision 0051.
 
 FAT12, FAT16 and FAT32 with long file names (Microsoft FAT specification, 2005-08-30),
 read and write, over any `io::block_device`: a whole disk, or a partition through

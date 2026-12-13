@@ -102,14 +102,13 @@ vtr::task<void> pump(Group& g, Core& c, Executor& ex, vtr::io::cancel_source& lo
     if (c.inbox.drain(take) == 0) {
       // A wait that fails at once (the ring's slot table full, say) must not turn this
       // loop into a spin that starves the core: back off 1 ms (the flag stays "sleeping",
-      // so producers still ring, and the next wait takes those rings); a backoff that
-      // cannot be timed (the timer heap full) yields instead, so the core's connections
-      // run and can release what was exhausted. Both are counted.
+      // so producers still ring, and the next wait takes those rings). Arming the
+      // backoff's timer cannot fail (decision 0093), so the core's connections run
+      // meanwhile and can release what was exhausted. Failures are counted.
       auto w = co_await c.bell.wait();
       if (!w.status && w.status.error() != vtr::io::error::canceled) {
         ++c.bell_failures;
-        if (!co_await ex.sleep_for(vtr::time::milliseconds(1)))
-          co_await ex.yield();
+        (void)co_await ex.sleep_for(vtr::time::milliseconds(1)); // succeeds: no token
       }
     }
     c.flag.awake();

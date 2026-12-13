@@ -65,7 +65,7 @@ deterministic: no wall clock, no OS randomness, no threads.
 
 ## Known hazards
 
-- A `segment` is a hub: every frame visits every port (each filters by MAC), O(ports)
+- An `ethernet_segment` is a hub: every frame visits every port (each filters by MAC), O(ports)
   per frame.
 - A `stream` has no backpressure: a write completes at once and its bytes wait in the
   peer's receive buffer, which grows without bound, and a read erases from its front
@@ -88,9 +88,11 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
 
 - `tests/contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with
   chunked deliveries and partial writes), datagram, packet, clock, memory-provider and
-  entropy contracts; the same seed gives the same trace and another seed differs.
+  entropy contracts.
 - `tests/lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
-  suspension, abandonment, late completions, pool exhaustion as no-buffer.
+  suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
+  gives the same trace and another seed differs, and a stream's trace does not depend on
+  what ran earlier in the process.
 - Every network test in the repository runs on it, including the simulated M1
   composition (`m1_sim*`).
 

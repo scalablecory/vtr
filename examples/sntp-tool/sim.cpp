@@ -15,7 +15,7 @@ using namespace vtr;
 
 namespace {
 
-using network = net::testing::basic_sim_network<256>;
+using network = net::testing::sim_network;
 
 const ntp::leap_table leaps = ntp::leap_table::builtin();
 constexpr std::int64_t day = 1796774400; // 2026-12-09 00:00:00 UTC

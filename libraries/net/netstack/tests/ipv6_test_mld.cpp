@@ -136,7 +136,7 @@ constexpr net::stack_limits many_groups_limits = [] {
 
 TEST_CASE("netstack-ipv6: records that do not fit one report go in as many as needed "
           "(RFC 3810 5.2.15)") {
-  basic_lab<net::testing::basic_sim_network<256, many_groups_limits>> t;
+  basic_lab<net::testing::basic_sim_network<many_groups_limits>> t;
   REQUIRE(t.link_local_up());
   advance(t.n, seconds(3));
   const std::size_t from = t.peer.captured.size();

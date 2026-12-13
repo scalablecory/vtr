@@ -2,7 +2,7 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (phase 8)
+## Unreleased
 
 - `discover(machine&)` sets `machine::allowed` from the process's affinity, and
   `this_process_affinity()` reads it: placement under `taskset` or a cpuset no longer pins
@@ -13,9 +13,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A CPU without a readable `core_id` gets a core id unused in its package (it used its
   CPU id, which could equal another CPU's core id and pair the two as SMT siblings);
   `discovery_stats::cores_unknown`.
-
-## Unreleased (phase 7)
-
 - `linux_sysfs::pin_this_thread(cpu)`.
 
 ## 0.1.0 (2026-12-08, phase 7)

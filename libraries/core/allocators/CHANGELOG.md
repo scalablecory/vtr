@@ -2,7 +2,7 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased (ad-hoc branch coro-alloc)
+## Unreleased
 
 - The allocator family (decision 0040): the `allocator` concept with sized and
   aligned deallocation (`natural` alignment by default: a power of two from 16 to 64)

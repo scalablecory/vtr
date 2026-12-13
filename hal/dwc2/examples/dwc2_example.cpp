@@ -53,7 +53,7 @@ int main() {
     return 1;
   sim::world w;
   sim::virtual_clock clock(w);
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   usb::device d;
   ecm e(hc, ex);
   int status = -1;

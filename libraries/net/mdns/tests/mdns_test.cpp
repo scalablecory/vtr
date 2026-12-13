@@ -964,39 +964,6 @@ TEST_CASE("mdns: with its buffer pool empty the responder waits, then serves onc
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
-TEST_CASE("mdns: with the timer heap full the responder counts it and stays suspended") {
-  // No deadline can be armed: the responder's receives wait for packets instead of
-  // timing out. It must suspend (the simulator then stalls), never spin.
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
-    ::alarm(20);
-    sim_network n(1);
-    auto& st = n.add_host(2).net;
-    io::cancel_source fill_src;
-    std::vector<std::unique_ptr<exec::executor::deadline>> fill;
-    for (;;) {
-      auto d = std::make_unique<exec::executor::deadline>(n.ex, fill_src, instant::max());
-      if (!d->active())
-        break;
-      fill.push_back(std::move(d));
-    }
-    responder_host rh(n, st, "vtr");
-    io::cancel_source stop;
-    n.ex.spawn(run_responder(*rh.r, stop.token()));
-    (void)n.run_until([] { return false; }, seconds(10));
-    const bool ok = rh.r->stats().timer_failures > 0;
-    fill.clear();
-    stop.request_cancel();
-    (void)n.run_until([&] { return n.ex.stats().live_tasks == 0; }, seconds(5));
-    vtr::testing::exit_child(ok ? 0 : 1);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(!WIFSIGNALED(status)); // SIGALRM: the responder spun
-  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-}
-
 TEST_CASE("mdns: link return probes and announces the name again") {
   net3 t;
   bool ok = false;

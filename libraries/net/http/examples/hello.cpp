@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
   if (!ring.init())
     return 1;
   vtr::uring::monotonic_clock clock;
-  vtr::exec::fixed_executor<256> ex{vtr::time::clock_ref(clock)};
+  vtr::exec::executor ex{vtr::time::clock_ref(clock)};
   auto port = static_cast<std::uint16_t>(argc > 1 ? std::atoi(argv[1]) : 0);
   auto l = vtr::uring::tcp_listener::listen(
       ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port});

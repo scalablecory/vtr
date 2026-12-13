@@ -95,8 +95,14 @@ struct basic_progress<no_stage_detail> {
   fault detail{};
 };
 using progress = basic_progress<>;
-// Optional stage protocol: valid(channels), aliases(pointer,bytes), reset(), and
-// process(span<double>) -> expected<void,fault>. Borrows must survive until unbind.
+// Optional stage protocol. Required: valid(channels), aliases(pointer,bytes), reset(),
+// and process(span<double>) -> expected<void,fault>. Probed when present:
+// ready(channels) (without it a cascade with this stage is never ready()),
+// conflicts(stage), same_configuration(stage) (absent: false, so never equal) and
+// conflicts_region(pointer,bytes,exclusive) (absent: aliases). A stage with a
+// fault_detail type is detailed and supplies validate(channels), alias_fault(pointer,
+// bytes) and last_fault() instead of valid and aliases on the bind and process paths.
+// Borrows must survive until unbind.
 struct no_stage {
   bool valid(std::size_t) const noexcept { return true; }
   bool aliases(const void*, std::size_t) const noexcept { return false; }

@@ -25,7 +25,7 @@ constexpr net::stack_limits v6_limits = [] {
   l.ipv6_neighbors = 4;
   return l;
 }();
-using network = net::testing::basic_sim_network<256, v6_limits>;
+using network = net::testing::basic_sim_network<v6_limits>;
 using host_type = network::host_type;
 using responder6 = mdns::responder<net::udp6_socket, exec::executor>;
 

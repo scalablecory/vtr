@@ -351,10 +351,6 @@ TEST_CASE("usb: a transfer to an address nobody has fails with not_connected") {
 
 // --- enumeration -----------------------------------------------------------------------------
 
-task<void> control_into(bench& b, pipe& ep0, setup_packet s, io::completion<std::size_t>& o) {
-  o = co_await control(b.hc, b.ex, ep0, s, b.pool.try_acquire(), {});
-}
-
 TEST_CASE("usb: root port reset and enumeration give the device its address") {
   bench b;
   device d;
@@ -418,26 +414,6 @@ TEST_CASE("usb: a device that never answers is given up at the request limit") {
   CHECK(!r && r.error() == io::error::canceled);
   CHECK((b.w.now() - t0).ns >= request_limit.ns);
   CHECK_EQ(b.hc.running(), 0u);
-}
-
-TEST_CASE("usb: a request limit that cannot be armed fails the request") {
-  bench b;
-  // Fill the executor's 64 timers.
-  io::cancel_source fill_src;
-  std::vector<std::unique_ptr<exec::executor::deadline>> fill;
-  for (;;) {
-    auto dl = std::make_unique<exec::executor::deadline>(b.ex, fill_src, time::instant::max());
-    if (!dl->active())
-      break;
-    fill.push_back(std::move(dl));
-  }
-  pipe ep0 = control_pipe(0, 8, speed::full);
-  io::completion<std::size_t> r{};
-  REQUIRE(b.run(control_into(b, ep0, get_descriptor(descriptor::device, 0, 8), r)));
-  CHECK(!r.status && r.status.error() == io::error::no_buffer_space);
-  CHECK(!r.buffer.empty());
-  CHECK_EQ(b.hc.started, 0u);
-  fill.clear();
 }
 
 task<void> configs(bench& b, device& d, std::uint8_t index, lease& buf,

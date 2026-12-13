@@ -1,8 +1,8 @@
 // Asynchronous synchronization for one core (decision 0016): event, semaphore, mutex and
 // bounded channel. Waiters are intrusive nodes in the awaiting frames; wakeups are posted to
 // the executor, never resumed inline, so signaling from any context (including timer and
-// cancellation callbacks) is safe. No atomics: these primitives never cross cores (phase 7
-// adds cross-core queues as separate types).
+// cancellation callbacks) is safe. No atomics: these primitives never cross cores (the
+// cross-core queues are separate types, in `vtr/sync/rings.hpp`).
 #pragma once
 
 #include <cstddef>
