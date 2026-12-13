@@ -481,18 +481,19 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       Caller contract, decisions and review: [API review](smartvektor-patents-api-review.md).
       Owner delegates implementation choices in this session; verification and
       independent review pass for the listed checks. Overall quality validation
-      remains partial: broad artifact/state-event acceptance and CPU baselines
-      are outstanding. The quiet timing gap is not the only remaining quality
-      work. Evidence:
-      `research/projects/contour/api-follow-through.md`.
+      remains partial: the artifact investigation now covers a declared broad
+      matrix/lifecycle surface, but extreme-modulation antialias control and
+      quiet CPU baselines remain open. Timing is not the only quality gap.
+      Evidence: `research/projects/contour/api-follow-through.md` and
+      `research/projects/contour/artifact-validation.md`.
 - [ ] Implement the owner-authorized bass dynamics change: independent envelope,
       gain-curve and linked dynamic-band components, optional binary64 wet-frame
       composition, WAV configuration/storage integration, meaningful numerical/
       artifact/streaming tests, mutations, fuzzing, gates and fresh review.
       Software is implemented under decision 0064: causal bounded sustain
       reduction with onset relief, retaining static defaults. Partial release
-      status: quiet performance baselines and broader artifact/lifecycle quality
-      validation remain outstanding; functional
+      status: quiet performance baselines and a measured extreme-modulation
+      antialias-control gap remain outstanding; functional
       evidence is in `research/projects/contour/bass-dynamics-implementation.md`.
 - [x] Analyze separating bass punch from sustained boom and its integration
       with Contour. See `research/projects/contour/bass-dynamics.md` and the
@@ -503,10 +504,17 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       preference remains untested.
 - [ ] Evaluate the implemented feedforward dynamic band and onset relief through
       comparative listening against static cuts and sustain reduction without
-      onset relief. Broaden artifact sweeps beyond the retained stationary probes.
+      onset relief. Objective sweeps now cover 732 primary and 594 supplemental
+      settled cases with independent references; see the artifact report.
       Positive attack boost/lookahead remain separate future experiments. Preserve
       current defaults and exact bypass; do not claim desired analog character
       from numerical tests alone.
+- [ ] Resolve the artifact investigation's confirmed near-Nyquist/microsecond
+      modulation aliasing without silently reducing the accepted parameter
+      surface. Review a separate optional oversampled/modulation-bandlimited
+      API, explicit latency/storage and measurable alias/passband budgets.
+      Current characterization does not approve a deferral or classify the
+      folded products as desired texture.
 - [x] Rename the active engine/package, namespace, headers, build targets, WAV
       app and tests from SmartVektor to owner-selected Contour. Preserve patent
       provenance and historical research records; verify current usage, mutation
@@ -1240,3 +1248,27 @@ current research/design scope; they are not claimed complete by documentation.
   on all four freestanding QEMU profiles. Two 60-second parser campaigns exercise
   5,231,679 config and 5,676,209 WAV inputs cleanly. Final reconstructed-peak
   reports, mutations, remaining optimized checks and quiet timing remain active.
+- 2026-12-12: Complete the declared artifact report runs: 732 primary cases and
+  594 supplemental settled cases have zero faults/declared-budget violations;
+  all 24 primary / 12 supplemental retained reconstruction checks converge.
+  All 714 unchanged-law outputs match baseline bytes, and all 18 re-enable
+  reference errors are zero. Full reconstruction is scoped to retained cases,
+  not every matrix window. Six affected component gates and all four QEMU
+  executions pass; selected GCC/Clang/ASan/FMA suites and parser campaigns pass.
+  Kill all 19 runtime/analyzer mutations, restore source byte-for-byte, then
+  pass normal GCC again: 89 native cases, 23 Python calibrations, CLI and 83
+  corpus inputs. Record repeatable specs and measured results in
+  [artifact-validation.md](../../research/projects/contour/artifact-validation.md).
+  Quiet timing guard refuses at load 13.23/limit 1.00. The confirmed extreme
+  modulation alias-control gap remains an explicit open work item; this report
+  is not a production-ready or preferred-texture claim.
+- 2026-12-12: Clarify FMA evidence: the normal `linux-fma` profile selects the
+  capable ISA while retaining contraction-off policy. Additionally pass 92
+  current numerical/composition/allocation cases through Clang probes with
+  explicit `-march=x86-64-v3 -ffp-contract=fast`. The first probe setup omitted
+  the test-runner implementation and only failed to link; the corrected full
+  run has zero failures. No runtime source change was needed. Final independent
+  claims review supports the declared scope while retaining the open alias,
+  owner-listening and quiet-timing limitations.
+  A final full-benchmark guard retry also refuses at load 9.96 with other
+  CMake/Ninja builders; no performance run occurs.

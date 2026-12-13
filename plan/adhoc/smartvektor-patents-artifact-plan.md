@@ -134,7 +134,8 @@ hard/numerical/regression limits. Half-window mean gain difference is modulation
 asymmetry, not proof of settling for coherent multitone signals. Require three
 consecutive full-period closures; supplemental steady renders also receive a
 40-time-constant horizon informed by actual band/Contour poles and controller
-times. Keep the 186 conservative primary startup failures visible. Record actual
+times. Keep all 594 periodic primary windows classified as startup rather than
+quietly treating them as settled. Record actual
 input cycle mismatch separately; do not mask it with an unjustified gain bound.
 Peak references compare direct long-double finite-record sinc interpolation at
 searched/refined candidates with Fourier padding/grid estimates on the same
@@ -152,3 +153,38 @@ leaving the owner's preferred texture/voicing decision separate.
 Suggested order: measurement harness and worst-case baseline; zero-amount
 re-enable; structural transitions; peak metering/headroom; then optional
 protection, lookahead or oversampling only where the evidence calls for them.
+
+## 7. Execution and remaining scope
+
+The [measured report](../../research/projects/contour/artifact-validation.md)
+records the evidence and tool identities. Runtime tracking bypass, caller-backed
+two-bank transitions, independent metering and WAV observation are implemented
+and gated. Analyzer review ART-AN-R1..R5 has repaired source dispositions.
+Both final reports pass: 732 primary / 594 supplemental cases, zero declared
+violations, all 24 / 12 retained reconstruction checks converged. All 19 runtime/
+analyzer mutations are killed; normal restored GCC confirmation passes (89
+native cases, 23 Python calibrations, CLI and 83 parser corpus replays). Six
+affected library gates, selected FMA/sanitizer/optimized checks, parser campaigns
+and all four QEMU executions pass. These numerical budgets do not declare
+unbudgeted perceptual products acceptable.
+
+The alias reference now justifies investigating an optional antialias mechanism:
+extreme near-Nyquist/microsecond modulation produces substantial folded products.
+This remains an open engineering item, not an owner-approved deferral or desired
+character. A runtime oversampler/modulation-bandlimited path needs a separate
+caller/API review, queried buffers, explicit latency/startup/drain, passband and
+alias budgets, and converged comparisons preserving intended control behavior.
+Do not silently reject existing settings or treat default timing as a universal
+antialias safeguard. Causal attack limits are quantified with default/faster
+existing controls; no automatic default retune, limiter or lookahead was inferred.
+
+The owner's preferred texture and perceptual artifact ceilings remain subject to
+listening. Objective quality work and open alias control are not replaced by
+that listening step. Quiet-machine CPU baselines remain blocked by the benchmark
+guard; other validation continues and no throughput claim follows from smoke.
+
+Timing attempts: the shared guard refuses at load 13.23 against 1.00 even
+without builders; a final retry refuses at 9.96 with other CMake/Ninja builders.
+The exact new-library skill requires "Take numbers only on a
+quiet machine"; no benchmark or before/after timing result is claimed. This is
+an observed blocker, not permission to omit feasible correctness work.

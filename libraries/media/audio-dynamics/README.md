@@ -123,6 +123,12 @@ results and pending quiet timing baseline are in the owning
 The [implementation report](../../../research/projects/contour/bass-dynamics-implementation.md)
 records measured harmonic/IMD/DC products and their limited test conditions;
 these are characterization, not claims of perceptual transparency.
+The newer [artifact investigation](../../../research/projects/contour/artifact-validation.md)
+covers 732 primary and 594 supplemental settled cases, stale-history re-enable,
+independent alias references and measured causal onset recovery. Strong folding
+is confirmed at extreme near-Nyquist/microsecond settings; the current runtime
+does not provide arbitrary full-band modulation antialiasing. That engineering
+gap remains open, and those products are not assumed desired character.
 The 2026-12-12 first-baseline guard refused at load 15.03 (limit 1.00) on an
 Intel Core i7-4810MQ; no timing was taken.
 Current API-review follow-through validation is recorded separately in

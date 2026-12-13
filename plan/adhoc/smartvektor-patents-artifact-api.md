@@ -131,9 +131,13 @@ aliasing and cross-bank conflict predicates or fail closed when used in transiti
 (ART-API-R3/R5). Existing ordinary cascade stage contracts stay compatible.
 
 Independent review: [ART-API-R1..R7](../reviews/2026-12-12-contour-artifact-api.md).
-R1..R6 contracts are resolved above; implementation and adversarial validation
-remain pending. R7 closes only when the baseline and versioned budgets are
-recorded before runtime tuning; no limits will be raised silently.
+R1..R6 contracts are resolved above; implementation now has affected-library
+gates and independent runtime review with repaired dispositions ART-RUN-R1..R3.
+The [artifact report](../../research/projects/contour/artifact-validation.md)
+records numerical/lifecycle evidence and its remaining quality limits. R7's
+ordering requirement is met: `9a7988e2` freezes baseline/budgets-v1 before the
+bypass implementation at `a685ffd5`. Version 2 explicitly corrects analyzer
+qualification without raising the hard/numerical/output-regression limits.
 
 WAV integration: a compile-selected synchronous observer receives each processed
 float32 block before sample encoding. The default observer compiles away; app

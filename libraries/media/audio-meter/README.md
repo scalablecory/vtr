@@ -44,5 +44,9 @@ automatic gain, integer sample decoding, asynchronous cancellation.
 Long-double references across float32 maximum/subnormal values, cancellation,
 independent stereo counts, atomic bad-channel rejection, corrupted state, aliasing,
 counter exhaustion, reset and failed rebind. Artifact API review ART-API-R6.
-Full gates, mutations and independent code review are pending in the owning
-ad-hoc plan. Benchmark timing awaits a quiet machine; no CPU baseline claimed.
+The full library gate passes GCC, optimized Clang, ASan/UBSan, four freestanding
+links, lint, dependencies, standalone and release checks. Independent review
+ART-RUN-R2 exposed contradictory caller-state validation; its failing-first test
+now passes. Allocation/FMA, WAV observer/CLI and mutation evidence lives in the
+[artifact report](../../../research/projects/contour/artifact-validation.md).
+Benchmark timing awaits a quiet machine; no CPU baseline claimed.

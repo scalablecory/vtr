@@ -6,7 +6,8 @@ Install the pinned `requirements.txt` in a virtual environment. Run from the roo
 ```
 tools/check.py test audio_artifact_calibration
 OPENBLAS_NUM_THREADS=1 tools/probe.py tools/audio-artifacts/export.cpp build/artifacts/raw
-OPENBLAS_NUM_THREADS=1 python3 tools/audio-artifacts/run.py build/artifacts/raw build/artifacts/report --renderer PRESERVED_RENDERER --check
+cp build/probe/export build/artifacts/renderer
+OPENBLAS_NUM_THREADS=1 python3 tools/audio-artifacts/run.py build/artifacts/raw build/artifacts/report --renderer build/artifacts/renderer --check
 ```
 
 The native exporter retains exact float32 inputs/outputs, double intermediates,
@@ -61,6 +62,9 @@ refine the selected candidate with direct long-double finite-record sinc sums.
 The same measured interval is checked with wider actual neighboring context as
 well as Fourier grid/padding convergence. Candidate agreement and context checks
 are finite estimates, not independently certified global maxima or upper bounds.
+Reconstruction runs on the retained worst-case subset and requested IDs;
+sample-domain metrics run over the whole matrix. Do not report those different
+scopes as a reconstruction guarantee for every input/window.
 The older windowed-sinc helper remains a calibration cross-check, not the final
 reference for arbitrary near-Nyquist records. Listening files preserve raw audio
 and add explicitly labelled whole-excerpt RMS matches with common sample-peak
@@ -81,3 +85,9 @@ The Fourier grid also reports a curvature-based deficit bound for its finite
 interpolant. Equal adjacent grid estimates alone can miss a peak (retained case
 330); that plateau cannot establish convergence. This bound does not bound the
 unknown continuous signal outside the finite record/context model.
+
+The checked-in `mutations.json` records 19 compile-valid runtime/analyzer faults
+that the tests must catch. With other builds/analyses stopped, remove generated
+Python bytecode caches and run `PYTHONDONTWRITEBYTECODE=1 tools/mutate.py --spec
+tools/audio-artifacts/mutations.json`; then rerun the normal suites after source
+restoration. Keeping bytecode disabled avoids stale same-length Python mutants.

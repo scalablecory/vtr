@@ -133,6 +133,10 @@ nothing; the host checks every additional allocation before creating output.
 Gain modulation can create harmonics/IMD and transient overshoot. Bounded gain
 is not a peak limiter, and a causal recovery cannot guarantee unchanged kicks
 arriving over preexisting reduction. Integer clipping policy remains explicit.
+The [artifact investigation](../../research/projects/contour/artifact-validation.md)
+quantifies recovery with default versus faster existing timing controls, confirms
+strong folding at extreme near-Nyquist/microsecond settings, and records the
+meter/headroom scope. Those corners do not have a general antialias guarantee.
 
 Implementation boundaries: `config.hpp` parses settings, `prepare.hpp` prepares
 the composition, `io.hpp` handles bounded partial transfers/WAV inspection, and

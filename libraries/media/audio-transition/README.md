@@ -68,5 +68,10 @@ types. Banks must have equal channels and intrinsic latency.
 Endpoint/commit ordering, preserved excited histories/no-op lifetime, warmup and
 bounded cancellation, busy/failed admission, count overflow, sticky atomic
 publication failures and window/budget/backpressure invariance are tested.
-Gates, numerical artifact comparison, mutations and independent code review are
-pending in the owning ad-hoc plan. CPU baseline awaits a quiet machine.
+The full library gate passes GCC, optimized Clang, ASan/UBSan, four freestanding
+links, lint, dependencies, standalone and release checks. Updated composition
+smoke executes on all four QEMU profiles. Independent review ART-RUN-R1/R3
+exposed nested ownership/fault defects; their failing-first repros now pass.
+The numerical, allocation, FMA and mutation ledger lives in the
+[artifact report](../../../research/projects/contour/artifact-validation.md).
+CPU baseline awaits a quiet machine; no throughput claim is made.

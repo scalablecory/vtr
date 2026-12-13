@@ -79,3 +79,7 @@ typed diagnostics, compatibility checks and final validation. Runnable two-band
 caller: `contour_chain_example` (`examples/chain.cpp`).
 `contour_bench` provides the first benchmark target; quiet-machine baseline
 numbers remain pending and no throughput claim is made from smoke runs.
+The [artifact investigation](../../../research/projects/contour/artifact-validation.md)
+records calibrated whole-chain measurements, the tracking-bypass change,
+caller-backed structural transitions/metering and explicit alias/onset/headroom
+limits. These measurements do not establish the owner's preferred texture.

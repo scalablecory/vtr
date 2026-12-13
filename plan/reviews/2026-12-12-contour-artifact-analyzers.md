@@ -146,7 +146,8 @@ checks catch it. Test a same-renderer valid resume separately.
   summation/refinement, and method/context differences use versioned budgets.
   Search coverage is explicitly qualified as finite/candidate-based, with no
   certified maximum/upper-bound claim. This addresses the original mismatch of
-  methods/intervals. Final real-fixture convergence evidence remains active.
+  methods/intervals. Final real-fixture convergence evidence was still active at
+  this intermediate source-review checkpoint; see the completed evidence below.
 
 Reviewed `pole_seconds()` in the native exporter: it uses the actual section's
 denominator roots and dominant magnitude, converts radius to `-1/(Fs*log(r))`,
@@ -239,10 +240,73 @@ integrity tests pass, including that omission case. These are retained author
 results, not reviewer reruns. **R1 through R5 have reviewed source repairs for
 their named defects; no concrete residual defect was found in this final pass.**
 
-The overall artifact acceptance boundary remains **partial: final full-report
-measurement, convergence evidence, gates and mutations still active**. Repairing
+At that intermediate source-review checkpoint, the artifact acceptance boundary
+remained **partial: final full-report measurement, convergence evidence, gates and
+mutations still active**. The final evidence section below supersedes that status.
+Repairing
 the verification tools does not itself establish the processor's artifact quality
 or turn finite reference estimates into universal bounds.
-The separate runtime review tracks source/runtime defects. Artifact quality,
-budget completeness, calibrated reference convergence, matrix coverage and final
-gates remain active work; runtime functional tests do not close them.
+
+## Final evidence and claims disposition
+
+Read `research/projects/contour/artifact-validation.md` in full and inspected both
+completed report summaries, full per-case metric summaries, retained peak detail
+counts, alias reference summary and verified failing-prefix records. The final
+primary report has 732 complete cases, zero preparation/processor faults and zero
+declared-budget violations; all 714 non-re-enable output hashes match the baseline
+and all 18 re-enable reference errors are zero. All 594 supplemental cases are
+classified `settled_periodic` under the pole/control horizon and repeated-cycle
+criteria, with zero declared-budget violations. Retained reconstruction checks
+converge for 24 primary and 12 supplemental cases. They remain selected finite
+reference checks, not reconstruction bounds for every matrix window.
+
+Inspected author-produced runtime/analyzer mutation logs: all 14 runtime and five
+analyzer mutations are killed. Inspected the restored GCC confirmation: 89 native
+cases, analyzer calibration, CLI and both corpus replays pass. The retained final
+Python calibration log establishes 23 calibration/validation/integrity cases.
+Six affected gate logs end in all-steps-passed; the selected FMA-capable ISA
+profile (contraction off) and sanitizer logs show 79 native cases pass, with the
+WAV CLI also passing under sanitizers. Separately inspected
+`build/artifact-fma-contraction-final.log`: the corrected explicit
+contraction-enabled probe run completes with 92 native cases and zero failures.
+This is retained author-produced evidence, not an independent reviewer rerun;
+the earlier linker-setup failures are not counted as test failures or passes. The
+two recorded 60-second parser campaigns are clean. These were evidence reads,
+not independent reruns or performance measurements by this reviewer.
+
+The moved exporter schema/control metadata now precedes the preparation-failure
+return, so preparation-rejected records retain the same declared metadata/control
+boundary. No implementation defect was found in that small final change.
+
+The research report appropriately separates measured criteria from perceptual
+approval and full-surface guarantees. One scope clarification was sent to the
+author: case 108's `.0876213419` native folded-family ratio is the maximum over
+independent channels, while the high-rate reference and factor-one calibration
+are channel 0 (factor-one ratio `.0876129066`). Label these scopes explicitly or
+quote the channel-0 native value for the direct comparison. This does not change
+the established extreme-corner engineering concern.
+
+The author subsequently corrected the research report to label the native
+channel maximum and quote channel 0 separately, resolving that wording concern.
+
+**Final review disposition:** the named runtime/API/analyzer defects have repaired
+source and their retained acceptance evidence. The declared numerical, lifecycle,
+matrix and selected reconstruction criteria now have completed evidence in this
+session. No new concrete implementation defect was found in the final claims
+pass. This is **not overall production-ready approval**: strong native folding at
+the full-band microsecond-control corner remains an open engineering gap;
+extrapolated high-rate convergence does not classify the entire native/reference
+difference as alias energy, and raw-rate convergence remains separately reported.
+The owner's desired audible texture remains untested. Quiet timing was explicitly
+refused at load 13.23 versus limit 1.00; no CPU/throughput result is accepted.
+The final retry also refused at load 9.96 with other CMake/Ninja builders; it
+does not change that blocked timing disposition.
+Passing the declared artifact budgets does not approve a deferral of those gaps,
+certify inaudibility or establish artifact-free behavior over the full accepted
+parameter surface.
+The separate runtime review tracks source/runtime defects. Declared matrix,
+calibration, selected reference convergence, gate and mutation evidence is
+complete as recorded above. Broader artifact-free acceptance over the full
+parameter surface remains unresolved because of the measured aliasing gap;
+perceptual preference and quiet timing also remain open. Functional test results
+alone establish none of those broader claims.
