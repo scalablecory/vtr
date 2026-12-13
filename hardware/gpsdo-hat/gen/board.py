@@ -534,12 +534,32 @@ def main():
     if unplaced:
         print("board saved unrouted: parts did not fit")
         return 2
-    board = P.LoadBoard(pcb_path)
+    board = load_with_classes(pcb_path)
     dsn = os.path.join(root, "build", "gpsdo-hat.dsn")
     if not P.ExportSpecctraDSN(board, dsn):
         raise SystemExit("DSN export failed")
+    check_dsn_classes(dsn)
     print("dsn:", dsn)
     return 0
+
+
+def load_with_classes(pcb_path):
+    """Load the board with the project's net classes applied to its nets. LoadBoard
+    reads the classes and their patterns from the .kicad_pro but does not assign them:
+    without the synchronisation the DSN put every net in one class at KiCad's built-in
+    0.2 mm width and clearance (found 2026-12-12, after hours of routing that could not
+    leave the 0.4 mm-pitch QFNs)."""
+    board = P.LoadBoard(pcb_path)
+    board.SynchronizeNetsAndNetClasses(True)
+    return board
+
+
+def check_dsn_classes(dsn):
+    """Refuse a DSN that lost the project's net classes."""
+    text = open(dsn, encoding="utf-8").read()
+    for cls in ("Power", "RF50"):
+        if f"(class {cls} " not in text:
+            raise SystemExit(f"DSN has no {cls} class: the net classes were not applied")
 
 
 def import_session():
@@ -547,7 +567,7 @@ def import_session():
     root = os.path.abspath(sys.argv[2])
     pcb_path = os.path.join(root, "gpsdo-hat.kicad_pcb")
     ses = os.path.join(root, "build", "gpsdo-hat.ses")
-    board = P.LoadBoard(pcb_path)
+    board = load_with_classes(pcb_path)
     if not P.ImportSpecctraSES(board, ses):
         raise SystemExit("SES import failed")
     P.ZONE_FILLER(board).Fill(board.Zones())
