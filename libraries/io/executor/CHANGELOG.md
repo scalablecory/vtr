@@ -11,7 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `stats().timer_arm_failures` and `stats().timers_high_water` are removed, and so are
   `wait_timer_room`/`has_room_waiters` and `exec::testing::heap_filler`, added earlier in
   this release for a full heap (finding P13B-C1). The executor no longer holds the
-  `span` of timer slots (2 KiB of the 256-slot default on 64-bit).
+  `span` of timer slots (2 KiB of the 256-slot default on 64-bit). New hazard (README):
+  Timer operations are amortized O(log n), not worst-case.
 
 - `interrupt_source` keeps its pending lines in `interrupt_word`, the widest word whose
   atomics are always lock-free: 64 lines on 64-bit targets as before, 32 on a 32-bit core
