@@ -39,10 +39,12 @@ here serves both.
 - [ ] gpsdo's default `cusum_h = 8` false-alarms about 9 times a day at 1 Hz; the
       firmware uses 15. Change the library default.
 - [ ] A `linux-fuzz` campaign for `hatproto`; only its seeds have run.
-- [ ] The merged sub-branches' worktrees in `~/.worktrees/vtr/` can be removed
-      (`ghat-sch-*`, `ghat-nmea`, `ghat-proto`, `ghat-capture`, `ghat-ensemble`,
-      `ghat-efc`, `ghat-drivers`, `ghat-twin`, `ghat-rp2350`, `ghat-firmware`,
-      `ghat-reduce`), and `gpsdo-hat`'s own once this phase has taken its work.
+- [x] The merged worktrees removed (2026-12-12, at the owner's request): `gpsdo-hat` and
+      the 14 merged `ghat-*` (their branches are kept). Their uncommitted files were
+      generated KiCad output already on main. The exception is `gpsdo-hat`'s generated
+      `gpsdo-hat.kicad_pcb` (placement done, routing not), which is kept outside the
+      repository in `~/.local/share/vtr/gpsdo-hat/`. `ghat-outputs` stays, since its L6
+      work is unmerged.
 
 ## Research and design
 
