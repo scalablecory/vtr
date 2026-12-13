@@ -200,6 +200,12 @@ test or a decision record. Builds are needed.
         or the machine backend. Settle it with the DMA-barrier item above: the barriers
         move behind the bus or `machine` (finding 4's recommendation), or the comment
         narrows to register access and names where DMA ordering lives.
+  - [ ] Area 03: `dhcp::build` (`dhcp/dhcp.hpp`, "at least 548 bytes") never checks `out.size()`:
+        it clears 300 bytes and writes up to about 345 (the options with a 63-byte
+        hostname), and `client::send` passes a pool lease's `spare()` whose size nothing
+        compares with that. A composition whose pool buffers are smaller writes past the
+        buffer. A size check (or a constructor check of the pool's buffer size), and a
+        test with a short buffer, close it.
 
 ## Measuring (E)
 

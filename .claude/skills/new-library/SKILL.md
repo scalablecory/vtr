@@ -179,7 +179,7 @@ If a composition selects the library, add or extend a footprint gate
   "Limits and frames" (every fixed limit, what allocates, coroutine frames per operation,
   measured where a test can check the count), "Known hazards" (`plan/rules.md` item 5;
   "None known" with the reason when there are none), "Not supported" list,
-  "Verification" list. Copy the shape of `libraries/net/dhcp/README.md`.
+  "Verification" list. Copy the shape of `libraries/net/phy/README.md`.
 - Standards implemented: a dated row in `research/protocols/standards.md`, deviations
   stated. Compliance matrix rows are written by hand from the code and its tests, one at
   a time, with the status vocabulary of `plan/rules.md`; never generated in bulk. Query a
