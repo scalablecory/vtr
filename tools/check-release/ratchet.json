@@ -23,7 +23,7 @@
     "ethernet": ["vtr/ethernet/ethernet.hpp config"],
     "executor": ["vtr/exec/event_loop.hpp loop_config"],
     "gpio": ["vtr/gpio/gpio.hpp pad_config"],
-    "gpsdo": ["vtr/gpsdo/capture.hpp converter_config", "vtr/gpsdo/capture.hpp density_config", "vtr/gpsdo/capture.hpp frequency_config", "vtr/gpsdo/clock_ensemble.hpp member_config", "vtr/gpsdo/clock_ensemble.hpp group_config", "vtr/gpsdo/clock_ensemble.hpp clock_ensemble_config", "vtr/gpsdo/compensation.hpp feedforward_config", "vtr/gpsdo/compensation.hpp calibration_config", "vtr/gpsdo/compensation.hpp dither_config", "vtr/gpsdo/discipline.hpp discipline_config", "vtr/gpsdo/ensemble.hpp ensemble_config", "vtr/gpsdo/monitor.hpp monitor_config", "vtr/gpsdo/pps.hpp pps_config"],
+    "gpsdo": ["vtr/gpsdo/capture.hpp converter_config", "vtr/gpsdo/capture.hpp density_config", "vtr/gpsdo/capture.hpp frequency_config", "vtr/gpsdo/clock_ensemble.hpp member_config", "vtr/gpsdo/clock_ensemble.hpp group_config", "vtr/gpsdo/clock_ensemble.hpp clock_ensemble_config", "vtr/gpsdo/compensation.hpp feedforward_config", "vtr/gpsdo/compensation.hpp calibration_config", "vtr/gpsdo/compensation.hpp dither_config", "vtr/gpsdo/discipline.hpp discipline_config", "vtr/gpsdo/ensemble.hpp ensemble_config","vtr/gpsdo/pps.hpp pps_config"],
     "http": ["vtr/http/client.hpp client_config", "vtr/http/pipeline.hpp pipeline_config", "vtr/http/server.hpp server_config"],
     "http2": ["vtr/http2/client.hpp client_config", "vtr/http2/connection.hpp config", "vtr/http2/server.hpp server_config"],
     "i2c": ["vtr/i2c/i2c.hpp device_config"],

@@ -174,7 +174,7 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
     if (detail::invalid_value_char(raw, head.data() + head.size()) != raw.size())
       return fail(400, "invalid field value");
     const std::string_view value = trim_ows(raw);
-    if (out.field_count >= lim.max_fields) // at most max_fields_storage (field_limit)
+    if (out.field_count >= lim.max_fields || out.field_count >= max_fields_storage)
       return fail(431, "too many fields");
     out.fields[out.field_count++] = {name, value};
 
@@ -435,7 +435,7 @@ bool parse_trailers(std::string_view text, const limits& lim, request_head& head
         return false;
       }
     const std::size_t n = std::size_t{head.field_count} + head.trailer_count;
-    if (n >= lim.max_fields) { // at most max_fields_storage (field_limit)
+    if (n >= lim.max_fields || n >= max_fields_storage) {
       err = {431, "too many trailer fields"};
       return false;
     }
@@ -580,7 +580,7 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
     if (detail::invalid_value_char(raw, head.data() + head.size()) != raw.size())
       return fail("invalid field value");
     const std::string_view value = trim_ows(raw);
-    if (out.field_count >= lim.max_fields) // at most max_fields_storage (field_limit)
+    if (out.field_count >= lim.max_fields || out.field_count >= max_fields_storage)
       return fail("too many fields");
     out.fields[out.field_count++] = {name, value};
     if (iequal(name, "content-length")) {
@@ -665,7 +665,7 @@ bool parse_response_trailers(std::string_view text, const limits& lim, response_
         return false;
       }
     const std::size_t n = std::size_t{head.field_count} + head.trailer_count;
-    if (n >= lim.max_fields) { // at most max_fields_storage (field_limit)
+    if (n >= lim.max_fields || n >= max_fields_storage) {
       err = {502, "too many trailer fields"};
       return false;
     }

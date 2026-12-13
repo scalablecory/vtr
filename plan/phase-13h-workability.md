@@ -394,10 +394,12 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
       `include/vtr/<name>/testing/`.
 - [ ] D13: dead items, `HOSTED_ONLY`, pre-release shims.
 - [x] D14: limits refuse instead of truncating. The mdns hostname (`valid_hostname`,
-      `max_hostname`), `http::limits::max_fields` (`field_limit`, compile-time),
-      `monitor_config::recover` (`source_monitor::valid`, 3 to `max_recover`), the TLS
-      client's extension record (`extension_mask`); `dhcp::build` was done by A5
-      (`max_request_size`, commit e5db186f). Other truncations of the same shape found:
+      `max_hostname`), `monitor_config::recover` (`source_monitor::valid`, 3 to
+      `max_recover`), the TLS client's extension record (`extension_mask`); `dhcp::build`
+      was done by A5 (`max_request_size`, commit e5db186f). `http::limits::max_fields`
+      capped at `max_fields_storage` is superseded by the http frame work of this phase
+      (the owner: the header limit becomes total header bytes; `max_fields` and
+      `max_fields_storage` go). Other truncations of the same shape found:
   - [ ] `dhcp::build` cuts `request_fields::hostname` to 63 octets for option 12
         without a word (`dhcp.hpp`, the `opt(12, ...)` line).
   - [ ] `stability` telemetry cuts an estimator's `prefix` to `max_prefix` bytes

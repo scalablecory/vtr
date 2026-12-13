@@ -280,8 +280,7 @@ transfer codings other than chunked, a tunnel after `CONNECT` or `101`, and conn
 pooling or name resolution (the composition connects the stream).
 
 ## Fixed limits
-`http::limits` (per server, defaults): a request head of 8192 bytes and 64 fields (at
-most `max_fields_storage`, 64: a larger `max_fields` does not compile), a
+`http::limits` (per server, defaults): a request head of 8192 bytes and 64 fields, a
 decoded body of 64 KiB, 256 bytes of chunk extensions per chunk line, 4096 bytes of
 trailers; each also bounded by the connection buffer. A response head is built in the
 first 512 bytes of a response buffer (`response::header_room`: a longer one gets 500 and
