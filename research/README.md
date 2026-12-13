@@ -10,6 +10,7 @@ kept where the code and plan can cite it. How a document here states its sources
 | [`protocols/compliance/`](protocols/compliance/README.md) | One requirement-level matrix per specification: section, level, status, code and the test that proves it | `tools/compliance/compliance.py show <spec> <regex>`; `check` audits the claims |
 | [`projects/`](projects/) | Studies of other products and projects, with their probes and measurement programs: the DigiZoid SmartVektor patents and hardware, and the Contour audio work (`contour/`, `smartvektor/`) | by file; the owning plan (`plan/adhoc/`, phase 13d) links each |
 | [`benchmarks/`](benchmarks/) | Published comparisons against tuned alternatives, with their machine, load and method (`m2.md`, decision 0030) | by file |
+| [`general-purpose-allocator.md`](general-purpose-allocator.md) | General-purpose heap allocators (mimalloc, snmalloc, tcmalloc, jemalloc and others), how they are judged, and a proposed vtr heap with open questions | read it; section 6 is the owner's questions |
 | [`coverage.md`](coverage.md) | Code coverage of the M1-path libraries, and the reason for each uncovered error path | `tools/coverage/coverage.py` reproduces it |
 | [`register.md`](register.md) | Leads from the architecture proposal that nobody has verified; none may justify a decision | by id (`R-0004`) |
 
