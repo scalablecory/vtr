@@ -11,7 +11,6 @@
 //   (sendkey) arrive as characters;
 // - VTR_XHCI_HUB: usb-hub with usb-net behind its port 1 (a route string, the hub's slot
 //   fields): ARP through the hub.
-#include <cstring>
 #include <optional>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
@@ -120,8 +119,8 @@ void describe(const usb::device& d, unsigned port) {
 }
 
 // ECM on an enumerated device: start it and ARP. True if the reply came.
-task<bool> network(exec::executor& ex, usb::device& d, lease scratch) {
-  auto f = co_await usb::find_function(hc, ex, d, scratch, {});
+[[maybe_unused]] task<bool> network(exec::executor& ex, usb::device& d, lease scratch) {
+  auto f = co_await usb::cdc::find_function(hc, ex, d, scratch, {});
   if (!f) {
     platform::print("xhci: no CDC-ECM function (%d)\n", static_cast<int>(f.error()));
     co_return false;
@@ -170,7 +169,7 @@ task<bool> keyboard(exec::executor& ex, usb::device& d, lease scratch) {
   co_await s.join();
   platform::print("xhci: typed '%s', %llu reports\n", typed,
                   static_cast<ull>(k.stats().reports));
-  co_return std::strcmp(typed, "vtr") == 0;
+  co_return n == 3 && typed[0] == 'v' && typed[1] == 't' && typed[2] == 'r';
 }
 #endif
 

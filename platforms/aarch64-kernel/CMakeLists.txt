@@ -217,7 +217,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ARGS ${virt} ${xhci_bus} --device usb-kbd,bus=xhci.0,port=1 --monitor
     --input "\\x01csendkey v\\nsendkey t\\nsendkey r\\n\\x01c"
     --input-after "xhci: keyboard ready for keys"
-    EXPECT "xhci: port 5: device 0627:0001 class 00 at address 1 .slot [0-9]+., full speed"
+    EXPECT "xhci: port 5: device 0627:0001 class 00 at address 1 .slot [0-9]+., high speed"
     "xhci: typed 'vtr'" "xhci demo ok")
   vtr_kernel_image(NAME kernel_xhci_hub_demo SOURCES demo/xhci_demo.cpp
     DEPS aarch64-kernel xhci usb pools executor)
