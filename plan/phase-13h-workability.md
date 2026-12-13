@@ -148,8 +148,21 @@ Each wave's workers branch from main after the previous wave's merges.
                         field table held across a suspension; the 512-byte head arrays
                         and other locals clang keeps in the frame because their address
                         escapes.
-                  - [ ] Move them to the connection's pool lease or to a plain
-                        (non-coroutine) callee.
+                  - [ ] The header collection comes from an arena (the owner,
+                        2026-12-13), not a fixed table. `request_head` and
+                        `response_head` drop their `fields[max_fields_storage]` (64
+                        entries, 2 KiB). The parser writes fields into storage its caller
+                        gives it: a per-connection span arena
+                        (`vtr/allocators/arena.hpp`, mark and rewind per request), backed
+                        by the connection's pool block. `max_fields` becomes a configured
+                        limit with no compile-time cap. Running out of arena space
+                        refuses with 431, as the field limit does now, and never
+                        truncates. Covers the http server and client, http2's adapter
+                        (which uses `max_fields_storage`) and the fuzz targets. Measure
+                        the per-request cost against today's uninitialized table, since
+                        that table was chosen for parse speed (http README, Benchmarks).
+                  - [ ] Other buffers in frames move to the connection's pool lease or
+                        to a plain (non-coroutine) callee.
                   - [ ] Replace the test's "fits the 16 KiB class" with a per-coroutine
                         budget that fails on growth (a few hundred bytes over the
                         coroutine's own state), on both compilers.
