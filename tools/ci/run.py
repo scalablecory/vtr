@@ -318,6 +318,13 @@ def stage_build(preset, dl, dry, log=None):
         if rc:
             return Result('FAIL', 'configure', log, excerpt(log))
     rc, late = run_cmd(['cmake', '--build', '--preset', preset], log, dl.left())
+    if rc and not late and "rebuilding 'build.ninja': subcommand failed" in open(log, errors='replace').read():
+        # ninja's regeneration keeps the old cache, so a cache variable a preset gained
+        # since this tree was configured never reaches it (kvm-x86_64 and
+        # VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS, 2026-12-13): configure from the preset.
+        rc, late = run_cmd(['cmake', '--preset', preset], log, dl.left())
+        if not rc and not late:
+            rc, late = run_cmd(['cmake', '--build', '--preset', preset], log, dl.left())
     if late:
         return Result('left', 'build unfinished', log)
     if rc:
@@ -331,8 +338,13 @@ _py_fp = None
 def tools_python_fp():
     global _py_fp
     if _py_fp is None:
+        # Every tools/ script a test may run, but not the runner itself (tools/ci/): no
+        # test executes it, and a change to it reran all of every preset's tests
+        # (2026-12-13).
         rows = []
         for d, dirs, files in os.walk(os.path.join(ROOT, 'tools')):
+            if d == os.path.join(ROOT, 'tools'):
+                dirs[:] = [x for x in dirs if x != 'ci']
             for f in sorted(files):
                 if f.endswith('.py'):
                     rows.append((os.path.join(d, f), stat_of(os.path.join(d, f))))
