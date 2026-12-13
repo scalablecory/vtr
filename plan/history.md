@@ -8,6 +8,13 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Matter and Zigbee (added 2026-12-13)
+
+- The owner added Matter and Zigbee to phase 13c. Matter starts over Ethernet, which
+  needs no radio, then adds BLE commissioning and Thread; its test peer is
+  connectedhomeip's `chip-tool`. Zigbee shares Thread's 802.15.4 work; its test peer is
+  not chosen yet. Both begin with a decision record, and neither is part of M5.
+
 ## The phases restructured (2026-12-13)
 
 Proposed by Claude after a review of what was left through M5, and approved by the

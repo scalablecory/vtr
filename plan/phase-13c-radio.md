@@ -13,7 +13,10 @@ The order is the review's:
 1. the foundations with MeshCore, which is the shortest path to the constrained profile
    having a network;
 2. Bluetooth LE, which has the owner's first goal;
-3. Thread, which has the most prerequisites.
+3. Thread, which has the most prerequisites;
+4. Matter and Zigbee, which the owner added on 2026-12-13. Matter over Ethernet depends
+   on no radio, so it can start at any point; Matter's BLE and Thread parts follow
+   items 2 and 3, and Zigbee follows Thread's 802.15.4 work.
 
 Verify first: the review wrote each protocol's facts from memory. Every item starts by
 checking them against the specification or the source.
@@ -55,13 +58,67 @@ checking them against the specification or the source.
 
   The test peer is OpenThread's simulation, as a third-party tool with a decision
   record. The radio is a co-processor, or ESP32-C6/H2, decided when it starts.
+- [ ] Matter (added by the owner, 2026-12-13; the Connectivity Standards Alliance's
+      specification). A decision record comes first: the device types and clusters in
+      scope, the device role (an end device first, not a controller or bridge), and
+      what stands in for certification, which needs CSA membership and a test house
+      (development runs on the specification's test vendor IDs and test attestation
+      certificates). In this order, so that it does not wait for a radio:
+  - [ ] Matter over Ethernet. It needs no radio and none of this phase's other items:
+    - the TLV encoding, with a fuzz target;
+    - the message layer over UDP with the Message Reliability Protocol, message
+      counters and AES-CCM (the foundations' item) session encryption;
+    - session establishment: PASE (SPAKE2+ from the setup passcode) and CASE (SIGMA
+      with operational certificates, P-256), in `crypto` with the constant-time check;
+    - Matter's certificate format (TLV, not DER), device attestation, the fabric table
+      and access control lists;
+    - the interaction model (read, write, subscribe, invoke, timed interactions) and a
+      data model generated at compile time, so a build carries only its clusters;
+    - commissioning over the IP network: the commissionable and operational DNS-SD
+      services on `mdns`, the commissioning clusters, the fail-safe timer;
+    - persistent fabrics and counters on phase 12b's configuration store;
+    - a reference device (an on/off light) with its simulated twin.
+  - [ ] Commissioning over Bluetooth LE (BTP), on this phase's BLE stack as a
+        peripheral.
+  - [ ] Matter over Thread, on this phase's Thread end device, with the sleepy-device
+        behaviour (ICD) the specification requires of one.
+  - [ ] OTA software update as a requestor, on phase 12b's signed images and A/B slots.
+
+  The test peer is the reference implementation's controller (`chip-tool` of
+  connectedhomeip) and its test suites, as a third-party tool with a decision record.
+- [ ] Zigbee (added by the owner, 2026-12-13; Zigbee PRO, the CSA's specification). It
+      shares the 802.15.4 contract, the MAC frames and CCM* with Thread, and nothing
+      above them. A decision record comes first: the revision targeted, the roles (an
+      end device first, then a router; a coordinator and trust center last), and the
+      test peer. Its pieces:
+  - the 802.15.4 MAC beyond Thread's use of it: association, polling by sleepy
+    children, beacons for scanning;
+  - the network layer: joining and rejoining, addressing, mesh and many-to-one routing,
+    route repair;
+  - security: the network key, link keys, install codes and the trust center's side of
+    key transport, with frame counters kept across resets;
+  - the application support layer (binding, groups, fragmentation, end-to-end
+    acknowledgements) and the device objects (ZDO);
+  - the cluster library (ZCL), sharing the compile-time data model's approach with
+    Matter where the two agree, and base device behaviour commissioning;
+  - a reference device (an on/off light) with its simulated twin, the same application
+    as Matter's.
+
+  The test peer is open: no reference stack plays OpenThread's part here. Candidates to
+  check are an open stack built for the host over the simulated medium, a network
+  simulator's Zigbee model, and captures checked by Wireshark's dissector with the keys.
+  Until one is chosen and recorded, Zigbee is `partial: no external evidence` whatever
+  its own tests show.
 - [ ] Optional, last: an MQTT 5 client (GAP-17), as the constrained profile's reference
       application protocol beyond the M3 demo.
 
 Third-party test peers (OpenThread's simulation, BlueZ with vhci, MeshCore's firmware
-in a simulator) are acceptable on the same terms as dnsmasq and Linux are for the IP
+in a simulator, connectedhomeip's `chip-tool`) are acceptable on the same terms as dnsmasq and Linux are for the IP
 stack. Each needs a decision record (`plan/rules.md`, external test evidence).
 
 Exit criteria: MeshCore and BLE interoperate with their reference peers in ctest
 through the simulated medium or vhci. The owner's BLE goal runs on QEMU with a virtual
-controller. Thread, if reached, joins an OpenThread simulated network.
+controller. Thread, if reached, joins an OpenThread simulated network. Matter, if reached, is
+commissioned and controlled by `chip-tool` over Ethernet in ctest, then over BLE and
+Thread. Zigbee, if reached, joins and is controlled through the peer its decision
+record chooses.

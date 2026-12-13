@@ -24,7 +24,7 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-13 (the phases restructured: phase 9 closed; phase 10 cut to
+Last updated: 2026-12-13 (Matter and Zigbee added to phase 13c; the phases restructured: phase 9 closed; phase 10 cut to
 M4's gate; 11b split into 11b and 11c, its prototype ahead of HTTP/3; 12 split into 12,
 12b, 12c and 12d, with `plan/upkeep.md`; 13b split into 13b, 13f and 13g; phase 13e added: the GPSDO HAT branch merged incomplete, its
 open items carried; phase 13d added: the Contour audio branch merged, its open items
@@ -64,7 +64,7 @@ application over HTTPS and its review fixes).
 | [13b](plan/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Started: the kernel-image platform boots four QEMU boards; the M1 app runs on xlnx-zcu102's GEM (no twin yet) and on raspi3b as the Pi 3B and Zero 2 W over DWC2 and CDC-ECM with simulated twins; the 3B reads its SD card through the SDHCI, and a LAN95xx driver runs against a model (all partial) |
 | [13f](plan/phase-13f-peripheral-drivers.md) | The drivers no composition needs, on QEMU and register models: the BCM2837 peripherals, serial-bus concepts, PCIe enumeration, xHCI, SDIO, SPI NOR, RP1, RP2350 blocks (**M5**, with 13b) | Host, QEMU | Not started (split from 13b, 2026-12-13) |
 | [13g](plan/phase-13g-virtual-machines.md) | Virtual-machine targets on QEMU, ahead of phase 14: GICv3 and ACPI on Arm, virtio-console, microvm, a DHCPv4 server (not part of M5) | Host, QEMU | Not started (split from 13b, 2026-12-13) |
-| [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread (not part of M5) | Host, QEMU | Not started (added 2026-12-11) |
+| [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread, Matter, Zigbee (not part of M5) | Host, QEMU | Not started (added 2026-12-11; Matter and Zigbee added 2026-12-13) |
 | [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets (not part of M5) | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); 29 open items carried |
 | [13e](plan/phase-13e-gpsdo-hat.md) | The GPSDO HAT for the Raspberry Pi: BOM, schematic and routed board ready to order, the RP2350 firmware as a vtr image with its twin, the update paths (not part of M5) | Host, QEMU | Started: the HAT's libraries, drivers, firmware composition and twin, and its schematic and placement, landed from the ad-hoc branch (2026-12-12, incomplete); routing, reviews and 28 items open |
 | [14](plan/phase-14-clouds.md) | Hyper-V, AWS, Azure | External hosts | Not started |
