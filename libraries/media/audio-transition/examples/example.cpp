@@ -7,7 +7,7 @@ int main() {
   const std::array<vtr::audio_process::section_coefficients, 1> a_plan{},
       b_plan{{{.5, 0, 0, 0, 0}}};
   std::array<vtr::audio_process::section_state, 1> a_state{}, b_state{};
-  if (!a.bind(a_plan, 1, a_state, a_scratch) || !b.bind(b_plan, 1, b_state, b_scratch))
+  if (!a.bind(a_plan, 1, {a_state, a_scratch}) || !b.bind(b_plan, 1, {b_state, b_scratch}))
     return 1;
   vtr::audio_transition::processor<bank> stream;
   if (!vtr::audio_transition::requirements(1) || !stream.bind(a, 1, {source, target}))

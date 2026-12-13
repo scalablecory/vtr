@@ -33,8 +33,8 @@ TEST_CASE(
   std::array<ap::section_state, 1> state_a{}, state_b{};
   std::array<double, 1> scratch_a{}, scratch_b{}, source{}, target{};
   bank a, b;
-  REQUIRE(a.bind(co_a, 1, state_a, scratch_a));
-  REQUIRE(b.bind(co_b, 1, state_b, scratch_b, 1, 1, {co_a.data(), sizeof(co_a), true}));
+  REQUIRE(a.bind(co_a, 1, {state_a, scratch_a}));
+  REQUIRE(b.bind(co_b, 1, {state_b, scratch_b}, 1, 1, {co_a.data(), sizeof(co_a), true}));
   CHECK(a.conflicts(b) && b.conflicts(a));
   at::processor<bank> stream;
   REQUIRE(stream.bind(a, 1, {source, target}));
@@ -42,7 +42,7 @@ TEST_CASE(
   REQUIRE(!r);
   CHECK(r.error() == at::error::alias);
   stream.unbind();
-  REQUIRE(b.bind(co_b, 1, state_b, scratch_b, 1, 1, {co_a.data(), sizeof(co_a), false}));
+  REQUIRE(b.bind(co_b, 1, {state_b, scratch_b}, 1, 1, {co_a.data(), sizeof(co_a), false}));
   CHECK(!a.conflicts(b) && !b.conflicts(a));
 }
 struct fixture {
@@ -52,7 +52,7 @@ struct fixture {
   ap::basic_cascade<ap::no_stage, double> bank;
   void bind(double gain, std::size_t channels = 1) {
     co[0] = {gain, 0, 0, 0, 0};
-    REQUIRE(bank.bind(co, channels, state, scratch));
+    REQUIRE(bank.bind(co, channels, {state, scratch}));
   }
 };
 using transition = at::processor<decltype(fixture::bank)>;
@@ -109,7 +109,7 @@ TEST_CASE("transition: true two-level serial validation preserves later-child co
   using bank = ap::basic_cascade<outer, double>;
   bank filter;
   std::array<double, 2> work{}, output{7, 7};
-  REQUIRE(filter.bind({}, 2, {}, work, 1, 1, good));
+  REQUIRE(filter.bind({}, 2, {{}, work}, 1, 1, good));
   d.groups[0].body.value = -1;
   const std::array<float, 2> input{.25f, .5f};
   const auto failed = filter.process(input, output);
@@ -135,8 +135,8 @@ TEST_CASE("transition: nested dynamics readiness live equivalence and later-chil
   const std::array<ap::section_coefficients, 1> coefficients{};
   std::array<ap::section_state, 2> a_state{}, b_state{};
   bank a, b;
-  REQUIRE(a.bind(coefficients, 2, a_state, a_scratch, 1, 1, stage({{{&a1.node}, {&a2.node}}})));
-  REQUIRE(b.bind(coefficients, 2, b_state, b_scratch, 1, 1, stage({{{&b1.node}, {&b2.node}}})));
+  REQUIRE(a.bind(coefficients, 2, {a_state, a_scratch}, 1, 1, stage({{{&a1.node}, {&a2.node}}})));
+  REQUIRE(b.bind(coefficients, 2, {b_state, b_scratch}, 1, 1, stage({{{&b1.node}, {&b2.node}}})));
   CHECK(a.ready() && b.ready() && !a.conflicts(b) && a.same_configuration(b));
   at::processor<bank> stream;
   REQUIRE(stream.bind(a, 2, {source, target}));
@@ -164,10 +164,10 @@ TEST_CASE("transition: excited Contour banks match independently advanced double
     bank a, b, ar, br;
     std::array<ap::section_state, 8> sa{}, sb{}, sar{}, sbr{};
     std::array<double, 2> wa{}, wb{}, war{}, wbr{}, source{}, target{}, refa{}, refb{};
-    REQUIRE(a.bind(*a_plan, 2, sa, wa));
-    REQUIRE(b.bind(*b_plan, 2, sb, wb));
-    REQUIRE(ar.bind(*a_plan, 2, sar, war));
-    REQUIRE(br.bind(*b_plan, 2, sbr, wbr));
+    REQUIRE(a.bind(*a_plan, 2, {sa, wa}));
+    REQUIRE(b.bind(*b_plan, 2, {sb, wb}));
+    REQUIRE(ar.bind(*a_plan, 2, {sar, war}));
+    REQUIRE(br.bind(*b_plan, 2, {sbr, wbr}));
     std::array<float, 2> input{}, output{};
     for (unsigned n = 0; n < 2048; ++n) {
       input = {static_cast<float>(.4 * std::sin(2 * 3.14159265358979323846 * 70 * n / rate)), .1f};

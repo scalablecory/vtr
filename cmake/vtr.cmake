@@ -142,7 +142,7 @@ function(_vtr_manifest name kind dir deps)
 endfunction()
 
 function(vtr_library)
-  cmake_parse_arguments(A "HEADER_ONLY;HOSTED_ONLY" "NAME;KIND" "DEPS;SOURCES" ${ARGN})
+  cmake_parse_arguments(A "HEADER_ONLY" "NAME;KIND" "DEPS;SOURCES" ${ARGN})
   if(NOT A_KIND MATCHES "^(portable|hosted|driver|machine|platform|tool)$")
     message(FATAL_ERROR "vtr_library(${A_NAME}): bad KIND '${A_KIND}'")
   endif()

@@ -292,36 +292,6 @@ TEST_CASE("certificate: validity times in their RFC 5280 forms") {
   CHECK_EQ(err_name("time_hour_24"), "bad_time");
 }
 
-TEST_CASE("certificate: ECDSA signatures convert to r || s") {
-  auto c = p("leaf");
-  REQUIRE(c.has_value());
-  std::byte rs[64];
-  REQUIRE(decode_ecdsa_signature(c->signature, rs).has_value());
-  // A hand-made signature: r = 1, s = 0x80 (with its sign octet).
-  const std::byte sig[] = {std::byte{0x30}, std::byte{0x07}, std::byte{0x02},
-                           std::byte{0x01}, std::byte{0x01}, std::byte{0x02},
-                           std::byte{0x02}, std::byte{0x00}, std::byte{0x80}};
-  REQUIRE(decode_ecdsa_signature(sig, rs).has_value());
-  CHECK(rs[31] == std::byte{1} && rs[30] == std::byte{0});
-  CHECK(rs[63] == std::byte{0x80} && rs[62] == std::byte{0});
-  // Zero and negative values, and values too long, are refused.
-  const std::byte zero[] = {std::byte{0x30}, std::byte{0x06}, std::byte{0x02}, std::byte{0x01},
-                            std::byte{0x00}, std::byte{0x02}, std::byte{0x01}, std::byte{0x01}};
-  CHECK(!decode_ecdsa_signature(zero, rs).has_value());
-  const std::byte negative[] = {std::byte{0x30}, std::byte{0x06}, std::byte{0x02}, std::byte{0x01},
-                                std::byte{0x81}, std::byte{0x02}, std::byte{0x01}, std::byte{0x01}};
-  CHECK(!decode_ecdsa_signature(negative, rs).has_value());
-  // r = 0x0100 does not fit one octet; an empty or odd output is refused.
-  const std::byte wide[] = {std::byte{0x30}, std::byte{0x07}, std::byte{0x02},
-                            std::byte{0x02}, std::byte{0x01}, std::byte{0x00},
-                            std::byte{0x02}, std::byte{0x01}, std::byte{0x01}};
-  std::byte small[2];
-  CHECK(!decode_ecdsa_signature(wide, small).has_value());
-  CHECK(decode_ecdsa_signature(sig, small).has_value());
-  CHECK(!decode_ecdsa_signature(sig, std::span(rs).first(0)).has_value());
-  CHECK(!decode_ecdsa_signature(sig, std::span(rs).first(3)).has_value());
-}
-
 // --- Behaviours from other implementations' suites (surveys/x509.md) --------------------
 
 TEST_CASE("certificate: an Extension's critical field encoded as FALSE is not DER (survey 9)") {

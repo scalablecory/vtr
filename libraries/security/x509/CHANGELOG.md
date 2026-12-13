@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Removed `decode_ecdsa_signature`: nothing outside its tests called it. The verifier
+  hands crypto the DER signature, and crypto decodes it strictly.
 - Other implementations' tests (`surveys/x509.md`, 2026-12-13): its 27 gaps closed, each
   with a test named "(survey N)", and an RFC 5280 compliance matrix. Fixed: name
   attribute values are checked against their string type (`bad_string`); a version too

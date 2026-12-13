@@ -111,11 +111,6 @@ inline std::expected<storage, error> requirements(std::size_t channels,
     return std::unexpected(error::size_overflow);
   return storage{channels * sections, channels};
 }
-using vtr::memory_overlaps;
-// True when the two byte ranges share a byte (`vtr::memory_overlaps`).
-inline bool overlap(const void* a, std::size_t an, const void* b, std::size_t bn) noexcept {
-  return memory_overlaps(a, an, b, bn);
-}
 // The caller's storage for one binding, sized by `requirements`; exclusive to the
 // cascade while bound.
 struct workspace_view {
@@ -131,13 +126,6 @@ enum class phase { unbound, open, failed };
 // stopped, the fault when it failed, and (for a detailed stage) the stage's detail.
 template <class Detail = no_stage_detail>
 struct basic_progress : fault_context<Detail> {
-  std::size_t consumed = 0, produced = 0;
-  reason why = reason::need_input;
-  fault detail{};
-};
-// Preserve the original four aggregate elements on the unselected path.
-template <>
-struct basic_progress<no_stage_detail> {
   std::size_t consumed = 0, produced = 0;
   reason why = reason::need_input;
   fault detail{};
@@ -177,8 +165,7 @@ using progress = basic_progress<>;
 //   - `bool conflicts_region(const void* p, std::size_t n, bool exclusive) const`:
 //     absent, `aliases(p, n)` is used whatever `exclusive` says.
 // `serial_stage`'s children must be detailed and have `ready`, `same_configuration` and
-// `conflicts_region`, plus either `conflict_with` or `conflicts` and `conflict_fault`
-// (serial.hpp).
+// `conflicts_region`, plus `conflict_with` (serial.hpp).
 // Borrows must survive until unbind.
 // The empty stage: `cascade` selects it, and it adds no field and no work.
 struct no_stage {
@@ -215,16 +202,18 @@ public:
   // of input and output is sufficient; caller advances by the returned counts.
   static constexpr std::size_t input_window_frames = 1, output_window_frames = 1;
   // Binds the coefficients `co` (one set per section, shared by every channel), the
-  // storage, `strength`, `gain` and `stage`, then resets. The spans are trimmed to
+  // storage `work`, `strength`, `gain` and `stage`, then resets. The spans are trimmed to
   // `requirements`. Refusals change nothing: `requirements`' errors,
   // `invalid_parameter` (strength or gain), `short_storage`, `alias` (the cascade,
   // coefficients, states and scratch overlap, or the stage uses any of them),
   // `invalid_coefficients`, and the stage's own refusal (`invalid_parameter`, with its
   // detail for a detailed stage).
   std::expected<void, binding_error> bind(std::span<const section_coefficients> co,
-                                          std::size_t channels, std::span<section_state> states,
-                                          std::span<double> scratch, double strength = 1,
-                                          double gain = 1, WetStage stage = {}) noexcept {
+                                          std::size_t channels, workspace_view work,
+                                          double strength = 1, double gain = 1,
+                                          WetStage stage = {}) noexcept {
+    auto states = work.states;
+    auto scratch = work.scratch;
     const auto size = requirements(channels, co.size());
     if (!size)
       return std::unexpected(size.error());
@@ -235,13 +224,13 @@ public:
       return std::unexpected(error::short_storage);
     states = states.first(size->states);
     scratch = scratch.first(size->scratch);
-    if (overlap(this, sizeof(*this), co.data(), co.size_bytes()) ||
-        overlap(this, sizeof(*this), states.data(), states.size_bytes()) ||
-        overlap(this, sizeof(*this), scratch.data(), scratch.size_bytes()))
+    if (memory_overlaps(this, sizeof(*this), co.data(), co.size_bytes()) ||
+        memory_overlaps(this, sizeof(*this), states.data(), states.size_bytes()) ||
+        memory_overlaps(this, sizeof(*this), scratch.data(), scratch.size_bytes()))
       return std::unexpected(error::alias);
-    if (overlap(co.data(), co.size_bytes(), states.data(), states.size_bytes()) ||
-        overlap(co.data(), co.size_bytes(), scratch.data(), scratch.size_bytes()) ||
-        overlap(states.data(), states.size_bytes(), scratch.data(), scratch.size_bytes()))
+    if (memory_overlaps(co.data(), co.size_bytes(), states.data(), states.size_bytes()) ||
+        memory_overlaps(co.data(), co.size_bytes(), scratch.data(), scratch.size_bytes()) ||
+        memory_overlaps(states.data(), states.size_bytes(), scratch.data(), scratch.size_bytes()))
       return std::unexpected(error::alias);
     for (const auto& c : co)
       if (!signal_filter::validate(c))
@@ -275,13 +264,6 @@ public:
     reset();
     return {};
   }
-  // The same, with the storage grouped in a `workspace_view`.
-  std::expected<void, binding_error> bind(std::span<const section_coefficients> co,
-                                          std::size_t channels, workspace_view work,
-                                          double strength = 1, double gain = 1,
-                                          WetStage stage = {}) noexcept {
-    return bind(co, channels, work.states, work.scratch, strength, gain, stage);
-  }
   phase lifecycle() const noexcept { return phase_; }
   std::size_t channels() const noexcept { return channels_; }
   // True when open, every section state finite, and the stage (if any) reports ready
@@ -302,10 +284,10 @@ public:
   // True when [p, p + n) overlaps the cascade, its coefficients, states or scratch, or
   // memory the stage uses.
   bool aliases(const void* p, std::size_t n) const noexcept {
-    if (overlap(p, n, this, sizeof(*this)) ||
-        overlap(p, n, coefficients_.data(), coefficients_.size_bytes()) ||
-        overlap(p, n, state_.data(), state_.size_bytes()) ||
-        overlap(p, n, scratch_.data(), scratch_.size_bytes()))
+    if (memory_overlaps(p, n, this, sizeof(*this)) ||
+        memory_overlaps(p, n, coefficients_.data(), coefficients_.size_bytes()) ||
+        memory_overlaps(p, n, state_.data(), state_.size_bytes()) ||
+        memory_overlaps(p, n, scratch_.data(), scratch_.size_bytes()))
       return true;
     if constexpr (!std::is_same_v<WetStage, no_stage>)
       return stage_.aliases(p, n);
@@ -349,9 +331,10 @@ public:
   // or, when the caller will write it (`exclusive`), also the coefficients; then the
   // stage's answer.
   bool conflicts_region(const void* p, std::size_t n, bool exclusive) const noexcept {
-    if (overlap(p, n, this, sizeof(*this)) || overlap(p, n, state_.data(), state_.size_bytes()) ||
-        overlap(p, n, scratch_.data(), scratch_.size_bytes()) ||
-        (exclusive && overlap(p, n, coefficients_.data(), coefficients_.size_bytes())))
+    if (memory_overlaps(p, n, this, sizeof(*this)) ||
+        memory_overlaps(p, n, state_.data(), state_.size_bytes()) ||
+        memory_overlaps(p, n, scratch_.data(), scratch_.size_bytes()) ||
+        (exclusive && memory_overlaps(p, n, coefficients_.data(), coefficients_.size_bytes())))
       return true;
     if constexpr (std::is_same_v<WetStage, no_stage>)
       return false;
@@ -400,17 +383,17 @@ public:
     if (input.size() % channels_ || output.size() % channels_)
       return fail({error::malformed_view});
     const auto in_bytes = input.size_bytes(), out_bytes = output.size_bytes();
-    if (overlap(input.data(), in_bytes, this, sizeof(*this)) ||
-        overlap(output.data(), out_bytes, this, sizeof(*this)) ||
+    if (memory_overlaps(input.data(), in_bytes, this, sizeof(*this)) ||
+        memory_overlaps(output.data(), out_bytes, this, sizeof(*this)) ||
         ((!std::is_same_v<Output, float> ||
           static_cast<const void*>(input.data()) != static_cast<const void*>(output.data())) &&
-         overlap(input.data(), in_bytes, output.data(), out_bytes)) ||
-        overlap(input.data(), in_bytes, state_.data(), state_.size_bytes()) ||
-        overlap(output.data(), out_bytes, state_.data(), state_.size_bytes()) ||
-        overlap(input.data(), in_bytes, scratch_.data(), scratch_.size_bytes()) ||
-        overlap(output.data(), out_bytes, scratch_.data(), scratch_.size_bytes()) ||
-        overlap(input.data(), in_bytes, coefficients_.data(), coefficients_.size_bytes()) ||
-        overlap(output.data(), out_bytes, coefficients_.data(), coefficients_.size_bytes()))
+         memory_overlaps(input.data(), in_bytes, output.data(), out_bytes)) ||
+        memory_overlaps(input.data(), in_bytes, state_.data(), state_.size_bytes()) ||
+        memory_overlaps(output.data(), out_bytes, state_.data(), state_.size_bytes()) ||
+        memory_overlaps(input.data(), in_bytes, scratch_.data(), scratch_.size_bytes()) ||
+        memory_overlaps(output.data(), out_bytes, scratch_.data(), scratch_.size_bytes()) ||
+        memory_overlaps(input.data(), in_bytes, coefficients_.data(), coefficients_.size_bytes()) ||
+        memory_overlaps(output.data(), out_bytes, coefficients_.data(), coefficients_.size_bytes()))
       return fail({error::alias});
     if constexpr (!std::is_same_v<WetStage, no_stage>) {
       if constexpr (stage_contract<WetStage>::detailed) {

@@ -31,12 +31,17 @@ struct dynamics_stage {
   }
   std::optional<fault_detail> alias_fault(const void* p, std::size_t n) const noexcept {
     if (aliases(p, n))
-      return conflict_fault();
+      return fault_detail{audio_dynamics::error::alias};
     return std::nullopt;
   }
-  fault_detail conflict_fault() const noexcept { return {audio_dynamics::error::alias}; }
   bool conflicts(const dynamics_stage& other) const noexcept {
     return processor && other.processor && processor->conflicts(*other.processor);
+  }
+  // `alias` when the two processors cannot run side by side (`conflicts`), or none.
+  std::optional<fault_detail> conflict_with(const dynamics_stage& other) const noexcept {
+    if (conflicts(other))
+      return fault_detail{audio_dynamics::error::alias};
+    return std::nullopt;
   }
   bool ready(std::size_t channels) const noexcept { return valid(channels) && processor->ready(); }
   bool same_configuration(const dynamics_stage& other) const noexcept {

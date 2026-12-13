@@ -578,7 +578,15 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 
 - [ ] D5: shared test helpers; fakes used across components into
       `include/vtr/<name>/testing/`.
-- [ ] D13: dead items, `HOSTED_ONLY`, pre-release shims.
+- [x] D13: dead items, `HOSTED_ONLY`, pre-release shims. Done 2026-12-13, each item
+      re-verified first: `vtr_library`'s `HOSTED_ONLY`; `executor::schedule()`;
+      `sim::op_payload::kind`; `stream_cases::fill` (now `pattern_byte`, used by the six
+      copies of the pattern); `write_all_gather`'s two `(void)a;`; `tmp117::cfg::eeprom_busy`
+      (the polled bit is named `unlock_eeprom_busy`); `request_fields::broadcast` defaults
+      to false; `x509::decode_ecdsa_signature` (survey row 88 cites crypto's DER tests);
+      `audio-process`'s shims (the positional `bind`, the `basic_progress` specialization,
+      `overlap`, the `conflicts`/`conflict_fault` serial-child protocol, the pre-detail
+      layout assertion, now a pay-for-use one). Mutations in the components' specs.
 - [x] D14: limits refuse instead of truncating. The mdns hostname (`valid_hostname`,
       `max_hostname`), `monitor_config::recover` (`source_monitor::valid`, 3 to
       `max_recover`), the TLS client's extension record (`extension_types`, any type); `dhcp::build`

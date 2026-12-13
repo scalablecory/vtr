@@ -38,11 +38,14 @@ inline constexpr std::uint8_t offset = 0x07;
 inline constexpr std::uint8_t device_id = 0x0F;
 } // namespace reg
 
+// EEPROM_Busy, bit 14 of reg::eeprom_unlock (SNOSD82D): set while the EEPROM is programmed
+// or loaded after power-on. tests/tmp117_model.hpp sets the same bit.
+inline constexpr std::uint16_t unlock_eeprom_busy = 1u << 14;
+
 namespace cfg {
 inline constexpr std::uint16_t high_alert = 1u << 15;
 inline constexpr std::uint16_t low_alert = 1u << 14;
 inline constexpr std::uint16_t data_ready = 1u << 13;
-inline constexpr std::uint16_t eeprom_busy = 1u << 12;
 inline constexpr unsigned mod_shift = 10, conv_shift = 7, avg_shift = 5;
 inline constexpr std::uint16_t therm_mode = 1u << 4, polarity = 1u << 3, dr_alert = 1u << 2;
 inline constexpr std::uint16_t soft_reset = 1u << 1;
@@ -242,7 +245,7 @@ private:
       const auto v = read16(reg::eeprom_unlock);
       if (!v)
         return std::unexpected(v.error());
-      if ((*v & (1u << 14)) == 0)
+      if ((*v & unlock_eeprom_busy) == 0)
         return {};
       delay_->wait_us(t_.poll_us);
     }

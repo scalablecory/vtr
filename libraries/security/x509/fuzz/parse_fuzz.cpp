@@ -54,8 +54,6 @@ void check(const certificate& c) {
   static const auto ip = reference_identity::from_host("192.0.2.1");
   (void)match_host(c, *dns);
   (void)match_host(c, *ip);
-  std::byte rs[96];
-  (void)decode_ecdsa_signature(c.signature, rs);
 }
 
 } // namespace

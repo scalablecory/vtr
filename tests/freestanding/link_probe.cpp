@@ -109,7 +109,7 @@ int vtr::platform::app_main() noexcept {
   std::array<signal_filter::section_state, 4> states{};
   std::array<double, 1> work{};
   audio_process::cascade filter;
-  if (!filter.bind(*coefficients, 1, states, work) ||
+  if (!filter.bind(*coefficients, 1, {states, work}) ||
       filter.process(decoded, output).produced != 1 ||
       !audio_sample::encode(wav::format::float32, output, bytes))
     return 5;
@@ -128,7 +128,7 @@ int vtr::platform::app_main() noexcept {
   if (!dyn.bind(*plan, {1}, {dyn_state, dyn_group, dyn_links, dyn_band, dyn_energy}))
     return 7;
   contour::dynamic_cascade dynamic;
-  if (!dynamic.bind(*coefficients, 1, states, work, .7, 1, {&dyn}) ||
+  if (!dynamic.bind(*coefficients, 1, {states, work}, .7, 1, {&dyn}) ||
       dynamic.process(decoded, output).produced != 1)
     return 8;
   dynamic.unbind();
@@ -151,8 +151,8 @@ int vtr::platform::app_main() noexcept {
   transition_bank a, b;
   std::array<signal_filter::section_state, 4> target_states{};
   std::array<double, 1> target_work{}, source_frame{}, target_frame{};
-  if (!a.bind(*coefficients, 1, states, work) ||
-      !b.bind(*coefficients, 1, target_states, target_work, 1, .5))
+  if (!a.bind(*coefficients, 1, {states, work}) ||
+      !b.bind(*coefficients, 1, {target_states, target_work}, 1, .5))
     return 11;
   audio_transition::processor<transition_bank> transition;
   if (!transition.bind(a, 1, {source_frame, target_frame}) || !transition.transition_to(b, {4, 2}))
