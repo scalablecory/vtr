@@ -90,18 +90,10 @@ Resampling, device/file I/O, automatic loudness, noise shaping and universal mov
 
 ## Verification
 
-Seven `audio_process_test` cases cover the static and optional-stage paths, including
-17-section independent gain, partition invariance, frame-atomic failure,
-overflowing-wet bypass, alias rejection and caller canaries. The component gate
-passed on 2026-12-11 (`plan/adhoc/smartvektor-patents.md`), and the cascade was
-reviewed in `plan/reviews/2026-12-12-contour-api-code.md`; the standalone example is
-`audio_process_example`.
-FMA, mutation and allocation-watch evidence is recorded in the
-[validation report](../../../research/projects/smartvektor/wav-example.md).
-`audio_process_bench` provides the first benchmark target; quiet-machine baseline
-numbers remain pending and no throughput claim is made from smoke runs.
-Current serial-stage composition and typed-fault checks are in the seven
-`contour_dynamics_test` cases; source/layout compatibility assertions are in
-`audio_process_test`. Final gates, four-profile runtime, 40 mutations and
-allocation/streaming evidence are recorded in the
-[API follow-through report](../../../research/projects/contour/api-follow-through.md).
+`audio_process_test` (seven cases) covers the static and optional-stage paths, an
+independent gain reference, partition invariance, frame-atomic failure, bypass, alias
+rejection, caller canaries and the layout compatibility assertions;
+`contour_dynamics_test` covers the serial-stage composition and its typed faults.
+Example `audio_process_example`; benchmark `audio_process_bench`, with no numbers
+recorded yet: its first baseline needs a quiet machine. Per-test evidence, the reports
+and the composition specs that hold this library's mutations are in `tests/README.md`.

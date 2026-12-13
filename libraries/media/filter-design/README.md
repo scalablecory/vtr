@@ -55,10 +55,8 @@ Resampling, device/file I/O, automatic loudness, noise shaping and universal mov
 
 ## Verification
 
-Four `filter_design_test` cases cover normalized bands and the earlier transforms, using
-independent long-double transfer/center-gain and polynomial reconstruction checks.
-The current component gate and independent review are tracked; the standalone example is
-`filter_design_example`. FMA, mutation and composition evidence is recorded in the
-[validation report](../../../research/projects/smartvektor/wav-example.md).
-`filter_design_bench` provides the first benchmark target; quiet-machine baseline
-numbers remain pending and no throughput claim is made from smoke runs.
+`filter_design_test` covers normalized bands and the transforms against independent
+long-double transfer and center-gain checks and polynomial reconstruction. Example
+`filter_design_example`; benchmark `filter_design_bench`, with no numbers recorded yet:
+its first baseline needs a quiet machine. Per-test evidence and the composition specs
+that hold this library's mutations are in `tests/README.md`.

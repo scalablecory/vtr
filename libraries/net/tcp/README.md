@@ -2,18 +2,19 @@
 
 Status: preview (0.4.0). Decisions 0019, 0022, 0042.
 
-TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): wrapping sequence numbers, segment
-codec (MSS and window scale options; a peer MSS below `config::min_mss`, 64, is raised
-to it, decision 0022), byte rings over caller storage, and
-`tcp::connection`: handshake, RFC 6298 retransmission with Karn's rule, timestamps and
-PAWS, SACK, ECN, RACK-TLP and pacing (each per build, decision 0042), Reno with NewReno
-partial ACKs or, per build, CUBIC (`connection::cc_type`), window scaling (RFC 7323 section
-2), Nagle and sender/receiver SWS avoidance, delayed ACKs, zero-window probing,
-out-of-order reassembly, RFC 5961 challenge ACKs through a shared `challenge_limiter`,
-urgent data inline with the mark reported (`urgent_offset`, `mark_urgent`), keep-alive,
-ICMP error handling (`on_icmp_error`), orderly and abortive close, TIME-WAIT. The caller
-passes segments and time in and pulls segments out; sockets and demultiplexing live in
-`netstack`.
+TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): the caller passes segments and
+time in and pulls segments out. Sockets and demultiplexing live in `netstack`.
+
+- Wrapping sequence numbers, the segment codec (MSS and window scale options; a peer MSS
+  below `config::min_mss` is raised to it, decision 0022), byte rings over caller storage.
+- `tcp::connection`: handshake, RFC 6298 retransmission with Karn's rule, window scaling
+  (RFC 7323 section 2), Nagle and SWS avoidance on both sides, delayed ACKs, zero-window
+  probing, out-of-order reassembly.
+- Per build (decision 0042): timestamps and PAWS, SACK, ECN, RACK-TLP, pacing, and CUBIC
+  in place of Reno with NewReno partial ACKs (`connection::cc_type`).
+- RFC 5961 challenge ACKs through a shared `challenge_limiter`; urgent data inline with
+  the mark reported (`urgent_offset`, `mark_urgent`); keep-alive; ICMP errors
+  (`on_icmp_error`); orderly and abortive close, TIME-WAIT.
 
 Example: `examples/tcp_example.cpp` (two connections joined in memory: handshake, transfer, close).
 
@@ -250,27 +251,14 @@ Without timestamps the connection has none of those options.
   wait for the scoreboard to move up.
 
 ## Verification
-`tests/tcp_test_*.cpp` (one target, `tcp_test`; `tests/tcp_test.hpp` holds the harness
-and lists which file holds which section): two connections over a simulated wire with
-virtual time, loss, reordering, targeted drops, wraparound, zero windows, aborts and timeouts; window scale
-negotiation (both, one side) with a 600 kB transfer over 256 KiB windows; Nagle with and
-without nodelay; delayed, every-second and quick ACKs; immediate duplicate ACKs; the
-challenge ACK budget and unacceptable ACKs; urgent marks; keep-alive probing and abort;
-a path MTU decrease mid-transfer and a path that silently drops large segments.
-The "peer:" cases play the peer segment by segment: for every exchange the connection
-starts (active and passive open, data, its FIN first or second, keep-alive) a peer that
-accepts, refuses, answers late, twice or never; the table above them names the case for
-each. SYN flood eviction is tested at the stack level (`netstack_ipv4_test`).
-
-`tests/interoperability/tcp_differential.cpp` (ctest `tcp_differential_netns`) sends the
-same segments to Linux's TCP through a TAP device and to the native stack, and compares
-what each answers, normalized (flags, sequence numbers relative to the initial ones,
-payload lengths, SYN options): closed and listening ports, a repeated SYN, a stray ACK,
-in-order, out-of-order, duplicate and out-of-window data, inexact and exact RSTs, a SYN
-and an ACK of unsent data on an established connection, a segment without ACK, FINs, and
-the application's data retransmitted until acknowledged. One difference is allowed:
-Linux delays its ACK of a FIN so the application's close carries it, where this stack
-acknowledges the FIN at once (both allowed, RFC 1122 4.2.3.2).
+`tcp_test` (`tests/tcp_test_*.cpp`) runs two connections over a simulated wire with
+virtual time: loss, reordering, wraparound, zero windows, window scaling, Nagle, the ACK
+policies, challenge ACKs, urgent data, keep-alive and path MTU changes. Its "peer:" cases
+play the peer of every exchange the connection starts: a peer that accepts, refuses,
+answers late, twice or never. `tcp_differential_netns` sends the same segments to Linux's
+TCP over TAP and to this stack and compares the answers. SYN flood eviction is tested in
+`netstack_ipv4_test`; the fuzz targets are named under "Untrusted input". Per-test
+evidence is in `tests/README.md`.
 
 ## Benchmarks
 
