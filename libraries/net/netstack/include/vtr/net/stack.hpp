@@ -1,5 +1,6 @@
-// The native IPv4 stack for one interface (decision 0019): Ethernet/ARP, IPv4 with ICMP
-// echo and IGMP, UDP and TCP sockets that satisfy the async-io datagram_socket,
+// The native IPv4 and IPv6 stack for one interface (decisions 0019, 0043): Ethernet/ARP,
+// IPv4 with ICMP echo and IGMP, IPv6 with neighbor discovery and MLD when the stack_limits
+// give it addresses, UDP and TCP sockets over both that satisfy the async-io datagram_socket,
 // stream_listener and byte_stream concepts, so consumers cannot tell them from io_uring
 // sockets.
 //
@@ -43,7 +44,8 @@ inline constexpr std::uint32_t default_tcp_buffer = 16 * 1024;
 
 struct stack_config {
   // The stack's secret, from the platform entropy source. It keys TCP initial sequence
-  // numbers (RFC 6528), ephemeral port selection (RFC 6056 algorithm 3) and table hashing,
+  // numbers (RFC 6528), ephemeral port selection (RFC 6056 algorithm 3), table hashing, SYN
+  // cookies, IPv6 flow labels (RFC 6437) and the generator of randomized protocol delays,
   // each under its own derived subkey. random::key has no default: leaving this out of a
   // designated initializer does not compile.
   random::key secret;
@@ -1203,12 +1205,14 @@ private:
   void service_groups(time::instant now) noexcept;
 
   // TCP
-  // A slot for a new connection: a free one, a reclaimed closed one, or the oldest
-  // half-open one evicted. `for_syn`: none while connections are draining (stack.cpp).
-  // A connection slot set up for `peer`: window scaling is offered only to on-link peers.
-  // `evict` false: no half-open connection is evicted (a SYN cookie answers instead).
+  // A connection slot set up for `peer`: the second overload with tcp_config_for(peer)
+  // (window scaling offered only to on-link peers), and the interface MTU as its link limit.
   std::optional<std::uint16_t> alloc_conn(bool for_syn, io::ipv4_address peer,
                                           bool evict = true) noexcept;
+  // A slot for a new connection with `tc` (stack_tcp.cpp): a free one, a reclaimed closed
+  // one, or the oldest half-open one evicted. `for_syn`: none while connections are
+  // draining. `evict` false: no half-open connection is evicted (a SYN cookie answers
+  // instead).
   std::optional<std::uint16_t> alloc_conn(bool for_syn, const tcp::config& tc,
                                           bool evict = true) noexcept;
   // TCP over IPv6 (stack_tcp6.cpp), reached through the hooks below.
@@ -1344,7 +1348,10 @@ private:
   udp_slot* udp(detail::handle_id id) noexcept;
   bool accepts(io::ipv4_address dst, bool l2_multicast) const noexcept;
 
-  // The hook entries (stack.cpp), named only by hooks_for() for the protocols selected.
+  // The hook entries, named only by hooks_for() for the protocols selected. Most are in
+  // stack.cpp; hook_tcp_icmp_error and hook_tcp_path_mtu in stack_protocols.cpp,
+  // hook_tcp_stats in stack_tcp.cpp, and the IPv6 ones in stack_ipv6.cpp, stack_tcp6.cpp
+  // and stack_reasm6.cpp.
   static void hook_tcp_input(stack& s, const ip::parsed& pk) noexcept;
   static void hook_tcp_timers(stack& s, time::instant now) noexcept;
   static void hook_tcp_retry_output(stack& s) noexcept;

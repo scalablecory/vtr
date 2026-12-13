@@ -919,7 +919,7 @@ private:
   seq data_seq_{}; // sequence number of tx_'s first byte
   std::uint32_t snd_wnd_ = 0;
   seq snd_wl1_{}, snd_wl2_{};
-  std::uint16_t mss_ = 536;            // effective: min(negotiated, path)
+  std::uint16_t mss_ = 536;            // effective: min(negotiated, path, link), less options
   std::uint16_t mss_negotiated_ = 536; // from the peer's SYN option, within our limits
   std::uint16_t mss_path_ = 65535;     // path MTU - 40 (set_path_mtu, black hole)
   std::uint16_t mss_link_ = 65535;     // interface MTU - 40 (set_link_mtu, MMS_S): no floor
@@ -951,8 +951,9 @@ private:
   seq rxt_next_{};
 #endif
 #if VTR_TCP_RACK
-  // RFC 8985. The transmission log, oldest first, bounded: when full the oldest goes (its
-  // bytes are then left to IsLost and the RTO). RACK's most recently sent delivered
+  // RFC 8985. The transmission log, oldest first, bounded: when full, the two adjoining
+  // records sent closest together merge, or if none adjoin the oldest goes (its bytes are
+  // then left to IsLost and the RTO). RACK's most recently sent delivered
   // transmission (time, end, RTT), the highest delivered byte, the least RTT seen,
   // whether reordering was seen, and the reordering timer. TLP: the probe timer, a probe
   // outstanding up to `tlp_end_` (a retransmission or new data), one owed now.

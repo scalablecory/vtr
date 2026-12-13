@@ -2,7 +2,10 @@
 // protocol hooks. The rest is split by section: stack_frames.cpp (output, ARP, IGMP),
 // stack_input.cpp (frames in, IPv4, reassembly), stack_protocols.cpp (ICMP, path MTU,
 // IGMP, UDP and TCP input), stack_tcp.cpp (connection slots), stack_streams.cpp
-// (sockets, tcp_stream, tcp_listener, connect), stack_udp.cpp (udp_socket).
+// (sockets, tcp_stream, tcp_listener, connect), stack_udp.cpp (udp_socket), stack_echo.cpp
+// (ping). IPv6: stack_ipv6.cpp (addresses, input, ICMPv6, timers), stack_nd6.cpp
+// (neighbor discovery), stack_mld6.cpp (MLD), stack_output6.cpp (output),
+// stack_reasm6.cpp (reassembly), stack_udp6.cpp and stack_tcp6.cpp.
 #include <vtr/net/detail/stack_internal.hpp>
 
 namespace vtr::net {
