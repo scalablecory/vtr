@@ -117,6 +117,43 @@ paragraph numbers and main's security/TCP decisions retain their identities.
 Pre-rebase evidence/commit hashes are historical and are not regenerated merely
 because history changed. Post-rebase verification is pending below.
 
+The rebased main includes a more accurate `fmath::log`; unchanged audio sources
+alone therefore do not establish identical numerical output. Re-run native
+references on current math and compare representative newly rendered artifacts
+with their archived inputs/outputs. Append the specific freestanding image as a
+QEMU-test build prerequisite through the branch's existing `build-target:`
+support, preserving the `qemu` label and avoiding unrelated whole-tree builds.
+The newer size advisory flags the hosted exporter's 237-line `run` function;
+splitting preparation, rendering and serialization is a useful tool-maintenance
+follow-up, independent of runtime DSP behavior.
+
+Post-rebase verification on the first main snapshot (`1a8e1675`): all 118 native
+audio cases pass independently under fresh GCC, optimized Clang and ASan/UBSan
+presets. All three also pass 23 analyzer calibrations, real WAV CLI checks and
+83 parser corpus replays. Six shared script-prerequisite unit tests, formatting
+of all 79 changed source files, dependency checks and the RIFF/WAVE compliance
+claim audit pass. The exporter's size advisory is a nonfailing maintenance note.
+All four freestanding smoke images link and execute on QEMU. Initial UEFI
+configuration attempts used pre-rebase caches without main's new throwaway-TLS
+option; fresh preset caches apply that existing development-only setting and
+both UEFI retries pass. Deployment credential requirements are preserved.
+
+Twelve representative re-renders cover common low-bass settings, six rates,
+near-Nyquist/fast controls, high Q and re-enable events. Exact inputs, float32
+outputs and gain traces match the archived cases byte for byte. Maximum double
+output difference is `1.1102230246251565e-16` with the improved upstream logarithm.
+The preserved new renderer SHA-256 is
+`ab02d200eb80caa91563c2500dc2607e93dbfe883a110e2e068f2f19815fa6c0`;
+details live in `build/contour-artifacts/rebased-spot-checks/comparison.json` and
+the `build/contour-rebase-*.log` files. These are representative post-rebase
+checks, not a claim to have rerun all 1,326 earlier artifact records or their
+36 reconstruction checks. Full original evidence remains tied to its renderers.
+
+While verification ran, main gained two CI/documentation commits (`9165c5bd`,
+`a8cdea13`). Replay onto that newer tip next; it changes CI tiers/instructions,
+not the audio or numerical primitives just tested. The final ancestry/status
+check is recorded in the log after that replay.
+
 ## Request
 
 Standing quality direction, 2026-12-12:
@@ -726,36 +763,43 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       and mapping, and test transients/control movement. Six probe tests and five
       independent audit tests prove research counterexamples only, not a kernel.
 - [ ] Validate the first EQ profile and EQ-01 through EQ-04 in implementation.
-      The proposed contracts are documented; runtime behavior, curves/rate mapping,
-      precision costs and owner sound selection remain untested/unresolved.
+      The hypothetical Contour runtime has rate/control, numerical and streaming
+      tests; hardware curve calibration, measured precision costs and owner sound
+      selection remain unresolved. General profile/graph acceptance stays open.
 - [ ] Prove revised SF-01 through SF-04 contracts against implementation; include
       the review's concrete counterexamples in the shared conformance suite.
 - [ ] Implement and independently validate the generic streaming contract and
       bounded serial runner if implementation is requested. The design lists
       storage, partial-progress, backpressure, EOF/tail, count-changing and
-      nonconforming-stage tests; all runtime behavior remains untested.
+      nonconforming-stage tests. Public 1:1 processors and homogeneous serial
+      stages are tested; the general graph/count-changing runner is not shipped.
 - [ ] Resolve the control model: global versus per-stage strength, extensible
       parameters versus bands, and strength endpoints. Evidence: concrete example
-      configurations reviewed with the owner; no implementation yet.
+      configurations reviewed with the owner. Global strength, extensible EQ
+      sections and selected amount/punch ramps exist; general per-graph control
+      semantics remain design work.
 - [ ] Define parameter contracts: physical versus normalized values, numeric types,
       finite/range validation, sample-rate limits, units and control scaling.
 - [ ] Specify the built-in bass/treble default configuration: contour curves,
       initial values, continuous-strength mapping and sample-rate adaptation.
-      Future evidence: default construction exposes the two controls and custom
-      configurations can replace/extend them without changing the kernels. Untested.
+      Default two-control preparation and caller-added sections are tested;
+      hardware-calibrated curves and perceptual strength mapping remain open.
 - [ ] Specify support throughout 10,000-192,000 sample frames per second,
-      coefficient generation and behavior near Nyquist. Float32
-      samples are selected; internal precision and invalid-sample handling remain
-      open. No sample-rate conversion requirement has been established.
+      coefficient generation and behavior near Nyquist. Float32 I/O, binary64
+      internals, invalid-sample handling and fractional-rate preparation are
+      implemented/tested for the current components. General rate-changing
+      composition and the extreme-modulation alias-control gap remain open.
 - [ ] Specify the moving-window query and advance contract above. Evidence for a
       future implementation: partition-equivalence tests, minimal-window progress,
       startup/EOF/tail cases and bounded memory over long streams, including rate
-      endpoints and nonstandard intermediate rates. All are currently untested.
+      endpoints and nonstandard intermediate rates. Current frame processors have
+      these partition/progress tests; generalized graph/window conformance is open.
 - [ ] Specify caller-provided storage sizing, alignment, binding and lifetime
       contracts, including reconfiguration. Future evidence: allocation traps over
       every lifecycle operation, exact-size/undersized/misaligned buffers, checked
       sizing overflow, buffer canaries and repeated window advancement without
-      growth. All are currently untested.
+      growth. Current typed-span APIs have allocation, sizing, overlap, canary
+      and lifecycle tests; arbitrary raw-arena/general graph binding remains open.
 - [ ] Define stage composition, ownership/storage and processing contracts, including
       channel layout, in-place buffers, state, sample-rate changes and real-time
       updates. Reconcile arbitrary configured counts with bounded processing cost.
@@ -770,21 +814,26 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 - [ ] Characterize noise/artifacts per primitive and complete configuration using
       the inventory and measurements above. Record input versus added artifacts,
       operating ranges and unknowns. Deployed stationary/fade probes exist;
-      broad configuration sweeps and perceptual acceptance remain open. Proposed
-      attack order: [artifact and limitations plan](smartvektor-patents-artifact-plan.md).
+      the declared 732/594-case sweeps and independent reference checks pass.
+      Full-surface antialias control and perceptual acceptance remain open; see
+      [artifact and limitations plan](smartvektor-patents-artifact-plan.md).
 - [ ] Identify and document the cause(s) of the owner's desired "more analogy"
       character through measured, matched-level comparisons and owner listening.
       Define target behavior and acceptance limits; no cause is established yet.
 - [ ] Validate that only the selected character survives cleanup within the defined
       artifact limits, with regression measurements and listening references.
-      Untested; characterization, thresholds and implementations are missing.
+      Characterization and regression mechanisms exist for the declared matrix;
+      preferred-character selection and perceptual thresholds remain unresolved.
 - [ ] Specify headroom, output limits and any optional protection or loudness
-      adaptation. These were assistant suggestions, not selected requirements.
+      adaptation. Current float headroom, explicit integer clipping policies and
+      optional metering are documented/tested. Automatic protection, loudness and
+      graph-wide peak guarantees remain separately justified future choices.
 - [ ] If implementation is requested, write the necessary architecture decisions,
       then agree the library/API scope, examples and meaningful validation. Apply
       `plan/rules.md`, library gates and independent review before calling a
-      library implemented. Nine experimental audio components now exist, together
-      with the WAV composition and separate test-only transition adapters.
+      library implemented. Eleven experimental audio components now exist,
+      including reusable structural transitions/metering, together with the WAV
+      composition and separate contract/research models.
       Quiet performance baselines, full graph/profile acceptance and
       acoustic/owner-character validation remain open.
 

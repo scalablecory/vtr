@@ -63,6 +63,8 @@ if(VTR_FREESTANDING)
     "LINKER:--whole-archive" ${probe_whole} "LINKER:--no-whole-archive")
   vtr_qemu_test(NAME freestanding_link_probe_qemu IMAGE freestanding_link_probe TIMEOUT 60
     EXPECT "freestanding link probe ok")
+  set_property(TEST freestanding_link_probe_qemu APPEND PROPERTY LABELS
+    "build-target:freestanding_link_probe")
 endif()
 
 # The examples are networked compositions; the constrained profiles have no network.
