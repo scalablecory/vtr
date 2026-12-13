@@ -19,3 +19,6 @@ linked. Quote sparingly; never copy code.
 
 A claim not yet checked first-hand is a lead (`register.md`) and is never cited as the
 justification in a decision record.
+
+A path in backticks must exist (`tools/check-deps/docs_check.py` checks it); a proposed
+file or directory is written as plain text ("a new hal/rp1").

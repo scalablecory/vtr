@@ -85,6 +85,24 @@ What the measurements say, and so what the design must respect:
    type the entry does not document, as a crash. Executions per second before and after are
    recorded for every parser.
 
+E1's groundwork is in
+[research/exceptions-api-conventions.md](../research/exceptions-api-conventions.md):
+- a survey of every error site in 99 components, sized per E9 layer;
+- API conventions, with three real APIs rewritten;
+- the contract-suite changes;
+- the rule drafts;
+- 16 risks, each with an answer.
+
+Its open readings, settled here (Claude, 2026-12-13, under the owner's direction):
+- **R3.** Connection-level failures throw: a reset or timed-out connection, TLS and
+  HTTP/2 connection errors. A refused accept and a per-stream reset stay values. This is
+  decision 4 as written.
+- **R10.** No error that is a value today becomes a panic during E9. Misuse that returns
+  an error now throws `state_conflict` or `invalid_argument`.
+- **REQ-S5** in `design/requirements.md` changes in E1's commit with the other rule text,
+  as decision 7's list.
+- **R1.** The error code moves to `core` as `vtr::errc`, and `io::error` becomes an alias.
+
 ## Items
 - [ ] E1. Decision record: decisions 1 to 8, superseding decision 0004 (the next free
       number; `- Governs:` the new directories). It includes the API conventions: how a
@@ -96,7 +114,17 @@ What the measurements say, and so what the design must respect:
 - [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
       two-phase raise and resume): x86-64 first, then AArch64 and RV32.
 - [ ] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
-      stack.
+      stack. Also:
+      - non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores (R6);
+      - libstdc++'s `std::__throw_*` helpers (R8);
+      - a lint rule against `.value()` in library code (R8).
+- [ ] At E9's start, `research/exceptions-api-conventions/survey.py` moves to
+      a new tools/errors/error_sites.py as E9's progress count. It groups by layer, has a
+      `noexcept` column, and counts `vtr::raise` as a throw site.
+- [ ] E9 gates run `clang-tidy-20 bugprone-exception-escape` (R4: the 8,252 `noexcept` in
+      library code terminate only at run time if one is wrong). E7 re-sizes the frame
+      pools for `task`'s `exception_ptr` (R7). `http3` is in E9 only once it exists
+      (R16).
 - [ ] E4b. RTTI in the no-OS runtime:
       - [ ] the `__cxxabiv1` type-info classes, `__dynamic_cast` (including virtual and
             ambiguous bases) and `std::type_info`;
