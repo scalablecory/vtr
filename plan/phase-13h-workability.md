@@ -154,10 +154,18 @@ Each wave's workers branch from main after the previous wave's merges.
                         entries, 2 KiB). The parser writes fields into storage its caller
                         gives it: a per-connection span arena
                         (`vtr/allocators/arena.hpp`, mark and rewind per request), backed
-                        by the connection's pool block. `max_fields` becomes a configured
-                        limit with no compile-time cap. Running out of arena space
-                        refuses with 431, as the field limit does now, and never
-                        truncates. Covers the http server and client, http2's adapter
+                        by the connection's pool block. The limit is not a field count
+                        (the owner, 2026-12-13): `max_fields` and `max_fields_storage` go,
+                        and one byte budget for the header section bounds keys, values
+                        and overhead together. The overhead is each field's entry in the
+                        arena and the line framing. That budget is the arena's size, so
+                        the configured limit and the memory a request may take are the
+                        same number. A request over it gets 431 and nothing is
+                        truncated; trailers count against the same rule
+                        (`max_trailer`). Decide whether `max_head` becomes this budget
+                        or stays as the bound on raw head bytes, and record it in the
+                        README's Limits section. The 28 uses of `max_fields` in code,
+                        READMEs and compliance rows change with it. Covers the http server and client, http2's adapter
                         (which uses `max_fields_storage`) and the fuzz targets. Measure
                         the per-request cost against today's uninitialized table, since
                         that table was chosen for parse speed (http README, Benchmarks).
