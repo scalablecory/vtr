@@ -189,7 +189,10 @@ case "${1:-all}" in
   boot-netns) run_stage boot-netns stage_boot_netns ;;
   all)
     # The stages that take seconds (they need a configure, not a build) first, so a
-    # formatting or dependency failure shows before an hour of builds.
+    # formatting or dependency failure shows before an hour of builds. deps and compliance
+    # read the linux-gcc configure, so it is made fresh first (a stale one lacked a merged
+    # branch's tests, 2026-12-12).
+    run_stage configure cmake --preset linux-gcc
     run_stage format stage_format
     run_stage deps stage_deps
     run_stage compliance stage_compliance
