@@ -482,6 +482,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       test; `tests.md` says at what load and preset the one-minute limit is measured.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja
       graph, naming the outer tier when the closure is over budget.
+- [ ] F12 (S): build-cost tools: `check.py build` prints its edge count before it builds;
+      a `check.py ccache TARGET` mode (one compile with ccache's log, its verdict); edge,
+      header fan-out and test cost scans from the research's scratch scripts.
 - [ ] F6 (M, the owner's call): an optimization level for linux-gcc and linux-asan
       (`-Og`/`-O1`, or `-O2` on twins and numeric targets). Twins run 10 to 23 times
       slower at `-O0` (`m1_sim_igb`: 5.10 s user on gcc, 0.49 s on clang). Measure first.
