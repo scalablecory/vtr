@@ -273,21 +273,35 @@ else()
     math(EXPR t "${seconds} * ${VTR_TEST_TIME_SCALE}")
     set_tests_properties(${test} PROPERTIES LABELS "${labels}" TIMEOUT ${t})
   endfunction()
+  # The link fault matrix, one test per row after the first (the target's own test runs the
+  # clean row): `binary`'s "<prefix> fault matrix: <row>" as test <binary>_<row>.
+  function(m1_sim_fault_rows binary prefix seconds)
+    foreach(row IN LISTS ARGN)
+      string(REPLACE " " "_" n "${row}")
+      add_test(NAME ${binary}_${n} COMMAND ${binary} "${prefix} fault matrix: ${row}")
+      m1_sim_props(${binary}_${n} "m1;sim" ${seconds})
+    endforeach()
+  endfunction()
   # The simulated twin: the same app on the native stack and virtio driver over the
-  # simulator (M1b item 4). m1_sim runs the link fault matrix in every preset; the
-  # seven-day run (m1_sim_week, label "long") takes about 12 s optimized and minutes in
-  # debug and sanitizer builds, so CI runs it in the linux-clang stage (tools/ci.sh).
-  vtr_test(NAME m1_sim SOURCES sim.cpp ARGS "fault matrix" LABELS "m1;sim"
-    DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry TIMEOUT 900)
+  # simulator (M1b item 4). m1_sim and m1_sim_<row> run the link fault matrix in every
+  # preset; the seven-day run (m1_sim_week, label "long") takes about 12 s optimized and
+  # minutes in debug and sanitizer builds, so CI runs it in the linux-clang stage
+  # (tools/ci.sh).
+  set(m1_fault_rows loss duplication corruption "vouched corruption" jitter "every fault")
+  vtr_test(NAME m1_sim SOURCES sim.cpp ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
+    DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry TIMEOUT 120)
   if(TARGET m1_sim)
     target_include_directories(m1_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
       ${VTR_ROOT}/hal/virtio/tests)
+    m1_sim_fault_rows(m1_sim m1-sim 120 ${m1_fault_rows})
+    # The scenarios' sizes fit the tiers (CLAUDE.md): alone, each takes 22 s at most on
+    # linux-gcc and, at a smaller size (sim.cpp, `sanitized`), 44 s at most on linux-asan
+    # (2026-12-13, load 4 to 5); beside the rest of the module at -j8 and load 15, up to
+    # about a minute. The timeouts are two to three times that.
     add_test(NAME m1_sim_exhaustion COMMAND m1_sim "resource exhaustion")
-    m1_sim_props(m1_sim_exhaustion "m1;sim" 900)
-    # One test per resource (L5.16): together they took 695 s of a 900 s timeout under
-    # ASan. Each filter names one TEST_CASE in sim.cpp ("m1-sim exhausted: <what> ...").
-    # The buffer cases took 257 s alone under ASan at load 30 (2026-12-11) and timed out at
-    # 300 s inside ci.sh beside other tests: 600 s (before the ASan scale).
+    m1_sim_props(m1_sim_exhaustion "m1;sim" 150)
+    # One test per resource (L5.16). Each filter names one TEST_CASE in sim.cpp
+    # ("m1-sim exhausted: <what> ...").
     foreach(r IN ITEMS "connection buffer" "response buffer" "mDNS buffer" "DHCP buffer"
                        "transmit buffer" "device receive" "receive swap" "reassembly pool"
                        "coroutine frame" "device transmit ring" "timer heap"
@@ -295,7 +309,7 @@ else()
       string(REPLACE " " "_" n "${r}")
       string(TOLOWER "${n}" n)
       add_test(NAME m1_sim_exhausted_${n} COMMAND m1_sim "m1-sim exhausted: ${r}")
-      m1_sim_props(m1_sim_exhausted_${n} "m1;sim" 600)
+      m1_sim_props(m1_sim_exhausted_${n} "m1;sim" 120)
     endforeach()
     add_test(NAME m1_sim_accept COMMAND m1_sim "failing bulk accept")
     m1_sim_props(m1_sim_accept "m1;sim" 60)
@@ -307,28 +321,31 @@ else()
     m1_sim_props(m1_sim_week "m1;sim;long" 1800)
   endif()
   # The TLS build's twin (M4): the same app serving HTTP on 80 and HTTPS on 443 under one
-  # budget, 40 HTTPS clients beside the 1,000 plain ones, the link fault matrix; then a
-  # flood on each port in turn while the other's clients are served.
-  vtr_test(NAME m1_sim_https SOURCES sim.cpp ARGS "m1-sim https: both ports" LABELS "m1;sim"
+  # budget, 40 HTTPS clients beside the 1,000 plain ones through the link fault matrix (one
+  # test per row); then a flood on each port in turn while the other's clients are served.
+  vtr_test(NAME m1_sim_https SOURCES sim.cpp ARGS "m1-sim https fault matrix: clean link"
+    LABELS "m1;sim"
     DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry tls tls-stream
-    TIMEOUT 1800)
+    TIMEOUT 120)
   if(TARGET m1_sim_https)
     target_include_directories(m1_sim_https PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
       ${VTR_ROOT}/hal/virtio/tests)
+    m1_sim_fault_rows(m1_sim_https "m1-sim https" 120 loss duplication corruption jitter
+      "every fault")
     # A test build: the test credentials are allowed (credentials_check.hpp).
     target_compile_definitions(m1_sim_https PRIVATE VTR_WEB_APP_SIM_HTTPS VTR_WEB_APP_TLS
       VTR_WEB_APP_TLS_TEST)
     add_test(NAME m1_sim_https_budget COMMAND m1_sim_https "m1-sim https: a flood")
-    m1_sim_props(m1_sim_https_budget "m1;sim" 1800)
+    m1_sim_props(m1_sim_https_budget "m1;sim" 120)
     # Review M4R-1: peers that vanish after the handshake on one port, more than the TCP
     # table holds, while the other port is served (decision 0064).
     add_test(NAME m1_sim_https_vanishing COMMAND m1_sim_https "m1-sim https: peers that vanish")
-    m1_sim_props(m1_sim_https_vanishing "m1;sim" 1800)
+    m1_sim_props(m1_sim_https_vanishing "m1;sim" 120)
     # Review M4RR-1: 48 peers that read the server's flight slowly after it closes them
     # (decision 0065's drain limit).
     add_test(NAME m1_sim_https_slow_readers
              COMMAND m1_sim_https "m1-sim https: peers that read the server's flight slowly")
-    m1_sim_props(m1_sim_https_slow_readers "m1;sim" 1800)
+    m1_sim_props(m1_sim_https_slow_readers "m1;sim" 150)
     # The rest of the review's findings: a plain connection over the budget gets its 503
     # (M4R-2), the handshake deadline (M4R-5), DNS-SD and the key/leaf check (M4R-8), and
     # KeyUpdate clients that never read giving their HTTPS slots back (M4R-9).
@@ -338,12 +355,12 @@ else()
       list(GET pair 0 n)
       list(GET pair 1 f)
       add_test(NAME m1_sim_https_${n} COMMAND m1_sim_https "m1-sim https: ${f}")
-      m1_sim_props(m1_sim_https_${n} "m1;sim" 600)
+      m1_sim_props(m1_sim_https_${n} "m1;sim" 60)
     endforeach()
-    # 36,000 KeyUpdates: six minutes under ASan on a loaded machine.
+    # 26,400 KeyUpdates (6,600 under ASan): the module's longest test.
     add_test(NAME m1_sim_https_keyupdate
              COMMAND m1_sim_https "m1-sim https: clients that request KeyUpdates")
-    m1_sim_props(m1_sim_https_keyupdate "m1;sim" 1800)
+    m1_sim_props(m1_sim_https_keyupdate "m1;sim" 180)
     # The resource-exhaustion matrix on the TLS twin (M4R-6), with its HTTPS checks: the
     # HTTPS clients served again after each shortage, TLS slots and budget back to their
     # quiet values, and under a full timer heap handshakes refused, not run unbounded.
@@ -354,19 +371,21 @@ else()
       string(REPLACE " " "_" n "${r}")
       string(TOLOWER "${n}" n)
       add_test(NAME m1_sim_https_exhausted_${n} COMMAND m1_sim_https "m1-sim exhausted: ${r}")
-      m1_sim_props(m1_sim_https_exhausted_${n} "m1;sim" 900)
+      m1_sim_props(m1_sim_https_exhausted_${n} "m1;sim" 120)
     endforeach()
   endif()
   # The Intel images' twins (decision 0060): the same scenarios on the e1000 driver over its
   # register model; the fault matrix and /stats run here, the rest is the virtio twin's.
   foreach(nic e1000e igb)
     string(TOUPPER ${nic} nic_upper)
-    vtr_test(NAME m1_sim_${nic} SOURCES sim.cpp ARGS "fault matrix" LABELS "m1;sim"
-      DEPS http mdns dhcp netstack e1000 executor simulation pools random telemetry TIMEOUT 900)
+    vtr_test(NAME m1_sim_${nic} SOURCES sim.cpp ARGS "m1-sim fault matrix: clean link"
+      LABELS "m1;sim"
+      DEPS http mdns dhcp netstack e1000 executor simulation pools random telemetry TIMEOUT 120)
     if(TARGET m1_sim_${nic})
       target_include_directories(m1_sim_${nic} PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
         ${VTR_ROOT}/hal/e1000/tests)
       target_compile_definitions(m1_sim_${nic} PRIVATE VTR_WEB_APP_SIM_${nic_upper})
+      m1_sim_fault_rows(m1_sim_${nic} m1-sim 120 ${m1_fault_rows})
       add_test(NAME m1_sim_${nic}_stats COMMAND m1_sim_${nic} "/stats")
       m1_sim_props(m1_sim_${nic}_stats "m1;sim" 120)
     endif()

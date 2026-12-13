@@ -103,5 +103,9 @@ server close 24 a second, each after a TCP handshake.
   probes is not reset on a full table (RFC 9293 MUST-37, M4RR-3)": refused while the peer
   answers, reset once it stops; with a 5 s limit, reset while it answers.
 - `m1_sim_https_slow_readers`: 48 TLS peers with 32-byte receive windows, each opening a
-  connection every 10 s and reading the server's flight slowly; plain clients served
-  throughout and both ports afterwards.
+  connection every 10 s and reading the server's flight slowly; the table reaches 48 of 48
+  (checked) and plain clients are served throughout, both ports afterwards. Since the
+  test tiers (2026-12-13) it measures 30 s of attack and 90 s after, with 500 plain and 60
+  HTTPS clients (linux-gcc: 336 opened, plain ok 144 failed 0 under attack; after, plain
+  ok 376 and HTTPS ok 48, none failed; 121 orphans reset); removing the web app's limit
+  still fails it (`tools/mutate.py`, on linux-gcc and at ASan's smaller size).

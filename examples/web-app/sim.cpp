@@ -2,9 +2,9 @@
 // app.hpp, native stack, DHCP client and mDNS responder as the bootable image, on the
 // virtio-net driver over the simulated device model (with event indexes, checksum offload
 // and segmentation offload negotiated, the large frames from the image's pool), bridged onto a
-// simulated Ethernet segment. On the segment: a DHCP server, an mDNS resolver and 1,000 HTTP
-// clients on ten client hosts, all on the native stack, all in virtual time and driven by fixed
-// seeds.
+// simulated Ethernet segment. On the segment: a DHCP server, an mDNS resolver and up to 1,000
+// HTTP clients on ten client hosts (world_cfg::clients_per_host: a scenario takes as few as
+// prove its claim), all on the native stack, all in virtual time and driven by fixed seeds.
 //
 // Scenarios (ctest cases):
 //   - the link fault matrix: one virtual hour each under loss, duplication, corruption,
@@ -120,9 +120,23 @@ std::uint64_t device_gso_pieces(const device_model& d) { return d.gso_pieces; }
 #endif
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 
-constexpr unsigned client_hosts = 10, clients_per_host = 100;
-#ifdef VTR_WEB_APP_SIM_HTTPS
-constexpr unsigned tls_clients_per_host = 4; // HTTPS clients beside the plain ones
+constexpr unsigned client_hosts = 10;
+
+// AddressSanitizer (linux-asan) runs the scenarios three to five times slower than the debug
+// build, the TLS handshakes and KeyUpdates most: the long ones take a smaller size there,
+// one at which their claims still hold (CLAUDE.md, "Three tiers of testing"). linux-gcc
+// and linux-clang run the full size.
+#if defined(__SANITIZE_ADDRESS__)
+#define VTR_WEB_APP_SIM_SMALL 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define VTR_WEB_APP_SIM_SMALL 1
+#endif
+#endif
+#ifdef VTR_WEB_APP_SIM_SMALL
+constexpr bool sanitized = true;
+#else
+constexpr bool sanitized = false;
 #endif
 constexpr std::uint8_t server_octet = 1, resolver_octet = 9, first_client_octet = 10;
 
@@ -994,6 +1008,10 @@ struct world_cfg {
   client_cfg clients{minutes(30), minutes(90)};
   duration resolve_every = minutes(5);
   bool vouch_all = false;
+  // The clients on each of the ten client hosts: plain HTTP ones and (the TLS build's
+  // twin) HTTPS ones beside them. A scenario that proves a claim with fewer takes fewer.
+  unsigned clients_per_host = 100;
+  unsigned tls_clients_per_host = 4;
   unsigned attacker_hosts = 0;          // hosts .100 and up, for the exhaustion scenario
   std::uint32_t attacker_rx_buffer = 0; // their TCP receive buffer (0: the default)
 };
@@ -1028,12 +1046,12 @@ struct sim_world {
     app->vouch_all = c.vouch_all;
     for (unsigned i = 0; i < client_hosts; ++i)
       client_pools.push_back(std::make_unique<fixed_buffer_pool<2048, 96>>());
-    sh.client_succeeded.assign(client_hosts * clients_per_host, false);
+    sh.client_succeeded.assign(clients_total(), false);
 #ifdef VTR_WEB_APP_SIM_HTTPS
     tls_side = std::make_unique<client_tls>(c.seed, n->ex);
-    for (unsigned i = 0; i < client_hosts * tls_clients_per_host; ++i)
+    for (unsigned i = 0; i < tls_clients_total(); ++i)
       tls_slots.push_back(std::make_unique<client_slot>());
-    sh.tls_succeeded.assign(client_hosts * tls_clients_per_host, false);
+    sh.tls_succeeded.assign(tls_clients_total(), false);
 #endif
   }
   // Cancels everything and runs until every task has finished, so no lease is out when
@@ -1076,13 +1094,13 @@ struct sim_world {
     ex.spawn(dhcp_server(n->hosts[0]->net, cfg.lease_seconds, server_stats, stop.token()));
     ex.spawn(resolver(*n, n->hosts[1]->net, *app, sh, cfg.resolve_every, stop.token()));
     for (unsigned h = 0; h < client_hosts; ++h)
-      for (unsigned k = 0; k < clients_per_host; ++k)
+      for (unsigned k = 0; k < cfg.clients_per_host; ++k)
         ex.spawn(client(*n, n->hosts[2 + h]->net, *client_pools[h], sh, cfg.clients,
-                        h * clients_per_host + k, stop.token()));
+                        h * cfg.clients_per_host + k, stop.token()));
 #ifdef VTR_WEB_APP_SIM_HTTPS
     for (unsigned h = 0; h < client_hosts; ++h)
-      for (unsigned k = 0; k < tls_clients_per_host; ++k) {
-        const unsigned id = h * tls_clients_per_host + k;
+      for (unsigned k = 0; k < cfg.tls_clients_per_host; ++k) {
+        const unsigned id = h * cfg.tls_clients_per_host + k;
         ex.spawn(tls_client(*n, n->hosts[2 + h]->net, *client_pools[h], *tls_slots[id],
                             tls_side->cfg, sh, cfg.clients, id, stop.token()));
       }
@@ -1115,6 +1133,8 @@ struct sim_world {
   std::size_t live_tasks() const {
     return n->ex.stats().live_tasks + app->own_ex.stats().live_tasks;
   }
+  unsigned clients_total() const { return client_hosts * cfg.clients_per_host; }
+  unsigned tls_clients_total() const { return client_hosts * cfg.tls_clients_per_host; }
 
   // --- exhaustion: a pool kept empty, the app's timer heap kept full --------------------
   // While starved, every lease the pool has free (now or once released) is taken and
@@ -1364,106 +1384,129 @@ bool fetch_stats(sim_world& w, std::string& got, duration& spent) {
 }
 } // namespace
 
-TEST_CASE("m1-sim: the link fault matrix, one virtual hour each, with a link flap") {
-  struct row {
-    const char* name;
-    sim::link_config link;
-    bool vouch_all = false;
-  };
-  auto with = [](auto f) {
-    sim::link_config l;
-    f(l);
-    return l;
-  };
-  const row rows[] = {
-      {"clean", {}},
-      {"loss 2%", with([](auto& l) { l.loss = 0.02; })},
-      {"duplicate 2%", with([](auto& l) { l.duplicate = 0.02; })},
-      {"corrupt 1%", with([](auto& l) { l.corrupt = 0.01; })},
-      // Corrupted headers that pass the checksum (the device vouches for every frame).
-      {"corrupt 1%, checksums vouched for", with([](auto& l) { l.corrupt = 0.01; }), true},
-      {"jitter 3 ms (reordering)", with([](auto& l) { l.jitter = milliseconds(3); })},
-      {"all of them", with([](auto& l) {
-         l.loss = 0.01;
-         l.duplicate = 0.01;
-         l.corrupt = 0.005;
-         l.jitter = milliseconds(2);
-       })},
-  };
-  std::uint64_t seed = 11;
-  for (const row& r : rows) {
-    world_cfg c;
-    c.seed = seed++;
-    c.link = r.link;
-    c.vouch_all = r.vouch_all;
-    c.lease_seconds = 300; // renewals every 2.5 minutes
-    c.clients = {minutes(5), minutes(20), instant{seconds(60).ns}};
-    sim_world w(c);
-    w.start();
-    w.run_for(minutes(25));
-    // A response the device cuts (segmentation offload) through the same faults.
-    const auto tso0 = w.app->st->stats().tso_frames;
-    const auto gso0 = device_gso_pieces(*w.app->dev);
-    std::string stats;
-    duration spent{};
-    const bool stats_whole = fetch_stats(w, stats, spent);
-    // Without segmentation offload (the Intel twins): none used, nothing cut.
-    const bool segmented = device_segments ? w.app->st->stats().tso_frames > tso0 &&
-                                                 device_gso_pieces(*w.app->dev) > gso0
-                                           : w.app->st->stats().tso_frames == tso0;
-    w.flap(seconds(30));
-    w.run_for(minutes(10) - spent); // the rows' timelines as before the fetch
-    // Two more columns: every pool of the app empty for 10 s, then its timer heap full
-    // for 10 s; after each, sessions succeed again within five minutes.
-    w.starve_all_pools();
-    w.run_for(seconds(10));
-    const bool pools_were_empty = !w.held.empty();
-    w.release();
-    const auto ok_pools = w.sh.ok;
-    w.run_for(minutes(5));
-    const bool served_after_pools = w.sh.ok > ok_pools + 50;
-    w.run_for(minutes(5));
-    const auto arm_failures = w.app->own_ex.stats().timer_arm_failures;
-    w.fill_timer_heap();
-    w.run_for(seconds(10));
-    const bool heap_was_full = w.app->own_ex.armed_timers() == w.app->own_ex.timer_capacity();
-    w.release();
-    const auto ok_timers = w.sh.ok;
-    w.run_for(minutes(5));
-    const bool served_after_timers = w.sh.ok > ok_timers + 50;
-    w.run_for(minutes(9));
-    w.report(r.name);
-    std::fprintf(
-        stderr,
-        "    pools empty: served after %d; timer heap full: %llu arms refused, served "
-        "after %d\n",
-        served_after_pools,
-        static_cast<unsigned long long>(w.app->own_ex.stats().timer_arm_failures - arm_failures),
-        served_after_timers);
-    if (w.sh.gave_up)
-      w.report_connections();
-    CHECK(stats_whole);
-    CHECK(segmented);
-    CHECK(w.app->dev->violations.empty());
-    CHECK(pools_were_empty);
-    CHECK(heap_was_full);
-    CHECK(served_after_pools);
-    CHECK(served_after_timers);
-    CHECK_EQ(w.spins, 0u);
-    CHECK(w.app->dhcp->current() == dhcp::state::bound);
-    CHECK(w.app->st->interface().address == addr(50));
-    CHECK(w.server_stats.renewals >= 20u);
-    CHECK_EQ(w.sh.wrong_answers, 0u);
-    CHECK(w.sh.resolved >= 10u);
-    // Browses follow resolves through the same faults; a lost browse retries, as a
-    // resolve does, and most get through.
-    CHECK(w.sh.browsed >= 10u);
-    CHECK(w.sh.browse_failures * 10 <= w.sh.browsed);
-    CHECK_EQ(w.clients_served(), client_hosts * clients_per_host);
-    CHECK_EQ(w.sh.gave_up, 0u);
-    CHECK_EQ(w.app->link_events, 2u);
+namespace {
+// The link fault matrix's rows. Each row is its own test case (and ctest test), so a row
+// fails, and is timed, alone; together they took a minute and a half in a debug build.
+enum class fault : std::uint8_t { clean, loss, duplicate, corrupt, vouched, jitter, all };
+struct fault_row {
+  const char* name;
+  sim::link_config link;
+  bool vouch_all = false;
+};
+fault_row fault_matrix_row(fault f) {
+  sim::link_config l;
+  switch (f) {
+  case fault::clean:
+    return {"clean", l};
+  case fault::loss:
+    l.loss = 0.02;
+    return {"loss 2%", l};
+  case fault::duplicate:
+    l.duplicate = 0.02;
+    return {"duplicate 2%", l};
+  case fault::corrupt:
+    l.corrupt = 0.01;
+    return {"corrupt 1%", l};
+  case fault::vouched: // corrupted headers that pass the checksum (the device vouches)
+    l.corrupt = 0.01;
+    return {"corrupt 1%, checksums vouched for", l, true};
+  case fault::jitter:
+    l.jitter = milliseconds(3);
+    return {"jitter 3 ms (reordering)", l};
+  case fault::all:
+    l.loss = 0.01;
+    l.duplicate = 0.01;
+    l.corrupt = 0.005;
+    l.jitter = milliseconds(2);
+    return {"all of them", l};
   }
+  return {"clean", l};
 }
+
+// One row: a virtual hour with five-minute leases, a link flap, /stats fetched through the
+// faults, and every pool of the app emptied, then its timer heap filled, for 10 s each.
+void fault_matrix(fault f) {
+  const fault_row r = fault_matrix_row(f);
+  world_cfg c;
+  c.seed = 11 + static_cast<std::uint64_t>(f);
+  c.link = r.link;
+  c.vouch_all = r.vouch_all;
+  c.lease_seconds = 300; // renewals every 2.5 minutes
+  c.clients = {minutes(5), minutes(20), instant{seconds(60).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(25));
+  // A response the device cuts (segmentation offload) through the same faults.
+  const auto tso0 = w.app->st->stats().tso_frames;
+  const auto gso0 = device_gso_pieces(*w.app->dev);
+  std::string stats;
+  duration spent{};
+  const bool stats_whole = fetch_stats(w, stats, spent);
+  // Without segmentation offload (the Intel twins): none used, nothing cut.
+  const bool segmented = device_segments ? w.app->st->stats().tso_frames > tso0 &&
+                                               device_gso_pieces(*w.app->dev) > gso0
+                                         : w.app->st->stats().tso_frames == tso0;
+  w.flap(seconds(30));
+  w.run_for(minutes(10) - spent); // the rows' timelines as before the fetch
+  // Two more columns: every pool of the app empty for 10 s, then its timer heap full
+  // for 10 s; after each, sessions succeed again within five minutes.
+  w.starve_all_pools();
+  w.run_for(seconds(10));
+  const bool pools_were_empty = !w.held.empty();
+  w.release();
+  const auto ok_pools = w.sh.ok;
+  w.run_for(minutes(5));
+  const bool served_after_pools = w.sh.ok > ok_pools + 50;
+  w.run_for(minutes(5));
+  const auto arm_failures = w.app->own_ex.stats().timer_arm_failures;
+  w.fill_timer_heap();
+  w.run_for(seconds(10));
+  const bool heap_was_full = w.app->own_ex.armed_timers() == w.app->own_ex.timer_capacity();
+  w.release();
+  const auto ok_timers = w.sh.ok;
+  w.run_for(minutes(5));
+  const bool served_after_timers = w.sh.ok > ok_timers + 50;
+  w.run_for(minutes(9));
+  w.report(r.name);
+  std::fprintf(
+      stderr,
+      "    pools empty: served after %d; timer heap full: %llu arms refused, served "
+      "after %d\n",
+      served_after_pools,
+      static_cast<unsigned long long>(w.app->own_ex.stats().timer_arm_failures - arm_failures),
+      served_after_timers);
+  if (w.sh.gave_up)
+    w.report_connections();
+  CHECK(stats_whole);
+  CHECK(segmented);
+  CHECK(w.app->dev->violations.empty());
+  CHECK(pools_were_empty);
+  CHECK(heap_was_full);
+  CHECK(served_after_pools);
+  CHECK(served_after_timers);
+  CHECK_EQ(w.spins, 0u);
+  CHECK(w.app->dhcp->current() == dhcp::state::bound);
+  CHECK(w.app->st->interface().address == addr(50));
+  CHECK(w.server_stats.renewals >= 20u);
+  CHECK_EQ(w.sh.wrong_answers, 0u);
+  CHECK(w.sh.resolved >= 10u);
+  // Browses follow resolves through the same faults; a lost browse retries, as a
+  // resolve does, and most get through.
+  CHECK(w.sh.browsed >= 10u);
+  CHECK(w.sh.browse_failures * 10 <= w.sh.browsed);
+  CHECK_EQ(w.clients_served(), w.clients_total());
+  CHECK_EQ(w.sh.gave_up, 0u);
+  CHECK_EQ(w.app->link_events, 2u);
+}
+} // namespace
+
+TEST_CASE("m1-sim fault matrix: clean link") { fault_matrix(fault::clean); }
+TEST_CASE("m1-sim fault matrix: loss") { fault_matrix(fault::loss); }
+TEST_CASE("m1-sim fault matrix: duplication") { fault_matrix(fault::duplicate); }
+TEST_CASE("m1-sim fault matrix: corruption") { fault_matrix(fault::corrupt); }
+TEST_CASE("m1-sim fault matrix: vouched corruption") { fault_matrix(fault::vouched); }
+TEST_CASE("m1-sim fault matrix: jitter") { fault_matrix(fault::jitter); }
+TEST_CASE("m1-sim fault matrix: every fault") { fault_matrix(fault::all); }
 
 TEST_CASE("m1-sim: /stats reports every library's counters") {
   world_cfg c;
@@ -1522,6 +1565,13 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   c.attacker_hosts = 8; // 200 slowloris connections against 32 slots
   c.lease_seconds = 600;
   c.clients = {minutes(1), minutes(4), instant{seconds(60).ns}};
+  // 200 clients (50 under ASan) beside the attack: the attack, not the clients, is what
+  // the app must shed, and every client must be served again afterwards.
+  c.clients_per_host = sanitized ? 5 : 20;
+  // Each phase of the attack: two and a half minutes (a minute under ASan). The ten
+  // minutes before the first sample stay: after five, the receive swap pool has not
+  // settled and the quiet samples differ.
+  const duration attack_phase = sanitized ? seconds(60) : seconds(150);
   sim_world w(c);
   w.start();
   w.run_for(minutes(10));
@@ -1549,16 +1599,16 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
                  static_cast<unsigned long long>(ns.no_buffer),
                  static_cast<unsigned long long>(ns.arp_pending_dropped));
   };
-  // Five minutes of slowloris: 200 connections that never finish a head, against 32 slots.
+  // A phase of slowloris: 200 connections that never finish a head, against 32 slots.
   // The app times them out (head_timeout) and refuses what it cannot take.
   w.start_slowloris();
-  w.run_for(minutes(5));
+  w.run_for(attack_phase);
   attack_report("slowloris");
   CHECK(w.attack.slow_opened > 200u);
   CHECK(hs.timeouts - timeouts_before > 100u);
-  // Five more with the floods added: spoofed SYNs, mDNS queries, 1,000-byte pings.
+  // Another with the floods added: spoofed SYNs, mDNS queries, 1,000-byte pings.
   w.start_floods();
-  w.run_for(minutes(5));
+  w.run_for(attack_phase);
   const auto ok_during = w.sh.ok - ok_before;
   attack_report("slowloris and floods");
   // Refused, not failed: flood SYNs find no slot, so they are answered with SYN cookies
@@ -1566,8 +1616,10 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   // before cookies, dropped or displace half-open ones. The spoofed ones never come back;
   // real clients that met a full table complete through their cookie (accepted), which
   // is how they still get served during the flood.
-  CHECK(ns.tcp_syn_cookies_sent + ns.tcp_syn_evicted + ns.tcp_syn_dropped > 50000u);
-  CHECK(ns.tcp_syn_cookies_sent > 50000u);
+  // Five in six of the flood's SYNs at least (25,000 of the 30,000 of a 150 s flood).
+  const std::uint64_t most_syns = w.attack.syns * 5 / 6;
+  CHECK(ns.tcp_syn_cookies_sent + ns.tcp_syn_evicted + ns.tcp_syn_dropped > most_syns);
+  CHECK(ns.tcp_syn_cookies_sent > most_syns);
   CHECK(ns.tcp_syn_cookies_accepted > 0u);
   CHECK(ns.tcp_syn_cookies_accepted < ns.tcp_syn_cookies_sent / 10);
   // The lease survives the floods (a renewal may be under way: T1 is fuzzed).
@@ -1596,7 +1648,7 @@ TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floo
   w.report("after the attack");
   std::fprintf(stderr, "    sessions ok during the attack: %llu\n",
                static_cast<unsigned long long>(ok_during));
-  CHECK_EQ(w.clients_served(), client_hosts * clients_per_host);
+  CHECK_EQ(w.clients_served(), w.clients_total());
   CHECK_EQ(w.sh.wrong_answers, 0u);
   const snapshot after = w.quiet_snapshot();
   CHECK(after == before);
@@ -1639,6 +1691,10 @@ void exhaust(resource r) {
   c.lease_seconds = 300; // T1 at 2.5 minutes: a renewal falls in or near the window
   c.resolve_every = seconds(30);
   c.clients = {seconds(30), minutes(2), instant{seconds(60).ns}};
+  // 200 plain clients (100 under ASan) and 10 HTTPS ones: load enough to meet the shortage
+  // at once, and every one of them must be served again afterwards.
+  c.clients_per_host = sanitized ? 10 : 20;
+  c.tls_clients_per_host = 1;
   sim_world w(c);
   w.start();
   w.run_for(minutes(5));
@@ -1751,10 +1807,10 @@ void exhaust(resource r) {
   w.run_for(minutes(10));
   w.report("recovered");
   CHECK_EQ(w.spins, 0u);
-  CHECK_EQ(w.clients_served(), client_hosts * clients_per_host);
+  CHECK_EQ(w.clients_served(), w.clients_total());
 #ifdef VTR_WEB_APP_SIM_HTTPS
   // Every HTTPS client is served again after the shortage.
-  CHECK_EQ(w.tls_clients_served(), client_hosts * tls_clients_per_host);
+  CHECK_EQ(w.tls_clients_served(), w.tls_clients_total());
 #endif
   CHECK(w.sh.resolved >= resolved1 + 10);
   CHECK_EQ(w.sh.wrong_answers, 0u);
@@ -1832,7 +1888,7 @@ TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no gro
   CHECK(w.app->st->interface().address == addr(50));
   CHECK_EQ(w.server_stats.discovers, 1u); // never lost the lease: flaps confirm it
   CHECK_EQ(w.server_stats.reboots, 13u);  // one INIT-REBOOT per link return (13 flaps)
-  CHECK_EQ(w.clients_served(), client_hosts * clients_per_host);
+  CHECK_EQ(w.clients_served(), w.clients_total());
   CHECK(w.sh.ok - ok1 > 50000u);
   CHECK_EQ(w.sh.gave_up, 0u);
   CHECK_EQ(w.sh.wrong_answers, 0u);
@@ -1923,68 +1979,53 @@ void report_https(const sim_world& w, const char* name) {
                static_cast<unsigned long long>(w.sh.tls_failed),
                static_cast<unsigned long long>(w.sh.tls_refused),
                static_cast<unsigned long long>(w.sh.tls_gave_up), w.tls_clients_served(),
-               client_hosts * tls_clients_per_host, static_cast<unsigned long long>(s.handshakes),
+               w.tls_clients_total(), static_cast<unsigned long long>(s.handshakes),
                static_cast<unsigned long long>(s.handshake_failures), b.peak[0], b.peak[1],
                static_cast<unsigned long long>(b.refused[0]),
                static_cast<unsigned long long>(b.refused[1]));
 }
-} // namespace
 
 // Both ports at once through the link faults: the plain clients on port 80 and the HTTPS
 // clients on 443 are all served, DHCP renews and mDNS answers, with a link flap mid-way.
-TEST_CASE("m1-sim https: both ports under the link fault matrix, with a link flap") {
-  struct row {
-    const char* name;
-    sim::link_config link;
-  };
-  auto with = [](auto f) {
-    sim::link_config l;
-    f(l);
-    return l;
-  };
-  const row rows[] = {
-      {"clean", {}},
-      {"loss 2%", with([](auto& l) { l.loss = 0.02; })},
-      {"duplicate 2%", with([](auto& l) { l.duplicate = 0.02; })},
-      {"corrupt 1%", with([](auto& l) { l.corrupt = 0.01; })},
-      {"jitter 3 ms (reordering)", with([](auto& l) { l.jitter = milliseconds(3); })},
-      {"all of them", with([](auto& l) {
-         l.loss = 0.01;
-         l.duplicate = 0.01;
-         l.corrupt = 0.005;
-         l.jitter = milliseconds(2);
-       })},
-  };
-  std::uint64_t seed = 41;
-  for (const row& r : rows) {
-    world_cfg c;
-    c.seed = seed++;
-    c.link = r.link;
-    c.lease_seconds = 300;
-    c.clients = {minutes(3), minutes(10), instant{seconds(60).ns}};
-    sim_world w(c);
-    w.start();
-    w.run_for(minutes(12));
-    w.flap(seconds(30));
-    w.run_for(minutes(12));
-    w.report(r.name);
-    report_https(w, r.name);
-    const auto& b = w.app->tls->server.budget();
-    CHECK_EQ(w.spins, 0u);
-    CHECK(w.app->dhcp->current() == dhcp::state::bound);
-    CHECK(w.server_stats.renewals >= 5u);
-    CHECK(w.sh.resolved >= 3u);
-    CHECK_EQ(w.sh.wrong_answers, 0u);
-    CHECK_EQ(w.clients_served(), client_hosts * clients_per_host);
-    CHECK_EQ(w.sh.gave_up, 0u);
-    CHECK_EQ(w.tls_clients_served(), client_hosts * tls_clients_per_host);
-    CHECK_EQ(w.sh.tls_gave_up, 0u);
-    CHECK(w.app->tls->server.stats().handshakes >= w.sh.tls_ok);
-    CHECK(b.peak[0] + b.peak[1] > 0u);
-    CHECK_EQ(w.app->a->frame_storage.fallbacks(), 0u);
-    CHECK_EQ(w.app->link_events, 2u);
-  }
+// Each row is its own test case (and ctest test), as the plain twin's; no vouched row.
+void https_fault_matrix(fault f) {
+  const fault_row r = fault_matrix_row(f);
+  const auto i = static_cast<std::uint64_t>(f);
+  world_cfg c;
+  c.seed = 41 + i - (f > fault::vouched ? 1 : 0); // the seeds of the rows run together
+  c.link = r.link;
+  c.lease_seconds = 300;
+  c.clients = {minutes(3), minutes(10), instant{seconds(60).ns}};
+  sim_world w(c);
+  w.start();
+  w.run_for(minutes(12));
+  w.flap(seconds(30));
+  w.run_for(minutes(12));
+  w.report(r.name);
+  report_https(w, r.name);
+  const auto& b = w.app->tls->server.budget();
+  CHECK_EQ(w.spins, 0u);
+  CHECK(w.app->dhcp->current() == dhcp::state::bound);
+  CHECK(w.server_stats.renewals >= 5u);
+  CHECK(w.sh.resolved >= 3u);
+  CHECK_EQ(w.sh.wrong_answers, 0u);
+  CHECK_EQ(w.clients_served(), w.clients_total());
+  CHECK_EQ(w.sh.gave_up, 0u);
+  CHECK_EQ(w.tls_clients_served(), w.tls_clients_total());
+  CHECK_EQ(w.sh.tls_gave_up, 0u);
+  CHECK(w.app->tls->server.stats().handshakes >= w.sh.tls_ok);
+  CHECK(b.peak[0] + b.peak[1] > 0u);
+  CHECK_EQ(w.app->a->frame_storage.fallbacks(), 0u);
+  CHECK_EQ(w.app->link_events, 2u);
 }
+} // namespace
+
+TEST_CASE("m1-sim https fault matrix: clean link") { https_fault_matrix(fault::clean); }
+TEST_CASE("m1-sim https fault matrix: loss") { https_fault_matrix(fault::loss); }
+TEST_CASE("m1-sim https fault matrix: duplication") { https_fault_matrix(fault::duplicate); }
+TEST_CASE("m1-sim https fault matrix: corruption") { https_fault_matrix(fault::corrupt); }
+TEST_CASE("m1-sim https fault matrix: jitter") { https_fault_matrix(fault::jitter); }
+TEST_CASE("m1-sim https fault matrix: every fault") { https_fault_matrix(fault::all); }
 
 // The budget: a flood of silent connections on one port holds at most total - reserve
 // (24) of the 32 connections, and the other port's clients are all served meanwhile;
@@ -1996,40 +2037,48 @@ TEST_CASE("m1-sim https: a flood on either port does not starve the other") {
   c.lease_seconds = 3600;
   c.resolve_every = seconds(30); // the clients start once the resolver has the address
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  // 200 plain clients (150 under ASan) and 40 HTTPS ones. Each flood: two minutes, long
+  // enough to hold its share and be refused past it; 30 silent connections (26 under
+  // ASan: each one past the 24 is refused and reopened five times a second, the flood's
+  // cost), with two minutes between and four before (one and two under ASan).
+  c.clients_per_host = sanitized ? 15 : 20;
+  const duration flood = minutes(2);
+  const unsigned hogs = sanitized ? 26 : 30;
+  const duration rest = sanitized ? minutes(1) : minutes(2);
   sim_world w(c);
   w.start();
-  w.run_for(minutes(4));
+  w.run_for(sanitized ? minutes(2) : minutes(4));
   const auto& b = w.app->tls->server.budget();
   const unsigned plain_before = w.clients_served(), tls_before = w.tls_clients_served();
 
-  // Port 443 flooded: 30 silent connections (6 more than it may hold), re-opened as the
+  // Port 443 flooded: `hogs` silent connections (more than it may hold), re-opened as the
   // handshake deadline or the budget closes them; the HTTPS clients rest, the plain ones
   // carry on.
   w.sh.tls_paused = true;
   const auto ok0 = w.sh.ok, failed0 = w.sh.failed, refused0 = w.sh.refused;
-  w.start_hogs(443, 30);
-  w.run_for(minutes(5));
+  w.start_hogs(443, hogs);
+  w.run_for(flood);
   const unsigned tls_held = b.active[1];
   const auto plain_ok = w.sh.ok - ok0;
   const auto plain_failed = w.sh.failed - failed0 + w.sh.refused - refused0;
   const auto tls_refused = b.refused[1];
   w.stop_hogs();
   w.sh.tls_paused = false;
-  w.run_for(minutes(2));
+  w.run_for(rest);
 
   // Port 80 flooded: the plain clients rest, the HTTPS ones carry on.
   w.sh.paused = true;
   const auto tok0 = w.sh.tls_ok, tfailed0 = w.sh.tls_failed + w.sh.tls_refused;
   const auto plain_refused0 = b.refused[0];
-  w.start_hogs(80, 30);
-  w.run_for(minutes(5));
+  w.start_hogs(80, hogs);
+  w.run_for(flood);
   const unsigned plain_held = b.active[0];
   const auto tls_ok = w.sh.tls_ok - tok0;
   const auto tls_failed = w.sh.tls_failed + w.sh.tls_refused - tfailed0;
   const auto plain_refused = b.refused[0] - plain_refused0;
   w.stop_hogs();
   w.sh.paused = false;
-  w.run_for(minutes(2));
+  w.run_for(rest);
 
   std::string stats;
   w.n->ex.spawn(fetch(*w.n, w.n->hosts[2]->net, *w.client_pools[0], addr(50), "/stats", stats));
@@ -2105,7 +2154,11 @@ TEST_CASE("m1-sim https: peers that vanish after the handshake on one port do no
   c.lease_seconds = 3600;
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  c.clients_per_host = 20; // 200 plain clients, 40 HTTPS ones
+  // Each port's measured window: two minutes with the table full of the other's peers.
+  const duration window = minutes(2);
   sim_world w(c);
+  w.sh.tls_paused = true; // the HTTPS clients start with their port's window
   w.start();
   w.run_for(minutes(4));
   const auto server = w.app->st->interface().address;
@@ -2120,11 +2173,10 @@ TEST_CASE("m1-sim https: peers that vanish after the handshake on one port do no
   };
 
   // 443: the HTTPS clients rest, the plain ones carry on.
-  w.sh.tls_paused = true;
   vanish(0, 443, &opened[0]);
   w.run_for(seconds(30)); // past the handshake deadline: every one is closed by the server
   const auto ok0 = w.sh.ok, failed0 = w.sh.failed + w.sh.refused;
-  w.run_for(minutes(3));
+  w.run_for(window);
   const auto plain_ok = w.sh.ok - ok0;
   const auto plain_failed = w.sh.failed + w.sh.refused - failed0;
   const auto reset_443 = w.app->st->stats().tcp_orphans_reset;
@@ -2137,7 +2189,7 @@ TEST_CASE("m1-sim https: peers that vanish after the handshake on one port do no
   vanish(wave, 80, &opened[1]);
   w.run_for(seconds(90)); // past HTTP's idle timeout
   const auto tok0 = w.sh.tls_ok, tfailed0 = w.sh.tls_failed + w.sh.tls_refused;
-  w.run_for(minutes(3));
+  w.run_for(window);
   const auto tls_ok = w.sh.tls_ok - tok0;
   const auto tls_failed = w.sh.tls_failed + w.sh.tls_refused - tfailed0;
   w.sh.paused = false;
@@ -2222,16 +2274,27 @@ TEST_CASE("m1-sim https: peers that read the server's flight slowly after it clo
   c.lease_seconds = 3600;
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  // 500 plain clients and 60 HTTPS ones; the attack measured for 30 s after 30 s of
+  // closes and drains, and both ports for 90 s after it, from two minutes in. Under ASan
+  // 1,200 plain and 80 HTTPS clients (the same sessions in shorter windows), from 40 s
+  // in, 15 s and 15 s of attack and 45 s after.
+  c.clients_per_host = sanitized ? 120 : 50;
+  c.tls_clients_per_host = sanitized ? 8 : 6;
+  const duration start = sanitized ? seconds(40) : minutes(2);
+  const duration settle = sanitized ? seconds(15) : seconds(30);
+  const unsigned attacked_seconds = sanitized ? 15 : 30;
+  const duration after = sanitized ? seconds(45) : seconds(90);
   sim_world w(c);
+  // Port 443 under attack; the HTTPS clients rest until it ends (the budget refuses them
+  // while the attackers hold its TLS share: the flood tests cover that), the plain ones
+  // carry on.
+  w.sh.tls_paused = true;
   w.start();
-  w.run_for(minutes(4));
+  w.run_for(start);
   const auto server = w.app->st->interface().address;
   unsigned opened = 0;
   io::cancel_source attack, readers;
   std::vector<std::unique_ptr<client_slot>> slots;
-  // Port 443 under attack; the HTTPS clients rest (the budget refuses them while the
-  // attackers hold its TLS share: the flood tests cover that), the plain ones carry on.
-  w.sh.tls_paused = true;
   for (unsigned i = 0; i < peers_n; ++i) {
     slots.push_back(std::make_unique<client_slot>());
     w.n->ex.spawn(slow_tls_peer(*w.n, w.n->hosts[2 + client_hosts + i]->net, *w.attacker_pools[i],
@@ -2239,19 +2302,22 @@ TEST_CASE("m1-sim https: peers that read the server's flight slowly after it clo
                                 readers.token()));
     w.run_for(milliseconds(200));
   }
-  w.run_for(seconds(30)); // the first closes, and their drains, are under way
+  w.run_for(settle); // the first closes, and their drains, are under way
   const auto ok0 = w.sh.ok, failed0 = w.sh.failed + w.sh.refused;
-  w.run_for(minutes(3));
+  std::size_t table_attacked = 0; // the most the table held, sampled every second
+  for (unsigned s = 0; s < attacked_seconds; ++s) {
+    w.run_for(seconds(1));
+    table_attacked = std::max(table_attacked, w.app->st->connections_in_use());
+  }
   const auto plain_ok = w.sh.ok - ok0;
   const auto plain_failed = w.sh.failed + w.sh.refused - failed0;
-  const auto table_attacked = w.app->st->connections_in_use();
   // The attackers stop opening connections but keep reading the old ones; both ports serve.
   attack.request_cancel();
   w.sh.tls_paused = false;
   w.run_for(seconds(10));
   const auto aok0 = w.sh.ok, afailed0 = w.sh.failed + w.sh.refused;
   const auto tok0 = w.sh.tls_ok, tfailed0 = w.sh.tls_failed + w.sh.tls_refused;
-  w.run_for(minutes(3));
+  w.run_for(after);
   const auto after_ok = w.sh.ok - aok0, after_failed = w.sh.failed + w.sh.refused - afailed0;
   const auto tls_ok = w.sh.tls_ok - tok0;
   const auto tls_failed = w.sh.tls_failed + w.sh.tls_refused - tfailed0;
@@ -2269,6 +2335,7 @@ TEST_CASE("m1-sim https: peers that read the server's flight slowly after it clo
                static_cast<unsigned long long>(ns.tcp_orphans_reset));
   report_https(w, "slow readers");
   CHECK(opened > peers_n);
+  CHECK_EQ(table_attacked, native_limits.connections); // the attack did fill the table
   CHECK(plain_ok > 100u);
   CHECK_EQ(plain_failed, 0u);
   CHECK(after_ok > 100u);
@@ -2317,6 +2384,7 @@ TEST_CASE("m1-sim https: a plain client over the budget gets its 503, not a rese
   c.attacker_hosts = 2;
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  c.clients_per_host = 10; // the probes are the test: 100 plain clients before them
   sim_world w(c);
   w.start();
   w.run_for(minutes(4));
@@ -2367,6 +2435,7 @@ TEST_CASE("m1-sim https: a silent TLS connection is closed at the handshake dead
   c.attacker_hosts = 1;
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  c.clients_per_host = 10;
   sim_world w(c);
   w.start();
   w.run_for(minutes(2));
@@ -2408,9 +2477,11 @@ task<void> key_update_flooder(network& n, net::stack& st, client_slot& sl,
       conn, std::move(*s), tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain});
   if (co_await state.handshake(stop)) {
     ++*connected;
-    // 1,500 (the answers, 26 bytes each, are more than the client's receive window, the
-    // server's send ring and its `out` hold), or until nothing has left for a second.
-    for (int i = 0, stuck = 0; i < 1500 && stuck < 100 && !stop.requested();) {
+    // 1,100, or until nothing has left for a second. The answers, 26 bytes each, must be
+    // more than the client's receive window (512 bytes, attacker_rx_buffer), the server's
+    // send ring (16 KiB) and its `out` (8 KiB) hold: about 965. At 600 the server's read
+    // never waits and the mutation dropping P10T-1's token survives; at 1,100 it is killed.
+    for (int i = 0, stuck = 0; i < 1100 && stuck < 100 && !stop.requested();) {
       const auto r = state.update_key(true);
       if (r) {
         ++i;
@@ -2430,21 +2501,27 @@ task<void> key_update_flooder(network& n, net::stack& st, client_slot& sl,
 }
 } // namespace
 
-// 24 such clients take every HTTPS slot; the server must still close each at its HTTP
-// idle deadline (the read waiting for room in `out` honours its cancellation, P10T-1), so
-// the slots come back while the clients are still there, and HTTPS is served again.
+// 24 such clients take every HTTPS slot (3 under ASan); the server must still close each at
+// its HTTP idle deadline (the read waiting for room in `out` honours its cancellation,
+// P10T-1), so the slots come back while the clients are still there, and HTTPS is served
+// again.
 TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not hold the "
           "HTTPS slots") {
   world_cfg c;
   c.seed = 81;
-  c.attacker_hosts = web_app::max_https_connections;
+  // Every HTTPS slot (24); under ASan, where a KeyUpdate costs about five times as much,
+  // 3 of them (the same read waiting for room in `out`, in fewer connections).
+  c.attacker_hosts = sanitized ? 3 : web_app::max_https_connections;
+  c.attacker_rx_buffer = 512; // a small window: fewer KeyUpdates fill the path
   c.resolve_every = seconds(30);
   c.clients = {minutes(1), minutes(3), instant{seconds(30).ns}};
+  // Plain clients beside the flood (100; 20 under ASan), HTTPS ones after it (40; 30).
+  c.clients_per_host = sanitized ? 2 : 10;
+  c.tls_clients_per_host = sanitized ? 3 : 4;
   sim_world w(c);
+  w.sh.tls_paused = true; // until the flood has had its minute
   w.start();
-  w.run_for(minutes(3));
-  w.sh.tls_paused = true;
-  w.run_for(minutes(1));
+  w.run_for(minutes(2));
   const auto server = w.app->st->interface().address;
   std::vector<std::unique_ptr<client_slot>> slots;
   unsigned connected = 0, sent = 0;
@@ -2482,8 +2559,8 @@ TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not h
   flood.request_cancel();
   w.run_for(seconds(5));
   CHECK_EQ(fr.fallbacks(), 0u);
-  CHECK_EQ(connected, web_app::max_https_connections);
-  CHECK_EQ(held, web_app::max_https_connections);
+  CHECK_EQ(connected, c.attacker_hosts);
+  CHECK_EQ(held, c.attacker_hosts);
   CHECK_EQ(after, 0u);
   CHECK_EQ(slots_after, 0u);
   CHECK(tls_ok > 20u);
