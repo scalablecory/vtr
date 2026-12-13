@@ -5,7 +5,7 @@ HTTPS: the `http` server and client, unchanged, over `tls::stream` (`tls-stream`
 
 ```sh
 https --self-test
-https serve --chain leaf.der --key-file leaf.raw [--connections N]
+https serve --chain leaf.der --key-file leaf.raw [--connections N] [--tickets N]
 https get PORT --anchor ca.der [--host server.test] [--path /]
 ```
 
@@ -32,6 +32,14 @@ between two native-stack hosts in the simulator, on a clean link and over four s
 `interop_test.py` (ctest `https_interop`; a skip without curl or OpenSSL 3): curl GETs
 twice on one TLS 1.3 connection and POSTs 30,000 bytes to `https serve`, and `https get`
 fetches openssl `s_server -www`'s page, with certificates made fresh for the run.
+
+Third-party suites against `https serve` (decision 0088; each a skip without its tool,
+fetched by `tools/interop/fetch-tlsfuzzer.sh` and `fetch-testssl.sh`):
+`tlsfuzzer_test.py` (ctest `https_tlsfuzzer`) runs tlsfuzzer's TLS 1.3 scripts through
+`tlsfuzzer_run.py`, which gives their signature_algorithms lists our schemes, and fails
+on any probe not listed with its reason; `--tickets N` has the server send N tickets per
+handshake for its resumption scripts. `testssl_test.py` (ctest `https_testssl`) runs
+testssl.sh with the run's CA added and fails on any finding not OK, INFO or listed.
 
 HTTP/2 over TLS (RFC 9113 3.2): `https_h2` is the same program built with `HTTPS_H2`
 (`https_h2.hpp`). Its server offers "h2" and "http/1.1" by ALPN (RFC 7301) and serves a

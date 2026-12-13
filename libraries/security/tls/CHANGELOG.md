@@ -50,3 +50,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   early data over its limit instead of failing (P10T-3); a server reports a client's
   unprotected alert refusing the ServerHello as the client's
   (`receive_rules::plain_alert_allowed`, P10T-4).
+- Fixes found by tlsfuzzer and the surveys of other implementations' tests (decision
+  0088): a legacy_version of SSL 3.0 or lower is protocol_version (D.5); an empty alert
+  is unexpected_message; a ClientHello's unrecognized extensions past `max_extensions`
+  and its shares for groups the server lacks are skipped, not refused, though every
+  share must be for a group in supported_groups; a TLS 1.2 hello whose extensions block
+  is under 8 bytes is protocol_version; the second ClientHello after a HelloRetryRequest
+  must repeat the first but for key_share, cookie, pre_shared_key and padding, and may
+  not offer early_data (4.1.2); KeyUpdate requests received while silent get one answer
+  (4.6.3); more than `max_idle_records` (32) records in a row that carry nothing are
+  unexpected_message.

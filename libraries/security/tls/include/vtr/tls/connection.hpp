@@ -33,7 +33,9 @@
 // returns `failed` again and writes nothing. Alerts other than close_notify and
 // user_canceled are fatal whatever their level (6.2). Application data before the
 // handshake has keyed it, handshake messages out of order, and a message that does not
-// end at a key change (5.1) are unexpected_message.
+// end at a key change (5.1) are unexpected_message, and so is a record past
+// `max_idle_records` in a row that carry nothing (empty application data, user_canceled,
+// change_cipher_spec).
 //
 // Sending: write() seals application data into records (2^14 bytes each), first sending a
 // KeyUpdate when the key has sealed half its record limit (record_protection's
@@ -219,6 +221,11 @@ crypto::digest_of<H> session_binding(std::string_view name, std::string_view alp
   return h.finish();
 }
 
+// The most records in a row that carry nothing (an empty application_data record, a
+// user_canceled alert, a compatibility change_cipher_spec) a peer may send; one more is
+// unexpected_message. OpenSSL allows 32 empty records.
+inline constexpr std::uint8_t max_idle_records = 32;
+
 inline constexpr std::byte change_cipher_spec_record[6] = {
     std::byte{20}, std::byte{3}, std::byte{3}, std::byte{0}, std::byte{1}, std::byte{1}};
 
@@ -378,6 +385,10 @@ public:
       return fail(s, opened.error());
     if (opened->dropped) {
       ++stats_.records_dropped;
+      // A compatibility change_cipher_spec moves nothing on (skipped early data is bounded
+      // by its own budget).
+      if (rec[0] == static_cast<std::byte>(content_type::change_cipher_spec) && !idle_record())
+        return fail(s, alert::unexpected_message);
       return finish(s);
     }
     if (over_limit)
@@ -386,6 +397,7 @@ public:
     case content_type::alert:
       return on_alert(s, opened->content);
     case content_type::handshake:
+      idle_records_ = 0;
       if (auto p = reader_.push(opened->content); !p)
         return fail(s, p.error());
       if (auto r = drain(s); !r)
@@ -401,8 +413,11 @@ public:
       if (auto b = reader_.check_boundary(); !b)
         return fail(s, b.error());
       if (!opened->content.empty()) {
+        idle_records_ = 0;
         s.what = event::data;
         s.data = opened->content;
+      } else if (!idle_record()) {
+        return fail(s, alert::unexpected_message);
       }
       return finish(s);
     default:
@@ -729,6 +744,8 @@ protected:
       return finish(s);
     }
     if (a == alert::user_canceled) {
+      if (!idle_record())
+        return fail(s, alert::unexpected_message);
       s.what = event::peer_canceled;
       return finish(s);
     }
@@ -741,6 +758,13 @@ protected:
     s.written = pos_;
     return s;
   }
+
+  // Counts a record that carries nothing (an empty application_data record, a
+  // user_canceled alert, a compatibility change_cipher_spec): false once more than
+  // max_idle_records come in a row, with no data or handshake record between them, so a
+  // peer cannot keep the connection busy for nothing (OpenSSL's limit on empty records;
+  // BoGo SendEmptyRecords, SendUserCanceledAlerts-TooMany, TooManyChangeCipherSpec).
+  [[nodiscard]] bool idle_record() noexcept { return ++idle_records_ <= max_idle_records; }
 
   // --- Input -------------------------------------------------------------------------
 
@@ -960,7 +984,8 @@ protected:
   bool ccs_pending_ = false;
   bool read_closed_ = false;
   bool write_closed_ = false;
-  bool update_answered_ = false; // a requested KeyUpdate was answered since the last data
+  bool update_answered_ = false;  // a requested KeyUpdate was answered since the last data
+  std::uint8_t idle_records_ = 0; // records in a row that carried nothing (idle_record)
 };
 
 } // namespace detail

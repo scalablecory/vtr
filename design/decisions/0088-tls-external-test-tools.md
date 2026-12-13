@@ -21,7 +21,8 @@ and `s_server`), from the system's package, OpenSSL 3.0.13 on the development ma
 - BoGo (BoringSSL's Go test runner) through a shim: the largest TLS suite, but it needs
   a shim binary speaking its flag protocol (several hundred flags), a Go toolchain and a
   BoringSSL checkout; most of its tests are TLS 1.2, DTLS or BoringSSL extensions. Its
-  TLS 1.3 behaviours were surveyed instead (`rfc8446-survey.md`), and the gaps it found
+  TLS 1.3 behaviours were surveyed instead
+  (`research/protocols/compliance/surveys/rfc8446.md`), and the gaps it found
   became tests of our own.
 - tlsfuzzer: Python, a script per behaviour, each a set of named probes, written against
   a server on a port. No shim: it drives the HTTPS composition as a real client would.
@@ -69,6 +70,11 @@ decision 0047), and the matrix says the same.
 
 ## Evidence
 - tlsfuzzer at the commit above, run 2026-12-13 against `https serve` (results in
-  `research/protocols/compliance/rfc8446.md`, "External suites").
+  `research/protocols/compliance/rfc8446.md`, "External suites"); it found nine
+  deviations, all fixed with tests of our own (the D.5 legacy_version, empty alerts,
+  many unknown extensions or shares, early_data in a second ClientHello, the second
+  ClientHello changed, a share outside supported_groups, a TLS 1.2 hello's short
+  extensions block).
+- testssl.sh 3.2.5 against `https serve`, 2026-12-13: grade A+, no unlisted finding.
 - PyPI JSON for the three wheels (digests), read 2026-12-13.
 - testssl.sh 3.2.5 release page, 2026-11-04.

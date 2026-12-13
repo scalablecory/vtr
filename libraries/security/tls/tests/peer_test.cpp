@@ -1967,6 +1967,51 @@ TEST_CASE("client: a certificate that is not DER, or a P-256 signature labelled 
   }
 }
 
+TEST_CASE("client: a CertificateVerify signed with the client's context string is "
+          "decrypt_error (survey 69)") {
+  client_rig t;
+  t.start();
+  (void)t.hello();
+  const bytes e = t.ee(), c = t.certificate();
+  t.r.hash(e);
+  t.r.hash(c);
+  bytes content(64, std::byte{0x20});
+  for (const char ch : std::string_view("TLS 1.3, client CertificateVerify"))
+    content.push_back(static_cast<std::byte>(ch));
+  content.push_back(std::byte{0});
+  const auto th = t.r.t.current();
+  content.insert(content.end(), th.begin(), th.end());
+  auto sig = t.key.sign(t.rng.drbg, content);
+  REQUIRE(sig.has_value());
+  const bytes s = to_bytes(sig->view());
+  const bytes v = message(handshake_type::certificate_verify, [&](writer& w) {
+    w.u16(scheme_code::ecdsa_secp256r1_sha256);
+    w.vector(2, s, 1, 0xffff);
+  });
+  bytes all = e;
+  all.insert(all.end(), c.begin(), c.end());
+  all.insert(all.end(), v.begin(), v.end());
+  (void)t.send(t.r.seal(content_type::handshake, all));
+  t.expect_fail(alert::decrypt_error);
+}
+
+TEST_CASE("client: unknown extensions in a CertificateRequest are ignored (survey 86)") {
+  client_rig t;
+  t.start();
+  (void)t.hello();
+  const std::uint16_t schemes[] = {scheme_code::ecdsa_secp256r1_sha256};
+  const bytes cr = message(handshake_type::certificate_request, [&](writer& w) {
+    w.u8(0);
+    const auto x = w.open(2);
+    w.u16(0x7777);
+    w.vector(2, bytes(3, std::byte{1}), 0, 0xffff);
+    write_signature_algorithms(w, ext::signature_algorithms, schemes);
+    w.close(x, 2, 0xffff);
+  });
+  (void)t.send(t.seal_all({t.ee(), cr}));
+  CHECK(!t.cs.failed);
+}
+
 TEST_CASE("server: after a HelloRetryRequest, change_cipher_spec is sent once (survey 55)") {
   server_rig t;
   auto h = t.spec();
@@ -1994,4 +2039,56 @@ TEST_CASE("server: after a HelloRetryRequest, change_cipher_spec is sent once (s
   REQUIRE(!t.ss.failed);
   for (const auto type : types(answer))
     CHECK(type != std::byte{20});
+}
+
+TEST_CASE("server: more than max_idle_records in a row that carry nothing is "
+          "unexpected_message (survey 183, 184, 185)") {
+  using detail::max_idle_records;
+  const auto repeat = [](const bytes& one, std::size_t n) {
+    bytes all;
+    for (std::size_t i = 0; i < n; ++i)
+      all.insert(all.end(), one.begin(), one.end());
+    return all;
+  };
+  const auto connected = [](server_rig& t) {
+    (void)t.read_flight(t.hello(t.spec()));
+    const auto th = t.r.t.current();
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::handshake, t.r.finished()));
+    REQUIRE(t.ss.done);
+    t.r.application_keys(th);
+  };
+  for (int kind = 0; kind < 2; ++kind) { // empty application data; user_canceled
+    server_rig t;
+    connected(t);
+    const auto idle = [&] {
+      return kind == 0 ? t.r.seal(content_type::application_data, {})
+                       : t.r.seal(content_type::alert, bytes{std::byte{1}, std::byte{90}});
+    };
+    bytes in;
+    for (std::size_t i = 0; i < max_idle_records; ++i) {
+      const bytes r = idle();
+      in.insert(in.end(), r.begin(), r.end());
+    }
+    (void)deliver(*t.s, t.ss, in);
+    REQUIRE(!t.ss.failed);
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::application_data, bytes{std::byte{1}}));
+    in.clear();
+    for (std::size_t i = 0; i < max_idle_records; ++i) {
+      const bytes r = idle();
+      in.insert(in.end(), r.begin(), r.end());
+    }
+    (void)deliver(*t.s, t.ss, in);
+    REQUIRE(!t.ss.failed); // data started the count again
+    (void)deliver(*t.s, t.ss, idle());
+    t.expect_fail(alert::unexpected_message);
+  }
+  { // change_cipher_spec inside the window, before the client's Finished
+    server_rig t;
+    (void)t.read_flight(t.hello(t.spec()));
+    const bytes ccs = rogue::plain(content_type::change_cipher_spec, bytes{std::byte{1}});
+    (void)deliver(*t.s, t.ss, repeat(ccs, max_idle_records));
+    REQUIRE(!t.ss.failed);
+    (void)deliver(*t.s, t.ss, ccs);
+    t.expect_fail(alert::unexpected_message);
+  }
 }

@@ -115,7 +115,7 @@ SCRIPTS = [
     ('test-tls13-hrr', 'https', [], []),
     ('test-tls13-invalid-ciphers', 'https', [], []),
     ('test-tls13-keyshare-omitted', 'https', [], []),
-    ('test-tls13-keyupdate', 'https', [], []),
+    ('test-tls13-keyupdate', 'https', ['--coalescing'], []), # one answer while silent (4.6.3)
     ('test-tls13-keyupdate-from-server', 'https', [],
      [(r'post-handshake KeyUpdate msg from server',
        'needs a server that sends a KeyUpdate on "GET /keyupdate"; tls_interop has the '
