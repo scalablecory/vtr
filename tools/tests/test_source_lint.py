@@ -1,0 +1,393 @@
+"""tools/lint/source_lint.py: the source checks of `check.py lint` (phase 13h B3, B4, B9,
+B14, B15, B16) and the ratchet that holds their backlog. Every test works on text in memory
+or in a temporary directory: no git, no build, no subprocess."""
+import io
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'lint'))
+import cxx  # noqa: E402
+import size_check  # noqa: E402
+import source_lint as sl  # noqa: E402
+
+HEADER = 'libraries/net/x/include/vtr/x/x.hpp'
+SOURCE = 'libraries/net/x/src/x.cpp'
+TEST = 'libraries/net/x/tests/x_test.cpp'
+NO_SIZE = ({}, {})
+# A header comment and a first declaration, so the next line's declaration does not take
+# the header comment as its own.
+PREAMBLE = '// The header.\n#pragma once\nint first;\n'
+
+
+def fails(path, text, checks, ratchet=None, size=NO_SIZE):
+    """[(line, check, message)] of one file."""
+    return [(line, check, message) for _, line, check, message in
+            sl.hold(path, text, ratchet or {}, checks, size)]
+
+
+def messages(path, text, checks, ratchet=None, size=NO_SIZE):
+    return [m for _, _, m in fails(path, text, checks, ratchet, size)]
+
+
+def body(n, line='  x += 1;'):
+    return '\n'.join([line] * n)
+
+
+class Size(unittest.TestCase):
+    """B3: the size rule fails on growth and on stale entries."""
+
+    BIG = 'int a;\n' * 1200
+
+    def test_an_unlisted_outlier_fails(self):
+        self.assertEqual(messages(SOURCE, self.BIG, ('size',)),
+                         ['file %s: 1200 lines, over the limit of 1000' % SOURCE])
+
+    def test_a_listed_outlier_at_its_size_passes(self):
+        self.assertEqual(fails(SOURCE, self.BIG, ('size',), size=({SOURCE: 1200}, {})), [])
+
+    def test_a_listed_outlier_that_grew_fails(self):
+        self.assertEqual(messages(SOURCE, self.BIG, ('size',), size=({SOURCE: 1100}, {})),
+                         ['file %s: 1200 lines, grown past its recorded 1100' % SOURCE])
+
+    def test_an_entry_back_under_the_limit_is_stale(self):
+        got = messages(SOURCE, 'int a;\n', ('size',), size=({SOURCE: 1100}, {}))
+        self.assertEqual(len(got), 1)
+        self.assertIn('no longer over the limit', got[0])
+
+    def test_a_long_function_fails_with_its_line(self):
+        text = 'int f() {\n%s\n}\n' % body(160)
+        self.assertEqual(fails(SOURCE, text, ('size',)),
+                         [(1, 'size', 'function %s:f: 162 lines, over the limit of 150' % SOURCE)])
+
+    def test_a_test_file_has_the_larger_limit(self):
+        self.assertEqual(fails(TEST, self.BIG, ('size',)), [])
+
+    def test_a_listed_file_that_is_gone_fails(self):
+        got = size_check.missing(['other.cpp'], ({SOURCE: 1200}, {SOURCE + ':f': 200}))
+        self.assertEqual([p for p, _, _ in got], [SOURCE, SOURCE])
+
+    def test_prune_drops_and_lowers_and_never_adds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / 'libraries').mkdir()
+            (root / 'libraries/a.cpp').write_text(self.BIG)
+            (root / 'libraries/b.cpp').write_text('int a;\n')
+            (root / 'libraries/c.cpp').write_text(self.BIG)
+            path = root / 'exceptions.json'
+            path.write_text(json.dumps({'files': {'libraries/a.cpp': 1300,
+                                                  'libraries/b.cpp': 1100},
+                                        'functions': {}}))
+            with redirect_stdout(io.StringIO()):
+                size_check.prune(str(root), str(path), ['libraries/a.cpp', 'libraries/b.cpp',
+                                                        'libraries/c.cpp'])
+            self.assertEqual(json.loads(path.read_text())['files'], {'libraries/a.cpp': 1200})
+
+
+    def test_record_refuses_a_list_with_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / 'exceptions.json'
+            held = {'files': {'libraries/a.cpp': 1200}, 'functions': {}}
+            path.write_text(json.dumps(held))
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(size_check.record(tmp, str(path)), 1)
+            self.assertEqual(json.loads(path.read_text()), held)
+
+
+class History(unittest.TestCase):
+    """B4: no review id, phase or date in a comment or a test name."""
+
+    def check(self, text, path=SOURCE):
+        return messages(path, text, ('history',))
+
+    def test_a_review_id_in_a_comment_fails(self):
+        self.assertEqual(self.check('// A guard word (review RV-6).\nint a;\n'),
+                         ['cites RV-6'])
+
+    def test_compound_ids_fail(self):
+        self.assertEqual(self.check('/* P13BU-11 and C-G4 */\n'), ['cites P13BU-11', 'cites C-G4'])
+
+    def test_a_phase_fails(self):
+        self.assertEqual(self.check('// left to phase 13f\n'), ['cites phase 13f'])
+
+    def test_a_project_date_fails(self):
+        self.assertEqual(self.check('// since 2026-12-13\n'), ['cites 2026-12-13'])
+
+    def test_a_review_by_milestone_fails(self):
+        self.assertEqual(self.check('// the M3 review found it\n'), ['cites M3 review'])
+
+    def test_allowed_names_pass(self):
+        text = ('// decision 0093; RFC 9293 3.10.7.4 (MUST-37, SHLD-3); SHA-256, UTF-8, P-256;\n'
+                '// FIN-WAIT-1; the NTP era ends 2036-02-07; ISO-8601\n')
+        self.assertEqual(self.check(text), [])
+
+    def test_an_id_in_code_or_a_string_passes(self):
+        self.assertEqual(self.check('const char* s = "CA-4"; int phase = 2;\n'), [])
+
+    def test_a_test_name_fails(self):
+        self.assertEqual(self.check('TEST_CASE("tcp: " "keeps a FIN (P9R-17)") {\n}\n', TEST),
+                         ['cites P9R-17'])
+
+    def test_a_cmake_comment_fails_and_a_string_does_not(self):
+        text = 'set(X "a # CA-4")  # see CA-3\n# phase 9 left it\n'
+        self.assertEqual(self.check(text, 'libraries/net/x/CMakeLists.txt'),
+                         ['cites CA-3', 'cites phase 9'])
+
+    def test_a_held_finding_passes_and_a_new_one_fails(self):
+        ratchet = {'history': {SOURCE: ['comment: RV-6']}}
+        text = '// (review RV-6)\n// (review RV-6)\n'
+        self.assertEqual(fails(SOURCE, text, ('history',), ratchet),
+                         [(2, 'history', 'cites RV-6')])
+
+    def test_a_held_finding_that_is_gone_is_stale(self):
+        ratchet = {'history': {SOURCE: ['comment: RV-6']}}
+        got = messages(SOURCE, '// the rule itself\n', ('history',), ratchet)
+        self.assertEqual(len(got), 1)
+        self.assertIn('"comment: RV-6" is fixed', got[0])
+
+
+class HeaderComment(unittest.TestCase):
+    """B9: a public header opens with a comment."""
+
+    def test_a_header_without_one_fails(self):
+        self.assertEqual(messages(HEADER, '#pragma once\n#include <x>\nint f();\n',
+                                  ('header-comment',)), ['does not open with a comment'])
+
+    def test_a_comment_after_the_includes_passes(self):
+        text = '#pragma once\n#include <x>\n// What x is.\nint f();\n'
+        self.assertEqual(fails(HEADER, text, ('header-comment',)), [])
+
+    def test_detail_and_sources_are_exempt(self):
+        text = '#pragma once\nint f();\n'
+        self.assertEqual(fails('libraries/net/x/include/vtr/x/detail/a.hpp', text,
+                               ('header-comment',)), [])
+        self.assertEqual(fails(SOURCE, text, ('header-comment',)), [])
+
+
+class TypeComment(unittest.TestCase):
+    """B9: every public type with a body has a comment."""
+
+    def check(self, text, path=HEADER):
+        return messages(path, PREAMBLE + text, ('type-comment',))
+
+    def test_an_undocumented_struct_fails(self):
+        self.assertEqual(self.check('struct limits {\n  int a;\n};\n'),
+                         ['`limits` has no comment'])
+
+    def test_a_comment_above_or_trailing_passes(self):
+        text = ('// What it is.\n\nstruct limits {\n  int a;\n};\n'
+                'enum class mode { a, b }; // what it selects\n')
+        self.assertEqual(self.check(text), [])
+
+    def test_a_nested_public_type_is_named_with_its_class(self):
+        text = '// x\nclass outer {\npublic:\n  struct inner {\n    int a;\n  };\n};\n'
+        self.assertEqual(self.check(text), ['`outer::inner` has no comment'])
+
+    def test_private_and_detail_types_and_empty_tags_are_exempt(self):
+        text = ('// x\nclass outer {\n  struct hidden {\n    int a;\n  };\n};\n'
+                'namespace detail {\nstruct helper {\n  int a;\n};\n}\n'
+                'struct tag {};\nstruct reg : base<0x10> {};\n')
+        self.assertEqual(self.check(text), [])
+
+    def test_an_undocumented_concept_fails(self):
+        text = 'template <class T>\nconcept sink = requires(T t) { t.put(); };\n'
+        self.assertEqual(self.check(text), ['`sink` has no comment'])
+
+    def test_a_template_line_belongs_to_the_type(self):
+        text = '// A ring of N.\ntemplate <std::size_t N>\nclass ring {\n  int a;\n};\n'
+        self.assertEqual(self.check(text), [])
+
+
+class HeaderBodies(unittest.TestCase):
+    """B14: a public header over 400 non-blank lines, half in bodies, fails unless listed."""
+
+    BODIES = '// x\n' + '\n'.join('inline int f%d() {\n  g();\n  g();\n  return %d;\n}' % (k, k)
+                                  for k in range(100)) + '\n'
+    DECLS = '// x\n' + '\n'.join('int f%d();' % k for k in range(500)) + '\n'
+
+    def test_an_unlisted_header_of_bodies_fails(self):
+        got = messages(HEADER, self.BODIES, ('header-bodies',))
+        self.assertEqual(len(got), 1)
+        self.assertIn('501 non-blank lines, 59% in function bodies', got[0])
+
+    def test_a_header_of_declarations_passes(self):
+        self.assertEqual(fails(HEADER, self.DECLS, ('header-bodies',)), [])
+
+    def test_a_header_under_half_bodies_passes(self):
+        text = self.BODIES + '\n'.join('int g%d();' % k for k in range(150)) + '\n'
+        self.assertEqual(fails(HEADER, text, ('header-bodies',)), [])
+
+    def test_a_listed_header_may_not_grow(self):
+        ratchet = {'header-bodies': {HEADER: 501}}
+        self.assertEqual(fails(HEADER, self.BODIES, ('header-bodies',), ratchet), [])
+        ratchet = {'header-bodies': {HEADER: 500}}
+        self.assertIn('grown past its recorded 500',
+                      messages(HEADER, self.BODIES, ('header-bodies',), ratchet)[0])
+
+    def test_a_listed_header_that_was_split_is_stale(self):
+        ratchet = {'header-bodies': {HEADER: 501}}
+        self.assertIn('no longer over the limit',
+                      messages(HEADER, self.DECLS, ('header-bodies',), ratchet)[0])
+
+    def test_sources_and_detail_headers_are_exempt(self):
+        self.assertEqual(fails('libraries/net/x/include/vtr/x/detail/a.hpp', self.BODIES,
+                               ('header-bodies',)), [])
+
+
+class HeaderBodiesShare(unittest.TestCase):
+    def test_the_share_counts_body_lines_only(self):
+        src = cxx.Source('// x\n\nint f() {\n  return 1;\n}\nint g();\n')
+        self.assertEqual(sl.header_bodies(src), (5, 1))
+
+
+class Stranded(unittest.TestCase):
+    """B16: a function's comment left above a type."""
+
+    def check(self, text):
+        return messages(HEADER, PREAMBLE + text, ('stranded-comment',))
+
+    def test_a_comment_naming_the_function_below_fails(self):
+        text = ('// Builds a client message into `out`.\nstruct request_fields {\n  int a;\n};\n'
+                '\nstd::size_t build(std::span<std::byte> out, const request_fields& f);\n')
+        got = self.check(text)
+        self.assertEqual(len(got), 1)
+        self.assertIn('belongs to `build` (line 9)', got[0])
+
+    def test_a_verb_describing_the_type_passes(self):
+        text = ('// Appends to a fixed buffer.\nclass writer {\npublic:\n  void append();\n};\n'
+                '// Encodes x.\nstruct encoder {\n  int a;\n};\nint encode();\n')
+        self.assertEqual(self.check(text), [])
+
+    def test_a_documented_function_passes(self):
+        text = ('// Builds a message.\nstruct fields {\n  int a;\n};\n'
+                '// Builds a message from fields.\nint build(const fields& f);\n')
+        self.assertEqual(self.check(text), [])
+
+    def test_a_plural_naming_the_type_passes(self):
+        text = ('// Conflicts the rule covers.\nstruct conflict_rule {\n  int a;\n};\n'
+                'bool conflict_rule_holds();\n')
+        self.assertEqual(self.check(text), [])
+
+    def test_a_far_function_passes(self):
+        text = ('// Builds it.\nstruct fields {\n  int a;\n};\n' + 'int g();\n' * 70 +
+                'int build();\n')
+        self.assertEqual(self.check(text), [])
+
+    def test_a_function_of_another_class_passes(self):
+        text = ('// Builds it.\nstruct fields {\n  int a;\n};\nclass other {\npublic:\n'
+                '  int build();\n};\n')
+        self.assertEqual(self.check(text), [])
+
+    def test_above_a_using_or_concept_too(self):
+        text = '// Parses a header.\nusing header = int;\nint parse_header();\n'
+        self.assertEqual(len(self.check(text)), 1)
+
+
+class ShortName(unittest.TestCase):
+    """B15: one-letter names past their reach."""
+
+    def check(self, text, path=HEADER):
+        return messages(path, PREAMBLE + text, ('short-name',))
+
+    def test_a_public_parameter_fails(self):
+        self.assertEqual(self.check('bool digits(std::string_view s, unsigned& out);\n'),
+                         ['parameter `s` of public `digits` has one letter'])
+
+    def test_operators_private_members_and_sources_are_exempt(self):
+        text = ('bool operator==(const t& a, const t& b);\n'
+                'class c {\n  void f(int x);\n};\n')
+        self.assertEqual(self.check(text), [])
+        self.assertEqual(self.check('int f(int x);\n', SOURCE), [])
+
+    def test_a_one_letter_member_fails(self):
+        self.assertEqual(self.check('// m\nstruct m {\n  int n = 0;\n  int ok{1};\n};\n', SOURCE),
+                         ['data member `n` of `m` has one letter'])
+
+    def test_a_long_lived_local_fails(self):
+        text = 'int f() {\n  int v = 0;\n%s\n  return v;\n}\n' % body(35, '  g();')
+        self.assertEqual(self.check(text, SOURCE),
+                         ['local `v` is in use 36 lines after its declaration'])
+
+    def test_a_short_lived_local_and_a_loop_variable_pass(self):
+        text = ('int f() {\n  int v = 0;\n  g(v);\n  for (int i = 0; i < 3; ++i) {\n%s\n'
+                '    h(i);\n  }\n%s\n  return 0;\n}\n' % (body(35, '    g();'), body(5, '  g();')))
+        self.assertEqual(self.check(text, SOURCE), [])
+
+    def test_a_redeclared_letter_starts_again(self):
+        text = ('int f() {\n  {\n    int v = 0;\n    g(v);\n  }\n%s\n  {\n    int v = 1;\n'
+                '    g(v);\n  }\n}\n' % body(40, '  g();'))
+        self.assertEqual(self.check(text, SOURCE), [])
+
+    def test_l_fails_anywhere(self):
+        text = 'void f(lease& l) {\n  auto l2 = 0;\n}\nvoid g() {\n  auto l = h();\n}\n'
+        self.assertEqual(self.check(text, SOURCE),
+                         ['a parameter of `f` is named `l`', 'a local is named `l`'])
+
+
+class OutName(unittest.TestCase):
+    """B15: out-parameters are named out."""
+
+    def check(self, text, path=HEADER):
+        return messages(path, PREAMBLE + text, ('out-name',))
+
+    def test_a_scalar_out_parameter_not_named_out_fails(self):
+        self.assertEqual(self.check('bool parse(std::string_view text, bool& ok);\n'),
+                         ['`bool& ok` of `parse` looks like an out-parameter'])
+        self.assertEqual(len(self.check('void get(std::size_t* count);\n')), 1)
+
+    def test_out_names_const_and_buffers_pass(self):
+        text = ('bool parse(std::string_view text, unsigned& out);\n'
+                'bool parse2(std::string_view text, unsigned& out_value);\n'
+                'void put(const int& value);\n'
+                'void store(std::byte* p, char* q);\n')
+        self.assertEqual(self.check(text), [])
+
+
+class Whole(unittest.TestCase):
+    def test_an_entry_for_a_file_that_is_gone_fails(self):
+        ratchet = {'history': {'gone.cpp': ['comment: CA-4'], SOURCE: ['comment: CA-3']}}
+        got = sl.gone([SOURCE], ratchet, ('history',))
+        self.assertEqual([(p, c) for p, _, c, _ in got], [('gone.cpp', 'history')])
+
+    def test_prune_drops_fixed_items_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / 'libraries').mkdir()
+            (root / 'libraries/a.cpp').write_text('// CA-4 and CA-5\n')
+            path = root / 'ratchet.json'
+            path.write_text(json.dumps({'history': {
+                'libraries/a.cpp': ['comment: CA-3', 'comment: CA-4'],
+                'libraries/gone.cpp': ['comment: CA-1']}}))
+            with redirect_stdout(io.StringIO()):
+                sl.prune(str(root), str(path), ['libraries/a.cpp'])
+            self.assertEqual(json.loads(path.read_text())['history'],
+                             {'libraries/a.cpp': ['comment: CA-4']})
+
+    def test_record_refuses_a_check_with_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / 'ratchet.json'
+            path.write_text(json.dumps({'history': {'a.cpp': ['comment: CA-4']}}))
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(sl.record(('history',), tmp, str(path)), 1)
+            self.assertEqual(json.loads(path.read_text()),
+                             {'history': {'a.cpp': ['comment: CA-4']}})
+
+    def test_the_report_gives_one_remedy_per_check_with_an_example(self):
+        lines = []
+        sl.report([('a.cpp', 3, 'history', 'cites CA-4'), ('b.cpp', 5, 'history', 'cites x')],
+                  out=lines.append)
+        self.assertEqual(lines[:2], ['    a.cpp:3: [history] cites CA-4',
+                                     '    b.cpp:5: [history] cites x'])
+        self.assertEqual(len(lines), 3)
+        self.assertIn('Example:', lines[2])
+
+    def test_every_check_has_a_remedy_with_an_example(self):
+        for check in sl.CHECKS:
+            self.assertIn('xample', sl.REMEDY[check], check)
+
+
+if __name__ == '__main__':
+    unittest.main()

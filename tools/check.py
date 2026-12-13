@@ -458,32 +458,29 @@ def run_parallel(cmd, units, log, per_call=4):
     return status, out, time.monotonic() - start
 
 
-def lint_size(files):
-    """The soft size rule of plan/rules.md (tools/size/size_check.py): prints warnings for
-    files and functions over the limits, or grown past their entry in the exception list.
-    Never a failure, of lint or of the gate."""
+def lint_source(files):
+    """The source checks (tools/lint/source_lint.py): the size rule, history in comments,
+    public API comments, header bodies, stranded comments, names and outputs, each held
+    against its ratchet. True when they pass."""
     start = time.monotonic()
-    try:
-        warnings = size_check.check(files)
-    except (OSError, ValueError) as e:
-        print('[warn] size: not checked (%s)' % e)
-        return
+    fails = source_lint.run(files)
     secs = time.monotonic() - start
-    if not warnings:
-        print('[ok] size (%d files, %.1f s)' % (len(files), secs))
-        return
-    print('[warn] size: %d over the soft limits (plan/rules.md); a warning, lint does not '
-          'fail on it (%.1f s)' % (len(warnings), secs))
-    for w in warnings[:15]:
-        print('    ' + w)
-    if len(warnings) > 15:
-        print('    (%d more: tools/size/size_check.py FILE ...)' % (len(warnings) - 15))
+    if not fails:
+        print('[ok] source checks (%d files, %.1f s)' % (len(files), secs))
+        return True
+    print('[FAIL] source checks: %d in %d files (%.1f s)' % (
+        len(fails), len({f[0] for f in fails}), secs))
+    source_lint.report(fails, 15)
+    return False
 
 
 def cmd_lint(args):
-    files = args.files or (all_sources() if args.all else changed_files(args.base))
-    files = [f for f in files if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
+    picked = args.files or (all_sources() if args.all else changed_files(args.base))
+    files = [f for f in picked if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
+    checked = [f for f in picked if source_lint.lintable(f)]
     if not files:
+        if checked and not lint_source(checked):
+            return 1
         print('[ok] lint: no changed C++ sources')
         return 0
     ok = True
@@ -505,7 +502,7 @@ def cmd_lint(args):
             excerpt.append('fix with: tools/check.py lint --fix')
         report(st == 0, 'format (%d files)' % len(files), secs, log, excerpt)
     ok &= st == 0
-    lint_size(files)
+    ok &= lint_source(checked)
     if getattr(args, 'format_only', False):
         return 0 if ok else 1
 
@@ -545,8 +542,8 @@ def cmd_lint(args):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import registry  # noqa: E402  cmake/registry.json
 import cmake_tests  # noqa: E402  test names without a configure
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'size'))
-import size_check  # noqa: E402  the soft size rule (plan/rules.md)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
+import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 
 LIBRARY_AREAS = registry.AREAS  # decisions 0024, 0031, 0033
 HAL_BACKENDS = registry.HAL_BACKENDS  # decision 0025: hal/<backend>/<name>, or hal/<name>

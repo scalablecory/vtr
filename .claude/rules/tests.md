@@ -24,8 +24,8 @@ to 4). This file is how tests are written here.
 ## Cases
 
 - One behaviour per `TEST_CASE`, named for it as a sentence, so a matrix row can cite it
-  and a failure says what broke. No review ids, phases or dates in names (phase 13h's B4
-  will lint this).
+  and a failure says what broke. No review ids, phases or dates in names (ratcheted:
+  the `history` check of `tools/check.py lint`).
 - A scenario records what it saw; a `TEST_CASE` checks the observable fields with
   `CHECK_EQ`, so a failure prints the values.
 - For every exchange with a peer, a case for each thing the peer may do: accept, refuse,
@@ -60,8 +60,8 @@ Search this list before writing a fake, a run loop or an RNG:
   `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.
 - Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`).
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`
-  before the second use; a test never includes another component's `tests/` (phase 13h's
-  B8 will check it).
+  before the second use; a test never includes another component's `tests/` (ratcheted:
+  `check_deps.py`, `tools/check-deps/foreign-includes.json`).
 
 ## Size and time
 
