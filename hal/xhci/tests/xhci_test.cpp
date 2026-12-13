@@ -324,13 +324,14 @@ TEST_CASE("xhci: a transfer across 64 KiB lines is split into TRBs that never cr
 TEST_CASE("xhci: TDs of several TRBs chain through the link TRB when the ring wraps") {
   bulk_fixture f;
   std::vector<std::byte> store;
-  const auto span = across_line(store, 70'000, 3000); // three TRBs each
-  for (int i = 0; i < 30; ++i) {
+  // Two TRBs each on a ring of 63: the 32nd TD has the link TRB between its two TRBs.
+  const auto span = across_line(store, 70'000, 10'000);
+  for (int i = 0; i < 40; ++i) {
     auto r = f.transfer(f.out, filled(span));
     REQUIRE(r.status.has_value());
     CHECK_EQ(*r.status, 70'000u);
   }
-  REQUIRE(f.fn.from_host.size() == 30u);
+  REQUIRE(f.fn.from_host.size() == 40u);
   for (const auto& x : f.fn.from_host)
     CHECK_EQ(x.size(), 70'000u);
 }
@@ -402,8 +403,13 @@ TEST_CASE("xhci: SET_INTERFACE, SET_CONFIGURATION and a cleared halt reconfigure
   f.fn.to_host.push_back(usb::testing::bytes(100, std::byte{3}));
   REQUIRE(f.transfer(f.in, f.pool.try_acquire()).status.has_value());
   CHECK_EQ(f.drv.stats().reconfigurations, before + 3);
-  // SET_CONFIGURATION: both again, after the old ones were dropped.
+  // SET_CONFIGURATION: both again, after the old ones were dropped. The IN endpoint is
+  // dropped from the controller at once (its bandwidth freed), not when next used.
+  const unsigned id = f.drv.slot_of(f.d.address);
+  const unsigned in_dci = 2 * 2 + 1; // endpoint 2 IN
+  CHECK(f.dev.endpoint_enabled(id, in_dci));
   f.configure(2);
+  CHECK(!f.dev.endpoint_enabled(id, in_dci));
   f.alternate(1);
   REQUIRE(f.transfer(f.out, bytes_lease(f, 100, 4)).status.has_value());
   CHECK_EQ(f.fn.from_host.size(), 4u);

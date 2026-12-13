@@ -123,6 +123,31 @@ QEMU models the blocks of the first six items; the last has register models.
         `design/hardware/qemu-boards.md` (moved from 13b's validation item on
         2026-12-13).
 - [ ] xHCI on `qemu-xhci`. On hardware it is VL805 on 4B and RP1's two controllers on 5.
+
+      Landed (decision 0091, proposed): `hal/xhci` (`vtr::xhci::host`, the usb core's
+      `host_controller` and `root_hub`): bring-up with bounded waits, DCBAA, scratchpads,
+      the command ring, one interrupter with its ERST (MSI-X, MSI, INTx or polling), USB 2
+      and USB 3 ports with PSI speeds, Enable Slot, Address Device, Configure Endpoint and
+      Evaluate Context mapped from the core's enumeration, transfer rings with link TRBs,
+      residue, short packets, stalls (Reset Endpoint, Set TR Dequeue), babble and
+      transaction errors, cancellation by Stop Endpoint keeping the lease, hubs (route
+      string, hub and TT fields; `usb::hub_device` enumerates full speed behind high
+      speed through `translates_transactions`), 32- and 64-byte contexts; the usb core
+      learns super speed and the 512-byte 09h control endpoint.
+      `xhci_test` (50 cases, 27 of 27 mutations killed, on the register model `tests/sim_xhci.hpp`), `xhci_event_fuzz`,
+      `xhci_bench`, `xhci_example`, `kernel_xhci_net_virt_qemu` (usb-net ARP to 10.0.2.2
+      and usb-storage enumerated at super speed), `kernel_xhci_kbd_virt_qemu`,
+      `kernel_xhci_hub_virt_qemu`, `kernel_xhci_footprint`, `kernel_xhci_dwc2_footprint`,
+      `kernel_xhci_demo_footprint`.
+      `partial: the adversarial review is not run`;
+      `partial: isochronous endpoints, streams, USB 3 hubs, link power management,
+      suspend and remote wakeup, and more than one interrupter or event ring segment are
+      not supported (decision 0091)`;
+      `partial: no mass-storage class driver (usb-storage is enumerated only)`;
+      `partial: scratchpads, 64-byte contexts, port power switching and legacy handoff are
+      tested on the register model only (QEMU has none of them)`;
+      `partial: VL805 (its firmware load) and RP1 on hardware are phase 15`;
+      `partial: only the kernel-image platform composes it`.
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
 - [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item of phase

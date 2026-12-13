@@ -201,6 +201,46 @@ TEST_CASE("xhci: a transfer that completes before its stop delivers its data") {
   REQUIRE(hook.done);
   REQUIRE(o.status.has_value());
   CHECK_EQ(*o.status, 100u);
+  // The stop the cancel asked for is not sent for a TD that is already done.
+  CHECK_EQ(f.dev.command_counts[xhci::trb_type::stop_endpoint], 0u);
+  f.still_works();
+  CHECK_EQ(f.dev.command_counts[xhci::trb_type::stop_endpoint], 0u);
+}
+
+TEST_CASE("xhci: a TD that completes while its stop waits for the command ring sends none") {
+  pipes f;
+  struct hook_t : detached_hook {
+    bool done = false;
+  };
+  const auto on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+  // A read waits on the ring (the device NAKs).
+  io::cancel_source src;
+  io::completion<std::size_t> in{std::unexpected(io::error::closed), {}};
+  hook_t in_hook;
+  in_hook.on_done = on_done;
+  start_detached(transfer_task(f.drv, f.in, f.pool.try_acquire(), src.token(), in), &in_hook);
+  f.spin(10);
+  // The first write holds the command ring with its endpoint's Configure Endpoint.
+  f.dev.hang_commands = true;
+  io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
+  hook_t out_hook;
+  out_hook.on_done = on_done;
+  start_detached(transfer_task(f.drv, f.out, f.data(100), {}, out), &out_hook);
+  f.spin(10);
+  REQUIRE(!out_hook.done);
+  // The read is canceled (its stop waits), then its data arrives first.
+  src.request_cancel();
+  f.spin(5);
+  f.fn.to_host.push_back(usb::testing::bytes(100, std::byte{5}));
+  f.spin(10);
+  REQUIRE(in_hook.done);
+  REQUIRE(in.status.has_value());
+  CHECK_EQ(*in.status, 100u);
+  f.dev.release_commands();
+  f.spin(20);
+  REQUIRE(out_hook.done);
+  CHECK(out.status.has_value());
+  CHECK_EQ(f.dev.command_counts[xhci::trb_type::stop_endpoint], 0u);
   f.still_works();
 }
 
@@ -240,9 +280,13 @@ TEST_CASE("xhci: stray, forged and unknown events are counted and ignored") {
   f.spin(5);
   f.dev.inject({0x10, std::uint32_t{xhci::cc::success} << 24,
                 ctl::type(trb_type::transfer_event) | ctl::slot(f.slot) | ctl::endpoint(5)});
+  // And one inside its ring, eight TRBs past the TD, claiming a stall.
+  f.dev.inject({f.dev.dequeue(f.slot, 5) + 8 * 16, std::uint32_t{xhci::cc::stall} << 24,
+                ctl::type(trb_type::transfer_event) | ctl::slot(f.slot) | ctl::endpoint(5)});
   f.drv.poll();
   CHECK(!hook.done);
-  CHECK_EQ(f.drv.stats().stray_events, 4u);
+  CHECK_EQ(f.drv.stats().stray_events, 5u);
+  CHECK_EQ(f.drv.stats().stalls, 0u);
   f.fn.to_host.push_back(usb::testing::bytes(100, std::byte{4}));
   f.spin(20);
   REQUIRE(hook.done);
