@@ -1,0 +1,30 @@
+[
+ {
+  "file": "hal/barrier/include/vtr/barrier/dma.hpp",
+  "from": "\"dmb oshst\"",
+  "to": "\"dmb ishst\"",
+  "test": "barrier_asm_check",
+  "why": "dma_wmb is outer-shareable (decision 0095)"
+ },
+ {
+  "file": "hal/barrier/include/vtr/barrier/dma.hpp",
+  "from": "\"dmb oshld\"",
+  "to": "\"dmb ishld\"",
+  "test": "barrier_asm_check",
+  "why": "dma_rmb is outer-shareable"
+ },
+ {
+  "file": "hal/barrier/include/vtr/barrier/dma.hpp",
+  "from": "\"dmb osh\"",
+  "to": "\"dmb ish\"",
+  "test": "barrier_asm_check",
+  "why": "dma_mb is outer-shareable"
+ },
+ {
+  "file": "hal/barrier/include/vtr/barrier/dma.hpp",
+  "from": "  ++trace.wmb;\n",
+  "to": "",
+  "test": "barrier_test",
+  "why": "the trace counts dma_wmb"
+ }
+]

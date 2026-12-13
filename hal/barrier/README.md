@@ -82,23 +82,10 @@ None. Each barrier is one instruction (or none, on x86-64's `dma_wmb` and `dma_r
 - The drivers' register models (`VTR_BARRIER_TRACE` in `e1000_test`, `nvme_test`,
   `virtio_test`, `virtio_blk_test`, `xhci_test`, `cadence_gem_test`, `dwc2_test`) fail a
   doorbell with no store-ordering barrier since the last one.
-- Mutations (`tools/mutate.py`), each killed:
-
-| File | Mutation | Test |
-|---|---|---|
-| `include/vtr/barrier/dma.hpp` | `dmb oshst` to `dmb ishst` | `barrier_asm_check` |
-| `include/vtr/barrier/dma.hpp` | `dmb oshld` to `dmb ishld` | `barrier_asm_check` |
-| `include/vtr/barrier/dma.hpp` | `dmb osh"` to `dmb ish"` | `barrier_asm_check` |
-| `include/vtr/barrier/dma.hpp` | `++trace.wmb;` removed | `barrier_test` |
-| `hal/e1000/.../nic.hpp` | the transmit tail's `dma_wmb` removed | `e1000_test` |
-| `hal/e1000/.../nic.hpp` | the receive refill tail's `dma_wmb` removed | `e1000_test` |
-| `hal/nvme/.../nvme.hpp` | the I/O submission `dma_wmb` removed | `nvme_test` |
-| `hal/nvme/.../nvme.hpp` | the admin submission `dma_wmb` removed | `nvme_test` |
-| `hal/virtio/.../virtqueue.hpp` | publish's `dma_wmb` removed | `virtio_test` |
-| `hal/xhci/.../xhci.hpp` | both of a TD's `dma_wmb`s (before the cycle bit, before the doorbell) removed | `xhci_test` |
-| `hal/cadence/.../gem.hpp` | both of a transmit's `dma_wmb`s (before ownership, before the start) removed | `cadence_gem_test` |
-| `hal/dwc2/.../dwc2.hpp` | the channel enable's `dma_wmb` removed | `dwc2_test` |
-| `hal/nvme/.../nvme.hpp` | a `dma_rmb` back to `std::atomic_thread_fence` | `barrier_asm_check` |
+- Mutations (`tools/mutate.py --spec tests/mutations.json`, each killed): the three
+  instructions made inner-shareable, and the trace's count. Each driver's barrier
+  mutations (a doorbell's `dma_wmb` removed; nvme's `dma_rmb` back to a C++ fence) are in
+  that driver's `tests/mutations.json`.
 
 Survivors, by design: a model sees doorbells, not stores, so where a driver puts two
 `dma_wmb`s before one doorbell (the body before the ownership word, that word before the

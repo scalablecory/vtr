@@ -110,6 +110,7 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
   of one), a byte stream over the UART, flow control, other frame formats.
 
 ## Verification
+Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; GEM's DMA barriers).
 UART: `tests/cadence_test.cpp` against a register model: the baud computation against
 the TRM's table, init's register sequence, the bounded transmit wait (a FIFO that never
 drains), receive, init's FIFO resets (an earlier stage's characters gone), the receive

@@ -101,6 +101,7 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
+Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the DMA barriers).
 
 - `xhci_test`: 50 cases over the register model `tests/sim_xhci.hpp`, which checks the
   driver's rings, contexts, commands and data toggles against its own reading of

@@ -279,6 +279,7 @@ and are what segmentation offload builds on (a GSO frame needs more than one 204
 buffer, and its header-plus-frame chain one ring slot).
 
 ## Verification
+Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the DMA barriers).
 `tests/virtio_test.cpp` against a simulated device model (`tests/sim_device.hpp`):
 initialization and negotiation failures, the packet contract, ring wraparound with
 out-of-order completion, hostile used ids, backpressure, small receive buffers, shutdown;

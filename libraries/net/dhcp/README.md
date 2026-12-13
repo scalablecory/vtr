@@ -100,9 +100,8 @@ the parser and a build/parse round trip, seeded from `fuzz/corpus/`. The TAP int
 test in `examples/web-app` takes a lease from dnsmasq.
 Buffer bounds: "the longest message build writes is max_request_size", "build into a
 buffer shorter than max_request_size writes nothing" and "a pool of buffers too short
-for a message sends nothing, paced". Mutations (`tools/mutate.py`, 2026-12-13), each
-`[killed]`: build's size check removed; `max_request_size` one octet larger; the
-client's `send_short_buffer` branch removed.
+for a message sends nothing, paced". Mutations: `tests/mutations.json`
+(`tools/mutate.py --spec`), each killed.
 
 ## Benchmarks
 

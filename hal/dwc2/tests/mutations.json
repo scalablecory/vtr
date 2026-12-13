@@ -1,0 +1,9 @@
+[
+ {
+  "file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp",
+  "from": "barrier::dma_wmb(); // the stage's buffer before the channel starts reading it",
+  "to": "",
+  "test": "dwc2_test",
+  "why": "stage buffer ordered before the channel enable"
+ }
+]

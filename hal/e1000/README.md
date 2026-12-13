@@ -147,6 +147,7 @@ settings beyond the reset defaults, the 82574L's extended and packet-split descr
 the 82576's legacy descriptors (QEMU's igb does not model them), MSI and INTx interrupts.
 
 ## Verification
+Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the DMA barriers).
 `tests/e1000_test.cpp`, every case on both chips against register models
 (`tests/sim_nic.hpp`, written from the 82574 and 82576 datasheets: register access
 semantics with a recorded fault for an undeclared offset, a wrong width or the wrong

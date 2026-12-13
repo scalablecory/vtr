@@ -114,8 +114,8 @@ Mutations (`tools/mutate.py`, linux-gcc, 2026-12-13), each `[killed]` by
 `executor_test`: a deadline that does not arm (`ex.arm(*this, at)` removed); a sleep
 that posts itself instead of arming; `io::pause_until` dropping the caller's token
 (`pause_until` filter). "drain waits for a scope's children through the spawned task
-that owns it": the child is not counted in `live_tasks`, and drain still ends it; the
-mutation `drain`'s predicate to `return true;` is `[killed]` (2026-12-13).
+that owns it": the child is not counted in `live_tasks`, and drain still ends it; its
+mutation is in `tests/mutations.json` (`tools/mutate.py --spec`), killed.
 `tests/timer_owner_test.cpp` (built with `VTR_DEBUG_CHECKS`, its own binary): disarming
 another executor's timer panics, root or not; arming a timer another executor holds
 panics; the owner's own disarm of the same shapes passes. Mutation (2026-12-13): the

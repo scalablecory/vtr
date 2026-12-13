@@ -151,6 +151,7 @@ access dates are not updated), case folding beyond ASCII, OEM code pages (short 
 with bytes above 0x7F are shown as stored), the volume label after formatting, TRIM.
 
 ## Verification
+Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the sector bound).
 
 - `fat_test`: names (UTF-8 and UTF-16 both ways, malformed input, valid names, exact 8.3
   names, basis names, numeric tails, the checksum); boot sectors with each field out of
