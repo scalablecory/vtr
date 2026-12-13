@@ -6,7 +6,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # logic, tested on any host against register models written from the datasheet. QEMU has
 # no RP2350, so nothing here boots yet; the composition root is platforms/rp2350-gpsdo-hat
 # (item F3).
-vtr_library(NAME rp2350 KIND driver HEADER_ONLY DEPS regs)
+vtr_library(NAME rp2350 KIND driver HEADER_ONLY DEPS regs serial-bus)
 vtr_test(NAME rp2350_clocks_test SOURCES tests/clocks_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_timer_gpio_test SOURCES tests/timer_gpio_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_pio_test SOURCES tests/pio_test.cpp DEPS rp2350 regs)

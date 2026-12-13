@@ -9,7 +9,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   timer with carry-safe reads and alarms; GPIO, pads and SIO with the isolation latch
   opened last; a constexpr PIO encoder, a PIO block driver and the edge capture, PPS
   divider and PPS placer programs; the SPI master (GPIO chip selects, at most eight
-  frames in flight) and slave. Each tested against a register model written from the
+  frames in flight; a `serial_bus::spi_controller`) and slave. Each tested against a register model written from the
   datasheet; nothing has run on the chip.
 - Known hazards: XIN changes while the ROSC runs the chip; RP2350-E9 (pull-down inputs);
   the edge capture's count wraps every 2^33 cycles; a full RX FIFO drops an edge capture;

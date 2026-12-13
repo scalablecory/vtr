@@ -15,12 +15,12 @@ using model::spi_model;
 using bus = spi_model::sp::bus_type;
 using master = spi_master<bus, model_cs>;
 
-// The serial_bus contract's enumerators (serial.hpp): the adapter is a static_cast.
-static_assert(static_cast<int>(bus_error::nak_address) == 0 &&
-              static_cast<int>(bus_error::nak_data) == 1 &&
-              static_cast<int>(bus_error::arbitration) == 2 &&
-              static_cast<int>(bus_error::timeout) == 3 && static_cast<int>(bus_error::fault) == 4);
-static_assert(static_cast<int>(spi_mode::mode0) == 0 && static_cast<int>(spi_mode::mode3) == 3);
+// The master is the HAT drivers' SPI controller, usable by serial_bus::spi_device as is,
+// and its mode bits are serial_bus's (CPOL bit 1, CPHA bit 0).
+static_assert(vtr::serial_bus::spi_controller<master>);
+static_assert(vtr::serial_bus::spi_endpoint<vtr::serial_bus::spi_device<master>>);
+static_assert(spi_cr0(spi_mode::mode1, 0) == (spi_regs::cr0_sph | spi_regs::cr0_dss_8));
+static_assert(spi_cr0(spi_mode::mode2, 0) == (spi_regs::cr0_spo | spi_regs::cr0_dss_8));
 
 // --- rates (12.3.4.6.1) --------------------------------------------------------------------
 

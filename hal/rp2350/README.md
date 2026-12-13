@@ -52,9 +52,10 @@ over the real addresses (`rp2350_target_probe`). The composition root is item F3
   train of an exact period and high time: the OCXO PPS), `pps_placer` (the same with the
   next period's length taken from the TX FIFO: the ensemble PPS placed to a cycle).
   Each program's cycle count is derived in its comments and checked by the model.
-- `vtr/rp2350/serial.hpp`: `bus_error`, `bus_result`, `spi_mode`, `spi_config`: the
-  shapes of the HAT's bus interface (`vtr::serial_bus`, on the ghat-drivers branch), the
-  same enumerators in the same order, so a composition adapts with a `static_cast`.
+- `vtr/rp2350/serial.hpp`: `bus_error`, `bus_result`, `spi_mode`, `spi_config` from
+  the HAT drivers' bus interface (`vtr::serial_bus`, `libraries/platform/serial-bus`):
+  `spi_master` satisfies `serial_bus::spi_controller`, so `serial_bus::spi_device` and
+  the drivers in `hal/ti` and `hal/sciosense` take it as is (checked by static_assert).
 - `vtr/rp2350/spi.hpp`: SPI0/SPI1, PL022 SSPs (12.3), 8-bit Motorola frames.
   `spi_rate_for` picks the fastest divider pair whose exact rate is at or below the
   device's limit. `spi_master<B, CS>::transfer(cfg, w, r)` is the bus interface's
