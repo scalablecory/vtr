@@ -3,7 +3,7 @@
 The body of phase 13b, moved here on 2026-12-13 with every item ticked (agent-workability
 review A7). The phase stays open in its [stub](../phase-13b-emulated-devices.md) until
 the last line and the M5 review. An unticked sub-item below is a gap of a ticked item:
-each names the phase file that carries it, or is listed in the stub.
+each names the phase file that carries it.
 
 Split on 2026-12-13 (the owner). This phase keeps the boot path, the devices the board
 compositions use, the compositions and their reviews. The drivers no composition needs
@@ -126,7 +126,7 @@ copied.
             spinlock counters and 300 barrier rounds on four cores, no mismatch) on all
             four machines.
       - [ ] The coherent-memory test under weak ordering, which TCG does not show: on
-            an Arm host (phase 14) or a board (phase 15). Listed in the stub.
+            an Arm host (phase 14) or a board: moved to phase 15's "Moved from 13b".
 - [x] Device tree: phase 8's parser reads addresses, `dma-ranges`, interrupts and
       clocks; none are hard-coded. `devicetree`'s `cpu_reg`, `dma_address`,
       `interrupt`, `clock`, `clock_rate`, `resolve`; `platform::board::describe`.
@@ -266,7 +266,7 @@ Each implements `io::packet_device`, which the native stack runs on.
       `hal/cadence/README.md`. Reviewed 2026-12-12 ("Review of the GEM, PHY and zcu102
       work" below).
       - [ ] Non-coherent DMA and the transmit clock's rate, hazards in the README for
-            the boards (phase 15). Listed in the stub.
+            the boards: moved to phase 15's "Moved from 13b".
 - [x] MDIO bus and generic Clause 22 and 45 PHYs, against the PHY QEMU's GEM model
       answers. Link negotiation and status are reported to the stack. A PHY does not
       know whose MDIO bus it is on. Done (decision 0066, proposed): `libraries/net/phy`
@@ -281,7 +281,7 @@ Each implements `io::packet_device`, which the native stack runs on.
       driver with a chip each, MSI-X; `e1000_test` (42 cases on both chips, the packet
       contract), `e1000_writeback_fuzz`, 19 mutations killed.
       - [ ] The reset settle delays and the 82576's EEPROM auto-read waited for (QEMU
-            models neither; phase 15). Listed in the stub.
+            models neither): moved to phase 15's "Moved from 13b".
 
 ## GIC-400 and the Cortex-A53 cluster on `xlnx-zcu102`
 
@@ -382,7 +382,7 @@ groups, 1 performance finding, and 3 surviving mutations.
   - [x] P13BG-12: the PHY poll backs off while MDIO fails (`phy::poll_backoff`, up to
         64 s; `phy_test`; killed: no cap, no reset); the costs in decision 0066.
         - [ ] A test of the composition's use in `kernel.cpp` (QEMU's MDIO does not
-              stick). Listed in the stub.
+              stick): moved to 13f's "Moved at 13b's close".
   - [x] P13BG-13 to 18: tests for the surviving mutations (`phy_test`: c45 latched drop
         and return, power-down and isolate cleared, half-duplex pause; `cadence_gem_test`:
         overrun and bus error counts, a lease with headroom, MDIO data after the frame);
@@ -450,8 +450,8 @@ without it, shown with `tools/mutate.py` (linux-gcc).
 - [x] P13BU-13 (hub class): overlapping requests no longer share the buffer: one made
       while another is in flight fails with `no_buffer_space` (`usb_test` "review
       P13BU-13"); a composition that polls a port while it resets one retries.
-      - [ ] Each request its own buffer (today the second is refused). Listed in the
-            stub.
+      - [ ] Each request its own buffer (today the second is refused): moved to 13f's
+            "Moved at 13b's close".
 - [x] P13BU-14 (simulated twin of the Pi compositions): another work item (not this
       list): the twins `m1_sim_rpi_3b` and `m1_sim_rpi_zero_2w` exist; what they still
       lack is in "Each board composition passes" below.
@@ -512,7 +512,8 @@ keyboard, the Pi twins). Each fix has a test that fails without it, shown with
       receive), bulk OUT and interrupt endpoints (`usb_hid_test` "halted endpoint is
       cleared"; `lan95xx_test` "halted bulk IN", "halted bulk OUT", "halted interrupt
       endpoint").
-      - [ ] The keyboard's model checks the toggle (it does not). Listed in the stub.
+      - [ ] The keyboard's model checks the toggle (it does not): moved to 13f's "Moved
+            at 13b's close".
 - [x] P13BS-11 (hid, lan95xx): the keyboard takes interrupt endpoints of 8 to 64 bytes
       (`find_keyboard` and `start`), the LAN95xx an interrupt endpoint of 4 to 64 bytes
       (`usb_hid_test` "more than 64 bytes"; `lan95xx_test` "outside 4 to 64 bytes").
@@ -540,7 +541,8 @@ keyboard, the Pi twins). Each fix has a test that fails without it, shown with
             header): the controller serviced every pass (the image's on its interrupt),
             DMA through `host_dma` (no cache maintenance, no dma-ranges window), the
             power domain, tree and frame-allocator counters not modelled; the SD twin
-            does not cover the GPIO routing or interrupt binding. Listed in the stub.
+            does not cover the GPIO routing or interrupt binding. Moved to 13f's "Moved
+            at 13b's close".
 - [x] P13BS-14 (sd): a failed read returns the lease as it came, partial blocks trimmed
       (`sd_test` "failed read returns the lease").
 - [x] P13BS-15 (sd): CMD3's R6 status bits fail init (`sd_test` "R6 fail init").
@@ -558,7 +560,7 @@ keyboard, the Pi twins). Each fix has a test that fails without it, shown with
 
 - [ ] Benchmark numbers for sd, sdhci and lan95xx: not recorded (the machine's load was
       28 to 37 during this work); the READMEs say "to be recorded on a quiet machine".
-      Listed in the stub.
+      Moved to 13f's "Moved at 13b's close".
 
 ## Board compositions on emulation
 
