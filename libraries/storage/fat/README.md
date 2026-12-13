@@ -205,8 +205,17 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   tests were added.
 - `fat_fuzz`: random volumes on disks sized for FAT12, FAT16 and FAT32 (the first
   input byte picks), mounted, checked, walked, every file read, then a file created,
-  written, read, truncated and removed and a directory made; every call must end. Seeds:
-  `mkfs.fat` images of each type with a directory and long names.
+  written, read, truncated and removed and a directory made; every call must end, and no
+  request may reach past the volume's last sector (`tests/fenced_device.hpp`). Seeds:
+  `mkfs.fat` images of each type with a directory and long names, and
+  `fat12_short_volume` (a volume 200 sectors long on the 256-block disk, the first
+  file's chain one cluster past the end).
+- The volume's bounds (phase 13h A5): "a handle naming a sector past the volume is
+  refused" (a `file` whose entry names the sector after the volume: the write is
+  `corrupt`, the disk after it untouched) and "chains and entries out of range never
+  reach past the volume" (three damages on a disk with a fenced tail). Every LBA the
+  volume computes comes from a layout `parse_boot_sector` bounds, so the second holds
+  without `sector()`'s check too; the first fails without it.
 
 ## Benchmarks
 
