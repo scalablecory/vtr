@@ -257,7 +257,26 @@ phase 15 measures it.
       - Known hazard: noise that looks like a long frame header holds real frames back
         until up to 1036 bytes arrive, so the Pi clocks idle bytes while ATTN is raised.
 - [ ] L3. Capture: coarse count plus converter reading to exact phase, with converter
-      calibration; extends `gpsdo/pps.hpp`.
+      calibration; extends `gpsdo/pps.hpp`. **Partial:**
+      - The adversarial review has not run.
+      - Whether the AS6500's channels share one nonlinearity is a bench question.
+      - The REFID width is 20 or 24 bits by the datasheet; it is configurable.
+
+      What landed 2026-12-12 (merge c1ef7835): `gpsdo/capture.hpp`.
+      - `ref_time` is whole OCXO periods plus a Q32 fraction.
+      - The AS6500 result is decoded with the empty-FIFO marker. REFID is extended by
+        its own low bits within a coarse window, so an edge on either side of a
+        reference edge resolves.
+      - Calibration is the code-density test. Frequency inputs are unwrapped with
+        refusal and re-anchoring, and channel skew is calibrated.
+      - `pps_phase` gains a TDC path with the same misnumbered-edge refusal.
+      - Evidence: 13 test cases against a simulated AS6500 (calibration takes the
+        worst error from 214.5 ps to 17.9 ps; PPS phase 20.4 ps rms). 16 of 16
+        mutations killed. The gate passed except linux-asan, which failed in a test.
+        The test was fixed, and the ASan tests pass on the merged branch.
+      - Hazard: a calibration table needs about 2.5e7 uncorrelated edges, about a day
+        at a few hundred arms a second, so the TCXO picker is armed faster while
+        calibrating.
 - [ ] L4. Ensemble of N clocks: `gpsdo/ensemble.hpp` is fixed at OCXO, TCXO and GNSS.
       Inputs come and go, each is characterized from its own record, and inputs that
       share a source (a PPS and a 10 MHz from one box; the receiver's PPS and
