@@ -488,4 +488,86 @@ TEST_CASE("usb: review P13BU-11 a function behind a hub comes back after port an
   CHECK_EQ(x.rx_closed, 0u);
 }
 
+// --- a full timer heap (finding P13B-C1) ----------------------------------------------------
+
+// Keeps the timer heap full for `hold` (the bench's filler takes every slot a timer frees
+// before a task runs, so each loop's next wait is refused), then lets the device run on for
+// a second with the heap free again and stops.
+task<void> full_heap(recovery<root>& x, time::duration hold, std::uint64_t& started_full) {
+  bench& b = x.b;
+  co_await b.ex.sleep_for(time::milliseconds(300)); // the loops in their waits
+  exec::testing::heap_filler fill(b.ex, b.ex.now() + hold);
+  fill.pass();
+  b.filler = &fill;
+  const auto started0 = b.hc.started;
+  while (fill.filling()) // until the filler's own timers fire and leave the heap free
+    (void)co_await b.ex.wait_timer_room();
+  started_full = b.hc.started - started0;
+  b.filler = nullptr;
+  co_await b.ex.sleep_for(time::seconds(1));
+  x.stop.request_cancel();
+}
+task<void> heap_scenario(recovery<root>& x, task<void> script) {
+  co_await when_all(x.sup.run(x.stop.token()), x.e.run(x.stop.token()), std::move(script));
+}
+
+TEST_CASE("usb: P13B-C1 with the timer heap full the ECM reader and the supervisor wait for a "
+          "timer, not in a spin") {
+  // Both waited through io::pause_until, which yields once when no timer can be armed:
+  // each then went round at once (a notification read, a check), so the core spun and
+  // the host started transfers back to back for as long as the heap stayed full.
+  bench b;
+  recovery<root> x(b);
+  REQUIRE(x.up());
+  std::uint64_t started_full = 0;
+  const auto checks0 = b.hc.started;
+  // A spin is a pass of the loop without time moving on: 20,000 passes are far more than
+  // the 4 s of waits take.
+  REQUIRE(b.run(heap_scenario(x, full_heap(x, time::seconds(3), started_full)), time::seconds(10),
+                20'000));
+  CHECK(started_full <= 1u); // at most the notification read the fill found waiting
+  CHECK(x.e.stats().timer_failures >= 1u);
+  CHECK(x.sup.stats().timer_failures >= 1u);
+  // After the heap freed, the reader and the supervisor run again on their periods: a
+  // notification read every 100 ms in the last second.
+  CHECK(b.hc.started - checks0 >= started_full + 9);
+  CHECK(x.e.ready());
+  CHECK_EQ(x.sup.stats().losses, 0u);
+  CHECK_EQ(x.e.in_flight(), 0u);
+}
+
+// hub_path::present() with every slot of the heap taken: the port-status request cannot be
+// timed, which says nothing of the port.
+task<void> present_with_heap_full(recovery<hub_path_t>& x, std::uint64_t& requests, bool& present) {
+  bench& b = x.b;
+  exec::testing::heap_filler fill(b.ex, b.ex.now() + time::seconds(1));
+  fill.pass();
+  const auto failures0 = b.ex.stats().timer_arm_failures;
+  present = co_await x.path.present({});
+  requests = b.ex.stats().timer_arm_failures - failures0;
+}
+task<void> present_now(recovery<hub_path_t>& x, bool& present) {
+  present = co_await x.path.present({});
+}
+
+TEST_CASE("usb: P13B-C1 behind a hub, a port status that could not be timed is not a loss") {
+  // The 3B's supervisor took it as a loss: with the timer heap full it tore down a working
+  // function, and the link went down and up (the Pi twin's fault matrix).
+  bench b;
+  usb::testing::hub_model hm;
+  b.hc.attach(&hm);
+  hm.plug(2, &b.fn);
+  recovery<hub_path_t> x(b, b.pool.try_acquire());
+  REQUIRE(x.up());
+  std::uint64_t refused = 0;
+  bool present = false;
+  REQUIRE(b.run(present_with_heap_full(x, refused, present)));
+  CHECK(refused >= 1u); // the request's deadline was refused
+  CHECK(present);
+  // The port's real state still counts once a timer can be armed.
+  hm.unplug(2);
+  REQUIRE(b.run(present_now(x, present)));
+  CHECK(!present);
+}
+
 } // namespace

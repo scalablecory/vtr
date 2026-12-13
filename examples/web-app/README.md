@@ -354,10 +354,18 @@ devices, firmware or KVM.
   not depend on the device: the app's own pools (connection, response, mDNS, DHCP,
   reassembly, segmentation, coroutine frames), slowloris and the floods (the stack's and
   the app's load shedding), the week, and the bulk services' timeouts and accept errors.
-  The Pi twins skip a full timer heap: the USB path's notification read and supervisor
-  check wait through `io::pause_until`, which yields once when no timer can be armed, so
-  both retry at once and the core spins while the heap stays full (finding P13B-C1 in
-  `plan/phase-13b-emulated-devices.md`). The 3B twins also hold the SD slot (the SDHCI
+  The Pi twins take a full timer heap too: the USB path's notification read and
+  supervisor check wait with `io::backoff_until`, suspended until a timer can be armed
+  (through `io::pause_until` they spun while the heap stayed full: finding P13B-C1 in
+  `plan/phase-13b-emulated-devices.md`). Each Pi twin also loses its function on the bus
+  and gets it back (`_usb_loss`: unplugged from the hub's port on the 3B, from the root
+  port on the Zero 2 W; the supervisor tears it down and brings it back, the link goes
+  down and up to DHCP and mDNS, the clients are served again), the LAN9514 build
+  (`m1_sim_rpi_3b_lan_usb_loss`) included. Every twin runs the images' 30 s counter dump
+  (`report.hpp`'s `every()`): `_idle` counts it, and each shortage checks that it goes on
+  afterwards (with `while (co_await ex.sleep_for(...))` it ended at the first refused
+  timer: finding P13B-C2). The twins' full heap takes a slot a timer frees before any
+  task runs, so no task keeps one. The 3B twins also hold the SD slot (the SDHCI
   and card models): `_usb` checks the boot read, `_no_card` an empty slot. Alone on
   linux-gcc the rows take 2 to 9 s and the Pi `_long` 10 s (Zero 2 W, the LAN9514 build)
   to 30 s (the 3B with CDC-ECM) at load 16 on 2026-12-13; the GEM's `_long` 11 s.

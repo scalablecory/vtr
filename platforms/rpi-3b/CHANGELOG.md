@@ -2,6 +2,14 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- The LAN9514 build (`web_app_rpi_3b_lan`) recovers after a USB loss: the USB supervisor
+  over the LAN95xx device, behind `hub_path` with the LAN95xx's function finder
+  (`m1_sim_rpi_3b_lan_usb_loss`); its footprint gate requires the supervisor.
+- The USB path's loops survive a full timer heap without a spin (finding P13B-C1), and
+  the 30 s counter dump goes on after one (P13B-C2); the twins test both.
+
 ## 0.1.0
 
 - First version (phase 13b): the M1 web application on the Pi 3B board composition, over

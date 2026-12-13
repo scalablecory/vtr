@@ -246,8 +246,9 @@ public:
       } else if (c.status.error() != io::error::timed_out) {
         ++stats_.read_errors;
       }
-      // Every read waits the period: a failing endpoint is not a spin.
-      if (!co_await io::pause_until(*timers_, timers_->now() + poll_period, stop))
+      // Every read waits the period: a failing endpoint is not a spin, nor a full timer
+      // heap (the wait suspends until a timer can be armed).
+      if (!co_await io::backoff_until(*timers_, timers_->now() + poll_period, stop))
         ++stats_.timer_failures;
     }
   }

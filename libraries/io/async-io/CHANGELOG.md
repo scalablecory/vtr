@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `io::backoff_until(service, at, token)` and the `timer_room_service` concept: a wait
+  for loops that never end on their own; a refused timer suspends the caller until the
+  service has room (`wait_timer_room`), not a yield that a loop would turn into a spin
+  (finding P13B-C1). Returns false when an arm was refused.
+
 - Block contract (storage review, 2026-12-11): `write_offset` writes from a lease whose
   data starts 4 KiB into its storage (P12S-8); `flush_durable` checks that flushed and
   FUA writes survive a power cut losing every unflushed write, on fixtures with

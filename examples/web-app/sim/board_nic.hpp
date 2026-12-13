@@ -56,7 +56,11 @@ struct app_host {
   static constexpr unsigned client_divisor = 1;
   static constexpr unsigned idle_polls_per_minute = 0; // link changes interrupt
   static constexpr bool full_timer_heap_ok = true;
-  static constexpr int long_run_period_hours = 12, long_run_periods = 4;
+  // 60 virtual hours; under ASan (`sanitized`) 8 hours and half the clients (60 took over
+  // 270 s there on the Intel twins).
+  static constexpr duration long_run_period = sanitized ? hours(2) : hours(12);
+  static constexpr int long_run_periods = sanitized ? 3 : 4;
+  static constexpr unsigned long_run_clients = sanitized ? 10 : 20;
   static constexpr unsigned work_per_frame = 2; // the bridge, then the driver and stack
 
   app_host(network& n, std::uint64_t seed);

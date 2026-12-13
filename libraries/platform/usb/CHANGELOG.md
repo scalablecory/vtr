@@ -2,6 +2,21 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Finding P13B-C1: `ecm_device::run`, the supervisor's waits and `hid::keyboard::run`
+  wait with `io::backoff_until`; with the timer heap full they suspend until a timer can
+  be armed instead of going round at once (a spin that issued transfers back to back).
+- `cdc::supervisor` is the supervisor's name (`ecm_supervisor` stays, an alias): it keeps
+  any device with `ecm_device`'s recovery interface (the LAN95xx's). `hub_path` takes a
+  function finder (`ecm_finder`, the default, or `lan95xx::function_finder`).
+- `hub_path::present()` counts a port-status request that could not be timed (a full
+  timer heap: no_buffer_space) or was canceled as present, not as a loss: with the heap
+  full the 3B's supervisor tore down a working function and the link went down and up
+  (found by the Pi twins' fault matrix once it filled the heap).
+- `exec::testing::heap_filler` keeps the heap full in the tests of a full timer heap
+  (every slot a timer frees taken before a task runs).
+
 ## 0.1.0
 
 - `usb::hid::keyboard`: a keyboard in the HID boot protocol (SET_PROTOCOL, SET_IDLE,

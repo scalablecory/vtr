@@ -60,8 +60,9 @@ public:
   executor(const executor&) = delete;
   executor& operator=(const executor&) = delete;
   // A timer still armed belongs to a task still suspended: it would disarm into freed
-  // memory when that task is resumed or destroyed (exec::drain before destroying).
-  ~executor() { VTR_ASSERT(ready_.empty() && timers_.size() == 0); }
+  // memory when that task is resumed or destroyed (exec::drain before destroying). So does
+  // a task still waiting for room in the timer heap.
+  ~executor() { VTR_ASSERT(ready_.empty() && timers_.size() == 0 && room_waiters_.empty()); }
 
   [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
 
@@ -111,8 +112,10 @@ public:
   }
   [[nodiscard]] std::size_t timer_capacity() const noexcept { return timers_.capacity(); }
   void disarm(timer& t) noexcept {
-    if (t.armed())
+    if (t.armed()) {
       timers_.erase(t);
+      wake_room_waiter();
+    }
   }
   [[nodiscard]] time::instant next_timer() const noexcept { return timers_.next(); }
   [[nodiscard]] std::size_t armed_timers() const noexcept { return timers_.size(); }
@@ -123,6 +126,7 @@ public:
       ++n;
       auto* tm = static_cast<timer*>(node);
       tm->on_fire(tm);
+      wake_room_waiter();
     }
     stats_.timers_fired += n;
     return n;
@@ -241,6 +245,59 @@ public:
     mutable bool checked_ = false; // active() was asked
   };
 
+  // Suspends until the timer heap has a free slot, or cancellation (error::canceled);
+  // ready at once when it has one. The wake source for a wait whose timer was refused
+  // (io::backoff_until): a slot frees when a timer fires or is disarmed, and that wakes
+  // one waiter (FIFO), with no timer of its own and no polling. A woken waiter is not
+  // promised the slot (whatever runs first may arm into it): it arms and, refused again,
+  // waits again. One destroyed after it was woken, before it ran, passes the wake on.
+  struct room_hook : queue_hook {};
+  class room_awaiter : public room_hook, io::cancel_registration {
+  public:
+    room_awaiter(executor& ex, io::cancel_token t) noexcept : ex_(&ex), token_(t) {}
+    room_awaiter(const room_awaiter&) = delete;
+    room_awaiter& operator=(const room_awaiter&) = delete;
+    ~room_awaiter() {
+      unregister();
+      ex_->room_waiters_.remove(*this);
+      if (ex_->unpost(node_) && woken_)
+        ex_->wake_room_waiter();
+    }
+    bool await_ready() noexcept {
+      if (token_.requested()) {
+        result_ = std::unexpected(io::error::canceled);
+        return true;
+      }
+      return ex_->timers_.size() < ex_->timers_.capacity();
+    }
+    void await_suspend(std::coroutine_handle<> h) noexcept {
+      node_.handle = h;
+      ex_->room_waiters_.push(*this);
+      token_.register_callback(*this, &canceled);
+    }
+    io::result<void> await_resume() noexcept {
+      unregister();
+      return result_;
+    }
+
+  private:
+    friend class executor;
+    static void canceled(io::cancel_registration* r) noexcept {
+      auto* self = static_cast<room_awaiter*>(r);
+      if (self->ex_->room_waiters_.remove(*self)) {
+        self->result_ = std::unexpected(io::error::canceled);
+        self->ex_->post(self->node_);
+      }
+    }
+    executor* ex_;
+    io::cancel_token token_;
+    schedule_node node_{};
+    io::result<void> result_{};
+    bool woken_ = false; // by a freed slot (not by cancellation)
+  };
+  room_awaiter wait_timer_room(io::cancel_token t = {}) noexcept { return {*this, t}; }
+  [[nodiscard]] bool has_room_waiters() const noexcept { return !room_waiters_.empty(); }
+
   // --- tasks -----------------------------------------------------------------------
   // Starts a detached task now (it runs until its first suspension). The frame of the
   // starter comes from the default frame allocator.
@@ -286,8 +343,19 @@ private:
     --static_cast<spawn_hook_t*>(h)->ex->stats_.live_tasks;
   }
 
+  // A slot of the timer heap freed: the first task waiting for one is posted.
+  void wake_room_waiter() noexcept {
+    if (room_waiters_.empty())
+      return;
+    room_awaiter* w = room_waiters_.pop();
+    w->unregister();
+    w->woken_ = true;
+    post(w->node_);
+  }
+
   time::clock_ref clock_;
   time::timer_heap timers_;
+  intrusive_queue<room_awaiter, room_hook> room_waiters_;
   intrusive_queue<schedule_node> ready_;
   std::size_t ready_count_ = 0;
   executor_stats stats_{};

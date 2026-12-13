@@ -10,17 +10,21 @@
 using namespace m1_sim;
 
 namespace {
-// `periods` periods of `period_hours` with one-hour leases (renewed every 30 minutes),
-// light loss, a link flap after each of the first `periods` - 1 and a burst where all
-// clients start at once; `periods` + 1 periods in all. Pool, slot, timer and task counts
-// sampled at quiet points after period 2 and at the end must be equal.
-void long_run(int period_hours, int periods, std::uint64_t seed, unsigned clients_per_host) {
-  const duration period = hours(period_hours);
+// `periods` periods of `period` with one-hour leases (renewed every 30 minutes), light
+// loss, a link flap after each of the first `periods` - 1 and a burst where all clients
+// start at once. Pool, slot, timer and task counts sampled at quiet points after period 2
+// and at the end must be equal. A period under 3 hours (the Pi twins under ASan) scales
+// the lease (a third of the period) and the clients' think time (half to one and a half
+// periods) with it, so that renewals and sessions still fall between the flaps.
+void long_run(duration period, int periods, std::uint64_t seed, unsigned clients_per_host) {
+  const duration lease = std::min(hours(1), duration{period.ns / 3});
   world_cfg c;
   c.seed = seed;
+  c.lease_seconds = static_cast<std::uint32_t>(lease.ns / seconds(1).ns);
   c.link.loss = 0.002;
   c.link.jitter = microseconds(200);
-  c.clients = {minutes(60), minutes(180), instant{seconds(60).ns}};
+  c.clients = {std::min(minutes(60), duration{period.ns / 2}),
+               std::min(minutes(180), duration{period.ns * 3 / 2}), instant{seconds(60).ns}};
   c.clients_per_host = clients_per_host;
   sim_world w(c);
   w.start();
@@ -39,8 +43,8 @@ void long_run(int period_hours, int periods, std::uint64_t seed, unsigned client
   const snapshot last = w.quiet_snapshot();
   w.report("last sample");
   const unsigned flaps = static_cast<unsigned>(periods - 1);
-  const unsigned total_hours = static_cast<unsigned>(period_hours * periods);
-  CHECK(w.n->w.now().ns >= hours(total_hours).ns);
+  const std::int64_t total_ns = period.ns * periods;
+  CHECK(w.n->w.now().ns >= total_ns);
   CHECK(first == last);
   if (!(first == last))
     std::fprintf(stderr,
@@ -52,8 +56,10 @@ void long_run(int period_hours, int periods, std::uint64_t seed, unsigned client
                  last.client_conns, first.timers, last.timers, first.tasks, last.tasks);
   CHECK_EQ(last.conn, 40u); // every connection buffer back
   CHECK_EQ(last.app_conns, 0u);
-  // One-hour leases renewed at T1: 300 in seven days (168 hours).
-  CHECK(w.server_stats.renewals >= 300u * total_hours / 168);
+  // One-hour leases renewed at T1: 300 in seven days (168 hours); shorter leases as often
+  // more, less one a flap (its INIT-REBOOT starts T1 again).
+  CHECK(w.server_stats.renewals + flaps >=
+        static_cast<std::uint64_t>(300 * total_ns / hours(168).ns * hours(1).ns / lease.ns));
   CHECK(w.app->dhcp->current() == dhcp::state::bound);
   CHECK(w.app->st->interface().address == addr(50));
   CHECK_EQ(w.server_stats.discovers, 1u);  // never lost the lease: flaps confirm it
@@ -61,8 +67,9 @@ void long_run(int period_hours, int periods, std::uint64_t seed, unsigned client
   CHECK_EQ(w.clients_served(), w.clients_total());
   // Each client a session every two hours on average: at least one every three hours
   // between the samples (52,000 for 1,000 clients in the week's 156 hours).
-  const unsigned between = static_cast<unsigned>(period_hours * (periods - 1));
-  CHECK(w.sh.ok - ok1 > std::uint64_t{w.clients_total()} * between / 3);
+  const std::int64_t between_ns = period.ns * (periods - 1);
+  CHECK(w.sh.ok - ok1 >
+        static_cast<std::uint64_t>(std::int64_t{w.clients_total()} * between_ns / hours(3).ns));
   CHECK_EQ(w.sh.gave_up, 0u);
   CHECK_EQ(w.sh.wrong_answers, 0u);
   CHECK_EQ(w.app->link_changes(), 2 * flaps);
@@ -71,7 +78,7 @@ void long_run(int period_hours, int periods, std::uint64_t seed, unsigned client
 } // namespace
 
 TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no growth") {
-  long_run(12, 14, 7, 100); // 7.5 days, 13 flaps
+  long_run(hours(12), 14, 7, 100); // 7.5 days, 13 flaps
 }
 
 // The boards' twins (their drivers across many flaps and frames): periods of the board's
@@ -79,11 +86,12 @@ TEST_CASE("m1-sim: seven virtual days, 1,000 clients, renewals and flaps, no gro
 // wakes the twin 12 times a second, 2 hours, 8 in all, two flaps), 200 clients (20 on the
 // Pi boards).
 TEST_CASE("m1-sim: a long run with renewals and flaps through the board's driver, no growth") {
-  long_run(app_host::long_run_period_hours, app_host::long_run_periods, 9, 20);
+  long_run(app_host::long_run_period, app_host::long_run_periods, 9, app_host::long_run_clients);
 }
 
 // An idle app (the lease far from renewal, the name announced, no clients): what wakes it is
-// its own timers and its board's polls, nothing else (the images' idle tests, m1_uefi_idle and
+// its own timers (the counter dump among them) and its board's polls, nothing else (the
+// images' idle tests, m1_uefi_idle and
 // m1_kernel_zcu102_idle, measure the same on QEMU). The virtio and Intel boards take their
 // link changes on an interrupt (no poll); the GEM polls its PHY once a second; the Pi
 // boards' USB path polls 12 times a second (board_rpi.hpp).
@@ -99,8 +107,10 @@ TEST_CASE("m1-sim: an idle app wakes only for its board's polls") {
   REQUIRE(w.app->dhcp->current() == dhcp::state::bound);
   const auto wakeups0 = w.app_wakeups;
   const auto fired0 = w.app->own_ex.stats().timers_fired;
+  const auto dumps0 = w.dumps;
   const duration window = minutes(10);
   w.run_for(window);
+  CHECK(w.dumps - dumps0 >= 19u); // every 30 s
   const auto wakeups = w.app_wakeups - wakeups0;
   const auto fired = w.app->own_ex.stats().timers_fired - fired0;
   const std::uint64_t polls = app_host::idle_polls_per_minute * 10;
@@ -109,8 +119,9 @@ TEST_CASE("m1-sim: an idle app wakes only for its board's polls") {
                static_cast<unsigned long long>(wakeups), static_cast<unsigned long long>(fired),
                static_cast<unsigned long long>(polls));
   CHECK_EQ(w.spins, 0u);
-  // The board's polls and at most a handful of protocol timers (none are due).
-  CHECK(wakeups <= polls + 5);
+  // The board's polls, the counter dump every 30 s (as on the images) and at most a
+  // handful of protocol timers (none are due).
+  CHECK(wakeups <= polls + 20 + 5);
   CHECK(wakeups + 5 >= polls); // the polls happen: the link would be noticed
 }
 

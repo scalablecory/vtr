@@ -353,6 +353,7 @@ void exhaust(resource r) {
   const std::uint64_t normal = work() - p0;
 
   app_host& a = *w.app;
+  const auto dump_untimed0 = w.dump_untimed;
   switch (r) {
   case resource::frame_pools:
     w.starve_frames();
@@ -407,6 +408,7 @@ void exhaust(resource r) {
   if (r == resource::timer_heap)
     CHECK(tls1.timer_failures > tls0.timer_failures);
 #endif
+  const auto dumps_exhausted = w.dumps;
   w.release();
   if (r == resource::tx_ring)
     a.release_tx();
@@ -423,8 +425,12 @@ void exhaust(resource r) {
                static_cast<unsigned long long>(w.spins));
   CHECK_EQ(w.spins, 0u);
   // Work follows traffic (clients retry into a refusing app), not the shortage: a retry
-  // every millisecond would add 120,000.
-  CHECK(starved <= normal + app_host::work_per_frame * std::max(frames, offered));
+  // every millisecond would add 120,000. Beside the traffic, the stack's own retries poll
+  // at their 64 ms caps (tx_retry_max_delay, rx_pool_max_delay): up to two passes each,
+  // 3,750 in two minutes, what took the Pi twins over a bound of traffic alone under ASan
+  // (2,066 extra passes each). 64 ms written out: a lowered cap must fail this.
+  constexpr std::uint64_t backoff_polls = 2 * (minutes(2).ns / milliseconds(64).ns);
+  CHECK(starved <= normal + app_host::work_per_frame * std::max(frames, offered) + backoff_polls);
 
   std::fill(w.sh.client_succeeded.begin(), w.sh.client_succeeded.end(), false);
 #ifdef VTR_WEB_APP_SIM_HTTPS
@@ -434,6 +440,11 @@ void exhaust(resource r) {
   w.run_for(minutes(10));
   w.report("recovered");
   CHECK_EQ(w.spins, 0u);
+  // The counter dump goes on after the shortage (finding P13B-C2: a full timer heap
+  // ended it for good): 20 in the 10 minutes, give or take the one in flight.
+  CHECK(w.dumps >= dumps_exhausted + 19);
+  if (r == resource::timer_heap)
+    CHECK(w.dump_untimed > dump_untimed0); // its wait was refused while the heap was full
   CHECK_EQ(w.clients_served(), w.clients_total());
 #ifdef VTR_WEB_APP_SIM_HTTPS
   // Every HTTPS client is served again after the shortage.

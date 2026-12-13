@@ -82,9 +82,10 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
   `_stats`, `_idle`, `_long` and the driver-path shortages
   (`examples/web-app/README.md`, the boards' twins). What differs from the image: the
   twin services the controller every pass, DMA without cache maintenance, heap coroutine
-  frames, no serial counter dump, no power domain or tree (`sim/board_rpi.hpp`'s header);
-  no twin test unplugs the function (usb_test's recovery cases do); not a full timer
-  heap (finding P13B-C1).
+  frames, the counter dump to no serial line, no power domain or tree
+  (`sim/board_rpi.hpp`'s header). `_usb_loss` unplugs the function from the root port
+  and plugs it back (the supervisor recovers it); a full timer heap is among the
+  shortages (finding P13B-C1, fixed).
 
 ## Benchmarks
 

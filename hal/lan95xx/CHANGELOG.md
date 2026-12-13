@@ -2,6 +2,19 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Recovery after a USB loss, with `cdc::ecm_device`'s interface: `detach()`, `gone()`,
+  `start()` again keeping the address, receives `not_connected` while gone or detached
+  (also those the loss canceled), `run()` going on across the loss and its read canceled
+  by `stop()`; `function_finder` for `usb::cdc::hub_path`; `detaches` counted. The Pi
+  3B's LAN9514 build is now supervised.
+- `run()` waits with `io::backoff_until`: a full timer heap no longer makes it read the
+  interrupt endpoint back to back (finding P13B-C1).
+- Tests: "a failing interrupt endpoint is not a spin" made the endpoint fail
+  (`halted_notify` with its clear refused); `stall_everything` alone stalls only control
+  requests, so the read stayed pending and the test checked nothing.
+
 ## 0.1.0
 
 - First version (phase 13b, decision 0081): the SMSC/Microchip LAN95xx USB Ethernet

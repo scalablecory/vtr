@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/exec/testing/heap_filler.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
@@ -49,6 +50,7 @@ struct fixture {
   io::cancel_source stop;
   bool ok = false;
   io::error err{};
+  exec::testing::heap_filler* filler = nullptr; // keeps the timer heap full while set
 
   bool run(task<void> t, time::duration limit = time::seconds(60)) {
     struct hook_t : detached_hook {
@@ -61,6 +63,8 @@ struct fixture {
       if (spins > 1'000'000)
         return false;
       bool progress = ex.fire_timers() > 0;
+      if (filler != nullptr)
+        filler->pass();
       progress |= ex.run_ready(64) > 0;
       progress |= hc.poll();
       if (progress)
@@ -563,11 +567,14 @@ TEST_CASE("lan95xx: a failing interrupt endpoint is not a spin") {
   fixture f;
   REQUIRE(f.ok);
   f.start_run();
-  f.fn.stall_everything = true; // the endpoint stalls every poll
+  f.fn.halted_notify = true;    // the endpoint stalls every poll
+  f.fn.stall_everything = true; // and its clear is refused
   f.settle(time::seconds(1));
   // One read per notify_period (100 ms): about ten, not thousands.
+  CHECK(f.nic.stats().notify_errors >= 8u);
   CHECK(f.nic.stats().notify_errors <= 12u);
   f.fn.stall_everything = false;
+  f.fn.halted_notify = false;
 }
 
 TEST_CASE("lan95xx: a register request failing after a PHY interrupt is counted") {
@@ -706,6 +713,129 @@ TEST_CASE("lan95xx: a device gone from the bus stops the driver") {
   f.settle(time::milliseconds(300));
   CHECK(f.nic.idle());
   f.hc.attach(&f.fn); // for the fixture's teardown
+}
+
+// --- recovery after a USB loss, a full timer heap (P13B-C1) ---------------------------------
+
+namespace {
+task<void> detach_into(nic_t& n, io::result<void>& out) { out = co_await n.detach({}); }
+task<void> receive_loop(fixture& f, std::uint64_t& frames, std::uint64_t& not_connected,
+                        std::uint64_t& ended) {
+  const io::cancel_token stop = f.stop.token();
+  while (!stop.requested()) {
+    auto c = co_await f.nic.receive(f.pool.try_acquire(), stop);
+    if (c.status) {
+      ++frames;
+      continue;
+    }
+    if (c.status.error() == io::error::canceled || c.status.error() == io::error::closed) {
+      ++ended; // net::receive_loop would end here
+      co_return;
+    }
+    if (c.status.error() == io::error::not_connected)
+      ++not_connected;
+    co_await f.ex.sleep_for(time::milliseconds(20), stop);
+  }
+}
+} // namespace
+
+TEST_CASE("lan95xx: a device gone and detached comes back with its address; the link goes down "
+          "and up and a receive loop carries on") {
+  const io::mac_address given{{0xb8, 0x27, 0xeb, 0x01, 0x02, 0x03}};
+  fixture f({}, given);
+  REQUIRE(f.ok);
+  f.start_run();
+  std::uint64_t frames = 0, not_connected = 0, ended = 0;
+  start_detached(receive_loop(f, frames, not_connected, ended), nullptr);
+  f.fn.to_host.push_back(fixture::frame(60, 1));
+  f.settle(time::milliseconds(50));
+  CHECK_EQ(frames, 1u);
+  // Off the bus: the receive in flight finds it gone.
+  f.hc.detach();
+  f.settle(time::milliseconds(100));
+  CHECK(f.nic.gone());
+  CHECK(!f.nic.ready());
+  io::result<void> r = std::unexpected(io::error::closed);
+  REQUIRE(f.run(detach_into(f.nic, r)));
+  CHECK(r.has_value());
+  CHECK(f.nic.idle());
+  CHECK_EQ(f.nic.stats().detaches, 1u);
+  CHECK(f.nic.link_changed() == std::optional<bool>(false));
+  CHECK(not_connected >= 1u);
+  CHECK_EQ(ended, 0u); // not_connected, never closed or canceled: the loop retries
+  // Back on the bus, enumerated again, started without an address: the one it had.
+  f.hc.attach(&f.fn);
+  f.bring_up();
+  REQUIRE(f.ok);
+  CHECK(f.nic.mac() == given);
+  CHECK_EQ(f.fn.reg(lan95xx::reg::addrl), 0x01eb27b8u);
+  CHECK(f.nic.link_changed() == std::optional<bool>(true));
+  f.fn.to_host.push_back(fixture::frame(70, 2));
+  f.settle(time::milliseconds(100));
+  CHECK_EQ(frames, 2u);
+  CHECK_EQ(ended, 0u);
+  // run() went on across the loss: the PHY interrupt is followed again.
+  f.nic.notify_period = time::milliseconds(10);
+  f.settle(time::milliseconds(150));
+  f.fn.set_cable(false);
+  f.settle(time::milliseconds(50));
+  CHECK(f.nic.link_changed() == std::optional<bool>(false));
+}
+
+TEST_CASE("lan95xx: detach cancels the notification read and returns once all completed") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.start_run();
+  f.settle(time::milliseconds(150));
+  f.hc.hang = true; // nothing completes by itself
+  REQUIRE(f.send(100, 1).has_value());
+  f.settle(time::milliseconds(150)); // the notification read in flight too
+  CHECK(!f.nic.idle());
+  io::result<void> r = std::unexpected(io::error::closed);
+  REQUIRE(f.run(detach_into(f.nic, r)));
+  CHECK(r.has_value());
+  CHECK(f.nic.idle());
+  CHECK_EQ(f.hc.running(), 0u);
+  CHECK_EQ(f.pool.available(), f.pool.count() - 1); // the scratch lease, kept
+  CHECK(f.send(60, 2).error() == io::error::closed);
+  auto c = f.receive_now();
+  CHECK(!c.status && c.status.error() == io::error::not_connected);
+  f.hc.hang = false;
+}
+
+TEST_CASE("lan95xx: with the timer heap full the notification reader waits for a timer") {
+  // The read loop's wait went through io::pause_until, which yields once when no timer can
+  // be armed: it read the endpoint back to back while the heap stayed full (P13B-C1).
+  fixture f;
+  REQUIRE(f.ok);
+  // Every read fails at once (the endpoint halted, its clear refused): only the wait paces
+  // the loop.
+  f.fn.halted_notify = true;
+  f.fn.stall_everything = true;
+  f.start_run();
+  f.settle(time::milliseconds(150));
+  // The filler takes every slot a timer frees before a task runs, for 2 s: each of the
+  // reader's waits is refused. A spin never lets virtual time reach the end and fails the run.
+  struct hold {
+    static task<void> run(exec::executor& ex, exec::testing::heap_filler& fill) {
+      while (fill.filling())
+        (void)co_await ex.wait_timer_room();
+    }
+  };
+  exec::testing::heap_filler fill(f.ex, f.ex.now() + time::seconds(2));
+  fill.pass();
+  f.filler = &fill;
+  const auto errors0 = f.nic.stats().notify_errors;
+  REQUIRE(f.run(hold::run(f.ex, fill)));
+  f.filler = nullptr;
+  CHECK(f.nic.stats().notify_errors <= errors0 + 1);
+  CHECK(f.nic.stats().timer_failures >= 1u);
+  const auto errors1 = f.nic.stats().notify_errors;
+  f.settle(time::seconds(1)); // a read every period again
+  CHECK(f.nic.stats().notify_errors >= errors1 + 8);
+  CHECK(f.nic.stats().notify_errors <= errors1 + 12);
+  f.fn.stall_everything = false;
+  f.fn.halted_notify = false;
 }
 
 TEST_CASE("lan95xx: an interrupt endpoint outside 4 to 64 bytes is not taken") {

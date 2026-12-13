@@ -143,12 +143,18 @@ void env::on_mdns_state(mdns::state s, const char* hostname) noexcept {
                   ms(ex.now()));
 }
 
-task<void> dump_counters(exec::executor& ex, web_app::app<env>& a, io::cancel_token stop) {
-  while (co_await ex.sleep_for(time::seconds(30), stop)) {
+// Every library's counters every 30 s, through a full timer heap too (report.hpp).
+struct dump {
+  exec::executor* ex;
+  web_app::app<env>* a;
+  void operator()() const {
     platform::print("vtr.dump\n");
-    a.counters(web_app::report::to_sink{to_serial, nullptr});
-    platform::print("vtr.uptime_ms %lld\n", ms(ex.now()));
+    a->counters(web_app::report::to_sink{to_serial, nullptr});
+    platform::print("vtr.uptime_ms %lld\n", ms(ex->now()));
   }
+};
+task<void> dump_counters(exec::executor& ex, web_app::app<env>& a, io::cancel_token stop) {
+  co_await web_app::report::every(ex, time::seconds(30), dump{&ex, &a}, stop);
 }
 
 // The GEM's line (level): read and clear its causes (acknowledge clears them the way the

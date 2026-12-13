@@ -2,6 +2,12 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- The USB path's loops survive a full timer heap without a spin (finding P13B-C1), and
+  the 30 s counter dump goes on after one (P13B-C2); the twin tests both, and a USB loss
+  (`m1_sim_rpi_zero_2w_usb_loss`).
+
 ## 0.1.0
 
 - First version (phase 13b): the M1 web application on the Zero 2 W board composition,

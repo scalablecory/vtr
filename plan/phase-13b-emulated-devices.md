@@ -550,7 +550,14 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       The twin (`m1_sim_rpi_3b`) compiles the image's composition
       (`examples/web-app/rpi_app.hpp` and `rpi_usb.hpp`, P13BS-13). The LAN95xx driver
       is selected by the board build `web_app_rpi_3b_lan` (footprint-gated and
-      twin-tested, not booted: QEMU has none). Gaps: the web image reads the card only
+      twin-tested, not booted: QEMU has none). Since 2026-12-13 that build recovers after
+      a USB loss as the CDC-ECM build does: the same supervisor (`usb::cdc::supervisor`,
+      the former `ecm_supervisor`, now generic) over the LAN95xx device (its new
+      `detach()`, `gone()` and restart keeping the address), behind `hub_path` with
+      `lan95xx::function_finder`; `m1_sim_rpi_3b_lan_usb_loss` unplugs the function from
+      the hub model's port and plugs it back (down, up, DHCP confirmed, mDNS reprobed,
+      clients served), as `m1_sim_rpi_3b_usb_loss` and `m1_sim_rpi_zero_2w_usb_loss` do
+      for CDC-ECM; `rpi_3b_lan_footprint` requires the supervisor. Gaps: the web image reads the card only
       at boot (no use of it after, no re-detection); no link-flap test on QEMU (usb-net
       models no link changes);
       recovery after a USB loss (P13BU-11) is not exercised on QEMU (its DWC2 model
@@ -595,13 +602,48 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       notification read every 100 ms and the supervisor's check every 250 ms), `_long`
       (10 hours, 3 flaps) and the driver-path shortages including the USB request pool.
       The 3B's LAN9514 build: `rpi_3b_lan_footprint`, twin `m1_sim_rpi_3b_lan`. The GEM
-      image: `m1_footprint_kernel`, twin `m1_sim_gem`; the Intel images: done above. Gaps: the Pi twins skip a full timer heap (finding P13B-C1 below).
+      image: `m1_footprint_kernel`, twin `m1_sim_gem`; the Intel images: done above. The
+      Pi twins take a full timer heap too since P13B-C1's fix (`_exhausted_timer_heap`
+      for `m1_sim_rpi_3b`, `_zero_2w` and `_3b_lan`) and a USB loss (`_usb_loss`).
       Finding P13B-C1 (2026-12-13, the Pi twins): `ecm_device::run`'s notification read
       and `ecm_supervisor::run` wait through `io::pause_until`, which yields once when no
       timer can be armed; both then retry at once (an interrupt transfer, a check), so
       the core spins, and on a board issues USB transfers back to back, for as long as
-      the executor's timer heap stays full. Open; a fix belongs to `usb` (and the same
-      pattern in `hid_keyboard`), not the composition.
+      the executor's timer heap stays full. Closed 2026-12-13: the fix is in the waits,
+      not each loop. `exec::executor::wait_timer_room` suspends a task until a timer
+      leaves the heap (fired or disarmed: one waiter woken per slot), and
+      `io::backoff_until` (async-io, for a `timer_room_service`) waits on it when an arm
+      is refused, then waits out the rest; `pause_until` keeps its yield for its protocol
+      callers, which guard the untimed case themselves (README of async-io). The ECM
+      read, the supervisor's waits, `hid_keyboard`'s read and LAN95xx's read use it.
+      Tests (each fails with `pause_until` back, `tools/mutate.py`): `executor_test`
+      (`wait for timer room`, `backoff_until with the timer heap full`), `usb_test`
+      (`P13B-C1 with the timer heap full`), `usb_hid_test` (`timer heap full`),
+      `lan95xx_test` (`timer heap full the notification reader`), and the Pi twins'
+      `_exhausted_timer_heap` (no spins, served and dumping again after). The driver
+      tests keep the heap full with `exec::testing::heap_filler` (every slot a timer
+      frees taken before a task runs). With the Pi twins' fault matrix filling the heap
+      too, one more fault showed: the 3B's `hub_path::present()` took a port-status
+      request it could not time as a loss, and the supervisor tore down a working
+      function; it now counts as present (asked again at the next check; `m1_sim_rpi_3b`
+      clean link fails without it). The twins still fill at the end of a pass (a task
+      re-arms in the slot its timer left): retaking every freed slot before any task runs
+      hangs `m1_sim_exhausted_timer_heap` (passes without time; the protocol loops on
+      `io::pause_until`, such as the HTTP accept backoff and mDNS, are the likely
+      spinners, not isolated), left open with P13B-C2's. Left: the SD card's busy
+      and power-up polls (`sd/card.hpp`) still wait through `pause_until`: bounded by
+      their deadline, but a busy loop on that bound while the heap is full.
+      Finding P13B-C2 (2026-12-13, every web-app image): the 30 s counter dump was
+      `while (co_await ex.sleep_for(30 s, stop))`, so the first refused timer ended it for
+      good. Fixed: `web_app::report::every` (report.hpp), a loop on `io::backoff_until`,
+      used by `rpi.cpp`, `uefi.cpp` and `kernel.cpp`, and run by every twin (twin.hpp):
+      `_idle` counts its dumps, every `_exhausted_*` shortage checks 19 dumps in the 10
+      minutes after it (the timer heap row also a refused wait: the twin takes the slot
+      the dump's timer left before the dump re-arms). No other composition
+      has a long-lived loop ended by a refused sleep; two failure backoffs still spin
+      with the heap full, left open: `examples/multicore-http` (a failing doorbell wait
+      yields when its 1 ms sleep is refused) and `examples/multiqueue-echo` (a pool-empty
+      sleep whose refusal is ignored).
 
 Decisions to close: first physical NICs (from the list in `decisions-and-risks.md`).
 

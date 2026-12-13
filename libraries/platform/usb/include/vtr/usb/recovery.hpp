@@ -1,5 +1,8 @@
 // Keeping a CDC-ECM function up across USB losses (review P13BU-11): the device detached
-// from the root port or a hub port, the port disabled, the hub in front of it gone.
+// from the root port or a hub port, the port disabled, the hub in front of it gone. The
+// supervisor takes any USB Ethernet device with ecm_device's recovery interface (the
+// LAN95xx's, hal/lan95xx, behind hub_path with its finder); the paths' ECM wording below
+// stands for the function that device takes.
 //
 // A path says where the function is and brings it up from nothing: `root_path` (the
 // function on the controller's root port) here, `hub_path` (behind a hub on the root port)
@@ -15,8 +18,8 @@
 // Every attach() starts from the root port's reset, so whatever was on the bus before
 // (another device, one that kept an address) is reset with it.
 //
-// `ecm_supervisor` watches a running ecm_device every `check_period` (250 ms): when the
-// device reports gone() (a transfer failed with not_connected) or the path is not
+// `supervisor` (also named ecm_supervisor) watches a running ecm_device every `check_period` (250
+// ms): when the device reports gone() (a transfer failed with not_connected) or the path is not
 // present(), it detaches the device (every transfer in flight completes first, so no
 // buffer is reused before its terminal completion; detach() again after retry_period if
 // they have not), then attaches the path and starts the device again until it comes up,
@@ -25,7 +28,8 @@
 // address or segment size is refused by start() (address_unavailable) and tried again at
 // the next attempt: the device stays down until the original function is back. Nothing
 // here spins: each failure waits out retry_period, each wait has a timer (a wait that
-// could not be armed is counted in timer_failures, and yields).
+// could not be armed is counted in timer_failures and suspends until a timer leaves the
+// heap: io::backoff_until).
 #pragma once
 
 #include <cstdint>
@@ -58,6 +62,16 @@ task<io::result<ecm_function>> find_function(H& h, T& timers, device& d, vtr::le
   }
   co_return std::unexpected(io::error::unsupported);
 }
+
+// find_function as hub_path's function finder.
+struct ecm_finder {
+  using function_type = ecm_function;
+  template <host_controller H, io::timer_service T>
+  static task<io::result<ecm_function>> find(H& h, T& timers, device& d, vtr::lease& scratch,
+                                             io::cancel_token stop) {
+    return find_function(h, timers, d, scratch, stop);
+  }
+};
 
 // The function on the root port, at address 1.
 template <host_controller H, io::timer_service T>
@@ -102,16 +116,19 @@ struct supervisor_stats {
 inline constexpr time::duration supervisor_check_period = time::milliseconds(250);
 inline constexpr time::duration supervisor_retry_period = time::seconds(1);
 
-// Nic: an ecm_device. Path: root_path or hub_path. Pool: anything whose try_acquire()
+// Nic: an ecm_device, or another USB Ethernet device with the same recovery interface
+// (lan95xx::device): ready(), gone(), detach(stop) and start(function(), the path's
+// function, scratch lease, stop); the path's attach() gives what its start() takes. Path:
+// root_path or hub_path (with that device's finder). Pool: anything whose try_acquire()
 // gives a lease (empty when none is free), of at least 256 bytes and room for the
 // function's configuration in whole control packets (a scratch lease per attempt).
 template <class Nic, class Path, io::timer_service T, class Pool>
-class ecm_supervisor {
+class supervisor {
 public:
-  ecm_supervisor(Nic& nic, Path& path, T& timers, Pool& pool) noexcept
+  supervisor(Nic& nic, Path& path, T& timers, Pool& pool) noexcept
       : nic_(&nic), path_(&path), timers_(&timers), pool_(&pool) {}
-  ecm_supervisor(const ecm_supervisor&) = delete;
-  ecm_supervisor& operator=(const ecm_supervisor&) = delete;
+  supervisor(const supervisor&) = delete;
+  supervisor& operator=(const supervisor&) = delete;
 
   // One bring-up: the path attached and the device started on what it found.
   task<io::result<void>> attempt(io::cancel_token stop) {
@@ -171,8 +188,10 @@ public:
   [[nodiscard]] io::error last_error() const noexcept { return last_error_; }
 
 private:
+  // A wait that could not be armed suspends until one can (io::backoff_until): with the
+  // timer heap full, the check does not run back to back (P13B-C1).
   task<void> pause(time::duration d, io::cancel_token stop) {
-    if (!co_await io::pause_until(*timers_, timers_->now() + d, stop))
+    if (!co_await io::backoff_until(*timers_, timers_->now() + d, stop))
       ++stats_.timer_failures;
   }
 
@@ -183,5 +202,9 @@ private:
   supervisor_stats stats_{};
   io::error last_error_ = io::error::closed;
 };
+
+// The supervisor's name from when it kept CDC-ECM functions only.
+template <class Nic, class Path, class T, class Pool>
+using ecm_supervisor = supervisor<Nic, Path, T, Pool>;
 
 } // namespace vtr::usb::cdc
