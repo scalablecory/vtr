@@ -1,0 +1,72 @@
+[
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/fmath.hpp",
+  "from": "return detail::log_dd(x).hi; // hi is hi + lo rounded to nearest",
+  "to": "return detail::log_dd(x).hi + 2 * detail::log_dd(x).lo;",
+  "test": "fmath_test",
+  "why": "log returns the double-double logarithm rounded once, not hi + 2 lo"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/fmath.hpp",
+  "from": "if (a >= 100.0 && fabs(x - a) <= 0.5 * a)\n    return detail::gamma_temme(a, x, false);",
+  "to": "if (false)\n    return detail::gamma_temme(a, x, false);",
+  "test": "fmath_test",
+  "why": "gamma_p takes Temme's expansion for a >= 100 near x = a"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/fmath.hpp",
+  "from": "if (a >= 100.0 && fabs(x - a) <= 0.5 * a)\n    return detail::gamma_temme(a, x, true);",
+  "to": "if (false)\n    return detail::gamma_temme(a, x, true);",
+  "test": "fmath_test",
+  "why": "gamma_q takes Temme's expansion for a >= 100 near x = a"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/fmath.hpp",
+  "from": "const double r = exp(-y) / sqrt(2.0 * pi * a) * s;",
+  "to": "const double r = 0.0;",
+  "test": "fmath_test",
+  "why": "Temme's correction R is applied"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/fmath.hpp",
+  "from": "for (int k = temme_terms - 1; k >= 0; --k) {",
+  "to": "for (int k = 1; k >= 0; --k) {",
+  "test": "fmath_test",
+  "why": "Temme's expansion needs more than its first two terms in 1/a"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/fmath.hpp",
+  "from": "for (int n = temme_degree - 1; n >= 0; --n)",
+  "to": "for (int n = 11; n >= 0; --n)",
+  "test": "fmath_test",
+  "why": "Temme's Taylor polynomials need all their terms, not 12"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/fmath.hpp",
+  "from": "return a < 1.0 ? detail::gamma_q_small_a(a, x) : 1.0 - detail::gamma_p_series(a, x);",
+  "to": "return 1.0 - detail::gamma_p_series(a, x);",
+  "test": "fmath_test",
+  "why": "Q for small a is formed directly, not as 1 - P"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/fmath.hpp",
+  "from": "if (a < 0x1p995 && q >= 0x1p-1022 && q < inf) {",
+  "to": "if (false) {",
+  "test": "fmath_test",
+  "why": "the prefix's exponent beyond |x/a - 1| = 1/2 is formed in double-double"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/fmath.hpp",
+  "from": "const dd l = fast_two_sum(lq.hi, lq.lo + rem / x);",
+  "to": "const dd l = fast_two_sum(lq.hi, lq.lo + 0.0 * rem);",
+  "test": "fmath_test",
+  "why": "the quotient's remainder enters the double-double exponent"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/fmath.hpp",
+  "from": "if (a < 1.0)\n    return a * exp(a * log(x) - x - lgamma1p(a));",
+  "to": "if (false)\n    return a * exp(a * log(x) - x - lgamma1p(a));",
+  "test": "fmath_test",
+  "why": "the small-a prefix is not the Stirling form"
+ }
+]
