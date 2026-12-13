@@ -5,9 +5,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Current state
 
 M3 is declared (2026-12-09; phases 0 to 8 done; the M1-path libraries are preview 0.4.0,
-and the 24-hour soak is deferred indefinitely). Phase 9 (protocol completeness:
-`plan/phase-09-protocol-completeness.md`) is next; it carries the M3 reviews' open
-findings. Open review findings go back into the
+and the 24-hour soak is deferred indefinitely). As of 2026-12-13, phase 9 has no open
+items. M4's work is done and reviewed, but M4 is not declared: the tests were shrunk to
+fit the new tiers, and the last line has not yet passed (phase 10's "Fit the test
+tiers" item lists what is left). Phases 10 to 13e are in progress, and 13d (Contour
+audio) and 13e (the GPSDO HAT) came from merged ad-hoc branches. Open review findings go back into the
 next phase's plan, and Claude declares milestones (the owner's direction, 2026-12-08).
 Physical hardware is the last phase (15), started only when everything else is complete.
 Until then, devices and boards are stood up on QEMU or against register models (phase
