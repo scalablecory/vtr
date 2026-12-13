@@ -231,7 +231,17 @@ phase 15 measures it.
       share a source (a PPS and a 10 MHz from one box; the receiver's PPS and
       `CLK_OUT`) or are correlated with GNSS (another GPSDO) are declared so.
 - [ ] L5. Two-DAC actuator in `servo`: the fine DAC steers, the coarse DAC recentres
-      without a frequency step.
+      without a frequency step. **Partial:** the adversarial review has not run, and the
+      benchmark was taken at load 45 to 51 and is to be measured again.
+      - Landed 2026-12-12 (merge 52f8e0d7): `servo/two_dac.hpp`. The fine compensation of
+        a coarse step goes through the coarse path's own filter, so interval-averaged
+        frequency is continuous. Steps are sized to an excursion bound, and the
+        coarse-to-fine ratio is learned from windows around each step.
+      - Evidence: 13 test cases, including a closed loop on clocksim with a 1% ratio
+        error (99 recentring steps, 3.5e-11 s from an ideal actuator); 19 of 19
+        mutations killed; `gate servo` passed.
+      - Not supported (README): online tau, a drifting ratio, and outlier rejection of
+        ratio fits.
 - [ ] L6. Ensemble outputs: the PPS delay trim closed on its read-back, and the
       synthesizer's control.
 - [ ] L7. Device drivers against register models: the converter, the DACs, the
