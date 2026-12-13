@@ -626,7 +626,7 @@
   "libraries/net/http/include/vtr/http/client.hpp": 581,
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1311,
   "libraries/net/ip/include/vtr/ip/icmp6.hpp": 477,
-  "libraries/net/mdns/include/vtr/mdns/responder.hpp": 1597,
+  "libraries/net/mdns/include/vtr/mdns/responder.hpp": 1572,
   "libraries/net/ntp/include/vtr/ntp/engine.hpp": 452,
   "libraries/net/phy/include/vtr/phy/phy.hpp": 554,
   "libraries/platform/devicetree/include/vtr/devicetree/devicetree.hpp": 719,
