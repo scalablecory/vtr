@@ -8,6 +8,13 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 12e drafted (2026-12-13)
+
+- A transactional store (files, ordered collections, embedding collections, optimistic
+  concurrency), from a discussion with the owner. A draft on the `transactional-store`
+  branch: the owner's decisions and Claude's proposals are in the phase file; its scope
+  and order are not accepted yet.
+
 ## Phase 13i: the heap is available to no-OS code (2026-12-13)
 
 - The owner: no-OS images have the general-purpose heap and may use it where
