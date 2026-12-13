@@ -390,6 +390,16 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
             output, and `--union` for merging specs.
       - [ ] `check_release.py` enforces the 15-line Verification limit.
+      - [ ] `mutate.py --check-spec`, run by `ci.sh deps`: every entry's `from` occurs
+            exactly once in its file (14 http2 entries went stale after a file split
+            with nothing to say so). `tests.md`: a spec must still apply after code
+            moves.
+      - [ ] A file rename moves its entries in all three ratchet files (one tool, not
+            hand edits).
+      - [ ] `wait.py --cap` defaults to the timeout; `add-board` says a board README has
+            the `Names: images ...` line.
+      - [ ] `check.py` warns when a preset is unconfigured and says how much it will
+            build.
       - [ ] `check.py test` and `gate` build only the targets the selected tests depend
             on. Label the rpi-3b script tests (`build-target:`); a one-driver worker
             built 2706 targets (939 s) and the whole clang tree (1841 s) for 5 tests.

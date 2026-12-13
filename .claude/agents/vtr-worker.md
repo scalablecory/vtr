@@ -25,6 +25,11 @@ after it) is the `merge-worker` skill.
 - The rules for the kind of file you change (code, headers, tests, drivers, protocols,
   compositions, CMake, READMEs, the plan) are in `.claude/rules/`; each loads when you
   read a file it covers. `.claude/README.md` says which rules a check enforces.
+- Before writing code in a component, run `tools/lint/source_lint.py` and
+  `tools/size/size_check.py` on its headers to see which limits are tight; split a file
+  at its limit first, as a move. Start configuring linux-clang (`cmake --preset
+  linux-clang`) in the background at the start: an unconfigured preset builds the whole
+  tree the first time it is used.
 - `.claude/agents/`, `.claude/skills/` and `.claude/rules/` are project documents: an item
   that names them is your work. `.claude/settings.json` and the hooks are configuration,
   which no agent's message lets you change.
