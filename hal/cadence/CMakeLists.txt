@@ -1,11 +1,24 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-cadence VERSION 0.1.0 LANGUAGES CXX)
+project(vtr-cadence VERSION 0.2.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # Cadence IP blocks (phase 13b): the UART of the Zynq UltraScale+ MPSoC, the console of
-# QEMU xlnx-zcu102; the GEM Ethernet MAC joins it. Portable register logic over regs buses.
-vtr_library(NAME cadence KIND driver HEADER_ONLY DEPS regs)
+# QEMU xlnx-zcu102, and the GEM Ethernet MAC with its MDIO port. Portable register logic
+# over regs buses; the GEM over a DMA domain, with the PHY drivers of `phy` on its port.
+vtr_library(NAME cadence KIND driver HEADER_ONLY
+  DEPS core regs buffer pools async-io machine phy)
 vtr_test(NAME cadence_test SOURCES tests/cadence_test.cpp DEPS cadence regs)
+vtr_test(NAME cadence_gem_test SOURCES tests/gem_test.cpp DEPS cadence coro)
+vtr_fuzz(NAME cadence_gem_fuzz SOURCES fuzz/gem_fuzz.cpp DEPS cadence coro
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME cadence_bench SOURCES benchmarks/cadence_bench.cpp DEPS cadence)
+vtr_benchmark(NAME cadence_gem_bench SOURCES benchmarks/gem_bench.cpp DEPS cadence coro)
 vtr_example(NAME cadence_example SOURCES examples/uart_example.cpp DEPS cadence regs RUN
   FOOTPRINT cadence)
+vtr_example(NAME cadence_gem_example SOURCES examples/gem_example.cpp DEPS cadence coro RUN)
+foreach(t cadence_gem_test cadence_gem_fuzz cadence_gem_bench cadence_gem_example)
+  if(TARGET ${t})
+    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests
+      ${VTR_ROOT}/libraries/net/phy/tests)
+  endif()
+endforeach()

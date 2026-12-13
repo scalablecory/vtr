@@ -73,7 +73,13 @@ copied.
         `raspi3b` platform becomes their second consumer. Done (decision 0059): one
         component, `hal/arm` (`vtr::arm`, target `arm`), holding both.
       - The entropy fallback is also needed on `xlnx-zcu102` (A53, no FEAT_RNG, no
-        BCM2835 RNG): `entropy_name()` reports `none` there today.
+        BCM2835 RNG). Done there (decision 0066, proposed): `board_entropy` falls back to
+        `/chosen/rng-seed`, which QEMU fills with random bytes when it loads the tree
+        (`qemu_fdt_randomize_seeds`, at every reset; P13BG-2: the harness writes nothing)
+        (`kernel_validate_zcu102_qemu` expects `entropy: rng-seed, 32 bytes`, which also
+        shows QEMU replaced the placeholder; `aarch64_kernel_board_test` refuses a short
+        seed, the placeholder, one byte repeated and a tree without one, and checks the
+        wipe).
 - [ ] A board validation image that prints:
       - board and SoC revision;
       - `CurrentEL`, `MPIDR_EL1`, `MIDR_EL1`, the `ID_AA64*` registers and `CNTFRQ_EL0`;
@@ -88,7 +94,9 @@ copied.
       partial: `kernel_validate` (`platforms/aarch64-kernel/demo/validate.cpp`) runs on
       raspi3b, raspi4b, virt and xlnx-zcu102 (`kernel_validate_*_qemu`); results in
       `design/hardware/qemu-boards.md`. Open:
-      - [ ] the PHY ID (waits for the GEM and MDIO items);
+      - [x] the PHY ID: on xlnx-zcu102 through the GEM's MDIO port and `phy::c22_phy`
+            (`kernel_validate_zcu102_qemu` expects "PHY at 23, ID 0x01410cc2 ... link up
+            1000 Mb/s full duplex"); the other machines have no MAC QEMU models;
       - [ ] the PCIe link state (virt's bus 0 is listed; links wait for the PCIe item).
 
 ## BCM2837 on QEMU `raspi3b` (Pi 3B and Zero 2 W silicon)
@@ -200,11 +208,24 @@ copied.
 
 Each implements `io::packet_device`, which the native stack runs on.
 
-- [ ] Cadence GEM on `xlnx-zcu102`. Its PTP timestamping is a refinement, since QEMU
-      does not model it. The same driver serves Pi 5 behind RP1 in phase 15.
-- [ ] MDIO bus and generic Clause 22 and 45 PHYs, against the PHY QEMU's GEM model
+- [x] Cadence GEM on `xlnx-zcu102`. Its PTP timestamping is a refinement, since QEMU
+      does not model it. The same driver serves Pi 5 behind RP1 in phase 15. Done on QEMU
+      (decision 0066, proposed): `hal/cadence` `gem_device` (0.2.0); `cadence_gem_test`
+      (35 cases against `tests/sim_gem.hpp`, a model of QEMU 11.1.4's GEM, the packet
+      contract among them), `cadence_gem_fuzz` (forged write-backs, used bits anywhere,
+      multi-buffer frames, DMA exhaustion), and `kernel_gem_zcu102_qemu` (the packet
+      contract on QEMU's GEM with the PHY in loopback, frames by interrupt). Mutations in
+      `hal/cadence/README.md`. partial: adversarial review not run; non-coherent DMA and
+      the transmit clock's rate are phase 15 hazards (README).
+- [x] MDIO bus and generic Clause 22 and 45 PHYs, against the PHY QEMU's GEM model
       answers. Link negotiation and status are reported to the stack. A PHY does not
-      know whose MDIO bus it is on.
+      know whose MDIO bus it is on. Done (decision 0066, proposed): `libraries/net/phy`
+      (`mdio_bus` concepts, `c22_phy`, `c45_phy`, clause 45 over 22), `phy_test` (26
+      cases), `phy_registers_fuzz`; on the GEM's port in `cadence_gem_test` and on QEMU
+      in `kernel_validate_zcu102_qemu`; the link reaches DHCP and mDNS in
+      `m1_kernel_zcu102` (a flap through the QEMU monitor). partial: adversarial review
+      not run; QEMU's GEM answers no clause 45 frame, so clause 45 is tested on the model
+      only.
 - [x] Intel `e1000e` (82574L) and `igb` (82576) on `q35`: the first physical NIC
       drivers, closing the "first physical NICs" decision. They are verified on a real
       Intel NIC in phase 15. Done on QEMU (decision 0060, proposed): `hal/e1000`, one
@@ -277,6 +298,62 @@ groups, 1 performance finding, and 3 surviving mutations.
   - [x] The surviving mutations (`room_again`, the mini UART FIFO clear, the Cadence FIFO
         reset) killed, and `hal/arm/README.md`'s class names fixed.
 
+## Review of the GEM, PHY and zcu102 work (2026-12-12)
+
+`plan/reviews/2026-12-12-p13b-gem-phy.md` (repro `...gem-phy.patch`): 2 confirmed bugs,
+4 plausible bugs, 5 hazards, 1 performance finding, 6 surviving mutations.
+
+- [ ] Fixes for the GEM/PHY review (each with a test that fails without it, killed with
+      `tools/mutate.py` unless said otherwise; 30 mutations, 29 killed, 1 equivalent).
+      partial: P13BG-7 can only be verified on silicon (phase 15).
+  - [x] P13BG-1 (blocker): the receive restart decided after posting, from
+        `RXSTATUS.BNA` (`cadence_gem_test` "a frame completed while refill posts does not
+        leave the receiver stopped", the review's repro on the fixture). Killed: the
+        pre-fix `refill` (also by `cadence_gem_fuzz_replay`), no restart, BNA not cleared.
+        On QEMU: `kernel_gem_zcu102_qemu`, `m1_kernel_zcu102` pass.
+  - [x] P13BG-2: decision 0066 (still proposed), `kernel.cpp`, `zcu102.dts`,
+        `board.cpp`, `qemu_run.py` and the READMEs say QEMU randomizes every rng-seed at
+        reset; `qemu_run.seeded_dtb` removed (redundant); the placeholder stays for QEMU
+        to fill and for a board's bootloader. Evidence: `kernel_validate_zcu102_qemu`
+        prints `entropy: rng-seed, 32 bytes` with no harness rewrite (the placeholder
+        would be refused).
+  - [x] P13BG-3: `board::find_gem` (status, `phy-handle`, the `pclk` clock) used by
+        `kernel.cpp` and `gem_demo.cpp` (`aarch64_kernel_board_test`; killed: status
+        ignored, phy-handle ignored, the wrong clock taken). `validate.cpp` still scans
+        the port (it reports what is there).
+  - [x] P13BG-4: the transmit start written again when frames are queued and the
+        transmitter is idle (`cadence_gem_test`, the model's lost starts; killed: no
+        restart, a restart while go is set).
+  - [x] P13BG-5: the transmit ring reset after a transmit error (`cadence_gem_test`,
+        the model's failing frame; killed: no reset). The queue base rewrite survives
+        as equivalent: disabling transmit already returns the pointer to the base (QEMU,
+        UG1085, the model); it stays as a defence.
+  - [x] P13BG-6: a clear-on-write interrupt status written back (design configuration
+        1 bit 23; `cadence_gem_test`; killed: not written back in `acknowledge` or
+        `quiesce`, written back on a read-clear GEM).
+  - [ ] P13BG-7: outer-shareable barriers (`dmb oshst`/`oshld`/`osh`) for the rings and
+        doorbells; reasoning in `gem.hpp` and the README. partial: untestable off
+        silicon (TCG does not reorder); phase 15.
+  - [x] P13BG-8: the MDC divider from the pclk (`gem_config::pclk_hz`,
+        `gem_mdc_divider`; the zcu102 tree's GEMs get a 100 MHz pclk; `cadence_gem_test`;
+        killed: divider kept, a table row off, a pclk past the table accepted).
+  - [x] P13BG-9: transmit-complete and used-bit-read interrupts enabled
+        (`cadence_gem_test`; killed: either not enabled).
+  - [x] P13BG-10: the model's `on_map` hook runs the device inside the driver's work;
+        `cadence_gem_fuzz` writes frames back there, loses starts, fails frames and
+        checks liveness after its program (seeds `seed-concurrent-refill`,
+        `seed-tx-errors`; the pre-fix `refill` traps in the replay).
+  - [x] P13BG-11: a seed of one byte repeated refused; the wipe tested
+        (`aarch64_kernel_board_test`; killed: repeated byte taken, no wipe).
+  - [x] P13BG-12: the PHY poll backs off while MDIO fails (`phy::poll_backoff`, up to
+        64 s; `phy_test`; killed: no cap, no reset); the costs in decision 0066. The
+        composition's use in `kernel.cpp` is not exercised by a test (QEMU's MDIO does
+        not stick).
+  - [x] P13BG-13 to 18: tests for the surviving mutations (`phy_test`: c45 latched drop
+        and return, power-down and isolate cleared, half-duplex pause; `cadence_gem_test`:
+        overrun and bus error counts, a lease with headroom, MDIO data after the frame);
+        each of the review's six mutants now killed.
+
 ## Virtual machines (from the gap review; Claude, under the delegation, 2026-12-11)
 
 - [ ] virtio-console: an out-of-band channel on VMs that is not the UART, because
@@ -298,7 +375,12 @@ groups, 1 performance finding, and 3 surviving mutations.
       with no hub and USB Ethernet on the OTG port. This shows that board and silicon
       are separate.
 - [ ] An AArch64 GEM composition on `xlnx-zcu102`: the M1 web application on GIC-400 and
-      GEM, as the Pi 5's network path short of RP1.
+      GEM, as the Pi 5's network path short of RP1. partial: `examples/web-app/kernel.cpp`
+      (`web_app_kernel`, `web_app_kernel_test`) passes `m1_kernel_zcu102` and
+      `m1_kernel_zcu102_shipped` (DHCP, mDNS, HTTP, ping, a link flap noticed by the PHY
+      poll) and `m1_footprint_kernel`; open: its simulated twin (a GEM variant of
+      `sim.cpp`, as `m1_sim_e1000e`), and an idle test (the PHY poll is a wakeup a
+      second).
 - [x] The x86-64 UEFI web application on `e1000e` and `igb`. Done: `m1_uefi_e1000e`,
       `m1_uefi_igb` and their `_shipped` forms (DHCP, mDNS, HTTP, ping, a link flap);
       footprint gates `m1_footprint_uefi_e1000e`/`_igb` (only its own chip, no virtio);

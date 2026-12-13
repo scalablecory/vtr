@@ -81,5 +81,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0063](0063-quic-transport.md) | QUIC: sans-I/O transport, the TLS handshake interface, fixed pools and recovery | proposed |
 | [0064](0064-orphans-under-table-pressure.md) | Orphaned TCP connections that stop acknowledging are reset when the table is full | proposed |
 | [0065](0065-orphan-drain-limit.md) | The application bounds how long a connection it closed may drain (amends 0064) | proposed |
+| [0066](0066-cadence-gem-mdio-phy-and-zcu102-entropy.md) | The Cadence GEM, MDIO and PHY drivers, and entropy on xlnx-zcu102 | proposed |
 
 Records are added to this index as they land.

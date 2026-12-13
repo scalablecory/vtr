@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <string_view>
 #include <vtr/bcm2835/firmware.hpp>
+#include <vtr/cadence/gem.hpp>
+#include <vtr/phy/phy.hpp>
 #include <vtr/platform/platform.hpp>
 
 using namespace vtr;
@@ -100,6 +102,37 @@ void pci_bus0() {
   print("pci: ECAM 0x%llx, %u device(s) on bus 0\n", static_cast<ull>(ecam), found);
 }
 
+// The GEM's module ID and its PHY, found by scanning its MDIO port (clause 22): the PHY's
+// address and ID registers, and the link it reports.
+void gem_phy(std::uint64_t base) {
+  const auto* r = static_cast<volatile std::uint32_t*>(map_mmio(phys_addr{base}, 0x1000));
+  if (!r) {
+    print("ethernet: the GEM at 0x%llx cannot be mapped\n", static_cast<ull>(base));
+    return;
+  }
+  print("ethernet: Cadence GEM at 0x%llx, module 0x%08x\n", static_cast<ull>(base),
+        r[cadence::gem_reg::modid::offset / 4]);
+  cadence::gem_mdio<bus> mdio{bus(base)};
+  mdio.enable();
+  const auto a = phy::find_c22(mdio);
+  if (!a) {
+    print("ethernet: no PHY on the MDIO port\n");
+    return;
+  }
+  phy::c22_phy p(mdio, *a);
+  const auto id = p.identify();
+  const auto s = p.status();
+  if (!id || !s) {
+    print("ethernet: PHY at %u does not answer\n", *a);
+    return;
+  }
+  print("ethernet: PHY at %u, ID 0x%08x (OUI 0x%06x model 0x%02x rev %u), link %s", *a, id->raw,
+        id->oui, id->model, id->revision, s->up ? "up" : "down");
+  if (s->up)
+    print(" %u Mb/s %s duplex", s->mbps, s->full_duplex ? "full" : "half");
+  print("\n");
+}
+
 void controllers() {
   const auto& b = info().board;
   if (b.sdhci) {
@@ -117,8 +150,7 @@ void controllers() {
     print("USB: no DWC2 in the tree\n");
   }
   if (b.gem)
-    print("ethernet: Cadence GEM at 0x%llx (PHY ID: the GEM driver is a phase-13b item)\n",
-          static_cast<ull>(b.gem));
+    gem_phy(b.gem);
 }
 
 alignas(16) std::uint32_t property_words[64];

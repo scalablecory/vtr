@@ -7,7 +7,11 @@
 // trees with it (tests/board_test.cpp).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
 #include <vtr/devicetree/devicetree.hpp>
 
 namespace vtr::platform::board {
@@ -362,6 +366,79 @@ unsigned startable_cores(const devicetree::blob& t, const description& d, std::u
     return n < N;
   });
   return n;
+}
+
+// The firmware's entropy seed, /chosen/rng-seed (decision 0066): its bytes if it holds
+// at least min_seed_bytes, is not our trees' placeholder (a string starting "vtr:", which
+// QEMU replaces with random bytes when it loads the tree and a board's bootloader must
+// replace too) and is not one byte repeated (a firmware that zeroed or never filled it,
+// or a seed already wiped by wipe_seed), else empty.
+inline constexpr std::size_t min_seed_bytes = 32;
+inline std::span<const std::byte> rng_seed(const devicetree::blob& t) noexcept {
+  const auto chosen = t.find_path("/chosen");
+  const auto p = chosen ? chosen->find("rng-seed") : std::nullopt;
+  if (!p || p->value.size() < min_seed_bytes)
+    return {};
+  if (std::string_view(reinterpret_cast<const char*>(p->value.data()), 4) == "vtr:")
+    return {};
+  bool varies = false;
+  for (const std::byte b : p->value)
+    varies = varies || b != p->value[0];
+  if (!varies)
+    return {};
+  return p->value;
+}
+// Zeroes a seed in the tree once it has been taken (volatile stores: the tree is read
+// again, by a later image or a dump, and the compiler must not drop them as dead). The
+// tree is the platform's own copy in RAM; rng_seed refuses the zeroed property after.
+inline void wipe_seed(std::span<const std::byte> seed) noexcept {
+  auto* bytes = const_cast<std::byte*>(seed.data());
+  for (std::size_t i = 0; i < seed.size(); ++i)
+    reinterpret_cast<volatile std::byte*>(bytes)[i] = std::byte{0};
+}
+
+// The first Cadence GEM the tree enables (detail::first: status "okay" or none; a ZynqMP
+// tree lists all four GEMs, those the board does not wire disabled), with what a
+// composition needs to drive it.
+struct gem_node {
+  std::uint64_t base = 0;
+  std::optional<devicetree::blob::specifier> irq; // its first interrupt (queue 0)
+  // The MDIO address of the PHY its phy-handle names: -1 without a phy-handle (the
+  // composition scans the port), -2 for one that names no node with an address of 0 to
+  // 31 (the tree is wrong: the composition stops rather than guess).
+  int phy = -1;
+  std::uint64_t pclk_hz = 0; // the rate of its clock named "pclk"; 0: not given
+};
+inline std::optional<gem_node> find_gem(const devicetree::blob& t) noexcept {
+  const auto n = detail::first(t, "cdns,gem");
+  const auto r = n ? t.cpu_reg(*n, 0) : std::nullopt;
+  if (!r)
+    return std::nullopt;
+  gem_node g;
+  g.base = r->address;
+  g.irq = t.interrupt(*n, 0);
+  if (const auto h = n->find("phy-handle")) {
+    g.phy = -2;
+    const auto ph = h->cell(0);
+    const auto p = ph ? t.by_phandle(*ph) : std::nullopt;
+    const auto a = p ? p->reg(0) : std::nullopt;
+    if (a && a->address <= 31)
+      g.phy = static_cast<int>(a->address);
+  }
+  if (const auto names = n->find("clock-names")) {
+    std::string_view rest(reinterpret_cast<const char*>(names->value.data()), names->value.size());
+    for (std::size_t i = 0; !rest.empty(); ++i) {
+      const auto z = rest.find('\0');
+      if (z == std::string_view::npos)
+        break;
+      if (rest.substr(0, z) == "pclk") {
+        g.pclk_hz = t.clock_rate(*n, i).value_or(0);
+        break;
+      }
+      rest.remove_prefix(z + 1);
+    }
+  }
+  return g;
 }
 
 } // namespace vtr::platform::board

@@ -1,0 +1,78 @@
+diff --git a/hal/cadence/tests/gem_test.cpp b/hal/cadence/tests/gem_test.cpp
+index be1ab82d..1bff8d8d 100644
+--- a/hal/cadence/tests/gem_test.cpp
++++ b/hal/cadence/tests/gem_test.cpp
+@@ -732,3 +732,73 @@ TEST_CASE("with the PHY in loopback, what is sent is received") {
+   CHECK(r.buffer.bytes()[100] == static_cast<std::byte>(9 + 100));
+   CHECK(f.dev.sent.empty());
+ }
++
++// --- review 2026-12-12 P13BG-1 repro ---------------------------------------------------------
++// refill() decides whether the device stopped before it posts. A device running
++// concurrently (QEMU's receive runs on the main loop thread, the GEM on silicon) can
++// complete the last posted descriptor and cache the next, still-used one inside that
++// window; the buffer is then posted with no restart, and the device never reads the ring
++// again. The hook fires the device's write-back while the driver maps the buffer, i.e.
++// between the check and the post.
++namespace {
++struct racing_dma : host_dma {
++  sim_gem* dev = nullptr;
++  std::vector<std::byte> pending;
++  std::expected<dma_addr, machine::dma_error> map(const lease& l, direction d) noexcept {
++    if (dev != nullptr && !pending.empty()) {
++      (void)dev->deliver(pending);
++      pending.clear();
++    }
++    return host_dma::map(l, d);
++  }
++};
++template <class D>
++task<void> receive_once(D& d, lease b, io::completion<std::size_t>& o) {
++  o = co_await d.receive(std::move(b));
++}
++} // namespace
++
++TEST_CASE("P13BG-1: a frame completed while refill posts leaves the receiver stopped") {
++  racing_dma dma;
++  sim_gem dev(dma);
++  fixed_buffer_pool<2048, 8> rx_pool;
++  fixed_buffer_pool<2048, 16> pool;
++  using drv_t = cadence::gem_device<sim_gem::space::bus_type, racing_dma>;
++  alignas(64) static std::byte mem[drv_t::memory_needed(4, 4)];
++  drv_t drv;
++  cadence::gem_config c;
++  c.rx_ring = 4;
++  c.tx_ring = 4;
++  REQUIRE(drv.init(dev.bus(), dma, mem, rx_pool, c).has_value());
++  const auto frame = [&](std::uint8_t k) { return fixture::frame(drv.mac(), 64, k); };
++  // Descriptors 0 to 2 completed; the device holds descriptor 3, the last one posted.
++  for (std::uint8_t k = 0; k < 3; ++k)
++    REQUIRE(dev.deliver(frame(k)));
++  CHECK(!dev.rx_stopped());
++  // The next frame lands while the driver reposts descriptor 0's buffer.
++  dma.dev = &dev;
++  dma.pending = frame(3);
++  auto take = [&] {
++    io::completion<std::size_t> out{std::unexpected(io::error::timed_out), {}};
++    struct hook_t : detached_hook {
++      bool done = false;
++    } hook;
++    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
++    start_detached(receive_once(drv, pool.try_acquire(), out), &hook);
++    for (int i = 0; i < 100 && !hook.done; ++i)
++      drv.poll();
++    return out;
++  };
++  for (unsigned k = 0; k < 4; ++k) {
++    auto r = take();
++    REQUIRE(r.status.has_value());
++  }
++  // Every buffer is posted again and the ring is empty, yet the device is stopped for good.
++  for (int i = 0; i < 1000; ++i)
++    drv.poll();
++  CHECK_EQ(drv.rx_posted(), 4u);
++  CHECK(!dev.rx_stopped());       // fails: the device still caches the used descriptor 0
++  CHECK(dev.deliver(frame(9)));   // fails: every later frame is refused
++  CHECK_EQ(drv.stats().rx_restarts, 1u); // 0: no restart was issued
++  drv.shutdown();
++}
