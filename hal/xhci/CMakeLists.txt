@@ -5,7 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # The xHCI host controller (phase 13f, decision 0091): QEMU's qemu-xhci, the Pi 4's VL805
 # and the Pi 5's RP1 controllers. A usb::host_controller with a usb::root_hub per root
 # port. Header-only.
-vtr_library(NAME xhci KIND driver HEADER_ONLY DEPS core buffer async-io machine regs time usb)
+vtr_library(NAME xhci KIND driver HEADER_ONLY DEPS core buffer async-io machine regs time usb barrier)
 vtr_test(NAME xhci_test SOURCES tests/xhci_test.cpp tests/xhci_error_test.cpp
   DEPS xhci executor pools simulation)
 vtr_fuzz(NAME xhci_event_fuzz SOURCES fuzz/event_fuzz.cpp DEPS xhci executor pools simulation
@@ -19,3 +19,6 @@ foreach(t xhci_test xhci_event_fuzz xhci_bench xhci_example)
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   endif()
 endforeach()
+if(TARGET xhci_test) # the model checks a dma_wmb before each doorbell (decision 0095)
+  target_compile_definitions(xhci_test PRIVATE VTR_BARRIER_TRACE)
+endif()

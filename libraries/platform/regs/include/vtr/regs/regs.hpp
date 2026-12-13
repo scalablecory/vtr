@@ -19,8 +19,9 @@
 // self-clearing one; a register with an rc field cannot be modified at all.
 //
 // Statically selected, a write is the volatile store and nothing else (tests/asm_check.py
-// checks the code generated for mmio_bus). Barriers are the bus's policy: hal/ supplies
-// the instructions a device needs; portable code names none.
+// checks the code generated for mmio_bus): no barrier. A driver that shares memory with
+// the device orders it against register accesses with hal/barrier's dma_wmb, dma_rmb and
+// dma_mb (decision 0095); portable code names none.
 #pragma once
 
 #include <concepts>

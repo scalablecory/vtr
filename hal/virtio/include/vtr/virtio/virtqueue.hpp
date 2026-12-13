@@ -3,10 +3,11 @@
 // Fields are little-endian; this implementation stores native order and so is restricted
 // to little-endian CPUs (x86-64, AArch64 as configured), checked at compile time.
 //
-// Ordering: descriptor and ring stores are published with a release fence before the avail
-// index; used entries are read after an acquire fence on the used index; the
-// notification-suppression check needs a full fence. With coherent DMA (decision 0018) these
-// are compiler-only on x86-64 except the full fence.
+// Ordering (decision 0095, vtr/barrier/dma.hpp): publish() reads nothing of what it hands
+// back after a dma_rmb (the used entries and buffers read before), and stores the
+// descriptors and ring before the avail index after a dma_wmb; used entries are read after
+// a dma_rmb on the used index; the notification-suppression checks (a store, then a load)
+// need dma_mb. On x86-64 all but dma_mb are compiler barriers.
 //
 // Notification suppression either way (VIRTIO 1.2 2.7.7, 2.7.10): with the flags (the
 // device's NO_NOTIFY, our NO_INTERRUPT), or with VIRTIO_F_RING_EVENT_IDX, where each side
@@ -14,12 +15,12 @@
 // used ring, `used_event` in the avail ring).
 #pragma once
 
-#include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <vtr/barrier/dma.hpp>
 
 namespace vtr::virtio {
 
@@ -80,15 +81,16 @@ public:
 
   // Makes the chain starting at `head` available to the device.
   void publish(std::uint16_t head) noexcept {
+    barrier::dma_rmb(); // what was read of returned entries and buffers, before reuse
     volatile std::uint16_t* ring = avail_ + 2;
     ring[avail_idx_ & (size_ - 1)] = head;
-    std::atomic_thread_fence(std::memory_order_release);
+    barrier::dma_wmb(); // the chain and the ring entry before the index
     ++avail_idx_;
     *reinterpret_cast<volatile std::uint16_t*>(avail_ + 1) = avail_idx_;
   }
   // Whether to notify the device about what was published since the last call.
   [[nodiscard]] bool needs_notify() noexcept {
-    std::atomic_thread_fence(std::memory_order_seq_cst);
+    barrier::dma_mb(); // the avail index stored before the device's flags are read
     const std::uint16_t old = kicked_idx_;
     kicked_idx_ = avail_idx_;
     if (event_idx_) {
@@ -119,14 +121,14 @@ public:
 
   [[nodiscard]] bool has_used() const noexcept {
     const std::uint16_t idx = *reinterpret_cast<const volatile std::uint16_t*>(used_ + 1);
-    std::atomic_thread_fence(std::memory_order_acquire);
+    barrier::dma_rmb(); // the index before the entries it covers
     return idx != last_used_;
   }
   // Used entries published and not yet popped. A device that moves its index more than a
   // queue ahead is not believed past that: at most size() (each still validated).
   [[nodiscard]] std::uint16_t used_count() const noexcept {
     const std::uint16_t idx = *reinterpret_cast<const volatile std::uint16_t*>(used_ + 1);
-    std::atomic_thread_fence(std::memory_order_acquire);
+    barrier::dma_rmb(); // the index before the entries it covers
     const auto n = static_cast<std::uint16_t>(idx - last_used_);
     return n > size_ ? size_ : n;
   }
@@ -146,7 +148,7 @@ public:
 private:
   void write_used_event(std::uint16_t v) noexcept {
     *reinterpret_cast<volatile std::uint16_t*>(avail_ + 2 + size_) = v;
-    std::atomic_thread_fence(std::memory_order_seq_cst);
+    barrier::dma_mb(); // stored before the caller reads the used index again
   }
   std::byte* base_ = nullptr;
   desc* descs_ = nullptr;

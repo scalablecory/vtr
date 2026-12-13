@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- DMA ordering through `hal/barrier` (decision 0095): the virtqueue's C++ fences, `dmb
+  ish*` on AArch64, become `dma_wmb`/`dma_rmb`/`dma_mb` (outer-shareable); `publish`
+  orders what was read of returned entries before reuse; the PCI transport's queue
+  enable and kick come after a `dma_wmb`. The models check a barrier before each
+  notification.
 - virtio-blk (decision 0051): `blk_device`, an `io::block_device` passing the block
   contract over the test device model (`virtio_blk_test`); `wide_config_transport` and
   `pci_transport::config32`; the virtio-blk PCI device IDs.

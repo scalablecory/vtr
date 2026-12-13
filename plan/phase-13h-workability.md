@@ -165,9 +165,31 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 These go to the M5 path as review findings, by the standing rule. Each is closed with a
 test or a decision record. Builds are needed.
 
-- [ ] The AArch64 DMA-barrier idiom: gem against xhci, nvme, e1000 and virtio.
+- [x] The AArch64 DMA-barrier idiom: gem against xhci, nvme, e1000 and virtio. GEM's
+      outer-shareable DMBs are right (Linux's `dma_wmb`/`dma_rmb`/`dma_mb`); the C++
+      fences elsewhere were `dmb ish*`, which do not order for a bus master. Decision 0095
+      (proposed): one header, `hal/barrier`, used by GEM, DWC2, e1000, NVMe, virtio and
+      xHCI, with the "return a slot" `dma_rmb`s that were missing everywhere but GEM's
+      transmit reclaim. The register models fail a doorbell with no store-ordering
+      barrier since the last (`VTR_BARRIER_TRACE`); `barrier_asm_check` checks the
+      instructions (TCG, KVM and the models cannot tell `ish` from `osh`).
+      - [ ] A missing `dma_rmb` (consume or return) is caught by no test, only by the
+            source scan and review: a model cannot see the CPU's loads.
+      - [ ] `hal/bcm2835`'s legacy DMA (control blocks before CONBLK_AD) and
+            `hal/lan95xx` were left alone (their workers); the BCM DMA has no barrier
+            over a coherent domain.
 - [ ] The missing ECM transmit deadline in `lan95xx`.
-- [ ] exfat's bounds check, absent from fat.
+- [x] exfat's bounds check, absent from fat. fat cannot read or write past its volume
+      from a crafted image: every LBA comes from a layout `parse_boot_sector` bounds
+      (total within the device, data region, cluster count, FAT size, fixed root,
+      FSInfo below the reserved sectors) and from clusters checked by `valid_cluster`.
+      A caller's handle (`file::entry.lba`) was not checked: a write through one naming
+      a sector past the volume wrote there. `sector()` now refuses an LBA past the
+      volume (`corrupt`), as exfat does (`fast()`'s overwrite path, which skips it, is
+      reached only with a cluster `valid_cluster` passed); tests "a handle naming a sector past
+      the volume..." and "chains and entries out of range never reach past the volume"
+      (a disk with a fenced tail); `fat_fuzz` traps on any request past the volume, seed
+      `fat12_short_volume` (a volume shorter than its disk, a chain one past the end).
 - [ ] Any code finding that A2's workers record.
 
 ## Measuring (E)

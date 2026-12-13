@@ -17,6 +17,7 @@ only here.
 | Backend | Components | Kind |
 |---|---|---|
 | `linux/` | `uring` (io_uring sockets, TAP), `random-linux` (getrandom), `allocators-hosted` (mmap), `topology-linux` (sysfs) | hosted |
+| `barrier/` | CPU-device ordering for DMA rings: `dma_wmb`, `dma_rmb`, `dma_mb` (outer-shareable DMBs on AArch64), the one idiom every ring driver uses (decision 0095) | driver |
 | `virtio/` | the virtio driver: PCI transport, feature negotiation, net, blk | driver |
 | `nvme/` | NVMe: one namespace over a polled I/O queue pair, the PCI register window | driver |
 | `x86_64/` | CPU setup, paging, x2APIC and MSI, interrupt entry, TSC clock, RDSEED/RDRAND, COM1, MMIO, PCI port access | machine |

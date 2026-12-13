@@ -42,6 +42,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/usb/testing/sim_host.hpp>
@@ -149,6 +150,9 @@ public:
 
   // What the model saw.
   std::vector<std::string> violations;
+#if defined(VTR_BARRIER_TRACE)
+  barrier::doorbell_check ordering_; // a dma_wmb before each doorbell (tests only)
+#endif
   unsigned faults = 0; // register accesses the controller would not accept
   unsigned toggle_mismatches = 0, events_posted = 0, commands = 0, doorbells_rung = 0;
   std::map<std::uint8_t, unsigned> command_counts;             // by TRB type
@@ -807,6 +811,10 @@ private:
   // --- commands --------------------------------------------------------------------------------
   void ring_doorbell(unsigned target, unsigned value) {
     ++doorbells_rung;
+#if defined(VTR_BARRIER_TRACE)
+    if (!ordering_.ordered()) // decision 0095
+      violation("doorbell with no dma_wmb since the last one");
+#endif
     if (target == 0) {
       if (value != 0)
         violation("command doorbell with a nonzero target");

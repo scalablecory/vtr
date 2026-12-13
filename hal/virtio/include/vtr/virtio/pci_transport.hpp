@@ -1,10 +1,13 @@
 // Virtio over PCI, modern interface (VIRTIO 1.2 section 4.1): finds the common, notify,
 // ISR and device configuration structures through vendor capabilities, maps their BARs and
-// accesses them as MMIO. MSI-X entries are programmed here too.
+// accesses them as MMIO. MSI-X entries are programmed here too. Enabling a queue and
+// kicking one are doorbells: each comes after a dma_wmb (decision 0095), so the ring
+// memory written before is visible to the device first, as Linux's iowrite16 does.
 #pragma once
 
 #include <cstdint>
 #include <type_traits>
+#include <vtr/barrier/dma.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/virtio/transport.hpp>
@@ -173,6 +176,7 @@ public:
   }
   void enable_queue(std::uint16_t q) noexcept {
     w16(22, q);
+    barrier::dma_wmb(); // the zeroed rings before the device may use them
     w16(28, 1);
   }
   bool set_config_vector(std::uint16_t vector) noexcept {
@@ -186,8 +190,10 @@ public:
     if (e == nullptr)
       return;
     const std::uint64_t off = std::uint64_t{e->notify_off} * notify_mult_;
-    if (off + 2 <= notify_len_)
+    if (off + 2 <= notify_len_) {
+      barrier::dma_wmb(); // the avail index before the kick
       *reinterpret_cast<volatile std::uint16_t*>(notify_ + off) = q;
+    }
   }
   std::uint8_t config8(std::uint16_t off) noexcept {
     return device_ && off < device_len_ ? device_[off] : 0;

@@ -92,6 +92,10 @@ public:
       violation("a notification before DRIVER_OK (3.1.1)");
     if (q != 0)
       violation("a notification for a queue the device does not have");
+#if defined(VTR_BARRIER_TRACE)
+    if (!ordering_.ordered()) // decision 0095
+      violation("a notification with no dma_wmb or dma_mb since the last one");
+#endif
     take_requests();
     if (!hold)
       answer_held();
@@ -141,6 +145,9 @@ public:
   unsigned resets = 0, notifications = 0, reads = 0, writes = 0, flushes = 0;
   std::size_t flushed_writes = 0; // writes covered by the last flush
   std::vector<const char*> violations;
+#if defined(VTR_BARRIER_TRACE)
+  barrier::doorbell_check ordering_; // a store-ordering barrier before each notification
+#endif
   [[nodiscard]] bool driver_ok() const noexcept { return status_ & status::driver_ok; }
   [[nodiscard]] std::size_t pending() const noexcept { return held.size(); }
 

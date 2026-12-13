@@ -14,7 +14,8 @@
 //  - the rings: deliver() writes a frame into the buffers at RDH (several descriptors if it
 //    is longer than the buffer size, EOP on the last) and writes the descriptors back; a
 //    write of TDT sends every descriptor up to it (frames into `sent`) and writes DD back
-//    where RS asks.
+//    where RS asks; with VTR_BARRIER_TRACE, a tail that moves with no dma_wmb since the
+//    last one is a violation.
 // Device addresses are host pointers (host_dma). Every DMA the model makes is checked
 // against the mappings the driver holds; a rule the driver breaks is recorded in
 // `violations` (the tests require none).
@@ -522,6 +523,7 @@ private:
     ++resets;
     icr_ = ims_ = eicr_ = eims_ = 0;
     rdh_ = tdh_ = 0;
+    last_rdt_ = last_tdt_ = 0;
     frame_.clear();
     std::memset(phy_, 0, sizeof phy_);
     phy_[bits::phy_bmcr] = bits::bmcr_autoen | (1u << 6) | (1u << 8); // 1000 Mb/s, full duplex
@@ -559,6 +561,22 @@ private:
     s.template add<R>(0, r, w, this);
   }
   static sim_nic& self(void* c) noexcept { return *static_cast<sim_nic*>(c); }
+
+  // A tail that moves hands descriptors over: with VTR_BARRIER_TRACE (the tests), a
+  // dma_wmb must have run since the last doorbell (decision 0095).
+  std::uint64_t last_rdt_ = 0, last_tdt_ = 0;
+#if defined(VTR_BARRIER_TRACE)
+  barrier::doorbell_check ordering_;
+#endif
+  void tail_moved(std::uint64_t& last, std::uint64_t v, const char* what) noexcept {
+#if defined(VTR_BARRIER_TRACE)
+    if (v != last && !ordering_.ordered())
+      violations.push_back(what);
+#else
+    (void)what;
+#endif
+    last = v;
+  }
 
   void declare() {
     add<reg::ctrl>(nullptr, [](void* c, slot& sl, std::uint64_t v) noexcept {
@@ -633,6 +651,7 @@ private:
       const std::uint32_t n = m.rdlen() / desc_bytes;
       if (n != 0 && v >= n)
         m.violations.push_back("RDT past the ring");
+      m.tail_moved(m.last_rdt_, v, "RDT moved with no dma_wmb since the last doorbell");
     });
     add<typename Chip::tdbal>(nullptr, tx_ring_reg);
     add<typename Chip::tdbah>(nullptr, tx_ring_reg);
@@ -656,6 +675,7 @@ private:
       const std::uint32_t n = m.tdlen() / desc_bytes;
       if (n != 0 && v >= n)
         m.violations.push_back("TDT past the ring");
+      m.tail_moved(m.last_tdt_, v, "TDT moved with no dma_wmb since the last doorbell");
       if (!m.tx_paused)
         m.process_tx();
     });
