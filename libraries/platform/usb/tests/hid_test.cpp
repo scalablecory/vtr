@@ -5,6 +5,7 @@
 // when it is empty.
 #include <cstring>
 #include <deque>
+#include <string>
 #include <vector>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
