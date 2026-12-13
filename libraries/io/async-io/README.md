@@ -96,15 +96,24 @@ Single core; no atomics.
   a completion delayed across 2^32 reuses of its slot would match, which no backend's
   completion latency comes near.
 - Allocation: none; operations own the caller's leases.
-- Frames: operations are awaiters and take none. `pause_until`, `write_all` and
+- Frames: operations are awaiters and take none. `pause_until`, `backoff_until`, `write_all` and
   `send_owned` are coroutines of one frame each (from the allocator passed as
   `std::allocator_arg, a`, its type a template argument, else the default pool).
 
 ## Known hazards
 - **`pause_until` with a full timer heap yields instead of sleeping.** The retry loops
   that use it (mDNS, DHCP, the HTTP accept backoff) then let other work run but
-  keep the core busy until the heap or the resource they lack recovers. Sized timer
-  heaps avoid it.
+  keep the core busy until the heap or the resource they lack recovers; each stops at
+  that itself (DHCP sends nothing until a wait is timed again, a DNS lookup fails, NTP's
+  run ends). Sized timer heaps avoid it. A loop that cannot stop (a periodic poll, a
+  supervisor's check, a counter dump) waits with `backoff_until` instead: on a service
+  with `wait_timer_room` (`timer_room_service`, `exec::executor`) a refused timer
+  suspends it until a timer leaves the heap, then it waits out the rest (finding
+  P13B-C1, decided 2026-12-13: a fix in the waits, not in each loop; `pause_until`'s
+  contract is kept, since its callers' own guards rely on its yield). The yield is a
+  hazard where no timer ever frees for its caller: with every freed slot taken before
+  any task ran, the virtio web-app twin's loops on `pause_until` kept virtual time from
+  advancing (2026-12-13, open in phase 13b's P13B-C2 entry).
 
 ## Verification
 

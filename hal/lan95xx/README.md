@@ -19,14 +19,22 @@ over CDC-ECM. It does not drive the LAN78xx (Pi 3B+) and uses none of the chip's
   revision: the datasheet's text on this could not be read).
 - Halted endpoints (bulk IN, bulk OUT, interrupt) cleared with CLEAR_FEATURE(ENDPOINT_HALT)
   and their toggle reset to DATA0.
-- `stop()`, a device gone from the bus (`not_connected` from the host: `disconnected()`),
-  and `idle()` before a `start()` again.
+- `stop()`, a device gone from the bus (`not_connected` from the host: `disconnected()`,
+  `gone()`), and `idle()` before a `start()` again.
+- Recovery after a USB loss with `cdc::ecm_device`'s interface, so the USB library's
+  supervisor (`usb::cdc::supervisor`, `recovery.hpp`) keeps it up behind
+  `usb::cdc::hub_path` with `function_finder`: `detach()` (the link down, receives
+  `not_connected` until the next start, every transfer canceled and completed, bounded
+  by `detach_limit`), `start()` again with the address the device had, and `run()` going
+  on across the loss (it reads nothing while the device is down). The Pi 3B's LAN9514
+  build uses it (`examples/web-app/rpi_usb.hpp`).
 - The internal PHY: 10/100 auto-negotiation, link interrupts on the interrupt endpoint,
   duplex set from what both ends advertise.
 
 Entry points: `is_lan95xx(descriptor)`, `find_function(config)`, `start(device, function,
 scratch, stop, mac)`, `run(stop)`, `receive`, `try_transmit`, `stop()`, `idle()`,
-`disconnected()`, `mac()`, `link_up()`, `link_changed()`, `stats()`.
+`detach(stop, limit)`, `disconnected()` and `gone()`, `mac()`, `link_up()`,
+`link_changed()`, `stats()`; `function_finder` (hub_path's).
 
 Untrusted input: the bulk IN transfers (RX status words, lengths) and interrupt reports, fuzzed by `lan95xx_rx_fuzz`
 Footprint gate: `lan95xx_footprint`
@@ -44,8 +52,10 @@ Footprint gate: `lan95xx_footprint`
 As CDC-ECM: a receive lease is the bulk IN transfer's until it completes (a dropped
 transfer is submitted again with the same lease); a sent lease belongs to its TX slot
 until the controller completes it. Cancelling a receive cancels its transfer. `stop()`
-(and a disconnect) refuses new sends and receives with `closed` (`not_connected` after a
-disconnect) and cancels every transfer of the device's; each completes, and returns its
+(and a disconnect, and `detach()`) refuses new sends and receives with `closed`
+(receives get `not_connected` after a disconnect or a detach, also those it canceled, so
+a receive loop retries) and cancels every transfer of the device's (`run()`'s read and
+its register requests too); each completes, and returns its
 lease, when the host completes it, after which `idle()` is true and `start()` may run
 again (it refuses with `invalid_argument` before). `start()` keeps the scratch lease it
 is given for the register requests of `run()`. Nothing allocates; the device object
@@ -62,8 +72,11 @@ holds `Slots` TX transfers, one halt-clear transfer and a 64-byte interrupt buff
 - Resets: at most `reset_polls` (100) reads 10 ms apart; MII accesses: at most
   `mii_polls` (100) reads of MII_ADDR; every control request under the USB core's
   `request_limit` (5 s).
-- Coroutine frames: `start()` and `run()` are tasks; each register access one more under
-  them, each PHY access two.
+- Coroutine frames: `start()`, `run()` and `detach()` are tasks; each register access one
+  more under them, each PHY access two; `run()` one more per read.
+- `run()` reads every `notify_period` (100 ms); with the timer heap full its wait
+  suspends until a timer can be armed (`io::backoff_until`), never a spin (P13B-C1).
+  The reset polls in `start()` fail it with `no_buffer_space` then.
 
 ## Known hazards
 
@@ -97,7 +110,11 @@ headroom or a move, the zero-length packet, which the model requires and refuses
 bytes past the frame, two slots for it, no room, `no_buffer_space`); link down and up
 through PHY interrupts; a failing interrupt endpoint is not a spin; halted bulk IN,
 bulk OUT and interrupt endpoints; `stop()`, `idle()` and a second `start()`; a device
-gone from the bus; endpoint sizes. `lan95xx_rx_fuzz` sends hostile bulk IN transfers.
+gone from the bus; a device gone, detached and started again (its address kept, the link
+down and up, a receive loop going on, `run()` reading again); a detach with the
+notification read in flight; the notification reader with the timer heap full; endpoint
+sizes. The supervisor over this device is tested in the Pi 3B's LAN9514 twin
+(`m1_sim_rpi_3b_lan_usb_loss`). `lan95xx_rx_fuzz` sends hostile bulk IN transfers.
 
 Mutations (`tools/mutate.py` on `include/vtr/lan95xx/lan95xx.hpp`, each `[killed]` by
 `lan95xx_test` with the filter given):
@@ -114,7 +131,12 @@ Mutations (`tools/mutate.py` on `include/vtr/lan95xx/lan95xx.hpp`, each `[killed
 - HW_CFG.MEF and BCE left on (`turns the MAC on`);
 - BMSR read once (`BMSR latches low`);
 - a failed PHY interrupt not handled again (`failing after a PHY interrupt`);
-- full duplex whatever the partner advertises (`half duplex`).
+- full duplex whatever the partner advertises (`half duplex`);
+- recovery (2026-12-13): `io::pause_until` back in `run()` (`timer heap full`, and the
+  twin's `m1_sim_rpi_3b_lan_exhausted_timer_heap`); `detach()` not marking the device
+  lost (`detach`); a receive of a detached device answering `closed`, which ends the
+  receive loop (`gone and detached`); the supervisor not spawned in the LAN9514 image
+  (`m1_sim_rpi_3b_lan_usb_loss`).
 
 ## Benchmarks
 

@@ -36,7 +36,11 @@ struct app_host {
   static constexpr unsigned client_divisor = 1;
   static constexpr unsigned idle_polls_per_minute = 60; // the PHY, once a second
   static constexpr bool full_timer_heap_ok = true;      // the PHY poll is no timer
-  static constexpr int long_run_period_hours = 12, long_run_periods = 4;
+  // 60 virtual hours; under ASan (`sanitized`) 8 hours and half the clients (60 took over
+  // 270 s there).
+  static constexpr duration long_run_period = sanitized ? hours(2) : hours(12);
+  static constexpr int long_run_periods = sanitized ? 3 : 4;
+  static constexpr unsigned long_run_clients = sanitized ? 10 : 20;
   static constexpr unsigned work_per_frame = 2;   // the bridge, then the driver and stack
   static constexpr std::size_t ring_align = 4096; // as the image's DMA memory
   static constexpr std::uint16_t ring = 256;      // kernel.cpp's

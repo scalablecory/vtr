@@ -17,7 +17,8 @@
 // What differs from the image: the controller is serviced on every pass (the image polls
 // it on its interrupt and as a run-loop source), DMA goes through dwc2::testing::host_dma
 // (no cache maintenance, no dma-ranges window), the platform's power domain, tree and
-// frame-allocator counters are not modelled, and the 30 s serial dump is not run. The USB
+// frame-allocator counters are not modelled, and the 30 s dump (twin.hpp runs report.hpp's
+// loop for every board) writes to no serial line. The USB
 // model moves one packet a pass, so the twin's world takes a tenth of its clients here.
 // board_rpi.cpp holds the definitions.
 #pragma once
@@ -72,13 +73,13 @@ struct app_host {
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
   static constexpr const char* nic_group = "lan95xx";
   // The LAN95xx device reads the interrupt endpoint every 100 ms (lan95xx.hpp's
-  // notify_period); there is no supervisor.
-  static constexpr unsigned idle_polls_per_minute = 600;
+  // notify_period) and the supervisor checks the function every 250 ms (recovery.hpp):
+  // 12 wakeups a second, as on the CDC-ECM build.
+  static constexpr unsigned idle_polls_per_minute = 720;
   static constexpr const char* stats_keys[] = {
-      "\nlan95xx.halts 0\n",        "\nlan95xx.rx_bad 0\n",
-      "\ndwc2.transfers ",          "\ndwc2.port_losses 0\n",
-      "\npool.rx.count 32 gauge\n", "\nsd.present 1 gauge\n",
-      "\nsd.blocks_read 8\n",       "\nsd.errors 0\n"};
+      "\nlan95xx.halts 0\n",    "\nlan95xx.rx_bad 0\n",   "\nusb_recovery.losses 0\n",
+      "\ndwc2.transfers ",      "\ndwc2.port_losses 0\n", "\npool.rx.count 32 gauge\n",
+      "\nsd.present 1 gauge\n", "\nsd.blocks_read 8\n",   "\nsd.errors 0\n"};
 #else
   static constexpr const char* nic_group = "ecm";
   // The USB path's polls: the ECM device reads the function's interrupt endpoint every
@@ -97,15 +98,18 @@ struct app_host {
                                                "\npool.rx.count 32 gauge\n"};
 #endif
 #endif
-  // Not with a full timer heap: those loops wait through io::pause_until, which yields
-  // once when no timer can be armed, and retry at once (a USB transfer on the notification
-  // endpoint, a check), so the core spins for as long as the heap stays full (finding
-  // P13B-C1 in plan/phase-13b-emulated-devices.md; the twin counted it).
-  static constexpr bool full_timer_heap_ok = false;
+  // With a full timer heap the USB path's loops (the notification read, the supervisor's
+  // check) wait through io::backoff_until: suspended until a timer can be armed, not
+  // retrying at once (finding P13B-C1 in plan/phase-13b-emulated-devices.md: through
+  // io::pause_until they spun, and the twin counted it).
+  static constexpr bool full_timer_heap_ok = true;
   // The twin wakes 10 to 12 times a second: 8 hours (long_run's periods + 1 periods, two
   // flaps) keep `_long` under a minute under the inner loop's parallel load (81 s with
-  // 10 hours, 2026-12-13).
-  static constexpr int long_run_period_hours = 2, long_run_periods = 3;
+  // 10 hours, 2026-12-13). Under ASan (`sanitized`) one virtual hour (four periods of 15
+  // minutes) and half the clients: the 8 hours took over 270 s there.
+  static constexpr duration long_run_period = sanitized ? minutes(15) : hours(2);
+  static constexpr int long_run_periods = 3;
+  static constexpr unsigned long_run_clients = sanitized ? 10 : 20;
   // A frame over USB is a bulk transfer: the bridge, the driver servicing the transfer's
   // end, the Ethernet device completing it, the receive loop and the stack, and a reply's
   // bulk OUT transfer the same way back; measured, a client's retransmission into a
@@ -172,6 +176,15 @@ struct app_host {
   // stops at the device.
   void hold_tx() { fn.nak_bulk_out = true; }
   void release_tx() { fn.nak_bulk_out = false; }
+#endif
+  // The function off the bus and back (the cable to it pulled; on the 3B the hub's port
+  // loses it, on the Zero 2 W the root port), as the USB loss of review P13BU-11.
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  void unplug_function() { hub_fn.unplug(function_port); }
+  void replug_function() { hub_fn.plug(function_port, &fn); }
+#else
+  void unplug_function() { dev.detach(); }
+  void replug_function() { dev.attach(&fn); }
 #endif
   bool device_clean() const;
   std::uint64_t gso_pieces() const { return 0; }

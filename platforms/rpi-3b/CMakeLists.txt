@@ -64,13 +64,14 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --require "hub_device<" --require "vtr::dwc2::host<" --require "ecm_device<"
       --require "vtr::sd::card<" --require "vtr::sdhci::host<"
       --require "vtr::net::stack" --require "vtr::platform::")
-    # The LAN9514 build: the LAN95xx driver and the hub, and no CDC-ECM (device, supervisor
-    # or path) and no other board's NIC.
+    # The LAN9514 build: the LAN95xx driver behind the hub, kept up by the USB supervisor,
+    # and no CDC-ECM (device or function finder) and no other board's NIC.
     add_test(NAME rpi_3b_lan_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_rpi_3b_lan>
       --forbid "vtr::virtio::" --forbid "vtr::e1000::" --forbid "vtr::cadence::gem"
       --forbid "serve_bulk" --forbid "vtr::tls::" --forbid "ecm_device<"
-      --forbid "ecm_supervisor<" --forbid "hub_path<"
+      --forbid "ecm_finder" --forbid "find_ecm"
+      --require "vtr::usb::cdc::supervisor<vtr::lan95xx::device<"
       --require "vtr::lan95xx::device<" --require "hub_device<" --require "vtr::dwc2::host<"
       --require "vtr::sd::card<" --require "vtr::net::stack" --require "vtr::platform::")
     set_tests_properties(rpi_3b_footprint rpi_3b_lan_footprint PROPERTIES

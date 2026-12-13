@@ -1,8 +1,9 @@
 // The Raspberry Pi compositions' USB path, shared by the kernel images (rpi.cpp) and their
 // simulated twin (through rpi_app.hpp) so that both run this code rather than two copies
-// of it: the path to the CDC-ECM function the supervisor (vtr/usb/recovery.hpp) brings up
-// and keeps up (on the root port, or behind the hub there), what the bring-up prints, and
-// the ECM, recovery and DWC2 counter groups. The board is chosen as in
+// of it: the path to the CDC-ECM function (or the 3B's LAN9514 function) the supervisor
+// (vtr/usb/recovery.hpp) brings up and keeps up (on the root port, or behind the hub
+// there), what the bring-up prints, and the ECM or LAN95xx, recovery and DWC2 counter
+// groups. The board is chosen as in
 // rpi.cpp: VTR_WEB_APP_BOARD_RPI_3B (behind a hub) or VTR_WEB_APP_BOARD_RPI_ZERO_2W (on
 // the root port; no hub code). `print` is printf-like: the platform's serial print on the
 // image.
@@ -24,7 +25,6 @@
 #error "VTR_WEB_APP_NIC_LAN95XX is the Pi 3B's own Ethernet (the LAN9514)"
 #endif
 #include <vtr/lan95xx/lan95xx.hpp>
-#include <vtr/usb/enumerate.hpp>
 #endif
 
 namespace web_app::rpi {
@@ -53,52 +53,12 @@ using path_for = usb::cdc::root_path<Host, exec::executor>;
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
 inline constexpr const char* nic_name = "LAN9514";
 // The Pi 3B's own Ethernet (VTR_WEB_APP_NIC_LAN95XX, the board build `web_app_rpi_3b_lan`):
-// the LAN9514's Ethernet function (0424:EC00) on port 1 of its hub, the hub at address 1
-// on the root port, the function at 2. Brought up once: a LAN95xx has no supervisor
-// (recovery.hpp's is CDC-ECM's), so a USB loss is not recovered from in this build.
+// the LAN9514's Ethernet function (0424:EC00), found on the first port of its hub that has
+// one (port 1 on the board: the function at address 2), the hub at address 1 on the root
+// port. The same supervisor as CDC-ECM's keeps it up across USB losses (recovery.hpp; the
+// LAN95xx device has ecm_device's recovery interface).
 template <class Host>
-class lan_path {
-public:
-  static constexpr std::uint8_t hub_address = 1, lan_port = 1;
-
-  // `hub_buffer`: at least 64 bytes, for the hub's requests (hub_device::start keeps it).
-  lan_path(Host& h, exec::executor& ex, vtr::lease hub_buffer) noexcept
-      : h_(&h), ex_(&ex), hub_(h, ex), buf_(std::move(hub_buffer)) {}
-  lan_path(const lan_path&) = delete;
-  lan_path& operator=(const lan_path&) = delete;
-
-  // The function's interface and endpoints, its configuration read into `scratch`.
-  task<io::result<vtr::lan95xx::function>> attach(vtr::lease& scratch, io::cancel_token stop) {
-    auto spd = co_await usb::reset_root_port(*h_, *ex_, stop);
-    if (!spd)
-      co_return std::unexpected(spd.error());
-    if (auto r = co_await usb::enumerate(*h_, *ex_, *spd, hub_address, scratch, hub_dev_, stop); !r)
-      co_return std::unexpected(r.error());
-    if (auto r = co_await hub_.start(hub_dev_, std::move(buf_), stop); !r)
-      co_return std::unexpected(r.error());
-    if (!co_await hub_.enumerate_port(lan_port, hub_address + lan_port, scratch, function_, stop) ||
-        !vtr::lan95xx::is_lan95xx(function_.descriptor))
-      co_return std::unexpected(io::error::not_connected);
-    if (auto r = co_await usb::read_configuration(*h_, *ex_, function_, 0, scratch, stop); !r)
-      co_return std::unexpected(r.error());
-    const auto f = vtr::lan95xx::find_function(scratch.bytes());
-    if (!f)
-      co_return std::unexpected(io::error::unsupported);
-    co_return *f;
-  }
-
-  [[nodiscard]] usb::device& function() noexcept { return function_; }
-  [[nodiscard]] usb::device& hub_dev() noexcept { return hub_dev_; }
-  [[nodiscard]] usb::hub_device<Host, exec::executor>& hub() noexcept { return hub_; }
-  [[nodiscard]] std::uint8_t port() const noexcept { return function_.address ? lan_port : 0; }
-
-private:
-  Host* h_;
-  exec::executor* ex_;
-  usb::hub_device<Host, exec::executor> hub_;
-  vtr::lease buf_;
-  usb::device hub_dev_{}, function_{};
-};
+using lan_path = usb::cdc::hub_path<Host, exec::executor, vtr::lan95xx::function_finder>;
 #else
 inline constexpr const char* nic_name = "CDC-ECM";
 #endif
@@ -138,6 +98,18 @@ void report_dwc2(Emit&& emit, const Host& hc) {
   emit("dwc2", std::span<const telemetry::counter>(w));
 }
 
+// The "usb_recovery" counter group: the supervisor's.
+template <class Emit, class Supervisor>
+void report_recovery(Emit&& emit, const Supervisor& recovery) {
+  const auto& s = recovery.stats();
+  const telemetry::counter rc[] = {{"losses", s.losses},
+                                   {"recoveries", s.recoveries},
+                                   {"failed_attempts", s.failed_attempts},
+                                   {"detach_timeouts", s.detach_timeouts},
+                                   {"timer_failures", s.timer_failures}};
+  emit("usb_recovery", std::span<const telemetry::counter>(rc));
+}
+
 // The "ecm", "usb_recovery" (when there is a supervisor) and "dwc2" counter groups.
 template <class Emit, class Nic, class Supervisor, class Host>
 void report_usb(Emit&& emit, const Nic& nic, const Supervisor* recovery, const Host& hc) {
@@ -150,22 +122,15 @@ void report_usb(Emit&& emit, const Nic& nic, const Supervisor* recovery, const H
       {"rx_runts", n.rx_runts},         {"rx_too_long", n.rx_too_long},
       {"link_changes", n.link_changes}, {"notify_errors", n.notify_errors}};
   emit("ecm", std::span<const telemetry::counter>(v));
-  if (recovery != nullptr) {
-    const auto& s = recovery->stats();
-    const telemetry::counter rc[] = {{"losses", s.losses},
-                                     {"recoveries", s.recoveries},
-                                     {"failed_attempts", s.failed_attempts},
-                                     {"detach_timeouts", s.detach_timeouts},
-                                     {"timer_failures", s.timer_failures}};
-    emit("usb_recovery", std::span<const telemetry::counter>(rc));
-  }
+  if (recovery != nullptr)
+    report_recovery(emit, *recovery);
   report_dwc2(emit, hc);
 }
 
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
-// The "lan95xx" and "dwc2" counter groups.
-template <class Emit, class Nic, class Host>
-void report_lan(Emit&& emit, const Nic& nic, const Host& hc) {
+// The "lan95xx", "usb_recovery" and "dwc2" counter groups.
+template <class Emit, class Nic, class Supervisor, class Host>
+void report_lan(Emit&& emit, const Nic& nic, const Supervisor& recovery, const Host& hc) {
   const auto& n = nic.stats();
   const telemetry::counter v[] = {{"rx_frames", n.rx_frames},
                                   {"tx_frames", n.tx_frames},
@@ -173,6 +138,7 @@ void report_lan(Emit&& emit, const Nic& nic, const Host& hc) {
                                   {"tx_errors", n.tx_errors},
                                   {"halts", n.halts},
                                   {"disconnects", n.disconnects},
+                                  {"detaches", n.detaches},
                                   {"rx_errors", n.rx_errors},
                                   {"rx_runts", n.rx_runts},
                                   {"rx_bad", n.rx_bad},
@@ -182,6 +148,7 @@ void report_lan(Emit&& emit, const Nic& nic, const Host& hc) {
                                   {"register_errors", n.register_errors},
                                   {"timer_failures", n.timer_failures}};
   emit("lan95xx", std::span<const telemetry::counter>(v));
+  report_recovery(emit, recovery);
   report_dwc2(emit, hc);
 }
 #endif

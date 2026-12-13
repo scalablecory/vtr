@@ -50,7 +50,16 @@
 // callers cancel them, and run() ends with its token. idle() says when nothing of the
 // device's is left with the host: then the leases are back, and start() may run again. A
 // transfer that fails with not_connected (the device is gone) stops the device the same
-// way: later receives fail with not_connected, sends with closed, and run() ends.
+// way, and gone() says so: later receives fail with not_connected (a receive loop backs
+// off and retries), sends with closed.
+//
+// Recovery after a USB loss (as cdc::ecm_device's, so usb::cdc::ecm_supervisor can keep
+// either up): detach() tears the function down (the link goes down, receives fail with
+// not_connected from then until the next start, every transfer is canceled) and returns
+// once each has completed, or timed_out if not within its limit (call it again). start()
+// again brings the function back with the address it had (unless one is passed): the
+// stack keeps its own. run() goes on across a loss: while the device is down it reads
+// nothing and waits for the next start, one notify_period at a time.
 //
 // Link (run()): the interrupt endpoint reports INT_STS; on PHY_INT the PHY's interrupt
 // source is read (which clears it), then BMSR's link bit, the duplex the link partner and
@@ -222,6 +231,61 @@ constexpr std::optional<function> find_function(std::span<const std::byte> confi
   return f;
 }
 
+// The function of enumerated device `d` (its first configuration read into `scratch`):
+// unsupported for a device is_lan95xx does not take, or a configuration without it; the
+// read's errors. The function finder of usb::cdc::hub_path.
+struct function_finder {
+  using function_type = function;
+  template <usb::host_controller H, io::timer_service T>
+  static task<io::result<function>> find(H& h, T& timers, usb::device& d, vtr::lease& scratch,
+                                         io::cancel_token stop) {
+    if (!is_lan95xx(d.descriptor))
+      co_return std::unexpected(io::error::unsupported);
+    if (auto r = co_await usb::read_configuration(h, timers, d, 0, scratch, stop); !r)
+      co_return std::unexpected(r.error());
+    const auto f = find_function(scratch.bytes());
+    if (!f)
+      co_return std::unexpected(io::error::unsupported);
+    co_return *f;
+  }
+};
+
+inline constexpr time::duration detach_limit = time::seconds(1);
+inline constexpr time::duration detach_poll = time::milliseconds(1);
+
+namespace detail {
+// A token canceled when either of two is (run()'s caller's, and the device's stop()).
+class either_cancel {
+public:
+  either_cancel(io::cancel_token a, io::cancel_token b) noexcept {
+    a_.self = b_.self = this;
+    if (a.requested() || b.requested()) {
+      src_.request_cancel();
+      return;
+    }
+    a.register_callback(a_, &fire);
+    b.register_callback(b_, &fire);
+  }
+  either_cancel(const either_cancel&) = delete;
+  either_cancel& operator=(const either_cancel&) = delete;
+  ~either_cancel() {
+    a_.unregister();
+    b_.unregister();
+  }
+  io::cancel_token token() noexcept { return src_.token(); }
+
+private:
+  struct hook : io::cancel_registration {
+    either_cancel* self = nullptr;
+  };
+  static void fire(io::cancel_registration* r) noexcept {
+    static_cast<hook*>(r)->self->src_.request_cancel();
+  }
+  io::cancel_source src_;
+  hook a_, b_;
+};
+} // namespace detail
+
 struct device_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0;
   std::uint64_t tx_full = 0;        // sends refused: every slot in flight
@@ -229,6 +293,7 @@ struct device_stats {
   std::uint64_t tx_zero_length = 0; // zero-length packets after a whole-packet transfer
   std::uint64_t halts = 0;          // halted endpoints cleared
   std::uint64_t disconnects = 0;    // transfers that found the device gone
+  std::uint64_t detaches = 0;       // detach() tore the running function down
   std::uint64_t rx_errors = 0;      // IN transfers that failed (then the receive fails)
   std::uint64_t rx_runts = 0;       // transfers shorter than a status word and a header
   std::uint64_t rx_bad = 0;         // status with the error summary bit, or a bad length
@@ -257,7 +322,8 @@ public:
   // Brings up function `f` of enumerated device `d` (which, like this object, stays where
   // it is while the device runs). `scratch`: at least 64 bytes, kept for the register
   // requests of run(). `mac`: the address to use (as the Pi firmware gives it in the
-  // device tree), or nothing to keep the one the controller loaded. Errors: the
+  // device tree), or nothing for the one the controller loaded (again after a start: the
+  // one the device had, so the stack's address stays the function's). Errors: the
   // requests' (host.hpp); timed_out for a reset that does not finish; io_failure for a
   // register read that returns fewer than 4 bytes; invalid_argument for a scratch lease
   // too small or no usable address.
@@ -284,7 +350,7 @@ public:
     // The address.
     if (mac) {
       mac_ = *mac;
-    } else {
+    } else if (!started_) {
       auto lo = co_await read(reg::addrl, stop);
       if (!lo)
         co_return std::unexpected(lo.error());
@@ -363,16 +429,50 @@ public:
     out_ = usb::endpoint_pipe(d.address, f.bulk_out, d.speed);
     notify_ = usb::endpoint_pipe(d.address, f.notify, d.speed);
     ready_ = true;
-    if (auto r = co_await update_link(stop); !r)
+    if (auto r = co_await update_link(stop); !r) {
+      ready_ = false;
       co_return r;
-    reported_ = link_up_; // the state at start is not a change
-    stats_.link_changes = 0;
+    }
+    if (!started_) {
+      reported_ = link_up_; // the state at the first start is not a change
+      bounced_ = false;
+      stats_.link_changes = 0;
+    }
+    started_ = true;
+    lost_ = false;
     co_return io::result<void>{};
   }
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   // A transfer found the device gone (not_connected); stopped since.
   [[nodiscard]] bool disconnected() const noexcept { return disconnected_; }
+  // The same, under ecm_device's name (usb::cdc::ecm_supervisor's check).
+  [[nodiscard]] bool gone() const noexcept { return disconnected_; }
+
+  // Tears the function down (after a loss, gone() or the caller's own check): the link
+  // goes down, receives fail with not_connected until the next start, and every transfer
+  // of the device's (sends, receives, halt clears, the notification read) is canceled.
+  // Returns once each has completed (its lease back with its owner), or timed_out if they
+  // have not within `limit` (call it again: nothing is reused until they have); a wait
+  // that cannot be armed fails with its error. Does nothing before the first start.
+  task<io::result<void>> detach(io::cancel_token stop, time::duration limit = detach_limit) {
+    if (!started_)
+      co_return io::result<void>{};
+    if (!lost_) {
+      lost_ = true;
+      ++stats_.detaches;
+      set_link(false);
+    }
+    this->stop();
+    const time::instant give_up = timers_->now() + limit;
+    while (!idle() || run_ops_ != 0) {
+      if (timers_->now() >= give_up)
+        co_return std::unexpected(io::error::timed_out);
+      if (auto r = co_await timers_->sleep_until(timers_->now() + detach_poll, stop); !r)
+        co_return std::unexpected(r.error());
+    }
+    co_return io::result<void>{};
+  }
   // Nothing of the device's is with the host: every send, receive and halt clear is done.
   [[nodiscard]] bool idle() const noexcept {
     return busy_slots_ == 0 && receives_ == 0 && !out_clearing_;
@@ -404,19 +504,46 @@ public:
   [[nodiscard]] std::size_t tx_in_flight() const noexcept { return busy_slots_; }
 
   [[nodiscard]] bool link_up() const noexcept { return link_up_; }
+  // The new state if it changed since the last call. An outage that went down and back up
+  // between two calls (a detach, then a start) is reported as down, then up at the next.
   std::optional<bool> link_changed() noexcept {
+    if (bounced_) {
+      bounced_ = false;
+      reported_ = !reported_;
+      return reported_;
+    }
     if (link_up_ == reported_)
       return std::nullopt;
     reported_ = link_up_;
     return link_up_;
   }
 
-  // Reads the interrupt endpoint until `stop`, acting on PHY interrupts.
+  // Reads the interrupt endpoint until `stop`, acting on PHY interrupts. While the device
+  // is down (stopped, gone or detached) it reads nothing and waits for the next start.
   task<void> run(io::cancel_token stop) {
     if (!ready_)
       co_return;
     while (!stop.requested()) {
-      auto c = co_await usb::submit(*h_, notify_, notify_buf_.borrow(), stop);
+      if (ready_) {
+        ++run_ops_;
+        detail::either_cancel cancel(stop, stop_src_.token());
+        co_await read_notification(cancel.token());
+        --run_ops_;
+      }
+      // Every pass waits the period: an endpoint that fails at once is not a spin. Nor is
+      // a full timer heap: the wait suspends until a timer can be armed (P13B-C1).
+      if (!co_await io::backoff_until(*timers_, timers_->now() + notify_period, stop))
+        ++stats_.timer_failures;
+    }
+  }
+  time::duration notify_period = time::milliseconds(100);
+
+private:
+  // One read of the interrupt endpoint and what it reports, with the requests that follow
+  // (the PHY's, a halt's clear); `t` is canceled by run()'s caller or by stop().
+  task<void> read_notification(io::cancel_token t) {
+    {
+      auto c = co_await usb::submit(*h_, notify_, notify_buf_.borrow(), t);
       if (c.status) {
         const auto b = c.buffer.bytes();
         if (b.size() < 4) {
@@ -429,52 +556,50 @@ public:
             phy_pending_ = true;
         }
       }
+      if (!c.status) {
+        const io::error e = c.status.error();
+        if (e == io::error::canceled || e == io::error::closed || t.requested())
+          co_return;
+        if (e == io::error::not_connected) {
+          lose();
+          co_return;
+        }
+      }
       // A PHY interrupt whose handling failed is handled again every period, whether
       // the device reports it again or not (it may not: the report is of a change).
-      if (phy_pending_ && !stop.requested()) {
+      if (phy_pending_) {
         // The source first (reading it clears it), then the link, then INT_STS.
-        const auto src = co_await mdio_read(phy::int_src, stop);
+        const auto src = co_await mdio_read(phy::int_src, t);
         bool ok = src.has_value();
         if (ok) {
-          const auto l = co_await update_link(stop);
+          const auto l = co_await update_link(t);
           ok = l.has_value();
         }
         if (ok) {
-          const auto c2 = co_await write(reg::int_sts, bits::int_sts_phy, stop);
+          const auto c2 = co_await write(reg::int_sts, bits::int_sts_phy, t);
           ok = c2.has_value();
         }
         if (ok)
           phy_pending_ = false;
-        else if (!stop.requested())
+        else if (!t.requested())
           ++stats_.register_errors;
       }
       if (!c.status) {
         const io::error e = c.status.error();
-        if (e == io::error::canceled || e == io::error::closed)
-          break;
-        if (e == io::error::not_connected) {
-          gone();
-          break;
-        }
-        if (e == io::error::unsupported && !stop.requested()) { // halted: clear it (9.4.5)
+        if (e == io::error::unsupported && !t.requested()) { // halted: clear it (9.4.5)
           notify_.toggle = false;
           auto r = co_await usb::control(*h_, *timers_, dev_->ep0,
-                                         usb::clear_halt(f_.notify.address), vtr::lease{}, stop);
+                                         usb::clear_halt(f_.notify.address), vtr::lease{}, t);
           if (r.status)
             ++stats_.halts;
         }
         if (e != io::error::timed_out)
           ++stats_.notify_errors;
       }
-      if (!ready_)
-        break;
-      // Failures wait the period too: an endpoint that fails at once is not a spin.
-      if (!co_await io::pause_until(*timers_, timers_->now() + notify_period, stop))
-        ++stats_.timer_failures;
     }
   }
-  time::duration notify_period = time::milliseconds(100);
 
+public:
   // --- packet_device ---------------------------------------------------------------------
   class receive_awaiter {
   public:
@@ -495,8 +620,8 @@ public:
         result_ = std::unexpected(io::error::canceled);
         return true;
       }
-      if (!d_->ready_) {
-        result_ = std::unexpected(d_->disconnected_ ? io::error::not_connected : io::error::closed);
+      if (!d_->ready_) { // gone or detached: not_connected, so a receive loop retries
+        result_ = std::unexpected(d_->down() ? io::error::not_connected : io::error::closed);
         return true;
       }
       if (t_.buffer.empty() || t_.buffer.capacity() < d_->receive_room()) {
@@ -526,9 +651,13 @@ public:
     static void on_stop(io::cancel_registration* r) noexcept {
       static_cast<stop_registration*>(r)->self->link_.source().request_cancel();
     }
+    // A cancellation the caller did not ask for, of a device gone or detached, is the
+    // loss: not_connected (a receive loop backs off and retries, where canceled ends it).
     void complete(io::result<std::size_t> r) noexcept {
       stop_reg_.unregister();
       --d_->receives_;
+      if (!r && r.error() == io::error::canceled && !caller_.requested() && d_->down())
+        r = std::unexpected(io::error::not_connected);
       result_ = std::move(r);
       waiter_.resume();
     }
@@ -550,12 +679,14 @@ public:
         return;
       }
       if (!t.status && t.status.error() == io::error::not_connected)
-        d.gone();
+        d.lose();
       if (d.take(t)) {
         a->complete(std::move(t.status));
       } else if (!d.ready_ || t.token.requested()) { // stopped while a frame was dropped
         t.buffer.clear();
-        a->complete(std::unexpected(t.token.requested() ? io::error::canceled : io::error::closed));
+        a->complete(std::unexpected(t.token.requested() ? io::error::canceled
+                                    : d.down()          ? io::error::not_connected
+                                                        : io::error::closed));
       } else {
         t.buffer.clear();
         d.h_->submit(t); // dropped: the next transfer
@@ -566,7 +697,7 @@ public:
       device& d = *a->d_;
       if (!t.status) { // the clear failed: so does the receive
         if (t.status.error() == io::error::not_connected)
-          d.gone();
+          d.lose();
         else if (t.status.error() != io::error::canceled)
           ++d.stats_.rx_errors;
         a->complete(std::move(t.status));
@@ -653,7 +784,7 @@ private:
       if (e != io::error::canceled)
         ++d.stats_.tx_errors;
       if (e == io::error::not_connected) {
-        d.gone();
+        d.lose();
       } else if (e == io::error::unsupported && !d.out_clearing_ && d.ready_) {
         // The bulk OUT endpoint is halted: no packet of this send moved, so DATA0 is next
         // for every send from here on; and CLEAR_FEATURE(ENDPOINT_HALT).
@@ -678,15 +809,25 @@ private:
     if (t.status)
       ++d.stats_.halts;
     else if (t.status.error() == io::error::not_connected)
-      d.gone();
+      d.lose();
   }
-  // The device is gone: stopped, and said so.
-  void gone() noexcept {
+  // The device is gone: stopped, and said so (gone()).
+  void lose() noexcept {
     if (disconnected_)
       return;
     disconnected_ = true;
     ++stats_.disconnects;
     stop();
+  }
+  // Gone or detached: receives fail with not_connected until the next start.
+  [[nodiscard]] bool down() const noexcept { return disconnected_ || lost_; }
+  void set_link(bool up) noexcept {
+    if (up == link_up_)
+      return;
+    ++stats_.link_changes;
+    link_up_ = up;
+    if (link_up_ == reported_)
+      bounced_ = true; // back where link_changed() last left it: the outage still reported
   }
   // Whether a completed receive transfer is a frame to deliver (or an error to report);
   // false: dropped, submit again. A frame is trimmed to itself.
@@ -836,9 +977,7 @@ private:
         mac_cr_ = cr;
       }
     }
-    if (up != link_up_)
-      ++stats_.link_changes;
-    link_up_ = up;
+    set_link(up);
     co_return io::result<void>{};
   }
 
@@ -850,6 +989,7 @@ private:
   std::array<tx_slot, Slots> tx_{};
   tx_slot clear_out_{}; // the CLEAR_FEATURE(ENDPOINT_HALT) of a stalled send
   std::size_t busy_slots_ = 0, receives_ = 0;
+  std::size_t run_ops_ = 0;    // run()'s read and the requests after it, in flight
   io::cancel_source stop_src_; // stop(): cancels the device's transfers
   vtr::static_storage<64, 8> notify_buf_{};
   vtr::lease scratch_{};
@@ -861,6 +1001,9 @@ private:
   bool discarding_ = false;
   bool phy_pending_ = false; // a PHY interrupt not yet handled
   bool disconnected_ = false, out_clearing_ = false;
+  bool started_ = false; // start() succeeded once: a restart keeps the address
+  bool lost_ = false;    // detached: receives fail with not_connected until a start
+  bool bounced_ = false; // the link went and came back since link_changed() last reported
 };
 
 } // namespace vtr::lan95xx

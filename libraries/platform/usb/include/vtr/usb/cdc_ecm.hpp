@@ -466,8 +466,9 @@ public:
           ++stats_.notify_errors;
         }
       }
-      // Failures wait the period too: an endpoint that fails at once is not a spin.
-      if (!co_await io::pause_until(*timers_, timers_->now() + notify_period, stop))
+      // Failures wait the period too: an endpoint that fails at once is not a spin. Nor is
+      // a full timer heap: the wait suspends until a timer can be armed (P13B-C1).
+      if (!co_await io::backoff_until(*timers_, timers_->now() + notify_period, stop))
         ++stats_.timer_failures;
     }
   }

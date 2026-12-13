@@ -1,12 +1,13 @@
 // The Raspberry Pi compositions' machine above the USB host controller, shared by the
 // kernel images (rpi.cpp) and their simulated twin (sim/board_rpi.hpp) so that both run
 // this code rather than two copies of it: the pools at the image's sizes, the CDC-ECM
-// device and the supervisor on rpi_usb.hpp's path (or, in the 3B's LAN9514 build,
-// VTR_WEB_APP_NIC_LAN95XX, the LAN95xx device on its own path, without a supervisor), the USB
-// bring-up, the stack built with the function's MAC address, the DHCP client, the app and its
-// environment, the link watch, and the tasks that serve. What stays in rpi.cpp is the platform's:
-// the tree, the power domain, the controller's init with its DMA window, its interrupt, the clock,
-// the entropy, the frame allocator's counters (Extra) and the 30 s counter dump.
+// device (or, in the 3B's LAN9514 build, VTR_WEB_APP_NIC_LAN95XX, the LAN95xx device) and the
+// supervisor on rpi_usb.hpp's path, the USB bring-up, the stack built with the function's MAC
+// address, the DHCP client, the app and its environment, the link watch, and the tasks
+// that serve. What stays in rpi.cpp is the platform's: the tree, the power domain, the
+// controller's init with its DMA window, its interrupt, the clock, the entropy, the frame
+// allocator's counters (Extra) and the 30 s counter dump (report.hpp's every(), which the
+// twin runs too).
 //
 // `Host` is the DWC2 host driver over the board's registers (the image) or over the
 // register model (the twin). Under VTR_WEB_APP_TEST_SERVICES the app also serves TCP
@@ -49,9 +50,8 @@ public:
 #else
   using nic_type = usb::cdc::ecm_device<Host, exec::executor, 32>;
   using path_type = path_for<Host>;
-  using supervisor_type =
-      usb::cdc::ecm_supervisor<nic_type, path_type, exec::executor, usb_pool_type>;
 #endif
+  using supervisor_type = usb::cdc::supervisor<nic_type, path_type, exec::executor, usb_pool_type>;
   using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 
   // The app's environment: the executor, the sockets, the pools and the DHCP client.
@@ -87,7 +87,7 @@ public:
       web_app::report::stack(emit, *c->st);
       web_app::report::dhcp(emit, c->dhcp->stats());
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
-      report_lan(emit, c->nic, c->hc);
+      report_lan(emit, c->nic, c->sup, c->hc);
 #else
       report_usb(emit, c->nic, &c->sup, c->hc);
 #endif
@@ -129,10 +129,6 @@ public:
   composition(Host& host, exec::executor& executor, random::generator& generator, print_fn out,
               Extra more = {}) noexcept
       : hc(host), ex(executor), rng(&generator), print(out), extra(more), nic(host, executor),
-#if defined(VTR_WEB_APP_NIC_LAN95XX)
-        path(host, executor, usb_pool.try_acquire()) {
-  }
-#else
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
         path(host, executor, usb_pool.try_acquire()),
 #else
@@ -140,14 +136,13 @@ public:
 #endif
         sup(nic, path, executor, usb_pool) {
   }
-#endif
   composition(const composition&) = delete;
   composition& operator=(const composition&) = delete;
 
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
   // The image's first phase: the LAN9514's function found behind the hub and started, with
   // `mac` (the address the firmware put in the tree) or else the one the chip loaded (the
-  // stack needs it). Sets usb_up.
+  // stack needs it; the supervisor's restarts keep it). Sets usb_up.
   task<void> bring_up(std::optional<io::mac_address> mac = std::nullopt) {
     vtr::lease scratch = usb_pool.try_acquire();
     io::result<void> r = std::unexpected(io::error::no_buffer_space);
@@ -212,13 +207,11 @@ public:
   }
 
   // The image's second phase: the receive loop, the USB Ethernet device's notifications
-  // and transmit work, the supervisor (CDC-ECM), and the app.
+  // and transmit work, the supervisor, and the app.
   task<void> serve(io::cancel_token stop) {
     ex.spawn(net::receive_loop(*st, nic, rx_pool, stop));
     ex.spawn(nic.run(stop));
-#if !defined(VTR_WEB_APP_NIC_LAN95XX)
     ex.spawn(sup.run(stop));
-#endif
     co_await a->run(stop);
   }
 
@@ -229,7 +222,9 @@ public:
   [[no_unique_address]] Extra extra;
   // Pools first: everything below holds leases from them.
   vtr::fixed_buffer_pool<16384, 40> conn_pool;
-  vtr::fixed_buffer_pool<4096, 40> resp_pool;
+  // 8 KiB: /stats of the LAN9514 build (its device's, the supervisor's, the controller's and
+  // the card's groups) passed the 3.5 KiB of body a 4 KiB buffer holds.
+  vtr::fixed_buffer_pool<8192, 40> resp_pool;
   vtr::fixed_buffer_pool<2048, 16> mdns_pool;
   vtr::fixed_buffer_pool<2048, 8> dhcp_pool;
   vtr::fixed_buffer_pool<2048, 64> tx_pool;
@@ -239,10 +234,8 @@ public:
   vtr::fixed_buffer_pool<2048, 32> rx_pool;
   usb_pool_type usb_pool;
   nic_type nic;
-  path_type path; // the hub's port or the root port (rpi_usb.hpp)
-#if !defined(VTR_WEB_APP_NIC_LAN95XX)
-  supervisor_type sup; // the bring-up, and recovery after a loss
-#endif
+  path_type path;      // the hub's port or the root port (rpi_usb.hpp)
+  supervisor_type sup; // the bring-up (CDC-ECM), and recovery after a loss
   bool usb_up = false;
   bool reported_ready = false;
   std::optional<native_stack> st;

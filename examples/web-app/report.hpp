@@ -7,8 +7,10 @@
 
 #include <span>
 #include <string_view>
+#include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/io/timer.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/telemetry/counters.hpp>
@@ -96,5 +98,24 @@ struct to_response {
     }
   }
 };
+
+// Calls dump() every `period` until `stop`: the images' counter dumps (the twins run it
+// too). The dump outlives a full timer heap: a wait whose timer is refused suspends until
+// one can be armed (io::backoff_until), then the dumps go on. The loop it replaces,
+// `while (co_await ex.sleep_for(period, stop))`, ended for good at the first refusal
+// (finding P13B-C2); retrying the sleep at once instead would spin. `untimed` counts the
+// refused waits.
+template <class Dump>
+vtr::task<void> every(vtr::exec::executor& ex, vtr::time::duration period, Dump dump,
+                      vtr::io::cancel_token stop, std::uint64_t* untimed = nullptr) {
+  for (;;) {
+    const bool timed = co_await vtr::io::backoff_until(ex, ex.now() + period, stop);
+    if (stop.requested())
+      co_return;
+    if (!timed && untimed != nullptr)
+      ++*untimed;
+    dump();
+  }
+}
 
 } // namespace web_app::report

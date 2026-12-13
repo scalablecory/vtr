@@ -16,8 +16,9 @@
 // Everything else is the board's tree: the controller's address and interrupt, and the
 // bus address of RAM (dma-ranges) the controller's DMA goes through, non-coherent.
 // After a USB loss (the function or the hub unplugged, a port disabled) the supervisor
-// (vtr/usb/recovery.hpp) tears the ECM device down, waits for the function and brings it
-// up again; DHCP and mDNS see the link go down and come back (review P13BU-11). The
+// (vtr/usb/recovery.hpp) tears the ECM device (or the LAN95xx device) down, waits for the
+// function and brings it up again; DHCP and mDNS see the link go down and come back
+// (review P13BU-11). The
 // machine above the controller (pools, ECM, supervisor, stack, DHCP, the app, the link
 // watch) is rpi_app.hpp and the USB path rpi_usb.hpp, which the simulated twin
 // (sim/board_rpi.hpp) compiles too; this file holds the platform's part.
@@ -80,12 +81,18 @@ host_t hc;
 void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }
 long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000); }
 
-task<void> dump_counters(exec::executor& ex, app_type& a, io::cancel_token stop) {
-  while (co_await ex.sleep_for(time::seconds(30), stop)) {
+// Every library's counters every 30 s, through a full timer heap too (report.hpp).
+struct dump {
+  exec::executor* ex;
+  app_type* a;
+  void operator()() const {
     platform::print("vtr.dump\n");
-    a.counters(web_app::report::to_sink{to_serial, nullptr});
-    platform::print("vtr.uptime_ms %lld\n", ms(ex.now()));
+    a->counters(web_app::report::to_sink{to_serial, nullptr});
+    platform::print("vtr.uptime_ms %lld\n", ms(ex->now()));
   }
+};
+task<void> dump_counters(exec::executor& ex, app_type& a, io::cancel_token stop) {
+  co_await web_app::report::every(ex, time::seconds(30), dump{&ex, &a}, stop);
 }
 
 // The controller's interrupt: the driver services the core (poll), then the

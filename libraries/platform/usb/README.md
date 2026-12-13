@@ -30,9 +30,20 @@ behind a hub; it is not a device-side (gadget) stack.
   canceled, its slot and lease free once the controller completed it (review P13BU-12).
 - Loss and recovery (review P13BU-11): `ecm_device::detach` tears a lost function down
   (every transfer in flight completes first), `start` brings it up again (the same MAC
-  and segment size only), and `cdc::ecm_supervisor` (`recovery.hpp`) watches the function
-  and does both, re-enumerating from the root port's reset through a path: `root_path`
-  (the function on the root port) or `hub_path` (behind a hub, `hub_path.hpp`).
+  and segment size only), and `cdc::supervisor` (`recovery.hpp`; also named
+  `ecm_supervisor`) watches the function and does both, re-enumerating from the root
+  port's reset through a path: `root_path` (the function on the root port) or `hub_path`
+  (behind a hub, `hub_path.hpp`). The supervisor takes any device with `ecm_device`'s
+  recovery interface (`ready`, `gone`, `detach`, `start`): hal/lan95xx's, behind a
+  `hub_path` whose function finder is `lan95xx::function_finder` (`ecm_finder` by
+  default), keeps the Pi 3B's LAN9514 up the same way.
+- No spin on a full timer heap (finding P13B-C1): the ECM notification read, the
+  supervisor's check and retries and the keyboard's read wait with `io::backoff_until`,
+  which suspends until a timer can be armed (`exec::executor::wait_timer_room`) instead
+  of yielding once (`io::pause_until`, after which each loop went round at once). A
+  full heap is not a loss either: `hub_path::present()` takes a port-status request it
+  could not time (no_buffer_space) or that was canceled as "present", and asks again at
+  the next check.
 
 Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device, fuzzed by its own target (`usb_descriptor_fuzz`)
 Footprint gate: `usb_footprint`
@@ -55,8 +66,9 @@ Footprint gate: `usb_footprint`
 - `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
   `parse_report`, `to_ascii`, `keyboard` (its model is in `tests/hid_test.cpp`).
 - `include/vtr/usb/recovery.hpp`: `find_function` (the ECM function of an enumerated
-  device), `root_path`, `ecm_supervisor`.
-- `include/vtr/usb/hub_path.hpp`: `hub_path`, the function behind a hub on the root port.
+  device) and `ecm_finder`, `root_path`, `supervisor` (`ecm_supervisor`).
+- `include/vtr/usb/hub_path.hpp`: `hub_path`, the function behind a hub on the root port
+  (its `Finder` names which function).
 - `include/vtr/usb/testing/sim_host.hpp`: hosted test doubles: a host controller over
   simulated functions, a standard function, a CDC-ECM function model and a hub model,
   with faults.
@@ -95,8 +107,10 @@ terminal completion.
 
 - Control requests time out after `request_limit` (5 s); a deadline that cannot be armed
   (timer heap full) fails the request with `no_buffer_space` rather than waiting
-  unbounded. The ECM notification poll counts a pause it could not time in
-  `timer_failures`.
+  unbounded. The ECM notification poll, the supervisor and the keyboard count a pause
+  they could not time in `timer_failures`; the pause then lasts until a timer leaves the
+  heap (`io::backoff_until`), so a full heap delays their next turn, never repeats it at
+  once.
 - `reset_root_port` waits up to `root_connect_limit` (2 s) for a device to connect
   (looked for every 10 ms), then the 100 ms attach debounce (TATTDB) it must stay
   connected through; then 50 ms in reset and 10 ms of recovery. Enumeration waits 2 ms
@@ -229,6 +243,11 @@ Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`), each `[killed]` (linux
   restart (`unplugged mid-transfer`), `gone()` ignored (`lost its address`), the root
   port's enable ignored (`nothing in flight`); `hub_path.hpp`: the port status ignored
   (`nothing in flight`), the hub's lease not taken back (`behind a hub`).
+- P13B-C1 (linux-gcc, 2026-12-13): `io::pause_until` back in `cdc_ecm.hpp`'s
+  notification read and in `recovery.hpp`'s pause (`usb_test`, `P13B-C1 with the timer
+  heap full`), in `hid_keyboard.hpp`'s read (`usb_hid_test`, `timer heap full`);
+  `hub_path.hpp`'s untimed port status taken as a loss (`usb_test`, `port status that
+  could not be timed`).
 
 ## Benchmarks
 

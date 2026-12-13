@@ -270,6 +270,8 @@ struct sim_world {
       }
     }(*app);
     app->own_ex.spawn(run_app(*app, stop.token()));
+    app->own_ex.spawn(web_app::report::every(app->own_ex, seconds(30), counter_dump{this},
+                                             stop.token(), &dump_untimed));
     ex.spawn(dhcp_server(n->hosts[0]->net, cfg.lease_seconds, server_stats, stop.token()));
     ex.spawn(resolver(*n, n->hosts[1]->net, *app, sh, cfg.resolve_every, stop.token()));
     for (unsigned h = 0; h < client_hosts; ++h)
@@ -318,7 +320,9 @@ struct sim_world {
   // --- exhaustion: a pool kept empty, the app's timer heap kept full --------------------
   // While starved, every lease the pool has free (now or once released) is taken and
   // held; while the heap is filled, every free slot of the app's executor is armed with a
-  // timer that never fires. release() gives everything back.
+  // timer that never fires, at the end of each pass (a task whose own timer fired re-arms
+  // in its slot first; the counter dump's slot is taken before it re-arms, counter_dump).
+  // release() gives everything back.
   void starve(buffer_pool& p) { starved.push_back(&p); }
   void starve_all_pools() {
     for (resource r : pool_resources)
@@ -357,6 +361,9 @@ struct sim_world {
     for (buffer_pool* p : starved)
       for (lease l = p->try_acquire(); !l.empty(); l = p->try_acquire())
         held.push_back(std::move(l));
+    fill_free_slots();
+  }
+  void fill_free_slots() {
     if (filling)
       for (auto& t : fillers)
         if (!t.armed() && !app->own_ex.arm(t, instant::max()))
@@ -529,6 +536,24 @@ struct sim_world {
   std::vector<lease> held;
   std::array<exec::timer, web_app::executor_timers> fillers{};
   std::uint64_t passes = 0, app_passes = 0, spins = 0, app_wakeups = 0;
+  // The images' counter dump every 30 s (report.hpp's every()): dumps made, the lines
+  // they wrote, and its waits whose timer the heap refused.
+  std::uint64_t dumps = 0, dump_lines = 0, dump_untimed = 0;
+  struct counter_dump {
+    sim_world* w;
+    void operator()() const {
+      // While the heap is filled, the slot the dump's timer just left is taken before the
+      // dump arms its next wait, so that wait is refused (finding P13B-C2). Every slot
+      // retaken before any task runs would also stop the protocol libraries' loops on
+      // io::pause_until, which yield once and retry (open, plan/phase-13b).
+      w->fill_free_slots();
+      ++w->dumps;
+      w->app->a->counters(web_app::report::to_sink{&count_line, &w->dump_lines});
+    }
+    static void count_line(void* n, std::string_view) noexcept {
+      ++*static_cast<std::uint64_t*>(n);
+    }
+  };
 #ifdef VTR_WEB_APP_SIM_HTTPS
   std::unique_ptr<client_tls> tls_side;
   std::vector<std::unique_ptr<client_slot>> tls_slots;

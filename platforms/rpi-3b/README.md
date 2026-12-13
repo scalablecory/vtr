@@ -33,10 +33,12 @@ same composition over the LAN9514's Ethernet function on the hub's port 1 (`hal/
 instead of CDC-ECM, its address from the tree's `usb424,ec00` node
 (`local-mac-address`, as the firmware gives it; a board's chip has no EEPROM). QEMU has
 no LAN95xx, so it is not booted: `rpi_3b_lan_footprint` checks it holds the LAN95xx
-driver and the hub and none of CDC-ECM (device, supervisor, hub path) or another
-board's NIC, and its twin `m1_sim_rpi_3b_lan` runs it over hal/lan95xx's function model.
-It has no supervisor (recovery.hpp's is CDC-ECM's), so a USB loss is not recovered from
-in this build.
+driver, the hub and the USB supervisor over the LAN95xx device, and none of CDC-ECM
+(device or function finder) or another board's NIC, and its twin `m1_sim_rpi_3b_lan`
+runs it over hal/lan95xx's function model. A USB loss is recovered from as in the
+CDC-ECM build: the same supervisor (`usb::cdc::supervisor`) over the LAN95xx device,
+its function found behind the hub by `lan95xx::function_finder`; the twin's `_usb_loss`
+unplugs the function from the hub's port and plugs it back.
 
 ## Ownership, interrupts, allocation
 
@@ -77,8 +79,7 @@ live for the image's lifetime.
 
 ## Not supported
 
-Recovery after a USB loss in the LAN9514 build (no supervisor for LAN95xx), writes to
-the SD card or a file system on it in the web application (`rpi_3b_sd` writes), Wi-Fi
+Writes to the SD card or a file system on it in the web application (`rpi_3b_sd` writes), Wi-Fi
 and Bluetooth, split transactions (a high-speed hub with a
 full-speed function), more than one function behind the hub (a lost one is looked for
 again on every port, the first ECM function taken), TLS, IPv6.
@@ -120,8 +121,10 @@ again on every port, the first ECM function taken), TLS, IPv6.
   on its first port, which the image passes over as it must on a board, and the ECM
   function on its third. `m1_sim_rpi_3b_usb` (the bring-up), the fault matrix
   (`m1_sim_rpi_3b` and `_<row>`, a cable pull reported by ECM), `_stats`, `_idle`,
-  `_long` and the driver-path shortages (`examples/web-app/README.md`, the boards'
-  twins). Not a full timer heap: finding P13B-C1. The SD slot is the SDHCI and card
+  `_long` and the driver-path shortages, a full timer heap among them (P13B-C1 fixed:
+  `examples/web-app/README.md`, the boards' twins); `_usb_loss`: the function unplugged
+  from the hub's port and plugged back, recovered by the supervisor (and in
+  `m1_sim_rpi_3b_lan_usb_loss` the LAN9514 build's). The SD slot is the SDHCI and card
   models: `_usb` checks the boot read's line and digest against the model's blocks,
   `_stats` the `sd` group, `_no_card` an empty slot (reported, the image up all the same).
   It does not cover the pin routing or the interrupt binding (`m1_rpi_3b` does).

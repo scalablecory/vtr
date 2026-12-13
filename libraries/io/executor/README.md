@@ -9,10 +9,16 @@ and does no I/O itself; an event loop drives it together with I/O sources (an io
 ring, a platform's devices, the simulator) and idles in the one blocking source. No
 atomics or locks, except the interrupt handoff.
 
-- a FIFO ready queue and a bounded timer heap, with sleeps and deadlines;
+- a FIFO ready queue and a bounded timer heap, with sleeps and deadlines, and a wait for
+  room in a full heap (`wait_timer_room`: woken, one waiter per slot, when a timer fires
+  or is disarmed);
 - the run loop with bounded budgets and race-free idle;
 - structured concurrency: task scopes and races;
-- the interrupt-safe completion handoff from handlers to tasks.
+- the interrupt-safe completion handoff from handlers to tasks;
+- for tests, `exec::testing::heap_filler` (`<vtr/exec/testing/heap_filler.hpp>`): a run
+  loop calls its `pass()` after `fire_timers()`, and it takes every slot a timer frees
+  until its instant, so each task's next wait is refused (how the drivers' tests prove a
+  full heap is not a spin).
 
 Untrusted input: none
 Footprint gate: `executor_footprint`
@@ -81,9 +87,11 @@ interrupts are separate headers.
 ## Known hazards
 - **A full timer heap fails sleeps.** `sleep_until` and a deadline report
   `no_buffer_space` (a deadline is inactive) when the heap holds N timers. Callers handle
-  it (`io::pause_until` yields once instead), but a composition whose heap is smaller than
-  its concurrent deadlines degrades to unbounded receives and yielding retries. Size N
-  for every timer that can be armed at once.
+  it (`io::pause_until` yields once instead; a loop that never ends on its own waits with
+  `io::backoff_until`, which suspends on `wait_timer_room()` until a timer leaves the
+  heap, finding P13B-C1), but a composition whose heap is smaller than its concurrent
+  deadlines degrades to unbounded receives and delayed waits. Size N for every timer that
+  can be armed at once.
 - **`run` returns when its task does, not when every task has ended.** Spawned tasks may
   still be suspended on I/O or timers. Request the stop they observe, then
   `exec::drain(ex, sources...)` before destroying the executor or an I/O backend (whose
@@ -92,7 +100,10 @@ interrupts are separate headers.
 
 ## Verification
 `tests/executor_test.cpp` (deterministic under `simulation`, threaded interrupt test
-under TSan), benchmark smoke test.
+under TSan), benchmark smoke test. Mutations of `wait_timer_room` (`tools/mutate.py`,
+each `[killed]` by `executor_test`, 2026-12-13): no wake on disarm, no wake on a fired
+timer (`timer room`), a woken waiter destroyed before it ran keeping the wake (`passes
+its wake on`); `io::backoff_until` returning at the refusal (`backoff_until`).
 
 ## Benchmarks
 

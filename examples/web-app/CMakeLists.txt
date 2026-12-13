@@ -452,19 +452,20 @@ else()
   # The Raspberry Pi images' twins (platforms/rpi-3b, platforms/rpi-zero-2w): the image's
   # composition (rpi_app.hpp) over the DWC2 driver on its register model, the function
   # behind a simulated hub on the 3B and on the root port on the Zero 2 W. Built as the
-  # test image is (the test services). The USB requests' pool joins the shortages; a full
-  # timer heap does not (sim/board_rpi.hpp: the USB path's loops spin, finding P13B-C1).
+  # test image is (the test services). The USB requests' pool joins the shortages, and a
+  # full timer heap (the USB path's loops wait for a timer, finding P13B-C1). Each twin
+  # also loses its function on the bus and gets it back (`_usb_loss`).
   # m1_sim_rpi_3b_lan is the 3B's LAN9514 build (web_app_rpi_3b_lan, not booted: QEMU has
   # no LAN95xx) over hal/lan95xx's function model on the hub's port 1; its model cannot hold
   # its bulk OUT endpoint, so no full transmit path there.
   foreach(board 3b zero_2w 3b_lan)
     set(t m1_sim_rpi_${board})
     set(defs VTR_WEB_APP_TEST_SERVICES)
-    set(shortages "transmit buffer" "receive swap" "device transmit ring" "USB request pool")
+    set(shortages "transmit buffer" "receive swap" "device transmit ring" "USB request pool"
+      "timer heap")
     if(board STREQUAL "3b_lan")
       list(APPEND defs VTR_WEB_APP_BOARD_RPI_3B VTR_WEB_APP_NIC_LAN95XX)
-      # Nor the USB request pool: without a supervisor only the bring-up takes from it.
-      list(REMOVE_ITEM shortages "device transmit ring" "USB request pool")
+      list(REMOVE_ITEM shortages "device transmit ring")
     else()
       string(TOUPPER ${board} board_upper)
       list(APPEND defs VTR_WEB_APP_BOARD_RPI_${board_upper})
@@ -481,6 +482,8 @@ else()
       m1_sim_board(${t} ${shortages})
       add_test(NAME ${t}_usb COMMAND ${t} "USB bring-up")
       m1_sim_props(${t}_usb "m1;sim" 60)
+      add_test(NAME ${t}_usb_loss COMMAND ${t} "USB loss")
+      m1_sim_props(${t}_usb_loss "m1;sim" 60)
       if(NOT board STREQUAL "zero_2w") # the 3B's SD card (rpi_sd.hpp), its slot empty
         add_test(NAME ${t}_no_card COMMAND ${t} "empty SD slot")
         m1_sim_props(${t}_no_card "m1;sim" 60)

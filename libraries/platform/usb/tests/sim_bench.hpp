@@ -4,6 +4,7 @@
 
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/exec/testing/heap_filler.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
@@ -34,6 +35,7 @@ struct bench {
   sim_host hc;
   ecm_model fn;
   fixed_buffer_pool<2048, 32> pool;
+  exec::testing::heap_filler* filler = nullptr; // keeps the timer heap full while set
 
   // Runs until `t` finishes; false on a stall (nothing to do, no timer), after `limit`
   // of virtual time, or after `max_spins` turns of the loop (a spin).
@@ -48,6 +50,8 @@ struct bench {
       if (spins > max_spins)
         return false;
       bool progress = ex.fire_timers() > 0;
+      if (filler != nullptr)
+        filler->pass();
       progress |= ex.run_ready(64) > 0;
       progress |= hc.poll();
       if (progress)
