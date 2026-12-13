@@ -245,7 +245,8 @@ Each wave's workers branch from main after the previous wave's merges.
                   files" rather than per build; the build table is on top.
             - [ ] Findings while writing them, for D8 and D13: `VTR_WEB_APP_TLS` changes
                   `native_connections` and `accept_loops` in shared headers (the rule in
-                  `compositions.md` forbids it); `HOSTED_ONLY` is parsed and ignored;
+                  `compositions.md` forbids it); `HOSTED_ONLY` was parsed and ignored
+                  (removed by D13);
                   `VTR_UEFI_ARCH` holds non-UEFI profiles; `m1_test.py` and
                   `interop_test.py` build the x86-64 QEMU line by hand.
       - [x] C15: the small corrections. Done 2026-12-13: `CLAUDE.md`'s invariants name
