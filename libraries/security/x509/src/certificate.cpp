@@ -67,9 +67,9 @@ bool valid_utf8(bytes s) {
 // X.680 41.4 PrintableString, with '*' and '&', which certificates in service carry in
 // common names and organization names (Go accepts both too).
 bool printable(std::uint8_t c) {
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-         c == ' ' || c == '\'' || c == '(' || c == ')' || c == '+' || c == ',' || c == '-' ||
-         c == '.' || c == '/' || c == ':' || c == '=' || c == '?' || c == '*' || c == '&';
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' ||
+         c == '\'' || c == '(' || c == ')' || c == '+' || c == ',' || c == '-' || c == '.' ||
+         c == '/' || c == ':' || c == '=' || c == '?' || c == '*' || c == '&';
 }
 
 // An attribute value of a string type, checked against its type's character set (X.680

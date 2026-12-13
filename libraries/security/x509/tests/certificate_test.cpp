@@ -344,8 +344,8 @@ TEST_CASE("certificate: name attribute values are valid for their string type (s
   for (const char* bad :
        {"name_printable_bad", "name_utf8_bad", "name_utf8_overlong", "name_utf8_surrogate",
         "name_utf8_above_max", "name_utf8_truncated", "name_bmp_odd", "name_bmp_surrogate",
-        "name_universal_bad_length", "name_universal_above_max", "name_ia5_bad",
-        "name_numeric_bad", "name_visible_bad", "issuer_bad_printable", "san_dir_bad_utf8"}) {
+        "name_universal_bad_length", "name_universal_above_max", "name_ia5_bad", "name_numeric_bad",
+        "name_visible_bad", "issuer_bad_printable", "san_dir_bad_utf8"}) {
     const auto got = err_name(bad);
     if (got != "bad_string")
       std::printf("  %s: %.*s\n", bad, static_cast<int>(got.size()), got.data());
