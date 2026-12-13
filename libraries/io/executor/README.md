@@ -100,7 +100,10 @@ interrupts are separate headers.
 under TSan), benchmark smoke test. Arming never fails: "arming never fails: 5000
 sleeps and deadlines at once all fire on time" (more than the 256 the bounded heap
 held), and "pause_until waits out every period, and cancellation ends it at once".
-MUTATIONS_PLACEHOLDER
+Mutations (`tools/mutate.py`, linux-gcc, 2026-12-13), each `[killed]` by
+`executor_test`: a deadline that does not arm (`ex.arm(*this, at)` removed); a sleep
+that posts itself instead of arming; `io::pause_until` dropping the caller's token
+(`pause_until` filter).
 
 ## Benchmarks
 

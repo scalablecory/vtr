@@ -124,7 +124,7 @@ with no timeout counted; the rate table survives the server's clock stepping bac
 (the client is answered at once, then limited afresh); requests from broadcast and
 multicast sources go unanswered. The nonce check and the 15 s floor were each removed and their tests
 failed. From the phase 7 review (2026-12-09): with 1000 other timers armed `run()` polls
-on its interval (with the bounded heap full it had polled back to back, then hung, and a
+on its interval (its pause made to end at the query's start, `[killed]`, 2026-12-13) (with the bounded heap full it had polled back to back, then hung, and a
 query had waited unbounded; arming cannot fail since decision 0092); a reply stamped in
 an announced leap second is not used (it was a second off, failing before its fix). Interoperability: `ntp_interop_chrony` (examples/sntp-tool) in a network
 namespace, chronyd 4.5 as server to our client and as client (`chronyd -Q`) to our server.

@@ -305,7 +305,9 @@ devices, firmware or KVM.
   waiting fails it; one that never lets virtual time advance is stopped and counted),
   DHCP renews at most twice across the shortage (a refused timer once made its wait for
   T1 return at once: 2.3 million renewals in two virtual minutes, each a received frame,
-  so the work bound let it through), and afterwards every client is served again, names
+  so the work bound let it through; DHCP's wait for T1 made to return at once fails
+  `m1_sim_exhausted_mdns_buffer`, though by the 120 s ctest timeout, not by that check:
+  `tools/mutate.py`, 2026-12-13), and afterwards every client is served again, names
   resolve, the lease is held and pools, connections, frames, timers and tasks at a quiet
   point equal the earlier sample.
   It found the stack retrying blocked TCP output every millisecond for as long as the

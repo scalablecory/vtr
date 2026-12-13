@@ -132,6 +132,8 @@ Mutations (`tools/mutate.py` on `include/vtr/lan95xx/lan95xx.hpp`, each `[killed
 - BMSR read once (`BMSR latches low`);
 - a failed PHY interrupt not handled again (`failing after a PHY interrupt`);
 - full duplex whatever the partner advertises (`half duplex`);
+- the notification reader's wait after a failed read made zero (`retried a period
+  later`, 2026-12-13);
 - recovery (2026-12-13): `detach()` not marking the device
   lost (`detach`); a receive of a detached device answering `closed`, which ends the
   receive loop (`gone and detached`); the supervisor not spawned in the LAN9514 image

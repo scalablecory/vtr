@@ -26,6 +26,13 @@ Mutations killed: pair i's MSI-X entry aimed at one core for all pairs (cores th
 only on their 20 ms stop check, with no interrupts of their own), the other pairs never
 started.
 
+`mq_echo_test` (hosted, every preset): the per-core loop (`echo.hpp`, which the image
+runs) on the executor. With its pool empty it asks once a millisecond, 99 to 102 times in
+100 virtual ms with 300 other timers armed, and never twice at one instant (the
+pool-empty wait once returned at once when the executor's bounded timer heap was full;
+arming cannot fail since decision 0092); an echo datagram is turned around in place and
+a stop datagram reported. Mutation (2026-12-13): the 1 ms wait made 0 ms, `[killed]`.
+
 ## Limits
 
 - Four pairs (`max_pairs`), 384 receive buffers of 2 KiB per core (256 posted, one per

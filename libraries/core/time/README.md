@@ -61,7 +61,13 @@ saturating at the ends. No coroutines, no frames, no allocation.
 - `fuzz/timer_heap_fuzz.cpp` (`timer_heap_fuzz`): the same model driven by the fuzzer's
   bytes, seeded from `fuzz/corpus/` (random operations, ties, a descending fill with
   erases and a drain).
-- MUTATIONS_PLACEHOLDER
+- Mutations of `timer_heap.hpp` (`tools/mutate.py`, linux-gcc, 2026-12-13), each
+  `[killed]` by `time_test`: a non-first child unlinked as a first child (`if
+  (n.prev_->child_ == &n)` made never true); the next sibling's back link not updated
+  on erase; the second merge pass dropping the subtrees it should fold (`r = pairs`);
+  `link` keeping the later deadline on top; the root's self link not set (`armed()`
+  false for the root); `erase`'s check for another heap's root removed; the first
+  merge pass stopping after one pair.
 - The clock contract runs against each clock in its own library (`uring`, the platform's
   TSC math test, `simulation`).
 

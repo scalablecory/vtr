@@ -145,6 +145,8 @@ the table records is what the loop does next.
   suspends on the service's sleep, passes its instant and token through and ends on
   expiry and cancellation alike, with no frame of its own ("pause_until is the service's
   sleep"). `executor_test` runs it on the executor ("pause_until waits out every period").
+  Mutation (`tools/mutate.py`, linux-gcc, 2026-12-13): `pause_until` passing an empty
+  token instead of the caller's, `[killed]` by `async_io_test` and by `executor_test`.
 - The contract suites run against every implementation in the table above, in each
   implementation's own tests. The block contract (`vtr/io/testing/block_contract.hpp`)
   writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and

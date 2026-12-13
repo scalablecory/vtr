@@ -243,8 +243,9 @@ Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`), each `[killed]` (linux
   (`nothing in flight`), the hub's lease not taken back (`behind a hub`).
 - P13B-C1 (2026-12-13): its heap-full tests went with the bounded heap (decision 0092,
   arming cannot fail). The pacing stays tested: `usb_test` "P13B-C1 the ECM reader and
-  the supervisor run on their periods" and `usb_hid_test` "a stalling endpoint is read
-  once per period".
+  the supervisor run on their periods" kills the ECM notification wait made zero
+  (`cdc_ecm.hpp`) and the supervisor's pause made zero (`recovery.hpp`); `usb_hid_test`
+  "a stalling endpoint is read once per period" covers the keyboard's.
 
 ## Benchmarks
 
