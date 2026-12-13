@@ -3,7 +3,9 @@
 - Status: proposed
 - Date: 2026-12-13
 - Phase: 13h (A5)
-- Governs: `hal/barrier/`, `hal/cadence/include/vtr/cadence/gem.hpp`, `hal/dwc2/include/vtr/dwc2/dwc2.hpp`, `hal/e1000/include/vtr/e1000/nic.hpp`, `hal/nvme/include/vtr/nvme/nvme.hpp`, `hal/virtio/include/vtr/virtio/virtqueue.hpp`, `hal/virtio/include/vtr/virtio/pci_transport.hpp`, `hal/xhci/include/vtr/xhci/xhci.hpp`
+- Governs: `hal/barrier/`, `hal/cadence/`, `hal/dwc2/`, `hal/e1000/`, `hal/nvme/`,
+  `hal/virtio/`, `hal/xhci/` (their ring and doorbell ordering), `libraries/platform/regs/`
+  (that the memory-mapped bus emits no barrier)
 
 ## Context
 
