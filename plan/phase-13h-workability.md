@@ -473,9 +473,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 - [ ] F3 (M): `build-target:` labels on the script tests (200 on linux-gcc, 54 of 55 on
       qemu-aarch64-kernel); `check.py` refuses a whole-tree build for a named test unless
       asked.
-- [ ] F4 (S): drop `<memory>` from `coro/frame.hpp`, `io/stream_util.hpp` and
+- [x] F4 (S): drop `<memory>` from `coro/frame.hpp`, `io/stream_util.hpp` and
       `sim/devices.hpp` (77k preprocessed lines each; about 450 CPU-s per tree and
       preset), and add a lint rule against heavy standard headers in public headers.
+      Landed: none of the three reaches `<memory>`, `<ostream>` or `<format>` now
+      (`-fsyntax-only` of each alone on gcc: 2.0, 2.1, 2.3 s before; 0.8, 1.0, 1.3 s
+      after, load 11 to 14); `check.py lint`'s `heavy-include`, its backlog 4 items in
+      2 files.
+  - [ ] The backlog: `<memory>` in `allocators/std_adapter.hpp`, `<chrono>`,
+        `<fstream>` and `<thread>` in `bench/bench.hpp`.
 - [x] F5 (S): `find_package(Python3)` once at the top level (126 calls, about 127 s of
       each 130 to 160 s configure and regeneration). Landed: found once in
       `cmake/vtr.cmake`, the other 44 calls removed, `check.py lint`'s `find-python`

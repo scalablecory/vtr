@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `frame.hpp` no longer includes `<memory>` (it pulled `<ostream>` and `<format>` into
+  every coroutine user, about a second of compile each); a file that used `<memory>`
+  through it includes it itself (breaking for such files only).
 - Frames from any allocator of the family (decision 0040), its type a template argument:
   `std::allocator_arg, A&` first, or a member coroutine's `coroutine_frame_allocator()`
   (`frame_allocator_owner`). A frame with no allocator comes from `alloc::default_pool`,

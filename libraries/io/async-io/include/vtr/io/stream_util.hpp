@@ -5,7 +5,9 @@
 // (decision 0040), instead of the default pool.
 #pragma once
 
-#include <memory>
+#include <cstddef>
+#include <tuple>   // std::allocator_arg
+#include <utility> // std::move
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/gather.hpp>

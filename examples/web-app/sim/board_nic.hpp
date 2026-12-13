@@ -17,6 +17,8 @@
 
 #include "env.hpp"
 
+#include <memory>
+
 namespace m1_sim {
 #ifdef VTR_WEB_APP_SIM_INTEL
 #ifdef VTR_WEB_APP_SIM_E1000E

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vtr/arm/pl011_stream.hpp>
 #include <vtr/coro/detached.hpp>

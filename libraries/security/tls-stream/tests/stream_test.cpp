@@ -6,6 +6,7 @@
 #include "rig.hpp"
 #include <cstring>
 #include <list>
+#include <memory>
 #include <string>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>

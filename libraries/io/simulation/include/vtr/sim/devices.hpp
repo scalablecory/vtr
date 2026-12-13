@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <deque>
 #include <map>
-#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -29,6 +28,31 @@ struct op_payload {
   std::uint32_t kind = 0;   // not read or written by these devices
   io::ipv4_endpoint peer{}; // a received datagram's source
 };
+
+namespace detail {
+// One object io_backend::make() created, deleted with its own type when this is destroyed.
+// Moves (the vector of them grows), never copies. Not std::unique_ptr: <memory> costs every
+// includer about 2 s of compile (it pulls <ostream> and <format>).
+class owned_object {
+public:
+  template <class T>
+  explicit owned_object(T* object) noexcept
+      : object_(object), destroy_([](void* p) { delete static_cast<T*>(p); }) {}
+  owned_object(owned_object&& other) noexcept
+      : object_(std::exchange(other.object_, nullptr)), destroy_(other.destroy_) {}
+  owned_object(const owned_object&) = delete;
+  owned_object& operator=(const owned_object&) = delete;
+  owned_object& operator=(owned_object&&) = delete;
+  ~owned_object() {
+    if (object_ != nullptr)
+      destroy_(object_);
+  }
+
+private:
+  void* object_;           // the object, or null once moved from
+  void (*destroy_)(void*); // deletes object_ as its own type
+};
+} // namespace detail
 
 // The op table (1024 slots) shared by every simulated device of one world, and the owner
 // of their state. Single-threaded, as the world.
@@ -47,10 +71,8 @@ public:
   // Objects whose lifetime must cover scheduled events are kept here.
   template <class T, class... A>
   T* make(A&&... a) {
-    auto p = std::make_unique<T>(std::forward<A>(a)...);
-    T* raw = p.get();
-    owned_.push_back(
-        std::shared_ptr<void>(p.release(), [](void* q) { delete static_cast<T*>(q); }));
+    T* raw = new T(std::forward<A>(a)...);
+    owned_.emplace_back(raw);
     return raw;
   }
 
@@ -61,8 +83,8 @@ public:
 private:
   world* w_;
   table_type table_;
-  std::vector<std::shared_ptr<void>> owned_; // what make() created, freed with the backend
-  std::uint64_t tags_ = 0;                   // the last tag next_tag() handed out
+  std::vector<detail::owned_object> owned_; // what make() created, freed with the backend
+  std::uint64_t tags_ = 0;                  // the last tag next_tag() handed out
 };
 
 // Raw result encoding in slots: >= 0 success value, < 0 is -(io::error).
