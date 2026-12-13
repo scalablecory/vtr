@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A `valid()` on `server_config`, `client_config` and `pipeline_config`, refused where
+  it is used: `serve()` returns at once, a connection closes its stream at once (the new
+  `server_stats::invalid_config`), `client::begin` returns false and
+  `pipelined_client::begin` fails with `invalid_argument`. Among what it refuses: an
+  accept backoff of 0 (a spin on a failing accept) and a server name with CR, LF or NUL
+  (a field injected into every response).
+- Tests renamed `tests/http_client_test.cpp`, `http_pipeline_test.cpp`,
+  `http_prepared_test.cpp` and `http_prepared_refused.cpp` (the ctest names are
+  unchanged); README to the `Names:` line and the fixed headings ("Ownership,
+  cancellation, allocation", "Limits and frames", Benchmarks last).
 - Decision 0093 (arming a timer cannot fail): `server_stats::timer_failures`,
   `client_stats::timer_failures` and `pipeline_stats::timer_failures` are removed, with
   the paths that failed a read or send whose deadline could not be armed.

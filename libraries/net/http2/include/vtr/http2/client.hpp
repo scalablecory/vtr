@@ -247,14 +247,15 @@ void client<Stream, Timers, Storage>::on_event(const event& ev,
 template <io::byte_stream Stream, io::timer_service Timers, class Storage>
 vtr::task<bool> client<Stream, Timers, Storage>::exchange(std::span<const client_request> rq,
                                                           std::span<client_response> rs) {
-  if (in_.empty() || out_.empty() || in_.capacity() < pcfg_.max_frame_size + frame_header_size ||
-      rs.size() < rq.size())
+  if (rs.size() < rq.size())
     co_return false;
   if (!cfg_->valid()) { // nothing is sent, not even the preface
     for (std::size_t i = 0; i < rq.size(); ++i)
       rs[i].result = outcome::failed;
     co_return false;
   }
+  if (in_.empty() || out_.empty() || in_.capacity() < pcfg_.max_frame_size + frame_header_size)
+    co_return false;
   std::size_t next = 0;
   for (;;) {
     // Control frames first (the preface and SETTINGS precede every stream, 3.4).

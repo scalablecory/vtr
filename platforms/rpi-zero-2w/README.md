@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.0). Decision 0070.
 
+Names: images `web_app_rpi_zero_2w`, `web_app_rpi_zero_2w_test`, `rpi_zero_2w_bench`.
+
 The Raspberry Pi Zero 2 W as a board composition: the M1 web application (DHCPv4, mDNS,
 HTTP/1.1 with a greeting and uptime) as an arm64 kernel image on the aarch64-kernel
 platform, its network a USB CDC-ECM function on the BCM2837's DWC2 OTG port, which the

@@ -116,14 +116,24 @@ Each wave's workers branch from main after the previous wave's merges.
             `rules/readme.md` and `readme_checks.py`'s `HEADINGS` agree (`Names:`, the
             matrix line, `Benchmarks` last, the driver ownership title); mutations go to
             `tests/mutations.json` in `rules/tests.md` too.
-            - [ ] The six exemplars do not pass every check yet: each but `phy` has
-                  `ratchet.json` entries (`names-line`, `headings`, `test-files`,
-                  `config-valid`), `phy` lacks a `Names:` line, and `hal/ti`'s model is
-                  `tests/models.hpp`, not `<dev>_model.hpp`. R-6 asked for them to
-                  conform first; it is README and rename work in those components (D12,
-                  D20).
-            - [ ] `SKILL.md` is 177 lines, not R-6's about 110: the exemplar table and
-                  the two new steps outweigh what moved out.
+            - [x] The exemplars pass every release check. Done 2026-12-13: no
+                  `ratchet.json` entry is left for `ti`, `ntp`, `http`, `http2`, `servo`,
+                  `phy`, `rpi-3b` (or `rpi-zero-2w`); a real `valid()` on each config
+                  the scan named, refused where it is used, with a test and mutations in
+                  each `tests/mutations.json`; `hal/ti`'s models are
+                  `tests/dac8830_model.hpp` and `tests/tmp117_model.hpp`; test files
+                  renamed with their ctest names kept; `names-line` accepts a board
+                  platform's `Names: images ...`. check_release's `exemplars` check
+                  fails when a component `exemplars.md` names holds an entry (unit tests
+                  and `tools/tests/check_release_mutations.json`).
+            - [x] `SKILL.md` is 114 lines (from 177): the exemplar table is
+                  `exemplars.md`, step 0 points at `plan/rules.md`, `rules/readme.md`
+                  points at `HEADINGS`, board compositions point at `add-board`.
+            - [ ] `platforms/rp2350-gpsdo-hat/tests/twin.hpp` includes `hal/ti`'s
+                  `tests/` models, which `rules/tests.md` forbids ("a test never includes
+                  another component's `tests/`"): the models belong in
+                  `include/vtr/ti/testing/` (B8 would flag it). Left as it was before the
+                  rename.
       - [x] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
             Done 2026-12-13: R-9's six points (Read-before-Edit first, bounded reading,
             mutations in `tests/mutations.json`, the four report fields, the busy list in

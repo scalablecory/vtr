@@ -38,7 +38,8 @@ struct client_config {
 inline constexpr time::duration min_poll_interval = time::seconds(15);
 
 constexpr bool client_config::valid() const noexcept {
-  const time::duration floor = poll_interval < min_poll_interval ? min_poll_interval : poll_interval;
+  const time::duration floor =
+      poll_interval < min_poll_interval ? min_poll_interval : poll_interval;
   return timeout > time::duration{} && attempts > 0 && poll_interval > time::duration{} &&
          max_poll_interval >= floor;
 }

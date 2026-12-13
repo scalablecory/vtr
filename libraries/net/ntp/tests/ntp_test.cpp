@@ -913,7 +913,8 @@ TEST_CASE("ntp: client_config::valid refuses no timeout, no attempts, no poll in
           "longest interval under the poll") {
   using cc = ntp::client_config;
   CHECK(cc{.seed = key}.valid());
-  CHECK(cc{.seed = key, .poll_interval = time::seconds(1), .max_poll_interval = ntp::min_poll_interval}
+  CHECK(cc{
+      .seed = key, .poll_interval = time::seconds(1), .max_poll_interval = ntp::min_poll_interval}
             .valid()); // the poll raised to 15 s fits under the longest
   CHECK(!cc{.seed = key, .timeout = time::duration{}}.valid());
   CHECK(!cc{.seed = key, .attempts = 0}.valid());

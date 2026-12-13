@@ -78,11 +78,10 @@ struct server_config {
   // (counted in invalid_config), when the config is not valid.
   [[nodiscard]] constexpr bool valid() const noexcept {
     const time::duration zero{};
-    return limits.max_head > 0 && limits.max_fields <= max_fields_storage &&
-           idle_timeout > zero && head_timeout > zero && body_timeout > zero &&
-           write_timeout > zero && linger >= zero && max_requests_per_connection > 0 &&
-           detail::prepared_value_ok(server_name) && accept_backoff > zero &&
-           reject_timeout > zero;
+    return limits.max_head > 0 && limits.max_fields <= max_fields_storage && idle_timeout > zero &&
+           head_timeout > zero && body_timeout > zero && write_timeout > zero && linger >= zero &&
+           max_requests_per_connection > 0 && detail::prepared_value_ok(server_name) &&
+           accept_backoff > zero && reject_timeout > zero;
   }
 };
 
@@ -332,11 +331,11 @@ struct server_stats {
                 oversized_heads = 0, // responses whose head did not fit: answered with 500
       no_buffer = 0,                 // connections with no connection buffer: answered with 503
       accept_errors = 0,             // accepts that failed (not by stop or a peer's abort)
-      invalid_status = 0,      // handler statuses outside 200 to 599: answered with 500, closed
-      batched = 0;             // responses held to leave with the next one (decision 0052)
+      invalid_status = 0, // handler statuses outside 200 to 599: answered with 500, closed
+      batched = 0;        // responses held to leave with the next one (decision 0052)
   std::uint64_t invalid_config = 0; // connections closed at once: server_config::valid() false
-  std::uint64_t active = 0;    // connections being served now
-  std::uint64_t rejecting = 0; // rejected connections closing gracefully now
+  std::uint64_t active = 0;         // connections being served now
+  std::uint64_t rejecting = 0;      // rejected connections closing gracefully now
 };
 
 // `Frames` is where the connection's coroutine frames come from (its own, not a streaming

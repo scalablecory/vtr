@@ -1,0 +1,82 @@
+[
+ {
+  "file": "libraries/net/http/include/vtr/http/client.hpp",
+  "from": "    return lim.max_head > 0 && lim.max_fields <= max_fields_storage && write_timeout > zero &&",
+  "to": "    return lim.max_head > 0 && write_timeout > zero &&",
+  "test": "http_client_test",
+  "filter": "client_config: valid",
+  "why": "more fields than a head stores are accepted"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/client.hpp",
+  "from": "           max_request_head > detail::max_framing_field;",
+  "to": "           true;",
+  "test": "http_client_test",
+  "filter": "client_config: valid",
+  "why": "a request head with no room beyond the framing field is accepted"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/client.hpp",
+  "from": "    if (!reusable() || !cfg_->valid())",
+  "to": "    if (!reusable())",
+  "test": "http_client_test",
+  "filter": "invalid config begin refuses",
+  "why": "begin starts a request with an invalid config"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "from": "max_requests_per_connection > 0 && detail::prepared_value_ok(server_name) &&",
+  "to": "max_requests_per_connection > 0 &&",
+  "test": "http_client_test",
+  "filter": "server_config: valid",
+  "why": "a server name that injects a field is accepted"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "from": "           accept_backoff > zero && reject_timeout > zero;",
+  "to": "           reject_timeout > zero;",
+  "test": "http_client_test",
+  "filter": "server_config: valid",
+  "why": "an accept backoff of 0 (a spin) is accepted"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "from": "    if (!cfg_->valid()) {\n      ++stats_->invalid_config;",
+  "to": "    if (false) {\n      ++stats_->invalid_config;",
+  "test": "http_client_test",
+  "filter": "invalid config serve accepts nothing",
+  "why": "a connection is served with an invalid config"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "from": "  if (!cfg.valid()) // nothing accepted: every connection would be closed at once\n    co_return;",
+  "to": "  if (false) // nothing accepted: every connection would be closed at once\n    co_return;",
+  "test": "http_client_test",
+  "filter": "invalid config serve accepts nothing",
+  "why": "the accept loop runs with an invalid config"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "    return client_config::valid() && batch_target > 0 && send_rounds > 0 &&",
+  "to": "    return batch_target > 0 && send_rounds > 0 &&",
+  "test": "http_pipeline_test",
+  "filter": "pipeline_config: valid",
+  "why": "pipeline_config::valid does not apply client_config's"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "    return client_config::valid() && batch_target > 0 && send_rounds > 0 &&",
+  "to": "    return client_config::valid() && batch_target > 0 &&",
+  "test": "http_pipeline_test",
+  "filter": "pipeline_config: valid",
+  "why": "no send rounds is accepted"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "        (host.empty() && !prepared.has(has_host)) || !cfg_->valid())",
+  "to": "        (host.empty() && !prepared.has(has_host)))",
+  "test": "http_pipeline_test",
+  "filter": "invalid config begin fails",
+  "why": "begin starts a request with an invalid config"
+ }
+]

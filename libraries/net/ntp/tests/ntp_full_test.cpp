@@ -642,6 +642,7 @@ TEST_CASE("ntp discipline: valid refuses each setting the filter or the steering
   CHECK(!dc{.stepout = -1.0}.valid());
   CHECK(!dc{.panic_threshold = 0.1}.valid()); // under the step threshold
   CHECK(!dc{.max_frequency = -500e-6}.valid());
+  CHECK(!dc{.max_frequency = inf}.valid());
   CHECK(!dc{.time_constant_polls = nan}.valid());
   CHECK(!dc{.min_time_constant = 0.0}.valid());
   CHECK(!dc{.min_time_constant = 100.0, .max_time_constant = 10.0}.valid());

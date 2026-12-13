@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A `valid()` on each config, refused where it is used: `client_config` (`query`, `run`
+  and `run_named` return the new `query_error::invalid_config` at once, sending nothing),
+  `server_config` (every request dropped; a burst whose tolerance overflowed int64 had
+  been undefined behaviour), `discipline_config` (every update refused) and
+  `engine_config` (no association added). `positive_finite` in `discipline.hpp`.
+- Tests renamed `tests/ntp_full_test.cpp` and `tests/ntp_full_client_test.cpp` (the
+  ctest names are unchanged); README to the `Names:` line and the fixed headings.
 - Decision 0093 (arming a timer cannot fail): `query_error::no_timer`,
   `full_client_end::no_timer` and the clients' and server's `timer_failures` are
   removed; `run` ends `canceled` on its stop token.

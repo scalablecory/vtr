@@ -91,9 +91,9 @@ public:
   std::array<sciosense::model::as6500, 2> tdc_model{sciosense::model::as6500(delay),
                                                     sciosense::model::as6500(delay)};
   std::array<ti::model::dac8830_model, 2> dac_model{};
-  std::array<ti::model::tmp117_model, 3> sensor_model{
-      ti::model::tmp117_model(delay), ti::model::tmp117_model(delay),
-      ti::model::tmp117_model(delay)};
+  std::array<ti::model::tmp117_model, 3> sensor_model{ti::model::tmp117_model(delay),
+                                                      ti::model::tmp117_model(delay),
+                                                      ti::model::tmp117_model(delay)};
   spi tdc1, tdc2, dac_coarse, dac_fine;
   std::array<i2c, 3> sensor;
 

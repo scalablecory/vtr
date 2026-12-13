@@ -171,8 +171,8 @@ Every limit is a template argument or a config value; the defaults:
   tool that is not installed is skipped, never passed.
 - Fuzz targets `http2_connection_fuzz` (either role, with an adapter's actions between
   pieces) and `http2_hpack_fuzz` (blocks sharing a table, round trip through the encoder).
-- Mutations (`tools/mutate.py --spec tests/mutations.json`, 21, each killed): the
-  rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
+- Mutations (`tools/mutate.py --spec tests/mutations.json`, 32, each killed): the
+  configs' `valid()` and where each is refused, the rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
   the connection and stream window overflow checks, the stream receive window, the
   SETTINGS flood bound, DATA padding at its boundary, the SETTINGS_MAX_FRAME_SIZE range,
   streams above our GOAWAY, a later GOAWAY's last stream, the RFC 9218 alternation,

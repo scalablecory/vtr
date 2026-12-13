@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A `valid()` on `config`, `server_config` and `client_config`, refused where it is
+  used: a `connection` with an invalid config starts failed and writes nothing (not even
+  SETTINGS outside RFC 9113 6.5.2's ranges), `serve()` returns at once, a server
+  connection closes its stream at once (the new `server_stats::invalid_config`), and
+  `client::exchange` sends nothing and fails every response.
+- Tests renamed `tests/http2_*.cpp` (the ctest names are unchanged); README to the
+  `Names:` line and the fixed headings.
+- `tests/mutations.json`: fourteen entries named `src/connection.cpp` after its split
+  into `connection_*.cpp` and no longer applied; each names its file again.
 - Decision 0093 (arming a timer cannot fail): `server_stats::timer_failures` and
   `client_stats::timer_failures` are removed; the linger loop no longer checks the
   deadline's `active()`.

@@ -2,10 +2,18 @@
  {
   "file": "hal/ti/include/vtr/ti/tmp117.hpp",
   "from": "    return cycle <= 7 && static_cast<std::uint8_t>(conversion_mode) <= 1 &&",
-  "to": "    return true || static_cast<std::uint8_t>(conversion_mode) <= 1 &&",
+  "to": "    return static_cast<std::uint8_t>(conversion_mode) <= 1 &&",
   "test": "ti_test",
   "filter": "valid refuses",
-  "why": "config::valid accepts everything"
+  "why": "a cycle over 7 is accepted"
+ },
+ {
+  "file": "hal/ti/include/vtr/ti/tmp117.hpp",
+  "from": "    return cycle <= 7 && static_cast<std::uint8_t>(conversion_mode) <= 1 &&",
+  "to": "    return cycle <= 7 &&",
+  "test": "ti_test",
+  "filter": "valid refuses",
+  "why": "a mode past shutdown is accepted"
  },
  {
   "file": "hal/ti/include/vtr/ti/tmp117.hpp",
