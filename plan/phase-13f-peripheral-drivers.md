@@ -3,13 +3,23 @@
 Split from phase 13b (the owner, 2026-12-13). [Phase 13b](phase-13b-emulated-devices.md)
 keeps the boot path, the devices the board compositions use and the compositions
 themselves. This phase holds every other driver that can be stood up before hardware.
-Nothing in a 13b composition waits on an item here, and the items are independent of
-each other, so they run in parallel (at most two build-heavy agents at once).
+Nothing in 13b waits on an item here, and most items are independent of each other
+(the order below names the exceptions), so they run in parallel, at most two build-heavy
+agents at once.
 
 13b's goal, inputs and rules apply unchanged: how each driver is tested before hardware
 (a QEMU device model first, a simulated register model from a public specification
 second, hardware only in phase 15), and Linux, Circle and other GPL sources as
 behavioral references only.
+
+Order within the phase (the dependencies its items state; everything else is free):
+- the portable concept libraries (GPIO, SPI, I²C, I²S, PWM) come first, as one piece of
+  work, since every bus driver here and RP1's are written against them;
+- PCIe enumeration comes before xHCI and before the RP1 endpoint layer, which comes
+  before the other RP1 blocks. This is the longest chain, so it starts first;
+- BSC I²C on QEMU needs 13b's QEMU 11 item;
+- clocks, thermal, OTP, the BCM DMA engine, the framebuffer, SDIO, PMU, Xh3irq and the
+  TRNG wait for nothing.
 
 When 13b closes, the gaps of its partial items that no composition needs (SDHOST, SDMA
 and ADMA, SD speed modes above default, `sdhci-pci`, USB mass storage and NCM, split and
@@ -34,7 +44,9 @@ QEMU models the blocks of the first six items; the last has register models.
       composition.
 - [ ] BCM DMA engine (the legacy channels), with DMA tests against cache maintenance
       through the DMA domains.
-- [ ] Framebuffer through the mailbox (with the framebuffer tags of 13b's mailbox item).
+- [ ] Framebuffer through the mailbox, with the property channel's framebuffer tags
+      (moved from 13b's mailbox item on 2026-12-13: `hal/bcm2835/firmware.hpp` has every
+      other tag).
 - [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. None is modelled in QEMU
       8.2 (the I²C controller is in QEMU 9), so each gets a register model from the
       BCM2835 peripherals manual (with its errata). These need portable SPI, I²C, I²S
@@ -48,7 +60,9 @@ QEMU models the blocks of the first six items; the last has register models.
       - INTx, MSI and MSI-X;
       - DMA-domain attachment, link and error reporting, and downstream reset.
 
-      With it, the PCIe link state in 13b's board validation image.
+  - [ ] The PCIe link state in the board validation image (`kernel_validate`; virt's bus
+        0 is listed today), with the result in `design/hardware/qemu-boards.md` (moved
+        from 13b's validation item on 2026-12-13).
 - [ ] xHCI on `qemu-xhci`. On hardware it is VL805 on 4B and RP1's two controllers on 5.
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
@@ -79,8 +93,9 @@ RP1's peripheral specification is public, so its blocks get models.
       model implements, as the PLIC's lines are on QEMU (moved from phase 9 by Claude
       under the delegation, 2026-12-10: QEMU does not model it).
 - [ ] The RP2350 TRNG against a register model, as the constrained profile's entropy
-      source (named by phase 10's entropy item, which had no item of its own until
-      2026-12-13).
+      source (moved from phase 10's entropy item on 2026-12-13). The constrained
+      profiles have no TRNG under QEMU (the AN505 has none; Hazard3 has no Zkr), so
+      until this lands their compositions have no hardware entropy source.
 
 Exit criteria (M5, with phase 13b's): every driver in this phase and in 13b passes its
 contract suite against QEMU or its model, and phase 15's remaining items are only those

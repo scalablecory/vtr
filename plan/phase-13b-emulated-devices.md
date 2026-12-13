@@ -69,7 +69,7 @@ copied.
       raspi3b|raspi4b|virt|xlnx-zcu102 --dtb D [--serial N] [--no-semihosting]`; the
       trees QEMU does not make are `platforms/aarch64-kernel/dts/`, compiled by
       `tools/image-builder/dts2dtb.py`.
-- [ ] A board validation image that prints:
+- [x] A board validation image that prints:
       - board and SoC revision;
       - `CurrentEL`, `MPIDR_EL1`, `MIDR_EL1`, the `ID_AA64*` registers and `CNTFRQ_EL0`;
       - memory ranges and the device tree's `compatible`;
@@ -86,8 +86,8 @@ copied.
       - [x] the PHY ID: on xlnx-zcu102 through the GEM's MDIO port and `phy::c22_phy`
             (`kernel_validate_zcu102_qemu` expects "PHY at 23, ID 0x01410cc2 ... link up
             1000 Mb/s full duplex"); the other machines have no MAC QEMU models;
-      - [ ] the PCIe link state (virt's bus 0 is listed; links wait for 13f's PCIe
-            item).
+      - the PCIe link state (virt's bus 0 is listed) moved to 13f's PCIe item on
+        2026-12-13 (the owner), which it waits for; nothing else was open here.
 
 ## BCM2837 on QEMU `raspi3b` (Pi 3B and Zero 2 W silicon)
 
@@ -129,11 +129,12 @@ copied.
       - [ ] DMA, on hardware (phase 15) or a QEMU that models it.
 - [x] Mini UART (AUX): `hal/bcm2835/aux_uart.hpp`, polled; the console when the tree's
       `stdout-path` names it (`kernel_mini_uart_raspi3b_qemu`).
-- [ ] Firmware mailbox and property channel: memory split, clock rates, power, board
+- [x] Firmware mailbox and property channel: memory split, clock rates, power, board
       revision, MAC address and framebuffer. partial: `hal/bcm2835/mailbox.hpp` and
       `firmware.hpp` (all but the framebuffer; the property parser fuzzed by
       `bcm2835_property_fuzz`), on raspi3b in `kernel_validate_raspi3b_qemu`. Open:
-      - [ ] the framebuffer tags (with 13f's framebuffer item).
+      - the framebuffer tags moved to 13f's framebuffer item on 2026-12-13 (the owner);
+        nothing else was open here.
 - [x] System timer, as a second clock and timer source beside the generic timer
       (`hal/bcm2835/system_timer.hpp`: `system_clock`, compare channels 1 and 3 by
       interrupt).

@@ -41,6 +41,9 @@ owner the same day. No item was dropped or changed in scope; items moved between
   DHCP server), outside M5 and ahead of phase 14. The RP2350 TRNG, which phase 10's
   entropy item named without an item, got one in 13f.
 - The path to M5 is phase 10, then 13b and 13f; the other phases do not gate it.
+- Later the same day, three items that waited on 13f moved into it, so that neither
+  phase 10 nor 13b waits for 13f: the validation image's PCIe link state, the mailbox's
+  framebuffer tags, and the constrained profile's part of phase 10's entropy item.
 
 ## Phase 13e (added 2026-12-12)
 

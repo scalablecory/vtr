@@ -108,7 +108,9 @@ Phases are not strictly sequential:
   - 11c follows 11 and 11b. Its Windows items need the owner's VM.
   - 12b's image and configuration items need phase 12's `fat` and raw flash, and its
     ACME client needs 12d's `json`.
-  - 13f's items are independent of each other and of 13b's compositions.
+  - 13f's items are independent of 13b's compositions, and 13b waits for none of them.
+    Within 13f, the concept libraries and PCIe enumeration come first (its file gives
+    the order).
   - 13g comes before phase 14, whose Arm hosts need its GICv3 and ACPI items.
   - 13c is not part of M5. Its Thread item needs phase 14's multiple-interface item.
   - 13d is not part of M5. Its listening items need the owner, and its ZO-fidelity items

@@ -51,9 +51,11 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
           session, not measured; `x509_crypto_bench` added);
     - [x] P10C-13 and P10C-14: tests that kill mutations M4 (a self-issued leaf), M15
           (the interval clamp) and M16 (the PSS length guard).
-- [ ] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
-      (RNDR) exist; the constrained profiles have no TRNG under QEMU (the AN505 has none;
-      Hazard3 has no Zkr): the RP2350 TRNG driver goes with its register model in 13f.
+- [x] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
+      (RNDR) exist. partial: the constrained profiles have no TRNG under QEMU (the AN505
+      has none; Hazard3 has no Zkr); that part, the RP2350 TRNG driver against its
+      register model, moved to phase 13f on 2026-12-13 (the owner), so this phase does
+      not wait for it.
 - [x] X.509 parsing and path validation: a DER reader, certificates (RFC 5280 profile),
       chain building to trust anchors, validity, basicConstraints, keyUsage and
       extendedKeyUsage, name constraints, host-name matching (RFC 6125/9525),
