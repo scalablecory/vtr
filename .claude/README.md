@@ -151,8 +151,8 @@ two places names the second as a pointer.
 | `new-library` "second of a family: extract first" | advice | review; the lead's merge |
 | `new-library` "`check.py list NAME` before naming" | advice | |
 | `new-library` domain checklists (wire, numerical, audio) | advice | reference files `checklist-*.md` |
-| `new-library` conventions table | advice for new code | phase 13h's B18 will scan three rows |
-| `new-library` README template | advice; its fields enforced | `check_release.py` (the fields it lists); `Names:` after B5 |
+| `new-library` conventions table | advice for new code; two rows ratcheted | `check_release.py` (`test-files`, `config-valid`; backlog in `ratchet.json`) |
+| `new-library` README template | ratcheted | `check_release.py` (its fields; `Names:` line, matrix line and `HEADINGS` in `readme_checks.py`) |
 | `adversarial-review` | advice (a procedure) | |
 | `adversarial-review` close-out questions (five) | advice | the report must answer each |
 | `debug-network` | advice (a procedure and known traps) | the freestanding-runtime trap is also in `rules/toolchain.md` |

@@ -9,13 +9,13 @@ variant from a neighbour because it is nearby.
 |---|---|
 | Errors | An `enum class error` and an alias `template <class T> using result = std::expected<T, error>;` per library, in the library's namespace. Not `bool` plus an out-parameter, not a `bool failed` field. |
 | Configuration | A `<thing>_config` struct, copied into the object. A constructor that borrows instead says "must outlive" in its comment. |
-| Configuration validation | `valid()` beside every config struct; the constructor or `start()` refuses an invalid one. No silent clamping. |
+| Configuration validation | `[[nodiscard]] bool valid() const noexcept` (or a free `valid(const X&)`) beside every public `*config` struct, saying which values it refuses, and tested; the constructor or `start()` refuses an invalid one. No silent clamping. Checked by `check_release.py` (`config-valid`). |
 | Statistics | Owned by the object, a `<thing>_stats` struct read by `stats() const`. Each counter's comment says what increments it. |
 | Exhaustion and "a timer could not be armed" | Policy, not style: `plan/rules.md`. Arming a timer cannot fail (decision 0093). |
 | Register access in drivers | Typed registers and fields (`.claude/rules/drivers.md`); a register with mixed access lists its fields. |
 | Device model | `tests/<dev>_model.hpp`, type `<dev>_model`, options `<dev>_model::options`. Its header lists what is modelled, the fault switches and the independent check (QEMU, a datasheet table). |
 | Test fixture type | `fixture`. |
-| Test, benchmark and fuzz file names | Derived from the directory: `tests/<name>_test.cpp`, `benchmarks/<name>_bench.cpp`, `fuzz/<input>_fuzz.cpp`. Never `tests/test.cpp`: a file name in a log must identify the component. |
+| Test, benchmark and fuzz file names | Derived from the component name, dashes as underscores: `tests/<name>_test.cpp` or `tests/<name>_<topic>.cpp` (checked by `check_release.py`, `test-files`), `benchmarks/<name>_bench.cpp`, `fuzz/<input>_fuzz.cpp`. Never `tests/test.cpp`: a file name in a log must identify the component. |
 | Fuzz seed corpus | `fuzz/<target>_corpus/` for each target (`libraries/net/http/fuzz/` has five). One target alone may use `fuzz/corpus/`. |
 | Mutation specs | `tests/mutations.json`, a list run by `tools/mutate.py --spec` (`libraries/net/http2/tests/mutations.json`). |
 | Python test drivers | `argparse`; an unknown flag fails. |

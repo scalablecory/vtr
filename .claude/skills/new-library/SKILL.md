@@ -19,9 +19,10 @@ reads nearby, and the tree holds several variants of most jobs.
 | Board composition shared with its twin | `examples/web-app/rpi_app.hpp` with `platforms/rpi-3b` | one `composition` class used by the image and the simulated twin |
 | README | `libraries/net/phy/README.md` | the section order; start from `readme-template.md` |
 
-The exemplars are not yet perfect (no `Names:` line, long Verification sections, a
-`models.hpp` in `hal/ti`): where one disagrees with `conventions.md` or the rule files,
-those win.
+The exemplars do not yet pass every check: each has entries in
+`tools/check-release/ratchet.json` (no `Names:` line; headings, test file names or a
+config without `valid()`), and `hal/ti`'s model is `tests/models.hpp`. Where one
+disagrees with `conventions.md`, the rule files or the release check, those win.
 
 Reference files beside this one, each read when the work is of its kind:
 - `conventions.md`: one way to do each recurring job (errors, config, `stats()`, names
