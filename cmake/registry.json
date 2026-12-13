@@ -20,7 +20,7 @@
                  "color", "crypto", "x509", "x509-crypto", "tls", "tls-stream", "quic", "block",
                  "partition", "fat", "exfat"],
     "driver": ["virtio", "bcm2835", "cadence", "nvme", "arm", "e1000", "ti", "sciosense",
-               "skyworks"],
+               "skyworks", "rp2350"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt"]
