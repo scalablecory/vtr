@@ -149,33 +149,36 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "gem demo ok")
 
   # PCIe enumeration on virt (phase 13f, decision 0090): root ports, a PCIe-to-PCI bridge
-  # with two functions, a PCI bridge, an empty root port, NVMe; every bus numbered and every
-  # BAR placed from the host's ranges, the link of each port, the e1000e's interrupt by
-  # INTx, MSI and MSI-X, a secondary bus reset and restore. The AER form injects a
-  # correctable error at the NIC through the monitor.
+  # with two functions, a PCI bridge, an empty root port, NVMe, a switch; every bus numbered
+  # and every BAR placed from the host's ranges, the link of each port, the e1000e's
+  # interrupt by INTx, MSI and MSI-X, a secondary bus reset and restore. The AER form
+  # injects a correctable error at the switch's downstream port through the monitor.
   set(pci_topology
     --device pcie-root-port,id=rp1,chassis=1,slot=1,addr=1 --device e1000e,id=nic,bus=rp1
     --device pcie-root-port,id=rp2,chassis=2,slot=2,addr=2 --device pcie-pci-bridge,id=br,bus=rp2
     --device virtio-net-pci,bus=br,addr=1 --device e1000,bus=br,addr=2
     --device pcie-root-port,id=rp3,chassis=3,slot=3,addr=3
     --device pcie-root-port,id=rp4,chassis=4,slot=4,addr=4 --device nvme,bus=rp4,serial=vtr0
-    --device pci-bridge,id=pb,chassis_nr=5,addr=5 --device virtio-rng-pci,bus=pb,addr=3)
+    --device pci-bridge,id=pb,chassis_nr=5,addr=5 --device virtio-rng-pci,bus=pb,addr=3
+    --device pcie-root-port,id=rp6,chassis=6,slot=6,addr=6 --device x3130-upstream,id=up,bus=rp6
+    --device xio3130-downstream,id=dn,bus=up,chassis=7,slot=0)
   vtr_kernel_image(NAME kernel_pci_demo SOURCES demo/pci_demo.cpp DEPS aarch64-kernel executor)
   vtr_qemu_test(NAME kernel_pci_virt_qemu IMAGE kernel_pci_demo TIMEOUT 120
     ARGS ${virt} ${pci_topology}
-    EXPECT "pci: 12 functions, 6 bridges, buses 0-6, 0 unassigned, 0 dropped, 0 layout problems"
-    "pci: 03:02.0 8086:100e" "pci: 06:03.0 1af4:"
+    EXPECT "pci: 15 functions, 9 bridges, buses 0-9, 0 unassigned, 0 dropped, 0 layout problems"
+    "pci: 03:02.0 8086:100e" "pci: 06:03.0 1af4:" "pci: 08:00.0 104c:8233 class 060400 bridge"
     "pci link: 00:01.0 root port, [0-9]+ MT/s x[0-9]+ .up to [0-9]+ MT/s x[0-9]+., active"
-    "pci link: 00:03.0 root port, .*, down"
+    "pci link: 00:03.0 root port, .*, down" "pci link: 07:00.0 upstream port"
+    "pci aer: reporting enabled on 10 functions, 9 with AER"
     "pci irq: INTx pin A at 00:01.0: raised" "pci irq: MSI: raised" "pci irq: MSI-X: raised"
     "pci reset: state 4 after 1[0-9][0-9] ms" "pci dma: identity, coherent" "pci demo ok")
   vtr_kernel_image(NAME kernel_pci_aer_demo SOURCES demo/pci_demo.cpp DEPS aarch64-kernel executor)
   target_compile_definitions(kernel_pci_aer_demo PRIVATE VTR_PCI_AER)
   vtr_qemu_test(NAME kernel_pci_aer_virt_qemu IMAGE kernel_pci_aer_demo TIMEOUT 120
     ARGS ${virt} ${pci_topology} --monitor
-    --input "\\x01cpcie_aer_inject_error -c nic 0x1\\n\\x01c" --input-after "pci aer: ready"
-    EXPECT "pci aer: root status 0x[0-9a-f]*[13579bdf], correctable error from 01:00.0"
-    "pci aer: cleared" "pci demo ok")
+    --input "\\x01cpcie_aer_inject_error -c dn 0x1\\n\\x01c" --input-after "pci aer: ready"
+    EXPECT "pci aer: root status 0x[0-9a-f]*[13579bdf], correctable error from 08:00.0"
+    "pci aer: the source's correctable status 0x1" "pci aer: cleared" "pci demo ok")
   # Pay for use: an image that never asks for PCI links none of it.
   if(VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)

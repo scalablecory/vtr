@@ -180,7 +180,9 @@ void clear_errors(device<C>& d, const error_report& r) noexcept {
 // Turns error reporting on (6.2.5): the PCIe Device Control's Correctable, Non-Fatal,
 // Fatal and Unsupported Request Reporting Enables, so the function sends error messages;
 // on a root port, the AER Root Error Command's three enables too, so a message received
-// raises the port's interrupt (its MSI or INTx). False without a PCIe capability.
+// raises the port's interrupt (its MSI or INTx). On a bridge or port, Bridge Control's
+// SERR# Enable too, without which it does not forward the error messages of the functions
+// below it (7.5.1.3.13; QEMU drops them). False without a PCIe capability.
 template <config_access C>
 bool enable_error_reporting(device<C>& d) noexcept {
   const auto p = read_pcie(d);
@@ -189,6 +191,9 @@ bool enable_error_reporting(device<C>& d) noexcept {
   const unsigned ctl = p->cap_offset + pcie_reg::device_control;
   // Device Status (the dword's other half) is write-1-to-clear: written as zero.
   d.write16(ctl, static_cast<std::uint16_t>(d.read16(ctl) | 0xf), 0xf);
+  if (d.header_type() == 1)
+    d.write16(reg::bridge_control,
+              static_cast<std::uint16_t>(d.read16(reg::bridge_control) | bridge_ctl::serr));
   if (p->type == port_type::root_port || p->type == port_type::rc_event_collector)
     if (const auto a = d.find_ext_capability(ext_cap::aer))
       d.write32(a + aer_reg::root_command, d.read32(a + aer_reg::root_command) | 7);

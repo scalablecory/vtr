@@ -30,7 +30,10 @@ memory) gives the physical address the CPU maps it at. Example: `examples/pci_ex
 
 Untrusted input: configuration space (what a device or device model answers), fuzzed by
 `pci_config_fuzz` (the read-only scan) and `pci_topology_fuzz` (assignment and every reader)
-Footprint gate: `pci_footprint`; `kernel_pci_footprint` (an image without PCI links none)
+Footprint gate: `pci_footprint`
+
+An image that never enumerates links none of it: `kernel_pci_footprint`
+(platforms/aarch64-kernel).
 
 ## Files
 

@@ -357,6 +357,46 @@ TEST_CASE("pci topology: an I/O BAR behind a bridge without an I/O window gets n
   layout_ok(s, t, virt_resources);
 }
 
+TEST_CASE("pci topology: I/O stays in 0x1000 to 64 KiB and memory below 4 GiB, whatever the "
+          "apertures") {
+  static sim s;
+  s.clear();
+  // Three 16 KiB I/O BARs and a small one (0x4000 to 0x10000 holds the three, placed
+  // first; the small one comes after them, at 64 KiB) and two 1 GiB 32-bit BARs (one
+  // fits between 3 and 4 GiB), on the root bus.
+  const auto a = s.add(none, 1, 0, 0x1234, 1, 0x020000);
+  s.bar(a, 0, 0x4000, bar_kind::io);
+  s.bar(a, 1, 0x4000'0000, bar_kind::mem32);
+  const auto b = s.add(none, 2, 0, 0x1234, 2, 0x020000);
+  s.bar(b, 0, 0x4000, bar_kind::io);
+  s.bar(b, 1, 0x4000'0000, bar_kind::mem32);
+  const auto c = s.add(none, 3, 0, 0x1234, 3, 0x020000);
+  s.bar(c, 0, 0x20, bar_kind::io);
+  s.bar(c, 1, 0x4000, bar_kind::io);
+  s.snapshot();
+  // Apertures reaching past both limits: I/O from 0 to 1 MiB, memory from 3 GiB to 5 GiB.
+  const pci::resources wide{{0, 0x10'0000}, {0xc000'0000, 0x8000'0000}, {}, 0, 255};
+  static pci::topology<4> t;
+  const auto res = pci::assign(s, wide, t);
+  CHECK_EQ(res.unassigned, 2u); // one I/O BAR and one memory BAR have no room
+  unsigned io = 0, mem = 0;
+  for (const auto& n : t)
+    for (const auto& x : n.bar) {
+      if (!x.present() || !x.assigned)
+        continue;
+      if (x.kind == pci::space::io) {
+        ++io;
+        CHECK(x.base >= 0x1000u);
+        CHECK(x.base + x.size <= 0x10000u);
+      } else {
+        ++mem;
+        CHECK(x.base + x.size <= 0x1'0000'0000u);
+      }
+    }
+  CHECK_EQ(io, 3u);
+  CHECK_EQ(mem, 1u);
+}
+
 TEST_CASE("pci topology: a BAR that does not fit is counted and left out; smaller ones still fit") {
   static sim s;
   s.clear();

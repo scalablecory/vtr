@@ -84,7 +84,9 @@ TEST_CASE("pci: the extended capability walk stops at a loop, a pointer below 0x
   CHECK(s.reads <= 961u);
   // A next pointer into the standard space ends the walk.
   s.set32(i, 0x100, 0x0400'0000u | 0x000d); // next 0x040
+  s.set32(i, 0x040, pci::ext_cap::aer);      // which would read as the capability sought
   CHECK_EQ(d.find_ext_capability(pci::ext_cap::aer), 0);
+  CHECK_EQ(d.find_ext_capability(pci::ext_cap::aer, 0x100), 0); // the same from `after`
   // No extended space (an access past 256 bytes reads all ones): none.
   s.set32(i, 0x100, 0xffffffffu);
   CHECK_EQ(d.find_ext_capability(0xffff), 0);
@@ -253,6 +255,14 @@ TEST_CASE("pci: a root port's AER names the function an error message came from"
   pci::device<sim> rp(s, {0, 1, 0});
   REQUIRE(pci::enable_error_reporting(rp));
   CHECK_EQ(s.get32(p.rp, a + pci::aer_reg::root_command), 7u);
+  // The port forwards the messages from below (SERR# Enable), keeping the rest.
+  CHECK_EQ(rp.read16(pci::reg::bridge_control) & pci::bridge_ctl::serr, pci::bridge_ctl::serr);
+  CHECK(!(rp.read16(pci::reg::bridge_control) & pci::bridge_ctl::secondary_reset));
+  s.pcie(p.dev, pci::port_type::endpoint);
+  s.at(p.dev).wmask.fill(0xff); // a type 0 header's 0x3e (Max_Lat) would take a write
+  pci::device<sim> ep(s, {1, 0, 0});
+  REQUIRE(pci::enable_error_reporting(ep));
+  CHECK_EQ(ep.read16(pci::reg::bridge_control), 0u); // and is not written
   const auto r = pci::read_errors(rp);
   CHECK(r.root);
   CHECK_EQ(r.root_status & 0x7f, 1u);

@@ -36,6 +36,13 @@ device tree's address in x0. One image runs on QEMU `raspi3b`, `raspi4b`, `virt`
   HVC, xlnx-zcu102 by SMC). A started core entered at EL2 (PSCI starts cores at the
   highest non-secure EL there is; a spin table where the firmware left them) drops to
   EL1 as the boot core does.
+- `src/pci.cpp`: the PCIe host bridge from the tree (`pci-host-ecam-generic`; decision
+  0090): `pci_host()`, `pci_config()` (the ECAM window mapped on first use, buses from
+  `bus-range` clipped to the window), `pci_bridge()` and `pci_resources()` (the `ranges`
+  windows by kind), `pci_bind_intx(route, line)` (a swizzled pin through
+  `interrupt-map` to a wired line) and `pci_dma()` (the identity, coherent domain, only
+  when the tree says `dma-coherent` with no `iommu-map` and no `dma-ranges`). Nothing
+  enumerates on its own: an image calls `pci::assign` (`demo/pci_demo.cpp`).
 - `dts/`: the trees for the QEMU machines that make none (decision 0049), compiled by
   `tools/image-builder/dts2dtb.py`.
 
@@ -65,6 +72,8 @@ lines in one entry; an unbound line is masked and counted as foreign.
 - More than 32 wired GIC lines bound at once (`aarch64::max_wired`); a BCM2835 line bound
   twice is refused.
 - PCIe on the Pi boards (QEMU does not model it), ACPI, GICv3.
+- A PCIe host whose `bus-range` does not start at 0 (`pci_host()` is empty), an IOMMU
+  (`pci_dma()` is empty), more than one host bridge (the first is used).
 - Boards entered at EL3 (they park): no TF-A-less boot.
 - More than `board::max_reserved` (16) memory reservations: the boot stops with the
   problem rather than hand out one.
@@ -85,8 +94,13 @@ without them (TCG has no caches and runs cores in order); phase 15 verifies them
   refused line left marked had no effect other than the mark, so no test shows it.
 ## Verification
 On QEMU 11.1.4 (TCG): `kernel_validate_{raspi3b,raspi4b,virt,zcu102}_qemu` (the
-validation image: CPU ID registers, the tree's description, PCI on virt, SD and USB
+validation image: CPU ID registers, the tree's description, PCI on virt enumerated with
+each port's link, SD and USB
 controller IDs, the firmware's answers on raspi3b, the entropy source), `kernel_bcm_raspi3b_qemu`,
+`kernel_pci_virt_qemu` and `kernel_pci_aer_virt_qemu` (`demo/pci_demo.cpp`: assignment
+over root ports, bridges and a switch checked against the registers, INTx, MSI and MSI-X
+from an e1000e, a secondary bus reset and restore, an injected AER error),
+`kernel_pci_footprint` (an image that does not use PCI links none of it),
 `kernel_mini_uart_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`,
 `kernel_poweroff_raspi3b_qemu`, `kernel_runtime_bench_qemu`, `kernel_footprint` (no
 UEFI, x86 or ACPI code in the image). Every core on all four machines:

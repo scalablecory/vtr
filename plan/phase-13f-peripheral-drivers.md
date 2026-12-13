@@ -98,9 +98,30 @@ QEMU models the blocks of the first six items; the last has register models.
       - INTx, MSI and MSI-X;
       - DMA-domain attachment, link and error reporting, and downstream reset.
 
-  - [ ] The PCIe link state in the board validation image (`kernel_validate`; virt's bus
-        0 is listed today), with the result in `design/hardware/qemu-boards.md` (moved
-        from 13b's validation item on 2026-12-13).
+      Landed (decision 0090, proposed): `pci::assign` and `topology<N>`, `pcie.hpp`
+      (link, errors and AER, bounded secondary bus reset), MSI, the extended capability
+      walk, `pci::testing::sim_config`, `devicetree::blob::map_interrupt`, the kernel
+      platform's `pci_config`/`pci_resources`/`pci_bind_intx`/`pci_dma`;
+      `pci_test` (topology, capability, MSI, link, AER, reset cases), `pci_topology_fuzz`,
+      `kernel_pci_virt_qemu` (15 functions behind root ports, a PCIe-to-PCI bridge, a
+      PCI bridge and a switch; INTx, MSI, MSI-X; reset and restore),
+      `kernel_pci_aer_virt_qemu` (an injected error through a switch to the root port),
+      `kernel_pci_footprint`.
+      `partial: the adversarial review is not run`;
+      `partial: the DMA domain is the identity, coherent one only (no IOMMU; refused when
+      the tree has one)`;
+      `partial: AER is exercised on QEMU from ports only (QEMU's endpoints cannot send
+      error messages); uncorrectable errors and the header log are tested on the
+      simulated space only`;
+      `partial: no hot plug, ARI, SR-IOV or expansion ROMs (decision 0090)`;
+      `partial: only the kernel-image platform composes it; the UEFI platforms keep
+      firmware's assignment (read-only pci::enumerate)`.
+
+  - [x] The PCIe link state in the board validation image (`kernel_validate`: every
+        function enumerated and the link of each PCIe port listed,
+        `kernel_validate_virt_qemu` with two root ports), with the result in
+        `design/hardware/qemu-boards.md` (moved from 13b's validation item on
+        2026-12-13).
 - [ ] xHCI on `qemu-xhci`. On hardware it is VL805 on 4B and RP1's two controllers on 5.
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.

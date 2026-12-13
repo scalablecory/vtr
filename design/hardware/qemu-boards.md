@@ -34,10 +34,36 @@ own for virt.
 | Clocks (ARM, core, UART, EMMC) | 700, 350, 3, 50 MHz | the same | - | - |
 | SD | SDHCI 0x3f300000 v0x2402; SDHOST 0x3f202000 | SDHCI 0xfe340000 v0x2402 | - | - |
 | USB | DWC2 0x3f980000 id 0x4f54294a | DWC2 0xfe980000 id 0x4f54294a | - | - |
-| PCI | - | - (QEMU has no BCM2711 PCIe) | 00:00.0 1b36:0008 host bridge | - |
+| PCI | - | - (QEMU has no BCM2711 PCIe) | ECAM 0x4010000000, buses 0-255; 00:00.0 1b36:0008 host bridge (below) | - |
+| PCIe link (`pcie-root-port`) | - | - | below | - |
 | Ethernet | - | - (no GENET in QEMU) | - | GEM 0xff0b0000 (GEM0), module 0x40070106 |
 | PHY (MDIO) | - | - | - | address 23, ID 0x01410cc2 (OUI 0x005043, model 0x0c, rev 2: QEMU's 88E1111-like model), link up 1000 Mb/s full duplex |
 | Entropy | BCM2835 RNG | none (RNG200 not modelled) | FEAT_RNG | /chosen/rng-seed (the tree's placeholder, replaced with random bytes by QEMU at reset; decision 0066) |
+
+## PCI Express on virt
+
+`kernel_validate_virt_qemu` adds two `pcie-root-port`s (one with an e1000e, one empty);
+`kernel_pci_virt_qemu` a fuller topology (decision 0090). Recorded 2026-12-13, QEMU
+11.1.4. The image enumerates and assigns everything itself (`pci::assign`): QEMU's `-kernel`
+boot leaves every bridge unnumbered and every BAR at 0.
+
+| | Recorded |
+|---|---|
+| Host apertures (`ranges`) | I/O 0x3eff0000 (bus 0x0), 64 KiB; memory 0x10000000, 0x2eff0000 bytes; 64-bit memory 0x8000000000, 512 GiB |
+| DMA (`dma-coherent`, no `iommu-map`, no `dma-ranges`) | identity, coherent: `pci_dma()` offers `identity_dma` |
+| INTx | `interrupt-map-mask` <0x1800 0 0 7>: SPI 3 + (slot + pin - 1) mod 4, level; 01:00.0 INTA swizzles to 00:01.0 INTA, SPI 4 |
+| MSI, MSI-X | GICv2m frame 0x08020000, INTIDs 80 to 143 (SPIs 48 to 111); e1000e's MSI (64-bit, 1 vector) and MSI-X (5 vectors, table in BAR3) both delivered |
+| Root port link, device behind | 2500 MT/s x1 of 16000 MT/s x32 (QEMU's defaults), Data Link Layer Link Active reported and set |
+| Root port link, empty | 16000 MT/s x32 (the negotiated fields read the maximum), Link Active clear |
+| Endpoints, PCIe-to-PCI bridge, switch ports | 2500 MT/s x1, Link Active not reported (endpoints are not required to) |
+| AER | root ports, x3130 upstream and xio3130 downstream ports, e1000e, igb: capability present. QEMU's endpoints' Device Control reporting enables are read-only 0 (no `pcie_cap_deverr_init`), so only ports send error messages; an error injected at a downstream port (`pcie_aer_inject_error`) reaches the root port's Root Error Status with its requester ID once every port on the path has SERR# Enable in Bridge Control |
+| Secondary bus reset of a root port | done in about 110 ms (2 ms asserted, the link back at once, 100 ms settle); the function's BARs read 0 after it, restored by `topology_view::restore` |
+
+Differences to look for on hardware: real links train (speed and width below the
+maximum, Link Active after tens of milliseconds); a root port may not report Link Active;
+an endpoint may answer Configuration Request Retry Status for up to a second after reset;
+endpoints send error messages; the Pi 4 and Pi 5 root ports sit behind an inbound window
+(`dma-ranges`) that the identity DMA domain does not describe.
 
 Differences to look for on hardware:
 - QEMU's firmware answers are fixed: the firmware revision, the clocks, the

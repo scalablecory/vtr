@@ -8,9 +8,9 @@
 // - the e1000e (behind root port 00:01.0) raises an interrupt by its Interrupt Cause Set
 //   register three ways: INTx through the swizzle and the host's interrupt-map to a GIC
 //   SPI, MSI and MSI-X through the GICv2m frame;
-// - AER: error reporting enabled on the root port and the NIC; with VTR_PCI_AER the test
-//   injects a correctable error at the NIC through QEMU's monitor and the root port's
-//   AER root registers must name the NIC as its source;
+// - AER: error reporting enabled on every PCIe function; with VTR_PCI_AER the test injects
+//   a correctable error at a switch's downstream port through QEMU's monitor and the root
+//   port's AER root registers must name that port as the source;
 // - a secondary bus reset of the NIC's root port (BAR0 back to 0), bounded, then the
 //   subtree restored (BAR0 back, the NIC answering);
 // - the DMA domain the platform offers its functions.
@@ -144,11 +144,13 @@ struct waiter {
   }
 };
 
-std::uint64_t now_us() { return aarch64::counter_to_ns(cpu::counter()) / 1000; }
+std::uint64_t now_us() {
+  return static_cast<std::uint64_t>(platform::clock{}.now().ns) / 1000;
+}
 void sleep_us(std::uint64_t us) {
   const std::uint64_t end = now_us() + us;
-  while (now_us() < end)
-    cpu::pause();
+  while (now_us() < end) {
+  }
 }
 
 bool nic_interrupts(cfg& c, std::size_t i, waiter& w) {
@@ -164,6 +166,12 @@ bool nic_interrupts(cfg& c, std::size_t i, waiter& w) {
   }
   d.set_command(pci::cmd::memory | pci::cmd::bus_master);
   const auto reg = [&](unsigned off) -> volatile std::uint32_t& { return regs[off / 4]; };
+  // A read whose value is dropped: `(void)reg(x)` would not read (a call is not one of
+  // the expressions whose discarded volatile value is loaded).
+  const auto clear_causes = [&] {
+    const std::uint32_t icr = regs[nic_reg::icr / 4];
+    static_cast<void>(icr);
+  };
   platform::print("pci: e1000e STATUS 0x%08x\n", reg(nic_reg::status));
   bool ok = true;
 
@@ -172,11 +180,11 @@ bool nic_interrupts(cfg& c, std::size_t i, waiter& w) {
   constexpr unsigned intx_line = 1, msi_line = 2, msix_line = 3;
   const bool bound = route && platform::pci_bind_intx(*route, intx_line);
   reg(nic_reg::imc) = ~0u;
-  (void)reg(nic_reg::icr);
+  clear_causes();
   reg(nic_reg::ims) = nic_reg::lsc;
   reg(nic_reg::ics) = nic_reg::lsc;
   const bool intx = bound && w.wait(intx_line);
-  (void)reg(nic_reg::icr); // deasserts INTA
+  clear_causes(); // deasserts INTA
   platform::rearm_irq(intx_line);
   platform::print("pci irq: INTx pin %c at 00:%02x.0: %s\n", route ? 'A' + route->pin - 1 : '?',
                   route ? route->root.device : 0, intx ? "raised" : "not raised");
@@ -190,7 +198,7 @@ bool nic_interrupts(cfg& c, std::size_t i, waiter& w) {
     if (d.enable_msi(m, msg.address, msg.data)) {
       reg(nic_reg::ics) = nic_reg::lsc;
       msi = w.wait(msi_line);
-      (void)reg(nic_reg::icr);
+      clear_causes();
       d.disable_msi(m);
     }
   }
@@ -216,7 +224,7 @@ bool nic_interrupts(cfg& c, std::size_t i, waiter& w) {
       reg(nic_reg::ics) = nic_reg::lsc | nic_reg::other;
       msix = w.wait(msix_line);
       reg(nic_reg::imc) = ~0u;
-      (void)reg(nic_reg::icr);
+      clear_causes();
       d.enable_msix(x, false);
     }
   }
@@ -226,9 +234,11 @@ bool nic_interrupts(cfg& c, std::size_t i, waiter& w) {
 }
 
 #ifdef VTR_PCI_AER
-// The test injects a correctable error (QEMU's pcie_aer_inject_error) at the NIC; the
-// error message reaches the root port, whose AER root registers record it.
-bool aer(cfg& c, pci::address port, pci::address nic) {
+// The test injects a correctable error (QEMU's pcie_aer_inject_error) at the switch's
+// downstream port 08:00.0; the error message crosses the switch's upstream port to root
+// port 00:06.0, whose AER root registers record it. (QEMU's e1000e, igb and NVMe have
+// read-only reporting enables, so only its ports send error messages.)
+bool aer(cfg& c, pci::address port, pci::address source) {
   pci::device<cfg> rp(c, port);
   platform::print("pci aer: ready for an error\n");
   const std::uint64_t until = now_us() + 20'000'000;
@@ -243,14 +253,14 @@ bool aer(cfg& c, pci::address port, pci::address nic) {
   char a[16];
   addr(a, src);
   platform::print("pci aer: root status 0x%x, correctable error from %s\n", r.root_status, a);
-  pci::device<cfg> d(c, nic);
+  pci::device<cfg> d(c, source);
   const auto e = pci::read_errors(d);
-  platform::print("pci aer: the NIC's correctable status 0x%x\n", e.correctable);
+  platform::print("pci aer: the source's correctable status 0x%x\n", e.correctable);
   pci::clear_errors(d, e);
   pci::clear_errors(rp, r);
   const bool cleared = !(pci::read_errors(rp).root_status & 1) && !pci::read_errors(d).correctable;
   platform::print("pci aer: %s\n", cleared ? "cleared" : "still set");
-  return (r.root_status & 1) && src == nic && e.correctable != 0 && cleared;
+  return (r.root_status & 1) && src == source && e.correctable != 0 && cleared;
 }
 #endif
 
@@ -300,11 +310,14 @@ int vtr::platform::app_main() noexcept {
     print("pci: no e1000e at 01:00.0\n");
     return 1;
   }
-  pci::device<cfg> rpd(c, topo[*port].addr);
-  pci::device<cfg> nicd(c, topo[*nic].addr);
-  ok &= pci::enable_error_reporting(rpd) && pci::enable_error_reporting(nicd);
-  print("pci aer: root port %s, NIC %s\n", rpd.find_ext_capability(pci::ext_cap::aer) ? "yes" : "no",
-        nicd.find_ext_capability(pci::ext_cap::aer) ? "yes" : "no");
+  // Error reporting on every PCI Express function, so messages are sent and forwarded.
+  unsigned reporting = 0, with_aer = 0;
+  for (const auto& n : topo) {
+    pci::device<cfg> d(c, n.addr);
+    reporting += pci::enable_error_reporting(d);
+    with_aer += d.find_ext_capability(pci::ext_cap::aer) != 0;
+  }
+  print("pci aer: reporting enabled on %u functions, %u with AER\n", reporting, with_aer);
 
   platform::clock clock;
   exec::fixed_executor<4> ex{time::clock_ref(clock)};
@@ -314,7 +327,7 @@ int vtr::platform::app_main() noexcept {
   waiter w{irq};
   ok &= nic_interrupts(c, *nic, w);
 #ifdef VTR_PCI_AER
-  ok &= aer(c, topo[*port].addr, topo[*nic].addr);
+  ok &= aer(c, {0, 6, 0}, {8, 0, 0});
 #endif
   ok &= reset_and_restore(c, *port, *nic);
   const auto dma = platform::pci_dma();
