@@ -21,11 +21,18 @@ if(TARGET sntp_tool AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
     ${CMAKE_CURRENT_SOURCE_DIR}/full_interop_test.py $<TARGET_FILE:sntp_tool> server)
   set_tests_properties(ntp_full_interop_chrony_server PROPERTIES LABELS "netns;interop"
     TIMEOUT 120 SKIP_RETURN_CODE 77)
-  # A comparison chronyd does not converge on is run again, up to three times.
-  add_test(NAME ntp_full_interop_chrony COMMAND ${Python3_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/full_interop_test.py $<TARGET_FILE:sntp_tool> comparison)
-  set_tests_properties(ntp_full_interop_chrony PROPERTIES LABELS "netns;interop" TIMEOUT 300
-    SKIP_RETURN_CODE 77)
+  # A comparison chronyd does not converge on is run again, up to three times. It measures
+  # accuracy in real time, with receive stamps read in user space: it runs on optimized
+  # and debug builds, not under the sanitizers (VTR_TEST_TIME_SCALE > 1), whose slowdown
+  # it would measure instead (2026-12-13, linux-asan at load 18: chronyd void three times
+  # in 150 s, then ours 3.9 ppm off). The client's memory safety under ASan is
+  # ntp_full_test's (the same algorithms, deterministic) and the server part's above.
+  if(VTR_TEST_TIME_SCALE EQUAL 1)
+    add_test(NAME ntp_full_interop_chrony COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/full_interop_test.py $<TARGET_FILE:sntp_tool> comparison)
+    set_tests_properties(ntp_full_interop_chrony PROPERTIES LABELS "netns;interop"
+      TIMEOUT 300 SKIP_RETURN_CODE 77)
+  endif()
   # ntpsec, fetched without root by tools/interop/fetch-ntpsec.sh (both directions).
   add_test(NAME ntp_interop_ntpsec COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/interop_ntpsec_test.py $<TARGET_FILE:sntp_tool>)
