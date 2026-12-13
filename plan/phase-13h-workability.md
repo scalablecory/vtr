@@ -201,6 +201,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             its line in its home file, and `.claude/README.md`'s inventory is generated
             from the tags (the C1/C2 self-review: the state is kept twice and will
             drift); then CLAUDE.md drops its "Checked:" notes, toward ~120 lines.
+      - [ ] The release ratchet (521 held, 2026-12-13) shrinks: one pass fills the 90
+            `Names:` lines; one reorders the time and media READMEs' headings (~100);
+            the test-file rule narrows to "no generic file name, the ctest target starts
+            with the component" (~15 held, not 138); `check_release.py --findings`
+            prints the ratchet JSON and `--prune` drops only fixed entries.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
