@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `drain`'s and `task_scope`'s comments say that `live_tasks` counts `executor::spawn`
+  only: a scope's children are drained through a spawned owner that joins them, and a
+  scope is otherwise joined, not drained (phase 13h A5; a test covers the owner case).
+
 - Breaking (decision 0093): arming a timer cannot fail. The timer heap is intrusive
   (`time::timer_heap`), so `fixed_executor<N>` is gone: construct `executor(clock)`.
   `arm()` returns `void`; a sleep completes with success or `canceled`, never

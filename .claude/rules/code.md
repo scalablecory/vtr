@@ -37,8 +37,13 @@ Advice: no check finds these; fresh reviews did (2026-12-09 and since).
 A comment states what the code does now. When behaviour changes, fix the header
 comment, the README and the matrix row in the same commit.
 
-Advice; review is the guard. Phase 13h's B4 (no review id, phase or date in a comment)
-and B16 (a comment stranded above the wrong declaration) plan the checks.
+Ratcheted by `tools/check.py lint` (`tools/lint/source_lint.py`, backlog in
+`tools/lint/ratchet.json`): `history` (a review id, phase or project date in a comment or
+test name), `header-comment` and `type-comment` (the first two bullets below, for public
+headers), `stranded-comment` (a function's comment left above a type, alias or concept:
+its verb names an uncommented function declared just below). The rest is advice; review
+is the guard. `source_lint.py --coverage` reports public-function comment coverage per
+component.
 
 A comment says what the code cannot: who owns and frees, what must outlive what, valid
 states and ranges, units, what each failure means, which context may call it (core,
@@ -69,7 +74,11 @@ clause implemented (with the RFC number when the file implements more than one).
 
 Before naming a public type, run `tools/check.py list NAME`.
 
-Advice. A name is as long as its reach. One letter is fine for a loop index, for a
+Ratcheted in part (`short-name`): a one-letter parameter of a public function (operators
+exempt), a one-letter data member, a one-letter local in use more than 30 lines after
+its declaration (loop variables exempt), and `l` anywhere. The rest is advice.
+
+A name is as long as its reach. One letter is fine for a loop index, for a
 symbol taken from a cited formula or specification, and for a local used within about
 ten lines. A parameter in a public declaration, a data member, and a local still in use
 thirty lines on, or across a `co_await`, gets a word. Within one function a letter means
@@ -77,7 +86,10 @@ one thing. Do not use `l`.
 
 ## Outputs
 
-Advice. Return results by value (`io::result<T>`, `std::optional`). Where an
+Ratcheted in part (`out-name`): a public function's non-const reference or pointer to a
+scalar is named `out` or `out_<what>`. The rest is advice.
+
+Return results by value (`io::result<T>`, `std::optional`). Where an
 out-parameter is needed, name it `out` or `out_<what>`; a buffer to fill is `out`. A
 parameter that is not written is `const` (a pointer or reference to it, `const` too).
 No `/* out */` marker at the declaration: the name says it.
@@ -97,5 +109,6 @@ Advice.
 
 ## File and function size
 
-The rule is in `plan/rules.md` ("Library obligations"); `tools/check.py lint` warns on a
-file or function over it. Split along the file's seams; don't raise an exception entry.
+The rule is in `plan/rules.md` ("Library obligations"); `tools/check.py lint` fails on a
+file or function over it that `tools/size/exceptions.json` does not list, or that grew
+past its entry (ratcheted). Split along the file's seams; never add or raise an entry.

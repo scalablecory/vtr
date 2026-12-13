@@ -1,0 +1,9 @@
+[
+ {
+  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "from": "    barrier::dma_wmb(); // the address before ownership\n    detail::store32(d + 4, static_cast<std::uint32_t>(l.size()) | gem_bits::tx_last |\n                               (s + 1 == txn_ ? gem_bits::tx_wrap : 0));\n    tx_lease_[s] = std::move(l);\n    tx_tail_ = next(s, txn_);\n    barrier::dma_wmb(); // the descriptor before the start\n",
+  "to": "    detail::store32(d + 4, static_cast<std::uint32_t>(l.size()) | gem_bits::tx_last |\n                               (s + 1 == txn_ ? gem_bits::tx_wrap : 0));\n    tx_lease_[s] = std::move(l);\n    tx_tail_ = next(s, txn_);\n",
+  "test": "cadence_gem_test",
+  "why": "transmit descriptor ordered before ownership and start"
+ }
+]

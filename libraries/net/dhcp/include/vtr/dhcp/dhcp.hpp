@@ -332,8 +332,17 @@ struct request_fields {
   std::uint16_t secs = 0;
 };
 
-// Builds a client message into `out` (at least 548 bytes); returns its size.
+// The longest message `build` writes: the fixed fields, the cookie, options 53, 61, 50,
+// 54, 55 (8 codes), 57, 12 (a hostname cut to 63 octets) and the end option.
+inline constexpr std::size_t max_request_size =
+    fixed_size + 4 + (2 + 1) + (2 + 7) + (2 + 4) + (2 + 4) + (2 + 8) + (2 + 2) + (2 + 63) + 1;
+static_assert(max_request_size >= 300); // the BOOTP minimum build pads to
+
+// Builds a client message into `out`; returns its size. Returns 0 and writes nothing when
+// `out` is shorter than max_request_size, whatever the fields.
 inline std::size_t build(std::span<std::byte> out, const request_fields& f) noexcept {
+  if (out.size() < max_request_size)
+    return 0;
   std::memset(out.data(), 0, 300);
   out[0] = std::byte{1};
   out[1] = std::byte{1};
@@ -464,6 +473,8 @@ struct client_stats {
                 link_changes = 0, addresses_lost = 0;
   std::uint64_t receive_no_buffer = 0; // a receive found the pool empty
   std::uint64_t receive_errors = 0;    // a receive failed (not by timeout or stop)
+  std::uint64_t send_no_buffer = 0;    // a send found the pool empty
+  std::uint64_t send_short_buffer = 0; // a pool buffer was shorter than max_request_size
 };
 
 // `Frames`: where the client's coroutine frames come from, any allocator of the family
@@ -604,10 +615,17 @@ private:
   }
 
   vtr::task<bool> send(const request_fields& f, io::ipv4_endpoint to) {
+    // A failed send is not retried here: the attempt's receive waits out its time.
     vtr::lease l = pool_->try_acquire();
-    if (l.empty())
+    if (l.empty()) {
+      ++stats_.send_no_buffer;
       co_return false;
+    }
     const std::size_t n = build(l.spare(), f);
+    if (n == 0) {
+      ++stats_.send_short_buffer;
+      co_return false;
+    }
     l.commit(static_cast<std::uint32_t>(n));
     auto r = co_await sock_->send_to(std::move(l), to);
     co_return r.status.has_value();

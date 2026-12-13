@@ -1,0 +1,23 @@
+[
+ {
+  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "from": "barrier::dma_wmb(); // the command (and a write's data) before the doorbell",
+  "to": "",
+  "test": "nvme_test",
+  "why": "I/O command ordered before the SQ doorbell"
+ },
+ {
+  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "from": "barrier::dma_wmb(); // the command before the doorbell",
+  "to": "",
+  "test": "nvme_test",
+  "why": "admin command ordered before the doorbell"
+ },
+ {
+  "file": "hal/nvme/include/vtr/nvme/nvme.hpp",
+  "from": "barrier::dma_rmb(); // the phase tag before the rest of the entry\n",
+  "to": "std::atomic_thread_fence(std::memory_order_acquire);\n",
+  "test": "barrier_asm_check",
+  "why": "the driver uses barrier::dma_rmb, not a C++ fence (source scan)"
+ }
+]

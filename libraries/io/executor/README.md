@@ -43,7 +43,9 @@ Header-only, portable: hosted, freestanding (compiled in the native probe) and s
 - `vtr/exec/event_loop.hpp`: `run(ex, [loop_config,] task, blocking_source,
   polled_sources...)`. `loop_config::ready_budget` (default 64) is the number of
   resumptions between I/O polls. `drain(ex, blocking_source, polled_sources...)` runs the
-  loop until no spawned task is live (shutdown, after the stop).
+  loop until no spawned task is live (shutdown, after the stop). "Spawned" is
+  `executor::spawn`: a `task_scope`'s children are not counted, and are drained only
+  through a spawned owner that joins them; a scope is otherwise joined, not drained.
 - `vtr/exec/scope.hpp`: `task_scope` (spawn, cancel, join).
 - `vtr/exec/when_any.hpp`: structured race over a cancel source.
 - `vtr/exec/interrupt.hpp`: `interrupt_source`, the interrupt-safe handoff.
@@ -111,7 +113,9 @@ held), and "pause_until waits out every period, and cancellation ends it at once
 Mutations (`tools/mutate.py`, linux-gcc, 2026-12-13), each `[killed]` by
 `executor_test`: a deadline that does not arm (`ex.arm(*this, at)` removed); a sleep
 that posts itself instead of arming; `io::pause_until` dropping the caller's token
-(`pause_until` filter).
+(`pause_until` filter). "drain waits for a scope's children through the spawned task
+that owns it": the child is not counted in `live_tasks`, and drain still ends it; its
+mutation is in `tests/mutations.json` (`tools/mutate.py --spec`), killed.
 `tests/timer_owner_test.cpp` (built with `VTR_DEBUG_CHECKS`, its own binary): disarming
 another executor's timer panics, root or not; arming a timer another executor holds
 panics; the owner's own disarm of the same shapes passes. Mutation (2026-12-13): the

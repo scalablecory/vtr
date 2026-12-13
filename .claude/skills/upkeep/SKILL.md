@@ -17,7 +17,9 @@ Each prints a short result; keep the counts for step 4.
 
 | Scan | Command | Count to record |
 |---|---|---|
-| Size rule | `tools/size/size_check.py` | files and functions over the limit; entries in `tools/size/exceptions.json` |
+| Size rule | `tools/size/size_check.py` | failures; entries in `tools/size/exceptions.json` |
+| Source checks | `tools/lint/source_lint.py --all`, then `--prune` if it names fixed entries | failures; items per check in `tools/lint/ratchet.json` |
+| Public API comment coverage | `tools/lint/source_lint.py --coverage` | the `all` row (types, functions, one-line) |
 | Dependency rules, links, hooks' self-tests | `tools/ci.sh deps` (reconfigure linux-gcc first if it names files nobody touched) | failures |
 | Decision records | `tools/decisions.py check`; `ls design/decisions` against the `proposed` rows of its README | failures; records still `proposed` |
 | Compliance matrices | `tools/compliance/compliance.py check` and `summary` | problems; rows per status |

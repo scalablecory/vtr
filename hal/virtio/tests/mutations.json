@@ -1,0 +1,9 @@
+[
+ {
+  "file": "hal/virtio/include/vtr/virtio/virtqueue.hpp",
+  "from": "barrier::dma_wmb(); // the chain and the ring entry before the index",
+  "to": "",
+  "test": "virtio_test",
+  "why": "chain and ring entry ordered before the avail index"
+ }
+]

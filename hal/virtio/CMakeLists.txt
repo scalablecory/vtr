@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-virtio VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
-vtr_library(NAME virtio KIND driver HEADER_ONLY DEPS core buffer pools async-io pci machine)
+vtr_library(NAME virtio KIND driver HEADER_ONLY DEPS core buffer pools async-io pci machine barrier)
 # The device model (tests/sim_device.hpp) cuts segmented frames with netstack's
 # segmentation.hpp, the reference a NIC is held to; the driver does not depend on it.
 vtr_test(NAME virtio_test SOURCES tests/virtio_test.cpp DEPS virtio netstack)
@@ -29,5 +29,11 @@ vtr_benchmark(NAME virtio_blk_bench SOURCES benchmarks/blk_bench.cpp DEPS virtio
 foreach(t virtio_blk_fuzz virtio_blk_bench)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  endif()
+endforeach()
+# The device models check a store-ordering barrier before each notification (0095).
+foreach(t virtio_test virtio_blk_test)
+  if(TARGET ${t})
+    target_compile_definitions(${t} PRIVATE VTR_BARRIER_TRACE)
   endif()
 endforeach()

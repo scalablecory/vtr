@@ -104,6 +104,7 @@ host memory buffers, namespace management, firmware update, and the asynchronous
 request (a namespace or controller change is noticed only by `check_device()`).
 
 ## Verification
+Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the DMA barriers).
 
 `nvme_test` against the simulated controller (`tests/sim_controller.hpp`), which checks
 the driver's own rules (queue and PRP alignment, entry sizes in CC, doorbell values,

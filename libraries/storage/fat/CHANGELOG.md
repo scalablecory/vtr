@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A sector past the volume is `corrupt`, never read or written (`sector()`), as exfat
+  has it (phase 13h A5): a caller's handle naming
+  one (`file::entry.lba`) wrote there. The fuzz target traps on any request past the
+  volume (seed `fat12_short_volume`).
 - New (decision 0051): FAT12, FAT16 and FAT32 with long file names, read and write, over
   any `io::block_device`; format; a read-only consistency checker; ordered metadata
   writes with documented crash guarantees. Known hazards: a dirty volume is read-only

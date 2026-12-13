@@ -84,6 +84,7 @@ transfers, high-bandwidth endpoints, descriptor DMA, slave mode, device mode, OT
 switching (HNP, SRP), suspend and resume, the core's power gating.
 
 ## Verification
+Mutation specs: `tests/mutations.json` (`tools/mutate.py --spec`; the DMA barriers).
 
 `dwc2_test` (linux-gcc, linux-clang, linux-asan): every case runs over the register model
 and fails on any register access the core would refuse, any device rule broken (a

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `netstack_ipv6_test` runs the datagram contract over `udp6_socket`, one test case per
+  contract case, between two IPv6 hosts (phase 13h A5).
+
 - `stack_config::tcp_orphan_drain_limit` (decision 0065, review M4RR-1): a connection the
   application has closed that still has data or its FIN unacknowledged that long after
   the close is reset when a full table needs its slot, however its peer behaves (a slow

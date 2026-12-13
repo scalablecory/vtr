@@ -1,0 +1,18 @@
+[
+ {
+  "file": "libraries/core/buffer/include/vtr/buffer/shared.hpp",
+  "from": "l.headroom() >= sizeof(shared_control<Counter>)",
+  "to": "l.headroom() >= share_headroom<Counter>",
+  "test": "buffer_test",
+  "filter": "share",
+  "why": "share() needs only the control block's size"
+ },
+ {
+  "file": "libraries/core/buffer/include/vtr/buffer/shared.hpp",
+  "from": "VTR_ASSERT(l.headroom() >= sizeof(shared_control<Counter>));",
+  "to": "",
+  "test": "buffer_test",
+  "filter": "share",
+  "why": "share() panics short of it"
+ }
+]

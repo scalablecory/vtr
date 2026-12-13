@@ -2,6 +2,8 @@
 // requests (see ipv6_test.hpp).
 #include "ipv6_test.hpp"
 
+#include <vtr/io/testing/datagram_contract.hpp>
+
 // --- acceptance and pay-for-use --------------------------------------------------------------
 
 TEST_CASE("netstack-ipv6: packets for other addresses, and malformed ones, are dropped") {
@@ -182,6 +184,79 @@ TEST_CASE("netstack-ipv6: ICMPv6 errors share the IPv4 errors' rate limit") {
   CHECK(sent_errors > 0u);
   CHECK(sent_errors < 50u);
   CHECK_EQ(t.h.net.ipv6_stats()->errors_rate_limited, 50u - sent_errors);
+}
+
+namespace {
+// The datagram contract (io::testing) over udp6_socket. The contract sends to the peer's
+// local_endpoint(), and a udp6 socket's is the unspecified address (it takes every
+// address of the interface), so the adapter reports its host's link-local address with
+// the socket's port; everything else is the socket's own.
+struct udp6_contract_socket {
+  using endpoint_type = io::ipv6_endpoint;
+  net::udp6_socket s;
+  io::ipv6_address address;
+  auto receive_from(lease l, io::cancel_token t = {}) { return s.receive_from(std::move(l), t); }
+  auto send_to(lease l, io::ipv6_endpoint to, io::cancel_token t = {}) {
+    return s.send_to(std::move(l), to, t);
+  }
+  [[nodiscard]] io::ipv6_endpoint local_endpoint() const {
+    return {address, s.local_endpoint().port()};
+  }
+};
+static_assert(io::datagram_socket<udp6_contract_socket>);
+
+// Two IPv6 hosts whose link-local addresses are up.
+struct datagram6_fixture {
+  using socket_type = udp6_contract_socket;
+  datagram6_fixture() : n(27) {
+    n.add_host(1);
+    n.add_host(2);
+    VTR_ASSERT(n.run_until(
+        [&] {
+          return !n.hosts[0]->net.ipv6_link_local().is_any() &&
+                 !n.hosts[1]->net.ipv6_link_local().is_any();
+        },
+        seconds(10)));
+  }
+  fixed_buffer_pool<2048, 64> pool; // first: outlives leases the sockets still hold
+  network n;
+  task<std::pair<udp6_contract_socket, udp6_contract_socket>> open_pair() {
+    auto& a = n.hosts[0]->net;
+    auto& b = n.hosts[1]->net;
+    auto sa = a.udp6_bind(0);
+    auto sb = b.udp6_bind(0);
+    VTR_ASSERT(sa && sb);
+    co_return std::pair{udp6_contract_socket{std::move(*sa), a.ipv6_link_local()},
+                        udp6_contract_socket{std::move(*sb), b.ipv6_link_local()}};
+  }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) { return n.run(std::move(t)); }
+};
+
+bool udp6_case(const char* name) {
+  datagram6_fixture f;
+  auto r = io::testing::run_datagram_case(f, name);
+  if (!r.ok())
+    std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n",
+                 r.suite_case ? r.suite_case : "?", r.expr, r.line);
+  // Every datagram went over IPv6: no ARP.
+  return r.ok() && f.n.hosts[0]->net.stats().arp_requests == 0;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: UDP datagram contract: a datagram and its reply to the reported "
+          "source") {
+  CHECK(udp6_case("roundtrip"));
+}
+TEST_CASE("netstack-ipv6: UDP datagram contract: message boundaries are kept") {
+  CHECK(udp6_case("boundaries"));
+}
+TEST_CASE("netstack-ipv6: UDP datagram contract: a datagram larger than the buffer is "
+          "truncated") {
+  CHECK(udp6_case("truncation"));
+}
+TEST_CASE("netstack-ipv6: UDP datagram contract: a canceled receive returns its buffer") {
+  CHECK(udp6_case("cancel_receive"));
 }
 
 TEST_CASE("netstack-ipv6: bad UDP datagrams are dropped; one for no socket draws port "

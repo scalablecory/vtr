@@ -424,7 +424,9 @@ its failures, the defence, router solicitation, stable identifiers, resolution w
 parked reply, its failure, the stale, delay and probe states, the override flag, SLAAC and
 the prefixes it refuses, lifetimes and the two-hour rule, router removal, redirects, MLD
 joins, leaves and queries, acceptance rules, a stack without IPv6 ignoring it, and UDP:
-delivery both ways, mapped IPv4, slot reuse across families, bad datagrams, port
+the datagram contract between two IPv6 hosts (`udp6_socket` through an adapter whose
+`local_endpoint()` names the link-local address in place of the unspecified one; its
+mutations are in `tests/mutations.json`, both killed), delivery both ways, mapped IPv4, slot reuse across families, bad datagrams, port
 unreachable and the error rate limit, the multicast hop limit, and refusals; TCP: the
 stream contract between two IPv6 hosts (also over loss, duplication and jitter),
 endpoints, IPv4 clients of a dual-stack listener, connecting to a mapped address, early

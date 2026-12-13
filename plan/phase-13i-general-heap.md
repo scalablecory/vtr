@@ -8,9 +8,11 @@ the CPU supports them (section 5.3a), the design choices are Claude's, and it is
 implemented before any hardware work (phase 15). It does not gate M5; it runs after M5,
 and its `pmr` resource lands before phase 12d's `json` and `web` need one.
 
-The pools, arenas and `default_pool` stay on the request path, and no freestanding
-profile requires the heap: the "no general-purpose heap" rule for freestanding profiles
-stands. The heap is an opt-in library.
+The heap is the no-OS images' general-purpose allocator (the owner, 2026-12-13): no-OS
+code may use it where a heap is the right tool, and the "no general-purpose heap" rule
+for freestanding profiles is retired by this phase's decision record. Pools and arenas
+stay preferred where performance calls for them: the request path, per-connection and
+per-packet state, coroutine frames on hot paths, and anything an interrupt touches.
 
 ## Decisions (Claude, under the owner's delegation, 2026-12-13)
 1. The heap is built beside `default_pool`, not under it. Whether `default_pool` is later
@@ -25,10 +27,28 @@ stands. The heap is an opt-in library.
    checks) is the default; `none` is the opt-in. Natively it uses canaries, not guard
    pages, so huge mappings stay whole.
 5. The native coalescing page-frame allocator is part of this phase, as its last item.
+6. **The heap in no-OS images** (the owner's direction):
+   - Global `operator new`/`delete` and `malloc`/`free` route to the heap in no-OS
+     images, so standard containers, `std::function`, `std::string` and the like work
+     there.
+   - The heap is linked only when something uses it (strict pay-for-use). An image that
+     allocates nothing carries none of it, and its footprint gate proves that.
+   - Allocation failure follows phase 13j's taxonomy. `new` throws `std::bad_alloc` once
+     exceptions are on. Code that can wait or degrade uses a non-throwing form.
+   - Interrupt handlers never allocate.
+   - The rule for choosing is performance and determinism: the heap where a size or
+     lifetime is irregular or rare, a pool or arena where it is per-request, per-packet,
+     per-connection or hot.
 
 ## Items
-- [ ] Decision record: the heap's design and decisions 1 to 5, amending decision 0029
-      point 11 (the next free number; `- Governs:` the new directories).
+- [ ] Decision record: the heap's design and decisions 1 to 6, amending decision 0029
+      point 11 (the next free number; `- Governs:` the new directories). In the same
+      commit, the "no general-purpose heap" wording leaves `CLAUDE.md` ("Freestanding
+      profiles"), `plan/rules.md`, `.claude/rules/code.md` and the `new-library` gates,
+      replaced by decision 6's choosing rule.
+- [ ] No-OS wiring: global `operator new`/`delete` and `malloc`/`free` on every no-OS
+      preset. A footprint gate shows an image that allocates nothing carries no heap.
+      A test runs a standard container in a QEMU image on each architecture.
 - [ ] Memory-provider contract: `decommit(span)`, a page-size query (4 KiB, 2 MiB,
       1 GiB) and a huge-backing request, in all three providers (`mmap_provider`, the
       native page heaps, `faulty_provider` with a refused huge request), with the

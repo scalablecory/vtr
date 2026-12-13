@@ -2,6 +2,13 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- DMA ordering through `hal/barrier` (decision 0095): a stage's buffer before the
+  channel enable (`dma_rmb`, `dma_wmb`) and the halt before the buffer the device wrote
+  (`dma_rmb`), which a coherent domain had nothing for. The model checks a `dma_wmb`
+  before each channel enable.
+
 ## 0.1.0
 
 - First version (phase 13b, decision 0070): the Synopsys DWC2 OTG controller as a USB

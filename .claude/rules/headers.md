@@ -5,8 +5,12 @@ paths:
 
 # Public headers
 
-Advice today: phase 13h's B14 ratchets the size rule and B8 enforces the `detail/` include
-rule in `ci.sh deps`; until they land, nothing checks these.
+Ratcheted: `tools/check.py lint` fails a public header over 400 non-blank lines with
+more than half of them in function bodies (`header-bodies`, `tools/lint/source_lint.py`;
+a listed one may not grow), one that does not open with a comment, and a public type
+with a body or a concept that has no comment (`header-comment`, `type-comment`).
+`ci.sh deps` refuses an include of another component's `detail/` (`check_deps.py`,
+`foreign-includes.json`). The rest of this file is advice.
 
 ## What goes where
 
