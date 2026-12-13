@@ -1,0 +1,90 @@
+[
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/frame.hpp",
+  "from": "if (crc32c(std::span<const std::byte>(buf_.data() + 2, header_size - 2 + len)) != want) {",
+  "to": "if (false) {",
+  "test": "hatproto_test",
+  "filter": "frame decoder",
+  "why": "the decoder checks the frame's CRC"
+ },
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/frame.hpp",
+  "from": "if (len > max_payload) {",
+  "to": "if (len > max_payload + 1) {",
+  "test": "hatproto_test",
+  "filter": "1025 is dropped as bad_length",
+  "why": "the decoder's length bound is max_payload"
+ },
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/frame.hpp",
+  "from": "  if (payload_size > max_payload)\n    return std::unexpected(error::too_long);\n  const std::size_t total",
+  "to": "  if (payload_size > max_payload + 1)\n    return std::unexpected(error::too_long);\n  const std::size_t total",
+  "test": "hatproto_test",
+  "filter": "frame: encode",
+  "why": "seal_frame's length bound is max_payload"
+ },
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/frame.hpp",
+  "from": "            ++counters_.bad_crc;\n            drop(1);",
+  "to": "            ++counters_.bad_crc;\n            drop(need);",
+  "test": "hatproto_test",
+  "filter": "frame decoder",
+  "why": "after a bad CRC the bytes after the sync are searched again, not skipped with the candidate"
+ },
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/frame.hpp",
+  "from": "        ++counters_.bad_version;\n        drop(1);",
+  "to": "        drop(1);",
+  "test": "hatproto_test",
+  "filter": "another version is dropped and counted",
+  "why": "another version is counted under bad_version"
+ },
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp",
+  "from": "if (count > max || r.remaining() != count * record)",
+  "to": "if (count > max)",
+  "test": "hatproto_test",
+  "filter": "decode",
+  "why": "a list's count must agree with the remaining length, not only its maximum"
+ },
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp",
+  "from": "if (count > max || r.remaining() != count * record)",
+  "to": "if (r.remaining() != count * record)",
+  "test": "hatproto_test",
+  "filter": "decode",
+  "why": "a list's count is checked against its maximum, not only the remaining length"
+ },
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/config.hpp",
+  "from": "    if (rest.size() < config_entry_header)\n      return std::unexpected(error::bad_count);\n    const std::size_t n = std::to_integer<std::size_t>(rest[2]);\n    if (rest.size() - config_entry_header < n)",
+  "to": "    if (false)\n      return std::unexpected(error::bad_count);\n    const std::size_t n = std::to_integer<std::size_t>(rest[2]);\n    if (false)",
+  "test": "hatproto_test",
+  "filter": "decode config",
+  "why": "config decode bounds every entry header and value by the payload"
+ },
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/config.hpp",
+  "from": "  if (!r.at_end())\n    return false;\n  v.present",
+  "to": "  v.present",
+  "test": "hatproto_test",
+  "filter": "known key of the wrong size",
+  "why": "apply refuses a known key whose value has the wrong size"
+ },
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/text.hpp",
+  "from": "if (sum != static_cast<unsigned>(hi * 16 + lo))",
+  "to": "if (false)",
+  "test": "hatproto_test",
+  "filter": "$PVTRC parse refuses bad checksum",
+  "why": "the $PVTRC checksum is compared"
+ },
+ {
+  "file": "libraries/time/hatproto/include/vtr/hatproto/text.hpp",
+  "from": "if (t >= 10'000'000'000ull)",
+  "to": "if (t > 10'000'000'000ull)",
+  "test": "hatproto_test",
+  "filter": "ns fields at 10^7 ns and beyond are empty",
+  "why": "the text ns range ends before 10^7 ns"
+ }
+]

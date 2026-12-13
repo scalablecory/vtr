@@ -1,0 +1,135 @@
+[
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "{1.4998484, ",
+  "to": "{1.5998484, ",
+  "test": "total_edf_test",
+  "why": "a constant of the TOT EDF form for m >= 8"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "{1.3916055, ",
+  "to": "{1.4916055, ",
+  "test": "total_edf_test",
+  "why": "a constant of TOT's m = 4 form"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "return detail::total_small(q[-alpha][m - 1], r, r);",
+  "to": "return detail::total_small(q[-alpha][0], r, r);",
+  "test": "total_edf_test",
+  "why": "each small m has its own TOT form, not m = 1's row"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "{1.1057119, ",
+  "to": "{1.2057119, ",
+  "test": "total_edf_test",
+  "why": "a constant of the MTOT EDF form for m >= 8 (white FM)"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "{1.1517946, ",
+  "to": "{1.2517946, ",
+  "test": "total_edf_test",
+  "why": "a constant of MTOT's m = 4 form (white FM)"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "const double s = static_cast<double>(n_points - 3 * m + 1) / mm;",
+  "to": "const double s = static_cast<double>(n_points - 3 * m) / mm;",
+  "test": "total_edf_test",
+  "why": "MTOT's segment count is N - 3m + 1"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "return edf_mtotvar(n_points - 1, m, alpha + 2);",
+  "to": "return edf_mtotvar(n_points, m, alpha + 2);",
+  "test": "total_edf_test",
+  "why": "HTOT's EDF is MTOT's on the N - 1 frequency values"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "{0.66587459, ",
+  "to": "{0.76587459, ",
+  "test": "total_edf_test",
+  "why": "a constant of HTOT's m = 1 form"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "1.716536, ",
+  "to": "1.916536, ",
+  "test": "total_edf_test",
+  "why": "a Theo1 table node (white FM, m = 2, t = 4)"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "0.770812,",
+  "to": "0.970812,",
+  "test": "total_edf_test",
+  "why": "a Theo1 table node (flicker FM, m = 8, t = 1/2)"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "const bool single = n_points - m == 1;",
+  "to": "const bool single = false;",
+  "test": "total_edf_test",
+  "why": "Theo1 interpolates a single-term record between the rows' single-term nodes"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "return e8 + (e8 - e4) / 4 * (t - 8);",
+  "to": "return e8;",
+  "test": "total_edf_test",
+  "why": "Theo1's EDF grows linearly past t = 8"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "if (alpha >= 1 && m > 512)\n    return 0.0;",
+  "to": "if (false)\n    return 0.0;",
+  "test": "total_edf_test",
+  "why": "Theo1 does not cover PM noise past m = 512"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "if (m == 0 || n_points < 3 || m > n_points / 2 || alpha > 0 || alpha < -2)",
+  "to": "if (m == 0 || n_points < 3 || alpha > 0 || alpha < -2)",
+  "test": "total_edf_test",
+  "why": "TOT's EDF stops at m = N / 2"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/confidence.hpp",
+  "from": "if (m == 0 || m > n_points / 3 || alpha > 2 || alpha < -2)",
+  "to": "if (m == 0 || alpha > 2 || alpha < -2)",
+  "test": "total_edf_test",
+  "why": "MTOT's EDF needs 3m <= N"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/total.hpp",
+  "from": "{0.77052352, ",
+  "to": "{0.78052352, ",
+  "test": "total_edf_test",
+  "why": "a constant of the MTOT bias tail (white FM)"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/total.hpp",
+  "from": "0.857604, ",
+  "to": "0.867604, ",
+  "test": "total_edf_test",
+  "why": "a value of the MTOT bias table (flicker PM, m = 5)"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/total.hpp",
+  "from": "return m == 1 ? 1.0 : mtotvar_bias(m, alpha + 2);",
+  "to": "return m == 1 ? 1.0 : mtotvar_bias(m, alpha);",
+  "test": "total_edf_test",
+  "why": "HTOT's bias is MTOT's at alpha + 2"
+ },
+ {
+  "file": "libraries/time/stability/include/vtr/stability/total.hpp",
+  "from": "return m % 2 == 0 ? c[0] + (c[1] + c[2] / mm) / mm : c[0] + (c[3] + c[4] / mm) / mm;",
+  "to": "return c[0] + (c[1] + c[2] / mm) / mm;",
+  "test": "total_edf_test",
+  "why": "the bias tail is fitted by the parity of m"
+ }
+]

@@ -1,0 +1,122 @@
+[
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "if (refid == 0xFF'FFFFu && stop == 0xFF'FFFFu)\n    return std::unexpected(capture_error::empty);",
+  "to": "if (false)\n    return std::unexpected(capture_error::empty);",
+  "test": "gpsdo_capture_test",
+  "filter": "result bytes",
+  "why": "the converter's empty marker is refused"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "if (d > (mask >> 1) + 1)\n      dn -= static_cast<std::int64_t>(mask) + 1;",
+  "to": "if (false)\n      dn -= static_cast<std::int64_t>(mask) + 1;",
+  "test": "gpsdo_capture_test",
+  "filter": "both sides of the boundary",
+  "why": "REFID's difference from the window's period is signed"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "std::int64_t period = q + dn;",
+  "to": "std::int64_t period = q;",
+  "test": "gpsdo_capture_test",
+  "filter": "both sides of the boundary",
+  "why": "the period comes from REFID, not from the coarse count"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "std::int64_t period = q + dn;",
+  "to": "std::int64_t period = static_cast<std::int64_t>(refid);",
+  "test": "gpsdo_capture_test",
+  "filter": "extended across its wraps",
+  "why": "REFID is extended across its wraps from the coarse count"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "if (rel < 0 || rel > w.span * static_cast<std::int64_t>(q32_one))",
+  "to": "if (false)",
+  "test": "gpsdo_capture_test",
+  "filter": "outside the coarse window",
+  "why": "a fine time outside the coarse window is refused"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "if (rel < 0 || rel > w.span * static_cast<std::int64_t>(q32_one))",
+  "to": "if (rel < 0 || rel > (w.span + 1) * static_cast<std::int64_t>(q32_one))",
+  "test": "gpsdo_capture_test",
+  "filter": "outside the coarse window",
+  "why": "the window's end is inclusive to the tick, no wider"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "calibrated_ = true;",
+  "to": "calibrated_ = false;",
+  "test": "gpsdo_capture_test",
+  "filter": "gain error and INL",
+  "why": "the code-density table is applied once built"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "return c0 + ((c1 - c0) * (2 * (stop - lo) + 1) + w) / (2 * w);",
+  "to": "return c0;",
+  "test": "gpsdo_capture_test",
+  "filter": "gain error and INL",
+  "why": "the table is interpolated within a bin"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "return place(r.refid, cal.fraction(r.stop), w);",
+  "to": "return place(r.refid, ((std::uint64_t{r.stop} << 32) + c_.divisions / 2) / c_.divisions, w);",
+  "test": "gpsdo_capture_test",
+  "filter": "PPS channel through a calibrated converter",
+  "why": "the calibrated conversion uses the table's fraction"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "const std::uint64_t v = std::uint64_t{h} + carry;",
+  "to": "const std::uint64_t v = std::uint64_t{h};",
+  "test": "gpsdo_capture_test",
+  "filter": "forgets by halving",
+  "why": "halving the histogram carries the odd counts"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "if (!fits(j))\n      return refuse(capture_error::out_of_bound, t);",
+  "to": "if (false)\n      return refuse(capture_error::out_of_bound, t);",
+  "test": "gpsdo_capture_test",
+  "filter": "exact and unwrapped",
+  "why": "the frequency unwrap refuses a sample out of its bound"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "if (fits(j - 1) || fits(j + 1))",
+  "to": "if (false)",
+  "test": "gpsdo_capture_test",
+  "filter": "re-anchors when ambiguous",
+  "why": "an ambiguous sample re-anchors the unwrap"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "if (++misses_ > c_.restart_after)\n      return anchor(t, why);",
+  "to": "if (false)\n      return anchor(t, why);",
+  "test": "gpsdo_capture_test",
+  "filter": "re-anchors when ambiguous",
+  "why": "a run of misses starts a new segment"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
+  "from": "return first_ + ref_time::from_q32(s / n);",
+  "to": "return first_;",
+  "test": "gpsdo_capture_test",
+  "filter": "skew between two converters",
+  "why": "the skew is the mean of the samples, not the first"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/pps.hpp",
+  "from": "return accept(t, second, qerr);",
+  "to": "return accept(ref_time{t.period, 0}, second, qerr);",
+  "test": "gpsdo_capture_test",
+  "filter": "TDC path matches",
+  "why": "pps_phase keeps a TDC time's fraction in the phase"
+ }
+]

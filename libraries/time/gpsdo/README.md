@@ -15,7 +15,7 @@ NTP and PTP are not here; they consume the disciplined clock.
   `max_offset` per second: so not after a gap longer than 1 / `max_offset`, 1e4 s).
   A streak of misnumbered edges stays refused however long it lasts: while each edge
   keeps to the track of the last refused one it continues the relabel, and the first
-  edge back on the accepted track ends it (review M3T-4); `refused()` counts them.
+  edge back on the accepted track ends it; `refused()` counts them.
   Two paths feed it: a free-running counter's raw value (`add(raw, ...)`), or a
   time-to-digital converter's extended time (`add(ref_time, ...)`, with `capture_hz` the
   converter's reference frequency), whose fraction of a period is kept exactly.
@@ -67,7 +67,7 @@ NTP and PTP are not here; they consume the disciplined clock.
   differences (decision 0055): minute means of the frequency, dT and dT^2, each minus the
   mean 30 minutes earlier, with a constant, so the oscillator's level drops out and its
   aging is a parameter of its own (`coefficients()[0]`, per second) instead of leaking
-  onto the temperature terms during a swing (review M3T-1). The temperature
+  onto the temperature terms during a swing. The temperature
   coefficients' covariance is capped (1e-9/K, 1e-10/K^2), which bounds each step; it is
   not a zero-mean prior. `efc_calibration`, the EFC gain from two code holds (mid-scale
   -+ a span, the frequency at each the slope fitted to the phase samples) learned into
@@ -82,7 +82,7 @@ NTP and PTP are not here; they consume the disciplined clock.
   The feed-forward's reference temperature is the one at which it became active, held
   (its running mean used to swing with a six-hour room by +-0.65 K and put a quarter of
   the swing back into the frequency).
-- Temperature in the loop (review NM-17, decision 0055): `discipline::update(sample,
+- Temperature in the loop (decision 0055): `discipline::update(sample,
   celsius)` with `discipline_config::tempco_bound` adds the frequency wander a
   temperature change can cause to the filter's process noise, random-walk FM of
   (bound dT/dt)^2, the rate smoothed over 60 s and clamped (0.01 K/s), so a swinging
@@ -213,7 +213,7 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   configuration; `fit_noise` on measured stabilities supplies the values). Temperature
   is covered only with the temperature given and `tempco_bound` set: without them a
   +-2 K, six-hour room throws a 5e-10/K OCXO's loop out of lock about every half hour
-  (review NM-17, kept as a test), and the feed-forward, which needs 40 minutes of lock
+  (kept as a test), and the feed-forward, which needs 40 minutes of lock
   before its first difference, then never becomes active.
 - **An ensemble's correlations are declared, not discovered.** Two members that share a
   source but are not declared so (`same_clock`, a group) are counted as independent: the
@@ -258,143 +258,21 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   wrong width shows as refusals (`coarse_mismatch`), not as a wrong period.
 
 ## Verification
-`tests/gpsdo_test.cpp` (`gpsdo_test`), against the simulated twin (`clocksim`, fixed
-seeds): PPS captures across a counter wrap, a misnumbered edge refused (also after 1e5 s of
-edges, review NM-3), a relabel streak of 12000 edges refused to its end (M3T-4), a
-clock 1e-5 off accepted for 1e5 edges (M3T-7), an ensemble reacquire carrying a 2e-10
-rate change and re-opening the covariance for a second step 400 s later (M3T-6), a
-two-hour gap
-resolved; the crossover time; from a cold start (2e-7 warm-up transient, 3e-8 offset,
-EFC gain 20% wrong) warm-up, acquisition and lock within an hour and under 5 ns rms
-afterwards with a navigation-grade receiver and qErr; under 10 ns rms without qErr;
-two hours of holdover within its predicted 3-sigma bound and under 1 us, then recovery
-without a phase step and at a bounded frequency back to lock; 1 us outliers every 500 s
-rejected without degrading the output; a 300 ns GNSS step quarantined and then accepted
-deliberately without a frequency jump; the ensemble naming GNSS, the OCXO or the TCXO as
-the faulty member; the steering ledger within the actuator model's error; in a room
-swinging +-2 K over six hours (5e-10/K) with a tempco bound of 1.2e-9/K, no lock exit
-and no step fault in 12 hours (and none in a day, 10.4 ns rms), a 300 ns GNSS step
-still quarantined; without
-the bound, 10 exits in 7 hours (NM-17; over a day, 6e-10/K left 7 exits, 2.4e-9/K gave
-7.3 ns rms and 5e-9/K 5.1 ns); a NaN temperature adding nothing and 100 K and 1000 K
-glitches clamped alike; in that room the temperature feed-forward learned in 14 hours of
-lock cutting the two-hour holdover error from 2.41 us to 4.6 ns (the check: under a
-twentieth), and with aging of 3e-15/s as well learning 2.47e-15/s of aging, 4.13e-10/K
-(0.8 of the truth, the EFC model's units) and cutting it to 42 ns (M3T-1's remainder);
-with an oscillator that has no tempco but ages 3e-15/s, a 12-hour swing then a day at a
-constant 30 C learning -9.5e-15/K and missing a 2-hour, 5 K holdover ramp by 1.95 ns
-against 1.12 ns plain (before the differenced regression 1.85e-10/K and 1.28 us), a
-constant room leaving the feed-forward inactive and the holdover unchanged (1.43 ns),
-and a +-1 K room learning 2e-13/K and keeping lock (review NM-1: the feed-forward used
-to learn 1.8e-5/K from a constant room and miss by hundreds of microseconds); EFC
-calibration recovering the true gain within 1% from a prior 20% low, and learning
-nothing when no sample comes; the EFC dither, in lock, moving a gain 17.5% low to 0.9%
-of the truth in five estimates of 32 periods without leaving lock (2.56 ns rms against
-2.13 ns quiet; its first estimate, with the model still 17.5% low, 1.9% high), discarding
-periods with a missing sample (exact on a synthetic phase with an offset and a
-frequency), exact against a synthetic loop that fights 30% of the dither (regressed on
-the whole code), and not starting without a model gain.
-
-`tests/clock_ensemble_test.cpp` (`gpsdo_ensemble_test`), clocksim oscillators with fixed
-seeds, each result against its closed form (numbers from the -O2 run of 2026-12-12):
-two independent 3 ns references with a white-FM 1e-20 clock, 0.548 ns rms with one
-(scalar Riccati theory 0.543) and 0.467 ns with both (theory 0.455; ratio 0.854 against
-0.838), the filter reporting the theory within 1%; in 200 s of holdover after 200 s of
-lock, three clocks of white FM q, q and 2q at 0.657 of the best clock alone (filter's
-own 0.635, theory sqrt(1/2.5) = 0.632; 250 runs, about 6% sampling error; 0.664 in a
-1000-run probe), the error within its reported variance; a box's PPS and 10 MHz declared
-as one clock at 0.701 (filter 0.709, theory 0.707) with actual/reported variance 0.89,
-and undeclared 1.44 (theory 5/3); GNSS and a box sharing
-a 3 ns common error, declared as a group 0.545 ns rms (theory 0.551) with
-actual/reported 0.97, undeclared 1.44 (theory, the mismatched-gain filter, 1.46); a slow
-common error (Gauss-Markov, 100 s, 2 ns) declared with actual/reported 0.88 and 1.4 ns
-rms, undeclared claiming 1/23 of its 1.9 ns error; the local oscillator steered by a
-+-1e-9 square wave told through `applied_local()`, under 0.8 ns throughout; a Pi
-clock (white FM 1e-14) with a mean gain on the ensemble time of 2.6e-11 against GNSS's
-3.3e-3 and the ensemble the same to 1% with or without it; a TCXO gap of 10 s resumed
-and one of 1000 s ending 1 us away restarted, used every epoch after its return and
-within 32 ps of its new phase, GNSS back after 600 s, no fault, under 0.5 ns throughout;
-a 200 ns step in GNSS, an external reference, the TCXO, a box (PPS and 10 MHz) and the
-local oscillator attributed in the step's epoch to that member, that source and the
-local oscillator; a GNSS step with an external reference moving GNSS's offset by 200 ns
-and time by 53 ps, alone moving time by the step, the TCXO never quarantined; a derived
-read-back fault attributed to it and the estimate bit-identical with and without it;
-invalid declarations refused; the characterizer recovering q1 of three oscillators
-(1e-20, 2e-20, 4e-20) within 3%, GNSS's r within 2%, the TCXO's random-walk FM within a
-factor 1.4 and a Pi clock's level within 1% from 2^15 epochs of pair records, the Pi's
-weight at 1 s 6e-5, `configure()` writing the fits; gaps skipped exactly (998 + 946
-terms) and the local steering removed (pair AVAR equal to 1e-3).
-
-Mutations of the clock ensemble (`tools/mutate.py -p linux-clang`, 17 of 17 killed):
-only the first reference updating ("two independent references"); every member given
-the local clock's noise ("three clocks beat", and "very noisy member", which also
-requires the Pi used every epoch, not quarantined); a same-clock output measured against
-a clock of its own ("one box"); the group state left out of the row ("correlated
-through GNSS"); its Gauss-Markov correlation set to white ("slow common error"); no
-restart after a long absence ("drop out and return"); a reference step always moving
-time ("moves its offset, not time"); no local or shared-source attribution, no rewatch,
-and a re-aligned offset reopened by its own noise only ("attributed to the member");
-applied_local() not shifting the frequency ("known steering"); the characterizer's pair
-terms across a gap and its steering removal ("skips gaps"); the N-cornered hat's closed
-form (`confidence_test`); `fit_noise` fitting unresolved points (`estimation_test`).
-
-Mutations of the phase-13 work (`tools/mutate.py`, each killed by the named test):
-the tempco bound's rate term dropped, the rate clamp dropped and a NaN temperature fed
-in ("keeps lock and still catches a step", "clamps a glitch"); the feed-forward's aging
-term dropped ("separates aging", and the M3T-1 scenario "constant temperature after a
-swing"), its reference back to the running mean ("cuts the holdover error"), its
-per-block excitation gate dropped; the dither's discard of incomplete periods, its
-projection of the line, its regression on the whole code (to the square wave alone),
-its 5% step limit, the steering's exclusion of the perturbation and its relabel ("learns
-the gain while the loop stays locked", "discards periods"); `efc_model::set_gain`'s
-curvature term and NaN guard (`servo_test`).
-
-`tests/capture_test.cpp` (`gpsdo_capture_test`), against a simulated AS6500 channel
-(REFID, a floored and clamped code of (1 + gain) f + INL(f), Gaussian timing noise;
-fixed seeds):
-- exact cases: a quarter period to 2^30 exactly, one LSB rounded to the nearest 2^-32,
-  `ref_time` borrow and carry;
-- REFID extended 1e13 periods (596046 wraps) from the coarse count, edges one wrap apart
-  told apart, a sequence across the 24-bit wrap;
-- an edge 1 ps before and 1 ps after a reference edge, the window centred in the wrong
-  period, resolved on both sides, at period 1000 and at the wrap itself; the same
-  edges with the window wholly on the wrong side refused;
-- the window's inclusive ends exact to the tick, bad windows, a wrong period, the
-  empty marker, a stop at `REFCLK_DIVISIONS`, a REFID too wide;
-- the code-density table on 2^24 uncorrelated edges of a converter with a gain error of
-  -2e-3, a 40 ps one-cycle INL, a 10 ps 64-cycle INL and 20 ps rms noise: worst error
-  214.5 ps raw, 17.9 ps calibrated (6.5 ps rms; bound 39.8 ps); gain -1.915e-3;
-- halving and its carry, codes out of range skipped, the identity before `min_count`;
-- `pps_phase`'s TDC path equal to the counter path on whole counts (a two-hour gap, a
-  misnumbered edge), a fraction reaching the phase exactly, a misnumbered edge refused;
-- end to end, GNSS PPS edges swept through 20 periods by a 1e-9 offset, through that
-  converter, its coarse windows and `pps_phase`: 20.4 ps rms about a line with the
-  table, 84.1 ps without;
-- the frequency unwrap exact on a 5/6 period (12 MHz on 10 MHz), an out-of-bound
-  sample refused with the state kept, an ambiguous one and a run of misses starting
-  new segments, an older capture refused;
-- a 12 MHz input 2e-7 off, picked 300 times a second for 10 s with a 1 s outage: every
-  edge count right, one new segment at the outage, 19.65 ps rms against the truth with
-  20 ps in;
-- a common edge on two converters with 20 ps each: skew 1229.88 ps against 1230, spread
-  28.63 ps against sqrt(2) x 20 = 28.28.
-
-`fuzz/capture_fuzz.cpp` (`gpsdo_capture_fuzz`, seed corpus in `fuzz/corpus/`): a result
-register and a configuration and window from the input; an accepted time must carry
-REFID's low bits and lie in its window, and a table's fractions must be monotonic.
-
-Mutations of the capture path (`tools/mutate.py`, each killed by the `gpsdo_capture_test`
-case named): the empty marker accepted ("result bytes"); REFID's difference taken
-unsigned, and the period taken from the coarse count ("both sides of the boundary");
-REFID left unextended ("extended across its wraps"); the window check dropped, and its
-end widened by a tick ("outside the coarse window"); the table never applied, and its
-interpolation within a bin dropped ("gain error and INL"); the uncalibrated fraction
-used in the calibrated conversion ("PPS channel through a calibrated converter"); the
-halving's carry dropped ("forgets by halving"); the out-of-bound refusal dropped ("exact
-and unwrapped"); the ambiguity check dropped ("re-anchors when ambiguous", "picked
-clock-rate input"); the run-of-misses restart dropped ("re-anchors"); the skew's mean
-replaced by its first sample ("skew between two converters"); `pps_phase`'s fraction
-dropped from the phase ("TDC path matches").
+- `gpsdo_test`, against the simulated twin (`clocksim`, fixed seeds): PPS captures and
+  misnumbered edges; from a cold start, warm-up, acquisition and lock within an hour,
+  under 5 ns rms with qErr; holdover within its predicted bound and recovery; outliers
+  and GNSS steps; the temperature bound, the feed-forward (tempco and aging), EFC
+  calibration and the dither.
+- `gpsdo_ensemble_test`, clocksim oscillators with fixed seeds: each ensemble result
+  against its closed form (groups, steering, gaps, step attribution) and the
+  characterizer's fits.
+- `gpsdo_capture_test`, against a simulated AS6500 channel: exact conversions, REFID
+  extension and the window, the code-density table, `pps_phase`'s TDC path, the
+  frequency unwrap and the skew between two converters.
+- `gpsdo_capture_fuzz`: an accepted time carries REFID's low bits and lies in its
+  window; a table's fractions are monotonic.
+- Results and per-test evidence: `tests/README.md` (with the ensemble's and the loop's
+  mutations, still prose); the capture path's mutation specs: `tests/mutations.json`.
 
 ## Performance
 `benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,

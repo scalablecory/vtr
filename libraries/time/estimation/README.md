@@ -4,23 +4,16 @@ Status: experimental (0.1.0). Decision 0032.
 
 Clock state estimation for the GPSDO's disciplining loop and integrity monitoring.
 
-- `kalman.hpp`: `ud_kalman<N>`, a Kalman filter in Bierman-Thornton UD form: Thornton's
-  modified weighted Gram-Schmidt time update (singular Q allowed) and Bierman's scalar
-  measurement update, with `preview` for gating before updating and per-component
-  variances without forming P.
-- `clock_model.hpp`: the Zucca-Tavella clock model (phase, frequency, drift) with
-  process noise from q1 (white FM), q2 (random-walk FM) and q3 (random-run FM);
-  `model_avar`; `fit_noise` (non-negative least squares of r, q1, q2, drift^2 and q3 to
-  measured Allan variances, relative-error weighting by EDF); `predicted_phase_variance`
-  for holdover bounds.
-- `regression.hpp`: `exact_line` (exact sliding-window linear regression over int64
-  pairs, irregular x: exact slope, prediction and residual sum of squares as fractions);
-  `weighted_line` (double, inverse-variance weights, slope and prediction variances);
-  `rls<N>` (exponentially weighted recursive least squares with a covariance cap
-  against windup: on the trace, or with a prior variance per parameter, on each
-  diagonal entry, which keeps a parameter the data do not excite near its prior;
-  `set_theta` replaces the estimate with one known from elsewhere);
-  `abg_filter` (alpha-beta-gamma tracker, fading-memory gains).
+- a Kalman filter in Bierman-Thornton UD form, with gating before an update;
+- the Zucca-Tavella clock model, its Allan variance, and its noise levels fitted to
+  measured Allan variances; the predicted phase variance for holdover bounds;
+- exact and weighted line fits, recursive least squares with a covariance cap against
+  windup, and an alpha-beta-gamma tracker.
+
+API: `vtr/estimation/kalman.hpp` (`ud_kalman<N>`), `vtr/estimation/clock_model.hpp`
+(`model_avar`, `fit_noise`, `predicted_phase_variance`), `vtr/estimation/regression.hpp`
+(`exact_line`, `weighted_line`, `rls<N>`, `abg_filter`); each header opens with its
+contract.
 
 Units throughout: seconds for phase, dimensionless fractional frequency, 1/s for drift.
 
