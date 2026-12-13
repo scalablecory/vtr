@@ -19,21 +19,26 @@
 //     I2CEN); DLEN and C = I2CEN | ST (| READ) for the first segment.
 //   - A write segment's bytes go into the FIFO while TXD says there is room.
 //   - A repeated START: when every byte of a write segment has left the FIFO (DLEN reads
-//     0) and the controller has not finished (no DONE), the next segment's DLEN and
-//     C = I2CEN | ST (| READ) are written; the controller sends the repeated START when
-//     the last byte is out. If DONE is already set the controller has sent STOP: the next
-//     segment starts with a new START and missed_restarts() counts it.
+//     0 and TXE is set: a DLEN of 0 with bytes still queued is the segment before, its
+//     START not taken yet) and the controller has not finished (no DONE), the next
+//     segment's DLEN and C = I2CEN | ST (| READ) are written; the controller sends the
+//     repeated START when the last byte is out. If DONE is already set the controller has
+//     sent STOP: the next segment starts with a new START and missed_restarts() counts it.
+//     If DONE and TA are both set on the queued segment, the controller sent STOP and then
+//     took the queued START as a new transfer: counted, not started again.
 //   - A read segment's bytes are taken from the FIFO while RXD is set; a read segment
 //     must be the last (the block cannot queue a START behind a read: unsupported).
-//   - DONE ends the transaction: every byte moved is success, anything less is fault.
+//   - DONE ends the transaction: every byte moved and none left in a FIFO is success,
+//     anything less is fault.
 // Failures:
 //   ERR (a NACK) and CLKT (a stretch past TOUT) end it, then C = CLEAR and the status
 //   cleared. DLEN tells which byte: the model reads it as decremented when a byte leaves
 //   the FIFO for the wire (see "Known hazards" in the README for what is assumed). ERR
 //   with no byte of the segment taken is nack_address, with k taken nack_data at byte
-//   k - 1. ERR after a repeated START was queued, before the new segment moved a byte,
-//   is nack_data of the last byte of the segment before it: the registers do not say
-//   whether that byte or the repeated START's address was refused.
+//   k - 1. ERR after a repeated START was queued is placed by DLEN: when it still reads
+//   0 with the new segment's bytes unsent (or none of a read taken), the new segment never
+//   began, and it is the last byte of the segment before that was refused (nack_data
+//   there; clock_stretch_timeout for CLKT); otherwise the new segment's byte as above.
 //   No progress by the transaction's bound (twice its bus time, plus the stretch bound
 //   and a slack) is timeout: C = CLEAR stops the controller.
 // Not offered: 10-bit addresses (unsupported in attach), arbitration (the block is the
@@ -138,8 +143,7 @@ public:
   class device {
   public:
     device() noexcept = default;
-    device(device&& o) noexcept
-        : c_(std::exchange(o.c_, nullptr)), cfg_(o.cfg_), cdiv_(o.cdiv_) {}
+    device(device&& o) noexcept : c_(std::exchange(o.c_, nullptr)), cfg_(o.cfg_), cdiv_(o.cdiv_) {}
     device& operator=(device&& o) noexcept {
       if (this != &o) {
         reset();
@@ -327,13 +331,14 @@ private:
     return true;
   }
 
-  // Moves the active transaction on. True when it completed.
+  // Moves the active transaction on. True when it completed or moved to another segment
+  // (poll() steps again); false when it waits on the bus.
   bool step() noexcept {
     std::uint32_t st = rd(bsc_regs::s);
     if ((st & (bsc_regs::s_err | bsc_regs::s_clkt)) != 0)
       return fail(st);
-    if (chained_ && (st & (bsc_regs::s_done | bsc_regs::s_ta)) ==
-                        (bsc_regs::s_done | bsc_regs::s_ta)) {
+    if (chained_ &&
+        (st & (bsc_regs::s_done | bsc_regs::s_ta)) == (bsc_regs::s_done | bsc_regs::s_ta)) {
       // The START was queued while the controller was already sending the STOP: it ended
       // the segment before (DONE), then took the START as a new transfer (TA), which is
       // this segment's. Not a fault and not to be started again.
@@ -356,8 +361,7 @@ private:
         // gone to the wire (DLEN counted them all and the FIFO is empty: a DLEN of 0 with
         // bytes still queued is the segment before, its START not yet taken), while the
         // controller is still on the last.
-        if ((st & bsc_regs::s_done) == 0 && (st & bsc_regs::s_txe) != 0 &&
-            rd(bsc_regs::dlen) == 0)
+        if ((st & bsc_regs::s_done) == 0 && (st & bsc_regs::s_txe) != 0 && rd(bsc_regs::dlen) == 0)
           st = rd(bsc_regs::s); // all on the wire: look again just before queuing
         else if ((st & bsc_regs::s_done) == 0)
           return check_deadline();
@@ -370,7 +374,7 @@ private:
         } else {
           next_segment(true);
         }
-        return step(); // the next segment's bytes go in now (at most four segments deep)
+        return true; // poll() steps again: the next segment's bytes go in now
       }
     } else {
       drain(buf);
@@ -381,11 +385,11 @@ private:
     if ((st & bsc_regs::s_done) != 0) {
       if (reading())
         drain(buf);
-      // Done means every byte went: none left in the FIFO either way, DLEN counted out.
+      // Done means every byte went: none left in the FIFO either way.
       const std::uint32_t now_st = rd(bsc_regs::s);
-      const bool rest = reading() ? (now_st & bsc_regs::s_rxd) != 0
-                                  : (now_st & bsc_regs::s_txe) == 0;
-      if (pos_ == seg_len() && last_segment() && !rest && rd(bsc_regs::dlen) == 0) {
+      const bool rest =
+          reading() ? (now_st & bsc_regs::s_rxd) != 0 : (now_st & bsc_regs::s_txe) == 0;
+      if (pos_ == seg_len() && last_segment() && !rest) {
         stop_controller();
         return complete(at_ + pos_, i2c::error{});
       }
@@ -441,8 +445,8 @@ private:
     const bool clkt = (st & bsc_regs::s_clkt) != 0;
     // A segment queued behind another began when DLEN counts it (not 0), or it moved a
     // byte; otherwise the failure was in the last byte of the segment before it.
-    const bool began = !chained_ || left != 0 ||
-                       (reading() ? pos_ != 0 : pos_ == seg_len() && pos_ != 0 && txe);
+    const bool began =
+        !chained_ || left != 0 || (reading() ? pos_ != 0 : pos_ == seg_len() && pos_ != 0 && txe);
     const std::uint32_t taken = seg_len() - (left < seg_len() ? left : seg_len());
     stop_controller();
     if (!began)

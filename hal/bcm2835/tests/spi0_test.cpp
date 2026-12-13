@@ -162,7 +162,7 @@ TEST_CASE("spi0: an active-high chip select idles low from attach and is asserte
   CHECK(!f.m.line(1) && f.m.line(0));
 }
 
-TEST_CASE("spi0: a transfer longer than the FIFO keeps at most 16 bytes unanswered") {
+TEST_CASE("spi0: a transfer longer than the FIFO moves every byte, none lost at RXF") {
   fixture f;
   auto d = f.ctl.attach(at(0, 20'000'000));
   REQUIRE(d.has_value());

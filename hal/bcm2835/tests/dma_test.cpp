@@ -191,7 +191,8 @@ TEST_CASE("dma: a lite channel chains control blocks of at most 65532 bytes") {
   fixture<noncoherent_memory> one(8, 1);
   REQUIRE(one.chan.init().has_value());
   CHECK_EQ(one.chan.max_transfer(), bcm2835::dma_lite_max);
-  CHECK(one.run(copy_into(one.chan, region(buffers_at, n, 1), region(buffers_at + 80'000, n, 0), c)));
+  CHECK(
+      one.run(copy_into(one.chan, region(buffers_at, n, 1), region(buffers_at + 80'000, n, 0), c)));
   CHECK_EQ(c.status.error(), dma_error::unsupported);
   CHECK(c.buffer && c.destination);
   CHECK_EQ(one.m.blocks_loaded, 0u);
@@ -208,23 +209,24 @@ TEST_CASE("dma: a configured block limit chains; a cancel in the second block co
   g_mem.cpu.fill(std::byte{0});
   g_mem.sync();
   domain_of<noncoherent_memory> dom;
-  channel_t<noncoherent_memory> ch(m.s.bus(), dom, m.clock, blocks(4),
-                                   {.channel = 4, .channel_mask = pi3_mask,
-                                    .max_block_bytes = 1026}); // whole words: 1024
+  channel_t<noncoherent_memory> ch(
+      m.s.bus(), dom, m.clock, blocks(4),
+      {.channel = 4, .channel_mask = pi3_mask, .max_block_bytes = 1026}); // whole words: 1024
   REQUIRE(ch.init().has_value());
   CHECK_EQ(ch.per_block(), 1024u);
   CHECK_EQ(ch.max_transfer(), 4096u);
   bcm2835::dma_completion c;
-  CHECK(drive(ch, m, copy_into(ch, region(buffers_at, 3000, 9), region(buffers_at + 4096, 3000, 0), c)));
+  CHECK(drive(ch, m,
+              copy_into(ch, region(buffers_at, 3000, 9), region(buffers_at + 4096, 3000, 0), c)));
   REQUIRE(c.status.has_value());
   CHECK_EQ(m.blocks_loaded, 3u);
   CHECK(holds(c.destination, 9));
   // 1024 + 100 words: the cancel lands in the second block.
   io::cancel_source s;
   bcm2835::model::done_hook hook;
-  start_detached(copy_into(ch, region(buffers_at, 3000, 9), region(buffers_at + 4096, 3000, 0), c,
-                           s.token()),
-                 &hook);
+  start_detached(
+      copy_into(ch, region(buffers_at, 3000, 9), region(buffers_at + 4096, 3000, 0), c, s.token()),
+      &hook);
   ch.poll();
   m.advance_to(m.clock.t + time::nanoseconds((256 + 100) * m.word_ns));
   s.request_cancel();
@@ -254,8 +256,8 @@ TEST_CASE("dma: malformed and unreachable requests are refused with the leases b
   CHECK_EQ(f.m.blocks_loaded, 0u);
   io::cancel_source src;
   src.request_cancel();
-  CHECK(f.run(copy_into(f.chan, region(buffers_at, 8, 0), region(buffers_at + 64, 8, 0), c,
-                        src.token())));
+  CHECK(f.run(
+      copy_into(f.chan, region(buffers_at, 8, 0), region(buffers_at + 64, 8, 0), c, src.token())));
   CHECK_EQ(c.status.error(), dma_error::canceled);
   CHECK(c.buffer && c.destination); // never submitted: the destination comes back too
 }
@@ -303,7 +305,8 @@ TEST_CASE("dma: no END by the bound is timeout with what moved; stuck writes are
   f.m.stall = true;
   const auto t0 = f.m.clock.t;
   bcm2835::dma_completion c;
-  CHECK(f.run(copy_into(f.chan, region(buffers_at, 1000, 1), region(buffers_at + 2048, 1000, 0), c)));
+  CHECK(
+      f.run(copy_into(f.chan, region(buffers_at, 1000, 1), region(buffers_at + 2048, 1000, 0), c)));
   CHECK_EQ(c.status.error(), dma_error::timeout);
   CHECK_EQ(c.transferred, 0u);
   // 1000 bytes at 1 MB/s and the 10 ms slack.
@@ -326,8 +329,8 @@ TEST_CASE("dma: a cancel stops the transfer in flight and reports what moved") {
   io::cancel_source s;
   bcm2835::dma_completion c;
   bcm2835::model::done_hook hook;
-  start_detached(send_to(f.chan, region(buffers_at, 64, 1), {dma_addr{0x7e204004u}, 6}, c, s.token()),
-                 &hook);
+  start_detached(
+      send_to(f.chan, region(buffers_at, 64, 1), {dma_addr{0x7e204004u}, 6}, c, s.token()), &hook);
   f.chan.poll();
   f.m.advance_to(f.m.clock.t + time::nanoseconds(3 * f.m.dreq_word_ns));
   s.request_cancel();
@@ -357,15 +360,24 @@ TEST_CASE("dma: a queued transfer canceled never starts; an abandoned one is sto
   CHECK_EQ(b.status.error(), dma_error::canceled);
   CHECK(b.buffer && b.destination);
   CHECK_EQ(f.m.blocks_loaded, 1u);
-  // Abandoned while on the engine: stopped, and the slot freed with both leases.
+  // Abandoned while on the engine: it runs to its end, and the slot is freed with both
+  // leases given back (counted by their release).
+  int released = 0;
+  const release_fn count = [](void* ctx, std::byte*) noexcept { ++*static_cast<int*>(ctx); };
   {
     bcm2835::dma_completion c;
-    auto t = copy_into(f.chan, region(buffers_at, 4000, 1), region(buffers_at + 8192, 4000, 0), c);
+    lease src(g_mem.cpu.data() + buffers_at, 4000, count, &released);
+    (void)src.append(4000);
+    lease dst(g_mem.cpu.data() + buffers_at + 8192, 4000, count, &released);
+    (void)dst.append(4000);
+    auto t = copy_into(f.chan, std::move(src), std::move(dst), c);
     t.handle().resume();
     f.chan.poll();
   }
   CHECK_EQ(f.chan.table_stats().abandoned, 1u);
+  CHECK_EQ(released, 0); // the engine still has them
   bcm2835::model::settle(f.chan, f.m);
   CHECK_EQ(f.chan.in_flight(), 0u);
-  CHECK_EQ(f.m.ch[4].cs, 0u);
+  CHECK_EQ(released, 2);
+  CHECK_EQ(f.m.ch[4].cs & bcm2835::dma_regs::cs_active, 0u);
 }

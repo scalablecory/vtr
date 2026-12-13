@@ -13,9 +13,10 @@
 //   - CS = the chip select, CPOL, CPHA, the CSPOLn bits of every bound active-high
 //     device, CLEAR both FIFOs (TA off); CLK; then the same with TA: the chip select is
 //     asserted and stays so for every segment.
-//   - Bytes go into the FIFO while TXD and fewer than spi0_in_flight are unanswered; each
-//     byte clocked out brings one in, taken while RXD: a write segment's are dropped, a
-//     read segment's (the fill byte out) and an exchange segment's stored.
+//   - Bytes go into the FIFO while TXD; each byte clocked out brings one in, taken while
+//     RXD: a write segment's are dropped, a read segment's (the fill byte out) and an
+//     exchange segment's stored. A full receive FIFO stops the clock (RXF: "no further
+//     serial data will be sent/received until data is read"), so nothing is lost.
 //   - When every byte has come back and DONE is set, CS is written without TA: the chip
 //     select is released. A byte left in the receive FIFO then is fault.
 //   - No progress by the bound (twice the bus time plus a slack) is timeout: the FIFOs
@@ -55,7 +56,6 @@ inline constexpr std::uint32_t cs_cpha = 1u << 2, cs_cpol = 1u << 3, cs_clear_tx
 } // namespace spi0_regs
 
 inline constexpr std::uint32_t spi0_chip_selects = 2;
-inline constexpr std::uint32_t spi0_in_flight = 16; // bytes written and not yet read back
 inline constexpr std::uint32_t spi0_max_cdiv = 65536;
 
 // The smallest even CDIV with core_hz / CDIV <= max_hz, or 0 when 65536 is too fast.
@@ -311,7 +311,7 @@ private:
         moved = true;
         st = rd(spi0_regs::cs);
       }
-      while (sent_ < total && sent_ - got_ < spi0_in_flight && (st & spi0_regs::cs_txd) != 0) {
+      while (sent_ < total && (st & spi0_regs::cs_txd) != 0) {
         wr(spi0_regs::fifo, segment_of(sent_).kind == spi::segment_kind::read
                                 ? fill
                                 : static_cast<std::uint32_t>(buf[sent_]));

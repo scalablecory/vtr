@@ -152,9 +152,10 @@ private:
       if (cur != nullptr) {
         spi::device_config c{};
         c.chip_select = cs & 3u;
-        c.mode = static_cast<spi::mode>(((cs & r::cs_cpol) ? 2u : 0u) | ((cs & r::cs_cpha) ? 1u : 0u));
+        c.mode =
+            static_cast<spi::mode>(((cs & r::cs_cpol) ? 2u : 0u) | ((cs & r::cs_cpha) ? 1u : 0u));
         c.cs = (cs & (r::cs_cspol0 << (cs & 3u))) != 0 ? spi::cs_polarity::active_high
-                                                        : spi::cs_polarity::active_low;
+                                                       : spi::cs_polarity::active_low;
         c.max_hz = hz();
         cur->select(c, hz());
       }

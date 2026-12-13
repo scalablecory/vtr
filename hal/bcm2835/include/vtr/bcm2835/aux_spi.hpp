@@ -18,7 +18,10 @@
 // A transaction, polled from poll(): CNTL1 (MSBF_IN), CNTL0 with CLEARFIFO, then CNTL0 with
 // the speed, the chip select's pattern, the mode, VAR_WIDTH, MSBF_OUT and ENABLE; every
 // word but the last through TXHOLD and the last through IO, so the chip select stays
-// asserted from the first bit to the last; at most four entries unanswered; done when
+// asserted from the first bit to the last; at most four entries unanswered (the manual
+// does not say the block waits when its receive FIFO is full, so the transmit side never
+// gets ahead of what the receive FIFO can hold; defensive: in the model, where register
+// accesses take no time, the transmit FIFO's own depth already bounds it); done when
 // every word came back and BUSY is clear. A word left in the receive FIFO then is fault;
 // no progress by the bound (twice the bus time plus a slack) is timeout (the FIFOs
 // cleared, the block disabled).
@@ -53,8 +56,7 @@ inline constexpr std::uint32_t cntl0_var_cs = 1u << 15, cntl0_var_width = 1u << 
                                cntl0_cpol = 1u << 7, cntl0_msbf_out = 1u << 6;
 inline constexpr std::uint32_t cntl1_msbf_in = 1u << 1, cntl1_keep_in = 1u;
 inline constexpr std::uint32_t stat_tx_full = 1u << 10, stat_tx_empty = 1u << 9,
-                               stat_rx_full = 1u << 8, stat_rx_empty = 1u << 7,
-                               stat_busy = 1u << 6;
+                               stat_rx_full = 1u << 8, stat_rx_empty = 1u << 7, stat_busy = 1u << 6;
 inline constexpr unsigned width_shift = 24;
 } // namespace aux_spi_regs
 
@@ -267,9 +269,8 @@ private:
     active_ = s;
     active_id_ = id;
     namespace r = aux_spi_regs;
-    std::uint32_t c0 = (p.speed << r::speed_shift) |
-                       ((7u & ~(1u << cs)) << r::cs_shift) | r::cntl0_var_width |
-                       r::cntl0_msbf_out | r::cntl0_enable;
+    std::uint32_t c0 = (p.speed << r::speed_shift) | ((7u & ~(1u << cs)) << r::cs_shift) |
+                       r::cntl0_var_width | r::cntl0_msbf_out | r::cntl0_enable;
     c0 |= spi::cpol(p.config.mode) ? r::cntl0_cpol | r::cntl0_out_rising : r::cntl0_in_rising;
     wr(r::cntl1, r::cntl1_msbf_in);
     wr(r::cntl0, r::cntl0_clearfifo);
@@ -280,7 +281,8 @@ private:
     const std::uint32_t hz = cfg_.core_hz / (2 * (p.speed + 1));
     const std::uint64_t period = (1'000'000'000ull + hz - 1) / hz;
     const std::uint64_t clocks = std::uint64_t{bits_} * words_ + 2;
-    deadline_ = now + time::nanoseconds(static_cast<std::int64_t>(2 * clocks * period)) + cfg_.slack;
+    deadline_ =
+        now + time::nanoseconds(static_cast<std::int64_t>(2 * clocks * period)) + cfg_.slack;
     sent_ = got_ = 0;
     return true;
   }

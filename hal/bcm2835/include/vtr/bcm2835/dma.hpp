@@ -67,8 +67,8 @@ inline constexpr unsigned cs_priority_shift = 16, cs_panic_shift = 20;
 inline constexpr std::uint32_t ti_inten = 1u, ti_tdmode = 1u << 1, ti_wait_resp = 1u << 3,
                                ti_dest_inc = 1u << 4, ti_dest_width = 1u << 5,
                                ti_dest_dreq = 1u << 6, ti_dest_ignore = 1u << 7,
-                               ti_src_inc = 1u << 8, ti_src_width = 1u << 9,
-                               ti_src_dreq = 1u << 10, ti_src_ignore = 1u << 11;
+                               ti_src_inc = 1u << 8, ti_src_width = 1u << 9, ti_src_dreq = 1u << 10,
+                               ti_src_ignore = 1u << 11;
 inline constexpr unsigned ti_permap_shift = 16;
 inline constexpr std::uint32_t debug_read_last_not_set = 1u, debug_fifo_error = 1u << 1,
                                debug_read_error = 1u << 2, debug_lite = 1u << 28;
@@ -76,7 +76,7 @@ inline constexpr std::uint32_t debug_errors =
     debug_read_last_not_set | debug_fifo_error | debug_read_error;
 } // namespace dma_regs
 
-inline constexpr unsigned dma_legacy_channels = 15; // 0..14 in the block; 15 lives elsewhere
+inline constexpr unsigned dma_legacy_channels = 15;  // 0..14 in the block; 15 lives elsewhere
 inline constexpr std::uint32_t dma_lite_max = 65532; // TXFR_LEN's 16 bits, whole words
 inline constexpr std::uint32_t dma_full_max = 0x3ffffffc;
 // How many reads of CS the abort waits for outstanding writes to drain.
@@ -169,7 +169,9 @@ public:
                               : e == io::error::canceled      ? dma_error::canceled
                               : e == io::error::unsupported   ? dma_error::unsupported
                                                               : dma_error::invalid_argument),
-              0, std::move(l), {}};
+              0,
+              std::move(l),
+              {}};
     }
   };
   using awaiter = io::slot_awaiter<transfer_ops>;
@@ -385,7 +387,8 @@ private:
     else
       ti |= dma_regs::ti_dest_inc | (p.peripheral.dreq != 0 ? dma_regs::ti_src_dreq : 0u) |
             (std::uint32_t{p.peripheral.dreq} << dma_regs::ti_permap_shift);
-    const bool src_inc = (ti & dma_regs::ti_src_inc) != 0, dst_inc = (ti & dma_regs::ti_dest_inc) != 0;
+    const bool src_inc = (ti & dma_regs::ti_src_inc) != 0,
+               dst_inc = (ti & dma_regs::ti_dest_inc) != 0;
     for (std::uint32_t i = 0; i < cb_count_; ++i) {
       const std::uint32_t off = i * per, len = n - off < per ? n - off : per;
       cbs_[i] = {ti,
@@ -410,8 +413,8 @@ private:
       return refuse();
     }
     total_ = n;
-    const std::uint64_t ns =
-        std::uint64_t{n} * 1'000'000'000ull / (cfg_.min_bytes_per_second ? cfg_.min_bytes_per_second : 1);
+    const std::uint64_t ns = std::uint64_t{n} * 1'000'000'000ull /
+                             (cfg_.min_bytes_per_second ? cfg_.min_bytes_per_second : 1);
     deadline_ = clock_->now() + time::nanoseconds(static_cast<std::int64_t>(ns)) + cfg_.slack;
     wr(dma_regs::cs, dma_regs::cs_end | dma_regs::cs_int); // stale flags cleared
     wr(dma_regs::conblk_ad, cb_bus_);
@@ -497,8 +500,7 @@ private:
   bool complete(std::uint32_t transferred, dma_error e) noexcept {
     slot* s = std::exchange(active_, nullptr);
     s->payload.transferred = transferred;
-    if (s->state == io::slot_state::abandoned)
-      s->payload.second.reset(); // nobody takes it: give it back now, as the buffer is
+    // An abandoned slot is released here, and its payload (the destination) with it.
     q_.complete(active_id_, e == dma_error{} ? 0 : -static_cast<std::int64_t>(e));
     return true;
   }

@@ -25,7 +25,8 @@ using model_bus = aux_spi_model::space::bus_type;
 using aux_t = bcm2835::aux_spi<model_bus, model_bus, bcm2835::model::vclock>;
 
 struct fixture {
-  explicit fixture(unsigned which = 1) : m(which), ctl(m.aux.bus(), m.s.bus(), m.clock, cfg(which)) {
+  explicit fixture(unsigned which = 1)
+      : m(which), ctl(m.aux.bus(), m.s.bus(), m.clock, cfg(which)) {
     m.connect(0, t0);
     m.connect(1, t1);
   }
@@ -78,8 +79,8 @@ TEST_CASE("aux spi: SPI1 and SPI2 pass the SPI contract over the register model"
       fixture f(which);
       const auto r = spi::testing::run_case(f, name);
       if (!r.ok())
-        std::fprintf(stderr, "  spi contract case %s (SPI%u) failed at line %d: %s\n",
-                     r.suite_case, which, r.line, r.expr);
+        std::fprintf(stderr, "  spi contract case %s (SPI%u) failed at line %d: %s\n", r.suite_case,
+                     which, r.line, r.expr);
       CHECK(r.ok());
       CHECK_EQ(f.m.violations, 0u);
       CHECK_EQ(f.m.s.faults() + f.m.aux.faults(), 0u);
@@ -133,6 +134,26 @@ TEST_CASE("aux spi: words of 12 and 24 bits, and the modes it has") {
   REQUIRE(r.status.has_value());
   CHECK(f.t0.got({0x123456}));
   CHECK(r.buffer.bytes()[0] == std::byte{0xef} && r.buffer.bytes()[3] == std::byte{0});
+  // 12 bits: MSB-aligned at bit 23 in the entry, read back right-aligned.
+  fixture g;
+  spi::device_config c12 = at(1);
+  c12.word_bits = 12;
+  auto d12 = g.ctl.attach(c12);
+  REQUIRE(d12.has_value());
+  g.t1.respond({0xabc, 0x123});
+  lease l12 = g.buffer();
+  auto s12 = l12.append(4);
+  s12[0] = std::byte{0x56};
+  s12[1] = std::byte{0xf4}; // 0xf456: the top nibble is above the word
+  s12[2] = std::byte{0x89};
+  s12[3] = std::byte{0x07};
+  CHECK(g.run(send(*d12, std::move(l12), message::exchange(4), r)));
+  REQUIRE(r.status.has_value());
+  CHECK(g.t1.got({0x456, 0x789}));
+  CHECK(r.buffer.bytes()[0] == std::byte{0xbc} && r.buffer.bytes()[1] == std::byte{0x0a});
+  CHECK(r.buffer.bytes()[2] == std::byte{0x23} && r.buffer.bytes()[3] == std::byte{0x01});
+  CHECK_EQ(g.m.violations, 0u);
+  r.buffer.reset(); // back to g's pool before g goes
   c.word_bits = 25;
   CHECK_EQ(f.ctl.attach(c).error(), error::unsupported);
   c = at(1);
@@ -144,6 +165,22 @@ TEST_CASE("aux spi: words of 12 and 24 bits, and the modes it has") {
   c.cs = spi::cs_polarity::active_high;
   CHECK_EQ(f.ctl.attach(c).error(), error::unsupported);
   CHECK_EQ(f.ctl.attach(at(3)).error(), error::invalid_argument);
+}
+
+TEST_CASE("aux spi: a device's next transaction waits out its chip select's idle time") {
+  fixture f;
+  spi::device_config c = at(0);
+  c.cs_idle_ns = 50'000;
+  auto d = f.ctl.attach(c);
+  REQUIRE(d.has_value());
+  spi::completion r;
+  CHECK(f.run(send(*d, filled(f, 1), message::write(1), r)));
+  const auto end1 = f.m.clock.t;
+  CHECK(f.run(send(*d, filled(f, 1), message::write(1), r)));
+  CHECK(r.status.has_value());
+  // 8 us for the word, after at least 50 us of idle.
+  CHECK((f.m.clock.t - end1).ns >= 50'000 + 8'000);
+  CHECK_EQ(f.m.selects, 2u);
 }
 
 TEST_CASE("aux spi: a stall is timeout; a stray word is fault; the bus works after") {

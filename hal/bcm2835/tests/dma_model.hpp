@@ -321,8 +321,8 @@ private:
       }
       const bool was = (k.cs & dma_regs::cs_active) != 0;
       k.cs &= ~(v & (dma_regs::cs_end | dma_regs::cs_int)); // write 1 to clear
-      constexpr std::uint32_t rw = dma_regs::cs_active | (0xffu << 16) | dma_regs::cs_wait_writes |
-                                   (1u << 29);
+      constexpr std::uint32_t rw =
+          dma_regs::cs_active | (0xffu << 16) | dma_regs::cs_wait_writes | (1u << 29);
       k.cs = (k.cs & ~rw) | (v & rw);
       const bool now = (k.cs & dma_regs::cs_active) != 0;
       if (!was && now) {

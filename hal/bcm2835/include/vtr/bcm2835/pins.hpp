@@ -18,11 +18,11 @@ struct pin_function {
 
 namespace pin_groups {
 using f = gpio_function;
-inline constexpr pin_function bsc0[] = {{0, f::alt0}, {1, f::alt0}};       // SDA0, SCL0
-inline constexpr pin_function bsc1[] = {{2, f::alt0}, {3, f::alt0}};       // SDA1, SCL1
-inline constexpr pin_function spi0[] = {{7, f::alt0},  {8, f::alt0}, {9, f::alt0},
-                                        {10, f::alt0}, {11, f::alt0}};     // CE1, CE0, MISO,
-                                                                           // MOSI, SCLK
+inline constexpr pin_function bsc0[] = {{0, f::alt0}, {1, f::alt0}}; // SDA0, SCL0
+inline constexpr pin_function bsc1[] = {{2, f::alt0}, {3, f::alt0}}; // SDA1, SCL1
+inline constexpr pin_function spi0[] = {
+    {7, f::alt0}, {8, f::alt0}, {9, f::alt0}, {10, f::alt0}, {11, f::alt0}}; // CE1, CE0, MISO,
+                                                                             // MOSI, SCLK
 inline constexpr pin_function spi1[] = {{16, f::alt4}, {17, f::alt4}, {18, f::alt4},
                                         {19, f::alt4}, {20, f::alt4}, {21, f::alt4}};
 // CE2, CE1, CE0, MISO, MOSI, SCLK
@@ -32,8 +32,8 @@ inline constexpr pin_function spi2[] = {{40, f::alt4}, {41, f::alt4}, {42, f::al
 inline constexpr pin_function pwm_12_13[] = {{12, f::alt0}, {13, f::alt0}}; // PWM0, PWM1
 inline constexpr pin_function pwm_18_19[] = {{18, f::alt5}, {19, f::alt5}}; // PWM0, PWM1
 inline constexpr pin_function pwm_40_41[] = {{40, f::alt0}, {41, f::alt0}}; // PWM0, PWM1
-inline constexpr pin_function pcm[] = {{18, f::alt0}, {19, f::alt0}, {20, f::alt0},
-                                       {21, f::alt0}}; // CLK, FS, DIN, DOUT
+inline constexpr pin_function pcm[] = {
+    {18, f::alt0}, {19, f::alt0}, {20, f::alt0}, {21, f::alt0}}; // CLK, FS, DIN, DOUT
 inline constexpr pin_function gpclk0[] = {{4, f::alt0}};
 inline constexpr pin_function gpclk1[] = {{5, f::alt0}};
 inline constexpr pin_function gpclk2[] = {{6, f::alt0}};

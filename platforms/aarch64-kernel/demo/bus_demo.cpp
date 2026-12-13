@@ -182,8 +182,7 @@ void dma_check() {
   check(refused.init().error() == bcm2835::dma_error::in_use, "channel 1 is the firmware's");
   // A chain needs a full channel with a small per-block limit: QEMU has no lite channels
   // (its DEBUG reads 0), so the chain is forced by blocks of at most 1 KiB.
-  chan_t ch(*b, dom, clock, blocks,
-            {.channel = 4, .channel_mask = *mask, .max_block_bytes = 1024});
+  chan_t ch(*b, dom, clock, blocks, {.channel = 4, .channel_mask = *mask, .max_block_bytes = 1024});
   const auto r = ch.init();
   check(r.has_value(), "channel 4 init");
   if (!r)

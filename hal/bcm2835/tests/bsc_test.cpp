@@ -223,7 +223,8 @@ TEST_CASE("bsc: segments of one byte each chain one START at a time") {
   REQUIRE(d.has_value());
   f.t50.respond({0x42});
   i2c::completion c;
-  const auto m = message::write(1).then(i2c::segment_kind::write, 1).then(i2c::segment_kind::read, 1);
+  const auto m =
+      message::write(1).then(i2c::segment_kind::write, 1).then(i2c::segment_kind::read, 1);
   CHECK(f.run(send(*d, filled(f, 3), m, c)));
   CHECK(c.status.has_value());
   CHECK_EQ(f.m.transfers, 1u);

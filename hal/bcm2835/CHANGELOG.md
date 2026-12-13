@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- Phase 13f (decision 0094, proposed): the buses as no-OS implementations of decision
+  0088's concepts, polled with a bound per transaction: `bsc<B, Clock>` (I²C; the
+  repeated START queued while the controller is on the segment before, missed ones
+  counted), `spi0<B, Clock>` and `aux_spi<Aux, B, Clock>` (SPI); `pins.hpp`, the bus
+  blocks' pin groups and `route`; `dma_channel<B, Domain, Clock>`, a legacy DMA channel
+  (copies and DREQ-paced peripheral transfers, chained control blocks, through a DMA
+  domain). Register models for each (`bsc_model.hpp`, `spi0_model.hpp`,
+  `aux_spi_model.hpp`, `dma_model.hpp` with a cache model of a non-coherent SoC); the
+  contract suites pass on them; BSC1 and DMA booted on QEMU raspi3b
+  (`kernel_bus_raspi3b_qemu`).
 - Phase 13f (decision 0092, proposed): the GPIO bank as the no-OS implementation of the
   portable GPIO concepts (static and run-time pins, pin mux, the pull, edge interrupts)
   and the pad groups; CPRMAN's rates and the ARM's generators; the thermal sensor; the

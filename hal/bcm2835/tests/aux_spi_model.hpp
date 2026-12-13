@@ -8,7 +8,9 @@
 // - The chip select whose CS bit is 0 is asserted at the start of an entry if it was not;
 //   it is released after an entry written through IO, kept after one through TXHOLD.
 // - BUSY while an entry shifts.
-// Violations: a FIFO written full or read empty; CNTL0 changed while busy; a CS pattern
+// Violations: a FIFO written full or read empty; a word received into a full receive
+// FIFO (the manual does not say the block waits, so the model loses it, as the
+// conservative reading Linux's driver also takes); CNTL0 changed while busy; a CS pattern
 // that does not select exactly one line; a mode that is not 0 or 2 (CPOL with OUT_RISING,
 // or neither with IN_RISING); VAR_WIDTH, MSBF_OUT or MSBF_IN clear; an entry of 0 or more
 // than 24 bits; a transfer with the master not enabled in AUX_ENABLES.
@@ -58,7 +60,7 @@ struct aux_spi_model {
 
   explicit aux_spi_model(unsigned master = 1, std::uint32_t core = 250'000'000)
       : which(master), core_hz(core) {
-    aux.add(0x00, 4, regs::access::ro); // AUX_IRQ
+    aux.add(0x00, 4, regs::access::ro);                     // AUX_IRQ
     aux.add(aux_spi_regs::enables, 4, regs::access::rw, 1); // the mini UART was on
     namespace r = aux_spi_regs;
     for (std::uint32_t off : {r::cntl0, r::cntl1, r::stat, r::peek})
@@ -103,8 +105,8 @@ private:
   static aux_spi_model& self(void* p) { return *static_cast<aux_spi_model*>(p); }
   std::uint32_t status() const noexcept {
     namespace r = aux_spi_regs;
-    std::uint32_t v = (static_cast<std::uint32_t>(tx.count) << 24) |
-                      (static_cast<std::uint32_t>(rx.count) << 16);
+    std::uint32_t v =
+        (static_cast<std::uint32_t>(tx.count) << 24) | (static_cast<std::uint32_t>(rx.count) << 16);
     v |= tx.full() ? r::stat_tx_full : 0u;
     v |= tx.empty() ? r::stat_tx_empty : 0u;
     v |= rx.full() ? r::stat_rx_full : 0u;
@@ -187,7 +189,7 @@ private:
   }
   void maybe_shift() noexcept {
     namespace r = aux_spi_regs;
-    if (shifting || tx.empty() || rx.full() || (cntl0 & r::cntl0_enable) == 0)
+    if (shifting || tx.empty() || (cntl0 & r::cntl0_enable) == 0)
       return;
     if (stalling && moved == stall_after)
       return;
@@ -229,7 +231,10 @@ private:
     const std::uint32_t out = (entry >> (24u - bits)) & mask;
     target* t = asserted >= 0 ? targets[static_cast<std::size_t>(asserted)] : nullptr;
     const std::uint32_t in = t != nullptr ? t->exchange(out) & mask : mask;
-    rx.push(in);
+    if (rx.full())
+      ++violations; // the manual does not say the block waits for room: the word is lost
+    else
+      rx.push(in);
     ++moved;
     ++words;
     if (extra && tx.empty() && !rx.full()) {
