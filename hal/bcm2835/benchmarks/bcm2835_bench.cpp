@@ -3,6 +3,8 @@
 // response lookup. On the target each register access adds an uncached device read.
 #include <array>
 #include <cstdint>
+#include <vtr/bcm2835/framebuffer.hpp>
+#include <vtr/bcm2835/gpio.hpp>
 #include <vtr/bcm2835/intc.hpp>
 #include <vtr/bcm2835/mailbox.hpp>
 #include <vtr/bcm2835/system_timer.hpp>
@@ -54,6 +56,72 @@ BENCHMARK("bcm2835: property response lookup, third tag", n) {
   std::uint64_t sum = 0;
   for (std::uint64_t i = 0; i < n; ++i)
     sum += (*vtr::bcm2835::property_buffer::find_in(resp, 0x30002, 2))[1];
+  vtr::bench::do_not_optimize(sum);
+}
+
+// Phase 13f: a GPIO pin's write (static and run-time index), and the framebuffer answer's
+// checks.
+BENCHMARK("bcm2835: gpio take_gpio<17> write", n) {
+  std::array<std::uint32_t, 0x41> regs{};
+  vtr::bcm2835::gpio_bank<array_bus> bank(array_bus{regs.data()});
+  auto p = bank.take_gpio<17>();
+  for (std::uint64_t i = 0; i < n; ++i)
+    p->write((i & 1) != 0);
+  vtr::bench::do_not_optimize(regs[7]);
+}
+
+BENCHMARK("bcm2835: gpio take_gpio(n) write", n) {
+  std::array<std::uint32_t, 0x41> regs{};
+  vtr::bcm2835::gpio_bank<array_bus> bank(array_bus{regs.data()});
+  auto p = bank.take_gpio(40);
+  for (std::uint64_t i = 0; i < n; ++i)
+    p->write((i & 1) != 0);
+  vtr::bench::do_not_optimize(regs[8]);
+}
+
+BENCHMARK("bcm2835: framebuffer answer checked", n) {
+  namespace tag = vtr::bcm2835::tag;
+  constexpr std::uint32_t a = 0x80000000u;
+  const std::array<std::uint32_t, 36> resp{36 * 4,
+                                           a,
+                                           tag::fb_set_physical_size,
+                                           8,
+                                           a | 8,
+                                           640,
+                                           480,
+                                           tag::fb_set_virtual_size,
+                                           8,
+                                           a | 8,
+                                           640,
+                                           480,
+                                           tag::fb_set_depth,
+                                           4,
+                                           a | 4,
+                                           32,
+                                           tag::fb_set_pixel_order,
+                                           4,
+                                           a | 4,
+                                           1,
+                                           tag::fb_set_virtual_offset,
+                                           8,
+                                           a | 8,
+                                           0,
+                                           0,
+                                           tag::fb_allocate,
+                                           8,
+                                           a | 8,
+                                           0xfc100000u,
+                                           640 * 4 * 480,
+                                           tag::fb_pitch,
+                                           4,
+                                           a | 4,
+                                           640 * 4,
+                                           0,
+                                           0};
+  const vtr::bcm2835::fb_request q{.width = 640, .height = 480};
+  std::uint64_t sum = 0;
+  for (std::uint64_t i = 0; i < n; ++i)
+    sum += vtr::bcm2835::parse_framebuffer(resp, q, 0x3c000000)->pitch;
   vtr::bench::do_not_optimize(sum);
 }
 

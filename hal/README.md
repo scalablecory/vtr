@@ -25,7 +25,7 @@ only here.
 | `cortex_m/` | NVIC, CMSDK timers (clock and idle deadline), MSPLIM stack limit, fault reports, CMSDK UART, semihosting | machine |
 | `riscv/` | RV32 machine mode: trap vector on its own stack, `mtime` clock and `mtimecmp` deadline, software interrupt lines, PMP stack guard, exception reports, NS16550, semihosting | machine |
 | `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, reset | machine |
-| `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off | driver |
+| `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off; GPIO (the `gpio` concepts) and pads, CPRMAN, the thermal sensor, the board revision code, the framebuffer | driver |
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+, the Pi 5's RP1): the UART, the GEM Ethernet MAC and its MDIO port | driver |
 | `dwc2/` | Synopsys DesignWare USB 2.0 OTG core as a host (BCM283x; QEMU `raspi3b`), a `usb::host_controller` (decision 0070) | driver |
 | `xhci/` | xHCI 1.2 USB host controller (QEMU `qemu-xhci`; the Pi 4's VL805 and the Pi 5's RP1 controllers), a `usb::host_controller` with a `usb::root_hub` per root port (decision 0091) | driver |

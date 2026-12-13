@@ -122,14 +122,37 @@ inline constexpr std::uint32_t firmware_revision = 0x00000001;
 inline constexpr std::uint32_t board_model = 0x00010001, board_revision = 0x00010002,
                                mac_address = 0x00010003, board_serial = 0x00010004,
                                arm_memory = 0x00010005, vc_memory = 0x00010006;
-inline constexpr std::uint32_t power_state = 0x00020001, set_power_state = 0x00028001;
-inline constexpr std::uint32_t clock_rate = 0x00030002, max_clock_rate = 0x00030004;
+inline constexpr std::uint32_t power_state = 0x00020001, power_timing = 0x00020002,
+                               set_power_state = 0x00028001;
+inline constexpr std::uint32_t clock_state = 0x00030001, set_clock_state = 0x00038001;
+inline constexpr std::uint32_t clock_rate = 0x00030002, set_clock_rate = 0x00038002,
+                               max_clock_rate = 0x00030004, min_clock_rate = 0x00030007,
+                               measured_clock_rate = 0x00030047;
 inline constexpr std::uint32_t temperature = 0x00030006, max_temperature = 0x0003000a;
 inline constexpr std::uint32_t throttled = 0x00030046;
+inline constexpr std::uint32_t customer_otp = 0x00030021;
+// The framebuffer (framebuffer.hpp): get 0x0004xxxx, test 0x0004 4xxx, set 0x0004 8xxx.
+inline constexpr std::uint32_t fb_allocate = 0x00040001, fb_release = 0x00048001,
+                               fb_blank = 0x00040002, fb_physical_size = 0x00040003,
+                               fb_set_physical_size = 0x00048003, fb_virtual_size = 0x00040004,
+                               fb_set_virtual_size = 0x00048004, fb_depth = 0x00040005,
+                               fb_set_depth = 0x00048005, fb_pixel_order = 0x00040006,
+                               fb_set_pixel_order = 0x00048006, fb_alpha_mode = 0x00040007,
+                               fb_set_alpha_mode = 0x00048007, fb_pitch = 0x00040008,
+                               fb_virtual_offset = 0x00040009, fb_set_virtual_offset = 0x00048009,
+                               fb_overscan = 0x0004000a, fb_set_overscan = 0x0004800a,
+                               fb_palette = 0x0004000b, fb_set_palette = 0x0004800b;
 } // namespace tag
-// Clock ids (get and set clock rate).
+// Clock ids (get and set clock rate, clock state).
 namespace clock_id {
-inline constexpr std::uint32_t emmc = 1, uart = 2, arm = 3, core = 4;
+inline constexpr std::uint32_t emmc = 1, uart = 2, arm = 3, core = 4, v3d = 5, h264 = 6, isp = 7,
+                               sdram = 8, pixel = 9, pwm = 10, hevc = 11, emmc2 = 12, m2mc = 13,
+                               pixel_bvb = 14;
+}
+// Power device ids (get and set power state).
+namespace power_device {
+inline constexpr std::uint32_t sd_card = 0, uart0 = 1, uart1 = 2, usb_hcd = 3, i2c0 = 4, i2c1 = 5,
+                               i2c2 = 6, spi = 7, ccp2tx = 8;
 }
 
 enum class property_error : std::uint8_t {
@@ -175,10 +198,30 @@ public:
     w_[0] = static_cast<std::uint32_t>((used_ + 1) * 4);
     return true;
   }
+  // A tag whose request value is `head` then `tail` (a palette: its first entry and count,
+  // then the colours), without copying them into one array first.
+  bool add_split(std::uint32_t id, std::span<const std::uint32_t> head,
+                 std::span<const std::uint32_t> tail, std::size_t response_words) noexcept {
+    const std::size_t n = head.size() + tail.size();
+    const std::size_t room = n > response_words ? n : response_words;
+    if (w_.size() < 3 || room > (w_.size() - used_) || w_.size() - used_ - room < 4)
+      return false;
+    w_[used_] = id;
+    w_[used_ + 1] = static_cast<std::uint32_t>(room * 4);
+    w_[used_ + 2] = static_cast<std::uint32_t>(n * 4);
+    for (std::size_t i = 0; i < room; ++i)
+      w_[used_ + 3 + i] = i < head.size() ? head[i] : i < n ? tail[i - head.size()] : 0;
+    used_ += 3 + room;
+    w_[used_] = 0;
+    w_[0] = static_cast<std::uint32_t>((used_ + 1) * 4);
+    return true;
+  }
   [[nodiscard]] std::span<const std::uint32_t> words() const noexcept {
     return w_.first(used_ + 1 <= w_.size() ? used_ + 1 : w_.size());
   }
   [[nodiscard]] std::span<std::uint32_t> storage() noexcept { return w_; }
+  // The whole buffer, as the firmware left it (to parse several tags' answers).
+  [[nodiscard]] std::span<const std::uint32_t> answer() const noexcept { return w_; }
 
   // The response value of tag `id`: at least `min_words` words, as the firmware wrote
   // them, a partial last word counted (its length may be shorter than the value buffer;
