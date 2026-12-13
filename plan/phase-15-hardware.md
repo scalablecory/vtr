@@ -30,7 +30,13 @@ Decisions to close: device firmware.
       - the Pi 3B and Zero 2 W compositions' link flap (QEMU's usb-net models no link
         changes) and recovery after a USB loss (P13BU-11; QEMU's DWC2 model asserts on
         `device_del`): both run in the twins, on a board they run for real;
-      - the 3B's LAN9514 build booted (QEMU has no LAN9514).
+      - the 3B's LAN9514 build booted (QEMU has no LAN9514);
+      - the coherent-memory test (`kernel_coherence_*_qemu`) under weak ordering, which
+        TCG does not show (13b's "Entry" item; an Arm host in phase 14 would also do);
+      - Cadence GEM: non-coherent DMA and the transmit clock's rate, hazards in
+        `hal/cadence/README.md` (ZynqMP, the Pi 5's GEM);
+      - Intel `e1000e`/`igb`: the reset settle delays and the 82576's EEPROM auto-read
+        waited for (QEMU models neither).
 - [ ] The 13b review's findings only a board can show (`plan/reviews/2026-12-11-p13b-devices.md`;
       fixed per the manuals, no QEMU or model test can fail without them):
       - P13B-5: the BCM2836 doorbell's mailbox clear ordered by a DSB before the bits are

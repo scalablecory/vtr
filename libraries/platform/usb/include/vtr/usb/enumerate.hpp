@@ -102,6 +102,9 @@ struct device {
   pipe ep0{};
 };
 
+// The smallest scratch lease `enumerate` takes.
+inline constexpr std::uint32_t scratch_bytes = 64;
+
 // Enumerates the device that answers at address 0 after its port was reset, giving it
 // `address` (1 to 127). `scratch`: a lease of at least `scratch_bytes` (the device
 // descriptor in whole 64-byte packets), returned to the caller (its contents undefined).
@@ -109,7 +112,6 @@ struct device {
 // filled on success. Errors: invalid_argument (an address out of range, a scratch lease
 // too small), the transfer errors of host.hpp, and io_failure for a descriptor that does
 // not parse.
-inline constexpr std::uint32_t scratch_bytes = 64;
 template <host_controller H, io::timer_service T>
 task<io::result<void>> enumerate(H& h, T& timers, usb::speed spd, std::uint8_t address,
                                  vtr::lease& scratch, device& d, io::cancel_token stop) {

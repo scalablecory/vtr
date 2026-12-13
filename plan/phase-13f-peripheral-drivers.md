@@ -57,6 +57,22 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
 - [ ] QEMU 11 in CI: the GitHub workflows (`ci.yml`, `scheduled.yml`) run once the
       owner pushes them; verify their QEMU build and cache. The I²C controller check on
       QEMU 11 comes with the BSC I²C driver below.
+- [ ] P13BG-12: a test of the PHY poll backoff's use in `examples/web-app/kernel.cpp`
+      (`phy::poll_backoff` is tested in `phy_test`; the composition's use is not, since
+      QEMU's MDIO does not stick).
+- [ ] P13BU-13: each hub request its own buffer. Today one made while another is in
+      flight fails with `no_buffer_space`, and a composition that polls a port while it
+      resets one retries.
+- [ ] P13BS-10: the HID keyboard's model checks the data toggle after a halted
+      endpoint is cleared (the LAN95xx model does; the keyboard's does not).
+- [ ] P13BS-13: the Pi twins' remaining differences from the image
+      (`examples/web-app/sim/board_rpi.hpp`'s header): the controller serviced every
+      pass (the image's on its interrupt), DMA through `host_dma` (no cache maintenance,
+      no dma-ranges window), the power domain, tree and frame-allocator counters not
+      modelled; the SD twin does not cover the GPIO routing or interrupt binding.
+- [ ] Benchmark numbers for `sd`, `sdhci` and `lan95xx` on a quiet machine (not
+      recorded: the load was 28 to 37 when they landed; the READMEs say "to be recorded
+      on a quiet machine").
 
 ## BCM2837 on QEMU `raspi3b`
 

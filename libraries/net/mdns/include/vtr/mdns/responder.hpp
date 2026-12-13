@@ -565,7 +565,6 @@ private:
     return mask{0};
   }
 
-  // label_ = hostname, or hostname-(n+1) after n conflicts; name_ = label_.local
   void set_state(state s) noexcept {
     const bool changed = s != state_;
     state_ = s;
@@ -573,6 +572,7 @@ private:
       observer_.state_changed(s, label_);
   }
 
+  // label_ = hostname, or hostname-(n+1) after n conflicts; name_ = label_.local
   void set_label(unsigned n) noexcept {
     std::size_t i = 0;
     for (const char* p = cfg_.hostname; *p && i < 50; ++p)

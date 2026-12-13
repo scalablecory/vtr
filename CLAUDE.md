@@ -326,7 +326,9 @@ Plain `cmake --preset P && cmake --build --preset P && ctest --preset P` still w
 logs from `check.py` are in `build/logs/`, from `ci.sh` in `build/ci-logs/`.
 
 Presets: `linux-gcc` (debug), `linux-clang` (optimized), `linux-asan`, `linux-tsan`,
-`linux-fuzz` (libFuzzer), `linux-coverage` (`tools/coverage/coverage.py`), `kvm-x86_64`
+`linux-fuzz` (libFuzzer), `linux-coverage` (`tools/coverage/coverage.py`), `linux-fma`
+(clang-20 for x86-64-v3, with FMA: the numeric tests' results must equal the baseline's),
+`kvm-x86_64`
 (bootable UEFI images and QEMU tests), `kvm-x86_64-1core` (the same, single core:
 `VTR_MAX_CORES=1`, no allocator atomics, no SMP tests), `linux-aarch64` (hosted AArch64 under qemu-user),
 `qemu-aarch64` (bootable AArch64 UEFI images on QEMU `virt` under TCG; tests take
