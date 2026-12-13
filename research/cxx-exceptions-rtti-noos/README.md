@@ -1,0 +1,30 @@
+# Probes for cxx-exceptions-rtti-noos.md
+
+The measurements of [../cxx-exceptions-rtti-noos.md](../cxx-exceptions-rtti-noos.md).
+Single objects and small static programs only; nothing builds the tree. Output goes to
+`build/eh-probe/` of the checkout.
+
+| File | What it is |
+|---|---|
+| `measure_tu.py` | Recompiles one translation unit with a preset's exact command (from that preset's `compile_commands.json`) four ways: base, `-frtti`, `-fexceptions`, both; prints code, unwind-table, read-only and `type_info` bytes and the runtime symbols the object needs |
+| `run_tus.sh` | `measure_tu.py` over `tcp_input.cpp`, `http/src/parser.cpp` and the compositions (`web-app/uefi.cpp`, `web-app/kernel.cpp`, the two `constrained_demo.cpp`) on the five no-OS presets |
+| `probe.cpp` | One program, built `-DPROBE_RC` (error as a value), `-DPROBE_EH` (thrown through a destructor and caught), `-DPROBE_RTTI` (one `dynamic_cast`); `-DPROBE_MIX` moves the middle frame to `probe_mix.cpp` |
+| `probe_mix.cpp` | The middle frame built `-fno-exceptions`, as a vtr library is |
+| `stubs.c` | The smallest C library the toolchains' runtimes link against; its contents are a result |
+| `sys.S` | `_start` and `exit` per architecture, so the programs run as static Linux processes (natively or under qemu-user) without libc; sets the thread pointer the runtimes use |
+| `eh_end.S` | The zero word ending `.eh_frame`, which a `-nostartfiles` RV32 link lacks |
+| `run_link.py` | Builds and links `probe.cpp` per target and mode against the stock runtime with `--gc-sections`, prints section sizes, the C-library symbols wanted and the exit status |
+| `heap.sh` | Reads, under gdb, the bytes the runtime `malloc`ed at start-up and after one throw |
+
+Commands, from the checkout root, with the presets configured in the main checkout's
+`build/` (any configured `build/` works: `B=... run_tus.sh`):
+
+```sh
+sh research/cxx-exceptions-rtti-noos/run_tus.sh          # about 15 minutes at load 20
+python3 research/cxx-exceptions-rtti-noos/run_link.py    # a minute
+sh research/cxx-exceptions-rtti-noos/heap.sh             # after run_link.py
+```
+
+Exit codes of the linked programs: 0 right answer and one cleanup; 1 wrong answer or a
+skipped destructor; 97 `std::terminate` (the terminate handler in `stubs.c`); 99
+`abort`; 96 to 98 other runtime stubs; negative, a signal.

@@ -10,6 +10,7 @@ kept where the code and plan can cite it. How a document here states its sources
 | [`protocols/compliance/`](protocols/compliance/README.md) | One requirement-level matrix per specification: section, level, status, code and the test that proves it | `tools/compliance/compliance.py show <spec> <regex>`; `check` audits the claims |
 | [`projects/`](projects/) | Studies of other products and projects, with their probes and measurement programs: the DigiZoid SmartVektor patents and hardware, and the Contour audio work (`contour/`, `smartvektor/`) | by file; the owning plan (`plan/adhoc/`, phase 13d) links each |
 | [`benchmarks/`](benchmarks/) | Published comparisons against tuned alternatives, with their machine, load and method (`m2.md`, decision 0030) | by file |
+| [`cxx-exceptions-rtti-noos.md`](cxx-exceptions-rtti-noos.md) | What C++ exceptions and RTTI would take on the no-OS targets: the runtime pieces, what the toolchains' runtimes need, measured costs, prior art and options (probes in `cxx-exceptions-rtti-noos/`) | read the document; the probes reproduce the numbers |
 | [`coverage.md`](coverage.md) | Code coverage of the M1-path libraries, and the reason for each uncovered error path | `tools/coverage/coverage.py` reproduces it |
 | [`register.md`](register.md) | Leads from the architecture proposal that nobody has verified; none may justify a decision | by id (`R-0004`) |
 
