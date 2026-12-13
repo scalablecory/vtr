@@ -1,7 +1,8 @@
 // The x86-64 machine backend (decision 0025): CPU setup (GDT, IDT, TSS, identity paging),
 // the x2APIC with the TSC-deadline timer and MSI delivery, the TSC clock, RDSEED/RDRAND
-// entropy, the COM1 serial console, MMIO mappings and PCI configuration through ports.
-// It runs on one core, after the firmware has handed the machine over; a composition root
+// entropy, the COM1 serial console, MMIO mappings and PCI configuration through ports,
+// and starting the other cores (start_cores, decision 0037). It runs on the boot core
+// after the firmware has handed the machine over; a composition root
 // (platforms/x86_64-uefi) calls setup_cpu and supplies what this needs from the boot.
 #pragma once
 

@@ -1,11 +1,12 @@
 // The USB host side every class driver is written against (decision 0070): pipes, transfer
-// requests and the host-controller concept a controller driver (hal/dwc2, the simulated
-// controller in testing/) implements.
+// requests and the host-controller concept a controller driver (hal/dwc2, hal/xhci, the
+// simulated controller in testing/) implements.
 //
 // A pipe is one endpoint of one device as the host addresses it: device address, endpoint
 // number and direction, type, maximum packet size, speed, and the data toggle of the next
 // packet. The class driver owns its pipes (they outlive every transfer on them); the
-// controller updates `toggle` as packets go and marks the pipe busy while a transfer runs.
+// controller marks the pipe busy while a transfer runs. DWC2 updates `toggle` as packets
+// go; xHCI keeps the data toggles itself and does not use `toggle`.
 //
 // A transfer is one request on one pipe, owned by its submitter until it completes:
 //  - control pipes: the SETUP stage `setup`, then a data stage of at most `setup.length`
@@ -15,14 +16,17 @@
 //    region, which must be that long), then the status stage;
 //  - bulk and interrupt pipes: IN reads up to the lease's spare room, rounded down to a
 //    whole number of maximum-size packets (at least one) and capped at what the
-//    controller can ask for at once (DWC2: 1023 packets), and ends at a short packet or
-//    when that many bytes came; OUT sends the active region (empty: a zero-length
-//    packet), as packets of the pipe's maximum size.
+//    controller can ask for at once (DWC2: 1023 packets; xHCI: 1 MiB), and ends at a short packet
+//    or when that many bytes came; OUT sends the active region (empty: a zero-length packet), as
+//    packets of the pipe's maximum size.
 // `status` is the bytes moved (the data stage's, for control) or the error:
 //  - unsupported: the endpoint answered STALL (a request it does not support, a halted
 //    endpoint: the class driver clears the halt with usb::clear_halt and sets the pipe's
-//    toggle back to DATA0, 9.4.5; the controller does neither);
-//  - timed_out: an interrupt endpoint answered NAK (nothing to report this interval);
+//    toggle back to DATA0, 9.4.5; DWC2 does neither; xHCI, which keeps the toggle,
+//    sees that CLEAR_FEATURE succeed and resets the endpoint to DATA0 before its next use);
+//  - timed_out: an interrupt endpoint answered NAK (nothing to report this interval).
+//    DWC2 only: xHCI does not report NAKs, so its interrupt IN stays pending until data
+//    comes or the reader cancels it;
 //  - message_too_long: the device sent more than was asked (babble);
 //  - io_failure: a transaction error the controller gave up on (CRC, timeout, bus error);
 //  - not_connected: no device, or the port is disabled;
@@ -114,7 +118,7 @@ concept host_controller = requires(H& h, transfer& t) {
 };
 
 // The root port of a controller: its state, and reset and power driven by the caller,
-// which owns the timing (root_port in enumerate.hpp holds reset for 50 ms).
+// which owns the timing (reset_root_port in enumerate.hpp holds reset for 50 ms).
 struct port_status {
   bool connected = false;
   bool enabled = false;

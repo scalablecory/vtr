@@ -178,6 +178,12 @@ test or a decision record. Builds are needed.
 - [ ] The missing ECM transmit deadline in `lan95xx`.
 - [ ] exfat's bounds check, absent from fat.
 - [ ] Any code finding that A2's workers record.
+      - [ ] (area 06) `regs.hpp:22-23` states the policy "Barriers are the bus's policy:
+            hal/ supplies the instructions a device needs", but the ring drivers (gem,
+            xhci, nvme, e1000, virtio) issue their own fences or `dmb` inline, not through
+            the bus or the machine backend. Settle it with the DMA-barrier item above:
+            the barriers move behind the bus or `machine` (finding 4's recommendation),
+            or the comment narrows to register access and names where DMA ordering lives.
 
 ## Measuring (E)
 
