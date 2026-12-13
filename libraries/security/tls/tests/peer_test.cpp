@@ -1047,6 +1047,17 @@ TEST_CASE("server: version rules") {
     (void)t.hello(h);
     CHECK(!t.ss.failed);
   }
+  // D.5: a legacy_version of SSL 3.0 is protocol_version, and so is anything lower, even
+  // with TLS 1.3 in supported_versions (tlsfuzzer's test-tls13-legacy-version).
+  for (const std::uint16_t v : {std::uint16_t{0x0300}, std::uint16_t{0x0200}, std::uint16_t{0x0002},
+                                std::uint16_t{0x0000}}) {
+    server_rig t;
+    auto h = t.spec();
+    h.legacy_version = v;
+    const bytes out = t.hello(h);
+    t.expect_fail(alert::protocol_version);
+    CHECK(wrote_plain_alert(out, alert::protocol_version));
+  }
 }
 
 TEST_CASE("server: compression other than the null method is illegal_parameter") {
@@ -1139,6 +1150,28 @@ TEST_CASE("server: a share for a group not in supported_groups, or a bad point, 
     (void)t.hello(h);
     t.expect_fail(alert::illegal_parameter);
   }
+}
+
+TEST_CASE("server: shares for groups it does not implement are ignored, however many") {
+  // tlsfuzzer's test-tls13-unrecognised-groups: 221 unassigned groups, each with a share,
+  // beside X25519 (more shares than max_key_shares, none of them kept).
+  server_rig t;
+  auto h = t.spec();
+  const key_share_entry x = h.share_list.front();
+  const bytes junk(1, std::byte{0xab});
+  h.group_list.clear();
+  h.share_list.clear();
+  for (std::uint16_t g = 34; g < 34 + 221; ++g) {
+    h.group_list.push_back(g);
+    h.share_list.push_back({g, junk});
+  }
+  h.group_list.push_back(x.group);
+  h.share_list.push_back(x);
+  const bytes flight = t.hello(h);
+  CHECK(!t.ss.failed);
+  CHECK(!t.s->hello_retried());
+  CHECK_EQ(t.s->key_share_group(), x.group);
+  CHECK(!flight.empty());
 }
 
 TEST_CASE("server: SNI: an unknown name is unrecognized_name; a known one, in any case, is "
@@ -1235,6 +1268,48 @@ TEST_CASE("server: after its HelloRetryRequest, the second hello must answer it"
     (void)t.hello(h);
     (void)deliver(*t.s, t.ss, rogue::plain(content_type::handshake, t.r.finished()));
     t.expect_fail(alert::unexpected_message);
+  }
+  { // a share for a group the server does not implement, beside the requested one: still
+    // not the single share 4.1.4 asks for
+    server_rig t;
+    auto h = t.spec();
+    h.share_list = {};
+    (void)t.hello(h);
+    REQUIRE(t.s->hello_retried());
+    auto h2 = t.spec();
+    const bytes junk(1, std::byte{1});
+    h2.group_list.push_back(0x0a0a);
+    h2.share_list.push_back({0x0a0a, junk});
+    (void)deliver(*t.s, t.ss, rogue::plain(content_type::handshake, client_hello_message(h2)));
+    t.expect_fail(alert::illegal_parameter);
+  }
+  // Early data offered in the first hello (tlsfuzzer's test-tls13-0rtt-garbage, "0-RTT,
+  // HRR and early data after 2nd Client Hello"): skipped before the second hello (4.2.10);
+  // the second hello may not offer it again (4.1.2), and once it has come, a record that
+  // does not open is bad_record_mac, not more early data.
+  for (const bool again : {false, true}) {
+    server_rig t;
+    auto h = t.spec();
+    h.share_list = {};
+    h.extra.push_back(raw_ext(ext::early_data, {}));
+    (void)t.hello(h);
+    REQUIRE(t.s->hello_retried());
+    rogue early(true, 99); // early data under a key the server never has
+    early.send.emplace(std::span<const std::byte, 32>(bytes(32, std::byte{5}).data(), 32));
+    (void)deliver(*t.s, t.ss, early.seal(content_type::application_data, bytes(100)));
+    REQUIRE(!t.ss.failed);
+    CHECK_EQ(t.s->stats().records_dropped, 1u);
+    auto h2 = t.spec();
+    if (again)
+      h2.extra.push_back(raw_ext(ext::early_data, {}));
+    (void)deliver(*t.s, t.ss, rogue::plain(content_type::handshake, client_hello_message(h2)));
+    if (again) {
+      t.expect_fail(alert::illegal_parameter);
+      continue;
+    }
+    REQUIRE(!t.ss.failed);
+    (void)deliver(*t.s, t.ss, early.seal(content_type::application_data, bytes(100)));
+    t.expect_fail(alert::bad_record_mac);
   }
 }
 

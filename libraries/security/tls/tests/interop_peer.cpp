@@ -3,18 +3,20 @@
 // wall clock, getrandom(2) for the DRBGs' entropy.
 //
 //   interop_peer server --chain A.der[,B.der] --key-type p256|p384|ed25519 --key HEX
-//                [--alpn a,b] [--names a,b] [--connections N] [--tickets N]
+//                [--alpn a,b] [--names a,b] [--connections N] [--tickets N] [--echo]
 //     prints its port, then serves N connections one after another: each line it reads it
 //     answers with "vtr:" and the line; a line "update-keys" first sends a KeyUpdate asking
-//     for the peer's. After the peer's close_notify it sends its own.
+//     for the peer's; a line "close" is answered, then the server sends its close_notify
+//     first and waits for the peer's. After the peer's close_notify it sends its own.
+//     With --echo it sends back what it reads, as it reads it (tlsfuzzer's echo tests).
 //   interop_peer client --port P --anchor CA.der [--host H] [--alpn a,b] [--resume]
-//                [--key-update] [--expect-suite X] [--expect-group X] [--expect-scheme X]
-//                [--expect-alpn X] [--expect-retry]
+//                [--key-update] [--no-data] [--wait-for TEXT]
 //     connects, sends "hello from vtr\n", expects the echo server's answer (s_server -rev:
 //     the line reversed); with --key-update it asks for a KeyUpdate and sends a second
 //     line; with --resume it reconnects with the ticket it was given and checks it resumed;
 //     with --no-data it sends no line, waits for a ticket and closes (s_server's default
-//     mode, the one that prints the exporter's output).
+//     mode, the one that prints the exporter's output); with --wait-for it sends no line
+//     and waits until the server has sent TEXT (s_server's stdin, after its commands).
 //
 // Each connection's outcome is printed as one line of key=value pairs for the script.
 #include <arpa/inet.h>
@@ -294,13 +296,22 @@ int serve(const args& a, const Signer& key) {
     tls::server<provider, Signer> s(cfg, storage);
     summary sum;
     std::size_t answered = 0;
-    // Answer each whole line until the peer closes.
+    bool closed_first = false;
+    const bool echo = a.has("--echo");
+    // Answer each whole line (with --echo: whatever arrived) until the peer closes.
     auto line_ready = [&] {
-      return sum.peer_closed || sum.data.find('\n', answered) != std::string::npos;
+      return sum.peer_closed || (echo && sum.data.size() > answered) ||
+             sum.data.find('\n', answered) != std::string::npos;
     };
-    while (run_until(s, fd, in, sum, line_ready) && !sum.peer_closed) {
+    while (!closed_first && run_until(s, fd, in, sum, line_ready) && !sum.peer_closed) {
+      if (echo) { // a peer gone or failed ends this connection, not the server
+        if (!write_all(s, fd, std::string_view(sum.data).substr(answered)))
+          break;
+        answered = sum.data.size();
+        continue;
+      }
       std::size_t nl;
-      while ((nl = sum.data.find('\n', answered)) != std::string::npos) {
+      while (!closed_first && (nl = sum.data.find('\n', answered)) != std::string::npos) {
         const std::string line = sum.data.substr(answered, nl - answered);
         answered = nl + 1;
         if (line == "update-keys") {
@@ -311,9 +322,18 @@ int serve(const args& a, const Signer& key) {
         }
         if (!write_all(s, fd, "vtr:" + line + "\n"))
           die("write");
+        if (line == "close") { // the server closes first; the peer's close_notify follows
+          bytes out(64);
+          auto n = s.close(out);
+          if (!n || !send_all(fd, std::span(out).first(*n)))
+            die("close");
+          closed_first = true;
+        }
       }
     }
-    if (sum.peer_closed) {
+    if (closed_first)
+      (void)run_until(s, fd, in, sum, [&] { return sum.peer_closed; });
+    else if (sum.peer_closed) {
       bytes out(64);
       if (auto n = s.close(out))
         (void)send_all(fd, std::span(out).first(*n));
@@ -403,6 +423,9 @@ int client_main(const args& a) {
     bool ok = run_until(c, fd, in, sum, [&] { return sum.connected; });
     if (a.has("--no-data")) // s_server's echo mode (it prints the exporter only there)
       ok = ok && run_until(c, fd, in, sum, [&] { return sum.tickets > 0; });
+    else if (const auto text = a.get("--wait-for")) // s_server's stdin: commands, then text
+      ok = ok &&
+           run_until(c, fd, in, sum, [&] { return sum.data.find(*text) != std::string::npos; });
     else
       ok = ok && write_all(c, fd, line + "\n") &&
            run_until(c, fd, in, sum, [&] { return sum.data.find(reversed) != std::string::npos; });

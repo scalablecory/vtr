@@ -45,6 +45,15 @@ constexpr unsigned allowed_contexts(std::uint16_t type) noexcept {
     return 0;
   }
 }
+// The number of types allowed_contexts recognizes.
+constexpr std::size_t count_recognized() noexcept {
+  std::size_t n = 0;
+  for (std::uint32_t t = 0; t <= 0xffff; ++t)
+    n += allowed_contexts(static_cast<std::uint16_t>(t)) != 0 ? 1 : 0;
+  return n;
+}
+constexpr std::size_t recognized_extensions = count_recognized();
+static_assert(max_extensions > recognized_extensions);
 
 // A list of 16-bit values behind a `prefix`-byte length in [min, max], the whole of `d`.
 result<u16_list> u16_vector(std::span<const std::byte> d, std::size_t prefix, std::size_t min,
@@ -71,16 +80,27 @@ result<void> parse_extensions(std::span<const std::byte> block, ext_context wher
                               extension_list& out) noexcept {
   out.count = 0;
   reader r(block);
+  bool after_psk = false;
   while (r.ok() && r.remaining() != 0) {
     const std::uint16_t type = r.u16();
     const auto data = r.vector(2, 0, 0xffff);
     if (!r.ok())
       return decode_error;
+    if (after_psk && where == ext_context::client_hello)
+      return illegal_parameter; // 4.2.11: pre_shared_key is the last extension
+    after_psk = type == ext::pre_shared_key;
+    const unsigned allowed = allowed_contexts(type);
+    // A server ignores the extensions it does not recognize (RFC 8446 9.3), however many:
+    // in a ClientHello they are kept while the list has room beside one of each recognized
+    // type, then framed and dropped (so a repeat among the dropped ones is not looked for:
+    // 4.2's "at most one of each type" binds the sender).
+    if (allowed == 0 && where == ext_context::client_hello &&
+        out.count >= max_extensions - recognized_extensions)
+      continue;
     if (out.count == max_extensions)
       return decode_error; // over this library's fixed limit
     if (out.find(type) != nullptr)
       return illegal_parameter; // 4.2: at most one of each type per block
-    const unsigned allowed = allowed_contexts(type);
     if (allowed != 0 && (allowed & bit(where)) == 0)
       return illegal_parameter; // recognized, but not for this message (4.2)
     out.entries[out.count++] = extension{type, data};
@@ -117,11 +137,7 @@ result<void> parse_client_hello(std::span<const std::byte> body, client_hello& o
   }
   if (!r.done())
     return decode_error;
-  // 4.2.11: pre_shared_key MUST be the last extension.
-  for (std::size_t i = 0; i + 1 < out.extensions.count; ++i)
-    if (out.extensions.entries[i].type == ext::pre_shared_key)
-      return illegal_parameter;
-  return {};
+  return {}; // 4.2.11's pre_shared_key-last rule: parse_extensions, over every extension
 }
 
 result<void> parse_server_hello(std::span<const std::byte> body, server_hello& out) noexcept {
@@ -277,8 +293,10 @@ key_share_entry read_key_share(reader& r) noexcept {
 }
 } // namespace
 
-result<void> parse_key_share_client(std::span<const std::byte> d, key_share_list& out) noexcept {
+result<void> parse_key_share_client(std::span<const std::byte> d, key_share_list& out,
+                                    std::span<const std::uint16_t> keep) noexcept {
   out.count = 0;
+  out.total = 0;
   reader outer(d);
   const auto list = outer.vector(2, 0, 0xffff);
   if (!outer.done())
@@ -288,6 +306,9 @@ result<void> parse_key_share_client(std::span<const std::byte> d, key_share_list
     const auto e = read_key_share(r);
     if (!r.ok())
       return decode_error;
+    ++out.total;
+    if (!keep.empty() && std::find(keep.begin(), keep.end(), e.group) == keep.end())
+      continue;
     if (out.find(e.group) != nullptr)
       return illegal_parameter; // 4.2.8: one share per group
     if (out.count == max_key_shares)

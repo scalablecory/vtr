@@ -6,11 +6,12 @@
 //                               credentials (tls/examples/credentials.hpp, at their fixed
 //                               clock), fetch from it twice on one connection, check the
 //                               answers and the close_notify
-//   https serve --chain LEAF.der --key-file KEY [--connections N]
+//   https serve --chain LEAF.der --key-file KEY [--connections N] [--tickets N]
 //                               serve HTTPS on a loopback port (printed first) with this
 //                               P-256 credential (KEY: the private key's 32 bytes,
 //                               big-endian) at the wall clock; exit after N connections
-//                               (default 1)
+//                               (default 1); with --tickets, N session tickets after each
+//                               full handshake (none by default)
 //   https get PORT --anchor CA.der [--host NAME] [--path P]
 //                               GET https://NAME/P from 127.0.0.1:PORT (default server.test,
 //                               /), verifying the chain against the anchor at the wall
@@ -262,6 +263,15 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
                                 .conn_pool = &conn_pool,
                                 .resp_pool = &resp_pool};
   offer_h2(ctx);
+  // --tickets N: N session tickets after each full handshake, for resumption (RFC 8446
+  // 4.6.1), sealed with a key made now from the DRBG.
+  tls::ticket_keys<> tickets;
+  if (const char* n = option(argc, argv, "--tickets")) {
+    if (!tickets.rotate(*server_drbg))
+      return 2;
+    ctx.tls.tickets = tls::ticket_ref(tickets);
+    ctx.tls.tickets_per_handshake = static_cast<std::uint8_t>(std::atoi(n));
+  }
   auto l = uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!l)
     return 2;

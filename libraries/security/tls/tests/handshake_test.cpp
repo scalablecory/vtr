@@ -384,12 +384,14 @@ alert ch_error(const bytes& body) {
 TEST_CASE("duplicate extensions are refused with illegal_parameter") {
   CHECK(ch_error(hello(versions())) == alert::close_notify);
   CHECK(ch_error(hello(cat({versions(), versions()}))) == alert::illegal_parameter);
-  // Unknown types too.
+  // Unknown types too, while they are kept (below).
   CHECK(ch_error(hello(cat({versions(), xt(0xfafa, {}), xt(0xfafa, {})}))) ==
         alert::illegal_parameter);
   encrypted_extensions ee;
   const auto block = cat({xt(ext::server_name, {}), xt(ext::server_name, {})});
   CHECK(parse_encrypted_extensions(vec(2, block), ee).error() == alert::illegal_parameter);
+  CHECK(parse_encrypted_extensions(vec(2, cat({xt(0xfafa, {}), xt(0xfafa, {})})), ee).error() ==
+        alert::illegal_parameter);
 }
 
 TEST_CASE("a recognized extension outside its messages is refused") {
@@ -424,15 +426,35 @@ TEST_CASE("pre_shared_key must be the last ClientHello extension") {
          cat({vec(2, cat({vec(2, fillb(1)), B{}.u32(0).v})), vec(2, vec(1, fillb(32)))}));
   CHECK(ch_error(hello(cat({versions(), psk}))) == alert::close_notify);
   CHECK(ch_error(hello(cat({psk, versions()}))) == alert::illegal_parameter);
+  // An unknown extension after it, too (it is not kept, but it is seen).
+  CHECK(ch_error(hello(cat({versions(), psk, xt(0xfafa, {})}))) == alert::illegal_parameter);
 }
 
-TEST_CASE("extension count: 32 accepted, 33 refused") {
-  bytes block;
-  for (unsigned i = 0; i < max_extensions; ++i)
+TEST_CASE("extension count: a ClientHello's unknown ones are not counted; 33 elsewhere refused") {
+  // tlsfuzzer's test-tls13-large-number-of-extensions: thousands of unassigned types in a
+  // ClientHello are ignored (RFC 8446 9.3): the first are kept, the rest dropped, and a
+  // recognized type after them is still kept.
+  bytes block = versions();
+  for (unsigned i = 0; i < 4000; ++i)
     block = cat({block, xt(0x7000 + i, {})});
-  CHECK(ch_error(hello(block)) == alert::close_notify);
-  block = cat({block, xt(0x7100, {})});
-  CHECK(ch_error(hello(block)) == alert::decode_error);
+  const bytes sni = xt(ext::server_name, vec(2, cat({B{}.u8(0).v, vec(2, fillb(3))})));
+  client_hello ch;
+  REQUIRE(parse_client_hello(hello(cat({block, sni})), ch).has_value());
+  CHECK(ch.extensions.count < max_extensions);
+  CHECK(ch.extensions.find(ext::supported_versions) != nullptr);
+  CHECK(ch.extensions.find(ext::server_name) != nullptr);
+  CHECK(ch.extensions.find(0x7000) != nullptr);
+  CHECK(ch.extensions.find(0x7000 + 3999) == nullptr);
+  // A repeat among the dropped ones is not looked for.
+  CHECK(ch_error(hello(cat({block, xt(0x7000 + 3999, {})}))) == alert::close_notify);
+  // A response keeps every extension (the client checks each was offered): 32 at most.
+  bytes ee_block;
+  for (unsigned i = 0; i < max_extensions; ++i)
+    ee_block = cat({ee_block, xt(0x7000 + i, {})});
+  encrypted_extensions ee;
+  CHECK(parse_encrypted_extensions(vec(2, ee_block), ee).has_value());
+  ee_block = cat({ee_block, xt(0x7100, {})});
+  CHECK(parse_encrypted_extensions(vec(2, ee_block), ee).error() == alert::decode_error);
 }
 
 // --- Length fields: 0, 1, max, max + 1 ---------------------------------------------------
@@ -620,6 +642,20 @@ TEST_CASE("key_share: shares 0.., key_exchange 1.., one per group, at most 16") 
   CHECK(l.find(29) == nullptr);
   many = cat({many, share(0x200, 1)});
   CHECK(parse_key_share_client(vec(2, many), l).error() == alert::illegal_parameter);
+  // With the groups to keep (the server's): the others are framed and counted, never kept,
+  // however many (tlsfuzzer's test-tls13-unrecognised-groups sends 221 unknown ones).
+  bytes unknown;
+  for (unsigned g = 0; g < 221; ++g)
+    unknown = cat({unknown, share(34 + g, 128)});
+  const std::uint16_t keep[] = {29, 23};
+  CHECK(parse_key_share_client(vec(2, cat({unknown, share(29, 32)})), l, keep).has_value());
+  CHECK_EQ(l.count, 1u);
+  CHECK_EQ(l.total, 222u);
+  CHECK(l.find(29) != nullptr);
+  CHECK(parse_key_share_client(vec(2, cat({share(29, 32), share(29, 32)})), l, keep).error() ==
+        alert::illegal_parameter);
+  CHECK(parse_key_share_client(vec(2, cat({unknown, share(29, 0)})), l, keep).error() ==
+        alert::decode_error);
   CHECK(parse_key_share_server(share(29, 32)).has_value());
   CHECK(parse_key_share_server(share(29, 0)).error() == alert::decode_error);
   CHECK(parse_key_share_server(cat({share(29, 32), fillb(1)})).error() == alert::decode_error);
