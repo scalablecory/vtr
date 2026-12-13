@@ -8,7 +8,6 @@
 #include <vector>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
-#include <vtr/exec/testing/heap_filler.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
@@ -104,7 +103,7 @@ struct fixture {
   }
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<32> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   sim_host hc;
   keyboard_model fn;
   fixed_buffer_pool<256, 4> pool;
@@ -112,7 +111,6 @@ struct fixture {
   kbd_t kbd;
   io::cancel_source stop;
   io::result<void> started = std::unexpected(io::error::closed);
-  exec::testing::heap_filler* filler = nullptr; // keeps the timer heap full while set
 
   bool run(task<void> t, time::duration limit = time::seconds(30)) {
     struct hook_t : detached_hook {
@@ -125,8 +123,6 @@ struct fixture {
       if (spins > 1'000'000)
         return false;
       bool progress = ex.fire_timers() > 0;
-      if (filler != nullptr)
-        filler->pass();
       progress |= ex.run_ready(32) > 0;
       progress |= hc.poll();
       if (progress)
@@ -297,41 +293,6 @@ TEST_CASE("hid: a stalling endpoint is read once per period, not in a spin") {
   f.settle(time::seconds(1));
   CHECK(f.kbd.stats().read_errors >= 90u);
   CHECK(f.kbd.stats().read_errors <= 101u);
-}
-
-namespace {
-// Takes every free slot of the timer heap with a deadline `hold` from now (none is armed
-// with them taken), then waits until a slot frees.
-// Runs while the filler keeps the heap full (it takes every slot a timer frees before a
-// task runs, so each of the reader's waits is refused).
-task<void> hold_heap(exec::executor& ex, exec::testing::heap_filler& fill) {
-  while (fill.filling())
-    (void)co_await ex.wait_timer_room();
-}
-} // namespace
-
-TEST_CASE("hid: with the timer heap full the reader waits for a timer, not in a spin") {
-  // The read loop's wait went through io::pause_until, which yields once when no timer
-  // can be armed: the loop read the endpoint back to back while the heap stayed full
-  // (finding P13B-C1).
-  fixture f;
-  REQUIRE(f.started.has_value());
-  f.fn.stall_reports = true; // every read fails at once: only the wait paces the loop
-  f.start_run();
-  f.settle(time::milliseconds(100));
-  const auto errors0 = f.kbd.stats().read_errors;
-  exec::testing::heap_filler fill(f.ex, f.ex.now() + time::seconds(2));
-  fill.pass();
-  f.filler = &fill;
-  REQUIRE(f.run(hold_heap(f.ex, fill))); // a spin never reaches the end: the run fails
-  f.filler = nullptr;
-  // Two seconds full: at most the read in progress when it filled.
-  CHECK(f.kbd.stats().read_errors <= errors0 + 1);
-  CHECK(f.kbd.stats().timer_failures >= 1u);
-  const auto errors1 = f.kbd.stats().read_errors;
-  f.settle(time::seconds(1)); // timers again: a read every period
-  CHECK(f.kbd.stats().read_errors >= errors1 + 90);
-  CHECK(f.kbd.stats().read_errors <= errors1 + 101);
 }
 
 TEST_CASE("hid: typing a line") {

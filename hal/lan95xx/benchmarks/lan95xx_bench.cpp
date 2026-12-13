@@ -18,7 +18,7 @@ using nic_t = lan95xx::device<usb::testing::sim_host, exec::executor, 4>;
 struct rig {
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   usb::testing::sim_host hc;
   lan95xx::testing::lan95xx_model fn{[] {
     lan95xx::testing::model_options o;

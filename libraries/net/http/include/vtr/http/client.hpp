@@ -71,8 +71,7 @@ struct client_config {
 };
 
 struct client_stats {
-  std::uint64_t requests = 0, responses = 0, interim = 0, bad_responses = 0, timeouts = 0,
-                timer_failures = 0;
+  std::uint64_t requests = 0, responses = 0, interim = 0, bad_responses = 0, timeouts = 0;
 };
 
 // `Frames`: where the member coroutines' frames come from, any allocator of the family
@@ -583,10 +582,6 @@ private:
   vtr::task<bool> send(vtr::lease l, io::write_option o) {
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
-    if (!dl.active()) {
-      ++stats_->timer_failures;
-      co_return false;
-    }
     auto&& f = coroutine_frame_allocator();
     auto c = co_await io::send_owned(std::allocator_arg, f, *s_, std::move(l), src.token(), o);
     if (!c.status && c.status.error() == io::error::canceled)
@@ -597,10 +592,6 @@ private:
   vtr::task<bool> send_gather(vtr::lease g) {
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
-    if (!dl.active()) {
-      ++stats_->timer_failures;
-      co_return false;
-    }
     auto&& f = coroutine_frame_allocator();
     auto c = co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g), src.token());
     if (!c.status && c.status.error() == io::error::canceled)
@@ -615,10 +606,6 @@ private:
     }
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, read_deadline());
-    if (!dl.active()) {
-      ++stats_->timer_failures;
-      co_return std::unexpected(io::error::no_buffer_space);
-    }
     auto c = co_await s_->read(std::move(in_), src.token());
     in_ = std::move(c.buffer);
     if (!c.status) {

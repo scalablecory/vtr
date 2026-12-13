@@ -65,7 +65,7 @@ struct fixture {
   driver drv;
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   card_t card;
   aligned_pool buffers;
   bool ok = false, up = false;

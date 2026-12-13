@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Decision 0093 (arming a timer cannot fail): `server_stats::timer_failures`,
+  `client_stats::timer_failures` and `pipeline_stats::timer_failures` are removed, with
+  the paths that failed a read or send whose deadline could not be armed.
 - `pipeline.hpp`: `http::pipelined_client`, HTTP/1.1 pipelining for coroutines sharing a
   connection (decision 0052): batched sends with handoffs, two send buffers, the flush
   reservation, in-order receives with abandoned responses drained, no pipelining after a

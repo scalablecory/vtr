@@ -568,7 +568,7 @@ TEST_CASE("netstack-ipv6: an upper layer the stack does not take (ESP, AH; TCP w
       l.connections = 0;
       return l;
     }();
-    net::testing::basic_sim_network<256, no_tcp> n;
+    net::testing::basic_sim_network<no_tcp> n;
     auto& h = n.add_host(2);
     raw_peer peer(n.seg);
     n.ex.spawn(capture(peer));

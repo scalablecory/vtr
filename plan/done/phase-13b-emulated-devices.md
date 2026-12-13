@@ -668,7 +668,7 @@ keyboard, the Pi twins). Each fix has a test that fails without it, shown with
       has a long-lived loop ended by a refused sleep.
       Closed with this phase (2026-12-13): every board composition has its footprint
       gate, its twin and its drivers' contract suites.
-      - [ ] The waits that still spin with a full timer heap, moved to 13f's "Waits
+      - [x] The waits that still spin with a full timer heap, moved to 13f's "Waits
             that still spin" item at this phase's close: retaking every freed slot
             before any task runs hangs `m1_sim_exhausted_timer_heap` (passes without
             time; the protocol loops on `io::pause_until`, such as the HTTP accept
@@ -678,6 +678,13 @@ keyboard, the Pi twins). Each fix has a test that fails without it, shown with
             failure backoffs, `examples/multicore-http` (a failing doorbell wait yields
             when its 1 ms sleep is refused) and `examples/multiqueue-echo` (a pool-empty
             sleep whose refusal is ignored).
+            Superseded (2026-12-13, decision 0093, proposed): the timer heap is
+            intrusive and arming cannot fail, so P13B-C1 and P13B-C2 cannot recur and
+            none of these waits can spin. `wait_timer_room`, `io::backoff_until`,
+            `heap_filler`, the `_exhausted_timer_heap` twin rows and the heap-full
+            tests named above are removed; the drivers' tests keep their pacing checks
+            without a filled heap, and `examples/multiqueue-echo` has a hosted test of
+            its pool-empty wait (13f, "Waits that still spin", ticked as moot).
 
 Decisions to close: first physical NICs (from the list in `decisions-and-risks.md`).
 

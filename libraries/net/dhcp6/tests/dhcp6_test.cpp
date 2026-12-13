@@ -29,7 +29,7 @@ constexpr net::stack_limits v6_limits = [] {
   l.ipv6_neighbors = 4;
   return l;
 }();
-using network = net::testing::basic_sim_network<256, v6_limits>;
+using network = net::testing::basic_sim_network<v6_limits>;
 
 const io::mac_address router_mac{{0x02, 0, 0, 0, 0, 0x99}};
 const io::ipv6_address router_ll = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x99);
@@ -959,35 +959,25 @@ struct broken6_socket {
   }
   io::ipv6_endpoint local_endpoint() const noexcept { return {}; }
 };
-// A timer service with no room for any timer, and no way to yield.
-struct full_timers {
-  unsigned sleeps = 0;
-  time::instant now() const noexcept { return {}; }
-  io::testing::ready<io::result<void>> sleep_until(time::instant, io::cancel_token = {}) {
-    ++sleeps;
-    return {std::unexpected(io::error::no_buffer_space)};
-  }
-  struct deadline {
-    deadline(full_timers&, io::cancel_source&, time::instant) noexcept {}
-    [[nodiscard]] bool active() const noexcept { return false; }
-  };
-};
 } // namespace
 
-TEST_CASE("dhcp6: with the socket and every timer failing and no way to yield, run returns "
-          "instead of spinning") {
+TEST_CASE("dhcp6: a socket whose every operation fails is retried on the backoff, not in a "
+          "spin") {
+  // The client once ended its run when no timer could be armed either (a stalled flag);
+  // arming cannot fail now (decision 0093), and each failure waits its retransmission.
   lab t;
   broken6_socket sock;
-  full_timers timers;
   managed_host host;
   dhcp6::config cfg{.seed = {0x6468, 0x6336}};
-  dhcp6::client<broken6_socket, full_timers, managed_host> c(sock, timers, host,
-                                                             t.client_stack().mac(), t.pool, cfg);
+  dhcp6::client<broken6_socket, exec::executor, managed_host> c(
+      sock, t.n.ex, host, t.client_stack().mac(), t.pool, cfg);
   io::cancel_source stop;
-  REQUIRE(t.n.run(c.run(stop.token()), seconds(5)));
-  CHECK(c.stalled());
-  CHECK(sock.sends + sock.receives <= 4u);
-  CHECK(timers.sleeps <= 2u);
+  t.n.ex.spawn(c.run(stop.token()));
+  (void)t.n.run_until([&] { return t.n.ex.now() >= instant{seconds(60).ns}; });
+  CHECK(sock.sends >= 2u);
+  CHECK(sock.sends + sock.receives <= 40u); // SOLICIT's backoff from 1 s: a handful a minute
+  stop.request_cancel();
+  (void)t.n.run_until([&] { return t.n.ex.stats().live_tasks == 0; }, seconds(5));
 }
 
 // --- the codec ---------------------------------------------------------------------------------

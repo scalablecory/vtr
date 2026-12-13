@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
   if (!ring.init())
     return 1;
   uring::monotonic_clock clock;
-  exec::fixed_executor<web_app::executor_timers> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   auto addr = uring::interface_address(opt.interface);
   if (!addr) {
     std::fprintf(stderr, "no IPv4 address on %s\n", opt.interface);

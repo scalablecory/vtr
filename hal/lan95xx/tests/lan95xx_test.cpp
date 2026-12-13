@@ -5,7 +5,6 @@
 #include <cstring>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
-#include <vtr/exec/testing/heap_filler.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
@@ -41,7 +40,7 @@ struct fixture {
 
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   sim_host hc;
   lan95xx_model fn;
   fixed_buffer_pool<2048, 32> pool;
@@ -50,7 +49,6 @@ struct fixture {
   io::cancel_source stop;
   bool ok = false;
   io::error err{};
-  exec::testing::heap_filler* filler = nullptr; // keeps the timer heap full while set
 
   bool run(task<void> t, time::duration limit = time::seconds(60)) {
     struct hook_t : detached_hook {
@@ -63,8 +61,6 @@ struct fixture {
       if (spins > 1'000'000)
         return false;
       bool progress = ex.fire_timers() > 0;
-      if (filler != nullptr)
-        filler->pass();
       progress |= ex.run_ready(64) > 0;
       progress |= hc.poll();
       if (progress)
@@ -715,7 +711,7 @@ TEST_CASE("lan95xx: a device gone from the bus stops the driver") {
   f.hc.attach(&f.fn); // for the fixture's teardown
 }
 
-// --- recovery after a USB loss, a full timer heap (P13B-C1) ---------------------------------
+// --- recovery after a USB loss, a reader whose reads fail (P13B-C1) -------------------------
 
 namespace {
 task<void> detach_into(nic_t& n, io::result<void>& out) { out = co_await n.detach({}); }
@@ -803,35 +799,19 @@ TEST_CASE("lan95xx: detach cancels the notification read and returns once all co
   f.hc.hang = false;
 }
 
-TEST_CASE("lan95xx: with the timer heap full the notification reader waits for a timer") {
-  // The read loop's wait went through io::pause_until, which yields once when no timer can
-  // be armed: it read the endpoint back to back while the heap stayed full (P13B-C1).
+TEST_CASE("lan95xx: a notification read that fails at once is retried a period later") {
+  // The read loop's wait is the only thing pacing it when every read fails (P13B-C1:
+  // it once spun while the executor's timer heap was full; arming cannot fail now,
+  // decision 0093).
   fixture f;
   REQUIRE(f.ok);
-  // Every read fails at once (the endpoint halted, its clear refused): only the wait paces
-  // the loop.
+  // Every read fails at once (the endpoint halted, its clear refused).
   f.fn.halted_notify = true;
   f.fn.stall_everything = true;
   f.start_run();
   f.settle(time::milliseconds(150));
-  // The filler takes every slot a timer frees before a task runs, for 2 s: each of the
-  // reader's waits is refused. A spin never lets virtual time reach the end and fails the run.
-  struct hold {
-    static task<void> run(exec::executor& ex, exec::testing::heap_filler& fill) {
-      while (fill.filling())
-        (void)co_await ex.wait_timer_room();
-    }
-  };
-  exec::testing::heap_filler fill(f.ex, f.ex.now() + time::seconds(2));
-  fill.pass();
-  f.filler = &fill;
-  const auto errors0 = f.nic.stats().notify_errors;
-  REQUIRE(f.run(hold::run(f.ex, fill)));
-  f.filler = nullptr;
-  CHECK(f.nic.stats().notify_errors <= errors0 + 1);
-  CHECK(f.nic.stats().timer_failures >= 1u);
   const auto errors1 = f.nic.stats().notify_errors;
-  f.settle(time::seconds(1)); // a read every period again
+  f.settle(time::seconds(1)); // a read every period
   CHECK(f.nic.stats().notify_errors >= errors1 + 8);
   CHECK(f.nic.stats().notify_errors <= errors1 + 12);
   f.fn.stall_everything = false;

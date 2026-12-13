@@ -17,7 +17,7 @@ using card_t = sd::card<sd::testing::sim_host, exec::executor>;
 struct rig {
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   sd::testing::sim_card sc;
   sd::testing::sim_host host{sc};
   card_t card{host, ex};

@@ -328,7 +328,7 @@ int vtr::platform::app_main() noexcept {
   print("pci aer: reporting enabled on %u functions, %u with AER\n", reporting, with_aer);
 
   platform::clock clock;
-  exec::fixed_executor<4> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);

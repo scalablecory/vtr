@@ -25,7 +25,7 @@ using namespace vtr;
 
 namespace {
 
-using network = net::testing::basic_sim_network<1024>;
+using network = net::testing::sim_network;
 constexpr std::uint16_t https_port = 443;
 
 crypto::hmac_drbg make_drbg(random::seeded_source& s) {

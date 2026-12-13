@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Decision 0093 (arming a timer cannot fail): the adapter's `timer_failures` is
+  removed; `back_off` returns the `io::pause_until` awaiter.
+
 Fixes for the adversarial review `plan/reviews/2026-12-12-p11-tls-quic-h2.md` (the TLS
 adapter):
 - `tls_client_session` and `tls_server_session` take `Scratch` and `Params` (and the

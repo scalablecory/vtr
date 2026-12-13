@@ -12,3 +12,5 @@ if(VTR_FREESTANDING)
     set_tests_properties(mq_echo_uefi PROPERTIES LABELS "netns;qemu" TIMEOUT 300)
   endif()
 endif()
+# The per-core loop (echo.hpp) on a hosted executor: its pool-empty wait.
+vtr_test(NAME mq_echo_test SOURCES tests/echo_test.cpp DEPS executor pools simulation)

@@ -144,7 +144,7 @@ int vtr::platform::app_main() noexcept {
   }
   const auto& spec = g->irq;
   platform::clock clock;
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);

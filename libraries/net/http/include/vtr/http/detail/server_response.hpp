@@ -523,10 +523,6 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l,
     // does not read would otherwise hold shutdown for write_timeout.
     io::linked_cancel_source src(stop_);
     typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
-    if (!dl.active()) { // a send without its deadline could be held by a peer that never reads
-      ++stats_->timer_failures;
-      co_return false;
-    }
     // The response buffer is not needed afterwards: hand it over where the stream can
     // send it without copying (io::owned_write_stream).
     auto&& f = coroutine_frame_allocator();
@@ -549,10 +545,6 @@ connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::
   // (Streamed responses only: nothing is held on a streaming connection.)
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
-  if (!dl.active()) {
-    ++stats_->timer_failures;
-    co_return false;
-  }
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read from
   auto l = vtr::lease::borrow({const_cast<std::byte*>(data.data()), data.size()});
   l.commit(static_cast<std::uint32_t>(data.size()));
@@ -568,10 +560,6 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::le
                                                                          io::write_option o) {
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
-  if (!dl.active()) {
-    ++stats_->timer_failures;
-    co_return false;
-  }
   auto&& f = coroutine_frame_allocator();
   auto c = co_await io::write_all_gather(std::allocator_arg, f, *s_, std::move(g), src.token(), o);
   co_return c.status.has_value();

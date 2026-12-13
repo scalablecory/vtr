@@ -14,11 +14,7 @@ auto connection<Stream, Timers, Handler, Frames>::read_more(vtr::lease& in, read
     -> vtr::task<read_result> {
   if (in.tailroom() == 0)
     co_return read_result::failed;
-  if (!ph.arm()) {
-    // Without its deadline a read could wait forever (a slow sender): fail it instead.
-    ++stats_->timer_failures;
-    co_return read_result::failed;
-  }
+  ph.arm();
   auto c = co_await s_->read(std::move(in), ph.token());
   in = std::move(c.buffer);
   if (!c.status) {

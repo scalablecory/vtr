@@ -9,8 +9,9 @@
 // Flow steering is the host's: QEMU's multiqueue tap delivers a new flow to a queue by
 // its hash and then keeps it on the queue the guest answered from, so each core sees a
 // share of the flows and nothing moves packets between cores.
+#include "echo.hpp"
+
 #include <atomic>
-#include <cstring>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/interrupt.hpp>
@@ -28,17 +29,14 @@ constexpr unsigned max_pairs = 4;
 // Every pair's two queues and the control queue (M3 review M3A-1).
 using transport_type = virtio::basic_pci_transport<2 * max_pairs + 1>;
 using nic_type = virtio::net_device<transport_type, platform::identity_dma, max_pairs>;
-constexpr std::uint8_t our_ip[4] = {192, 168, 100, 2};
-constexpr std::uint16_t echo_port = 7, stop_port = 9;
 constexpr unsigned rx_line = 0;   // each core's own line 0
 constexpr unsigned stop_line = 1; // the stop doorbell, rung by interrupt_core
 
 // Per core: its receive pool (256 posted to the device, one per descriptor with
 // MRG_RXBUF, and 128 to swap in), its counts.
-struct per_core {
+struct per_core : mq_echo::counts {
   fixed_buffer_pool<2048, 384> pool;
-  std::uint64_t echoed = 0, arp_replies = 0, other = 0, tx_full = 0, pool_empty = 0,
-                device_irqs = 0;
+  std::uint64_t device_irqs = 0;
   bool started = false;
 };
 per_core cores_state[max_pairs];
@@ -48,92 +46,12 @@ unsigned pairs = 1, expected = 1;
 std::atomic<bool> stopping{false};
 std::atomic<unsigned> ready{0}, finished{0};
 
-std::uint16_t be16(const std::byte* p) noexcept {
-  return static_cast<std::uint16_t>((std::to_integer<unsigned>(p[0]) << 8) |
-                                    std::to_integer<unsigned>(p[1]));
-}
-void swap_bytes(std::byte* a, std::byte* b, std::size_t n) noexcept {
-  for (std::size_t i = 0; i < n; ++i) {
-    const std::byte t = a[i];
-    a[i] = b[i];
-    b[i] = t;
-  }
-}
-
-enum class verdict { drop, reply, stop };
-
-// Turns the frame around in place where it is an ARP request for our address or a UDP
-// datagram to the echo port. Swapping the addresses and ports leaves the IPv4 and UDP
-// checksums valid (both are sums, and the pseudo-header holds both addresses), so nothing
-// is recomputed; checksum offload is off, so the device hands over complete checksums.
-verdict turn_around(std::span<std::byte> f, const io::mac_address& mac, per_core& c) noexcept {
-  if (f.size() < 14)
-    return verdict::drop;
-  std::byte* p = f.data();
-  const std::uint16_t type = be16(p + 12);
-  if (type == 0x0806 && f.size() >= 42) { // ARP over Ethernet and IPv4
-    std::byte* a = p + 14;
-    if (be16(a) != 1 || be16(a + 2) != 0x0800 || a[4] != std::byte{6} || a[5] != std::byte{4} ||
-        be16(a + 6) != 1 || std::memcmp(a + 24, our_ip, 4) != 0)
-      return verdict::drop;
-    a[7] = std::byte{2};            // reply
-    std::memcpy(a + 18, a + 8, 10); // target = the requester (MAC and address)
-    std::memcpy(a + 8, mac.bytes.data(), 6);
-    std::memcpy(a + 14, our_ip, 4);
-    std::memcpy(p, a + 18, 6); // Ethernet: to the requester, from us
-    std::memcpy(p + 6, mac.bytes.data(), 6);
-    ++c.arp_replies;
-    return verdict::reply;
-  }
-  if (type != 0x0800 || f.size() < 14 + 20 + 8)
-    return verdict::drop;
-  std::byte* ip = p + 14;
-  const unsigned ihl = (std::to_integer<unsigned>(ip[0]) & 0xf) * 4;
-  if ((std::to_integer<unsigned>(ip[0]) >> 4) != 4 || ihl < 20 || f.size() < 14 + ihl + 8 ||
-      ip[9] != std::byte{17} || std::memcmp(ip + 16, our_ip, 4) != 0 ||
-      (be16(ip + 6) & 0x3fff) != 0) // not a fragment
-    return verdict::drop;
-  std::byte* udp = ip + ihl;
-  const std::uint16_t dport = be16(udp + 2);
-  if (dport == stop_port)
-    return verdict::stop;
-  if (dport != echo_port)
-    return verdict::drop;
-  swap_bytes(p, p + 6, 6);
-  swap_bytes(ip + 12, ip + 16, 4);
-  swap_bytes(udp, udp + 2, 2);
-  ++c.echoed;
-  return verdict::reply;
-}
-
-task<void> echo(exec::executor& ex, nic_type::net_queue& q, per_core& c, io::cancel_token stop) {
-  const auto mac = q.mac();
-  while (!stop.requested()) {
-    vtr::lease l = c.pool.try_acquire();
-    if (l.empty()) { // every buffer is posted or in flight: transmits give them back
-      ++c.pool_empty;
-      co_await ex.sleep_for(time::milliseconds(1), stop);
-      continue;
-    }
-    auto r = co_await q.receive(std::move(l), stop);
-    if (!r.status)
-      co_return;
-    switch (turn_around(r.buffer.bytes().first(*r.status), mac, c)) {
-    case verdict::reply:
-      if (!q.try_transmit(std::move(r.buffer)))
-        ++c.tx_full; // the frame is dropped (the sender retries); its lease returns
-      break;
-    case verdict::stop:
-      // Every core's doorbell, this one's included (its watch_stop sleeps on it too).
-      if (!stopping.exchange(true, std::memory_order_acq_rel))
-        for (unsigned i = 0; i < expected; ++i)
-          (void)platform::interrupt_core(i, stop_line);
-      break;
-    case verdict::drop:
-      ++c.other;
-      break;
-    }
-  }
+// The stop datagram seen: every core's doorbell, this one's included (its watch_stop
+// sleeps on it too).
+void ring_stop() noexcept {
+  if (!stopping.exchange(true, std::memory_order_acq_rel))
+    for (unsigned i = 0; i < expected; ++i)
+      (void)platform::interrupt_core(i, stop_line);
 }
 
 // Ends this core's run when any core has seen the stop datagram: a core's cancel source
@@ -149,7 +67,7 @@ task<void> serve(exec::executor& ex, exec::interrupt_source& irq, nic_type::net_
                  per_core& c) {
   io::cancel_source stop;
   exec::task_scope s(ex);
-  s.spawn(echo(ex, q, c, stop.token()));
+  s.spawn(mq_echo::echo(ex, q, c.pool, static_cast<mq_echo::counts&>(c), &ring_stop, stop.token()));
   s.spawn(watch_stop(irq, stop));
   co_await s.join();
 }
@@ -158,7 +76,7 @@ task<void> serve(exec::executor& ex, exec::interrupt_source& irq, nic_type::net_
 void run_core(unsigned core) noexcept {
   auto& c = cores_state[core];
   platform::clock clock;
-  exec::fixed_executor<8> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);

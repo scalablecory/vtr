@@ -56,8 +56,6 @@ vtr::task<void> discard_session(std::allocator_arg_t, Frames&, Stream s, Timers&
       break; // out of buffers: drop the session rather than stall the others
     vtr::io::linked_cancel_source src(stop);
     typename Timers::deadline dl(t, src.source(), t.now() + bulk_idle_timeout);
-    if (!dl.active())
-      break; // no bound on the wait: end the session rather than risk holding it
     auto r = co_await s.read(std::move(l), src.token());
     if (!r.status || *r.status == 0) {
       if (!r.status && src.token().requested() && !stop.requested())
@@ -87,8 +85,6 @@ vtr::task<void> chargen_session(std::allocator_arg_t, Frames& f, Stream s, Timer
     p.fill(l.append(l.tailroom()));
     vtr::io::linked_cancel_source src(stop);
     typename Timers::deadline dl(t, src.source(), t.now() + bulk_idle_timeout);
-    if (!dl.active())
-      break;
     auto r = pool.available() >= chargen_owned_reserve
                  ? co_await vtr::io::send_owned(std::allocator_arg, f, s, std::move(l), src.token())
                  : co_await vtr::io::write_all(std::allocator_arg, f, s, std::move(l), src.token());
@@ -121,7 +117,7 @@ vtr::task<void> serve_bulk(Listener& l, Timers& t, Spawner& sp, vtr::buffer_pool
         co_return;
       ++st.accept_errors;
       if (action == vtr::io::accept_action::back_off)
-        (void)co_await vtr::io::pause_until(t, t.now() + accept_backoff, stop);
+        co_await vtr::io::pause_until(t, t.now() + accept_backoff, stop);
       continue;
     }
     if (st.active >= max_sessions) {

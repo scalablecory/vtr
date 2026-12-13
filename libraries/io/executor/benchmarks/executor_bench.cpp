@@ -12,7 +12,7 @@ vtr::task<void> spin(vtr::exec::executor& ex, std::uint64_t n) {
 BENCHMARK("executor: yield round trip through the ready queue", n) {
   vtr::sim::world w;
   vtr::sim::virtual_clock c(w);
-  vtr::exec::fixed_executor<8> ex{vtr::time::clock_ref(c)};
+  vtr::exec::executor ex{vtr::time::clock_ref(c)};
   vtr::exec::run(ex, spin(ex, n), w);
 }
 

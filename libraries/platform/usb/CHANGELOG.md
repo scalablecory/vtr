@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Decision 0093 (arming a timer cannot fail): `timer_failures` is removed from
+  `ecm_device`, the supervisor and `hid::keyboard`; their waits are `io::pause_until`
+  again (the `backoff_until` of P13B-C1 below is gone); a control request or send no
+  longer fails `no_buffer_space` for want of a timer.
 - Finding P13B-C1: `ecm_device::run`, the supervisor's waits and `hid::keyboard::run`
   wait with `io::backoff_until`; with the timer heap full they suspend until a timer can
   be armed instead of going round at once (a spin that issued transfers back to back).

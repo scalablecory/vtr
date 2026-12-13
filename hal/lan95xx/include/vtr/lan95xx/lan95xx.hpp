@@ -302,7 +302,6 @@ struct device_stats {
   std::uint64_t link_changes = 0;
   std::uint64_t notify_errors = 0;   // interrupt reads that failed or were short
   std::uint64_t register_errors = 0; // register requests after start() that failed
-  std::uint64_t timer_failures = 0;  // waits that could not be timed
 };
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots = 16>
@@ -396,8 +395,7 @@ public:
       co_return r;
     bool reset_done = false;
     for (int i = 0; i < reset_polls && !reset_done; ++i) {
-      if (auto p = co_await io::pause_until(*timers_, timers_->now() + reset_poll, stop); !p)
-        co_return std::unexpected(io::error::no_buffer_space);
+      co_await io::pause_until(*timers_, timers_->now() + reset_poll, stop);
       auto v = co_await mdio_read(phy::bmcr, stop);
       if (!v)
         co_return std::unexpected(v.error());
@@ -530,10 +528,8 @@ public:
         co_await read_notification(cancel.token());
         --run_ops_;
       }
-      // Every pass waits the period: an endpoint that fails at once is not a spin. Nor is
-      // a full timer heap: the wait suspends until a timer can be armed (P13B-C1).
-      if (!co_await io::backoff_until(*timers_, timers_->now() + notify_period, stop))
-        ++stats_.timer_failures;
+      // Every pass waits the period: an endpoint that fails at once is not a spin.
+      co_await io::pause_until(*timers_, timers_->now() + notify_period, stop);
     }
   }
   time::duration notify_period = time::milliseconds(100);
@@ -907,9 +903,7 @@ private:
     if (auto w = co_await write(r, *v | bit, stop); !w)
       co_return w;
     for (int i = 0; i < reset_polls; ++i) {
-      if (!co_await io::pause_until(*timers_, timers_->now() + reset_poll, stop))
-        co_return std::unexpected(stop.requested() ? io::error::canceled
-                                                   : io::error::no_buffer_space);
+      co_await io::pause_until(*timers_, timers_->now() + reset_poll, stop);
       v = co_await read(r, stop);
       if (!v)
         co_return std::unexpected(v.error());

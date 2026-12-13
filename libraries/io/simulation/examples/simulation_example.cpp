@@ -22,7 +22,7 @@ task<void> renewer(exec::executor& ex, sim::world& w, int& renewals) {
 std::uint64_t run(std::uint64_t seed, int& renewals) {
   sim::world w(seed);
   sim::virtual_clock clock(w);
-  exec::fixed_executor<8> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   int events = 0;
   w.after(time::seconds(12 * 3600), [&events] { ++events; }); // an external event, like a link flap
   exec::run(ex, renewer(ex, w, renewals), w);

@@ -21,7 +21,7 @@ struct env {
   explicit env(std::uint64_t seed = 1) : w(seed) {}
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
 };
 
 task<void> producer(exec::executor& ex, sync::channel<int, 4>& ch, sim::world& w, int base, int n) {

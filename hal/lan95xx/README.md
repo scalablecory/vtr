@@ -74,9 +74,8 @@ holds `Slots` TX transfers, one halt-clear transfer and a 64-byte interrupt buff
   `request_limit` (5 s).
 - Coroutine frames: `start()`, `run()` and `detach()` are tasks; each register access one
   more under them, each PHY access two; `run()` one more per read.
-- `run()` reads every `notify_period` (100 ms); with the timer heap full its wait
-  suspends until a timer can be armed (`io::backoff_until`), never a spin (P13B-C1).
-  The reset polls in `start()` fail it with `no_buffer_space` then.
+- `run()` reads every `notify_period` (100 ms); after a failed read it waits out the
+  period (`io::pause_until`, which always waits: decision 0093), never a spin (P13B-C1).
 
 ## Known hazards
 
@@ -112,7 +111,8 @@ through PHY interrupts; a failing interrupt endpoint is not a spin; halted bulk 
 bulk OUT and interrupt endpoints; `stop()`, `idle()` and a second `start()`; a device
 gone from the bus; a device gone, detached and started again (its address kept, the link
 down and up, a receive loop going on, `run()` reading again); a detach with the
-notification read in flight; the notification reader with the timer heap full; endpoint
+notification read in flight; a notification read that fails at once retried a period
+later; endpoint
 sizes. The supervisor over this device is tested in the Pi 3B's LAN9514 twin
 (`m1_sim_rpi_3b_lan_usb_loss`). `lan95xx_rx_fuzz` sends hostile bulk IN transfers.
 
@@ -132,8 +132,9 @@ Mutations (`tools/mutate.py` on `include/vtr/lan95xx/lan95xx.hpp`, each `[killed
 - BMSR read once (`BMSR latches low`);
 - a failed PHY interrupt not handled again (`failing after a PHY interrupt`);
 - full duplex whatever the partner advertises (`half duplex`);
-- recovery (2026-12-13): `io::pause_until` back in `run()` (`timer heap full`, and the
-  twin's `m1_sim_rpi_3b_lan_exhausted_timer_heap`); `detach()` not marking the device
+- the notification reader's wait after a failed read made zero (`retried a period
+  later`, 2026-12-13);
+- recovery (2026-12-13): `detach()` not marking the device
   lost (`detach`); a receive of a detached device answering `closed`, which ends the
   receive loop (`gone and detached`); the supervisor not spawned in the LAN9514 image
   (`m1_sim_rpi_3b_lan_usb_loss`).

@@ -48,7 +48,7 @@ struct fixture {
   sim_host host;
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   card_t card;
   aligned_pool buffers;
   bool up = false;
@@ -580,7 +580,7 @@ struct inj_fixture {
   injecting_host ih{sc, host};
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   sd::card<injecting_host, exec::executor> card{ih, ex};
   aligned_pool buffers;
 

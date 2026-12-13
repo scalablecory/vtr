@@ -16,12 +16,10 @@ public:
   read_phase(Timers& t, time::instant at, io::cancel_token stop) noexcept
       : t_(&t), at_(at), stop_(stop) {}
   read_phase(const read_phase&) = delete;
-  // False if the timer heap is full: the read would have no bound. Nothing is armed or
-  // registered with `stop` until the first call.
-  bool arm() noexcept {
+  // Nothing is armed or registered with `stop` until the first call.
+  void arm() noexcept {
     if (!armed_)
       armed_.emplace(*t_, at_, stop_);
-    return armed_->dl.active();
   }
   // The token for a read; arm() first.
   io::cancel_token token() noexcept { return armed_->src.token(); }

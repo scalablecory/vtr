@@ -56,7 +56,7 @@ struct server_stats {
       no_response_buffer = 0,  // answered 503 without a body
       oversized_heads = 0,     // responses whose fields did not fit or HTTP/2 cannot carry: 500
       invalid_status = 0,      // handler statuses outside 200-599: answered 500
-      timeouts = 0, timer_failures = 0, accept_errors = 0, rejected_connections = 0;
+      timeouts = 0, accept_errors = 0, rejected_connections = 0;
   std::uint64_t active = 0;
   http2::stats protocol; // every connection's core counts here
 };
@@ -611,10 +611,6 @@ vtr::task<bool> server_connection<Stream, Timers, Handler, Storage>::flush() {
     co_return true;
   io::cancel_source src;
   typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
-  if (!dl.active()) {
-    ++stats_->timer_failures;
-    co_return false;
-  }
   auto c = co_await io::write_all(*s_, std::move(out_), src.token());
   out_ = std::move(c.buffer);
   out_.clear();
@@ -637,10 +633,6 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
   io::linked_cancel_source src(stopping ? io::cancel_token{} : stop);
   const time::duration limit = c_->active_streams() == 0 ? cfg_->idle_timeout : cfg_->read_timeout;
   typename Timers::deadline dl(*t_, src.source(), t_->now() + limit);
-  if (!dl.active()) {
-    ++stats_->timer_failures;
-    co_return read_result::failed;
-  }
   auto r = co_await s_->read(std::move(in_), src.token());
   in_ = std::move(r.buffer);
   if (!r.status) {
@@ -664,7 +656,7 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool
   if (s_->shutdown_write() && !in_.empty()) {
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, t_->now() + cfg_->linger);
-    while (dl.active() && !src.token().requested()) {
+    while (!src.token().requested()) {
       in_.clear();
       auto r = co_await s_->read(std::move(in_), src.token());
       in_ = std::move(r.buffer);
@@ -714,9 +706,8 @@ vtr::task<void> serve(Listener& l, Timers& t, Spawner& sp, buffer_pool& conn_poo
       if (action == io::accept_action::stop)
         co_return;
       ++stats.accept_errors;
-      if (action == io::accept_action::back_off &&
-          !co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop))
-        ++stats.timer_failures;
+      if (action == io::accept_action::back_off)
+        co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop);
       continue;
     }
     if (stats.active >= max_connections) {

@@ -67,7 +67,7 @@ struct fixture {
   dwc2::init_error err{};
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   fixed_buffer_pool<2048, 32> pool;
 
   // Runs until `t` finishes; false on a stall, after `limit` of virtual time or after

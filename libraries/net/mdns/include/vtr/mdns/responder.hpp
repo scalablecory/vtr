@@ -112,7 +112,6 @@ struct responder_stats {
                 conflicts = 0, malformed = 0, tiebreaks_lost = 0, reprobes = 0, goodbyes = 0,
                 nsec_answers = 0, ignored = 0, deferred = 0, refreshed = 0;
   std::uint64_t receive_errors = 0;  // receives that failed (not by deadline or stop)
-  std::uint64_t timer_failures = 0;  // a deadline or wait that could not be armed
   std::uint64_t send_failures = 0;   // messages not sent: no free buffer, or the socket failed
   std::uint64_t service_renames = 0; // a service instance renamed after a conflict
 };
@@ -319,17 +318,11 @@ public:
         until = std::min(until, deferred_.at);
       io::linked_cancel_source src(stop);
       std::optional<typename Timers::deadline> dl;
-      if (until != time::instant::max()) {
+      if (until != time::instant::max())
         dl.emplace(*timers_, src.source(), until);
-        // Without its deadline the receive waits for the next packet (or stop): timed
-        // actions wait too, degraded but suspended rather than spinning.
-        if (!dl->active())
-          ++stats_.timer_failures;
-      }
       vtr::lease l = pool_->try_acquire();
       if (l.empty()) {
-        if (!co_await io::pause_until(*timers_, std::min(until, now + time::seconds(1)), stop))
-          ++stats_.timer_failures;
+        co_await io::pause_until(*timers_, std::min(until, now + time::seconds(1)), stop);
         continue;
       }
       wake_ = &src.source();
@@ -340,8 +333,7 @@ public:
         // waits out the same time, so a broken socket cannot spin the loop.
         if (c.status.error() != io::error::canceled) {
           ++stats_.receive_errors;
-          if (!co_await io::pause_until(*timers_, until, stop))
-            ++stats_.timer_failures;
+          co_await io::pause_until(*timers_, until, stop);
         }
         continue;
       }

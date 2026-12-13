@@ -110,7 +110,7 @@ vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context&
     {
       vtr::io::linked_cancel_source src(stop);
       typename Timers::deadline dl(timers, src.source(), timers.now() + ctx.handshake_timeout);
-      ok = dl.active() && co_await st.handshake(src.token());
+      ok = static_cast<bool>(co_await st.handshake(src.token()));
     }
     if (ok) {
       ++ctx.handshakes;

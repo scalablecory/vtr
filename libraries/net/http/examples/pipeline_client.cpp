@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
   if (!ring.init())
     return 2;
   uring::monotonic_clock clock;
-  exec::fixed_executor<256> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   int result = 2;
   exec::run(ex,
             run_all(ring, ex, static_cast<std::uint16_t>(std::atoi(argv[1])),

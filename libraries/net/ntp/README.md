@@ -20,12 +20,11 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   root delay or dispersion of 16 s or more refused; a timestamp in the last second of a
   day that announces an inserted second, which may be 23:59:60 sent as 23:59:59, is
   dropped and asked again). Up to `attempts` tries of `timeout`, each deadline armed
-  before its request is sent (when it cannot be, the query ends with `no_timer`).
+  before its request is sent (arming cannot fail, decision 0093).
   `run(server, on_sample, ctx, stop)` polls every `poll_interval`, never under 15 s (RFC
   4330 10); RATE doubles the interval up to `max_poll_interval` for good; a query with no
   reply, or another kiss, doubles it until the next reply (RFC 4330 10.2 and 8); DENY and
-  RSTR end it, and so does a pause that cannot be timed (`no_timer`) rather than polling
-  early. `run_named(name, ...)` does the same for a server given by name: `name.resolve()`
+  RSTR end it, and so does the stop token (`canceled`). `run_named(name, ...)` does the same for a server given by name: `name.resolve()`
   (`dns::named_endpoint` over the `dns` resolver, or any source with the same shape) is
   asked again only once its answer's TTL has ended (RFC 4330 10.6, 10.7), so a changed
   address is followed; a failed first lookup backs off like a silent server, a later one
@@ -148,10 +147,10 @@ pause), and an unsynchronized server refused; a query canceled mid-attempt is `c
 with no timeout counted; the rate table survives the server's clock stepping back an hour
 (the client is answered at once, then limited afresh); requests from broadcast and
 multicast sources go unanswered. The nonce check and the 15 s floor were each removed and their tests
-failed. From the phase 7 review (2026-12-09), each failing before its fix: with the timer
-heap full, `run()` ends with `no_timer` (it had polled back to back, then hung) and a query
-sends nothing (it had waited unbounded); a reply stamped in an announced leap second is
-not used (it was a second off). Interoperability: `ntp_interop_chrony` (examples/sntp-tool) in a network
+failed. From the phase 7 review (2026-12-09): with 1000 other timers armed `run()` polls
+on its interval (its pause made to end at the query's start, `[killed]`, 2026-12-13) (with the bounded heap full it had polled back to back, then hung, and a
+query had waited unbounded; arming cannot fail since decision 0093); a reply stamped in
+an announced leap second is not used (it was a second off, failing before its fix). Interoperability: `ntp_interop_chrony` (examples/sntp-tool) in a network
 namespace, chronyd 4.5 as server to our client and as client (`chronyd -Q`) to our server.
 
 Full client. `tests/full_test.cpp` (`ntp_full_test`): interleaved mode without a network

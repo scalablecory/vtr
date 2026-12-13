@@ -583,7 +583,7 @@ int main(int argc, char** argv) {
   if (!ring.init())
     return 2;
   uring::monotonic_clock clock;
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   if (argc == 2 && std::strcmp(argv[1], "--self-test") == 0)
     return run_self_test(ring, ex);
   if (argc >= 2 && std::strcmp(argv[1], "serve") == 0)

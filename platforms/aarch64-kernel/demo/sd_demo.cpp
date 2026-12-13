@@ -113,7 +113,7 @@ int vtr::platform::app_main() noexcept {
   }
   platform::print("sd: SDHCI spec version %u at 0x%llx, base clock %u Hz\n", hc.spec_version() + 1,
                   static_cast<unsigned long long>(reg->address), hc.base_clock());
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);

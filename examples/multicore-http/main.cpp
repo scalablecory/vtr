@@ -71,8 +71,8 @@ struct group {
 // lingers (counted active) until the client's FIN, and the client's replacement arrives
 // meanwhile. At a limit of exactly 256 that replacement got a 503.
 constexpr unsigned connections_per_core = 320;
-constexpr std::size_t ring_ops = 512, executor_timers = 512;
-static_assert(connections_per_core + 8 <= ring_ops && connections_per_core + 8 <= executor_timers);
+constexpr std::size_t ring_ops = 512;
+static_assert(connections_per_core + 8 <= ring_ops);
 using core_server = multicore_app::core_server<connections_per_core>;
 
 void run_core(group& g, core& c) {
@@ -81,7 +81,7 @@ void run_core(group& g, core& c) {
   if (!ring.init())
     std::abort();
   uring::monotonic_clock clock;
-  exec::fixed_executor<executor_timers> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   auto bell = uring::doorbell::open(ring);
   if (!bell)
     std::abort();
@@ -181,7 +181,7 @@ int main(int argc, char** argv) {
         if (!ring.init())
           return;
         uring::monotonic_clock clock;
-        exec::fixed_executor<16> ex{time::clock_ref(clock)};
+        exec::executor ex{time::clock_ref(clock)};
         int mine = 0;
         exec::run(ex,
                   multicore_app::load(uring_connector{&ring}, ex,

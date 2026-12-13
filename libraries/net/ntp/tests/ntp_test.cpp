@@ -371,7 +371,7 @@ struct sim_fixture {
   sim::io_backend b;
   sim::datagram_network net;
   sim::virtual_clock vc;
-  exec::fixed_executor<16> ex;
+  exec::executor ex;
   fixed_buffer_pool<2048, 8> pool;
   skewed_clock server_clock, client_clock;
   ntp::client_config ccfg{.seed = key};
@@ -841,36 +841,30 @@ TEST_CASE("ntp: an unsynchronized server's time is not used") {
   CHECK(!r && r.error() == ntp::query_error::unsynchronized);
 }
 
-// Phase 7 review findings (2026-12-09), each failing before its fix.
+// Phase 7 review findings (2026-12-09). With the executor's bounded heap full, run()
+// once polled within milliseconds and then hung, and a query went out with no deadline;
+// arming cannot fail now (decision 0093).
 namespace {
-// Holds one of the executor's 16 timers (another subsystem's).
+// Holds a timer of another subsystem's.
 task<void> hog(sim_fixture& f) {
   (void)co_await f.ex.sleep_for(time::seconds(100000), f.stop.token());
 }
 } // namespace
 
-TEST_CASE("ntp: with the timer heap full, run() ends (no_timer) instead of polling early") {
+TEST_CASE("ntp: with many other timers armed, run() polls on its interval") {
   sim_fixture f;
+  f.ccfg.poll_interval = time::seconds(16);
   auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
   REQUIRE(ss.has_value());
   f.ex.spawn(serve(f, *ss));
-  for (int i = 0; i < 15; ++i) // run_client's cancel_after takes the 16th
+  for (int i = 0; i < 1000; ++i) // more than any bound the executor once had
     f.ex.spawn(hog(f));
   run_result r;
   REQUIRE(f.run(run_client(f, &r, time::seconds(100))));
-  CHECK(r.end == ntp::query_error::no_timer);
-  CHECK(r.sent_at.size() <= 1u); // was 8 samples within 2 ms, then a hang
-  CHECK(f.cstats.timer_failures >= 1u);
-}
-
-TEST_CASE("ntp: a query whose deadline cannot be armed sends nothing and ends") {
-  sim_fixture f;
-  for (int i = 0; i < 16; ++i)
-    f.ex.spawn(hog(f));
-  std::expected<ntp::sample, ntp::query_error> r;
-  REQUIRE(f.run(one_query(f, &r), time::seconds(60))); // was unbounded
-  CHECK(!r && r.error() == ntp::query_error::no_timer);
-  CHECK_EQ(f.cstats.sent, 0u);
+  CHECK(r.end == ntp::query_error::canceled);
+  REQUIRE(r.sent_at.size() >= 6u); // at 0, 16, ... 96 s
+  for (std::size_t i = 1; i < r.sent_at.size(); ++i)
+    CHECK(r.sent_at[i] - r.sent_at[i - 1] >= time::seconds(15));
 }
 
 TEST_CASE("ntp: a reply stamped in an announced leap second is not used") {
