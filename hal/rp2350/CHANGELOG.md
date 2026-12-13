@@ -21,3 +21,6 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   12.2.13 bus clear by hand on the pins.
 - The UARTs: `hal/arm`'s PL011 port on clk_peri (a new dependency on `arm`), the pins,
   and the HAT's receiver UART switch with its power rules.
+- DMA: paced and chained channels with completion, bus-error reporting and a bounded
+  abort (RP2350-E5's workaround); `fifo_ring` for the PIO edge captures; SPI exchanges
+  by DMA (`spi_master::start_exchange`).
