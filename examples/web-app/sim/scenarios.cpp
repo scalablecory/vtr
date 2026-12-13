@@ -425,14 +425,11 @@ void exhaust(resource r) {
                static_cast<unsigned long long>(w.spins));
   CHECK_EQ(w.spins, 0u);
   // Work follows traffic (clients retry into a refusing app), not the shortage: a retry
-  // every millisecond would add 120,000. Beside the traffic, the stack's own retries in a
-  // shortage poll at their cap (net::detail::tx_retry_max_delay and rx_pool_max_delay,
-  // 64 ms): up to two passes each, 3,750 in the two minutes. That is what took the Pi
-  // twins over a bound of traffic alone under ASan (the same 2,066 extra passes for each
-  // board, their traffic smaller there). Written as 64 ms, not as the constants: a cap
-  // lowered toward a retry with no wait must fail this, not raise its allowance.
-  constexpr std::uint64_t backoff_polls =
-      2 * static_cast<std::uint64_t>(minutes(2).ns / milliseconds(64).ns);
+  // every millisecond would add 120,000. Beside the traffic, the stack's own retries poll
+  // at their 64 ms caps (tx_retry_max_delay, rx_pool_max_delay): up to two passes each,
+  // 3,750 in two minutes, what took the Pi twins over a bound of traffic alone under ASan
+  // (2,066 extra passes each). 64 ms written out: a lowered cap must fail this.
+  constexpr std::uint64_t backoff_polls = 2 * (minutes(2).ns / milliseconds(64).ns);
   CHECK(starved <= normal + app_host::work_per_frame * std::max(frames, offered) + backoff_polls);
 
   std::fill(w.sh.client_succeeded.begin(), w.sh.client_succeeded.end(), false);
