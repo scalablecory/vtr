@@ -28,6 +28,8 @@ Footprint gate: `executor_footprint`
 - `include/vtr/exec/when_any.hpp`: `when_any`, a race over a cancel source.
 - `include/vtr/exec/interrupt.hpp`: `interrupt_source`, the one place the single-core
   profile uses atomics.
+- `tests/executor_test.cpp`: the executor's tests; `tests/timer_owner_test.cpp`: the
+  timer ownership checks, built with `VTR_DEBUG_CHECKS`.
 
 ## Targets and profiles
 Header-only, portable: hosted, freestanding (compiled in the native probe) and simulated.
@@ -62,6 +64,12 @@ Sleeps, interrupt waits and scope members take `io::cancel_token`s and return
 ## Locality and concurrency
 One executor per core, never touched from another thread. Only `interrupt_source::raise`
 may be called from interrupt context (or another thread); it is the only atomic.
+A timer is armed and disarmed only by its own executor, on that executor's core
+(decision 0093): another core cancels through a cancel source or a posted message.
+Arming a timer already armed anywhere panics, and so does disarming another executor's
+earliest timer; disarming any other timer of another executor panics under
+`VTR_DEBUG_CHECKS` (the check climbs the heap). The owner's own `arm` called from the
+wrong core is not checked: the executor knows no core identity.
 
 ## Allocation
 None. Timers need no capacity (their nodes are in their waiters); frames follow decision
@@ -104,6 +112,12 @@ Mutations (`tools/mutate.py`, linux-gcc, 2026-12-13), each `[killed]` by
 `executor_test`: a deadline that does not arm (`ex.arm(*this, at)` removed); a sleep
 that posts itself instead of arming; `io::pause_until` dropping the caller's token
 (`pause_until` filter).
+`tests/timer_owner_test.cpp` (built with `VTR_DEBUG_CHECKS`, its own binary): disarming
+another executor's timer panics, root or not; arming a timer another executor holds
+panics; the owner's own disarm of the same shapes passes. Mutation (2026-12-13): the
+`VTR_DEBUG_ASSERT(contains(n))` in `timer_heap::erase` removed, `[killed]`. (Weakening
+the always-on root check survives this binary, whose debug climb catches the root too;
+`time_test` kills that one.)
 
 ## Benchmarks
 

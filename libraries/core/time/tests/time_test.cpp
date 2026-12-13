@@ -317,6 +317,38 @@ TEST_CASE("time: random inserts and erases pop in the order of a sorted model") 
   }
 }
 
+TEST_CASE("time: contains() finds every node of its heap and none of another's") {
+  // The debug check of erase (VTR_DEBUG_CHECKS, timer_owner_test) rests on this climb.
+  timer_heap h, other;
+  timer_node ns[40], o[5], loose;
+  std::mt19937 rng(7);
+  for (auto& n : ns) {
+    n.when = instant{static_cast<std::int64_t>(rng() % 1000)};
+    h.insert(n);
+  }
+  for (auto& n : o)
+    other.insert(n);
+  // Pops reshape the heap (the merge passes), so the climb is checked on several shapes.
+  for (int round = 0; round < 4; ++round) {
+    for (const auto& n : ns)
+      if (n.armed()) {
+        CHECK(h.contains(n));
+        CHECK(!other.contains(n));
+      }
+    for (const auto& n : o) {
+      CHECK(other.contains(n));
+      CHECK(!h.contains(n));
+    }
+    for (int i = 0; i < 5; ++i)
+      (void)h.pop_expired(instant::max());
+  }
+  CHECK(!h.contains(loose));
+  while (h.pop_expired(instant::max()) != nullptr) {
+  }
+  while (other.pop_expired(instant::max()) != nullptr) {
+  }
+}
+
 TEST_CASE("time: inserting an armed node panics") {
   CHECK(dies([] {
     timer_heap h;

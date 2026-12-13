@@ -13,6 +13,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   this release for a full heap (finding P13B-C1). The executor no longer holds the
   `span` of timer slots (2 KiB of the 256-slot default on 64-bit). New hazard (README):
   Timer operations are amortized O(log n), not worst-case.
+- A timer is armed and disarmed only by its own executor (decision 0093). Disarming
+  another executor's timer below its root now panics under `VTR_DEBUG_CHECKS`
+  (`timer_owner_test`); its root, and arming a timer armed elsewhere, panicked already.
 
 - `interrupt_source` keeps its pending lines in `interrupt_word`, the widest word whose
   atomics are always lock-free: 64 lines on 64-bit targets as before, 32 on a 32-bit core

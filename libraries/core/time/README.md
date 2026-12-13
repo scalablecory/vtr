@@ -26,8 +26,11 @@ Footprint gate: `time_footprint`
 The heap never owns nodes; a node must be erased before it is destroyed. Its links are
 in the nodes (`timer_node`: the deadline and three pointers, 32 bytes on 64-bit targets
 and 24 on 32-bit ones, from 16), and the heap is a root pointer and a count, so nothing
-allocates and nothing can be full. Inserting an armed node, or erasing one that is not
-in this heap, panics (`VTR_ASSERT`). Single owner, no synchronization. Arithmetic on `duration` and `instant`
+allocates and nothing can be full. Inserting an armed node, or erasing an unarmed node
+or another heap's root, panics (`VTR_ASSERT`); erasing any other node of another heap
+panics only under `VTR_DEBUG_CHECKS`, where `erase` climbs to the node's root
+(`contains`, up to O(n)). Single owner, no synchronization: a heap and its nodes are
+touched by one executor on one core (decision 0093). Arithmetic on `duration` and `instant`
 saturates instead of overflowing (`instant::max()` is "never"). Header-only.
 
 ## Limits and frames
@@ -67,7 +70,9 @@ saturating at the ends. No coroutines, no frames, no allocation.
   on erase; the second merge pass dropping the subtrees it should fold (`r = pairs`);
   `link` keeping the later deadline on top; the root's self link not set (`armed()`
   false for the root); `erase`'s check for another heap's root removed; the first
-  merge pass stopping after one pair.
+  merge pass stopping after one pair; `contains` answering true for any root
+  (`return c != nullptr`, the "contains() finds every node of its heap" case). The
+  debug check in `erase` is killed by `timer_owner_test` (executor).
 - The clock contract runs against each clock in its own library (`uring`, the platform's
   TSC math test, `simulation`).
 

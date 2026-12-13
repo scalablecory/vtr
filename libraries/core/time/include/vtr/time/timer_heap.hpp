@@ -49,9 +49,23 @@ public:
     set_root(root_ ? link(root_, &n) : &n);
   }
 
+  // True if `n` is armed in this heap: climbs n's links to its root, so it costs the
+  // node's depth plus its older siblings (up to the heap's size). For debug checks.
+  [[nodiscard]] bool contains(const timer_node& n) const noexcept {
+    if (!n.armed())
+      return false;
+    const timer_node* c = &n;
+    while (c->prev_ != c)
+      c = c->prev_; // the previous sibling, or the parent of a first child
+    return c == root_;
+  }
+
   void erase(timer_node& n) noexcept {
     // A root that is not this heap's: another heap's node, caught where it is cheap.
     VTR_ASSERT(n.armed() && (n.prev_ != &n || root_ == &n));
+    // Any other heap's node, caught by the climb (VTR_DEBUG_CHECKS): a node is erased
+    // only by the heap, and so the executor, that armed it (decision 0093).
+    VTR_DEBUG_ASSERT(contains(n));
     --size_;
     if (&n == root_) {
       set_root(merge_pairs(n.child_));

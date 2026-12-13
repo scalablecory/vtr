@@ -68,6 +68,21 @@ index needs nothing of its own if its links live in the node too.
   connection indices sized to the connection table) is unchanged: it holds at most one
   entry per connection, so it cannot be full, and it costs 2 bytes a connection against
   24 for intrusive links.
+- A timer node is armed and disarmed only by its own executor, on that executor's core.
+  Its links point into one heap, which has no lock (decision 0016: no atomics on the
+  single core; decision 0037: nothing crosses cores but the handoff queues), so a
+  cross-core or cross-executor arm or disarm corrupts both heaps. Another core asks the
+  owner to arm or cancel, through a cancel source or a posted message. What is checked:
+  - arming a node that is armed (in any heap) panics in every build (`insert`);
+  - disarming another heap's root panics in every build (`erase`, a pointer compare);
+  - disarming any other node of another heap panics under `VTR_DEBUG_CHECKS`: `erase`
+    climbs the node's links to its root (`timer_heap::contains`), which costs up to the
+    heap's size, so it is a debug check (`timer_owner_test` builds with it).
+  - Not checked: the owning executor's `arm` or `disarm` called from another core on a
+    node not yet in any heap, or on its own heap. The portable executor knows no core
+    identity. That case is a plain data race, which TSan would report on a hosted
+    build (untested: no test arms across threads), and a platform that wants it
+    checked compares its core index in the composition.
 
 ## Consequences
 - Every wait has one outcome: it waits. A retry loop needs only a timed wait after each

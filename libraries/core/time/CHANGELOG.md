@@ -11,6 +11,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   another heap's node panics. `timer_heap_fuzz` (a fuzz target with seeds) checks it
   against a sorted reference, as `time_test` does; the benchmark compares it with the
   binary heap it replaced and a timing wheel.
+- `timer_heap::contains(node)`: whether a node is armed in this heap (a climb to its
+  root). `erase` checks it under `VTR_DEBUG_CHECKS`, so erasing another heap's node
+  panics in debug-checked builds, not only another heap's root.
 - `vtr/time/tick_scale.hpp`: counter ticks to and from nanoseconds without 128-bit
   division, saturating (hal/x86_64's `tsc_scale`, now shared with the Arm generic timer;
   `to_tsc` is `to_ticks`).
