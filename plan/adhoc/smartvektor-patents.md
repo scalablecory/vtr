@@ -1,6 +1,8 @@
 # Contour: parametric audio enhancement inspired by the DigiZoid ZO
 
-- Status: active
+- Status: merged (f7be1444)
+- Open items: carried into [phase 13d](../phase-13d-audio.md) (2026-12-12), in the
+  close-out's recommended order; the unchecked boxes below are kept as the record.
 - Started: 2026-12-10, from 1d40f19
 - Branch: `research/smartvektor-patents`
 - Worktree: `/tmp/vtr-smartvektor-patents`
@@ -1431,3 +1433,4 @@ current research/design scope; they are not claimed complete by documentation.
   owner-listening and quiet-timing limitations.
   A final full-benchmark guard retry also refuses at load 9.96 with other
   CMake/Ninja builders; no performance run occurs.
+- 2026-12-12: merged as f7be1444 (tools/adhoc.py close).

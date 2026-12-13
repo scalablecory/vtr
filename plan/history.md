@@ -8,6 +8,14 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 13d (added 2026-12-12)
+
+- The owner's ad-hoc branch `research/smartvektor-patents` (Contour, parametric audio
+  inspired by the DigiZoid ZO) merged as f7be1444. It brought eleven experimental `media`
+  components, the `contour-wav` application, and decisions 0082 to 0085 (proposed). The
+  branch closed as merged, and its 29 open items and the close-out's recommendations
+  became phase 13d, placed by Claude under the delegation. The phase is outside M5.
+
 ## Phases 11b and 13c (added 2026-12-11)
 
 - The gap review (`plan/reviews/2026-12-11-gaps/`, ad-hoc branch `gap-review`, merged

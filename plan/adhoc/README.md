@@ -77,7 +77,7 @@ taken up as plan work; recording them does not implement or accept them.
 | [rp2350-riscv](rp2350-riscv.md) | 2026-12-10 | merged (0258e7f) | The RP2350's Hazard3 RISC-V cores as a supported target: an RV32 constrained profile on QEMU first, the chip in phase 15 |
 | [gap-review](gap-review.md) | 2026-12-11 | merged (48a07336) | Review of protocols and features that fit the libraries but are in no phase: 34 findings (radio networks, the io_uring backend, epoll and Windows backends included) with evidence, dependencies and a suggested order, and an I/O design in three layers: buffers (decision 0053, proposed), the stream contract (decision 0054, proposed) and parsing kernels (`plan/reviews/2026-12-11-gaps/README.md`) |
 | [nav-review](nav-review.md) | 2026-12-11 | merged (7b194d2b) | Survey of how navigable the code base is for an agent: 7 findings and 8 recommendations (`plan/reviews/2026-12-11-navigability.md`) |
-| [smartvektor-patents](smartvektor-patents.md) | 2026-12-10 | active | Branch `research/smartvektor-patents`: ZO-inspired parametric audio enhancement with continuous strength and extensible controls |
+| [smartvektor-patents](smartvektor-patents.md) | 2026-12-10 | merged (f7be1444) | Branch `research/smartvektor-patents`: ZO-inspired parametric audio enhancement with continuous strength and extensible controls |
 
 ## Template
 

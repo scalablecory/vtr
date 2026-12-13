@@ -22,7 +22,8 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-12 (phase 13b: the Cadence GEM, the MDIO and PHY drivers, and the
+Last updated: 2026-12-12 (phase 13d added: the Contour audio branch merged, its open
+items carried; testing in three tiers with time limits; phase 13b: the Cadence GEM, the MDIO and PHY drivers, and the
 M1 web app on xlnx-zcu102, with the GEM review's fixes; the USB host stack, DWC2 and the
 Pi 3B and Zero 2 W compositions on QEMU raspi3b, their simulated twins, with the USB
 review's fixes; SD cards over the SDHCI and LAN95xx, with the SD/LAN95xx review's fixes;
@@ -53,12 +54,13 @@ application over HTTPS and its review fixes).
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | In progress: the full NTP client and oscillator statistics landed |
 | [13b](plan/phase-13b-emulated-devices.md) | Devices and boards on emulation: Raspberry Pi silicon on QEMU `raspi3b`, GEM and GIC-400 on `xlnx-zcu102`, PCIe, USB, SD, Intel NICs, register models for the rest (**M5**) | Host, QEMU | Started: the kernel-image platform boots four QEMU boards; the M1 app runs on xlnx-zcu102's GEM (no twin yet) and on raspi3b as the Pi 3B and Zero 2 W over DWC2 and CDC-ECM with simulated twins; the 3B reads its SD card through the SDHCI, and a LAN95xx driver runs against a model (all partial) |
 | [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread (not part of M5) | Host, QEMU | Not started (added 2026-12-11) |
+| [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets (not part of M5) | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); 29 open items carried |
 | [14](plan/phase-14-clouds.md) | Hyper-V, AWS, Azure | External hosts | Not started |
 | [15](plan/phase-15-hardware.md) | Physical hardware, the final bring-up once everything else is complete: what emulation stood in for verified on boards, and the drivers with neither emulation nor public registers | Hardware | Not started |
 
 ## No blocking on hardware
 
-Phases 0 to 13c and milestones M1 to M5 need nothing but a development machine and QEMU
+Phases 0 to 13d and milestones M1 to M5 need nothing but a development machine and QEMU
 (phase 13's hardware verification is an item of phase 15; phase 11b's Windows items
 also need a Windows VM, which the owner provides).
 Every exit criterion in those phases is checked by a test that runs in CI on emulated or
@@ -84,12 +86,14 @@ Phases are not strictly sequential:
   a Linux implementation, a no-OS implementation and a simulated one (see
   [plan/rules.md](plan/rules.md)), and Linux is where most development and debugging
   happens.
-- Phases 9 to 13c can be reordered by interest. The exceptions:
+- Phases 9 to 13d can be reordered by interest. The exceptions:
   - 13b needs phase 8's AArch64 and driver foundations, and phase 12's `block` and
     `nvme`.
   - 11b's prototype needs phase 10's TLS record code. Its Windows items need the owner's
     VM.
   - 13c is not part of M5. Its Thread item needs phase 14's multiple-interface item.
+  - 13d is not part of M5. Its listening items need the owner, and its ZO-fidelity items
+    need a unit or calibrated captures; neither blocks its software items.
 
   Each phase starts with the items carried into it (open review findings, open items of
   merged ad-hoc branches).
