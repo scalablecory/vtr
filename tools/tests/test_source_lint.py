@@ -87,6 +87,16 @@ class Size(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text())['files'], {'libraries/a.cpp': 1200})
 
 
+    def test_record_refuses_a_list_with_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / 'exceptions.json'
+            held = {'files': {'libraries/a.cpp': 1200}, 'functions': {}}
+            path.write_text(json.dumps(held))
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(size_check.record(tmp, str(path)), 1)
+            self.assertEqual(json.loads(path.read_text()), held)
+
+
 class History(unittest.TestCase):
     """B4: no review id, phase or date in a comment or a test name."""
 

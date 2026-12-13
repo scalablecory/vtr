@@ -7,6 +7,8 @@ or a function over 150 fails, unless exceptions.json lists it; a listed one may 
                                            also the entries that are stale)
   tools/size/size_check.py --prune        drop the entries no longer over the limit and
                                            lower the others to their size now (never adds)
+  tools/size/size_check.py --record       fill an empty exceptions.json with today's
+                                           outliers (refused once it has entries)
   tools/size/size_check.py --self-test    unit checks of the function scanner
 
 `tools/check.py lint` runs it on the files it lints, through tools/lint/source_lint.py
@@ -264,6 +266,29 @@ def tracked_sources(root=ROOT):
     return [f for f in out if f.startswith(SOURCE_DIRS)]
 
 
+def record(root=ROOT, path=EXCEPTIONS):
+    """Writes today's outliers into an exception list that has none (the ratchet's first
+    day); refused once it holds entries, which only shrink."""
+    with open(path) as f:
+        data = json.load(f)
+    if data.get('files') or data.get('functions'):
+        print('[FAIL] %s holds entries: split, never add' % os.path.relpath(path, root))
+        return 1
+    files, funcs = {}, {}
+    for p in tracked_sources(root):
+        with open(os.path.join(root, p), errors='replace') as f:
+            text = f.read()
+        for kind, key, size, _, _ in measure(p, text):
+            (files if kind == 'file' else funcs)[key] = size
+    data['files'], data['functions'] = dict(sorted(files.items())), dict(sorted(funcs.items()))
+    with open(path, 'w') as f:
+        json.dump(data, f, indent=1)
+        f.write('\n')
+    print('[ok] %s: %d files, %d functions' % (os.path.relpath(path, root), len(files),
+                                                len(funcs)))
+    return 0
+
+
 def prune(root=ROOT, path=EXCEPTIONS, tracked=None):
     """Drops the entries that are no longer outliers and lowers each other to its size now.
     Never adds an entry or raises one. `tracked`: the files to measure (default: git's)."""
@@ -366,6 +391,8 @@ def main():
         return self_test()
     if args == ['--prune']:
         return prune()
+    if args == ['--record']:
+        return record()
     tracked = tracked_sources()
     paths = args or tracked
     failures = check(paths) + ([] if args else missing(tracked))

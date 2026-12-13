@@ -254,12 +254,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       outputs; it needs a tidy run to size), B16 (comments above the wrong declaration).
       Done 2026-12-13: `tools/lint/source_lint.py` (a text scan, no build; one file in
       about 0.2 s, the tree in about 5 s) with the checks `size` (B3: the size rule now
-      fails; `tools/size/exceptions.json` is its ratchet, regenerated once at landing with
+      fails; `tools/size/exceptions.json` is its ratchet, recorded once at landing with
       19 files and 18 functions, then `--prune` only), `history` (B4: C++ comments, test
-      names and CMake comments; 776 held in 305 files), `header-comment` and
-      `type-comment` (B9: 17 headers, 1,008 types held), `header-bodies` (B14: 42
+      names and CMake comments; 777 held in 305 files), `header-comment` and
+      `type-comment` (B9: 17 headers, 1,009 types held), `header-bodies` (B14: 42
       headers held at their line count), `stranded-comment` (B16: none in the tree),
-      `short-name` and `out-name` (B15's text scans: 4,989 and 39 held). Backlog in
+      `short-name` and `out-name` (B15's text scans: 4,997 and 39 held). Backlog in
       `tools/lint/ratchet.json`, shrink-only (a fixed entry fails until `--prune`; an
       entry of a file that is gone fails in `ci.sh deps`, which runs `--all`). Every
       failure prints file and line, every failing check one remedy with an example
@@ -267,11 +267,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       public types, 47% of multi-line public functions). `check.py lint` (and `gate`)
       runs them on the changed C++ and CMake files, `--format-only` included. Tests:
       `tools/tests/test_source_lint.py`; mutations:
-      `tools/tests/source_lint_mutations.json` (47, all killed). B13 calls
+      `tools/tests/source_lint_mutations.json` (48, all killed). B13 calls
       `source_lint.py --checks size,history,header-bodies,stranded-comment FILE`.
-      - [ ] The ratcheted backlog: 4,989 short names (about 3,030 public parameters, 877 `l`,
-            537 one-letter members, 543 long-lived locals, tests included), 1,008
-            undocumented public types, 776 history citations, 42 headers of bodies
+      - [ ] The ratcheted backlog: 4,997 short names (about 3,030 public parameters, 880
+            `l`, 540 one-letter members, 545 long-lived locals, tests included), 1,009
+            undocumented public types, 777 history citations, 42 headers of bodies
             (D7), 39 out-parameter names, 17 header comments (the audio libraries, D11),
             the 37 size outliers. Convert a file when it is next opened, or in a D-item
             pass.

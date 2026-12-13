@@ -13,8 +13,8 @@
   "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp": 1003,
   "hal/virtio/include/vtr/virtio/net.hpp": 1110,
   "hal/virtio/tests/virtio_test.cpp": 1804,
-  "hal/xhci/include/vtr/xhci/xhci.hpp": 1719,
-  "hal/xhci/tests/sim_xhci.hpp": 1557,
+  "hal/xhci/include/vtr/xhci/xhci.hpp": 1727,
+  "hal/xhci/tests/sim_xhci.hpp": 1565,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1447,
   "libraries/net/http/tests/http_test.cpp": 1859,
@@ -27,8 +27,8 @@
   "libraries/security/tls/tests/peer_test.cpp": 2296,
   "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 2039,
   "libraries/storage/exfat/tests/exfat_test.cpp": 1685,
-  "libraries/storage/fat/include/vtr/fat/fat.hpp": 1782,
-  "libraries/storage/fat/tests/fat_test.cpp": 1649
+  "libraries/storage/fat/include/vtr/fat/fat.hpp": 1787,
+  "libraries/storage/fat/tests/fat_test.cpp": 1733
  },
  "functions": {
   "examples/web-app/uefi.cpp:vtr::platform::app_main": 167,
