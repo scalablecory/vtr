@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- `tests/two_dac_test.cpp` renamed `tests/servo_two_dac_test.cpp` (the ctest name
+- tests/two_dac_test.cpp renamed `tests/servo_two_dac_test.cpp` (the ctest name
   `two_dac_test` is unchanged); README to the `Names:` line and the fixed headings
   ("Not supported" after the hazards, "Benchmarks" for "Performance").
 - Ad-hoc branch `gpsdo-hat` (L5): `two_dac_actuator`, a coarse and a fine DAC summed at
