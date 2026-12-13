@@ -26,6 +26,22 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   with `with_record_size_limit<P, N>`), each free when not selected. A key-changing
   handshake message reassembled from several records no longer fails the key-change
   boundary check. The 2^32 tickets-per-key limit is tested through a test hook.
+- QUIC mode (decision 0075, RFC 9001): `with_quic<P>` runs the same state machines
+  without records for QUIC (`quic_handler`, `set_quic`, `provide`): messages and secrets
+  per encryption level, quic_transport_parameters (0x39) both ways, ALPN required, no
+  middlebox compatibility mode, KeyUpdate refused, PROTOCOL_VIOLATION reported
+  (`protocol_violation()`). A record-based server refuses quic_transport_parameters with
+  unsupported_extension (8.2). A client refuses to start with an ALPN name it cannot send
+  (empty or over 255 bytes, RFC 7301 3.1). `tls_quic_test`; matrix `rfc7301.md`.
+- Fixes from the TLS/QUIC review (`plan/reviews/2026-12-12-p11-tls-quic-h2.md`): in QUIC
+  mode a post-handshake CertificateRequest (RFC 9001 4.4) and a NewSessionTicket whose
+  early_data is not 0xffffffff (4.6.1) are PROTOCOL_VIOLATION (P11T-1, P11T-3);
+  `with_record_size_limit` refuses a QUIC provider and `core` one that sets both (P11T-4);
+  a client whose ClientHello with its session's ticket does not fit `start`'s buffer
+  offers no ticket and does a full handshake (`resumption_dropped()`, P11T-2); after a
+  HelloRetryRequest the QUIC server gives the handler the second ClientHello's transport
+  parameters, once (P11T-6); the server wipes the resumption master secret once its
+  tickets are out (P11T-11).
 - `crypto` key types without a `generate` for the provider's generator get their
   private key from its bytes (`group::generate`).
 - Fixes from the phase 10 TLS review (`plan/reviews/2026-12-11-p10-tls.md`): the client

@@ -26,8 +26,9 @@ Last updated: 2026-12-12 (phase 13b: the Cadence GEM, the MDIO and PHY drivers, 
 M1 web app on xlnx-zcu102, with the GEM review's fixes; the USB host stack, DWC2 and the
 Pi 3B and Zero 2 W compositions on QEMU raspi3b, their simulated twins, with the USB
 review's fixes; SD cards over the SDHCI and LAN95xx, with the SD/LAN95xx review's fixes;
-phase 11: the QUIC review's findings fixed; M4's web application over HTTPS and its
-review fixes).
+phase 11: the QUIC and TLS/QUIC/h2 reviews' findings fixed; HTTP/2 over TLS with ALPN;
+the TLS library's QUIC mode and QUIC's TLS adapter, interoperating with aioquic; M4's web
+application over HTTPS and its review fixes).
 
 ## Status
 
@@ -46,7 +47,7 @@ review fixes).
 | [8](plan/done/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Done; M3 declared 2026-12-09 |
 | [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | In progress (from 2026-12-10): IPv6, the TCP feature set and a DNS stub resolver landed |
 | [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | In progress: the M1 app serves HTTP and HTTPS at once in every composition; the M4 review found starvation through the native TCP table (M4R-1); review findings and gap items open. |
-| [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | In progress: `http2` and `quic` landed (the QUIC review's findings fixed); TLS ALPN, the QUIC TLS adapter and HTTP/3 are open |
+| [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | In progress: `http2` and `quic` landed (the QUIC review's findings fixed); HTTP/2 over TLS (ALPN h2) and QUIC over the TLS library (interop with aioquic) landed and reviewed (findings fixed, one partial); HTTP/3 is open |
 | [11b](plan/phase-11b-io-model.md) | One I/O model over more backends: buffer rings and multishot in io_uring, IPv6 hosted sockets, epoll, Windows IOCP, Registered I/O and I/O rings, judged first on a prototype (decisions 0053 and 0054) | Host (Windows VM for its Windows items) | Not started (added 2026-12-11) |
 | [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | In progress (from 2026-12-11): block devices, partitions and FAT landed; nvme and exFAT are open |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | In progress: the full NTP client and oscillator statistics landed |

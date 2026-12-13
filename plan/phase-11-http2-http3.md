@@ -17,7 +17,15 @@
         (`http2_adapter_test`); `http2_hello` on io_uring passes h2spec 2.6.0 (146/146)
         and curl `--http2-prior-knowledge` (`http2_interop`); fuzz targets
         `http2_connection_fuzz`, `http2_hpack_fuzz`; benchmark (not yet measured).
-  - [ ] HTTP/2 over TLS: ALPN "h2" from the TLS library, then h2spec over TLS.
+  - [x] HTTP/2 over TLS: ALPN "h2" from the TLS library, then h2spec over TLS.
+        (2026-12-12) `examples/https` builds `https_h2`: the server offers "h2" and
+        "http/1.1" and serves an "h2" connection with `http2::serve_connection`
+        (`https_app::serve`'s H2 parameter; the HTTP/1.1 build links no http2,
+        `https_footprint_no_h2`); simulated twin `https_h2_sim` (clean and four lossy
+        seeds); `https_h2_interop`: curl `--http2` (ALPN h2, three requests on one
+        connection, a POST) and `--http1.1` against the same server, and h2spec 2.6.0
+        `-t` 146/146 through a TLS 1.2-to-1.3 relay (h2spec's Go TLS stops at 1.2; the
+        server is TLS 1.3 only). ALPN's matrix `rfc7301.md`.
   - [ ] Streaming handlers on HTTP/2 (request bodies as they arrive, responses in pieces)
         and a whole-request deadline (README "Known hazards").
   - [ ] The client on the HTTP/1.1 client's request API and send path, once the
@@ -42,7 +50,7 @@
       a sans-I/O `quic` library over caller storage; TLS behind a narrow interface.
   - [x] Packet protection (RFC 9001): RFC 9001 Appendix A byte for byte (A.1 to A.5),
         three suites, header protection, Retry integrity, key update, AEAD limits; matrix
-        `rfc9001.md` (its TLS rows wait for the TLS adapter, below).
+        `rfc9001.md` (its TLS rows are met with the TLS adapter, below).
   - [ ] Transport (RFC 9000, 8999): codecs, connection IDs, streams and flow control,
         the state machines, idle timeout, closing and draining, stateless reset, Version
         Negotiation, Retry, path validation and migration, anti-amplification; every
@@ -63,7 +71,81 @@
         `quic::tls_session` (CRYPTO per level, secrets per level, the
         quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
         until then the transport is tested against a test double and RFC 9001's vectors.
-        Then interop against another QUIC implementation.
+        Then interop against another QUIC implementation. (2026-12-12) Landed: the TLS
+        library's QUIC mode (`tls::with_quic`, decision 0075; `tls_quic_test`, 13 cases)
+        and `vtr/quic/tls_adapter.hpp` (`quic_tls_test`, 10 cases; `quic_adapter_test`'s
+        simulator case, clean and lossy); `quic_hq` (HTTP/0.9 on io_uring) interoperates
+        with aioquic 1.9.3 both ways (`quic_interop`, including no_application_protocol
+        0x178 for an h3-only client); `rfc9001.md` rows 7, 28 to 30, 33 to 37 met; 17
+        mutations killed (`libraries/security/tls/tests/quic_mutations.json`, two in
+        `libraries/net/quic/tests/mutations.json`). 0-RTT and client certificates not
+        offered. Reviewed with HTTPS over HTTP/2 in
+        `plan/reviews/2026-12-12-p11-tls-quic-h2.md`; its fixes below.
+  - [ ] Fixes for the TLS/QUIC/h2 review (`plan/reviews/2026-12-12-p11-tls-quic-h2.md`),
+        each with a test that fails without it (`tools/mutate.py`); decision 0075
+        amendment 1 (proposed).
+    - [x] P11T-1: a NewSessionTicket whose early_data is not 0xffffffff is
+      PROTOCOL_VIOLATION; 0xffffffff is kept ("quic: a NewSessionTicket whose early_data
+      is not 0xffffffff is PROTOCOL_VIOLATION (RFC 9001 4.6.1)"; `rfc9001.md` row 39).
+    - [x] P11T-2: the client's ClientHello scratch is `Ticket + 1024` (a template
+      parameter), and a ClientHello that still does not fit goes without the session (a
+      full handshake, `resumption_dropped()`), so a server's ticket cannot stop
+      reconnects ("quic tls: a kept ticket of any size starts the next connection
+      (resumed or full)"; "quic: a kept ticket too large for the ClientHello's scratch: a
+      full handshake, not a failure").
+    - [x] P11T-3: a post-handshake CertificateRequest is PROTOCOL_VIOLATION ("quic: a
+      post-handshake CertificateRequest is PROTOCOL_VIOLATION (RFC 9001 4.4)"; row 38).
+    - [x] P11T-4: `with_record_size_limit<with_quic<P>, N>` does not compile, nor does a
+      hand-made provider with both ("quic: with_record_size_limit and with_quic do not
+      combine, in either order"; a compile-time check: without `!is_quic<P>` the test's
+      static_assert stops the build, which `tools/mutate.py` reports as invalid, so the
+      mutation is not in the spec).
+    - [x] P11T-5: `Params` is a template parameter of both sessions (default 1024); more
+      is CRYPTO_ERROR internal_error on that side ("quic tls: transport parameters larger
+      than the session's Params fail the handshake").
+    - [x] P11T-6: after a HelloRetryRequest the server gives QUIC only the second
+      ClientHello's parameters, once ("quic: after a HelloRetryRequest the server hands
+      QUIC the second ClientHello's transport parameters only").
+    - [x] P11T-7: the server session's `Scratch` default is 8192, the connection's default
+      `CryptoBuffer`; the real limit (the whole Handshake flight in the level's CRYPTO
+      buffer) is documented and tested ("quic tls: a server flight larger than the
+      connection's CRYPTO buffer fails with internal_error").
+    - [x] P11T-8: `https.cpp` sizes its pools from the slot count: HTTP/1.1 one
+      connection and two response buffers per slot, HTTP/2 `h2_conn_buffers(slots)` (two
+      frame buffers and `h2_request_buffers` = 2 bodies per connection) ("https-sim: a
+      connection holding request bodies leaves a new connection its buffers",
+      `https_h2_sim`).
+    - [x] P11T-9: `h2_interop_test.py` checks the relay's view (every connection
+      negotiated h2 with the server, no TLS error on the server's side) and the server's
+      counters and exit status after SIGTERM (no failed handshake, no TLS alert sent or
+      received); the README says what the h2spec run proves and what it does not. The
+      relay's own OpenSSL refuses the server's data after the relay's close_notify
+      (APPLICATION_DATA_AFTER_CLOSE_NOTIFY, a half-close RFC 8446 6.1 allows); those are
+      counted apart, and none came before the relay closed.
+    - [x] P11T-10: CRYPTO data past the end of a level TLS has left, with a gap, is
+      PROTOCOL_VIOLATION ("quic misbehaviour: Initial CRYPTO past the ClientHello, after
+      the server reads Handshake, is PROTOCOL_VIOLATION (RFC 9001 4.1.3)"; row 40).
+    - [x] P11T-11: the server wipes the resumption master secret once its tickets are out
+      ("quic: the server wipes the resumption master secret once its tickets are out").
+    - [ ] P11T-12: `quic_hq` generates a `GET /N` answer as it writes it (a request holds
+      its line and greeting only), a stream past the eight request slots is refused with
+      STOP_SENDING and RESET_STREAM, and `max_streams_bidi` is the slot count. partial:
+      the refusal is a guard the peer's stream limit keeps unreachable; it has no test.
+    - [x] P11T-13: `quic_interop` adds resumption with the other side's ticket (aioquic's
+      carry early_data 0xffffffff), a HelloRetryRequest and a Retry, each way. It found
+      that `quic_hq serve` issued no tickets (no ticket sealer); it now does.
+    - [x] P11T-14: `rfc9001.md` rows 38 (4.4), 39 (4.6.1), 40 (4.1.3 gaps); row 37 cites
+      "quic: a received EndOfEarlyData is unexpected_message (RFC 9001 8.3)"; row 33 says
+      what the aioquic interop covers.
+    - [x] P11T-15: `provider.hpp`'s and `tls_adapter.hpp`'s comments match the code.
+    - [x] P11T-16: `https.cpp`'s pool comments and the README's h2spec claim.
+    - [x] P11T-17: the `Params` bound before the copy is killed by the P11T-5 test.
+    - [x] P11T-18: the `Ticket` bound is killed by "quic tls: a ticket larger than the
+      client session's Ticket is not kept".
+    - [x] P11T-19: QUIC `emit`'s `!w.ok()` is killed by the P11T-2 tests (a ClientHello
+      too large for the scratch).
+    - [x] P11T-20: the client's refusing `peer_parameters` is killed by "quic: a client
+      handler that refuses the server's parameters fails with internal_error".
   - [x] Adversarial review (fresh session): `plan/reviews/2026-12-12-p11-quic.md`
         (2026-12-12): 3 confirmed bugs, 2 plausible, 5 hazards, 1 performance, 1 tooling;
         12 of 14 review mutations survived.

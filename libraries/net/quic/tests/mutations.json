@@ -1,5 +1,21 @@
 [
  {
+  "file": "libraries/net/quic/include/vtr/quic/tls.hpp",
+  "from": "    return violation ? transport_error::protocol_violation : crypto_alert(alert);",
+  "to": "    return crypto_alert(alert);",
+  "test": "quic_tls_test",
+  "why": "a TLS-reported violation closes with PROTOCOL_VIOLATION (RFC 9001 4.1.3, 8.4)",
+  "filter": "protocol violation"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/tls_adapter.hpp",
+  "from": "      return tls_status::protocol_violation();",
+  "to": "      return tls_status::fail(10);",
+  "test": "quic_tls_test",
+  "why": "the adapter passes the TLS library's violation on (RFC 9001 8.4)",
+  "filter": "protocol violation"
+ },
+ {
   "file": "libraries/net/quic/src/connection.cpp",
   "from": "if (l != level::initial && ++auth_failures_ >= integrity_limit())",
   "to": "if (l != level::initial && ++auth_failures_ >= integrity_limit() + 1000)",
@@ -430,5 +446,45 @@
   "test": "quic_connection_test",
   "why": "a key update before the confidentiality limit (RFC 9001 6.6)",
   "filter": "confidentiality"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/tls_adapter.hpp",
+  "from": "    if (body.size() > Params)\n      return false;",
+  "to": "    if (false)\n      return false;",
+  "test": "quic_tls_test",
+  "why": "P11T-17: the peer's transport parameters are bounded by Params before the copy",
+  "filter": "larger than the session's Params"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/tls_adapter.hpp",
+  "from": "    if (bytes.size() > Ticket)\n      return;",
+  "to": "    if (false)\n      return;",
+  "test": "quic_tls_test",
+  "why": "P11T-18: a ticket over Ticket bytes is not copied",
+  "filter": "larger than the client session's Ticket"
+ },
+ {
+  "file": "libraries/net/quic/include/vtr/quic/tls_adapter.hpp",
+  "from": "          std::size_t Scratch = Ticket + 1024, std::size_t Params = 1024>",
+  "to": "          std::size_t Scratch = 1024, std::size_t Params = 1024>",
+  "test": "quic_tls_test",
+  "why": "P11T-2: the client's scratch has room for a ticket of Ticket bytes",
+  "filter": "kept ticket of any size"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/client.hpp",
+  "from": "    if (!hello && offer_psk_) {",
+  "to": "    if (false) {",
+  "test": "quic_tls_test",
+  "why": "P11T-2: a ClientHello too large with its ticket goes without it, end to end",
+  "filter": "kept ticket of any size"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  if (l != level::application && spaces_[lvl(l) + 1].read.valid() && s.crx.highest > s.crx.read) {",
+  "to": "  if (false) {",
+  "test": "quic_misbehaviour_test",
+  "why": "P11T-10: CRYPTO past the end of a level TLS has left is PROTOCOL_VIOLATION (RFC 9001 4.1.3)",
+  "filter": "Initial CRYPTO past"
  }
 ]

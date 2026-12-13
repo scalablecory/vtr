@@ -4,6 +4,23 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+Fixes for the adversarial review `plan/reviews/2026-12-12-p11-tls-quic-h2.md` (the TLS
+adapter):
+- `tls_client_session` and `tls_server_session` take `Scratch` and `Params` (and the
+  client `Ticket`) as template parameters with documented defaults; the client's scratch
+  was a fixed 1024 bytes, so a kept ticket of about 750 bytes or more failed every later
+  connection at start (P11T-2, P11T-5). The server's default `Scratch` is 8192, the
+  connection's default `CryptoBuffer`, the real bound of its flight (P11T-7).
+- CRYPTO data past the end of a level TLS has left, with a gap, is PROTOCOL_VIOLATION
+  (RFC 9001 4.1.3; it was kept until the level went, P11T-10).
+- `quic_hq`: a `GET /N` answer is generated as it is written (no 16 MiB string per
+  request), a stream past the server's eight request slots is refused with STOP_SENDING
+  and RESET_STREAM, and `max_streams_bidi` matches the slots (P11T-12); `serve --retry`,
+  `get --resume`, session tickets from `serve` (it issued none, so no client could
+  resume), and counters of resumed handshakes, HelloRetryRequests and Retries;
+  `quic_interop` covers resumption, HelloRetryRequest and Retry against aioquic both ways
+  (P11T-13).
+
 Fixes for the adversarial review `plan/reviews/2026-12-12-p11-quic.md`:
 - A STREAM or CRYPTO fragment that does not fit the reassembly ranges leaves its packet
   unacknowledged, so the peer sends it again; it was acknowledged and the stream stalled

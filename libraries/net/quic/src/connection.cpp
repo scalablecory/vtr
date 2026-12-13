@@ -155,7 +155,7 @@ bool connection::connect(const config& cfg, tls_session& tls, const path_address
   state_ = conn_state::handshaking;
   restart_idle(now);
   if (const auto st = tls_->start(sink_); !st) {
-    fail(crypto_alert(st.alert));
+    fail(st.error());
     return false;
   }
   set_loss_timer(now);
@@ -186,7 +186,7 @@ bool connection::accept(const config& cfg, tls_session& tls, const accept_info& 
   state_ = conn_state::handshaking;
   restart_idle(now);
   if (const auto st = tls_->start(sink_); !st) {
-    fail(crypto_alert(st.alert));
+    fail(st.error());
     return false;
   }
   return true;
@@ -683,7 +683,16 @@ bool connection::on_crypto(level l, const frame& f) noexcept {
     ++stats_.range_overflows;
     dropped_fragment_ = true;
   }
-  return deliver_crypto(l);
+  if (!deliver_crypto(l))
+    return false;
+  // RFC 9001 4.1.3: once TLS reads at a later level (its read keys are in), this level's
+  // flow has ended; data past what TLS consumed (with a gap, which TLS never sees) is a
+  // PROTOCOL_VIOLATION, not bytes to keep until the level goes (review P11T-10).
+  if (l != level::application && spaces_[lvl(l) + 1].read.valid() && s.crx.highest > s.crx.read) {
+    fail(transport_error::protocol_violation, static_cast<std::uint64_t>(f.type));
+    return false;
+  }
+  return true;
 }
 
 bool connection::deliver_crypto(level l) noexcept {
@@ -693,7 +702,7 @@ bool connection::deliver_crypto(level l) noexcept {
     const auto st = tls_->provide(l, piece, sink_);
     s.crx.skip(piece.size());
     if (!st) {
-      fail(crypto_alert(st.alert));
+      fail(st.error());
       return false;
     }
   }
