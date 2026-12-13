@@ -194,6 +194,12 @@ test or a decision record. Builds are needed.
         count `update()` calls: with `tau != 1` every duration is off by the factor
         `tau`. Either scale the counts by `tau` or document them as updates and refuse
         `tau != 1`; a test at `tau = 10` decides it.
+  - [ ] Area 06: `regs.hpp:22-23` states the policy "Barriers are the bus's policy:
+        hal/ supplies the instructions a device needs", but the ring drivers (gem, xhci,
+        nvme, e1000, virtio) issue their own fences or `dmb` inline, not through the bus
+        or the machine backend. Settle it with the DMA-barrier item above: the barriers
+        move behind the bus or `machine` (finding 4's recommendation), or the comment
+        narrows to register access and names where DMA ordering lives.
 
 ## Measuring (E)
 
