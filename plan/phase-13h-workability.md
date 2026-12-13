@@ -60,8 +60,6 @@ Each wave's workers branch from main after the previous wave's merges.
       `tools/testing` (kind `tool`, which the release check does not read), and the
       `capture.hpp` line `gpsdo`'s omitted; the last three (async-io, bcm2835,
       aarch64-kernel) with the release check's B2, which removed `FILES_PENDING`.
-      partial: `async-io`, `bcm2835` and `aarch64-kernel` (7 files) are left for after
-      the workers changing them merge; they are what `FILES_PENDING` still lists.
 - [x] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.
       Fifteen now cite `output_new_data`, `nagle_holds`, `output_handshake`,
       `output_window_probe`, `output_fin`, `ack_update_window` or `mark_urgent`; the
@@ -217,10 +215,23 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             title "Ownership, interrupts, allocation" to `.claude/rules/readme.md`'s order;
             the rule file should name both and the two `Names:`/`Compliance matrices:`
             lines (C4).
-- [ ] `check_deps.py` and the `deps` stage: B1 (component rows), B6 (anchors), B7 (no
+- [x] `check_deps.py` and the `deps` stage: B1 (component rows), B6 (anchors), B7 (no
       ticked item over a gap, after A7), B8 (no includes into another component's
-      `tests/`, `examples/`, `fuzz/` or `detail/`, ratcheted), B10 (generated indexes),
-      B11 (byte budgets, after C2).
+      `tests/`, `examples/`, `fuzz/` or `detail/`, ratcheted), B10 (generated indexes).
+      Done 2026-12-13: `tools/check-deps/docs_check.py` (B1; B6 as links, anchors and
+      paths in code spans, ratcheted in `missing-paths.json`; B7 on `plan/phase-*.md`
+      and `plan/upkeep.md`), `check_deps.py`'s foreign includes (B8, 31 cases in
+      `foreign-includes.json`) with B17 remedies on its old messages too, and
+      `tools/indexes.py` (B10: the review index from an `Index:` line in each report,
+      the compliance and decision indexes). Each has a unit test in `tools/tests/` and
+      a mutation spec beside it (42 mutations, all killed); `ci.sh deps` runs every
+      `tools/tests/test_*.py`.
+      - [ ] B11 (byte budgets, after C2).
+      - [ ] B10's component rows of the area and backend tables (from the registry and
+            a `Summary:` line per README); B1 checks that the rows exist.
+      - [ ] The 47 paths in `missing-paths.json` (future components, paths relative to
+            a component the text does not name, moved files) corrected or unquoted;
+            `docs_check.py --prune` drops the fixed ones.
 - [ ] lint (`tools/check.py lint`): B3 (size limits ratcheted), B4 (no review ids, phase
       numbers or dates in comments and test names, ratcheted), B9 with E1 (public API
       comment coverage), B14 (oversized implementation headers), B15 (names and
@@ -240,8 +251,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             `ci.sh release` configures only linux-gcc (the manifest).
       - [ ] `compliance.py check` does the same for names it cannot look up in an
             unconfigured build tree.
-      - [ ] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
-            `cmake/registry.json`, and reconfigures or says so.
+      - [x] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
+            `cmake/registry.json`, and reconfigures or says so: it names the newer file
+            and configures again (80 s once, then 8 s).
       - [ ] `tools/probe.py --headers H...` compiles each header alone, and `--like
             TARGET` takes a test target's include paths (A2 workers wrote loops; a twin
             header could not be compiled alone).

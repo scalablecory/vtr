@@ -1,5 +1,7 @@
 # Gap review, 2026-12-11
 
+Index: ids `GAP-`. Subject: Gaps: protocols, radio, io_uring, I/O backends, buffers, streams, parsing, testing.
+
 A review of the project's libraries for protocols and features that fit them
 naturally but are not in the plan, started at f15353ac at the owner's request:
 "review the project's collection of libraries. are there any protocols or features

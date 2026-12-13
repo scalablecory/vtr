@@ -1,5 +1,7 @@
 # Contour source/package rename: independent adversarial review
 
+Index: ids none. Subject: The Contour source and package rename.
+
 Date: 2026-12-12. Reviewed the staged rename against `9139d0e9`, together
 with the working-tree follow-ups in `libraries/README.md`,
 `tests/freestanding/link_probe.cpp` and `tools/tests/test_check_targets.py`.

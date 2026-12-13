@@ -1,5 +1,7 @@
 # Navigability review: how well an agent finds its way in the code base
 
+Index: ids none. Subject: How well an agent finds its way in the code base (7 findings numbered 1 to 7; open: 1, the remaining splits, phase 13h D3 and D7; 4 and 5, `## Files` in phase 13h D17 and the short opening in `plan/upkeep.md`).
+
 2026-12-11, branch `nav-review`, from 07bc0438. A survey, not a code review: sizes,
 layout, names, documents and the lookup tools, measured from a fresh worktree. Nothing
 was changed. Recommendations are proposals for the owner.

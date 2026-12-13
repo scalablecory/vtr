@@ -3,10 +3,17 @@
 
 usage: check_deps.py <build-dir>   (reads <build-dir>/vtr-manifest.json)
        check_deps.py --self-test   (the OS and hardware spellings it must catch)
+
+Also (phase 13h B8; review AW-24): no file includes another component's `tests/`,
+`examples/`, `fuzz/` or `detail/` headers, whether through an include directory a CMake
+file adds, a quoted `#include` that climbs out of its component, or `<vtr/x/detail/...>`.
+Today's cases are listed in `foreign-includes.json`; a new one fails, and so does an
+entry no longer found. Each message says what to do next (B17).
 """
 import json
 import os
 import re
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -52,6 +59,128 @@ def hw_use(line):
     return m.group(0) if m else None
 
 
+# ---- includes into another component's private directories (review AW-24, AW-42; B8) ----
+
+PRIVATE_DIRS = ('tests', 'examples', 'fuzz')
+FOREIGN_RATCHET = os.path.join('tools', 'check-deps', 'foreign-includes.json')
+UNIT_GLOBS = (('libraries', 2), ('hal', 1), ('hal', 2), ('platforms', 1), ('examples', 1))
+TARGET_INCLUDE = re.compile(r'target_include_directories\s*\(([^)]*)\)', re.S)
+CMAKE_SET = re.compile(r'\bset\s*\(\s*(\w+)\s+"?([^)\s"]+)"?\s*\)')
+LOCAL_INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
+DETAIL_INCLUDE = re.compile(r'^\s*#\s*include\s*<(vtr/[^>]*/detail/[^>]*)>', re.M)
+
+
+def unit_dirs(root):
+    """The component and composition directories (relative): libraries/<area>/<name>,
+    hal/<name>, hal/<backend>/<name>, platforms/<name>, examples/<name>, each holding a
+    CMakeLists.txt."""
+    units = set()
+    for top, depth in UNIT_GLOBS:
+        base = os.path.join(root, top)
+        level = [top]
+        for _ in range(depth):
+            level = [os.path.join(p, d) for p in level if os.path.isdir(os.path.join(root, p))
+                     for d in sorted(os.listdir(os.path.join(root, p)))]
+        units.update(p for p in level if os.path.isfile(os.path.join(root, p, 'CMakeLists.txt')))
+    return sorted(units)
+
+
+def owner_of(path, units):
+    """The deepest unit containing a relative path, or None."""
+    best = None
+    for u in units:
+        if path == u or path.startswith(u + os.sep):
+            if best is None or len(u) > len(best):
+                best = u
+    return best
+
+
+def private_target(path, units):
+    """(unit, private dir) if a relative path lies in a unit's tests/, examples/ or fuzz/."""
+    u = owner_of(path, units)
+    if u is None:
+        return None
+    first = os.path.relpath(path, u).split(os.sep)[0]
+    return (u, first) if first in PRIVATE_DIRS else None
+
+
+def foreign_includes(root, files=None):
+    """{'consumer -> target'} for every include of another unit's tests/, examples/, fuzz/
+    or detail/ headers: an include directory a CMake file adds, a quoted #include that
+    reaches out of the file's unit, an angle #include of a detail/ header another unit
+    owns."""
+    units = unit_dirs(root)
+    if files is None:
+        files = subprocess.run(['git', 'ls-files', '-z', '*CMakeLists.txt', '*.cmake',
+                                '*.cpp', '*.hpp', '*.h', '*.inc'], cwd=root,
+                               capture_output=True, text=True).stdout.split('\0')
+        files = [f for f in files if f]
+    header_owner = {}
+    for u in units:
+        inc = os.path.join(root, u, 'include')
+        for dirpath, _, names in os.walk(inc):
+            for n in names:
+                rel = os.path.relpath(os.path.join(dirpath, n), inc).replace(os.sep, '/')
+                header_owner.setdefault(rel, u)
+    found = set()
+    for rel in files:
+        with open(os.path.join(root, rel), errors='replace') as f:
+            text = f.read()
+        here = os.path.dirname(rel)
+        mine = owner_of(rel, units)
+        if rel.endswith(('CMakeLists.txt', '.cmake')):
+            # Paths are resolved to the root: `@/` marks a root-relative one.
+            variables = {'VTR_ROOT': '@', 'CMAKE_SOURCE_DIR': '@',
+                         'PROJECT_SOURCE_DIR': '@/' + here, 'CMAKE_CURRENT_SOURCE_DIR':
+                         '@/' + here, 'CMAKE_CURRENT_LIST_DIR': '@/' + here}
+            for name, value in CMAKE_SET.findall(text):
+                variables.setdefault(name, value)
+            for m in TARGET_INCLUDE.finditer(text):
+                for word in m.group(1).split()[1:]:
+                    for _ in range(3):  # ${x509_dir}/tests, x509_dir set from ${VTR_ROOT}
+                        word = re.sub(r'\$\{(\w+)\}',
+                                      lambda v: variables.get(v.group(1), v.group(0)), word)
+                    if '$' in word or word.startswith('/') or word.isupper():
+                        continue  # unresolved, absolute, or PRIVATE/PUBLIC/SYSTEM
+                    path = os.path.normpath(word[2:].lstrip('/') if word.startswith('@/') else
+                                            os.path.join(here, word))
+                    t = private_target(path, units)
+                    if t and t[0] != mine:
+                        found.add('%s -> %s' % (rel, os.path.join(*t)))
+            continue
+        for m in LOCAL_INCLUDE.finditer(text):
+            path = os.path.normpath(os.path.join(here, m.group(1)))
+            t = private_target(path, units)
+            if t and t[0] != mine:
+                found.add('%s -> %s' % (rel, path))
+        for m in DETAIL_INCLUDE.finditer(text):
+            owner = header_owner.get(m.group(1))
+            if owner is not None and owner != mine:
+                found.add('%s -> <%s>' % (rel, m.group(1)))
+    return found
+
+
+def check_foreign_includes(root):
+    """Errors of the B8 ratchet: an include not in foreign-includes.json, or an entry there
+    that no longer occurs (the ratchet tightens: remove it)."""
+    try:
+        with open(os.path.join(root, FOREIGN_RATCHET)) as f:
+            allowed = set(json.load(f)['allowed'])
+    except FileNotFoundError:
+        allowed = set()
+    found = foreign_includes(root)
+    errors = []
+    for f in sorted(found - allowed):
+        errors.append('%s: include of another component\'s tests/, examples/, fuzz/ or '
+                      'detail/ (review AW-24). Move the shared header to the owner\'s '
+                      'include/vtr/<name>/testing/ and declare the dependency, as '
+                      'libraries/io/async-io/include/vtr/io/testing/ is used' % f)
+    for f in sorted(allowed - found):
+        errors.append('%s: listed in %s but no longer found; remove the entry (the ratchet '
+                      'only tightens)' % (f, FOREIGN_RATCHET))
+    return errors
+
+
 def main(build):
     libs = {e['name']: e for e in json.load(open(os.path.join(build, 'vtr-manifest.json')))}
     rules = json.load(open(os.path.join(ROOT, 'tools/check-deps/rules.json')))
@@ -66,7 +195,10 @@ def main(build):
         expect = {'libraries': {'portable'}, 'hal': {'hosted', 'driver', 'machine'},
                   'platforms': {'platform'}, 'tools': {'tool'}}.get(top)
         if expect is None or e['kind'] not in expect:
-            errors.append('%s: kind %s not allowed under %s/' % (name, e['kind'], top))
+            errors.append('%s: kind %s not allowed under %s/; portable code goes in '
+                          'libraries/<area>/, hosted, driver and machine code in hal/ '
+                          '(decision 0025; e.g. hal/virtio is a driver)'
+                          % (name, e['kind'], top))
         if top == 'libraries':
             parts = rel.split(os.sep)
             area = parts[1] if len(parts) == 3 else None
@@ -83,21 +215,29 @@ def main(build):
                         for i, line in enumerate(open(path, errors='replace'), 1):
                             m = hw_use(line)
                             if m:
-                                errors.append('%s:%d: %s outside hal/ (decision 0025)' %
-                                              (os.path.relpath(path, ROOT), i, m.strip()))
+                                errors.append('%s:%d: %s outside hal/ (decision 0025); put '
+                                              'it behind a hal/ component and reach it '
+                                              'through a concept, as hal/x86_64 does for '
+                                              'RDRAND' % (os.path.relpath(path, ROOT), i,
+                                                          m.strip()))
 
     for name, e in libs.items():
         for d in e['deps']:
             if d not in libs:
-                errors.append('%s: unknown dependency %s' % (name, d))
+                errors.append('%s: unknown dependency %s; correct the DEPS name in its '
+                              'CMakeLists.txt (`tools/check.py list %s` finds the target)'
+                              % (name, d, d))
                 continue
             if libs[d]['kind'] not in rules['kinds'][e['kind']]:
-                errors.append('%s (%s) may not depend on %s (%s)' %
-                              (name, e['kind'], d, libs[d]['kind']))
+                errors.append('%s (%s) may not depend on %s (%s); a %s may depend on %s '
+                              '(tools/check-deps/rules.json, design/dependency-rules.md)' %
+                              (name, e['kind'], d, libs[d]['kind'], e['kind'],
+                               ', '.join(rules['kinds'][e['kind']]) or 'nothing'))
 
     def closure(name, seen=None, stack=()):
         if name in stack:
-            errors.append('dependency cycle: %s' % ' -> '.join(stack + (name,)))
+            errors.append('dependency cycle: %s; remove one DEPS edge (move the shared part '
+                          'to a lower library)' % ' -> '.join(stack + (name,)))
             return set()
         seen = set() if seen is None else seen
         for d in libs.get(name, {}).get('deps', []):
@@ -111,12 +251,18 @@ def main(build):
         if name in closures:
             for f in forbidden:
                 if f in closures[name]:
-                    errors.append('%s must not depend on %s' % (name, f))
+                    errors.append('%s must not depend on %s, even through another library '
+                                  '(rules.json forbidden_transitive; design/dependency-'
+                                  'rules.md); attach it through an adapter, as http does '
+                                  'with streams' % (name, f))
     for name, kinds in rules['forbidden_kinds_transitive'].items():
         if name in closures:
             for d in closures[name]:
                 if libs[d]['kind'] in kinds:
-                    errors.append('%s must not depend on %s library %s' % (name, libs[d]['kind'], d))
+                    errors.append('%s must not depend on %s library %s (rules.json '
+                                  'forbidden_kinds_transitive); take the %s part as a '
+                                  'template parameter or concept instead'
+                                  % (name, libs[d]['kind'], d, libs[d]['kind']))
 
     # Map header files to libraries. Several libraries may share a header directory
     # (random and random-linux both install into vtr/random/), so the owner is the library
@@ -146,11 +292,17 @@ def main(build):
                             continue
                         owner = file_owner.get(m.group(1)) or header_owner.get(m.group(2))
                         if owner is None:
-                            errors.append('%s:%d: include of unknown vtr header dir %s' %
-                                          (os.path.relpath(path, ROOT), i, m.group(2)))
+                            errors.append('%s:%d: include of unknown vtr header dir %s; '
+                                          '`tools/check.py list HEADER` finds the right '
+                                          'path' % (os.path.relpath(path, ROOT), i,
+                                                    m.group(2)))
                         elif owner not in allowed:
-                            errors.append('%s:%d: %s includes <vtr/%s> from %s, not a dependency' %
-                                          (os.path.relpath(path, ROOT), i, name, m.group(1), owner))
+                            errors.append('%s:%d: %s includes <vtr/%s> from %s, not a '
+                                          'dependency; add %s to DEPS in %s/CMakeLists.txt '
+                                          'if the rules allow it' %
+                                          (os.path.relpath(path, ROOT), i, name, m.group(1),
+                                           owner, owner, os.path.relpath(e['dir'], ROOT)))
+    errors += check_foreign_includes(ROOT)
     for err in errors:
         print('check-deps: ' + err)
     print('check-deps: %d libraries, %d errors' % (len(libs), len(errors)))

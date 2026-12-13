@@ -1,5 +1,7 @@
 # Section extraction and transition review
 
+Index: ids `RF-`. Subject: Section extraction and transitions in the audio model.
+
 2026-12-11. Independent read-only review of the worktree after `37a2ae4`: all
 `signal-filter` header/tests/benchmark/example/README, the frame/stream/crossfade
 adapters and their tests. GCC's five section-kernel and 24 model cases pass.

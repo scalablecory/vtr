@@ -1,5 +1,7 @@
 # Adversarial review: M4, the M1 web application over HTTP and HTTPS at once (2026-12-12)
 
+Index: ids `M4R-`. Subject: M4: the web app over HTTP and HTTPS at once (repros: `.patch` beside it).
+
 Scope: the M4 composition, `examples/web-app` serving plain HTTP on port 80 and HTTPS
 (TLS 1.3, `tls` + `tls-stream`) on 443 under one connection budget, in its four
 compositions (`web_app_linux_tls`, `web_app_tap_tls`, `web_app_uefi_tls`, the twin
