@@ -140,6 +140,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             05 and 07: 8 of 18 rows were already fixed, found one at a time).
       - [ ] `ci.sh compliance` skips itself when no matrix and no cited file changed
             since its last pass.
+      - [ ] `tools/release/bump.py` fails on an `## Unreleased (...)` heading instead of
+            skipping it (four CHANGELOGs had one; made bare 2026-12-13).
+      - [ ] Fan-out prompts give each parallel worker its own anchor line in a shared plan
+            file (four A2 merges conflicted at one line).
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
             decision number (the timer heap: 0092 to 0093 took about 110 edits).
 

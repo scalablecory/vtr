@@ -77,8 +77,9 @@ because you are one of several agents.
   rebuilds.)
 - Before you report, merge main into your branch, rebuild and retest what the merge
   touches, and run `tools/ci.sh deps`, and `tools/ci.sh compliance` when your branch or
-  the merge changed a matrix or a file one cites (grep `research/protocols/compliance/`
-  for its path; 2026-12-13: two comment-only workers spent 150 s each on it). Main gains checks
+  the merge changed a matrix or a file one cites, or your text cites a decision record
+  (its Governs line must cover the file) (grep `research/protocols/compliance/` for the
+  path; 2026-12-13: two comment-only workers spent 150 s each on it). Main gains checks
   and conventions while you work (2026-12-13: three branches failed on ones added after
   their base).
 
