@@ -18,6 +18,10 @@ import sys
 COMMITS = re.compile(r'\bgit\s+(?:-C\s+\S+\s+)?(?:commit(?![-\w])|(?:rebase|merge|cherry-pick|revert|am)\s+'
                      r'--continue\b)')
 ALL = re.compile(r'\bgit\s+(?:-C\s+\S+\s+)?commit\b[^;&|]*\s(?:-[A-Za-z]*a[A-Za-z]*|--all)\b')
+# `git add F && git commit` in one command: the hook runs before the add, so the index
+# does not yet hold what will be committed. Check the work tree against HEAD instead
+# (2026-12-13: a lone `<<<<<<< HEAD` was committed that way).
+ADD = re.compile(r'\bgit\s+(?:-C\s+\S+\s+)?add\b')
 CD = re.compile(r'(?:^|[;&|(]\s*|&&\s*)cd\s+(["\']?)([^\s"\';&|)]+)\1')
 GIT_C = re.compile(r'\bgit\s+-C\s+(\S+)')
 
@@ -40,7 +44,9 @@ def markers(cmd, cwd):
     if not COMMITS.search(cmd):
         return []
     d = where(cmd, cwd)
-    args = ['git', 'diff', '--check'] + (['HEAD'] if ALL.search(cmd) else ['--cached'])
+    commit_at = COMMITS.search(cmd).start()
+    whole_tree = ALL.search(cmd) or ADD.search(cmd[:commit_at])
+    args = ['git', 'diff', '--check'] + (['HEAD'] if whole_tree else ['--cached'])
     try:
         p = subprocess.run(args, cwd=d, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
@@ -60,11 +66,22 @@ SELF_TEST = [  # (command, is a commit?, adds -a?)
     ("git commit-tree abc", False, False),
 ]
 
+ADD_TEST = [  # (command, does a `git add` run before the commit?)
+    ("git add plan/x.md && git commit -q --no-edit", True),
+    ("git commit -m x && git add y", False),
+    ("git -C ../wt add f && git -C ../wt commit -m x", True),
+    ("git commit -m x", False),
+]
+
 
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == '--self-test':
         bad = [c for c, commit, a in SELF_TEST
                if bool(COMMITS.search(c)) != commit or bool(ALL.search(c)) != a]
+        for c, staged_first in ADD_TEST:
+            m = COMMITS.search(c)
+            if bool(m and ADD.search(c[:m.start()])) != staged_first:
+                bad.append(c)
         for c in bad:
             print(f'[FAIL] {c!r}')
         print('[ok] hook self-test' if not bad else f'{len(bad)} failed')
