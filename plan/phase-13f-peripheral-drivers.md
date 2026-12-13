@@ -35,8 +35,21 @@ under the delegation; each item's history is in the 13b file):
 - [ ] SDMA and ADMA2 in `hal/sdhci` (PIO only today).
 - [ ] SD speed modes above default speed (CMD6 switch, high speed; UHS where a model
       can stand for the signalling), and an `sdhci-pci` composition on `q35` or `virt`.
-- [ ] DWC2 split transactions (a full- or low-speed device behind a high-speed hub),
-      isochronous transfers, and device (gadget) mode for the Zero 2 W's OTG port.
+- [ ] DWC2 split transactions: a full- or low-speed device behind a high-speed hub.
+- [ ] USB isochronous transfers (Claude, 2026-12-13: kept). USB audio is the use, and
+      audio is one of the project's areas. It is testable on QEMU, so it stays out of
+      phase 15. The transfer type lands in the usb core:
+      - xHCI against QEMU's `usb-audio` (isochronous OUT, `-audiodev none`);
+      - DWC2 against its register model, since QEMU's DWC2 has no frame timing;
+      - a USB Audio Class 1 output sink for `audio_io`.
+
+      Last among the USB items (research/drivers-13f.md, "DWC2 isochronous transfers").
+- [ ] DWC2 device (gadget) mode for the Zero 2 W's OTG port, as its own item (Claude,
+      2026-12-13). Start with a decision record for a device-side USB stack, a new
+      portable component beside `usb`: its endpoints, its descriptors, and a CDC-ECM
+      function, so the Zero 2 W can be a network device over USB. It is tested against
+      a register model of DWC2's device registers and a simulated host. QEMU's DWC2 is
+      host-only. Being doable on a model, it stays in M5 (condition 3).
 - [ ] The USB hub's status-change endpoint read, for hot-plug on any port.
 - [ ] USB classes: the HID keyboard against QEMU's `usb-kbd` (key events sent through
       the QEMU monitor), mass storage under `block` (`usb-storage`), and NCM against a
@@ -144,8 +157,11 @@ QEMU models the blocks of the first six items; the last has register models.
             and reports another board (`rpi_3b_no_function_qemu`: the board it was
             built for; `rpi_zero_2w_no_function_qemu`: another board with its SoC).
             The customer OTP rows come through the firmware.
-            - [ ] The raw OTP registers driven (they have no public description, and
-                  QEMU stubs them).
+            - Moved to phase 15 (Claude, 2026-12-13, under the owner's delegation): the
+              raw OTP registers. They have no public description, QEMU stubs every
+              one, and the firmware owns the block, so a model would only restate a
+              guess (M5 condition 3: only what needs a board). Board and SoC detection
+              stays here, through the documented mailbox channel.
             - [ ] The adversarial review.
 - [ ] BCM DMA engine (the legacy channels), with DMA tests against cache maintenance
       through the DMA domains.

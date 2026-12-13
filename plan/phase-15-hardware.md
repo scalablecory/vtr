@@ -26,6 +26,9 @@ Decisions to close: device firmware.
       - P13BG-7: the GEM's outer-shareable barriers for rings and doorbells (TCG does not
         reorder; ZynqMP and the Pi 5's GEM);
       - P13BS-7: whether the LAN9514 sends its RX zero-length packet (decision 0081);
+      - the BCM2837's raw OTP registers (moved from 13f on 2026-12-13: no public
+        description, QEMU stubs them, the firmware owns them); board detection is done
+        through the mailbox;
       - DWC2, SD and LAN95xx on a board, with an independent check of the LAN95xx model;
       - the Pi 3B and Zero 2 W compositions' link flap (QEMU's usb-net models no link
         changes) and recovery after a USB loss (P13BU-11; QEMU's DWC2 model asserts on

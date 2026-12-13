@@ -488,9 +488,30 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 - [ ] F12 (S): build-cost tools: `check.py build` prints its edge count before it builds;
       a `check.py ccache TARGET` mode (one compile with ccache's log, its verdict); edge,
       header fan-out and test cost scans from the research's scratch scripts.
-- [ ] F6 (M, the owner's call): an optimization level for linux-gcc and linux-asan
-      (`-Og`/`-O1`, or `-O2` on twins and numeric targets). Twins run 10 to 23 times
-      slower at `-O0` (`m1_sim_igb`: 5.10 s user on gcc, 0.49 s on clang). Measure first.
+- [ ] F6 (M): optimization levels for the debug presets. Decided by Claude, 2026-12-13,
+      under the owner's delegation:
+      - linux-gcc builds at `-Og`, GCC's level for the edit-compile-debug cycle, which
+        keeps variables and stepping usable;
+      - linux-asan and linux-tsan build at `-O1`, the level the sanitizers' own docs
+        recommend, with frame pointers kept for their traces;
+      - linux-coverage stays at `-O0`, so line counts stay exact;
+      - linux-clang stays `RelWithDebInfo`.
+
+      Why: the tiers' time limits are the owner's rule, and twins run 10 to 23 times
+      slower at `-O0` (`m1_sim_igb`: 5.10 s user on gcc, 0.49 s on clang). The sanitizers
+      still catch at `-O1` what they catch at `-O0`. And `-Og` and `-O1` exercise the
+      optimizer's view of undefined behaviour, which `-O0` hides.
+
+      How:
+      - per preset, in `CMakePresets.json` (`CMAKE_CXX_FLAGS_DEBUG`), not per target,
+        so no test runs at a level its preset doesn't name;
+      - test, ASan and TSan times are measured before and after on the same load and
+        recorded in research/build-and-test-time.md;
+      - new `-Wmaybe-uninitialized` or other warnings that `-Werror` turns into failures
+        are fixed in the code where real. A false positive is suppressed at its site,
+        with a comment, never preset-wide.
+
+      Kept as-is if the measured test time falls by less than half.
 
 ### Wave 4: structural code work (the two build slots, in turn)
 
