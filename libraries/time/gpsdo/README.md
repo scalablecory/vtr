@@ -16,6 +16,36 @@ NTP and PTP are not here; they consume the disciplined clock.
   A streak of misnumbered edges stays refused however long it lasts: while each edge
   keeps to the track of the last refused one it continues the relabel, and the first
   edge back on the accepted track ends it (review M3T-4); `refused()` counts them.
+  Two paths feed it: a free-running counter's raw value (`add(raw, ...)`), or a
+  time-to-digital converter's extended time (`add(ref_time, ...)`, with `capture_hz` the
+  converter's reference frequency), whose fraction of a period is kept exactly.
+- `capture.hpp` (the GPSDO HAT's capture path, decision 0064): from a ScioSense AS6500
+  result to exact time against the OCXO, and from there to phase.
+  - `ref_time`: whole reference periods plus a Q0.32 fraction (23 fs at 10 MHz); exact
+    `+` and `-`.
+  - `decode_result`: a channel's six result bytes to (REFID, TSTOP), refusing the
+    empty-FIFO marker, a stop at or above `REFCLK_DIVISIONS` and an index too wide.
+  - `tdc_converter`: (REFID, TSTOP) and the PIO's coarse window to the edge's time since
+    index 0. REFID is extended across its wraps (24 bits: 1.68 s at 10 MHz) to the period
+    nearest the window's centre and the time is refused (`coarse_mismatch`) unless it
+    lies in the window. The period comes from REFID's own low bits, never from the coarse
+    count, so an edge next to a reference edge that the coarse clock places in the
+    neighbouring period resolves on either side.
+  - `code_density<Bins>`: the converter's residual calibration by the code-density test.
+    The codes of edges uncorrelated with the reference (the TCXO's picked edges) are
+    histogrammed, and the cumulative histogram maps a code to its true fraction of the
+    reference period: gain error and nonlinearity together, with the reference period as
+    full scale. It forgets by halving, `gain()` reports the gain error, and
+    `statistical_bound()` the error left (1.63 / sqrt(n) of a period at 99%).
+  - `frequency_phase`: the phase of a clock-rate input (10 MHz, 12 MHz, the Pi's GPCLK)
+    sampled one edge per arm by an edge picker. It starts as the edge's position in the
+    input period and is unwrapped across samples from the nominal period (num / den
+    reference periods) and a rate hint. A sample that fits no whole number of input
+    periods within `max_offset` and `noise` is refused; when two fit (a gap too long for
+    the bound) a new segment starts.
+  - `skew_calibration` and `interval`: the fixed skew between two channels, on one
+    converter or across the two (which share the reference and RSTIDX, so their indexes
+    align), from captures of a common edge; `interval` subtracts it exactly.
 - `monitor.hpp`: `source_monitor` judges a source by the Kalman innovations: outliers
   (NIS gate), steps (a run of same-sign outliers, or a CUSUM alarm on innovations shrunk
   by a known bias allowance), excess noise (NIS window mean); a quarantined source is
@@ -69,23 +99,44 @@ NCO addend (`servo`) and reports what was realized with `applied()`.
 Example: `examples/disciplined_ocxo.cpp` (a cold start against the simulated hardware:
 warm-up, acquire and lock, with the output's true error).
 
-Untrusted input: none (capture counts and measurement values, not bytes; a faulty or
-spoofed source is the source monitor's job, tested with glitches, steps and outages)
+Untrusted input: the converter's result registers (`decode_result` and the conversion
+after it, fuzzed by `gpsdo_capture_fuzz` with a seed corpus); otherwise capture counts and
+measurement values, not bytes (a faulty or spoofed source is the source monitor's job,
+tested with glitches, steps and outages)
 Footprint gate: `gpsdo_footprint`
 
 ## Not supported
 Feed-forward from features other than the
 oscillator's temperature (supply voltage), receiver time-jump detection from
 receiver messages (only the phase evidence is used), UTC/leap-second handling (in
-`timebase`), the multi-oscillator output selection.
+`timebase`), the multi-oscillator output selection. In the capture path: the AS6500's
+LVDS output, channel combination and high-resolution modes (only the SPI register
+format), and learning a channel's constant offset from uncorrelated edges (the
+code-density test cannot see one; it is the channel's skew).
 
 ## Ownership, cancellation, allocation
-Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows).
+Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows). A
+`code_density<1024>` is 8 KiB (a histogram and a table of 4-byte entries per bin).
 
 ## Limits and frames
 - `pps_phase`: the oscillator's phase must move less than half a counter wrap between
   accepted edges (8.9 s for 32 bits at 240 MHz); `max_offset` bounds the believable
   frequency offset (default 1e-4).
+- `tdc_converter`: REFCLK_DIVISIONS at most 2^20, REFID 2 to 24 bits, at most 1024 coarse
+  ticks per reference period. A coarse window spans less than 2^29 ticks, starts within
+  2^61 ticks of zero, and must be within 2^(bits-1) periods of the truth (0.84 s at
+  10 MHz with 24 bits) for the extension to be right. Outside that the edge is refused
+  or, a whole number of wraps off, accepted at the window's wrap.
+- `code_density<Bins>`: 2 to 65536 bins, at least one code per bin; at most 2^31 edges
+  (`memory`), halved when reached. The table replaces the identity once `min_count`
+  edges are in (2^24 by default) and `update()` is called; `update()` is O(Bins),
+  `add()` and `fraction()` O(1).
+- `frequency_phase`: the input period as num / den reference periods, num at most 2^20
+  and den at most 2^16; samples at most 2^31 periods (214 s at 10 MHz) apart. An
+  unwrap continues only while `max_offset` times the gap plus `noise` stays under half
+  an input period (41 ms for a 12 MHz input at 1e-6 and 1 ns): arm the picker more
+  often than that.
+- `skew_calibration`: up to 2^20 pairs, each within 256 periods of the first.
 - `source_monitor`: a 128-sample recovery window; a 300-sample NIS window.
 - The loop runs once per PPS (`tau` = 1 s by default); every update is O(1).
 - `temperature_feedforward`: a ring of up to 64 block means (`lag_blocks`, 30 by
@@ -112,6 +163,20 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
 - **The holdover backtest is only as good as the actuator model.** The free-running phase
   subtracts the steering as the EFC model believes it was; a gain error of 20% leaves
   20% of the integrated steering in it.
+- **A code-density table needs many edges.** Its error is the empirical distribution's:
+  0.41 / sqrt(n) of a period rms and under 1.63 / sqrt(n) (99%). That is 10 ps rms after
+  2^24 edges at 10 MHz, and a table from fewer edges than (period / INL)^2 is worse than
+  the converter's own 20 ps INL. At a few hundred arms a second that is a day of edges.
+  Arm the TCXO's picker faster while calibrating (the SPI reads 1.5 MSPS). The table
+  takes over in one step when it is first built, which moves the phase of every channel
+  using it by the correction (up to the uncalibrated error).
+- **One table per converter core is an assumption.** Whether the AS6500's four channels
+  share a nonlinearity is not in the datasheet. A PPS channel cannot calibrate itself:
+  locked, its edges sit at one fraction. So its table must come from a channel that sees
+  uncorrelated edges (bench, phase 15).
+- **REFID's width.** The datasheet gives three bytes over SPI and, in section 8.1.2,
+  "the maximum length of the reference index is 20 bits". `refid_bits` takes either; a
+  wrong width shows as refusals (`coarse_mismatch`), not as a wrong period.
 
 ## Verification
 `tests/gpsdo_test.cpp` (`gpsdo_test`), against the simulated twin (`clocksim`, fixed
@@ -161,6 +226,53 @@ projection of the line, its regression on the whole code (to the square wave alo
 its 5% step limit, the steering's exclusion of the perturbation and its relabel ("learns
 the gain while the loop stays locked", "discards periods"); `efc_model::set_gain`'s
 curvature term and NaN guard (`servo_test`).
+
+`tests/capture_test.cpp` (`gpsdo_capture_test`), against a simulated AS6500 channel
+(REFID, a floored and clamped code of (1 + gain) f + INL(f), Gaussian timing noise;
+fixed seeds):
+- exact cases: a quarter period to 2^30 exactly, one LSB rounded to the nearest 2^-32,
+  `ref_time` borrow and carry;
+- REFID extended 1e13 periods (596046 wraps) from the coarse count, edges one wrap apart
+  told apart, a sequence across the 24-bit wrap;
+- an edge 1 ps before and 1 ps after a reference edge, the window centred in the wrong
+  period, resolved on both sides, at period 1000 and at the wrap itself; the same
+  edges with the window wholly on the wrong side refused;
+- the window's inclusive ends exact to the tick, bad windows, a wrong period, the
+  empty marker, a stop at `REFCLK_DIVISIONS`, a REFID too wide;
+- the code-density table on 2^24 uncorrelated edges of a converter with a gain error of
+  -2e-3, a 40 ps one-cycle INL, a 10 ps 64-cycle INL and 20 ps rms noise: worst error
+  214.5 ps raw, 17.9 ps calibrated (6.5 ps rms; bound 39.8 ps); gain -1.915e-3;
+- halving and its carry, codes out of range skipped, the identity before `min_count`;
+- `pps_phase`'s TDC path equal to the counter path on whole counts (a two-hour gap, a
+  misnumbered edge), a fraction reaching the phase exactly, a misnumbered edge refused;
+- end to end, GNSS PPS edges swept through 20 periods by a 1e-9 offset, through that
+  converter, its coarse windows and `pps_phase`: 20.4 ps rms about a line with the
+  table, 84.1 ps without;
+- the frequency unwrap exact on a 5/6 period (12 MHz on 10 MHz), an out-of-bound
+  sample refused with the state kept, an ambiguous one and a run of misses starting
+  new segments, an older capture refused;
+- a 12 MHz input 2e-7 off, picked 300 times a second for 10 s with a 1 s outage: every
+  edge count right, one new segment at the outage, 19.65 ps rms against the truth with
+  20 ps in;
+- a common edge on two converters with 20 ps each: skew 1229.88 ps against 1230, spread
+  28.63 ps against sqrt(2) x 20 = 28.28.
+
+`fuzz/capture_fuzz.cpp` (`gpsdo_capture_fuzz`, seed corpus in `fuzz/corpus/`): a result
+register and a configuration and window from the input; an accepted time must carry
+REFID's low bits and lie in its window, and a table's fractions must be monotonic.
+
+Mutations of the capture path (`tools/mutate.py`, each killed by the `gpsdo_capture_test`
+case named): the empty marker accepted ("result bytes"); REFID's difference taken
+unsigned, and the period taken from the coarse count ("both sides of the boundary");
+REFID left unextended ("extended across its wraps"); the window check dropped, and its
+end widened by a tick ("outside the coarse window"); the table never applied, and its
+interpolation within a bin dropped ("gain error and INL"); the uncalibrated fraction
+used in the calibrated conversion ("PPS channel through a calibrated converter"); the
+halving's carry dropped ("forgets by halving"); the out-of-bound refusal dropped ("exact
+and unwrapped"); the ambiguity check dropped ("re-anchors when ambiguous", "picked
+clock-rate input"); the run-of-misses restart dropped ("re-anchors"); the skew's mean
+replaced by its first sample ("skew between two converters"); `pps_phase`'s fraction
+dropped from the phase ("TDC path matches").
 
 ## Performance
 `benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,

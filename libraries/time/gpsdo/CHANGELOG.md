@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- GPSDO HAT item L3 (decision 0064): `capture.hpp`, the time-to-digital converter path.
+  `decode_result` reads an AS6500 channel's result bytes (fuzzed: `gpsdo_capture_fuzz`).
+  `tdc_converter` extends REFID across its wraps from the PIO's coarse window and refuses
+  a fine time outside it. `code_density` calibrates gain and nonlinearity by the
+  code-density test. `frequency_phase` unwraps a picked clock-rate input's phase.
+  `skew_calibration` and `interval` relate channels on one converter or both.
+  `pps_phase` gains a TDC path (`add(ref_time, ...)`) beside the counter path, with
+  the same misnumbered-edge refusal; its internal counts carry a Q0.32 fraction.
+
 - Review P13T-10: `efc_dither` forgets: its running gain estimate weighs each period's
   sums by `1 - 1/dither_config::memory` (16 estimates; 0 keeps them all), so a gain that
   changes with age or temperature is followed.
