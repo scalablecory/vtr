@@ -50,7 +50,7 @@ copied.
 
 ## Tools
 
-- [ ] QEMU 9 or later in the development environment and CI (for `raspi4b` and the I²C
+- [x] QEMU 9 or later in the development environment and CI (for `raspi4b` and the I²C
       controller), with the version recorded and the machine checks repeated.
       partial (decision 0049): QEMU 11.1.4's `qemu-system-aarch64` built from the
       verified tarball into `~/.local/opt/qemu-11.1.4`; raspi3b, raspi4b and virt boot
@@ -64,7 +64,9 @@ copied.
             `~/.local/opt/qemu-11.1.4` with its data files; `tools/qemu/build-qemu.sh`
             reports it installed. The older profiles still use the system QEMU unless
             `VTR_QEMU_PREFIX` names this one (decision 0049).
-      - [ ] CI installs it; the I²C controller check. 2026-12-13, untested (not
+      - [x] CI installs it; the I²C controller check. Moved to 13f at this phase's
+            close (2026-12-13): both need what 13b does not have (a push, the BSC I²C
+            driver). 2026-12-13, untested (not
             pushed): `tools/qemu/build-qemu.sh` builds the pinned version from the
             checksummed tarball, and `scheduled.yml`'s last-line jobs build it once and
             cache it. The I²C check waits for 13f's BSC I²C driver.
@@ -220,7 +222,7 @@ PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
       fixed). Gaps: speed modes above default speed (CMD6, UHS) not done; no `sdhci-pci`
       composition yet. Both moved to 13f on 2026-12-13 (Claude, under the delegation: the
       3B composition reads its card at default speed on raspi3b).
-- [ ] LAN95xx USB Ethernet (the Pi 3B's LAN9514), against a simulated device at the USB
+- [x] LAN95xx USB Ethernet (the Pi 3B's LAN9514), against a simulated device at the USB
       transfer interface, written from Microchip's datasheet and databook.
       Partial: `hal/lan95xx` (decision 0081), an `io::packet_device` over any USB host
       controller: bring-up, the address given or the EEPROM's, one frame per transfer,
@@ -231,10 +233,11 @@ PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
       `web_app_rpi_3b_lan` (2026-12-13; the QEMU image stays on CDC-ECM, QEMU has no
       LAN95xx): `rpi_3b_lan_footprint` (LAN95xx and hub, no CDC-ECM) and its twin
       `m1_sim_rpi_3b_lan` (bring-up on hub port 1, fault rows with a cable pull through
-      the PHY interrupt, `_stats`, `_idle`, `_long`, two shortages). Gaps: not booted;
-      no recovery after a USB loss in that build (no supervisor for LAN95xx); no
-      independent model or board run; the TX zero-length packet and the device's RX zero-length
-      packet rest on the USB rule, not the datasheet (P13BS-5, 7: decision 0081).
+      the PHY interrupt, `_stats`, `_idle`, `_long`, two shortages), and recovery after
+      a USB loss (`m1_sim_rpi_3b_lan_usb_loss`, 2026-12-13, under the rpi-3b item).
+      What needs a board went to phase 15 at this phase's close: booting it, an
+      independent check of the model, and the zero-length packets that rest on the USB
+      rule, not the datasheet (P13BS-5, 7: decision 0081).
 
 ## Ethernet MACs and PHYs
 
@@ -536,7 +539,7 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
 
 ## Board compositions on emulation
 
-- [ ] `platforms/rpi-3b` on `raspi3b`: the M1 web application over DWC2 and CDC-ECM
+- [x] `platforms/rpi-3b` on `raspi3b`: the M1 web application over DWC2 and CDC-ECM
       (QEMU has no LAN9514), and SD block reads. The LAN95xx driver is selected on the
       board. Partial: the web application over DWC2, a usb-hub and CDC-ECM
       (`examples/web-app/rpi.cpp`): `m1_rpi_3b` and `m1_rpi_3b_shipped` (DHCP, mDNS,
@@ -557,19 +560,19 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       `lan95xx::function_finder`; `m1_sim_rpi_3b_lan_usb_loss` unplugs the function from
       the hub model's port and plugs it back (down, up, DHCP confirmed, mDNS reprobed,
       clients served), as `m1_sim_rpi_3b_usb_loss` and `m1_sim_rpi_zero_2w_usb_loss` do
-      for CDC-ECM; `rpi_3b_lan_footprint` requires the supervisor. Gaps: the web image reads the card only
-      at boot (no use of it after, no re-detection); no link-flap test on QEMU (usb-net
-      models no link changes);
-      recovery after a USB loss (P13BU-11) is not exercised on QEMU (its DWC2 model
-      asserts on `device_del`).
-- [ ] `platforms/rpi-zero-2w` on `raspi3b`: the same silicon composed as another board,
+      for CDC-ECM; `rpi_3b_lan_footprint` requires the supervisor. Moved at this
+      phase's close (2026-12-13): the card's use after boot to 13f; the link flap and
+      a USB loss on QEMU (usb-net models no link changes; QEMU's DWC2 model asserts on
+      `device_del`; both run in the twins) and the LAN9514 build booted to phase 15.
+- [x] `platforms/rpi-zero-2w` on `raspi3b`: the same silicon composed as another board,
       with no hub and USB Ethernet on the OTG port. This shows that board and silicon
       are separate. Partial: the same source with no hub linked (`rpi_zero_2w_footprint`
       forbids `hub_device`); `m1_rpi_zero_2w`, `m1_rpi_zero_2w_shipped`,
       `rpi_zero_2w_no_function_qemu`, `rpi_zero_2w_bench_qemu`. Reviewed 2026-12-12
       (P13BU-3, 8 fixed). Simulated twin `m1_sim_rpi_zero_2w` (shared USB path,
-      P13BS-13). Gaps: no link-flap test on QEMU; recovery after a USB loss (P13BU-11)
-      not exercised on QEMU.
+      P13BS-13), with a USB loss (`m1_sim_rpi_zero_2w_usb_loss`) and a full timer heap.
+      The link flap and a USB loss on QEMU went to phase 15 at this phase's close
+      (2026-12-13; both run in the twin).
 - [x] An AArch64 GEM composition on `xlnx-zcu102`: the M1 web application on GIC-400 and
       GEM, as the Pi 5's network path short of RP1. Done: `examples/web-app/kernel.cpp`
       (`web_app_kernel`, `web_app_kernel_test`) passes `m1_kernel_zcu102` and
@@ -588,7 +591,7 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       simulated twins `m1_sim_e1000e`/`_igb`: the fault matrix, /stats, idle, a 60-hour
       run and the driver-path shortages (2026-12-13); the device-independent scenarios
       stay with the virtio twin (`examples/web-app/README.md`, the boards' twins).
-- [ ] Each board composition passes:
+- [x] Each board composition passes:
       - a footprint gate showing the other boards' drivers are absent;
       - its simulated twin;
       - the HAL contract suites against the models.
@@ -644,6 +647,10 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       with the heap full, left open: `examples/multicore-http` (a failing doorbell wait
       yields when its 1 ms sleep is refused) and `examples/multiqueue-echo` (a pool-empty
       sleep whose refusal is ignored).
+      Closed with this phase (2026-12-13): every board composition has its footprint
+      gate, its twin and its drivers' contract suites. The waits left spinning with a
+      full timer heap (above: the twin's full retake, the SD polls, the two examples)
+      are a 13f item.
 
 Decisions to close: first physical NICs (from the list in `decisions-and-risks.md`).
 

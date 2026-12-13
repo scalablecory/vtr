@@ -38,6 +38,23 @@ under the delegation; each item's history is in the 13b file):
       the QEMU monitor), mass storage under `block` (`usb-storage`), and NCM against a
       model written from the USB class specification.
 
+Moved at 13b's close (2026-12-13, Claude under the delegation):
+
+- [ ] Waits that still spin while the executor's timer heap is full ("Failures are not
+      timeouts", CLAUDE.md), found by 13b's P13B-C1 and P13B-C2 work: the protocol
+      loops on `io::pause_until` that a twin retaking every freed timer slot hangs
+      (`m1_sim_exhausted_timer_heap`: the HTTP accept backoff and mDNS are the likely
+      spinners, not isolated), the SD card's busy and power-up polls (`sd/card.hpp`),
+      `examples/multicore-http`'s doorbell wait and `examples/multiqueue-echo`'s
+      pool-empty sleep. Each waits on `io::backoff_until` or another wake source, and
+      the twin then retakes every freed slot (the check that hangs today).
+- [ ] The Pi 3B web image uses its SD card after boot: re-detection of a card changed
+      in the slot and reads served (the image reads the card's first 8 blocks at boot
+      only).
+- [ ] QEMU 11 in CI: the GitHub workflows (`ci.yml`, `scheduled.yml`) run once the
+      owner pushes them; verify their QEMU build and cache. The I²C controller check on
+      QEMU 11 comes with the BSC I²C driver below.
+
 ## BCM2837 on QEMU `raspi3b`
 
 QEMU models the blocks of the first six items; the last has register models.
