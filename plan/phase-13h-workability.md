@@ -45,7 +45,12 @@ Each wave's workers branch from main after the previous wave's merges.
       13b's ticked body moves to `plan/done/`. One worker; it owns `plan/phase-*.md`.
 - [ ] D17: the 19 missing `## Files` sections, split across two or three workers by
       component.
-- [ ] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.
+- [x] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.
+      Fifteen now cite `output_new_data`, `nagle_holds`, `output_handshake`,
+      `output_window_probe`, `output_fin`, `ack_update_window` or `mark_urgent`; the
+      keep-alive row (#93) still cites `next_output`, which holds that branch.
+      Open: 22 rows of six other TCP matrices still cite `next_output` (rfc3168 8,
+      rfc5681 4, rfc7323 4, rfc2018 3, rfc8985 2, rfc6298 1); not re-checked here.
 - [ ] C14: the decision template's "Governs:" line, backfilled by script; numbered
       sub-decisions in the long records.
 
