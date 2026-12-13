@@ -62,6 +62,8 @@ result<record> open_plaintext(std::span<std::byte> rec, receive_rules& rules) no
   case content_type::alert:
     if (body.size() > max_plaintext)
       return std::unexpected(alert::record_overflow);
+    if (body.empty()) // RFC 8446 5.1, 5.4: no zero-length alert records
+      return std::unexpected(alert::unexpected_message);
     if (body.size() != 2) // exactly one alert per record, never fragmented
       return std::unexpected(alert::decode_error);
     return record{content_type::alert, body, false};
@@ -134,6 +136,8 @@ result<record> parse_inner(std::span<std::byte> inner) noexcept {
       return std::unexpected(alert::unexpected_message);
     return record{type, content, false};
   case content_type::alert:
+    if (content.empty()) // 5.4: a zero-length alert content is unexpected_message
+      return std::unexpected(alert::unexpected_message);
     if (content.size() != 2)
       return std::unexpected(alert::decode_error);
     return record{type, content, false};

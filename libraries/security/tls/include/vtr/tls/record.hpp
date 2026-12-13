@@ -23,7 +23,7 @@
 //     exactly the byte 0x01                                    unexpected_message
 //   unprotected handshake or alert record once keys are in use unexpected_message
 //   application_data with no keys (outside an early-data skip) unexpected_message
-//   empty handshake record                                     unexpected_message
+//   empty handshake or alert record (5.1, 5.4), protected or not  unexpected_message
 //   alert record that is not exactly one two-byte alert        decode_error
 // legacy_record_version is not checked on receipt: RFC 8446 5.1 says it MUST be ignored
 // for all purposes (a protected record's header is the AEAD's associated data, so there it

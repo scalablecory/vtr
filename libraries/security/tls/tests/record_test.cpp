@@ -217,10 +217,14 @@ TEST_CASE("plaintext handshake: empty refused, 2^14 accepted, more refused") {
 
 TEST_CASE("plaintext alert must be exactly two bytes") {
   receive_rules rules;
-  for (std::size_t n : {0, 1, 3, 4}) {
+  for (std::size_t n : {1, 3, 4}) {
     auto r = plain(21, std::vector<std::byte>(n, std::byte{2}));
     CHECK(open_plaintext(r, rules).error() == alert::decode_error);
   }
+  // An empty one is unexpected_message, as an empty handshake record (RFC 8446 5.1, 5.4;
+  // tlsfuzzer's test-tls13-empty-alert).
+  auto empty = plain(21, {});
+  CHECK(open_plaintext(empty, rules).error() == alert::unexpected_message);
   auto ok = plain(21, {std::byte{2}, std::byte{40}});
   const auto r = open_plaintext(ok, rules);
   REQUIRE(r.has_value());
@@ -509,6 +513,10 @@ TEST_CASE("inner plaintext: all zeros, oversize, and each content type") {
   CHECK(open_inner({std::byte{1}, std::byte{99}}).error() == alert::unexpected_message);
   CHECK(open_inner({std::byte{22}}).error() == alert::unexpected_message);
   CHECK(open_inner({std::byte{1}, std::byte{21}}).error() == alert::decode_error);
+  // A zero-length alert, padded or not: unexpected_message (5.4; test-tls13-empty-alert).
+  CHECK(open_inner({std::byte{21}}).error() == alert::unexpected_message);
+  CHECK(open_inner({std::byte{21}, std::byte{0}, std::byte{0}}).error() ==
+        alert::unexpected_message);
   CHECK(open_inner({std::byte{1}, std::byte{0}, std::byte{0}, std::byte{21}}).error() ==
         alert::decode_error);
   const auto a = open_inner({std::byte{1}, std::byte{0}, std::byte{21}, std::byte{0}});

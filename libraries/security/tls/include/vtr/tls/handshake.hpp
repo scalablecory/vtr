@@ -12,12 +12,15 @@
 // KeyUpdate request other than 0 or 1, 4.6.3; two key shares for one group, 4.2.8).
 //
 // Extensions are kept raw in the list; the typed decoders below read the ones in scope
-// when the handshake needs them. Unrecognized extension types are kept and not checked.
+// when the handshake needs them. Unrecognized extension types are kept and not checked;
+// in a ClientHello only while the list keeps room for one of each recognized type, after
+// which they are framed and dropped (a server ignores them, RFC 8446 9.3, however many
+// there are; a repeat among the dropped ones is not looked for).
 //
-// Fixed limits (decision 0047): max_extensions extensions per block (a block with more is
-// refused, decode_error); max_key_shares key shares in a ClientHello (illegal_parameter
-// beyond); a message no larger than the reassembly storage the caller provides (else
-// illegal_parameter). Nothing allocates.
+// Fixed limits (decision 0047): max_extensions extensions kept per block (a block with
+// more is refused, decode_error; a ClientHello never has more, as above); max_key_shares key shares
+// in a ClientHello (illegal_parameter beyond); a message no larger than the reassembly storage the
+// caller provides (else illegal_parameter). Nothing allocates.
 #pragma once
 
 #include <cstddef>
@@ -210,6 +213,33 @@ parse_handshake_header(std::span<const std::byte> in) noexcept;
 // Each parses a message body (after the 4-byte header).
 [[nodiscard]] result<void> parse_client_hello(std::span<const std::byte> body,
                                               client_hello& out) noexcept;
+// Feeds `feed` the parts of a ClientHello body (one parse_client_hello accepted) that the
+// second ClientHello after a HelloRetryRequest must repeat unchanged (RFC 8446 4.1.2):
+// every field and extension, in order, except key_share, early_data, cookie,
+// pre_shared_key and padding, which it may change, drop or add, and QUIC's transport
+// parameters (QUIC applies the second hello's: review P11T-6).
+template <class F>
+void client_hello_retry_invariant(std::span<const std::byte> body, F&& feed) noexcept {
+  reader r(body);
+  (void)r.bytes(2 + 32);
+  (void)r.vector(1, 0, 32);
+  (void)r.vector(2, 0, 0xffff);
+  (void)r.vector(1, 0, 0xff);
+  feed(body.first(r.position())); // version, random, session ID, suites, compression
+  if (r.remaining() == 0)
+    return;
+  const auto block = r.vector(2, 0, 0xffff);
+  reader e(block);
+  while (e.ok() && e.remaining() != 0) {
+    const std::size_t start = e.position();
+    const std::uint16_t type = e.u16();
+    (void)e.vector(2, 0, 0xffff);
+    constexpr std::uint16_t padding = 21;
+    if (e.ok() && type != ext::key_share && type != ext::early_data && type != ext::cookie &&
+        type != ext::pre_shared_key && type != padding && type != ext::quic_transport_parameters)
+      feed(block.subspan(start, e.position() - start));
+  }
+}
 [[nodiscard]] result<void> parse_server_hello(std::span<const std::byte> body,
                                               server_hello& out) noexcept;
 [[nodiscard]] result<void> parse_encrypted_extensions(std::span<const std::byte> body,
@@ -239,10 +269,12 @@ struct key_share_entry {
   std::uint16_t group = 0;
   std::span<const std::byte> key_exchange;
 };
-// The ClientHello's client_shares: at most max_key_shares, no group twice.
+// The ClientHello's client_shares: at most max_key_shares kept, no kept group twice;
+// `total` counts every share, kept or not.
 struct key_share_list {
   key_share_entry entries[max_key_shares];
   std::size_t count = 0;
+  std::size_t total = 0;
   [[nodiscard]] const key_share_entry* find(std::uint16_t group) const noexcept {
     for (std::size_t i = 0; i < count; ++i)
       if (entries[i].group == group)
@@ -250,8 +282,14 @@ struct key_share_list {
     return nullptr;
   }
 };
-[[nodiscard]] result<void> parse_key_share_client(std::span<const std::byte> d,
-                                                  key_share_list& out) noexcept;
+// `keep`: the groups whose shares are kept; a share for another group is framed and
+// counted but not kept, as a server ignores shares for groups it does not implement
+// (RFC 8446 4.2.8, 9.3), however many there are. Empty keeps every share. With `offered`
+// (the hello's supported_groups), a share for a group not in it, kept or not, is
+// illegal_parameter (4.2.8 lets the server check).
+[[nodiscard]] result<void> parse_key_share_client(std::span<const std::byte> d, key_share_list& out,
+                                                  std::span<const std::uint16_t> keep = {},
+                                                  const u16_list* offered = nullptr) noexcept;
 [[nodiscard]] result<key_share_entry> parse_key_share_server(std::span<const std::byte> d) noexcept;
 // A HelloRetryRequest's key_share: the selected group.
 [[nodiscard]] result<std::uint16_t> parse_key_share_hrr(std::span<const std::byte> d) noexcept;

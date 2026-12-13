@@ -1040,12 +1040,35 @@ TEST_CASE("server: version rules") {
     (void)t.hello(h);
     t.expect_fail(alert::protocol_version);
   }
+  { // a TLS 1.2 client with nothing of TLS 1.3: no supported_versions, groups, shares or
+    // signature_algorithms, only TLS 1.2 suites (tlsfuzzer's test-tls13-session-resumption,
+    // "sanity - TLS 1.2")
+    server_rig t;
+    auto h = t.spec();
+    h.versions = h.groups = h.shares = h.sigalgs = false;
+    h.suites = {0x002f, 0x00ff};
+    h.extra.push_back(raw_ext(35, {})); // session_ticket
+    const bytes out = t.hello(h);
+    t.expect_fail(alert::protocol_version);
+    CHECK(wrote_plain_alert(out, alert::protocol_version));
+  }
   { // legacy_version is not used for negotiation (4.2.1)
     server_rig t;
     auto h = t.spec();
     h.legacy_version = 0x0301;
     (void)t.hello(h);
     CHECK(!t.ss.failed);
+  }
+  // D.5: a legacy_version of SSL 3.0 is protocol_version, and so is anything lower, even
+  // with TLS 1.3 in supported_versions (tlsfuzzer's test-tls13-legacy-version).
+  for (const std::uint16_t v : {std::uint16_t{0x0300}, std::uint16_t{0x0200}, std::uint16_t{0x0002},
+                                std::uint16_t{0x0000}}) {
+    server_rig t;
+    auto h = t.spec();
+    h.legacy_version = v;
+    const bytes out = t.hello(h);
+    t.expect_fail(alert::protocol_version);
+    CHECK(wrote_plain_alert(out, alert::protocol_version));
   }
 }
 
@@ -1139,6 +1162,39 @@ TEST_CASE("server: a share for a group not in supported_groups, or a bad point, 
     (void)t.hello(h);
     t.expect_fail(alert::illegal_parameter);
   }
+  { // a share for a group the server does not implement is checked too (tlsfuzzer's
+    // test-tls13-obsolete-curves, "brainpoolP256r1 in key_share and secp256r1 in
+    // supported_groups (inconsistent extensions)")
+    server_rig t;
+    auto h = t.spec();
+    const bytes junk(65, std::byte{4});
+    h.group_list = {group_code::x25519};
+    h.share_list.push_back({0x001a, junk});
+    (void)t.hello(h);
+    t.expect_fail(alert::illegal_parameter);
+  }
+}
+
+TEST_CASE("server: shares for groups it does not implement are ignored, however many") {
+  // tlsfuzzer's test-tls13-unrecognised-groups: 221 unassigned groups, each with a share,
+  // beside X25519 (more shares than max_key_shares, none of them kept).
+  server_rig t;
+  auto h = t.spec();
+  const key_share_entry x = h.share_list.front();
+  const bytes junk(1, std::byte{0xab});
+  h.group_list.clear();
+  h.share_list.clear();
+  for (std::uint16_t g = 34; g < 34 + 221; ++g) {
+    h.group_list.push_back(g);
+    h.share_list.push_back({g, junk});
+  }
+  h.group_list.push_back(x.group);
+  h.share_list.push_back(x);
+  const bytes flight = t.hello(h);
+  CHECK(!t.ss.failed);
+  CHECK(!t.s->hello_retried());
+  CHECK_EQ(t.s->key_share_group(), x.group);
+  CHECK(!flight.empty());
 }
 
 TEST_CASE("server: SNI: an unknown name is unrecognized_name; a known one, in any case, is "
@@ -1235,6 +1291,101 @@ TEST_CASE("server: after its HelloRetryRequest, the second hello must answer it"
     (void)t.hello(h);
     (void)deliver(*t.s, t.ss, rogue::plain(content_type::handshake, t.r.finished()));
     t.expect_fail(alert::unexpected_message);
+  }
+  { // a share for a group the server does not implement, beside the requested one: still
+    // not the single share 4.1.4 asks for
+    server_rig t;
+    auto h = t.spec();
+    h.group_list.push_back(0x0a0a);
+    h.share_list = {};
+    (void)t.hello(h);
+    REQUIRE(t.s->hello_retried());
+    auto h2 = t.spec();
+    const bytes junk(1, std::byte{1});
+    h2.group_list = h.group_list;
+    h2.share_list.push_back({0x0a0a, junk});
+    (void)deliver(*t.s, t.ss, rogue::plain(content_type::handshake, client_hello_message(h2)));
+    t.expect_fail(alert::illegal_parameter);
+  }
+  // 4.1.2: the second hello is the first but for its key_share, cookie, pre_shared_key and
+  // padding (and early_data dropped); anything else changed, added, dropped or reordered is
+  // illegal_parameter (tlsfuzzer's test-tls13-shuffled-extentions; Go refuses the same).
+  for (int variant = 0; variant < 6; ++variant) {
+    server_rig t;
+    t.names = {"server.test", "other.test"};
+    auto h = t.spec();
+    h.share_list = {};
+    h.sni = "server.test";
+    h.extra.push_back(raw_ext(0x7777, bytes(3, std::byte{7})));
+    (void)t.hello(h);
+    REQUIRE(t.s->hello_retried());
+    auto h2 = t.spec();
+    h2.sni = h.sni;
+    h2.extra = h.extra;
+    switch (variant) {
+    case 0:
+      h2.sni = "other.test";
+      break; // changed
+    case 1:
+      h2.extra.clear();
+      break; // dropped
+    case 2:
+      h2.extra.push_back(raw_ext(0x7778, {}));
+      break; // added
+    case 3:
+      h2.session_id = bytes(32, std::byte{1});
+      break; // a fixed field
+    case 4:
+      h2.extra.push_back(raw_ext(21, bytes(40, std::byte{0})));
+      break; // padding: free
+    default:
+      break; // the same
+    }
+    (void)deliver(*t.s, t.ss, rogue::plain(content_type::handshake, client_hello_message(h2)));
+    if (variant < 4)
+      t.expect_fail(alert::illegal_parameter);
+    else
+      CHECK(!t.ss.failed);
+  }
+  { // the same extensions in another order
+    server_rig t;
+    auto h = t.spec();
+    h.share_list = {};
+    h.extra = {raw_ext(0x7777, {}), raw_ext(0x7778, {})};
+    (void)t.hello(h);
+    REQUIRE(t.s->hello_retried());
+    auto h2 = t.spec();
+    h2.extra = {raw_ext(0x7778, {}), raw_ext(0x7777, {})};
+    (void)deliver(*t.s, t.ss, rogue::plain(content_type::handshake, client_hello_message(h2)));
+    t.expect_fail(alert::illegal_parameter);
+  }
+  // Early data offered in the first hello (tlsfuzzer's test-tls13-0rtt-garbage, "0-RTT,
+  // HRR and early data after 2nd Client Hello"): skipped before the second hello (4.2.10);
+  // the second hello may not offer it again (4.1.2), and once it has come, a record that
+  // does not open is bad_record_mac, not more early data.
+  for (const bool again : {false, true}) {
+    server_rig t;
+    auto h = t.spec();
+    h.share_list = {};
+    h.extra.push_back(raw_ext(ext::early_data, {}));
+    (void)t.hello(h);
+    REQUIRE(t.s->hello_retried());
+    rogue early(true, 99); // early data under a key the server never has
+    early.send.emplace(std::span<const std::byte, 32>(bytes(32, std::byte{5}).data(), 32));
+    (void)deliver(*t.s, t.ss, early.seal(content_type::application_data, bytes(100)));
+    REQUIRE(!t.ss.failed);
+    CHECK_EQ(t.s->stats().records_dropped, 1u);
+    auto h2 = t.spec();
+    if (again)
+      h2.extra.push_back(raw_ext(ext::early_data, {}));
+    (void)deliver(*t.s, t.ss, rogue::plain(content_type::handshake, client_hello_message(h2)));
+    if (again) {
+      t.expect_fail(alert::illegal_parameter);
+      continue;
+    }
+    REQUIRE(!t.ss.failed);
+    (void)deliver(*t.s, t.ss, early.seal(content_type::application_data, bytes(100)));
+    t.expect_fail(alert::bad_record_mac);
   }
 }
 
@@ -1352,6 +1503,54 @@ TEST_CASE("server: after the handshake only KeyUpdate is accepted from the clien
     REQUIRE(app.size() == 1);
     CHECK(app[0].first == content_type::application_data);
   }
+}
+
+TEST_CASE("server: KeyUpdate requests while it sends nothing get one answer, none after "
+          "close_notify (4.6.3)") {
+  server_rig t;
+  (void)t.read_flight(t.hello(t.spec()));
+  const auto th = t.r.t.current();
+  const bytes after_fin = deliver(*t.s, t.ss, t.r.seal(content_type::handshake, t.r.finished()));
+  REQUIRE(t.ss.done);
+  t.r.application_keys(th);
+  t.r.hash_reads = false;
+  (void)t.r.read(after_fin); // the NewSessionTicket
+  const bytes ku = message(handshake_type::key_update, [](writer& w) { w.u8(1); });
+  // Each request in its own record (a KeyUpdate ends its record), under the next key.
+  const auto requests = [&](int n) {
+    bytes records;
+    for (int i = 0; i < n; ++i) {
+      const bytes r = t.r.seal(content_type::handshake, ku);
+      records.insert(records.end(), r.begin(), r.end());
+      t.r.send->update_key();
+    }
+    return deliver(*t.s, t.ss, records);
+  };
+  // 40 requests: one answer (BoGo TooManyKeyUpdates; Go TestKeyUpdateSpamPostHandshakeTLS13).
+  auto answer = t.r.read(requests(40));
+  CHECK(!t.ss.failed);
+  REQUIRE(answer.size() == 1);
+  CHECK_EQ(to_hex(answer[0]), "1800000100");
+  t.r.recv->update_key();
+  CHECK(t.r.read(requests(3)).empty()); // still silent: no answer
+  // After data is sent, the next request is answered again.
+  bytes out(out_size);
+  auto w = t.s->write(as_bytes("data"), out);
+  REQUIRE(w.has_value());
+  std::vector<std::pair<content_type, bytes>> app;
+  (void)t.r.read(bytes(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written)), &app);
+  CHECK(app.size() == 1);
+  answer = t.r.read(requests(2));
+  REQUIRE(answer.size() == 1);
+  t.r.recv->update_key();
+  // After close_notify, a request is not answered, even the first since data was sent
+  // (BoGo Shutdown-Shim-KeyUpdate).
+  w = t.s->write(as_bytes("more"), out);
+  REQUIRE(w.has_value());
+  auto closed = t.s->close(out);
+  REQUIRE(closed.has_value());
+  CHECK(requests(1).empty());
+  CHECK(!t.ss.failed);
 }
 
 TEST_CASE("server: alerts from the client end the handshake without an answer") {
@@ -1578,5 +1777,318 @@ TEST_CASE("server: rejected early data larger than its record_size_limit is skip
     REQUIRE(!t.ss.failed);
     (void)deliver(*t.s, t.ss, t.r.seal(content_type::handshake, bytes(100, std::byte{1})));
     t.expect_fail(alert::record_overflow);
+  }
+}
+
+// --- Behaviours from other implementations' suites (rfc8446-survey.md) ------------------
+
+TEST_CASE("server: unknown and GREASE versions in supported_versions are ignored, in any "
+          "order (survey 20)") {
+  for (const std::vector<std::uint16_t>& list :
+       {std::vector<std::uint16_t>{0x0305, 0x7a7a, tls13, tls12},
+        std::vector<std::uint16_t>{tls12, tls13, 0x0a0a, 0x0305}}) {
+    server_rig t;
+    auto h = t.spec();
+    h.version_list = list;
+    const bytes out = t.hello(h);
+    REQUIRE(!t.ss.failed);
+    CHECK_EQ(t.read_flight(out).size(), 4u);
+  }
+}
+
+TEST_CASE("server: with no ALPN configured, the client's list is ignored (survey 98)") {
+  server_rig t;
+  auto h = t.spec();
+  h.alpn = {"h2", "http/1.1"};
+  const bytes out = t.hello(h);
+  REQUIRE(!t.ss.failed);
+  const auto msgs = t.read_flight(out);
+  REQUIRE(!msgs.empty());
+  CHECK_EQ(to_hex(msgs[0]), "080000020000"); // EncryptedExtensions without extensions
+}
+
+TEST_CASE("server: change_cipher_spec before the first ClientHello or after the client's "
+          "Finished is unexpected_message (survey 134)") {
+  const bytes ccs = rogue::plain(content_type::change_cipher_spec, bytes{std::byte{1}});
+  {
+    server_rig t;
+    t.make();
+    (void)deliver(*t.s, t.ss, ccs);
+    t.expect_fail(alert::unexpected_message);
+  }
+  {
+    server_rig t;
+    (void)t.read_flight(t.hello(t.spec()));
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::handshake, t.r.finished()));
+    REQUIRE(t.ss.done);
+    (void)deliver(*t.s, t.ss, ccs);
+    t.expect_fail(alert::unexpected_message);
+  }
+}
+
+TEST_CASE("server: an alert between the fragments of a handshake message is "
+          "unexpected_message (survey 128)") {
+  server_rig t;
+  t.make();
+  const bytes ch = client_hello_message(t.spec());
+  const bytes first(ch.begin(), ch.begin() + 20), rest(ch.begin() + 20, ch.end());
+  bytes in = rogue::plain(content_type::handshake, first);
+  const bytes warning = rogue::plain(content_type::alert, bytes{std::byte{1}, std::byte{90}});
+  in.insert(in.end(), warning.begin(), warning.end());
+  const bytes tail = rogue::plain(content_type::handshake, rest);
+  in.insert(in.end(), tail.begin(), tail.end());
+  (void)deliver(*t.s, t.ss, in);
+  t.expect_fail(alert::unexpected_message);
+}
+
+TEST_CASE("server: an alert of an unknown description is an error, whatever its level "
+          "(survey 139)") {
+  for (const std::byte level : {std::byte{1}, std::byte{2}}) {
+    server_rig t;
+    (void)t.read_flight(t.hello(t.spec()));
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::alert, bytes{level, std::byte{0xfe}}));
+    CHECK(t.ss.failed);
+    CHECK(t.ss.from_peer);
+    CHECK(t.s->failed());
+  }
+}
+
+TEST_CASE("server: after a failure, receive reports it again and writes nothing; write is "
+          "refused (survey 142)") {
+  server_rig t;
+  auto h = t.spec();
+  h.compression = bytes{std::byte{1}};
+  (void)t.hello(h);
+  t.expect_fail(alert::illegal_parameter);
+  bytes in = rogue::plain(content_type::handshake, client_hello_message(t.spec()));
+  bytes out(out_size);
+  for (int i = 0; i < 2; ++i) {
+    const auto st = t.s->receive(in, out);
+    CHECK(st.what == event::failed);
+    CHECK(st.error == alert::illegal_parameter);
+    CHECK_EQ(st.written, 0u);
+    CHECK_EQ(st.consumed, 0u);
+  }
+  CHECK(!t.s->write(as_bytes("x"), out).has_value());
+}
+
+TEST_CASE("client: a HelloRetryRequest with another session ID echo or a suite not offered "
+          "is illegal_parameter; so is a ServerHello after it without TLS 1.3 (survey 25, 47, "
+          "48)") {
+  const bytes cookie(8, std::byte{0xc0});
+  for (int variant = 0; variant < 3; ++variant) {
+    client_rig t;
+    t.start();
+    auto s = t.sh_spec();
+    s.hrr = true;
+    s.extra.push_back(ext_bytes([&](writer& w) { write_cookie(w, cookie); }));
+    if (variant == 0)
+      s.session_id = bytes(32, std::byte{9});
+    else if (variant == 1)
+      s.suite = 0x1305; // TLS_AES_128_CCM_8_SHA256, not offered
+    (void)t.hello(s, false);
+    if (variant < 2) {
+      t.expect_fail(alert::illegal_parameter);
+      continue;
+    }
+    REQUIRE(!t.cs.failed);
+    auto sh = t.sh_spec();
+    sh.versions = false;
+    (void)t.hello(sh, false);
+    CHECK(t.cs.failed);
+    CHECK(t.cs.error == alert::protocol_version || t.cs.error == alert::illegal_parameter);
+  }
+}
+
+TEST_CASE("client: a Certificate followed by Finished, without CertificateVerify, is "
+          "unexpected_message (survey 70)") {
+  client_rig t;
+  t.start();
+  (void)t.hello();
+  const bytes e = t.ee(), c = t.certificate();
+  t.r.hash(e);
+  t.r.hash(c);
+  const bytes f = t.r.finished();
+  bytes content = e;
+  content.insert(content.end(), c.begin(), c.end());
+  content.insert(content.end(), f.begin(), f.end());
+  (void)t.send(t.r.seal(content_type::handshake, content));
+  t.expect_fail(alert::unexpected_message);
+}
+
+TEST_CASE("client: supported_groups in EncryptedExtensions is accepted and not acted on "
+          "(survey 94)") {
+  client_rig t;
+  t.start();
+  (void)t.hello();
+  const std::uint16_t groups[] = {group_code::secp384r1, group_code::x25519};
+  const bytes e = t.ee({ext_bytes([&](writer& w) { write_supported_groups(w, groups); })});
+  bytes content;
+  for (const auto& m : {e, t.certificate()}) {
+    t.r.hash(m);
+    content.insert(content.end(), m.begin(), m.end());
+  }
+  const bytes v = t.cv();
+  t.r.hash(v);
+  content.insert(content.end(), v.begin(), v.end());
+  const bytes fin = t.r.finished();
+  t.r.hash(fin);
+  content.insert(content.end(), fin.begin(), fin.end());
+  (void)t.send(t.r.seal(content_type::handshake, content));
+  CHECK(!t.cs.failed);
+  CHECK(t.cs.done);
+}
+
+TEST_CASE("client: a certificate that is not DER, or a P-256 signature labelled "
+          "ecdsa_secp384r1_sha384, is refused (survey 67, 77)") {
+  {
+    client_rig t;
+    t.start();
+    (void)t.hello();
+    const bytes garbage(40, std::byte{0x5a});
+    (void)t.send(t.seal_all({t.ee(), t.certificate({garbage})}));
+    CHECK(t.cs.failed);
+    CHECK(t.cs.error == alert::bad_certificate || t.cs.error == alert::decode_error);
+  }
+  {
+    client_rig t;
+    t.start();
+    (void)t.hello();
+    const bytes e = t.ee(), c = t.certificate();
+    t.r.hash(e);
+    t.r.hash(c);
+    const bytes v = t.cv(scheme_code::ecdsa_secp384r1_sha384);
+    bytes content = e;
+    content.insert(content.end(), c.begin(), c.end());
+    content.insert(content.end(), v.begin(), v.end());
+    (void)t.send(t.r.seal(content_type::handshake, content));
+    CHECK(t.cs.failed);
+    CHECK(t.cs.error == alert::decrypt_error || t.cs.error == alert::illegal_parameter);
+  }
+}
+
+TEST_CASE("client: a CertificateVerify signed with the client's context string is "
+          "decrypt_error (survey 69)") {
+  client_rig t;
+  t.start();
+  (void)t.hello();
+  const bytes e = t.ee(), c = t.certificate();
+  t.r.hash(e);
+  t.r.hash(c);
+  bytes content(64, std::byte{0x20});
+  for (const char ch : std::string_view("TLS 1.3, client CertificateVerify"))
+    content.push_back(static_cast<std::byte>(ch));
+  content.push_back(std::byte{0});
+  const auto th = t.r.t.current();
+  content.insert(content.end(), th.begin(), th.end());
+  auto sig = t.key.sign(t.rng.drbg, content);
+  REQUIRE(sig.has_value());
+  const bytes s = to_bytes(sig->view());
+  const bytes v = message(handshake_type::certificate_verify, [&](writer& w) {
+    w.u16(scheme_code::ecdsa_secp256r1_sha256);
+    w.vector(2, s, 1, 0xffff);
+  });
+  bytes all = e;
+  all.insert(all.end(), c.begin(), c.end());
+  all.insert(all.end(), v.begin(), v.end());
+  (void)t.send(t.r.seal(content_type::handshake, all));
+  t.expect_fail(alert::decrypt_error);
+}
+
+TEST_CASE("client: unknown extensions in a CertificateRequest are ignored (survey 86)") {
+  client_rig t;
+  t.start();
+  (void)t.hello();
+  const std::uint16_t schemes[] = {scheme_code::ecdsa_secp256r1_sha256};
+  const bytes cr = message(handshake_type::certificate_request, [&](writer& w) {
+    w.u8(0);
+    const auto x = w.open(2);
+    w.u16(0x7777);
+    w.vector(2, bytes(3, std::byte{1}), 0, 0xffff);
+    write_signature_algorithms(w, ext::signature_algorithms, schemes);
+    w.close(x, 2, 0xffff);
+  });
+  (void)t.send(t.seal_all({t.ee(), cr}));
+  CHECK(!t.cs.failed);
+}
+
+TEST_CASE("server: after a HelloRetryRequest, change_cipher_spec is sent once (survey 55)") {
+  server_rig t;
+  auto h = t.spec();
+  h.session_id = bytes(32, std::byte{3}); // middlebox compatibility mode
+  h.share_list = {};
+  const bytes hrr = t.hello(h);
+  REQUIRE(t.s->hello_retried());
+  const auto types = [](const bytes& b) {
+    std::vector<std::byte> v;
+    for (std::size_t at = 0; at < b.size();) {
+      auto f = frame_record(std::span(b).subspan(at));
+      REQUIRE(f.has_value());
+      v.push_back(b[at]);
+      at += f->size;
+    }
+    return v;
+  };
+  const auto first = types(hrr);
+  REQUIRE(first.size() == 2);
+  CHECK(first[1] == std::byte{20}); // the HelloRetryRequest, then change_cipher_spec
+  auto h2 = t.spec();
+  h2.session_id = h.session_id;
+  const bytes answer =
+      deliver(*t.s, t.ss, rogue::plain(content_type::handshake, client_hello_message(h2)));
+  REQUIRE(!t.ss.failed);
+  for (const auto type : types(answer))
+    CHECK(type != std::byte{20});
+}
+
+TEST_CASE("server: more than max_idle_records in a row that carry nothing is "
+          "unexpected_message (survey 183, 184, 185)") {
+  using detail::max_idle_records;
+  const auto repeat = [](const bytes& one, std::size_t n) {
+    bytes all;
+    for (std::size_t i = 0; i < n; ++i)
+      all.insert(all.end(), one.begin(), one.end());
+    return all;
+  };
+  const auto connected = [](server_rig& t) {
+    (void)t.read_flight(t.hello(t.spec()));
+    const auto th = t.r.t.current();
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::handshake, t.r.finished()));
+    REQUIRE(t.ss.done);
+    t.r.application_keys(th);
+  };
+  for (int kind = 0; kind < 2; ++kind) { // empty application data; user_canceled
+    server_rig t;
+    connected(t);
+    const auto idle = [&] {
+      return kind == 0 ? t.r.seal(content_type::application_data, {})
+                       : t.r.seal(content_type::alert, bytes{std::byte{1}, std::byte{90}});
+    };
+    bytes in;
+    for (std::size_t i = 0; i < max_idle_records; ++i) {
+      const bytes r = idle();
+      in.insert(in.end(), r.begin(), r.end());
+    }
+    (void)deliver(*t.s, t.ss, in);
+    REQUIRE(!t.ss.failed);
+    (void)deliver(*t.s, t.ss, t.r.seal(content_type::application_data, bytes{std::byte{1}}));
+    in.clear();
+    for (std::size_t i = 0; i < max_idle_records; ++i) {
+      const bytes r = idle();
+      in.insert(in.end(), r.begin(), r.end());
+    }
+    (void)deliver(*t.s, t.ss, in);
+    REQUIRE(!t.ss.failed); // data started the count again
+    (void)deliver(*t.s, t.ss, idle());
+    t.expect_fail(alert::unexpected_message);
+  }
+  { // change_cipher_spec inside the window, before the client's Finished
+    server_rig t;
+    (void)t.read_flight(t.hello(t.spec()));
+    const bytes ccs = rogue::plain(content_type::change_cipher_spec, bytes{std::byte{1}});
+    (void)deliver(*t.s, t.ss, repeat(ccs, max_idle_records));
+    REQUIRE(!t.ss.failed);
+    (void)deliver(*t.s, t.ss, ccs);
+    t.expect_fail(alert::unexpected_message);
   }
 }

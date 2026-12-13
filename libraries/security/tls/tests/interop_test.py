@@ -2,10 +2,13 @@
 """Interoperability of the TLS 1.3 client and server state machines with OpenSSL (an
 independent implementation), over loopback TCP: the vtr server (tests/interop_peer.cpp)
 against `openssl s_client`, and the vtr client against `openssl s_server -rev`, across
-every cipher suite and group, a HelloRetryRequest each way, each certificate type
-(ECDSA P-256 and P-384, Ed25519, and RSA for the client's RSA-PSS verification), ALPN, SNI,
-ticket resumption and KeyUpdate both ways. Certificates are made fresh by openssl for each
-run (valid now). Without openssl: exit 77, a skip, never a pass.
+every cipher suite and group, a HelloRetryRequest each way (also within a resumption),
+each certificate type and signature scheme (ECDSA P-256 and P-384, Ed25519, and RSA-PSS
+with SHA-256, 384 and 512 for the client's verification), the server's refusal of
+RSA-only signature_algorithms, ALPN, SNI, ticket resumption, KeyUpdate both ways
+(requested by either side), padded records and records cut to 512 bytes each way,
+close_notify from either side first, and the exporter. Certificates are made fresh by
+openssl for each run (valid now). Without openssl: exit 77, a skip, never a pass.
 
 Usage: interop_test.py [EMULATOR...] PEER. A cross build passes its emulator's command
 (CMAKE_CROSSCOMPILING_EMULATOR) before the peer, which then runs through it."""
@@ -204,13 +207,51 @@ s = finish(srv)[0]
 check('vtr server sends a HelloRetryRequest (s_client shares ffdhe2048)',
       ok and s['retry'] == '1' and s['group'] == '0017', str(s) + text[-600:])
 
-# Each certificate type the server signs with.
-for key, sigalg in (('p384', 'ECDSA'), ('ed25519', 'Ed25519')):
-    srv, port = vtr_server(key)
-    ok, text = s_client(port)
-    s = finish(srv)[0]
-    check('vtr server signs with %s' % key, ok and 'Verification: OK' in text and
-          s['failed'] == '0', str(s) + text[-600:])
+# A HelloRetryRequest in a resumption: the binders are recomputed over the retry's
+# transcript (RFC 8446 4.2.11.2) and the server checks them.
+srv, port = vtr_server('p256', connections=2)
+ok1, t1 = s_client(port, '-groups', 'ffdhe2048:P-256', '-sess_out', path('hrr-session.pem'))
+ok2, t2 = s_client(port, '-groups', 'ffdhe2048:P-256', '-sess_in', path('hrr-session.pem'))
+s = finish(srv)
+check('vtr server resumes s_client\'s session after a HelloRetryRequest',
+      ok1 and ok2 and 'Reused, TLSv1.3' in t2 and s[1]['resumed'] == '1' and
+      s[1]['retry'] == '1' and s[1]['failed'] == '0', str(s) + t2[-600:])
+
+# Each certificate type the server signs with, offered as s_client's only scheme
+# (signature_algorithms, RFC 8446 4.2.3), and its refusal when s_client offers only schemes
+# the key cannot make: handshake_failure (4.1.1; RSA signing is outside decision 0045).
+for key, scheme in (('p256', 'ecdsa_secp256r1_sha256'), ('p384', 'ecdsa_secp384r1_sha384'),
+                    ('ed25519', 'ed25519')):
+    srv, port = vtr_server(key, connections=2)
+    ok, text = s_client(port, '-sigalgs', scheme)
+    ok2, text2 = s_client(port, '-sigalgs', 'rsa_pss_rsae_sha256:rsa_pss_rsae_sha384',
+                          expect_fail=True)
+    s = finish(srv)
+    check('vtr server signs with %s (%s)' % (key, scheme),
+          ok and 'Verification: OK' in text and ('Peer signature type: ' in text) and
+          s[0]['failed'] == '0', str(s[0]) + text[-600:])
+    check('vtr server with a %s key refuses RSA-only signature_algorithms' % key,
+          s[1]['failed'] == '1' and s[1]['alert'] == '40' and
+          re.search(r'alert (number 40|handshake failure)', text2, re.I) is not None,
+          str(s[1]) + text2[-600:])
+
+# Records padded by s_client (RFC 8446 5.4) and application data split into small records.
+srv, port = vtr_server('p256', connections=2)
+ok, text = s_client(port, '-record_padding', '512')
+ok2, text2 = s_client(port, '-max_send_frag', '512', lines=('x' * 3000,))
+s = finish(srv)
+check('vtr server reads s_client\'s padded records', ok and s[0]['failed'] == '0',
+      str(s[0]) + text[-600:])
+check('vtr server reassembles a line over 512-byte records', ok2 and s[1]['failed'] == '0',
+      str(s[1]) + text2[-600:])
+
+# close_notify from the server first (RFC 8446 6.1): s_client reads it, answers with its own.
+srv, port = vtr_server('p256')
+ok, text = s_client(port, '-msg', lines=('hello', 'close'))
+s = finish(srv)[0]
+check('vtr server closes first; s_client reads its close_notify and answers',
+      ok and '<<< TLS 1.3, Alert [length 0002], warning close_notify' in text and
+      s['peer_closed'] == '1' and s['failed'] == '0', str(s) + text[-800:])
 
 # ALPN (the server's preference wins) and SNI (a name it does not serve: unrecognized_name).
 srv, port = vtr_server('p256', '--alpn', 'http/1.1,h2', '--names', 'server.test', connections=2)
@@ -302,9 +343,66 @@ check('vtr client resumes with s_server\'s ticket',
       res and res[0] == 0 and len(res[1]) == 2 and res[1][0]['resumed'] == '0' and
       res[1][1]['resumed'] == '1', text)
 
+# A HelloRetryRequest in the resumption too (s_server wants P-256, the client shares x25519):
+# the client recomputes its binders over the retry's transcript (RFC 8446 4.2.11.2).
+res, text = against_s_server('p256', '-groups', 'P-256', naccept=2, client_opts=('--resume',))
+check('vtr client resumes with s_server\'s ticket after a HelloRetryRequest',
+      res and res[0] == 0 and len(res[1]) == 2 and res[1][1]['resumed'] == '1' and
+      res[1][1]['retry'] == '1', text)
+
+# s_server restricted to one signature scheme for its RSA key (RSA-PSS, RFC 8446 4.2.3).
+for scheme, code in (('rsa_pss_rsae_sha384', '0805'), ('rsa_pss_rsae_sha512', '0806')):
+    res, text = against_s_server('rsa', '-sigalgs', scheme)
+    check('vtr client verifies s_server\'s %s' % scheme,
+          res and res[0] == 0 and res[1][0]['scheme'] == code, text)
+
+# s_server's padded records (5.4), and its records cut to 512 bytes: the Certificate and
+# the rest of its flight reassembled across records (5.1).
+res, text = against_s_server('rsa', '-record_padding', '512')
+check('vtr client reads s_server\'s padded records', res and res[0] == 0, text)
+res, text = against_s_server('rsa', '-max_send_frag', '512')
+check('vtr client reassembles s_server\'s flight from 512-byte records', res and res[0] == 0,
+      text)
+
 res, text = against_s_server('p256', client_opts=('--key-update',))
 check('vtr client KeyUpdate, s_server answers',
       res and res[0] == 0 and int(res[1][0]['key_updates_received']) >= 1, text)
+
+
+def s_server_commands(commands, wait_for):
+    """s_server without -rev: once the handshake is done, its stdin lines go to the vtr
+    client (K: a KeyUpdate asking for the client's)."""
+    port = free_port()
+    srv = subprocess.Popen([openssl, 's_server', '-accept', str(port), '-tls1_3', '-naccept',
+                            '1', '-cert', path('p256.pem'), '-key', path('p256.key')], cwd=work,
+                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+    r = reader(srv.stdout)
+    if not r.wait_for('ACCEPT'):
+        srv.kill()
+        return None, r.text
+    c = subprocess.Popen([*peer, 'client', '--port', str(port), '--anchor', path('ca.der'),
+                          '--wait-for', wait_for], stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    if r.wait_for('CIPHER is'):
+        for line in commands:
+            srv.stdin.write(line + '\n')
+            srv.stdin.flush()
+            time.sleep(0.2)
+    try:
+        out, _ = c.communicate(timeout=30)
+    except subprocess.TimeoutExpired:
+        c.kill()
+        out, _ = c.communicate()
+    srv.kill()
+    srv.wait()
+    return (c.returncode, summaries(out, 'client')), out + r.text[-600:]
+
+
+res, text = s_server_commands(('K', 'after the update'), 'after the update')
+check('s_server KeyUpdate with update_requested: the vtr client answers it',
+      res and res[0] == 0 and res[1] and int(res[1][0]['key_updates_received']) >= 1 and
+      int(res[1][0]['key_updates_sent']) >= 1, text)
 
 res, text = against_s_server('p256', '-keymatexport', 'EXPORTER-vtr-interop',
                              '-keymatexportlen', '32', full=True, rev=False,

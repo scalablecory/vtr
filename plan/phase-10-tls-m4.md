@@ -399,13 +399,28 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
     (GAP-5) to phase 11, beside DNS over HTTPS and QUIC; post-quantum hybrid key
     exchange (GAP-6) to phase 12b.
   - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), before M4 is
-        declared:
-    - BoGo (through a shim) or tlsfuzzer against the server;
-    - `openssl` in both roles;
-    - testssl.sh against the HTTPS composition;
-    - surveys of BoringSSL's, rustls', OpenSSL's, s2n-tls' and Go's TLS and X.509
-      tests, written up as behaviour checklists beside `rfc8446.md` and the x509
-      matrix.
+        declared (tools in decision 0089, proposed; results in `rfc8446.md`, "External
+        suites"). partial: the surveys' remaining gaps, below.
+    - [x] tlsfuzzer against the server: ctests `https_tlsfuzzer_1` to `_3`, 39 TLS 1.3 scripts
+          (51aad6e) against `https serve` and `tls_interop_peer` (P-384, Ed25519, echo).
+          It found nine deviations, all fixed with tests of our own proven by
+          `tools/mutate.py`; each probe left fails for a listed reason (a feature
+          outside decision 0045, the 16 KiB storage of decision 0047, no tickets
+          without psk_dhe_ke). BoGo was not run (no shim; its TLS 1.3 tests are in the
+          survey instead).
+    - [x] `openssl` in both roles: `tls_interop` widened to every group, suite and
+          scheme of decision 0045, HelloRetryRequest, resumption (after a
+          HelloRetryRequest too), KeyUpdate asked by either side, record padding, small
+          fragments and close_notify from either side.
+    - [x] testssl.sh against the HTTPS composition: ctests `https_testssl_1` and `_2` (3.2.5),
+          grade A+, every finding OK or listed with its reason.
+    - [ ] Surveys of BoringSSL's, rustls', OpenSSL's, s2n-tls' and Go's TLS and X.509
+          tests, as behaviour checklists in `research/protocols/compliance/surveys/`.
+          partial: TLS 1.3 has 7 gaps left of 32 (a 64 KiB HRR cookie, a Certificate,
+          CertificateRequest or other-hash suite in a resumed client handshake, an
+          unsolicited SNI acknowledgement, close_notify during the handshake, ticket
+          reuse left to the caller); X.509 has 27 gaps, untested (not yet worked), and
+          RFC 5280 has no matrix to sit beside.
 
 Decision to close: crypto provider contracts (decision 0045, proposed).
 
