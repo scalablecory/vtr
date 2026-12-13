@@ -15,7 +15,7 @@ Only the directories moved: target names (`vtr::<name>`) and include paths
 | `io/` | async-io, executor, simulation |
 | `net/` | ethernet, ip, udp, tcp, netstack, dhcp, mdns, http, http2, quic, ntp |
 | `platform/` | acpi, devicetree, pci, topology, machine, regs (firmware, bus and machine description; HAL concepts) |
-| `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator (clock statistics, representation, estimation and control; PTP to come). Added by decision 0031, extended by 0032 and 0049 |
+| `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, hatproto (clock statistics, representation, estimation and control; the GPSDO HAT's host protocol; PTP to come). Added by decision 0031, extended by 0032 and 0049 |
 | `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats, Y'CbCr video signals, BT.2100 HDR; images to come). Added by decision 0033 |
 | `security/` | crypto (hashes, MACs, KDFs, AEADs, key exchange, signatures, HMAC-DRBG), x509 (certificates, path validation; decision 0046), x509-crypto (x509's signature verifier on crypto), tls (TLS 1.3 client and server, sans-I/O, decision 0047), tls-stream (TLS over any byte stream, as a byte stream; decision 0047 amendment 2). Added by decision 0045 |
 | `storage/` | block (memory and fault-injecting devices, slices), partition (MBR, GPT), fat (FAT12/16/32 with long names), exfat. Added by decision 0051 |
