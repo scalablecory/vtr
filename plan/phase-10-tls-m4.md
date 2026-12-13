@@ -38,8 +38,9 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
           (`x509_crypto_test`); `x509_path_test` and `x509_limbo_test` (475 pass) check
           every real signature with it, OpenSSL only cross-checking;
     - [x] P10C-7: `crypto_ct_test_O2`, `_Os` and `_limb32` (32-bit limbs at -O3) beside
-          `crypto_ct_test`. The AArch64, Cortex-M33 and RV32 builds stay unchecked until
-          valgrind or an equivalent runs on them;
+          `crypto_ct_test`;
+          - [ ] the AArch64, Cortex-M33 and RV32 builds checked, once valgrind or an
+                equivalent runs on them;
     - [x] P10C-8: with AES and carry-less multiplication guaranteed by the target, the
           portable AES and GHASH are not compiled and keys hold no bitsliced round keys
           (`crypto_aes_gcm_guaranteed_test`, `crypto_footprint_aes_guaranteed`);
@@ -52,10 +53,11 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
     - [x] P10C-13 and P10C-14: tests that kill mutations M4 (a self-issued leaf), M15
           (the interval clamp) and M16 (the PSS length guard).
 - [x] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
-      (RNDR) exist. partial: the constrained profiles have no TRNG under QEMU (the AN505
-      has none; Hazard3 has no Zkr); that part, the RP2350 TRNG driver against its
-      register model, moved to phase 13f on 2026-12-13 (the owner), so this phase does
-      not wait for it.
+      (RNDR) exist.
+      - [ ] The constrained profiles, which have no TRNG under QEMU (the AN505 has none;
+            Hazard3 has no Zkr): the RP2350 TRNG driver against its register model, moved
+            to phase 13f's TRNG item on 2026-12-13 (the owner), so this phase does not
+            wait for it.
 - [x] X.509 parsing and path validation: a DER reader, certificates (RFC 5280 profile),
       chain building to trust anchors, validity, basicConstraints, keyUsage and
       extendedKeyUsage, name constraints, host-name matching (RFC 6125/9525),
@@ -90,24 +92,22 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         mutation of it, 16 of 16; gates `tls` and `tls-stream` pass):
     - P10T-1: `tls-stream` ignores cancellation while waiting for room in `out`
       (`read`, `handshake` and its failure path); a peer sending KeyUpdates and never
-      reading holds an HTTPS slot for good. The tls-stream cancellation claim is
-      partial until then. Fixed (2026-12-11): the wait cancels the pump's transport
+      reading holds an HTTPS slot for good. Fixed (2026-12-11): the wait cancels the pump's transport
       write and the operation completes (`tls_stream_test`, "a read waiting for room in
       `out` observes its cancel token", "a handshake waiting for its flight to leave ...",
       "a failed handshake waiting for its alert to leave ...").
     - P10T-2: the client keeps `master_` and its X25519 share after the handshake; wipe
-      them as the server does. Decision 0047's "secrets wiped" is partial until then.
-      Fixed (2026-12-11): the share is dropped once agreed, `master_` wiped with the
+      them as the server does. Fixed (2026-12-11): the share is dropped once agreed, `master_` wiped with the
       handshake secrets (`tls_connection_test`, "the client wipes its handshake and
       master secrets and its ECDHE key after the handshake").
     - P10T-3: with record_size_limit, a rejected 0-RTT record over the limit ends the
-      handshake; skip it first (RFC 8446 4.2.10). `rfc8449.md` row 4 and `rfc8446.md`
-      row 36 partial until then. Fixed (2026-12-11): the limit is checked before
+      handshake; skip it first (RFC 8446 4.2.10; `rfc8449.md` row 4, `rfc8446.md`
+      row 36). Fixed (2026-12-11): the limit is checked before
       opening only when no early data is being skipped, and after opening otherwise
       (`tls_peer_test`, "server: rejected early data larger than its record_size_limit
       is skipped ...").
     - P10T-4: the server reports a client's plaintext alert after a refused ServerHello
-      as its own unexpected_message. `rfc8446.md` row 75 partial until then. Fixed
+      as its own unexpected_message (`rfc8446.md` row 75). Fixed
       (2026-12-11): from installing the client's handshake key until a record opens
       under it, an unprotected alert is the client's (`receive_rules::
       plain_alert_allowed`; `tls_connection_test`, "a client's plaintext alert after a
@@ -117,8 +117,9 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
       `master_`). Done (2026-12-11): the secrets are read through pointers to member of
       a test-only derived class (no accessor in the library), the ECDHE key found by
       scanning the object; every wipe (client `c_hs_`, `s_hs_`, `master_`, share;
-      server `c_hs_`, `s_hs_`, `master_`) killed by a mutation. The server's `c_ap_`
-      wipe is not tested: the same secret stays in its read key until a KeyUpdate.
+      server `c_hs_`, `s_hs_`, `master_`) killed by a mutation.
+      - [ ] A test of the server's `c_ap_` wipe (none yet: the same secret stays in its
+            read key until a KeyUpdate).
     - P10T-6: `examples/https` takes its private key on the command line and does not
       wipe its copies; read it from a file and wipe. Fixed (2026-12-11): `serve
       --key-file K` reads the key's 32 bytes unbuffered into a `crypto::secret`, wiped
@@ -153,8 +154,8 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         data and RTT, waits until its token ends it, and links only into a composition
         that pings (one pointer in the stack; `netstack_udp_only` forbids the symbols).
         Rows 3 (8200), 28 and 34 (4443) met.
-  - [x] Resolver TCP fallback (RFC 7766) for truncated answers: `rfc1035.md` row 22 is
-        partial (P9A-17). Done 2026-12-11: `dns::resolver`'s `Streams` parameter (a
+  - [x] Resolver TCP fallback (RFC 7766) for truncated answers (`rfc1035.md` row 22,
+        P9A-17). Done 2026-12-11: `dns::resolver`'s `Streams` parameter (a
         `stream_source`: `net::tcp_stream_source`, `net::tcp6_stream_source`,
         `uring::tcp_stream_source`, each passing the new stream source contract) asks a
         truncated answer again over TCP, length-framed, one connection per retry, bounded
@@ -209,54 +210,45 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         their claims and the mutations their documents cite (all still killed), smaller
         under ASan (`sanitized` in `sim.cpp`); every twin test under 30 s alone on
         linux-gcc and under 60 s on linux-asan, `tools/ci.sh inner examples/web-app` in
-        about four minutes (examples/web-app/README.md). Open from that work:
-        `interop_linux_tap` (a Python interop test, 60 to 94 s) was over a minute (done
-        2026-12-13: the impairment rows split off three to a test, as for `interop_uefi`;
-        22 s, 30 s and 35 s alone on linux-gcc at load about 6);
-        `examples/web-app/sim.cpp` grew past its soft size limit (2,589 lines) and needs
-        splitting (now on `plan/upkeep.md`'s split list; split 2026-12-13 into
-        `examples/web-app/sim/`); and under ASan the keyupdate case runs 3 clients (not every HTTPS
-        slot) and the budget case 26 hogs (not 30), while linux-gcc and linux-clang
-        keep the full sizes. The GitHub workflow still runs whole stages
-        cold: give it the tiers, with ccache and `build/ci-state/` cached between runs.
-        2026-12-13, untested (not pushed; pushing is the owner's): `ci.yml` runs the
+        about four minutes (examples/web-app/README.md). Under ASan the keyupdate case
+        runs 3 clients (not every HTTPS slot) and the budget case 26 hogs (not 30), while
+        linux-gcc and linux-clang keep the full sizes. Also done 2026-12-13:
+        `interop_linux_tap` (a Python interop test, 60 to 94 s) split, the impairment
+        rows three to a test as for `interop_uefi` (22 s, 30 s and 35 s alone on
+        linux-gcc at load about 6); `examples/web-app/sim.cpp` (2,589 lines) split into
+        `examples/web-app/sim/`; the GitHub workflows given the tiers: `ci.yml` runs the
         outer tier on every push, one stage per job (`ci.sh outer --only`), and
-        `scheduled.yml` the last line nightly, both through
-        `tools/ci/setup-github.sh`, with ccache cached. The ledgers are not cached: they
-        fingerprint by size and modification time, which a fresh checkout changes, so a
-        cached ledger would match nothing (the item's own suggestion was wrong there).
-        Also open (2026-12-13):
-        - The linux-tsan build failed to link. `tests/audio-model/contour_model_test.cpp`
-          (from the Contour merge, f7be1444) defined its own `operator new` and
-          `delete`, which clash with TSan's runtime. Done 2026-12-13: under TSan the test
-          counts C++ allocation through the sanitizer's malloc hooks (a muted hook is
-          killed by `tools/mutate.py`); linux-tsan builds. The threaded tests run under
-          TSan again in the outer run below.
-        - The GPSDO HAT merge (03e39a1a) had only been configured and checked for
-          dependencies and compliance, not built or tested on any preset. 2026-12-13:
-          the whole tree builds on linux-gcc, and `tools/ci.sh inner` passes for each of
-          its components (rp2350, sciosense, skyworks, ti, gpsdo, rp2350-gpsdo-hat). The
-          other presets come with the outer and last-line runs below.
-        - The first outer runs (2026-12-13, load 15 to 17) found three more tests over a
-          minute. Done 2026-12-13: the GPSDO twin tests (`gpsdo_hat_twin_test` 288 s,
-          `gpsdo_ensemble_test` 252 s, `clocksim_hat_loop_test` 171 s,
-          `gpsdo_capture_test` 90 s, all header-only simulations) build at -O2 as
-          `gpsdo_test` does: 7 to 21 s alone. `sync_rings_test` timed out under TSan;
-          it runs as three shards, and under TSan the wake flag's model search runs its
-          first 15000 of 85150 schedules (the other presets run them all): 0.7 to 3.5 s
-          per shard. `ntp_interop_ntpsec` was skipped for want of ntpsec: fetched with
-          `tools/interop/fetch-ntpsec.sh`, it passes in 8 s. And `tools/ci.sh inner` ran
-          no tests of a new module, whose executables ctest cannot name before they are
-          built: it now builds every executable in their directory.
-        - What is left before M4 is declared: run `tools/ci.sh outer`, then
-          `last-line`, until `status last-line` shows everything passed, fixing what
-          they find; then declare M4. (Phase 9 was closed on 2026-12-13 by the owner,
-          ahead of this run: it had no open item, and what its review left is here.)
-          Done 2026-12-13. The outer tier passed. Every last-line stage passed at least
-          once, after fixes to the ASan twin limits, the linux-aarch64 test commands and
-          three READMEs, though not all at one tree. The owner then moved the last-line
-          validation to once M5 is done, because the runs took too long, and M4 was
-          declared ([milestones.md](milestones.md#m4-definition)).
+        `scheduled.yml` the last line nightly, both through `tools/ci/setup-github.sh`,
+        with ccache cached. The ledgers are not cached: they fingerprint by size and
+        modification time, which a fresh checkout changes, so a cached ledger would match
+        nothing (the item's own suggestion was wrong there).
+        Fixed on the way (2026-12-13):
+        - the linux-tsan link: `tests/audio-model/contour_model_test.cpp` (the Contour
+          merge, f7be1444) defined its own `operator new` and `delete`, which clash with
+          TSan's runtime; under TSan it counts C++ allocation through the sanitizer's
+          malloc hooks (a muted hook is killed by `tools/mutate.py`);
+        - the GPSDO HAT merge (03e39a1a), configured but never built: the whole tree
+          builds on linux-gcc, and `tools/ci.sh inner` passes for each of its components
+          (rp2350, sciosense, skyworks, ti, gpsdo, rp2350-gpsdo-hat);
+        - three more tests over a minute, found by the first outer runs (load 15 to 17):
+          the GPSDO twin tests (`gpsdo_hat_twin_test` 288 s, `gpsdo_ensemble_test` 252 s,
+          `clocksim_hat_loop_test` 171 s, `gpsdo_capture_test` 90 s) build at -O2 as
+          `gpsdo_test` does (7 to 21 s alone); `sync_rings_test` runs as three shards,
+          and under TSan the wake flag's model search runs its first 15000 of 85150
+          schedules (0.7 to 3.5 s per shard); `ntp_interop_ntpsec` passes in 8 s with
+          ntpsec fetched by `tools/interop/fetch-ntpsec.sh`;
+        - `tools/ci.sh inner` ran no tests of a new module, whose executables ctest cannot
+          name before they are built: it now builds every executable in their directory.
+
+        The outer tier passed. Every last-line stage passed at least once, after fixes to
+        the ASan twin limits, the linux-aarch64 test commands and three READMEs. M4 was
+        declared ([milestones.md](milestones.md#m4-definition)). (Phase 9 was closed on
+        2026-12-13 by the owner, ahead of this run: what its review left is here.)
+        - [ ] The GitHub workflows run: not pushed (pushing is the owner's), so neither
+              has run.
+        - [ ] `tools/ci.sh status last-line` shows everything passed at one tree. The
+              stages passed at different trees; the owner moved the last-line validation
+              to once M5 is done, because the runs took too long.
 
 - [x] M4 itself (declared 2026-12-13): the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
       and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
@@ -271,10 +263,11 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
       32-connection budget, 8 guaranteed per listener); tests `m1_linux_sockets_https`,
       `m1_linux_tap_https`, `m1_uefi_https`, `m1_sim_https`, `m1_sim_https_budget`; gates
       `m1_footprint_*_tls` and the plaintext gates' TLS forbids. The evidence is in the
-      [M4 definition](milestones.md#m4-definition). untested: the AArch64 TLS image.
-      partial (review `plan/reviews/2026-12-12-m4-web-app-https.md`, 2026-12-12): no
-      starvation holds only on Linux io_uring (M4R-1). Fixes, each with the test that
-      fails first (placed by Claude under the delegation, 2026-12-12):
+      [M4 definition](milestones.md#m4-definition).
+  - [ ] The AArch64 TLS image tested (no test runs it).
+      Fixes for the review `plan/reviews/2026-12-12-m4-web-app-https.md` (2026-12-12),
+      which found that no starvation held only on Linux io_uring (M4R-1), each with the
+      test that fails first (placed by Claude under the delegation, 2026-12-12):
   - [x] M4R-1 (blocker): peers that stop acknowledging after the server's FIN keep
         FIN-WAIT-1 entries for minutes, fill the native stack's TCP table and starve the
         other port (TAP, UEFI, twin). Reclaim orphaned closing connections under table
@@ -301,7 +294,8 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         key file is read with read(2) onto the stack (no stdio buffer, no growing
         vector), text and scalar wiped with `crypto::wipe`; the parser refuses anything
         but hex digits and whitespace (a `0x` shifted the key); `uefi.cpp` wipes its copy.
-        untested: no test can observe a wipe (it is `crypto::wipe`'s volatile stores).
+        - [ ] A test that observes these wipes (none can today: they are `crypto::wipe`'s
+              volatile stores).
   - [x] M4R-4: the plaintext footprint gates forbid `vtr::crypto::`. Done 2026-12-12
         (`m1_forbid_tls`).
   - [x] M4R-5, M4R-6: a test of the 10 s handshake deadline; the resource-exhaustion
@@ -338,10 +332,10 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
   - [x] M4R-10, M4R-11: the timer and frame sizing comments for TLS builds; `abort()` for
         the other freestanding platforms' TLS builds. Done 2026-12-12: `accept_loops` (4
         in TLS builds) in `timers_needed`, the frame comment names a TLS connection's
-        frames (partial: not measured with 24 TLS connections in their HTTP phase at
-        once; no fallback in any TLS twin test); `abort()` in the `mps2-an505` and
-        `riscv32-virt` runtimes (`aarch64-kernel` shares uefi-common's). untested: no TLS
-        build on those platforms yet.
+        frames (measured with 24 TLS connections in their HTTP phase: M4RR-6);
+        `abort()` in the `mps2-an505` and `riscv32-virt` runtimes (`aarch64-kernel`
+        shares uefi-common's).
+        - [ ] `abort()` on those platforms exercised: no TLS build on them yet.
       Fixes for the M4 re-review (`plan/reviews/2026-12-12-m4-rereview.md`, 2026-12-12;
       placed and decided by Claude under the delegation, no RFC deviations):
   - [x] M4RR-1 (blocker): closed connections a slow reader drains (a small window,
@@ -377,7 +371,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         throwaway header in a build that did not ask does not compile. Tests:
         `m1_tls_credentials_required`, `m1_tls_credentials_throwaway_asked`,
         `m1_tls_credentials_refused_2/3`; mutations killed.
-  - [x] M4RR-5: Linux TLS startup checks untested; `--https-port` unchecked. Done
+  - [x] M4RR-5: the Linux TLS startup checks had no test; `--https-port` was not checked. Done
         2026-12-12: port options take decimal 1 to 65535 only (`parse_port`); the
         credentials load before anything opens. Test: `m1_tls_startup_refused` (a wrong
         key, PEM, `0x` and short keys, a missing key, a PEM chain, bad ports, a control;
@@ -393,9 +387,10 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
       delegation, 2026-12-11):
   - [x] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, needed by NTS in
         phase 13 (GAP-1): `export_keying_material`, `with_exporter`, checked against
-        OpenSSL in `tls_interop` (2026-12-11). The other half of this item,
-        AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`, moved to phase 13's NTS item on
-        2026-12-13 (the owner): only NTS uses it.
+        OpenSSL in `tls_interop` (2026-12-11).
+        - [ ] The other half of this item, AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`:
+              moved to phase 13's NTS item on 2026-12-13 (the owner), since only NTS
+              uses it.
   - [ ] The handshake runs through an interface that either a record layer or QUIC can
         sit behind. For QUIC that means handshake bytes in CRYPTO frames, secrets per
         encryption level, the `quic_transport_parameters` extension, and header
