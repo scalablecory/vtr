@@ -349,7 +349,24 @@ peripherals are driven against register models written from the datasheet (the p
 - [ ] F2. `hal/rp2350`: clocks and PLLs, the 64-bit timer, GPIO and pad control, PIO
       (programs for edge capture, the PPS dividers and the coarse placement of the
       ensemble PPS), SPI, I2C, UART and DMA, each with its contract tests against a
-      register model.
+      register model. **Partial: I2C, UART and DMA are not written.** The adversarial
+      review has not run.
+
+      What landed 2026-12-12 (merge 95df70cb):
+      - Clocks, with PLL limits checked at compile time. The TCXO-to-OCXO switch goes
+        through the ROSC, and the model counts glitches.
+      - The 64-bit timer and alarms, and GPIO and pads.
+      - PIO: a constexpr encoder in place of pioasm, and a cycle-level model running the
+        edge-capture, PPS-divider and PPS-placer programs cycle-exact.
+      - SPI master (satisfying `serial_bus::spi_controller`) and the SPI0 slave.
+      - Evidence: 66 test cases; 34 mutations killed; `gate rp2350` passed; it
+        compiles for the Cortex-M33.
+      - Datasheet questions are in the README: PIO pin numbering from GPIOBASE, two PIO
+        timing assumptions, autopush with a full FIFO, and the slave prescaler.
+      - Hazards:
+        - Edge-capture counts wrap every 57 s at 150 MHz.
+        - A timed-out SPI transfer leaves frames queued.
+        - Inputs with internal pull-downs meet erratum RP2350-E9.
 - [ ] F3. The composition root `platforms/rp2350-gpsdo-hat`: boot, the measurement
       loop (captures to the ensemble to the actuators and outputs), the host and
       receiver protocols on their ports, the PPS-time cross-timestamp messages. Links
