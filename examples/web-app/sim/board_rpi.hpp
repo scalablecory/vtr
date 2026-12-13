@@ -98,11 +98,6 @@ struct app_host {
                                                "\npool.rx.count 32 gauge\n"};
 #endif
 #endif
-  // With a full timer heap the USB path's loops (the notification read, the supervisor's
-  // check) wait through io::backoff_until: suspended until a timer can be armed, not
-  // retrying at once (finding P13B-C1 in plan/phase-13b-emulated-devices.md: through
-  // io::pause_until they spun, and the twin counted it).
-  static constexpr bool full_timer_heap_ok = true;
   // The twin wakes 10 to 12 times a second: three periods of 2 hours (two flaps) keep
   // `_long` under a minute under the inner loop's parallel load (81 s with 10 hours,
   // 2026-12-13). Under ASan (`sanitized`) three periods of 30 minutes (long_run scales the
@@ -195,7 +190,7 @@ struct app_host {
   fixed_buffer_pool<2048, 64> bridge_pool;
   sim::packet_port port;
   random::generator rng;
-  exec::fixed_executor<web_app::executor_timers> own_ex;
+  exec::executor own_ex;
   dwc2::testing::host_dma dma;
   dwc2::testing::sim_dwc2 dev;
   function_type fn;

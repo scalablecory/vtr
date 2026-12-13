@@ -99,7 +99,6 @@ struct card_stats {
   std::uint64_t busy_timeouts = 0;    // writes the card stayed busy after
   std::uint64_t recoveries = 0;       // CMD12/CMD13 after a failed or canceled transfer
   std::uint64_t refused_busy = 0;     // requests while another ran
-  std::uint64_t timer_failures = 0;   // waits or limits that could not be armed
   std::uint64_t reidentified = 0;     // lost cards identified again by a request
 };
 
@@ -269,10 +268,6 @@ private:
   task<io::result<void>> run(request& q, io::cancel_token stop) {
     io::linked_cancel_source src(stop);
     typename T::deadline dl(*timers_, src.source(), timers_->now() + command_limit);
-    if (!dl.active()) {
-      ++stats_.timer_failures;
-      co_return std::unexpected(io::error::no_buffer_space);
-    }
     q.token = src.token();
     q.response = {};
     q.status = {};
@@ -414,8 +409,7 @@ private:
         }
         co_return r;
       }
-      if (!co_await io::pause_until(*timers_, timers_->now() + busy_poll, none))
-        ++stats_.timer_failures;
+      co_await io::pause_until(*timers_, timers_->now() + busy_poll, none);
     }
   }
 
@@ -463,8 +457,7 @@ private:
         ++stats_.command_timeouts;
         co_return std::unexpected(io::error::timed_out);
       }
-      if (!co_await io::pause_until(*timers_, timers_->now() + power_up_poll, stop))
-        ++stats_.timer_failures;
+      co_await io::pause_until(*timers_, timers_->now() + power_up_poll, stop);
       if (stop.requested())
         co_return std::unexpected(io::error::canceled);
     }

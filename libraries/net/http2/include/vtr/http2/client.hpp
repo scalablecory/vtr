@@ -27,8 +27,7 @@ struct client_config {
 };
 
 struct client_stats {
-  std::uint64_t requests = 0, responses = 0, interim = 0, resets = 0, refused = 0, timeouts = 0,
-                timer_failures = 0;
+  std::uint64_t requests = 0, responses = 0, interim = 0, resets = 0, refused = 0, timeouts = 0;
   http2::stats protocol;
 };
 
@@ -301,10 +300,6 @@ vtr::task<bool> client<Stream, Timers, Storage>::exchange(std::span<const client
     }
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, t_->now() + cfg_->read_timeout);
-    if (!dl.active()) {
-      ++stats_->timer_failures;
-      break;
-    }
     auto r = co_await s_->read(std::move(in_), src.token());
     in_ = std::move(r.buffer);
     if (!r.status || *r.status == 0) {
@@ -336,10 +331,6 @@ vtr::task<bool> client<Stream, Timers, Storage>::flush() {
     co_return true;
   io::cancel_source src;
   typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
-  if (!dl.active()) {
-    ++stats_->timer_failures;
-    co_return false;
-  }
   auto c = co_await io::write_all(*s_, std::move(out_), src.token());
   out_ = std::move(c.buffer);
   out_.clear();

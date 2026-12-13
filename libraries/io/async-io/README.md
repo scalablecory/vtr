@@ -96,30 +96,55 @@ Single core; no atomics.
   a completion delayed across 2^32 reuses of its slot would match, which no backend's
   completion latency comes near.
 - Allocation: none; operations own the caller's leases.
-- Frames: operations are awaiters and take none. `pause_until`, `backoff_until`, `write_all` and
-  `send_owned` are coroutines of one frame each (from the allocator passed as
-  `std::allocator_arg, a`, its type a template argument, else the default pool).
+- Frames: operations are awaiters and take none; so is `pause_until` (the service's
+  sleep awaiter). `write_all` and `send_owned` are coroutines of one frame each (from the
+  allocator passed as `std::allocator_arg, a`, its type a template argument, else the
+  default pool).
 
-## Known hazards
-- **`pause_until` with a full timer heap yields instead of sleeping.** The retry loops
-  that use it (mDNS, DHCP, the HTTP accept backoff) then let other work run but
-  keep the core busy until the heap or the resource they lack recovers; each stops at
-  that itself (DHCP sends nothing until a wait is timed again, a DNS lookup fails, NTP's
-  run ends). Sized timer heaps avoid it. A loop that cannot stop (a periodic poll, a
-  supervisor's check, a counter dump) waits with `backoff_until` instead: on a service
-  with `wait_timer_room` (`timer_room_service`, `exec::executor`) a refused timer
-  suspends it until a timer leaves the heap, then it waits out the rest (finding
-  P13B-C1, decided 2026-12-13: a fix in the waits, not in each loop; `pause_until`'s
-  contract is kept, since its callers' own guards rely on its yield). The yield is a
-  hazard where no timer ever frees for its caller: with every freed slot taken before
-  any task ran, the virtio web-app twin's loops on `pause_until` kept virtual time from
-  advancing (2026-12-13, open in phase 13b's P13B-C2 entry).
+## Timers: arming cannot fail
+`timer_service` (`vtr/io/timer.hpp`) is `now()`, `sleep_until(at, token)` and a
+`deadline(service, source, at)` that cancels `source` at `at`. Since decision 0092 a
+service arms every timer it is given (the executor's heap is intrusive, its links in the
+sleeping frame or the deadline object): a sleep always waits until `at` or its token,
+and a deadline always bounds what it guards. The concept no longer has `deadline::active()`.
+
+`pause_until(service, at, token)` is the wait after a failure: every retry loop
+(accept, receive, send, acquire, a periodic poll) suspends there on each failure, so a
+failure never turns into a spin on the single core. It ends at `at` or on cancellation
+with no result; the caller checks its token. It is a thin awaiter over the service's
+sleep, with no frame of its own. `backoff_until` and the `timer_room_service` concept
+are gone: they existed only to wait for room in a full heap, and `pause_until`'s yield
+when no timer could be armed went with them (decided 2026-12-13, decision 0092; one
+name kept, `pause_until`, since the two are now the same wait).
+
+Every caller of the wait after a failure in `libraries/`, `hal/` and `examples/`
+(2026-12-13; tests are not listed). Each wait ends at its instant or its token; what
+the table records is what the loop does next.
+
+| Caller | What the wait paces |
+|---|---|
+| HTTP/1.1 and HTTP/2 servers' accept backoff | a failed accept classed `back_off` (`accept_backoff`), until stop |
+| web-app's HTTPS and bulk accept loops | the same, until stop |
+| mDNS responder | the pool-empty wait (at most 1 s at a time) and the wait after a receive error, until stop |
+| DHCPv4 and DHCPv6 `wait_out` | every wait: after a failure, retransmission, T1/T2, probe, initial delay; until stop. A refused timer once made the wait for T1 return at once (2.3 million renewals in the virtio twin's two minutes of a full heap); the twin now checks at most two renewals across a shortage |
+| DNS resolver `wait_out` | the receive wait of an attempt; a lookup is `attempts` rounds over the servers |
+| NTP client `run`/`run_named`, `full_client` | the poll interval; a canceled token ends the run |
+| NTP client's receive `wait_out` | the receive wait of an attempt |
+| NTP server's and QUIC adapter's `back_off` | socket errors, doubling to 1 s, until stop |
+| SD card's busy poll (CMD13 after a write) and power-up poll (ACMD41) | each poll period, bounded by `write_limit` and the init limit |
+| `ecm_device`, `hid_keyboard`, LAN95xx's reader | the notification or report period after a failed read, until stop |
+| `usb::recovery` supervisor | its check period and `retry_period` after a failure, until stop |
+| LAN95xx PHY and register reset polls | each poll, bounded by the reset limit |
+| `examples/https` and `hq` serve-until polls (20 ms), `examples/https`' sim poll | until done |
 
 ## Verification
 
 - `tests/async_io_test.cpp`: cancel callbacks run once and in order; stale completions
   rejected by generation; an abandoned slot keeps its buffer until terminal completion;
-  the slot awaiter inline, deferred, canceled and abandoned; addresses.
+  the slot awaiter inline, deferred, canceled and abandoned; addresses; `pause_until`
+  suspends on the service's sleep, passes its instant and token through and ends on
+  expiry and cancellation alike, with no frame of its own ("pause_until is the service's
+  sleep"). `executor_test` runs it on the executor ("pause_until waits out every period").
 - The contract suites run against every implementation in the table above, in each
   implementation's own tests. The block contract (`vtr/io/testing/block_contract.hpp`)
   writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and

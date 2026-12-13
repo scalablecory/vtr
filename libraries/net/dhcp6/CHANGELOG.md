@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Decision 0092 (arming a timer cannot fail): `stats().timer_failures`,
+  `stats().sends_suppressed` and `client::stalled()` are removed; `run` no longer ends
+  on a timer service that can neither time nor yield.
 - Fixes from the phase 9 review (`plan/reviews/2026-12-11-p9-ipv6.md`, P9V6-5, -9, -15;
   `2026-12-11-p9-rules.md` P9R-10). Breaking: `dhcp6_host` needs `tentative(a)`. DAD's
   verdict waits while the address is tentative (`config::dad_poll`); T1 and T2 the

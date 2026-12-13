@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
   if (!ring.init())
     return 2;
   uring::monotonic_clock clock;
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   int result = 1;
   if (argc == 2 && std::strcmp(argv[1], "--self-test") == 0) {
     auto l = uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});

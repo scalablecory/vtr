@@ -567,7 +567,7 @@ outcome run_guest(std::uint64_t seed, bool spread, int connections, sim::link_co
   fixed_buffer_pool<2048, 64> client_pool, dist_pool;
   fixed_buffer_pool<2048, 64> core_pool;
   // The client holds every fetch and the cores' sixteen connections at once.
-  net::testing::basic_sim_network<256, net::stack_limits{.connections = 64}> n(seed, link);
+  net::testing::basic_sim_network<net::stack_limits{.connections = 64}> n(seed, link);
   auto& client = n.add_host(1);
   sim::packet_port nic(n.seg, {{2, 0, 0, 0, 0, 2}});
   guest g({.key = random::key{seed, seed * 7 + 1}, .cores = cores});

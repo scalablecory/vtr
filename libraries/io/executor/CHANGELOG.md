@@ -4,13 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- `executor::wait_timer_room(token)`: suspends until the timer heap has a free slot (a
-  timer fired or was disarmed wakes the first waiter; a woken waiter destroyed before it
-  ran passes the wake on), or cancellation; `has_room_waiters()`. The wake source of
-  `io::backoff_until` (finding P13B-C1). The executor holds one queue head more.
-- `exec::testing::heap_filler` (`<vtr/exec/testing/heap_filler.hpp>`, tests only): keeps
-  the timer heap full until an instant, taking each slot a timer frees before tasks run,
-  so a test can make every wait be refused.
+- Breaking (decision 0092): arming a timer cannot fail. The timer heap is intrusive
+  (`time::timer_heap`), so `fixed_executor<N>` is gone: construct `executor(clock)`.
+  `arm()` returns `void`; a sleep completes with success or `canceled`, never
+  `no_buffer_space`; `deadline::active()`, `timer_capacity()`,
+  `stats().timer_arm_failures` and `stats().timers_high_water` are removed, and so are
+  `wait_timer_room`/`has_room_waiters` and `exec::testing::heap_filler`, added earlier in
+  this release for a full heap (finding P13B-C1). The executor no longer holds the
+  `span` of timer slots (2 KiB of the 256-slot default on 64-bit).
 
 - `interrupt_source` keeps its pending lines in `interrupt_word`, the widest word whose
   atomics are always lock-free: 64 lines on 64-bit targets as before, 32 on a 32-bit core

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Decision 0092 (arming a timer cannot fail): `stats().timer_failures` is removed; the
+  reader's and the reset polls' waits are `io::pause_until`, and a reset no longer fails
+  `no_buffer_space` for want of a timer.
 - Recovery after a USB loss, with `cdc::ecm_device`'s interface: `detach()`, `gone()`,
   `start()` again keeping the address, receives `not_connected` while gone or detached
   (also those the loss canceled), `run()` going on across the loss and its read canceled

@@ -59,7 +59,7 @@ struct fixture {
   sim::io_backend b;
   sim::datagram_network net;
   sim::virtual_clock vc;
-  exec::fixed_executor<32> ex;
+  exec::executor ex;
   fixed_buffer_pool<2048, 16> pool;
   client_clock cclock;
   ntp::engine_config ecfg{.seed = random::key{0x1111, 0x2222}};

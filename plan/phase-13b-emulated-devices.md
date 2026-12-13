@@ -651,6 +651,11 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       gate, its twin and its drivers' contract suites. The waits left spinning with a
       full timer heap (above: the twin's full retake, the SD polls, the two examples)
       are a 13f item.
+      Superseded (2026-12-13, decision 0092, proposed): the timer heap is intrusive and
+      arming cannot fail, so P13B-C1 and P13B-C2 cannot recur. `wait_timer_room`,
+      `io::backoff_until`, `heap_filler`, the `_exhausted_timer_heap` twin rows and the
+      heap-full tests named above are removed; the drivers' tests keep their pacing
+      checks without a filled heap (13f, "Waits that still spin").
 
 Decisions to close: first physical NICs (from the list in `decisions-and-risks.md`).
 

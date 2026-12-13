@@ -83,7 +83,7 @@ int cadence_input(const devicetree::blob& t, const devicetree::node& n) {
   if (!reg || !spec || !platform::map_mmio(phys_addr{reg->address}, 0x1000))
     return 1;
   platform::clock clock;
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
@@ -256,7 +256,7 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
   platform::clock clock;
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);

@@ -47,7 +47,7 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
 int vtr::platform::app_main() noexcept {
   platform::print_boot_timing();
   platform::tsc_clock clock;
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::set_interrupt_sink(&irq);
   platform::idle_source idle;

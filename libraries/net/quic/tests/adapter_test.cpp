@@ -38,7 +38,7 @@ struct fixture {
   sim::io_backend b;
   sim::datagram_network net;
   sim::virtual_clock vc;
-  exec::fixed_executor<16> ex;
+  exec::executor ex;
   fixed_buffer_pool<2048, 16> pool;
   random::seeded_source ent;
   std::array<std::byte, 32> key{};

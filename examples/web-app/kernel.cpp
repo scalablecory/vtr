@@ -186,7 +186,7 @@ int vtr::platform::app_main() noexcept {
   }
   platform::print("entropy: %s\n", platform::entropy_name());
   platform::clock clock;
-  exec::fixed_executor<web_app::executor_timers> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);

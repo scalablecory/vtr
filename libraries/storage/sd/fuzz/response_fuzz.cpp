@@ -90,7 +90,7 @@ task<void> drive(sd::card<hostile_host, exec::executor>& c, buffer_pool& pool, o
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   sim::world w;
   sim::virtual_clock clock{w};
-  exec::fixed_executor<16> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   fixed_buffer_pool<2048, 4> pool;
   hostile_host h{data, size, 0, {}};
   {

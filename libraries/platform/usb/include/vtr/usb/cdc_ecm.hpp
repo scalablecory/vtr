@@ -40,9 +40,7 @@
 // `tx_limit` (2 s) from try_transmit (review P13BU-12): a function that NAKs its bulk OUT
 // forever (the controller retries NAKs) does not keep the slots. At the deadline the
 // transfer is canceled; it completes (timed out, counted in tx_timeouts) when the
-// controller let go of the lease, and only then is the slot free. A deadline that cannot
-// be armed refuses the send (no_buffer_space, counted in timer_failures) rather than
-// queue one without a bound.
+// controller let go of the lease, and only then is the slot free.
 //
 // Notifications (run()): the interrupt endpoint is read every `notify_period` into a
 // buffer of whole cache lines (`dma_line`), so a non-coherent domain's maintenance of it
@@ -265,7 +263,6 @@ struct ecm_stats {
   std::uint64_t link_changes = 0;
   std::uint64_t notify_errors = 0;  // notification reads that failed, or did not parse
   std::uint64_t filter_refused = 0; // SET_ETHERNET_PACKET_FILTER stalled
-  std::uint64_t timer_failures = 0; // waits and send deadlines that could not be armed
   std::uint64_t detaches = 0;       // teardowns (detach) of a running function
   std::uint64_t refused = 0;        // restarts refused: another MAC address or segment size
 };
@@ -466,10 +463,8 @@ public:
           ++stats_.notify_errors;
         }
       }
-      // Failures wait the period too: an endpoint that fails at once is not a spin. Nor is
-      // a full timer heap: the wait suspends until a timer can be armed (P13B-C1).
-      if (!co_await io::backoff_until(*timers_, timers_->now() + notify_period, stop))
-        ++stats_.timer_failures;
+      // Failures wait the period too: an endpoint that fails at once is not a spin.
+      co_await io::pause_until(*timers_, timers_->now() + notify_period, stop);
     }
   }
   time::duration notify_period = time::milliseconds(100);
@@ -587,17 +582,8 @@ public:
       ++stats_.tx_full;
       return std::unexpected(io::error::no_buffer_space);
     }
-    // Both slots' deadlines first: a frame whose zero-length packet could not be bounded
-    // is not sent at all.
     tx_slot& frame = reserve();
     tx_slot* zero = zlp ? &reserve() : nullptr;
-    if (!frame.deadline->active() || (zero != nullptr && !zero->deadline->active())) {
-      release(frame);
-      if (zero != nullptr)
-        release(*zero);
-      ++stats_.timer_failures;
-      return std::unexpected(io::error::no_buffer_space);
-    }
     launch(frame, std::move(l));
     if (zero != nullptr) {
       ++stats_.tx_zero_length;
@@ -618,8 +604,7 @@ private:
     std::optional<typename T::deadline> deadline; // armed while in use (sends only)
     alignas(8) std::byte zero[8]{};
   };
-  // A free slot (the caller checked there is one), taken, with its deadline armed (or not:
-  // the caller asks active()).
+  // A free slot (the caller checked there is one), taken, with its deadline armed.
   tx_slot& reserve() noexcept {
     for (auto& s : tx_) {
       if (s.in_use)
@@ -633,11 +618,6 @@ private:
     }
     VTR_ASSERT(false); // unreachable: try_transmit counted the free slots
     return tx_.front();
-  }
-  void release(tx_slot& s) noexcept {
-    s.deadline.reset();
-    s.in_use = false;
-    --busy_slots_;
   }
   void launch(tx_slot& s, vtr::lease l) noexcept {
     s.p = &out_;

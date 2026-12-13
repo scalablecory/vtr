@@ -214,7 +214,7 @@ int main(int argc, char** argv) {
   if (!ring.init())
     return 2;
   uring::monotonic_clock mono;
-  exec::fixed_executor<16> ex{time::clock_ref(mono)};
+  exec::executor ex{time::clock_ref(mono)};
   if (argc >= 3 && std::strcmp(argv[1], "query") == 0) {
     io::ipv4_address addr;
     if (!parse_ipv4(argv[2], &addr))

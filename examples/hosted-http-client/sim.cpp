@@ -12,7 +12,7 @@ using namespace vtr;
 
 namespace {
 
-using network = net::testing::basic_sim_network<1024>;
+using network = net::testing::sim_network;
 constexpr std::uint16_t http_port = 80;
 
 task<void> client(network& n, net::stack& st, buffer_pool& pool, std::string_view body,

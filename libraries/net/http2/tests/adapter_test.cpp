@@ -69,7 +69,7 @@ struct fixture {
   sim::world w;
   sim::io_backend b;
   sim::virtual_clock clock;
-  exec::fixed_executor<64> ex;
+  exec::executor ex;
   sim::stream_config stream_cfg;
   fixed_buffer_pool<32768, 12> conn_pool;
   fixed_buffer_pool<65536, 6> resp_pool;

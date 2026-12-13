@@ -35,9 +35,6 @@ void executor(Emit&& emit, const vtr::exec::executor& ex) {
   const auto& s = ex.stats();
   const counter c[] = {vtr::telemetry::gauge("live_tasks", s.live_tasks),
                        vtr::telemetry::gauge("armed_timers", ex.armed_timers()),
-                       vtr::telemetry::gauge("timer_capacity", ex.timer_capacity()),
-                       vtr::telemetry::peak("timers_high_water", s.timers_high_water),
-                       {"timer_arm_failures", s.timer_arm_failures},
                        {"timers_armed", s.timers_armed},
                        {"resumed", s.resumed},
                        {"timers_fired", s.timers_fired},
@@ -100,22 +97,13 @@ struct to_response {
 };
 
 // Calls dump() every `period` until `stop`: the images' counter dumps (the twins run it
-// too). The dump outlives a full timer heap: a wait whose timer is refused suspends until
-// one can be armed (io::backoff_until), then the dumps go on. The loop it replaces,
-// `while (co_await ex.sleep_for(period, stop))`, ended for good at the first refusal
-// (finding P13B-C2); retrying the sleep at once instead would spin. `untimed` counts the
-// refused waits.
+// too). Arming its timer cannot fail (decision 0092; finding P13B-C2 was a dump loop that
+// ended for good at the first timer the old bounded heap refused).
 template <class Dump>
 vtr::task<void> every(vtr::exec::executor& ex, vtr::time::duration period, Dump dump,
-                      vtr::io::cancel_token stop, std::uint64_t* untimed = nullptr) {
-  for (;;) {
-    const bool timed = co_await vtr::io::backoff_until(ex, ex.now() + period, stop);
-    if (stop.requested())
-      co_return;
-    if (!timed && untimed != nullptr)
-      ++*untimed;
+                      vtr::io::cancel_token stop) {
+  while (co_await ex.sleep_for(period, stop)) // fails only when canceled
     dump();
-  }
 }
 
 } // namespace web_app::report

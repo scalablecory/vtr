@@ -55,7 +55,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   *s = stream_t{};
   s->auto_writes = true;
   still_clock clk;
-  vtr::exec::fixed_executor<64> ex{vtr::time::clock_ref(clk)};
+  vtr::exec::executor ex{vtr::time::clock_ref(clk)};
   vtr::fixed_buffer_pool<4096, 8> pool;
   vtr::http::pipeline_config cfg;
   cfg.max_drain = 2048;

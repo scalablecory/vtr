@@ -53,18 +53,8 @@ inline constexpr std::size_t accept_loops = 4;
 #else
 inline constexpr std::size_t accept_loops = 3;
 #endif
-// Timers the app can hold armed at once: a deadline per HTTP connection (a read or a send,
-// never both; in the TLS builds a TLS connection's handshake deadline comes before its HTTP
-// ones, never beside them, and the connections of both listeners together are
-// max_http_connections), per lingering rejection (both kinds of build) and per bulk
-// session, one backoff per accept loop, the mDNS responder's and the DHCP client's one
-// each, and the compositions' own loops (link monitor, lease report, counters), with room
-// to spare. Every composition sizes its executor's heap with `executor_timers`, so no
-// deadline the app relies on fails to arm.
-inline constexpr std::size_t timers_needed =
-    max_http_connections + lingering_rejections + 2 * max_bulk_sessions + accept_loops + 2 + 8;
-inline constexpr std::size_t executor_timers = 256;
-static_assert(timers_needed <= executor_timers);
+// Timers need no sizing: the executor's timer heap is intrusive (decision 0092), each
+// timer in the frame or operation that waits on it, so arming one cannot fail.
 
 // Coroutine frames of the HTTP connections (and lingering rejections), the bulk sessions
 // and the mDNS responder (in the TLS builds also a TLS connection's own: run_tls, and

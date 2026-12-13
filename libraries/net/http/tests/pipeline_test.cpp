@@ -31,7 +31,7 @@ struct env {
   env() : clock(w), ex(clock_ref(clock)) {}
   sim::world w;
   sim::virtual_clock clock;
-  exec::fixed_executor<64> ex;
+  exec::executor ex;
   fixed_buffer_pool<4096, 8> pool;
   http::pipeline_config cfg;
   http::pipeline_stats st;
@@ -1249,7 +1249,7 @@ TEST_CASE("http pipeline: simulated twin: pipelined requests against the vtr ser
   sim::world w;
   sim::io_backend b(w);
   sim::virtual_clock clock(w);
-  exec::fixed_executor<64> ex{clock_ref(clock)};
+  exec::executor ex{clock_ref(clock)};
   fixed_buffer_pool<16384, 8> conn_pool;
   fixed_buffer_pool<4096, 8> resp_pool, pool;
   http::server_config scfg;

@@ -158,7 +158,6 @@ struct keyboard_stats {
   std::uint64_t events_dropped = 0; // the ring was full
   std::uint64_t read_errors = 0;    // interrupt reads that failed (not NAKs)
   std::uint64_t idle_refused = 0;   // SET_IDLE stalled
-  std::uint64_t timer_failures = 0;
 };
 
 template <host_controller H, io::timer_service T, std::size_t Events = 32>
@@ -246,10 +245,8 @@ public:
       } else if (c.status.error() != io::error::timed_out) {
         ++stats_.read_errors;
       }
-      // Every read waits the period: a failing endpoint is not a spin, nor a full timer
-      // heap (the wait suspends until a timer can be armed).
-      if (!co_await io::backoff_until(*timers_, timers_->now() + poll_period, stop))
-        ++stats_.timer_failures;
+      // Every read waits the period: a failing endpoint is not a spin.
+      co_await io::pause_until(*timers_, timers_->now() + poll_period, stop);
     }
   }
   time::duration poll_period = time::milliseconds(10);

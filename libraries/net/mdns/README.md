@@ -123,11 +123,6 @@ tie-break compares those two types only).
   frames all come from its Frames allocator" checks the bound of 5.
 
 ## Known hazards
-- **Pool empty and timer heap full at once.** Each alone is handled: an empty pool waits
-  up to a second, a full heap leaves the receive waiting for a packet. Both together make
-  `io::pause_until` yield instead of sleep, so the loop lets other work run but keeps the
-  core busy until either recovers. Size the executor's timer heap for every deadline of
-  the composition (`web_app::executor_timers`) so the heap never fills.
 - **One planned answer.** A deferred answer (a truncated query, or a QU question answered
   late) is one slot. A second querier's plan merges into it; when the two would be
   answered at different unicast destinations, the merged answer goes by multicast (both

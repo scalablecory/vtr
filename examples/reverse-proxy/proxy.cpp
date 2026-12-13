@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
   if (!ring.init())
     return 2;
   uring::monotonic_clock clock;
-  exec::fixed_executor<256> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   const auto loopback = io::ipv4_address::from_octets(127, 0, 0, 1);
   const bool test = argc == 2 && std::strcmp(argv[1], "--self-test") == 0;
   if (!test && argc != 4) {

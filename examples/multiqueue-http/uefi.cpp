@@ -135,7 +135,7 @@ void run_core(unsigned core) noexcept {
   // starts: a zero key here is that step skipped (review P9R-16).
   VTR_ASSERT(!(steering.key == random::key{0, 0}) && !(c.cfg.secret == random::key{0, 0}));
   platform::clock clock;
-  exec::fixed_executor<64> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);

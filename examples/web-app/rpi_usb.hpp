@@ -105,8 +105,7 @@ void report_recovery(Emit&& emit, const Supervisor& recovery) {
   const telemetry::counter rc[] = {{"losses", s.losses},
                                    {"recoveries", s.recoveries},
                                    {"failed_attempts", s.failed_attempts},
-                                   {"detach_timeouts", s.detach_timeouts},
-                                   {"timer_failures", s.timer_failures}};
+                                   {"detach_timeouts", s.detach_timeouts}};
   emit("usb_recovery", std::span<const telemetry::counter>(rc));
 }
 
@@ -145,8 +144,7 @@ void report_lan(Emit&& emit, const Nic& nic, const Supervisor& recovery, const H
                                   {"rx_too_long", n.rx_too_long},
                                   {"link_changes", n.link_changes},
                                   {"notify_errors", n.notify_errors},
-                                  {"register_errors", n.register_errors},
-                                  {"timer_failures", n.timer_failures}};
+                                  {"register_errors", n.register_errors}};
   emit("lan95xx", std::span<const telemetry::counter>(v));
   report_recovery(emit, recovery);
   report_dwc2(emit, hc);

@@ -5,8 +5,8 @@
 // find_ecm) and sets it.
 //
 // Every request here has a time limit (`request_limit`, 5 s: 9.2.6.4 gives a standard
-// request with a data stage 500 ms per packet and 5 s in all); a limit that cannot be
-// armed fails the request with no_buffer_space rather than wait without one. The delays
+// request with a data stage 500 ms per packet and 5 s in all), always armed (decision
+// 0092). The delays
 // are the specification's: the root port held in reset 50 ms (7.1.7.5 TDRSTR), 10 ms of
 // reset recovery (TRSTRCY), 2 ms after SET_ADDRESS (9.2.6.3).
 //
@@ -50,9 +50,6 @@ task<io::completion<std::size_t>> control(H& h, T& timers, pipe& p, setup_packet
                                           time::duration limit = request_limit) {
   io::linked_cancel_source src(stop);
   typename T::deadline dl(timers, src.source(), timers.now() + limit);
-  if (!dl.active())
-    co_return io::completion<std::size_t>{std::unexpected(io::error::no_buffer_space),
-                                          std::move(l)};
   co_return co_await submit(h, p, s, std::move(l), src.token());
 }
 

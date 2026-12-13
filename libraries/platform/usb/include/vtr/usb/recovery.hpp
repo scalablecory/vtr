@@ -27,9 +27,8 @@
 // at the start (ecm_device::link_changed). A function that comes back with another MAC
 // address or segment size is refused by start() (address_unavailable) and tried again at
 // the next attempt: the device stays down until the original function is back. Nothing
-// here spins: each failure waits out retry_period, each wait has a timer (a wait that
-// could not be armed is counted in timer_failures and suspends until a timer leaves the
-// heap: io::backoff_until).
+// here spins: each failure waits out retry_period, each wait has a timer (io::pause_until;
+// arming one cannot fail, decision 0092).
 #pragma once
 
 #include <cstdint>
@@ -110,7 +109,6 @@ struct supervisor_stats {
   std::uint64_t failed_attempts = 0; // attach or start failed (then retry_period)
   std::uint64_t detach_timeouts = 0; // transfers still in flight at detach's limit
   std::uint64_t no_scratch = 0;      // attempts without a scratch lease (pool empty)
-  std::uint64_t timer_failures = 0;  // waits that could not be timed
 };
 
 inline constexpr time::duration supervisor_check_period = time::milliseconds(250);
@@ -188,11 +186,9 @@ public:
   [[nodiscard]] io::error last_error() const noexcept { return last_error_; }
 
 private:
-  // A wait that could not be armed suspends until one can (io::backoff_until): with the
-  // timer heap full, the check does not run back to back (P13B-C1).
-  task<void> pause(time::duration d, io::cancel_token stop) {
-    if (!co_await io::backoff_until(*timers_, timers_->now() + d, stop))
-      ++stats_.timer_failures;
+  // The wait after a check or a failure (io::pause_until: ends at `d` or on `stop`).
+  auto pause(time::duration d, io::cancel_token stop) noexcept {
+    return io::pause_until(*timers_, timers_->now() + d, stop);
   }
 
   Nic* nic_;

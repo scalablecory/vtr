@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Decision 0092 (arming a timer cannot fail): `stats().timer_failures` and
+  `stats().sends_suppressed` are removed, and with them the send suppression and the
+  untimed-receive path; every wait is `io::pause_until`.
 - Review P9A: an option 26 MTU from 68 up is the interface MTU as given, no longer raised
   to 576 (P9A-7, decided by Claude under the delegation; the clamp is the stack's); a
   renewal that changes nothing no longer flushes the ARP cache or announces the address

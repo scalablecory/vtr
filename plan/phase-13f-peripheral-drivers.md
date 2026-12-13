@@ -40,14 +40,17 @@ under the delegation; each item's history is in the 13b file):
 
 Moved at 13b's close (2026-12-13, Claude under the delegation):
 
-- [ ] Waits that still spin while the executor's timer heap is full ("Failures are not
-      timeouts", CLAUDE.md), found by 13b's P13B-C1 and P13B-C2 work: the protocol
-      loops on `io::pause_until` that a twin retaking every freed timer slot hangs
-      (`m1_sim_exhausted_timer_heap`: the HTTP accept backoff and mDNS are the likely
-      spinners, not isolated), the SD card's busy and power-up polls (`sd/card.hpp`),
-      `examples/multicore-http`'s doorbell wait and `examples/multiqueue-echo`'s
-      pool-empty sleep. Each waits on `io::backoff_until` or another wake source, and
-      the twin then retakes every freed slot (the check that hangs today).
+- [x] Waits that still spin while the executor's timer heap is full: moot (2026-12-13).
+      The executor's timer heap is intrusive and arming cannot fail (decision 0092,
+      proposed), so no wait can be refused and no loop can turn a refusal into a spin;
+      there is no full heap for a twin to hold. `io::backoff_until`, `wait_timer_room`,
+      `heap_filler`, the `_exhausted_timer_heap` twin rows and the heap-full tests went
+      with it. What stays from this item's work: `examples/multiqueue-echo`'s loop moved
+      into `echo.hpp` with a hosted test (`mq_echo_test`, the pool-empty wait paced once
+      a millisecond with 300 other timers armed), the async-io README's table of every
+      `pause_until` caller, and the virtio twin's check that DHCP renews at most twice
+      across the two-minute shortage in `m1_sim_exhausted_*` (a refused T1 wait once
+      renewed 2.3 million times there).
 - [ ] The Pi 3B web image uses its SD card after boot: re-detection of a card changed
       in the slot and reads served (the image reads the card's first 8 blocks at boot
       only).

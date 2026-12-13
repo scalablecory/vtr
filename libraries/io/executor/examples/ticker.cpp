@@ -43,7 +43,7 @@ vtr::task<void> app(vtr::exec::executor& ex) {
 int main() {
   real_clock c;
   sleeper sl;
-  vtr::exec::fixed_executor<16> ex{vtr::time::clock_ref(c)};
+  vtr::exec::executor ex{vtr::time::clock_ref(c)};
   vtr::exec::run(ex, app(ex), sl);
   std::printf("live tasks %zu, timers fired %llu\n",
               static_cast<std::size_t>(ex.stats().live_tasks),

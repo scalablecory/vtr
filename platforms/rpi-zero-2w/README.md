@@ -84,8 +84,8 @@ hub (see `platforms/rpi-3b`), TLS (no TLS image for this board yet), IPv6.
   twin services the controller every pass, DMA without cache maintenance, heap coroutine
   frames, the counter dump to no serial line, no power domain or tree
   (`sim/board_rpi.hpp`'s header). `_usb_loss` unplugs the function from the root port
-  and plugs it back (the supervisor recovers it); a full timer heap is among the
-  shortages (finding P13B-C1, fixed).
+  and plugs it back (the supervisor recovers it). (Its full-timer-heap shortage, finding
+  P13B-C1, went with decision 0092: arming a timer cannot fail.)
 
 ## Benchmarks
 

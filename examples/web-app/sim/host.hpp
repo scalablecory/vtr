@@ -8,8 +8,7 @@
 //     stack hands the device large frames), brings_up (the stack waits for a bring-up:
 //     bring_up(), usb_up and build_stack(network&), as the Pi images do), client_divisor
 //     (the world's clients divided by it), idle_polls_per_minute (the board's own wakeups
-//     when idle), full_timer_heap_ok (the board survives a full timer heap without a
-//     spin), long_run_period, long_run_periods and long_run_clients (`_long`'s shape,
+//     when idle), long_run_period, long_run_periods and long_run_clients (`_long`'s shape,
 //     smaller under ASan), work_per_frame
 //     (passes a frame may cost)
 //   own_ex (the app's executor), st, dhcp, a, mac, port, bridge_pool, bridged (frames
@@ -73,7 +72,7 @@ constexpr duration minutes(std::int64_t v) noexcept { return seconds(v * 60); }
 constexpr duration hours(std::int64_t v) noexcept { return seconds(v * 3600); }
 constexpr duration days(std::int64_t v) noexcept { return seconds(v * 86400); }
 
-using network = net::testing::basic_sim_network<4096>;
+using network = net::testing::sim_network;
 using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 
 constexpr unsigned client_hosts = 10;
@@ -97,7 +96,8 @@ constexpr bool sanitized = false;
 constexpr std::uint8_t server_octet = 1, resolver_octet = 9, first_client_octet = 10;
 
 // What a scenario can exhaust: the app's pools, the driver's (where the board has them),
-// the coroutine frame classes, the device's transmit ring and the app's timer heap.
+// the coroutine frame classes and the device's transmit ring. (Not the timer heap: it
+// has no capacity, decision 0092.)
 enum class resource : std::uint8_t {
   conn_pool,
   resp_pool,
@@ -110,8 +110,7 @@ enum class resource : std::uint8_t {
   tso_pool,
   usb_pool, // the USB requests' scratch (the Pi boards)
   frame_pools,
-  tx_ring,
-  timer_heap
+  tx_ring
 };
 constexpr resource pool_resources[] = {
     resource::conn_pool, resource::resp_pool,   resource::mdns_pool, resource::dhcp_pool,

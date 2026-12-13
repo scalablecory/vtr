@@ -46,7 +46,7 @@ vtr::task<void> app(vtr::exec::executor& ex, int& sum) {
 int main() {
   real_clock c;
   no_io io;
-  vtr::exec::fixed_executor<8> ex{vtr::time::clock_ref(c)};
+  vtr::exec::executor ex{vtr::time::clock_ref(c)};
   int sum = 0;
   vtr::exec::run(ex, app(ex, sum), io);
   std::printf("received sum %d\n", sum);

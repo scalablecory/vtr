@@ -39,7 +39,7 @@ struct basic_fixture {
   sim::world w;
   sim::io_backend b;
   sim::virtual_clock clock;
-  exec::fixed_executor<64> ex;
+  exec::executor ex;
   fixed_buffer_pool<16384, 8> conn_pool;
   fixed_buffer_pool<4096, 8> resp_pool;
   fixed_buffer_pool<4096, 8> client_pool;
@@ -618,7 +618,8 @@ struct dripper {
   // Owns the server end: it outlives the client's task.
   static task<void> run(fixture& f, sim::stream ss, std::string_view reply) {
     for (char ch : reply) {
-      if (!co_await io::pause_until(f.ex, f.ex.now() + seconds(20), f.stop.token()))
+      co_await io::pause_until(f.ex, f.ex.now() + seconds(20), f.stop.token());
+      if (f.stop.token().requested())
         co_return;
       lease l = f.conn_pool.try_acquire();
       l.append(1)[0] = std::byte(ch);

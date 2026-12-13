@@ -2,6 +2,12 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Decision 0092 (arming a timer cannot fail): `server_stats::timer_failures` and
+  `client_stats::timer_failures` are removed; the linger loop no longer checks the
+  deadline's `active()`.
+
 ## 0.1.0
 
 Experimental. Decision 0048.

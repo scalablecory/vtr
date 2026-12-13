@@ -52,14 +52,15 @@ vtr::task<void> parent(int* out) { *out = co_await child(); }
 
 extern "C" int vtr_freestanding_probe() {
   static vtr::fixed_buffer_pool<256, 4> pool;
-  static vtr::time::fixed_timer_heap<8> timers;
+  static vtr::time::timer_heap timers;
   static vtr::fixed_frame_pool<256, 4> frames;
   auto l = pool.try_acquire(vtr::share_headroom<vtr::local_count>);
   l.append(10);
   auto s = vtr::share<vtr::local_count>(std::move(l));
   vtr::time::timer_node n;
   n.when = vtr::time::instant{5};
-  (void)timers.insert(n);
+  timers.insert(n);
+  timers.erase(n); // n lives on this frame
   int out = 0;
   vtr::start_detached(parent(&out));
   return static_cast<int>(s.size()) + out + static_cast<int>(frames.in_use());

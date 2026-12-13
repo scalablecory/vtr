@@ -119,7 +119,7 @@ task<void> pingpong(exec::interrupt_source& irq, unsigned me) {
 }
 void doorbell_work(unsigned core) noexcept {
   platform::clock clock;
-  exec::fixed_executor<8> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::set_interrupt_sink(&irq);
   platform::idle_source idle;
@@ -162,7 +162,7 @@ void work(unsigned core) noexcept {
   }
 #endif
   platform::clock clock;
-  exec::fixed_executor<8> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::set_interrupt_sink(&irq);
   platform::idle_source idle;

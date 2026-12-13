@@ -234,7 +234,7 @@ struct config {
 struct resolver_stats {
   std::uint64_t queries = 0, answers = 0, cache_hits = 0, negative_hits = 0, timeouts = 0,
                 server_failures = 0, truncated = 0, ignored = 0, no_socket = 0, no_buffer = 0,
-                evictions = 0, timer_failures = 0, referrals = 0;
+                evictions = 0, referrals = 0;
 };
 // A resolver with TCP (`resolver::tcp_stats`): queries sent over TCP after a truncated
 // answer (RFC 7766), and those that failed (refused, reset, timed out, closed early, a
@@ -376,11 +376,6 @@ private:
     while (!stop.requested() && timers_->now() < until) {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), until);
-      if (!dl.active()) { // nothing would end the wait: fail the attempt instead
-        ++stats_.timer_failures;
-        a.kind = outcome::no_resources;
-        co_return a;
-      }
       vtr::lease rl = pool_->try_acquire();
       if (rl.empty()) {
         ++stats_.no_buffer;
@@ -456,11 +451,6 @@ private:
     ++tcp_stats_.queries;
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*timers_, src.source(), timers_->now() + wait);
-    if (!dl.active()) {
-      ++stats_.timer_failures;
-      a.kind = outcome::no_resources;
-      co_return a;
-    }
     vtr::lease l = pool_->try_acquire();
     if (l.empty()) {
       ++stats_.no_buffer;
@@ -596,9 +586,8 @@ private:
     }
   }
 
-  vtr::task<void> wait_out(time::instant until, io::cancel_token stop) {
-    if (!co_await io::pause_until(*timers_, until, stop))
-      ++stats_.timer_failures;
+  auto wait_out(time::instant until, io::cancel_token stop) noexcept {
+    return io::pause_until(*timers_, until, stop);
   }
 
   Sockets* sockets_;

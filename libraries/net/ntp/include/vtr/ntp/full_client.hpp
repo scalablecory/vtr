@@ -23,10 +23,10 @@ namespace vtr::ntp {
 
 struct full_client_stats {
   std::uint64_t sent = 0, received = 0, unknown_source = 0, adjustments = 0;
-  std::uint64_t no_buffer = 0, socket_errors = 0, timer_failures = 0;
+  std::uint64_t no_buffer = 0, socket_errors = 0;
 };
 
-enum class full_client_end : std::uint8_t { canceled, no_timer };
+enum class full_client_end : std::uint8_t { canceled };
 
 template <io::datagram_socket Socket, io::timer_service Timers, tai_clock Clock, std::size_t N = 8,
           class Frames = vtr::alloc::default_pool, bool Interleaved = false>
@@ -61,9 +61,7 @@ public:
 
   // Polls and disciplines until `stop`. Each adjustment goes to `on_adjust` before the
   // next datagram is handled. A failed receive or send (no buffer, a socket error) waits
-  // until the next request is due, not spinning; a deadline that cannot be armed (the
-  // timer heap full) ends it with no_timer, since a receive without one could wait
-  // forever and polling at once would flood the servers.
+  // until the next request is due, not spinning.
   vtr::task<full_client_end> run(on_adjust_fn on_adjust, void* ctx, io::cancel_token stop) {
     for (;;) {
       if (stop.requested())
@@ -87,10 +85,6 @@ public:
       // Receive until the next one is due.
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), next);
-      if (!dl.active()) {
-        ++stats_->timer_failures;
-        co_return full_client_end::no_timer;
-      }
       while (!src.token().requested()) {
         vtr::lease in = pool_->try_acquire();
         if (in.empty()) {

@@ -84,7 +84,7 @@ task<void> alarm_task(exec::executor& ex, exec::interrupt_source& irq, int n) {
 
 int vtr::platform::app_main() noexcept {
   platform::clock clock;
-  exec::fixed_executor<8> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   platform::interrupt_lines lines;
 #ifdef VTR_DEMO_NO_SINK

@@ -86,10 +86,6 @@ struct proxy_handler {
   vtr::task<vtr::io::result<typename Connector::stream_type>> connect_upstream() {
     vtr::io::cancel_source src;
     typename Timers::deadline dl(*ex, src, ex->now() + connect_timeout);
-    if (!dl.active()) { // no timer: a connect without its bound is not started
-      ++connect_timeouts;
-      co_return std::unexpected(vtr::io::error::no_buffer_space);
-    }
     auto s = co_await connect(upstream, src.token());
     if (!s && src.token().requested())
       ++connect_timeouts;

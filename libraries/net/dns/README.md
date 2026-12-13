@@ -37,9 +37,7 @@ the next server, as does an empty NOERROR without an SOA that is a
 referral (NS records in the authority section) or comes from a server that does not
 recurse (RA clear: a lame server; RFC 2308 2.2, RFC 1034 5.3.3); an empty NOERROR without
 an SOA or NS records from a recursive server is no data (RFC 2308 2.2, type 3), not
-cached. A receive deadline that cannot be armed (the timer heap full) fails the attempt
-at once: the lookup ends with `no_resources` after the other attempts rather than waiting
-with nothing to end it. CNAME chains in the answer are followed (up to
+cached. Every receive has its deadline (arming one cannot fail, decision 0092). CNAME chains in the answer are followed (up to
 eight links; a loop or a longer chain is refused), and the TTL is the least of the chain
 and the addresses. TTLs with the top bit set count as 0 (RFC 2181 8). Answers are
 cached for at most `max_ttl` (1 day); a TTL of 0 is used once and not kept. NXDOMAIN and
@@ -91,18 +89,13 @@ take it), and the lookup returns `status::canceled`. No allocation.
   servers, so not a spin; the send's own check, which waits, fails first in practice).
   Its mutation survives for that reason.
 - **The cache is flushed by `set_servers`.**
-- **A lookup without timers fails, it does not wait.** With the timer heap full a
-  lookup ends with `no_resources` within the same instant (bounded by attempts times
-  servers); a caller that retries at once without a timer of its own would spin.
-  `ntp::client::run_named` backs off with its own pause, which ends it (`no_timer`) when
-  that cannot be timed either.
 
 ## Verification
 `tests/dns_test.cpp`: scripted servers on the native stack over a simulated segment:
 answers and caching to the TTL, CNAME chains, AAAA, TTL caps and TTL 0, eviction,
 negative caching with and without an SOA, no data, server failover on SERVFAIL, REFUSED and
 truncation, failover from a lame server or a referral, timeouts with doubling waits and
-fresh IDs and random ports, a full timer heap, cancellation, forged answers (another
+fresh IDs and random ports, cancellation, forged answers (another
 ID, question or port), an empty buffer pool, the TCP retry of a truncated answer against
 a scripted TCP server that answers (whole or a byte at a time), refuses, resets, stalls,
 sends a short or oversize length, ends early, truncates again or answers another ID (and

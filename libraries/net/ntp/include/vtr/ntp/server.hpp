@@ -55,7 +55,7 @@ struct server_stats {
   std::uint64_t evictions = 0;   // a client's rate slot taken by another's
   std::uint64_t interleaved = 0; // replies in interleaved mode (an Interleaved responder)
   std::uint64_t no_time = 0;     // our clock before 1972: no reply
-  std::uint64_t no_buffer = 0, socket_errors = 0, timer_failures = 0;
+  std::uint64_t no_buffer = 0, socket_errors = 0;
 };
 
 // The server's sans-I/O core: requests in, replies out, with the rate table. `Clients`
@@ -338,10 +338,11 @@ public:
   }
 
 private:
-  vtr::task<void> back_off(time::duration& d, io::cancel_token stop) {
-    if (!co_await io::pause_until(*timers_, timers_->now() + d, stop) && !stop.requested())
-      ++stats_->timer_failures;
+  // The wait after a failure, `d` doubled for the next (up to 1 s).
+  auto back_off(time::duration& d, io::cancel_token stop) noexcept {
+    const time::instant until = timers_->now() + d;
     d = d * 2 > time::seconds(1) ? time::seconds(1) : d * 2;
+    return io::pause_until(*timers_, until, stop);
   }
 
   Socket* sock_;

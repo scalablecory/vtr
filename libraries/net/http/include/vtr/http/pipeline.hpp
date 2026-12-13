@@ -766,10 +766,8 @@ private:
     submitted_ = serialized_;
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, t_->now() + cfg_->write_timeout);
-    bool ok = dl.active();
-    io::error e = io::error::no_buffer_space;
-    if (!ok)
-      ++stats_->timer_failures;
+    bool ok = true;
+    io::error e = io::error::io_failure; // set by the failure that clears ok
     auto&& f = coroutine_frame_allocator();
     (void)f;
     while (ok && completed_ < submitted_) {
@@ -1324,10 +1322,6 @@ private:
     const time::instant until = t_->now() + cfg_->continue_timeout;
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, until);
-    if (!dl.active()) {
-      ++stats_->timer_failures;
-      co_return continue_result::timed_out; // no way to time the wait: send the body
-    }
     // Earlier responses are read by their owners first.
     for (;;) {
       if (broken_)
@@ -1382,10 +1376,6 @@ private:
     }
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, read_deadline(cap));
-    if (!dl.active()) {
-      ++stats_->timer_failures;
-      co_return std::unexpected(io::error::no_buffer_space);
-    }
     auto c = co_await s_->read(std::move(in_), src.token());
     in_ = std::move(c.buffer);
     if (!c.status) {

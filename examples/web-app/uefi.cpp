@@ -286,7 +286,7 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
   platform::clock clock;
-  exec::fixed_executor<web_app::executor_timers> ex{time::clock_ref(clock)};
+  exec::executor ex{time::clock_ref(clock)};
   exec::interrupt_source irq(ex);
   // The machine services through their HAL concepts (decision 0025).
   platform::interrupt_lines lines;
