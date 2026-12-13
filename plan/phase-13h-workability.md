@@ -132,6 +132,16 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             up in an unconfigured build tree as unchecked, not as failures.
       - [ ] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
             `cmake/registry.json`, and reconfigures or says so.
+      - [ ] `tools/probe.py --headers H...` compiles each header alone, and `--like
+            TARGET` takes a test target's include paths (A2 workers wrote loops; a twin
+            header could not be compiled alone).
+      - [ ] `tools/review_rows.py REPORT`: each row of a review table with the current
+            text at its cited lines, so rows a later merge fixed show at once (A2 areas
+            05 and 07: 8 of 18 rows were already fixed, found one at a time).
+      - [ ] `ci.sh compliance` skips itself when no matrix and no cited file changed
+            since its last pass.
+      - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
+            decision number (the timer heap: 0092 to 0093 took about 110 edits).
 
 ### Wave 4: structural code work (the two build slots, in turn)
 
