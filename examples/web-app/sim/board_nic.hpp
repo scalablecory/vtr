@@ -34,7 +34,8 @@ using nic_type = virtio::net_device<device_model, device_dma>;
 #endif
 
 // The app's machine: the device model, the driver, the stack, the DHCP client and the app,
-// with the same pool sizes as the bootable image.
+// with the same pool sizes as the bootable image except on the receive side, which is split
+// in two here (posted and spare; see rx_pool below) where the image has one pool.
 struct app_host {
 #ifdef VTR_WEB_APP_SIM_INTEL
 #ifdef VTR_WEB_APP_SIM_E1000E

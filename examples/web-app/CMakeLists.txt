@@ -1,4 +1,7 @@
-# The M1 web application: one app source (app.hpp), three composition roots.
+# The M1 web application: one app source (app.hpp), several composition roots: Linux
+# sockets, Linux TAP, the UEFI images (virtio-net and the Intel NICs), the GEM kernel image
+# and the simulated twin (sim/). The Raspberry Pi images (rpi.cpp) are defined in
+# platforms/rpi-3b and platforms/rpi-zero-2w; README.md lists every entry file and image.
 # The native-stack images are IPv4 with TCP: none of IPv6 is linked (decision 0043; review
 # P9R-12). The list is netstack's (netstack_ipv6_linked shows its names match).
 get_property(m1_ipv6_symbols GLOBAL PROPERTY VTR_NETSTACK_IPV6_SYMBOLS)

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Boot an image under QEMU and assert on its serial output: a UEFI image (x86-64 under
-KVM, AArch64 virt under TCG) or a microcontroller ELF (Cortex-M on mps2-an505, RV32 on
-riscv32 virt, both under TCG with no firmware).
+KVM, AArch64 virt under TCG), an arm64 kernel Image on a QEMU board (raspi3b, raspi4b,
+virt, xlnx-zcu102; --arch aarch64-kernel) or a microcontroller ELF (Cortex-M on
+mps2-an505, RV32 on riscv32 virt, both under TCG with no firmware).
 
 Exit protocol: on x86-64 the guest writes a byte v to the isa-debug-exit port 0xf4 and
 QEMU exits with status (v << 1) | 1. vtr images write 0x10 for success (status 33) and

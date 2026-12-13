@@ -37,7 +37,7 @@ sample-based artifact measurements or other feasible correctness work.
   `${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake` and the CHANGELOG links start
   `../../../` (one level less in `hal/<name>/`).
 - `CMakeLists.txt` follows `libraries/net/http/CMakeLists.txt`:
-  `vtr_library(NAME <name> KIND portable|driver|hosted|machine [HEADER_ONLY] DEPS ... SOURCES ...)`,
+  `vtr_library(NAME <name> KIND portable|driver|hosted|machine|platform|tool [HEADER_ONLY] DEPS ... SOURCES ...)`,
   `vtr_test`, `vtr_fuzz`, `vtr_benchmark`, `vtr_example`. Dependencies are component names
   (`async-io`), never target names.
 - Add the name to the `portable`, `driver`, `hosted` or `native` list in
