@@ -114,10 +114,22 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 
 - [ ] `check_release.py`: B2 (`## Files` both ways, ratcheted), B5 (README identifiers
       resolve, after A2), B18 (convention scans).
-- [ ] `check_deps.py` and the `deps` stage: B1 (component rows), B6 (anchors), B7 (no
+- [x] `check_deps.py` and the `deps` stage: B1 (component rows), B6 (anchors), B7 (no
       ticked item over a gap, after A7), B8 (no includes into another component's
-      `tests/`, `examples/`, `fuzz/` or `detail/`, ratcheted), B10 (generated indexes),
-      B11 (byte budgets, after C2).
+      `tests/`, `examples/`, `fuzz/` or `detail/`, ratcheted), B10 (generated indexes).
+      Done 2026-12-13: `tools/check-deps/docs_check.py` (B1; B6 as links, anchors and
+      paths in code spans, ratcheted in `missing-paths.json`; B7 on `plan/phase-*.md`
+      and `plan/upkeep.md`), `check_deps.py`'s foreign includes (B8, 31 cases in
+      `foreign-includes.json`) with B17 remedies on its old messages too, and
+      `tools/indexes.py` (B10: the review index from an `Index:` line in each report,
+      the compliance and decision indexes). Each has a unit test in `tools/tests/` and
+      a mutation spec beside it (40 mutations, all killed); `ci.sh deps` runs every
+      `tools/tests/test_*.py`.
+      - [ ] B11 (byte budgets, after C2).
+      - [ ] B10's component rows of the area and backend tables (from the registry and
+            a `Summary:` line per README); B1 checks that the rows exist.
+      - [ ] The 67 paths in `missing-paths.json` (future components, paths relative to
+            a component the text does not name, moved files) corrected or unquoted.
 - [ ] lint (`tools/check.py lint`): B3 (size limits ratcheted), B4 (no review ids, phase
       numbers or dates in comments and test names, ratcheted), B9 with E1 (public API
       comment coverage), B14 (oversized implementation headers), B15 (names and
@@ -133,8 +145,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             test, an all-skipped run and a timeout are `[INVALID]` (`--self-test`).
       - [ ] `compliance.py check` and `check_release.py` report names they cannot look
             up in an unconfigured build tree as unchecked, not as failures.
-      - [ ] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
-            `cmake/registry.json`, and reconfigures or says so.
+      - [x] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
+            `cmake/registry.json`, and reconfigures or says so: it names the newer file
+            and configures again (80 s once, then 8 s).
       - [ ] `tools/probe.py --headers H...` compiles each header alone, and `--like
             TARGET` takes a test target's include paths (A2 workers wrote loops; a twin
             header could not be compiled alone).

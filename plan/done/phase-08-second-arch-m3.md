@@ -294,6 +294,9 @@ review corrected the NM item above: NM-12's fix is `untested` (both mutations su
 and NM-3 and NM-4 are `partial` (M3T-6 to M3T-8). Everything else is carried to phase 9
 with the report ids.
 
+Fixed: M3N-1 to 6, 8, 13; M3A-1, M3A-2; M3T-2, 3, 12, 16 (the line `tools/indexes.py`
+counts for the review index).
+
 Decisions to close: platform abstraction (final; decision 0036); standard-library
 compatibility for freestanding profiles (decision 0038).
 
