@@ -1,0 +1,26 @@
+# Changelog: rp2350
+
+Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0
+
+- First version (GPSDO HAT ad-hoc plan, item F2): clocks and PLLs with limits checked at
+  compile time and a glitch-free switch of XIN between the TCXO and the OCXO; the 64-bit
+  timer with carry-safe reads and alarms; GPIO, pads and SIO with the isolation latch
+  opened last; a constexpr PIO encoder, a PIO block driver and the edge capture, PPS
+  divider and PPS placer programs; the SPI master (GPIO chip selects, at most eight
+  frames in flight; a `serial_bus::spi_controller`) and slave. Each tested against a register model written from the
+  datasheet; nothing has run on the chip.
+- Known hazards: XIN changes while the ROSC runs the chip; RP2350-E9 (pull-down inputs);
+  the edge capture's count wraps every 2^33 cycles; a full RX FIFO drops an edge capture.
+- A timed-out SPI transfer stops the SSP and resets the block before releasing the chip
+  select, so no queued frame goes out later unselected (`spi_master` now takes the
+  RESETS bus and the block's reset bit).
+- The I2C master (DW_apb_i2c): `serial_bus::i2c_controller` with NAK, arbitration and
+  bounded-timeout reporting, an abort or block reset when the bus stops, and the
+  12.2.13 bus clear by hand on the pins.
+- The UARTs: `hal/arm`'s PL011 port on clk_peri (a new dependency on `arm`), the pins,
+  and the HAT's receiver UART switch with its power rules.
+- DMA: paced and chained channels with completion, bus-error reporting and a bounded
+  abort (RP2350-E5's workaround); `fifo_ring` for the PIO edge captures; SPI exchanges
+  by DMA (`spi_master::start_exchange`).

@@ -78,6 +78,7 @@ taken up as plan work; recording them does not implement or accept them.
 | [gap-review](gap-review.md) | 2026-12-11 | merged (48a07336) | Review of protocols and features that fit the libraries but are in no phase: 34 findings (radio networks, the io_uring backend, epoll and Windows backends included) with evidence, dependencies and a suggested order, and an I/O design in three layers: buffers (decision 0053, proposed), the stream contract (decision 0054, proposed) and parsing kernels (`plan/reviews/2026-12-11-gaps/README.md`) |
 | [nav-review](nav-review.md) | 2026-12-11 | merged (7b194d2b) | Survey of how navigable the code base is for an agent: 7 findings and 8 recommendations (`plan/reviews/2026-12-11-navigability.md`) |
 | [smartvektor-patents](smartvektor-patents.md) | 2026-12-10 | merged (f7be1444) | Branch `research/smartvektor-patents`: ZO-inspired parametric audio enhancement with continuous strength and extensible controls |
+| [gpsdo-hat](gpsdo-hat.md) | 2026-12-12 | active | A GPSDO HAT for the Raspberry Pi 3B, 4B and 5 (Quectel LC99T, CTI OSC5A2B02, a TCXO, an RP2350 with time-to-digital converters): GNSS, steered-OCXO and ensemble outputs; the hardware profile, bill of materials and the firmware testable without the board |
 
 ## Template
 

@@ -1,0 +1,9375 @@
+(kicad_sch
+	(version 20260306)
+	(generator "eeschema")
+	(generator_version "10.0")
+	(uuid "27221db9-84a4-5cd3-9c49-1861b3ea5f58")
+	(paper "A1")
+	(title_block
+		(title "GPSDO HAT: RP2350B")
+	)
+	(lib_symbols
+		(symbol "gpsdo-hat:C"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 0.254)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "C"
+				(at 0.635 2.54 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Value" "C"
+				(at 0.635 -2.54 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Footprint" ""
+				(at 0.9652 -3.81 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Unpolarized capacitor"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "cap capacitor"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "C_*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "C_0_1"
+				(polyline
+					(pts
+						(xy -2.032 0.762)
+						(xy 2.032 0.762)
+					)
+					(stroke
+						(width 0.508)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -2.032 -0.762)
+						(xy 2.032 -0.762)
+					)
+					(stroke
+						(width 0.508)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "C_1_1"
+				(pin passive line
+					(at 0 3.81 270)
+					(length 2.794)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -3.81 90)
+					(length 2.794)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "gpsdo-hat:L"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 1.016)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "L"
+				(at -1.27 0 90)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "L"
+				(at 1.905 0 90)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Inductor"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "inductor choke coil reactor magnetic"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "Choke_* *Coil* Inductor_* L_*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "L_0_1"
+				(arc
+					(start 0 2.54)
+					(mid 0.6323 1.905)
+					(end 0 1.27)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start 0 1.27)
+					(mid 0.6323 0.635)
+					(end 0 0)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start 0 0)
+					(mid 0.6323 -0.635)
+					(end 0 -1.27)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(arc
+					(start 0 -1.27)
+					(mid 0.6323 -1.905)
+					(end 0 -2.54)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "L_1_1"
+				(pin passive line
+					(at 0 3.81 270)
+					(length 1.27)
+					(name "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -3.81 90)
+					(length 1.27)
+					(name "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "gpsdo-hat:LED"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 1.016)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "D"
+				(at 0 2.54 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "LED"
+				(at 0 -2.54 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Light emitting diode"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Sim.Pins" "1=K 2=A"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "LED diode"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "LED* LED_SMD:* LED_THT:*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "LED_0_1"
+				(polyline
+					(pts
+						(xy -3.048 -0.762)
+						(xy -4.572 -2.286)
+						(xy -3.81 -2.286)
+						(xy -4.572 -2.286)
+						(xy -4.572 -1.524)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -1.778 -0.762)
+						(xy -3.302 -2.286)
+						(xy -2.54 -2.286)
+						(xy -3.302 -2.286)
+						(xy -3.302 -1.524)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -1.27 0)
+						(xy 1.27 0)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy -1.27 -1.27)
+						(xy -1.27 1.27)
+					)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 1.27 -1.27)
+						(xy 1.27 1.27)
+						(xy -1.27 0)
+						(xy 1.27 -1.27)
+					)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "LED_1_1"
+				(pin passive line
+					(at -3.81 0 0)
+					(length 2.54)
+					(name "K"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 3.81 0 180)
+					(length 2.54)
+					(name "A"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "gpsdo-hat:PWR_FLAG"
+			(power global)
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 0)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "#FLG"
+				(at 0 1.905 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "PWR_FLAG"
+				(at 0 3.81 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Special symbol for telling ERC where power comes from"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "flag power"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "PWR_FLAG_0_0"
+				(pin power_out line
+					(at 0 0 90)
+					(length 0)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(symbol "PWR_FLAG_0_1"
+				(polyline
+					(pts
+						(xy 0 0)
+						(xy 0 1.27)
+						(xy -1.016 1.905)
+						(xy 0 2.54)
+						(xy 1.016 1.905)
+						(xy 0 1.27)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "gpsdo-hat:R"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 0)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "R"
+				(at 2.032 0 90)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "R"
+				(at 0 0 90)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at -1.778 0 90)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Resistor"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "R res resistor"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "R_*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "R_0_1"
+				(rectangle
+					(start -1.016 -2.54)
+					(end 1.016 2.54)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "R_1_1"
+				(pin passive line
+					(at 0 3.81 270)
+					(length 1.27)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -3.81 90)
+					(length 1.27)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "gpsdo-hat:RP2350B"
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "U"
+				(at 17.526 57.404 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Value" "RP2350B"
+				(at 17.526 54.864 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Footprint" "Package_DFN_QFN:QFN-80-1EP_10x10mm_P0.4mm_EP3.4x3.4mm"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" "https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "A microcontroller by Raspberry Pi, dual CPU architecture (ARM Cortex-M33 / RISC-V Hazard3), 150MHz, no flash, 520KB SRAM, 12 PIO state machines, VQFN-80"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property private "KLC_S4.2_DVDD" "Not a standalone power converter; internal on-chip voltage regulator for digital core supply; DVDD is the digital core power supply, should be placed next to voltage regulator output."
+				(at 0 -2.54 0)
+				(show_name yes)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property private "KLC_S4.2_VREG_LX" "Should be placed next to DVDD."
+				(at 0 -2.54 0)
+				(show_name yes)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "RPi Pico USB QSPI I2C UART ADC SC1510"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "*QFN*10x10mm?P0.4mm?EP3.4x3.4mm*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "RP2350B_0_1"
+				(rectangle
+					(start -21.59 52.07)
+					(end 21.59 -54.61)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type background)
+					)
+				)
+			)
+			(symbol "RP2350B_1_0"
+				(pin power_in line
+					(at 12.7 55.88 270)
+					(length 3.81)
+					(name "DVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "10"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -27.94 180)
+					(length 3.81)
+					(name "GPIO30"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "38"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -30.48 180)
+					(length 3.81)
+					(name "GPIO31"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "39"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -33.02 180)
+					(length 3.81)
+					(name "GPIO32"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "40"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -35.56 180)
+					(length 3.81)
+					(name "GPIO33"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "42"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -38.1 180)
+					(length 3.81)
+					(name "GPIO34"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "43"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -40.64 180)
+					(length 3.81)
+					(name "GPIO35"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "44"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -43.18 180)
+					(length 3.81)
+					(name "GPIO36"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "45"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -45.72 180)
+					(length 3.81)
+					(name "GPIO37"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "46"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -48.26 180)
+					(length 3.81)
+					(name "GPIO38"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "47"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -50.8 180)
+					(length 3.81)
+					(name "GPIO39"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "48"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 -33.02 0)
+					(length 3.81)
+					(name "GPIO40/ADC0"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "49"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -2.54 55.88 270)
+					(length 3.81)
+					(name "IOVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "50"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 12.7 55.88 270)
+					(length 3.81)
+					(name "DVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "51"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 -35.56 0)
+					(length 3.81)
+					(name "GPIO41/ADC1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "52"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 -38.1 0)
+					(length 3.81)
+					(name "GPIO42/ADC2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "53"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 -40.64 0)
+					(length 3.81)
+					(name "GPIO43/ADC3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "54"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 -43.18 0)
+					(length 3.81)
+					(name "GPIO44/ADC4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "55"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 -45.72 0)
+					(length 3.81)
+					(name "GPIO45/ADC5"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "56"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 -48.26 0)
+					(length 3.81)
+					(name "GPIO46/ADC6"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "57"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 -50.8 0)
+					(length 3.81)
+					(name "GPIO47/ADC7"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "58"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -2.54 55.88 270)
+					(length 3.81)
+					(name "IOVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "60"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at -17.78 55.88 270)
+					(length 3.81)
+					(name "VREG_AVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "61"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at -2.54 -58.42 90)
+					(length 3.81)
+					(name "VREG_PGND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "62"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at -12.7 55.88 270)
+					(length 3.81)
+					(name "USB_OTP_VDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "68"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at -5.08 55.88 270)
+					(length 3.81)
+					(name "QSPI_IOVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "69"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -2.54 55.88 270)
+					(length 3.81)
+					(name "IOVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "76"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(symbol "RP2350B_1_1"
+				(pin bidirectional line
+					(at 25.4 38.1 180)
+					(length 3.81)
+					(name "GPIO4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 35.56 180)
+					(length 3.81)
+					(name "GPIO5"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 33.02 180)
+					(length 3.81)
+					(name "GPIO6"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 30.48 180)
+					(length 3.81)
+					(name "GPIO7"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at -2.54 55.88 270)
+					(length 3.81)
+					(name "IOVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "5"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 27.94 180)
+					(length 3.81)
+					(name "GPIO8"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "6"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 25.4 180)
+					(length 3.81)
+					(name "GPIO9"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "7"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 22.86 180)
+					(length 3.81)
+					(name "GPIO10"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "8"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 20.32 180)
+					(length 3.81)
+					(name "GPIO11"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "9"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 17.78 180)
+					(length 3.81)
+					(name "GPIO12"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "11"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 15.24 180)
+					(length 3.81)
+					(name "GPIO13"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "12"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 12.7 180)
+					(length 3.81)
+					(name "GPIO14"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "13"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 10.16 180)
+					(length 3.81)
+					(name "GPIO15"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "14"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -2.54 55.88 270)
+					(length 3.81)
+					(name "IOVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "15"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 7.62 180)
+					(length 3.81)
+					(name "GPIO16"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "16"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 5.08 180)
+					(length 3.81)
+					(name "GPIO17"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "17"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 2.54 180)
+					(length 3.81)
+					(name "GPIO18"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "18"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 0 180)
+					(length 3.81)
+					(name "GPIO19"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "19"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -2.54 180)
+					(length 3.81)
+					(name "GPIO20"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "20"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -5.08 180)
+					(length 3.81)
+					(name "GPIO21"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "21"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -7.62 180)
+					(length 3.81)
+					(name "GPIO22"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "22"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -10.16 180)
+					(length 3.81)
+					(name "GPIO23"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "23"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -2.54 55.88 270)
+					(length 3.81)
+					(name "IOVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "24"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -12.7 180)
+					(length 3.81)
+					(name "GPIO24"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "25"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -15.24 180)
+					(length 3.81)
+					(name "GPIO25"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "26"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -17.78 180)
+					(length 3.81)
+					(name "GPIO26"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "27"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -20.32 180)
+					(length 3.81)
+					(name "GPIO27"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "28"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -2.54 55.88 270)
+					(length 3.81)
+					(name "IOVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "29"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin input line
+					(at -25.4 -5.08 0)
+					(length 3.81)
+					(name "XIN"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "30"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin output line
+					(at -25.4 -15.24 0)
+					(length 3.81)
+					(name "XOUT"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "31"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 12.7 55.88 270)
+					(length 3.81)
+					(name "DVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "32"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin input line
+					(at -25.4 -22.86 0)
+					(length 3.81)
+					(name "SWCLK"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "33"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 -25.4 0)
+					(length 3.81)
+					(name "SWDIO"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "34"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin input line
+					(at -25.4 33.02 0)
+					(length 3.81)
+					(name "RUN"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "35"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -22.86 180)
+					(length 3.81)
+					(name "GPIO28"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "36"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 -25.4 180)
+					(length 3.81)
+					(name "GPIO29"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "37"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at -2.54 55.88 270)
+					(length 3.81)
+					(name "IOVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "41"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at -10.16 55.88 270)
+					(length 3.81)
+					(name "ADC_AVDD"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "59"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_out line
+					(at 5.08 55.88 270)
+					(length 3.81)
+					(name "VREG_LX"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "63"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at 2.54 55.88 270)
+					(length 3.81)
+					(name "VREG_VIN"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "64"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 7.62 55.88 270)
+					(length 3.81)
+					(name "VREG_FB"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "65"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 25.4 0)
+					(length 3.81)
+					(name "USB_DM"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "66"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 22.86 0)
+					(length 3.81)
+					(name "USB_DP"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "67"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 2.54 0)
+					(length 3.81)
+					(name "QSPI_SD3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "70"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin output line
+					(at -25.4 12.7 0)
+					(length 3.81)
+					(name "QSPI_SCLK"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "71"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 10.16 0)
+					(length 3.81)
+					(name "QSPI_SD0"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "72"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 5.08 0)
+					(length 3.81)
+					(name "QSPI_SD2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "73"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -25.4 7.62 0)
+					(length 3.81)
+					(name "QSPI_SD1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "74"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin output line
+					(at -25.4 15.24 0)
+					(length 3.81)
+					(name "~{QSPI_SS}"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "75"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 48.26 180)
+					(length 3.81)
+					(name "GPIO0"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "77"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 45.72 180)
+					(length 3.81)
+					(name "GPIO1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "78"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 43.18 180)
+					(length 3.81)
+					(name "GPIO2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "79"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at 25.4 40.64 180)
+					(length 3.81)
+					(name "GPIO3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "80"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at 0 -58.42 90)
+					(length 3.81)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "81"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "gpsdo-hat:SW_Push"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 1.016)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "SW"
+				(at 1.27 2.54 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Value" "SW_Push"
+				(at 0 -1.524 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 5.08 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 5.08 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Push button switch, generic, two pins"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "switch normally-open pushbutton push-button"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "SW_Push_0_1"
+				(circle
+					(center -2.032 0)
+					(radius 0.508)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 0 1.27)
+						(xy 0 3.048)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(circle
+					(center 2.032 0)
+					(radius 0.508)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 2.54 1.27)
+						(xy -2.54 1.27)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(pin passive line
+					(at -5.08 0 0)
+					(length 2.54)
+					(name "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 5.08 0 180)
+					(length 2.54)
+					(name "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "gpsdo-hat:TestPoint"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 0.762)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "TP"
+				(at 0 6.858 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "TestPoint"
+				(at 0 5.08 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 5.08 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 5.08 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "test point"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "test point tp"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "Pin* Test*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "TestPoint_0_1"
+				(circle
+					(center 0 3.302)
+					(radius 0.762)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "TestPoint_1_1"
+				(pin passive line
+					(at 0 0 90)
+					(length 2.54)
+					(name "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+		(symbol "gpsdo-hat:W25Q128JVS"
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "U"
+				(at -6.35 11.43 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "W25Q128JVS"
+				(at 7.62 11.43 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm"
+				(at 0 22.86 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" "https://www.winbond.com/resource-files/w25q128jv_dtr%20revc%2003272018%20plus.pdf"
+				(at 0 25.4 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "128Mbit / 16MiB Serial Flash Memory, Standard/Dual/Quad SPI, 2.7-3.6V, SOIC-8"
+				(at 0 27.94 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "flash memory SPI QPI DTR"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "*SOIC*5.3x5.3mm*P1.27mm*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "W25Q128JVS_0_1"
+				(rectangle
+					(start -7.62 10.16)
+					(end 10.16 -10.16)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type background)
+					)
+				)
+			)
+			(symbol "W25Q128JVS_1_1"
+				(pin input line
+					(at -10.16 7.62 0)
+					(length 2.54)
+					(name "~{CS}"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -10.16 0 0)
+					(length 2.54)
+					(name "DO/IO_{1}"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -10.16 -2.54 0)
+					(length 2.54)
+					(name "~{WP}/IO_{2}"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at 0 -12.7 90)
+					(length 2.54)
+					(name "GND"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "4"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -10.16 2.54 0)
+					(length 2.54)
+					(name "DI/IO_{0}"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "5"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin input line
+					(at -10.16 5.08 0)
+					(length 2.54)
+					(name "CLK"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "6"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin bidirectional line
+					(at -10.16 -5.08 0)
+					(length 2.54)
+					(name "~{HOLD}/~{RESET}/IO_{3}"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "7"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin power_in line
+					(at 0 12.7 270)
+					(length 2.54)
+					(name "VCC"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "8"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+	)
+	(symbol
+		(lib_id "gpsdo-hat:RP2350B")
+		(at 93.98 91.44 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "169c03ab-54ec-5fc0-9e67-a11b4f29503e")
+		(property "Reference" "U301"
+			(at 93.98 33.56 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "RP2350B"
+			(at 93.98 93.44 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:QFN-80-1EP_10x10mm_P0.4mm_EP3.4x3.4mm"
+			(at 93.98 93.44 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Raspberry Pi"
+			(at 93.98 93.44 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "RP2350B"
+			(at 93.98 93.44 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C42415655"
+			(at 93.98 93.44 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf"
+			(at 93.98 93.44 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Note" "stepping A4 (JLCPCB lists A4 stock)"
+			(at 93.98 93.44 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "10"
+			(uuid "2b2d0632-c228-59cd-8ea7-834ee9038ea5")
+		)
+		(pin "38"
+			(uuid "f7d444ec-ec3c-5262-9dfd-7bd3ad1ce579")
+		)
+		(pin "39"
+			(uuid "d5504a96-dc75-5af6-a76f-4700bf12d66a")
+		)
+		(pin "40"
+			(uuid "a211899c-99ad-5a46-9331-8b1065c4de73")
+		)
+		(pin "42"
+			(uuid "2b6256cb-2352-5772-9526-890fba227cc2")
+		)
+		(pin "43"
+			(uuid "b20c35f2-23ea-5de6-8d0e-0d43c0c91ad0")
+		)
+		(pin "44"
+			(uuid "1286ed1e-b663-5be1-a382-b315526fdc32")
+		)
+		(pin "45"
+			(uuid "304c3683-ce59-5100-8ef6-a97a37d4790a")
+		)
+		(pin "46"
+			(uuid "72a194e2-09ee-56cf-a6fd-e5e746631160")
+		)
+		(pin "47"
+			(uuid "51300c03-8df0-5ec4-b7b4-40521b3e0120")
+		)
+		(pin "48"
+			(uuid "a5d94ce9-447e-5ad1-8264-d4e435681d62")
+		)
+		(pin "49"
+			(uuid "432a0e42-39ea-5d8a-8571-b5d4e1684bef")
+		)
+		(pin "50"
+			(uuid "7001bc65-ca4e-5dc9-964e-5ecfb7cea2df")
+		)
+		(pin "51"
+			(uuid "055bcf59-fc69-55c4-83c5-904afd6e4b18")
+		)
+		(pin "52"
+			(uuid "b1bd85f2-9f6c-5a6b-be88-e4b2e1844159")
+		)
+		(pin "53"
+			(uuid "222b8deb-2b29-5a82-aeff-f17877e248a5")
+		)
+		(pin "54"
+			(uuid "86e099b3-ce25-5665-b821-b44be46ba5af")
+		)
+		(pin "55"
+			(uuid "13d0a0d3-9050-56e1-b24f-d6e8726d31a1")
+		)
+		(pin "56"
+			(uuid "c7dd1db1-6b08-5a7b-9baa-2435f7dc0d51")
+		)
+		(pin "57"
+			(uuid "ecae4887-ddb9-5964-902e-e50662b03ad0")
+		)
+		(pin "58"
+			(uuid "3c5b4772-7685-5e90-9724-4c96c67a6fae")
+		)
+		(pin "60"
+			(uuid "ac537442-73ff-52d4-bcb9-1f044921ffdb")
+		)
+		(pin "61"
+			(uuid "de7f8e06-d415-5513-bbad-7df465d745fb")
+		)
+		(pin "62"
+			(uuid "ec6b7624-17b4-5e59-8e4a-4df9c941b2f3")
+		)
+		(pin "68"
+			(uuid "fcdee7ad-da37-573e-844d-a1f1c93c8aef")
+		)
+		(pin "69"
+			(uuid "0fbdf438-f94b-5921-a544-8db4275c662f")
+		)
+		(pin "76"
+			(uuid "c091c98d-9785-5766-997c-5754a6f3e171")
+		)
+		(pin "1"
+			(uuid "7816be30-dd03-5cea-920b-863cc8d84664")
+		)
+		(pin "2"
+			(uuid "e1d8a91e-f319-5468-a18b-518e42473693")
+		)
+		(pin "3"
+			(uuid "ab9652d1-5aff-5098-85b1-d26c2fc4a10e")
+		)
+		(pin "4"
+			(uuid "97cd37be-cea6-5734-b599-505361510bf3")
+		)
+		(pin "5"
+			(uuid "64d417cb-81e5-5f33-9fd0-ba0d5956cc05")
+		)
+		(pin "6"
+			(uuid "be1119e7-7ea4-5ae8-b29d-9e700b150b67")
+		)
+		(pin "7"
+			(uuid "e918adac-98d8-58ca-9e3b-2f18e235d00a")
+		)
+		(pin "8"
+			(uuid "5599f0b0-23d4-53dc-aaf4-43baa1c3bbf3")
+		)
+		(pin "9"
+			(uuid "81032d1c-fea8-5116-92ed-c87a30717bbd")
+		)
+		(pin "11"
+			(uuid "41fb0db2-2342-5a04-b0fe-7a4ebd4f6869")
+		)
+		(pin "12"
+			(uuid "d4201328-6f73-5d05-9b39-7b9d0b028dae")
+		)
+		(pin "13"
+			(uuid "2db9dee4-7863-558e-b5aa-0c8c20ace38f")
+		)
+		(pin "14"
+			(uuid "bb081b85-b320-5c5e-b7a5-7f99d9554c20")
+		)
+		(pin "15"
+			(uuid "17ab5e34-d8ca-5510-b472-118f4c2f0d4f")
+		)
+		(pin "16"
+			(uuid "2ae6c732-6e4b-5ca0-9805-ff57e53d0cc1")
+		)
+		(pin "17"
+			(uuid "aaae4eac-45a1-57bd-ad35-eb63b6a71636")
+		)
+		(pin "18"
+			(uuid "ec84b98f-f5cc-5db2-a03e-65f08f2a13ab")
+		)
+		(pin "19"
+			(uuid "b0f214ff-65c5-5fe1-9fe0-22b691e422f7")
+		)
+		(pin "20"
+			(uuid "80c36f52-6642-5eb0-9a12-eb6e2caca08e")
+		)
+		(pin "21"
+			(uuid "e81a07e5-5e72-5095-95b8-fdc1f74aadfd")
+		)
+		(pin "22"
+			(uuid "14268053-249f-587f-8910-78d337027ec9")
+		)
+		(pin "23"
+			(uuid "136e7127-1f3b-5108-9dd9-1a976f73982c")
+		)
+		(pin "24"
+			(uuid "338beb89-e4f9-5cbb-99d9-1c947724b783")
+		)
+		(pin "25"
+			(uuid "daea0864-efbc-50e0-94e7-b45111f9f5ff")
+		)
+		(pin "26"
+			(uuid "3a12aa56-ed52-54b3-9ff1-737f36d54ffc")
+		)
+		(pin "27"
+			(uuid "b00b8020-9b6c-5cfd-ba01-2e727ffe175d")
+		)
+		(pin "28"
+			(uuid "028710f7-2cb5-5dea-bb5c-41588024baf0")
+		)
+		(pin "29"
+			(uuid "3f483bf7-5836-58a7-b814-0a39a4ecd01c")
+		)
+		(pin "30"
+			(uuid "cbc0c848-40c6-5dd5-83a9-9767709c5604")
+		)
+		(pin "31"
+			(uuid "de3b234a-7ca9-577c-a61c-86e5fb6700ee")
+		)
+		(pin "32"
+			(uuid "7a76554a-1055-5c3d-b642-dccf85b83ac5")
+		)
+		(pin "33"
+			(uuid "325cc47c-979f-554a-bcd1-378a5144ea8a")
+		)
+		(pin "34"
+			(uuid "12f1fc64-866b-5d8a-bb47-8f5c9892405d")
+		)
+		(pin "35"
+			(uuid "4c3ef9f5-da26-56cd-b2af-2c90398d87df")
+		)
+		(pin "36"
+			(uuid "e29347a1-cb06-5f97-9953-8b3300599ad9")
+		)
+		(pin "37"
+			(uuid "2457748b-0f80-552a-a3f3-19a8a28ebc5c")
+		)
+		(pin "41"
+			(uuid "fcff5b2f-dcbb-57f2-a7c6-35ce36142c63")
+		)
+		(pin "59"
+			(uuid "5f0f4865-af0a-5975-8edb-dbd4f680e636")
+		)
+		(pin "63"
+			(uuid "1edc2227-98bc-547f-bbf8-ea012cfe27c9")
+		)
+		(pin "64"
+			(uuid "3168f6ae-f18e-5732-b6d6-251919bc79cc")
+		)
+		(pin "65"
+			(uuid "1e2c9aba-180d-5359-b961-93bb90ea9efb")
+		)
+		(pin "66"
+			(uuid "07994f02-b8e1-5584-95d1-36a7499b16a5")
+		)
+		(pin "67"
+			(uuid "b4e8f3d1-5bb8-5ac4-b6b5-3f1149768f14")
+		)
+		(pin "70"
+			(uuid "b3cffd20-0c5b-5e55-99dc-ac6e461049c6")
+		)
+		(pin "71"
+			(uuid "6af1ae9a-7683-5a4c-b81c-a664076cbd5d")
+		)
+		(pin "72"
+			(uuid "8d6354cf-8ea6-52c0-a459-efc49bdb0e21")
+		)
+		(pin "73"
+			(uuid "7bd6046b-7b3d-5994-8944-ad6b83d90f2f")
+		)
+		(pin "74"
+			(uuid "d4e45868-ad23-567d-997d-182dbb43a12b")
+		)
+		(pin "75"
+			(uuid "f4e302da-8f2b-5a80-8a4a-37875b7c290c")
+		)
+		(pin "77"
+			(uuid "a029f713-4ffe-5527-a3c3-16cdc040e50a")
+		)
+		(pin "78"
+			(uuid "f49477c0-5e7c-52ef-9a15-3837036b4d07")
+		)
+		(pin "79"
+			(uuid "ed61ac5d-7e43-52bd-8227-56766d434e8f")
+		)
+		(pin "80"
+			(uuid "efb0543f-ccdb-5232-81fd-ee6c069bd6ce")
+		)
+		(pin "81"
+			(uuid "0136b47e-ca0e-5280-9817-614bec5923ac")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "U301")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_DVDD"
+		(at 106.68 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "71cea14e-6cb5-50ae-b973-33c9e6c9bb57")
+	)
+	(global_label "PWR_SRC_ST"
+		(shape passive)
+		(at 119.38 119.38 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "5eeb1731-b121-5f91-ae6d-df739204863d")
+	)
+	(label "LED_STATUS"
+		(at 119.38 121.92 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "97c12238-19d3-548a-8ed5-a265be90d882")
+	)
+	(global_label "PI_SPI_MOSI_H"
+		(shape passive)
+		(at 119.38 124.46 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "fed7f620-7e97-5109-b3a5-f0a066522eb7")
+	)
+	(global_label "PI_SPI_CS_N_H"
+		(shape passive)
+		(at 119.38 127 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "795a1a68-89a0-583b-8e4a-d8adb2f2f7df")
+	)
+	(global_label "PI_SPI_SCK_H"
+		(shape passive)
+		(at 119.38 129.54 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "9d2d718e-8cc8-5a92-af86-66b93382772f")
+	)
+	(global_label "PI_SPI_MISO_H"
+		(shape passive)
+		(at 119.38 132.08 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "804817ac-4c38-5c8a-8ce1-909536222fb8")
+	)
+	(global_label "ATTN_H"
+		(shape passive)
+		(at 119.38 134.62 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "4a6aec0d-50b0-5d37-970f-788a8115150c")
+	)
+	(label "LED_LOCK"
+		(at 119.38 137.16 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "d7fbc24f-6197-553d-8695-238062a68af4")
+	)
+	(global_label "I2C_SDA"
+		(shape passive)
+		(at 119.38 139.7 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "01b796b7-0478-5eed-95cd-c96315bcb42c")
+	)
+	(global_label "I2C_SCL"
+		(shape passive)
+		(at 119.38 142.24 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "b795dc15-9b98-5edf-b476-5db51ca2d996")
+	)
+	(global_label "USB_CC1_ADC"
+		(shape passive)
+		(at 68.58 124.46 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "fede0269-9b21-5452-aaf7-7e78cfda3d1a")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 91.44 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "8e4fe5a5-a4f4-57f2-9aac-8af8d61a1f28")
+	)
+	(label "MCU_DVDD"
+		(at 106.68 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "ebdaa2d7-6d7f-5b97-a559-2dcff8807896")
+	)
+	(global_label "USB_CC2_ADC"
+		(shape passive)
+		(at 68.58 127 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "77f40e30-e3ab-507a-91f7-9d8cfbd44de2")
+	)
+	(global_label "V5_SYS_ADC"
+		(shape passive)
+		(at 68.58 129.54 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "306d68f7-9ac1-547d-bc8f-e9698ece1605")
+	)
+	(global_label "PI3V3_ADC"
+		(shape passive)
+		(at 68.58 132.08 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "9768ebcb-dc65-5930-b1c9-2ba94dd1eb33")
+	)
+	(global_label "ANT_ISENSE_HI"
+		(shape passive)
+		(at 68.58 134.62 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "393c03aa-be4c-52cb-8397-a953b5f9355b")
+	)
+	(global_label "ANT_ISENSE_LO"
+		(shape passive)
+		(at 68.58 137.16 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "21356771-de69-572f-8b76-2112c580cb3e")
+	)
+	(global_label "OCXO_PWR_EN"
+		(shape passive)
+		(at 68.58 139.7 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "c5eee0a3-5e55-56b4-9abb-ccf6eedda5f5")
+	)
+	(global_label "GNSS_PWR_EN"
+		(shape passive)
+		(at 68.58 142.24 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "533a789a-ed64-5b7f-88bb-6152083211bb")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 91.44 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "f9f07a91-eeaf-5556-b361-31ed53edf74a")
+	)
+	(label "MCU_VREG_AVDD"
+		(at 76.2 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "c9bfb4dc-786d-50e3-822f-9a2947b1b918")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 91.44 149.86 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "2c93127a-3f07-57c0-a6ea-ce94c1ccd115")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 81.28 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "46f33902-18fa-5178-aa99-97769974b3b9")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 88.9 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "21bb86d8-c3a3-515a-8c9f-a7b508435fc6")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 91.44 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "37f3ffe2-403d-51aa-9a4d-8e2f92c54441")
+	)
+	(global_label "MCU_U1_TX"
+		(shape passive)
+		(at 119.38 53.34 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "4b2feed7-5796-5246-a244-1bddbfa715b4")
+	)
+	(global_label "MCU_U1_RX"
+		(shape passive)
+		(at 119.38 55.88 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "772961a1-dfd6-5aea-ae9e-15d6a7fac835")
+	)
+	(global_label "GNSS_RESET"
+		(shape passive)
+		(at 119.38 58.42 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "8e4d9a32-b0da-5366-a330-c06d59766e97")
+	)
+	(global_label "ANT_EN"
+		(shape passive)
+		(at 119.38 60.96 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "84b7bf6c-8e24-5c55-ab42-995b0e2121f3")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 91.44 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "6a77fd21-2fc8-58d3-8fea-3c274c8aa542")
+	)
+	(global_label "SPI1_MISO"
+		(shape passive)
+		(at 119.38 63.5 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "09a02585-4dc2-5800-8a0e-0533389417a4")
+	)
+	(global_label "TDC1_CS_N"
+		(shape passive)
+		(at 119.38 66.04 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "a5d2c714-6e4b-5f7f-ba0d-88e0baaf63e4")
+	)
+	(global_label "SPI1_SCK"
+		(shape passive)
+		(at 119.38 68.58 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "d1b9c4d0-489d-5624-9dc3-a483e0449bd9")
+	)
+	(global_label "SPI1_MOSI"
+		(shape passive)
+		(at 119.38 71.12 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "cbb3b509-d27c-5b1f-a0ea-cb534e2aa653")
+	)
+	(global_label "TDC2_CS_N"
+		(shape passive)
+		(at 119.38 73.66 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "2ebd09b7-8c58-5a94-ba8c-37eb7990da22")
+	)
+	(global_label "DACC_CS_N"
+		(shape passive)
+		(at 119.38 76.2 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "32b68d78-ff48-5145-9d99-b467693db95f")
+	)
+	(global_label "DACF_CS_N"
+		(shape passive)
+		(at 119.38 78.74 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "3c797803-4d2c-5853-9097-2948c197350a")
+	)
+	(global_label "TDC1_INT_N"
+		(shape passive)
+		(at 119.38 81.28 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "55aee5c4-9e5a-5663-a849-ad78ec24f675")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 91.44 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "d899b009-ba6b-5216-b58c-fcf6ab9b539e")
+	)
+	(global_label "TDC2_INT_N"
+		(shape passive)
+		(at 119.38 83.82 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "1dfff57c-2a68-50b3-8a3b-caa23f3b837e")
+	)
+	(global_label "ANT_FAULT_N"
+		(shape passive)
+		(at 119.38 86.36 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "6724f785-176e-524f-90cf-3d93cce0a95e")
+	)
+	(global_label "SYN_INT_N"
+		(shape passive)
+		(at 119.38 88.9 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "ee36c614-ddc9-57b9-97fd-b905fea5ef2b")
+	)
+	(global_label "SYN_RST_N"
+		(shape passive)
+		(at 119.38 91.44 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "7188d46c-9126-5af4-bfd7-e4bc389d27b0")
+	)
+	(global_label "GNSS_PPS"
+		(shape passive)
+		(at 119.38 93.98 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "7bff9c43-2916-56f4-a35f-5a25668c4f07")
+	)
+	(global_label "OCXO_PPS_PIO"
+		(shape passive)
+		(at 119.38 96.52 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "590b2ab2-d8e6-522a-8429-fe5c63159501")
+	)
+	(global_label "ENS_PPS_PIO"
+		(shape passive)
+		(at 119.38 99.06 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "40e2f1d2-bc55-5749-8c7f-2affd1e899a3")
+	)
+	(global_label "PICK_ARM"
+		(shape passive)
+		(at 119.38 101.6 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "4618d201-31a2-5a52-be2e-783ba6f54e05")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 91.44 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "c21f3391-fffd-5045-b7d5-5f6d10b6c8f9")
+	)
+	(global_label "TDC_RSTIDX"
+		(shape passive)
+		(at 119.38 104.14 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "5f6a6494-3a8f-517f-aa71-8b7c65543b17")
+	)
+	(global_label "SYN_OE_N"
+		(shape passive)
+		(at 119.38 106.68 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "33eca66b-53e4-532c-94a8-78455ba7f13d")
+	)
+	(global_label "HDR_OCXO10M_EN"
+		(shape passive)
+		(at 119.38 109.22 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "c38f2fcd-ca24-5ec0-b2e0-578d9aee1431")
+	)
+	(global_label "HDR_ENS10M_EN"
+		(shape passive)
+		(at 119.38 111.76 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "d0cdc606-fd60-5ac6-b255-6f28857e3f14")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 91.44 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "22ec7825-b55e-55d1-8c3f-248f17c07714")
+	)
+	(global_label "MCU_XIN"
+		(shape passive)
+		(at 68.58 96.52 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "0dcff256-a5d1-5fbf-9c38-b421eaa8b52b")
+	)
+	(no_connect
+		(at 68.58 106.68)
+		(uuid "211606f2-59c2-5c75-89bb-247b7787d765")
+	)
+	(label "MCU_DVDD"
+		(at 106.68 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "2e79ff12-602c-5110-82ee-62da30fcfe1d")
+	)
+	(global_label "SWCLK_H"
+		(shape passive)
+		(at 68.58 114.3 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "3f3333e6-843b-5adb-9d1e-8b30a316cf70")
+	)
+	(global_label "SWDIO_H"
+		(shape passive)
+		(at 68.58 116.84 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "3822ac9b-c818-59a8-a11e-af77bca83646")
+	)
+	(global_label "RUN_N"
+		(shape passive)
+		(at 68.58 58.42 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "06bcc37b-88e6-52db-aa49-556e4ee1010f")
+	)
+	(global_label "XIN_SEL"
+		(shape passive)
+		(at 119.38 114.3 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "236366e3-54ed-5845-a64e-c6b6c30d7a71")
+	)
+	(global_label "EXT_SEL"
+		(shape passive)
+		(at 119.38 116.84 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "845d7d5e-33f4-5d29-9fdd-c2c2d763ce6d")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 91.44 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "cb740489-1884-5228-accd-624c90b953ce")
+	)
+	(label "MCU_ADC_AVDD"
+		(at 83.82 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "a6cceaf7-b01e-5f2b-ac18-c16651db4773")
+	)
+	(label "MCU_VREG_LX"
+		(at 99.06 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "3ef9638d-6ded-5f9a-9c1b-fc1c97667afa")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 96.52 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "4749dfd5-dc12-5a07-93ce-8a49bdb80e6d")
+	)
+	(label "MCU_DVDD"
+		(at 101.6 35.56 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "4b322fc0-f672-5480-b489-f13cef6290d3")
+	)
+	(label "MCU_USB_DM"
+		(at 68.58 66.04 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "77fca2be-a44e-5d6c-900e-cac25361dd22")
+	)
+	(label "MCU_USB_DP"
+		(at 68.58 68.58 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "67ed184f-7dd4-5040-a813-e04e3afb0409")
+	)
+	(label "MCU_QSPI_SD3"
+		(at 68.58 88.9 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "d377ee5c-f8a1-588c-b029-cab15ef1bceb")
+	)
+	(label "MCU_QSPI_SCLK"
+		(at 68.58 78.74 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "0f630777-5bfc-57f3-92f2-72114b1eb728")
+	)
+	(label "MCU_QSPI_SD0"
+		(at 68.58 81.28 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "deb3ca35-e7f5-5546-9fa3-f466ddc5824a")
+	)
+	(label "MCU_QSPI_SD2"
+		(at 68.58 86.36 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "ab5b76f4-e6dc-5428-898b-b4ae6690a1a4")
+	)
+	(label "MCU_QSPI_SD1"
+		(at 68.58 83.82 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "421cbf52-ed0c-527a-93d5-c080e4057ec6")
+	)
+	(label "MCU_QSPI_SS"
+		(at 68.58 76.2 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "7494c9f3-9582-5b0f-9158-e59280e86ec9")
+	)
+	(global_label "MCU_U0_TX"
+		(shape passive)
+		(at 119.38 43.18 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "5aca5f39-ca9f-50da-9fc7-128d05cf7212")
+	)
+	(global_label "MCU_U0_RX"
+		(shape passive)
+		(at 119.38 45.72 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "a55a0c17-f96a-52e8-ad3e-8428ee848499")
+	)
+	(global_label "UART_SEL"
+		(shape passive)
+		(at 119.38 48.26 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "cb114f7e-f7f6-5994-ab11-1f6904e295e2")
+	)
+	(global_label "GNSS_BOOT"
+		(shape passive)
+		(at 119.38 50.8 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "d40eda4f-a61e-5e74-bc94-228814ce09bf")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 93.98 149.86 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "9e9838d2-9e19-55f4-9cda-ebbb81942804")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 175.26 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "99be423e-c094-50fe-b811-1902f327e102")
+		(property "Reference" "C301"
+			(at 175.26 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 175.26 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 175.26 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 175.26 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 175.26 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 175.26 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 175.26 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 175.26 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 175.26 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 175.26 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "687eea01-5b9a-5772-8803-7124f79d26f9")
+		)
+		(pin "2"
+			(uuid "455215f2-441e-51fd-a032-55ed6adeed36")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C301")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 175.26 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "46fe80e8-8cee-5ba2-8ab9-e08bb8a50a72")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 175.26 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "7a770e25-7a84-5945-b8fb-06345803e18e")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 203.2 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "cc416d09-0a42-52a6-980c-6c31d8d2d255")
+		(property "Reference" "C302"
+			(at 203.2 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 203.2 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 203.2 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 203.2 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 203.2 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 203.2 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 203.2 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 203.2 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 203.2 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 203.2 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "7c395e00-6789-5ec8-9b3a-b97ea7076c91")
+		)
+		(pin "2"
+			(uuid "c5797d7b-3754-59f3-8411-06ab1216d08b")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C302")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 203.2 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "6e00d8b9-28f5-5ac5-9de3-3b577f33d1e7")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 203.2 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "0f4f7da3-9255-5df9-b040-8aa32d4ae238")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 228.6 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "617c5257-3d80-53d1-8431-0341f68baaac")
+		(property "Reference" "C303"
+			(at 228.6 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 228.6 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 228.6 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 228.6 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 228.6 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 228.6 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 228.6 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 228.6 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 228.6 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 228.6 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "da6d23bb-a92e-505b-b28e-9259a200abc4")
+		)
+		(pin "2"
+			(uuid "a4758336-d555-5cbe-83f2-162d644b5274")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C303")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 228.6 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "659f1358-aad3-59dc-a086-5fdad43a10ab")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 228.6 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "ef884341-4f1e-5066-858d-85d17cb3a024")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 254 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "848f96ca-dbf7-5219-9fe1-30df8047618b")
+		(property "Reference" "C304"
+			(at 254 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 254 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 254 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 254 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 254 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 254 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 254 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 254 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 254 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 254 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "764824c1-d242-55a1-ac4d-2e396311e7d4")
+		)
+		(pin "2"
+			(uuid "dd9babd4-cd01-5b5f-9aa0-0c7b79dfe496")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C304")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 254 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "54b80175-0d02-55dd-b0e2-01764aaa9d68")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 254 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "fecf3de9-a9e2-502d-acf6-fc5225531538")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 279.4 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "0047bf14-37e3-50d1-af29-d2db68c3daa8")
+		(property "Reference" "C305"
+			(at 279.4 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 279.4 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 279.4 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 279.4 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 279.4 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 279.4 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 279.4 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 279.4 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 279.4 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 279.4 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "ee967114-4247-5634-9534-456753c8608d")
+		)
+		(pin "2"
+			(uuid "c1717a7f-5fc7-52e1-8a7b-e9846fee85c7")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C305")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 279.4 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "a779a7ce-ed25-511d-94d1-6d2877c5eb4a")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 279.4 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "4242c2e8-83b5-5592-9893-8c76bdbdd4fe")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 304.8 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "f0bcaa47-a466-5f4e-bac9-02b33a2ae9a0")
+		(property "Reference" "C306"
+			(at 304.8 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 304.8 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 304.8 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 304.8 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 304.8 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 304.8 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 304.8 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 304.8 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 304.8 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 304.8 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "1fb87234-f09e-5668-83ea-b5a55914d4db")
+		)
+		(pin "2"
+			(uuid "8be5475e-9b67-57ff-8bb6-8a44dc3c2133")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C306")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 304.8 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "3914e890-5410-54c0-bdc6-11e0bca83f70")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 304.8 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "206e9f3c-0935-5c61-bc9e-c0a560935f24")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 332.74 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "581e34b2-60fc-538e-ad7f-4fd24189a745")
+		(property "Reference" "C307"
+			(at 332.74 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 332.74 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 332.74 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 332.74 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 332.74 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 332.74 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 332.74 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 332.74 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 332.74 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 332.74 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "08883150-fd6b-515e-bfa7-cefbc428e249")
+		)
+		(pin "2"
+			(uuid "b47c9efa-9d19-5d0d-92c1-5c5f22c72aef")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C307")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 332.74 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "35678129-8d25-507e-8157-45c8b859e45d")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 332.74 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "4ad79053-92a5-51f3-9dbb-6453ed91a146")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 358.14 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "b7cf6861-30b6-51e2-8d76-ac2cc9786f70")
+		(property "Reference" "C308"
+			(at 358.14 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 358.14 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 358.14 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 358.14 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 358.14 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 358.14 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 358.14 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 358.14 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 358.14 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 358.14 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "06561d54-a002-5270-a805-5a5218fa53bb")
+		)
+		(pin "2"
+			(uuid "bdbfbb1b-54b6-5754-8d64-12d26cfa6455")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C308")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 358.14 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "7736ad81-b80d-5f11-91bb-3367b493d403")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 358.14 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "604550c8-b2a6-5e6b-b6ef-6ec32bb63a6b")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 383.54 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "29076be7-2e2a-5e75-836c-6c1be12c32ba")
+		(property "Reference" "C309"
+			(at 383.54 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 383.54 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 383.54 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 383.54 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 383.54 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 383.54 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 383.54 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 383.54 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 383.54 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 383.54 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "484692f7-490d-5443-92b3-cb219db8d8e5")
+		)
+		(pin "2"
+			(uuid "dac74b30-a943-5558-9a1f-28c28144f499")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C309")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 383.54 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "9f9a0df1-9edb-553e-a2ee-a9034e5f1f2f")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 383.54 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "2d30fa96-68d0-5d82-98ac-34a93eb828c5")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 408.94 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "e70aa4c8-5af4-5efb-b34f-a2083c59f333")
+		(property "Reference" "C310"
+			(at 408.94 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "10u"
+			(at 408.94 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0603_1608Metric"
+			(at 408.94 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X5R"
+			(at 408.94 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "10V"
+			(at 408.94 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0603"
+			(at 408.94 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 408.94 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL10A106KP8NNNC"
+			(at 408.94 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C19702"
+			(at 408.94 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C19702.pdf"
+			(at 408.94 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "668a4bfb-5e55-5acc-806e-c7f9477e3458")
+		)
+		(pin "2"
+			(uuid "138342b7-489c-5ecb-a3f0-bc86c1d1af4a")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C310")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 408.94 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "1564a04b-757e-5c4b-b004-469c0e08418a")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 408.94 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "37b29762-b17e-5d24-b10a-04c4f4c979e2")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:R")
+		(at 444.5 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "8f1b3a41-f797-51a8-84bc-fb08c76ee3f2")
+		(property "Reference" "R301"
+			(at 444.5 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "200"
+			(at 444.5 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:R_0402_1005Metric"
+			(at 444.5 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 444.5 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 444.5 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL"
+			(at 444.5 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "0402WGF2000TCE"
+			(at 444.5 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C25087"
+			(at 444.5 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C25087.pdf"
+			(at 444.5 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "fc8f25a8-1c15-54e4-a410-9e598d2a45a0")
+		)
+		(pin "2"
+			(uuid "0aaaff6d-4dde-56d6-ab04-10dbebb36d84")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "R301")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 444.5 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "2e082e7a-a4b4-50c0-8de8-4886447a281a")
+	)
+	(label "MCU_ADC_AVDD"
+		(at 444.5 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "80746abb-b6b1-5016-b804-bd34318d7f55")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 487.68 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "53fd9e43-9b0e-5b1b-88dc-987870a15280")
+		(property "Reference" "C311"
+			(at 487.68 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "2.2u"
+			(at 487.68 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 487.68 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X5R"
+			(at 487.68 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "6.3V"
+			(at 487.68 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 487.68 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 487.68 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05A225MQ5NSNC"
+			(at 487.68 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C12530"
+			(at 487.68 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C12530.pdf"
+			(at 487.68 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "4d35bf75-80c8-53eb-ac19-62ca6fdaacce")
+		)
+		(pin "2"
+			(uuid "c70dc783-fb0f-5855-b060-e8612fcf1bc7")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C311")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_ADC_AVDD"
+		(at 487.68 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "0f532ab3-1d53-5d0b-9751-c512f9d11752")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 487.68 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "47273d61-aeb6-536b-a0d1-33ed007bcb93")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 530.86 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "ff774c3a-2151-5b67-be91-32ce35bede45")
+		(property "Reference" "C312"
+			(at 530.86 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 530.86 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 530.86 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 530.86 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 530.86 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 530.86 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 530.86 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 530.86 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 530.86 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 530.86 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "3617d13e-99c7-5df2-b168-195a12d5f10b")
+		)
+		(pin "2"
+			(uuid "bdd29c5a-5535-552f-8d34-8927303e71e6")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C312")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_ADC_AVDD"
+		(at 530.86 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "b28a4de8-008c-5de1-8c5c-b1302da21c95")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 530.86 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "3835bb21-462b-576f-9361-9e6e8c18bda2")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 566.42 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "86560254-261d-5c81-aabb-a10430645253")
+		(property "Reference" "C313"
+			(at 566.42 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "4.7u"
+			(at 566.42 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 566.42 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X5R"
+			(at 566.42 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "10V"
+			(at 566.42 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 566.42 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 566.42 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05A475MP5NRNC"
+			(at 566.42 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C23733"
+			(at 566.42 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C23733.pdf"
+			(at 566.42 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "85760c89-35d6-59bd-a69c-3253fa975902")
+		)
+		(pin "2"
+			(uuid "6c2c3e29-db59-5be8-8b9a-d2cbcc189ab1")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C313")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 566.42 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "fac35d16-a9c5-5c0a-932f-80c7bb6df867")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 566.42 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "be340891-d560-56a8-ac30-926e4b199a46")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:R")
+		(at 601.98 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "ba07e754-2afe-5415-90da-6aa9d52e7d19")
+		(property "Reference" "R302"
+			(at 601.98 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "33"
+			(at 601.98 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:R_0402_1005Metric"
+			(at 601.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 601.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 601.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL"
+			(at 601.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "0402WGF330JTCE"
+			(at 601.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C25105"
+			(at 601.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C25105.pdf"
+			(at 601.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "7af26fd9-dfbe-5985-a559-3ffa0d1ce1e5")
+		)
+		(pin "2"
+			(uuid "d8a23716-4e9c-5f38-b05e-f953e55782bc")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "R302")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 601.98 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "a99f5867-7384-57ff-9588-eb519049e634")
+	)
+	(label "MCU_VREG_AVDD"
+		(at 601.98 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "b22766f8-3345-56bc-99c7-2223a5a3a658")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 647.7 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "0a70d08f-b124-544f-8afc-e30036b5fe5f")
+		(property "Reference" "C314"
+			(at 647.7 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "4.7u"
+			(at 647.7 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 647.7 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X5R"
+			(at 647.7 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "10V"
+			(at 647.7 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 647.7 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 647.7 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05A475MP5NRNC"
+			(at 647.7 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C23733"
+			(at 647.7 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C23733.pdf"
+			(at 647.7 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "78b02693-ea17-566b-bfca-b2eb7ec329aa")
+		)
+		(pin "2"
+			(uuid "ec990b80-6209-5091-9dc7-c69cab952453")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C314")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_VREG_AVDD"
+		(at 647.7 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "7a860963-abd1-5b8a-afb8-da9faf820e21")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 647.7 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "2a50c4b0-bfbc-5f3a-b67d-d2c602a6b777")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:L")
+		(at 690.88 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "b0c90d11-bf8d-5f2d-8213-56f3911c0b71")
+		(property "Reference" "L301"
+			(at 690.88 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "3.3u"
+			(at 690.88 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:L_Abracon_AOTA-B201610S3R3-101-T"
+			(at 690.88 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Abracon"
+			(at 690.88 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "AOTA-B201610S3R3-101-T"
+			(at 690.88 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C42411119"
+			(at 690.88 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://abracon.com/datasheets/AOTA-B201610S3R3-101-T.pdf"
+			(at 690.88 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Note" "pin 1 = polarity dot = DVDD side; orientation matters ([DS] 6.3.8.3)"
+			(at 690.88 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "6b704116-51fb-5006-9717-17ffa8db854a")
+		)
+		(pin "2"
+			(uuid "2a0fe867-aa49-5f4d-babb-bdcda52d40c3")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "L301")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_DVDD"
+		(at 690.88 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "afe4ee96-e479-587f-8723-33c576580605")
+	)
+	(label "MCU_VREG_LX"
+		(at 690.88 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "94bb383e-8a3f-5ea8-8026-0a3785d2870e")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 728.98 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "4c687323-6c94-5c7e-8ac4-4d713a19550e")
+		(property "Reference" "C315"
+			(at 728.98 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "4.7u"
+			(at 728.98 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 728.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X5R"
+			(at 728.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "10V"
+			(at 728.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 728.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 728.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05A475MP5NRNC"
+			(at 728.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C23733"
+			(at 728.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C23733.pdf"
+			(at 728.98 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "67021d8d-99f7-576a-9c86-4edcd49b96cd")
+		)
+		(pin "2"
+			(uuid "aece2d35-d75f-5083-aeb2-c849ee187267")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C315")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_DVDD"
+		(at 728.98 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "d7c157d2-29dd-585d-b113-0489e480e361")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 728.98 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "62d931ad-8422-506a-844c-01d9deb1edfc")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 762 40.64 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "69928b7e-ce5b-5910-83b4-05d4864d2532")
+		(property "Reference" "C316"
+			(at 762 34.83 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "4.7u"
+			(at 762 42.64 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 762 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X5R"
+			(at 762 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "10V"
+			(at 762 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 762 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 762 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05A475MP5NRNC"
+			(at 762 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C23733"
+			(at 762 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C23733.pdf"
+			(at 762 42.64 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "7816be08-29a6-50bc-88b2-4f23993dadcc")
+		)
+		(pin "2"
+			(uuid "ca1f9809-8867-5071-8056-d595c03b4e6b")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C316")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_DVDD"
+		(at 762 36.83 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "1d1d4449-81d2-5838-917a-f1691a9a2963")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 762 44.45 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "1652ea36-8390-5bd0-8bd7-e7c280a3e924")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 40.64 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "aa904740-b5b3-5beb-8656-1dad7368cd30")
+		(property "Reference" "C317"
+			(at 40.64 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 40.64 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 40.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 40.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 40.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 40.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 40.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 40.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 40.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 40.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "011a7605-64f4-5025-b6c9-a8a63fcc566e")
+		)
+		(pin "2"
+			(uuid "7d08bca1-31cf-5669-8b2b-ca1dbb3d570f")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C317")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_DVDD"
+		(at 40.64 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "cdf133fe-93ec-5578-ba25-9a10706ffe00")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 40.64 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "098aa617-593e-5e87-8f1f-d1c459d4bde3")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 73.66 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "e7613667-2319-5e68-a63d-e1814ec9c2f2")
+		(property "Reference" "C318"
+			(at 73.66 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 73.66 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 73.66 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 73.66 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 73.66 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 73.66 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 73.66 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 73.66 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 73.66 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 73.66 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "79d724a8-b601-58f8-892a-f478d1c29ad6")
+		)
+		(pin "2"
+			(uuid "4e8ed3f5-4d66-5682-97e8-8db03a0f9922")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C318")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_DVDD"
+		(at 73.66 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "d29f67be-a898-5baf-8117-82eeb7927677")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 73.66 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "87d51292-7171-5cb6-8075-4d6cf292b749")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 109.22 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "d10e1a35-00d6-546e-8b48-7dbec2d72736")
+		(property "Reference" "C319"
+			(at 109.22 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 109.22 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 109.22 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 109.22 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 109.22 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 109.22 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 109.22 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 109.22 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 109.22 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 109.22 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "e2eb4e9c-1223-528e-afa2-f7ac385c8a04")
+		)
+		(pin "2"
+			(uuid "50e9848e-1bbe-5433-ac8f-6646b9cda760")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C319")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_DVDD"
+		(at 109.22 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "508521ff-efbf-5b36-bcae-c485b57ffebd")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 109.22 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "d86b87ac-5dd3-5f57-a0bd-db5868ac63bf")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:W25Q128JVS")
+		(at 160.02 182.88 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "fc2b176f-6d5f-547e-a2f4-31c5eff4d860")
+		(property "Reference" "U302"
+			(at 160.02 168.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "W25Q128JVSIQ"
+			(at 160.02 184.88 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:SOIC-8_5.3x5.3mm_P1.27mm"
+			(at 160.02 184.88 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Winbond"
+			(at 160.02 184.88 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "W25Q128JVSIQ"
+			(at 160.02 184.88 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C97521"
+			(at 160.02 184.88 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.winbond.com/resource-files/W25Q128JV%20RevI%2008232021%20Plus.pdf"
+			(at 160.02 184.88 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "370e4515-0933-5ff6-9009-ac3dbd3cfc84")
+		)
+		(pin "2"
+			(uuid "568b9e7f-aab1-5010-a780-36ad1c0a89a0")
+		)
+		(pin "3"
+			(uuid "f4ade8fe-b86e-5c09-a299-1d9284a51194")
+		)
+		(pin "4"
+			(uuid "9f85c674-1c87-5b10-aa2d-cefe3e6d2fe1")
+		)
+		(pin "5"
+			(uuid "dcc3ba7a-e681-5d16-8d28-9b317a3f3b55")
+		)
+		(pin "6"
+			(uuid "cea36d9b-636d-59e6-8009-ce5e4a861d90")
+		)
+		(pin "7"
+			(uuid "a5c3d100-a7ef-5893-9b85-a72921259986")
+		)
+		(pin "8"
+			(uuid "834bc541-b0cb-585b-93c6-f7f9a4214581")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "U302")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_QSPI_SS"
+		(at 149.86 175.26 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "d4bcb294-7d62-5079-bdc7-5580adb7f3fa")
+	)
+	(label "MCU_QSPI_SD1"
+		(at 149.86 182.88 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "ab1594af-f7a8-5cbd-8394-c1968ef1d3d2")
+	)
+	(label "MCU_QSPI_SD2"
+		(at 149.86 185.42 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "7d03c8a5-a88b-53ce-9f12-4728b6130197")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 160.02 195.58 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "d2f89c50-4888-5f65-a76b-47061d207dfd")
+	)
+	(label "MCU_QSPI_SD0"
+		(at 149.86 180.34 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "8532580e-462c-520d-9db2-2a4078347a53")
+	)
+	(label "MCU_QSPI_SCLK"
+		(at 149.86 177.8 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "aec9fdb5-bfa5-5668-8495-070bbe7c4eb0")
+	)
+	(label "MCU_QSPI_SD3"
+		(at 149.86 187.96 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "c4a98c0a-19c8-5419-8b3d-2099e15f6873")
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 160.02 170.18 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "2656c3b4-a205-5b3f-ba02-a7fc9c58b546")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 195.58 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "325263dc-1ac4-5044-9c5c-46c3db2732a8")
+		(property "Reference" "C320"
+			(at 195.58 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 195.58 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 195.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 195.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 195.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 195.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 195.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 195.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 195.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 195.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "112ee5a1-c9b3-516a-bf4b-d348cdabb264")
+		)
+		(pin "2"
+			(uuid "03a14a9e-1896-5b37-964e-07530ffe75fa")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C320")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 195.58 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "f0c40a64-6765-5304-9769-276ec215a331")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 195.58 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "ea43e30b-8f99-58c6-bf8e-ef053f704b49")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:R")
+		(at 228.6 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "1a521136-0bca-5f31-b9a6-0a863ac462e0")
+		(property "Reference" "R303"
+			(at 228.6 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "1k"
+			(at 228.6 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:R_0402_1005Metric"
+			(at 228.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 228.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 228.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL"
+			(at 228.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "0402WGF1001TCE"
+			(at 228.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C11702"
+			(at 228.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C11702.pdf"
+			(at 228.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "aa514bfd-d2fa-5bc9-9934-3018949a31a7")
+		)
+		(pin "2"
+			(uuid "d5e26ea3-362e-5db4-b3a0-8f3c5b51dc98")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "R303")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_QSPI_SS"
+		(at 228.6 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "97dc1e2d-8c2e-5aa8-bc64-4f682dff10ff")
+	)
+	(label "MCU_BOOTSEL"
+		(at 228.6 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "45d55f56-3aaf-524c-9e77-d94d99f4fe26")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:SW_Push")
+		(at 276.86 170.18 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "5101896f-db34-5b84-8513-bde0ac2f522a")
+		(property "Reference" "SW301"
+			(at 276.86 168.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "BOOTSEL"
+			(at 276.86 172.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:SW_SPST_TS-1088-xR020"
+			(at 276.86 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "XUNPU"
+			(at 276.86 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "TS-1088-AR02016"
+			(at 276.86 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C720477"
+			(at 276.86 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C720477.pdf"
+			(at 276.86 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "be344a34-187e-56b5-88ec-df12044432a4")
+		)
+		(pin "2"
+			(uuid "f8567a31-9e20-5392-83f4-39d0e63a7a71")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "SW301")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_BOOTSEL"
+		(at 271.78 170.18 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "1fcb295c-e2b4-5bc3-bbe9-ddc36ac1b7a5")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 281.94 170.18 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "ac218477-ff13-53f3-82f0-eb4ebb62c3b9")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:R")
+		(at 320.04 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "f1ea54d6-d81d-54ff-a0c0-19a66e468740")
+		(property "Reference" "R304"
+			(at 320.04 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "27"
+			(at 320.04 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:R_0402_1005Metric"
+			(at 320.04 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 320.04 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 320.04 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL"
+			(at 320.04 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "0402WGF270JTCE"
+			(at 320.04 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C25100"
+			(at 320.04 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C25100.pdf"
+			(at 320.04 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "aaaa2d3c-0308-525c-82fd-453c215ef9b5")
+		)
+		(pin "2"
+			(uuid "9975ce62-8019-5a86-afdf-6d23c0ee00cb")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "R304")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "USB_DP"
+		(shape passive)
+		(at 320.04 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "7bccc783-cfdf-54c3-aa99-e9698a1bfdc4")
+	)
+	(label "MCU_USB_DP"
+		(at 320.04 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "9a58f420-0bc8-5888-869a-0c5bfdfe4ffd")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:R")
+		(at 360.68 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "93f468cb-7d75-5305-8b52-3b105f682b91")
+		(property "Reference" "R305"
+			(at 360.68 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "27"
+			(at 360.68 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:R_0402_1005Metric"
+			(at 360.68 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 360.68 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 360.68 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL"
+			(at 360.68 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "0402WGF270JTCE"
+			(at 360.68 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C25100"
+			(at 360.68 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C25100.pdf"
+			(at 360.68 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "c650f4d2-58b1-5597-b342-49eeb7ad02e1")
+		)
+		(pin "2"
+			(uuid "73dafd29-9d9e-5290-bfa7-e95e26f077fd")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "R305")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "USB_DM"
+		(shape passive)
+		(at 360.68 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "693e30b8-12b4-520e-bcbd-322442afa057")
+	)
+	(label "MCU_USB_DM"
+		(at 360.68 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "4484fd38-ad8f-57b4-8a80-6f017d0047e2")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:R")
+		(at 393.7 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "fd37d4d4-0ac4-53a9-888f-f8a7de2fd945")
+		(property "Reference" "R306"
+			(at 393.7 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "10k"
+			(at 393.7 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:R_0402_1005Metric"
+			(at 393.7 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 393.7 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 393.7 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL"
+			(at 393.7 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "0402WGF1002TCE"
+			(at 393.7 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C25744"
+			(at 393.7 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C25744.pdf"
+			(at 393.7 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "5fac398e-7ce5-5b15-b00a-31ba19ef33b2")
+		)
+		(pin "2"
+			(uuid "49de40e6-73a0-5566-86d5-544f8ea8f649")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "R306")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 393.7 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "20a11e27-8735-53c9-a95e-4e6a5e8dc1b2")
+	)
+	(global_label "RUN_N"
+		(shape passive)
+		(at 393.7 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "6ca16960-5408-5667-9f02-e4597c63309c")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:C")
+		(at 421.64 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "a4de96a6-9936-5808-9b34-e439c40acbec")
+		(property "Reference" "C321"
+			(at 421.64 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 421.64 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:C_0402_1005Metric"
+			(at 421.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Dielectric" "X7R"
+			(at 421.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Voltage" "16V"
+			(at 421.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 421.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Samsung Electro-Mechanics"
+			(at 421.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CL05B104KO5NNNC"
+			(at 421.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C1525"
+			(at 421.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C1525.pdf"
+			(at 421.64 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "21107a87-5d6e-5e7d-871c-b73dcd782070")
+		)
+		(pin "2"
+			(uuid "527f77c3-2c8c-5517-a0c7-8bb55f800a4d")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "C321")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "RUN_N"
+		(shape passive)
+		(at 421.64 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "7d5cd798-505a-5180-9fb6-52c5255d3703")
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 421.64 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "592362e8-437c-5c2c-b540-d42cb65b20a2")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:TestPoint")
+		(at 452.12 170.18 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "2f9afa40-e5c8-53f3-bb02-bd2d09a0ed10")
+		(property "Reference" "TP301"
+			(at 452.12 168.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "SWCLK_H"
+			(at 452.12 172.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:TestPoint_Pad_D1.0mm"
+			(at 452.12 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "-"
+			(at 452.12 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "-"
+			(at 452.12 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "-"
+			(at 452.12 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "-"
+			(at 452.12 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Note" "bare copper pad, nothing placed"
+			(at 452.12 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "e44c6072-8b4f-5eda-a6c3-13efef07177a")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "TP301")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "SWCLK_H"
+		(shape passive)
+		(at 452.12 170.18 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "3fa55ebd-814e-57c7-9e45-1fca0367761f")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:TestPoint")
+		(at 485.14 170.18 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "fccff48d-c984-5416-959a-a7977ee7ca36")
+		(property "Reference" "TP302"
+			(at 485.14 168.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "SWDIO_H"
+			(at 485.14 172.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:TestPoint_Pad_D1.0mm"
+			(at 485.14 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "-"
+			(at 485.14 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "-"
+			(at 485.14 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "-"
+			(at 485.14 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "-"
+			(at 485.14 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Note" "bare copper pad, nothing placed"
+			(at 485.14 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "03244358-183a-53b2-a481-3464cf169ae8")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "TP302")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "SWDIO_H"
+		(shape passive)
+		(at 485.14 170.18 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "c89d7731-fa07-5994-8528-48a66255c87e")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:TestPoint")
+		(at 515.62 170.18 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "96a9a6bc-3365-5a81-8879-3676e86f74b0")
+		(property "Reference" "TP303"
+			(at 515.62 168.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "RUN_N"
+			(at 515.62 172.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:TestPoint_Pad_D1.0mm"
+			(at 515.62 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "-"
+			(at 515.62 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "-"
+			(at 515.62 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "-"
+			(at 515.62 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "-"
+			(at 515.62 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Note" "bare copper pad, nothing placed"
+			(at 515.62 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "f60c249f-36a5-5911-927d-b536b5cebab1")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "TP303")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "RUN_N"
+		(shape passive)
+		(at 515.62 170.18 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "0e212053-22f1-5891-8d19-6f2f42f288a4")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:TestPoint")
+		(at 546.1 170.18 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(dnp no)
+		(uuid "3955b0c0-a3be-525f-94b0-8f391c841463")
+		(property "Reference" "TP304"
+			(at 546.1 168.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "MCU_XIN"
+			(at 546.1 172.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:TestPoint_Pad_D1.0mm"
+			(at 546.1 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "-"
+			(at 546.1 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "-"
+			(at 546.1 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "-"
+			(at 546.1 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "-"
+			(at 546.1 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Note" "bare copper pad, nothing placed"
+			(at 546.1 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "56c1ea11-48f8-5c6f-8f2a-ab6a8b3c9174")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "TP304")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "MCU_XIN"
+		(shape passive)
+		(at 546.1 170.18 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "46dc4834-5ea1-56cc-95ce-d1b1aa3da859")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:R")
+		(at 576.58 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "3986737c-09d1-5317-aa12-101bf63db46e")
+		(property "Reference" "R307"
+			(at 576.58 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "2.2k"
+			(at 576.58 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:R_0402_1005Metric"
+			(at 576.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 576.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 576.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL"
+			(at 576.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "0402WGF2201TCE"
+			(at 576.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C25879"
+			(at 576.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C25879.pdf"
+			(at 576.58 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "06ea401c-b158-5b5e-ae69-a5ba362fdd2f")
+		)
+		(pin "2"
+			(uuid "52a4fc53-b82e-576b-a7aa-ef155549d885")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "R307")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 576.58 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "f4d0b046-44d1-5507-aeff-3b05d92f90e5")
+	)
+	(global_label "I2C_SDA"
+		(shape passive)
+		(at 576.58 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "179eb7b2-95b0-543d-914f-40407e7c4725")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:R")
+		(at 609.6 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "9b1f1afe-185c-5b05-9bbb-ba51adcb5229")
+		(property "Reference" "R308"
+			(at 609.6 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "2.2k"
+			(at 609.6 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:R_0402_1005Metric"
+			(at 609.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 609.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 609.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL"
+			(at 609.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "0402WGF2201TCE"
+			(at 609.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C25879"
+			(at 609.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C25879.pdf"
+			(at 609.6 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "46de04c2-32d3-56e0-8e14-05e9a2029f18")
+		)
+		(pin "2"
+			(uuid "512d5f1a-dfa8-511b-96e8-0516b97c7b1d")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "R308")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "+3V3"
+		(shape passive)
+		(at 609.6 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "86b537b0-292c-5954-b86f-063341403f19")
+	)
+	(global_label "I2C_SCL"
+		(shape passive)
+		(at 609.6 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "b0b6f7c0-75d7-5416-b98f-c92f61ad7e0a")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:R")
+		(at 652.78 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "1162288c-86bc-5d5d-8e3a-2f2630f9b97c")
+		(property "Reference" "R309"
+			(at 652.78 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "470"
+			(at 652.78 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:R_0402_1005Metric"
+			(at 652.78 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 652.78 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 652.78 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL"
+			(at 652.78 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "0402WGF4700TCE"
+			(at 652.78 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C25117"
+			(at 652.78 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C25117.pdf"
+			(at 652.78 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "3ca3fcc1-3c57-5a99-8cf1-ccb4b63e63dc")
+		)
+		(pin "2"
+			(uuid "7df7d732-d1bf-5f99-a6c7-032301d495a6")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "R309")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "LED_STATUS"
+		(at 652.78 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "b040ed07-23c3-55d3-9b51-947142e0e6d8")
+	)
+	(label "MCU_LED_STATUS_A"
+		(at 652.78 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "bb47757f-9643-5ed3-8a5b-11a4d22c9b17")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:LED")
+		(at 708.66 170.18 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "425ca0ce-cec7-5de1-84ed-f1d000f0b1ac")
+		(property "Reference" "D301"
+			(at 708.66 168.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "LED_STATUS yellow"
+			(at 708.66 172.18 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:LED_0603_1608Metric"
+			(at 708.66 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Hubei KENTO Elec"
+			(at 708.66 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "KT-0603Y"
+			(at 708.66 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C2287"
+			(at 708.66 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C2287.pdf"
+			(at 708.66 172.18 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "3bdda62c-9561-577f-8965-8137a798279b")
+		)
+		(pin "2"
+			(uuid "f2abefdb-041c-5412-907f-49429cf39561")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "D301")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 704.85 170.18 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "b4f88f1a-58d7-5310-bbda-7df867136512")
+	)
+	(label "MCU_LED_STATUS_A"
+		(at 712.47 170.18 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "0ca552f5-0f46-5afe-bd8b-916ca31fe892")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:R")
+		(at 762 175.26 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "e9cbec07-a774-5980-9035-d2417dc2d5ec")
+		(property "Reference" "R310"
+			(at 762 169.45 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "470"
+			(at 762 177.26 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:R_0402_1005Metric"
+			(at 762 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "1%"
+			(at 762 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Size" "0402"
+			(at 762 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL"
+			(at 762 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "0402WGF4700TCE"
+			(at 762 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C25117"
+			(at 762 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C25117.pdf"
+			(at 762 177.26 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "e0aafcb5-c48a-5e42-85d3-14128416ee91")
+		)
+		(pin "2"
+			(uuid "0112b24f-eb72-5624-abfc-bec145653f94")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "R310")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "LED_LOCK"
+		(at 762 171.45 90)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "b93f7a21-b7c9-54d6-86b0-fafd3d55030d")
+	)
+	(label "MCU_LED_LOCK_A"
+		(at 762 179.07 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "4c112530-2f6f-5820-84ac-a49e428ae902")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:LED")
+		(at 50.8 215.9 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "0e3e324f-dad2-55d6-8924-f84713ecc2bc")
+		(property "Reference" "D302"
+			(at 50.8 213.9 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "LED_LOCK yellow-green"
+			(at 50.8 217.9 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "gpsdo-hat:LED_0603_1608Metric"
+			(at 50.8 217.9 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "Hubei KENTO Elec"
+			(at 50.8 217.9 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "KT-0603YG"
+			(at 50.8 217.9 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C2289"
+			(at 50.8 217.9 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C2289.pdf"
+			(at 50.8 217.9 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "32cb98e8-39db-5276-a330-a96e9e8d2058")
+		)
+		(pin "2"
+			(uuid "e0ea9aee-f307-5f47-8f00-a9ba15a3d0c9")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "D302")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(global_label "GND"
+		(shape passive)
+		(at 46.99 215.9 180)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "2279ffec-7a45-5711-9f42-6125eeb44495")
+	)
+	(label "MCU_LED_LOCK_A"
+		(at 54.61 215.9 0)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify left)
+		)
+		(uuid "34483e4b-3a20-591a-b3fd-9b94d3f17ed7")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:PWR_FLAG")
+		(at 25.4 236.22 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "de324f83-dbde-5e75-9394-3ec2f70d437e")
+		(property "Reference" "#FLG301"
+			(at 25.4 238.22 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "PWR_FLAG"
+			(at 25.4 232.22 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 25.4 236.22 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "b92a7589-4e32-5a8b-8710-c244230ac1c3")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "#FLG301")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_DVDD"
+		(at 25.4 236.22 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "8adf0a5b-b1f1-51c2-9be7-fa78a4c1813e")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:PWR_FLAG")
+		(at 55.88 236.22 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "7357ba34-37f5-5d10-999d-00fd25a7630e")
+		(property "Reference" "#FLG302"
+			(at 55.88 238.22 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "PWR_FLAG"
+			(at 55.88 232.22 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 55.88 236.22 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "24edecf3-8c7a-58cf-83e4-97303ac17fc3")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "#FLG302")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_VREG_AVDD"
+		(at 55.88 236.22 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "aed0e205-6797-561c-9cea-f46fb264a97a")
+	)
+	(symbol
+		(lib_id "gpsdo-hat:PWR_FLAG")
+		(at 86.36 236.22 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "7186d6be-7deb-5674-af89-324d0b97c017")
+		(property "Reference" "#FLG303"
+			(at 86.36 238.22 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "PWR_FLAG"
+			(at 86.36 232.22 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 86.36 236.22 0)
+			(hide yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "7331f567-e310-5a86-804a-048f154accf8")
+		)
+		(instances
+			(project "gpsdo-hat"
+				(path "/14f4620a-07e6-516e-beff-cc9079f0b04d/7cbdabf8-6ac6-5894-a64b-c44dc0f70a91"
+					(reference "#FLG303")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "MCU_ADC_AVDD"
+		(at 86.36 236.22 270)
+		(effects
+			(font
+				(size 1 1)
+			)
+			(justify right)
+		)
+		(uuid "c385af83-4ff4-5a5e-97b0-b496cc00d8f7")
+	)
+	(embedded_fonts no)
+)

@@ -23,6 +23,7 @@
 //                          correlated, and is reported, not clamped
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -601,6 +602,41 @@ struct hat {
 // Individual variances from the pairwise variances var(a - b), var(a - c), var(b - c).
 constexpr hat three_cornered_hat(double ab, double ac, double bc) noexcept {
   return {(ab + ac - bc) / 2, (ab + bc - ac) / 2, (ac + bc - ab) / 2};
+}
+
+// The N-cornered hat: individual variances v_i of the clocks marked in `use` (at least
+// three) from their pairwise variances pair[i][j] = var(i - j) (only i != j, both marked,
+// are read; the matrix need not be symmetric, pair[i][j] is used for i < j). For
+// independent clocks var(i - j) = v_i + v_j, and the least-squares solution over every
+// pair of the M' marked clocks has the closed form
+//   v_i = (S_i - T / (M' - 1)) / (M' - 2),  S_i = sum_j var(i - j),  T = sum_{i<j} var(i - j)
+// (for M' = 3 it is three_cornered_hat). Unmarked clocks get 0; with fewer than three
+// marked every result is 0. Like the three-cornered hat, a negative result is reported,
+// not clamped: the clock is below what the records resolve, or clocks are correlated.
+template <std::size_t M>
+constexpr std::array<double, M> n_cornered_hat(const std::array<std::array<double, M>, M>& pair,
+                                               const std::array<bool, M>& use) noexcept {
+  std::array<double, M> v{};
+  std::size_t count = 0;
+  for (const bool u : use)
+    count += u ? 1 : 0;
+  if (count < 3)
+    return v;
+  std::array<double, M> s{};
+  double total = 0.0;
+  for (std::size_t i = 0; i < M; ++i)
+    for (std::size_t j = i + 1; j < M; ++j) {
+      if (!use[i] || !use[j])
+        continue;
+      s[i] += pair[i][j];
+      s[j] += pair[i][j];
+      total += pair[i][j];
+    }
+  const double m = static_cast<double>(count);
+  for (std::size_t i = 0; i < M; ++i)
+    if (use[i])
+      v[i] = (s[i] - total / (m - 1)) / (m - 2);
+  return v;
 }
 
 } // namespace vtr::stability

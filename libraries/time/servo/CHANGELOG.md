@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Ad-hoc branch `gpsdo-hat` (L5): `two_dac_actuator`, a coarse and a fine DAC summed at
+  one EFC pin; recentring without a frequency step through the coarse path's filter,
+  steps sized to an excursion bound, the coarse-to-fine ratio learned online with its
+  uncertainty, saturation reported.
+
 - Phase 13: `efc_model::set_gain`, a gain measured at a code (the slope there), for
   `gpsdo::efc_dither` (decision 0055).
 - Experimental: PI controller with anti-windup, slew limit and bumpless transfer;

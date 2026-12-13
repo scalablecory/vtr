@@ -180,6 +180,27 @@ TEST_CASE("estimation: noise coefficients are recovered from simulated Allan var
     CHECK(std::fabs(model_avar(fit.noise, fit.drift, p.tau) / p.avar - 1) < 0.5);
 }
 
+TEST_CASE("estimation: the noise fit skips points that are not positive") {
+  // Exact model points with three spoiled by a cornered hat (negative, zero, NaN): the
+  // fit over the rest recovers the levels; with fewer than five left it is not ok.
+  const clock_noise truth{4e-18, 1e-24, 1e-30, 1e-40};
+  std::array<avar_point, 9> pts{};
+  for (std::size_t i = 0; i < pts.size(); ++i) {
+    const double tau = std::pow(4.0, static_cast<double>(i));
+    pts[i] = {tau, model_avar(truth, 0.0, tau), 0.0};
+  }
+  pts[0].avar = -1e-20;
+  pts[4].avar = 0.0;
+  pts[8].avar = std::nan("");
+  const auto fit = fit_noise(pts);
+  REQUIRE(fit.ok);
+  CHECK(std::fabs(fit.noise.r / truth.r - 1) < 1e-6);
+  CHECK(std::fabs(fit.noise.q1 / truth.q1 - 1) < 1e-6);
+  CHECK(std::fabs(fit.noise.q2 / truth.q2 - 1) < 1e-6);
+  pts[1].avar = pts[2].avar = -1.0;
+  CHECK(!fit_noise(pts).ok);
+}
+
 TEST_CASE("estimation: the holdover prediction variance matches Monte Carlo") {
   // Lock for 2000 s, then predict 600 s ahead with no measurements; the predicted phase
   // error's spread over 400 runs matches sqrt(predicted_phase_variance).

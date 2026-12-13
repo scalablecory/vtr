@@ -629,7 +629,10 @@ def cmd_gate(args):
     presets = args.presets
     if presets is None:
         # A platform's tests boot images; its parts' host tests are in hal/ (decision 0025).
-        if cdir.startswith('platforms/'):
+        # A board's firmware (rp2350-*) is tested on its host twin and built for its chip.
+        if cdir.startswith('platforms/rp2350'):
+            presets = 'linux-gcc,linux-clang,linux-asan,qemu-cortex-m'
+        elif cdir.startswith('platforms/'):
             presets = ('qemu-aarch64-kernel' if 'aarch64-kernel' in cdir else
                        'qemu-aarch64' if 'aarch64' in cdir else
                        'qemu-cortex-m' if 'mps2' in cdir else

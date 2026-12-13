@@ -110,7 +110,9 @@ naming an OS, device, hypervisor or firmware API in `hal/` (`hal/linux/uring`,
 appear (check-deps enforces it). Each has its own
 `CMakeLists.txt` defining `vtr::<name>`, `include/vtr/<name>/`, `src/`, `tests/`,
 `benchmarks/`, `examples/`. Target names and include paths do not mention the area. Top-level
-`tests/`, `benchmarks/`, `examples/` hold only cross-library work.
+`tests/`, `benchmarks/`, `examples/` hold only cross-library work. Board projects are
+in `hardware/<board>/`: KiCad 10 (a user Flatpak) files generated from Python by the
+board's `build.py`; edit the Python, never the KiCad files (`hardware/README.md`).
 
 ## Toolchain on the development machine
 
