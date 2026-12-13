@@ -56,7 +56,8 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
       QEMU 11 comes with the BSC I²C driver below.
       - [x] The I²C controller check: `kernel_bus_raspi3b_qemu` drives QEMU 11.1.4's
             `bcm2835_i2c` (BSC1, `at24c-eeprom` on `i2c-bus.1`) through `hal/bcm2835`'s
-            `bsc` driver (decision 0094). `partial: the workflows need the owner's push`.
+            `bsc` driver (decision 0094).
+      - [ ] The workflows run on GitHub (they need the owner's push).
 - [ ] P13BG-12: a test of the PHY poll backoff's use in `examples/web-app/kernel.cpp`
       (`phy::poll_backoff` is tested in `phy_test`; the composition's use is not, since
       QEMU's MDIO does not stick).
@@ -151,10 +152,12 @@ QEMU models the blocks of the first six items; the last has register models.
             destination line not written back over the engine's bytes, the destination
             invalidated after), a coherent domain maintains nothing, a domain that
             maintains nothing is caught. On QEMU raspi3b (`kernel_bus_raspi3b_qemu`):
-            a copy and a chain of three blocks through the tree's dma-ranges.
-            `partial: interrupt completion is not used (polled); QEMU has no DREQ
-            pacing, lite channels or pause (the model covers them); the adversarial
-            review has not been run`.
+            a copy and a chain of three blocks through the tree's dma-ranges. QEMU has
+            no DREQ pacing, lite channels or pause: the model covers them.
+            - [ ] Interrupt completion (the driver is polled).
+            - [ ] The model's readings (DEBUG.LITE on channels 7 to 14,
+                  WAITING_FOR_OUTSTANDING_WRITES on a pause) checked on silicon (phase 15).
+            - [ ] The adversarial review.
 - [ ] Framebuffer through the mailbox, with the property channel's framebuffer tags
       (moved from 13b's mailbox item on 2026-12-13: `hal/bcm2835/firmware.hpp` has every
       other tag).
@@ -196,14 +199,17 @@ QEMU models the blocks of the first six items; the last has register models.
             after the STOP; NACK attribution across segments; dividers, DEL and CLKT;
             SPI chip-select polarity and idle time; AUX SPI's TXHOLD, 24-bit words and
             AUX_ENABLES). BSC1 runs on QEMU 11.1.4 raspi3b with `at24c-eeprom`
-            (`kernel_bus_raspi3b_qemu`). `partial: polled only (no interrupt wake-up);
-            the models' readings of the manual (decision 0094) wait for phase 15's
-            silicon; QEMU makes every repeated START a STOP and START; the adversarial
-            review has not been run`.
-      - [ ] `partial: PCM/I²S, PWM and GPCLK are not done`: no driver or model yet
-            for the PCM block (the `i2s` concept), the PWM block (the `pwm` concept) or
-            GP0 to GP2 as a clock output (CPRMAN's `set_rate` programs them; the pin
-            groups are in `pins.hpp`).
+            (`kernel_bus_raspi3b_qemu`); QEMU makes every repeated START a STOP and
+            START, so the bus shape is checked on the model only.
+            - [ ] Interrupt wake-up (the drivers are polled).
+            - [ ] The models' readings of the manual (decision 0094: DLEN counting a byte
+                  at load, a NACK dropping a queued START, DONE write-1-to-clear, the
+                  chip selects' half-clock lead and lag) checked on silicon (phase 15).
+            - [ ] The adversarial review.
+      - [ ] PCM/I²S: a driver and register model for the PCM block (the `i2s` concept).
+      - [ ] PWM: a driver and register model for the PWM block (the `pwm` concept).
+      - [ ] GPCLK: GP0 to GP2 as a clock output (CPRMAN's `set_rate` programs them; the
+            pin groups are in `pins.hpp`).
 
 ## Portable buses and protocols
 
