@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <vtr/clocksim/clocksim.hpp>
+#include <vtr/clocksim/hat.hpp>
 #include <vtr/gpsdo/capture.hpp>
 #include <vtr/gpsdo/pps.hpp>
 #include <vtr/testing/testing.hpp>
@@ -24,9 +25,10 @@ constexpr std::uint32_t divisions = 100'000; // 1 ps LSB at 10 MHz
 constexpr double ps = 1e-12 * ref_hz;        // one picosecond, in reference periods
 constexpr std::int64_t k_ticks = 15;         // PIO ticks per reference period
 
-// A simulated AS6500 channel: an edge at a true time (whole periods plus a fraction)
-// gains timing noise, falls in the period REFID counts, and its fraction of the period
-// is coded through (1 + gain) f + inl(f), floored and clamped to [0, divisions).
+// A simulated AS6500 channel, clocksim's (hat.hpp, which the HAT's twin uses too): an
+// edge at a true time (whole periods plus a fraction) gains timing noise, falls in the
+// period REFID counts, and its fraction of the period is coded through
+// (1 + gain) f + inl(f), floored and clamped to [0, divisions).
 struct sim_tdc {
   double gain = 0.0;
   double inl1 = 0.0;   // amplitude of a one-cycle INL, periods
@@ -34,22 +36,14 @@ struct sim_tdc {
   double noise = 0.0;  // rms, periods
   double offset = 0.0; // the channel's fixed delay, periods
 
-  [[nodiscard]] double inl(double f) const {
-    constexpr double two_pi = 6.283185307179586;
-    return inl1 * std::sin(two_pi * f) + inl64 * std::sin(two_pi * 64 * f);
+  [[nodiscard]] clocksim::as6500_channel channel() const {
+    return clocksim::as6500_channel({divisions, 24, gain, inl1, inl64, noise, offset});
   }
-  [[nodiscard]] std::uint32_t code(double f) const {
-    const double y = ((1 + gain) * f + inl(f)) * divisions;
-    const double c = std::floor(y);
-    return c < 0 ? 0u : c >= divisions ? divisions - 1 : static_cast<std::uint32_t>(c);
-  }
-  // The raw result for an edge at period + frac, and the true time it was coded at.
+  [[nodiscard]] std::uint32_t code(double f) const { return channel().code(f); }
+  // The raw result for an edge at period + frac.
   tdc_raw capture(std::int64_t period, double frac, clocksim::normal_source& rng) const {
-    double f = frac + offset + (noise > 0 ? noise * rng.normal() : 0.0);
-    const double w = std::floor(f);
-    f -= w;
-    const std::int64_t p = period + static_cast<std::int64_t>(w);
-    return {static_cast<std::uint32_t>(p) & 0xFF'FFFFu, code(f)};
+    const clocksim::tdc_result r = channel().capture(period, frac, rng);
+    return {r.refid, r.stop};
   }
 };
 

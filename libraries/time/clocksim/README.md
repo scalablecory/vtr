@@ -19,8 +19,35 @@ before any hardware exists.
   the qErr it reports (or none), and outages.
 - `capture_count`: a counter clocked by a simulated oscillator.
 
+The GPSDO HAT's twin, `hat.hpp` (`design/hardware/gpsdo-hat.md`; ad-hoc plan item L8):
+- `as6500_channel`: one AS6500 stop channel (delay, timing noise, gain error, a one-cycle
+  and a 64-cycle INL; REFID and TSTOP as CHANNELn's six SPI bytes). The capture tests in
+  `gpsdo` use it too.
+- `efc_chain`: two DAC8830 codes on one REF7040 (initial error, tempco, aging, noise),
+  summed through 1 k / 100 k with the resistors' tempcos, the 47 k / 440 nF low-pass
+  (exact first-order average and end value), the output buffer's offset and noise, the
+  OCXO's 4 V input limit.
+- `board_thermal` and `tmp117_read`: an ambient (level, sinusoidal swing, steps) and three
+  board nodes (OCXO flank, TCXO, reference and DACs), each a first-order lag toward the
+  ambient plus its self-heating; TMP117 registers (offset, noise, 7.8125 m°C LSB).
+- `gpsdo_hat`: the OCXO (EFC from the chain, tempco at its node), the 12 MHz TCXO, the
+  receiver (sawtooth on the 65.472 MHz grid, qErr, outages, time jumps), its CLK_OUT,
+  the converters with the PIO's coarse windows, and faults (stuck or empty converter, an
+  OCXO frequency step). `write_dacs()` then `step()`: one second, whose record carries the
+  converter bytes of each input, the PPS's qErr, the three sensor registers and the
+  truth. Item F4's composition twin drives it the same way.
+
 All parameters are illustrative; the target parts' datasheet values go into the
-parameter structs when known.
+parameter structs when known. `hat_defaults()` holds the HAT's, with their sources:
+
+| Part | Values | Source |
+|---|---|---|
+| OCXO (OSC5A2B02) | ADEV(1 s) 3e-11, flicker 5e-12, aging 5e-10/day, warm-up 2e-7 over 300 s, 2e-11/K, EFC 1 ppm/V | profile's spec (<= 5e-11 at 1 s), r5 (1 ppm/V); the rest illustrative (bench) |
+| TCXO (SiT5356) | 120 ppb off, ADEV 3e-11 at 1 s and 1.5e-11 at 10 s, 0.9 ppb/K | r3 (SiTime datasheet) |
+| Receiver (LC99T) | 65.472 MHz PPS grid advancing 0.16 tick/s, 13.6 ns rms after qErr, qErr to 0.5 ns, 50 ns delay | r1 (PPS_ClockFreq example), the profile's budget; qErr accuracy bench |
+| AS6500 | 20 ps rms, INL 15 + 5 ps, gain -5e-4, delays 2 to 4 ns | DS000640 (noise, INL); gain and delays illustrative |
+| EFC chain | REF7040 4.096 V, 2 ppm/K, 37 ppm/1000 h, 0.23 ppm p-p; 1 k / 100 k (0.1 %, 25 ppm/K); 47 k / 440 nF; 7 uV offset; 0.57 uV p-p | notes_ocxo.md, r5 |
+| Board | OCXO flank +12 K (900 s), TCXO +6 K (300 s), reference +4 K (300 s); TMP117 offsets within 0.1 K, 4 mK noise | illustrative; TMP117 datasheet accuracy |
 
 Example: `examples/free_run.cpp` (an OCXO and a TCXO free-running for an hour, and a
 receiver's PPS sawtooth removed by its qErr).
@@ -29,9 +56,15 @@ Untrusted input: none (a simulator; its inputs are the test's parameters)
 Footprint gate: `clocksim_footprint`
 
 ## Not supported
-Flicker PM, phase noise above the 1 Hz sample rate, multipath models, receiver time
-jumps and leap-second behaviour, PHY and network timestamp paths (NTP and PTP are out
-of scope).
+Flicker PM, phase noise above the 1 Hz sample rate, multipath models, leap-second
+behaviour, PHY and network timestamp paths (NTP and PTP are out of scope).
+
+In the HAT's twin: the ensemble outputs (Si5340, their read-backs) and the Pi's inputs
+(items L6 and F3); the XIN mux (the PIO counts in the OCXO's domain from power-on, where
+the board runs on the TCXO until the OCXO is warm); the OCXO's supply sensitivity
+(8e-12/mV); CLK_OUT's behaviour in an outage (it keeps its model); which pulse the qErr
+belongs to and its sign (the model takes the edge's own, the bench settles it); the
+converter's FIFO depth and SPI timing (L7's register models).
 
 ## Ownership, cancellation, allocation
 Values only; no allocation. Header-only; nothing is linked unless a test uses it.
