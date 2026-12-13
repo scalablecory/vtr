@@ -1,6 +1,7 @@
-// Stack-level tests for the IPv4 layer added in phase 6b: option handling, fragment
-// reassembly, ICMP error generation and delivery, IGMPv2 timers and leave, and ongoing ARP
-// address defense. A raw peer on the simulated segment crafts frames and captures replies.
+// Stack-level tests for the IPv4 layer and the TCP slot handling over it: option handling,
+// fragment reassembly, ICMP errors, path MTU, IGMPv2 and ARP address defense, SYN eviction,
+// cookies, offload, backlogs and configuration (the sections below). A raw peer on the
+// simulated segment crafts frames and captures replies.
 //
 // This header holds what the test files of netstack_ipv4_test share: the raw peer, frame
 // builders, the router and the helpers several sections use. The sections (each opens with

@@ -206,6 +206,12 @@ test or a decision record. Builds are needed.
         compares with that. A composition whose pool buffers are smaller writes past the
         buffer. A size check (or a constructor check of the pool's buffer size), and a
         test with a short buffer, close it.
+  - [ ] Area 02: `libraries/net/tcp/README.md`'s "`connection` is 848 bytes (1488 by
+        default)" is right today (measured 2026-12-13 with `tools/probe.py`, every
+        `VTR_TCP_*` off and at the defaults) but nothing checks it: `tcp_footprint` checks
+        only that the example links no component outside tcp's closure. Add a check so the number
+        cannot drift (a test printing it against the README, or `static_assert`s per
+        configuration).
 
 ## Measuring (E)
 

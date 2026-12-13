@@ -169,7 +169,6 @@ public:
       e->expires = now;
   }
 
-  // Whether `ip` has an entry, complete or not (no side effects, unlike lookup()).
   // Whether lookup(ip, now) gives a MAC now (a complete entry, stale or not).
   [[nodiscard]] bool resolved(io::ipv4_address ip) const noexcept {
     for (auto& e : entries_)
@@ -177,6 +176,7 @@ public:
         return true;
     return false;
   }
+  // Whether `ip` has an entry, complete or not (no side effects, unlike lookup()).
   [[nodiscard]] bool known(io::ipv4_address ip) const noexcept {
     for (auto& e : entries_)
       if (e.valid && e.ip == ip)
