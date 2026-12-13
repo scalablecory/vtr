@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks of the documents that need no build tree (`tools/ci.sh deps`).
 
-    docs_check.py [--root DIR] [rows] [links] [ticks]   (all three when none is named)
+    docs_check.py [--root DIR] [rows] [links] [paths] [ticks]   (all when none is named)
+    docs_check.py --prune    drop the entries of missing-paths.json no longer missing
 
 rows (review AW-1, B1): every component directory has a row in its parent README.
   A directory under `libraries/<area>/` is named in the `<area>/` row of
@@ -12,6 +13,11 @@ rows (review AW-1, B1): every component directory has a row in its parent README
 links (AW-40, B6): every relative link in a tracked Markdown file names a file or
   directory that exists, and its `#anchor`, a heading of that file (GitHub's slug) or an
   `<a id>`/`<a name>` in it. Links inside code spans and fenced code are not links.
+paths (B6): a code span that names a repository path (it starts with a top-level
+  directory, with no pattern characters) names something that exists, from the root, the
+  file's directory or, for `tests/`, `examples/` and `benchmarks/`, some component.
+  Reviews, self-reviews and `plan/history.md` are records and exempt; today's misses are
+  listed in `missing-paths.json` (a ratchet).
 ticks (AW-37, B7): a ticked item (`- [x]`) in `plan/phase-*.md` or `plan/upkeep.md`
   whose own text, not its sub-items', says `partial:` or `untested`. The gap belongs in
   an unticked sub-item (phase 13h A7's form). A code span that is only the word
@@ -36,7 +42,7 @@ def tracked(root, pattern):
     try:
         out = subprocess.run(['git', 'ls-files', '-z', pattern], cwd=root, check=True,
                              capture_output=True, text=True).stdout
-        return sorted(p for p in out.split('\0') if p)
+        return sorted({p for p in out.split('\0') if p})  # a conflicted file is listed 3x
     except (subprocess.CalledProcessError, FileNotFoundError):
         found = []
         for d, dirs, files in os.walk(root):
@@ -258,19 +264,59 @@ def cited_paths(root, rel):
                 yield i, span.split('#')[0].split(':')[0]
 
 
+# A component's own directories: `tests/mutations.json` in a rule means any component's.
+COMPONENT_RELATIVE = ('tests/', 'examples/', 'benchmarks/')
+
+
+def component_roots(root):
+    """Every component and composition directory (relative), for component-relative paths."""
+    out = []
+    for parent, depth in (('libraries', 2), ('hal', 1), ('hal', 2), ('platforms', 1),
+                          ('examples', 1)):
+        level = [parent]
+        for _ in range(depth):
+            level = [os.path.join(p, d) for p in level if os.path.isdir(os.path.join(root, p))
+                     for d in sorted(os.listdir(os.path.join(root, p)))]
+        out += [p for p in level if os.path.isdir(os.path.join(root, p))]
+    return out
+
+
 def missing_paths(root, files=None):
     """{'file: path'} for each cited path that exists neither from the root nor from the
-    citing file's directory."""
+    citing file's directory, nor, for `tests/`, `examples/` and `benchmarks/` paths, in
+    some component."""
     files = tracked(root, '*.md') if files is None else files
     out = {}
-    for rel in files:
+    components = None
+    for rel in sorted(set(files)):
         if PATH_EXEMPT.search(rel):
             continue
         for i, path in cited_paths(root, rel):
-            if not (os.path.exists(os.path.join(root, path)) or
+            if (os.path.exists(os.path.join(root, path)) or
                     os.path.exists(os.path.join(root, os.path.dirname(rel), path))):
-                out.setdefault('%s: %s' % (rel, path), i)
+                continue
+            if path.startswith(COMPONENT_RELATIVE):
+                if components is None:
+                    components = component_roots(root)
+                if any(os.path.exists(os.path.join(root, c, path)) for c in components):
+                    continue
+            out.setdefault('%s: %s' % (rel, path), i)
     return out
+
+
+def prune_paths(root):
+    """Drops the ratchet's entries that are no longer missing (never adds one); returns how
+    many went."""
+    path = os.path.join(root, PATH_RATCHET)
+    with open(path) as f:
+        data = json.load(f)
+    found = missing_paths(root)
+    kept = [e for e in data['allowed'] if e in found]
+    gone = len(data['allowed']) - len(kept)
+    data['allowed'] = kept
+    with open(path, 'w') as f:
+        f.write(json.dumps(data, indent=2) + '\n')
+    return gone
 
 
 def check_paths(root):
@@ -289,7 +335,8 @@ def check_paths(root):
                       'a path' % (rel, found[key], path))
     for key in sorted(allowed - set(found)):
         errors.append('%s: listed in %s but no longer missing; remove the entry (the ratchet '
-                      'only tightens)' % (key, PATH_RATCHET))
+                      'only tightens; `tools/check-deps/docs_check.py --prune` does it)'
+                      % (key, PATH_RATCHET))
     return errors
 
 
@@ -396,6 +443,10 @@ def main(argv):
     root = ROOT
     if argv[:1] == ['--root']:
         root, argv = os.path.abspath(argv[1]), argv[2:]
+    if argv == ['--prune']:
+        print(PREFIX + 'removed %d entries no longer missing from %s'
+              % (prune_paths(root), PATH_RATCHET))
+        return 0
     names = argv or list(CHECKS)
     unknown = [n for n in names if n not in CHECKS]
     if unknown:

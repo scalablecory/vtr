@@ -1,0 +1,185 @@
+# The instruction system
+
+Lookup-only: query it (grep a rule), don't read it through.
+
+Where the rules for agents live, and how each is enforced. Claude Code loads `CLAUDE.md`
+in every session, a file in `rules/` when a file matching its `paths:` is read, a skill
+when it is invoked, and `agents/vtr-worker.md` as a worker's system prompt. This file is
+not loaded; it is the inventory (phase 13h's C1).
+
+| File | Loads | Holds |
+|---|---|---|
+| `CLAUDE.md` | always | the map, the invariants, the build commands and tiers, the working rules |
+| `rules/code.md` | `*.hpp`, `*.cpp`, `*.h`, `*.c` | correctness rules reviews keep catching; comments, names, outputs, constants |
+| `rules/headers.md` | `**/include/**` | what goes in a public header, `detail/`, what is public |
+| `rules/tests.md` | `tests/`, `fuzz/`, `benchmarks/`, `tools/testing/` | the harness, cases, mutation, shared helpers, fuzz and bench |
+| `rules/drivers.md` | `hal/**` | registers, waits and DMA, register models |
+| `rules/protocols.md` | `libraries/net/`, `libraries/security/`, `research/protocols/` | sans-I/O shape, matrices |
+| `rules/compositions.md` | `examples/`, `platforms/` | twins, where builds are defined, variant macros, footprint gates |
+| `rules/cmake.md` | `CMakeLists.txt`, `cmake/`, `CMakePresets.json` | helpers, registry, labels, presets |
+| `rules/readme.md` | `README.md`, `CHANGELOG.md` | README sections and content |
+| `rules/plan.md` | `PLAN.md`, `plan/` | where plan records live, what to update when work lands, ad-hoc branches |
+| `rules/toolchain.md` | toolchains, image builder, QEMU runners, `platforms/`, CPU backends | cross compilers, UEFI build, QEMU boot |
+| `skills/*/SKILL.md` | on invocation | procedures: `new-library`, `adversarial-review`, `debug-network` |
+| `skills/new-library/*.md` | read from its `SKILL.md` when the work is of that kind | `conventions.md`, `readme-template.md`, `checklist-wire.md`, `checklist-numerical.md`, `checklist-audio.md` |
+| `agents/vtr-worker.md` | a worker's prompt | machine share, plan records, report, self-review |
+
+`plan/rules.md` is outside this directory and loads with neither: it binds every phase,
+and `CLAUDE.md` and the worker file send agents to it. When documents disagree, the
+order in `CLAUDE.md` ("When documents disagree") decides.
+
+## States
+
+- **Enforced:** a hook, check, compiler flag or harness fails on a violation, with no
+  exception list. The rule's prose is one line naming the check.
+- **Ratcheted:** today's violations are listed; the list may only shrink; a new violation
+  fails.
+- **Advice:** judgment applied when relevant. Nothing fails on it; review is the guard.
+  Advice that a tool reports without failing (a warning) says so.
+
+Where each check runs: hooks on every Bash call (`.claude/settings.json`);
+`tools/check.py lint` per changed file; `tools/check.py gate NAME` per component (lint,
+tests on three presets, the link probe, deps, standalone, release); `tools/ci.sh deps`,
+`compliance`, `release`, `standalone`, `format` and `tidy` over the tree (the outer and
+last-line tiers).
+
+## The inventory
+
+Every rule of `CLAUDE.md`, `plan/rules.md`, the skills and `agents/vtr-worker.md` as of
+2026-12-13, with its state and home. "Home" is where its text now lives; a rule stated in
+two places names the second as a pointer.
+
+### Invariants (`CLAUDE.md`)
+
+| Rule | State | Check |
+|---|---|---|
+| Dependency direction (`libraries/` not on `platforms/`; `http`, `uring`, `executor` rules) | enforced | `ci.sh deps` (`check_deps.py`, `rules.json`) |
+| OS, hardware and firmware headers and inline assembly only in `hal/` and `platforms/` | enforced | `ci.sh deps` |
+| Three implementations per I/O abstraction, one contract suite | advice | |
+| Strict pay-for-use | enforced where a footprint gate exists, else advice | `footprint.py` gates; `check_release.py` (the named gate exists) |
+| Ownership and lifetime (buffers, cancellation, generations, nothing held across `co_await`, named coroutines) | advice | |
+| Freestanding: no exceptions, RTTI | enforced | `vtr_profile` (`-fno-exceptions -fno-rtti`) |
+| Freestanding: no heap, OS threads, hosted static init | enforced for portable and driver kinds | `freestanding_link_probe` |
+| Single core first | enforced for what the profile builds | `kvm-x86_64-1core` preset (`VTR_MAX_CORES=1`) |
+| No hardware dependency through M5 and 13g | advice | |
+| From scratch; third-party dev tools need a decision record | advice | |
+| Untrusted input is fuzzed | enforced when the README declares the input | `check_release.py` (`Untrusted input:` line) |
+| Secrets and seeds from entropy; config fields without default | enforced per field by the compiler; advice for new fields | |
+| Every composition has a simulated twin | advice | |
+| Performance claims need numbers (benchmark exists) | enforced | `check_release.py` |
+| Performance claims need numbers (first numbers and machine in the README) | advice | |
+| Floating point evaluated as written (`-ffp-contract=off`) | enforced | `vtr_profile`; `linux-fma` numeric tests in outer |
+| Failures are not timeouts; device waits bounded | advice | |
+| Timer armed and disarmed on its executor's core; arming cannot fail (decision 0093) | enforced for the executor's timers; advice for the core rule | `exec::executor::arm` is `void ... noexcept` |
+
+### Working rules (`CLAUDE.md`)
+
+| Rule | State | Check or note |
+|---|---|---|
+| Never llvm-mos `clang*`; pinned compilers | enforced in presets | `CMakePresets.json` absolute paths |
+| Read an API's header before calling it | advice | |
+| Files through Edit and Write, never shell edits | enforced | `tools/hooks/no_shell_edits.py` |
+| Read before Edit in a worktree | enforced | the harness |
+| Read with Read `offset`/`limit`, not `sed -n` or `cat` | deleted | not followed (chapter 8 of the 2026-12-13 review); "keep output out of the context" stays as advice |
+| Re-read after a tool rewrites files | enforced | the harness refuses an Edit of a changed file |
+| Build through `check.py`; don't filter its output | advice | |
+| `check.py list` before guessing names | advice | phase 13h's B17 puts it in the tools' error messages |
+| Keep output out of the context; long jobs in the background | advice | |
+| Never `sleep N; cat log` | deleted from `CLAUDE.md` | the harness blocks some forms of foreground sleep; `wait.py`'s cap is phase 13h's C9 |
+| Dependent commands in sequence; no commit with conflict markers | enforced for markers, advice otherwise | `tools/hooks/no_conflict_markers.py` |
+| At most two build-heavy agents; quiet machine for measurements | advice | |
+| Three tiers under 5, 20 and 60 minutes | enforced | `tools/ci/run.py` stops a tier at its budget |
+| A test over a minute is a defect | advice; a hard limit at 120 s | `vtr_test`'s default ctest timeout |
+| No last-line run until M5 | advice | the owner, 2026-12-13 |
+| Done means gated | enforced when run | `check.py gate`, `ci.sh status outer` |
+| Implemented means complete and robust | advice | `adversarial-review`; `compliance.py check` for matrix claims |
+| Production-grade quality bar | advice | home `plan/rules.md` |
+| Scope belongs to the owner, unless a delegation covers it | advice | home `plan/rules.md` item 6 and "The owner's standing directions" |
+| Standing directions to memory, and to `plan/rules.md` when they bind every session | advice | |
+| Instructions can be wrong: fix them in the same commit | advice | |
+| Commit per unit of work; no build output; pushing needs a go-ahead | advice | |
+| Delegated work to `vtr-worker`; merge, resume for the self-review, then remove the worktree | advice | |
+| Which document wins | advice | |
+
+### Moved out of `CLAUDE.md` (2026-12-13)
+
+| Rule | State | New home |
+|---|---|---|
+| Plan records: tick, status row, "Last updated", history line, `done/` | advice | `rules/plan.md` |
+| Ad-hoc branches | advice (`tools/adhoc.py list` reports disagreement) | `rules/plan.md` |
+| Self-reviews | advice | `rules/plan.md`, `agents/vtr-worker.md` |
+| GCC TSan under `setarch -R` | advice | `rules/toolchain.md` |
+| UEFI build notes; QEMU boot; other targets | advice (the presets encode them) | `rules/toolchain.md` |
+| Harness: no case fails; skip is not a pass | enforced | the harness; `rules/tests.md` |
+| `SKIP("why")`, never an early return | advice | `rules/tests.md` |
+| Prove a test with `tools/mutate.py` | advice | `rules/tests.md` |
+| ASan runs long tests small | advice | `rules/tests.md` |
+| Netns tests re-exec under `unshare -Urn` | enforced by the helper | `rules/tests.md` |
+| Tier details (ledgers, carry-over) | | `tools/README.md` |
+| `wait.py`, `soak/summary.py`, `ab.py`, `bump.py` and the other tools | | `tools/README.md` |
+| Presets and what each builds | | `README.md` |
+
+### `plan/rules.md`
+
+| Rule | State | Check |
+|---|---|---|
+| Standing quality bar | advice | |
+| Builds, tests and benchmarks outside the full tree | enforced | `ci.sh standalone`; `check_release.py` |
+| Documented API, ownership contract, standalone example | enforced for the section and example | `check_release.py` |
+| Dependency rules | enforced | `ci.sh deps` |
+| Pay-for-use contract and tests | enforced where a gate is named | `check_release.py` (`Footprint gate:`) |
+| ASan and UBSan, TSan where threaded | enforced when run | `check.py gate` (ASan); outer (TSan) |
+| Parsers fuzzed | enforced when declared | `check_release.py` |
+| Freestanding-capable libraries build freestanding | enforced | `freestanding_link_probe` |
+| Three implementations per abstraction | advice | |
+| A second implementation revises the concept's header and contract suite | advice | |
+| No compatibility layer before 1.0 without a named outside consumer | advice | phase 13h's B12 and D13 report and remove today's |
+| Decisions recorded; status only in the record and index | advice; `Governs:` lines enforced | `tools/decisions.py check` (`ci.sh compliance`) |
+| File and function size | advice; lint warns | `tools/size/size_check.py`, `exceptions.json` (phase 13h's B3 ratchets it) |
+| What "implemented" means, items 1 to 5, 7 to 9 (8: code and documents describe what is; 9: the work deletes what it made obsolete) | advice | `adversarial-review` |
+| Item 4: a claim names a test that exists | enforced for matrices | `compliance.py check` |
+| Item 6: deferral is the owner's; protocol deviations (none on output; on input a named compatibility exception; a later RFC's update or a BCP is a reason) | advice | home `plan/rules.md`; `rules/protocols.md` points to it |
+| Status vocabulary: `compliance.py`'s `VOCABULARY` | enforced for matrices; advice for READMEs and plan files | `compliance.py check` |
+| A tick names its evidence; a gap is an unticked sub-item; finished bodies move to `plan/done/` | advice (phase 13h's B7 enforces "no `partial:` under a tick") | `rules/plan.md` points to it |
+| Exhaustion policy by layer; absorbed exhaustion counted; retry suspends | advice | |
+| Timers: arming cannot fail; armed and disarmed only on the owning executor's core | enforced for `arm()`'s signature and part of the ownership (decision 0093); advice otherwise | `exec::executor::arm` is `void ... noexcept`; `timer_heap` panics on a foreign root |
+| The owner's standing directions (delegation under the M5 goal, ad-hoc decisions, start the next phase, phase 13i's terms, exceptions as an open direction) | advice | home `plan/rules.md`; memory keeps the owner's copy |
+| External test evidence 1 to 4 | advice | |
+| Release labels | enforced for the `Status:` line's form | `check_release.py` |
+| `## Files` sections | ratcheted | `check_release.py` (`FILES_PENDING` may only shrink) |
+
+### Skills
+
+| Skill | State | Note |
+|---|---|---|
+| `new-library` steps 0 to 5 | advice (a procedure); step 4's gate enforced when run | code and test rules moved to `rules/code.md`, `rules/tests.md`; README shape to `rules/readme.md`; matrices to `rules/protocols.md` |
+| `new-library` exemplars, one per kind | advice | not yet conforming themselves (phase 13h's C4 sub-item) |
+| `new-library` "second of a family: extract first" | advice | review; the lead's merge |
+| `new-library` "`check.py list NAME` before naming" | advice | |
+| `new-library` domain checklists (wire, numerical, audio) | advice | reference files `checklist-*.md` |
+| `new-library` conventions table | advice for new code; two rows ratcheted | `check_release.py` (`test-files`, `config-valid`; backlog in `ratchet.json`) |
+| `new-library` README template | ratcheted | `check_release.py` (its fields; `Names:` line, matrix line and `HEADINGS` in `readme_checks.py`) |
+| `adversarial-review` | advice (a procedure) | |
+| `adversarial-review` close-out questions (five) | advice | the report must answer each |
+| `debug-network` | advice (a procedure and known traps) | the freestanding-runtime trap is also in `rules/toolchain.md` |
+
+### `agents/vtr-worker.md`
+
+| Rule | State | Check |
+|---|---|---|
+| Read `plan/rules.md`, the plan item and what it cites | advice | |
+| Build and test only what you touch; no outer or last-line | advice | |
+| Build linux-clang too | enforced in `check.py gate` | |
+| Read before Edit in a worktree | enforced | the harness |
+| Stop only your own processes | advice | |
+| A named test that fails without the behaviour; mutations recorded | advice | |
+| Parsers ship a fuzz target | enforced when declared | `check_release.py` |
+| Waits suspend on failure; arming cannot fail | see the invariants | |
+| Tick in the same commit; gaps as unticked sub-items | advice (phase 13h's B7 enforces "no `partial:` under a tick") | |
+| Don't edit `PLAN.md`, `history.md`, `milestones.md` | advice | |
+| No git outside your worktree | enforced | a harness hook |
+| Update READMEs, CHANGELOGs and indexes | enforced for fields | `check_release.py` |
+| Decision records are `proposed`; number from `ls` at commit | advice | |
+| A comment-only change: format and a header compile, no inner tier | advice | |
+| Merge main, rerun what it touches, `ci.sh deps`; `ci.sh compliance` when a matrix, a cited file or a cited decision changed | advice | |
+| The report's contents; the self-review after the merge | advice | |

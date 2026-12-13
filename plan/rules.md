@@ -13,7 +13,8 @@ state transitions, failure behavior and measurable acceptance criteria. Validati
 must cover the behavior the application relies on, including transitions and
 adverse combinations, rather than only individual primitives. Passing gates and
 large test counts do not substitute for coverage of those criteria. Missing
-verification is incomplete engineering work, not automatically a future enhancement.
+verification is incomplete engineering work, not automatically a future enhancement:
+missing artifact, failure or lifecycle evidence remains incomplete work.
 
 An intentional capability boundary, such as no lookahead or no limiter, can be
 appropriate. Document and test the supported behavior and the consequences of that
@@ -38,11 +39,17 @@ phase delivers:
 - Hosted builds pass under ASan and UBSan, and TSan where threads are involved. Parsers and
   untrusted-input paths are fuzzed.
 - Freestanding-capable libraries build without exceptions, RTTI, a general-purpose heap or OS
-  threads.
+  threads. (Exceptions are an open direction: "The owner's standing directions" below.)
 - An I/O abstraction (stream, datagram, packet device, clock, memory provider) is not
   considered settled until it has a Linux implementation, a no-OS implementation and a
   simulated one, all passing the same contract test suite. An abstraction with one
   implementation is a guess.
+- The commit that adds a second implementation of a concept (a host controller, a
+  transport, a provider, a device model) revises the concept's header and its contract
+  suite for what the second one needed. The first implementation does not own the shape.
+- Before 1.0 a changed API changes its callers in the same commit. No compatibility
+  layer (a deprecated alias, a forwarding header, a shim) without a named consumer
+  outside the tree, which the README names.
 - Every decision it forced is recorded under `design/decisions/`. A decision's status
   (proposed, accepted, superseded) lives in its record and the index
   (`design/decisions/README.md`) only: READMEs and the plan cite the number without
@@ -73,8 +80,8 @@ or a plan item gets one of these words only when all of the following hold:
    acquires or waits on (pool buffer, queue slot, timer, socket operation, device
    register): what happens when it is exhausted, fails once, fails forever, or is cancelled
    at each `co_await`. A retry loop suspends on every failure, not only on timeout. A wait
-   on a device has a bound. A drop has a counter. A deadline that could not be armed is an
-   error, not a missing timeout.
+   on a device has a bound. A drop has a counter. Exhaustion and timers follow
+   "Resource policies" below.
 4. **Evidence is a test that fails without the behaviour.** The row or item names the
    test. Before claiming it, break the behaviour (or check the test against the unfixed
    code) and see the test fail. A claim with no such test is `untested`, never `met`.
@@ -95,12 +102,77 @@ or a plan item gets one of these words only when all of the following hold:
 7. **Someone who did not write it has attacked it.** Before a phase or milestone is
    declared, the code (not the checklist) is reviewed in a fresh session with the brief
    "find what breaks this", and each finding is fixed or deferred by the owner.
-8. **Comments and documents say what the code does.** A stale comment or README line in
-   the touched code is part of the work.
+8. **The code and its documents describe what is.** A stale comment or README line in
+   the touched code is part of the work. History goes to the CHANGELOG and the commit
+   message, not into comments, READMEs or plan text.
+9. **The work deletes what it made obsolete.** The README lines, comments and index rows
+   that described the old behaviour, the helper it replaced, the test of a removed path,
+   and the plan text that is now history go in the same change. Nothing else in the
+   process deletes.
 
-Status vocabulary for matrices, READMEs and plan files: `implemented` (all of the above),
-`partial: <gap>`, `untested`, `deferred (owner, date)`, `not offered`. `tools/ci.sh`
-stages passing is necessary and never sufficient.
+Status vocabulary for matrices, READMEs and plan files is the one
+`tools/compliance/compliance.py` checks (`VOCABULARY`): the claims `met` (a requirement
+row) and `implemented` (a feature or item), both meaning all of the above; `partial:
+<gap>`; `untested`; `deferred (owner, date)`; `not offered` (a boundary the README
+states); `unmet` and `not done` (work owed); `deviation` (only as item 6 allows, else
+work owed); `n/a` (the requirement does not apply, with the reason). A word outside the
+list is an error, not a synonym. `tools/ci.sh` stages passing is necessary and never
+sufficient.
+
+## What a tick claims
+
+A ticked plan item is a claim in the sense above and names its evidence: the test that
+fails without the behaviour, or for a non-code item the file that shows it. A gap left
+is an unticked sub-item under the item, never `partial:` or `untested` text under a
+tick. Phase files hold open work: a finished phase's file, and the ticked body of a
+phase still open, move to `plan/done/`, with a one-line stub where the body was.
+
+## Resource policies
+
+One policy each, so that components do not choose locally (review
+2026-12-13-agent-workability, AW-25).
+
+- **Exhaustion, by layer.** A pool or allocator that is empty returns its empty form (an
+  empty lease, `nullptr`); a memory provider returns `std::expected` with its error; an
+  I/O operation completes with `io::error::no_buffer_space`; a bounded container's
+  `push`/`add` returns `false`. Panic only where the bound is a sizing error the tests
+  find (coroutine frame storage). The caller counts each exhaustion it absorbs and, if
+  it retries, suspends first (CLAUDE.md, "Failures are not timeouts").
+- **Timers: arming cannot fail** (decision 0093). `arm()` returns nothing, a deadline
+  always arms, and a sleep completes with success or `canceled`, so the wait after a
+  failure (`io::pause_until`) always waits. Code does not test for, count or recover
+  from a refused timer.
+- **A timer is armed and disarmed only by its own executor, on that executor's core.**
+  Another core asks the owner, through a cancel source or a posted message. The heap
+  checks part of this (decision 0093, "Decision"); a cross-core call on the owner's own
+  heap is not checked.
+
+## The owner's standing directions
+
+Directions that bind every session (CLAUDE.md, "Standing directions"). Those in
+`CLAUDE.md`'s "State" are not repeated: the last line waits for M5, Claude declares
+milestones, open findings go into the next phase, hardware is last.
+
+- **Protocol deviations** (2026-12-13): item 6 above. A decision record is not the
+  owner's acceptance of a deviation.
+- **Start the next phase right away** once work is under way, without waiting for
+  sign-off (2026-12-08).
+- **The delegation under the owner's goal** "Execute the plan through M5" (set again
+  2026-12-13): while it is active, the lead session decides what unblocks the plan,
+  scope moves and deferrals included, and records each in a decision record or
+  `plan/decisions-and-risks.md` as "decided by Claude under the delegation", with no
+  questions to the owner. This is item 6's exception while the goal lasts; protocol
+  deviations stay outside it. A worker does not decide these: it reports them to the
+  lead.
+- **Ad-hoc branches** (2026-12-08, 2026-12-09): the session decides design questions
+  itself and records each in the branch's plan; it still asks before pushing, merging
+  or any outward-facing action.
+- **The general heap** (phase 13i, 2026-12-13): its design choices are Claude's; it uses
+  huge pages where the CPU supports them; it is done before any hardware work.
+- **C++ exceptions, an open direction** (2026-12-13): the owner wants to explore using
+  exceptions properly, no-OS included, because they can shrink hot paths; research is
+  under way, with measurements. Until it concludes, the freestanding "no exceptions"
+  rule stands unchanged.
 
 ## External test evidence
 

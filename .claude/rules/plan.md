@@ -1,0 +1,50 @@
+---
+paths:
+  - "PLAN.md"
+  - "plan/**"
+---
+
+# The plan documents
+
+What a tick claims ("implemented", `partial: <gap>`, `untested`) and who decides scope
+are in `plan/rules.md`; this file is where things are recorded.
+
+## Where things live
+
+- `PLAN.md`: the index. Status table (one short sentence per phase), ordering,
+  milestones, and a "Last updated" date.
+- `plan/phase-*.md`: the work items of open phases; finished phases in `plan/done/`.
+- `plan/history.md`: what landed when a phase or milestone changed status.
+- `plan/milestones.md`: milestone definitions. `plan/rules.md`: the every-phase rules.
+- `plan/decisions-and-risks.md`: open decisions and risks.
+- `plan/upkeep.md`: repository upkeep outside the phases.
+- `plan/reviews/`: review reports. `plan/self-reviews/`: author retrospectives.
+
+## When work lands
+
+- Tick its checkbox in the phase file in the same commit as the work. A gap left is an
+  unticked sub-item under it, never `partial:` or `untested` text under a tick.
+- Update the status row and the "Last updated" date in `PLAN.md`.
+- Add a line to `plan/history.md` when a phase or milestone changes status; move a
+  finished phase's file to `plan/done/`.
+- Keep it consistent with `README.md` and the directory READMEs.
+- Index tables kept by hand are one short line per entry, sorted, so that two workers'
+  additions merge cleanly.
+
+## Ad-hoc branches
+
+Work the owner starts outside the roadmap runs on an ad-hoc branch with its own plan
+document, `plan/adhoc/<branch>.md`, and does not touch `PLAN.md` or the phase files while
+it is open. Two exceptions: at its close it carries its open items into the next phase,
+and the owner may ask for plan changes in its request. The process and the index of
+branches are in `plan/adhoc/README.md`. In such a branch its plan document takes the
+place of the phase file (update it in the same commit as the work); the rules in
+`plan/rules.md` apply unchanged.
+
+## Self-reviews
+
+An author self-review is a retrospective kept beside its owning plan, covering the
+development approach and the code and design choices. The format and naming are in
+`plan/adhoc/README.md` ("Self-reviews"); a worker's sections are in
+`.claude/agents/vtr-worker.md`. It is distinct from the independent adversarial review
+that `plan/rules.md` requires.

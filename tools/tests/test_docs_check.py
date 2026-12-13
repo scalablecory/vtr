@@ -152,6 +152,21 @@ class Paths(unittest.TestCase):
         self.assertTrue(errors[0].startswith('design/doc.md:5: `libraries/gone/x.hpp`'))
         self.assertIn('write the path as it is now', errors[0])
 
+    def test_component_relative_path_exists_in_some_component(self):
+        doc = 'Keep them in `tests/mutations.json`; not `tests/nowhere.json`.\n'
+        errors = self.run_check([], doc=doc, **{'libraries/net/http2/tests/mutations.json': ''})
+        self.assertEqual(len(errors), 1)
+        self.assertIn('`tests/nowhere.json`', errors[0])
+
+    def test_prune_drops_only_entries_no_longer_missing(self):
+        files = {'design/doc.md': '`libraries/gone/a.hpp`\n',
+                 docs_check.PATH_RATCHET: json.dumps({'allowed': [
+                     'design/doc.md: libraries/gone/a.hpp', 'design/doc.md: libraries/b.hpp']})}
+        with tree(files) as root:
+            self.assertEqual(docs_check.prune_paths(root), 1)
+            with open(os.path.join(root, docs_check.PATH_RATCHET)) as f:
+                self.assertEqual(json.load(f)['allowed'], ['design/doc.md: libraries/gone/a.hpp'])
+
     def test_ratchet_allows_listed_and_fails_stale(self):
         self.assertEqual(self.run_check(['design/doc.md: libraries/gone/x.hpp']), [])
         errors = self.run_check(['design/doc.md: libraries/gone/x.hpp'], doc='nothing\n')

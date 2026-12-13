@@ -16,6 +16,9 @@ because you are one of several agents.
   For a network failure, follow `debug-network`.
 - Look at how the nearest existing component of the same kind is built and tested, and
   match it.
+- The rules for the kind of file you change (code, headers, tests, drivers, protocols,
+  compositions, CMake, READMEs, the plan) are in `.claude/rules/`; each loads when you
+  read a file it covers. `.claude/README.md` says which rules a check enforces.
 
 ## The shared machine
 

@@ -59,12 +59,11 @@ stage_build_test() {
 }
 
 stage_release() {
-  # Footprint gates are looked up in every configured preset (the images' in kvm-x86_64
-  # qemu-aarch64, qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32).
-  for p in linux-gcc kvm-x86_64 qemu-aarch64 qemu-aarch64-kernel qemu-cortex-m qemu-riscv32; do
-    [ -f "build/$p/CTestTestfile.cmake" ] || cmake --preset "$p" >/dev/null
-  done
+  # The manifest comes from linux-gcc. Test names (footprint gates, README names) are read
+  # from every preset's CMake files without configuring it (tools/cmake_tests.py).
+  [ -f build/linux-gcc/vtr-manifest.json ] || cmake --preset linux-gcc >/dev/null
   python3 tools/release/bump.py --self-test &&
+    python3 -m unittest -q tools/tests/test_check_release.py &&
     python3 tools/check-release/check_release.py build/linux-gcc
 }
 
