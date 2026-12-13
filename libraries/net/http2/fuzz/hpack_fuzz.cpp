@@ -18,7 +18,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   static char table[4096];
   static hpack::dynamic_table::slot slots[128];
   // SETTINGS_HEADER_TABLE_SIZE: 4096, or 0 to 4064 (then the first block must lower it).
-  const std::uint32_t settings = (data[0] & 0x80) ? 4096u : static_cast<std::uint32_t>(data[0]) << 5;
+  const std::uint32_t settings =
+      (data[0] & 0x80) ? 4096u : static_cast<std::uint32_t>(data[0]) << 5;
   hpack::dynamic_table t(table, slots, 4096);
   hpack::decoder d(t, 4096);
   d.set_settings_max(settings); // acknowledged before the first block: an update is required

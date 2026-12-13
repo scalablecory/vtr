@@ -63,7 +63,8 @@ header_status parse_header(std::span<const std::byte> d, std::size_t short_dcid_
   }
   if (h.type == packet_type::initial) {
     std::uint64_t tlen = 0;
-    if (!r.varint(tlen) || tlen > r.remaining() || !r.bytes(static_cast<std::size_t>(tlen), h.token))
+    if (!r.varint(tlen) || tlen > r.remaining() ||
+        !r.bytes(static_cast<std::size_t>(tlen), h.token))
       return header_status::malformed;
   }
   std::uint64_t length = 0;

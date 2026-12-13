@@ -42,7 +42,8 @@ struct prepared_view {
 
 namespace detail {
 
-constexpr bool h2_owned(std::string_view name, http::prepared_for use, std::uint16_t status) noexcept {
+constexpr bool h2_owned(std::string_view name, http::prepared_for use,
+                        std::uint16_t status) noexcept {
   return http::detail::owned_by_connection(name, use, status) || http::iequal(name, "Keep-Alive") ||
          http::iequal(name, "Proxy-Connection") || http::iequal(name, "Upgrade") ||
          http::iequal(name, "TE");
@@ -51,7 +52,8 @@ constexpr bool h2_owned(std::string_view name, http::prepared_for use, std::uint
 constexpr bool h2_value_ok(std::string_view v) noexcept {
   if (!http::detail::prepared_value_ok(v))
     return false;
-  return v.empty() || (v.front() != ' ' && v.front() != '\t' && v.back() != ' ' && v.back() != '\t');
+  return v.empty() ||
+         (v.front() != ' ' && v.front() != '\t' && v.back() != ' ' && v.back() != '\t');
 }
 
 struct block_meta {
@@ -60,7 +62,8 @@ struct block_meta {
 };
 
 // One field without the dynamic table; writes it when `out` is non-null; returns its size.
-constexpr std::size_t put_field(std::byte* out, std::string_view name, std::string_view value) noexcept {
+constexpr std::size_t put_field(std::byte* out, std::string_view name,
+                                std::string_view value) noexcept {
   const hpack::table_match m = hpack::find_static(name, value);
   std::byte tmp[16]{};
   std::byte* p = out ? out : tmp;
@@ -73,10 +76,9 @@ constexpr std::size_t put_field(std::byte* out, std::string_view name, std::stri
   return out ? n + hpack::encode_string(out + n, value) : n + hpack::string_size(value);
 }
 
-constexpr std::expected<block_meta, http::prepare_error> build_block(std::span<const http::field> fields,
-                                                                     std::uint16_t status,
-                                                                     http::prepared_for use,
-                                                                     std::byte* out) noexcept {
+constexpr std::expected<block_meta, http::prepare_error>
+build_block(std::span<const http::field> fields, std::uint16_t status, http::prepared_for use,
+            std::byte* out) noexcept {
   if (status != 0 && (status < 100 || status > 999))
     return std::unexpected(http::prepare_error::bad_status);
   if (fields.size() > 255)

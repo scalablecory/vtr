@@ -83,9 +83,8 @@ transport_error decode_transport_parameters(std::span<const std::byte> in, role 
     // Integer parameters: exactly one varint filling the value.
     std::uint64_t n = 0;
     const bool is_int = t != tp_id::original_destination_connection_id &&
-                        t != tp_id::stateless_reset_token &&
-                        t != tp_id::disable_active_migration && t != tp_id::preferred_address &&
-                        t != tp_id::initial_source_connection_id &&
+                        t != tp_id::stateless_reset_token && t != tp_id::disable_active_migration &&
+                        t != tp_id::preferred_address && t != tp_id::initial_source_connection_id &&
                         t != tp_id::retry_source_connection_id;
     if (is_int) {
       reader vr(v);
@@ -93,8 +92,7 @@ transport_error decode_transport_parameters(std::span<const std::byte> in, role 
         return bad;
     }
     const bool server_only = t == tp_id::original_destination_connection_id ||
-                             t == tp_id::stateless_reset_token ||
-                             t == tp_id::preferred_address ||
+                             t == tp_id::stateless_reset_token || t == tp_id::preferred_address ||
                              t == tp_id::retry_source_connection_id;
     if (server_only && sender != role::server)
       return bad;

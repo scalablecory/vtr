@@ -82,8 +82,7 @@ private:
   void derive(cipher_suite s, std::span<const std::byte> secret, bool with_hp,
               crypto::cpu_features f) noexcept;
 
-  std::variant<std::monostate, crypto::aes128_gcm, crypto::aes256_gcm,
-               crypto::chacha20_poly1305>
+  std::variant<std::monostate, crypto::aes128_gcm, crypto::aes256_gcm, crypto::chacha20_poly1305>
       aead_;
   cipher_suite suite_ = cipher_suite::aes128_gcm_sha256;
   crypto::cpu_features features_{};

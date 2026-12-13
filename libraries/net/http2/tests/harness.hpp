@@ -15,7 +15,9 @@ using vtr::http::field;
 struct frame {
   frame_header h;
   std::vector<std::byte> payload;
-  [[nodiscard]] std::uint32_t u32(std::size_t at = 0) const { return read_u32(payload.data() + at); }
+  [[nodiscard]] std::uint32_t u32(std::size_t at = 0) const {
+    return read_u32(payload.data() + at);
+  }
   [[nodiscard]] error_code code() const {
     return static_cast<error_code>(h.type == frame_type::goaway ? u32(4) : u32(0));
   }

@@ -43,7 +43,7 @@ enum class role : std::uint8_t { server, client };
 struct config {
   role side = role::server;
   // Advertised in our SETTINGS and enforced.
-  std::uint32_t header_table_size = 4096;   // our decoder's table (at most its storage)
+  std::uint32_t header_table_size = 4096; // our decoder's table (at most its storage)
   std::uint32_t initial_window_size = default_window;
   std::uint32_t max_frame_size = min_max_frame_size;
   std::uint32_t max_header_list_size = 16384; // also the decode buffer's field bytes
@@ -58,15 +58,15 @@ struct config {
 };
 
 struct stats {
-  std::uint64_t frames_received = 0, streams_opened = 0, streams_refused = 0,
-                resets_received = 0, resets_sent = 0, stream_errors = 0, connection_errors = 0,
+  std::uint64_t frames_received = 0, streams_opened = 0, streams_refused = 0, resets_received = 0,
+                resets_sent = 0, stream_errors = 0, connection_errors = 0,
                 too_large_lists = 0, // field lists over max_header_list_size (431 or reset)
       oversized_blocks = 0,          // field blocks over the block storage
       continuation_floods = 0,       // more than max_continuations in a block
       rapid_resets = 0,              // reset_budget exhausted
       control_floods = 0,            // control_frame_budget exhausted
       ping_floods = 0, settings_floods = 0, reset_floods = 0, // owed answers past bounds
-      ignored_frames = 0;            // on streams we reset, or above our GOAWAY
+      ignored_frames = 0; // on streams we reset, or above our GOAWAY
 };
 
 enum class stream_state : std::uint8_t {
@@ -82,28 +82,28 @@ struct stream_slot {
   stream_state state = stream_state::open;
   bool headers_received = false; // the initial (final, for a client) field section
   bool has_content_length = false;
-  bool want_end = false;         // set_pending: END_STREAM after the pending bytes
-  bool response_done = false;    // server: we sent END_STREAM (for the reset budget)
-  bool head_request = false;     // client: a HEAD request (its response has no content)
+  bool want_end = false;      // set_pending: END_STREAM after the pending bytes
+  bool response_done = false; // server: we sent END_STREAM (for the reset budget)
+  bool head_request = false;  // client: a HEAD request (its response has no content)
   priority prio{};
-  std::int64_t send_window = 0;  // may go negative after a SETTINGS change (6.9.2)
+  std::int64_t send_window = 0; // may go negative after a SETTINGS change (6.9.2)
   std::int64_t recv_window = 0;
   std::uint32_t recv_unacked = 0; // consumed and not yet returned by WINDOW_UPDATE
   std::uint64_t content_length = 0, data_received = 0;
-  std::uint64_t pending = 0;      // bytes the caller wants to send (scheduling)
-  std::uint64_t served = 0;       // round-robin order among incremental streams
+  std::uint64_t pending = 0; // bytes the caller wants to send (scheduling)
+  std::uint64_t served = 0;  // round-robin order among incremental streams
 };
 
 // The connection's storage, as spans (connection_storage below provides them).
 struct storage_view {
-  std::span<stream_slot> streams;          // its size is SETTINGS_MAX_CONCURRENT_STREAMS
-  std::span<char> decoder_table;           // at least config.header_table_size and 4096
+  std::span<stream_slot> streams; // its size is SETTINGS_MAX_CONCURRENT_STREAMS
+  std::span<char> decoder_table;  // at least config.header_table_size and 4096
   std::span<hpack::dynamic_table::slot> decoder_slots;
-  std::span<char> encoder_table;           // empty: our encoder uses no dynamic table
+  std::span<char> encoder_table; // empty: our encoder uses no dynamic table
   std::span<hpack::dynamic_table::slot> encoder_slots;
-  std::span<std::byte> block;              // one field block's fragments
-  std::span<char> decoded;                 // max_header_list_size + decoder table capacity
-  std::span<http::field> fields;           // fields of one decoded list
+  std::span<std::byte> block;    // one field block's fragments
+  std::span<char> decoded;       // max_header_list_size + decoder table capacity
+  std::span<http::field> fields; // fields of one decoded list
 };
 
 template <std::uint32_t MaxStreams = 100, std::uint32_t DecoderTable = 4096,
@@ -121,8 +121,8 @@ struct connection_storage {
   std::array<char, MaxList + DecoderTable> decoded;
   std::array<http::field, MaxFields> fields;
   storage_view view() noexcept {
-    return {streams, decoder_table, decoder_slots, encoder_table, encoder_slots,
-            block,   decoded,       fields};
+    return {streams,       decoder_table, decoder_slots, encoder_table,
+            encoder_slots, block,         decoded,       fields};
   }
 };
 
@@ -284,13 +284,13 @@ private:
   hpack::encoder enc_;
 
   // Connection state.
-  bool preface_done_ = false;       // server: the client preface was read
-  bool settings_received_ = false;  // the peer's first SETTINGS
+  bool preface_done_ = false;      // server: the client preface was read
+  bool settings_received_ = false; // the peer's first SETTINGS
   bool failed_ = false, goaway_sent_ = false, peer_goaway_ = false;
   bool peer_no_rfc7540_known_ = false, peer_no_rfc7540_ = false;
-  std::uint32_t last_peer_stream_ = 0;  // highest stream the peer opened
-  std::uint32_t next_local_stream_;     // next stream we open (client: odd)
-  std::uint32_t goaway_last_ = 0;       // in the GOAWAY we sent
+  std::uint32_t last_peer_stream_ = 0; // highest stream the peer opened
+  std::uint32_t next_local_stream_;    // next stream we open (client: odd)
+  std::uint32_t goaway_last_ = 0;      // in the GOAWAY we sent
   std::uint32_t peer_goaway_last_ = max_stream_id;
   std::int64_t conn_send_ = default_window;
   std::int64_t conn_recv_ = default_window;

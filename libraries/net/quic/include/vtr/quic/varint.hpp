@@ -93,9 +93,7 @@ public:
   [[nodiscard]] constexpr std::size_t size() const noexcept { return n_; }
   [[nodiscard]] constexpr std::size_t remaining() const noexcept { return s_.size() - n_; }
   [[nodiscard]] constexpr bool ok() const noexcept { return ok_; }
-  [[nodiscard]] constexpr std::span<std::byte> written() const noexcept {
-    return s_.first(n_);
-  }
+  [[nodiscard]] constexpr std::span<std::byte> written() const noexcept { return s_.first(n_); }
   [[nodiscard]] constexpr std::byte* cursor() const noexcept { return s_.data() + n_; }
 
   constexpr void u8(std::uint8_t v) noexcept {

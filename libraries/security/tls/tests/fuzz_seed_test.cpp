@@ -23,7 +23,8 @@ TEST_CASE("fuzz seeds: each mode's conversation is in the corpus and replays to 
     const bytes seed = seed_for(m);
     if (write) {
       std::ofstream f(seed_path(m), std::ios::binary);
-      f.write(reinterpret_cast<const char*>(seed.data()), static_cast<std::streamsize>(seed.size()));
+      f.write(reinterpret_cast<const char*>(seed.data()),
+              static_cast<std::streamsize>(seed.size()));
       REQUIRE(f.good());
     } else {
       std::ifstream f(seed_path(m), std::ios::binary);

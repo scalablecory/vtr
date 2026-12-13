@@ -193,8 +193,7 @@ std::size_t stream_header_size(stream_id id, std::uint64_t offset, std::size_t l
   return 1 + varint_size(id) + (offset ? varint_size(offset) : 0) + varint_size(len);
 }
 
-void write_stream_header(writer& w, stream_id id, std::uint64_t offset, std::size_t len,
-                         bool fin) {
+void write_stream_header(writer& w, stream_id id, std::uint64_t offset, std::size_t len, bool fin) {
   w.u8(static_cast<std::uint8_t>(0x08 | (offset ? 0x04 : 0) | 0x02 | (fin ? 0x01 : 0)));
   w.varint(id);
   if (offset)

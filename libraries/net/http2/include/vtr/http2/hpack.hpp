@@ -163,7 +163,9 @@ inline constexpr static_entry static_table[static_count] = {
     {"www-authenticate", ""},
 };
 
-constexpr char lower(char c) noexcept { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
+constexpr char lower(char c) noexcept {
+  return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+}
 
 constexpr bool equal_lower(std::string_view lowered, std::string_view s) noexcept {
   if (lowered.size() != s.size())
@@ -357,7 +359,7 @@ private:
   std::span<char> bytes_;
   std::span<slot> slots_;
   std::uint32_t max_ = 0, size_ = 0, count_ = 0;
-  std::uint32_t oldest_ = 0;           // slot index of the oldest entry
+  std::uint32_t oldest_ = 0;          // slot index of the oldest entry
   std::uint32_t begin_ = 0, end_ = 0; // live bytes
 };
 
@@ -372,10 +374,10 @@ struct decode_output {
 };
 
 struct decoded {
-  std::size_t count = 0;        // fields kept
-  std::uint64_t list_size = 0;  // of every field in the block, kept or not
-  bool overflow = false;        // fields were dropped: the list, bytes or fields limit
-  std::size_t bytes = 0;        // octets of out.bytes the kept fields use (from the start)
+  std::size_t count = 0;       // fields kept
+  std::uint64_t list_size = 0; // of every field in the block, kept or not
+  bool overflow = false;       // fields were dropped: the list, bytes or fields limit
+  std::size_t bytes = 0;       // octets of out.bytes the kept fields use (from the start)
 };
 
 class decoder {

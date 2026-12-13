@@ -103,9 +103,8 @@ struct eavesdropper {
 inline std::vector<std::byte> seal_packet(const packet_key& key, packet_type type,
                                           std::span<const std::byte> dcid,
                                           std::span<const std::byte> scid, std::uint64_t pn,
-                                          std::span<const std::byte> frames,
-                                          std::size_t pad_to = 0, bool key_phase = false,
-                                          std::uint8_t reserved_bits = 0) {
+                                          std::span<const std::byte> frames, std::size_t pad_to = 0,
+                                          bool key_phase = false, std::uint8_t reserved_bits = 0) {
   std::vector<std::byte> out(2048);
   writer w(out);
   std::byte* length_at = nullptr;

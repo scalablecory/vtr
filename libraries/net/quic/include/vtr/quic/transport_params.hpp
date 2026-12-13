@@ -64,8 +64,7 @@ struct transport_parameters {
 
 // Encodes `p` as sent by `sender` (the server-only parameters only for a server). The
 // defaults of 18.2 are not written. Returns the size, 0 when `out` is too small.
-[[nodiscard]] std::size_t encode_transport_parameters(const transport_parameters& p,
-                                                      role sender,
+[[nodiscard]] std::size_t encode_transport_parameters(const transport_parameters& p, role sender,
                                                       std::span<std::byte> out) noexcept;
 
 // Decodes parameters sent by `sender`; no_error, or transport_parameter_error.

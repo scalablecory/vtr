@@ -717,8 +717,8 @@ TEST_CASE("h2 continuation: floods and blocks over the storage end the connectio
                 std::vector<std::byte>(65, std::byte{0x82}));
     bool failed2 = false;
     for (const auto& e : s2.feed(p2))
-      failed2 = failed2 || (e.kind == event_kind::connection_error &&
-                            e.code == error_code::compression_error);
+      failed2 = failed2 ||
+                (e.kind == event_kind::connection_error && e.code == error_code::compression_error);
     CHECK(failed2);
     CHECK_EQ(s2.counts.oversized_blocks, 1u);
   }

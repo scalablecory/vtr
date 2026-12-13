@@ -63,7 +63,7 @@ enum class setting_id : std::uint16_t {
 
 inline constexpr std::size_t frame_header_size = 9;
 inline constexpr std::string_view client_preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
-inline constexpr std::uint32_t max_window = 0x7fffffff;      // 2^31 - 1
+inline constexpr std::uint32_t max_window = 0x7fffffff; // 2^31 - 1
 inline constexpr std::uint32_t default_window = 65535;
 inline constexpr std::uint32_t min_max_frame_size = 16384;    // 2^14
 inline constexpr std::uint32_t max_max_frame_size = 16777215; // 2^24 - 1
@@ -153,8 +153,8 @@ constexpr std::size_t write_goaway(std::byte* p, std::uint32_t last_stream, erro
 // A PRIORITY_UPDATE (RFC 9218 7.1) for `stream` with a Priority field value.
 constexpr std::size_t write_priority_update(std::byte* p, std::uint32_t stream,
                                             std::string_view value) noexcept {
-  write_frame_header(p, {static_cast<std::uint32_t>(4 + value.size()),
-                         frame_type::priority_update, 0, 0});
+  write_frame_header(
+      p, {static_cast<std::uint32_t>(4 + value.size()), frame_type::priority_update, 0, 0});
   write_u32(p + frame_header_size, stream & 0x7fffffff);
   for (std::size_t i = 0; i < value.size(); ++i)
     p[frame_header_size + 4 + i] = static_cast<std::byte>(value[i]);

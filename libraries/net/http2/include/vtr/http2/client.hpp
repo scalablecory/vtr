@@ -21,7 +21,7 @@
 namespace vtr::http2 {
 
 struct client_config {
-  config protocol{}; // its side is taken as client
+  config protocol{};                                // its side is taken as client
   time::duration read_timeout = time::seconds(30);  // each read while responses are due
   time::duration write_timeout = time::seconds(30); // each write
 };
@@ -61,8 +61,7 @@ struct client_response {
   std::size_t sent = 0; // request body bytes sent
 };
 
-template <io::byte_stream Stream, io::timer_service Timers,
-          class Storage = connection_storage<16>>
+template <io::byte_stream Stream, io::timer_service Timers, class Storage = connection_storage<16>>
 class client {
 public:
   client(Stream& s, Timers& t, buffer_pool& pool, const client_config& cfg,
@@ -101,7 +100,8 @@ private:
 };
 
 template <io::byte_stream Stream, io::timer_service Timers, class Storage>
-bool client<Stream, Timers, Storage>::start(const client_request& r, client_response& out) noexcept {
+bool client<Stream, Timers, Storage>::start(const client_request& r,
+                                            client_response& out) noexcept {
   http::field pseudo[4];
   std::size_t np = 0;
   pseudo[np++] = {":method", r.method};

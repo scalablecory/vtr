@@ -17,9 +17,8 @@ constexpr auto common = prepare([] {
   return std::array{field{"Server", "vtr"}, field{"Cache-Control", "no-store"},
                     field{"X-Frame-Options", "DENY"}};
 });
-constexpr auto ok_html = prepare_response<200>([] {
-  return std::array{field{"Content-Type", "text/html; charset=utf-8"}};
-});
+constexpr auto ok_html = prepare_response<200>(
+    [] { return std::array{field{"Content-Type", "text/html; charset=utf-8"}}; });
 constexpr auto req = prepare_request_fields([] {
   return std::array{field{"Host", "example.com"}, field{"Accept-Encoding", "gzip, deflate"}};
 });
@@ -45,9 +44,9 @@ std::vector<std::string> decode(std::span<const std::byte> b, std::uint32_t& tab
 
 TEST_CASE("h2 prepared: compile-time sets decode to their lowercased fields") {
   std::uint32_t n = 99;
-  CHECK(decode(common.view().image, n) ==
-        std::vector<std::string>{"server: vtr", "cache-control: no-store",
-                                 "x-frame-options: DENY"});
+  CHECK(decode(common.view().image, n) == std::vector<std::string>{"server: vtr",
+                                                                   "cache-control: no-store",
+                                                                   "x-frame-options: DENY"});
   CHECK_EQ(n, 0u); // never indexed
   CHECK(common.view().has(vtr::http::has_server));
   CHECK_EQ(common.count, 3);
@@ -70,11 +69,10 @@ TEST_CASE("h2 prepared: run-time sets refuse what compile-time sets refuse") {
   REQUIRE(v.has_value());
   std::uint32_t n = 0;
   CHECK(decode(v->image, n) == std::vector<std::string>{"x-a: 1"});
-  const field bad[][1] = {{{"Bad Name", "x"}},      {{"Content-Length", "1"}},
-                          {{"Connection", "close"}}, {{"Keep-Alive", "1"}},
-                          {{"Upgrade", "h2c"}},      {{"TE", "trailers"}},
-                          {{"X", "a\rb"}},           {{"X", " lead"}},
-                          {{"Transfer-Encoding", "chunked"}}};
+  const field bad[][1] = {
+      {{"Bad Name", "x"}},   {{"Content-Length", "1"}}, {{"Connection", "close"}},
+      {{"Keep-Alive", "1"}}, {{"Upgrade", "h2c"}},      {{"TE", "trailers"}},
+      {{"X", "a\rb"}},       {{"X", " lead"}},          {{"Transfer-Encoding", "chunked"}}};
   for (const auto& b : bad)
     CHECK(!prepare_into(b, buf).has_value());
   // Too small storage.

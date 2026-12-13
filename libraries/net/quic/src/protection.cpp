@@ -21,10 +21,10 @@ constexpr std::byte retry_key[16] = {
     std::byte{0x9f}, std::byte{0x66}, std::byte{0x57}, std::byte{0x5a},
     std::byte{0x1d}, std::byte{0x76}, std::byte{0x6b}, std::byte{0x54},
     std::byte{0xe3}, std::byte{0x68}, std::byte{0xc8}, std::byte{0x4e}};
-constexpr std::byte retry_nonce[12] = {
-    std::byte{0x46}, std::byte{0x15}, std::byte{0x99}, std::byte{0xd3},
-    std::byte{0x5d}, std::byte{0x63}, std::byte{0x2b}, std::byte{0xf2},
-    std::byte{0x23}, std::byte{0x98}, std::byte{0x25}, std::byte{0xbb}};
+constexpr std::byte retry_nonce[12] = {std::byte{0x46}, std::byte{0x15}, std::byte{0x99},
+                                       std::byte{0xd3}, std::byte{0x5d}, std::byte{0x63},
+                                       std::byte{0x2b}, std::byte{0xf2}, std::byte{0x23},
+                                       std::byte{0x98}, std::byte{0x25}, std::byte{0xbb}};
 
 constexpr std::size_t key_size(cipher_suite s) noexcept {
   return s == cipher_suite::aes128_gcm_sha256 ? 16 : 32;
@@ -142,8 +142,7 @@ bool packet_key::seal(std::uint64_t pn, std::span<const std::byte> header,
 }
 
 bool packet_key::open(std::uint64_t pn, std::span<const std::byte> header,
-                      std::span<const std::byte> sealed,
-                      std::span<std::byte> out) const noexcept {
+                      std::span<const std::byte> sealed, std::span<std::byte> out) const noexcept {
   const auto n = nonce(pn);
   if (const auto* a = std::get_if<crypto::aes128_gcm>(&aead_))
     return a->open(n, header, sealed, out);

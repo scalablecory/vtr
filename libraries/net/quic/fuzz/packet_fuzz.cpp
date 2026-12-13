@@ -101,7 +101,8 @@ void fuzz_tp(std::span<const std::byte> d) {
     std::array<std::byte, 512> buf{};
     const std::size_t n = encode_transport_parameters(p, r, buf);
     transport_parameters q;
-    if (n && decode_transport_parameters(std::span(buf.data(), n), r, q) != transport_error::no_error)
+    if (n &&
+        decode_transport_parameters(std::span(buf.data(), n), r, q) != transport_error::no_error)
       __builtin_trap();
   }
 }

@@ -96,7 +96,11 @@ TEST_CASE("quic packet number: RFC 9000 A.2 and A.3's examples, and the edges") 
 
 TEST_CASE("quic header: long headers of each type, short headers, and truncation") {
   // A Handshake packet.
-  const auto hs = hex("e000000001" "0401020304" "020506" "05" "00000000aa");
+  const auto hs = hex("e000000001"
+                      "0401020304"
+                      "020506"
+                      "05"
+                      "00000000aa");
   header h;
   REQUIRE(parse_header(hs, 0, h) == header_status::ok);
   CHECK(h.type == packet_type::handshake);
@@ -126,7 +130,10 @@ TEST_CASE("quic header: long headers of each type, short headers, and truncation
   nofix[0] = std::byte{0xa0};
   CHECK(parse_header(nofix, 0, h) == header_status::fixed_bit);
   // A short header: the DCID's length is ours.
-  const auto sh = hex("41" "0102030405060708" "00" "112233445566778899aabbccddeeff00");
+  const auto sh = hex("41"
+                      "0102030405060708"
+                      "00"
+                      "112233445566778899aabbccddeeff00");
   REQUIRE(parse_header(sh, 8, h) == header_status::ok);
   CHECK(h.type == packet_type::one_rtt);
   CHECK_EQ(h.dcid.size(), 8u);
@@ -293,29 +300,32 @@ TEST_CASE("quic frames: malformed frames are FRAME_ENCODING_ERROR, each rule") {
   frame f;
   auto enc = [&](const char* h) { return parse_one(hex(h), f); };
   const auto fe = transport_error::frame_encoding_error;
-  CHECK(enc("1f") == fe);         // an unknown frame type
+  CHECK(enc("1f") == fe);                                    // an unknown frame type
   CHECK(enc("4000") == transport_error::protocol_violation); // PADDING in two bytes
-  CHECK(enc("02050000") == fe);   // ACK: the first range missing
-  CHECK(enc("0205000006") == fe); // ACK: first range larger than largest
-  CHECK(enc("02050001030100") == fe); // ACK: a gap below zero
-  CHECK(enc("0205000100") == fe); // ACK: a range missing
-  CHECK(enc("06") == fe);         // CRYPTO truncated
-  CHECK(enc("0600050102") == fe); // CRYPTO: data shorter than its length
+  CHECK(enc("02050000") == fe);                              // ACK: the first range missing
+  CHECK(enc("0205000006") == fe);                            // ACK: first range larger than largest
+  CHECK(enc("02050001030100") == fe);                        // ACK: a gap below zero
+  CHECK(enc("0205000100") == fe);                            // ACK: a range missing
+  CHECK(enc("06") == fe);                                    // CRYPTO truncated
+  CHECK(enc("0600050102") == fe);                            // CRYPTO: data shorter than its length
   // CRYPTO and STREAM past 2^62 - 1.
   CHECK(enc("06ffffffffffffffff0100") == fe);
   CHECK(enc("0e00ffffffffffffffff0100") == fe);
-  CHECK(enc("0a0005010203") == fe); // STREAM with LEN, short
+  CHECK(enc("0a0005010203") == fe);       // STREAM with LEN, short
   CHECK(enc("12d000000000000001") == fe); // MAX_STREAMS above 2^60
   CHECK(enc("16d000000000000001") == fe); // STREAMS_BLOCKED above 2^60
   // NEW_CONNECTION_ID: a zero-length CID, a 21-byte CID, retire_prior_to above sequence.
-  CHECK(enc("18010000" "00000000000000000000000000000000") == fe);
+  CHECK(enc("18010000"
+            "00000000000000000000000000000000") == fe);
   CHECK(enc("180100150102030405060708090a0b0c0d0e0f101112131415"
             "00000000000000000000000000000000") == fe);
-  CHECK(enc("18010208" "0102030405060708" "00000000000000000000000000000000") == fe);
+  CHECK(enc("18010208"
+            "0102030405060708"
+            "00000000000000000000000000000000") == fe);
   CHECK(enc("07") == fe); // NEW_TOKEN empty
   CHECK(enc("0700") == fe);
   CHECK(enc("1a01020304050607") == fe); // PATH_CHALLENGE short
-  CHECK(enc("1c0a0005") == fe); // CONNECTION_CLOSE reason past the end
+  CHECK(enc("1c0a0005") == fe);         // CONNECTION_CLOSE reason past the end
 }
 
 TEST_CASE("quic ranges: merges, splits, overflow and pruning") {
@@ -402,23 +412,29 @@ TEST_CASE("quic transport parameters: round trip, defaults omitted, every 18.2 r
     transport_parameters t;
     return decode_transport_parameters(hex(h), r, t);
   };
-  CHECK(dec("0302447f") == tpe);           // max_udp_payload_size 1151 < 1200
-  CHECK(dec("0a0115") == tpe);             // ack_delay_exponent 21
-  CHECK(dec("0b0480004000") == tpe);       // max_ack_delay 2^14
-  CHECK(dec("0b047fff") == tpe);           // a length that does not match the value
+  CHECK(dec("0302447f") == tpe);                       // max_udp_payload_size 1151 < 1200
+  CHECK(dec("0a0115") == tpe);                         // ack_delay_exponent 21
+  CHECK(dec("0b0480004000") == tpe);                   // max_ack_delay 2^14
+  CHECK(dec("0b047fff") == tpe);                       // a length that does not match the value
   CHECK(dec("0b027fff") == transport_error::no_error); // 2^14 - 1
-  CHECK(dec("0e0101") == tpe);             // active_connection_id_limit 1
-  CHECK(dec("0808d000000000000001") == tpe); // initial_max_streams_bidi > 2^60
-  CHECK(dec("0c0100") == tpe);             // disable_active_migration with a value
-  CHECK(dec("040140") == tpe);             // the value's encoding longer than its length
-  CHECK(dec("04020101") == tpe);           // two values in one parameter
-  CHECK(dec("010105" "010105") == tpe);    // the same parameter twice
-  CHECK(dec("0f15" "0102030405060708090a0b0c0d0e0f101112131415") == tpe); // CID of 21
-  CHECK(dec("0210" "00000000000000000000000000000000", role::server) ==
-        transport_error::no_error);
-  CHECK(dec("020f" "000000000000000000000000000000", role::server) == tpe); // token of 15
-  CHECK(dec("01") == tpe);                 // truncated
-  CHECK(dec("0105") == tpe);               // a length past the end
+  CHECK(dec("0e0101") == tpe);                         // active_connection_id_limit 1
+  CHECK(dec("0808d000000000000001") == tpe);           // initial_max_streams_bidi > 2^60
+  CHECK(dec("0c0100") == tpe);                         // disable_active_migration with a value
+  CHECK(dec("040140") == tpe);   // the value's encoding longer than its length
+  CHECK(dec("04020101") == tpe); // two values in one parameter
+  CHECK(dec("010105"
+            "010105") == tpe); // the same parameter twice
+  CHECK(dec("0f15"
+            "0102030405060708090a0b0c0d0e0f101112131415") == tpe); // CID of 21
+  CHECK(dec("0210"
+            "00000000000000000000000000000000",
+            role::server) == transport_error::no_error);
+  CHECK(dec("020f"
+            "000000000000000000000000000000",
+            role::server) == tpe);                   // token of 15
+  CHECK(dec("01") == tpe);                           // truncated
+  CHECK(dec("0105") == tpe);                         // a length past the end
   CHECK(dec("1b0100") == transport_error::no_error); // reserved 31*N+27 skipped
-  CHECK(dec("4040" "00") == transport_error::no_error); // an unknown parameter skipped
+  CHECK(dec("4040"
+            "00") == transport_error::no_error); // an unknown parameter skipped
 }

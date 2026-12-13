@@ -34,11 +34,11 @@ namespace vtr::tls {
 // unknown_ca, certificate_unknown). `max_chain`: the most certificates it takes; a
 // longer chain is refused (certificate_unknown) before it is called.
 template <class A>
-concept authenticator = requires(A& a, certificate_chain chain, std::string_view host,
-                                 std::int64_t now) {
-  { A::max_chain } -> std::convertible_to<std::size_t>;
-  { a.authenticate(chain, host, now) } -> std::same_as<result<x509::public_key_view>>;
-};
+concept authenticator =
+    requires(A& a, certificate_chain chain, std::string_view host, std::int64_t now) {
+      { A::max_chain } -> std::convertible_to<std::size_t>;
+      { a.authenticate(chain, host, now) } -> std::same_as<result<x509::public_key_view>>;
+    };
 
 template <class Schemes>
 struct x509_signature_verifier {
@@ -64,9 +64,9 @@ public:
 
   [[nodiscard]] result<x509::public_key_view>
   authenticate(certificate_chain chain, std::string_view host, std::int64_t now) noexcept {
-    auto id = host.empty() ? x509::result<x509::reference_identity>(
-                                 x509::reference_identity::none())
-                           : x509::reference_identity::from_host(host);
+    auto id = host.empty()
+                  ? x509::result<x509::reference_identity>(x509::reference_identity::none())
+                  : x509::reference_identity::from_host(host);
     if (!id || (host.empty() && require_name_))
       return refuse(id ? x509::error::bad_reference_identity : id.error());
     x509_signature_verifier<Schemes> verifier;

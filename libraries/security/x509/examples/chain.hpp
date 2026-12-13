@@ -96,9 +96,7 @@ inline constexpr unsigned char leaf_der[] = {
 };
 
 inline std::span<const std::byte> root() { return std::as_bytes(std::span(root_der)); }
-inline std::span<const std::byte> intermediate() {
-  return std::as_bytes(std::span(ica_der));
-}
+inline std::span<const std::byte> intermediate() { return std::as_bytes(std::span(ica_der)); }
 inline std::span<const std::byte> leaf() { return std::as_bytes(std::span(leaf_der)); }
 
 } // namespace vtr::x509::example

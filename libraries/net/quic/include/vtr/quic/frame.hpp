@@ -93,9 +93,9 @@ struct frame {
   bool fin = false;
   // RESET_STREAM (final size), MAX_* and *_BLOCKED (the limit)
   std::uint64_t value = 0;
-  std::uint64_t error_code = 0;  // RESET_STREAM, STOP_SENDING, CONNECTION_CLOSE
-  std::uint64_t frame_kind = 0;  // CONNECTION_CLOSE (0x1c): the frame type that failed
-  std::uint64_t sequence = 0;    // NEW_CONNECTION_ID, RETIRE_CONNECTION_ID
+  std::uint64_t error_code = 0; // RESET_STREAM, STOP_SENDING, CONNECTION_CLOSE
+  std::uint64_t frame_kind = 0; // CONNECTION_CLOSE (0x1c): the frame type that failed
+  std::uint64_t sequence = 0;   // NEW_CONNECTION_ID, RETIRE_CONNECTION_ID
   std::uint64_t retire_prior_to = 0;
   connection_id cid;
   std::array<std::byte, reset_token_size> reset_token{};
@@ -125,8 +125,7 @@ void write_reset_stream(writer& w, stream_id id, std::uint64_t code, std::uint64
 void write_stop_sending(writer& w, stream_id id, std::uint64_t code);
 void write_crypto(writer& w, std::uint64_t offset, std::span<const std::byte> data);
 // The header of a STREAM frame with a Length field (the data follows).
-void write_stream_header(writer& w, stream_id id, std::uint64_t offset, std::size_t len,
-                         bool fin);
+void write_stream_header(writer& w, stream_id id, std::uint64_t offset, std::size_t len, bool fin);
 [[nodiscard]] std::size_t stream_header_size(stream_id id, std::uint64_t offset,
                                              std::size_t len) noexcept;
 void write_max_data(writer& w, std::uint64_t v);

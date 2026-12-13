@@ -49,13 +49,13 @@ struct server_config {
 
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, responses = 0,
-                no_buffer = 0,       // connections closed for want of their two buffers
-      refused_no_buffer = 0,         // streams refused: no request buffer, or max_request_buffers
-      too_large = 0,                 // answered 431 (fields over the limits)
-      body_too_large = 0,            // answered 413
-      no_response_buffer = 0,        // answered 503 without a body
-      oversized_heads = 0, // responses whose fields did not fit or HTTP/2 cannot carry: 500
-      invalid_status = 0,            // handler statuses outside 200-599: answered 500
+                no_buffer = 0, // connections closed for want of their two buffers
+      refused_no_buffer = 0,   // streams refused: no request buffer, or max_request_buffers
+      too_large = 0,           // answered 431 (fields over the limits)
+      body_too_large = 0,      // answered 413
+      no_response_buffer = 0,  // answered 503 without a body
+      oversized_heads = 0,     // responses whose fields did not fit or HTTP/2 cannot carry: 500
+      invalid_status = 0,      // handler statuses outside 200-599: answered 500
       timeouts = 0, timer_failures = 0, accept_errors = 0, rejected_connections = 0;
   std::uint64_t active = 0;
   http2::stats protocol; // every connection's core counts here
@@ -76,7 +76,9 @@ public:
       status = p.status;
     return true;
   }
-  [[nodiscard]] std::span<const http::field> added() const noexcept { return {extra_, extra_count_}; }
+  [[nodiscard]] std::span<const http::field> added() const noexcept {
+    return {extra_, extra_count_};
+  }
   [[nodiscard]] const http::prepared_view& h1_prepared() const noexcept { return prepared_; }
   [[nodiscard]] const prepared_view& h2_prepared() const noexcept { return h2_; }
 
@@ -110,8 +112,8 @@ private:
     vtr::lease resp;             // response body still to send
     http::retained fwd;          // or a forwarded body
     std::size_t fwd_sent = 0;
-    bool request_done = false;   // END_STREAM received
-    bool answered = false;       // a response went out (an error answer, the rest dropped)
+    bool request_done = false; // END_STREAM received
+    bool answered = false;     // a response went out (an error answer, the rest dropped)
   };
 
   stream_ctx* ctx(std::uint32_t id) noexcept {
@@ -383,7 +385,8 @@ void server_connection<Stream, Timers, Handler, Storage>::complete(
   const std::byte* p = c->req.bytes().data();
   std::size_t at = 0;
   const auto get = [&]() {
-    const std::size_t n = static_cast<std::size_t>(p[at]) << 8 | static_cast<std::size_t>(p[at + 1]);
+    const std::size_t n =
+        static_cast<std::size_t>(p[at]) << 8 | static_cast<std::size_t>(p[at + 1]);
     const std::string_view s(reinterpret_cast<const char*>(p + at + 2), n);
     at += 2 + n;
     return s;
@@ -452,7 +455,8 @@ void server_connection<Stream, Timers, Handler, Storage>::answer(std::uint32_t i
     fwd = rs->take_forwarded();
     content = fwd ? fwd.bytes() : body->bytes();
   }
-  char digits[3] = {static_cast<char>('0' + status / 100), static_cast<char>('0' + status / 10 % 10),
+  char digits[3] = {static_cast<char>('0' + status / 100),
+                    static_cast<char>('0' + status / 10 % 10),
                     static_cast<char>('0' + status % 10)};
   char length[20];
   std::size_t length_size = 0;
@@ -631,8 +635,7 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
   }
   // Once stopping, `stop` no longer cancels reads (it already has been requested).
   io::linked_cancel_source src(stopping ? io::cancel_token{} : stop);
-  const time::duration limit =
-      c_->active_streams() == 0 ? cfg_->idle_timeout : cfg_->read_timeout;
+  const time::duration limit = c_->active_streams() == 0 ? cfg_->idle_timeout : cfg_->read_timeout;
   typename Timers::deadline dl(*t_, src.source(), t_->now() + limit);
   if (!dl.active()) {
     ++stats_->timer_failures;
@@ -694,8 +697,7 @@ vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
                                  buffer_pool& resp_pool, Handler& h, const server_config& cfg,
                                  server_stats& stats, io::cancel_token stop) {
   ++stats.active;
-  return detail::serve_counted<Storage>(std::move(s), t, conn_pool, resp_pool, h, cfg, stats,
-                                        stop);
+  return detail::serve_counted<Storage>(std::move(s), t, conn_pool, resp_pool, h, cfg, stats, stop);
 }
 
 // Accept loop (as http::serve): at most `max_connections` at once, a further one closed at

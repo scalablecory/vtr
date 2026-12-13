@@ -16,8 +16,9 @@
 namespace {
 
 using namespace vtr;
-using provider = tls::provider<tls::suite_list<tls::aes_128_gcm_sha256>, tls::group_list<tls::x25519>,
-                               tls::scheme_list<tls::ecdsa_secp256r1_sha256>>;
+using provider =
+    tls::provider<tls::suite_list<tls::aes_128_gcm_sha256>, tls::group_list<tls::x25519>,
+                  tls::scheme_list<tls::ecdsa_secp256r1_sha256>>;
 using bytes = std::vector<std::byte>;
 
 // Feeds `in` to an endpoint until it needs more; appends what it writes to `to_peer` and
@@ -28,7 +29,8 @@ bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {
   std::span<std::byte> rest(in);
   for (;;) {
     const tls::step st = e.receive(rest, out);
-    to_peer.insert(to_peer.end(), out.begin(), out.begin() + static_cast<std::ptrdiff_t>(st.written));
+    to_peer.insert(to_peer.end(), out.begin(),
+                   out.begin() + static_cast<std::ptrdiff_t>(st.written));
     rest = rest.subspan(st.consumed);
     if (st.what == tls::event::failed) {
       std::printf("%s failed: alert %d%s\n", who, static_cast<int>(st.error),
@@ -66,8 +68,10 @@ int main() {
   // Each side has its own DRBG. A real composition seeds it from the platform entropy
   // source (getrandom, RDSEED); the example uses the deterministic stand-in.
   random::seeded_source client_entropy(1), server_entropy(2);
-  auto client_drbg = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(client_entropy)});
-  auto server_drbg = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(server_entropy)});
+  auto client_drbg =
+      crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(client_entropy)});
+  auto server_drbg =
+      crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(server_entropy)});
   if (!client_drbg || !server_drbg)
     return 1;
   example::fixed_clock clock;

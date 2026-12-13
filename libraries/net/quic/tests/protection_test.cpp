@@ -21,8 +21,8 @@ namespace v = quic_test::rfc9001;
 namespace {
 
 // The key, IV and hp key a secret gives (RFC 9001 5.1), through the same labels.
-void check_keys(cipher_suite s, std::span<const std::byte> secret, const char* key,
-                const char* iv, const char* hp) {
+void check_keys(cipher_suite s, std::span<const std::byte> secret, const char* key, const char* iv,
+                const char* hp) {
   std::array<std::byte, 32> k{}, h{};
   std::array<std::byte, 12> i{};
   const std::size_t ks = s == cipher_suite::aes128_gcm_sha256 ? 16 : 32;

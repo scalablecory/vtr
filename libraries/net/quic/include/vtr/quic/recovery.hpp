@@ -13,7 +13,7 @@ namespace vtr::quic {
 using time::duration;
 using time::instant;
 
-inline constexpr std::uint64_t packet_threshold = 3;          // kPacketThreshold
+inline constexpr std::uint64_t packet_threshold = 3;           // kPacketThreshold
 inline constexpr duration granularity = time::milliseconds(1); // kGranularity
 inline constexpr duration initial_rtt = time::milliseconds(333);
 inline constexpr std::uint32_t persistent_congestion_threshold = 3;
@@ -23,8 +23,8 @@ public:
   // A sample (5.3): `latest` from the largest newly acknowledged ack-eliciting packet,
   // `ack_delay` as the peer reported it (decoded), limited by `max_ack_delay` once the
   // handshake is confirmed.
-  void update(duration latest, duration ack_delay, duration max_ack_delay,
-              bool handshake_confirmed, instant now) noexcept;
+  void update(duration latest, duration ack_delay, duration max_ack_delay, bool handshake_confirmed,
+              instant now) noexcept;
   // Discards the samples (a new path, RFC 9000 9.4).
   void reset() noexcept { *this = rtt_estimator{}; }
 

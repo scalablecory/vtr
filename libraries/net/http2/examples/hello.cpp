@@ -46,8 +46,7 @@ int main(int argc, char** argv) {
   vtr::http2::server_stats stats;
   vtr::io::cancel_source stop;
   // At most 32 connections, 100 streams each (the default storage).
-  vtr::exec::run(ex,
-                 vtr::http2::serve(*l, ex, ex, conn_pool, resp_pool, h, cfg, stats, 32,
-                                   stop.token()),
-                 ring);
+  vtr::exec::run(
+      ex, vtr::http2::serve(*l, ex, ex, conn_pool, resp_pool, h, cfg, stats, 32, stop.token()),
+      ring);
 }

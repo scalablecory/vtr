@@ -32,13 +32,13 @@ struct fake_tls_options {
   role side = role::client;
   cipher_suite suite = cipher_suite::aes128_gcm_sha256;
   std::uint8_t seed = 1;
-  bool send_tp = true;                 // false: no transport parameters at all
+  bool send_tp = true;                  // false: no transport parameters at all
   std::vector<std::byte> tp_override{}; // sent instead of the connection's
-  std::uint8_t alert_on_message = 0;   // fail with an alert on receiving this type
-  std::uint8_t alert = 40;             // handshake_failure
-  bool bad_finished = false;           // the client's Finished does not verify
-  std::size_t padding = 0;             // extra bytes in EncryptedExtensions (a big flight)
-  std::size_t ticket = 0;              // server: a session ticket of this size at 1-RTT
+  std::uint8_t alert_on_message = 0;    // fail with an alert on receiving this type
+  std::uint8_t alert = 40;              // handshake_failure
+  bool bad_finished = false;            // the client's Finished does not verify
+  std::size_t padding = 0;              // extra bytes in EncryptedExtensions (a big flight)
+  std::size_t ticket = 0;               // server: a session ticket of this size at 1-RTT
 };
 
 class fake_tls final : public tls_session {
@@ -69,12 +69,13 @@ public:
     in.insert(in.end(), data.begin(), data.end());
     provided_[static_cast<std::size_t>(l)] += data.size();
     while (in.size() >= 4) {
-      const std::size_t len = (std::size_t(in[1]) << 16) | (std::size_t(in[2]) << 8) |
-                              std::size_t(in[3]);
+      const std::size_t len =
+          (std::size_t(in[1]) << 16) | (std::size_t(in[2]) << 8) | std::size_t(in[3]);
       if (in.size() < 4 + len)
         break;
       const auto type = static_cast<std::uint8_t>(in[0]);
-      std::vector<std::byte> body(in.begin() + 4, in.begin() + 4 + static_cast<std::ptrdiff_t>(len));
+      std::vector<std::byte> body(in.begin() + 4,
+                                  in.begin() + 4 + static_cast<std::ptrdiff_t>(len));
       in.erase(in.begin(), in.begin() + 4 + static_cast<std::ptrdiff_t>(len));
       if (const auto st = on_message(l, type, body, sink); !st)
         return st;
@@ -119,16 +120,17 @@ private:
     return true;
   }
   bool send(handshake_sink& sink, level l, std::uint8_t type, std::span<const std::byte> body) {
-    std::vector<std::byte> m{static_cast<std::byte>(type), static_cast<std::byte>(body.size() >> 16),
-                             static_cast<std::byte>(body.size() >> 8),
-                             static_cast<std::byte>(body.size())};
+    std::vector<std::byte> m{
+        static_cast<std::byte>(type), static_cast<std::byte>(body.size() >> 16),
+        static_cast<std::byte>(body.size() >> 8), static_cast<std::byte>(body.size())};
     m.insert(m.end(), body.begin(), body.end());
     return sink.write_handshake(l, m);
   }
   // Both sides derive the same secrets from the two randoms.
   void derive(const char* label, std::array<std::byte, 48>& out) const {
     vtr::crypto::hmac<vtr::crypto::sha384> m{std::span<const std::byte>(client_random_)};
-    m.update(std::span(reinterpret_cast<const std::byte*>(label), std::char_traits<char>::length(label)));
+    m.update(std::span(reinterpret_cast<const std::byte*>(label),
+                       std::char_traits<char>::length(label)));
     m.update(server_random_);
     const auto d = m.finish();
     std::copy(d.begin(), d.end(), out.begin());

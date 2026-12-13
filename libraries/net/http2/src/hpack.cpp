@@ -145,7 +145,8 @@ void dynamic_table::insert(std::string_view name, std::string_view value, bool l
   }
   while (size_ + sz > max_ || count_ == slots_.size())
     evict_one();
-  const auto n = static_cast<std::uint32_t>(name.size()), v = static_cast<std::uint32_t>(value.size());
+  const auto n = static_cast<std::uint32_t>(name.size()),
+             v = static_cast<std::uint32_t>(value.size());
   if (end_ + n + v > bytes_.size()) {
     // Compact: the live bytes move to the front (they fit with the new entry: their sizes
     // plus 32 each are at most max_ - sz).
@@ -362,7 +363,8 @@ std::expected<decoded, error> decoder::decode(std::span<const std::byte> block,
       return std::unexpected(vlen.error());
     if (*vlen > vspace.size())
       lost = true;
-    const std::string_view value = lost ? std::string_view{} : std::string_view{vspace.data(), *vlen};
+    const std::string_view value =
+        lost ? std::string_view{} : std::string_view{vspace.data(), *vlen};
     if (!lost && pos + in_buf + *vlen <= keep && !d.overflow) {
       const std::size_t before = d.count;
       emit(name, value);

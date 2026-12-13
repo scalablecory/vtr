@@ -10,8 +10,9 @@
 
 int main() {
   using namespace vtr;
-  using provider = tls::provider<tls::suite_list<tls::aes_128_gcm_sha256>, tls::group_list<tls::x25519>,
-                                 tls::scheme_list<tls::ecdsa_secp256r1_sha256>>;
+  using provider =
+      tls::provider<tls::suite_list<tls::aes_128_gcm_sha256>, tls::group_list<tls::x25519>,
+                    tls::scheme_list<tls::ecdsa_secp256r1_sha256>>;
   using signer = crypto::ecdsa_p256_sha256::signer;
   random::seeded_source entropy(3);
   auto drbg = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
@@ -53,7 +54,8 @@ int main() {
   if (!w.ok())
     return 1;
   auto n = tls::write_plaintext_record(tls::content_type::handshake,
-                                       std::span(hello).subspan(tls::record_header_size, w.size()), hello);
+                                       std::span(hello).subspan(tls::record_header_size, w.size()),
+                                       hello);
   if (!n)
     return 1;
   const tls::step st = server.receive(std::span(hello).first(*n), out);

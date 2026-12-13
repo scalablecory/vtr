@@ -10,8 +10,9 @@
 
 int main() {
   using namespace vtr;
-  using provider = tls::provider<tls::suite_list<tls::aes_128_gcm_sha256>, tls::group_list<tls::x25519>,
-                                 tls::scheme_list<tls::ecdsa_secp256r1_sha256>>;
+  using provider =
+      tls::provider<tls::suite_list<tls::aes_128_gcm_sha256>, tls::group_list<tls::x25519>,
+                    tls::scheme_list<tls::ecdsa_secp256r1_sha256>>;
   random::seeded_source entropy(4);
   auto drbg = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
   if (!drbg)
@@ -24,7 +25,9 @@ int main() {
   const x509::certificate anchors[] = {*anchor};
   tls::x509_authenticator<provider::schemes> auth(anchors);
   const tls::client_config<provider, tls::x509_authenticator<provider::schemes>> cfg{
-      .random = *drbg, .clock = tls::clock_ref(clock), .authenticator = auth,
+      .random = *drbg,
+      .clock = tls::clock_ref(clock),
+      .authenticator = auth,
       .server_name = "server.test"};
   std::vector<std::byte> storage(16384), out(2 * tls::max_record + 4096);
   tls::client<provider> client(cfg, storage);
@@ -32,8 +35,8 @@ int main() {
   if (!n)
     return 1;
   std::printf("client: ClientHello, %zu bytes\n", *n);
-  std::byte alert[] = {std::byte{21}, std::byte{3}, std::byte{3}, std::byte{0}, std::byte{2},
-                       std::byte{2}, std::byte{40}};
+  std::byte alert[] = {std::byte{21}, std::byte{3}, std::byte{3}, std::byte{0},
+                       std::byte{2},  std::byte{2}, std::byte{40}};
   const tls::step st = client.receive(alert, out);
   std::printf("client: %s, alert %d\n", st.from_peer ? "the server refused" : "failed",
               static_cast<int>(st.error));

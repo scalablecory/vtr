@@ -267,8 +267,7 @@ TEST_CASE("h2 twin: limits answer 413, 431 and 500 and the connection goes on") 
   CHECK_EQ(rs[2].status, 500);
   CHECK_EQ(rs[3].status, 200);
   CHECK_EQ(rs[4].status, 500);
-  CHECK(std::string(sl[4].fields.data(), rs[4].field_size).find("keep-alive") ==
-        std::string::npos);
+  CHECK(std::string(sl[4].fields.data(), rs[4].field_size).find("keep-alive") == std::string::npos);
   CHECK_EQ(f.sstats.oversized_heads, 1u);
   CHECK_EQ(f.sstats.body_too_large, 1u);
   CHECK_EQ(f.sstats.too_large, 1u);
