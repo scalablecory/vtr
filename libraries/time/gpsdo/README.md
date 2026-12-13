@@ -286,3 +286,17 @@ pinned, under the machine lock at a load average of 1.0 to 1.2:
 
 At one update per second, a few microseconds a second: negligible on any core vtr
 targets, including a Cortex-M at a few hundred MHz.
+
+The capture path, first numbers: 2026-12-12, the same machine and build, median of 5 per
+run, fastest of 3 runs, not pinned. The machine was heavily loaded by other sessions:
+the load average was 60 on 8 threads (`uptime`), and the runs spread by up to 3x. Treat
+these as upper bounds.
+
+| Operation | ns/op |
+|---|---|
+| capture one edge (decode, calibrate, extend, window check) | 316.3 |
+| clock-rate input sample (frequency unwrap) | 357.1 |
+| code-density add (one uncorrelated edge) | 16.0 |
+
+A few hundred edges a second cost well under a millisecond a second. A calibration burst
+at the SPI's rate needs only `add` per edge, with `update` once a second.
