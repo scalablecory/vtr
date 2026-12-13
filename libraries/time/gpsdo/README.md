@@ -124,7 +124,7 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   frequency offset (default 1e-4).
 - `tdc_converter`: REFCLK_DIVISIONS at most 2^20, REFID 2 to 24 bits, at most 1024 coarse
   ticks per reference period. A coarse window spans less than 2^29 ticks, starts within
-  2^61 ticks of zero, and must be within 2^(bits-1) periods of the truth (0.84 s at
+  2^60 ticks of zero (so does `coarse_at_zero`), and must be within 2^(bits-1) periods of the truth (0.84 s at
   10 MHz with 24 bits) for the extension to be right. Outside that the edge is refused
   or, a whole number of wraps off, accepted at the window's wrap.
 - `code_density<Bins>`: 2 to 65536 bins, at least one code per bin; at most 2^31 edges

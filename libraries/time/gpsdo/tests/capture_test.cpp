@@ -210,8 +210,20 @@ TEST_CASE("capture: a fine time outside the coarse window is refused") {
   CHECK(conv.convert({1000, 50'000}, {15'000, -1}).error() == capture_error::bad_window);
   CHECK(conv.convert({1000, 50'000}, {15'000, std::int64_t{1} << 29}).error() ==
         capture_error::bad_window);
-  CHECK(conv.convert({1000, 50'000}, {std::int64_t{1} << 62, 1}).error() ==
+  CHECK(conv.convert({1000, 50'000}, {std::int64_t{1} << 60, 1}).error() ==
         capture_error::bad_window);
+  // The extremes the ranges allow (window and index-0 tick at opposite ends, the widest
+  // span, 524288 periods wide) compute without overflow (the sanitizer presets check);
+  // REFID 1000 occurs in each window, and the edge is placed there.
+  constexpr std::int64_t edge = (std::int64_t{1} << 60) - 1;
+  const tdc_converter low(converter_config{divisions, 24, 1024, -edge});
+  const auto hi = low.convert({1000, 50'000}, {edge, (std::int64_t{1} << 29) - 1});
+  REQUIRE(hi.has_value());
+  CHECK_EQ(hi->period, std::int64_t{2'251'799'813'686'248}); // 1000 modulo 2^24
+  CHECK_EQ(hi->period & 0xFF'FFFF, 1000);
+  const auto lo = low.convert({1000, 50'000}, {-edge, (std::int64_t{1} << 29) - 1});
+  REQUIRE(lo.has_value());
+  CHECK_EQ(lo->period, 1000);
   CHECK(conv.convert({1u << 24, 5}, window_of(0, 0.0)).error() == capture_error::refid_range);
   CHECK(conv.convert({1000, divisions}, window_of(1000, 0.5)).error() == capture_error::stop_range);
 }
@@ -474,7 +486,7 @@ TEST_CASE("capture: the skew between two converters is calibrated from a common 
   clocksim::normal_source rng(3);
   skew_calibration sk;
   for (int i = 0; i < 10'000; ++i) {
-    const std::int64_t p = 5'000'000 + i * 1'000'003;
+    const std::int64_t p = 5'000'000 + std::int64_t{i} * 1'000'003;
     const double f = rng.uniform() * 0.9 + 0.05;
     const auto ta = conv.convert(a.capture(p, f, rng), window_of(p, f));
     const auto tb = conv.convert(b.capture(p, f, rng), window_of(p, f));

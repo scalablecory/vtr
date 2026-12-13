@@ -268,8 +268,8 @@ public:
     VTR_ASSERT(c.divisions >= 2 && c.divisions <= (1u << 20));
     VTR_ASSERT(c.refid_bits >= 2 && c.refid_bits <= 24);
     VTR_ASSERT(c.coarse_per_ref >= 1 && c.coarse_per_ref <= 1024);
-    VTR_ASSERT(c.coarse_at_zero > -(std::int64_t{1} << 61) &&
-               c.coarse_at_zero < (std::int64_t{1} << 61));
+    VTR_ASSERT(c.coarse_at_zero > -(std::int64_t{1} << 60) &&
+               c.coarse_at_zero < (std::int64_t{1} << 60));
   }
 
   [[nodiscard]] constexpr const converter_config& config() const noexcept { return c_; }
@@ -306,7 +306,7 @@ private:
       return std::unexpected(capture_error::refid_range);
     if (w.span < 0 || w.span >= (std::int64_t{1} << 29))
       return std::unexpected(capture_error::bad_window);
-    constexpr std::int64_t far = std::int64_t{1} << 61; // keeps 2 dc + span in range
+    constexpr std::int64_t far = std::int64_t{1} << 60; // keeps 2 dc + span in range
     if (w.earliest <= -far || w.earliest >= far)
       return std::unexpected(capture_error::bad_window);
     const auto k = static_cast<std::int64_t>(c_.coarse_per_ref);

@@ -33,7 +33,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   c.divisions = 2 + take<std::uint32_t>(p, end) % ((1u << 20) - 1);
   c.refid_bits = 2 + take<std::uint8_t>(p, end) % 23;
   c.coarse_per_ref = 1 + take<std::uint16_t>(p, end) % 1024;
-  c.coarse_at_zero = take<std::int64_t>(p, end) >> 3; // within +-2^60
+  c.coarse_at_zero = take<std::int64_t>(p, end) >> 4; // within +-2^59
   coarse_window w{take<std::int64_t>(p, end), take<std::int32_t>(p, end)};
 
   const auto raw = decode_result(std::span<const std::uint8_t, 6>(data, 6), c);
