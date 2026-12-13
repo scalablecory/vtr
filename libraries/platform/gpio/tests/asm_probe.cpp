@@ -10,8 +10,7 @@ struct bcm_layout {
 };
 // A layout with an XOR register, as the RP2350's SIO.
 struct xor_layout {
-  static constexpr std::uint32_t level = 0x04, set = 0x18, clear = 0x20, toggle = 0x28,
-                                 stride = 4;
+  static constexpr std::uint32_t level = 0x04, set = 0x18, clear = 0x20, toggle = 0x28, stride = 4;
 };
 using fixed = regs::fixed_mmio_bus<0x3f200000>;
 

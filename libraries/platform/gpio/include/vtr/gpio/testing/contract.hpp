@@ -254,9 +254,10 @@ vtr::task<void> mux_and_pads(F& f, report& r) {
 } // namespace cases
 
 inline constexpr const char* case_names[] = {
-    "output_levels",        "toggle",       "input_follows", "rising_only",
-    "falling_only",         "latched_before_wait", "arm_discards_earlier", "not_armed",
-    "one_waiter",           "cancel_waiting", "cancel_before", "disarm_while_waiting",
+    "output_levels",        "toggle",        "input_follows",
+    "rising_only",          "falling_only",  "latched_before_wait",
+    "arm_discards_earlier", "not_armed",     "one_waiter",
+    "cancel_waiting",       "cancel_before", "disarm_while_waiting",
     "mux_and_pads"};
 
 template <class F>

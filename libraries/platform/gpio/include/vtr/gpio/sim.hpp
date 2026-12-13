@@ -44,12 +44,12 @@ struct pin_state {
   bool external = false; // ... at this level
   bool stuck = false;
   bool stuck_level = false;
-  bool wire = false;           // the level on the line now
+  bool wire = false;            // the level on the line now
   gpio::pull pull = pull::none; // never pull::leave
   std::uint8_t drive_ma = 4;
   gpio::slew slew = slew::slow;
   gpio::schmitt schmitt = schmitt::on;
-  edge hw_armed = edge::none; // what the hardware detects
+  edge hw_armed = edge::none;  // what the hardware detects
   edge hw_status = edge::none; // latched in hardware, not yet delivered
   bool can_edge = true;
   std::uint32_t contention = 0; // output and the test drove opposite levels
@@ -228,7 +228,7 @@ private:
     update(n);
   }
   void give_back(std::uint32_t n) noexcept {
-    arm(n, edge::none);
+    (void)arm(n, edge::none);       // disarming cannot fail
     state_[n].fn = function::input; // a released pin stops driving
     update(n);
     claims_.release(n);

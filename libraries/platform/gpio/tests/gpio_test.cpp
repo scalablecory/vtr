@@ -257,10 +257,10 @@ TEST_CASE("gpio: a refused pad option changes nothing") {
   bank64 b;
   b.unsupported_pads(gpio::sim::pad_slew);
   const auto before = b.state(1);
-  CHECK_EQ(b.configure_pad(gpio::dynamic_index{1},
-                           {.pull = gpio::pull::up, .slew = gpio::slew::fast})
-               .error(),
-           error::unsupported);
+  CHECK_EQ(
+      b.configure_pad(gpio::dynamic_index{1}, {.pull = gpio::pull::up, .slew = gpio::slew::fast})
+          .error(),
+      error::unsupported);
   CHECK_EQ(b.state(1).pull, before.pull);
   CHECK(b.configure_pad(gpio::static_index<1>{}, {.pull = gpio::pull::up, .drive_ma = 8})
             .has_value());
@@ -285,8 +285,7 @@ struct bcm_layout {
   static constexpr std::uint32_t level = 0x34, set = 0x1c, clear = 0x28, stride = 4;
 };
 struct xor_layout {
-  static constexpr std::uint32_t level = 0x34, set = 0x1c, clear = 0x28, toggle = 0x40,
-                                 stride = 4;
+  static constexpr std::uint32_t level = 0x34, set = 0x1c, clear = 0x28, toggle = 0x40, stride = 4;
 };
 using space = regs::sim_space<16>;
 void add_bank(space& s) {

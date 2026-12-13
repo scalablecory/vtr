@@ -24,8 +24,7 @@ struct memory_bus {
   }
 };
 struct layout {
-  static constexpr std::uint32_t level = 0x34, set = 0x1c, clear = 0x28, toggle = 0x40,
-                                 stride = 4;
+  static constexpr std::uint32_t level = 0x34, set = 0x1c, clear = 0x28, stride = 4;
 };
 
 vtr::task<void> waiter(gpio::edge_latch& l, std::uint64_t n, std::uint64_t& got) {
