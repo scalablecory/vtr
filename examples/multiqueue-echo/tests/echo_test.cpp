@@ -53,7 +53,7 @@ task<void> sleeper(exec::executor& ex, io::cancel_token stop) {
 TEST_CASE("mq-echo: with the pool empty the loop asks once a millisecond, not in a spin") {
   // The pool-empty sleep once returned at once when the executor's timer heap was full,
   // and the loop asked the pool again as fast as the core (13f). Arming cannot fail now
-  // (decision 0092); 300 other timers are armed to show the wait holds with many.
+  // (decision 0093); 300 other timers are armed to show the wait holds with many.
   sim::world w;
   sim::virtual_clock clock{w};
   exec::executor ex{time::clock_ref(clock)};

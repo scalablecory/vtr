@@ -843,7 +843,7 @@ TEST_CASE("ntp: an unsynchronized server's time is not used") {
 
 // Phase 7 review findings (2026-12-09). With the executor's bounded heap full, run()
 // once polled within milliseconds and then hung, and a query went out with no deadline;
-// arming cannot fail now (decision 0092).
+// arming cannot fail now (decision 0093).
 namespace {
 // Holds a timer of another subsystem's.
 task<void> hog(sim_fixture& f) {

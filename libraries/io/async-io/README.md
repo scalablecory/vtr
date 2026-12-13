@@ -103,7 +103,7 @@ Single core; no atomics.
 
 ## Timers: arming cannot fail
 `timer_service` (`vtr/io/timer.hpp`) is `now()`, `sleep_until(at, token)` and a
-`deadline(service, source, at)` that cancels `source` at `at`. Since decision 0092 a
+`deadline(service, source, at)` that cancels `source` at `at`. Since decision 0093 a
 service arms every timer it is given (the executor's heap is intrusive, its links in the
 sleeping frame or the deadline object): a sleep always waits until `at` or its token,
 and a deadline always bounds what it guards. The concept no longer has `deadline::active()`.
@@ -114,7 +114,7 @@ failure never turns into a spin on the single core. It ends at `at` or on cancel
 with no result; the caller checks its token. It is a thin awaiter over the service's
 sleep, with no frame of its own. `backoff_until` and the `timer_room_service` concept
 are gone: they existed only to wait for room in a full heap, and `pause_until`'s yield
-when no timer could be armed went with them (decided 2026-12-13, decision 0092; one
+when no timer could be armed went with them (decided 2026-12-13, decision 0093; one
 name kept, `pause_until`, since the two are now the same wait).
 
 Every caller of the wait after a failure in `libraries/`, `hal/` and `examples/`

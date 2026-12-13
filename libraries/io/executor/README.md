@@ -9,7 +9,7 @@ and does no I/O itself; an event loop drives it together with I/O sources (an io
 ring, a platform's devices, the simulator) and idles in the one blocking source. No
 atomics or locks, except the interrupt handoff.
 
-- a FIFO ready queue and an intrusive timer heap (`time::timer_heap`, decision 0092),
+- a FIFO ready queue and an intrusive timer heap (`time::timer_heap`, decision 0093),
   with sleeps and deadlines; arming a timer cannot fail, so a sleep always waits and a
   deadline always bounds what it guards;
 - the run loop with bounded budgets and race-free idle;

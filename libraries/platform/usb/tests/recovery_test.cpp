@@ -477,7 +477,7 @@ task<void> paced_scenario(recovery<root>& x, task<void> script) {
 
 TEST_CASE("usb: P13B-C1 the ECM reader and the supervisor run on their periods, not in a spin") {
   // Both once spun while the executor's timer heap was full (their waits yielded once
-  // when no timer could be armed). Arming cannot fail now (decision 0092); this keeps
+  // when no timer could be armed). Arming cannot fail now (decision 0093); this keeps
   // the pacing itself under test: a notification read every 100 ms.
   bench b;
   recovery<root> x(b);

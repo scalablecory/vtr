@@ -53,7 +53,7 @@ inline constexpr std::size_t accept_loops = 4;
 #else
 inline constexpr std::size_t accept_loops = 3;
 #endif
-// Timers need no sizing: the executor's timer heap is intrusive (decision 0092), each
+// Timers need no sizing: the executor's timer heap is intrusive (decision 0093), each
 // timer in the frame or operation that waits on it, so arming one cannot fail.
 
 // Coroutine frames of the HTTP connections (and lingering rejections), the bulk sessions

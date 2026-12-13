@@ -6,7 +6,7 @@
 //
 // Every request here has a time limit (`request_limit`, 5 s: 9.2.6.4 gives a standard
 // request with a data stage 500 ms per packet and 5 s in all), always armed (decision
-// 0092). The delays
+// 0093). The delays
 // are the specification's: the root port held in reset 50 ms (7.1.7.5 TDRSTR), 10 ms of
 // reset recovery (TRSTRCY), 2 ms after SET_ADDRESS (9.2.6.3).
 //

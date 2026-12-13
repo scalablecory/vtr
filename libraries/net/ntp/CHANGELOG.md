@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Decision 0092 (arming a timer cannot fail): `query_error::no_timer`,
+- Decision 0093 (arming a timer cannot fail): `query_error::no_timer`,
   `full_client_end::no_timer` and the clients' and server's `timer_failures` are
   removed; `run` ends `canceled` on its stop token.
 - Review P13T fixes: `full_client` reads T1 before the send (after the completion it

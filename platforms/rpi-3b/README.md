@@ -122,7 +122,7 @@ again on every port, the first ECM function taken), TLS, IPv6.
   function on its third. `m1_sim_rpi_3b_usb` (the bring-up), the fault matrix
   (`m1_sim_rpi_3b` and `_<row>`, a cable pull reported by ECM), `_stats`, `_idle`,
   `_long` and the driver-path shortages (`examples/web-app/README.md`, the boards'
-  twins; the full-timer-heap one went with decision 0092); `_usb_loss`: the function unplugged
+  twins; the full-timer-heap one went with decision 0093); `_usb_loss`: the function unplugged
   from the hub's port and plugged back, recovered by the supervisor (and in
   `m1_sim_rpi_3b_lan_usb_loss` the LAN9514 build's). The SD slot is the SDHCI and card
   models: `_usb` checks the boot read's line and digest against the model's blocks,

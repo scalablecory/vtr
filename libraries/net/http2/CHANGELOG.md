@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Decision 0092 (arming a timer cannot fail): `server_stats::timer_failures` and
+- Decision 0093 (arming a timer cannot fail): `server_stats::timer_failures` and
   `client_stats::timer_failures` are removed; the linger loop no longer checks the
   deadline's `active()`.
 

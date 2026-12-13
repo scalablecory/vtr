@@ -479,7 +479,7 @@ vtr::task<void> pause_then_count(manual_timers& t, vtr::time::instant at, cancel
 } // namespace
 
 TEST_CASE("async-io: pause_until is the service's sleep, suspended until it ends either way") {
-  // The wait after a failure (decision 0092): it suspends on the service's own sleep,
+  // The wait after a failure (decision 0093): it suspends on the service's own sleep,
   // passes the instant and token through, and ends with no result on expiry or on
   // cancellation alike (the caller checks its token).
   static_assert(sizeof(decltype(pause_until(std::declval<manual_timers&>(), vtr::time::instant{},

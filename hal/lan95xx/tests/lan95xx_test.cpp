@@ -802,7 +802,7 @@ TEST_CASE("lan95xx: detach cancels the notification read and returns once all co
 TEST_CASE("lan95xx: a notification read that fails at once is retried a period later") {
   // The read loop's wait is the only thing pacing it when every read fails (P13B-C1:
   // it once spun while the executor's timer heap was full; arming cannot fail now,
-  // decision 0092).
+  // decision 0093).
   fixture f;
   REQUIRE(f.ok);
   // Every read fails at once (the endpoint halted, its clear refused).

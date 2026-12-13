@@ -75,7 +75,7 @@ holds `Slots` TX transfers, one halt-clear transfer and a 64-byte interrupt buff
 - Coroutine frames: `start()`, `run()` and `detach()` are tasks; each register access one
   more under them, each PHY access two; `run()` one more per read.
 - `run()` reads every `notify_period` (100 ms); after a failed read it waits out the
-  period (`io::pause_until`, which always waits: decision 0092), never a spin (P13B-C1).
+  period (`io::pause_until`, which always waits: decision 0093), never a spin (P13B-C1).
 
 ## Known hazards
 

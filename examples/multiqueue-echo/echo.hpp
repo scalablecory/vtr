@@ -93,7 +93,7 @@ vtr::task<void> echo(vtr::exec::executor& ex, Queue& q, Pool& pool, counts& c, O
     vtr::lease l = pool.try_acquire();
     if (l.empty()) { // every buffer is posted or in flight: transmits give them back
       ++c.pool_empty;
-      // Arming cannot fail (decision 0092): this always waits the millisecond.
+      // Arming cannot fail (decision 0093): this always waits the millisecond.
       (void)co_await ex.sleep_for(vtr::time::milliseconds(1), stop);
       continue;
     }

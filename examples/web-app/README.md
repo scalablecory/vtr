@@ -191,7 +191,7 @@ idle deadline; 3 under ASan, where every long scenario runs at a smaller size:
 `m1_sim_https_exhausted_*` cases (each pool, the frame classes and the transmit ring
 exhausted for two minutes: the HTTPS clients are served again afterwards, and the TLS
 slots and budget return to their quiet values). The timer heap has no row since
-decision 0092: arming a timer cannot fail.
+decision 0093: arming a timer cannot fail.
 
 Run by hand inside a namespace, for example:
 
@@ -292,7 +292,7 @@ devices, firmware or KVM.
   cuts. One more column in every row: every pool of the app emptied for 10 s; after it,
   sessions succeed again within five minutes and nothing spins. In the simulated twin
   the app has its own executor, as on the images, apart from the simulated hosts'.
-  (The timer-heap column went with decision 0092: arming a timer cannot fail.)
+  (The timer-heap column went with decision 0093: arming a timer cannot fail.)
 - `m1_sim_exhausted_<resource>` (every preset): one resource at a time, kept exhausted
   for two virtual minutes under the load of 200 clients (100 under ASan; the TLS twin's
   `m1_sim_https_exhausted_<resource>` adds 10 HTTPS ones), one test case and one ctest

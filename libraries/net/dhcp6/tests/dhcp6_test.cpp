@@ -964,7 +964,7 @@ struct broken6_socket {
 TEST_CASE("dhcp6: a socket whose every operation fails is retried on the backoff, not in a "
           "spin") {
   // The client once ended its run when no timer could be armed either (a stalled flag);
-  // arming cannot fail now (decision 0092), and each failure waits its retransmission.
+  // arming cannot fail now (decision 0093), and each failure waits its retransmission.
   lab t;
   broken6_socket sock;
   managed_host host;

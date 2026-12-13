@@ -1,7 +1,7 @@
 # 0015: Timer architecture (interface)
 
 - Status: accepted (implementation confirmed in phase 2); the heap amended by
-  [0092](0092-intrusive-timer-heap.md) (proposed): an intrusive pairing heap, 32-byte
+  [0093](0093-intrusive-timer-heap.md) (proposed): an intrusive pairing heap, 32-byte
   nodes, no capacity
 - Date: 2026-12-06
 - Phase: 1

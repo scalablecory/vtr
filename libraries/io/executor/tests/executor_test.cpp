@@ -503,7 +503,7 @@ task<void> periodic(exec::executor& ex, duration period, int n, std::vector<std:
 
 TEST_CASE("executor: arming never fails: 5000 sleeps and deadlines at once all fire on time") {
   // The heap was bounded (256 by default): past it a sleep completed at once with
-  // no_buffer_space and a deadline did not arm (decision 0092).
+  // no_buffer_space and a deadline did not arm (decision 0093).
   env e;
   constexpr int n = 5000;
   std::vector<std::int64_t> woke;

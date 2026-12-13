@@ -1,6 +1,6 @@
 // timer_heap: arbitrary insert/erase/pop sequences, each step checked against a reference
 // model (tests/heap_model.hpp). The heap parses no input; this is the structure's own
-// fuzzing (decision 0092).
+// fuzzing (decision 0093).
 #include <cstddef>
 #include <cstdint>
 #include <span>

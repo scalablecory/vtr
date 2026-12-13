@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Breaking (decision 0092): arming a timer cannot fail. The timer heap is intrusive
+- Breaking (decision 0093): arming a timer cannot fail. The timer heap is intrusive
   (`time::timer_heap`), so `fixed_executor<N>` is gone: construct `executor(clock)`.
   `arm()` returns `void`; a sleep completes with success or `canceled`, never
   `no_buffer_space`; `deadline::active()`, `timer_capacity()`,

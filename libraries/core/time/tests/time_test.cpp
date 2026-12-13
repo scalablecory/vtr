@@ -13,7 +13,7 @@
 
 using namespace vtr::time;
 
-// The deadline and three links (decision 0092): 32 bytes on a 64-bit target, 16 before.
+// The deadline and three links (decision 0093): 32 bytes on a 64-bit target, 16 before.
 static_assert(sizeof(timer_node) == sizeof(instant) + 3 * sizeof(void*));
 static_assert(sizeof(timer_heap) == sizeof(void*) + sizeof(std::size_t));
 static_assert(sizeof(duration) == 8 && sizeof(instant) == 8);
@@ -194,7 +194,7 @@ TEST_CASE("time: pop_expired returns only nodes due at now, earliest first") {
 }
 
 TEST_CASE("time: insert never refuses: 100000 nodes arm, and pop in order with no recursion") {
-  // The heap has no capacity (decision 0092). Inserted in descending order every node
+  // The heap has no capacity (decision 0093). Inserted in descending order every node
   // becomes the new root, so the first pop merges a list of 99999 children: the
   // merge must be iterative to survive it.
   timer_heap h;

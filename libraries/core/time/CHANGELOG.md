@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Breaking (decision 0092): `timer_heap` is an intrusive pairing heap. Its links live in
+- Breaking (decision 0093): `timer_heap` is an intrusive pairing heap. Its links live in
   `timer_node` (32 bytes on 64-bit targets, 24 on 32-bit, from 16), so it takes no
   storage: `timer_heap()` has no arguments, `insert` returns nothing and cannot fail,
   and `fixed_timer_heap` and `capacity()` are gone. Inserting an armed node or erasing

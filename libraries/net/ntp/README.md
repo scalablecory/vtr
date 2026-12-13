@@ -20,7 +20,7 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   root delay or dispersion of 16 s or more refused; a timestamp in the last second of a
   day that announces an inserted second, which may be 23:59:60 sent as 23:59:59, is
   dropped and asked again). Up to `attempts` tries of `timeout`, each deadline armed
-  before its request is sent (arming cannot fail, decision 0092).
+  before its request is sent (arming cannot fail, decision 0093).
   `run(server, on_sample, ctx, stop)` polls every `poll_interval`, never under 15 s (RFC
   4330 10); RATE doubles the interval up to `max_poll_interval` for good; a query with no
   reply, or another kiss, doubles it until the next reply (RFC 4330 10.2 and 8); DENY and
@@ -149,7 +149,7 @@ with no timeout counted; the rate table survives the server's clock stepping bac
 multicast sources go unanswered. The nonce check and the 15 s floor were each removed and their tests
 failed. From the phase 7 review (2026-12-09): with 1000 other timers armed `run()` polls
 on its interval (its pause made to end at the query's start, `[killed]`, 2026-12-13) (with the bounded heap full it had polled back to back, then hung, and a
-query had waited unbounded; arming cannot fail since decision 0092); a reply stamped in
+query had waited unbounded; arming cannot fail since decision 0093); a reply stamped in
 an announced leap second is not used (it was a second off, failing before its fix). Interoperability: `ntp_interop_chrony` (examples/sntp-tool) in a network
 namespace, chronyd 4.5 as server to our client and as client (`chronyd -Q`) to our server.
 

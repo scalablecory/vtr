@@ -37,7 +37,7 @@ the next server, as does an empty NOERROR without an SOA that is a
 referral (NS records in the authority section) or comes from a server that does not
 recurse (RA clear: a lame server; RFC 2308 2.2, RFC 1034 5.3.3); an empty NOERROR without
 an SOA or NS records from a recursive server is no data (RFC 2308 2.2, type 3), not
-cached. Every receive has its deadline (arming one cannot fail, decision 0092). CNAME chains in the answer are followed (up to
+cached. Every receive has its deadline (arming one cannot fail, decision 0093). CNAME chains in the answer are followed (up to
 eight links; a loop or a longer chain is refused), and the TTL is the least of the chain
 and the addresses. TTLs with the top bit set count as 0 (RFC 2181 8). Answers are
 cached for at most `max_ttl` (1 day); a TTL of 0 is used once and not kept. NXDOMAIN and

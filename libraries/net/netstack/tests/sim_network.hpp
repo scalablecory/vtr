@@ -159,7 +159,7 @@ struct basic_sim_host {
 using sim_host = basic_sim_host<>;
 
 // `L`: the limits of every host's stack. (The executor's timers need no capacity:
-// decision 0092.)
+// decision 0093.)
 template <stack_limits L = stack_limits{}>
 class basic_sim_network {
 public:

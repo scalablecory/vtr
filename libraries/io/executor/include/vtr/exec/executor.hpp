@@ -1,7 +1,7 @@
 // Single-core cooperative executor (decision 0016).
 //
 // The executor owns a FIFO ready queue of intrusive schedule nodes and an intrusive timer
-// heap (decision 0092: arming cannot fail). It does no I/O itself: event_loop() drives it together
+// heap (decision 0093: arming cannot fail). It does no I/O itself: event_loop() drives it together
 // with I/O sources (an io_uring ring, the native platform, the simulator, a protocol stack).
 // Everything here is single-core: no atomics, no locks. Completion handoff from interrupt handlers
 // goes through the platform's event source, never through the executor.
@@ -93,7 +93,7 @@ public:
   }
 
   // --- timers ----------------------------------------------------------------------
-  // Arming cannot fail: the timer heap is intrusive, its links in `t` (decision 0092).
+  // Arming cannot fail: the timer heap is intrusive, its links in `t` (decision 0093).
   void arm(timer& t, time::instant when) noexcept {
     t.when = when;
     timers_.insert(t);

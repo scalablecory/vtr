@@ -9,7 +9,7 @@ Monotonic time for every profile (decision 0015): `vtr::time::duration` and `ins
 (signed nanoseconds, no `<chrono>`, freestanding), the `clock` concept, `clock_ref` for
 untemplated code, and `timer_heap`, an intrusive pairing heap of timer nodes whose links
 live in the nodes, so it has no storage and no capacity: `insert` cannot fail
-(decision 0092).
+(decision 0093).
 `tick_scale.hpp` converts hardware counter ticks (the TSC, the Arm generic timer) to and
 from nanoseconds with 128-bit multiplies and no division, saturating (tested by
 `tsc_math_test`).
@@ -78,7 +78,7 @@ optimized (linux-clang), median of 5 runs at a 1-minute load average of 4.7 to 7
 machine is shared; a first run at a load of 9 to 18 gave the same numbers within 7%).
 Reproduce with `tools/bench/collect.py time_bench`.
 
-The pairing heap (`timer_heap`) against the two structures decision 0092 weighed, both
+The pairing heap (`timer_heap`) against the two structures decision 0093 weighed, both
 reference copies in `benchmarks/time_bench.cpp`: the bounded binary heap it replaced
 and a hierarchical timing wheel (9 levels of 64 slots, 1.024 us ticks, cascading).
 "insert+pop" re-arms a random one of 1024 nodes with a random deadline each step, then
@@ -99,4 +99,4 @@ steps at each size.
 
 At the sizes the compositions run (tens to a few hundred timers) the pairing heap is the
 fastest of the three or within 10% of the binary heap; the wheel is faster from about a
-thousand live timers (24% at 1024, 38% at 65536) at the costs decision 0092 lists.
+thousand live timers (24% at 1024, 38% at 65536) at the costs decision 0093 lists.

@@ -28,7 +28,7 @@
 // address or segment size is refused by start() (address_unavailable) and tried again at
 // the next attempt: the device stays down until the original function is back. Nothing
 // here spins: each failure waits out retry_period, each wait has a timer (io::pause_until;
-// arming one cannot fail, decision 0092).
+// arming one cannot fail, decision 0093).
 #pragma once
 
 #include <cstdint>

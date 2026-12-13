@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Decision 0092 (arming a timer cannot fail): `stats().timer_failures` is removed; a
+- Decision 0093 (arming a timer cannot fail): `stats().timer_failures` is removed; a
   lookup no longer ends `no_resources` for want of a timer.
 - TCP retry of a truncated answer (RFC 7766 5; review P9A-17, `rfc1035.md` row 22): a
   fifth template parameter `Streams` (a `stream_source`; `no_streams` by default, with none

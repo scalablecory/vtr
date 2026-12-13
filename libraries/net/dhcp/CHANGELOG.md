@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Decision 0092 (arming a timer cannot fail): `stats().timer_failures` and
+- Decision 0093 (arming a timer cannot fail): `stats().timer_failures` and
   `stats().sends_suppressed` are removed, and with them the send suppression and the
   untimed-receive path; every wait is `io::pause_until`.
 - Review P9A: an option 26 MTU from 68 up is the interface MTU as given, no longer raised

@@ -99,7 +99,7 @@ and counted in `refused_no_buffer`), and one `resp_pool` buffer per response unt
 last DATA frame is written. A handler's `forward()`ed body is sent from the retained
 buffer and released after. Every read and write has a deadline (`read_timeout` while
 streams are open, `idle_timeout` otherwise, `write_timeout`), always armed (decision
-0092). Stopping the server sends GOAWAY(NO_ERROR):
+0093). Stopping the server sends GOAWAY(NO_ERROR):
 open streams finish, new ones are refused, and the connection closes when none is left.
 
 ## Limits and frames

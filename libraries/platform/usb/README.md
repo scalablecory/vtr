@@ -42,7 +42,7 @@ behind a hub; it is not a device-side (gadget) stack.
   default), keeps the Pi 3B's LAN9514 up the same way.
 - No spin after a failure (finding P13B-C1): the ECM notification read, the
   supervisor's check and retries and the keyboard's read wait out their period with
-  `io::pause_until`, which always waits (arming a timer cannot fail, decision 0092).
+  `io::pause_until`, which always waits (arming a timer cannot fail, decision 0093).
   A refused request is not a loss either: `hub_path::present()` takes a port-status
   request refused for want of a resource (no_buffer_space) or canceled as "present",
   and asks again at the next check.
@@ -108,7 +108,7 @@ terminal completion.
 ## Limits and frames
 
 - Control requests time out after `request_limit` (5 s); every request, send and pause
-  has its timer (arming cannot fail, decision 0092).
+  has its timer (arming cannot fail, decision 0093).
 - `reset_root_port` waits up to `root_connect_limit` (2 s) for a device to connect
   (looked for every 10 ms), then the 100 ms attach debounce (TATTDB) it must stay
   connected through; then 50 ms in reset and 10 ms of recovery. Enumeration waits 2 ms
@@ -232,7 +232,7 @@ Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`), each `[killed]` (linux
   check removed (`disagree on bMaxPacketSize0`).
 - P13BU-12, `cdc_ecm.hpp`: no deadline on a send (`usb_test` `review P13BU-12`;
   `dwc2_test` `review P13BU-12 sends`). (Its `deadline cannot be armed` test went with
-  the bounded heap, decision 0092.)
+  the bounded heap, decision 0093.)
 - P13BU-11: `cdc_ecm.hpp`: a restart with another MAC taken (`comes back different`); a
   short outage not reported (`bounced_` never set: `repeated flaps`); `detach` leaving
   sends or the receive running, a detached receive answering `closed`, a torn-down
@@ -241,7 +241,7 @@ Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`), each `[killed]` (linux
   restart (`unplugged mid-transfer`), `gone()` ignored (`lost its address`), the root
   port's enable ignored (`nothing in flight`); `hub_path.hpp`: the port status ignored
   (`nothing in flight`), the hub's lease not taken back (`behind a hub`).
-- P13B-C1 (2026-12-13): its heap-full tests went with the bounded heap (decision 0092,
+- P13B-C1 (2026-12-13): its heap-full tests went with the bounded heap (decision 0093,
   arming cannot fail). The pacing stays tested: `usb_test` "P13B-C1 the ECM reader and
   the supervisor run on their periods" kills the ECM notification wait made zero
   (`cdc_ecm.hpp`) and the supervisor's pause made zero (`recovery.hpp`); `usb_hid_test`

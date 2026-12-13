@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Decision 0092 (arming a timer cannot fail): `stats().timer_failures` is removed; a
+- Decision 0093 (arming a timer cannot fail): `stats().timer_failures` is removed; a
   command no longer fails for want of a deadline, and the busy and power-up polls wait
   with `io::pause_until`.
 

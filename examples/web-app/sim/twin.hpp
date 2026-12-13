@@ -320,7 +320,7 @@ struct sim_world {
   // --- exhaustion: a pool kept empty ------------------------------------------------------
   // While starved, every lease the pool has free (now or once released) is taken and
   // held. release() gives everything back. (The timer heap has no capacity to exhaust:
-  // decision 0092.)
+  // decision 0093.)
   void starve(buffer_pool& p) { starved.push_back(&p); }
   void starve_all_pools() {
     for (resource r : pool_resources)

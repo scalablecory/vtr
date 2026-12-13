@@ -2,7 +2,7 @@
 
 - Status: accepted (single core). The frame policy is replaced by 0040 (accepted
   2026-12-10): the platform installs a page region and frames come from the
-  default pool. The timer storage is amended by [0092](0092-intrusive-timer-heap.md)
+  default pool. The timer storage is amended by [0093](0093-intrusive-timer-heap.md)
   (proposed): the heap is intrusive, `fixed_executor<N>` is gone and arming cannot fail.
 - Date: 2026-12-06
 - Phase: 2

@@ -41,7 +41,7 @@ under the delegation; each item's history is in the 13b file):
 Moved at 13b's close (2026-12-13, Claude under the delegation):
 
 - [x] Waits that still spin while the executor's timer heap is full: moot (2026-12-13).
-      The executor's timer heap is intrusive and arming cannot fail (decision 0092,
+      The executor's timer heap is intrusive and arming cannot fail (decision 0093,
       proposed), so no wait can be refused and no loop can turn a refusal into a spin;
       there is no full heap for a twin to hold. `io::backoff_until`, `wait_timer_room`,
       `heap_filler`, the `_exhausted_timer_heap` twin rows and the heap-full tests went

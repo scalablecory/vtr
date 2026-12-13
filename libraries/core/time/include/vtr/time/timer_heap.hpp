@@ -1,4 +1,4 @@
-// Timer queue: an intrusive pairing heap of timer nodes (decision 0092, amending 0015).
+// Timer queue: an intrusive pairing heap of timer nodes (decision 0093, amending 0015).
 // The links live in the node, so the heap has no storage of its own and no capacity:
 // insert cannot fail. O(1) insert and next deadline; amortized O(log n) erase and pop.
 // The interface (insert/erase/next/pop_expired) is what callers rely on.

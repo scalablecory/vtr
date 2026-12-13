@@ -30,7 +30,7 @@ started.
 runs) on the executor. With its pool empty it asks once a millisecond, 99 to 102 times in
 100 virtual ms with 300 other timers armed, and never twice at one instant (the
 pool-empty wait once returned at once when the executor's bounded timer heap was full;
-arming cannot fail since decision 0092); an echo datagram is turned around in place and
+arming cannot fail since decision 0093); an echo datagram is turned around in place and
 a stop datagram reported. Mutation (2026-12-13): the 1 ms wait made 0 ms, `[killed]`.
 
 ## Limits

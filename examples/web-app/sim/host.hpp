@@ -97,7 +97,7 @@ constexpr std::uint8_t server_octet = 1, resolver_octet = 9, first_client_octet 
 
 // What a scenario can exhaust: the app's pools, the driver's (where the board has them),
 // the coroutine frame classes and the device's transmit ring. (Not the timer heap: it
-// has no capacity, decision 0092.)
+// has no capacity, decision 0093.)
 enum class resource : std::uint8_t {
   conn_pool,
   resp_pool,

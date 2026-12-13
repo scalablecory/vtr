@@ -3,7 +3,7 @@
 //   now(): current time on the service's clock
 //   sleep_until(at, token): awaiter completing with success at `at`, or error::canceled
 //   deadline(service, source, at): RAII object that cancels `source` at `at`
-// Arming a timer cannot fail (decision 0092): a sleep always waits and a deadline always
+// Arming a timer cannot fail (decision 0093): a sleep always waits and a deadline always
 // bounds what it guards. pause_until below is the wait after a failure.
 #pragma once
 
@@ -40,7 +40,7 @@ struct pause_awaiter {
 // poll) suspends here on each failure. It ends at `at` or on cancellation; the caller
 // checks its token. No frame of its own: it is the service's sleep awaiter. (It replaced
 // backoff_until and the yield-once fallback, which existed only for a timer that could
-// not be armed; decision 0092.)
+// not be armed; decision 0093.)
 template <timer_service T>
 auto pause_until(T& t, time::instant at, cancel_token tok) noexcept {
   return pause_awaiter<decltype(t.sleep_until(at, tok))>{t.sleep_until(at, tok)};

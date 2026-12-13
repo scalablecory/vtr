@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Breaking (decision 0092): arming a timer cannot fail. `timer_service` no longer
+- Breaking (decision 0093): arming a timer cannot fail. `timer_service` no longer
   requires `deadline::active()`; `io::pause_until` returns the service's sleep awaiter
   with its result dropped (no frame, `void`), and its yield-once fallback is gone;
   `io::backoff_until` and `timer_room_service`, added earlier in this release for a full

@@ -1,4 +1,4 @@
-# 0092: An intrusive timer heap; arming a timer cannot fail
+# 0093: An intrusive timer heap; arming a timer cannot fail
 
 - Status: proposed
 - Date: 2026-12-13
