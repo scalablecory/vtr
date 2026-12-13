@@ -12,6 +12,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `skew_calibration` and `interval` relate channels on one converter or both.
   `pps_phase` gains a TDC path (`add(ref_time, ...)`) beside the counter path, with
   the same misnumbered-edge refusal; its internal counts carry a Q0.32 fraction.
+- gpsdo-hat L4: `clock_ensemble<N, G>` (`clock_ensemble.hpp`), an ensemble of N clocks
+  against the local oscillator, each declared a reference, an oscillator (its own clock,
+  or `same_clock` as another member) or a derived output, with G correlation groups
+  (one common error state each); members come and go (a long-absent oscillator
+  restarts), each has its own source monitor, a step in one of several references moves
+  its offset rather than time, and faults are attributed to a member, a shared source,
+  the local oscillator or several. `characterizer<N, K, Cap>` (`characterize.hpp`):
+  pairwise AVAR of every clock pair from the ensemble's samples (gaps skipped, steering
+  removed), the N-cornered hat, the noise fit per clock, weights, and `configure()`. The
+  library now depends on `stability`. `ensemble` is unchanged. `source_monitor::rewatch()`
+  restarts a quarantined source's watch window (the ensemble calls it when another
+  member's re-alignment moved that source's prediction).
 
 - Review P13T-10: `efc_dither` forgets: its running gain estimate weighs each period's
   sums by `1 - 1/dither_config::memory` (16 estimates; 0 keeps them all), so a gain that

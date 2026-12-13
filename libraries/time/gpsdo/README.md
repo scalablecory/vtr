@@ -91,7 +91,30 @@ NTP and PTP are not here; they consume the disciplined clock.
   own steering errs by the EFC model's gain error).
 - `ensemble.hpp`: `ensemble`, a 6-state filter of the OCXO and TCXO against GNSS with a
   monitor per measurement; the pattern of disturbed measurements names the faulty
-  member (GNSS, OCXO or TCXO).
+  member (GNSS, OCXO or TCXO). The standalone profile's fixed form; the HAT uses
+  `clock_ensemble`.
+- `clock_ensemble.hpp`: `clock_ensemble<N, G>`, an ensemble of N clocks measured against
+  the local (steered) oscillator, whose estimate of the local oscillator against true
+  time is the ensemble time (`time()`: phase, frequency, drift and their covariance).
+  Each member is declared a `reference` (a time source: white PM and an offset,
+  calibrated or estimated against the other references), an `oscillator` (phase,
+  frequency and drift with q1 to q3; or `same_clock` as another member: a second output
+  of one clock, with its own noise and offset), or `derived` (an output made from the
+  local oscillator, monitored against `expect()`, never estimating). G correlation
+  groups each add one common error state (white or Gauss-Markov) to their members'
+  measurements, so a box disciplined to GNSS is not counted as independent of GNSS.
+  Members may be absent; a long-absent oscillator restarts from its next sample. Each
+  member has its own `source_monitor`; a step in one of several references moves its
+  offset, a step in the only reference moves time. Per member: `status()` (used, fault,
+  residual, the Kalman gain on the ensemble time this epoch) and `member()` (its
+  estimate). Fault attribution: `blame::local` (every present member, across independent
+  sources), `source` (one group or clock family), `member`, `several`.
+- `characterize.hpp`: `characterizer<N, K, Cap>`, every pair of the N + 1 clocks' AVAR at
+  K octave taus from the ensemble's own samples (stability's exact streaming estimator,
+  each pair over the samples both have without a gap, the local oscillator's steering
+  removed), each clock's own AVAR by the N-cornered hat (`stability::n_cornered_hat`),
+  its noise model by `estimation::fit_noise`, the weights 1/sigma^2 at a tau, and
+  `configure()`, which writes the fits into a `clock_ensemble_config`.
 
 The caller owns the actuator: it turns `discipline_output::request` into an EFC code or
 NCO addend (`servo`) and reports what was realized with `applied()`.
@@ -105,6 +128,18 @@ measurement values, not bytes (a faulty or spoofed source is the source monitor'
 tested with glitches, steps and outages)
 Footprint gate: `gpsdo_footprint`
 
+## Files
+- `include/vtr/gpsdo/pps.hpp`: `pps_phase`, PPS captures to exact phase samples.
+- `include/vtr/gpsdo/monitor.hpp`: `source_monitor`, outliers, steps, noise, quarantine.
+- `include/vtr/gpsdo/discipline.hpp`: `discipline`, the loop and its modes;
+  `crossover_time`; `steering_ledger`.
+- `include/vtr/gpsdo/compensation.hpp`: `temperature_feedforward`, `efc_calibration`,
+  `efc_dither`.
+- `include/vtr/gpsdo/ensemble.hpp`: `ensemble`, the fixed OCXO, TCXO and GNSS form.
+- `include/vtr/gpsdo/clock_ensemble.hpp`: `clock_ensemble<N, G>`, the N-clock ensemble.
+- `include/vtr/gpsdo/characterize.hpp`: `characterizer`, pair AVARs, the N-cornered hat,
+  noise fits and weights.
+
 ## Not supported
 Feed-forward from features other than the
 oscillator's temperature (supply voltage), receiver time-jump detection from
@@ -112,7 +147,12 @@ receiver messages (only the phase evidence is used), UTC/leap-second handling (i
 `timebase`), the multi-oscillator output selection. In the capture path: the AS6500's
 LVDS output, channel combination and high-resolution modes (only the SPI register
 format), and learning a channel's constant offset from uncorrelated edges (the
-code-density test cannot see one; it is the channel's skew).
+code-density test cannot see one; it is the channel's skew). In `clock_ensemble`: flicker noises
+(only q1 to q3 and white PM are modelled), a reference with a rate of its own (its
+offset may wander as a random walk, `bias_noise`), a clock observed by a reference
+(`same_clock` names an oscillator), the PPS quantization of a receiver whose clock is
+also a member (the sawtooth's link to CLK_OUT's phase is not modelled; use qErr), and
+averaging times beyond the characterizer's ring.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows). A
@@ -144,6 +184,18 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   plus `lag_blocks` blocks of unbroken lock.
 - `efc_dither`: 8 sums per period, O(1) per second; the amplitude is a whole number of
   codes (at least one, at most 1e9).
+- `clock_ensemble<N, G>`: S = 3 + 3N + G states (25 for the HAT's seven members and one
+  group); one update is a UD predict, O(S^3) (it builds S x S transition and noise
+  matrices and an S x 2S work matrix on the stack: about 15 KiB at S = 25), plus one
+  O(S^2) scalar update per member. A member's start, restart or reacquire is one more
+  O(S^3) predict. The object holds the filter (S^2 + S doubles) and a `source_monitor`
+  per member (about 3 KiB each).
+- `characterizer<N, K, Cap>`: a ring of Cap samples per member (8 bytes each, Cap a
+  power of two of at least 2^K + 1; 2^(K+1) by default) and an exact AVAR estimator per
+  pair, (N + 1) N / 2 of them at K factors; for N = 7, K = 8: 28 KiB of rings. Averaging
+  times reach 2^(K-1) epochs: longer ones need a decimated record (not provided). Phases
+  are kept in femtoseconds; a member whose phase moves 2^62 fs (4600 s) from the start
+  of its run starts a new run.
 
 ## Known hazards
 - **Capture quantization does not average when locked.** A locked oscillator barely moves
@@ -160,6 +212,30 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   +-2 K, six-hour room throws a 5e-10/K OCXO's loop out of lock about every half hour
   (review NM-17, kept as a test), and the feed-forward, which needs 40 minutes of lock
   before its first difference, then never becomes active.
+- **An ensemble's correlations are declared, not discovered.** Two members that share a
+  source but are not declared so (`same_clock`, a group) are counted as independent: the
+  ensemble reports a variance smaller than its error (a box's PPS and 10 MHz undeclared:
+  5/3 too small in holdover; GNSS and a box disciplined to it: 1.46; both measured in
+  the tests). The characterizer's cornered hat assumes independence too: leave
+  correlated members out of its mask.
+- **The cornered hat cannot resolve a clock far quieter than the rest.** Its value for
+  that clock is a difference of large numbers and can be negative; the fit skips such
+  points and fails with fewer than five left, so the ensemble's configured noise for the
+  quietest clock (often the OCXO) should come from a fit at the averaging times where it
+  is resolved, or from its datasheet.
+- **A step seen by several members takes two recovery windows.** After a step of the
+  local oscillator or of a box (PPS and 10 MHz) every member that saw it is quarantined;
+  the first to settle re-aligns, and every other quarantined member whose prediction that
+  moved starts its watch again (`source_monitor::rewatch`), since its residuals so far
+  were measured against the old prediction (without that, the box's 10 MHz re-aligned by
+  the step its PPS had already corrected, and faulted again). Those return one
+  `monitor_config::recover` window later. A re-aligned state is reopened by four times
+  the member's predicted variance, not its noise alone: a 10 MHz re-aligned against the
+  box phase its 1 ns PPS had just set otherwise locked its offset 0.5 ns off, and the PPS
+  was quarantined every few hundred seconds after.
+- **A reference step with no other healthy reference moves time.** As in `ensemble`, the
+  only trusted reference defines time: its step is followed (deliberately, after the
+  quarantine), and every clock moves with it.
 - **The holdover backtest is only as good as the actuator model.** The free-running phase
   subtracts the steering as the EFC model believes it was; a gain error of 20% leaves
   20% of the integrated steering in it.
@@ -215,6 +291,49 @@ of the truth in five estimates of 32 periods without leaving lock (2.56 ns rms a
 periods with a missing sample (exact on a synthetic phase with an offset and a
 frequency), exact against a synthetic loop that fights 30% of the dither (regressed on
 the whole code), and not starting without a model gain.
+
+`tests/clock_ensemble_test.cpp` (`gpsdo_ensemble_test`), clocksim oscillators with fixed
+seeds, each result against its closed form (numbers from the -O2 run of 2026-12-12):
+two independent 3 ns references with a white-FM 1e-20 clock, 0.548 ns rms with one
+(scalar Riccati theory 0.543) and 0.467 ns with both (theory 0.455; ratio 0.854 against
+0.838), the filter reporting the theory within 1%; in 200 s of holdover after 200 s of
+lock, three clocks of white FM q, q and 2q at 0.657 of the best clock alone (filter's
+own 0.635, theory sqrt(1/2.5) = 0.632; 250 runs, about 6% sampling error; 0.664 in a
+1000-run probe), the error within its reported variance; a box's PPS and 10 MHz declared
+as one clock at 0.701 (filter 0.709, theory 0.707) with actual/reported variance 0.89,
+and undeclared 1.44 (theory 5/3); GNSS and a box sharing
+a 3 ns common error, declared as a group 0.545 ns rms (theory 0.551) with
+actual/reported 0.97, undeclared 1.44 (theory, the mismatched-gain filter, 1.46); a slow
+common error (Gauss-Markov, 100 s, 2 ns) declared with actual/reported 0.88 and 1.4 ns
+rms, undeclared claiming 1/23 of its 1.9 ns error; the local oscillator steered by a
++-1e-9 square wave told through `applied_local()`, under 0.8 ns throughout; a Pi
+clock (white FM 1e-14) with a mean gain on the ensemble time of 2.6e-11 against GNSS's
+3.3e-3 and the ensemble the same to 1% with or without it; a TCXO gap of 10 s resumed
+and one of 1000 s ending 1 us away restarted, used every epoch after its return and
+within 32 ps of its new phase, GNSS back after 600 s, no fault, under 0.5 ns throughout;
+a 200 ns step in GNSS, an external reference, the TCXO, a box (PPS and 10 MHz) and the
+local oscillator attributed in the step's epoch to that member, that source and the
+local oscillator; a GNSS step with an external reference moving GNSS's offset by 200 ns
+and time by 53 ps, alone moving time by the step, the TCXO never quarantined; a derived
+read-back fault attributed to it and the estimate bit-identical with and without it;
+invalid declarations refused; the characterizer recovering q1 of three oscillators
+(1e-20, 2e-20, 4e-20) within 3%, GNSS's r within 2%, the TCXO's random-walk FM within a
+factor 1.4 and a Pi clock's level within 1% from 2^15 epochs of pair records, the Pi's
+weight at 1 s 6e-5, `configure()` writing the fits; gaps skipped exactly (998 + 946
+terms) and the local steering removed (pair AVAR equal to 1e-3).
+
+Mutations of the clock ensemble (`tools/mutate.py -p linux-clang`, 17 of 17 killed):
+only the first reference updating ("two independent references"); every member given
+the local clock's noise ("three clocks beat", and "very noisy member", which also
+requires the Pi used every epoch, not quarantined); a same-clock output measured against
+a clock of its own ("one box"); the group state left out of the row ("correlated
+through GNSS"); its Gauss-Markov correlation set to white ("slow common error"); no
+restart after a long absence ("drop out and return"); a reference step always moving
+time ("moves its offset, not time"); no local or shared-source attribution, no rewatch,
+and a re-aligned offset reopened by its own noise only ("attributed to the member");
+applied_local() not shifting the frequency ("known steering"); the characterizer's pair
+terms across a gap and its steering removal ("skips gaps"); the N-cornered hat's closed
+form (`confidence_test`); `fit_noise` fitting unresolved points (`estimation_test`).
 
 Mutations of the phase-13 work (`tools/mutate.py`, each killed by the named test):
 the tempco bound's rate term dropped, the rate clamp dropped and a NaN temperature fed
@@ -283,6 +402,11 @@ pinned, under the machine lock at a load average of 1.0 to 1.2:
 |---|---|
 | discipline update (one PPS second) | 1361.4 |
 | ensemble update (two measurements) | 2516.2 |
+
+The `clock_ensemble` (seven members, one group) and `characterizer` (seven members, 8
+taus) benchmarks have no recorded numbers yet: on 2026-12-12 the machine ran at a load
+average of 40 to 58, and numbers taken then would not mean anything. As a bound from the
+tests' -O2 runs under that load: 20 to 30 us per update at 12 states.
 
 At one update per second, a few microseconds a second: negligible on any core vtr
 targets, including a Cortex-M at a few hundred MHz.

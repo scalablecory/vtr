@@ -277,7 +277,22 @@ phase 15 measures it.
       - Hazard: a calibration table needs about 2.5e7 uncorrelated edges, about a day
         at a few hundred arms a second, so the TCXO picker is armed faster while
         calibrating.
-- [ ] L4. Ensemble of N clocks: `gpsdo/ensemble.hpp` is fixed at OCXO, TCXO and GNSS.
+- [ ] L4. **Partial:**
+      - The adversarial review has not run.
+      - The benchmark numbers are pending a quiet machine.
+      - Flicker noise is not modelled.
+      - Correlations must be declared; nothing detects them.
+
+      What landed 2026-12-12 (merge of ghat-ensemble):
+      - `clock_ensemble<N, G>`: references, oscillators and derived outputs, with
+        correlation groups and per-member fault attribution.
+      - `characterizer`: pair AVAR, the N-cornered hat, noise fits and weights.
+      - Evidence: 14 cases, each against its theory (holdover combination 0.657 of the
+        best clock against 0.632 predicted; a 200 ns step attributed in its epoch).
+      - 17 of 17 mutations killed; `gate gpsdo`, `stability` and `estimation` passed.
+      - All gpsdo tests pass together on the merged branch (linux-clang).
+
+      The item: Ensemble of N clocks: `gpsdo/ensemble.hpp` is fixed at OCXO, TCXO and GNSS.
       Inputs come and go, each is characterized from its own record, and inputs that
       share a source (a PPS and a 10 MHz from one box; the receiver's PPS and
       `CLK_OUT`) or are correlated with GNSS (another GPSDO) are declared so.

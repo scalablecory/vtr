@@ -80,17 +80,29 @@ struct noise_fit {
 
 // Fits r, q1, q2, d^2 and q3 >= 0 to K measured Allan variances, minimizing the relative
 // error of each point (weighted by sqrt(edf) when given, since an AVAR estimate's
-// relative standard deviation is about sqrt(2 / edf)). K >= 5.
+// relative standard deviation is about sqrt(2 / edf)). K >= 5. A point whose avar or tau
+// is not positive (a cornered-hat value below what the records resolve, an averaging time
+// not reached yet) is skipped; with fewer than five points left the fit is not ok.
 template <std::size_t K>
 constexpr noise_fit fit_noise(const std::array<avar_point, K>& pts) noexcept {
   static_assert(K >= 5, "fit_noise: at least five averaging times for five coefficients");
   linalg::matrix<K, 5> a;
   linalg::vector<K> b;
+  std::size_t used = 0;
+  for (const auto& p : pts)
+    used += p.avar > 0 && p.tau > 0 ? 1 : 0;
+  if (used < 5)
+    return {};
   // Column scaling: divide each basis function by its value at the median tau, so the
   // columns are comparable whatever the units and NNLS's rank test is meaningful.
-  const double tm = pts[K / 2].tau;
+  double tm = 0;
+  for (std::size_t k = 0, seen = 0; k < K; ++k)
+    if (pts[k].avar > 0 && pts[k].tau > 0 && seen++ == used / 2)
+      tm = pts[k].tau;
   const double col_scale[5] = {3 / (tm * tm), 1 / tm, tm / 3, tm * tm / 2, tm * tm * tm / 20};
   for (std::size_t k = 0; k < K; ++k) {
+    if (!(pts[k].avar > 0 && pts[k].tau > 0))
+      continue; // a zero row: no weight
     const double t = pts[k].tau;
     const double w = (pts[k].edf > 0 ? fmath::sqrt(pts[k].edf) : 1.0) / pts[k].avar;
     a(k, 0) = 3 / (t * t) * w / col_scale[0];

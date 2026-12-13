@@ -2,6 +2,7 @@
 // simulated power-law noise (white PM, white FM, random-walk FM from sums of normal
 // deviates; flicker FM from the clock simulator).
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -363,4 +364,50 @@ TEST_CASE("stability: the three-cornered hat separates three clocks") {
   CHECK(three_cornered_hat(5, 10, 13).a == 1.0);
   CHECK(three_cornered_hat(5, 10, 13).b == 4.0);
   CHECK(three_cornered_hat(5, 10, 13).c == 9.0);
+}
+
+TEST_CASE("stability: the N-cornered hat separates five clocks and skips unmarked ones") {
+  // Five white-FM clocks with variances 1, 4, 9, 16 and 25 (relative): every pairwise
+  // difference, and a sixth slot left unmarked (its pairs hold garbage that must be ignored).
+  const std::size_t n = 1 << 15;
+  std::vector<std::vector<std::int64_t>> c;
+  for (std::uint64_t k = 0; k < 5; ++k) {
+    auto s = series(0, n, 20 + k);
+    for (auto& v : s)
+      v *= static_cast<std::int64_t>(k + 1);
+    c.push_back(s);
+  }
+  std::array<std::array<double, 6>, 6> pair{};
+  std::vector<std::int64_t> d(n);
+  for (std::size_t i = 0; i < 5; ++i)
+    for (std::size_t j = i + 1; j < 5; ++j) {
+      for (std::size_t k = 0; k < n; ++k)
+        d[k] = c[i][k] - c[j][k];
+      pair[i][j] = avar_d(d, 8);
+    }
+  for (std::size_t i = 0; i < 5; ++i)
+    pair[i][5] = -1e30;
+  const auto v = n_cornered_hat(pair, {true, true, true, true, true, false});
+  const double unit = avar_d(series(0, n, 20), 8);
+  for (std::size_t i = 0; i < 5; ++i) {
+    const double want = static_cast<double>((i + 1) * (i + 1));
+    std::printf("N-cornered hat: clock %zu %.3g (want %.3g)\n", i, v[i] / unit, want);
+    CHECK(std::fabs(v[i] / unit / want - 1) < 0.15);
+  }
+  CHECK(v[5] == 0.0);
+  // Exact algebra: with v = {1, 4, 9, 16} the pairwise sums give back v; three marked
+  // clocks reduce to the three-cornered hat; fewer than three give nothing.
+  std::array<std::array<double, 4>, 4> p4{};
+  const double w[4] = {1, 4, 9, 16};
+  for (std::size_t i = 0; i < 4; ++i)
+    for (std::size_t j = i + 1; j < 4; ++j)
+      p4[i][j] = w[i] + w[j];
+  const auto e = n_cornered_hat(p4, {true, true, true, true});
+  for (std::size_t i = 0; i < 4; ++i)
+    CHECK(e[i] == w[i]);
+  const auto t = n_cornered_hat(p4, {true, false, true, true});
+  CHECK(t[0] == three_cornered_hat(p4[0][2], p4[0][3], p4[2][3]).a);
+  CHECK(t[3] == three_cornered_hat(p4[0][2], p4[0][3], p4[2][3]).c);
+  CHECK(t[1] == 0.0);
+  CHECK(n_cornered_hat(p4, {true, false, false, true})[0] == 0.0);
 }
