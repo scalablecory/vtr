@@ -1,5 +1,7 @@
 # Contour API review before implementation
 
+Index: ids none. Subject: The Contour API, before implementation.
+
 - Date: 2026-12-12
 - Reviewer: Codex, separate session from the author
 - Runtime baseline: `61e30f20`

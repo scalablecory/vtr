@@ -1,5 +1,7 @@
 # Contour artifact analyzers: independent draft review
 
+Index: ids none. Subject: The Contour artifact analyzers (draft).
+
 - Date: 2026-12-12
 - Runtime baseline: `2bf5e3e7`; offline tool drafts read afterward
 - Owning plan: [smartvektor-patents](../adhoc/smartvektor-patents.md)

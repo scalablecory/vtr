@@ -176,6 +176,10 @@ Example: `examples/netstack_example.cpp` (frames in, frames out, with no device 
 
 Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`; IPv6 by `netstack_input6_fuzz`)
 Footprint gate: `netstack_footprint`, `netstack_udp_only`, `netstack_all_protocols`, `netstack_ipv6_linked`, `m1_footprint_tap`, `m1_footprint_uefi` (the M1 images: IPv4 with TCP, no IPv6 symbol, from the list `netstack_ipv6_linked` shows matching)
+Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.md`, `rfc791.md`,
+`rfc792.md`, `rfc826.md`, `rfc1122.md`, `rfc2236.md`, `rfc3442.md`, `rfc3810.md`, `rfc4443.md`,
+`rfc4861.md`, `rfc4862.md`, `rfc5227.md`, `rfc5961.md`, `rfc6056.md`, `rfc6528.md`,
+`rfc8200.md`, `rfc8415.md`, `rfc9293.md`.
 
 ## Files
 
@@ -346,7 +350,7 @@ destination takes the new MSS and resends at once; UDP sockets fragment larger s
 with `set_dont_fragment`, see `message_too_long`) and the new MTU in `take_error()`. A TCP connection whose full-sized
 segments time out twice in a row on a path that sends no ICMP drops to 536-byte segments,
 and the destination's estimate with it (black hole, RFC 4821 / RFC 2923 2.1). Eight
-destinations are remembered (`detail::max_path_mtus`, the soonest to expire is replaced),
+destinations are remembered by default (`stack_limits::path_mtus`, the soonest to expire is replaced),
 each for 10 minutes, after which the interface MTU is tried again. `path_mtu(dst)` reads
 the estimate.
 

@@ -9,6 +9,7 @@ allocation. Example: `examples/ethernet_example.cpp`; the stack (`netstack`) is 
 
 Untrusted input: frames from the network, fuzzed by `netstack_input_fuzz` (every received frame goes through `ethernet::parse`, ARP through `parse_arp`)
 Footprint gate: `ethernet_footprint`
+Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc826.md`, `rfc1122.md`.
 
 ## Ownership, cancellation, allocation
 

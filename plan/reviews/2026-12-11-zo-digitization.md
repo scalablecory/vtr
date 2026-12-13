@@ -1,5 +1,7 @@
 # Software-ZO digitization audit
 
+Index: ids `ZD-`. Subject: Software-ZO digitization audit.
+
 2026-12-11. Research/design audit after baseline `3755a81`, not a report of bugs
 in released code. Read the ideal-circuit reference and new digital probe in full;
 sampled the hardware/component study and relevant F2/F5 plan requirements. Parts

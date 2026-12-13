@@ -15,5 +15,5 @@ Name: `<date>-<phase>-<slug>.md`. Self-reviews of ad-hoc branches stay beside th
 
 ## Root-cause reviews
 
-None yet. When one runs, list it here: its date, the self-reviews it read, and what it
+None yet. The `session-review` skill is the procedure. When one runs, list it here: its date, the self-reviews it read, and what it
 changed.

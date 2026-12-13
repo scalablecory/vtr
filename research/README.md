@@ -12,6 +12,7 @@ kept where the code and plan can cite it. How a document here states its sources
 | [`benchmarks/`](benchmarks/) | Published comparisons against tuned alternatives, with their machine, load and method (`m2.md`, decision 0030) | by file |
 | [`general-purpose-allocator.md`](general-purpose-allocator.md) | General-purpose heap allocators (mimalloc, snmalloc, tcmalloc, jemalloc and others), how they are judged, and the vtr heap's design (phase 13i) | read it; section 6 records the decisions |
 | [`cxx-exceptions-rtti-noos.md`](cxx-exceptions-rtti-noos.md) | What C++ exceptions and RTTI would take on the no-OS targets: the runtime pieces, what the toolchains' runtimes need, measured costs, prior art and options (probes in `cxx-exceptions-rtti-noos/`) | read the document; the probes reproduce the numbers |
+| [`cxx-exceptions-hot-paths.md`](cxx-exceptions-hot-paths.md) | Whether exceptions shrink vtr's hot paths (HTTP/1.1 head, HPACK, TCP input, deep plain and coroutine chains) on four targets, an error taxonomy, a runtime design that fits the rules and a migration plan (probes in `cxx-exceptions-hot-paths/`) | read the document; `measure.py` and `bench.sh` reproduce the numbers |
 | [`coverage.md`](coverage.md) | Code coverage of the M1-path libraries, and the reason for each uncovered error path | `tools/coverage/coverage.py` reproduces it |
 | [`register.md`](register.md) | Leads from the architecture proposal that nobody has verified; none may justify a decision | by id (`R-0004`) |
 

@@ -1,0 +1,111 @@
+"""tools/check-deps/check_deps.py: includes into another component's tests/, examples/,
+fuzz/ or detail/, as a ratchet (phase 13h B8). Mutations: tools/tests/check_deps_mutations.json."""
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'check-deps'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_deps
+from test_docs_check import tree
+
+UNITS = {
+    'libraries/net/netstack/CMakeLists.txt': '',
+    'libraries/net/netstack/tests/sim_network.hpp': '',
+    'libraries/net/netstack/include/vtr/net/detail/stack_internal.hpp': '',
+    'libraries/net/netstack/src/stack.cpp': '#include <vtr/net/detail/stack_internal.hpp>\n',
+    'libraries/net/dns/CMakeLists.txt': '',
+    'libraries/security/x509/CMakeLists.txt': '',
+    'libraries/security/x509/tests/certs.hpp': '',
+    'hal/arm/CMakeLists.txt': '',
+    'hal/arm/tests/pl011_model.hpp': '',
+    'hal/arm/fuzz/pl011_fuzz.cpp': '#include "../tests/pl011_model.hpp"\n',  # its own
+    'hal/rp2350/CMakeLists.txt': '',
+    'examples/web-app/CMakeLists.txt': '',
+    'tests/audio-model/reference.hpp': '',
+}
+
+
+def found(extra):
+    files = dict(UNITS)
+    files.update(extra)
+    with tree(files) as root:
+        return check_deps.foreign_includes(root, sorted(f for f in files if not f.endswith('/')))
+
+
+class ForeignIncludes(unittest.TestCase):
+    def test_own_private_headers_and_shared_tests_are_allowed(self):
+        self.assertEqual(found({'examples/web-app/sim.cpp':
+                                '#include "../../tests/audio-model/reference.hpp"\n'}), set())
+
+    def test_cmake_include_directory_forms(self):
+        cmake = ('target_include_directories(dns_test PRIVATE\n'
+                 '  ${VTR_ROOT}/libraries/net/netstack/tests)\n'
+                 'set(x509_dir ${VTR_ROOT}/libraries/security/x509)\n'
+                 'target_include_directories(t PRIVATE ${x509_dir}/tests include)\n'
+                 'target_include_directories(u PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)\n')
+        self.assertEqual(found({'libraries/net/dns/CMakeLists.txt': cmake}), {
+            'libraries/net/dns/CMakeLists.txt -> libraries/net/netstack/tests',
+            'libraries/net/dns/CMakeLists.txt -> libraries/security/x509/tests'})
+
+    def test_root_relative_cmake_path(self):
+        self.assertEqual(found({'CMakeLists.txt': 'target_include_directories(x PRIVATE '
+                                'libraries/net/netstack/tests)\n'}),
+                         {'CMakeLists.txt -> libraries/net/netstack/tests'})
+
+    def test_quoted_include_reaching_another_component(self):
+        self.assertEqual(found({'hal/rp2350/tests/uart_test.cpp':
+                                '#include "../../arm/tests/pl011_model.hpp"\n'}),
+                         {'hal/rp2350/tests/uart_test.cpp -> hal/arm/tests/pl011_model.hpp'})
+
+    def test_detail_header_of_another_component(self):
+        self.assertEqual(found({'libraries/net/dns/src/dns.cpp':
+                                '#include <vtr/net/detail/stack_internal.hpp>\n'}),
+                         {'libraries/net/dns/src/dns.cpp -> <vtr/net/detail/stack_internal.hpp>'})
+
+
+class Ratchet(unittest.TestCase):
+    def run_ratchet(self, allowed, extra):
+        files = dict(UNITS)
+        files.update(extra)
+        files[check_deps.FOREIGN_RATCHET] = json.dumps({'allowed': allowed})
+        with tree(files) as root:
+            orig = check_deps.foreign_includes
+            listed = sorted(f for f in files if f.endswith(('.cpp', '.hpp', '.txt')))
+            check_deps.foreign_includes = lambda r: orig(r, listed)
+            try:
+                return check_deps.check_foreign_includes(root)
+            finally:
+                check_deps.foreign_includes = orig
+
+    CASE = {'hal/rp2350/tests/uart_test.cpp': '#include "../../arm/tests/pl011_model.hpp"\n'}
+    ENTRY = 'hal/rp2350/tests/uart_test.cpp -> hal/arm/tests/pl011_model.hpp'
+
+    def test_listed_case_passes(self):
+        self.assertEqual(self.run_ratchet([self.ENTRY], self.CASE), [])
+
+    def test_new_case_fails_with_its_remedy(self):
+        errors = self.run_ratchet([], self.CASE)
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith(self.ENTRY + ':'))
+        self.assertIn('testing/', errors[0])
+
+    def test_stale_entry_fails(self):
+        errors = self.run_ratchet([self.ENTRY], {})
+        self.assertEqual(len(errors), 1)
+        self.assertIn('no longer found; remove the entry', errors[0])
+
+
+class Tree(unittest.TestCase):
+    def test_the_tree_matches_its_ratchet(self):
+        root = check_deps.ROOT
+        if not os.path.isdir(os.path.join(root, '.git')) and not os.path.isfile(
+                os.path.join(root, '.git')):
+            self.skipTest('not a checkout')
+        self.assertEqual(check_deps.check_foreign_includes(root), [])
+
+
+if __name__ == '__main__':
+    unittest.main()
