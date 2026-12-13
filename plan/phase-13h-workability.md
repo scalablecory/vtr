@@ -40,9 +40,11 @@ Each wave's workers branch from main after the previous wave's merges.
       directory READMEs. One worker, because these share index files. A3's scan (a `//`
       block opening with a third-person verb above a non-function declaration) found
       five more, moved; it cannot see a comment above the wrong function.
-- [ ] A2: the 81 wrong comments and README lines, one worker per area note
+- [x] A2: the 81 wrong comments and README lines, one worker per area note
       (`areas/01` to `areas/08`). Eight workers. Where a comment states the intent and the
       code differs, the worker records a code finding under A5 instead of editing.
+      Done 2026-12-13: every row fixed, found already fixed, or recorded as one of seven
+      code findings under A5; self-reviews in `plan/self-reviews/2026-12-13-13h-a2-*`.
 - [x] A7: plan items ticked over `partial:`/`untested` text become unticked sub-items;
       13b's ticked body moves to `plan/done/`. One worker; it owns `plan/phase-*.md`.
       Done 2026-12-13 in phases 10, 11, 12, 13, 13b and 13f (13f's BCM serial buses, DMA
