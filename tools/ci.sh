@@ -98,6 +98,9 @@ stage_deps() {
     # tree; and the soft size rule's scanner.
     python3 tools/cmake_tests.py --self-test &&
     python3 tools/size/size_check.py --self-test &&
+    # The source checks over the whole tree (size, history, API comments, header bodies,
+    # names): stale ratchet entries of files nobody linted, and of files gone.
+    python3 tools/lint/source_lint.py --all &&
     python3 tools/mutate.py --self-test
 }
 

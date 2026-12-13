@@ -1,8 +1,8 @@
 {
  "_doc": [
-  "Outliers of the soft size rule (plan/rules.md) when it came in, with their size then, in lines.",
-  "tools/check.py lint warns when one grows past it; a split that brings one under the limit removes its entry.",
-  "Regenerate with tools/size/size_check.py --update (only to drop entries, not to accept growth)."
+  "The ratchet of the size rule (plan/rules.md): the outliers of 2026-12-13, when it became one, with their size then, in lines.",
+  "tools/check.py lint fails on an outlier not listed, a listed one grown past its size, and an entry no longer over the limit.",
+  "The list only shrinks: split, never add or raise. tools/size/size_check.py --prune drops fixed entries and lowers shrunk ones."
  ],
  "limits": {
   "source_file": 1000,
@@ -10,19 +10,31 @@
   "function": 150
  },
  "files": {
+  "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp": 1003,
   "hal/virtio/include/vtr/virtio/net.hpp": 1110,
   "hal/virtio/tests/virtio_test.cpp": 1804,
+  "hal/xhci/include/vtr/xhci/xhci.hpp": 1719,
+  "hal/xhci/tests/sim_xhci.hpp": 1557,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
-  "libraries/net/http/include/vtr/http/pipeline.hpp": 1457,
-  "libraries/net/http/tests/http_test.cpp": 1929,
-  "libraries/net/mdns/include/vtr/mdns/responder.hpp": 1650,
-  "libraries/net/mdns/tests/mdns_test.cpp": 1558,
-  "libraries/net/netstack/include/vtr/net/stack.hpp": 1643,
-  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1094,
-  "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 1957,
-  "libraries/storage/fat/include/vtr/fat/fat.hpp": 1654
+  "libraries/net/http/include/vtr/http/pipeline.hpp": 1447,
+  "libraries/net/http/tests/http_test.cpp": 1859,
+  "libraries/net/mdns/include/vtr/mdns/responder.hpp": 1645,
+  "libraries/net/mdns/tests/mdns_test.cpp": 1525,
+  "libraries/net/netstack/include/vtr/net/stack.hpp": 1650,
+  "libraries/net/quic/src/connection.cpp": 1737,
+  "libraries/net/quic/src/send.cpp": 1007,
+  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1095,
+  "libraries/security/tls/tests/peer_test.cpp": 2296,
+  "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 2039,
+  "libraries/storage/exfat/tests/exfat_test.cpp": 1685,
+  "libraries/storage/fat/include/vtr/fat/fat.hpp": 1782,
+  "libraries/storage/fat/tests/fat_test.cpp": 1649
  },
  "functions": {
+  "examples/web-app/uefi.cpp:vtr::platform::app_main": 167,
+  "hal/cadence/fuzz/gem_fuzz.cpp:run": 159,
+  "hal/dwc2/tests/sim_dwc2.hpp:step_channel": 203,
+  "hal/rp2350/tests/pio_model.hpp:execute": 351,
   "libraries/net/http/src/parser.cpp:head_parser::parse": 151,
   "libraries/net/http2/src/hpack.cpp:decoder::decode": 156,
   "libraries/net/http2/tests/connection_test.cpp:TEST_CASE(\"h2 frames: errors of every frame type are connection or stream errors (5.4)\")": 199,
@@ -31,6 +43,11 @@
   "libraries/net/netstack/fuzz/stack_input_fuzz.cpp:LLVMFuzzerTestOneInput": 166,
   "libraries/net/netstack/src/stack_reasm6.cpp:stack::v6_on_fragment": 168,
   "libraries/net/tcp/fuzz/connection_fuzz.cpp:LLVMFuzzerTestOneInput": 267,
-  "libraries/net/tcp/src/tcp_input.cpp:connection::on_segment": 191
+  "libraries/net/tcp/src/tcp_input.cpp:connection::on_segment": 191,
+  "libraries/security/tls/include/vtr/tls/server.hpp:on_client_hello": 183,
+  "libraries/storage/fat/include/vtr/fat/check.hpp:scan": 198,
+  "libraries/storage/sd/include/vtr/sd/testing/sim_card.hpp:command": 165,
+  "platforms/aarch64-kernel/include/vtr/platform/board.hpp:describe": 160,
+  "tools/audio-artifacts/export.cpp:run": 237
  }
 }
