@@ -13,8 +13,11 @@ the owner's statement of scope; an ad-hoc branch is a proposal to it.
 2. **Plan document.** It records what the branch is for and what has happened in it:
    the owner's request in their own words, scope, work items, decisions, open questions
    and a dated log. Update it in the same commit as the work it describes, as the phase
-   files are for roadmap work. Questions for the owner go in it, and the session asks
-   them too.
+   files are for roadmap work. The session decides design questions itself and records
+   each decision and its reason here (the owner, 2026-12-08 and 2026-12-09; `plan/rules.md`,
+   "The owner's standing directions"). Only what needs the owner (scope beyond the
+   request, pushing, merging, anything outward-facing) goes under "Open questions", and
+   the session asks it too.
 3. **Same bar as the roadmap.** `plan/rules.md` applies unchanged: "implemented" means
    complete and robust, libraries pass the `new-library` gates, every parser is fuzzed,
    decision records for policies with alternatives (numbered as usual, `proposed` until
@@ -114,7 +117,8 @@ Decision records written or changed on the branch, with status.
 CLAUDE.md, skills, tools, check-deps, areas: what changed and why.
 
 ## Open questions
-For the owner. Remove when answered (the answer goes to the log).
+For the owner: only what the session may not decide (step 2). Remove when answered
+(the answer goes to the log).
 
 ## Log
 - YYYY-MM-DD: what happened, what was found, what changed course.

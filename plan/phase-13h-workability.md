@@ -113,10 +113,21 @@ Each wave's workers branch from main after the previous wave's merges.
       - [ ] C7: the skills `upkeep`, `merge-worker`, `add-board`, `session-review`,
             `measure`. `merge-worker` holds the merge, self-review and worktree-removal
             order.
-      - [ ] C8: `plan/rules.md`'s additions. The timer policy is "arming cannot fail",
-            from the intrusive timer heap under way on 2026-12-13.
+      - [x] C8: `plan/rules.md`'s additions. The timer policy is "arming cannot fail",
+            from the intrusive timer heap under way on 2026-12-13. Evidence:
+            `plan/rules.md` items 8 and 9, "What a tick claims", "Resource policies",
+            the two library obligations, the status vocabulary; rows in
+            `.claude/README.md`. All advice except where a row names a check.
+            - [ ] Stale "deadline cannot be armed" text outside `plan/rules.md`:
+                  decision 0070 line 95, `usb/README.md` line 234, `rfc1035.md` row 23.
+            - [ ] READMEs and plan files are not checked against the status
+                  vocabulary; only matrices are (`compliance.py check`).
       - [ ] C9: `tools/wait.py` caps its wait below the Bash limit.
-      - [ ] C10: memory and `plan/rules.md` (the repository part).
+      - [x] C10: memory and `plan/rules.md` (the repository part). Evidence:
+            `plan/rules.md` "The owner's standing directions"; `CLAUDE.md`'s
+            "Standing directions" line (C2) and the delegation pointer under "Scope";
+            the ad-hoc conflict resolved for "decide and record" in
+            `plan/adhoc/README.md` step 2. The machine part is the unticked item above.
       - [ ] C11: `ARCHITECTURE.md`.
       - [ ] C12: the hand-written maps (web-app builds, the device index, the area
             READMEs, `libraries/README.md`'s names table, `cmake/README.md`,

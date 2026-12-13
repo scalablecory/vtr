@@ -93,7 +93,7 @@ two places names the second as a pointer.
 | Done means gated | enforced when run | `check.py gate`, `ci.sh status outer` |
 | Implemented means complete and robust | advice | `adversarial-review`; `compliance.py check` for matrix claims |
 | Production-grade quality bar | advice | home `plan/rules.md` |
-| Scope belongs to the owner | advice | home `plan/rules.md` item 6 |
+| Scope belongs to the owner, unless a delegation covers it | advice | home `plan/rules.md` item 6 and "The owner's standing directions" |
 | Standing directions to memory, and to `plan/rules.md` when they bind every session | advice | |
 | Instructions can be wrong: fix them in the same commit | advice | |
 | Commit per unit of work; no build output; pushing needs a go-ahead | advice | |
@@ -131,12 +131,18 @@ two places names the second as a pointer.
 | Parsers fuzzed | enforced when declared | `check_release.py` |
 | Freestanding-capable libraries build freestanding | enforced | `freestanding_link_probe` |
 | Three implementations per abstraction | advice | |
+| A second implementation revises the concept's header and contract suite | advice | |
+| No compatibility layer before 1.0 without a named outside consumer | advice | phase 13h's B12 and D13 report and remove today's |
 | Decisions recorded; status only in the record and index | advice; `Governs:` lines enforced | `tools/decisions.py check` (`ci.sh compliance`) |
 | File and function size | advice; lint warns | `tools/size/size_check.py`, `exceptions.json` (phase 13h's B3 ratchets it) |
-| What "implemented" means, items 1 to 5, 7, 8 | advice | `adversarial-review` |
+| What "implemented" means, items 1 to 5, 7 to 9 (8: code and documents describe what is; 9: the work deletes what it made obsolete) | advice | `adversarial-review` |
 | Item 4: a claim names a test that exists | enforced for matrices | `compliance.py check` |
 | Item 6: deferral is the owner's; protocol deviations (none on output; on input a named compatibility exception; a later RFC's update or a BCP is a reason) | advice | home `plan/rules.md`; `rules/protocols.md` points to it |
-| Status vocabulary | enforced for matrices | `compliance.py check` |
+| Status vocabulary: `compliance.py`'s `VOCABULARY` | enforced for matrices; advice for READMEs and plan files | `compliance.py check` |
+| A tick names its evidence; a gap is an unticked sub-item; finished bodies move to `plan/done/` | advice (phase 13h's B7 enforces "no `partial:` under a tick") | `rules/plan.md` points to it |
+| Exhaustion policy by layer; absorbed exhaustion counted; retry suspends | advice | |
+| Timers: arming cannot fail; armed and disarmed only on the owning executor's core | enforced for `arm()`'s signature and part of the ownership (decision 0093); advice otherwise | `exec::executor::arm` is `void ... noexcept`; `timer_heap` panics on a foreign root |
+| The owner's standing directions (delegation under the M5 goal, ad-hoc decisions, start the next phase, phase 13i's terms, exceptions as an open direction) | advice | home `plan/rules.md`; memory keeps the owner's copy |
 | External test evidence 1 to 4 | advice | |
 | Release labels | enforced for the `Status:` line's form | `check_release.py` |
 | `## Files` sections | ratcheted | `check_release.py` (`FILES_PENDING` may only shrink) |
