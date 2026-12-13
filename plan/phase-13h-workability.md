@@ -1,0 +1,170 @@
+# Phase 13h: agent workability
+
+The findings of the agent-workability review
+([plan/reviews/2026-12-13-agent-workability/](reviews/2026-12-13-agent-workability/README.md),
+AW-1 to AW-44), as work items. The item ids are those of the review's backlog
+([chapter 12](reviews/2026-12-13-agent-workability/12-recommendations.md)). Each item
+there names its findings and its size; the details are there, not repeated here.
+
+Added on 2026-12-13 at the owner's request ("update the plan to address all of its
+findings as the next items"). This phase runs next, ahead of 13f's remaining items. It
+does not gate M5, except item A5, whose correctness questions touch M5's drivers.
+
+## Approvals
+
+The owner's request schedules every item, including the instruction restructure
+(C1, C2) and the header changes to preview libraries (D3 to D9), which the review left
+for the owner to approve. Three things stay the owner's own:
+
+- [ ] A4: settle the `proposed` decision records: accept them in bulk, or name the ones
+      in doubt.
+- [ ] E4: delete the merged branches and stale worktrees (deletion needs the owner's
+      go-ahead).
+- [ ] C10's part on the owner's machine: memory files outside the repository.
+
+## How it fans out
+
+The machine allows two build-heavy agents at once (CLAUDE.md). Most of this phase builds
+nothing: documents, comments, rule files, and Python checks over text. Those agents are
+not build-heavy, so they run wide; each line below is one `vtr-worker`, and workers in
+the same wave own disjoint files. Agents that change code (group D) take the two build
+slots in turn. Every worker writes its self-review after merge
+(`plan/self-reviews/`).
+
+Each wave's workers branch from main after the previous wave's merges.
+
+### Wave 1: make what is written true (no build, wide)
+
+- [x] A1, A3, A6, A8: the verified falsehoods in the plan and index documents, the
+      stranded comments, `design/architecture.md`'s status table, the research and
+      directory READMEs. One worker, because these share index files. A3's scan (a `//`
+      block opening with a third-person verb above a non-function declaration) found
+      five more, moved; it cannot see a comment above the wrong function.
+- [ ] A2: the 81 wrong comments and README lines, one worker per area note
+      (`areas/01` to `areas/08`). Eight workers. Where a comment states the intent and the
+      code differs, the worker records a code finding under A5 instead of editing.
+- [x] A7: plan items ticked over `partial:`/`untested` text become unticked sub-items;
+      13b's ticked body moves to `plan/done/`. One worker; it owns `plan/phase-*.md`.
+      Done 2026-12-13 in phases 10, 11, 12, 13, 13b and 13f (13f's BCM serial buses, DMA
+      and "Waits that still spin" items left to their workers). 13b's body is
+      `plan/done/phase-13b-emulated-devices.md`; the eight gaps no other phase file
+      carried went to phase 15 and 13f (the lead), so the stub holds only its close
+      conditions. Closed gaps were deleted where the body showed them closed
+      (for example the "adversarial review not run" notes on `nvme`, `exfat`, GEM and
+      PHY, all reviewed since).
+- [ ] D17: the 19 missing `## Files` sections, split across two or three workers by
+      component. 16 written (crypto, quic, netstack, tls, http2, stability, http, x509,
+      uring, aarch64, ntp, tcp, virtio, fat, exfat, e1000), a README with one for
+      `tools/testing` (kind `tool`, which the release check does not read), and the
+      `capture.hpp` line `gpsdo`'s omitted. `FILES_PENDING` is down from 33 names (15 of
+      them stale) to three.
+      partial: `async-io`, `bcm2835` and `aarch64-kernel` (7 files) are left for after
+      the workers changing them merge; they are what `FILES_PENDING` still lists.
+- [ ] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.
+- [ ] C14: the decision template's "Governs:" line, backfilled by script; numbered
+      sub-decisions in the long records.
+
+### Wave 2: the instructions (no build; C1 and C2 first, then wide)
+
+- [ ] C1 and C2: sort every rule into enforced, ratcheted or advice; cut `CLAUDE.md` to a
+      map of about 120 lines, with scoped rules in `.claude/rules/*.md`. One worker.
+      Take E2's session numbers before it and after it.
+- [ ] Then, in parallel, each into the files C2 created:
+      - [ ] C3: `.claude/rules/code.md` (comments, names, outputs, constants and limits).
+      - [ ] C4: the `new-library` skill (exemplars, reference files, README template).
+      - [ ] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
+      - [ ] C6: the `adversarial-review` skill's five close-out questions.
+      - [ ] C7: the skills `upkeep`, `merge-worker`, `add-board`, `session-review`,
+            `measure`. `merge-worker` holds the merge, self-review and worktree-removal
+            order.
+      - [ ] C8: `plan/rules.md`'s additions. The timer policy is "arming cannot fail",
+            from the intrusive timer heap under way on 2026-12-13.
+      - [ ] C9: `tools/wait.py` caps its wait below the Bash limit.
+      - [ ] C10: memory and `plan/rules.md` (the repository part).
+      - [ ] C11: `ARCHITECTURE.md`.
+      - [ ] C12: the hand-written maps (web-app builds, the device index, the area
+            READMEs, `libraries/README.md`'s names table, `cmake/README.md`,
+            `tools/test-runner/README.md`).
+      - [ ] C15: the small corrections.
+
+### Wave 3: the checks (light builds; three workers by tool)
+
+Each check's failure message carries its remedy and an example path (B17). A check
+lands after the wave-1 item that clears its backlog, or as a ratchet over it.
+
+- [ ] `check_release.py`: B2 (`## Files` both ways, ratcheted), B5 (README identifiers
+      resolve, after A2), B18 (convention scans).
+- [ ] `check_deps.py` and the `deps` stage: B1 (component rows), B6 (anchors), B7 (no
+      ticked item over a gap, after A7), B8 (no includes into another component's
+      `tests/`, `examples/`, `fuzz/` or `detail/`, ratcheted), B10 (generated indexes),
+      B11 (byte budgets, after C2).
+- [ ] lint (`tools/check.py lint`): B3 (size limits ratcheted), B4 (no review ids, phase
+      numbers or dates in comments and test names, ratcheted), B9 with E1 (public API
+      comment coverage), B14 (oversized implementation headers), B15 (names and
+      outputs; it needs a tidy run to size), B16 (comments above the wrong declaration).
+- [ ] Then: B13 (the `PostToolUse` hook running B3, B4, B14 and B16 on the edited file),
+      B12 with E1 (upkeep reports: shared test structs, uncalled public functions,
+      clones) and C13 (`tools/check.py outline`).
+
+### Wave 4: structural code work (the two build slots, in turn)
+
+Comment-only items first; they can run beside the others, because each needs only its
+component's inner tier.
+
+- [ ] D1: "mirrored in `<path>`" comments at every fork; a `static_assert` or comparing
+      test where one is possible.
+- [ ] D2: the thirteen unwritten contracts, as code where possible.
+- [ ] D11: comments by the code rule for the audio libraries and the lowest-coverage
+      components.
+- [ ] D15: mark internals; `tls::detail::core`'s public surface out of `detail`.
+- [ ] D16: name the constants.
+- [ ] D20: README API lists become pointers; verification evidence moves to
+      `tests/README.md`, mutations to `tests/mutations.json`.
+
+Then code changes, two at a time, each with its gates and CHANGELOG:
+
+- [ ] D5: shared test helpers; fakes used across components into
+      `include/vtr/<name>/testing/`.
+- [ ] D13: dead items, `HOSTED_ONLY`, pre-release shims.
+- [ ] D14: limits refuse instead of truncating.
+- [ ] D12: the cheap renames.
+- [ ] D19: `mdns_test.cpp`'s boolean scenarios record and check fields.
+- [ ] D22: `allocators/pool.hpp`'s freestanding shape in a preset the inner tier builds.
+- [ ] D10: each "two components, one job" row.
+- [ ] D18: the smaller forks (gem and e1000, the i2c and spi simulators, the
+      `mps2-an505` and `riscv32-virt` runtimes, the two `console_hold` copies).
+- [ ] D9: one USB bulk packet-device core for `ecm_device` and `lan95xx`.
+- [ ] D4: `usb/host.hpp` for two controllers; the abandonment case in the stream,
+      datagram and packet contract suites.
+- [ ] D3: `fat` and `exfat`: a shared `sector_cache` and value types; both headers split.
+- [ ] D7: header splits by the header rule (`xhci`, `mdns/responder`, `http/pipeline`,
+      `virtio/net`, then the B14 list); `class stack` grouped by protocol.
+- [ ] D6: one address-family-parameterized listener and cookie path in netstack.
+- [ ] D8: a `native_composition` for every board; board CMake in `platforms/<board>/`.
+
+## Correctness questions (A5)
+
+These go to the M5 path as review findings, by the standing rule. Each is closed with a
+test or a decision record. Builds are needed.
+
+- [ ] The AArch64 DMA-barrier idiom: gem against xhci, nvme, e1000 and virtio.
+- [ ] The missing ECM transmit deadline in `lan95xx`.
+- [ ] exfat's bounds check, absent from fat.
+- [ ] Any code finding that A2's workers record.
+
+## Measuring (E)
+
+- [ ] E1: the three scratch scans in `tools/` (with B9 and B12), plus document growth.
+- [ ] E2: four session numbers (calls before the first edit, searches, text read, tool
+      error rate) for leads and workers, before and after C2, and at each milestone.
+- [ ] E3: the `upkeep` pass (C7) after each batch of merges, its counts kept as a trend.
+- [ ] E5: the review's scorecard repeated at M5.
+
+## Overlap with `plan/upkeep.md`
+
+The upkeep list's navigability items (the `class stack` split, the `fat.hpp` and
+`exfat.hpp` splits, the remaining `## Files` sections) are carried by D7, D3 and D17
+here; `plan/upkeep.md` points to this phase for them.
+
+Exit criteria: every item above ticked or written `partial: <gap>` with the owner's
+acceptance; the review's scorecard repeated (E5) and better than at 730e3108.

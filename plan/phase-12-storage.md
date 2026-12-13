@@ -19,21 +19,22 @@ Storage is developed against QEMU's emulated devices.
         queue pair, Read, Write with FUA, Flush, PRP lists; the contract against a
         simulated controller with hostile completions, identify data and stuck or failed
         controllers (`nvme_test`), `nvme_fuzz`; on QEMU through `storage_demo_uefi` on
-        x86-64 and AArch64. Decision 0051's amendment. partial: adversarial review not
-        run; no interrupts, one queue pair, no Abort (README "Not supported").
+        x86-64 and AArch64. Decision 0051's amendment. Reviewed in the storage review
+        below.
+        - [ ] Interrupts, more than one I/O queue pair, and Abort (README "Not
+              supported").
   - [x] `exfat`: read and write, the allocation bitmap, the up-case table, boot, set and
         name-hash checksums, NoFatChain files and chains, valid data length, rename,
         mkfs, a checker; interop with mkfs.exfat and fsck.exfat; `exfat_fuzz`.
-        Gated; 17 of 17 mutations killed. partial: adversarial review not run; not yet
-        linked into a bootable image or run on QEMU (storage-demo uses fat; a freestanding
-        instantiation compiles and needs only memcpy, memset, memcmp, memmove, strlen);
-        benchmark not yet measured (the machine was loaded).
+        Gated; 17 of 17 mutations killed. Reviewed in the storage review below.
+        - [ ] Linked into a bootable image and run on QEMU (storage-demo uses fat; a
+              freestanding instantiation compiles and needs only memcpy, memset, memcmp,
+              memmove, strlen).
+        - [ ] The benchmark's first numbers (not measured: the machine was loaded).
   - [x] The adversarial review of block, virtio-blk, nvme, partition, fat and exfat:
         `plan/reviews/2026-12-11-p12-storage.md` (2026-12-11). It found 9 confirmed
         bugs, 6 plausible bugs, 8 hazards and test gaps, and 1 performance finding.
-        Until the item below is done, the items above are partial:
-        - `exfat`: P12S-36 (below).
-        The block-device half (the contract and `block`: P12S-7, -8, -33; `block_file`:
+        Its fixes are the item below; `exfat` waits on its P12S-36. The block-device half (the contract and `block`: P12S-7, -8, -33; `block_file`:
         P12S-34; virtio-blk: P12S-25; `nvme`: P12S-23, -24) and the filesystem half
         (`fat`, `exfat`, `partition`) are fixed.
   - [ ] Fix the storage review's findings, each with a test that fails first:
@@ -74,8 +75,8 @@ Storage is developed against QEMU's emulated devices.
         checked cluster or the boot region), so it stays a defence without a test.
         The review's two invalid FAT mutants were rewritten to build and are killed.
     - [x] P12S-40: FAT appends without walking the whole chain (`fat: an append costs
-      the same number of reads at any file length`). Benchmark added; numbers not
-      recorded (the machine was loaded).
+      the same number of reads at any file length`). Benchmark added.
+      - [ ] The benchmark's numbers (not recorded: the machine was loaded).
     - The seven places where the documentation disagrees with the code.
       - [x] The four in fat, exfat and partition (FSInfo in the crash list, exFAT's
         "never a cross-link", the partition header, appends in FAT's limits).

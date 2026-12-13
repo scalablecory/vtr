@@ -128,6 +128,33 @@ the bootable image does not.
 Untrusted input: request heads and bodies from clients, and response heads, bodies and trailers from servers, fuzzed by its own targets (`http_parser_fuzz`, `http_chunked_fuzz`, `http_scan_fuzz`, `http_response_fuzz`, `http_pipeline_fuzz`)
 Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_footprint_uefi`
 
+## Files
+
+- `include/vtr/http/parser.hpp`: the sans-I/O parsers: `head_parser` and `request_head`,
+  `chunked_decoder`, `response_parser` and `response_head`, trailers, `limits`, and the
+  token, reason-phrase and HTTP-date helpers.
+- `include/vtr/http/prepared.hpp`: `prepare`, `prepare_request_fields` and
+  `prepare_response`: header sets validated and serialized once, at compile time where
+  possible.
+- `include/vtr/http/server.hpp`: `connection`, `serve_connection` and `serve`: the server
+  over any `io::byte_stream` and `io::timer_service`, with `server_config`, `request`,
+  `response` and the handler forms.
+- `include/vtr/http/detail/server_head.hpp`: the connection's reads, the request head, and
+  buffered and streamed requests (part of `server.hpp`).
+- `include/vtr/http/detail/server_body.hpp`: the streamed request body: `read_phase` and
+  `body_reader` (part of `server.hpp`).
+- `include/vtr/http/detail/server_response.hpp`: the response side: `response_stream`,
+  head formatting, sends and graceful close (part of `server.hpp`).
+- `include/vtr/http/client.hpp`: `client`, one request at a time on a kept-alive
+  connection, with `client_config` and `prepared_request`.
+- `include/vtr/http/pipeline.hpp`: `pipelined_client`, several coroutines sharing one
+  connection with requests in flight at once.
+- `include/vtr/http/detail/request_head.hpp`: the request head and chunk framing both
+  clients write, so their output is the same.
+- `include/vtr/http/detail/scan.hpp`: the head parser's byte scans, portable, SSE2 and
+  NEON (`VTR_HTTP_NO_SIMD` selects the portable ones).
+- `src/parser.cpp`: the request head, chunked, trailer and response parsers.
+
 ## Ownership and lifetime
 Each connection takes one buffer from `conn_pool` for its whole life (its capacity bounds
 the head, plus the body for buffered handlers) and one from `resp_pool` per response (per

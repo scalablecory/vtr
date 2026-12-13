@@ -72,3 +72,40 @@ The lead reads only your final message. Make it complete and checkable:
 - open gaps, and anything the lead may hit after merging (a slow test, a size warning, a
   changed shared API);
 - the branch name and its final commit.
+
+## After the merge: your self-review
+
+The lead merges your branch, then resumes you with merge notes: conflicts, fixes it had
+to make, and anything that failed after the merge. Only then, with the whole of your
+session and its outcome in view, write a self-review. It is your last step. Later
+reviews read these together to find causes, and to improve the rules, skills, scripts
+and prompts that the next worker gets. Its value is in specifics: a command, how long it
+took, what was redone and why. A self-review that says everything went well is useless.
+
+Write it to `plan/self-reviews/<date>-<phase>-<slug>.md` (for example
+`2026-12-13-13f-xhci.md`), commit it on your branch, and reply with its commit. Do not
+write it earlier. Its sections, with the questions each answers:
+
+1. **Header:** date, task, plan item, branch, merge commit, and the lead's merge notes
+   in a line or two.
+2. **Process.** Knowing the final deliverable, what would you have done differently?
+   Name the order of the work, what you read first, and when you tested.
+3. **Inefficiency.** Where did time go that bought nothing? For example: waiting on
+   builds, full-tree builds where one target would do, reruns, a flaky test, output that
+   filled your context, or searching for names and APIs.
+4. **Rework.** What did you redo or fix, including the lead's fixes after the merge? For
+   each, the cause: a wrong assumption, a missed rule, a missing check, a tool that
+   misled you.
+5. **The work product.** Knowing where the code landed, could its shape be better? Cover
+   the API, the file layout and sizes, the test structure, the models and the decision
+   record. Say what you would change, and whether it is worth doing now.
+6. **Scripts and tools.** Which ad-hoc commands or scripts did you run more than once,
+   or whose output you had to filter by hand? For each, propose a deterministic script
+   with output short enough for an agent's context: its name, inputs and output, and the
+   rerun it would have saved. Also note where an existing tool (`check.py`, `ci.sh`,
+   `mutate.py`, `qemu_run.py`, ...) misled you or lacked a mode you needed.
+7. **Instructions.** Where were CLAUDE.md, `plan/rules.md`, a skill, this agent file or
+   your prompt wrong, missing, ambiguous or too costly to follow? Quote the line.
+8. **Recommendations.** A short list. Tag each with its target: rule, skill, script,
+   agent, prompt, CLAUDE.md or code. These are observations for the lead's review; do not
+   implement them.

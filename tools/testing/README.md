@@ -1,0 +1,18 @@
+# testing
+
+The in-tree test harness (decision 0008): `TEST_CASE`, `CHECK`, `CHECK_EQ`, `REQUIRE` and
+`SKIP`. A binary that runs no case fails, and a skip is reported apart from a pass. Tests
+are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test`.
+
+## Files
+
+- `include/vtr/testing/testing.hpp`: the macros, the test registry (`register_test`,
+  `run_all`), failure reporting and `exit_status`. No hosted dependency, so a
+  freestanding image can run the same tests with its own output.
+- `src/testing.cpp`: the registry, output, failure counting, filtering and sharding of
+  `run_all`, and the exit status (all skipped maps to ctest's skip code).
+- `src/main.cpp`: the hosted `main`: line-buffered stdout, then a case-name filter,
+  `--list` and `--shard=K/N`.
+- `src/fuzz_replay.cpp`: a `main` that replays every file in the given directories
+  through `LLVMFuzzerTestOneInput`, so fuzz corpora run as ordinary tests in non-fuzz
+  builds.

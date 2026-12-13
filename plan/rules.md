@@ -110,8 +110,8 @@ by Claude under the delegation (2026-12-11).
      `untested` without a reason.
    - **The known suites.** The conformance and torture suites for its protocol (GAP-36)
      pass, or each of their failures is listed as a finding.
-   - **A real peer for each role it plays.** Each peer (GAP-37) is a cell of the peer
-     matrix in `research/protocols/peers.md`.
+   - **A real peer for each role it plays.** Each peer (GAP-37) is a cell of a peer
+     matrix. None exists yet: phase 12c's external-evidence item writes it first.
 
    Libraries declared before this rule have catch-up items in phases 10 to 13. Until those
    are done they stay as declared, and the gap is not hidden.

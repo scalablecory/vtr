@@ -66,6 +66,30 @@ Example: `examples/ntp_example.cpp` (one exchange without a network: a request, 
 Untrusted input: NTP packets from servers and clients, fuzzed by its own target (`ntp_packet_fuzz`)
 Footprint gate: `ntp_footprint`
 
+## Files
+
+Header-only. SNTP:
+
+- `include/vtr/ntp/ntp.hpp`: includes the SNTP headers below.
+- `include/vtr/ntp/packet.hpp`: timestamps and their conversions, the 48-byte `packet`
+  with `encode` and `decode`, and the `tai_clock` concept.
+- `include/vtr/ntp/client.hpp`: the SNTP `client` and its sans-I/O core `judge_reply`,
+  which turns a reply into a `sample` or a `query_error`.
+- `include/vtr/ntp/server.hpp`: the SNTP `server` and its sans-I/O core `responder`
+  (rate table, kiss-o'-death).
+
+Full NTP (decision 0056):
+
+- `include/vtr/ntp/filter.hpp`: `clock_filter`, the eight-sample per-source filter with
+  its dispersion and jitter.
+- `include/vtr/ntp/select.hpp`: `select_sources`: intersection, clustering and combining.
+- `include/vtr/ntp/discipline.hpp`: `clock_discipline`, the Kalman-filter clock
+  discipline that turns the combined offset into a step or a frequency correction.
+- `include/vtr/ntp/engine.hpp`: `engine`, the sans-I/O protocol core: associations with
+  their polls, reach registers and filters, and the system process over them.
+- `include/vtr/ntp/full_client.hpp`: `full_client`, the engine's associations over one
+  datagram socket, and `steered_clock`.
+
 ## Not supported
 Symmetric and broadcast modes, the server's own synchronization from the full client
 (a composition can feed `server_status` from `engine::status`), NTPv5, NTS and MACs (extension fields and MACs are ignored), IPv6 endpoints in a

@@ -60,6 +60,28 @@ Footprint gate: `uring_footprint`, `m1_footprint_linux`, `m1_footprint_tap`
 - Examples: `examples/tcp_echo.cpp`, `examples/udp_echo.cpp` (no executor: the ring is the
   loop).
 
+## Files
+
+- `include/vtr/uring/ring.hpp`: `ring` and `sized_ring` (raw syscalls, mmapped queues),
+  `monotonic_clock`, `from_errno`, and the base operation kinds (`transfer_ops`,
+  `recv_ops`, `send_ops`, `send_all_ops`, `read_ops`, `gather_send_ops`).
+- `include/vtr/uring/net.hpp`: kernel sockets over the ring: `tcp_stream`,
+  `tcp_listener`, `connect`, `udp_socket`, their sources and `interface_address`.
+- `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
+  packet device.
+- `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
+  `io::block_device`, and its read, write and flush operations.
+- `include/vtr/uring/doorbell.hpp`: `doorbell`, an eventfd any thread rings to wake the
+  core that owns a ring.
+- `src/ring.cpp`: ring setup and teardown, submission, reaping, cancellation, `wait`
+  and errno mapping.
+- `src/net.cpp`: address conversion, `connect` and `interface_address`.
+- `src/tap.cpp`: attaching to a TAP (with or without the virtio-net header) and its
+  receive and transmit paths.
+- `src/block.cpp`: `block_file::open` (statx without glibc's wrapper) and the block
+  operations.
+- `src/doorbell.cpp`: opening and ringing the doorbell.
+
 ## Ownership and lifetime
 Each operation owns its lease in a ring slot until the terminal CQE, even if the awaiting
 coroutine is destroyed. Closing a socket cancels its operations. The ring must outlive its

@@ -35,27 +35,19 @@ Placed by Claude under the delegation, 2026-12-11.
       copied file (5 to 15 s; 0.2 s with `core.checkStat=minimal`). Nothing tracked
       causes it, so nothing was changed; pruning stale build output in the main checkout
       and `git config core.checkStat minimal` are the owner's to choose.
-- [ ] Split the outliers along the seams they already mark (finding 1):
-  - `tcp_test.cpp` (5,101 lines), `ipv6_test.cpp` (4,985) and `ipv4_test.cpp` (3,571),
-    by their section comments, as one target built from several sources (`tcp_test`
-    builds in six feature variants, which must not multiply);
-  - `tcp.cpp` into input and ACK processing, output, timers and recovery, with
-    `connection::next_output` (about 357 lines) and `process_ack` (about 217) cut into
-    named steps;
-  - `class stack` in `net/stack.hpp` (lines 650 to 1,520) into per-protocol parts, as its
-    `.cpp` files already are;
-  - `stack_ipv6.cpp` and `http2/src/connection.cpp`;
-  - `exfat.hpp` and `fat.hpp` into directory, allocation and file parts, beside
-    `check.hpp`, `format.hpp` and `name.hpp`. These wait until the storage review's fix
-    branches have merged, because they edit the same files;
-  - `mdns/responder.hpp`, `http/pipeline.hpp` and `virtio/net.hpp`, where a seam exists;
-  - `examples/web-app/sim.cpp` (2,589 lines after the test shrink of 2026-12-13; from
-    phase 10's "Fit the test tiers" item). Done 2026-12-13: split into
-    `examples/web-app/sim/` (host, peers and world, scenarios, long runs, HTTPS
-    scenarios), none over its limit, the same ctest names.
-
-  Each split is a pure move: no behaviour change, the same tests passing, in a commit of
-  its own.
+- [ ] Split the outliers along the seams they already mark (finding 1). Each split is a
+      pure move: no behaviour change, the same tests passing, in a commit of its own.
+  - [x] `tcp_test.cpp` (5,101 lines), by its section comments, as one target built from
+        several sources: eight section files (ff0a9963).
+  - [x] `ipv6_test.cpp` (4,985) and `ipv4_test.cpp` (3,571): section files (d55c0deb).
+  - [x] `tcp.cpp` into input, output, timers and recovery, with `next_output` and
+        `process_ack` cut into named steps (d5375ee6).
+  - [x] `stack_ipv6.cpp` by protocol (1eeacada) and `http2/src/connection.cpp` into
+        receive, headers and send (187fc336).
+  - [x] `examples/web-app/sim.cpp` into `examples/web-app/sim/` (14a90d6b).
+  - [ ] `class stack` in `net/stack.hpp`, and `mdns/responder.hpp`, `http/pipeline.hpp`
+        and `virtio/net.hpp`: carried by phase 13h (D7).
+  - [ ] `exfat.hpp` and `fat.hpp`: carried by phase 13h (D3).
 - [ ] A `## Files` section in the README template, one line per file saying what lives
       there. It is required by the release check (`check_release.py`) for components with
       more than three source files (about 30 today), and added to each of them (finding
@@ -69,7 +61,9 @@ Placed by Claude under the delegation, 2026-12-11.
       partition, quic, riscv32-virt, stability, tcp, tls, uefi-common, uring, virtio, x509
       and x86_64-uefi (those at or under the threshold today are listed so that files
       added on those branches do not fail CI). Write each one's section and take it off
-      the list.
+      the list. 2026-12-13 (phase 13h, D17): written for all but `aarch64-kernel`,
+      `async-io` and `bcm2835`, which are what the list still holds; the rest is
+      carried by D17.
 - [x] A size rule in `plan/rules.md`: lint warns on a source file over 1,000 lines, a test
       file over 1,500, and a function over 150. Exceptions are recorded in a list, so the
       outliers stop growing (finding 1). Done 2026-12-11: `tools/size/size_check.py`
