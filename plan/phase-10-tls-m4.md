@@ -225,8 +225,11 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
           counts C++ allocation through the sanitizer's malloc hooks (a muted hook is
           killed by `tools/mutate.py`); linux-tsan builds. The threaded tests run under
           TSan again in the outer run below.
-        - The GPSDO HAT merge (03e39a1a) has only been configured and checked for
-          dependencies and compliance, not built or tested on any preset.
+        - The GPSDO HAT merge (03e39a1a) had only been configured and checked for
+          dependencies and compliance, not built or tested on any preset. 2026-12-13:
+          the whole tree builds on linux-gcc, and `tools/ci.sh inner` passes for each of
+          its components (rp2350, sciosense, skyworks, ti, gpsdo, rp2350-gpsdo-hat). The
+          other presets come with the outer and last-line runs below.
         - What is left before M4 is declared: run `tools/ci.sh outer`, then
           `last-line`, until `status last-line` shows everything passed, fixing what
           they find; then declare M4. (Phase 9 was closed on 2026-12-13 by the owner,
