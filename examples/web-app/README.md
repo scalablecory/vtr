@@ -64,7 +64,8 @@ two sessions (found by the phase 6c review, fixed in phase 7).
   HTTPS clients, attackers); `scenarios.cpp` the fault matrix, /stats and resource
   exhaustion; `long_runs.cpp` the long runs, the idle app and the bulk services' idle
   timeouts; `https.cpp` the TLS build's scenarios; `rpi.cpp` the Pi boards' USB bring-up.
-- `native.hpp`: what the three native-stack compositions share: the stack's table sizes
+- `native.hpp`: what the native-stack compositions share (Linux TAP, UEFI, the GEM kernel
+  image, the Pi images through `rpi_app.hpp`, and the twins): the stack's table sizes
   (`native_limits`: 32 connections, 4 listeners, 4 UDP sockets) and the TCP buffers
   (receive 128 KiB, so connections advertise a window scale, here a shift of 2; send
   16 KiB). That is 4.5 MiB of TCP memory.
@@ -263,8 +264,10 @@ that the lease was renewed throughout and never lost. It does not exercise the r
 devices, firmware or KVM.
 
 ## Tests
-- `tests/m1_test.py <linux-sockets|linux-tap|uefi> <binary or image>`: the M1 acceptance
-  test (`m1_linux_sockets`, `m1_linux_tap`, `m1_uefi`). In an unprivileged network
+- `tests/m1_test.py <linux-sockets|linux-tap|uefi|kernel> <binary or image>`: the M1
+  acceptance test (`m1_linux_sockets`, `m1_linux_tap`, `m1_uefi`, `m1_kernel_zcu102`); its
+  docstring lists every flag (`--shipped`, `--idle`, `--arch`, `--nic`, `--https`, `--ca`,
+  and for kernel `--machine`, `--board`, `--dtb`). In an unprivileged network
   namespace it starts the composition (with dnsmasq on a TAP for the native ones), resolves
   `vtr.local` over mDNS (an independent querier cross-checked with `dig`), makes two curl
   requests and checks the uptime advanced, then uses Python's `http.client` on a kept-alive

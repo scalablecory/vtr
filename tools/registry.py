@@ -26,8 +26,9 @@ def components(kind):
 
 
 def freestanding(processor):
-    """{'platform': name, 'components': [...]} of the freestanding profile for a processor
-    (CMAKE_SYSTEM_PROCESSOR: x86_64, aarch64, arm)."""
+    """{'platform': name, 'components': [...]} of a freestanding profile, keyed as in
+    cmake/registry.json (VTR_FREESTANDING_PROFILE: x86_64, aarch64, aarch64-kernel, arm,
+    riscv32; CMAKE_SYSTEM_PROCESSOR unless the toolchain file sets it)."""
     return _REG['freestanding'][processor]
 
 
