@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- README: a `Names: images ...` line (a board platform has no target or include).
 - The USB path's loops survive a full timer heap without a spin (finding P13B-C1), and
   the 30 s counter dump goes on after one (P13B-C2); the twin tests both, and a USB loss
   (`m1_sim_rpi_zero_2w_usb_loss`).

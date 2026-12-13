@@ -20,7 +20,9 @@ For each component of kind portable, driver, hosted or machine, and each directo
                (plan phase 7: no README lists a hazard the release notes do not)
   footprint    the footprint gate the README names is a registered test
 and the README and convention scans of readme_checks.py (files, names-line, identifiers,
-matrices, headings, test-files, config-valid). A file is named in "## Files" by its path
+matrices, headings, test-files, config-valid). Without --only, it also checks that each
+component the new-library skill names as an exemplar (.claude/skills/new-library/
+exemplars.md) has no entry in ratchet.json (exemplars). A file is named in "## Files" by its path
 from the component (`src/x.cpp`) or from include/ (`vtr/x/y.hpp`), in backticks.
 
 The scans' backlog is held by tools/check-release/ratchet.json: a finding listed there
@@ -64,6 +66,7 @@ KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
 PRESETS = ('linux-gcc', 'linux-fuzz', 'kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel',
            'qemu-cortex-m', 'qemu-riscv32')
 RATCHET = ROOT / 'tools' / 'check-release' / 'ratchet.json'
+EXEMPLARS = ROOT / '.claude' / 'skills' / 'new-library' / 'exemplars.md'
 
 
 def _preset_tests(preset):
@@ -190,6 +193,35 @@ def check(comp, tests):
     return missing
 
 
+def exemplar_findings(text, comps, ratchet):
+    """The `exemplars` check: each component the new-library skill names as an exemplar
+    (the backticked libraries/, hal/ and platforms/ paths in the Exemplar column of
+    exemplars.md's table) passes every scan, so no ratchet entry holds a finding of it. A
+    worker copies an exemplar's broken parts along with the good ones. Returns failures."""
+    dirs = sorted(((pathlib.Path(c['dir']).resolve(), c['name']) for c in comps),
+                  key=lambda x: -len(x[0].parts))
+    out, named = [], []
+    for row in re.findall(r'^\|[^|\n]*\|([^|\n]*)\|', text, re.M):
+        for tok in re.findall(r'`((?:libraries|hal|platforms)/[^`]+)`', row):
+            p = (ROOT / tok).resolve()
+            hit = next((n for d, n in dirs if p == d or d in p.parents), None)
+            if hit is None:
+                out.append('%s names no component' % tok)
+            elif hit not in named:
+                named.append(hit)
+    if not named and not out:
+        out.append('no exemplar found in the table')
+    for name in named:
+        for check, entry in ratchet.items():
+            if check in ('_doc', 'known'):
+                continue
+            items = entry.get('held', {}).get(name, ())
+            if items:
+                out.append('%s holds %d %s finding(s) in ratchet.json (%s)' %
+                           (name, len(items), check, '; '.join(items)))
+    return out
+
+
 def components(manifest):
     """The manifest's components of KINDS and every platforms/ directory, once each."""
     # Platforms are libraries only in the freestanding build; check their directories
@@ -241,6 +273,10 @@ def main():
             print('[FAIL] %-18s %s' % (comp['name'], '; '.join(missing)))
         elif a.verbose:
             print('[ok]   %s' % comp['name'])
+    if not a.only:
+        for f in exemplar_findings(EXEMPLARS.read_text(), comps, ratchet):
+            bad += 1
+            print('[FAIL] exemplars          %s' % f)
     for check_name in sorted(failed_checks & set(readme_checks.REMEDY)):
         print('  fix %s: %s' % (check_name, readme_checks.REMEDY[check_name]))
     for preset, why in sorted(unread.items()):

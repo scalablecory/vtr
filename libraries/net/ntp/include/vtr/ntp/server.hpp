@@ -9,6 +9,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <type_traits>
 #include <vtr/coro/task.hpp>
@@ -47,6 +48,15 @@ struct server_config {
   // Over its limit, a client gets one RATE kiss per `kiss_interval`; other requests are
   // dropped (so the server cannot be used to amplify).
   time::duration kiss_interval = time::seconds(10);
+
+  // Refuses a min_interval that is not positive (no rate limit), a burst of 0, a burst
+  // whose tolerance (min_interval x (burst - 1)) overflows, and a negative kiss_interval.
+  // A responder with an invalid config answers nothing (each request counted dropped).
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return min_interval > time::duration{} && burst > 0 &&
+           min_interval.ns <= std::numeric_limits<std::int64_t>::max() / burst &&
+           kiss_interval >= time::duration{};
+  }
 };
 
 struct server_stats {
@@ -88,6 +98,10 @@ public:
   std::size_t respond(std::span<const std::byte> in, const endpoint& from, instant received,
                       instant now, std::span<std::byte> out) noexcept {
     ++stats_->requests;
+    if (!cfg_->valid()) {
+      ++stats_->dropped;
+      return 0;
+    }
     const auto rq = decode(in);
     // Only client requests (mode 3), versions 1 to 4, from a real port. Never a reply to a
     // reply: two servers must not answer each other forever.

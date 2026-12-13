@@ -1,6 +1,7 @@
 // The HAT's TI parts on simulated buses: the coarse and fine DAC8830s set, and the TMP117
 // by the OCXO probed, configured for one-shot conversions and read.
-#include "../tests/models.hpp"
+#include "../tests/dac8830_model.hpp"
+#include "../tests/tmp117_model.hpp"
 #include <cstdio>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/ti/dac8830.hpp>
@@ -12,7 +13,7 @@ namespace t = vtr::ti::tmp117;
 
 int main() {
   sb::sim::spi_controller<4> spi;
-  vtr::ti::model::dac8830 coarse_hw, fine_hw;
+  vtr::ti::model::dac8830_model coarse_hw, fine_hw;
   (void)spi.attach(2, coarse_hw);
   (void)spi.attach(3, fine_hw);
   sb::spi_device coarse_dev(spi, {2, d::spi_mode_required, 25'000'000});
@@ -24,7 +25,7 @@ int main() {
 
   sb::sim::clock clock;
   sb::sim::i2c_controller<3> i2c;
-  vtr::ti::model::tmp117 ocxo_hw(clock);
+  vtr::ti::model::tmp117_model ocxo_hw(clock);
   ocxo_hw.celsius = 62.5;
   (void)i2c.attach(0x48, ocxo_hw);
   sb::i2c_device ocxo_dev(i2c, 0x48);

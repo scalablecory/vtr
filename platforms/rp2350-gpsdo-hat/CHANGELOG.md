@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- The twin uses `ti`'s renamed register models (`dac8830_model.hpp`, `tmp117_model.hpp`).
 - First version (plan/adhoc/gpsdo-hat.md items F3 and F4): the GPSDO HAT's firmware as a
   vtr image for the RP2350. The composition (the measurement core, the drivers, the
   receiver's and the host's protocols, the outputs' seam) over a board; the RP2350 board

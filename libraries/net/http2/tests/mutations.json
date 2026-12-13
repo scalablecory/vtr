@@ -1,6 +1,6 @@
 [
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_receive.cpp",
   "from": "if (reset_left_ == 0) {",
   "to": "if (false) {",
   "test": "http2_connection_test",
@@ -8,7 +8,7 @@
   "filter": "rapid reset"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_headers.cpp",
   "from": "if (++continuations_ > cfg_->max_continuations) {",
   "to": "if (false) {",
   "test": "http2_connection_test",
@@ -16,7 +16,7 @@
   "filter": "floods and blocks"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_headers.cpp",
   "from": "if (frag.size() > st_.block.size()) {",
   "to": "if (false && frag.size() > st_.block.size()) {",
   "test": "http2_connection_test",
@@ -24,7 +24,7 @@
   "filter": "floods and blocks"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_receive.cpp",
   "from": "if (in_block_ && h.type != frame_type::continuation)",
   "to": "if (false)",
   "test": "http2_connection_test",
@@ -32,7 +32,7 @@
   "filter": "errors of every frame type"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_receive.cpp",
   "from": "if (conn_send_ > max_window)",
   "to": "if (conn_send_ > max_window + 1ll)",
   "test": "http2_connection_test",
@@ -40,7 +40,7 @@
   "filter": "windows reach"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_receive.cpp",
   "from": "if (s->send_window > max_window)",
   "to": "if (false)",
   "test": "http2_connection_test",
@@ -48,7 +48,7 @@
   "filter": "windows reach"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_receive.cpp",
   "from": "if (h.length > s->recv_window) {",
   "to": "if (false) {",
   "test": "http2_connection_test",
@@ -56,7 +56,7 @@
   "filter": "windows reach"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_receive.cpp",
   "from": "if (settings_acks_owed_ >= cfg_->max_pending_settings_acks) {",
   "to": "if (false) {",
   "test": "http2_connection_test",
@@ -64,7 +64,7 @@
   "filter": "floods end"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_receive.cpp",
   "from": "if (pad >= p.size())",
   "to": "if (pad > p.size())",
   "test": "http2_connection_test",
@@ -72,7 +72,7 @@
   "filter": "errors of every frame type"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_receive.cpp",
   "from": "if (v < min_max_frame_size || v > max_max_frame_size)",
   "to": "if (v > max_max_frame_size)",
   "test": "http2_connection_test",
@@ -80,7 +80,7 @@
   "filter": "errors of every frame type"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_headers.cpp",
   "from": "if (goaway_sent_ && id > goaway_last_) {",
   "to": "if (false) {",
   "test": "http2_connection_test",
@@ -88,7 +88,7 @@
   "filter": "graceful shutdown"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_send.cpp",
   "from": "return ((prefer_incremental_ >> top) & 1) ? best_inc[top]->id : best_ni[top]->id;",
   "to": "return best_ni[top]->id;",
   "test": "http2_connection_test",
@@ -96,7 +96,7 @@
   "filter": "incremental streams take turns"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_headers.cpp",
   "from": "return fail(ended ? error_code::stream_closed : error_code::protocol_error);",
   "to": "return fail(ended ? error_code::protocol_error : error_code::protocol_error);",
   "test": "http2_connection_test",
@@ -143,7 +143,7 @@
   "filter": "keeps its last stream"
  },
  {
-  "file": "libraries/net/http2/src/connection.cpp",
+  "file": "libraries/net/http2/src/connection_send.cpp",
   "from": "if (f.name.empty() || !token(f.name) || !valid_value(f.value))",
   "to": "if (f.name.empty() || !token(f.name))",
   "test": "http2_connection_test",
@@ -165,5 +165,93 @@
   "test": "http2_adapter_test",
   "why": "413",
   "filter": "limits answer"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/connection.hpp",
+  "from": "    return initial_window_size <= max_window && max_frame_size >= min_max_frame_size &&",
+  "to": "    return initial_window_size <= max_window &&",
+  "test": "http2_connection_test",
+  "why": "a frame size under 2^14 is accepted",
+  "filter": "h2 config: valid"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/connection.hpp",
+  "from": "           max_frame_size <= max_max_frame_size && connection_window >= default_window &&",
+  "to": "           max_frame_size <= max_max_frame_size &&",
+  "test": "http2_connection_test",
+  "why": "a connection window under 65,535 is accepted",
+  "filter": "h2 config: valid"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/connection.hpp",
+  "from": "           control_frame_budget > 0 && max_pending_pings > 0 && max_pending_settings_acks > 0;",
+  "to": "           max_pending_pings > 0 && max_pending_settings_acks > 0;",
+  "test": "http2_connection_test",
+  "why": "a control frame budget of 0 is accepted",
+  "filter": "h2 config: valid"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "  if (!cfg.valid()) { // failed from the start",
+  "to": "  if (false) { // failed from the start",
+  "test": "http2_connection_test",
+  "why": "a connection with an invalid config runs",
+  "filter": "invalid config is failed"
+ },
+ {
+  "file": "libraries/net/http2/src/connection.cpp",
+  "from": "    settings_owed_ = false;\n    ++stats_->connection_errors;",
+  "to": "    ++stats_->connection_errors;",
+  "test": "http2_connection_test",
+  "why": "a connection with an invalid config still sends its SETTINGS",
+  "filter": "invalid config is failed"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "           accept_backoff > zero && max_request_buffers > 0;",
+  "to": "           max_request_buffers > 0;",
+  "test": "http2_adapter_test",
+  "why": "an accept backoff of 0 (a spin) is accepted",
+  "filter": "valid refuses what the loops"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "    return protocol.valid() && limits.max_fields <= http::max_fields_storage &&",
+  "to": "    return limits.max_fields <= http::max_fields_storage &&",
+  "test": "http2_adapter_test",
+  "why": "server_config::valid does not apply the protocol config's",
+  "filter": "valid refuses what the loops"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/client.hpp",
+  "from": "    return protocol.valid() && read_timeout > time::duration{} && write_timeout > time::duration{};",
+  "to": "    return read_timeout > time::duration{} && write_timeout > time::duration{};",
+  "test": "http2_adapter_test",
+  "why": "client_config::valid does not apply the protocol config's",
+  "filter": "valid refuses what the loops"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "  if (!cfg_->valid()) {\n    ++stats_->invalid_config;",
+  "to": "  if (false) {\n    ++stats_->invalid_config;",
+  "test": "http2_adapter_test",
+  "why": "a connection is served with an invalid config",
+  "filter": "invalid server_config"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "  if (!cfg.valid()) // nothing accepted: every connection would be closed at once\n    co_return;",
+  "to": "  if (false) // nothing accepted: every connection would be closed at once\n    co_return;",
+  "test": "http2_adapter_test",
+  "why": "the accept loop runs with an invalid config",
+  "filter": "invalid server_config"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/client.hpp",
+  "from": "  if (!cfg_->valid()) { // nothing is sent, not even the preface",
+  "to": "  if (false) { // nothing is sent, not even the preface",
+  "test": "http2_adapter_test",
+  "why": "exchange sends with an invalid config",
+  "filter": "client with an invalid config"
  }
 ]
