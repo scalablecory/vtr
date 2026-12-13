@@ -80,7 +80,7 @@ taken up as plan work; recording them does not implement or accept them.
 | [nav-review](nav-review.md) | 2026-12-11 | merged (7b194d2b) | Survey of how navigable the code base is for an agent: 7 findings and 8 recommendations (`plan/reviews/2026-12-11-navigability.md`) |
 | [smartvektor-patents](smartvektor-patents.md) | 2026-12-10 | merged (f7be1444) | Branch `research/smartvektor-patents`: ZO-inspired parametric audio enhancement with continuous strength and extensible controls |
 | [gpsdo-hat](gpsdo-hat.md) | 2026-12-12 | merged (03e39a1a) | A GPSDO HAT for the Raspberry Pi 3B, 4B and 5 (Quectel LC99T, CTI OSC5A2B02, a TCXO, an RP2350 with time-to-digital converters): GNSS, steered-OCXO and ensemble outputs; the hardware profile, bill of materials and the firmware testable without the board |
-| [agent-workability](agent-workability.md) | 2026-12-13 | active | Systematic review of what makes the code base workable for agents and what is degrading: organization, comments, separation of concerns, anti-patterns, rules and skills (`plan/reviews/2026-12-13-agent-workability/README.md`) |
+| [agent-workability](agent-workability.md) | 2026-12-13 | merged (0f025206) | Systematic review of what makes the code base workable for agents and what is degrading: organization, comments, separation of concerns, anti-patterns, rules and skills (`plan/reviews/2026-12-13-agent-workability/README.md`) |
 
 ## Template
 

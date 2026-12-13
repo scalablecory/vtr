@@ -1,6 +1,6 @@
 # agent-workability: what keeps the code base workable for agents
 
-- Status: active
+- Status: merged (0f025206)
 - Started: 2026-12-13, from 730e3108
 - Worktree: ~/.worktrees/vtr/agent-workability
 
@@ -41,10 +41,10 @@ machine was at load 23 from other sessions).
       code bases agents work in (chapter 1).
 - [x] The report directory, with a README that indexes it, and its row in
       `plan/reviews/README.md`.
-- [ ] At close: carry the open items into the plan. The correctness questions the
-      review surfaced but did not verify (chapter 12, A5) go to the next phase on the
-      M5 path as review findings; the rest of chapter 12 is referenced from
-      `plan/upkeep.md`. Not done while the branch is open.
+- [x] At close: carry the open items into the plan. Done 2026-12-13, at merge: the
+      owner asked for every finding as the next items, so all of chapter 12 became
+      phase 13h (`plan/phase-13h-workability.md`), with A5's correctness questions on
+      the M5 path; `plan/upkeep.md` points there for the splits it shared.
 
 ## Decisions
 - The review proposes and changes nothing: no code, tool, rule, skill or roadmap file
@@ -97,3 +97,4 @@ the tree in depth; counts are of the sample. The report's README lists the limit
   chapter 9 rewritten around one home per rule and three enforcement states; the
   README's findings table regenerated from the backlog. A script confirmed that all
   44 findings have items, no cited item is missing, and all links and anchors resolve.
+- 2026-12-13: merged as 0f025206 (tools/adhoc.py close).

@@ -35,7 +35,9 @@ Placed by Claude under the delegation, 2026-12-11.
       copied file (5 to 15 s; 0.2 s with `core.checkStat=minimal`). Nothing tracked
       causes it, so nothing was changed; pruning stale build output in the main checkout
       and `git config core.checkStat minimal` are the owner's to choose.
-- [ ] Split the outliers along the seams they already mark (finding 1):
+- [ ] Split the outliers along the seams they already mark (finding 1). The `class
+      stack`, `fat.hpp` and `exfat.hpp` splits are carried by phase 13h (D7, D3); so is
+      the `## Files` item below (D17):
   - `tcp_test.cpp` (5,101 lines), `ipv6_test.cpp` (4,985) and `ipv4_test.cpp` (3,571),
     by their section comments, as one target built from several sources (`tcp_test`
     builds in six feature variants, which must not multiply);
