@@ -61,11 +61,14 @@ NUMERIC = '^(fmath|linalg|color|wide|stability|timebase|robust|estimation|servo|
 TSAN = '^(allocator_family|sync_rings|core_cache|executor|uring|topology_linux)_test(_[0-9]+)?$'
 # (preset, ctest selection). The order is the priority: what catches the most per second
 # first. Tests labelled "long" (the simulated week) run optimized only (linux-clang).
+# Tests labelled "quiet" measure accuracy in real time against a reference (the chrony
+# comparison): on a loaded host they measure the load, so they run in a quiet-machine
+# session (`ctest -L quiet` with nothing else running), never in a tier.
 # qemu-user (linux-aarch64) has no io_uring and the namespace tests re-exec host tools.
 PRESETS = [
-    ('linux-gcc', ['-LE', 'long']),
-    ('linux-asan', ['-LE', 'long']),
-    ('linux-clang', []),
+    ('linux-gcc', ['-LE', 'long|quiet']),
+    ('linux-asan', ['-LE', 'long|quiet']),
+    ('linux-clang', ['-LE', 'quiet']),
     # The tests that start threads (std::thread in their sources). Until 2026-12-12 this
     # was `-L tsan`, a label no test carried: the stage built for fifteen minutes and
     # ran nothing.

@@ -38,7 +38,9 @@ HAL (phase 7) and are verified on real boards in phase 15.
       - [ ] Kernel receive timestamps (SO_TIMESTAMPNS or the io_uring equivalent) in the
             Linux composition, then the chrony comparison again on a quiet host;
             chronyd timestamps receptions in the kernel, sntp-tool when its coroutine
-            runs.
+            runs. Since 2026-12-13 the comparison is labelled `quiet` and left out of the
+            test tiers (on linux-gcc at load 14 to 17 ours ended 2.1 ppm off, chronyd
+            settled in 8 s; under ASan it is not built): run `ctest -L quiet` alone.
       - [ ] `engine::status` feeding the server's `server_status` (a stratum-2 server
             synchronized by the full client) in sntp-tool.
 - [ ] The review of phase 13 (`plan/reviews/2026-12-11-p13-time.md`, 2026-12-11; 15
