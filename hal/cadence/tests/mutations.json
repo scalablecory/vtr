@@ -58,7 +58,7 @@
  {
   "file": "hal/cadence/include/vtr/cadence/gem.hpp",
   "from": "if (discarding_ || !sof || !eof) {",
-  "to": "if (discarding_ || !eof) {",
+  "to": "if (discarding_ || !(sof || true) || !eof) {",
   "test": "cadence_gem_test",
   "why": "gem: a write-back without start of frame is dropped"
  },
@@ -219,7 +219,7 @@
  {
   "file": "hal/cadence/include/vtr/cadence/gem.hpp",
   "from": "constexpr std::uint32_t limit_mhz[] = {20, 40, 80, 120, 160, 240, 320, 540};",
-  "to": "constexpr std::uint32_t limit_mhz[] = {20, 40, 80, 120, 170, 240, 320, 540};",
+  "to": "constexpr std::uint32_t limit_mhz[] = {20, 40, 80, 90, 160, 240, 320, 540};",
   "test": "cadence_gem_test",
   "why": "gem: the MDC divider table's rows match UG1085"
  },
