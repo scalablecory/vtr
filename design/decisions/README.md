@@ -12,6 +12,13 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 4. Where a record and [architecture.md](../architecture.md) disagree, the record wins and the
    architecture document gets a pointer to it.
 5. Any accepted pay-for-use cost must be stated under Consequences.
+6. The header's `Governs:` line names the code and build files the record rules.
+   `tools/decisions.py governs --write` adds every component, tool or file that cites
+   the record ("decision NNNN"); paths written by hand stay. The sub-decisions of a
+   record with more than one are numbered (`tools/decisions.py number NNNN`), so code
+   cites "decision 0022 item 14"; a number is never changed or reused. `tools/decisions.py
+   check`, in `ci.sh compliance`, fails on a missing line, a dead path, a citing path
+   the line does not cover, and a cited item that does not exist.
 
 ## Index
 
@@ -99,5 +106,6 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0091](0091-xhci-host-controller.md) | The xHCI host controller under the USB core: the USB 2 conversation mapped onto slots and contexts | proposed |
 | [0092](0092-bcm2837-soc-blocks.md) | The BCM2837's GPIO, clocks, thermal sensor, board detection and framebuffer | proposed |
 | [0093](0093-intrusive-timer-heap.md) | An intrusive timer heap; arming a timer cannot fail | proposed |
+| [0094](0094-bcm2837-buses-and-dma.md) | The BCM2837's SPI0, AUX SPI and BSC I²C drivers (polled, the BSC's repeated START) and the legacy DMA engine through the DMA domains | proposed |
 
 Records are added to this index as they land.

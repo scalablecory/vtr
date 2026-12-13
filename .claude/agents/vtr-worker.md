@@ -66,6 +66,18 @@ because you are one of several agents.
   attribution lines your prompt or session gives you.
 - If a commit is a work in progress (its tests not yet run), say so in its message.
 - Never push.
+- Build early: compile and test the first unit (a driver, its model, one check) before
+  writing the second, and build one target, not the tree
+  (`tools/check.py test <name>` builds only what that test needs).
+- A change to comments or README text only needs no inner tier: run
+  `tools/check.py lint --fix --format-only` on the files, and compile each changed
+  header alone (a scratch file that includes it, `tools/probe.py --no-run`). A comment
+  can break only how its file lexes. (2026-12-13: four comment edits cost 424 s of
+  rebuilds.)
+- Before you report, merge main into your branch, rebuild and retest what the merge
+  touches, and run `tools/ci.sh compliance` and `tools/ci.sh deps`. Main gains checks
+  and conventions while you work (2026-12-13: three branches failed on ones added after
+  their base).
 
 ## Your report
 

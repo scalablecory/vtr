@@ -6,7 +6,7 @@
 - Date: 2026-12-11
 - Phase: ad-hoc branch `gap-review`; would replace `io::byte_stream` of decision 0011
   and the stream parts of decision 0053
-
+- Governs: `libraries/io/async-io/`
 ## Context
 The owner (2026-12-11) asked for a best-in-class stream API that need not resemble
 the project's current one: one contract the HTTP client is written against, that TCP
@@ -60,37 +60,37 @@ memory. A receiver knows neither, so the stream supplies the buffer and gives it
 away. A sender knows both, so it supplies the bytes and lends them.
 
 **Reading**
-- `read(token)`: the next received bytes as the active region of a lease that becomes
+- **1.** `read(token)`: the next received bytes as the active region of a lease that becomes
   the caller's. An empty lease is the end of the stream. It waits while the receive
   queue is empty. Canceling it is local: no bytes are lost, they stay queued.
-- One read at a time (the owner, 2026-12-11): a stream does not support concurrent
+- **2.** One read at a time (the owner, 2026-12-11): a stream does not support concurrent
   reads, since they have no meaningful order. Calling `read` or `read_into` while
   one is outstanding is a usage error and panics. Datagram sockets and block devices
   do support concurrent reads: each datagram is whole, and each block read names
   its own blocks.
-- Flow control is the receive queue: a reader that stops reading stops the stream
+- **3.** Flow control is the receive queue: a reader that stops reading stops the stream
   receiving (TCP window, no re-armed receive, withheld QUIC or HTTP/2 credit).
-- A received lease is sliced by decision 0053's windows, views and counted parts.
+- **4.** A received lease is sliced by decision 0053's windows, views and counted parts.
 
 **Writing**
-- `write(bytes, option, token)`: sends all of `bytes` or fails. The bytes remain the
+- **5.** `write(bytes, option, token)`: sends all of `bytes` or fails. The bytes remain the
   caller's. They must stay valid and unchanged until the await completes.
-- Completion means the stream holds no reference to the bytes: the memory is
+- **6.** Completion means the stream holds no reference to the bytes: the memory is
   reusable. It is as early as the stream can make it (the kernel copied them; a
   zero-copy send's notification; sealed, for TLS; acknowledged, where a transport
   sends straight from the caller's memory; at once, where a stream copied a small
   write). It does not mean delivered.
-- A write is issued when `write()` is called (confirmed by the owner, 2026-12-11) and
+- **7.** A write is issued when `write()` is called (confirmed by the owner, 2026-12-11) and
   takes its place in the stream's order then. Any number may be outstanding, from one coroutine or several. They are
   sent, and they complete, in the order issued. Writes outstanding together are sent
   as one operation where the system can.
-- A pending write is its own awaiter, linked into a list on the stream: the stream
+- **8.** A pending write is its own awaiter, linked into a list on the stream: the stream
   stores nothing per write and imposes no limit on how many are outstanding.
-- `write_option` keeps decision 0027's meaning, per write.
-- Cancellation is a request. A write not yet started completes `canceled` with
+- **9.** `write_option` keeps decision 0027's meaning, per write.
+- **10.** Cancellation is a request. A write not yet started completes `canceled` with
   nothing sent. One in progress completes when the stream has let go of its bytes:
   fully sent, or failed with the stream's output not resumable.
-- Abandoning a write is a usage error (the owner, 2026-12-11). A write that was
+- **11.** Abandoning a write is a usage error (the owner, 2026-12-11). A write that was
   issued must be awaited until it completes; destroying its awaiter while the write
   is outstanding (the awaiting coroutine destroyed, or the awaiter dropped unawaited)
   panics. The awaiter detects it in its destructor, since it is still linked into the
@@ -98,16 +98,16 @@ away. A sender knows both, so it supplies the bytes and lends them.
   the stream has let go of the bytes. `close()` completes every outstanding write
   with an error, each still to be awaited. Shutdown code therefore cancels and awaits;
   it does not destroy tasks that have writes outstanding.
-- A failure after a write completed (the kernel had copied it; the wire failed) is
+- **12.** A failure after a write completed (the kernel had copied it; the wire failed) is
   reported by the next `read`, `write` or `drained`.
-- A slice to write is a span. Nothing is split or counted.
-- `buffers()`: the source of memory the stream sends best (a region registered with
+- **13.** A slice to write is a span. Nothing is split or counted.
+- **14.** `buffers()`: the source of memory the stream sends best (a region registered with
   the ring, DMA-capable memory for a driver). The stream recognises it by address.
   Bytes from anywhere else are accepted at that backend's cost for foreign memory (a
   kernel copy; a copy into a registered buffer where the system requires one).
 
 **Every operation**
-- Abandoning an I/O operation is a usage error in general (the owner, 2026-12-11),
+- **15.** Abandoning an I/O operation is a usage error in general (the owner, 2026-12-11),
   not only for writes. An operation that was issued (`read`, `read_into`, `write`,
   and by the same rule accept, connect, datagram and block operations when their
   contracts are revisited) is awaited until it completes; destroying its awaiter
@@ -116,17 +116,17 @@ away. A sender knows both, so it supplies the bytes and lends them.
   with it the abandoned-operation machinery in every backend.
 
 **Beside the concept**
-- Optional capabilities, as concepts with helpers: `abort(code)` (QUIC and HTTP/2
+- **16.** Optional capabilities, as concepts with helpers: `abort(code)` (QUIC and HTTP/2
   streams; a reset on TCP), `read_into(span)` (bytes at an address the caller chose; the span is lent until the
   await completes, which returns the count, under the same rules as a write's bytes),
   `drained()` (everything written has left).
-- Helpers in `async-io`, over any `stream`: `io::reader` (contiguous views with
+- **17.** Helpers in `async-io`, over any `stream`: `io::reader` (contiguous views with
   `need`, `until`, `consume`, and `take` to split off a part without copying),
   `io::send_ring` (`reserve`, `commit`, `release` over one large lease from
   `buffers()`; releases are a head pointer, since writes complete in order),
   `io::acquire` and `io::acquire_region` (wait for memory), `io::any_stream` (type
   erasure, its own target), and adapters to and from `byte_stream` for migration.
-- Datagram sockets take the same shape in a later record. Block devices keep their
+- **18.** Datagram sockets take the same shape in a later record. Block devices keep their
   request-per-call contract (decision 0053).
 
 ## Consequences

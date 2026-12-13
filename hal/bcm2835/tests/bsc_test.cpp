@@ -1,0 +1,374 @@
+// bcm2835 BSC: the I²C controller against decision 0088's contract suite over the register
+// model (bsc_model.hpp), and what the contract does not reach: the divider, delays and
+// stretch timeout written for each device, repeated STARTs queued behind a write (and the
+// STOP and START when the controller finished first), transfers longer than the FIFO, a
+// refused repeated START, the last byte before a repeated START refused, a read that is
+// not last, a stall, a controller that finishes early, the queue and abandoned transfers.
+#include "bsc_model.hpp"
+#include "bus_drive.hpp"
+
+#include <cstdio>
+#include <vtr/bcm2835/bsc.hpp>
+#include <vtr/i2c/testing/contract.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using bcm2835::model::bsc_model;
+using bcm2835::model::drive;
+using i2c::address;
+using i2c::error;
+using i2c::message;
+using i2c::testing::recorder;
+
+namespace {
+
+using model_bus = bsc_model::space::bus_type;
+using bsc_t = bcm2835::bsc<model_bus, bcm2835::model::vclock>;
+
+constexpr bcm2835::bsc_config board{.core_hz = 250'000'000, .max_hz = 400'000};
+
+struct fixture {
+  fixture() {
+    m.connect(0x50, t50);
+    m.connect(0x51, t51);
+  }
+  using controller_type = bsc_t;
+  fixed_buffer_pool<64, 16> pool;
+  recorder t50, t51;
+  bsc_model m;
+  bsc_t ctl{m.s.bus(), m.clock, board};
+  bsc_t& controller() { return ctl; }
+  recorder& target() { return t50; }
+  recorder& second() { return t51; }
+  lease buffer() { return pool.try_acquire(); }
+  bool run(task<void> t) { return drive(ctl, m, std::move(t)); }
+  void stretch_past_bound(std::uint32_t at) {
+    m.stretch_armed = true;
+    m.stretch_at = at;
+    m.stretch_ns = time::milliseconds(30);
+  }
+  void inject(error e) {
+    if (e == error::timeout)
+      m.stall_next = true;
+    else
+      m.fail_next = true;
+  }
+};
+
+static_assert(i2c::controller<bsc_t>);
+static_assert(i2c::device<bsc_t::device>);
+
+lease filled(fixture& f, std::uint32_t n, std::uint8_t first = 1) {
+  lease l = f.buffer();
+  auto s = l.append(n);
+  for (std::uint32_t i = 0; i < n; ++i)
+    s[i] = static_cast<std::byte>(first + i);
+  return l;
+}
+
+template <class D>
+task<void> send(D& d, lease l, message m, i2c::completion& out, io::cancel_token t = {}) {
+  out = co_await d.transfer(std::move(l), m, t);
+}
+
+// A target that takes writes and answers reads but refuses a read START.
+class no_read_target final : public i2c::sim::target {
+public:
+  bool start(bool read) noexcept override { return !read; }
+  bool write(std::uint8_t) noexcept override { return true; }
+  std::uint8_t read(bool) noexcept override { return 0; }
+};
+
+// Holds SCL a fixed time before each byte.
+class slow_target final : public i2c::sim::target {
+public:
+  bool start(bool) noexcept override { return true; }
+  bool write(std::uint8_t) noexcept override { return true; }
+  std::uint8_t read(bool) noexcept override { return 0x5a; }
+  std::uint32_t stretch_ns() noexcept override { return 50'000; }
+};
+
+} // namespace
+
+TEST_CASE("bsc: the controller passes the I2C contract over the register model") {
+  for (const char* name : i2c::testing::case_names) {
+    fixture f;
+    const auto r = i2c::testing::run_case(f, name);
+    if (!r.ok())
+      std::fprintf(stderr, "  i2c contract case %s failed at line %d: %s\n", r.suite_case, r.line,
+                   r.expr);
+    CHECK(r.ok());
+    CHECK_EQ(f.m.violations, 0u);
+    CHECK_EQ(f.m.s.faults(), 0u);
+  }
+}
+
+TEST_CASE("bsc: the divider, delays and stretch timeout follow the device's rate") {
+  static_assert(bcm2835::bsc_divider(250'000'000, 100'000) == 2500);
+  static_assert(bcm2835::bsc_divider(250'000'000, 400'000) == 626); // 625 is odd: up to even
+  static_assert(bcm2835::bsc_divider(250'000'000, 1'000'000'000) == 2);
+  static_assert(bcm2835::bsc_divider(250'000'000, 7'630) == 32766);
+  static_assert(bcm2835::bsc_divider(250'000'000, 7'629) == 0); // slower than CDIV can go
+  static_assert(bcm2835::bsc_divider(32768, 1) == 32768);       // written as 0
+  fixture f;
+  auto slow = f.ctl.attach({address::seven(0x50), 100'000});
+  auto fast = f.ctl.attach({address::seven(0x51), 1'000'000}); // the board caps it at 400 kHz
+  REQUIRE(slow.has_value());
+  REQUIRE(fast.has_value());
+  CHECK_EQ(slow->clock_hz(), 100'000u);
+  CHECK_EQ(fast->clock_hz(), 250'000'000u / 626);
+  i2c::completion c;
+  CHECK(f.run(send(*slow, filled(f, 1), message::write(1), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(f.m.last_div, 2500u);
+  CHECK_EQ(f.m.last_del, (156u << 16) | 625u); // FEDL CDIV/16, REDL CDIV/4
+  CHECK_EQ(f.m.last_clkt, 2500u);              // 25 ms of 100 kHz clocks
+  CHECK(f.run(send(*fast, filled(f, 1), message::write(1), c)));
+  CHECK_EQ(f.m.last_div, 626u);
+  CHECK_EQ(f.m.last_clkt, 9984u);
+  CHECK_EQ(f.ctl.attach({address::ten(0x123), 100'000}).error(), error::unsupported);
+  CHECK_EQ(f.ctl.attach({address::seven(0x52), 7'000}).error(), error::unsupported);
+  bsc_model m2;
+  bcm2835::bsc<model_bus, bcm2835::model::vclock> nocore(m2.s.bus(), m2.clock, {});
+  CHECK_EQ(nocore.attach({address::seven(0x50), 100'000}).error(), error::unsupported);
+  CHECK_EQ(f.m.violations, 0u);
+}
+
+TEST_CASE("bsc: the stretch timeout saturates at TOUT's 16 bits") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 400'000}); // 399 kHz * 25 ms = 9984 clocks
+  REQUIRE(d.has_value());
+  bsc_model m;
+  bcm2835::bsc_config c = board;
+  c.stretch_bound = time::seconds(1);
+  bsc_t ctl(m.s.bus(), m.clock, c);
+  recorder t;
+  m.connect(0x50, t);
+  auto dd = ctl.attach({address::seven(0x50), 400'000});
+  REQUIRE(dd.has_value());
+  fixed_buffer_pool<64, 2> pool;
+  lease l = pool.try_acquire();
+  l.append(1);
+  i2c::completion r;
+  CHECK(drive(ctl, m, send(*dd, std::move(l), message::write(1), r)));
+  CHECK(r.status.has_value());
+  CHECK_EQ(m.last_clkt, 0xffffu);
+}
+
+TEST_CASE("bsc: a write then a read is one transfer with a repeated START") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  f.t50.respond({0xaa, 0xbb});
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 3), message::write_read(1, 2), c)));
+  REQUIRE(c.status.has_value());
+  CHECK_EQ(f.m.transfers, 1u);
+  CHECK_EQ(f.m.restarts, 1u);
+  CHECK_EQ(f.m.stops, 1u);
+  CHECK_EQ(f.ctl.missed_restarts(), 0u);
+  CHECK(f.t50.got({1}));
+  CHECK_EQ(static_cast<int>(c.buffer.bytes()[1]), 0xaa);
+  CHECK_EQ(static_cast<int>(c.buffer.bytes()[2]), 0xbb);
+}
+
+TEST_CASE("bsc: a repeated START queued too late becomes STOP and START, counted") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  f.t50.respond({0x42});
+  i2c::completion c;
+  bcm2835::model::done_hook hook;
+  start_detached(send(*d, filled(f, 2), message::write_read(1, 1), c), &hook);
+  f.ctl.poll(); // started, its byte in the FIFO; then nobody polls while the bus runs
+  f.m.advance_to(f.m.clock.t + time::milliseconds(1));
+  CHECK_EQ(f.m.stops, 1u); // the write ended with STOP
+  bcm2835::model::settle(f.ctl, f.m);
+  REQUIRE(hook.done);
+  CHECK(c.status.has_value());
+  CHECK_EQ(static_cast<int>(c.buffer.bytes()[1]), 0x42);
+  CHECK_EQ(f.ctl.missed_restarts(), 1u);
+  CHECK_EQ(f.m.transfers, 2u);
+  CHECK_EQ(f.m.stops, 2u);
+}
+
+TEST_CASE("bsc: a START queued while the STOP goes out is taken as the next transfer once") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  f.t50.respond({0x42});
+  i2c::completion c;
+  bcm2835::model::done_hook hook;
+  start_detached(send(*d, filled(f, 2), message::write_read(1, 1), c), &hook);
+  f.ctl.poll();
+  // START, address, the byte: the model is now sending the STOP, DONE not yet set, and the
+  // driver, polling now, sees every byte gone and queues the read's START.
+  for (int i = 0; i < 3; ++i)
+    f.m.advance_to(f.m.next_due());
+  CHECK_EQ(f.m.stops, 0u);
+  bcm2835::model::settle(f.ctl, f.m);
+  REQUIRE(hook.done);
+  CHECK(c.status.has_value());
+  CHECK_EQ(static_cast<int>(c.buffer.bytes()[1]), 0x42);
+  CHECK_EQ(f.ctl.missed_restarts(), 1u);
+  CHECK_EQ(f.m.transfers, 2u); // not started a third time
+  CHECK_EQ(f.m.stops, 2u);
+  CHECK_EQ(f.m.violations, 0u);
+}
+
+TEST_CASE("bsc: segments of one byte each chain one START at a time") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  f.t50.respond({0x42});
+  i2c::completion c;
+  const auto m =
+      message::write(1).then(i2c::segment_kind::write, 1).then(i2c::segment_kind::read, 1);
+  CHECK(f.run(send(*d, filled(f, 3), m, c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(f.m.transfers, 1u);
+  CHECK_EQ(f.m.restarts, 2u);
+  CHECK(f.t50.got({1, 2}));
+}
+
+TEST_CASE("bsc: transfers longer than the FIFO move every byte") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 400'000});
+  REQUIRE(d.has_value());
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 40), message::write(40), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(c.transferred, 40u);
+  CHECK_EQ(f.t50.written_count, 40u);
+  CHECK_EQ(f.t50.written[39], 40u);
+  f.t50.respond({});
+  CHECK(f.run(send(*d, filled(f, 45), message::write_read(5, 40), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(c.transferred, 45u);
+  CHECK_EQ(f.m.restarts, 1u);
+  CHECK_EQ(f.m.violations, 0u);
+}
+
+TEST_CASE("bsc: a refused repeated START is nack_address after the bytes before it") {
+  fixture f;
+  no_read_target t;
+  REQUIRE(f.m.connect(0x40, t));
+  auto d = f.ctl.attach({address::seven(0x40), 100'000});
+  REQUIRE(d.has_value());
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 3), message::write_read(2, 1), c)));
+  CHECK_EQ(c.status.error(), error::nack_address);
+  CHECK_EQ(c.transferred, 2u);
+  CHECK_EQ(f.m.restarts, 1u);
+}
+
+TEST_CASE("bsc: the last byte before a repeated START refused is nack_data at that byte") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  f.t50.nack_data_at = 2;
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 4), message::write_read(3, 1), c)));
+  CHECK_EQ(c.status.error(), error::nack_data);
+  CHECK_EQ(c.transferred, 2u);
+  CHECK_EQ(f.t50.read_starts, 0u);
+  // Refused mid-segment, before the repeated START was queued.
+  f.t50.nack_data_at = 1;
+  CHECK(f.run(send(*d, filled(f, 4), message::write_read(3, 1), c)));
+  CHECK_EQ(c.status.error(), error::nack_data);
+  CHECK_EQ(c.transferred, 1u);
+}
+
+TEST_CASE("bsc: a read before another segment and an over-long segment are unsupported") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 2), message::read(1).then(i2c::segment_kind::write, 1), c)));
+  CHECK_EQ(c.status.error(), error::unsupported);
+  CHECK_EQ(c.buffer.size(), 2u);
+  static std::byte big[70'000];
+  lease l = lease::borrow(big);
+  l.append(70'000);
+  CHECK(f.run(send(*d, std::move(l), message::write(70'000), c)));
+  CHECK_EQ(c.status.error(), error::unsupported);
+  CHECK_EQ(f.m.transfers, 0u);
+}
+
+TEST_CASE("bsc: clock stretching inside the bound costs only time") {
+  fixture f;
+  slow_target t;
+  REQUIRE(f.m.connect(0x40, t));
+  auto d = f.ctl.attach({address::seven(0x40), 100'000});
+  REQUIRE(d.has_value());
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 3), message::write_read(1, 2), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(static_cast<int>(c.buffer.bytes()[2]), 0x5a);
+}
+
+TEST_CASE("bsc: a stalled controller is timeout at the bound, stopped, and the bus works") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  f.m.stall = true;
+  const auto t0 = f.m.clock.t;
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
+  CHECK_EQ(c.status.error(), error::timeout);
+  CHECK_EQ(f.ctl.timeouts(), 1u);
+  CHECK_EQ(f.m.aborts, 1u); // C = CLEAR with I2CEN off stopped it
+  // Twice 29 clocks of 10 us (START, address, two bytes, STOP), the stretch bound and the
+  // slack.
+  CHECK_EQ((f.m.clock.t - t0).ns, (2 * 29 * 10'000) + time::milliseconds(27).ns);
+  f.m.stall = false;
+  CHECK(f.run(send(*d, filled(f, 1), message::write(1), c)));
+  CHECK(c.status.has_value());
+}
+
+TEST_CASE("bsc: a controller that finishes before every byte moved is fault") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  f.m.fail_next = true;
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 2), message::read(2), c)));
+  CHECK_EQ(c.status.error(), error::fault);
+  CHECK_EQ(c.transferred, 0u);
+}
+
+TEST_CASE("bsc: a full queue refuses at once; an abandoned transfer keeps its lease") {
+  bsc_model m;
+  recorder t;
+  m.connect(0x50, t);
+  bcm2835::bsc<model_bus, bcm2835::model::vclock, 2> ctl(m.s.bus(), m.clock, board);
+  fixed_buffer_pool<64, 4> pool;
+  auto d = ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  auto one = [&] {
+    lease l = pool.try_acquire();
+    l.append(1);
+    return l;
+  };
+  i2c::completion c1, c2, c3;
+  bcm2835::model::done_hook h3;
+  {
+    auto t1 = send(*d, one(), message::write(1), c1);
+    t1.handle().resume();
+    start_detached(send(*d, one(), message::write(1), c2));
+    start_detached(send(*d, one(), message::write(1), c3), &h3);
+    CHECK(h3.done);
+    CHECK_EQ(c3.status.error(), error::no_buffer_space);
+    c3.buffer.reset();
+    ctl.poll(); // the first is on the bus
+  } // its task is destroyed: abandoned
+  CHECK_EQ(ctl.table_stats().abandoned, 1u);
+  CHECK_EQ(pool.available(), 2u);
+  bcm2835::model::settle(ctl, m);
+  CHECK_EQ(ctl.in_flight(), 0u);
+  CHECK(c2.status.has_value());
+  c2.buffer.reset();
+  CHECK_EQ(pool.available(), 4u);
+  CHECK_EQ(t.stops, 2u);
+}

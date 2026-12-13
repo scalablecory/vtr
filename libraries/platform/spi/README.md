@@ -8,8 +8,9 @@ SPI as an asynchronous, transaction-level interface: a controller binds a device
 chip select with everything that varies between devices stated explicitly, and a
 transaction moves one lease through up to four segments with the chip select held
 between them. The in-flight operation owns the lease (`async-io` op slots). The no-OS
-controllers (BCM SPI0, AUX SPI, RP1 DesignWare SPI) come with the phase 13f drivers and
-pass this library's contract suite. The synchronous `serial-bus` library stays the
+controllers come with the phase 13f drivers and pass this library's contract suite: BCM
+SPI0 and the AUX SPIs (`hal/bcm2835`, `spi0.hpp` and `aux_spi.hpp`, decision 0094) do,
+over their register models; RP1's DesignWare SPI is to come. The synchronous `serial-bus` library stays the
 profile for drivers that block on a bus (decision 0036).
 
 - `device_config`: chip select, `mode` (CPOL/CPHA), `bit_order`, word size (4 to 32
@@ -79,7 +80,7 @@ its own: `transfer` returns an awaiter in the caller's frame.
 - Dual, quad and octal SPI, memory-mapped flash modes, DMA descriptors (driver concerns).
 - Transfers longer than one lease, or a chip select held across transactions.
 - Linux spidev and the no-OS controllers: those are the phase 13f drivers (decision
-  0088).
+  0088; BCM SPI0 and the AUX SPIs are `hal/bcm2835`, decision 0094).
 
 ## Verification
 - `spi_test`: the simulated controller passes the contract suite (attach checks; write,

@@ -3,6 +3,8 @@
 - Status: accepted
 - Date: 2026-12-07
 - Phase: 6b
+- Governs: `hal/aarch64/`, `hal/bcm2835/`, `hal/x86_64/`, `libraries/core/random/`,
+  `libraries/net/dhcp/`, `libraries/net/mdns/`, `libraries/net/netstack/`
 
 ## Context
 The post-M1 review found the TCP ISN keyed by a hard-coded constant mixed with a

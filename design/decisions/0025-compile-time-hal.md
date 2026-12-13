@@ -3,6 +3,7 @@
 - Status: accepted (by the owner, 2026-12-08)
 - Date: 2026-12-08
 - Phase: 7
+- Governs: `cmake/`, `examples/`, `hal/`, `libraries/`, `platforms/`, `tools/`
 
 ## Context
 Phase 7 asks for a `hal/` behind which every hardware-, hypervisor- or host-OS-specific

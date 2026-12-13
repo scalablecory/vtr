@@ -5,6 +5,7 @@
 - Date: 2026-12-12
 - Phase: 10
 - Amends: decision 0064 (which closed connections a full table may take)
+- Governs: `examples/web-app/`, `libraries/net/netstack/`
 
 ## Context
 The M4 re-review (`plan/reviews/2026-12-12-m4-rereview.md`, M4RR-1) found the variant of

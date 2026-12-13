@@ -4,6 +4,7 @@
   (`libraries/<area>/<name>/`)
 - Date: 2026-12-06
 - Phase: 0
+- Governs: `cmake/vtr.cmake`
 
 ## Decision
 The layout proposed in libraries/README.md is confirmed:

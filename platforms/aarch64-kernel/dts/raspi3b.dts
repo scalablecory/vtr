@@ -116,6 +116,16 @@
 			interrupts = <8 4>;
 		};
 
+		dma: dma@7e007000 {
+			compatible = "brcm,bcm2835-dma";
+			reg = <0x7e007000 0xf00>;
+			// Channels 0 to 12 and the shared line of 11 to 14 (BCM2835 IRQs 16 to 28).
+			interrupts = <1 16>, <1 17>, <1 18>, <1 19>, <1 20>, <1 21>, <1 22>, <1 23>,
+			             <1 24>, <1 25>, <1 26>, <1 27>, <1 28>;
+			#dma-cells = <1>;
+			brcm,dma-channel-mask = <0x7f35>;
+		};
+
 		mailbox: mailbox@7e00b880 {
 			compatible = "brcm,bcm2835-mbox";
 			reg = <0x7e00b880 0x40>;
@@ -161,6 +171,25 @@
 			interrupts = <2 25>;
 			clocks = <&clk_uart>, <&clk_core>;
 			clock-names = "uartclk", "apb_pclk";
+		};
+
+		spi: spi@7e204000 {
+			compatible = "brcm,bcm2835-spi";
+			reg = <0x7e204000 0x200>;
+			interrupts = <2 22>;
+			clocks = <&clk_core>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		i2c1: i2c@7e804000 {
+			compatible = "brcm,bcm2835-i2c";
+			reg = <0x7e804000 0x1000>;
+			interrupts = <2 21>;
+			clocks = <&clk_core>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clock-frequency = <100000>;
 		};
 
 		sdhost@7e202000 {

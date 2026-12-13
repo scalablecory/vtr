@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-12-06
 - Phase: 0
+- Governs: `tools/bench/`, `tools/testing/`
 
 ## Context
 Tests must run on the host and, for freestanding libraries, inside a bootable image without

@@ -3,12 +3,14 @@
 // response lookup. On the target each register access adds an uncached device read.
 #include <array>
 #include <cstdint>
+#include <vtr/bcm2835/bsc.hpp>
 #include <vtr/bcm2835/framebuffer.hpp>
 #include <vtr/bcm2835/gpio.hpp>
 #include <vtr/bcm2835/intc.hpp>
 #include <vtr/bcm2835/mailbox.hpp>
 #include <vtr/bcm2835/system_timer.hpp>
 #include <vtr/bench/bench.hpp>
+#include <vtr/coro/task.hpp>
 
 namespace {
 // Registers as a plain array: pending registers hold a raised line, the timer counts.
@@ -122,6 +124,35 @@ BENCHMARK("bcm2835: framebuffer answer checked", n) {
   std::uint64_t sum = 0;
   for (std::uint64_t i = 0; i < n; ++i)
     sum += vtr::bcm2835::parse_framebuffer(resp, q, 0x3c000000)->pitch;
+  vtr::bench::do_not_optimize(sum);
+}
+
+// Phase 13f, the polled buses: what a poll() costs while a BSC transfer waits on the bus
+// (its status read, the deadline checked), the path a caller's loop runs most.
+namespace {
+struct still_clock {
+  [[nodiscard]] vtr::time::instant now() const noexcept { return {}; }
+};
+vtr::task<void> bsc_write(vtr::bcm2835::bsc<array_bus, still_clock>::device& d, vtr::lease l) {
+  (void)co_await d.transfer(std::move(l), vtr::i2c::message::write(4));
+}
+} // namespace
+
+BENCHMARK("bcm2835: bsc poll while a transfer waits", n) {
+  std::array<std::uint32_t, 0x41> regs{};
+  still_clock clock;
+  vtr::bcm2835::bsc<array_bus, still_clock> ctl(array_bus{regs.data()}, clock,
+                                                {.core_hz = 250'000'000});
+  auto d = ctl.attach({vtr::i2c::address::seven(0x50), 100'000});
+  alignas(64) static std::byte bytes[4];
+  vtr::lease l = vtr::lease::borrow(bytes);
+  (void)l.append(4);
+  auto t = bsc_write(*d, std::move(l));
+  t.handle().resume(); // submitted
+  (void)ctl.poll();    // started: S reads 0 (no TXD, no DONE), so it waits
+  std::uint64_t sum = 0;
+  for (std::uint64_t i = 0; i < n; ++i)
+    sum += ctl.poll() ? 1u : 0u;
   vtr::bench::do_not_optimize(sum);
 }
 

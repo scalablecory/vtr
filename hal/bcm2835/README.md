@@ -38,7 +38,7 @@ nodes' `reg` through the bus ranges); nothing here knows a board.
 - `vtr/bcm2835/pm.hpp`: the power-management block's watchdog, reset and power-off
   (`pm<B>`), every write carrying the PM password.
 
-Phase 13f (decision 0092, proposed):
+Phase 13f (decision 0092):
 
 - `vtr/bcm2835/gpio.hpp`: `gpio_bank<B, Edges = false>`, the no-OS implementation of
   the portable GPIO concepts (`vtr::gpio`, decision 0088) over GPFSEL, GPSET, GPCLR,
@@ -79,6 +79,40 @@ Phase 13f (decision 0092, proposed):
   limit and the throttling state, each refused (`firmware_refusal`) when the answer
   names another id, the device does not exist or did not reach the state asked for.
 
+Phase 13f, the buses and DMA (decision 0094, proposed). The bus drivers are polled
+`io::event_source`s: `poll()` moves the one active transaction on and completes it,
+`next_due()` says when to poll again, a queue of `Depth` op slots (`op_queue.hpp`, over
+`io::op_table`) holds the rest, and the in-flight operation owns the lease.
+
+- `vtr/bcm2835/bsc.hpp`: `bsc<B, Clock>`, a BSC I²C master (BSC0, BSC1; BSC2 is the
+  HDMI's), the no-OS `i2c::controller`. CDIV is the smallest even divider at or below
+  the device's rate, the delays a sixteenth and a quarter of it, CLKT the stretch bound
+  in SCL clocks (saturated at 16 bits). Segments chain with repeated STARTs: the next
+  segment's DLEN and ST are written once the current one's bytes have all left the FIFO
+  (DLEN 0, TXE), before its last byte ends; a START queued too late is a STOP and a new
+  START (`missed_restarts()`), and one the controller took after its STOP (DONE and TA)
+  is not started twice. ERR with nothing moved is nack_address, a NACK in a segment
+  that DLEN shows never began is the previous segment's last byte, otherwise nack_data
+  at DLEN's byte; CLKT is clock_stretch_timeout; DONE before every byte moved is fault.
+- `vtr/bcm2835/spi0.hpp`: `spi0<B, Clock>`, SPI0, an `spi::controller`: 8-bit words, MSB
+  first, full duplex, modes 0 to 3, CE0 and CE1 of either polarity (CSPOLn written at
+  attach), CDIV even (65536 written as 0), the FIFO filled while TXD (a full receive FIFO
+  stops the clock), each chip select's idle time kept between transactions.
+- `vtr/bcm2835/aux_spi.hpp`: `aux_spi<Aux, B, Clock>`, SPI1 or SPI2: variable-width
+  entries of 1 to 24 bits, every word but the last through TXHOLD (the chip select stays
+  asserted), the last through IO; modes 0 and 2, CE0 to CE2 active low, SPEED from the
+  core clock; AUX_ENABLES set read-modify-write (the mini UART shares it).
+- `vtr/bcm2835/pins.hpp`: the bus blocks' pin groups (`pin_groups::bsc0`, `bsc1`, `spi0`,
+  `spi1`, `spi2`, `pwm_*`, `pcm`, `gpclk0` to `gpclk2`) and `route(bank, group)`.
+- `vtr/bcm2835/dma.hpp`: `dma_channel<B, Domain, Clock>`, one legacy DMA channel (0 to
+  14), refused unless the tree's `brcm,dma-channel-mask` gives it to the ARM. `copy`,
+  `to_peripheral` and `from_peripheral` (DREQ-paced, the peripheral's FIFO address
+  fixed), whole words, chained control blocks past a block's limit (65532 bytes on a
+  lite channel, or `max_block_bytes`). Through a `machine::dma_domain`: the control
+  blocks (the caller's 32-byte-aligned span, mapped once at `init`) are mapped
+  `to_device` per transfer after they are written, the source `to_device` and the
+  destination `from_device` for the transfer's life.
+
 Example: `examples/firmware_example.cpp` (the property calls over the mailbox model).
 
 Untrusted input: the firmware's property-channel answers (`property_buffer::find_in`), fuzzed by `bcm2835_property_fuzz`; the board revision code, the throttling word and the framebuffer's answer (`decode_revision`, `throttle_state`, `parse_framebuffer`), fuzzed by `bcm2835_firmware_fuzz`
@@ -92,6 +126,14 @@ to memory before the doorbell and invalidates it after the answer, through the
 VideoCore wrote. The bus address it hands the VideoCore is the physical address plus the
 offset from the tree's `dma-ranges` (`0xc0000000` on the Pi 3, uncached alias).
 
+The bus drivers and the DMA channel hold a transfer's lease (or, for a DMA copy, both)
+in its op slot from submit to completion; an abandoned transfer keeps running until it
+ends or its bound passes, and its leases are given back then (a DMA copy's destination at
+completion, the source with the slot). `dma_channel::copy` keeps the destination in the
+awaiter until the slot takes it, so a refused or canceled copy returns both. The DMA
+channel borrows its control blocks from the caller for its life (unmapped in the
+destructor). A domain map failure, or an address past 32 bits, is `unaddressable`.
+
 ## Bounded waits
 Every wait on a register has a bound and a counter: CPRMAN's BUSY
 (`cprman_max_polls`, `clock_error::busy`, `timeouts()`), the thermal sensor's VALID
@@ -101,6 +143,13 @@ FIFO (`aux_uart_max_polls`, a dropped byte is counted), the RNG's FIFO
 (`rng_max_polls`, `timeouts()`). An answer on another channel is counted (`foreign()`)
 and skipped, at most `mailbox_max_polls` times; `reclaim`'s wait for a late answer is
 bounded the same way.
+
+The bus drivers never spin: each transaction has a deadline (twice its time on the bus,
+plus the BSC's stretch bound, plus a slack), checked at every `poll()`, and a transaction
+past it is `timeout` with the block stopped and the bytes known to have moved
+(`timeouts()`). A DMA transfer's bound is its length at `min_bytes_per_second` plus a
+slack; at the bound or a cancel the channel is paused, the writes in flight waited out
+(`dma_max_polls`, counted in `stuck_writes()`) and the channel reset.
 
 ## Known hazards
 - QEMU's GPIO has no pulls, pads, edge detection or GPIO interrupts (GPLEV mirrors
@@ -114,6 +163,21 @@ bounded the same way.
 - Whether the shortcut interrupts also set basic_pending bits 8 and 9 on the silicon is
   not settled by the manual; `next_pending` finds them either way (the model's
   `shortcuts` mode is the reading Linux's driver implies), and phase 15 checks it.
+- The bus and DMA models read the manual where it is silent; phase 15 checks each on
+  silicon: the BSC's DLEN counting a byte when it is loaded (not when acknowledged), a
+  NACK dropping a queued START and ending with STOP and DONE, DONE staying until written
+  1; the SPI chip selects' half-clock lead and lag; the DMA engine's DEBUG.LITE on
+  channels 7 to 14 and WAITING_FOR_OUTSTANDING_WRITES on a pause.
+- The BSC's repeated START is queued in the last byte's time on the wire. A poll that
+  comes later gives STOP and START (the transaction still completes; `missed_restarts()`
+  counts it): a device that loses its register pointer at a STOP needs `poll()` called
+  within a byte time (90 µs at 100 kHz) while a write-then-read runs.
+- QEMU 11's BSC ends a transfer the moment DLEN reaches 0, so every repeated START is
+  STOP and START there; it keeps TA after a NACK and does not count the NACKed byte, so a
+  data NACK reads as the byte before it (at the first data byte, as nack_address).
+  QEMU's DMA runs a whole chain at the CS write and has no DREQ pacing, no lite channels
+  (DEBUG reads 0) and no pause.
+- Polled only: the BSC, SPI and DMA interrupt lines are not used yet.
 
 ## Allocation
 None. Each driver is the size of its bus (one pointer) plus its counters. A `gpio_bank`
@@ -132,6 +196,17 @@ enable copies. A static pin is two pointers, a run-time pin three.
 - The BCM2711's RNG200 (a different block; QEMU does not model it) and its GIC-400 path
   for these peripherals (the GIC is `hal/aarch64`'s).
 - The watchdog's countdown on QEMU (QEMU resets at once); it is checked against the model.
+- BSC: 10-bit addresses, a read before another segment (as Linux), segments over 65535
+  bytes, arbitration loss and bus recovery (the block has neither multi-master support
+  nor SCL control), BSC slave (the SPI/BSC slave block).
+- SPI0: words other than 8 bits, LSB first, half duplex, LoSSI, DMA mode, the 3-wire
+  bidirectional mode, chip-select set-up or hold above half a clock.
+- AUX SPI: LSB first, modes 1 and 3 (no CPHA), active-high chip selects, words over 24
+  bits.
+- DMA: 2D mode, 128-bit widths, the DMA4 channels (BCM2711), interrupt completion, the
+  SPI, PCM and PWM drivers' DMA modes.
+- PCM/I²S, PWM and GPCLK as `i2s`, `pwm` concepts: not yet (the phase file says what is
+  left).
 
 ## Verification
 `tests/bcm2835_test.cpp` against register models (`tests/models.hpp`): every driver's
@@ -187,6 +262,70 @@ Phase 13f:
   The three tests build with `_GLIBCXX_ASSERTIONS`, so an `error()` read on a value
   aborts. Without it, one mutant survived by reading the value's bytes as an error.
 - `bcm2835_firmware_fuzz`: 14.3 million runs in 60 s from the seed corpus, no finding.
+
+Phase 13f, the buses and DMA (decision 0094). Each test drives its driver and model in
+virtual time (`tests/bus_drive.hpp`: poll until no progress, then move the model's clock
+to the next bus event or the driver's bound), and checks the model's `violations` and
+`faults()` at zero.
+- `bcm2835_bsc_test` against `tests/bsc_model.hpp` (a BSC with an event-driven bus:
+  START, address, bytes, STOP in SCL periods, clock stretching against CLKT, DLEN's
+  counter apart from its register, a START queued while active taken as a repeated
+  START, a NACK dropping it; faults: stall, early DONE, a stretch past the bound): the
+  I²C contract suite; CDIV, DEL and CLKT for 100 and 400 kHz, CLKT saturated; one
+  transfer with a repeated START; a START queued too late (STOP and START, counted) and
+  one queued while the STOP goes out (taken once); segments of one byte chained one
+  START at a time; 40- and 45-byte transfers through the 16-byte FIFO; a refused
+  repeated START (nack_address after the bytes before it); NACKs at the last byte
+  before a restart and mid-segment; unsupported shapes; stretching inside the bound; a
+  stall (timeout at 2 × 29 clocks + 27 ms, the controller stopped, the bus usable); early
+  DONE (fault); a full queue and an abandoned transfer.
+- `bcm2835_spi_test` against `tests/spi0_model.hpp` (SPI0 with its FIFOs, CS lines of
+  either polarity, a byte every 8 SCL periods, RXF stopping the clock; faults: stall,
+  a stray byte): the SPI contract suite; the divider (65536 written as 0); refusals; an
+  active-high chip select idling low; 200 bytes through the FIFO; the idle time; a stall
+  (timeout, the chip select released); a stray byte (fault); the queue and abandon.
+- `bcm2835_aux_spi_test` against `tests/aux_spi_model.hpp` (SPI1 or SPI2 and
+  AUX_ENABLES; variable-width entries, TXHOLD and IO, a word received into a full FIFO
+  lost): the SPI contract suite on SPI1 and SPI2; SPEED and AUX_ENABLES (the mini UART
+  kept); one chip-select assertion for ten entries; 12- and 24-bit words; the modes; the
+  idle time; a stall and a stray word.
+- `bcm2835_dma_test` against `tests/dma_model.hpp` (15 channels, lite on 7 to 14, a word
+  every 10 ns or every 1 µs when DREQ paces it, the control block read from memory, the
+  pause and the outstanding writes; a cache model of a non-coherent SoC, the CPU's
+  64-byte lines apart from memory, `clean` writing dirty lines back and `invalidate`
+  cleaning and dropping them as DC CIVAC does) through `machine::linear_dma_domain` over
+  the Pi 3's window (bus 0xc0000000): a copy whose source and destination are dirty in
+  the cache arrives and reads back; a domain that maintains nothing is caught (the
+  engine reads a stale control block); a coherent domain does no maintenance; init's
+  refusals (the firmware's channel, channel 15, unaddressable blocks); chains on a lite
+  channel and with `max_block_bytes`; a cancel in the second block (bytes moved across
+  blocks); malformed and unreachable requests (both leases back); DREQ-paced transfers
+  to and from a FIFO address; an engine error (fault, reset, usable after); the bound
+  (timeout, stuck writes counted); a cancel in flight; a queued cancel and an abandoned
+  copy whose leases come back when it ends.
+- On QEMU 11.1.4 raspi3b, `kernel_bus_raspi3b_qemu` (`demo/bus_demo.cpp`, 0.5 s): BSC1
+  routed to GPIO 2 and 3 (ALT0 read back), `at24c-eeprom` on `i2c-bus.1`: 0x60 absent is
+  nack_address, the EEPROM answers a probe, takes 8 bytes at 0x10 and returns them
+  through write_read (QEMU's one missed restart counted); DMA channel 4 of the tree's
+  mask 0x7f35 copies 256 bytes, then 3072 bytes in a chain of three 1 KiB blocks, through
+  the non-coherent domain of dma-ranges (bus 0xc0000000).
+- Mutations (`tools/mutate.py`, 2026-12-13): 24 killed. BSC: chaining only once the FIFO
+  is empty, a START taken after STOP not restarted, missed restarts counted, CLKT
+  saturated, NACK placed in the segment before, the bound, DONE with a byte left in the
+  FIFO, DEL. SPI0: the idle time, CSPOLn, a stray byte. AUX SPI: TXHOLD, AUX_ENABLES
+  read-modify-write, a stray word, the idle time, MSB alignment. DMA: the control blocks
+  and the source cleaned, the destination invalidated after, bytes moved across blocks,
+  stuck writes counted, the lite block limit, the peripheral address fixed, the
+  firmware's channels refused. Four survivors were redundant code, removed: a DLEN check
+  beside the FIFO checks at DONE, a recursive step (poll steps again), SPI0's cap on
+  bytes in flight (RXF stops the clock), the DMA's own release of an abandoned copy's
+  destination (the op table releases the payload). One survives as a defensive line:
+  AUX SPI's four entries in flight, which in the model (register accesses take no
+  virtual time) the transmit FIFO's depth already bounds. Two first mutants (the control
+  blocks and source mapped from_device) were equivalent, since invalidation is DC CIVAC
+  and cleans too; they were replaced by mapping without maintenance.
+- No fuzz target: the bus and DMA drivers parse no input (status bits and counters,
+  each bounded where it indexes: `moved()` checks CONBLK_AD against the chain).
 
 ## Benchmarks
 `benchmarks/bcm2835_bench.cpp` times the property parser and the drivers' register

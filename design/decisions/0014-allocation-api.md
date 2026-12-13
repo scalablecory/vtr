@@ -3,6 +3,7 @@
 - Status: accepted (heap topology deferred to phase 7)
 - Date: 2026-12-06
 - Phase: 1
+- Governs: `libraries/core/allocators/`
 
 ## Decision
 - `memory_provider` concept: `allocate(size, align) -> expected<span, alloc_error>`,

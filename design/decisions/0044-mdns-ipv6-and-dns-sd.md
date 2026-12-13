@@ -4,6 +4,7 @@
   has not reviewed it)
 - Date: 2026-12-10
 - Phase: 9
+- Governs: `examples/web-app/`, `libraries/net/mdns/`
 
 ## Context
 The M1 responder (`mdns::responder`) answers one host name's A record over an IPv4 socket

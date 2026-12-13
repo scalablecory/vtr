@@ -3,6 +3,8 @@
 - Status: proposed
 - Date: 2026-12-11
 - Phase: 13
+- Governs: `libraries/time/clocksim/`, `libraries/time/gpsdo/`, `libraries/time/servo/`,
+  `platforms/rp2350-gpsdo-hat/`
 
 ## Context
 Three items carried into phase 13 from the reviews of the `gpsdo` loop (decision 0032):

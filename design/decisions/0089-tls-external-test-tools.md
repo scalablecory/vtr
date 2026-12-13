@@ -4,6 +4,8 @@
   has not reviewed it; the number may change when the branch merges)
 - Date: 2026-12-13
 - Phase: 10
+- Governs: `examples/https/`, `libraries/security/tls/`, `tools/interop/fetch-testssl.sh`,
+  `tools/interop/fetch-tlsfuzzer.sh`
 
 ## Context
 `plan/rules.md` "External test evidence" asks every protocol library for a behaviour

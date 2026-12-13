@@ -4,6 +4,10 @@
   has not reviewed it)
 - Date: 2026-12-11
 - Phase: 10
+- Governs: `examples/https/`, `hal/aarch64/`, `hal/x86_64/`, `libraries/net/tcp/`,
+  `libraries/security/crypto/`, `libraries/security/tls-stream/`,
+  `libraries/security/tls/`, `libraries/security/x509-crypto/`,
+  `libraries/security/x509/`, `tools/x509-certs/limbo.py`
 
 ## Context
 Phase 10 (M4) asks for `crypto`, `x509` and `tls` libraries: established primitives only,
@@ -49,27 +53,27 @@ Forces:
 ## Decision
 B. Details:
 
-**Area.** A seventh area, `security`, holds `crypto`, `x509` and `tls`
+**1. Area.** A seventh area, `security`, holds `crypto`, `x509` and `tls`
 (`libraries/security/<name>/`, targets `vtr::crypto`, `vtr::x509`, `vtr::tls`). They are
 portable: no OS or hardware API, freestanding-clean, `std::expected`-style errors.
 
 **Algorithms** (established only; each validated against its RFC or NIST vectors and the
 Wycheproof sets where they exist):
-- Hashes and KDFs: SHA-256, SHA-384, SHA-512 (FIPS 180-4), HMAC (RFC 2104), HKDF
+- **2.** Hashes and KDFs: SHA-256, SHA-384, SHA-512 (FIPS 180-4), HMAC (RFC 2104), HKDF
   (RFC 5869). No SHA-1 or MD5: a certificate signed with either is rejected.
-- AEADs: AES-128-GCM and AES-256-GCM (FIPS 197, SP 800-38D), ChaCha20-Poly1305
+- **3.** AEADs: AES-128-GCM and AES-256-GCM (FIPS 197, SP 800-38D), ChaCha20-Poly1305
   (RFC 8439).
-- Key exchange: X25519 (RFC 7748), ECDH on P-256 and P-384 (SP 800-56A, uncompressed
+- **4.** Key exchange: X25519 (RFC 7748), ECDH on P-256 and P-384 (SP 800-56A, uncompressed
   points, on-curve check).
-- Signatures: ECDSA P-256 and P-384 sign and verify (FIPS 186-5; nonces per RFC 6979
+- **5.** Signatures: ECDSA P-256 and P-384 sign and verify (FIPS 186-5; nonces per RFC 6979
   hedged with fresh entropy, RFC 6979 3.6), Ed25519 sign and verify (RFC 8032), RSA
   verify only (PKCS#1 v1.5 and PSS, RFC 8017, moduli 2048 to 4096 bits). RSA signing is
   not provided: the project's servers use ECDSA or Ed25519 keys.
-- A deterministic random bit generator: HMAC-DRBG with SHA-256 (SP 800-90A), seeded and
+- **6.** A deterministic random bit generator: HMAC-DRBG with SHA-256 (SP 800-90A), seeded and
   reseeded from the platform entropy source (`random::entropy_source`); its config has
   no default seed, so a composition that forgets it fails to compile.
 
-**Arithmetic.** One constant-time multiprecision core, templated on the limb type:
+**7. Arithmetic.** One constant-time multiprecision core, templated on the limb type:
 64-bit limbs with a 128-bit product where the compiler has `unsigned __int128`, 32-bit
 limbs with a 64-bit product elsewhere (Cortex-M, RV32). Montgomery multiplication over a
 fixed-size modulus serves the P-256 and P-384 fields and scalars, the 2^255-19 field and
@@ -77,7 +81,7 @@ the Ed25519 scalar field, and RSA's public operation (which handles no secret, s
 be variable-time). A specialized 2^255-19 field may replace the generic one later only
 with a benchmark showing it pays.
 
-**Constant time.** Code that handles secrets has no secret-dependent branch, memory
+**8. Constant time.** Code that handles secrets has no secret-dependent branch, memory
 index, or variable-time instruction (no division; no data-dependent shift counts on
 the targets where they are variable-time). It is checked, not asserted: a ctest target
 runs the secret-handling operations under valgrind's memcheck with the secrets marked
@@ -86,7 +90,7 @@ development-tool dependency accepted by this record), so a branch or index on a 
 is reported as a use of an undefined value. Software AES is bitsliced (no tables);
 software GHASH multiplies with integer multiplications on spaced bits (no tables).
 
-**Acceleration selected at initialization.** `crypto::cpu_features` (AES, carry-less
+**9. Acceleration selected at initialization.** `crypto::cpu_features` (AES, carry-less
 multiply, SHA-256, SHA-512 flags) is filled by the platform: `hal/x86_64` from CPUID,
 `hal/aarch64` from the ID registers. Linux processes use the same functions (amended
 2026-12-11, decided by Claude under the delegation): CPUID is unprivileged, and Linux
@@ -104,23 +108,23 @@ with `__attribute__((target(...)))`, so the baseline build contains them.
 
 **Contracts** (concepts in `vtr/crypto/concepts.hpp`; each algorithm has a contract test
 suite run against the vtr implementation and, in tests, the OpenSSL-backed adapter):
-- `hash`: `block_size`, `digest_size`, `update(span)`, `finish() -> std::array`; copyable
+- **10.** `hash`: `block_size`, `digest_size`, `update(span)`, `finish() -> std::array`; copyable
   (TLS forks the transcript hash).
-- `aead`: `key_size`, `nonce_size` (12), `tag_size` (16); `seal(nonce, aad, in, out)`
+- **11.** `aead`: `key_size`, `nonce_size` (12), `tag_size` (16); `seal(nonce, aad, in, out)`
   and `open(...) -> bool`, in place allowed; `open` writes no plaintext on a failed tag
   (it decrypts only after the tag has been checked, or wipes the output).
-- `key_exchange`: `generate(drbg&) -> key_share`, `public_key()`, `agree(peer) ->
+- **12.** `key_exchange`: `generate(drbg&) -> key_share`, `public_key()`, `agree(peer) ->
   expected<shared_secret>` rejecting invalid points and the all-zero X25519 output.
-- `verifier`: `verify(public_key, message, signature) -> bool` per signature scheme.
-- `signer`: `sign(drbg&, message) -> signature`.
-- Secrets live in types whose destructors wipe them (`crypto::secret<N>`); comparisons of
+- **13.** `verifier`: `verify(public_key, message, signature) -> bool` per signature scheme.
+- **14.** `signer`: `sign(drbg&, message) -> signature`.
+- **15.** Secrets live in types whose destructors wipe them (`crypto::secret<N>`); comparisons of
   tags and MACs are constant-time (`crypto::equal`).
 
-**TLS provider.** `tls::provider<Suites, Groups, Schemes>`: three type lists. The TLS
+**16. TLS provider.** `tls::provider<Suites, Groups, Schemes>`: three type lists. The TLS
 library ships `tls::default_provider` (all of the above) and compositions name smaller
 ones. The certificate store and the server's key are separate, also static.
 
-**TLS scope for M4.** TLS 1.3 only (RFC 8446): client and server, HelloRetryRequest,
+**17. TLS scope for M4.** TLS 1.3 only (RFC 8446): client and server, HelloRetryRequest,
 ALPN (RFC 7301), SNI (RFC 6066), PSK resumption with tickets (psk_dhe_ke; tickets sealed
 with an AEAD key drawn from entropy, rotated), KeyUpdate, close_notify, record padding
 accepted. Not in M4: 0-RTT early data (replay risk; the server rejects it and the client
@@ -128,12 +132,12 @@ does not send it), client certificates (the server does not request them), TLS 1
 compression, and post-quantum hybrid groups (revisit when ML-KEM's TLS code points are
 final and a dev-machine reference exists).
 
-**External adapter.** An OpenSSL-backed provider exists only in tests (differential
+**18. External adapter.** An OpenSSL-backed provider exists only in tests (differential
 tests against the vtr implementations, and interoperability through `openssl s_client`,
 `s_server` and curl). It is a third-party development tool, accepted by this record; no
 library links it.
 
-**Review.** The libraries' READMEs say "not reviewed for production use". Phase 10's
+**19. Review.** The libraries' READMEs say "not reviewed for production use". Phase 10's
 adversarial review covers them; a production claim needs an independent human review,
 which is the owner's to commission.
 
