@@ -4,14 +4,15 @@
 
 *Does the code have high-value comments?* Yes, in most of it, and of an unusual kind:
 the file-header comments are the best asset in the repository. They state contracts
-that no signature can carry. The exceptions are the eleven audio libraries, which have
-almost none, and the gaps between the good comments described below.
+that no signature can carry. The exceptions are the eleven audio libraries (everything
+in `libraries/media` except `color`), which have almost none, and the gaps between the
+good comments described below.
 
 *Does every type and function have a comment saying what it does?* No. About 37% of
 public types and 48% of public multi-line functions do
 ([chapter 2](02-measurements.md), section 2.2). Whether that is a problem depends on
-which half is missing, and this chapter argues that the answer is "the wrong half in a
-few important places", not "write the other 60%".
+which part is missing, and this chapter argues that the answer is "the part that
+matters, in a few important places", not "write all the missing ones".
 
 ## 4.1 What the good comments look like
 
@@ -71,13 +72,15 @@ screen of the declaration being changed, and that is where coverage is thin:
 - The foundations score lowest in the scan: `pools` 2 of 21 functions, `coro` 4 of 27,
   `simulation` 14 of 88, `uring` 24 of 117.
 
-*Recommendation.* Not "comment everything". Comment by rule, in this order of value:
-(1) every public type gets one line saying what it is for; (2) every public function
-whose contract is not obvious from its name and types gets its contract (preconditions,
-ownership, what each failure means, context); (3) every field that holds state across
-calls says what it holds and who changes it; (4) one-line accessors and operators need
-nothing. A header essay stays, and the declarations it governs point back to it
-("lifecycle: see the top of this file") so that a window read finds it.
+*Recommendation.* Not "comment everything". Adopt the comment rule of section 4.3
+(its text is R-3 in [chapter 9](09-rules-and-skills.md); C3): a line per public type,
+the contract on each public function that is not an accessor, a line per field that
+holds state. A header essay stays, and the declarations it governs point back to it
+("lifecycle: see the top of this file") so that a window read finds it. Apply it first
+to the components named above and the lowest in the scan (D11), and report coverage
+per component so that new code is held to it (B9). Splitting the largest headers into
+declarations and bodies ([chapter 13](13-follow-up-questions.md), AW-42) attacks the
+same problem from the other side: it brings the declarations within one read.
 
 ### AW-10. Unwritten load-bearing contracts (high)
 
@@ -100,12 +103,13 @@ written nowhere near it. Each was found by a reviewer reading the code, not by a
 | A status code the HTTP server answers with must be added to `reason_phrase` or it is sent as "Status" | Nothing near `send_error` |
 | Footprint gates match substrings of internal function names; a rename may turn a gate off | Nothing at the named functions (partly suspected; [notes 4](areas/04-security-storage.md), finding 8) |
 
-*Recommendation.* Fix these thirteen where they stand: each is a comment of two to six
-lines. Then add one question to the `adversarial-review` skill, because a fresh
-reviewer is who finds these: "What did you have to work out from several call sites
-that no comment told you? Each one is a finding." Where the contract can be made code,
-prefer that: a `touched(c)` wrapper for the netstack pair, a `wet_stage` concept, a
-`static_assert` over the extension codes.
+*Recommendation.* Write these thirteen where they stand: each is a comment of two to
+six lines (D2). Where the contract can be made code, do that in the same item instead
+of a comment: a `touched(c)` wrapper for the netstack pair, a `wet_stage` concept, a
+`static_assert` over the extension codes. Then add one question to the
+`adversarial-review` skill, because a fresh reviewer is who finds these: "What did you
+have to work out from several call sites that no comment told you? Each one is a
+finding" (C6).
 
 ### AW-11. About eighty comments and README lines are wrong (high)
 
@@ -113,7 +117,8 @@ The seven code reviewers checked comments against the code as they read and tabu
 81 that are wrong or stale: 17 in `core` and `io`, 11 in the lower network stack, 11 in
 the application protocols, 4 in security and storage, 9 in time and media, 11 in
 platform and hal, 18 in compositions and the build. They read perhaps a fifth of the
-tree in depth, so the true number is several hundred. The research is specific that
+tree in depth, so the whole tree probably holds several times as many; that is an
+extrapolation, not a count. The research is specific that
 this is the costly kind of defect: wrong documentation hinders a model's understanding
 of code, and missing documentation mostly does not ([chapter 1](01-research.md), P18).
 
@@ -137,13 +142,14 @@ The causes repeat:
   says so, and `regression.hpp`, `servo/actuator.hpp` and `oscillator/model.hpp` still
   state the old belief ([notes 5](areas/05-time-media.md), finding 6).
 
-*Recommendation.* The tables in the area notes are a ready work list; fix them in one
-upkeep pass. To stop the recurrence: (a) READMEs stop restating API lists and point at
-headers; (b) the release check verifies that every backticked identifier followed by
-`(`, every `.hpp` path and every test name in a component README is found in the tree
-(the reviewer estimates this catches five of seven README errors); (c) comments do not
-name future work or phases (AW-13); (d) the `adversarial-review` close-out adds "when a
-finding changes what a function is understood to do, grep its callers' comments".
+*Recommendation.* The tables in the area notes (each set has one, headed "Wrong or
+stale comments and docs") are a ready work list; fix them one area per commit (A2). To stop the
+recurrence: (a) READMEs stop restating API lists and point at headers (D20); (b) the
+release check verifies that every backticked identifier followed by `(`, every `.hpp`
+path and every test name in a component README is found in the tree (B5; the reviewer
+estimates this catches five of seven README errors); (c) comments do not name future
+work or phases (AW-13, B4); (d) the `adversarial-review` close-out adds "when a
+finding changes what a function is understood to do, grep its callers' comments" (C6).
 
 ### AW-12. Comments sit above the wrong declaration (medium)
 
@@ -152,21 +158,23 @@ Four verified in one slice, all by the same mechanism: "Builds a client message 
 (`dhcp.hpp:323`); the DHCP state-walk comment is above a `using`; mdns's label rule is
 above `set_state`; "Accept loop" is above `concept spawner`
 ([notes 3](areas/03-net-app.md), finding 5). An agent reading a declaration and the line
-above it gets the wrong contract or none. This is an edit-time error specific to
-inserting code with an exact-string tool: the insertion point is chosen by the text
-before it.
+above it gets the wrong contract or none. The likely cause is inserting a declaration
+with an exact-string edit, where the insertion point is chosen by the text before it;
+that was not checked against the commits.
 
-*Recommendation.* A line in `CLAUDE.md`'s working practices ("when inserting a
-declaration, check the comment above the insertion point still sits on its subject")
-and a cheap lint: a comment block whose first word is a third-person verb followed by
-`using`, `struct`, `enum` or `concept`.
+*Recommendation.* Move the four, and scan for the rest (A3). A line in the comment
+rule (R-3, C3): "when you insert a declaration, check that the comment above the
+insertion point still sits on its subject". A cheap lint (B16): a comment block whose
+first word is a third-person verb ("Builds", "Returns") directly above `using`,
+`struct`, `enum` or `concept`.
 
-### AW-13. Comments cite reviews, phases and dates instead of saying the thing (medium, spreading)
+### AW-13. Comments cite reviews, phases and dates instead of saying the thing (medium)
 
 447 comments cite a review finding by id, 75 name a plan phase and 54 carry a date; 23
 test names and five test-section banners are named after the review that asked for them.
-Two days ago there were fewer; every review round adds more, because the fix commit
-cites the finding in the code.
+No earlier count exists to give a trend, but the mechanism adds to them: a fix commit
+cites the finding it answers in the code, and 44 review reports have been written in
+eight days.
 
 Most of these comments also state the reason, and then the id is only noise. The
 harm is in three cases:
@@ -182,9 +190,10 @@ harm is in three cases:
 *Recommendation.* The rule every reviewer proposed independently: a comment states the
 invariant; review ids, phases and dates belong in the commit message, the CHANGELOG and
 the plan. Decision numbers stay, because a decision record is a stable document and the
-"why" an agent needs. Enforce it with a lint on `.hpp`, `.cpp` and `.cmake` comments and
-on `TEST_CASE` names (`\b[A-Z][A-Z0-9]{1,5}-\d+\b`, `phase \d+`, `review 20\d\d`), with
-the existing hits recorded as a shrinking exception list, as the size rule does.
+"why" an agent needs. The rule is a line of R-3 (C3). Enforce it with a lint on `.hpp`,
+`.cpp` and `.cmake` comments and on `TEST_CASE` names (`\b[A-Z][A-Z0-9]{1,5}-\d+\b`,
+`phase \d+`, `review 20\d\d`), as a ratchet: the existing hits are recorded and may
+only shrink (B4).
 
 ### AW-14. Things that must change together carry no pointer to each other (medium)
 
@@ -203,9 +212,12 @@ The tree also shows the right way: `telemetry/counters.hpp:5-7` names the two re
 of its text format, and `allocators/pool.hpp:53-72` turns a must-match-across-
 translation-units rule into a link error.
 
-*Recommendation.* Rule: a table, constant or format that another file must match names
-that file in a comment at both ends, and where possible a `static_assert` or a test
-compares content, not count. Prose names a constant, never repeats its value.
+*Recommendation.* A line of the comment rule (R-3, C3): a table, constant or format
+that another file must match names that file in a comment at both ends, and prose
+names a constant, never repeats its value. Place the pointers for the instances
+listed above together with those for the forked blocks of AW-17 (D1); where a
+`static_assert` or a test can compare content instead of a count, add it in the same
+change.
 
 ### AW-15. Numbers without names, units or sources (medium)
 
@@ -220,23 +232,25 @@ QUIC header bits and `max_datagram_size - 64` written three times; `max_spki = 9
 (notes [3](areas/03-net-app.md) finding 8, [4](areas/04-security-storage.md) finding 7,
 [5](areas/05-time-media.md) findings 2, 5 and 8).
 
-*Recommendation.* A literal with a physical meaning or more than six significant digits
-is a named constant with its unit and source. Config fields carry units in their names
-(`fast_seconds`, `onset_width_db`: the one audio convention the time code should
-adopt). Structs of several doubles use designated initializers.
+*Recommendation.* Three lines for the scoped code rule (`code.md`, C3): a literal with a
+physical meaning or more than six significant digits is a named constant with its
+unit and source; config fields carry units in their names (`fast_seconds`,
+`onset_width_db`: the one audio convention the time code should adopt); structs of
+several doubles use designated initializers. Fix the instances listed above (D16).
 
 ### AW-16. In the audio libraries the README is the only documentation (high for that area)
 
 The eleven audio libraries were written in a different session lineage and it shows in
 one measure: their public headers are 1 to 8% comment lines against 12 to 26% in the
-time libraries. 17 of the 18 public headers in the repository that start with no file
-comment are theirs. `audio_process/cascade.hpp` is 367 lines with three comments. Every
+time libraries. 16 of the 17 public headers under `libraries/` and `hal/` that start
+with no file comment are theirs. `audio_process/cascade.hpp` is 367 lines with three comments. Every
 contract lives in dense README prose, far from the symbol, which a window read of the
 header never meets ([notes 5](areas/05-time-media.md), finding 1).
 
-*Recommendation.* A pass over the eleven headers: file header, one line per public
-function, the stage protocol as a concept. This is the clearest case for the header
-rule in [chapter 9](09-rules-and-skills.md).
+*Recommendation.* A pass over the eleven libraries' headers (D11): a file header, one
+line per public type and function, and the stage protocol written as a concept. This
+is the clearest case for the comment rule (R-3), and B9 keeps new headers from
+arriving the same way.
 
 ## 4.3 Should every type and function have a comment?
 
@@ -253,7 +267,7 @@ A rule that says so is easy to state and to check, and three things argue agains
 What the evidence supports is narrower and checkable:
 
 1. Every public header opens with a comment: what it is, its contracts, its sources.
-   (18 fail today.)
+   (17 fail today.)
 2. Every public class, struct, enum and concept with a body has a line saying what it
    is for. (972 of 1,555 lack one today; this is the largest piece of work, and the one
    with the best return, because the type name is what an agent searches for.)
@@ -263,8 +277,9 @@ What the evidence supports is narrower and checkable:
 5. Nothing is required of one-line accessors, operators, tag types or private helpers
    whose name and signature say it all.
 
-A coverage scan like the one in chapter 2 can report rules 1 to 3 per component.
-Run it as a report in `lint`, warn on new public types without a comment, and let the
-per-component number be a trend, not a gate, until the backlog is worked down. The
-size rule shows what happens to a warning nobody must act on (it was outrun in two
-days), so rule 1 and rule 2 for *new* types should fail the gate from the start.
+A coverage scan like the one in chapter 2 can check rules 1 to 3. Run it in `lint` as a
+ratchet (B9): the declarations that lack a comment today are recorded per component
+and that list may only shrink, so a new public header without an opening comment or a
+new public type without a line fails from the first day. The size rule shows what
+happens to a warning nobody must act on: it was outrun in two days. The full text of
+the rule is R-3 in [chapter 9](09-rules-and-skills.md).

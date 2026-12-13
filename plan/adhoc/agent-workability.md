@@ -85,3 +85,15 @@ the tree in depth; counts are of the sample. The report's README lists the limit
 - 2026-12-13: the owner asked two follow-up questions (are patterns applied
   consistently; signatures in `foo.hpp` with implementation in `detail/`). Measured and
   answered in chapter 13 (AW-42; backlog items B14 and C13, D7 widened).
+- 2026-12-13: two more follow-ups (output-parameter markers, variable naming) answered
+  in chapter 13 (AW-43, AW-44).
+- 2026-12-13: the owner asked for the review to be polished for consistency. A fresh
+  reader proofread all chapters and reported about a hundred items: numbers that
+  disagreed (line counts off by one, 106 against 107 components, a header threshold
+  given three ways), recommendations with no backlog item, and recommendations that
+  contradicted each other. Applied: figures re-verified against the tree; every
+  finding's recommendation now names its backlog items; chapter 12 rewritten (68
+  items, each naming its findings, with a section on how the groups fit together);
+  chapter 9 rewritten around one home per rule and three enforcement states; the
+  README's findings table regenerated from the backlog. A script confirmed that all
+  44 findings have items, no cited item is missing, and all links and anchors resolve.

@@ -10,12 +10,12 @@ true, and everything kept by hand has fallen behind.**
 | Checked by a script | Result |
 |---|---|
 | Relative Markdown links | 795 of 795 resolve |
-| Version in CMake, README and CHANGELOG | agrees for 106 of 106 components |
+| Version in CMake, README and CHANGELOG | agrees for 106 of 106 components (98 under `libraries/` and `hal/`, 8 platforms) |
 | Test names cited in the 49 compliance matrices | 1,895 of 1,895 exist |
 | Tools, subcommands and flags named in `CLAUDE.md`, the skills and `vtr-worker.md` | all exist |
-| `cmake/registry.json` against the component directories | 98 of 98 |
+| `cmake/registry.json` against the component directories under `libraries/` and `hal/` | 98 of 98 |
 | Decision records against their index | every status agrees, no row missing |
-| README sections `Verification` and `Not supported` | 98 of 98 |
+| README sections `Verification` and `Not supported`, same 98 | 98 of 98 |
 
 This is a strong base and it is unusual. It is also the evidence for the main
 recommendation of this review: the hand-kept documents should be moved, one by one,
@@ -23,7 +23,7 @@ into the checked set.
 
 ## Findings
 
-### AW-34. Half of the decision records are `proposed`, and three documents define acceptance differently (high)
+### AW-34. Half of the decision records are `proposed`, and the documents define acceptance two ways (high)
 
 Records 0041 to 0091, 40 of 80, are `proposed`. They cover IPv6, the crypto contracts,
 X.509, TLS, HTTP/2, storage, QUIC, USB, SD and xHCI. M4 was declared on top of three of
@@ -37,10 +37,16 @@ For an agent this erases the difference between a settled design and one it may
 reopen. A fresh session that reads "decision 0047 (proposed)" behind the TLS record
 layer is entitled to redesign it.
 
-*Recommendation.* The owner accepts the forty in bulk, or names the few in doubt. One
-definition of acceptance, in `plan/rules.md`, and the decisions README points to it.
-If the delegation means Claude's decisions stand until the owner objects, give that
-its own status word (`standing`) so the index tells the truth.
+*Recommendation.* Three parts (A4):
+
+- The owner accepts the forty in bulk, or names the few in doubt.
+- One definition of acceptance, the owner's ("a proposal until the owner accepts
+  it"), stated in `plan/rules.md`; the decisions README drops its own and points
+  there.
+- A queue, so that this does not recur: the generated decisions index (B10) lists the
+  records still `proposed`, and the lead's end-of-session report names the ones it
+  added. A record that code on `main` depends on should not stay `proposed` past the
+  next milestone.
 
 ### AW-35. `design/architecture.md` is a 1,074-line draft that does not say where it is overridden (high)
 
@@ -53,12 +59,16 @@ on most of what it reads.
 
 *Recommendation.* Do not maintain 106 KB of prose. Head it with a table: each section
 marked "still governs", "superseded by decision NNNN" or "historical, see `PLAN.md`".
-Replace sections 16, 18 and 19 (roadmap, layout, open decisions) with pointers. Then
-write the short document the repository lacks: an `ARCHITECTURE.md` of one or two
-screens that states the invariants, including the absences ("nothing in `libraries/`
-includes an OS header"; "no protocol core awaits"; "the in-flight operation owns the
-buffer") and names the five or six concepts everything is built on. The research
-supports exactly this shape and no larger ([chapter 1](01-research.md), P19).
+Replace sections 16, 18 and 19 (roadmap, layout, open decisions) with pointers (A6).
+Then write the short document the repository lacks: an `ARCHITECTURE.md` of one or two
+screens that names the five or six concepts everything is built on (lease, operation,
+executor, stream and packet device, sans-I/O core, composition root), shows how the
+layers and the three build shapes fit, and states the absences as facts ("nothing in
+`libraries/` includes an OS header"; "no protocol core awaits"). The research supports
+exactly this shape and no larger ([chapter 1](01-research.md), P19; C11). The
+invariants as rules stay in `CLAUDE.md`, because they must be loaded in every session;
+`ARCHITECTURE.md` explains the structure they protect and links to them, and does not
+restate them.
 
 ### AW-36. The same rule is written in up to five places, and nine have diverged (high)
 
@@ -85,7 +95,8 @@ is the checked form, the prose copy is the one that drifted.
 (`rules.json`, `registry.json`, `exceptions.json`, the tools' own vocabularies), then
 `plan/rules.md`, then `CLAUDE.md`, then skills, then directory READMEs. A prose
 document that describes a checked file points at it for the lists and does not repeat
-them. [Chapter 9](09-rules-and-skills.md) gives the restructure.
+them. [Chapter 9](09-rules-and-skills.md) gives the restructure (R-1 and R-2; C1, C2),
+and `plan/rules.md` takes the one status vocabulary, the tool's (C8).
 
 ### AW-37. The plan files are turning into history, and a tick does not mean done (high)
 
@@ -104,11 +115,16 @@ them. [Chapter 9](09-rules-and-skills.md) gives the restructure.
   that merged on 2026-12-12. A session picking up "the next upkeep item" would start
   work that is done.
 
-*Recommendation.* A ticked line carries the claim and the name of its test, nothing
-else. Evidence goes to the commit message or `plan/history.md`. A residual gap is its
-own unticked sub-item, so the open list is the truth. When a phase's items are all
-ticked, its body moves to `plan/done/` and a stub remains. A check in `ci.sh deps`: a
-ticked item containing `partial:` or `untested` fails.
+*Recommendation.* A rule, stated in `plan/rules.md` (C8), and three pieces of work:
+
+- The rule: a ticked line carries the claim and the name of its test, nothing else.
+  Evidence goes to the commit message or `plan/history.md`. A residual gap is its own
+  unticked sub-item, so the open list is the truth. When a phase's items are all
+  ticked, its body moves to `plan/done/` and a stub remains.
+- Tick the finished items in `plan/upkeep.md` (A1).
+- Turn the "partial" and "untested" text under existing ticks into unticked sub-items,
+  and move `phase-13b`'s ticked body to `plan/done/` (A7).
+- A check in `ci.sh deps`: a ticked item containing `partial:` or `untested` fails (B7).
 
 ### AW-38. Always-loaded and often-read documents regrow after every trim (medium)
 
@@ -122,8 +138,9 @@ Trimming does not hold because the cause is untouched: each session's standing
 instruction is to record what it did in these files, and nothing bounds them.
 
 *Recommendation.* A byte budget for each, checked (`CLAUDE.md`, `PLAN.md`, each skill):
-adding a line over budget means removing one. "Last updated" is a date. "Current state"
-in `CLAUDE.md` is three lines and a pointer to `PLAN.md`.
+adding a line over budget means removing one (B11). `PLAN.md`'s "Last updated" becomes
+a date (A8). "Current state" in `CLAUDE.md` becomes three lines and a pointer to
+`PLAN.md`, as part of its restructure (C2).
 
 ### AW-39. A typical task is told to read more documentation than the TCP library has source (medium)
 
@@ -144,9 +161,11 @@ bounds, 50 KB of matrices when `compliance.py show 6298 retrans` returns the row
 
 *Recommendation.* Mark documents as **lookup** in `CLAUDE.md` and `vtr-worker.md`, with
 the tool that queries each: matrices through `compliance.py show`, decisions by the
-cited section, `history.md`, `done/` and `reviews/` only when asked. Give the skill one
-exemplar per component kind, small and current (`hal/ti` for a sensor driver, not
-`hal/virtio`).
+cited section, `history.md`, `done/` and `reviews/` only when asked (C2, C5). Give the
+skill one exemplar per component kind, small and current: `hal/ti` for a sensor
+driver, not `hal/virtio` (C4). For learning a library the agent is not changing,
+the outline command of [chapter 13](13-follow-up-questions.md) replaces reading its
+README and headers through (C13).
 
 ### AW-40. Hand-kept indexes and small falsehoods (medium)
 
@@ -160,12 +179,13 @@ says phase 9 is next and lists six of the eight areas; `plan/rules.md` cites
 `linux-fma`. The full list is in the audit's "Broken links and paths" table and its
 findings 5, 6, 9, 15 and 16.
 
-*Recommendation.* The audit's first recommendation is a one-hour fix list of verified
-falsehoods. Do it first. Then generate the two indexes.
+*Recommendation.* Fix the verified falsehoods first; it is about an hour (A1, A8).
+Check anchors as well as files in the link check (B6). Then generate the review and
+compliance indexes (B10).
 
 ### AW-41. The "why" is findable by number, coarsely and in one direction (medium)
 
-262 of 1,147 source files cite a decision number, which is good practice and should
+262 of the 1,147 `.cpp` and `.hpp` files cite a decision number, which is good practice and should
 continue. Three gaps: the pointer is coarse (decision 0022 is 24 KB with dozens of
 sub-decisions, and "decision 0022" does not say which); records do not say what code
 they govern (the template has no such field; 14 paths in records are dead); and 13
@@ -173,7 +193,7 @@ records are cited by no source file, among them the stream contract (0053, 0054)
 
 *Recommendation.* Add "Governs: `<paths>`" to the decision template and backfill it by
 script from the existing citations. Number the sub-decisions of the long records so
-code can cite "0022 item 14".
+code can cite "0022 item 14" (both C14).
 
 ## What this means
 

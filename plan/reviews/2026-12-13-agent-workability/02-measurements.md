@@ -25,7 +25,9 @@ The repository's first commit is dated 2026-12-06. It is eight days old.
 - `CLAUDE.md` has grown every day and is 2.9 times its first-day size. The 2026-12-11
   upkeep item cut it from 22,633 to 20,142 bytes; it is 24,678 now, larger than before
   the cut.
-- 107 components have a README (libraries, `hal/` and `platforms/`).
+- 106 components have a README: 98 under `libraries/` and `hal/`, and 8 under
+  `platforms/`. The chapters say which set a count is of. The table's 1,147 source
+  files are `.cpp` and `.hpp`; the 1,151 below adds `.h` and `.inc`.
 
 File sizes (1,151 `.cpp`, `.hpp`, `.h` and `.inc` files, 286,435 lines):
 
@@ -34,12 +36,13 @@ File sizes (1,151 `.cpp`, `.hpp`, `.h` and `.inc` files, 286,435 lines):
 | Files under 500 lines | 89% | 86% (991) |
 | Files of 1,000 lines or more | 26, holding 27% of lines | 32, holding 16% of lines |
 | Files of 2,000 lines or more | 4 | 2 |
-| Largest file | `tcp_test.cpp`, 5,101 | `tls/tests/peer_test.cpp`, 2,297 |
+| Largest file | `tcp_test.cpp`, 5,101 | `tls/tests/peer_test.cpp`, 2,296 |
 
 The split work helped: `tcp.cpp`, `tcp_test.cpp`, `ipv4_test.cpp`, `ipv6_test.cpp` and
 `sim.cpp` are gone from the list. But the list refilled from new work. `size_check.py`
-reports 19 files or functions over the soft limits today, and 12 of them did not exist or
-were under the limit when the rule was written two days ago:
+reports 19 files or functions over the soft limits today. Twelve of them did not exist
+or were under the limit when the rule was written two days ago, and two files that
+were on its exception list have grown:
 
 - new over-limit files: `hal/xhci/include/vtr/xhci/xhci.hpp` (1,719),
   `hal/xhci/tests/sim_xhci.hpp` (1,557), `libraries/net/quic/src/connection.cpp` (1,737),
@@ -123,9 +126,9 @@ the file is not credited to the class. So the true share of types an agent can
 understand from nearby comments is higher than 37%. The share with a statement of what
 the type *is for* and how it is used is about that.
 
-File-level comments: 135 of the 1,151 files start with code and no comment. 18 are public
-headers, and all 18 are in `libraries/media` (17 audio headers and `wav.hpp`) or
-`core/memory.hpp`. 18 are `src/` files (all of `hal/linux/uring/src`, `x509/src`,
+File-level comments: 135 of the 1,151 files start with code and no comment. 17 are public
+headers under `libraries/` and `hal/`: 16 in `libraries/media` and `core/memory.hpp`.
+18 are `src/` files (all of `hal/linux/uring/src`, `x509/src`,
 `tls/src/handshake.cpp` and `record.cpp`, `http/src/parser.cpp`, `simulation/src`). The
 rest are tests, benchmarks and examples.
 
@@ -222,6 +225,7 @@ for.
 | Edit | 35,248 | 156 (0.4%) | 2.5 MB |
 | Read | 7,629 | 16 (0.2%) | 36.5 MB |
 | Write | 3,383 | 21 (0.6%) | 0.5 MB |
+| Other tools | 1,165 | 18 | under 5 MB |
 
 - Within Bash: 13,207 `grep` commands, 6,770 `sed` (4,492 of them `sed -n` to print a
   line range), 3,120 `cat`, 465 `check.py list`. The dedicated Grep and Glob tools were
@@ -258,4 +262,5 @@ for.
   `~/.claude/projects/-home-cory-src-vtr/`, sub-agents included. Bash commands are
   classified by their first word after `cd X &&`.
 - The scripts are not in the repository (the review changes nothing but its report).
-  [Chapter 12](12-recommendations.md) proposes keeping the coverage scan as a tool.
+  [Chapter 12](12-recommendations.md) (E1) proposes promoting the coverage, clone and
+  document-growth scans to `tools/`.

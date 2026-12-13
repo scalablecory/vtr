@@ -55,18 +55,18 @@ under 5 MB. The files that returned the most text through Read:
 | `netstack/src/stack_ipv6.cpp` | 0.43 MB | 46 | 1,922 (since split) |
 | `plan/phase-13b-emulated-devices.md` | 0.41 MB | 94 | 663 lines |
 | `http/include/vtr/http/server.hpp` | 0.41 MB | 64 | |
-| `hal/virtio/include/vtr/virtio/net.hpp` | 0.36 MB | 19 | 1,111 lines |
-| `net/stack.hpp` | 0.35 MB | 79 | 1,644 lines |
+| `hal/virtio/include/vtr/virtio/net.hpp` | 0.36 MB | 19 | 1,110 lines |
+| `net/stack.hpp` | 0.35 MB | 79 | 1,643 lines |
 | `tcp/tests/tcp_test.cpp` | 0.34 MB | 57 | 5,101 (since split) |
-| `storage/fat/fat.hpp` | 0.32 MB | 22 | 1,783 lines |
-| `tls/connection.hpp` | 0.29 MB | 57 | 997 lines |
+| `storage/fat/fat.hpp` | 0.32 MB | 22 | 1,782 lines |
+| `tls/connection.hpp` | 0.29 MB | 57 | 996 lines |
 | `.claude/skills/new-library/SKILL.md` | 0.29 MB | 36 | 197 lines, read whole 22 times |
 
 Two patterns:
 
 - The list is the size-rule exception list. The files the 2026-12-11 survey called too
   large are the ones that cost the most context, which confirms that survey with use
-  data. Four have been split since. `stack.hpp`, `server.hpp`, `virtio/net.hpp`,
+  data. Five have been split since. `stack.hpp`, `server.hpp`, `virtio/net.hpp`,
   `fat.hpp` and `tls/connection.hpp` have not.
 - Process documents are in the top dozen. A phase file was read 94 times and returned
   more text than `stack.hpp`. `PLAN.md` was read 50 times, `plan/rules.md` 40 (19 whole),
@@ -86,8 +86,8 @@ which ones changed behaviour.
 
 | Rule | Enforced by | What happened |
 |---|---|---|
-| "Change files with Edit or Write, never `sed -i`, heredocs, Python patch scripts" | A hook that refuses the command | 129 refusals in total, and they do not grow with volume (10, 24, 11, 20, 29, 9 per day while calls tripled). Each refusal is one wasted call, then the agent complies. The rule holds. |
-| "Read part of a file with Read `offset`/`limit`, not `sed -n` or `cat`" | Nothing | 4,492 `sed -n` reads and 3,120 `cat` commands. `sed -n` ran at 600 to 1,200 a day from the first day to the last, about 0.7 per Read call. The rule did not change behaviour. |
+| "Change files with Edit or Write, never `sed -i`, heredocs, Python patch scripts" | A hook that refuses the command | 129 attempts, all refused, and they do not grow with volume (10, 24, 11, 20, 29, 9 on the six days with dated events, while calls tripled; the other 26 are in transcripts without timestamps). Each refusal is one wasted call, then the agent complies. The rule holds. |
+| "Read part of a file with Read `offset`/`limit`, not `sed -n` or `cat`" | Nothing | 4,492 `sed -n` reads and 3,120 `cat` commands. `sed -n` ran at 600 to 1,200 a day from the first day to the last, about 0.6 per Read call. The rule did not change behaviour. |
 | "Never `sleep N; cat log` to poll" | Nothing (the harness blocks some forms) | `sleep` in commands rose: 8, 13, 20, 3, 149, 229, 130 per day. |
 | "Don't filter `check.py` output through `grep` or `tail`" | Nothing | Not measured exactly; 13,674 commands contain `head` or `tail`. |
 | "Don't guess names: `tools/check.py list`" | Nothing | 465 uses against 13,207 greps. Used, but it is not the first reflex. |
@@ -99,7 +99,7 @@ habit B". Agents have strong shell habits, and `CLAUDE.md` is 337 lines read onc
 start of a session that then runs for 700 calls and several compactions.
 
 This is not an argument for more hooks everywhere. `sed -n` on a file is harmless: it
-costs a little context and shows the owner no worse a record than Read does. The lesson
+costs a little context, and the owner sees what was read just as with Read. The lesson
 is to decide, for each rule, whether it matters enough to enforce. If it does, enforce
 it with a hook or a check. If it does not, delete it, because every unenforced rule
 dilutes the ones that matter ([chapter 9](09-rules-and-skills.md)).
@@ -118,6 +118,7 @@ dilutes the ones that matter ([chapter 9](09-rules-and-skills.md)).
 | Edit: file modified since read | 22 | `lint --fix` and `gate` reformat under the agent |
 | Edit: string not unique | 17 | |
 | Read or Bash: file missing | 51 | Wrong path: 30 of them in Bash |
+| Other and unclassified | 126 | |
 
 The rate is low. 35,248 edits with 156 failures (0.4%) says that exact-string editing
 works well in this code base, which in turn says the code is formatted consistently and

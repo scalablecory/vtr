@@ -13,7 +13,7 @@ Mixed, and the split is instructive.
 
 | Measure | 12-11 | 12-13 |
 |---|---|---|
-| Largest file | 5,101 lines | 2,297 |
+| Largest file | 5,101 lines | 2,296 |
 | Files of 2,000 lines or more | 4 | 2 |
 | Share of lines in files of 1,000 or more | 27% | 16% |
 | Search noise from fuzz corpora | 53 of 96 hits | removed (`.ignore`) |
@@ -32,7 +32,7 @@ done here, and done well.
 | Indexes | 6 components, 20 review reports and 11 matrices missing from their tables |
 | Decisions | all 40 records since 0041 are `proposed` |
 | The clean-up list itself | lists as open six splits that merged |
-| Review ids in code | 447 comments and 23 test names, growing with every review round |
+| Review ids in code | 447 comments and 23 test names; no earlier count, but each review round's fix commits add them |
 | Forks | `exfat`/`fat`, `lan95xx`/`ecm`, the netstack IPv6 path, each already diverging |
 | Markdown | doubled in one day (2026-12-12) |
 
@@ -59,8 +59,8 @@ process changes.
    after the next change elsewhere. The audit found no exception: wherever a checked
    form and a prose form both exist, the prose is the one that drifted. (AW-1, AW-11,
    AW-36, AW-40.)
-3. **Parallel workers who cannot see each other.** Up to five agents in separate
-   worktrees, each briefed with its own task. Each needs a DMA fake, a run loop, an
+3. **Parallel workers who cannot see each other.** Several agents in separate
+   worktrees (129 sub-agent sessions in eight days), each briefed with its own task. Each needs a DMA fake, a run loop, an
    RNG, a register style, a README shape, and writes one. Each second implementation
    is built from the first by copy. (AW-17, AW-25, AW-26.)
 4. **The first implementation defines the abstraction, and nobody owns its revision.**
@@ -99,18 +99,19 @@ The controls that follow from this, in order of leverage:
 
 ### 1. Move facts from the hand-kept set to the checked set
 
-Every index that can be generated should be (area and backend tables, the decisions
-index, the review index and its open counts, the compliance index). Every claim that
-can be checked should be (README identifiers resolve; `## Files` matches the directory;
-a component has a row; a ticked item carries no `partial:`). Each such move removes a
-class of drift permanently. [Chapter 12](12-recommendations.md) lists them; all are
-text scans.
+Every index that lists files should be generated (the component rows of the area and
+backend tables, the decisions index, the review index and its open counts, the
+compliance index; B10). Every claim that can be checked should be (README identifiers
+resolve; `## Files` matches the directory; a component has a row; a ticked item
+carries no `partial:`). Each such move removes a class of drift permanently. Group B
+of [chapter 12](12-recommendations.md) lists them; nearly all are text scans.
 
 ### 2. Ratchets, not warnings
 
-For anything with an existing backlog (file size, review ids in comments, cross-component
-test includes, public types without a comment): record today's violations, fail on a
-new one, and never let an entry grow. The backlog then shrinks at whatever pace upkeep
+For anything with an existing backlog (file size, headers that are mostly bodies,
+review ids in comments, cross-component test includes, public types without a
+comment, long-lived one-letter names): record today's violations, fail on a new one,
+and never let an entry grow. The backlog then shrinks at whatever pace upkeep
 allows and cannot grow in the meantime.
 
 ### 3. A standing clean-up pass by a fresh context
@@ -120,8 +121,8 @@ fifth of each week spent on manual clean-up, which did not scale, until backgrou
 agents took it over. A fresh session matters because the session that wrote the code
 does not see its own duplication.
 
-A proposed `upkeep` skill, run after each batch of merged worker branches and before
-each milestone, by an agent that did none of the work:
+A proposed `upkeep` skill (C7), run after each batch of merged worker branches and
+before each milestone, by an agent that did none of the work (E3):
 
 1. Run the scans: clones across components, same-named structs in three or more test
    directories, the size ratchet, the comment-id ratchet, the index checks, the
@@ -132,7 +133,9 @@ each milestone, by an agent that did none of the work:
    delete dead code; move a phase's ticked body to `plan/done/`.
 4. Report: what the scans found, what was fixed, what needs the owner (a decision, a
    rename of published names).
-5. Record the four trend numbers of chapter 8.
+5. Record the scan counts (ratchet sizes, clone share, findings) as a trend. The
+   four session numbers of chapter 8 are taken at each milestone instead (E2), since
+   they need comparable sessions.
 
 Its budget should be explicit. A reasonable starting point is one upkeep pass per
 five to ten worker merges, sized to fit the outer tier's twenty minutes of checking.
@@ -140,7 +143,8 @@ five to ten worker merges, sized to fit the outer tier's twenty minutes of check
 ### 4. Make the lead's merge the point where siblings meet
 
 Workers cannot see each other; the lead sees all of them. Two additions to the merge
-procedure (the `merge-worker` skill of chapter 9): read each worker's "what I copied or
+procedure (the `merge-worker` skill of chapter 9, with the report fields of R-9; C5,
+C7): read each worker's "what I copied or
 adapted" list and either place "mirrored in" comments or queue the extraction; and
 when two branches added the same kind of thing (a fake, a helper, a config
 convention), reconcile them before the second merge, while both authors' reports are
@@ -148,7 +152,7 @@ at hand.
 
 ### 5. Deletion as part of "done"
 
-Add to `plan/rules.md` "What implemented means": the work removed what it made
+Add to `plan/rules.md` "What implemented means" (C8): the work removed what it made
 obsolete. Concretely: the README lines, comments and index rows that described the old
 behaviour; the helper it replaced; the phase text that is now history. The research
 counted deletions in agent context files and found almost none; a rule that names
@@ -156,14 +160,14 @@ deletion as part of the job is the only counterweight available.
 
 ### 6. Budgets for the always-read documents
 
-A byte limit on `CLAUDE.md`, `PLAN.md` and each skill, checked. Adding over the limit
-means removing something. Without a budget, the trim of 2026-12-11 lasted two days.
+A byte limit on `CLAUDE.md`, `PLAN.md` and each skill, checked (B11). Adding over the
+limit means removing something. Without a budget, the trim of 2026-12-11 lasted two days.
 
 ### 7. Measure workability directly
 
 Every control above is a proxy. The direct measure is what a session costs: tool calls
 before the first edit, searches per session, text read per session, tool error rate
-(chapter 8, 8.6). Record them at each milestone. If they rise while the code base
+(chapter 8, 8.6). Record them at each milestone (E2). If they rise while the code base
 grows, workability is falling whatever the proxies say; if a restructure of the rules
 is worth doing, they should fall.
 

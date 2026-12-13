@@ -13,7 +13,8 @@ Evidence for each finding is in the area notes under [`areas/`](areas/), cited a
 
 - **One shape for every component.** `libraries/<area>/<name>/` or `hal/<name>/`, each
   with `include/vtr/<name>/`, `src/`, `tests/`, `fuzz/`, `benchmarks/`, `examples/`,
-  a README and a CHANGELOG. A component learned once teaches the other 106. Every
+  a README and a CHANGELOG. A component learned once teaches the other 105 (98 under
+  `libraries/` and `hal/`, 8 under `platforms/`). Every
   reviewer started from this without help.
 - **The dependency rules are executable.** `tools/check-deps` refuses a platform import
   in portable code and an OS header outside `hal/`. An agent cannot break the layering
@@ -37,29 +38,33 @@ The maps an agent reads first are wrong in ways that hide whole components:
 | Map | What it gets wrong |
 |---|---|
 | `hal/README.md` | No row for `lan95xx` or `sdhci`. Its "Planned" table lists `rp2350`, `sd` and physical Ethernet NICs, which exist. |
-| `libraries/README.md` | "Planned libraries" is mostly libraries that exist; its opening sentence says directories exist "only for a few early libraries". |
+| `libraries/README.md` | No `dhcp6` or `dns` in the `net/` row. "Planned libraries" is mostly libraries that exist; its opening sentence says directories exist "only for a few early libraries". |
 | `platforms/README.md` | No `rp2350-gpsdo-hat`. Future rows are spelled `rpi-zero2w` and `rpi3b` beside the real `rpi-zero-2w` and `rpi-3b`. |
 | `examples/README.md` | No `examples/https`. Describes the web app as "three composition roots"; there are six entry files and nine or more images. |
 | `tests/README.md` | Points at `examples/web-app/sim.cpp`, which is now the directory `sim/`. |
 | `benchmarks/README.md`, `cmake/README.md` | Describe contents that are elsewhere. |
 
 ([notes 6](areas/06-platform-hal.md), finding 8; [notes 7](areas/07-composition-build.md),
-finding 10 and its table of 18 stale lines.)
+finding 10 and its table of 18 stale lines; [notes 8](areas/08-docs-plan.md), finding 4.)
+Six components are in no table: `dhcp6`, `dns`, `lan95xx`, `sdhci`,
+`rp2350-gpsdo-hat` and `examples/https`.
 
 These files are edited by hand by whoever adds a component, in the same commit as a
 dozen other things, and nothing checks them. `libraries/README.md` is one of the eight
 most-changed files in the repository and is still wrong.
 
-*Recommendation.* Check, don't trust: `tools/check.py lint` fails when a directory under
-`hal/`, `libraries/<area>/`, `platforms/` or `examples/` has no row in its parent README.
-Delete the "Planned" tables: the plan is in `PLAN.md`, and a second copy only rots.
-Better still, generate the tables' first two columns from the registry and each
-component README's first sentence.
+*Recommendation.* Two steps. First a check: `tools/ci.sh deps` fails when a directory
+under `hal/`, `libraries/<area>/`, `platforms/` or `examples/` has no row in its parent
+README (B1). Delete the "Planned" tables: the plan is in `PLAN.md`, and a second copy
+only rots (A8). Later, generate the rows (name, path, one-line summary) from the
+registry and a `Summary:` line in each component README (B10), which also removes
+these files as a merge hotspot (AW-32). The prose around the rows stays hand-written.
 
 ### AW-2. `## Files` exists for a third of the components and is not checked against the directory (medium)
 
-38 of 107 component READMEs have the section the 2026-12-11 review asked for. 19
-components over the threshold still lack one, the largest first: `crypto` (39 files),
+38 of 106 component READMEs have the section the 2026-12-11 review asked for. The rule
+applies to a component with more than three files; 19 components over that threshold
+still lack one, the largest first: `crypto` (39 files),
 `async-io` (22), `netstack` (22), `quic` (22), `tls` (15), `http2` (13), `stability`
 (12), `http` (11). Those are the components where it matters. Where the section
 exists it already drifts: `gpsdo`'s lists seven of eight headers and omits the 538-line
@@ -68,10 +73,11 @@ public headers under "API", `detail/` and `src/` stay unmapped: nothing in `cryp
 README says that ECDSA, ECDH and the DER codec are in `detail/ec.hpp`
 ([notes 4](areas/04-security-storage.md), finding 10).
 
-*Recommendation.* Finish the 19, and make the release check compare the section with the
-directory in both directions (a file not listed, a listed file that does not exist).
-Include `detail/` and `src/`. The `FILES_PENDING` list in `check_release.py` has been
-a standing exemption for 33 components for two days; give it an end date.
+*Recommendation.* Write the 19 (D17), and make the release check compare the section
+with the directory in both directions: a file not listed, a listed file that does not
+exist (B2). Include `detail/` and `src/`. The `FILES_PENDING` list in
+`check_release.py` exempts 33 names (platforms among them, and two, `cadence` and
+`gpsdo`, that have since gained the section); make it a ratchet that may only shrink, with a date by which it is empty.
 
 ### AW-3. Three maps are missing altogether (high)
 
@@ -95,10 +101,12 @@ a standing exemption for 33 components for two days; give it an end date.
 file, CMake file, preset, macros, driver, entropy, twin, acceptance test). A
 device-to-component table in `hal/README.md`. A short `README.md` in each area
 directory with the dependency graph, one line per library and the area's shared
-conventions. The research is clear that a hand-written, short map of things that
+conventions (C12). The research is clear that a hand-written, short map of things that
 change rarely helps, and that a generated overview does not
 ([chapter 1](01-research.md), P6 and P19): write these by hand and keep them to a
-screen.
+screen. This does not conflict with generating the component rows of AW-1: a list of
+what exists is data and should be generated; an explanation of how the parts divide
+the work is prose and should be written.
 
 ### AW-4. The same kind of thing lives in two places (medium)
 
@@ -119,10 +127,19 @@ screen.
 - **Simulated twins.** `sim.cpp`, a `sim/` directory, `tests/twin.hpp`, or
   `platforms/rpi-3b/sim_sd.cpp`, depending on who wrote it.
 
-*Recommendation.* One rule each, written in the `new-library` skill: a board build is
-defined in `platforms/<board>/` and its code lives beside the application; a fake or
-model used by a second component moves to `include/vtr/<name>/testing/` before the
-second use.
+*Recommendation.* One rule for each, in the scoped rule files of
+[chapter 9](09-rules-and-skills.md) (C2):
+
+- **Board builds** (`compositions.md`): `platforms/<board>/CMakeLists.txt` defines every
+  image, test and footprint gate for that board, and the application's source stays
+  under `examples/<app>/`. The UEFI and GEM images move their CMake to their platform
+  directories, and the application code of `rp2350-gpsdo-hat` moves to `examples/`
+  (D8).
+- **Test doubles** (`tests.md`): a fake or model used by a second component moves to
+  `include/vtr/<name>/testing/` before the second use, and `check-deps` refuses an
+  include path into another component's `tests/` (B8, D5).
+- **Twins** (`compositions.md`): a composition's simulated twin is
+  `examples/<app>/sim/`, as the web app's now is.
 
 ### AW-5. Names that collide or mean two things (medium)
 
@@ -142,7 +159,7 @@ returns two unrelated things costs a wrong turn every time.
 | `min_mss`, namespace `v6` | two of each in `tcp` and `netstack` |
 | `peer_mss()` | returns the effective send MSS, not the peer's |
 | `time` | the library `core/time` and the area `libraries/time/` |
-| `tests/test.cpp`, `benchmarks/bench.cpp` | ten audio libraries each have one; a file name in a log does not identify the component |
+| `tests/test.cpp`, `benchmarks/bench.cpp` | ten of the twelve libraries in `libraries/media` each have one; a file name in a log does not identify the component |
 | the web app | targets are `web_app_*`, tests are `m1_*`, the twin's namespace is `m1_sim` |
 | one board | `rpi-zero-2w`, `zero_2w`, `ZERO_2W`, `zero2w`, `rpi-zero2w` |
 
@@ -152,9 +169,11 @@ returns two unrelated things costs a wrong turn every time.
 [7](areas/07-composition-build.md) finding 7.)
 
 *Recommendation.* Rename the cheap ones (`buffer_pool_stats`, quic's `statistics()` to
-`stats()`, the audio `test.cpp` files, `peer_mss`). For the rest, a "Not this: see X"
-line in both READMEs. A rule for new code: before naming a type, run
-`tools/check.py list NAME`, and pick another name if it is taken in a sibling namespace.
+`stats()`, the `test.cpp` and `bench.cpp` files, `peer_mss`) in the convention pass
+(D12). For the rest, a "Not this: see X" line in both READMEs, collected in the "names
+that differ" table of C12. A rule for new code, in the `new-library` skill (C4): before
+naming a public type, run `tools/check.py list NAME`, and pick another name if it is
+taken.
 
 ### AW-6. Where a name comes from is not visible (medium)
 
@@ -166,9 +185,10 @@ on `io/executor`, and `core/core-cache` on `sync`
 ([notes 1](areas/01-core-io.md), finding 5).
 
 *Recommendation.* Require the `Names:` line (directory, target, include path,
-namespace) in every README through the release check. Moving `sync` and `core-cache` to
-`io/` is the owner's decision; the smaller fix is one sentence in `libraries/README.md`
-saying that area is a topic and not a layer.
+namespace) in every README through the release check (B5). Add one sentence to
+`libraries/README.md` saying that an area is a topic and not a layer (C12). Moving
+`sync` and `core-cache` to `io/` would make the directory tell the truth, and is the
+owner's decision; this review does not recommend it before 1.0 planning.
 
 ### AW-7. The build helpers and test drivers have no reference (medium)
 
@@ -183,7 +203,8 @@ transcripts show the cost: `cmake/vtr.cmake` was printed with `sed -n` 87 times,
 
 *Recommendation.* Write `cmake/README.md` as the reference (every function, argument,
 default and side effect; the KIND and registry tables; the labels; "to add a board, an
-image, a QEMU test"). Add `tools/test-runner/README.md`. Delete `HOSTED_ONLY`.
+image, a QEMU test"). Add `tools/test-runner/README.md` (both C12). Delete
+`HOSTED_ONLY` (D13).
 
 ### AW-8. Compliance matrices can be followed one way only (medium)
 
@@ -195,10 +216,16 @@ was split: sixteen rows of `rfc9293.md` cite `next_output`, which is now an 80-l
 dispatcher, and the checker passes because the name still exists
 ([notes 2](areas/02-net-lower.md), finding 5).
 
-*Recommendation.* Each component README links its matrices (a release-check field).
-`compliance.py check` should warn when a row cites only a function that calls other
-functions the row could name. When a function is split, its matrix rows are part of the
-move.
+*Recommendation.* Three parts:
+
+- Each component README links its matrices, as a field the release check requires
+  (B5). That gives the path from code to row.
+- Re-point the sixteen `rfc9293.md` rows that cite `next_output` at the functions that
+  now hold each rule (D21).
+- A rule in `protocols.md` (C2): when a function a matrix cites is split or renamed,
+  its rows are updated in the same commit. `compliance.py check` cannot tell a
+  dispatcher from an implementation, so this stays a review question (C6), not a
+  check.
 
 ## Verdict on the question
 

@@ -1,8 +1,10 @@
 # 11. Questions the owner did not ask
 
-The request named five questions and asked for the ones it had missed. These are the
+The request named six questions and asked for the ones it had missed. These are the
 fourteen the evidence raised, each with the answer this review can give and where the
-detail is. They are ordered by how much the answer changes what to do.
+detail is. They are ordered by how much the answer changes what to do. Four more that
+the owner asked after reading the first draft are answered in
+[chapter 13](13-follow-up-questions.md).
 
 ## Q1. Is what is written true?
 
@@ -38,12 +40,15 @@ AW-28). The question to ask of every rule, old and new, is "what makes this true
 ## Q4. What does an agent have to know that is written nowhere?
 
 **Answer.** At least thirteen contracts that code depends on and no comment states
-([chapter 4](04-comments.md), AW-10): the rule for frame-allocating coroutines' first
-parameter, the order of the nine steps in `stack::poll()`, the bit layout of `pcb_id`,
-the rules for writing a `sim::world` backend, what a controller must do with the usb
-core's standard requests, which of two verifier mappings production uses. The
-`adversarial-review` skill should ask for these explicitly (R-7): a reviewer who had
-to reconstruct something from five call sites has found a missing comment.
+([chapter 4](04-comments.md), AW-10): that `flush_conn` and then `after_change` follow
+every touch of a TCP connection in the stack, and may release it; which of the seven
+connection lifecycle flags may be set together; that `exec::drain` waits only for
+`executor::spawn` tasks; that a server keeps a pointer to its config; the thirteen
+members an audio stage needs to be "ready"; which of xHCI's thirteen endpoint booleans
+combine. The area notes hold more (the nine steps of `stack::poll()`, the rules for
+writing a `sim::world` backend). Write them down (D2), and have the
+`adversarial-review` skill ask for them explicitly (R-7): a reviewer who had to
+reconstruct something from five call sites has found a missing comment.
 
 ## Q5. Can an agent tell what is settled?
 
@@ -55,9 +60,10 @@ an agent either redo settled work or build on something open.
 
 ## Q6. Do parallel workers degrade the code faster than one would?
 
-**Answer.** The evidence says yes, in a specific way. Forks, re-typed test helpers
-and convention drift are what independent workers produce when each needs the same
-thing and cannot see the others (AW-17, AW-25, AW-26). The measured duplication is
+**Answer.** Probably, in a specific way. There is no single-worker history to compare
+with, so this is inference from the kind of defect: forks, re-typed test helpers and
+convention drift are what independent workers produce when each needs the same thing
+and cannot see the others (AW-17, AW-25, AW-26). The measured duplication is
 still low (2.9%), so this is early. The lever is the lead's merge and the worker's
 report, not the workers' diligence ([chapter 10](10-degradation.md), control 4).
 
@@ -70,7 +76,8 @@ did not write the code. Chapter 10 proposes the `upkeep` pass.
 
 ## Q8. Is the test suite itself workable?
 
-The suite is 45% of the source lines, so it is most of what an agent reads.
+Tests, fuzz targets and benchmarks are about half of the code lines
+([chapter 2](02-measurements.md), 2.4), so they are half of what an agent reads.
 
 **Answer.** Strong in the ways that matter most: no file over 2,300 lines after the
 splits, test names are sentences (mean 66 characters) that the compliance matrices cite
@@ -93,8 +100,8 @@ repeats a constant's value, a prose copy of a JSON rule file, an index a script 
 generate. Each is a second copy that goes stale and then misleads. The recommendation
 throughout this review is fewer, truer statements: document what the code cannot say,
 generate what can be derived, and delete the rest. A blanket "comment every function"
-rule would add about 5,000 comments, most of them restatements
-([chapter 4](04-comments.md), 4.3).
+rule would add about 5,000 comments ([chapter 2](02-measurements.md), 2.2), many of
+them restatements ([chapter 4](04-comments.md), 4.3).
 
 ## Q11. Does the structure hold at three times the size?
 
@@ -102,16 +109,17 @@ rule would add about 5,000 comments, most of them restatements
 as the first. Four things do not scale and should be fixed before they are needed:
 single-class subsystems (`stack`, `xhci`, the mdns responder), shared index files that
 every worker edits (AW-32), compositions built from preprocessor variants (AW-22), and
-always-loaded instruction text that grows with every lesson (AW-38). The flat
-`libraries/net` (20 components) and `hal` (24) will also want one more level or a
-generated table.
+always-loaded instruction text that grows with every lesson (AW-38). Each has a
+backlog item (D7, B10, D8, B11). The flat directories (`hal` has 23 components,
+`libraries/net` 14) stay workable as long as their tables are generated and carry the
+device index (B10, C12).
 
 ## Q12. How would we know if workability got better or worse?
 
-**Answer.** Today, only by a review like this one. The scans written for it are cheap
-enough to keep: the comment-coverage scan, the clone scan, the index checks and four
-session statistics. Recording them at each milestone turns "is it degrading?" from a
-judgment into a trend ([chapter 8](08-sessions.md), 8.6;
+**Answer.** Today, only by a review like this one. What was written for it is cheap
+enough to keep: three scans (comment coverage, clones, document growth; E1) and four
+session statistics (E2). Recording them at each milestone turns "is it degrading?"
+from a judgment into a trend ([chapter 8](08-sessions.md), 8.6;
 [chapter 12](12-recommendations.md), group E).
 
 ## Q13. Is the agent's working environment itself degrading?
@@ -126,10 +134,12 @@ each new session inherits it.
 
 **Answer.** Both. Component names are short and consistent in form. But the name an
 agent has in mind (the device: "PL011", "the SD card driver", "the Pi's Ethernet") is
-often not the name of the directory (`hal/arm`, `hal/sdhci`, `hal/lan95xx`), five
-components have a directory, target, include path and namespace that differ from each
-other, and several names collide across components (AW-3, AW-5, AW-6). A device index
-and a "names that differ" table are cheap; renaming is not, and is only worth it
+often not the name of the directory (`hal/arm`, `hal/sdhci`, `hal/lan95xx`), six
+components have an include path that differs from their directory name, and several
+names collide across components (AW-3, AW-5, AW-6). Inside functions, one-letter
+names are the house style and about one in ten outlives its usefulness
+([chapter 13](13-follow-up-questions.md), 13.4). A device index and a "names that
+differ" table are cheap (C12); renaming published names is not, and is only worth it
 before 1.0.
 
 ## Questions this review could not answer

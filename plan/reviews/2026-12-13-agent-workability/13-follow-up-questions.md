@@ -1,22 +1,24 @@
-# 13. Two follow-up questions from the owner
+# 13. Four follow-up questions from the owner
 
 Asked after the first twelve chapters were written:
 
-1. Are patterns applied consistently in code?
+1. Are patterns applied consistently in code? (13.1; more evidence for AW-25)
 2. What about every library having its public signatures in `foo.hpp` and, where there
    is implementation, putting it in `detail/`: would that let an agent working on
-   library X use library Y without reading Y's implementation?
+   library X use library Y without reading Y's implementation? (13.2; AW-42)
+3. Is a marker such as `/* out */` used where a function writes through a reference?
+   (13.3; AW-43)
+4. Are variables named efficiently? One-letter names can be fine and can quickly stop
+   being fine. (13.4; AW-44)
 
-Both were measured for this chapter. The scripts are heuristics over the 98
-components under `libraries/` and `hal/`; section 13.5 gives their error. Two more
-questions followed: marking output parameters (section 13.3) and variable naming
-(section 13.4).
+All four were measured for this chapter. The scripts are heuristics over the 98
+components under `libraries/` and `hal/`; section 13.5 gives their error.
 
 ## 13.1 Are patterns applied consistently?
 
 **Short answer.** The patterns a tool creates or checks are applied in every
 component. The patterns of API design, which only a skill sentence or a neighbour's
-example carries, are applied in a third to a half. The tree is consistent in shape
+example carries, are applied in a fifth to a half. The tree is consistent in shape
 and inconsistent in idiom.
 
 | Pattern | Components following it | What carries it |
@@ -30,7 +32,7 @@ and inconsistent in idiom.
 | Include directory named for the component | 92 of 98 | nothing; the six are early libraries (`async-io` is `vtr/io`, `netstack` is `vtr/net`) |
 | Test file named for the component | 68; another 20 by subject (`aead_test.cpp`); 10 are `test.cpp` | nothing |
 | A header named for the component | 47 of 98 | nothing |
-| Own `error` enum with a `result<T>` alias | 10 of the 26 that define an `error` enum | one line in `CLAUDE.md` |
+| Own `error` enum with a `result<T>` alias | 10 of the 26 that define an `error` enum | nothing; `CLAUDE.md` says only "errors use `std::expected`" |
 | `valid()` beside a config struct | 8 of the 34 with a config struct | nothing |
 | Statistics read by `stats()` | 32; one `statistics()`; three more shapes ([chapter 6](06-anti-patterns.md), AW-25) | nothing |
 | Protocol core is sans-I/O | 5 protocol libraries; 4 are coroutine templates; 1 mixed ([chapter 5](05-separation-of-concerns.md), AW-20) | one line in the skill, written after the four |
@@ -59,15 +61,19 @@ the sans-I/O protocols. An agent that learned from `ntp` is well prepared for `q
 and badly prepared for `dhcp`. Since the skill names `dhcp` as the library to copy,
 new work inherits the older idiom.
 
-*Recommendation.* Unchanged from AW-25, sharpened by the numbers: choose the eight or
-so idioms worth standardizing (error and result, config and `valid()`, `stats()`,
+*Recommendation.* That of AW-25, sharpened by the numbers. Choose the eight or so
+idioms worth standardizing (error and result, config and `valid()`, `stats()`,
 sans-I/O, the header split, register access, test and fixture names, README
-sections), write them once as a table in the skill, make one exemplar per component
-kind follow all of them, and check the ones a text scan can check (test file name,
-README headings, `valid()` beside a config). Convert existing components when they
-are next opened, except the cheap renames.
+sections). Write each once, in its home: the conventions table of the skill or the
+scoped rule file for that kind of code (C2, C4). Make one exemplar per component kind
+follow all of them (C4). Check the three a text scan can check: test file name, README
+headings, `valid()` beside a config (B18). Convert existing components when they are
+next opened, except the cheap renames (D12).
 
 ## 13.2 Signatures in `foo.hpp`, implementation in `detail/`
+
+**AW-42. Half of the public header text is implementation, and 18 of 98 components
+separate it (high for the largest headers, medium elsewhere).**
 
 ### What the tree looks like today
 
@@ -83,7 +89,7 @@ are next opened, except the cheap renames.
 
 The extremes show what the proposal changes:
 
-| Header | Lines | In bodies | Where the bodies are |
+| Header | Non-blank lines | In bodies | Where the bodies are |
 |---|---|---|---|
 | `http2/connection.hpp` | 305 | 2% | `src/` |
 | `quic/connection.hpp` | 671 | 4% | `src/` |
@@ -111,10 +117,12 @@ of `.hpp` and `.cpp` files in components that session did **not** edit:
 | `detail/` headers | 6 | 2 KB |
 | Tests | 244 | 0.5 MB |
 
-Where a library keeps its bodies out of the header, agents using it stay out of the
-bodies: 65 reads of another component's `src/` against 1,090 of its headers. That is
-direct support for the owner's hypothesis. Where the bodies are in the header, an
-agent has no choice, and half of what it reads is implementation.
+Agents using a component they are not editing read its headers and rarely its
+sources: 65 reads of another component's `src/` against 1,090 of its headers. That is
+consistent with the owner's hypothesis. It is not proof: only 16 components have a
+`src/`, the comparison is not normalized for that, and section 13.5 explains why
+foreign reads are under-counted. Where the bodies are in the header, an agent has no
+choice, and half of what it reads is implementation.
 
 Two cautions on size. The saving on these reads is bounded by the body share, so at
 most about 1.5 MB over 94 sessions, which is a few thousand tokens a session: real,
@@ -129,8 +137,8 @@ not reading whole 1,700-line headers. The larger gain is elsewhere:
 - **Reads within the component being edited** are three times the foreign ones
   (3,497 header reads, 9.6 MB). An agent changing one function of `xhci` would open one
   `detail/` file of a few hundred lines instead of windows of one large file.
-- **It removes the largest files.** The first five rows of the size-limit list are
-  header-only class templates (AW-19).
+- **It removes the largest files.** Four of the five largest headers in the tree are
+  header-only class templates with inline bodies (AW-19).
 
 ### My assessment
 
@@ -147,9 +155,10 @@ instead of one.
 **2. Not every library; headers past a threshold.** A 150-line header of small inline
 functions gains nothing from a second file and a hop. The measurements suggest the
 rule: a public header of more than about 400 lines in which bodies are more than
-half is split. That is at most 70 headers today (the count at 300 lines), not 363. One-line accessors,
-`constexpr` helpers and trivial operators stay in the class, where the body is its
-own documentation.
+half is split. That is at most 70 headers today (the count at 300 lines), not 363.
+One-line accessors, `constexpr` helpers and trivial operators stay in the class, where
+the body is its own documentation. This threshold is separate from the existing limit
+of 1,000 lines on any source file, which stays.
 
 **3. Non-template code goes to `src/*.cpp`, not to a `detail/` header.** A `.cpp` gives
 the same separation and also hides the implementation's includes and compiles once.
@@ -165,11 +174,13 @@ holding each group's bodies, with the `detail/` includes at the end) and
 `include/vtr/http/detail/server_*.hpp`. Use that shape, not a new one. Two things to
 settle as part of the rule:
 
-- `detail` currently means two things: "bodies of the public API" (`http`) and
-  "internal types, do not use" (`namespace detail` in 54 components). Both can live
-  under `detail/`, and each file's opening comment says which it is. A public class
-  never lives in `namespace detail` (AW-23).
-- Another component never includes a `detail/` header. `check-deps` should refuse it.
+- `detail` currently means two things: the directory `detail/` holds "bodies of the
+  public API" in `http`, and `namespace detail` (in 54 components) means "internal
+  types, do not use". Keep both meanings and keep them apart: a file under `detail/`
+  says in its opening comment whether it holds bodies of a public header or internal
+  types, and a public class never lives in `namespace detail` (AW-23).
+- Another component never includes a `detail/` header. `check-deps` should refuse it
+  (B8).
 
 What the split cannot do in this project: hide state. With no heap and strict
 pay-for-use there is no pimpl, so private data members stay in the public header.
@@ -197,25 +208,26 @@ compiler (clang's AST, or clangd's document symbols).
 
 ### Recommendation
 
-| Step | What | Size |
-|---|---|---|
-| 1 | `tools/check.py outline`; name it in `CLAUDE.md`'s lookups and in `vtr-worker.md` as the way to learn a library you are not changing | M |
-| 2 | State the rule in the skill and the scoped header rule: declarations and contracts in the public header; non-template bodies in `src/`; template bodies in `detail/`; threshold of about 400 lines and half bodies; `http/server.hpp` as the exemplar | S |
-| 3 | Ratchet it: record each public header's size and body share today; a header over the threshold that is not on the list fails `gate`, and a listed one may not grow | S |
-| 4 | `check-deps` refuses an include of another component's `detail/` | S |
-| 5 | Split the listed headers as upkeep, largest first (`exfat`, `fat`, `xhci`, `mdns`, `http/pipeline`, `virtio/net`, `lan95xx`, `dhcp`, `tls/client`), each with its contracts written in the same change | L, one component per session |
+| Step | What | Item | Size |
+|---|---|---|---|
+| 1 | `tools/check.py outline`; name it in `CLAUDE.md`'s lookups and in `vtr-worker.md` as the way to learn a library you are not changing | C13 | M |
+| 2 | State the rule once, in the scoped header rule `headers.md`: declarations and contracts in the public header; non-template bodies in `src/`; template bodies in `detail/`; threshold of about 400 lines and half bodies; `http/server.hpp` as the exemplar | C2 | S |
+| 3 | Ratchet it: record each public header's size and body share today; a header over the threshold that is not on the list fails `lint`, and a listed one may not grow | B14 | S |
+| 4 | `check-deps` refuses an include of another component's `detail/` | B8 | S |
+| 5 | Split the listed headers as upkeep, largest first (`exfat` and `fat` with their shared cache, then `xhci`, `mdns`, `http/pipeline`, `virtio/net`, `lan95xx`, `dhcp`, `tls/client`), each with its contracts written in the same change | D3, D7 | L, one component per session |
 
-Steps 1 to 4 give most of the value and change no library code. Step 5 overlaps the
-splits already in `plan/upkeep.md` and chapter 12 (D3, D7), and should replace them
-with this one rule.
-
-This is finding **AW-42: half of the public header text is implementation, and only
-18 of 98 components separate it (high for the largest headers; medium overall).**
+Steps 1 to 4 give most of the value and change no library code. Step 5 is the same
+work as the header splits already listed in `plan/upkeep.md`; this rule says how each
+is to be done. `netstack/stack.hpp` is not on this list: it is already 9% bodies, and
+its problem is the size of one class (AW-19).
 
 ## 13.3 Marking output parameters (`/* out */`)
 
-A third follow-up: is a marker such as `/* out */` used where a function writes
-through a reference, so that the direction is visible without the function's comment?
+**AW-43. Output parameters have two spellings, no naming rule and no const check
+(low).**
+
+The question: is a marker such as `/* out */` used where a function writes through a
+reference, so that the direction is visible without the function's comment?
 
 **It is not used: zero occurrences.** What the public headers do instead (regex
 counts, approximate):
@@ -241,24 +253,30 @@ line as the name. The gaps are three:
   outputs, and the name does not say which.
 
 *Recommendation.* Prefer what a tool can check over a comment that can be wrong, which
-is this review's recurring result:
+is this review's recurring result. The rule is the "Outputs" paragraph of the code
+rule (R-3 in [chapter 9](09-rules-and-skills.md); C3):
 
 1. Return outputs by value. Keep that as the stated default.
 2. Where an out-parameter is needed, name it `out` or `out_<what>`, and name a buffer
-   to fill `out`. This is the existing majority habit made a rule, and a text scan
-   can check new declarations.
+   to fill `out`. This is the existing majority habit made a rule. A reference is the
+   spelling for new code; the 42 pointer outs are converted when their file is next
+   opened.
 3. Const-correctness is what makes a missing `const` mean "written". `.clang-tidy`
-   enables eight checks and none of them is a const check
-   (`readability-non-const-parameter`, `misc-const-correctness`). Enabling one would
-   give the guarantee a marker only asserts; how many warnings it raises today was not
-   measured, so it would start as a ratchet.
+   enables eight checks today, and no const check is among them. Enable
+   `readability-non-const-parameter` (and consider `misc-const-correctness`): that
+   gives the guarantee a marker only asserts. How many warnings it raises today was
+   not measured, so it starts as a ratchet (B15, with a text scan for the `out`
+   names).
 4. Do not require `/* out */` at declarations. At a call site it is harmless and
    optional; a rule requiring it would add several hundred unchecked comments.
 
 ## 13.4 Are variables named efficiently?
 
-A fourth follow-up: one-letter names can be fine and can quickly stop being fine.
-Where is this tree?
+**AW-44. One-letter names are the house style, and about one in ten outlives its
+usefulness (medium).**
+
+The question: one-letter names can be fine and can quickly stop being fine. Where is
+this tree?
 
 **Short answer.** One-letter names are the house style for locals, and most uses are
 the fine kind: short-lived, one meaning. About one in ten is not, and those sit in
@@ -307,8 +325,8 @@ formula (`fmath`, `linalg`, `wide`, the curve arithmetic in `crypto`), where `r`
 `k` are the specification's own names and renaming them would hide the
 correspondence; and a value used within a few lines of its declaration.
 
-*Recommendation.* A rule by reach, not by length, for the scoped header rule and the
-skill:
+*Recommendation.* A rule by reach, not by length. It is the "Names" paragraph of the
+code rule (R-3 in [chapter 9](09-rules-and-skills.md); C3):
 
 > A name is as long as its reach. One letter is fine for a loop index, for a symbol
 > taken from a cited formula or specification, and for a local used within about ten
@@ -319,10 +337,10 @@ skill:
 What can be checked: clang-tidy's `readability-identifier-length` can require longer
 names for parameters and members while exempting loop counters and a list of allowed
 names; a text scan like this section's can report a one-letter local in use past
-thirty lines. Both start as ratchets, since the backlog is several hundred names.
-Splitting the large functions (AW-19) removes many of the long lives on its own, so
-the renames are best done in the same change as each split rather than as a pass of
-their own.
+thirty lines. Both start as ratchets, since the backlog is several hundred names
+(B15). There is no separate renaming pass: the header splits (D3, D7) shorten many of
+the long lives on their own, so the names in a file are fixed in the same change as
+its split, and the ratchet holds everything else where it is.
 
 ## 13.5 Method and error
 

@@ -51,13 +51,18 @@ agent-written code: duplication in place of reuse, because an agent copies what 
 nearby and a worker in its own worktree does not see the sibling being written
 ([chapter 1](01-research.md), degradation mode 2).
 
-*Recommendation.* Two steps. Now: a "mirrored in `<path>`, change both" comment at each
-copied block, which costs minutes and removes the hazard. Then, as upkeep items in order
-of risk: a `sector_cache` shared by fat and exfat; one address-family-parameterized
-listener and cookie path in netstack; a USB bulk packet-device core with framing as a
-policy; a `native_composition` class generalizing `rpi_app.hpp` for every board; one
-offload-header helper. And a rule in the `new-library` skill: before writing the second
-library of a family, list what the first already has and extract it first.
+*Recommendation.* Three steps.
+
+1. Now: a "mirrored in `<path>`: change both" comment at each copied block, which
+   costs minutes and removes the hazard (D1).
+2. Then extract, in order of risk: a `sector_cache` shared by fat and exfat (D3); one
+   address-family-parameterized listener and cookie path in netstack, and one
+   offload-header helper (D6); a `native_composition` class generalizing `rpi_app.hpp`
+   for every board (D8); a USB bulk packet-device core with framing as a policy (D9);
+   the remaining pairs, which are smaller (D18).
+3. A rule in the `new-library` skill (C4): before writing the second library of a
+   family, list what the first already has and extract it first. The lead's merge is
+   where two workers' copies are caught ([chapter 10](10-degradation.md), control 4).
 
 ### AW-18. Abstractions were shaped by their first implementation and not revised for the second (high)
 
@@ -81,28 +86,32 @@ library of a family, list what the first already has and extract it first.
   datagram or packet suites. A backend can pass "the contract" without the lifetime
   rule `CLAUDE.md` calls easy to break ([notes 1](areas/01-core-io.md), finding 3).
 
-`CLAUDE.md` already holds the principle: "an abstraction with one implementation is a
-guess". What is missing is the step after the second implementation arrives.
+`CLAUDE.md` already holds the principle for I/O abstractions: one "is not settled until
+it has a Linux, a no-OS and a simulated implementation passing one shared contract
+test suite". What is missing is the step when the second implementation arrives, and
+the same rule for abstractions that are not I/O (the USB host contract, the codecs).
 
-*Recommendation.* A rule in `plan/rules.md` and the `new-library` skill: the commit that
-adds a second implementation of a concept updates the concept's header (what holds for
-all, what is implementation-specific) and its contract suite. Fix the four cases above;
-the DMA one needs a decision record because it may be a correctness question.
+*Recommendation.* A rule in `plan/rules.md` (C8): the commit that adds a second
+implementation of a concept updates the concept's header (what holds for all, what is
+implementation-specific) and its contract suite. Fix the cases above: `usb/host.hpp`
+and the abandonment case in the three contract suites (D4), family-neutral codecs
+(D6). The DMA-barrier disagreement is first a question of which side is correct (A5)
+and needs a decision record.
 
 ### AW-19. A few headers are whole libraries, and one class holds a subsystem (high)
 
-Fourteen public headers in `hal` exceed 500 lines, and the largest files in the tree
-are single class templates:
+Fourteen public headers in `hal` exceed 500 lines, and four of the five largest headers
+in the tree are header-only class templates with their bodies inline:
 
 | File | Lines | Shape |
 |---|---|---|
-| `storage/exfat/exfat.hpp` | 2,040 | one header; grew past its size exception |
-| `storage/fat/fat.hpp` | 1,783 | the same |
-| `hal/xhci/xhci.hpp` | 1,720 | one driver class; endpoint state is 13 booleans |
-| `net/mdns/responder.hpp` | 1,651 | one class template from line 174 to 1,648; a 290-line coroutine; 49 `if constexpr` branches; non-template helpers as static members |
-| `net/netstack/stack.hpp` | 1,644 | `class stack` is one 870-line declaration with about 200 private members |
-| `net/http/pipeline.hpp` | 1,458 | |
-| `hal/virtio/net.hpp` | 1,111 | |
+| `storage/exfat/exfat.hpp` | 2,039 | one header-only template; grew past its size exception |
+| `storage/fat/fat.hpp` | 1,782 | the same |
+| `hal/xhci/xhci.hpp` | 1,719 | one driver class template; endpoint state is 13 booleans |
+| `net/mdns/responder.hpp` | 1,650 | one class template from line 174 to 1,648; a 290-line coroutine; 49 `if constexpr` branches; non-template helpers as static members |
+| `net/netstack/stack.hpp` | 1,643 | not a template, and its bodies are in `src/`; `class stack` is one 870-line declaration with about 200 private members |
+| `net/http/pipeline.hpp` | 1,457 | header-only template |
+| `hal/virtio/net.hpp` | 1,110 | header-only template |
 
 These are the files that cost the most context in the transcripts
 ([chapter 8](08-sessions.md)). The tree contains the fix as a pattern:
@@ -111,11 +120,21 @@ comments that name the `detail/` header holding each body, with the includes at 
 end. An agent finds "response sending" from the declaration without opening the
 671-line body file ([notes 3](areas/03-net-app.md), exemplar 1).
 
-*Recommendation.* Make that pattern the rule for a header-only template over about 600
-lines, and apply it to `mdns` (split out the non-template name and tie-break code,
-which then becomes testable and fuzzable alone), `xhci`, `fat`, `exfat` and `class stack`
-(the open upkeep item; it also needs a "defined in `stack_x.cpp`" line per group and a
-comment per IPv4 method).
+*Recommendation.* Two different problems, two fixes.
+
+- **Headers that are mostly bodies.** Make the `http/server.hpp` pattern the rule, with
+  the threshold and details worked out in [chapter 13](13-follow-up-questions.md)
+  (AW-42): a public header over about 400 lines with more than half its lines in
+  function bodies keeps declarations and contracts, and moves template bodies to
+  `detail/` and non-template bodies to `src/`. Apply it largest first (D7): `exfat`
+  and `fat` together with the shared cache (D3), `xhci`, `mdns` (whose non-template
+  name and tie-break code then becomes testable and fuzzable alone), `pipeline`,
+  `virtio/net`.
+- **A class that is a subsystem.** `stack.hpp` is already declarations; its problem is
+  one class of 200 members. Group the members by protocol under comments that name the
+  `stack_*.cpp` holding each group, comment each IPv4 method, and move per-protocol
+  state into member structs so that a protocol's fields can be read together (the open
+  item in `plan/upkeep.md`; D7).
 
 ### AW-20. The protocol state machine lives in three different places (high for transfer of knowledge)
 
@@ -128,12 +147,14 @@ The second kind cannot be driven without sockets and timers, so its fuzz target 
 its own fake timers and socket, its tests link `netstack`, `executor` and `simulation`,
 and changing a retransmission rule means reasoning about cancellation tokens and frame
 allocators ([notes 3](areas/03-net-app.md), finding 1). The skill already says
-"Protocol cores are sans-I/O" in one line; the four early libraries predate it and
-three of them are what the skill tells a new author to copy.
+"Protocol cores are sans-I/O" in one line; the four early libraries predate it, and
+one of them, `dhcp`, is the library the skill tells a new author to copy.
 
-*Recommendation.* State the rule with a small example (`ntp/engine.hpp`). Do not rewrite
-the four; when one is next opened for a feature, lift its decisions ("what to send
-next", "what this reply means") into plain functions first, as `ntp::judge_reply` does.
+*Recommendation.* State the rule in the scoped rule file for protocols
+(`protocols.md`, C2) with `ntp/engine.hpp` as its example, and make `ntp` the skill's
+protocol exemplar in place of `dhcp` (C4). Do not rewrite the four; when one is next
+opened for a feature, lift its decisions ("what to send next", "what this reply
+means") into plain functions first, as `ntp::judge_reply` does.
 
 ### AW-21. Two components do one job, and nothing says which is live (medium)
 
@@ -153,8 +174,9 @@ An agent told to change certificate signature checking greps "x509" and "verifie
 lands in `x509-crypto`, changes it, passes x509's tests, and HTTPS is unchanged.
 
 *Recommendation.* For each row, either merge or put one sentence in both file headers
-saying which is used where and why. The SPI/I2C row needs a paragraph in
-`libraries/README.md` and the skill, because the next driver author must choose.
+saying which is used where and why (D10). The SPI/I2C row needs a paragraph in
+`hal/README.md` beside the device index (C12), because the next driver author must
+choose.
 
 ### AW-22. Compile-time variant macros are an undeclared configuration language (high in compositions)
 
@@ -174,10 +196,14 @@ over runtime flags". Preprocessor variants are neither: they hide which code a b
 runs from an agent reading one file, and from the compiler when the variant is not
 built.
 
-*Recommendation.* Declare each variant macro in one place with who sets it and what it
-selects. A macro may not change a constant in a shared header: pass it as a template
-parameter or a config struct, so a mismatch is a compile error. Split `uefi.cpp`'s NIC
-discovery into per-NIC headers chosen by one include.
+*Recommendation.* For the compositions (D8): declare each variant macro in the build
+table of `examples/web-app/README.md` (C12) with who sets it and what it selects; pass
+anything that changes a constant in a shared header as a template parameter or a
+config struct, so a mismatch is a compile error; split `uefi.cpp`'s NIC discovery into
+per-NIC headers chosen by one include. The rule goes in `compositions.md` (C2): a
+variant macro is declared in the README, and never changes a constant in a shared
+header. For `allocators/pool.hpp`, add the freestanding shape to a preset the inner
+tier builds, so the code under each `#if` is compiled where an agent works (D22).
 
 ### AW-23. Internals are public, and one `detail` class is the API (medium)
 
@@ -189,20 +215,24 @@ public for `default_pool`. None is marked as internal
 (notes [1](areas/01-core-io.md) finding 9, [4](areas/04-security-storage.md) finding 5).
 An agent cannot tell API from plumbing, and will call the plumbing.
 
-*Recommendation.* A one-line convention, `// For event_loop only.`, or friendship. A
-class the README documents as API does not live in `detail`.
+*Recommendation.* Two lines for the scoped header rule (`headers.md`, C2): a public
+member that exists for one other class says so (`// For event_loop only.`) or is
+reached by friendship; a class the README documents as API does not live in
+`namespace detail`. Apply both to the cases above (D15).
 
 ### AW-24. Tests are coupled across components through include paths (medium)
 
-Covered in AW-4 for where the files live. The separation cost: six network libraries'
-tests depend on netstack's `tests/sim_network.hpp`; `tls-stream` on `tls/examples`;
-`platforms/rpi-3b` on `hal/sdhci/tests`; `rp2350-gpsdo-hat` on two drivers' `tests/`.
+AW-4 covers where test doubles live. This finding is the dependency they create: six
+network libraries' tests depend on netstack's `tests/sim_network.hpp`; `tls-stream` on
+`tls/examples`; `platforms/rpi-3b` on `hal/sdhci/tests`; `rp2350-gpsdo-hat` on two
+drivers' `tests/` (notes [3](areas/03-net-app.md) finding 9,
+[4](areas/04-security-storage.md) finding 9, [6](areas/06-platform-hal.md) finding 12).
 None of these dependencies is declared in a `DEPS` line, so `check-deps` does not see
-them and the owning component cannot know.
+them, and the owning component cannot know who it would break.
 
 *Recommendation.* `check-deps` refuses an include path into another component's
-`tests/`, `examples/` or `fuzz/`. A shared fake moves to `include/vtr/<name>/testing/`
-and becomes a declared dependency.
+`tests/`, `examples/` or `fuzz/`, as a ratchet over today's cases (B8). Each shared
+fake moves to `include/vtr/<name>/testing/` and becomes a declared dependency (D5).
 
 ## Verdict on the question
 
