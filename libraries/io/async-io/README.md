@@ -90,7 +90,7 @@ Single core; no atomics.
 
 - Discard (TRIM), write zeroes and zoned block devices.
 - IPv6 zones (`fe80::1%eth0`): one interface, so a link-local address needs none.
-- Cross-core cancellation or completion: multicore (phase 7, decision 0029) gives each
+- Cross-core cancellation or completion: multicore (phase 7) gives each
   core its own I/O backend and keeps tasks on one core, so an operation is started,
   canceled and completed on the same core.
 
