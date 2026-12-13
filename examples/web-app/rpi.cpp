@@ -8,31 +8,33 @@
 // - VTR_WEB_APP_BOARD_RPI_ZERO_2W (platforms/rpi-zero-2w): the OTG port as a host with
 //   the function on it directly; the image holds no hub driver (its footprint gate
 //   checks).
+// With VTR_WEB_APP_NIC_LAN95XX the 3B's image uses its own Ethernet instead, the LAN9514's
+// function on the hub's port 1 (hal/lan95xx; `web_app_rpi_3b_lan`), its address from the
+// tree; QEMU has no LAN95xx, so that build is footprint-gated and twin-tested, not booted.
+// The 3B's images also read their SD card at boot (rpi_sd.hpp: the Arasan SDHCI, the card
+// pins routed to it) and report it in the "sd" counter group.
 // Everything else is the board's tree: the controller's address and interrupt, and the
 // bus address of RAM (dma-ranges) the controller's DMA goes through, non-coherent.
 // After a USB loss (the function or the hub unplugged, a port disabled) the supervisor
 // (vtr/usb/recovery.hpp) tears the ECM device down, waits for the function and brings it
-// up again; DHCP and mDNS see the link go down and come back (review P13BU-11). The USB
-// path (the path type, the bring-up's report, the link watch, the USB counters) is
-// rpi_usb.hpp, which the simulated twin (sim_rpi.cpp) compiles too.
-#include "app.hpp"
-#include "native.hpp"
-#include "report_net.hpp"
-#include "rpi_usb.hpp"
+// up again; DHCP and mDNS see the link go down and come back (review P13BU-11). The
+// machine above the controller (pools, ECM, supervisor, stack, DHCP, the app, the link
+// watch) is rpi_app.hpp and the USB path rpi_usb.hpp, which the simulated twin
+// (sim/board_rpi.hpp) compiles too; this file holds the platform's part.
+#include "rpi_app.hpp"
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+#include "rpi_sd.hpp"
+
+#include <vtr/sdhci/sdhci.hpp>
+#endif
 
 #include <optional>
 #include <vtr/bcm2835/firmware.hpp>
-#include <vtr/dhcp/dhcp.hpp>
 #include <vtr/dwc2/dwc2.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
-#include <vtr/net/device.hpp>
-#include <vtr/net/host_adapters.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/telemetry/counters.hpp>
-#include <vtr/usb/cdc_ecm.hpp>
-#include <vtr/usb/enumerate.hpp>
-#include <vtr/usb/recovery.hpp>
 
 using namespace vtr;
 
@@ -40,74 +42,24 @@ namespace {
 using bus = regs::mmio_bus<>;
 using dma_t = machine::linear_dma_domain<aarch64::noncoherent_memory>;
 using host_t = dwc2::host<bus, dma_t>;
-using nic_type = usb::cdc::ecm_device<host_t, exec::executor, 32>;
-using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
 using web_app::rpi::board_name;
-using path_t = web_app::rpi::path_for<host_t>;
-
-fixed_buffer_pool<16384, 40> conn_pool;
-fixed_buffer_pool<4096, 40> resp_pool;
-fixed_buffer_pool<2048, 16> mdns_pool;
-fixed_buffer_pool<2048, 8> dhcp_pool;
-fixed_buffer_pool<2048, 64> tx_pool;
-fixed_buffer_pool<9216, native_limits.reassembly> reasm_pool;
-// One receive in flight on the bulk IN endpoint at a time (receive_loop), the rest for the
-// stack's swaps; and the USB requests' scratch.
-fixed_buffer_pool<2048, 32> rx_pool;
-fixed_buffer_pool<2048, 4> usb_pool;
-using supervisor_t = usb::cdc::ecm_supervisor<nic_type, path_t, exec::executor, decltype(usb_pool)>;
-const supervisor_t* usb_recovery = nullptr; // for the counters
-alignas(64) std::byte tcp_memory[native_tcp_memory];
-constexpr unsigned usb_line = 0;
-random::generator root_rng(random::key{0, 0});
-random::key new_key() noexcept { return random::key{root_rng.next(), root_rng.next()}; }
-
-host_t hc;
-
-struct env {
-  exec::executor& ex;
-  net::stack& st;
-  net::tcp_listener& listener;
-  net::udp_socket& mdns;
-  dhcp_client& dhcp;
-  const nic_type& nic;
-#ifdef VTR_WEB_APP_TEST_SERVICES
-  net::tcp_listener& discard;
-  net::tcp_listener& chargen;
-  static constexpr bool stats_route = true;
-  net::tcp_listener& discard_listener() { return discard; }
-  net::tcp_listener& chargen_listener() { return chargen; }
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+using sd_host_t = sdhci::host<bus>;
+using sd_reader_t = web_app::rpi::sd_reader<sd_host_t>;
+sd_host_t sdhc;
+const sd_reader_t* sd_card = nullptr; // for the counters, once the controller is up
+constexpr unsigned sd_line = 1;
 #endif
-  static constexpr bool address_events = true;
-  void on_mdns_state(mdns::state s, const char* hostname) noexcept;
 
-  exec::executor& timers() { return ex; }
-  exec::executor& spawner() { return ex; }
-  net::tcp_listener& http_listener() { return listener; }
-  net::udp_socket& mdns_socket() { return mdns; }
-  io::ipv4_address address() const noexcept { return st.interface().address; }
-  bool on_link(io::ipv4_address a) const noexcept { return st.interface().on_link(a); }
-  buffer_pool& conn_pool() { return ::conn_pool; }
-  buffer_pool& resp_pool() { return ::resp_pool; }
-  buffer_pool& mdns_pool() { return ::mdns_pool; }
-  const char* name() const { return board_name; }
-  const char* hostname() const { return "vtr"; }
-  random::generator& rng() { return root_rng; }
-  task<void> configure_network(io::cancel_token stop) { co_await dhcp.run(stop); }
-
+// The platform's frame allocator (and on the 3B the SD card), beside the composition's
+// groups.
+struct platform_counters {
   template <class Emit>
-  void report_counters(Emit&& emit) const {
-    web_app::report::stack(emit, st);
-    web_app::report::dhcp(emit, dhcp.stats());
-    web_app::rpi::report_usb(emit, nic, usb_recovery, hc);
-    web_app::report::executor(emit, ex);
-    web_app::report::pool(emit, "pool.conn", ::conn_pool);
-    web_app::report::pool(emit, "pool.resp", ::resp_pool);
-    web_app::report::pool(emit, "pool.mdns", ::mdns_pool);
-    web_app::report::pool(emit, "pool.dhcp", ::dhcp_pool);
-    web_app::report::pool(emit, "pool.tx", ::tx_pool);
-    web_app::report::pool(emit, "pool.rx", ::rx_pool);
-    web_app::report::pool(emit, "pool.reasm", ::reasm_pool);
+  void operator()(Emit& emit) const {
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+    if (sd_card != nullptr)
+      sd_card->report(emit);
+#endif
     const auto fr = platform::default_frames();
     const telemetry::counter f[] = {{"allocated", fr.allocations},
                                     {"fallbacks", fr.fallbacks},
@@ -116,26 +68,19 @@ struct env {
     emit("platform_frames", std::span<const telemetry::counter>(f));
   }
 };
+using composition = web_app::rpi::composition<host_t, platform_counters>;
+using app_type = web_app::app<composition::env>;
+
+alignas(64) std::byte tcp_memory[native_tcp_memory];
+constexpr unsigned usb_line = 0;
+random::generator root_rng(random::key{0, 0});
+
+host_t hc;
 
 void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }
 long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000); }
 
-void address_changed(void* ctx) noexcept {
-  auto& a = *static_cast<web_app::app<env>*>(ctx);
-  char text[16];
-  text[io::format(a.env->address(), text)] = 0;
-  platform::print("address %s at %lld ms since power-on\n", text, ms(a.env->ex.now()));
-  a.address_changed();
-}
-bool reported_ready = false;
-void env::on_mdns_state(mdns::state s, const char* hostname) noexcept {
-  if (s != mdns::state::serving || std::exchange(reported_ready, true))
-    return;
-  platform::print("ready: %s.local serving HTTP at %lld ms since power-on\n", hostname,
-                  ms(ex.now()));
-}
-
-task<void> dump_counters(exec::executor& ex, web_app::app<env>& a, io::cancel_token stop) {
+task<void> dump_counters(exec::executor& ex, app_type& a, io::cancel_token stop) {
   while (co_await ex.sleep_for(time::seconds(30), stop)) {
     platform::print("vtr.dump\n");
     a.counters(web_app::report::to_sink{to_serial, nullptr});
@@ -155,38 +100,46 @@ task<void> service_usb(exec::interrupt_source& irq, io::cancel_token stop) {
   }
 }
 
-unsigned link_events = 0; // watch_link's count
-
-// The path to the CDC-ECM function (rpi_usb.hpp's path_for). The devices live as long as
-// the image (the function's pipes point into them).
-path_t& usb_path(exec::executor& ex) {
-#if defined(VTR_WEB_APP_BOARD_RPI_3B)
-  static path_t path(hc, ex, usb_pool.try_acquire());
-#else
-  static path_t path(hc, ex);
-#endif
-  return path;
+std::optional<devicetree::node> node_of(const char* compatible) {
+  std::optional<devicetree::node> found;
+  platform::tree().each_compatible(compatible, [&](const devicetree::node& n) {
+    found = n;
+    return false;
+  });
+  return found;
 }
+
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+// The LAN9514's address: a board's chip has no EEPROM, and the firmware puts the address
+// in the tree's node for the function (local-mac-address); without one, the chip's own.
+std::optional<io::mac_address> tree_mac() {
+  const auto n = node_of("usb424,ec00");
+  const auto p = n ? n->find("local-mac-address") : std::nullopt;
+  if (!p || p->value.size() != 6)
+    return std::nullopt;
+  io::mac_address m;
+  for (std::size_t i = 0; i < 6; ++i)
+    m.bytes[i] = std::to_integer<std::uint8_t>(p->value[i]);
+  return m;
+}
+#endif
 
 // The USB bring-up runs first, on its own: the stack needs the function's MAC address.
 // The device connects some time after init powered the port: reset_root_port waits for it
 // (root_connect_limit) and its debounce.
-bool usb_up = false;
-task<void> bring_up(exec::executor& ex, exec::interrupt_source& irq, supervisor_t& sup,
+task<void> bring_up(exec::executor& ex, exec::interrupt_source& irq, composition& c,
                     io::cancel_token stop) {
   ex.spawn(service_usb(irq, stop));
-  const auto r = co_await sup.attempt({});
-  usb_up = web_app::rpi::report_bring_up(usb_path(ex), r, &platform::print);
+#if defined(VTR_WEB_APP_NIC_LAN95XX)
+  co_await c.bring_up(tree_mac());
+#else
+  co_await c.bring_up();
+#endif
 }
 
-task<void> serve(exec::executor& ex, net::stack& st, nic_type& nic, dhcp_client& dhcp,
-                 web_app::app<env>& a, supervisor_t& sup, io::cancel_source& stop) {
-  ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
-  ex.spawn(nic.run(stop.token()));
-  ex.spawn(sup.run(stop.token()));
-  ex.spawn(web_app::rpi::watch_link(ex, nic, dhcp, a, &platform::print, link_events, stop.token()));
-  ex.spawn(dump_counters(ex, a, stop.token()));
-  co_await a.run(stop.token());
+task<void> serve(exec::executor& ex, composition& c, io::cancel_token stop) {
+  ex.spawn(dump_counters(ex, *c.a, stop));
+  co_await c.serve(stop);
 }
 
 // The USB controller's power domain is the firmware's (the "USB HCD" power device): it is
@@ -218,14 +171,75 @@ bool power_usb() {
   return true;
 }
 
-std::optional<devicetree::node> node_of(const char* compatible) {
-  std::optional<devicetree::node> found;
-  platform::tree().each_compatible(compatible, [&](const devicetree::node& n) {
-    found = n;
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+// GPIO 48 to 53 to ALT3 (the Arasan block's SD1 signals), as the `mmc` overlay does:
+// GPFSEL4 holds pins 40 to 49, GPFSEL5 pins 50 to 59, three bits each (BCM2835 ARM
+// Peripherals 6.1); QEMU routes the card to SDHOST unless they move. As the rpi_3b_sd
+// image's (platforms/aarch64-kernel/demo/sd_demo.cpp).
+bool route_card_pins() {
+  const auto g = node_of("brcm,bcm2835-gpio");
+  const auto reg = g ? platform::tree().cpu_reg(*g, 0) : std::nullopt;
+  if (!reg || !platform::map_mmio(phys_addr{reg->address}, 0x1000))
     return false;
-  });
-  return found;
+  bus gpio(reg->address);
+  constexpr std::uint32_t alt3 = 7, gpfsel4 = 0x10, gpfsel5 = 0x14;
+  std::uint32_t f4 = gpio.read<std::uint32_t>(gpfsel4);
+  for (unsigned pin : {48u, 49u})
+    f4 = (f4 & ~(7u << (3 * (pin - 40)))) | (alt3 << (3 * (pin - 40)));
+  gpio.write<std::uint32_t>(gpfsel4, f4);
+  std::uint32_t f5 = gpio.read<std::uint32_t>(gpfsel5);
+  for (unsigned pin : {50u, 51u, 52u, 53u})
+    f5 = (f5 & ~(7u << (3 * (pin - 50)))) | (alt3 << (3 * (pin - 50)));
+  gpio.write<std::uint32_t>(gpfsel5, f5);
+  return true;
 }
+
+// The SD host controller from the tree (its base clock from the node's clock: the
+// BCM2835's capabilities register gives none; no card detect), its interrupt bound to
+// sd_line. False, said on the serial line, if the board has none: the image serves
+// without its card.
+bool start_sd(time::clock_ref clock) {
+  const auto& t = platform::tree();
+  const auto n = node_of("brcm,bcm2835-sdhci");
+  const auto reg = n ? t.cpu_reg(*n, 0) : std::nullopt;
+  const auto spec = n ? t.interrupt(*n, 0) : std::nullopt;
+  const auto rate = n ? t.clock_rate(*n, 0) : std::nullopt;
+  if (!reg || !spec || !rate || !platform::map_mmio(phys_addr{reg->address}, 0x1000) ||
+      !route_card_pins()) {
+    platform::print("sd: no SD host controller in the tree\n");
+    return false;
+  }
+  sdhci::options o;
+  o.base_clock_hz = static_cast<std::uint32_t>(*rate);
+  o.card_detect_broken = true;
+  if (auto r = sdhc.init(bus(reg->address), clock, o); !r) {
+    platform::print("sd: SDHCI init failed (%d)\n", static_cast<int>(r.error()));
+    return false;
+  }
+  if (!platform::bind_irq(*spec, sd_line)) {
+    platform::print("sd: interrupt <%u %u> cannot be bound\n", spec->cells[0], spec->cells[1]);
+    return false;
+  }
+  return true;
+}
+
+task<void> service_sd(exec::interrupt_source& irq, io::cancel_token stop) {
+  for (;;) {
+    auto r = co_await irq.wait(sd_line, stop);
+    sdhc.poll();
+    platform::rearm_irq(sd_line);
+    if (!r)
+      co_return;
+  }
+}
+
+// The card read at boot, into a connection buffer the app has not yet taken.
+task<void> read_sd(exec::executor& ex, exec::interrupt_source& irq, sd_reader_t& sd, composition& c,
+                   io::cancel_token stop) {
+  ex.spawn(service_sd(irq, stop));
+  co_await sd.read_at_boot(c.conn_pool.try_acquire(), &platform::print);
+}
+#endif
 } // namespace
 
 int vtr::platform::app_main() noexcept {
@@ -262,49 +276,18 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
   platform::idle_source idle;
-  static nic_type nic(hc, ex);
-  static supervisor_t sup(nic, usb_path(ex), ex, usb_pool);
-  usb_recovery = &sup;
+  static composition c(hc, ex, root_rng, &platform::print);
   io::cancel_source stop;
-  exec::run(ex, bring_up(ex, irq, sup, stop.token()), idle, irq, hc);
-  if (!usb_up)
+  exec::run(ex, bring_up(ex, irq, c, stop.token()), idle, irq, hc);
+  if (!c.usb_up || !c.build_stack(time::clock_ref(clock), tcp_memory))
     return 1;
-  const auto mac = nic.mac();
-  platform::print("%s: CDC-ECM %02x:%02x:%02x:%02x:%02x:%02x over DWC2, MTU %u, at %lld ms since "
-                  "power-on\n",
-                  board_name, mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3], mac.bytes[4],
-                  mac.bytes[5], nic.capabilities().mtu, ms(clock.now()));
-
-  net::stack_config scfg{.secret = new_key()};
-  scfg.mac = mac;
-  apply_native_config(scfg);
-  static native_stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
-  net::attach_device(st, nic);
-  st.enable_reassembly(reasm_pool);
-  auto listener = st.tcp_listen(80);
-  auto mdns_sock = st.udp_bind(mdns::port);
-  auto dhcp_sock = st.udp_bind(dhcp::client_port);
-  if (!listener || !mdns_sock || !dhcp_sock)
-    return 1;
-#ifdef VTR_WEB_APP_TEST_SERVICES
-  auto discard = st.tcp_listen(9);
-  auto chargen = st.tcp_listen(19);
-  if (!discard || !chargen)
-    return 1;
+#if defined(VTR_WEB_APP_BOARD_RPI_3B)
+  if (start_sd(time::clock_ref(clock))) {
+    static sd_reader_t sd(sdhc, ex);
+    exec::run(ex, read_sd(ex, irq, sd, c, stop.token()), idle, irq, hc, sdhc);
+    sd_card = &sd;
+  }
 #endif
-  st.join_group(mdns::group);
-  notifying_dhcp_host host(st);
-  dhcp::config dc{.seed = new_key()};
-  dc.hostname = "vtr";
-  static dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc);
-  net::report_address_loss(st, dhcp);
-#ifdef VTR_WEB_APP_TEST_SERVICES
-  static env e{ex, st, *listener, *mdns_sock, dhcp, nic, *discard, *chargen};
-#else
-  static env e{ex, st, *listener, *mdns_sock, dhcp, nic};
-#endif
-  static web_app::app<env> a(e);
-  host.on_change(&address_changed, &a);
-  exec::run(ex, serve(ex, st, nic, dhcp, a, sup, stop), idle, irq, hc, st);
+  exec::run(ex, serve(ex, c, stop.token()), idle, irq, hc, *c.st, c.link);
   return 0;
 }

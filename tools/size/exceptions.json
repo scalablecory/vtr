@@ -10,7 +10,6 @@
   "function": 150
  },
  "files": {
-  "examples/web-app/sim.cpp": 2512,
   "hal/virtio/include/vtr/virtio/net.hpp": 1110,
   "hal/virtio/tests/virtio_test.cpp": 1804,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,

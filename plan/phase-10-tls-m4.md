@@ -214,7 +214,8 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         2026-12-13: the impairment rows split off three to a test, as for `interop_uefi`;
         22 s, 30 s and 35 s alone on linux-gcc at load about 6);
         `examples/web-app/sim.cpp` grew past its soft size limit (2,589 lines) and needs
-        splitting (now on `plan/upkeep.md`'s split list); and under ASan the keyupdate case runs 3 clients (not every HTTPS
+        splitting (now on `plan/upkeep.md`'s split list; split 2026-12-13 into
+        `examples/web-app/sim/`); and under ASan the keyupdate case runs 3 clients (not every HTTPS
         slot) and the budget case 26 hogs (not 30), while linux-gcc and linux-clang
         keep the full sizes. The GitHub workflow still runs whole stages
         cold: give it the tiers, with ccache and `build/ci-state/` cached between runs.

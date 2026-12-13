@@ -30,20 +30,40 @@ two sessions (found by the phase 6c review, fixed in phase 7).
   its `phy-handle` names (else the first on the MDIO port), negotiated and polled once a
   second (QEMU raises no interrupt for a link change; a PHY that stops answering is
   polled less often, up to every 64 s), entropy from `/chosen/rng-seed` (QEMU fills the
-  tree's placeholder at reset). `m1_kernel_zcu102` (and `_shipped`) run `m1_test.py kernel` with
-  the link flap; `m1_footprint_kernel` checks it holds the GEM and the clause 22 PHY and
-  none of virtio, the Intel NICs, io_uring, storage, IPv6 or TLS. No simulated twin yet
-  (`sim.cpp` has no GEM model wired in; the driver's model is `hal/cadence/tests/sim_gem.hpp`).
+  tree's placeholder at reset). The PHY's bring-up, the poll and the `gem` and `phy`
+  counter groups are `gem_link.hpp`, which the twin compiles too; the poll is an event
+  source of the run loop with a deadline, not a task on the executor's timers, so a full
+  timer heap cannot stop it. `m1_kernel_zcu102` (and `_shipped`) run `m1_test.py kernel`
+  with the link flap; `m1_kernel_zcu102_idle` checks the idle image's wakeups between two
+  counter dumps: one timer (the dump) and 30 PHY polls (2026-12-13: 1 timer, 31 idle
+  waits, 30 polls in 30 s); `m1_footprint_kernel` checks it holds the GEM and the clause
+  22 PHY and none of virtio, the Intel NICs, io_uring, storage, IPv6 or TLS. Its twin is
+  `m1_sim_gem`.
 - `rpi.cpp` (`qemu-aarch64-kernel` preset): the Raspberry Pi kernel images, built by
   `platforms/rpi-3b` (`web_app_rpi_3b`, a CDC-ECM function behind a USB hub) and
   `platforms/rpi-zero-2w` (`web_app_rpi_zero_2w`, the function on the root port, no hub
   linked), both over DWC2 on QEMU `raspi3b`; `m1_test.py kernel` runs them in the lab.
-- `sim.cpp` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
+  The machine above the controller (pools, the ECM device and its supervisor, the stack,
+  DHCP, the app and the link watch) is `rpi_app.hpp` and the USB path `rpi_usb.hpp`, both
+  compiled by the twins `m1_sim_rpi_3b` and `m1_sim_rpi_zero_2w`; `rpi.cpp` keeps the
+  platform's part (tree, power domain, controller init, interrupt, counter dump). The 3B
+  reads its SD card at boot (`rpi_sd.hpp`, shared with its twins; the card pins and the
+  SDHCI from the tree in `rpi.cpp`). `web_app_rpi_3b_lan` is the 3B built for the
+  board's LAN9514 (`VTR_WEB_APP_NIC_LAN95XX`, `hal/lan95xx`; not booted, QEMU has none;
+  twin `m1_sim_rpi_3b_lan`).
+- `sim/` (`m1_sim`, `m1_sim_week`): the simulated twin. The same app, native stack,
   DHCP client and mDNS responder on the virtio-net driver over the simulated device model
   (event indexes, checksum offload and segmentation offload negotiated; the stack gets
   the image's pool of large frames, review P9R-5), bridged onto a simulated Ethernet
   segment with a DHCP server, an mDNS resolver and 1,000 HTTP clients on ten hosts, all in
-  virtual time with fixed seeds.
+  virtual time with fixed seeds. `sim/host.hpp` is what the application hosts share and
+  the board a build selects: `board_nic.hpp`/`.cpp` (virtio-net, e1000e, igb, with
+  `env.hpp`/`.cpp`), `board_gem.hpp`/`.cpp` (the GEM kernel image), `board_rpi.hpp`/`.cpp`
+  (the Pi images' `rpi_app.hpp` over the DWC2 model); `sim/twin.hpp` the world and the
+  declarations of its peers, defined in `peers.cpp` (DHCP server, mDNS resolver, HTTP and
+  HTTPS clients, attackers); `scenarios.cpp` the fault matrix, /stats and resource
+  exhaustion; `long_runs.cpp` the long runs, the idle app and the bulk services' idle
+  timeouts; `https.cpp` the TLS build's scenarios; `rpi.cpp` the Pi boards' USB bring-up.
 - `native.hpp`: what the three native-stack compositions share: the stack's table sizes
   (`native_limits`: 32 connections, 4 listeners, 4 UDP sockets) and the TCP buffers
   (receive 128 KiB, so connections advertise a window scale, here a shift of 2; send
@@ -165,7 +185,7 @@ after it closes them: the table reaches 48 of 48 and the plain clients are serve
 throughout, both ports after), `m1_sim_https_keyupdate` (24 clients that ask for 1,100
 KeyUpdates each through a 512-byte window and never read give their slots back at the
 idle deadline; 3 under ASan, where every long scenario runs at a smaller size:
-`sanitized` in `sim.cpp`),
+`sanitized` in `sim/host.hpp`),
 `m1_sim_https_deadline` (a silent TLS connection closed at 10 s, not before),
 `m1_sim_https_reject`, `m1_sim_https_dnssd`, `m1_sim_https_key`, and the twelve
 `m1_sim_https_exhausted_*` cases (each pool, the frame classes, the transmit ring and the
@@ -311,6 +331,36 @@ devices, firmware or KVM.
   12 hours, all clients starting within one second, about 89,000 sessions. Pool, slot,
   timer and task counts sampled at quiet points on day 1 and day 7 must be equal; one
   DISCOVER in the whole run. About 12 s optimized.
+- `m1_sim_idle` and the boards' `_idle`: an idle app (lease far from renewal, name
+  announced, no clients) for ten virtual minutes; what wakes it must be its board's polls
+  and nothing else: none on virtio-net and the Intel NICs (link changes interrupt), 60 a
+  minute on the GEM (the PHY), 720 on the Pi boards (the ECM device reads the function's
+  interrupt endpoint every 100 ms and the supervisor checks it every 250 ms; they fall
+  together twice a second).
+- The boards' twins (`m1_sim_e1000e`, `m1_sim_igb`, `m1_sim_gem`, `m1_sim_rpi_3b`,
+  `m1_sim_rpi_zero_2w`, `m1_sim_rpi_3b_lan` for the 3B's LAN9514 build; CMake's
+  `m1_sim_board`) run what depends on the device path: the
+  fault matrix (with the link flap through the board's link path: an interrupt, the
+  PHY poll, ECM's notification; no vouched row where the device vouches for no
+  checksum), `/stats` with the board's own groups, `_idle`, the shortages of what the
+  driver touches (`_exhausted_transmit_buffer`, `_receive_swap`, `_device_transmit_ring`,
+  `_timer_heap`; `_device_receive` on the Intel NICs, `_usb_request_pool` on the Pi
+  boards with CDC-ECM; the LAN9514 build has neither that nor `_device_transmit_ring`),
+  each followed by a link flap that must reach DHCP and mDNS (a DHCP reboot and an mDNS
+  reprobe), and `_long`: 60
+  virtual hours with three flaps and 200 clients (8 hours, two flaps and 20 clients on
+  the Pi boards, whose USB model moves a packet a pass and wakes 12 times a second), pools,
+  slots, timers and tasks equal at the two samples. What stays with the virtio twin does
+  not depend on the device: the app's own pools (connection, response, mDNS, DHCP,
+  reassembly, segmentation, coroutine frames), slowloris and the floods (the stack's and
+  the app's load shedding), the week, and the bulk services' timeouts and accept errors.
+  The Pi twins skip a full timer heap: the USB path's notification read and supervisor
+  check wait through `io::pause_until`, which yields once when no timer can be armed, so
+  both retry at once and the core spins while the heap stays full (finding P13B-C1 in
+  `plan/phase-13b-emulated-devices.md`). The 3B twins also hold the SD slot (the SDHCI
+  and card models): `_usb` checks the boot read, `_no_card` an empty slot. Alone on
+  linux-gcc the rows take 2 to 9 s and the Pi `_long` 10 s (Zero 2 W, the LAN9514 build)
+  to 30 s (the 3B with CDC-ECM) at load 16 on 2026-12-13; the GEM's `_long` 11 s.
 - `tests/interop_test.py <kind> <target> [--netem|--netem-only 1|2]`
   (`interop_linux_sockets`, `interop_linux_tap`, `interop_uefi`, and the impairment rows
   alone, three to a test, as `interop_linux_tap_netem_1`/`_2` and

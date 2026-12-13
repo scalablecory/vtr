@@ -9,11 +9,10 @@
 //
 // The link: QEMU's GEM raises no interrupt when its PHY's link changes (and a board's PHY
 // interrupt is wired to a GPIO this platform does not drive), so the PHY is polled once a
-// second over MDIO; a change sets the MAC's speed and duplex and reaches DHCP (which
-// confirms the lease on return) and mDNS (which probes and announces again). A poll while
-// the link is up is up to 8 MDIO frames (about 0.2 ms of busy-waiting on silicon); a PHY
-// that stops answering is polled less and less often (phy::poll_backoff, up to 64 s), so a
-// stuck port costs one bounded wait per interval, not one every second.
+// second over MDIO by an event source of the run loop (gem_link.hpp's link_watch, which the
+// simulated twin runs too); a change sets the MAC's speed and duplex and reaches DHCP
+// (which confirms the lease on return) and mDNS (which probes and announces again). A PHY
+// that stops answering is polled less and less often (phy::poll_backoff, up to 64 s).
 //
 // Entropy: xlnx-zcu102's A53s have no FEAT_RNG and QEMU models no SoC RNG on it; the
 // platform's board_entropy takes the firmware's /chosen/rng-seed. Our tree carries a
@@ -21,6 +20,7 @@
 // (qemu_fdt_randomize_seeds, at every reset); a board's bootloader must do the same, and
 // a placeholder left as it is stops the composition (no working entropy source).
 #include "app.hpp"
+#include "gem_link.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
 
@@ -95,44 +95,34 @@ struct env {
   task<void> configure_network(io::cancel_token stop) { co_await dhcp.run(stop); }
 
   template <class Emit>
-  void report_counters(Emit&& emit) const {
-    web_app::report::stack(emit, st);
-    web_app::report::dhcp(emit, dhcp.stats());
-    const auto& n = nic.stats();
-    const telemetry::counter v[] = {{"rx_frames", n.rx_frames},
-                                    {"tx_frames", n.tx_frames},
-                                    {"tx_full", n.tx_full},
-                                    {"tx_errors", n.tx_errors},
-                                    {"rx_fragmented", n.rx_fragmented},
-                                    {"rx_bad_length", n.rx_bad_length},
-                                    {"rx_copied", n.rx_copied},
-                                    {"rx_misaligned", n.rx_misaligned},
-                                    {"dma_map_failures", n.dma_map_failures},
-                                    {"rx_restarts", n.rx_restarts},
-                                    {"tx_restarts", n.tx_restarts},
-                                    {"tx_resets", n.tx_resets},
-                                    {"tx_dropped", n.tx_dropped},
-                                    {"rx_overruns", n.rx_overruns},
-                                    {"bus_errors", n.bus_errors},
-                                    {"interrupts", n.interrupts},
-                                    {"link_changes", n.link_changes}};
-    emit("gem", std::span<const telemetry::counter>(v));
-    web_app::report::executor(emit, ex);
-    web_app::report::pool(emit, "pool.conn", ::conn_pool);
-    web_app::report::pool(emit, "pool.resp", ::resp_pool);
-    web_app::report::pool(emit, "pool.mdns", ::mdns_pool);
-    web_app::report::pool(emit, "pool.dhcp", ::dhcp_pool);
-    web_app::report::pool(emit, "pool.tx", ::tx_pool);
-    web_app::report::pool(emit, "pool.rx", ::rx_pool);
-    web_app::report::pool(emit, "pool.reasm", ::reasm_pool);
-    const auto fr = platform::default_frames();
-    const telemetry::counter f[] = {{"allocated", fr.allocations},
-                                    {"fallbacks", fr.fallbacks},
-                                    telemetry::gauge("in_use", fr.in_use),
-                                    {"largest", fr.largest}};
-    emit("platform_frames", std::span<const telemetry::counter>(f));
-  }
+  void report_counters(Emit&& emit) const;
 };
+
+using watch_type = web_app::gem::link_watch<phy_type, nic_type, dhcp_client, web_app::app<env>>;
+const watch_type* link_watch = nullptr; // for the counters
+
+template <class Emit>
+void env::report_counters(Emit&& emit) const {
+  web_app::report::stack(emit, st);
+  web_app::report::dhcp(emit, dhcp.stats());
+  web_app::gem::report_gem(emit, nic);
+  if (link_watch != nullptr)
+    web_app::gem::report_phy(emit, *link_watch);
+  web_app::report::executor(emit, ex);
+  web_app::report::pool(emit, "pool.conn", ::conn_pool);
+  web_app::report::pool(emit, "pool.resp", ::resp_pool);
+  web_app::report::pool(emit, "pool.mdns", ::mdns_pool);
+  web_app::report::pool(emit, "pool.dhcp", ::dhcp_pool);
+  web_app::report::pool(emit, "pool.tx", ::tx_pool);
+  web_app::report::pool(emit, "pool.rx", ::rx_pool);
+  web_app::report::pool(emit, "pool.reasm", ::reasm_pool);
+  const auto fr = platform::default_frames();
+  const telemetry::counter f[] = {{"allocated", fr.allocations},
+                                  {"fallbacks", fr.fallbacks},
+                                  telemetry::gauge("in_use", fr.in_use),
+                                  {"largest", fr.largest}};
+  emit("platform_frames", std::span<const telemetry::counter>(f));
+}
 
 void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }
 
@@ -172,44 +162,11 @@ task<void> service_nic(exec::interrupt_source& irq, nic_type& nic, io::cancel_to
   }
 }
 
-// The PHY, polled once a second (see the file comment). A PHY that stops answering is
-// reported once and polled less often (phy::poll_backoff): its link stays as it was last
-// read.
-task<void> watch_link(exec::executor& ex, phy_type& p, nic_type& nic, dhcp_client& dhcp,
-                      web_app::app<env>& a, io::cancel_token stop) {
-  bool failing = false;
-  phy::poll_backoff every;
-  while (co_await ex.sleep_for(time::seconds(every.interval), stop)) {
-    const auto s = p.link_changed();
-    if (!s) {
-      if (!std::exchange(failing, true))
-        platform::print("phy: no answer on MDIO\n");
-      every.failed();
-      continue;
-    }
-    if (std::exchange(failing, false))
-      platform::print("phy: answering again\n");
-    every.answered();
-    if (!*s)
-      continue;
-    const phy::link_status& l = **s;
-    (void)nic.set_link(l);
-    if (l.up)
-      platform::print("link up, %u Mb/s %s duplex\n", l.mbps, l.full_duplex ? "full" : "half");
-    else
-      platform::print("link down\n");
-    dhcp.link_changed(l.up);
-    a.responder.link_changed(l.up);
-  }
-}
-
 task<void> main_task(exec::executor& ex, exec::interrupt_source& irq, net::stack& st, nic_type& nic,
-                     phy_type& p, dhcp_client& dhcp, web_app::app<env>& a,
-                     io::cancel_source& stop) {
+                     web_app::app<env>& a, io::cancel_source& stop) {
   ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
   ex.spawn(service_nic(irq, nic, stop.token()));
   ex.spawn(dump_counters(ex, a, stop.token()));
-  ex.spawn(watch_link(ex, p, nic, dhcp, a, stop.token()));
   co_await a.run(stop.token());
 }
 } // namespace
@@ -266,24 +223,18 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
   static phy_type p(mdio, *phy_addr);
-  const auto id = p.identify();
-  if (!id || !p.start_autoneg()) {
+  const auto started = web_app::gem::start_phy(p, nic);
+  if (!started) {
     platform::print("gem: the PHY at %u does not answer\n", *phy_addr);
     return 1;
   }
-  // The link as negotiation left it (at once on QEMU; a board's PHY takes seconds and the
-  // first polls report it): the MAC's mode set before DHCP starts, which assumes a link.
-  phy::link_status link{};
-  if (const auto s = p.link_changed(); s && *s) {
-    link = **s;
-    (void)nic.set_link(link);
-  }
+  const phy::link_status link = started->link;
   const auto mac = nic.mac();
   platform::print("gem %02x:%02x:%02x:%02x:%02x:%02x at 0x%llx, rings %u/%u, PHY %u id 0x%08x, "
                   "link %s %u Mb/s, at %lld ms since power-on\n",
                   mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3], mac.bytes[4],
                   mac.bytes[5], static_cast<unsigned long long>(g.base), ring, ring, *phy_addr,
-                  id->raw, link.up ? "up" : "down", link.mbps, ms(clock.now()));
+                  started->id.raw, link.up ? "up" : "down", link.mbps, ms(clock.now()));
 
   net::stack_config scfg{.secret = new_key()};
   scfg.mac = mac;
@@ -315,8 +266,10 @@ int vtr::platform::app_main() noexcept {
 #endif
   static web_app::app<env> a(e);
   host.on_change(&address_changed, &a);
+  static watch_type watch(ex, p, nic, dhcp, a, &platform::print);
+  link_watch = &watch;
   io::cancel_source stop;
   platform::idle_source idle;
-  exec::run(ex, main_task(ex, irq, st, nic, p, dhcp, a, stop), idle, irq, nic, st);
+  exec::run(ex, main_task(ex, irq, st, nic, a, stop), idle, irq, nic, st, watch);
   return 0;
 }

@@ -38,6 +38,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_rpi_zero_2w>
       --forbid "hub_device" --forbid "vtr::virtio::" --forbid "vtr::e1000::"
       --forbid "vtr::cadence::gem" --forbid "serve_bulk" --forbid "vtr::tls::"
+      --forbid "vtr::sd::" --forbid "vtr::sdhci::" --forbid "vtr::lan95xx::"
       --require "vtr::dwc2::host<" --require "ecm_device<" --require "vtr::net::stack"
       --require "vtr::platform::")
     set_tests_properties(rpi_zero_2w_footprint PROPERTIES LABELS "m1;footprint")
@@ -54,19 +55,6 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       LABELS "netns;m1;qemu" TIMEOUT 240)
   endif()
 elseif(NOT VTR_FREESTANDING)
-  # The simulated twin (examples/web-app/sim_rpi.cpp): the same app and USB path (DWC2
-  # driver over its register model, CDC-ECM) over the simulator, the function on the root
-  # port; the link fault matrix with a flap, USB bring-up, /stats.
-  vtr_test(NAME m1_sim_rpi_zero_2w SOURCES ${VTR_ROOT}/examples/web-app/sim_rpi.cpp
-    ARGS "fault matrix" LABELS "m1;sim" TIMEOUT 900
-    DEPS http mdns dhcp netstack dwc2 usb executor simulation pools random telemetry)
-  if(TARGET m1_sim_rpi_zero_2w)
-    target_include_directories(m1_sim_rpi_zero_2w PRIVATE
-      ${VTR_ROOT}/libraries/net/netstack/tests ${VTR_ROOT}/hal/dwc2/tests)
-    target_compile_definitions(m1_sim_rpi_zero_2w PRIVATE VTR_WEB_APP_BOARD_RPI_ZERO_2W)
-    add_test(NAME m1_sim_rpi_zero_2w_usb COMMAND m1_sim_rpi_zero_2w "USB bring-up")
-    add_test(NAME m1_sim_rpi_zero_2w_stats COMMAND m1_sim_rpi_zero_2w "/stats")
-    set_tests_properties(m1_sim_rpi_zero_2w_usb m1_sim_rpi_zero_2w_stats PROPERTIES
-      LABELS "m1;sim" TIMEOUT 120)
-  endif()
+  # The board's simulated twin, m1_sim_rpi_zero_2w, is defined beside the other twins
+  # (examples/web-app/CMakeLists.txt, sim/board_rpi.hpp).
 endif()

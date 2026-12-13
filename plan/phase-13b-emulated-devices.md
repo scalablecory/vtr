@@ -227,10 +227,13 @@ PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
       PHY link interrupts; `lan95xx_test` against a function model
       (`tests/sim_lan95xx.hpp`) with the packet contract at 64- and 512-byte packets,
       `lan95xx_rx_fuzz`; halted endpoints cleared, `stop()`, `idle()` and disconnects.
-      Reviewed 2026-12-12 (P13BS-5, 7, 10, 11, 12, 18). Gaps: not selected by the
-      `rpi-3b` composition (QEMU has no LAN95xx; the image stays on CDC-ECM; the twin
-      passes over the model on hub port 1, as the image must on a board); no independent
-      model or board run; the TX zero-length packet and the device's RX zero-length
+      Reviewed 2026-12-12 (P13BS-5, 7, 10, 11, 12, 18). Selected by the 3B's board build
+      `web_app_rpi_3b_lan` (2026-12-13; the QEMU image stays on CDC-ECM, QEMU has no
+      LAN95xx): `rpi_3b_lan_footprint` (LAN95xx and hub, no CDC-ECM) and its twin
+      `m1_sim_rpi_3b_lan` (bring-up on hub port 1, fault rows with a cable pull through
+      the PHY interrupt, `_stats`, `_idle`, `_long`, two shortages). Gaps: not booted;
+      no recovery after a USB loss in that build (no supervisor for LAN95xx); no
+      independent model or board run; the TX zero-length packet and the device's RX zero-length
       packet rest on the USB rule, not the datasheet (P13BS-5, 7: decision 0081).
 
 ## Ethernet MACs and PHYs
@@ -505,10 +508,12 @@ keyboard, the Pi twins). Each fix has a test that fails without it, shown with
       LAN9514's Ethernet function (the lan95xx model) as on a board, and the twin checks
       the image's serial lines and the recovery counters in `/stats`. The `rpi_3b_sd` image's checks moved into
       `platforms/aarch64-kernel/demo/sd_check.hpp`, run by the new twin `rpi_3b_sd_sim`
-      over the SDHCI model. Gaps (in `sim_rpi.cpp`'s header): the twin polls the
-      controller every pass (not on its interrupt), DMA through `host_dma` (no cache
-      maintenance, no dma-ranges window), heap coroutine frames, no 30 s counter dump or
-      test services, no twin test unplugs the function (`usb_test`'s recovery cases do,
+      over the SDHCI model. Since 2026-12-13 the twin compiles the whole composition
+      above the controller (`rpi_app.hpp`; `sim_rpi.cpp` removed, `watch_link` now
+      `rpi_app.hpp`'s run-loop source). Gaps (in `sim/board_rpi.hpp`'s header): the twin
+      polls the controller every pass (not on its interrupt), DMA through `host_dma` (no
+      cache maintenance, no dma-ranges window), heap coroutine frames, no 30 s counter
+      dump, no twin test unplugs the function (`usb_test`'s recovery cases do,
       over the same path types); the SD twin does not cover the GPIO routing or interrupt
       binding.
 - [x] P13BS-14 (sd): a failed read returns the lease as it came, partial blocks trimmed
@@ -537,10 +542,17 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       (`examples/web-app/rpi.cpp`): `m1_rpi_3b` and `m1_rpi_3b_shipped` (DHCP, mDNS,
       HTTP, ping in the netns lab), `rpi_3b_no_function_qemu`, `rpi_3b_empty_hub_qemu`,
       `rpi_3b_bench_qemu`, `rpi_3b_footprint`. Reviewed 2026-12-12 (P13BU-1, 3, 8 fixed).
-      SD block reads are the separate `rpi_3b_sd` image (`rpi_3b_sd_qemu`, twin
-      `rpi_3b_sd_sim`). The twin (`m1_sim_rpi_3b`) compiles the image's USB path
-      (`examples/web-app/rpi_usb.hpp`, P13BS-13). Gaps: SD not in the web image, LAN95xx
-      not selected, no link-flap test on QEMU (usb-net models no link changes);
+      SD block reads: the separate `rpi_3b_sd` image (`rpi_3b_sd_qemu`, twin
+      `rpi_3b_sd_sim`), and since 2026-12-13 the web image too (`rpi_sd.hpp`: the card
+      identified and its first 8 blocks read at boot, the `sd` counter group):
+      `m1_rpi_3b` checks the size and digest against the card image it put in the slot;
+      the twin's `_usb`, `_stats` and `_no_card` the same over the SDHCI and card models.
+      The twin (`m1_sim_rpi_3b`) compiles the image's composition
+      (`examples/web-app/rpi_app.hpp` and `rpi_usb.hpp`, P13BS-13). The LAN95xx driver
+      is selected by the board build `web_app_rpi_3b_lan` (footprint-gated and
+      twin-tested, not booted: QEMU has none). Gaps: the web image reads the card only
+      at boot (no use of it after, no re-detection); no link-flap test on QEMU (usb-net
+      models no link changes);
       recovery after a USB loss (P13BU-11) is not exercised on QEMU (its DWC2 model
       asserts on `device_del`).
 - [ ] `platforms/rpi-zero-2w` on `raspi3b`: the same silicon composed as another board,
@@ -551,18 +563,24 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       (P13BU-3, 8 fixed). Simulated twin `m1_sim_rpi_zero_2w` (shared USB path,
       P13BS-13). Gaps: no link-flap test on QEMU; recovery after a USB loss (P13BU-11)
       not exercised on QEMU.
-- [ ] An AArch64 GEM composition on `xlnx-zcu102`: the M1 web application on GIC-400 and
-      GEM, as the Pi 5's network path short of RP1. partial: `examples/web-app/kernel.cpp`
+- [x] An AArch64 GEM composition on `xlnx-zcu102`: the M1 web application on GIC-400 and
+      GEM, as the Pi 5's network path short of RP1. Done: `examples/web-app/kernel.cpp`
       (`web_app_kernel`, `web_app_kernel_test`) passes `m1_kernel_zcu102` and
       `m1_kernel_zcu102_shipped` (DHCP, mDNS, HTTP, ping, a link flap noticed by the PHY
-      poll) and `m1_footprint_kernel`; open: its simulated twin (a GEM variant of
-      `sim.cpp`, as `m1_sim_e1000e`), and an idle test (the PHY poll is a wakeup a
-      second).
+      poll) and `m1_footprint_kernel`. The link path (PHY bring-up, the poll, the `gem`
+      and `phy` counters) is `gem_link.hpp`, shared with the twin; the poll is a run-loop
+      source with a deadline, not a timer task (the timer task ended for good on a
+      refused arm, so a full timer heap stopped link watching; same in the Pi watch and
+      the twin's, all replaced). Twin `m1_sim_gem` (the GEM model and its PHY, the image's
+      rings and pools: fault rows, `_stats`, `_idle`, `_long`, four driver-path
+      shortages). `m1_kernel_zcu102_idle`: one timer and 30 PHY polls between two dumps
+      (2026-12-13: 1, 31 idle waits, 30).
 - [x] The x86-64 UEFI web application on `e1000e` and `igb`. Done: `m1_uefi_e1000e`,
       `m1_uefi_igb` and their `_shipped` forms (DHCP, mDNS, HTTP, ping, a link flap);
       footprint gates `m1_footprint_uefi_e1000e`/`_igb` (only its own chip, no virtio);
-      simulated twins `m1_sim_e1000e`/`_igb` (partial: the fault matrix and /stats
-      only; exhaustion, idle and week scenarios stay with the virtio twin).
+      simulated twins `m1_sim_e1000e`/`_igb`: the fault matrix, /stats, idle, a 60-hour
+      run and the driver-path shortages (2026-12-13); the device-independent scenarios
+      stay with the virtio twin (`examples/web-app/README.md`, the boards' twins).
 - [ ] Each board composition passes:
       - a footprint gate showing the other boards' drivers are absent;
       - its simulated twin;
@@ -570,12 +588,20 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
       Partial for the Pi boards: footprint gates `rpi_3b_footprint` and
       `rpi_zero_2w_footprint` (no virtio, Intel or GEM code; the Zero 2 W without the
       hub); ECM passes the packet contract against the DWC2 register model
-      (`dwc2_test`); simulated twins `m1_sim_rpi_3b` and `m1_sim_rpi_zero_2w` (with
-      `_usb` and `_stats`: the stack over ECM, the DWC2 driver against its model and, on
-      the 3B, the hub driver against a hub model; the fault matrix with a cable pull and
-      starved pools). Gaps: the twin mirrors `rpi.cpp` in its own source
-      (`examples/web-app/sim_rpi.cpp`) rather than compiling it; exhaustion, idle and
-      week scenarios stay with the virtio twin.
+      (`dwc2_test`); simulated twins `m1_sim_rpi_3b` and `m1_sim_rpi_zero_2w` compile the
+      image's composition (`examples/web-app/rpi_app.hpp`, 2026-12-13; `rpi.cpp` keeps
+      the platform's part) over the DWC2 model (on the 3B behind a hub model): bring-up,
+      the fault rows with a cable pull, `_stats`, `_idle` (720 wakeups a minute: the ECM
+      notification read every 100 ms and the supervisor's check every 250 ms), `_long`
+      (10 hours, 3 flaps) and the driver-path shortages including the USB request pool.
+      The 3B's LAN9514 build: `rpi_3b_lan_footprint`, twin `m1_sim_rpi_3b_lan`. The GEM
+      image: `m1_footprint_kernel`, twin `m1_sim_gem`; the Intel images: done above. Gaps: the Pi twins skip a full timer heap (finding P13B-C1 below).
+      Finding P13B-C1 (2026-12-13, the Pi twins): `ecm_device::run`'s notification read
+      and `ecm_supervisor::run` wait through `io::pause_until`, which yields once when no
+      timer can be armed; both then retry at once (an interrupt transfer, a check), so
+      the core spins, and on a board issues USB transfers back to back, for as long as
+      the executor's timer heap stays full. Open; a fix belongs to `usb` (and the same
+      pattern in `hid_keyboard`), not the composition.
 
 Decisions to close: first physical NICs (from the list in `decisions-and-risks.md`).
 

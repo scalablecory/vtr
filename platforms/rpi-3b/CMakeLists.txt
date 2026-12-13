@@ -10,12 +10,19 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   vtr_require(aarch64-kernel)
   set(app ${VTR_ROOT}/examples/web-app)
-  set(deps aarch64-kernel http mdns dhcp netstack dwc2 usb telemetry executor pools)
+  # The SD card (sdhci, sd) is read at boot (examples/web-app/rpi_sd.hpp).
+  set(deps aarch64-kernel http mdns dhcp netstack dwc2 usb telemetry executor pools sdhci sd)
   vtr_kernel_image(NAME web_app_rpi_3b SOURCES ${app}/rpi.cpp DEPS ${deps})
   vtr_kernel_image(NAME web_app_rpi_3b_test SOURCES ${app}/rpi.cpp DEPS ${deps})
   target_compile_definitions(web_app_rpi_3b PRIVATE VTR_WEB_APP_BOARD_RPI_3B)
   target_compile_definitions(web_app_rpi_3b_test PRIVATE VTR_WEB_APP_BOARD_RPI_3B
     VTR_WEB_APP_TEST_SERVICES)
+  # The board's own Ethernet (the LAN9514's function on the hub's port 1, hal/lan95xx)
+  # instead of CDC-ECM. QEMU has no LAN95xx: footprint-gated and twin-tested
+  # (m1_sim_rpi_3b_lan), not booted.
+  vtr_kernel_image(NAME web_app_rpi_3b_lan SOURCES ${app}/rpi.cpp DEPS ${deps} lan95xx)
+  target_compile_definitions(web_app_rpi_3b_lan PRIVATE VTR_WEB_APP_BOARD_RPI_3B
+    VTR_WEB_APP_NIC_LAN95XX)
   # The time a USB frame takes there and back through the hub, in the guest.
   vtr_kernel_image(NAME rpi_3b_bench SOURCES ${VTR_ROOT}/platforms/aarch64-kernel/demo/usb_demo.cpp
     DEPS aarch64-kernel dwc2 usb pools)
@@ -53,10 +60,21 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     add_test(NAME rpi_3b_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_rpi_3b>
       --forbid "vtr::virtio::" --forbid "vtr::e1000::" --forbid "vtr::cadence::gem"
-      --forbid "serve_bulk" --forbid "vtr::tls::"
+      --forbid "serve_bulk" --forbid "vtr::tls::" --forbid "vtr::lan95xx::"
       --require "hub_device<" --require "vtr::dwc2::host<" --require "ecm_device<"
+      --require "vtr::sd::card<" --require "vtr::sdhci::host<"
       --require "vtr::net::stack" --require "vtr::platform::")
-    set_tests_properties(rpi_3b_footprint PROPERTIES LABELS "m1;footprint")
+    # The LAN9514 build: the LAN95xx driver and the hub, and no CDC-ECM (device, supervisor
+    # or path) and no other board's NIC.
+    add_test(NAME rpi_3b_lan_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_rpi_3b_lan>
+      --forbid "vtr::virtio::" --forbid "vtr::e1000::" --forbid "vtr::cadence::gem"
+      --forbid "serve_bulk" --forbid "vtr::tls::" --forbid "ecm_device<"
+      --forbid "ecm_supervisor<" --forbid "hub_path<"
+      --require "vtr::lan95xx::device<" --require "hub_device<" --require "vtr::dwc2::host<"
+      --require "vtr::sd::card<" --require "vtr::net::stack" --require "vtr::platform::")
+    set_tests_properties(rpi_3b_footprint rpi_3b_lan_footprint PROPERTIES
+      LABELS "m1;footprint")
     # DHCP, mDNS, HTTP and ping over usb-net behind a usb-hub, on a tap in a namespace.
     add_test(NAME m1_rpi_3b COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/examples/web-app/tests/m1_test.py kernel
@@ -70,21 +88,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       LABELS "netns;m1;qemu" TIMEOUT 240)
   endif()
 elseif(NOT VTR_FREESTANDING)
-  # The simulated twin (examples/web-app/sim_rpi.cpp): the same app and USB path (DWC2
-  # driver over its register model, the hub driver, CDC-ECM) over the simulator, with the
-  # function behind a simulated hub; the link fault matrix with a flap, USB bring-up, /stats.
-  vtr_test(NAME m1_sim_rpi_3b SOURCES ${VTR_ROOT}/examples/web-app/sim_rpi.cpp
-    ARGS "fault matrix" LABELS "m1;sim" TIMEOUT 900
-    DEPS http mdns dhcp netstack dwc2 usb lan95xx executor simulation pools random telemetry)
-  if(TARGET m1_sim_rpi_3b)
-    target_include_directories(m1_sim_rpi_3b PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
-      ${VTR_ROOT}/hal/dwc2/tests ${VTR_ROOT}/hal/lan95xx/tests ${VTR_ROOT}/examples/web-app)
-    target_compile_definitions(m1_sim_rpi_3b PRIVATE VTR_WEB_APP_BOARD_RPI_3B)
-    add_test(NAME m1_sim_rpi_3b_usb COMMAND m1_sim_rpi_3b "USB bring-up")
-    add_test(NAME m1_sim_rpi_3b_stats COMMAND m1_sim_rpi_3b "/stats")
-    set_tests_properties(m1_sim_rpi_3b_usb m1_sim_rpi_3b_stats PROPERTIES
-      LABELS "m1;sim" TIMEOUT 120)
-  endif()
+  # The board's simulated twin, m1_sim_rpi_3b, is defined beside the other twins
+  # (examples/web-app/CMakeLists.txt, sim/board_rpi.hpp).
   # The rpi_3b_sd image's twin: its checks (demo/sd_check.hpp) over the SDHCI register model
   # and the SD card model.
   vtr_test(NAME rpi_3b_sd_sim SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sim_sd.cpp LABELS "sim"
