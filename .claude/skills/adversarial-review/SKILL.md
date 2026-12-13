@@ -27,7 +27,7 @@ operation, device register): exhausted, failing once, failing forever, cancelled
   inside `for (;;)` is a spin on a single core.)
 - Is the frame or the segment taken from its owner before the buffer to carry it exists?
 - Is a drop counted? Is a device wait bounded?
-- Can the deadline fail to arm (full timer heap), and what is unprotected then?
+- Is a timer armed or disarmed from a core other than its executor's (decision 0093)?
 
 **Lifetime.** A waiter or slot whose coroutine frame is destroyed while queued or
 completed; a buffer reused before terminal completion; a callback resuming from inside

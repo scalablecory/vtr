@@ -5,6 +5,7 @@
 - Phase: 13f
 - Amends: [0015](0015-timer-architecture.md) (the heap) and
   [0016](0016-single-core-scheduling.md) (the executor's timer storage).
+- Governs: `examples/`, `hal/`, `libraries/`, `platforms/`
 
 ## Context
 Decision 0015 made timer nodes intrusive but kept the index a bounded binary heap over
