@@ -1,7 +1,7 @@
 # netstack tests
 
-The evidence behind the Verification summary in `../README.md`. The component has no
-`mutations.json` yet.
+The evidence behind the Verification summary in `../README.md`. The mutations are in
+`mutations.json` (`tools/mutate.py --spec libraries/net/netstack/tests/mutations.json`).
 
 ## netstack_test
 
@@ -31,7 +31,9 @@ IPv6 host from a raw peer:
 - SLAAC and the prefixes it refuses, lifetimes and the two-hour rule, router removal,
   redirects.
 - MLD joins, leaves and queries; acceptance rules; a stack without IPv6 ignoring it.
-- UDP: delivery both ways, mapped IPv4, slot reuse across families, bad datagrams, port
+- UDP: the datagram contract between two IPv6 hosts (`udp6_socket` through an adapter
+  whose `local_endpoint()` names the link-local address in place of the unspecified
+  one), delivery both ways, mapped IPv4, slot reuse across families, bad datagrams, port
   unreachable and the error rate limit, the multicast hop limit, and refusals.
 - TCP: the stream contract between two IPv6 hosts (also over loss, duplication and
   jitter), endpoints, IPv4 clients of a dual-stack listener, connecting to a mapped

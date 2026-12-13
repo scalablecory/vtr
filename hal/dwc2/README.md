@@ -84,7 +84,6 @@ transfers, high-bandwidth endpoints, descriptor DMA, slave mode, device mode, OT
 switching (HNP, SRP), suspend and resume, the core's power gating.
 
 ## Verification
-
 - `dwc2_test` (linux-gcc, linux-clang, linux-asan): every case runs over the register
   model, which fails on any access the core would refuse, any device rule broken, any
   data toggle out of step and any mapping left behind. It covers enumeration, control,

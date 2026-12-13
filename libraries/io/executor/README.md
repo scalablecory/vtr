@@ -38,7 +38,9 @@ Header-only, portable: hosted, freestanding (compiled in the native probe) and s
 API: `vtr/exec/executor.hpp` (`executor`, its sleeps, `deadline` and `spawn`) and
 `vtr/exec/event_loop.hpp` (`run`, `drain`); the headers in `## Files` state each
 contract. A sleep never fails: it succeeds at its instant or ends `canceled` on its
-token. Example: `examples/ticker.cpp`. Benchmark: `benchmarks/executor_bench.cpp`.
+token. `drain` counts only `executor::spawn`'s tasks: a `task_scope`'s children end
+through a spawned owner that joins them. Example: `examples/ticker.cpp`. Benchmark:
+`benchmarks/executor_bench.cpp`.
 
 ## Ownership and lifetime
 Schedule nodes and timers live in the awaiting frames (a sleep's node in the sleeping
@@ -99,6 +101,7 @@ interrupts are separate headers.
 under TSan), benchmark smoke test. Arming never fails: "arming never fails: 5000
 sleeps and deadlines at once all fire on time" (more than the 256 the bounded heap
 held), and "pause_until waits out every period, and cancellation ends it at once".
+"drain waits for a scope's children through the spawned task that owns it".
 `tests/timer_owner_test.cpp` (built with `VTR_DEBUG_CHECKS`, its own binary): disarming
 another executor's timer panics, root or not; arming a timer another executor holds
 panics; the owner's own disarm of the same shapes passes.

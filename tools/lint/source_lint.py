@@ -1,0 +1,660 @@
+#!/usr/bin/env python3
+"""The source checks of `tools/check.py lint`: rules of `.claude/rules/code.md` and
+`headers.md` that a text scan can hold (phase 13h, B3, B4, B9, B14, B15 and B16).
+
+  source_lint.py [--checks A,B] FILE ...   check these files (fast: one file in well under a
+                                           second, for an edit hook)
+  source_lint.py --all [--checks A,B]      every tracked source; also fails ratchet entries
+                                           whose file is gone
+  source_lint.py --prune                   drop the ratchet entries no longer found (never
+                                           adds one)
+  source_lint.py --record --checks A       record a new check's backlog (refused for a
+                                           check that has entries: those only shrink)
+  source_lint.py --coverage [SUBSTR]       public API comment coverage per component (a
+                                           report, not a check)
+
+Checks (the name is the key in ratchet.json and in --checks):
+
+  size              B3: a file or function over the size rule's limits (plan/rules.md)
+                    fails unless tools/size/exceptions.json lists it; a listed one may
+                    not grow. The scanner is tools/size/size_check.py.
+  history           B4: a comment or TEST_CASE name cites a review finding id (`CA-4`,
+                    `P13BU-11`, `C-G4`), a plan phase (`phase 13f`), a date of the
+                    project's work (2026 to 2029) or "review 2026". Decision numbers,
+                    RFC sections and requirement ids (`MUST-37`, `SHLD-3`) are allowed.
+                    C++ comments and test names, and `#` comments in CMake files.
+  header-comment    B9: a public header (`include/`, outside `detail/`) has a comment
+                    before its first declaration.
+  type-comment      B9: every public class, struct, union, enum and concept with a body
+                    in a public header has a comment directly above it (blank lines
+                    allowed between) or on its first line.
+  header-bodies     B14: a public header of more than 400 non-blank lines with more than
+                    half of them in function bodies; a listed one may not grow.
+  stranded-comment  B16: a comment block whose first word is a function's verb (`Builds`,
+                    `Returns`, ...) directly above a `using`, `struct`, `class`, `union`,
+                    `enum` or `concept`: the comment belongs to a function that moved.
+  short-name        B15: a one-letter parameter of a public function (operators exempt),
+                    a one-letter data member, a one-letter local still in use more than
+                    30 lines after its declaration (loop variables exempt), or a name `l`.
+  out-name          B15: a public function's out-parameter (a non-const reference or
+                    pointer to a scalar) not named `out` or `out_<what>`.
+
+ratchet.json holds the findings of the day each check landed (2026-12-13), per check and
+file, as items without line numbers (a multiset: an item found twice is listed twice). A
+finding not listed fails; a listed item no longer found fails until it is removed
+(`--prune`), so the list only shrinks; `header-bodies` holds a line count, as the size
+rule does. Every failure prints its file and line, and each failing check one remedy with
+an example.
+"""
+import collections
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import cxx  # noqa: E402
+import size_check  # noqa: E402  (cxx put tools/size on the path)
+
+RATCHET = os.path.join(HERE, 'ratchet.json')
+SOURCE_DIRS = size_check.SOURCE_DIRS
+CXX_SUFFIXES = ('.cpp', '.hpp', '.h', '.c')
+CHECKS = ('size', 'history', 'header-comment', 'type-comment', 'header-bodies',
+          'stranded-comment', 'short-name', 'out-name')
+# The checks an edit hook runs on one file (B13): fast and local to the file.
+EDIT_CHECKS = ('size', 'history', 'header-bodies', 'stranded-comment')
+
+HEADER_LINES, HEADER_BODY_SHARE = 400, 0.5
+LOCAL_REACH = 30
+
+REMEDY = {
+    'size': size_check.REMEDY,
+    'history': 'say the rule or the reason itself; the review id, phase or date goes in the '
+               'commit message, the CHANGELOG or the plan (a decision number may stay). '
+               'Example: "A load from the guard\'s first word is an overflow too." in '
+               'platforms/riscv32-virt/demo/constrained_demo.cpp, without its "(review RV-6)"',
+    'header-comment': 'open the header with a comment: what it is, its contract, its sources. '
+                      'Example: libraries/net/http2/include/vtr/http2/connection.hpp',
+    'type-comment': 'put a line above the type saying what it is for (a group comment covers '
+                    'only the first type under it). Example: `struct inbound_slot` in '
+                    'libraries/net/http2/include/vtr/http2/connection.hpp',
+    'header-bodies': 'move the non-template bodies to src/*.cpp and the template bodies to '
+                     'include/vtr/<name>/detail/, leaving declarations with their contracts '
+                     '(.claude/rules/headers.md). Example: libraries/net/http/include/vtr/'
+                     'http/server.hpp with detail/server_*.hpp',
+    'stranded-comment': 'the comment describes a function: move it onto that function, and '
+                        'give the type its own line. Example: `build()` and `struct '
+                        'request_fields` in libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp',
+    'short-name': 'give it a word: a name is as long as its reach (.claude/rules/code.md, '
+                  '"Names"); one letter is for a loop index, a cited formula\'s symbol or a '
+                  'local used within a few lines, and never `l`. Example: `bool '
+                  'digits(std::string_view text, std::size_t at, std::size_t count, '
+                  'unsigned& out)`',
+    'out-name': 'return the value (io::result, std::optional), or name the out-parameter '
+                '`out` or `out_<what>` (.claude/rules/code.md, "Outputs"). Example: '
+                '`unsigned& out` in libraries/net/http/include/vtr/http/parse.hpp',
+}
+
+# ---- B4 ----------------------------------------------------------------------------------
+
+# Requirement ids, algorithm and standard names that look like finding ids.
+_ALLOWED_IDS = ('MUST', 'SHLD', 'MAY', 'REC', 'WAIT', 'SHA', 'UTF', 'AES', 'CVE', 'GIC', 'SSE',
+                'UCS', 'EUI', 'CRC', 'TLS', 'STD', 'ISO', 'IEEE', 'ECMA', 'RFC', 'ITU', 'IEC',
+                'BT', 'SMPTE', 'ARIB', 'DDR', 'LPDDR', 'PCIE', 'USB', 'X', 'NXT', 'RS', 'TCP')
+_HISTORY = re.compile(
+    r'\b(?!(?:%s)-)(?P<id>[A-Z][A-Z0-9]{1,6}-\d+|[A-Z]-[A-Z]\d+)\b'
+    r'|(?P<phase>\b[Pp]hase\s+\d+[a-z]?\b)'
+    r'|(?P<date>\b202[6-9]-[01]\d-[0-3]\d\b)'
+    r'|(?P<review>\b[Rr]eview\s+20\d\d\b|\bM\d+\s+review\b)' % '|'.join(_ALLOWED_IDS))
+_TEST_CASE = re.compile(r'\bTEST_CASE\s*\(\s*"')
+_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"\s*')
+
+
+def history_items(text):
+    """The matches of _HISTORY in text, as item strings."""
+    return [m.group(0) for m in _HISTORY.finditer(text)]
+
+
+def test_names(src):
+    """[(line, name)] of the TEST_CASE names (adjacent literals joined)."""
+    out = []
+    for m in _TEST_CASE.finditer(src.code):
+        pos, parts = m.end() - 1, []
+        while True:
+            lit = _LITERAL.match(src.text, pos)
+            if not lit:
+                break
+            parts.append(lit.group(1))
+            pos = lit.end()
+        out.append((src.line_of(m.start()), ''.join(parts)))
+    return out
+
+
+def cmake_comments(text):
+    """[(line, comment)] of `#` comments in CMake text (a `#` outside a quoted string)."""
+    out = []
+    for n, line in enumerate(text.split('\n'), 1):
+        quoted = False
+        for i, ch in enumerate(line):
+            if ch == '"' and (i == 0 or line[i - 1] != '\\'):
+                quoted = not quoted
+            elif ch == '#' and not quoted:
+                out.append((n, line[i:]))
+                break
+    return out
+
+
+def check_history(path, src, text):
+    found = []
+    if path.endswith(CXX_SUFFIXES):
+        for first, _, comment in src.comments():
+            for k, line in enumerate(comment.split('\n')):
+                for item in history_items(line):
+                    found.append((first + k, 'comment: ' + item))
+        for line, name in test_names(src):
+            for item in history_items(name):
+                found.append((line, 'test name: ' + item))
+    else:
+        for line, comment in cmake_comments(text):
+            for item in history_items(comment):
+                found.append((line, 'comment: ' + item))
+    return [(line, item, 'cites %s' % item.split(': ', 1)[1]) for line, item in found]
+
+
+# ---- B9, B14, B16 ------------------------------------------------------------------------
+
+def is_public_header(path):
+    return '/include/' in path and '/detail/' not in path and path.endswith(('.hpp', '.h'))
+
+
+def check_header_comment(path, src, decls):
+    first_code = next((n for n, line in enumerate(src.code_lines, 1) if line.strip()),
+                      len(src.lines) + 1)
+    if any(src.is_comment_line(n) for n in range(1, first_code)):
+        return []
+    return [(first_code, 'no header comment', 'does not open with a comment')]
+
+
+def documented(src, decl):
+    return bool(src.comment_above(decl.line)) or src.trailing_comment(decl.line)
+
+
+def _qualified(decl):
+    return decl.qual + '::' + decl.name if decl.qual else decl.name
+
+
+def check_type_comment(path, src, decls):
+    return [(d.line, _qualified(d), '`%s` has no comment' % _qualified(d))
+            for d in decls if (d.kind == 'concept' or d.kind == 'type' and d.body) and
+            d.public and not documented(src, d)]
+
+
+def header_bodies(src):
+    """(non-blank lines, non-blank lines inside function bodies)."""
+    nonblank = sum(1 for line in src.lines if line.strip())
+    inside = 0
+    for _, first, last in src.functions():
+        inside += sum(1 for line in src.lines[first:last - 1] if line.strip())
+    return nonblank, inside
+
+
+# How far below a type the function a stranded comment belongs to may be declared.
+STRANDED_REACH = 60
+
+
+def _first_word(block):
+    text = re.sub(r'^\s*(?:/{2,}!?|/\*+!?|\*+)\s*', '', block[0])
+    m = re.match(r'([A-Za-z]+)', text)
+    return m.group(1) if m else ''
+
+
+def verb_stems(word):
+    """The function names a third-person verb may stand for: `Builds` gives build,
+    `Pushes` push and pushe, `Applies` apply. Empty for a word that is not one."""
+    if not re.match(r'[A-Z][a-z]+s$', word) or word.endswith('ss'):
+        return set()
+    w = word.lower()
+    stems = {w[:-1]}
+    if w.endswith('es'):
+        stems.add(w[:-2])
+    if w.endswith('ies'):
+        stems.add(w[:-3] + 'y')
+    return stems
+
+
+def check_stranded(path, src, decls):
+    """A type, alias or concept whose comment begins with a verb that names an undocumented
+    function declared at the same scope within STRANDED_REACH lines after it: the
+    function's comment, left behind when a declaration was inserted between them."""
+    out = []
+    for k, d in enumerate(decls):
+        if d.kind not in ('type', 'alias', 'concept'):
+            continue
+        block = src.comment_above(d.line, skip_blank=False)
+        word = _first_word(block) if block else ''
+        stems = verb_stems(word)
+        if not stems or any(d.name.startswith(s) for s in stems):
+            continue  # not a verb, or a plural naming the type itself ("Conflicts" above
+            # `conflict_rule`)
+        for f in decls[k + 1:]:
+            if f.line > d.last + STRANDED_REACH:
+                break
+            name = f.name.split('::')[-1]
+            if f.kind == 'function' and f.qual == d.qual and f.line > d.last and \
+                    any(name == s or name.startswith(s + '_') for s in stems) and \
+                    not documented(src, f):
+                out.append((d.line - len(block), '"%s" above `%s`' % (word, _qualified(d)),
+                            'the comment "%s ..." above `%s` belongs to `%s` (line %d), '
+                            'which has none' % (word, _qualified(d), f.name, f.line)))
+                break
+    return out
+
+
+# ---- B15 ---------------------------------------------------------------------------------
+
+# A non-const reference or pointer to a scalar: an output (or an in-out cursor). A pointer
+# to a byte-sized type is a buffer, not an output, and is not matched.
+_SCALAR = re.compile(r'^(?:(?:std::)?(?:bool|unsigned(?:\s+(?:short|int|long(?:\s+long)?))?|'
+                     r'short|int|long(?:\s+long)?|float|double|u?int(?:16|32|64)_t|size_t|'
+                     r'ptrdiff_t)\s*[&*]|(?:std::)?(?:char|signed\s+char|unsigned\s+char|'
+                     r'u?int8_t|byte)\s*&)$')
+_KEYWORDS = frozenset(('return', 'co_return', 'co_yield', 'co_await', 'else', 'case', 'goto',
+                       'throw', 'delete', 'new', 'typename', 'using', 'sizeof', 'struct',
+                       'class', 'enum', 'union', 'namespace', 'template', 'operator'))
+_LOCAL = re.compile(r'(?<![\w.>:])(?P<type>auto|[A-Za-z_][\w:]*(?:<[^;{}()]*>)?)\s*[&*]*\s+'
+                    r'(?P<name>[A-Za-z])\s*(?==(?!=)|\{|;|:(?!:))')
+
+
+_ONE_LETTER = re.compile(r'(?<![\w.:])(?<!->)([A-Za-z])\b')
+
+
+def local_reach(code_lines, first, last):
+    """[(line, name, reach)] of the one-letter locals declared in body lines first..last
+    (1-based), loop variables exempt: reach is the lines from the declaration to the last
+    use before the name is declared again."""
+    decls = []
+    for n in range(first, last + 1):
+        line = code_lines[n - 1]
+        for m in _LOCAL.finditer(line):
+            if m.group('type') in _KEYWORDS:
+                continue
+            if re.search(r'\bfor\s*\(\s*(?:const\s+)?$', line[:m.start()]):
+                continue
+            decls.append((n, m.group('name')))
+    if not decls:
+        return []
+    uses = collections.defaultdict(list)  # name: the lines it appears on, in order
+    wanted = {name for _, name in decls}
+    for n in range(first, last + 1):
+        for name in set(_ONE_LETTER.findall(code_lines[n - 1])) & wanted:
+            uses[name].append(n)
+    out = []
+    for k, (n, name) in enumerate(decls):
+        stop = next((m for m, other in decls[k + 1:] if other == name), last + 1)
+        lastuse = max((j for j in uses[name] if n <= j < stop), default=n)
+        out.append((n, name, lastuse - n))
+    return out
+
+
+def check_short_name(path, src, decls):
+    out = []
+    public_header = is_public_header(path)
+    for d in decls:
+        where = _qualified(d)
+        if d.kind == 'variable' and d.scope == 'class' and len(d.name) == 1:
+            out.append((d.line, 'member `%s` of `%s`' % (d.name, d.qual),
+                        'data member `%s` of `%s` has one letter' % (d.name, d.qual)))
+        if d.kind != 'function':
+            continue
+        is_operator = 'operator' in d.name
+        for _, name in cxx.params(d.text):
+            if name == 'l':
+                out.append((d.line, 'name `l` in `%s`' % where, 'a parameter of `%s` is named `l`'
+                            % where))
+            elif public_header and d.public and len(name) == 1 and not is_operator:
+                out.append((d.line, 'parameter `%s` of `%s`' % (name, where),
+                            'parameter `%s` of public `%s` has one letter' % (name, where)))
+    for name, first, last in src.functions():
+        for n, local, reach in local_reach(src.code_lines, first + 1, last):
+            if local == 'l':
+                out.append((n, 'name `l` in `%s`' % name, 'a local is named `l`'))
+            elif reach > LOCAL_REACH:
+                out.append((n, 'local `%s` in `%s`' % (local, name),
+                            'local `%s` is in use %d lines after its declaration' % (
+                                local, reach)))
+    return out
+
+
+def check_out_name(path, src, decls):
+    if not is_public_header(path):
+        return []
+    out = []
+    for d in decls:
+        if d.kind != 'function' or not d.public or 'operator' in d.name:
+            continue
+        for ptype, name in cxx.params(d.text):
+            ptype = re.sub(r'\s+', ' ', ptype)
+            if not name or re.match(r'out(?:_\w+)?$', name) or not _SCALAR.match(ptype):
+                continue
+            out.append((d.line, 'out `%s` of `%s`' % (name, _qualified(d)),
+                        '`%s %s` of `%s` looks like an out-parameter' % (ptype, name,
+                                                                         _qualified(d))))
+    return out
+
+
+# ---- running -----------------------------------------------------------------------------
+
+DECL_CHECKS = {'header-comment': check_header_comment, 'type-comment': check_type_comment,
+               'stranded-comment': check_stranded, 'short-name': check_short_name,
+               'out-name': check_out_name}
+PUBLIC_HEADER_ONLY = ('header-comment', 'type-comment')
+
+
+def is_source(path):
+    return path.startswith(SOURCE_DIRS) and path.endswith(CXX_SUFFIXES)
+
+
+def is_cmake(path):
+    return os.path.basename(path) == 'CMakeLists.txt' or path.endswith('.cmake')
+
+
+def scan(path, text, checks=CHECKS, src=None):
+    """{check: [(line, item, message)]} for one file (relative path, its text; `src` its
+    cxx.Source when the caller has it). `size` and `header-bodies` are measured by hold(),
+    against their numbers."""
+    found = {}
+    if path.endswith(CXX_SUFFIXES) and src is None:
+        src = cxx.Source(text)
+    if 'history' in checks:
+        found['history'] = check_history(path, src, text)
+    if src is None:
+        return found
+    for c in checks:
+        if c in DECL_CHECKS and (c not in PUBLIC_HEADER_ONLY or is_public_header(path)):
+            found[c] = DECL_CHECKS[c](path, src, src.declarations())
+    return found
+
+
+def load_ratchet(path=RATCHET):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def hold(path, text, ratchet, checks=CHECKS, size_exceptions=None):
+    """[(path, line, check, message)]: the failures of one file against the ratchet."""
+    fails = []
+    src = cxx.Source(text) if path.endswith(CXX_SUFFIXES) else None
+    if 'size' in checks and path.endswith(('.cpp', '.hpp')) and path.startswith(SOURCE_DIRS):
+        exceptions = size_check.load_exceptions() if size_exceptions is None \
+            else size_exceptions
+        for p, line, message in size_check.check_text(path, text, exceptions,
+                                                      src.functions()):
+            fails.append((p, line, 'size', message))
+    if 'header-bodies' in checks and is_public_header(path):
+        nonblank, inside = header_bodies(src)
+        held = ratchet.get('header-bodies', {}).get(path)
+        over = nonblank > HEADER_LINES and inside * 2 > nonblank
+        if over and held is None:
+            fails.append((path, 1, 'header-bodies', '%d non-blank lines, %d%% in function '
+                          'bodies (over %d and half)' % (nonblank, 100 * inside // nonblank,
+                                                        HEADER_LINES)))
+        elif over and nonblank > held:
+            fails.append((path, 1, 'header-bodies', '%d non-blank lines, grown past its '
+                          'recorded %d' % (nonblank, held)))
+        elif held is not None and not over:
+            fails.append((path, 1, 'header-bodies', 'no longer over the limit: remove its '
+                          'entry (tools/lint/source_lint.py --prune)'))
+    for check, found in scan(path, text, checks, src).items():
+        held = collections.Counter(ratchet.get(check, {}).get(path, ()))
+        have = collections.Counter(item for _, item, _ in found)
+        extra = have - held
+        new = []
+        for line, item, message in reversed(found):  # the last occurrences are the new ones
+            if extra[item] > 0:
+                extra[item] -= 1
+                new.append((path, line, check, message))
+        fails += new[::-1]
+        for item, n in (held - have).items():
+            fails.append((path, 1, check, '"%s" is fixed (%d listed); remove it from '
+                          'tools/lint/ratchet.json (source_lint.py --prune)' % (item, n)))
+    return sorted(fails, key=lambda f: (f[0], f[1]))
+
+
+def gone(tracked, ratchet, checks=CHECKS):
+    """[(path, 1, check, message)] for ratchet entries whose file is not tracked."""
+    have = set(tracked)
+    out = []
+    for check in checks:
+        if check == 'size':
+            out += [(p, line, 'size', m) for p, line, m in size_check.missing(tracked)]
+            continue
+        for path in sorted(ratchet.get(check, {})):
+            if path not in have:
+                out.append((path, 1, check, 'the file is gone; remove its entries from '
+                            'tools/lint/ratchet.json (source_lint.py --prune)'))
+    return out
+
+
+def tracked_files(root=ROOT):
+    out = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp', '*.h', '*.c', '*CMakeLists.txt',
+                          '*.cmake'], cwd=root, capture_output=True, text=True).stdout.split()
+    return [f for f in out if lintable(f)]
+
+
+def lintable(path):
+    return is_source(path) or (is_cmake(path) and not path.startswith('build/'))
+
+
+def read(path, root=ROOT):
+    with open(os.path.join(root, path), encoding='utf-8', errors='replace') as f:
+        return f.read()
+
+
+def _hold_files(job):
+    paths, ratchet, checks = job
+    return [f for p in paths for f in hold(p, read(p), ratchet, checks)]
+
+
+def run(paths, checks=CHECKS, whole_tree=False, ratchet=None):
+    """[(path, line, check, message)] for the files `paths` (relative to the root). Many
+    files are checked in a process pool (the whole tree in seconds, not tens of them)."""
+    ratchet = load_ratchet() if ratchet is None else ratchet
+    paths = [p for p in paths if lintable(p) and os.path.isfile(os.path.join(ROOT, p))]
+    jobs = max(1, min(8, (os.cpu_count() or 2) // 2))
+    if len(paths) < 50 or jobs == 1:
+        fails = _hold_files((paths, ratchet, checks))
+    else:
+        import concurrent.futures
+        chunks = [(paths[k::jobs * 4], ratchet, checks) for k in range(jobs * 4)]
+        with concurrent.futures.ProcessPoolExecutor(jobs) as pool:
+            fails = [f for part in pool.map(_hold_files, chunks) for f in part]
+    if whole_tree:
+        fails += gone(tracked_files(), ratchet, checks)
+    return sorted(fails, key=lambda f: (f[0], f[1]))
+
+
+def report(fails, limit=None, out=print):
+    """Prints the failures (at most `limit`), then one remedy per failing check."""
+    shown = fails if limit is None else fails[:limit]
+    for path, line, check, message in shown:
+        out('    %s:%d: [%s] %s' % (path, line, check, message))
+    if limit is not None and len(fails) > limit:
+        out('    (%d more: tools/lint/source_lint.py FILE ...)' % (len(fails) - limit))
+    for check in CHECKS:
+        if any(f[2] == check for f in fails):
+            out('    remedy [%s]: %s' % (check, REMEDY[check]))
+
+
+def record(checks, root=ROOT, path=RATCHET):
+    """Writes today's findings of `checks` as their backlog: only for a check that has no
+    entry yet (a check that lands records its backlog once; after that the list only
+    shrinks)."""
+    ratchet = load_ratchet(path)
+    taken = [c for c in checks if ratchet.get(c) or c == 'size']
+    if taken:
+        print('[FAIL] %s already recorded (or held elsewhere): fix findings, never add them'
+              % ', '.join(taken))
+        return 1
+    for check in checks:
+        entries = {}
+        for p in tracked_files(root):
+            text = read(p, root)
+            if check == 'header-bodies':
+                if is_public_header(p):
+                    nonblank, inside = header_bodies(cxx.Source(text))
+                    if nonblank > HEADER_LINES and inside * 2 > nonblank:
+                        entries[p] = nonblank
+                continue
+            items = [item for _, item, _ in scan(p, text, (check,)).get(check, ())]
+            if items:
+                entries[p] = sorted(items)
+        ratchet[check] = entries
+    write_ratchet(ratchet, path)
+    print('[ok] %s: recorded %s' % (os.path.relpath(path, root), ', '.join(checks)))
+    return 0
+
+
+def prune(root=ROOT, path=RATCHET, tracked=None):
+    """Drops ratchet items no longer found, and lowers header-bodies counts that shrank."""
+    ratchet = load_ratchet(path)
+    tracked = set(tracked_files(root) if tracked is None else tracked)
+    dropped = 0
+    for check in CHECKS:
+        entries = ratchet.get(check)
+        if not isinstance(entries, dict) or check == 'size':
+            continue
+        kept = {}
+        for p, held in sorted(entries.items()):
+            if p not in tracked:
+                dropped += len(held) if isinstance(held, list) else 1
+                continue
+            text = read(p, root)
+            if check == 'header-bodies':
+                nonblank, inside = header_bodies(cxx.Source(text))
+                if nonblank > HEADER_LINES and inside * 2 > nonblank:
+                    kept[p] = min(held, nonblank)
+                else:
+                    dropped += 1
+                continue
+            have = collections.Counter(item for _, item, _ in scan(p, text, (check,)).get(
+                check, ()))
+            items = []
+            for item in held:
+                if have[item] > 0:
+                    have[item] -= 1
+                    items.append(item)
+                else:
+                    dropped += 1
+            if items:
+                kept[p] = items
+        ratchet[check] = kept
+    write_ratchet(ratchet, path)
+    print('[ok] %s: %d entries dropped' % (os.path.relpath(path, root), dropped))
+    return 0
+
+
+def write_ratchet(ratchet, path=RATCHET):
+    with open(path, 'w') as f:
+        f.write('{\n')
+        keys = list(ratchet)
+        for k, key in enumerate(keys):
+            value = ratchet[key]
+            f.write(' %s: ' % json.dumps(key))
+            if isinstance(value, dict) and value:
+                f.write('{\n')
+                files = sorted(value)
+                for j, p in enumerate(files):
+                    f.write('  %s: %s%s\n' % (json.dumps(p), json.dumps(value[p]),
+                                              ',' if j + 1 < len(files) else ''))
+                f.write(' }')
+            else:
+                f.write(json.dumps(value))
+            f.write(',\n' if k + 1 < len(keys) else '\n')
+        f.write('}\n')
+
+
+# ---- coverage (B9, E1) -------------------------------------------------------------------
+
+def component_of(path):
+    i = path.find('/include/')
+    return path[:i] if i >= 0 else os.path.dirname(path)
+
+
+def coverage(paths):
+    """{component: Counter} of public header declarations: types and multi-line and
+    one-line functions, each total and documented."""
+    table = collections.defaultdict(collections.Counter)
+    for p in paths:
+        if not is_public_header(p):
+            continue
+        src = cxx.Source(read(p))
+        row = table[component_of(p)]
+        for d in src.declarations():
+            if not d.public:
+                continue
+            if d.kind in ('type', 'concept'):
+                kind = 'types'
+            elif d.kind == 'function' and not re.search(r'=\s*(?:default|delete)\s*$', d.text):
+                kind = 'functions' if d.last > d.line else 'one-line'
+            else:
+                continue
+            row[kind] += 1
+            row[kind + ' documented'] += documented(src, d)
+    return table
+
+
+def print_coverage(table, needle=''):
+    def share(row, kind):
+        return row[kind + ' documented'] / row[kind] if row[kind] else 1.0
+
+    print('%-44s %16s %16s %16s' % ('component', 'types', 'functions', 'one-line'))
+    total = collections.Counter()
+    for comp, row in sorted(table.items(), key=lambda kv: (share(kv[1], 'functions'), kv[0])):
+        total.update(row)
+        if needle in comp:
+            print('%-44s %s' % (comp, ' '.join(
+                '%7d/%-5d%3d%%' % (row[k + ' documented'], row[k], 100 * share(row, k))
+                for k in ('types', 'functions', 'one-line'))))
+    print('%-44s %s' % ('all', ' '.join('%7d/%-5d%3d%%' % (
+        total[k + ' documented'], total[k], 100 * share(total, k))
+        for k in ('types', 'functions', 'one-line'))))
+
+
+def main(argv):
+    checks = CHECKS
+    if '--checks' in argv:
+        i = argv.index('--checks')
+        checks = tuple(argv[i + 1].split(','))
+        unknown = [c for c in checks if c not in CHECKS]
+        if unknown:
+            print('[FAIL] unknown check %s; the checks: %s' % (', '.join(unknown),
+                                                              ', '.join(CHECKS)))
+            return 2
+        argv = argv[:i] + argv[i + 2:]
+    if argv[:1] == ['--prune']:
+        return prune()
+    if argv[:1] == ['--record']:
+        return record(checks if checks != CHECKS else ())
+    if argv[:1] == ['--coverage']:
+        print_coverage(coverage(tracked_files()), argv[1] if len(argv) > 1 else '')
+        return 0
+    whole = argv[:1] == ['--all']
+    paths = tracked_files() if whole else argv
+    fails = run(paths, checks, whole)
+    if fails:
+        print('[FAIL] source checks: %d failures in %d files' % (
+            len(fails), len({f[0] for f in fails})))
+        report(fails, None if whole else 40)
+        return 1
+    print('[ok] source checks (%d files)' % len(paths))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

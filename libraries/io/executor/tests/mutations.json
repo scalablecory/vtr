@@ -20,5 +20,13 @@
   "test": "executor_test",
   "filter": "pause_until waits out every period",
   "why": "io::pause_until passes the caller's token, on the executor"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/event_loop.hpp",
+  "from": "return ex.stats().live_tasks == 0;",
+  "to": "return true;",
+  "test": "executor_test",
+  "filter": "scope's children",
+  "why": "drain waits for the spawned owner of a scope"
  }
 ]

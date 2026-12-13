@@ -102,7 +102,6 @@ host memory buffers, namespace management, firmware update, and the asynchronous
 request (a namespace or controller change is noticed only by `check_device()`).
 
 ## Verification
-
 - `nvme_test` against the simulated controller (`tests/sim_controller.hpp`), which
   reports any rule of the driver's it breaks (alignment, entry sizes, doorbell values,
   transfers within MDTS and the namespace): initialization and its every failure, the

@@ -173,7 +173,7 @@ awaiters and take no frames.
 ## Known hazards
 - **DMA coherency is required** (decision 0018; `static_assert` on the domain's
   `coherent`). Rings are shared with the device for as long as it runs, by ordinary
-  stores and fences; a non-coherent domain would clean and invalidate the buffers, but
+  stores and `hal/barrier`'s barriers (decision 0095); a non-coherent domain would clean and invalidate the buffers, but
   the rings would need uncached memory, which nothing provides yet.
 - **Parked receive buffers wait for the next poll.** When every receive buffer is parked
   (the domain refused them all), nothing interrupts: reception resumes at the next
@@ -290,7 +290,8 @@ buffer, and its header-plus-frame chain one ring slot).
 - `virtio_used_ring_fuzz` and `virtio_blk_fuzz`: the device's answers from the fuzzer.
 - QEMU: `m1_uefi` (with a link flap through the monitor) and `storage_demo_uefi`.
 
-Per-test evidence is in `tests/README.md`. No mutation specs are recorded yet.
+Per-test evidence is in `tests/README.md`; the mutation specs (the DMA barriers) are in
+`tests/mutations.json`.
 
 ## Benchmarks
 

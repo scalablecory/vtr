@@ -1,0 +1,26 @@
+[
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
+  "from": "  if (out.size() < max_request_size)\n    return 0;",
+  "to": "",
+  "test": "dhcp_test",
+  "filter": "build into",
+  "why": "build writes nothing into a short buffer"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
+  "from": "(2 + 63) + 1;",
+  "to": "(2 + 63) + 2;",
+  "test": "dhcp_test",
+  "filter": "longest",
+  "why": "max_request_size is the longest message"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
+  "from": "  if (n == 0) {\n      ++stats_.send_short_buffer;\n      co_return false;\n    }",
+  "to": "",
+  "test": "dhcp_test",
+  "filter": "too short",
+  "why": "the client sends nothing from a short pool buffer"
+ }
+]

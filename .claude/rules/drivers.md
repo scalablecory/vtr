@@ -15,8 +15,11 @@ indexed in `hal/README.md`; a new one gets a row there.
   typed registers and fields whose access policy (read-only, write-one-to-clear, ...) is
   checked at compile time. `nvme` and `virtio` predate it and use raw MMIO; a bus device
   (I2C, SPI, USB) has its own register map in the driver.
-- Barriers are the bus's policy: `hal/` supplies the instructions a device needs, and
-  portable code names none.
+- Register access ordering is the bus's policy; portable code names no barrier. DMA
+  ordering between a descriptor and its doorbell, or a completion and its payload, uses
+  `hal/barrier` (`dma_wmb`, `dma_rmb`, `dma_mb`; decision 0095), never a C++ fence: on
+  AArch64 a fence is `dmb ish`, which does not order memory for a bus master. Register
+  models check a doorbell has a store barrier before it (`VTR_BARRIER_TRACE`).
 
 ## Waits and DMA
 

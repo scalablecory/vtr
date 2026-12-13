@@ -181,7 +181,10 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   often than that.
 - `skew_calibration`: up to 2^20 pairs, each within 256 periods of the first.
 - `source_monitor`: a 128-sample recovery window; a 300-sample NIS window.
-- The loop runs once per PPS (`tau` = 1 s by default); every update is O(1).
+- The loop runs once per PPS (`tau` = 1 s by default); every update is O(1). The
+  discipline's durations (`lock_dwell`, `warmup_min`, `warmup_max`, `holdover_after`, the
+  warm-up history's 60 s) are seconds at any `tau`: each becomes ceil(seconds / tau)
+  updates, and `max_slew` allows `max_slew * tau` per update.
 - `temperature_feedforward`: a ring of up to 64 block means (`lag_blocks`, 30 by
   default; 1.5 KiB fixed); it learns once per block (60 s), after `learn_after` (600 s)
   plus `lag_blocks` blocks of unbroken lock.
@@ -262,7 +265,7 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   misnumbered edges; from a cold start, warm-up, acquisition and lock within an hour,
   under 5 ns rms with qErr; holdover within its predicted bound and recovery; outliers
   and GNSS steps; the temperature bound, the feed-forward (tempco and aging), EFC
-  calibration and the dither.
+  calibration and the dither; the durations are seconds at any update interval.
 - `gpsdo_ensemble_test`, clocksim oscillators with fixed seeds: each ensemble result
   against its closed form (groups, steering, gaps, step attribution) and the
   characterizer's fits.
@@ -271,8 +274,8 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   frequency unwrap and the skew between two converters.
 - `gpsdo_capture_fuzz`: an accepted time carries REFID's low bits and lies in its
   window; a table's fractions are monotonic.
-- Results and per-test evidence: `tests/README.md` (with the ensemble's and the loop's
-  mutations, still prose); the capture path's mutation specs: `tests/mutations.json`.
+- Evidence: `tests/README.md` (the ensemble's and loop's mutations still prose there);
+  mutation specs (capture path, durations): `tests/mutations.json`.
 
 ## Performance
 `benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,

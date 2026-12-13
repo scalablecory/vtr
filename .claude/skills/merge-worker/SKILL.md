@@ -34,6 +34,11 @@ and what the repository does not hold:
 - for a phase meant to close, where a gap with no home goes;
 - the session's commit trailers.
 
+A brief's scope is fixed when the worker starts. Findings that land under a running
+worker's plan section go to a new worker, not to that one: place them under another
+anchor (2026-12-13: seven A2 rows grew into the A5 worker's section mid-task, and it
+found them only at merge, which doubled its session).
+
 ## 2. When a worker reports
 
 Read the whole report before merging. Check that each ticked item has its test names and
@@ -62,10 +67,12 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 
 - `tools/decisions.py check` (seconds): Governs lines and item citations, which a merge
   of two branches can break when neither did alone.
-- `tools/ci.sh deps`. Its dependency check reads the linux-gcc build manifest, and a
-  stale one reports false errors; until `deps` detects that itself (phase 13h's wave 3),
-  reconfigure first when the merge added components, sources or dependencies: `cmake
-  --preset linux-gcc`, then `ci.sh deps`.
+- `tools/ci.sh deps`. It reconfigures itself when the build manifest is stale (about 75 s),
+  and runs `tools/lint/source_lint.py --all` and the tool tests.
+- A conflict in a ratchet file (`tools/lint/ratchet.json`, `tools/size/exceptions.json`,
+  `tools/check-release/ratchet.json`, `tools/check-deps/*.json`): take main's side, then
+  run the tool's `--prune` on the merged tree. Never hand-merge entries. A finding the
+  branch added that is still new fails, which is the point.
 - `tools/ci.sh compliance` when the branch changed a matrix, a file one cites or a
   decision record.
 - The worker's removed or renamed APIs (its report): grep main for the old names, since

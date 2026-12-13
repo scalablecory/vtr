@@ -1166,6 +1166,90 @@ TEST_CASE("fat: reading a corrupt volume ends with corrupt, never a hang") {
   CHECK_EQ(g.get("/two.bin")->size(), std::size_t{100});
 }
 
+// --- the volume's bounds (phase 13h A5) -----------------------------------------------------
+// A volume on a disk that holds more after it (another partition): `tail` blocks of 0xEE,
+// whose reads and writes fail. Nothing the volume does may reach them.
+namespace {
+constexpr std::size_t tail_blocks = 64;
+std::vector<std::byte> with_tail(const std::vector<std::byte>& volume) {
+  std::vector<std::byte> img = volume;
+  img.resize(volume.size() + tail_blocks * 512, std::byte{0xee});
+  return img;
+}
+void fence(disk& d, std::uint64_t end) {
+  d.dev.fail_reads(end, tail_blocks);
+  d.dev.fail_writes(end, tail_blocks);
+}
+bool tail_intact(const disk& d, std::uint64_t end) {
+  return std::all_of(d.media.begin() + static_cast<std::ptrdiff_t>(end * 512), d.media.end(),
+                     [](std::byte b) { return b == std::byte{0xee}; });
+}
+bool not_io(fat::error e) { return e != fat::error::io; }
+} // namespace
+
+// exfat refused an LBA past the volume in sector() and fat did not (review AW-17): fat's
+// layout checks keep every LBA it computes inside, but a caller's handle names its own.
+TEST_CASE("fat: a handle naming a sector past the volume is refused, the disk after it untouched") {
+  damaged v;
+  const std::uint64_t end = v.l.total_sectors;
+  disk big(with_tail(v.d.media), false);
+  fence(big, end);
+  fs f(big);
+  REQUIRE(f.mount());
+  auto h = f.open("/two.bin");
+  REQUIRE(h);
+  h->entry.lba = end;                             // the next partition's first sector
+  const auto w = f.write(*h, h->size, text("x")); // grows the file: its entry is rewritten
+  CHECK(!w && w.error() == fat::error::corrupt);
+  (void)f.unmount();
+  CHECK(tail_intact(big, end));
+}
+
+TEST_CASE("fat: chains and entries out of range never reach past the volume") {
+  // Each damage names a cluster past the last one; every operation ends without touching
+  // the disk after the volume (an io error would mean it tried).
+  for (int damage = 0; damage < 3; ++damage) {
+    damaged v;
+    const std::uint32_t past = v.l.cluster_count + 2; // the first cluster number past the end
+    if (damage == 0)
+      v.set_fat(v.two_cluster(), static_cast<std::uint16_t>(past));
+    else if (damage == 1)
+      store_le16(v.two_entry() + 26, static_cast<std::uint16_t>(past));
+    else
+      store_le16(v.dir_entry() + 26, 0xfff5); // the largest value below "bad"
+    const std::uint64_t end = v.l.total_sectors;
+    disk big(with_tail(v.d.media), false);
+    fence(big, end);
+    {
+      fs f(big);
+      REQUIRE(f.mount());
+      if (auto r = f.get("/two.bin"); !r)
+        CHECK(not_io(r.error()));
+      if (auto dir = f.open("/dir", {.write = false})) {
+        fat::dir_cursor c = f.v.list(*dir);
+        for (int i = 0; i < 64; ++i) {
+          auto e = wait(big.dev, f.v.next(c));
+          if (!e) {
+            CHECK(not_io(e.error()));
+            break;
+          }
+        }
+      }
+      if (auto h = f.open("/two.bin")) {
+        if (auto w = f.write(*h, h->size, text("more")); !w)
+          CHECK(not_io(w.error()));
+        if (auto t = f.truncate(*h, 10); !t)
+          CHECK(not_io(t.error()));
+      }
+      std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.v.geometry()));
+      if (auto r = wait(big.dev, fat::repair(f.v, std::span(bits))); !r)
+        CHECK(not_io(r.error()));
+      (void)f.unmount();
+    }
+    CHECK(tail_intact(big, end));
+  }
+}
+
 // --- interop ------------------------------------------------------------------------------------
 
 TEST_CASE("fat: interop with mkfs.fat, fsck.fat and mtools") {

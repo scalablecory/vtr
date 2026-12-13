@@ -131,5 +131,19 @@
   "to": "r_.template write<reg::rctl>(bits::rctl_en | bits::rctl_bam |",
   "test": "e1000_test",
   "why": "setup: multicast promiscuous mode (mDNS, IPv6 neighbour discovery)"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "barrier::dma_wmb(); // descriptor before the doorbell",
+  "to": "",
+  "test": "e1000_test",
+  "why": "transmit descriptor ordered before TDT"
+ },
+ {
+  "file": "hal/e1000/include/vtr/e1000/nic.hpp",
+  "from": "barrier::dma_wmb(); // descriptors before the doorbell",
+  "to": "",
+  "test": "e1000_test",
+  "why": "refilled descriptors ordered before RDT"
  }
 ]

@@ -29,9 +29,13 @@
 //
 // Lifetime: the driver owns every posted lease until the device completes it, or until
 // shutdown(), which resets the device (stopping its DMA) before releasing them.
+//
+// Ordering (decision 0095, vtr/barrier/dma.hpp): descriptors are stored before the tail
+// doorbell after a dma_wmb; a DD bit is read before the rest of the write-back after a
+// dma_rmb; and what the CPU read of a completed slot or buffer is read before the slot or
+// buffer goes back (a dma_rmb in reclaim and before the receive refill).
 #pragma once
 
-#include <atomic>
 #include <bit>
 #include <coroutine>
 #include <cstddef>
@@ -41,6 +45,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/address.hpp>
 #include <vtr/core/panic.hpp>
@@ -260,6 +265,7 @@ public:
       return fail(init_error::no_memory);
     mem_dma_ = *mapped;
     std::memset(mem_.data(), 0, mem_.size());
+    barrier::dma_wmb(); // the zeroed rings before the registers that give them to the device
     rx_ring_ = mem_.data();
     tx_ring_ = mem_.data() + std::size_t{cfg.rx_ring} * desc_bytes;
     rxn_ = cfg.rx_ring;
@@ -366,7 +372,7 @@ public:
     Chip::post_tx(tx_desc(s), mapped->value, static_cast<std::uint16_t>(l.size()));
     tx_lease_[s] = std::move(l);
     tx_tail_ = next(s, txn_);
-    std::atomic_thread_fence(std::memory_order_release); // descriptor before the doorbell
+    barrier::dma_wmb(); // descriptor before the doorbell
     Chip::write_tdt(r_, tx_tail_);
     ++stats_.tx_frames;
     return {};
@@ -571,6 +577,7 @@ private:
   // loop). Writes RDT once if anything was posted.
   bool refill() noexcept {
     bool posted = false;
+    barrier::dma_rmb(); // the write-backs and buffers read before, before any slot goes back
     while (spare_count_ > 0 && next(rx_tail_, rxn_) != rx_next_) {
       vtr::lease& l = spares_[spare_count_ - 1];
       l.clear();
@@ -586,7 +593,7 @@ private:
       posted = true;
     }
     if (posted) {
-      std::atomic_thread_fence(std::memory_order_release); // descriptors before the doorbell
+      barrier::dma_wmb(); // descriptors before the doorbell
       Chip::write_rdt(r_, rx_tail_);
     }
     return posted;
@@ -594,6 +601,7 @@ private:
   bool reclaim_tx() noexcept {
     bool any = false;
     while (tx_clean_ != tx_tail_ && Chip::tx_done(tx_desc(tx_clean_))) {
+      barrier::dma_rmb(); // done with the buffer before it is handed on
       release(tx_lease_[tx_clean_], machine::dma_direction::to_device);
       tx_clean_ = next(tx_clean_, txn_);
       any = true;
@@ -612,7 +620,7 @@ private:
     std::optional<io::completion<std::size_t>> out;
     bool consumed = false;
     while (!out && rx_available()) {
-      std::atomic_thread_fence(std::memory_order_acquire); // DD before the other fields
+      barrier::dma_rmb(); // DD before the other fields
       const std::uint16_t s = rx_next_;
       const rx_writeback wb = Chip::read_rx(rx_desc(s));
       vtr::lease filled = std::move(rx_lease_[s]);

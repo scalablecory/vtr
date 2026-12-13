@@ -116,14 +116,18 @@ private:
 using local_slice = basic_slice<local_count>;
 using shared_slice = basic_slice<atomic_count>;
 
-// Space share() needs in front of the active region.
+// Headroom to reserve for share(): sizeof(shared_control<Counter>), which is all share()
+// needs, rounded up to alignof(std::max_align_t), so that a lease cleared to it keeps its
+// active region as aligned as its storage (a header parsed in place stays aligned).
 template <class Counter>
 inline constexpr std::uint32_t share_headroom =
     static_cast<std::uint32_t>((sizeof(shared_control<Counter>) + alignof(std::max_align_t) - 1) /
                                alignof(std::max_align_t) * alignof(std::max_align_t));
 
 // Converts an exclusive lease into shared storage and returns a slice of its active region.
-// Requires headroom() >= share_headroom<Counter> and suitably aligned storage.
+// The control block goes at the start of the storage, so share() requires only
+// headroom() >= sizeof(shared_control<Counter>) (asserted), and storage aligned for it;
+// share_headroom<Counter> is that bound rounded up for the payload's alignment.
 template <class Counter>
 basic_slice<Counter> share(lease&& l) noexcept {
   VTR_ASSERT(!l.empty());

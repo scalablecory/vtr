@@ -60,8 +60,8 @@ struct datagram_fixture {
 
 // A second address family (decision 0026): IPv4-mapped IPv6 endpoints (::ffff:a.b.c.d,
 // RFC 4291 2.5.5.2), carried over the simulator's IPv4 sockets by an adapter. The datagram
-// contract takes the endpoint type from the socket, so it runs unchanged over this, as it
-// will over phase 9's IPv6 sockets.
+// contract takes the endpoint type from the socket, so it runs unchanged over this; it
+// also runs over netstack's udp6_socket (netstack_ipv6_test, "UDP datagram contract").
 struct mapped_address {
   std::array<std::uint8_t, 16> bytes{};
   auto operator<=>(const mapped_address&) const = default;

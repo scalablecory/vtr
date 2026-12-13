@@ -146,7 +146,6 @@ access dates are not updated), case folding beyond ASCII, OEM code pages (short 
 with bytes above 0x7F are shown as stored), the volume label after formatting, TRIM.
 
 ## Verification
-
 - `fat_test`: names, boot sectors, format of each FAT type, mount refusals and the dirty
   flag, files and directories on each type (again with a four-sector cache, every
   eviction path), no space, a failing device, a read-only mount, and the checker finding
@@ -158,7 +157,7 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   the guarantees above, and `repair()` leaves it clean. Write order on a write-through
   device; each kind of damage repaired.
 - `fat_fuzz`: random volumes of each type mounted, checked, walked and written; every
-  call ends.
+  call ends, and none reaches past the volume's last sector.
 - Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs, each
   killed by `fat_test`: `tests/mutations.json`.
 

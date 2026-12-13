@@ -42,6 +42,10 @@ its filter names. The clock ensemble's and the disciplining loop's are still pro
   discarding periods with a missing sample (exact on a synthetic phase with an offset and
   a frequency), exact against a synthetic loop that fights 30% of the dither (regressed on
   the whole code), and not starting without a model gain.
+- The discipline at any update interval: "the discipline's durations are seconds at any
+  update interval" (acquire, lock and holdover at the same seconds for tau 1 and 10), "a
+  duration that tau divides is not lengthened by the division's rounding" and "max_slew
+  is per second"; their five mutations are in `mutations.json`.
 
 ## gpsdo_ensemble_test
 

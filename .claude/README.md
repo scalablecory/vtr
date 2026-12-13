@@ -135,7 +135,7 @@ two places names the second as a pointer.
 | A second implementation revises the concept's header and contract suite | advice | |
 | No compatibility layer before 1.0 without a named outside consumer | advice | phase 13h's B12 and D13 report and remove today's |
 | Decisions recorded; status only in the record and index | advice; `Governs:` lines enforced | `tools/decisions.py check` (`ci.sh compliance`) |
-| File and function size | advice; lint warns | `tools/size/size_check.py`, `exceptions.json` (phase 13h's B3 ratchets it) |
+| File and function size | ratcheted | `check.py lint` (`size`: `tools/size/size_check.py`, `exceptions.json`); `ci.sh deps` over the tree |
 | What "implemented" means, items 1 to 5, 7 to 9 (8: code and documents describe what is; 9: the work deletes what it made obsolete) | advice | `adversarial-review` |
 | Item 4: a claim names a test that exists | enforced for matrices | `compliance.py check` |
 | Item 6: deferral is the owner's; protocol deviations (none on output; on input a named compatibility exception; a later RFC's update or a BCP is a reason) | advice | home `plan/rules.md`; `rules/protocols.md` points to it |
@@ -174,14 +174,19 @@ two places names the second as a pointer.
 | Rule | State | Check or note |
 |---|---|---|
 | Correctness rules reviews keep catching | advice | |
-| Comments say what the code cannot; public header, type, contract and member comments | advice | phase 13h's B9 plans a ratcheted coverage scan |
-| No review id, phase, date or history in a comment; prose names a constant | advice | phase 13h's B4 plans the ratchet |
-| Comment still on its subject after an insertion | advice | phase 13h's B16 |
+| Every public header opens with a comment; every public type with a body, and every concept, has a line | ratcheted | `check.py lint`: `header-comment`, `type-comment` (`tools/lint/source_lint.py`, `tools/lint/ratchet.json`) |
+| Contracts on public functions; member comments; comments say what the code cannot | advice; coverage reported | `source_lint.py --coverage` (per component, not a check) |
+| No review id, phase or project date in a comment or test name | ratcheted | `check.py lint`: `history` |
+| No history or promises in a comment; prose names a constant | advice | |
+| Comment still on its subject after an insertion | ratcheted for a function's comment left above a type, alias or concept | `check.py lint`: `stranded-comment` |
 | Mirrored blocks and must-match tables name each other | advice | |
-| Names as long as their reach; no `l` | advice | phase 13h's B15 plans tidy options |
-| Outputs by value; out-parameters named `out`; unwritten parameters `const` | advice | phase 13h's B15 |
+| Names as long as their reach: one-letter public parameters and data members, one-letter locals past 30 lines, `l` | ratcheted | `check.py lint`: `short-name` |
+| Names: the rest (one meaning per letter in a function, `co_await` reach) | advice | |
+| Out-parameters named `out` (non-const reference or pointer to a scalar, public functions) | ratcheted | `check.py lint`: `out-name` |
+| Outputs by value; unwritten parameters `const` | advice | phase 13h's B15 sub-item: tidy's `readability-non-const-parameter` |
 | Named constants with unit and source; units in config names; designated initializers; limits refuse | advice | |
-| File and function size | advice; lint warns | home `plan/rules.md` |
+| File and function size | ratcheted | home `plan/rules.md`; `check.py lint`: `size` (`tools/size/exceptions.json`) |
+| A public header over 400 non-blank lines, half in bodies, is split (`rules/headers.md`) | ratcheted | `check.py lint`: `header-bodies` |
 
 ### `agents/vtr-worker.md`
 

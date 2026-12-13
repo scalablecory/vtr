@@ -98,9 +98,10 @@ Each wave's workers branch from main after the previous wave's merges.
       - [ ] `CLAUDE.md` is 164 lines, not about 120: the owner's directions kept whole
             (floating point, the tiers, the quality bar's pointer, the merge order) and a
             "Checked:" note on each invariant take the difference. B11 sets the budget.
-      - [ ] Two rules the review drafted wait for their checks to be true: "no include
+      - [x] Two rules the review drafted wait for their checks to be true: "no include
             of another component's `detail/` or `tests/`" (B8) and the header size rule
             (B14) are written in `headers.md` and `tests.md` as advice until then.
+            Done 2026-12-13: both checks landed; `headers.md` names them as ratcheted.
       - [ ] Path-scoped loading is untested here: no session has yet run on the new
             layout (E2's "after" numbers will show whether the files load).
 - [ ] Then, in parallel, each into the files C2 created:
@@ -247,10 +248,58 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] The 47 paths in `missing-paths.json` (future components, paths relative to
             a component the text does not name, moved files) corrected or unquoted;
             `docs_check.py --prune` drops the fixed ones.
-- [ ] lint (`tools/check.py lint`): B3 (size limits ratcheted), B4 (no review ids, phase
+- [x] lint (`tools/check.py lint`): B3 (size limits ratcheted), B4 (no review ids, phase
       numbers or dates in comments and test names, ratcheted), B9 with E1 (public API
       comment coverage), B14 (oversized implementation headers), B15 (names and
       outputs; it needs a tidy run to size), B16 (comments above the wrong declaration).
+      Done 2026-12-13: `tools/lint/source_lint.py` (a text scan, no build; one file in
+      about 0.2 s, the tree in about 5 s) with the checks `size` (B3: the size rule now
+      fails; `tools/size/exceptions.json` is its ratchet, recorded once at landing with
+      19 files and 18 functions, then `--prune` only), `history` (B4: C++ comments, test
+      names and CMake comments; 777 held in 305 files), `header-comment` and
+      `type-comment` (B9: 17 headers, 1,009 types held), `header-bodies` (B14: 42
+      headers held at their line count), `stranded-comment` (B16: none in the tree),
+      `short-name` and `out-name` (B15's text scans: 4,997 and 39 held). Backlog in
+      `tools/lint/ratchet.json`, shrink-only (a fixed entry fails until `--prune`; an
+      entry of a file that is gone fails in `ci.sh deps`, which runs `--all`). Every
+      failure prints file and line, every failing check one remedy with an example
+      (B17). `--coverage` is E1's comment-coverage scan per component (today 37% of
+      public types, 47% of multi-line public functions). `check.py lint` (and `gate`)
+      runs them on the changed C++ and CMake files, `--format-only` included. Tests:
+      `tools/tests/test_source_lint.py`; mutations:
+      `tools/tests/source_lint_mutations.json` (48, all killed). B13 calls
+      `source_lint.py --checks size,history,header-bodies,stranded-comment FILE`.
+      - [ ] The ratcheted backlog: 4,997 short names (about 3,030 public parameters, 880
+            `l`, 540 one-letter members, 545 long-lived locals, tests included), 1,009
+            undocumented public types, 777 history citations, 42 headers of bodies
+            (D7), 39 out-parameter names, 17 header comments (the audio libraries, D11),
+            the 37 size outliers. Convert a file when it is next opened, or in a D-item
+            pass.
+      - [ ] B15's tidy half is not adopted yet. The sizing run (both checks over main's
+            linux-clang database, 2 jobs, stopped after 160 of 558 translation units, 55
+            minutes on a machine at load 24): `readability-identifier-length` with a
+            two-letter minimum for parameters gave 5,162 distinct warnings (3,417 in
+            headers; `s`, `c`, `n`, `r`, `t`, `v` lead), which counts every definition
+            and lambda, beyond the rule's public declarations: the text scan
+            (`short-name`) holds the rule's part instead. `readability-non-const-parameter`
+            gave one (`wide.hpp:458`, `char* last`). Enabling it in `.clang-tidy` needs
+            the full run first (an unseen hit would fail the outer tier's tidy stage,
+            which reruns every unit when `.clang-tidy` changes); about 3 hours at 2 jobs
+            on a loaded machine.
+      - [ ] B4 matches ids, phases, project dates (2026 to 2029) and "review 2026" /
+            "M3 review"; it misses a bare id without a dash (`L5.16`, "items F3 and
+            F4") and history told in words ("used to", "before the storage review").
+      - [ ] B16 is narrower than the review's draft: a comment above a type, alias or
+            concept fails only when its first word is a verb naming an uncommented
+            function declared at the same scope within 60 lines below. The draft
+            (any third-person verb above `using`, `struct`, `enum`, `concept`) flagged
+            22 correct type comments ("Appends to a fixed buffer" above `class
+            writer`) and no stranded one; other strandings are not caught.
+      - [ ] The scanner is heuristic (`tools/lint/cxx.py`): a comment over a group of
+            declarations documents only the first, macros that declare are not seen, a
+            long-lived local's uses include a shadowing lambda's. It has no escape for
+            a misread declaration: one would need a `known` list like
+            `check-release/ratchet.json`'s.
 - [ ] Then: B13 (the `PostToolUse` hook running B3, B4, B14 and B16 on the edited file),
       B12 with E1 (upkeep reports: shared test structs, uncalled public functions,
       clones) and C13 (`tools/check.py outline`).
@@ -310,6 +359,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             from the Governs rule as it exempts the top-level indexes, then restore their
             decision citations; read the working tree, or warn on untracked files (it
             passed before a commit and found 29 problems after).
+      - [ ] `fat_test` (80 s at load 20, 42 s quieter) and `gpsdo_test` (48 s) are near
+            or past the one-minute limit: split or shrink their scenarios.
+      - [ ] `.clang-tidy`'s `HeaderFilterRegex` names `drivers/`, which does not exist,
+            so tidy never reports in `hal/` headers: name `hal/` and ratchet the backlog
+            it surfaces.
+      - [ ] B15's tidy half: a full `readability-non-const-parameter` run against a
+            fresh compile database, then enable it; a sampled `tidy_size.py` that refuses
+            a stale database; `source_lint.py --survey CHECK [N]` for tuning a check.
+      - [ ] `docs_check.py` flags placeholder tokens (`TIDY_RESULT`) left in plan files.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
@@ -382,6 +440,9 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 - [ ] D12: the cheap renames.
 - [ ] D19: `mdns_test.cpp`'s boolean scenarios record and check fields.
 - [ ] D22: `allocators/pool.hpp`'s freestanding shape in a preset the inner tier builds.
+- [ ] D23 (phase 13j's first boundary): `noexcept` checks for callbacks and handlers, with
+      `static_assert(std::is_nothrow_invocable_v<...>)` in the concepts that accept them,
+      in `io`, `executor`, `timer`, `http` and `http2`.
 - [ ] D10: each "two components, one job" row.
 - [ ] D18: the smaller forks (gem and e1000, the i2c and spi simulators, the
       `mps2-an505` and `riscv32-virt` runtimes, the two `console_hold` copies).
@@ -399,48 +460,96 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 These go to the M5 path as review findings, by the standing rule. Each is closed with a
 test or a decision record. Builds are needed.
 
-- [ ] The AArch64 DMA-barrier idiom: gem against xhci, nvme, e1000 and virtio.
+- [x] The AArch64 DMA-barrier idiom: gem against xhci, nvme, e1000 and virtio. GEM's
+      outer-shareable DMBs are right (Linux's `dma_wmb`/`dma_rmb`/`dma_mb`); the C++
+      fences elsewhere were `dmb ish*`, which do not order for a bus master. Decision 0095
+      (proposed): one header, `hal/barrier`, used by GEM, DWC2, e1000, NVMe, virtio and
+      xHCI, with the "return a slot" `dma_rmb`s that were missing everywhere but GEM's
+      transmit reclaim. The register models fail a doorbell with no store-ordering
+      barrier since the last (`VTR_BARRIER_TRACE`); `barrier_asm_check` checks the
+      instructions (TCG, KVM and the models cannot tell `ish` from `osh`).
+      - [ ] A missing `dma_rmb` (consume or return) is caught by no test, only by the
+            source scan and review: a model cannot see the CPU's loads.
+      - [ ] `hal/bcm2835`'s legacy DMA (control blocks before CONBLK_AD) and
+            `hal/lan95xx` were left alone (their workers); the BCM DMA has no barrier
+            over a coherent domain.
 - [ ] The missing ECM transmit deadline in `lan95xx`.
-- [ ] exfat's bounds check, absent from fat.
-- [ ] Any code finding that A2's workers record.
-  - [ ] Area 05: `gpsdo::discipline`'s `lock_dwell`, `warmup_min`, `warmup_max` and
+- [x] exfat's bounds check, absent from fat. fat cannot read or write past its volume
+      from a crafted image: every LBA comes from a layout `parse_boot_sector` bounds
+      (total within the device, data region, cluster count, FAT size, fixed root,
+      FSInfo below the reserved sectors) and from clusters checked by `valid_cluster`.
+      A caller's handle (`file::entry.lba`) was not checked: a write through one naming
+      a sector past the volume wrote there. `sector()` now refuses an LBA past the
+      volume (`corrupt`), as exfat does (`fast()`'s overwrite path, which skips it, is
+      reached only with a cluster `valid_cluster` passed); tests "a handle naming a sector past
+      the volume..." and "chains and entries out of range never reach past the volume"
+      (a disk with a fenced tail); `fat_fuzz` traps on any request past the volume, seed
+      `fat12_short_volume` (a volume shorter than its disk, a chain one past the end).
+- [x] Any code finding that A2's workers record (the seven below, as of 2026-12-13).
+  - [x] Area 05: `gpsdo::discipline`'s `lock_dwell`, `warmup_min`, `warmup_max` and
         `holdover_after` are documented in seconds (`discipline.hpp:55-60`), and the
         warm-up history samples every 60 updates as if 60 s (`:265-274`), but all of them
         count `update()` calls: with `tau != 1` every duration is off by the factor
         `tau`. Either scale the counts by `tau` or document them as updates and refuse
-        `tau != 1`; a test at `tau = 10` decides it.
-  - [ ] Area 06: `regs.hpp:22-23` states the policy "Barriers are the bus's policy:
+        `tau != 1`; a test at `tau = 10` decides it. Scaled: each duration becomes
+        ceil(seconds / tau) updates at construction, the history's spacing too, and
+        `max_slew` (per second, also applied per update) allows `max_slew * tau`. Tests:
+        acquire, lock and holdover at the same seconds for tau 1 and 10; tau 0.35 not
+        rounded up; the slew limit. Five mutations killed (`tests/mutations.json`). The
+        monitor's `step_run` and `recover` are documented as samples and stay counts.
+  - [x] Area 06: `regs.hpp:22-23` states the policy "Barriers are the bus's policy:
         hal/ supplies the instructions a device needs", but the ring drivers (gem, xhci,
         nvme, e1000, virtio) issue their own fences or `dmb` inline, not through the bus
         or the machine backend. Settle it with the DMA-barrier item above: the barriers
         move behind the bus or `machine` (finding 4's recommendation), or the comment
-        narrows to register access and names where DMA ordering lives.
-  - [ ] Area 03: `dhcp::build` (`dhcp/dhcp.hpp`, "at least 548 bytes") never checks `out.size()`:
+        narrows to register access and names where DMA ordering lives. Closed with the
+        DMA-barrier item: the comment now says `mmio_bus` emits no barrier and names
+        `hal/barrier` (decision 0095), which every ring driver calls. Barriers behind
+        the bus or `machine` were not taken (0095, alternative 4): every bus, domain
+        and model would change, and `machine` is portable (no assembly).
+  - [x] Area 03: `dhcp::build` (`dhcp/dhcp.hpp`, "at least 548 bytes") never checks `out.size()`:
         it clears 300 bytes and writes up to about 345 (the options with a 63-byte
         hostname), and `client::send` passes a pool lease's `spare()` whose size nothing
         compares with that. A composition whose pool buffers are smaller writes past the
         buffer. A size check (or a constructor check of the pool's buffer size), and a
-        test with a short buffer, close it.
-  - [ ] Area 02: `libraries/net/tcp/README.md`'s "`connection` is 848 bytes (1488 by
+        test with a short buffer, close it. `max_request_size` (344) is the bound: `build`
+        returns 0 and writes nothing below it; the client counts `send_short_buffer`
+        and sends nothing (its receive waits out the attempt, so no spin). Tests "build
+        into a buffer shorter than max_request_size writes nothing", "the longest
+        message build writes is max_request_size", "a pool of buffers too short for a
+        message sends nothing, paced"; three mutations killed.
+  - [x] Area 02: `libraries/net/tcp/README.md`'s "`connection` is 848 bytes (1488 by
         default)" is right today (measured 2026-12-13 with `tools/probe.py`, every
         `VTR_TCP_*` off and at the defaults) but nothing checks it: `tcp_footprint` checks
         only that the example links no component outside tcp's closure. Add a check so the number
         cannot drift (a test printing it against the README, or `static_assert`s per
-        configuration).
-  - [ ] Area 01: `buffer::share` (`buffer/shared.hpp:126-130`) documents "Requires
+        configuration). `tcp_test` "connection's size is the one recorded for this
+        build" holds a table of the six test builds' sizes (LP64; the default and the
+        minimal rows are the README's) and runs in each; a field added was killed.
+  - [x] Area 01: `buffer::share` (`buffer/shared.hpp:126-130`) documents "Requires
         headroom() >= share_headroom<Counter>" but asserts only `>= sizeof(shared_control)`,
         a weaker bound; assert the documented one, or document the weaker one and say
-        what the rounding in `share_headroom` is for.
-  - [ ] Area 01: `exec::drain` (`event_loop.hpp:86`) says it runs "until no spawned task
+        what the rounding in `share_headroom` is for. The weaker bound is the real one
+        (the control block sits at the storage's start); the comments now say so and
+        that the rounding keeps the payload aligned. Test "share needs only the control
+        block's size of headroom, and panics short of it" (both mutations killed).
+  - [x] Area 01: `exec::drain` (`event_loop.hpp:86`) says it runs "until no spawned task
         is left", but `live_tasks` counts only `executor::spawn`; `task_scope::spawn`
         children and `run`'s task are invisible to it (area note, finding 2). Count them,
         or say in `drain`'s and `task_scope`'s comments that a scope is joined, not
-        drained.
-  - [ ] Area 01: the datagram contract's IPv6 adapter (`simulation/tests/
+        drained. Documented (drain, task_scope, README): a scope's children are drained
+        through a spawned owner, which joins before it ends, and are otherwise joined.
+        Counting them was not taken: a scope already has join, and run()'s task must
+        join its scopes before returning. Test "drain waits for a scope's children
+        through the spawned task that owns it" (drain predicate mutation killed).
+  - [x] Area 01: the datagram contract's IPv6 adapter (`simulation/tests/
         contracts_test.cpp:61-64`) says the contract runs unchanged "as it will over phase
         9's IPv6 sockets"; phase 9 closed and netstack's `udp6_socket` does not run
         `io::testing::run_datagram_case` (`netstack_test` runs it over IPv4 only). Run
-        it there, or drop the claim.
+        it there, or drop the claim. `netstack_ipv6_test` now runs the four cases
+        ("UDP datagram contract: ...") between two IPv6 hosts; the adapter only names
+        the link-local address in `local_endpoint()` (a udp6 socket reports `::`). The
+        comment points there. Two mutations of `udp6_socket`'s receive killed.
 
 ## Measuring (E)
 

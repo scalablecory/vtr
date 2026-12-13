@@ -35,9 +35,14 @@
 // check_device(). Both shut the controller down (CC.SHN, bounded), disable it (bounded),
 // and then always turn off its DMA (registers::stop_dma: PCI bus mastering), before any
 // buffer in flight is given back; init turns it on (start_dma).
+//
+// Ordering (decision 0095, vtr/barrier/dma.hpp): a command and the zeroed queues are
+// stored before their doorbell or CC.EN after a dma_wmb; a phase tag is read before the
+// rest of its entry after a dma_rmb; and what the CPU read is read before the slot or
+// buffer goes back (the completion-queue head doorbell, a read submitted into a buffer
+// read before), after another dma_rmb.
 #pragma once
 
-#include <atomic>
 #include <bit>
 #include <concepts>
 #include <cstdint>
@@ -46,6 +51,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/op_table.hpp>
@@ -395,6 +401,7 @@ public:
     r.write32(reg::aqa, ((admin_entries - 1) << 16) | (admin_entries - 1));
     write64(reg::asq, dma_of(asq_at));
     write64(reg::acq, dma_of(acq_at));
+    barrier::dma_wmb(); // the zeroed queues before the controller may use them
     r.write32(reg::cc, cc_bits::enable | cc_bits::iosqes_64 | cc_bits::iocqes_16);
     if (auto e = wait_ready(true); e)
       return fail(*e);
@@ -503,14 +510,16 @@ public:
       const std::uint32_t dw3 = vread32(e + 12);
       if (((dw3 >> 16) & 1) != (cq_phase_ ? 1u : 0u))
         break;
-      std::atomic_thread_fence(std::memory_order_acquire);
+      barrier::dma_rmb(); // the phase tag before the rest of the entry
       const completion_entry c = decode_completion(vread32(e), vread32(e + 8), dw3);
       if (++cq_head_ == entries_) {
         cq_head_ = 0;
         cq_phase_ = !cq_phase_;
       }
       any = true;
-      // The head goes back before the command's waiter runs, which may submit or stop.
+      // The head goes back before the command's waiter runs, which may submit or stop;
+      // the entry is read before its slot is returned.
+      barrier::dma_rmb();
       r_->write32(cq_doorbell(io_queue_id), cq_head_);
       complete(c);
     }
@@ -619,7 +628,7 @@ private:
     set_cid(c, cid);
     std::memcpy(at(asq_at) + std::size_t{asq_tail_} * 64, c.b, 64);
     asq_tail_ = static_cast<std::uint16_t>((asq_tail_ + 1) % admin_entries);
-    std::atomic_thread_fence(std::memory_order_seq_cst);
+    barrier::dma_wmb(); // the command before the doorbell
     r_->write32(sq_doorbell(0), asq_tail_);
     for (std::uint32_t i = 0; i < cfg_.admin_polls; ++i) {
       const std::byte* e = at(acq_at) + std::size_t{acq_head_} * 16;
@@ -632,12 +641,13 @@ private:
         }
         continue;
       }
-      std::atomic_thread_fence(std::memory_order_acquire);
+      barrier::dma_rmb(); // the phase tag before the rest of the entry and the data
       const completion_entry ce = decode_completion(vread32(e), vread32(e + 8), dw3);
       if (++acq_head_ == admin_entries) {
         acq_head_ = 0;
         acq_phase_ = !acq_phase_;
       }
+      barrier::dma_rmb(); // the entry read before its slot is returned
       r_->write32(cq_doorbell(0), acq_head_);
       if (ce.cid != cid || ce.sq_id != 0) {
         ++stats_.stray_admin;
@@ -718,7 +728,8 @@ private:
     set_cid(c, cid);
     std::memcpy(at(iosq_at) + std::size_t{sq_tail_} * 64, c.b, 64);
     sq_tail_ = static_cast<std::uint16_t>((sq_tail_ + 1) % entries_);
-    std::atomic_thread_fence(std::memory_order_seq_cst);
+    barrier::dma_rmb(); // what was read of a read's buffer before, before it goes back
+    barrier::dma_wmb(); // the command (and a write's data) before the doorbell
     ++stats_.doorbells;
     r_->write32(sq_doorbell(io_queue_id), sq_tail_);
     return false;

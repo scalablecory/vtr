@@ -1,0 +1,10 @@
+[
+ {
+  "file": "libraries/net/tcp/include/vtr/tcp/tcp.hpp",
+  "from": "  state state_ = state::closed;",
+  "to": "  state state_ = state::closed;\n  std::uint64_t drift_ = 0;",
+  "test": "tcp_test",
+  "filter": "size is the one",
+  "why": "connection's size is checked"
+ }
+]

@@ -413,4 +413,5 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
   discovery through a simulated router, IGMP, address defense.
 - `netstack_ipv6_test`: an IPv6 host driven from a raw peer: DAD, neighbor discovery,
   SLAAC, MLD, and UDP and TCP over IPv6 and mapped IPv4.
-- Per-test evidence is in `tests/README.md`.
+- Per-test evidence is in `tests/README.md`; the mutation specs are in
+  `tests/mutations.json`.

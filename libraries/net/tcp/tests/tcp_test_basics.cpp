@@ -13,6 +13,41 @@ TEST_CASE("tcp: sequence comparison wraps") {
   CHECK(tcp::in_range(tcp::seq{2}, a, b));
 }
 
+namespace {
+// sizeof(tcp::connection) on LP64 for each build tcp_test is compiled in, keyed by the
+// features (VTR_TCP_TIMESTAMPS, SACK, ECN, RACK, CUBIC, PACING). The README quotes the
+// default and every-feature-off rows; a feature that grows a field changes its row here.
+struct build_size {
+  int ts, sack, ecn, rack, cubic, pacing;
+  std::size_t bytes;
+};
+constexpr build_size connection_sizes[] = {
+    {1, 1, 1, 1, 0, 0, 1488}, // the default (tcp_test)
+    {0, 0, 0, 0, 0, 0, 848},  // every feature off (tcp_test_minimal)
+    {0, 1, 1, 1, 0, 0, 1432}, // tcp_test_no_timestamps
+    {1, 1, 1, 0, 0, 0, 1000}, // tcp_test_no_rack
+    {1, 1, 1, 1, 1, 0, 1536}, // tcp_test_cubic
+    {1, 1, 1, 1, 0, 1, 1528}, // tcp_test_pacing
+};
+} // namespace
+
+TEST_CASE("tcp: connection's size is the one recorded for this build") {
+  if constexpr (sizeof(void*) != 8) {
+    SKIP("the sizes are recorded for LP64");
+  } else {
+    const build_size* row = nullptr;
+    for (const auto& r : connection_sizes)
+      if (r.ts == VTR_TCP_TIMESTAMPS && r.sack == VTR_TCP_SACK && r.ecn == VTR_TCP_ECN &&
+          r.rack == VTR_TCP_RACK && r.cubic == VTR_TCP_CUBIC && r.pacing == VTR_TCP_PACING)
+        row = &r;
+    std::printf("tcp_test: features %d%d%d%d%d%d, sizeof(connection) %zu\n", VTR_TCP_TIMESTAMPS,
+                VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK, VTR_TCP_CUBIC, VTR_TCP_PACING,
+                sizeof(tcp::connection));
+    REQUIRE(row != nullptr); // a build tcp_test runs in has a row
+    CHECK_EQ(sizeof(tcp::connection), row->bytes);
+  }
+}
+
 TEST_CASE("tcp: handshake, bidirectional transfer and orderly close") {
   harness h;
   h.connect();

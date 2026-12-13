@@ -7,7 +7,8 @@
 // queue, head pointer, status, phase), completions posted with the stale phase, any
 // status, a controller that never becomes ready, never disables, never answers an admin
 // command, or reports a fatal status; and identify data of any shape. Rules the driver
-// breaks are collected in `violations`.
+// breaks are collected in `violations`; with VTR_BARRIER_TRACE (the tests), so is a
+// submission doorbell with no dma_wmb since the previous one (decision 0095).
 #pragma once
 
 #include <algorithm>
@@ -203,6 +204,9 @@ public:
   std::vector<std::byte>& media() { return media_; }
   std::vector<record> io_log;
   std::vector<const char*> violations;
+#if defined(VTR_BARRIER_TRACE)
+  barrier::doorbell_check ordering_;
+#endif
   std::uint64_t flushes = 0, posted_after_stop = 0, reads = 0;
   unsigned admin_commands = 0;
   bool shutdown_notified = false;
@@ -279,6 +283,10 @@ private:
         violations.push_back("submission doorbell past the queue");
         return;
       }
+#if defined(VTR_BARRIER_TRACE)
+      if (!ordering_.ordered()) // decision 0095
+        violations.push_back("submission doorbell with no dma_wmb since the last one");
+#endif
       s.tail = static_cast<std::uint16_t>(v);
       if (!dma_on)
         return;

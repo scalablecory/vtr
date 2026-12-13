@@ -8,6 +8,16 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 13j added (2026-12-13)
+
+- vtr designed around C++ exceptions in every build, from the research in
+  `research/cxx-exceptions-hot-paths.md`. First added as an opt-in mode; the owner
+  corrected that the same day: the whole library uses exceptions, appropriately, and it is
+  part of the design, not an option. The owner wants it done before hardware work. The
+  design choices are recorded in the phase file. Not part of M5; it is the first phase
+  after it. The `noexcept` checks went into 13h as D23. The owner also asked for RTTI
+  explicitly, so the runtime implements type info and `dynamic_cast`.
+
 ## Phase 13i added (2026-12-13)
 
 - A general-purpose heap, from the research in `research/general-purpose-allocator.md`.

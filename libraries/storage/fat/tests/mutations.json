@@ -75,5 +75,13 @@
   "to": "else if (dotdot && index == 1)",
   "test": "fat_test",
   "why": "the checker compares a directory's `..` cluster with its parent"
+ },
+ {
+  "file": "libraries/storage/fat/include/vtr/fat/fat.hpp",
+  "from": "    if (lba >= l_.total_sectors)\n      co_return std::unexpected(error::corrupt);\n",
+  "to": "",
+  "test": "fat_test",
+  "filter": "handle naming a sector past",
+  "why": "sector() refuses an LBA past the volume"
  }
 ]

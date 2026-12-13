@@ -55,10 +55,9 @@
 // (QEMU is; on the ZynqMP the GEM is coherent only through the CCI with its AXI cache
 // attributes set, which phase 15 checks). Coherent is not ordered: the device is a bus
 // master outside the CPUs' inner-shareable domain, so the descriptor words and the
-// doorbell are ordered with outer-shareable barriers (detail::dma_wmb and friends below).
+// doorbell are ordered with outer-shareable barriers (vtr/barrier/dma.hpp, decision 0095).
 #pragma once
 
-#include <atomic>
 #include <bit>
 #include <coroutine>
 #include <cstddef>
@@ -68,6 +67,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
@@ -236,48 +236,6 @@ inline void store32(std::byte* p, std::uint32_t v) noexcept {
 }
 inline std::uint32_t load32(const std::byte* p) noexcept {
   return *reinterpret_cast<const volatile std::uint32_t*>(p);
-}
-
-// Ordering against the GEM, a bus master that reads and writes the rings in Normal
-// memory and is told about them through Device-memory registers. On AArch64 the device
-// is an observer in the outer-shareable domain, not the inner one the CPUs share, so a
-// C++ fence (dmb ish) does not order for it; the barriers are the outer-shareable ones
-// (in the Arm ARM a DMB orders Normal and Device accesses alike for the observers of the
-// shareability domain it names), as Linux's dma_wmb/dma_rmb/__iowmb on arm64 are:
-//  - dma_wmb (dmb oshst): descriptor words before the word that hands it to the device,
-//    and the ring's stores before a doorbell (a Device store);
-//  - dma_rmb (dmb oshld): a used bit read before the words and buffer it covers;
-//  - dma_mb (dmb osh): the stores posting receive buffers before the read of the receive
-//    status that decides whether the device stopped (a store, then a load: only a full
-//    barrier orders them).
-// x86-64 orders stores with stores and loads with loads (a compiler barrier is enough for
-// write-back memory and uncached registers); a store before a load needs mfence. Other
-// architectures get a sequentially consistent fence: correct for the CPUs, a phase 15
-// item for any device there.
-inline void dma_wmb() noexcept {
-#if defined(__aarch64__)
-  asm volatile("dmb oshst" ::: "memory");
-#elif defined(__x86_64__)
-  std::atomic_signal_fence(std::memory_order_seq_cst);
-#else
-  std::atomic_thread_fence(std::memory_order_seq_cst);
-#endif
-}
-inline void dma_rmb() noexcept {
-#if defined(__aarch64__)
-  asm volatile("dmb oshld" ::: "memory");
-#elif defined(__x86_64__)
-  std::atomic_signal_fence(std::memory_order_seq_cst);
-#else
-  std::atomic_thread_fence(std::memory_order_seq_cst);
-#endif
-}
-inline void dma_mb() noexcept {
-#if defined(__aarch64__)
-  asm volatile("dmb osh" ::: "memory");
-#else
-  std::atomic_thread_fence(std::memory_order_seq_cst);
-#endif
 }
 } // namespace detail
 
@@ -489,7 +447,7 @@ public:
     }
     refill(); // before the receiver is on: the buffers the domain refuses wait as spares
     nwctrl_ = gem_bits::nwctrl_mpe | gem_bits::nwctrl_te | gem_bits::nwctrl_re;
-    detail::dma_wmb(); // the rings before the device reads them
+    barrier::dma_wmb(); // the rings before the device reads them
     r_.template write<gem_reg::nwctrl>(nwctrl_);
     ready_ = true;
     if (cfg.interrupts)
@@ -596,12 +554,12 @@ public:
     std::byte* d = tx_desc(s);
     detail::store32(d, static_cast<std::uint32_t>(mapped->value));
     detail::store32(d + 8, static_cast<std::uint32_t>(mapped->value >> 32));
-    detail::dma_wmb(); // the address before ownership
+    barrier::dma_wmb(); // the address before ownership
     detail::store32(d + 4, static_cast<std::uint32_t>(l.size()) | gem_bits::tx_last |
                                (s + 1 == txn_ ? gem_bits::tx_wrap : 0));
     tx_lease_[s] = std::move(l);
     tx_tail_ = next(s, txn_);
-    detail::dma_wmb(); // the descriptor before the start
+    barrier::dma_wmb(); // the descriptor before the start
     r_.template write<gem_reg::nwctrl>(nwctrl_ | gem_bits::nwctrl_tstart);
     ++stats_.tx_frames;
     return {};
@@ -771,6 +729,9 @@ private:
       return true;
     }
     if (!(st & gem_bits::txstatus_go)) {
+      // The ring was ordered before the first start; every start is preceded by one all
+      // the same, so no path to the doorbell lacks it (decision 0095 item 3).
+      barrier::dma_wmb();
       r_.template write<gem_reg::nwctrl>(nwctrl_ | gem_bits::nwctrl_tstart);
       ++stats_.tx_restarts;
     }
@@ -797,7 +758,7 @@ private:
     tx_clean_ = tx_tail_ = 0;
     r_.template write<gem_reg::txstatus>(gem_bits::txstatus_all);
     r_.template write<gem_reg::txqbase>(static_cast<std::uint32_t>(static_dma(tx_ring_)));
-    detail::dma_wmb(); // the ring before transmit is enabled again
+    barrier::dma_wmb(); // the ring before transmit is enabled again
     r_.template write<gem_reg::nwctrl>(nwctrl_);
   }
 
@@ -838,6 +799,9 @@ private:
   // written (P13BG-1); a check made before posting would miss that stop for good.
   bool refill() noexcept {
     bool posted = false;
+    // The descriptors and buffers read before (take_rx, the stack) are read before any
+    // is handed back (decision 0095: a load, then a store that returns the slot).
+    barrier::dma_rmb();
     while (spare_count_ > 0 && rx_count_ < rxn_) {
       vtr::lease& l = spares_[spare_count_ - 1];
       l.clear();
@@ -856,7 +820,7 @@ private:
       std::byte* d = rx_desc(rx_tail_);
       detail::store32(d + 8, static_cast<std::uint32_t>(mapped->value >> 32));
       detail::store32(d + 4, 0);
-      detail::dma_wmb(); // the rest before ownership
+      barrier::dma_wmb(); // the rest before ownership
       detail::store32(d, static_cast<std::uint32_t>(mapped->value) |
                              (rx_tail_ + 1 == rxn_ ? gem_bits::rx_wrap : 0));
       rx_lease_[rx_tail_] = std::move(l);
@@ -868,7 +832,7 @@ private:
     if (posted && ready_) {
       // The posts visible before the status is read: if the device read the first one
       // before it was written, the bit is set by then.
-      detail::dma_mb();
+      barrier::dma_mb();
       if (r_.template read<gem_reg::rxstatus>().raw() & gem_bits::rxstatus_bna) {
         // Cleared first: a stop after the restart (the device found another descriptor
         // it does not own) sets it again for the next refill.
@@ -885,7 +849,7 @@ private:
       const std::uint32_t w1 = detail::load32(tx_desc(tx_clean_) + 4);
       if (!(w1 & gem_bits::tx_used))
         break;
-      detail::dma_rmb(); // done with the buffer before it is handed on
+      barrier::dma_rmb(); // done with the buffer before it is handed on
       if (w1 & gem_bits::tx_errors)
         ++stats_.tx_errors;
       release(tx_lease_[tx_clean_], machine::dma_direction::to_device);
@@ -906,7 +870,7 @@ private:
     std::optional<io::completion<std::size_t>> out;
     bool consumed = false;
     while (!out && rx_available()) {
-      detail::dma_rmb(); // used before the other words and the buffer
+      barrier::dma_rmb(); // used before the other words and the buffer
       const std::uint16_t s = rx_next_;
       const std::uint32_t w1 = detail::load32(rx_desc(s) + 4);
       vtr::lease filled = std::move(rx_lease_[s]);

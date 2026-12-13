@@ -177,6 +177,10 @@ public:
     ++notifications;
     if (!(status_ & status::driver_ok))
       violation("a notification before DRIVER_OK (3.1.1)");
+#if defined(VTR_BARRIER_TRACE)
+    if (!ordering_.ordered()) // decision 0095
+      violation("a notification with no dma_wmb or dma_mb since the last one");
+#endif
     if (o_.pairs > 1 && q == control_index()) {
       process_control();
       return;
@@ -307,8 +311,12 @@ public:
   // Whether queue `q` was enabled (queue_enable written) since the last reset.
   [[nodiscard]] bool enabled(std::uint16_t q) const noexcept { return q_[q].enabled; }
   // Driver-side rules of VIRTIO 1.2 broken so far (the device checks them on every
-  // access; a conforming driver leaves this empty).
+  // access; a conforming driver leaves this empty). With VTR_BARRIER_TRACE (the tests),
+  // a notification with no store-ordering barrier since the last one is one too.
   std::vector<const char*> violations;
+#if defined(VTR_BARRIER_TRACE)
+  barrier::doorbell_check ordering_;
+#endif
   // The device hit an error it cannot recover from (VIRTIO 1.2 2.1.2): it sets
   // DEVICE_NEEDS_RESET and signals a configuration change.
   void enter_needs_reset() noexcept { status_ |= status::needs_reset; }
