@@ -188,7 +188,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         sign, not a missed margin, so this is a plausible discipline bug under scheduling
         delay, not only a slow-machine flake. Find the input that produces it (for
         example, a sample taken while the process was descheduled), or show it cannot.
-        Log: `build/linux-asan/Testing/Temporary/LastTest.log` of that run.
+        Log (local, not committed): `build/ci-logs/chrony-asan-fail-2026-12-12.log`.
 
 - [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
       and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
