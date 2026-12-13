@@ -35,9 +35,11 @@ Each wave's workers branch from main after the previous wave's merges.
 
 ### Wave 1: make what is written true (no build, wide)
 
-- [ ] A1, A3, A6, A8: the verified falsehoods in the plan and index documents, the
+- [x] A1, A3, A6, A8: the verified falsehoods in the plan and index documents, the
       stranded comments, `design/architecture.md`'s status table, the research and
-      directory READMEs. One worker, because these share index files.
+      directory READMEs. One worker, because these share index files. A3's scan (a `//`
+      block opening with a third-person verb above a non-function declaration) found
+      five more, moved; it cannot see a comment above the wrong function.
 - [ ] A2: the 81 wrong comments and README lines, one worker per area note
       (`areas/01` to `areas/08`). Eight workers. Where a comment states the intent and the
       code differs, the worker records a code finding under A5 instead of editing.

@@ -29,6 +29,8 @@ only here.
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+, the Pi 5's RP1): the UART, the GEM Ethernet MAC and its MDIO port | driver |
 | `dwc2/` | Synopsys DesignWare USB 2.0 OTG core as a host (BCM283x; QEMU `raspi3b`), a `usb::host_controller` (decision 0070) | driver |
 | `xhci/` | xHCI 1.2 USB host controller (QEMU `qemu-xhci`; the Pi 4's VL805 and the Pi 5's RP1 controllers), a `usb::host_controller` with a `usb::root_hub` per root port (decision 0091) | driver |
+| `lan95xx/` | SMSC (Microchip) LAN95xx USB 2.0 Ethernet, the LAN9514 of the Pi 1 B+ to 3 B, as an `io::packet_device` over any `usb::host_controller` (decision 0081) | driver |
+| `sdhci/` | SD Host Controller (the BCM283x Arasan "EMMC" block, QEMU `raspi3b` and `sdhci-pci`), an `sd::host_controller` by programmed I/O (decision 0080) | driver |
 | `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
 | `rp2350/` | Raspberry Pi RP2350 peripherals for the GPSDO HAT: clocks and PLLs with a glitch-free XIN switch, the 64-bit timer, GPIO and pads, PIO (encoder, block driver, edge capture and PPS programs), the SPI master and slave, the I2C master with bus recovery, the UARTs (on `arm`'s PL011) and the receiver's UART switch, DMA (paced and chained channels, the capture ring, SPI by DMA); tested against register models | driver |
 | `ti/` | Texas Instruments parts on SPI and I2C: the DAC8830 DAC and the TMP117 temperature sensor (GPSDO HAT) | driver |
@@ -37,23 +39,12 @@ only here.
 
 `platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image, and
 `platforms/aarch64-uefi` composes `aarch64`, `arm` and `uefi` (decision 0036), and
-`platforms/aarch64-kernel` composes `aarch64`, `arm`, `bcm2835` and `cadence` (decision 0050,
-proposed), and
-`platforms/mps2-an505` composes `cortex_m` alone (decision 0038), and
-`platforms/riscv32-virt` composes `riscv` alone (decision 0041, proposed).
+`platforms/aarch64-kernel` composes `aarch64`, `arm`, `bcm2835` and `cadence` (decision 0050),
+and `platforms/mps2-an505` composes `cortex_m` alone (decision 0038), and
+`platforms/riscv32-virt` composes `riscv` alone (decision 0041).
 
-Planned (phase numbers refer to [PLAN.md](../PLAN.md)):
-
-| Backend | Scope | Phase |
-|---|---|---|
-| `aarch64/` | GICv3 and ITS, ACPI on Arm, an entropy fallback (decision 0036's open items) | 13b |
-| `nvme/` | MSI-X, a queue pair per core, Abort | later |
-| `vmbus` | Hyper-V VMBus, NetVSC, StorVSC | 13 |
-| `ena`, `mana` | AWS and Azure accelerated NICs | 13 |
-| `rpi/`, `rp2350/`, `esp32/`, `hyperv/` | Second architecture and boards | 8, 14 |
-| `ethernet` | Physical NICs, including GENET and RP1 | 14 |
-| `usb` | More host controllers (DWC3) and device classes (`hal/dwc2`, `hal/xhci`, `hal/lan95xx` and `libraries/platform/usb` exist, decisions 0070 and 0091) | 13b, 14 |
-| `sd`, `flash` | SD/eMMC and raw flash | 14 |
+Backends still to come (GICv3, VMBus, the cloud NICs, GENET, DWC3, raw flash and others)
+are planned in [PLAN.md](../PLAN.md) and its phase files, not here.
 
 A component is `hal/<backend>/<name>/` when a backend has several (`hal/linux/uring/`), or
 `hal/<name>/` when the backend is one component (`hal/virtio/`); either way it follows the

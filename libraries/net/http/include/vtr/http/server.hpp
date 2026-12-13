@@ -471,13 +471,14 @@ vtr::task<void> serve_connection(Stream s, Timers& t, buffer_pool& conn_pool,
                           vtr::default_frames);
 }
 
-// Accept loop. `Spawner` starts a task without awaiting it (exec::task_scope, the executor).
-// At most `max_connections` are served at once; a further connection gets a 503 (with
-// Retry-After: 1) and is closed.
-// `stats` must outlive every connection task (it counts them).
+// Starts a task without awaiting it (exec::task_scope, the executor).
 template <class Spawner>
 concept spawner = requires(Spawner& s, vtr::task<void> t) { s.spawn(std::move(t)); };
 
+// Accept loop; each accepted connection runs as a task `sp` spawns. At most
+// `max_connections` are served at once; a further connection gets a 503 (with
+// Retry-After: 1) and is closed. `stats` must outlive every connection task (it counts
+// them).
 // Every connection's frames (and the frame holding it) come from `frames`: any allocator of
 // the family, the default pool if not given. A stateful one must outlive every connection.
 template <io::stream_listener Listener, io::timer_service Timers, class Handler, spawner Spawner,

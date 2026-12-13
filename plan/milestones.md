@@ -33,6 +33,27 @@ Out of scope for M1: IPv6, TLS, DNS-SD service advertisement, multicore, a secon
 architecture, HTTP client, storage, advanced io_uring features beyond what the three
 compositions need.
 
+## M5 definition
+
+Boards on emulation ([phase 13b](phase-13b-emulated-devices.md) and
+[phase 13f](phase-13f-peripheral-drivers.md)). M5 is reached when all of these hold:
+
+1. **The M1 application on the boards QEMU models.** It runs in CI on QEMU `raspi3b` (as
+   the Raspberry Pi 3B and Zero 2 W compositions), on `xlnx-zcu102` over GIC-400 and
+   Cadence GEM, and on `q35` over `e1000e` and `igb`, each composition with its
+   simulated twin and its footprint gate.
+2. **Every driver passes its contract suite.** Every driver in phases 13b and 13f passes
+   it against QEMU or, for a Raspberry Pi device QEMU does not model, against a register
+   model.
+3. **Phase 15 holds only what needs a board.** What is left for physical hardware is
+   only work that cannot be done on QEMU or a model.
+4. **Implemented means [rules.md](rules.md#what-implemented-means)**, and the
+   `adversarial-review` skill has been run in fresh sessions over what the two phases
+   added; its findings are fixed with failing-first tests or carried to the next phase.
+5. **Declared by Claude** (the owner's direction of 2026-12-08), after
+   `tools/ci.sh status last-line` shows everything passed. That run also stands for
+   M4's (the owner, 2026-12-13).
+
 ## M4 definition
 
 HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:
@@ -76,7 +97,9 @@ HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:
    `adversarial-review` skill has been run in fresh sessions over what phase 10 added
    (crypto, X.509, TLS, the stream adapter and the HTTPS compositions); its findings are
    fixed with failing-first tests or carried to the next phase.
-7. **Declared by Claude** (the owner's direction of 2026-12-08), after `tools/ci.sh all`.
+7. **Declared by Claude** (the owner's direction of 2026-12-08), after the last line
+   passes (`tools/ci.sh status last-line`; `tools/ci.sh all`, named here before, was
+   retired on 2026-12-12). The owner moved that run to before M5 (below).
 
 Evidence so far (2026-12-11, linux-gcc and kvm-x86_64, a machine at load 30 to 100):
 `m1_linux_sockets_https`, `m1_linux_tap_https` and `m1_uefi_https` pass (on the image
@@ -183,6 +206,8 @@ carried and `tools/ci.sh all` passed. Carried to phase 9, not part of M3: the re
 findings listed there (among them no cross-core wakeup on the no-OS platforms, M3A-6,
 and the NEON scans not yet run on Arm hardware, M3N-12). No release accompanies M3: the
 libraries stay at preview 0.4.0 until the next release milestone.
+
+## M2 definition
 
 Scale and standalone releases ([phase 7](done/phase-07-multicore-m2.md)). M2 is reached when
 all of these hold:

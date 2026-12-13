@@ -18,11 +18,13 @@ using client_t = http2::client<sim::stream, exec::executor>;
 
 namespace {
 
-// Answers "METHOD target length" and the body; /big answers 200000 octets; /prep uses a
-// prepared HPACK set; /bad answers status 99.
+// The prepared HPACK set /prep answers with.
 constexpr auto prepared_ok = http2::prepare_response<200>([] {
   return std::array{http::field{"Content-Type", "application/json"}, http::field{"X-P", "1"}};
 });
+
+// Answers "METHOD target length" and the body; /big answers 200000 octets; /prep uses a
+// prepared HPACK set; /bad answers status 99.
 struct echo {
   std::string big = std::string(200000, 'z');
   void operator()(const http::request& rq, http2::response& rs) {

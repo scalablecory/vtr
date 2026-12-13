@@ -24,20 +24,7 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-13 (phase 13h added from the agent-workability review, next in
-order; M4 declared, its last-line run moved to before M5; xHCI on
-qemu-xhci (partial); 13b's items complete, its gaps moved to 13f and 15; 13f
-started; Matter and Zigbee added to phase 13c; the phases restructured: phase 9 closed; phase 10 cut to
-M4's gate; 11b split into 11b and 11c, its prototype ahead of HTTP/3; 12 split into 12,
-12b, 12c and 12d, with `plan/upkeep.md`; 13b split into 13b, 13f and 13g; phase 13e added: the GPSDO HAT branch merged incomplete, its
-open items carried; phase 13d added: the Contour audio branch merged, its open items
-carried; testing in three tiers with time limits; phase 13b: the Cadence GEM, the MDIO and PHY drivers, and the
-M1 web app on xlnx-zcu102, with the GEM review's fixes; the USB host stack, DWC2 and the
-Pi 3B and Zero 2 W compositions on QEMU raspi3b, their simulated twins, with the USB
-review's fixes; SD cards over the SDHCI and LAN95xx, with the SD/LAN95xx review's fixes;
-phase 11: the QUIC and TLS/QUIC/h2 reviews' findings fixed; HTTP/2 over TLS with ALPN;
-the TLS library's QUIC mode and QUIC's TLS adapter, interoperating with aioquic; M4's web
-application over HTTPS and its review fixes).
+Last updated: 2026-12-13. What changed is in [plan/history.md](plan/history.md).
 
 ## Status
 
@@ -145,7 +132,7 @@ How the finished phases were ordered (phase 3 beside 4 and 5, 6b and 6c before 7
 | **M1b: M1, complete** (declared; superseded by M1c) | The M1 application and every library on its path meet the release criteria for their M1 scope: requirement-level standards compliance, fuzzed and benchmarked, a simulated composition, interoperability tested, entropy-seeded (the 24-hour soak is deferred indefinitely). See [M1b definition](plan/milestones.md#m1b-definition). | 6b |
 | **M1c: M1, hardened** (declared 2026-12-08) | The same scope with "implemented" meaning complete and robust: no known bug, every resource failure handled and tested, no hazard left by a deferral, a platform that fails loudly, every compliance claim backed by a test that exists, and an adversarial review with nothing open. Declared by Claude at the owner's direction. See [M1c definition](plan/milestones.md#m1c-definition). | 6c |
 | **M2: Scale and standalone releases** (declared 2026-12-09) | Executors run one per core with bounded cross-core messaging; the HTTP/1.1 client exists, with prepared headers and buffered requests and responses; an SNTP client and server exist; the M1-path libraries are released standalone with published benchmarks against tuned alternatives. See [M2 definition](plan/milestones.md#m2-definition). | 7 |
-| M3: Portable and constrained | The M1 application runs on a second architecture under QEMU, and a no-heap, no-OS coroutine application with bounded frame storage runs on an emulated microcontroller. | 8 |
-| M4: HTTPS | The M1 application serves HTTPS (TLS 1.3, the project's own stack) and plain HTTP at the same time, and a plaintext-only build contains no TLS code. | 10 |
-| M5: Boards on emulation | The M1 application runs in CI on QEMU `raspi3b` (as the Pi 3B and Zero 2 W compositions), on `xlnx-zcu102` over GIC-400 and Cadence GEM, and on `q35` over `e1000e` and `igb`. Every Raspberry Pi driver that QEMU does not model passes its contract suite against a register model, and what is left for phase 15 needs a board. Declared after `tools/ci.sh status last-line` shows everything passed, a run that also stands for M4's (the owner, 2026-12-13). | 13b, 13f |
+| **M3: Portable and constrained** (declared 2026-12-09) | The M1 application runs on a second architecture under QEMU, and a no-heap, no-OS coroutine application with bounded frame storage runs on an emulated microcontroller. | 8 |
+| **M4: HTTPS** (declared 2026-12-13) | The M1 application serves HTTPS (TLS 1.3, the project's own stack) and plain HTTP at the same time, and a plaintext-only build contains no TLS code. See [M4 definition](plan/milestones.md#m4-definition). | 10 |
+| M5: Boards on emulation | The M1 application runs in CI on QEMU `raspi3b` (as the Pi 3B and Zero 2 W compositions), on `xlnx-zcu102` over GIC-400 and Cadence GEM, and on `q35` over `e1000e` and `igb`. Every Raspberry Pi driver that QEMU does not model passes its contract suite against a register model, and what is left for phase 15 needs a board. Declared after `tools/ci.sh status last-line` shows everything passed, a run that also stands for M4's (the owner, 2026-12-13). See [M5 definition](plan/milestones.md#m5-definition). | 13b, 13f |
 | M6: Real machines | Hyper-V, a cloud VM, x86-64 bare metal and the Raspberry Pi boards run the application with native networking and out-of-band diagnostics. Open-ended; reached item by item. | 14, 15 |

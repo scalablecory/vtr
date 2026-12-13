@@ -3,7 +3,7 @@
 Seeded 2026-12-06 from section 13.3 of the draft architecture proposal. Every entry is an
 unverified lead: none has been checked against its primary source yet, so none may be used
 as justification. Verifying a lead means opening the source, recording what it actually
-says in a record file (see [FORMAT.md](FORMAT.md)) and changing its status here.
+says in a research document (see [FORMAT.md](FORMAT.md)) and changing its status here.
 
 | Id | Lead | Question | Area | Status |
 |---|---|---|---|---|

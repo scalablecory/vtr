@@ -1,12 +1,41 @@
 <!-- Imported 2026-12-06 from the December 2026 draft proposal (ARCHITECTURE-CPP23.md). -->
 <!-- This is a draft. Decision records in design/decisions/ override it; where they disagree, -->
-<!-- the record wins and this document is amended with a pointer to the record. -->
+<!-- the record wins, and the table below says which sections a record or PLAN.md overrides. -->
 
 # C++23 Async Systems Platform
 
 **Status:** Consolidated architectural proposal; C++23 language baseline, coroutine-native execution, zero-copy I/O and broad platform targets  
 **Date:** December 2026  
 **Scope:** Independent systems software project; no dependency on the FPGA project.
+
+## Where this draft still governs
+
+Checked against the tree and the decision records on 2026-12-13. "Governs" means the
+section's intent and rules still hold; its names, code and lists may be illustrative.
+Where a section and a record disagree, the record wins. The roadmap is
+[PLAN.md](../PLAN.md); the layout is [README.md](../README.md) and the directory READMEs.
+
+| Section | Status |
+|---|---|
+| 1. Vision; 2. Goals and non-goals | Governs. |
+| 3. Principles (3.1 pay-for-use, 3.2 toolchain) | Governs, with [principles.md](principles.md) and [pay-for-use.md](pay-for-use.md). The toolchain is decisions 0005, 0006 and 0038 and [toolchains.md](toolchains.md). |
+| 4. Overall architecture; 4.1 dependency rules | Governs. The checked form of 4.1 is `tools/check-deps/rules.json` ([dependency-rules.md](dependency-rules.md)); the `hal/` layer is decision 0025. |
+| 5. Library ecosystem | Superseded. The components are in [libraries/README.md](../libraries/README.md) and [hal/README.md](../hal/README.md) (decisions 0010, 0024, 0025, 0035, 0062): `http` is `http` and `http2` (0048), `storage` is `block` (0051), `arch-x86` and `arch-arm` are `hal/x86_64` and `hal/aarch64`, `device-tree` is `devicetree`. |
+| 6. Asynchronous I/O and buffer ownership | The ownership rules govern; the API is decisions 0011, 0012, 0053 and 0054, and its names are snake_case (0002). The code here is illustrative. |
+| 7. Cooperative execution and multicore | The principles govern; the policies are decisions 0013, 0014, 0016, 0029, 0037 and 0040. |
+| 8. Networking (8.1 TCP and QUIC) | 8.1's sans-I/O cores govern. The scope is decisions 0019, 0022, 0042, 0043 and 0063. |
+| 9. HTTP | The goals govern; the design is decisions 0028, 0048 and 0052. |
+| 10. Platform and hardware support | The targets and their order are in [PLAN.md](../PLAN.md). The platform abstraction is decisions 0018, 0036 and 0039; the boards and devices 0049, 0050, 0059, 0060, 0066, 0070, 0080, 0081, 0088, 0090 to 0092; storage (10.6) 0051. |
+| 11. Application developer experience | The intent governs. The code and the preset names are illustrative: the presets are `CMakePresets.json`. |
+| 12. Production operability and security | Governs, and open: [phase 12b](../plan/phase-12b-operability.md) and [threat-model.md](threat-model.md). |
+| 13. Research program | Historical. What is kept is described in [research/README.md](../research/README.md); the leads of 13.3 are `research/register.md`. |
+| 14. Correctness and verification | Governs. The test rules are [plan/rules.md](../plan/rules.md) and `CLAUDE.md`; the tools are decision 0008. |
+| 15. Performance engineering | Governs: [pay-for-use.md](pay-for-use.md), decision 0009; the targets are decisions 0023 and 0030. |
+| 16. Roadmap | Replaced by a pointer to [PLAN.md](../PLAN.md). |
+| 17. Independent release criteria | The intent governs. The checked criteria are decision 0003, the `new-library` skill's gates and `tools/ci.sh release`. |
+| 18. Repository organization | Replaced by a pointer to the layout. |
+| 19. Open architectural decisions | Replaced by the records that settled each, below. |
+| 20. Definition of success | Governs. |
 
 ## 1. Vision
 
@@ -918,25 +947,9 @@ Use allocation traces with varied sizes and lifetimes, compare pooled and unpool
 
 ## 16. Proposed development roadmap
 
-The sequencing below is provisional. Hosted development enables mature diagnostics and early standalone releases, while early native prototypes prevent hosted-only assumptions from becoming entrenched.
-
-| Phase | Deliverable / validation |
-|---|---|
-| 0 | Research register, architectural decision process, threat model, benchmark baselines, library dependency rules, locality/ownership contracts and pay-for-use acceptance criteria |
-| 1 | Buffer primitives, initial heap/pool/arena interfaces, I/O operation contracts, clock abstractions, deterministic simulation and cancellation tests |
-| 2 | Standalone Linux io_uring backend and cooperative executor, with bounded task and I/O resources, locality-aware allocation and multicore stress tests |
-| 3 | Independently shippable HTTP/1.1 client and server on Linux, including interoperability and load testing |
-| 4 | In parallel: minimal RP2350 coroutine/GPIO/timer profile, x86-64 KVM and AArch64 boot, memory, interrupts, DMA and core startup prototypes |
-| 5 | Ethernet, IP, UDP and TCP cores; hosted packet interface and simulated multi-endpoint tests |
-| 6 | VirtIO networking and integrated bootable web application on KVM/QEMU |
-| 7 | Independent crypto, X.509 and TLS components; interoperability, security review and TLS integration |
-| 8 | Hyper-V, AWS/Azure device paths, selected physical NICs, Raspberry Pi Zero 2 W/3B/4B/5 and ESP32 bring-up |
-| 9 | HTTP/2, QUIC and HTTP/3; advanced congestion control, connection pooling and protocol capabilities |
-| 10 | NVMe, SD/flash, FAT32/exFAT and other storage, remaining hardware ports, advanced multicore/NUMA tuning (locality requirements already apply to earlier phases), production hardening |
-
-Each phase should produce usable and testable library releases or clearly documented experimental milestones. Full HTTP and networking capabilities need not wait for every physical device port, and hardware development can proceed alongside protocol work.
-
-An early constrained-system milestone is an RP2350 application using bounded coroutine-frame storage, timers and GPIO with no mandatory heap or OS. The first integrated HTTP milestone is a single application serving HTTP on Linux and as a bootable KVM/QEMU guest using the same HTTP library. The broader portability milestone adds Hyper-V, x86-64 bare metal and all four requested Pi boards, with verified native networking and diagnostic access.
+The roadmap, its phases and milestones are in [PLAN.md](../PLAN.md) and
+[plan/milestones.md](../plan/milestones.md). The phase numbers this draft once gave here
+are not `PLAN.md`'s.
 
 ## 17. Independent release criteria
 
@@ -961,103 +974,37 @@ Security-sensitive and privileged components require additional release gates an
 
 ## 18. Suggested repository organization
 
-```text
-workspace/
-  CMakeLists.txt
-  cmake/
-  libraries/
-    buffer/
-    allocators/
-    pools/
-    topology/
-    async-io/
-    uring/
-    executor/
-    sync/
-    time/
-    tcp/
-    quic/
-    tls/
-    http/
-    block/
-    fat/
-    exfat/
-    ...
-  hal/            (decision 0025: every OS, device and machine backend)
-    linux/
-    virtio/
-    vmbus/
-    nvme/
-    sd/
-    flash/
-    ena/
-    mana/
-    ethernet/
-    usb/
-  platforms/
-    x86-uefi/
-    arm-qemu/
-    hyperv/
-    rpi-zero2w/
-    rp2350/
-    esp32/
-    aws/
-    azure/
-    rpi3b/
-    rpi4b/
-    rpi5/
-  examples/
-    hosted-http-client/
-    hosted-http-server/
-    bootable-web-app/
-  tests/
-    conformance/
-    interoperability/
-    simulation/
-    integration/
-  benchmarks/
-  research/
-    projects/
-    protocols/
-    hardware/
-    community/
-    benchmarks/
-    failure-patterns/
-  design/
-    principles.md
-    architecture.md
-    requirements.md
-    threat-model.md
-    performance-targets.md
-    decisions/
-  tools/
-    image-builder/
-    test-runner/
-```
+The layout is the "Repository layout" section of [README.md](../README.md), and each
+directory's README (decisions 0010, 0024 and 0025: libraries by area in
+`libraries/<area>/<name>/`, every OS, device and machine backend in `hal/`, composition
+roots in `platforms/`).
 
 ## 19. Open architectural decisions
 
-These decisions require research, prototyping or explicit project direction rather than premature commitments:
+The questions this draft left open have been decided by records in
+[decisions/](decisions/README.md), except deployment and operations, which phase 12b
+holds. Decisions still open are in
+[plan/decisions-and-risks.md](../plan/decisions-and-risks.md).
 
-| Question | Considerations |
+| Question | Settled by |
 |---|---|
-| Coroutine ABI and frame policy | Task/promise contract, frame allocation, cancellation, affinity, exception/no-exception behavior, compiler coverage and interop |
-| Native I/O API shape | Owned buffers, leased buffers, multishot streams, bidirectional concurrency, cancellation and generic vs. erased interfaces |
-| Shared buffer model | Reference counting, pool leases, segmentation, DMA lifetime, cross-core return and NUMA locality |
-| Runtime scheduling | Locality versus load balancing; task migration; fairness; stall detection and CPU-intensive workloads |
-| Timer architecture | Timing wheels versus heaps or hybrids; precision, memory footprint and cancellation |
-| Platform abstraction | Boot and CPU interfaces, MMU/page sizes, DMA mapping/coherency and interrupt ownership |
-| First physical NICs | Documentation, accessibility, offloads, queue counts and test hardware |
-| Storage model | Block interfaces, persistence guarantees, filesystem or object-store scope |
-| Crypto provider contracts | Independent implementations, constant-time guarantees, hardware acceleration and external interoperability adapters |
-| Standard library compatibility | Optional hosted adapters and freestanding C++23 ergonomics without a mandatory POSIX emulation layer |
-| Deployment and operations | Configuration, secrets, image formats, updates, crash recovery, external management and isolation |
-| Release topology | Build target boundaries, library naming, versioning, licensing and contribution policy |
-| Feature composition and cost budgets | Library split versus CMake options and policy templates, static versus dynamic policies, code size trade-offs, and measurable regression thresholds for minimal deployments |
-| Allocation API and heap topology | Stable caller-supplied allocation interfaces, page providers, per-core/node/subsystem heaps, remote free routing, budgets and trimming. |
-| Shared-state and reclamation policy | Fine-grained locks versus lock-free algorithms, SPSC/MPSC queues, read-mostly publication, cancellation and reclamation bounds. |
-| Locality policy | Cache-line layout, topology discovery, NUMA fallback, SMT placement, queue affinity, migration and cache-footprint trade-offs. |
-| Benchmark commitments | Quantitative release thresholds based on baseline data, hardware and use cases |
+| Coroutine ABI and frame policy | 0013, 0016, 0040 |
+| Native I/O API shape | 0011, 0053, 0054 |
+| Shared buffer model | 0012 |
+| Runtime scheduling | 0016, 0029 |
+| Timer architecture | 0015 |
+| Platform abstraction | 0018, 0025, 0036, 0039 |
+| First physical NICs | 0060 |
+| Storage model | 0051 |
+| Crypto provider contracts | 0045 |
+| Standard library compatibility | 0006, 0038 |
+| Deployment and operations | Open: [phase 12b](../plan/phase-12b-operability.md) |
+| Release topology | 0003, 0010; licensing 0001 (the license itself is the owner's, pending) |
+| Feature composition and cost budgets | 0009, 0023 |
+| Allocation API and heap topology | 0014, 0029, 0040 |
+| Shared-state and reclamation policy | 0029 |
+| Locality policy | 0029, 0037 |
+| Benchmark commitments | 0023, 0030 |
 
 ## 20. Definition of success
 
