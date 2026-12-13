@@ -346,7 +346,7 @@ destination takes the new MSS and resends at once; UDP sockets fragment larger s
 with `set_dont_fragment`, see `message_too_long`) and the new MTU in `take_error()`. A TCP connection whose full-sized
 segments time out twice in a row on a path that sends no ICMP drops to 536-byte segments,
 and the destination's estimate with it (black hole, RFC 4821 / RFC 2923 2.1). Eight
-destinations are remembered (`detail::max_path_mtus`, the soonest to expire is replaced),
+destinations are remembered by default (`stack_limits::path_mtus`, the soonest to expire is replaced),
 each for 10 minutes, after which the interface MTU is tried again. `path_mtu(dst)` reads
 the estimate.
 
