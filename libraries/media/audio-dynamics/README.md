@@ -32,6 +32,17 @@ relief cannot exceed the current cut, so the combined dynamic gain stays nonposi
 `prepare.hpp`, `workspace.hpp` and `processor.hpp` separate preparation, layout/
 storage and execution; `band.hpp` includes the complete band API.
 
+## Files
+
+- `include/vtr/audio_dynamics/band.hpp`: the complete band API (includes the others).
+- `include/vtr/audio_dynamics/control.hpp`: `controls`, `controller_config`,
+  `control_plan`, `controller`; no audio filter dependency.
+- `include/vtr/audio_dynamics/prepare.hpp`: `config`, `prepared`, `prepare` and `valid`.
+- `include/vtr/audio_dynamics/workspace.hpp`: `link_layout`, `group_geometry`,
+  `workspace_view`: caller-backed layout and storage.
+- `include/vtr/audio_dynamics/processor.hpp`: `processor`, the execution over a
+  prepared plan and a workspace.
+
 ## Ownership
 
 `requirements(channels, groups=1)` queries typed band/control state, cold group

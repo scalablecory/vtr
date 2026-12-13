@@ -27,6 +27,8 @@ Footprint gate: `core_footprint`
   supplies, `VTR_ASSERT` and `VTR_DEBUG_ASSERT`.
 - `include/vtr/core/intrusive.hpp`: `list_hook`, `intrusive_list`, `queue_hook`,
   `intrusive_queue`.
+- `include/vtr/core/memory.hpp`: `memory_overlaps`, whether two byte ranges overlap
+  (no dereference, no overflowing end address).
 - `include/vtr/core/endian.hpp`: `load_be16/32/64`, `store_be*` and the little-endian
   forms, constexpr.
 - `include/vtr/core/printf.hpp`: `vprintf_to`, the machine consoles' printf subset over

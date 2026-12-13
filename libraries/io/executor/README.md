@@ -27,6 +27,8 @@ Footprint gate: `executor_footprint`
 
 - `include/vtr/exec/executor.hpp`: `executor`, `fixed_executor<N>`, schedule nodes,
   timers, sleeps, `deadline`, `spawn`, stall detection and statistics.
+- `include/vtr/exec/testing/heap_filler.hpp`: `testing::heap_filler`, a test helper that
+  keeps the timer heap full (every freed slot retaken before a task runs).
 - `include/vtr/exec/event_loop.hpp`: `run`, `drain`, `event_loop` and `loop_config`.
 - `include/vtr/exec/scope.hpp`: `task_scope`.
 - `include/vtr/exec/when_any.hpp`: `when_any`, a race over a cancel source.
