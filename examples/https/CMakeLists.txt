@@ -38,6 +38,18 @@ if(VTR_BUILD_TESTS AND TARGET https)
     add_test(NAME https_interop COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/interop_test.py $<TARGET_FILE:https>)
     set_tests_properties(https_interop PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+    # tlsfuzzer (decision 0088) against `https serve` and, for other keys and its echo
+    # scripts, tls_interop_peer (exit 77, a skip, without tlsfuzzer or openssl).
+    if(TARGET tls_interop_peer)
+      add_test(NAME https_tlsfuzzer COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tlsfuzzer_test.py $<TARGET_FILE:https>
+        $<TARGET_FILE:tls_interop_peer>)
+      set_tests_properties(https_tlsfuzzer PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+    endif()
+    # testssl.sh (decision 0088) against `https serve` (exit 77 without it or openssl).
+    add_test(NAME https_testssl COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/testssl_test.py $<TARGET_FILE:https>)
+    set_tests_properties(https_testssl PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
   endif()
   if(TARGET https_h2)
     if(VTR_URING_RUNS)

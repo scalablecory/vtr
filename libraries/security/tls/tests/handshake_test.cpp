@@ -479,11 +479,17 @@ TEST_CASE("ClientHello: session id 0..32, suites 2..2^16-2 even, compression 1..
 }
 
 TEST_CASE("ClientHello: extensions block 8..2^16-1, absent, truncated, trailing bytes") {
-  // 7 bytes (one extension with 3 data bytes) is under the minimum of 8.
-  CHECK(ch_error(hello(xt(0x7000, fillb(3)))) == alert::decode_error);
+  // 7 bytes, supported_versions alone with one version: a TLS 1.3 hello under its
+  // minimum of 8.
+  CHECK(ch_error(hello(xt(ext::supported_versions, vec(1, B{}.u16(tls13).v)))) ==
+        alert::decode_error);
   CHECK(ch_error(hello(xt(0x7000, fillb(4)))) == alert::close_notify);
   CHECK(ch_error(hello(xt(0x7000, fillb(0xffff - 4)))) == alert::close_notify);
-  CHECK(ch_error(hello({})) == alert::decode_error);
+  // Shorter blocks without supported_versions are a TLS 1.2 client's (extensions
+  // <0..2^16-1> in RFC 5246): parsed, for the server to refuse with protocol_version.
+  CHECK(ch_error(hello(xt(0x7000, fillb(3)))) == alert::close_notify);
+  CHECK(ch_error(hello(xt(35, {}))) == alert::close_notify); // session_ticket, 4 bytes
+  CHECK(ch_error(hello({})) == alert::close_notify);
   // No extensions at all (a TLS 1.2 client): parsed, has_extensions false.
   const auto no_ext =
       cat({B{}.u16(0x0303).fill(32).v, vec(1, {}), vec(2, fillb(2)), vec(1, fillb(1, 0))});

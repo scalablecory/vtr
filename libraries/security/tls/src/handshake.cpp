@@ -132,8 +132,14 @@ result<void> parse_client_hello(std::span<const std::byte> body, client_hello& o
   out.extensions.count = 0;
   out.has_extensions = r.remaining() != 0;
   if (out.has_extensions) {
-    if (auto e = extensions_vector(r, 8, 0xffff, ext_context::client_hello, out.extensions); !e)
+    // TLS 1.3's extensions<8..2^16-1> binds a TLS 1.3 hello only: a shorter block is a
+    // TLS 1.2 client's (one empty extension is 4 bytes), refused with protocol_version for
+    // its version, not decode_error for its form (tlsfuzzer's "sanity - TLS 1.2").
+    const std::size_t at = r.position();
+    if (auto e = extensions_vector(r, 0, 0xffff, ext_context::client_hello, out.extensions); !e)
       return e;
+    if (r.position() - at - 2 < 8 && out.extensions.find(ext::supported_versions) != nullptr)
+      return decode_error;
   }
   if (!r.done())
     return decode_error;
@@ -294,7 +300,8 @@ key_share_entry read_key_share(reader& r) noexcept {
 } // namespace
 
 result<void> parse_key_share_client(std::span<const std::byte> d, key_share_list& out,
-                                    std::span<const std::uint16_t> keep) noexcept {
+                                    std::span<const std::uint16_t> keep,
+                                    const u16_list* offered) noexcept {
   out.count = 0;
   out.total = 0;
   reader outer(d);
@@ -307,6 +314,8 @@ result<void> parse_key_share_client(std::span<const std::byte> d, key_share_list
     if (!r.ok())
       return decode_error;
     ++out.total;
+    if (offered != nullptr && !offered->contains(e.group))
+      return illegal_parameter;
     if (!keep.empty() && std::find(keep.begin(), keep.end(), e.group) == keep.end())
       continue;
     if (out.find(e.group) != nullptr)

@@ -24,10 +24,11 @@
 //   no common cipher suite, group or (without a PSK) signature scheme   handshake_failure
 //   no supported_groups or key_share; no signature_algorithms without
 //     a PSK; pre_shared_key without psk_key_exchange_modes (9.2, 4.2.9) missing_extension
-//   a key share for one of its groups not in supported_groups (4.2.8)  illegal_parameter
-//   (shares for groups it does not implement are ignored, however many)
+//   a key share for a group not in supported_groups (4.2.8)            illegal_parameter
+//   (shares for groups it does not implement are otherwise ignored, however many)
 //   after a HelloRetryRequest: not exactly one share, for its group,
-//     the suite it named no longer offered, or early_data (4.1.2)       illegal_parameter
+//     the suite it named no longer offered, early_data, or anything
+//     but key_share, cookie, pre_shared_key and padding changed (4.1.2) illegal_parameter
 //   an invalid point or an all-zero X25519 secret (7.4)                 illegal_parameter
 //   a server name not among the configured names                       unrecognized_name
 //   no ALPN protocol in common (RFC 7301 3.2)                           no_application_protocol
@@ -203,6 +204,12 @@ private:
     if (retry) {
       if (!ch.cipher_suites.contains(this->suite_))
         return std::unexpected(alert::illegal_parameter);
+      // 4.1.2: the same hello but for the parts a retry may change (Go and tlsfuzzer's
+      // test-tls13-shuffled-extentions refuse the others changed, reordered or dropped).
+      std::array<std::byte, base::digest_max> second{};
+      retry_invariant(m.body, second);
+      if (second != first_hello_)
+        return std::unexpected(alert::illegal_parameter);
     } else {
       const auto* it = std::find_if(std::begin(suites::codes), std::end(suites::codes),
                                     [&](std::uint16_t c) { return ch.cipher_suites.contains(c); });
@@ -220,13 +227,10 @@ private:
     if (!offered_groups)
       return std::unexpected(offered_groups.error());
     // Only the shares for the provider's groups are kept: the others are ignored (4.2.8,
-    // 9.3), however many there are; the kept ones must be for groups in supported_groups.
+    // 9.3), however many there are; every one must be for a group in supported_groups.
     key_share_list shares;
-    if (auto r = parse_key_share_client(ks->data, shares, groups::codes); !r)
+    if (auto r = parse_key_share_client(ks->data, shares, groups::codes, &*offered_groups); !r)
       return std::unexpected(r.error());
-    for (std::size_t i = 0; i < shares.count; ++i)
-      if (!offered_groups->contains(shares.entries[i].group))
-        return std::unexpected(alert::illegal_parameter);
     const key_share_entry* chosen = nullptr;
     std::uint16_t retry_group = 0;
     if (retry) {
@@ -359,9 +363,22 @@ private:
     return true;
   }
 
+  // The hash of what a second ClientHello must repeat of the first (4.1.2), under the
+  // suite's hash, into `out`.
+  void retry_invariant(std::span<const std::byte> body,
+                       std::array<std::byte, base::digest_max>& out) const noexcept {
+    suites::visit(this->suite_, [&](auto suite) {
+      typename decltype(suite)::hash h{};
+      client_hello_retry_invariant(body, [&](std::span<const std::byte> s) { h.update(s); });
+      const auto d = h.finish();
+      std::copy(d.begin(), d.end(), out.begin());
+    });
+  }
+
   result<bool> send_hello_retry(const client_hello& ch, const handshake_message& m) noexcept {
     hello_retried_ = true;
     ++counters_.hello_retries;
+    retry_invariant(m.body, first_hello_);
     suites::visit(this->suite_, [&](auto suite) {
       auto& t = this->template transcript_for<typename decltype(suite)::hash>();
       t.update(m.raw);
@@ -660,8 +677,9 @@ private:
   config cfg_;
   typename base::stored_secret c_ap_;
   server_stats counters_;
-  std::array<std::byte, base::digest_max> binding_{}; // session_binding of this connection
-  std::string_view client_name_;                      // during on_client_hello only
+  std::array<std::byte, base::digest_max> binding_{};     // session_binding of this connection
+  std::array<std::byte, base::digest_max> first_hello_{}; // retry_invariant of the first hello
+  std::string_view client_name_;                          // during on_client_hello only
   std::size_t alpn_index_ = static_cast<std::size_t>(-1);
   std::size_t name_index_ = static_cast<std::size_t>(-1);
   std::uint16_t group_ = 0;
