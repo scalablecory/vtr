@@ -209,7 +209,7 @@ endfunction()
 # Hosted test executable registered with ctest. Skipped in freestanding builds. ARGS are
 # passed to the test (a test-case filter, for instance).
 function(vtr_test)
-  cmake_parse_arguments(A "" "NAME;TIMEOUT" "SOURCES;DEPS;LABELS;ARGS" ${ARGN})
+  cmake_parse_arguments(A "" "NAME;TIMEOUT;SHARDS" "SOURCES;DEPS;LABELS;ARGS" ${ARGN})
   if(VTR_FREESTANDING OR NOT VTR_BUILD_TESTS)
     return()
   endif()
@@ -226,17 +226,31 @@ function(vtr_test)
   if(uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS)
     return()
   endif()
-  add_test(NAME ${A_NAME} COMMAND ${A_NAME} ${A_ARGS})
-  # The harness exits 77 when every case it ran called SKIP: ctest reports a skip, not a pass.
-  set_tests_properties(${A_NAME} PROPERTIES SKIP_RETURN_CODE 77)
+  # SHARDS N: a binary too slow for one test (over a minute) runs as N ctest tests,
+  # NAME_1 to NAME_N, each with every N-th case (the harness's --shard=K/N); together they
+  # run every case once. TIMEOUT is each shard's.
+  set(tests ${A_NAME})
+  if(A_SHARDS GREATER 1)
+    set(tests "")
+    foreach(k RANGE 1 ${A_SHARDS})
+      add_test(NAME ${A_NAME}_${k} COMMAND ${A_NAME} --shard=${k}/${A_SHARDS} ${A_ARGS})
+      list(APPEND tests ${A_NAME}_${k})
+    endforeach()
+  else()
+    add_test(NAME ${A_NAME} COMMAND ${A_NAME} ${A_ARGS})
+  endif()
   if(NOT A_TIMEOUT)
     set(A_TIMEOUT 120)
   endif()
   math(EXPR A_TIMEOUT "${A_TIMEOUT} * ${VTR_TEST_TIME_SCALE}")
-  set_tests_properties(${A_NAME} PROPERTIES TIMEOUT ${A_TIMEOUT})
-  if(A_LABELS)
-    set_tests_properties(${A_NAME} PROPERTIES LABELS "${A_LABELS}")
-  endif()
+  foreach(t IN LISTS tests)
+    # The harness exits 77 when every case it ran called SKIP: ctest reports a skip, not a
+    # pass.
+    set_tests_properties(${t} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT ${A_TIMEOUT})
+    if(A_LABELS)
+      set_tests_properties(${t} PROPERTIES LABELS "${A_LABELS}")
+    endif()
+  endforeach()
 endfunction()
 
 # Hosted benchmark executable (not run by ctest except as a smoke run with --quick).

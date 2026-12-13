@@ -38,7 +38,11 @@ struct registrar {
 };
 
 // Runs registered tests whose name contains `filter`; returns the number of failed tests.
-int run_all(std::string_view filter, bool list_only) noexcept;
+// With `shards` > 1, only the cases whose position in the binary (counting every case,
+// the filter aside) is `shard` modulo `shards`: vtr_test's SHARDS splits a slow binary
+// into ctest tests that together run every case once.
+int run_all(std::string_view filter, bool list_only, unsigned shard = 0,
+            unsigned shards = 1) noexcept;
 // Of the last run_all: test cases run (skipped ones included) and skipped.
 int last_ran() noexcept;
 int last_skipped() noexcept;

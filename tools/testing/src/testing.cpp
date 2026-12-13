@@ -49,11 +49,15 @@ std::size_t failures() noexcept { return failure_count; }
   ::_exit(code);
 }
 
-int run_all(std::string_view filter, bool list_only) noexcept {
+int run_all(std::string_view filter, bool list_only, unsigned shard, unsigned shards) noexcept {
   int failed = 0;
   ran_count = 0;
   skipped_count = 0;
+  unsigned index = 0;
   for (test_case* t = head; t; t = t->next) {
+    const unsigned position = index++;
+    if (shards > 1 && position % shards != shard)
+      continue;
     if (!filter.empty() && t->name.find(filter) == std::string_view::npos)
       continue;
     if (list_only) {
