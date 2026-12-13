@@ -188,9 +188,29 @@ appear (check-deps enforces it). Each has its own
   and tests on its own (the presets use ccache, shared across worktrees). Run at most two
   build-heavy agents at once. Beyond that, nothing finishes sooner: ASan and QEMU tests
   time out and get rerun (2026-12-12: load 40 to 50, a 1.9-hour tidy). Agents gate on
-  their component. After a merge, run the inner loop (`ci.sh inner`, ten minutes); the
-  full preset matrix (`ci.sh all`, the outer loop, hours) runs before a phase or milestone
-  is declared, not after every merge.
+  their component.
+- **Three tiers of testing, each under its limit** (the owner, 2026-12-12). A run past
+  its limit is a failure of the objective and wasted time, not thoroughness. Test for
+  realistic gains, not for meaningless validation.
+  - **Inner loop**, under 5 minutes, while developing: `tools/ci.sh inner <component>`.
+    It formats that module's files, builds only its test targets on linux-gcc and runs
+    all of its tests.
+  - **Outer loop**, under 20 minutes, before a feature is called done: `tools/ci.sh
+    outer`. It runs format, deps, compliance and tidy, plus linux-gcc, linux-clang, TSan
+    (the threaded tests), FMA (the numeric tests) and the kvm-x86_64 images, over
+    several modules.
+  - **Last line**, under 60 minutes, only before a milestone is declared: `tools/ci.sh
+    last-line`. It adds ASan, fuzzing, the other QEMU and cross presets, the standalone
+    libraries, and the release and package checks.
+
+  Outer and last line rerun a unit (a test on a preset, a file to format or tidy, a
+  library built alone, a fuzz target) only when what it executes changed since it last
+  passed (ledgers in `build/ci-state/`). Work left at the deadline carries over to the
+  next run. `tools/ci.sh status [outer|last-line]` says whether everything in the tier
+  has passed at the current tree. A long test under ASan runs at a small size: the
+  full-size scenario runs on linux-gcc and linux-clang. A test that takes more than a
+  minute is a defect to fix (shrink its scenario or split it), not a reason to raise a
+  limit.
 - **Long jobs run in the background and report when done.** Start CI stages, fuzz
   campaigns, soaks and QEMU runs with `run_in_background`, carry on with other work, and
   act on the completion notice. Never `sleep N; cat log` to poll, and don't start a job
@@ -206,8 +226,9 @@ appear (check-deps enforces it). Each has its own
   linux-clang (optimized) and linux-asan, the freestanding link probe for portable and
   driver code, lint (format, then tidy), the dependency rules, the standalone build and
   the release check `ci.sh release` makes (benchmark, example, fuzz target, README and
-  CHANGELOG fields). Matrices it touches pass `tools/compliance/compliance.py check <spec>`. Run `tools/ci.sh all` before
-  declaring a phase or milestone done.
+  CHANGELOG fields). Matrices it touches pass `tools/compliance/compliance.py check <spec>`. A feature
+  is done when `tools/ci.sh status outer` reports everything passed; a phase or
+  milestone, when `tools/ci.sh status last-line` does.
 - **Implemented means complete and robust.** "Implemented", "met" and "done" are claims
   about every input and failure in scope, defined in `plan/rules.md` ("What implemented
   means"): both sides of each interaction tested, every resource failure handled, a named
@@ -263,8 +284,10 @@ tools/perf/ab.py run base; ... diff base change # before/after performance, one 
 tools/soak/summary.py                           # newest soak run in a screenful
 tools/release/bump.py --version V --level L --milestone M --from OLD  # release bump (--dry-run)
 tools/wait.py --file LOG --until REGEX          # block on an external job's log line
-tools/ci.sh inner                               # inner loop, ~10 min: gcc + asan, fast tests
-tools/ci.sh all                                 # outer loop: every CI stage, hours
+tools/ci.sh inner tcp                           # inner loop, < 5 min: one module, linux-gcc
+tools/ci.sh outer                               # outer loop, < 20 min: before a feature is done
+tools/ci.sh last-line                           # last line, < 60 min: ASan, fuzz, every preset
+tools/ci.sh status last-line                    # what a tier has left at this tree (seconds)
 tools/netns/m1_lab.py --help                    # network debugging lab
 ```
 Plain `cmake --preset P && cmake --build --preset P && ctest --preset P` still works;

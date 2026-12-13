@@ -1,13 +1,11 @@
 #!/bin/sh
-# CI entry point; the GitHub workflow runs one stage per job, and `tools/ci.sh all` runs
-# everything locally. Two loops:
-#   inner                 about ten minutes: format, deps, compliance, and linux-gcc and
-#                         linux-asan built and tested without the tests that take more
-#                         than seconds (tools/ci/inner_exclude.txt, from measured times:
-#                         tools/ci/slow_tests.py). After a change or a merge.
-#   all (outer)           every stage below on every preset: hours. Before a phase or
-#                         milestone is declared done, and when the inner loop is not enough
-#                         (cross-target, QEMU and interop changes).
+# CI entry point. Three tiers, each under its time limit (tools/ci/run.py, CLAUDE.md):
+#   inner <component>     under 5 minutes, while developing: one module on linux-gcc
+#   outer                 under 20 minutes, before a feature is called done
+#   last-line             under 60 minutes, before a milestone: ASan, fuzz, every preset
+#   status [tier]         what a tier has left at this tree
+# Outer and last line run only what changed since it last passed, and carry work left at
+# their deadline over to the next run. The GitHub workflow runs single stages in full:
 # Stages:
 #   build-test <preset>   configure, build, ctest for one preset
 #   deps                  dependency-rule check (needs build/linux-gcc configured)
@@ -21,8 +19,6 @@
 #   boot-netns            one image booted on QEMU + TAP + dnsmasq in a namespace: the
 #                         probe that the runner allows it (needs kvm-x86_64 built; the
 #                         namespace tests themselves run in build-test, label netns)
-#   all                   everything above (also: outer)
-#   inner-build-test <p>  build and the inner loop's tests for one preset
 #
 # Each stage prints one line, `ci: [ok] <stage> (<seconds> s)` or `ci: [FAIL] ...` with an
 # excerpt and the path of its full log in build/ci-logs/. Set VTR_CI_VERBOSE=1 (implied
@@ -56,23 +52,6 @@ stage_build_test() {
     linux-clang) ctest --preset "$preset" ;;
     *) ctest --preset "$preset" -LE long ;;
   esac
-}
-
-# The inner loop's tests: those measured to take seconds (tools/ci/slow_tests.py keeps the
-# rest in tools/ci/inner_exclude.txt; a test not yet measured runs). No configure when the
-# tree exists: the build regenerates a stale one.
-stage_inner_build_test() {
-  preset=$1
-  [ -f "build/$preset/build.ninja" ] || cmake --preset "$preset"
-  cmake --build --preset "$preset"
-  ctest --preset "$preset" -LE long --exclude-from-file tools/ci/inner_exclude.txt
-}
-
-# The linux-gcc tree regenerated if a CMake file changed (deps and compliance read it),
-# without the minute a full configure takes when nothing did.
-stage_regenerate() {
-  [ -f build/linux-gcc/build.ninja ] || cmake --preset linux-gcc
-  cmake --build --preset linux-gcc --target build.ninja
 }
 
 stage_release() {
@@ -202,7 +181,7 @@ run_stage() {
   exit 1
 }
 
-case "${1:-all}" in
+case "${1:-outer}" in
   build-test) run_stage "build-test $2" stage_build_test "$2" ;;
   deps) run_stage deps stage_deps ;;
   compliance) run_stage compliance stage_compliance ;;
@@ -213,44 +192,7 @@ case "${1:-all}" in
   tidy) run_stage tidy stage_tidy ;;
   fuzz) run_stage fuzz stage_fuzz ;;
   boot-netns) run_stage boot-netns stage_boot_netns ;;
-  inner-build-test) run_stage "inner-build-test $2" stage_inner_build_test "$2" ;;
-  inner)
-    start_all=$(date +%s)
-    run_stage format stage_format
-    run_stage regenerate stage_regenerate
-    run_stage deps stage_deps
-    run_stage compliance stage_compliance
-    run_stage "inner-build-test linux-gcc" stage_inner_build_test linux-gcc
-    run_stage "inner-build-test linux-asan" stage_inner_build_test linux-asan
-    secs=$(( $(date +%s) - start_all ))
-    echo "ci: inner loop passed (${secs} s)"
-    # The budget: past ten minutes, the slow-test list needs refreshing (slow_tests.py,
-    # after an outer run) or the machine is loaded (uptime).
-    [ "$secs" -le 600 ] || echo "ci: [warn] inner loop took ${secs} s, over its 600 s budget (load: $(cut -d' ' -f1-3 /proc/loadavg))"
-    ;;
-  all|outer)
-    # The stages that take seconds (they need a configure, not a build) first, so a
-    # formatting or dependency failure shows before an hour of builds. deps and compliance
-    # read the linux-gcc configure, so it is made fresh first (a stale one lacked a merged
-    # branch's tests, 2026-12-12).
-    run_stage configure cmake --preset linux-gcc
-    run_stage format stage_format
-    run_stage deps stage_deps
-    run_stage compliance stage_compliance
-    for p in linux-gcc linux-clang linux-asan linux-tsan linux-fma linux-aarch64 kvm-x86_64 kvm-x86_64-1core qemu-aarch64 qemu-cortex-m qemu-riscv32; do
-      run_stage "build-test $p" stage_build_test $p
-    done
-    run_stage tidy stage_tidy
-    run_stage standalone stage_standalone
-    run_stage release stage_release
-    run_stage packages stage_packages
-    run_stage fuzz stage_fuzz
-    run_stage boot-netns stage_boot_netns
-    # This run measured every test on linux-gcc and linux-asan: does the inner loop's list
-    # still match? (A note, not a failure; slow_tests.py without --check updates it.)
-    python3 tools/ci/slow_tests.py --check >"$LOGS/slow_tests.log" 2>&1 ||
-      echo "ci: [note] the inner loop's slow-test list is out of date: tools/ci/slow_tests.py ($(grep -c '^  [+-]' "$LOGS/slow_tests.log") changes, build/ci-logs/slow_tests.log)"
-    echo "ci: all stages passed"
-    ;;
+  inner|outer|last-line|status) exec python3 tools/ci/run.py "$@" ;;
+  all) echo "ci: 'all' is gone (2026-12-12): use outer (20 min) or last-line (60 min)"; exit 2 ;;
   *) echo "unknown stage $1"; exit 2 ;;
 esac

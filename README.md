@@ -117,7 +117,7 @@ Toolchains: GCC 14 and Clang 20 on Linux; Clang 20 for the UEFI images; an
 `arm-none-eabi` GCC (devkitARM's 16.1 here) for Cortex-M and a `riscv-none-elf` GCC
 (xPack's 15.2) for RV32 (see [design/decisions](design/decisions/README.md), 0038 and
 0041). The language baseline is C++23;
-C++26 facilities and C++ modules are not assumed. `tools/ci.sh all` runs every CI stage.
+C++26 facilities and C++ modules are not assumed. Testing has three tiers: `tools/ci.sh inner <component>` (one module, under 5 minutes), `tools/ci.sh outer` (under 20 minutes) and `tools/ci.sh last-line` (ASan, fuzzing and every preset, under 60 minutes).
 
 ## Documentation
 
