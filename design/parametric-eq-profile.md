@@ -3,7 +3,7 @@
 2026-12-11. A concrete starting proposal for the owner's review, not accepted
 architecture, a recovered ZO preset or implemented code. The
 [streaming contract](streaming-filters.md) governs composition/storage/lifecycle;
-decision [0046](decisions/0046-parametric-eq-reference-profile.md) records policy
+decision [0083](decisions/0083-parametric-eq-reference-profile.md) records policy
 alternatives; the [living plan](../plan/adhoc/smartvektor-patents.md) governs sound identification.
 This profile resolves ordinary API choices without inventing production curves.
 

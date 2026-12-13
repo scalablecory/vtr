@@ -1,4 +1,4 @@
-# 0046: First parametric EQ reference profile
+# 0083: First parametric EQ reference profile
 
 - Status: proposed
 - Date: 2026-12-11
@@ -7,7 +7,7 @@
 ## Context
 
 The owner requires continuous strength, arbitrary controls, a built-in bass/treble
-configuration, float32 audio at 10–192 kHz and caller-owned storage. Decision 0045
+configuration, float32 audio at 10–192 kHz and caller-owned storage. Decision 0082
 defines the generic streaming protocol. The [profile](../parametric-eq-profile.md)
 turns remaining ordinary API questions into a concrete design while measured ZO
 curves/character remain unknown. Hardware minimum contour is not unity bypass.
@@ -30,7 +30,7 @@ distinguishes transform correctness from same-Hz fidelity.
    cost, with required caller-backed staging for atomic multichannel output.
 7. One implicit EOF behavior: simpler configuration but either truncates decay or
    appends duration without the caller selecting that consequence.
-8. Caller-selected bounded EOF policy: explicit length/decay tradeoff under 0045.
+8. Caller-selected bounded EOF policy: explicit length/decay tradeoff under 0082.
 
 ## Decision
 
@@ -55,7 +55,7 @@ Actual corner/mapping/fidelity limits remain sound-reference work.
 Validate input-frame domains before local admission, preserve actual chain-level
 external progress, and validate final finite float32 range before output narrowing
 or frame commit. All-channel staging belongs in reported caller-backed scratch.
-Failures remain sticky under 0045. Caller-selected EOF distinguishes length-
+Failures remain sticky under 0082. Caller-selected EOF distinguishes length-
 preserving truncation from bounded appended decay; no implicit infinite drain.
 Live zero/bypass does not automatically erase excited state or change latency.
 

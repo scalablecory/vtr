@@ -12,7 +12,7 @@ the proposal's engine labels below now use Contour. See the
 
 Follow-up, 2026-12-10: the owner requested reusable connectable streaming filters,
 with this EQ as the first consumer. The [streaming design](../../design/streaming-filters.md)
-and decision [0045](../../design/decisions/0045-connectable-streaming-filters.md)
+and decision [0082](../../design/decisions/0082-connectable-streaming-filters.md)
 extract a generic `stream-filter` component below the audio adapter. This updates
 the initial eight-component study to nine proposed components.
 
@@ -357,7 +357,7 @@ example, tests and benchmark; registry/dependency/footprint gates; hosted saniti
 and freestanding checks; mutation evidence and independent adversarial review
 before an implementation claim. Sources inform a from-scratch implementation.
 No source code or registry entry was created by this study. Follow-up decision
-0045 records the streaming-framework design; no deployed streaming component is implemented.
+0082 records the streaming-framework design; no deployed streaming component is implemented.
 
 The owner's subsequent best-available testing request is documented in the
 [software verification report](smartvektor/software-verification.md). Private

@@ -58,7 +58,7 @@ Add EQ-01 through EQ-04 to the plan and address them at specification level. Run
 acceptance is still untested. Do not mark the hardware-fidelity/desired-character
 gates complete from this review or the prior 15 research tests.
 
-Independent follow-up checked the response and policy record (now decision 0046
+Independent follow-up checked the response and policy record (now decision 0083
 after renumbering to avoid a concurrent main-branch record). EQ-01 through EQ-04
 are resolved at specification level, with no new material contradiction found.
 Full-rate adaptation numbers, sound surfaces, transition algorithms, numeric/artifact

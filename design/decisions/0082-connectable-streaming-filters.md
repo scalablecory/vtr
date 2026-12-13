@@ -1,4 +1,4 @@
-# 0045: Connectable streaming filters with caller-owned storage
+# 0082: Connectable streaming filters with caller-owned storage
 
 - Status: proposed
 - Date: 2026-12-10

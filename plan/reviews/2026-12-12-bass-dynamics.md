@@ -47,7 +47,7 @@ CMake file, README and CHANGELOG in `signal-envelope`, `gain-curve` and
 Contour adapter, and the current WAV parser/render/file-driver implementation.
 Read all added test code in filter-design, audio-process, WAV simulation/CLI and
 the cross-component allocation test, the freestanding additions, configs/fuzz
-seeds, registration, decision 0064, and implementation-evidence document.
+seeds, registration, decision 0085, and implementation-evidence document.
 Previously reviewed unchanged WAV/sample/model code was not audited anew.
 
 No confirmed production-code defect was found in this pass. Specific checks:

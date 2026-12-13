@@ -2,7 +2,7 @@
 
 2026-12-12. Owner-authorized implementation of the
 [integration analysis](bass-dynamics.md), under decision
-[0064](../../../design/decisions/0064-bass-dynamics-and-wet-frame-stages.md).
+[0085](../../../design/decisions/0085-bass-dynamics-and-wet-frame-stages.md).
 Software validation is complete below; first quiet timing baselines remain
 pending. No calibrated/preferred voicing is claimed.
 

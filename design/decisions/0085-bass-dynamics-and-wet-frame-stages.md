@@ -1,4 +1,4 @@
-# 0064: Caller-backed bass dynamics and optional wet frame stages
+# 0085: Caller-backed bass dynamics and optional wet frame stages
 
 - Status: proposed
 - Date: 2026-12-12

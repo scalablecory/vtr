@@ -100,6 +100,23 @@ source snapshots stay historical when the branch commits are rewritten.
 The rebase must retain newer `main` infrastructure and distinct decision-record
 identities. Its resolved overlaps and verification outcome follow in the log.
 
+Rebase integration: all 70 branch commits replay onto local `main` at
+`1a8e16759b746c964e63768eb508877df33a7d69` (382 newer main commits). A local
+backup, `backup/smartvektor-patents-pre-rebase-20261212`, retains the original
+history including this close-out. Shared registries/documentation retain both
+sets of additions; newer build/test tooling, instructions, areas, drivers and
+platforms remain present. Audio/runtime, WAV application, model-test and artifact
+tool source content matches the pre-rebase backup. Main's unrelated color README
+changes are retained.
+
+Four audio decision numbers conflicted with newer main decisions and are now
+unique: former 0045 → 0082 (streaming filters), 0046 → 0083 (EQ profile),
+0047 → 0084 (section/transition policy), and 0064 → 0085 (bass dynamics).
+Audio decision links/citations and the index follow the new numbers; patent
+paragraph numbers and main's security/TCP decisions retain their identities.
+Pre-rebase evidence/commit hashes are historical and are not regenerated merely
+because history changed. Post-rebase verification is pending below.
+
 ## Request
 
 Standing quality direction, 2026-12-12:
@@ -328,7 +345,7 @@ proposal is nine new components: `smartvektor`, `parametric-eq`, `filter-design`
 branches cover nonlinear processing, dynamics, resampling/FIR, delay and additional
 linear-system/polynomial math. API spellings and implementation choices remain
 unsettled. The [streaming-filter design](../../design/streaming-filters.md) and
-decision [0045](../../design/decisions/0045-connectable-streaming-filters.md) propose
+decision [0082](../../design/decisions/0082-connectable-streaming-filters.md) propose
 a typed synchronous core, bounded serial runner and separate audio adapter.
 
 `stream-filter` owns the generic progress/window protocol and serial scheduling;
@@ -578,7 +595,7 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       gain-curve and linked dynamic-band components, optional binary64 wet-frame
       composition, WAV configuration/storage integration, meaningful numerical/
       artifact/streaming tests, mutations, fuzzing, gates and fresh review.
-      Software is implemented under decision 0064: causal bounded sustain
+      Software is implemented under decision 0085: causal bounded sustain
       reduction with onset relief, retaining static defaults. Partial release
       status: quiet performance baselines and a measured extreme-modulation
       antialias-control gap remain outstanding; functional
@@ -692,7 +709,7 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
       the proposed tree, boundaries, inspected APIs, primary sources and build order.
       This completes a documentation study only; no DSP behavior is implemented.
 - [x] Design connectable streaming filters and document alternatives/costs.
-      Evidence: `design/streaming-filters.md`, decision 0045 and source comparisons.
+      Evidence: `design/streaming-filters.md`, decision 0082 and source comparisons.
       Documentation only; no API has been compiled and no runtime claim is made.
 - [x] Run independent adversarial design review and investigate primary hardware
       references. Evidence: the two committed reports and the hardware study;
@@ -773,9 +790,9 @@ evidence of production hardware fidelity or a claim that this plan is perfect.
 
 ## Decisions
 
-Decision [0045](../../design/decisions/0045-connectable-streaming-filters.md) records
+Decision [0082](../../design/decisions/0082-connectable-streaming-filters.md) records
 the proposed streaming-filter architecture and its alternatives/costs.
-Decision [0046](../../design/decisions/0046-parametric-eq-reference-profile.md)
+Decision [0083](../../design/decisions/0083-parametric-eq-reference-profile.md)
 records the first EQ profile's control, precision, domain and EOF alternatives.
 Continuous normalized strength,
 extensible parametric controls, float32 audio samples and incremental processing
@@ -891,7 +908,7 @@ current research/design scope; they are not claimed complete by documentation.
 - 2026-12-10: Owner requested connectable streaming filters, like SoX in code, with
   this EQ as the first consumer. Researched flow/drain, backpressure, format/size
   negotiation and EOF behavior in SoX, GStreamer and FFmpeg. Added the generic
-  `stream-filter` component proposal, detailed design and decision 0045, keeping
+  `stream-filter` component proposal, detailed design and decision 0082, keeping
   audio adaptation, kernels and I/O ownership separate. No runtime implementation.
 - 2026-12-10: Active goal asks for adversarial research and deep hardware
   investigation to make the software-ZO plan defensible. Independent reviewer
@@ -929,11 +946,11 @@ current research/design scope; they are not claimed complete by documentation.
   counts, and float32 output conversion overflow. Recorded the report before
   specification fixes; all are design scenarios, not implemented runtime bugs.
 - 2026-12-11: Addressed EQ-01 through EQ-04 at specification level and added
-  decision 0046. The profile now requires full-range built-in preparation, correct
+  decision 0083. The profile now requires full-range built-in preparation, correct
   local/external failure accounting and checked multichannel float32 conversion
   using reported scratch. No runtime, original curve or desired-character claim.
 - 2026-12-11: Read-only comparison found `main` now uses 0044 for mDNS. Renumbered
-  this branch's streaming and EQ proposals to 0045/0046, updating references and
+  this branch's streaming and EQ proposals to 0082/0083, updating references and
   retaining a note in the historical review. No main-checkout or roadmap edits.
 - 2026-12-11: Independent follow-up found EQ-01 through EQ-04 addressed in the
   specification, with no new material contradiction. Audited goal completion:
@@ -1123,7 +1140,7 @@ current research/design scope; they are not claimed complete by documentation.
   These are synthetic reference observations, not production or listening
   results. Runtime code/defaults remain unchanged; no PDFs were added.
 - 2026-12-12: Owner says "make this change". Implementing three reusable
-  primitives and optional binary64 wet-frame composition under decision 0064,
+  primitives and optional binary64 wet-frame composition under decision 0085,
   plus WAV controls/storage and deterministic simulation. Initial GCC run passes
   74 native cases, CLI and three replays, including the independent long-double
   dynamic pipeline and allocation watch. Added selected-storage and real-file

@@ -77,6 +77,7 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0058](0058-oscillator-loop-and-selection.md) | Oscillator support: the PPS loop, the oscillator model and the selection policy | proposed |
 | [0059](0059-arm-ip-blocks-smp-and-the-pl011-stream.md) | Shared Arm IP blocks, every core on the kernel-image boards, and the PL011 stream | proposed |
 | [0060](0060-first-physical-nics.md) | The first physical NICs: the Intel 82574L and 82576 as one driver with a chip each | proposed |
+| [0061](0061-wav-and-file-audio-composition.md) | Reusable WAV and caller-backed file audio processing | proposed |
 | [0062](0062-component-names-kept.md) | Directory, include-path and namespace mismatches kept, with a mapping table in `libraries/README.md` | proposed |
 | [0063](0063-quic-transport.md) | QUIC: sans-I/O transport, the TLS handshake interface, fixed pools and recovery | proposed |
 | [0064](0064-orphans-under-table-pressure.md) | Orphaned TCP connections that stop acknowledging are reset when the table is full | proposed |
@@ -86,11 +87,9 @@ Architecture decision records. One file per decision, numbered in order: `0001-t
 | [0075](0075-tls-quic-mode.md) | The TLS state machines in QUIC mode (`with_quic`), and QUIC's TLS adapter | proposed |
 | [0080](0080-sd-cards-and-sdhci.md) | SD cards: a portable card driver over a host-controller concept, the SDHCI first | proposed |
 | [0081](0081-lan95xx-usb-ethernet.md) | The LAN95xx USB Ethernet driver: a vendor-protocol packet device in `hal/`, one frame per transfer | proposed |
-| [0045](0045-connectable-streaming-filters.md) | Connectable streaming filters with caller-owned storage | proposed |
-| [0046](0046-parametric-eq-reference-profile.md) | First parametric EQ reference profile | proposed |
-| [0047](0047-section-kernels-and-control-transitions.md) | Section kernels and explicit coefficient transitions | proposed |
-
-| [0061](0061-wav-and-file-audio-composition.md) | Reusable WAV and caller-backed file audio processing | proposed |
-| [0064](0064-bass-dynamics-and-wet-frame-stages.md) | Caller-backed bass dynamics and optional wet frame stages | proposed |
+| [0082](0082-connectable-streaming-filters.md) | Connectable streaming filters with caller-owned storage | proposed |
+| [0083](0083-parametric-eq-reference-profile.md) | First parametric EQ reference profile | proposed |
+| [0084](0084-section-kernels-and-control-transitions.md) | Section kernels and explicit coefficient transitions | proposed |
+| [0085](0085-bass-dynamics-and-wet-frame-stages.md) | Caller-backed bass dynamics and optional wet frame stages | proposed |
 
 Records are added to this index as they land.

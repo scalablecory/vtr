@@ -1,4 +1,4 @@
-# 0047: Section kernels and explicit coefficient transitions
+# 0084: Section kernels and explicit coefficient transitions
 
 - Status: proposed
 - Date: 2026-12-11
