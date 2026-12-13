@@ -534,7 +534,15 @@ def main():
     if unplaced:
         print("board saved unrouted: parts did not fit")
         return 2
-    board = load_with_classes(pcb_path)
+    # The export runs in a fresh process: this one still holds the empty board's project,
+    # and a reload here keeps its (absent) net classes.
+    import subprocess
+    return subprocess.run([sys.executable, os.path.abspath(__file__), "--export", root]).returncode
+
+
+def export_dsn():
+    root = os.path.abspath(sys.argv[2])
+    board = load_with_classes(os.path.join(root, "gpsdo-hat.kicad_pcb"))
     dsn = os.path.join(root, "build", "gpsdo-hat.dsn")
     if not P.ExportSpecctraDSN(board, dsn):
         raise SystemExit("DSN export failed")
@@ -577,4 +585,5 @@ def import_session():
 
 
 if __name__ == "__main__":
-    sys.exit(import_session() if sys.argv[1] == "--import" else main())
+    modes = {"--import": import_session, "--export": export_dsn}
+    sys.exit(modes.get(sys.argv[1], main)())
