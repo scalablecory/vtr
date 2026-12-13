@@ -4,9 +4,10 @@
 The inner loop (ci.sh inner) has a budget of ten minutes on this machine, so it runs the
 tests that take seconds, on linux-gcc and linux-asan, and leaves the long ones (simulated
 twins' scenarios, interop, QEMU) to the outer loop (ci.sh all). Which is which comes from
-measured times, not from a guess: this reads the last ctest run of each preset
-(build/<preset>/Testing/Temporary/LastTest.log, written by any ctest run there; the
-outer loop runs them all) and lists every test over its preset's limit.
+measured times, not from a guess: this reads the outer loop's last full ctest run of each
+preset (build/ci-logs/build-test_<preset>.log) and lists every test over its preset's
+limit. It does not read ctest's LastTest.log: any single-test rerun (check.py test)
+overwrites that, and the inner loop's own runs leave the slow tests out.
 
 usage: slow_tests.py [--check] [--build DIR]   (DIR: the build tree, default build/)
 
@@ -27,13 +28,16 @@ LIMITS = {'linux-gcc': 10.0, 'linux-asan': 30.0}
 
 
 def measured(build, preset):
-    """{test: seconds} of the preset's last ctest run, or None when it has none."""
-    path = os.path.join(build, preset, 'Testing', 'Temporary', 'LastTest.log')
+    """{test: seconds} of the preset's last outer-loop ctest run, or None when it has none.
+
+    A ctest progress line reads `  3/556 Test #212: name .....   Passed  242.03 sec`; a
+    failed or timed-out test still took its time, so every outcome counts."""
+    path = os.path.join(build, 'ci-logs', 'build-test_%s.log' % preset)
     try:
         text = open(path, errors='replace').read()
     except OSError:
         return None
-    rows = re.findall(r'^\d+/\d+ Test: (\S+).*?Test time = +([\d.]+) sec', text, re.M | re.S)
+    rows = re.findall(r'^ *\d+/\d+ Test +#\d+: (\S+) .*?([\d.]+) sec$', text, re.M)
     return {name: float(secs) for name, secs in rows}
 
 
