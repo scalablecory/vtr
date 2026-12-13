@@ -1,0 +1,42 @@
+---
+paths:
+  - "libraries/net/**"
+  - "libraries/security/**"
+  - "research/protocols/**"
+---
+
+# Protocol libraries and compliance matrices
+
+## Shape: a sans-I/O core and a driver
+
+A protocol's decisions ("what to send next", "what this reply means") are plain
+functions over state, with time passed in as an argument; a driver does the I/O, the
+timers and the coroutines around them. Example: `libraries/net/ntp`
+(`engine.hpp`, `judge_reply`); `quic`, `http2`, `tcp` and `tls` have the same shape.
+`dhcp`, `dhcp6`, `dns` and `mdns` predate it (their state machines are coroutines of a
+`client<Socket, Timers>` template): when one is next opened for a feature, lift its
+decisions into plain functions first. Advice; not checked.
+
+## Requirements, deviations and evidence
+
+- What `implemented`, `partial` and `untested` mean, the protocol-deviation rule (none on
+  output; on input only a named compatibility exception; a later RFC's update or a BCP is
+  a reason), and the external evidence a protocol library needs: `plan/rules.md`, "What
+  implemented means" item 6 and "External test evidence". They are not restated here.
+- A code comment citing a requirement carries the RFC number when the file implements
+  more than one RFC.
+
+## Compliance matrices
+
+- Matrices are in `research/protocols/compliance/`; query them with
+  `tools/compliance/compliance.py show SPEC REGEX`, never print one.
+- Rows are written by hand from the code and its tests, one at a time; never generated
+  in bulk.
+- A matrix the work touches passes `tools/compliance/compliance.py check SPEC`
+  (enforced in `ci.sh compliance`: a claim with no test, a test that does not exist, a
+  status outside the vocabulary).
+- When a function a row cites is split or renamed, the rows that cite it change in the
+  same commit. `compliance.py check` cannot tell a dispatcher from the function holding
+  the rule, so this is a review question.
+- A standard implemented gets a dated row in `research/protocols/standards.md`, with its
+  deviations.

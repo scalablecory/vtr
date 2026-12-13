@@ -55,28 +55,11 @@ sample-based artifact measurements or other feasible correctness work.
   before Write will replace it). Keep the include directory and namespace the component's
   name unless a decision says otherwise; `tools/check.py list <name>` shows what they are.
 
-## 2. Code rules that reviews keep catching
-- Read the headers of every API you call before calling it (signatures, parameter
-  types, ownership). Don't write calls from memory.
-- No allocation, exceptions, RTTI or hosted static initialization in portable code.
-  Errors are `io::result` / `std::expected`.
-- Generic over the I/O concepts (`io::datagram_socket`, `io::byte_stream`,
-  `io::timer_service`), not over concrete backends. Protocol cores are sans-I/O.
-- Secrets and seeds (ISNs, IDs, probe delays, xids) come from a caller-supplied entropy
-  source. A config field for one has no default value, so forgetting it fails to compile.
-- Anything that holds a buffer across `co_await` owns it (lease), not borrows it.
-- Failures are not timeouts. A retry loop (accept, receive, send, pool acquire) suspends
-  on every failure, not only when its timer expires; "returns nullopt on timeout or error"
-  followed by a loop is a spin. Device waits are bounded. Drops are counted.
-- A timer node is armed and disarmed only by its own executor (decision 0093); arming
-  cannot fail. Another core cancels through a cancel source or a posted message.
-- Coroutines on a per-request or per-packet path take a frame resource
-  (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
-  frames per operation and where they come from.
-- Sequence, window and counter arithmetic is checked at the limit of its type (clamp cwnd,
-  wrap sequence numbers through the comparison helpers).
-- Comments state what the code does now. When behaviour changes, fix the header comment,
-  the README and the matrix row in the same commit.
+## 2. Code rules
+The invariants are in `CLAUDE.md`. The rules for source, public headers, drivers and
+protocols are in `.claude/rules/` (`code.md`, `headers.md`, `drivers.md`,
+`protocols.md`) and load when you open a file of that kind; read the one for your
+component's kind before writing it. Read the header of every API you call first.
 
 Domain checklists: walk the one that applies before the review does. Fresh reviews found
 these in work that had passed its own tests (review 2026-12-09):
@@ -107,32 +90,14 @@ these in work that had passed its own tests (review 2026-12-09):
   subjective voicing remains separate from objective numerical/artifact evidence.
 
 ## 3. Tests (all in the same change as the code)
-- Unit tests with the in-tree harness (`TEST_CASE`, `CHECK_EQ`, `REQUIRE`). One behaviour
-  per `TEST_CASE`, named for it, so a matrix row can cite it and a failure says what broke.
-- For every exchange with a peer, a test for each thing the peer may do: accept, refuse,
-  answer late, answer twice, never answer.
-- For every resource: a test with it exhausted (pool of zero, full queue)
-  and with the operation failing every time; the test bounds the steps taken, so a spin
-  fails instead of hanging.
-- Network behaviour: the deterministic simulator. Use `libraries/net/netstack/tests/sim_network.hpp`
-  for anything above Ethernet, with loss, reordering and corruption cases and fixed seeds.
-- Implementations of an I/O abstraction pass the shared contract suite in
-  `vtr/io/testing/*_contract.hpp`.
-- **Fuzz target** for every parser of network, device or file input: `fuzz/<x>_fuzz.cpp`
-  (see `libraries/net/http/fuzz/parser_fuzz.cpp`) plus a seed corpus in `fuzz/corpus/`. In
-  ordinary builds it runs as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real.
-- **Benchmark** for hot paths (parsers, per-packet or per-request code):
-  `benchmarks/<name>_bench.cpp` with `BENCHMARK(...)` and `VTR_BENCH_MAIN`
-  (see `libraries/core/core/benchmarks/core_bench.cpp`). Record the first numbers and the
-  machine in the README. Size the work for measurement; the `<name>_bench_smoke` ctest
-  run (`--quick`) must finish well inside its 120 s, so make `--quick` run a fraction of
-  the work rather than shrinking the measured size. Take numbers only on a quiet machine
-  (check the load first, record it with the numbers).
-- **Mutation check** for each behaviour a test claims: `tools/mutate.py FILE --from OLD --to
-  NEW TEST [FILTER]` (or `--spec` for several). Each mutation must be `[killed]`; a
-  `[SURVIVED]` test does not test the behaviour. Write the mutations down (the commit
-  message or the README's "Verification") so the reviewer can rerun them.
-- A test that cannot run on this machine calls `SKIP("why")`; never `return` early.
+How tests, fuzz targets and benchmarks are written is `.claude/rules/tests.md` (it loads
+when you open a file under `tests/`, `fuzz/` or `benchmarks/`). For a new library:
+- unit tests for every behaviour, each proved with `tools/mutate.py`;
+- implementations of an I/O abstraction pass the shared contract suite
+  (`vtr/io/testing/*_contract.hpp`);
+- a **fuzz target** with seeds for every parser of network, device or file input;
+- a **benchmark** for hot paths (parsers, per-packet or per-request code), with its first
+  numbers and machine in the README.
 
 ## 4. Gates before the PLAN item is ticked
 The gates below are necessary, not sufficient. First walk `plan/rules.md` "What
@@ -170,20 +135,8 @@ If a composition selects the library, add or extend a footprint gate
 ## 5. Docs (same commit)
 - `CHANGELOG.md` with an entry for the `project()` version; a new library starts at
   `0.1.0`, experimental (decision 0003 has the levels).
-- `README.md`: status line (`Status: experimental (0.1.0).`); an opening of two to four
-  sentences saying what the library is for and what it is not, then a short feature list
-  (one line each, no file paths), not one long sentence; API entry points;
-  `## Files`, one line per header and source file saying what lives there (required by
-  `check_release.py` once headers plus `src/` exceed three files; a list item each,
-  `` - `include/vtr/<name>/x.hpp`: ... ``); ownership/cancellation/allocation,
-  "Limits and frames" (every fixed limit, what allocates, coroutine frames per operation,
-  measured where a test can check the count), "Known hazards" (`plan/rules.md` item 5;
-  "None known" with the reason when there are none), "Not supported" list,
-  "Verification" list. Copy the shape of `libraries/net/phy/README.md`.
-- Standards implemented: a dated row in `research/protocols/standards.md`, deviations
-  stated. Compliance matrix rows are written by hand from the code and its tests, one at
-  a time, with the status vocabulary of `plan/rules.md`; never generated in bulk. Query a
-  matrix with `tools/compliance/compliance.py show <spec> <regex>`, don't print it.
+- `README.md`: the sections and their order are in `.claude/rules/readme.md`.
+- Standards and compliance matrices: `.claude/rules/protocols.md`.
 - A performance change lands with `tools/perf/ab.py diff base change` in the commit
   message (two runs each when the machine is loaded).
 - Before the item is ticked: the `adversarial-review` skill, in a fresh session. A

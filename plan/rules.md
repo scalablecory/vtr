@@ -13,7 +13,8 @@ state transitions, failure behavior and measurable acceptance criteria. Validati
 must cover the behavior the application relies on, including transitions and
 adverse combinations, rather than only individual primitives. Passing gates and
 large test counts do not substitute for coverage of those criteria. Missing
-verification is incomplete engineering work, not automatically a future enhancement.
+verification is incomplete engineering work, not automatically a future enhancement:
+missing artifact, failure or lifecycle evidence remains incomplete work.
 
 An intentional capability boundary, such as no lookahead or no limiter, can be
 appropriate. Document and test the supported behavior and the consequences of that

@@ -86,9 +86,25 @@ Each wave's workers branch from main after the previous wave's merges.
 
 ### Wave 2: the instructions (no build; C1 and C2 first, then wide)
 
-- [ ] C1 and C2: sort every rule into enforced, ratcheted or advice; cut `CLAUDE.md` to a
+- [x] C1 and C2: sort every rule into enforced, ratcheted or advice; cut `CLAUDE.md` to a
       map of about 120 lines, with scoped rules in `.claude/rules/*.md`. One worker.
       Take E2's session numbers before it and after it.
+      Done 2026-12-13. The inventory is `.claude/README.md` (every rule of `CLAUDE.md`,
+      `plan/rules.md`, the skills and `vtr-worker.md`, with its state, check and home).
+      `CLAUDE.md` went from 345 lines (25.3 KB) to 164 (10.9 KB): the map, the
+      invariants each naming its check, the tiers, the working rules and which document
+      wins. Ten scoped files in `.claude/rules/` (`code`, `headers`, `tests`, `drivers`,
+      `protocols`, `compositions`, `cmake`, `readme`, `plan`, `toolchain`), each with
+      `paths:` and a heading per topic for C3 to C15 to append under. The `new-library`
+      skill's code, test and README rules moved to them and it points there.
+      - [ ] `CLAUDE.md` is 164 lines, not about 120: the owner's directions kept whole
+            (floating point, the tiers, the quality bar's pointer, the merge order) and a
+            "Checked:" note on each invariant take the difference. B11 sets the budget.
+      - [ ] Two rules the review drafted wait for their checks to be true: "no include
+            of another component's `detail/` or `tests/`" (B8) and the header size rule
+            (B14) are written in `headers.md` and `tests.md` as advice until then.
+      - [ ] Path-scoped loading is untested here: no session has yet run on the new
+            layout (E2's "after" numbers will show whether the files load).
 - [ ] Then, in parallel, each into the files C2 created:
       - [ ] C3: `.claude/rules/code.md` (comments, names, outputs, constants and limits).
       - [ ] C4: the `new-library` skill (exemplars, reference files, README template).
@@ -262,6 +278,21 @@ test or a decision record. Builds are needed.
 - [ ] E1: the three scratch scans in `tools/` (with B9 and B12), plus document growth.
 - [ ] E2: four session numbers (calls before the first edit, searches, text read, tool
       error rate) for leads and workers, before and after C2, and at each milestone.
+      - [x] The method: `tools/sessions/stats.py` (`--until`/`--since` select sessions
+            by start; tests in `tools/tests/test_session_stats.py`). It counts tool calls
+            by id, so its numbers are lower than chapter 8's, which counted lines.
+      - [x] Before C2 (`stats.py --until 2026-12-13T19:25`, run at 19:30 UTC):
+
+            | Median per session | Lead (18) | Sub-agent (159) |
+            |---|---|---|
+            | Calls before the first edit | 13.5 | 28 |
+            | Searches | 125 | 35 |
+            | Text returned by Read | 0.268 MB | 0.204 MB |
+            | Tool error rate (pooled) | 1.60% (1.74%) | 1.61% (2.21%) |
+
+      - [ ] After C2: `stats.py --since <C2's merge time>`, once about ten lead
+            sessions and fifty sub-agents have run on the new layout.
+      - [ ] At M5.
 - [ ] E3: the `upkeep` pass (C7) after each batch of merges, its counts kept as a trend.
 - [ ] E5: the review's scorecard repeated at M5.
 

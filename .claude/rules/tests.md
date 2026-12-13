@@ -1,0 +1,81 @@
+---
+paths:
+  - "**/tests/**"
+  - "**/fuzz/**"
+  - "**/benchmarks/**"
+  - "tools/testing/**"
+  - "tools/bench/**"
+---
+
+# Tests, fuzz targets and benchmarks
+
+What a test must show for a claim is `plan/rules.md` ("What implemented means", items 2
+to 4). This file is how tests are written here.
+
+## The harness
+
+- Tests use the in-tree harness in `tools/testing` (`TEST_CASE`, `CHECK`, `CHECK_EQ`,
+  `REQUIRE`, `SKIP`). Enforced by the harness: a binary that runs no case fails, and a
+  skip is reported as not passed, never as a pass.
+- A test that cannot run on this machine calls `SKIP("why")`; it never returns early.
+- Network tests re-exec themselves under `unshare -Urn` through `tools/netns/netns.py`;
+  dnsmasq there needs the `nosetgroups` preload shim that helper builds.
+
+## Cases
+
+- One behaviour per `TEST_CASE`, named for it as a sentence, so a matrix row can cite it
+  and a failure says what broke. No review ids, phases or dates in names (phase 13h's B4
+  will lint this).
+- A scenario records what it saw; a `TEST_CASE` checks the observable fields with
+  `CHECK_EQ`, so a failure prints the values.
+- For every exchange with a peer, a case for each thing the peer may do: accept, refuse,
+  answer late, answer twice, never answer.
+- For every resource, a case with it exhausted (pool of zero, full queue) and with the
+  operation failing every time; the test bounds the steps taken, so a spin fails instead
+  of hanging.
+- Network behaviour above Ethernet runs in the deterministic simulator
+  (`libraries/net/netstack/tests/sim_network.hpp`) with loss, reordering and corruption
+  cases and fixed seeds.
+
+## Proving a test
+
+Show that a test fails without the behaviour with `tools/mutate.py FILE --from OLD --to
+NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happens. Each
+mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Write the
+mutations down (the commit message or the README's "Verification") so a reviewer can
+rerun them. Don't break code by editing, running and editing back.
+
+## Shared helpers
+
+Search this list before writing a fake, a run loop or an RNG:
+
+- Contract suites for every implementation of an abstraction: `vtr/io/testing/`
+  (stream, datagram, packet, block, clock, segmentation, socket and stream sources, plus
+  `failing.hpp`, `scripted_stream.hpp`, `report.hpp`), `vtr/allocators/testing/`,
+  `vtr/random/testing/`, and `vtr/<bus>/testing/contract.hpp` for gpio, i2c, i2s, pwm and
+  spi.
+- Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/sd/testing/sim_card.hpp`,
+  `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.
+- Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`).
+- A fake or model that a second component needs moves to `include/vtr/<name>/testing/`
+  before the second use; a test never includes another component's `tests/` (phase 13h's
+  B8 will check it).
+
+## Size and time
+
+A test that takes more than a minute is a defect (`CLAUDE.md`). A long test under ASan
+runs at a small size; the full-size scenario runs on linux-gcc and linux-clang.
+
+## Fuzz targets
+
+Every parser of network, device or file input has `fuzz/<x>_fuzz.cpp` (see
+`libraries/net/http/fuzz/parser_fuzz.cpp`) and a seed corpus in `fuzz/corpus/`. Ordinary
+builds run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real.
+
+## Benchmarks
+
+`benchmarks/<name>_bench.cpp` with `BENCHMARK(...)` and `VTR_BENCH_MAIN` (see
+`libraries/core/core/benchmarks/core_bench.cpp`). The `<name>_bench_smoke` ctest run
+(`--quick`) finishes well inside its 120 s: make `--quick` run a fraction of the work
+rather than shrink the measured size. Take numbers only on a quiet machine, and record the
+load and the machine with them in the README.
