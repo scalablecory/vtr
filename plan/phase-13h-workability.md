@@ -364,6 +364,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] `.clang-tidy`'s `HeaderFilterRegex` names `drivers/`, which does not exist,
             so tidy never reports in `hal/` headers: name `hal/` and ratchet the backlog
             it surfaces.
+      - [ ] B15's tidy half: a full `readability-non-const-parameter` run against a
+            fresh compile database, then enable it; a sampled `tidy_size.py` that refuses
+            a stale database; `source_lint.py --survey CHECK [N]` for tuning a check.
+      - [ ] `docs_check.py` flags placeholder tokens (`TIDY_RESULT`) left in plan files.
       - [ ] `tools/sessions/stats.py --by-day`, and a count of rule-file loads, for E2's
             "after" numbers.
       - [ ] `tools/decisions.py renumber OLD NEW` and a reserve step for a worker's
