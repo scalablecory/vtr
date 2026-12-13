@@ -5,7 +5,7 @@ Independent items, done as access allows. None blocks anything else.
 - [ ] Hyper-V: hypercalls, SynIC, `vmbus`, NetVSC, StorVSC as needed.
 - [ ] AWS: ENA, NVMe, image format, metadata and network configuration.
 - [ ] Azure: VMBus, MANA, image format, metadata and network configuration.
-- [ ] More than one interface, following phase 12's decision record. Cloud instances
+- [ ] More than one interface, following phase 12c's decision record. Cloud instances
       commonly have two NICs, and a Pi has Ethernet and Wi-Fi (gap review GAP-13).
 - [ ] `uring` busy polling (`IORING_REGISTER_NAPI`) and receive hints, measured on a real
       NIC (GAP-27 item 9).

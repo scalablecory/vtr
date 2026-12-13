@@ -5,15 +5,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Current state
 
 M3 is declared (2026-12-09; phases 0 to 8 done; the M1-path libraries are preview 0.4.0,
-and the 24-hour soak is deferred indefinitely). As of 2026-12-13, phase 9 has no open
-items. M4's work is done and reviewed, but M4 is not declared: the tests were shrunk to
+and the 24-hour soak is deferred indefinitely). Phase 9 is closed (2026-12-13).
+M4's work is done and reviewed, but M4 is not declared: the tests were shrunk to
 fit the new tiers, and the last line has not yet passed (phase 10's "Fit the test
-tiers" item lists what is left). Phases 10 to 13e are in progress, and 13d (Contour
-audio) and 13e (the GPSDO HAT) came from merged ad-hoc branches. Open review findings go back into the
+tiers" item lists what is left). The phases were restructured on 2026-12-13 (the owner):
+the path to M5 is phase 10 (M4), then 13b (the board compositions) and 13f (the drivers
+no composition needs). The other open phases (11 to 11c, 12 to 12d, 13, 13c to 13e, 13g)
+do not gate M5; 13d (Contour audio) and 13e (the GPSDO HAT) came from merged ad-hoc
+branches. Repository upkeep outside the phases is in `plan/upkeep.md`. Open review
+findings go back into the
 next phase's plan, and Claude declares milestones (the owner's direction, 2026-12-08).
 Physical hardware is the last phase (15), started only when everything else is complete.
-Until then, devices and boards are stood up on QEMU or against register models (phase
-13b, M5; the owner's direction, 2026-12-09). See the
+Until then, devices and boards are stood up on QEMU or against register models (phases
+13b and 13f, M5; the owner's direction, 2026-12-09). See the
 status table in `PLAN.md`, which is the roadmap and the source of truth for scope and
 ordering. `PLAN.md` is the index (status, ordering, milestones); work items of open
 phases live in `plan/phase-NN-*.md` (finished phases in `plan/done/`), what landed in
@@ -81,7 +85,7 @@ greeting and uptime) built three ways from the same source:
 - **Single core first:** M1 is single core. Multicore (Phase 7) must be additive; the
   single-core profile must stay free of cross-core queues and atomics beyond the
   interrupt handoff.
-- **No hardware dependency before Phase 14:** everything through M5 and phase 13b must be
+- **No hardware dependency before Phase 14:** everything through M5 and phase 13g must be
   testable on a dev machine with QEMU; phase 14 needs cloud hosts and phase 15, physical
   hardware, is last. Record hardware assumptions (DMA coherency, etc.) rather than blocking.
 - **From scratch:** no third-party code in the runtime, networking or protocol cores (no

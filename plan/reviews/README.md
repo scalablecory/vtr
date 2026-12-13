@@ -30,12 +30,13 @@ a finding's item is ticked, and add one per new report.
 | [2026-12-11-p13b-devices.md](2026-12-11-p13b-devices.md) | Phase 13b: devices and boards | 2026-12-11 | 14 (P13B-) | 14 (phase 13b) |
 | [2026-12-12-p13b-sd-lan95xx.md](2026-12-12-p13b-sd-lan95xx.md) | Phase 13b: SD card driver, SDHCI, LAN95xx, the HID keyboard, the Pi twins (repros: `.patch` and `-mutations.json` beside it) | 2026-12-12 | 19 (P13BS-) | 19 (not yet placed; phase 13b) |
 | [2026-12-11-gaps/](2026-12-11-gaps/README.md) | Gaps: protocols, radio, io_uring, I/O backends, buffers, streams, parsing, testing | 2026-12-11 | 37 (GAP-) | 36 (all but GAP-24, the owner's ruling on Meshtastic; placed in phases 10 to 14, 11b and 13c) |
-| [2026-12-11-navigability.md](2026-12-11-navigability.md) | How well an agent finds its way in the code base | 2026-12-11 | 7 (numbered) | 4 (1, 3; 4 and 5 partial; phase 12) |
+| [2026-12-11-navigability.md](2026-12-11-navigability.md) | How well an agent finds its way in the code base | 2026-12-11 | 7 (numbered) | 4 (1, 3; 4 and 5 partial; `plan/upkeep.md`) |
 
 ## How the open findings were counted
 
 - A finding is open unless the plan marks it fixed. "The plan" is the open phase files
-  (`plan/phase-*.md`), the finished ones (`plan/done/`) and, for the review that ran on
+  (`plan/phase-*.md`), the upkeep list (`plan/upkeep.md`), the finished phases
+  (`plan/done/`) and, for the review that ran on
   an ad-hoc branch, its branch document (`plan/adhoc/review-s4-s6.md`).
 - Marked fixed: the finding's id appears in a ticked item (`- [x]`) or with "done" beside
   it, and in no unticked item that carries it on. An id in a ticked item whose text

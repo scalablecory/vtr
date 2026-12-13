@@ -8,6 +8,33 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## The phases restructured (2026-12-13)
+
+Proposed by Claude after a review of what was left through M5, and approved by the
+owner the same day. No item was dropped or changed in scope; items moved between files.
+
+- Phase 9 closed: it had no open item, and what its review left was already in phase
+  10. It was closed ahead of the last-line run that phase 10's "Fit the test tiers" item
+  still owes, so that run remains a condition of M4, not of phase 9.
+- Phase 10 cut to M4's gate. Moved out: the NTP discipline miss under load and
+  AES-SIV-CMAC to phase 13, EDNS(0) and DNS over TLS to phase 11, the post-quantum
+  hybrid key exchange to phase 12b.
+- Phase 11b split: 11b keeps the prototype, the verdict, the accepted contract, buffer
+  rings and IPv6 hosted sockets; the new 11c has epoll and the Windows backends. 11b's
+  prototype now comes before phase 11's HTTP/3 and connection pool (it sat after phase
+  11 before).
+- Phase 12 split: 12 keeps storage; 12b operability and hardening; 12c the local link,
+  interfaces, AF_XDP and the network libraries' external evidence; 12d `compress`,
+  `json` and `web`. The navigability review's items left the phases for
+  `plan/upkeep.md`. The file was renamed `phase-12-storage.md`.
+- Phase 13b split: 13b keeps the boot path, the devices the compositions use, the
+  compositions and the reviews; the new 13f has the drivers no composition needs (on
+  QEMU's `raspi3b` models or register models), and M5 now needs 13b and 13f; the new
+  13g has the virtual-machine items (GICv3, ACPI on Arm, virtio-console, microvm, the
+  DHCP server), outside M5 and ahead of phase 14. The RP2350 TRNG, which phase 10's
+  entropy item named without an item, got one in 13f.
+- The path to M5 is phase 10, then 13b and 13f; the other phases do not gate it.
+
 ## Phase 13e (added 2026-12-12)
 
 - The owner's paused ad-hoc branch `gpsdo-hat` (a GPSDO HAT for the Raspberry Pi) was

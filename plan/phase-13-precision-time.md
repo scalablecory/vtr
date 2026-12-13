@@ -106,6 +106,28 @@ HAL (phase 7) and are verified on real boards in phase 15.
 - [ ] NTS (RFC 8915), client first, then server: NTS-KE over phase 10's TLS with its
       exporter, and AES-SIV-CMAC cookies and authenticators. The `ntp` README promises
       it ("NTS and MACs"); gap review GAP-1.
+  - [ ] AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`, with the constant-time check and
+        the RFC's vectors (moved from phase 10 on 2026-12-13; the TLS exporter is done
+        there).
+- [ ] The full client misses the server's rate under load (carried from phase 9's outer
+      CI through phase 10; moved here on 2026-12-13, the owner). History:
+      `ntp_full_interop_chrony` failed once in phase 9's outer CI (linux-asan, load
+      about 18, 2026-12-12). Our clock ended at +25.8 ppm against chronyd's −30 ppm
+      target, with a 0.25 s offset. Rerun alone, it passed (178 s).
+      2026-12-13, partial: not the wrong sign (ours is the server's rate, +30; chronyd
+      reports the clock's own error, −30), but a real miss, now reproduced. With both
+      clients tracking the server at the same time (the test does so now; chronyd
+      sends from 127.0.0.2, since the server's per-address limit kissed two clients on
+      127.0.0.1), runs of 35 s under ASan at load 8 to 12 ended ours at 15.2 and 36.3
+      ppm while chronyd, on the same input, ended within 0.3 ppm; once at 39.7 ppm for
+      25 s. On linux-gcc at load 10, once 24.3 ppm. In the 15.2 ppm run ours fell 420
+      us behind the server and kept falling while it slewed: its offsets did not show
+      the error, so its samples (user-space T1/T4) or their selection are biased, not
+      only noisy. Next: log each sample (T1 to T4, delay, the filter's choice) in
+      `sntp_tool sync` and replay a failing run into the twin. At 50 s, on linux-gcc
+      ours settled within 1 ppm in 20 to 40 s and passed every run.
+      Log of the first failure (local, not committed):
+      `build/ci-logs/chrony-asan-fail-2026-12-12.log`.
 - [ ] PTP (IEEE 1588-2019 and the gPTP profile, 802.1AS): an ordinary clock (slave
       first) over UDP and over Ethernet (ethertype 0x88F7), with software timestamps on
       QEMU and in the twin. Hardware timestamps behind the timestamp-source HAL come in

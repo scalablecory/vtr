@@ -1,0 +1,87 @@
+# Phase 13f: The drivers no composition needs, on QEMU and register models (M5)
+
+Split from phase 13b (the owner, 2026-12-13). [Phase 13b](phase-13b-emulated-devices.md)
+keeps the boot path, the devices the board compositions use and the compositions
+themselves. This phase holds every other driver that can be stood up before hardware.
+Nothing in a 13b composition waits on an item here, and the items are independent of
+each other, so they run in parallel (at most two build-heavy agents at once).
+
+13b's goal, inputs and rules apply unchanged: how each driver is tested before hardware
+(a QEMU device model first, a simulated register model from a public specification
+second, hardware only in phase 15), and Linux, Circle and other GPL sources as
+behavioral references only.
+
+When 13b closes, the gaps of its partial items that no composition needs (SDHOST, SDMA
+and ADMA, SD speed modes above default, `sdhci-pci`, USB mass storage and NCM, split and
+isochronous transfers, the hub's status-change endpoint, DWC2 gadget mode) are carried
+here.
+
+## BCM2837 on QEMU `raspi3b`
+
+QEMU models the blocks of the first six items; the last has register models.
+
+- [ ] GPIO, pin mux and pads:
+      - digital input, output and toggle as separate concepts;
+      - `take_gpio<17>()` folds to constant-offset MMIO, while `take_gpio(n)` pays for
+        its index;
+      - edge interrupts.
+
+      There is a portable GPIO concept library with contract tests that check behavior.
+- [ ] Clocks (CPRMAN, or the mailbox where the firmware owns a clock); power domains
+      through the firmware.
+- [ ] Thermal sensor, and the firmware's throttling state.
+- [ ] OTP and the board revision code: board and SoC detection, checked against the
+      composition.
+- [ ] BCM DMA engine (the legacy channels), with DMA tests against cache maintenance
+      through the DMA domains.
+- [ ] Framebuffer through the mailbox (with the framebuffer tags of 13b's mailbox item).
+- [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. None is modelled in QEMU
+      8.2 (the I²C controller is in QEMU 9), so each gets a register model from the
+      BCM2835 peripherals manual (with its errata). These need portable SPI, I²C, I²S
+      and PWM concept libraries.
+
+## Portable buses and protocols
+
+- [ ] Generic PCIe enumeration on `virt` with root ports and bridges (with phase 9's
+      ECAM):
+      - bus numbering, BAR sizing and assignment, and the capability walk;
+      - INTx, MSI and MSI-X;
+      - DMA-domain attachment, link and error reporting, and downstream reset.
+
+      With it, the PCIe link state in 13b's board validation image.
+- [ ] xHCI on `qemu-xhci`. On hardware it is VL805 on 4B and RP1's two controllers on 5.
+- [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
+      SDIO simplified specification.
+- [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item of phase
+      15 starts here.
+
+## Measurement
+
+- [ ] PMU cycle and event counting as a `time` source for measurement.
+
+## RP1 against register models (Pi 5)
+
+RP1's peripheral specification is public, so its blocks get models.
+
+- [ ] RP1 endpoint layer, against a simulated RP1 on the simulated PCIe bus:
+      - its BARs, and its sub-devices given out through the resource model;
+      - interrupt aggregation into MSI;
+      - its resets and clocks.
+- [ ] RP1 GPIO, pin mux and pads.
+- [ ] RP1 DesignWare SSI (SPI) and DesignWare I²C.
+- [ ] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.
+- [ ] RP1 DMA controller.
+
+## RP2350
+
+- [ ] RP2350 Xh3irq (the Hazard3 cores' external interrupt controller: `meiea`, `meipa`,
+      `meifa`, `meinext`, `meicontext` CSRs) in `hal/riscv`, behind a CSR accessor a host
+      model implements, as the PLIC's lines are on QEMU (moved from phase 9 by Claude
+      under the delegation, 2026-12-10: QEMU does not model it).
+- [ ] The RP2350 TRNG against a register model, as the constrained profile's entropy
+      source (named by phase 10's entropy item, which had no item of its own until
+      2026-12-13).
+
+Exit criteria (M5, with phase 13b's): every driver in this phase and in 13b passes its
+contract suite against QEMU or its model, and phase 15's remaining items are only those
+that need a board.

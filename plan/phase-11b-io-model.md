@@ -1,21 +1,24 @@
-# Phase 11b: One I/O model over more backends
+# Phase 11b: One I/O model
 
 From the gap review (`plan/reviews/2026-12-11-gaps/`, files 03 to 08). Placed by Claude
-under the delegation, 2026-12-11.
+under the delegation, 2026-12-11. Split on 2026-12-13 (the owner): the epoll and Windows
+backends are [phase 11c](phase-11c-io-backends.md).
 
 The owner's direction (2026-12-11):
 - buffer rings in the io_uring backend are required;
-- more backends are wanted: Linux epoll, Windows IOCP, Registered I/O and I/O rings;
+- more backends are wanted (phase 11c);
 - the I/O concepts must be general enough that what is built on them is "built in just
-  one way", at maximum performance, paying only for what is used;
-- Windows is built with clang and the Microsoft ABI. It is tested in a Windows VM the
-  owner provides (ask when that work starts), with Wine for development in between.
+  one way", at maximum performance, paying only for what is used.
 
 The design (decision 0053, buffer sources; decision 0054, the stream contract; file 07,
 parsing kernels) replaces the stream contract that M1 to M3 were declared on. It is
-judged on a prototype's numbers before either record is accepted. The phase sits after
-phase 11 because phase 10's TLS adapter and phase 11's QUIC are already written against
-the current contract. They move by adapter first, then natively.
+judged on a prototype's numbers before either record is accepted.
+
+Order (the owner, 2026-12-13; it was placed after phase 11 before): the prototype and
+its verdict come before phase 11's HTTP/3 and connection pool, so that those are written
+once, on the contract that stands. Phase 10's TLS adapter and phase 11's HTTP/2 and QUIC
+are already written against the current contract. They move by adapter first, then
+natively.
 
 ## The prototype
 
@@ -74,24 +77,16 @@ machine. The steps are file 08's, "The I/O prototype".
 - [ ] IPv6 on the hosted sockets: `uring`'s TCP and UDP over `sockaddr_in6`. The Linux
       composition lags the no-OS one there, and the three-implementations rule is unmet
       for IPv6 streams and datagrams (GAP-29).
-- [ ] A Linux epoll backend, passing the same contract suites, with a benchmark against
-      `uring` on the same workload. It is the cheapest proof that the layers above are
-      written once (GAP-31).
-- [ ] The Windows toolchain: clang with the Microsoft ABI, the second standard library,
-      Wine for development and the owner's VM as the authority. It needs a decision
-      record. Then IOCP (GAP-32; moved here from phase 14).
-- [ ] Registered I/O (GAP-33), then Windows I/O rings (GAP-34), starting with the probe
-      in file 06, "a socket into a file".
 - [ ] Later, below the items above, each measured first:
   - direct descriptors and `IORING_OP_CLOSE` (GAP-27 item 5);
   - slot payloads per operation kind (item 8).
 
   Not recommended by the review, and not planned: SQPOLL and `MSG_RING` wakeups.
 
-Decisions to close: buffer sources (0053), the stream contract (0054), the Windows
-toolchain.
+Decisions to close: buffer sources (0053), the stream contract (0054).
 
-Exit criteria: every upper layer (http, http2, tls, quic, dns, ntp) runs unchanged on
-`uring`, epoll, IOCP and the native stack, and passes one contract suite on each. Buffer
-rings are on by default in the Linux compositions, with their numbers in the `uring`
-README.
+Exit criteria: the verdict is recorded, and every upper layer (http, http2, tls, quic,
+dns, ntp) runs on the accepted contract over the simulator, `uring` and the native stack,
+passing one contract suite on each. Buffer rings are on by default in the Linux
+compositions, with their numbers in the `uring` README. The other backends (epoll, IOCP,
+Registered I/O, I/O rings) are [phase 11c](phase-11c-io-backends.md).

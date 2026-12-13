@@ -47,7 +47,7 @@ KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
 # A "## Files" section is required above this many headers plus src/ files.
 FILES_THRESHOLD = 3
 # Components whose README has no "## Files" section yet: they were being edited on other
-# branches when the requirement landed (plan/phase-12-storage-operability.md,
+# branches when the requirement landed (plan/upkeep.md,
 # "Navigability", the "## Files" item). Remove a name when its section is written.
 FILES_PENDING = frozenset((
     'aarch64', 'aarch64-kernel', 'aarch64-uefi', 'arm', 'async-io', 'bcm2835', 'block',

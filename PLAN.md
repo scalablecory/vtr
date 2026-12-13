@@ -16,13 +16,17 @@ This file is the index: status, ordering and milestones. The detail lives in [pl
 - [plan/reviews/](plan/reviews/README.md): review reports, whose findings the phases cite
   by id; the index counts each report's open findings.
 - [plan/adhoc/](plan/adhoc/README.md): work outside the roadmap, one document per branch.
+- [plan/upkeep.md](plan/upkeep.md): standing work on the repository itself, outside the
+  phases.
 
 When work lands, tick its checkbox in the phase file, update the phase's row below if its
 status changed (one short sentence; the detail goes in a line of `plan/history.md`), and
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-12 (phase 13e added: the GPSDO HAT branch merged incomplete, its
+Last updated: 2026-12-13 (the phases restructured: phase 9 closed; phase 10 cut to
+M4's gate; 11b split into 11b and 11c, its prototype ahead of HTTP/3; 12 split into 12,
+12b, 12c and 12d, with `plan/upkeep.md`; 13b split into 13b, 13f and 13g; phase 13e added: the GPSDO HAT branch merged incomplete, its
 open items carried; phase 13d added: the Contour audio branch merged, its open items
 carried; testing in three tiers with time limits; phase 13b: the Cadence GEM, the MDIO and PHY drivers, and the
 M1 web app on xlnx-zcu102, with the GEM review's fixes; the USB host stack, DWC2 and the
@@ -47,13 +51,19 @@ application over HTTPS and its review fixes).
 | [6c](plan/done/phase-06c-m1-hardening-m1c.md) | M1 hardening: bugs, failure paths, half-built mechanisms, platform robustness, evidence for every compliance claim (**M1c**) | Host, QEMU | Done; M1c declared 2026-12-08 |
 | [7](plan/done/phase-07-multicore-m2.md) | Library areas and compile-time HAL, multicore executor, write options, HTTP client with prepared headers and buffering, SNTP, standalone library releases (**M2**) | Host | Done; M2 declared 2026-12-09 |
 | [8](plan/done/phase-08-second-arch-m3.md) | Second architecture and a constrained no-heap profile, on QEMU (**M3**) | QEMU | Done; M3 declared 2026-12-09 |
-| [9](plan/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | In progress (from 2026-12-10): IPv6, the TCP feature set and a DNS stub resolver landed |
-| [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | In progress: the M1 app serves HTTP and HTTPS at once in every composition; the M4 review found starvation through the native TCP table (M4R-1); review findings and gap items open. |
-| [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | In progress: `http2` and `quic` landed (the QUIC review's findings fixed); HTTP/2 over TLS (ALPN h2) and QUIC over the TLS library (interop with aioquic) landed and reviewed (findings fixed, one partial); HTTP/3 is open |
-| [11b](plan/phase-11b-io-model.md) | One I/O model over more backends: buffer rings and multishot in io_uring, IPv6 hosted sockets, epoll, Windows IOCP, Registered I/O and I/O rings, judged first on a prototype (decisions 0053 and 0054) | Host (Windows VM for its Windows items) | Not started (added 2026-12-11) |
-| [12](plan/phase-12-storage-operability.md) | Storage, filesystems, operability, hardening | Host, QEMU | In progress (from 2026-12-11): block devices, partitions and FAT landed; nvme and exFAT are open |
+| [9](plan/done/phase-09-protocol-completeness.md) | Protocol completeness: IPv6, full TCP feature set, DNS | Host, QEMU | Done (closed 2026-12-13); what its review left is in phase 10 |
+| [10](plan/phase-10-tls-m4.md) | Crypto, X.509, TLS (**M4**) | Host, QEMU | In progress: the M1 app serves HTTP and HTTPS at once in every composition; open: the test tiers passing at the last line, the external TLS evidence, benchmark numbers and the AArch64 TLS image. |
+| [11](plan/phase-11-http2-http3.md) | HTTP/2, QUIC, HTTP/3, connection pooling | Host, QEMU | In progress: `http2` and `quic` landed (the QUIC review's findings fixed); HTTP/2 over TLS (ALPN h2) and QUIC over the TLS library (interop with aioquic) landed and reviewed (findings fixed, one partial); HTTP/3 and the pool are open and wait for 11b's verdict |
+| [11b](plan/phase-11b-io-model.md) | One I/O model: the stream contract judged on a prototype (decisions 0053 and 0054), then buffer rings and multishot in io_uring and IPv6 hosted sockets | Host | Not started (added 2026-12-11); its prototype comes before phase 11's HTTP/3 |
+| [11c](plan/phase-11c-io-backends.md) | More I/O backends: epoll, Windows IOCP, Registered I/O and I/O rings (not part of M5) | Host, Windows VM | Not started (split from 11b, 2026-12-13) |
+| [12](plan/phase-12-storage.md) | Storage: block devices, NVMe, partitions, FAT, exFAT, raw flash | Host, QEMU | In progress (from 2026-12-11): block devices, nvme, partitions, FAT and exFAT landed and reviewed; review fixes and raw flash are open |
+| [12b](plan/phase-12b-operability.md) | Operability and hardening: diagnostics, telemetry, signed images and update, configuration, overload defence, soak (not part of M5) | Host, QEMU | Not started (split from 12, 2026-12-13) |
+| [12c](plan/phase-12c-local-network.md) | The local link and interfaces: mDNS querier, IPv4 link-local, IGMPv3, the multiple-interface decision, AF_XDP, external test evidence for the network libraries (not part of M5) | Host | Not started (split from 12, 2026-12-13) |
+| [12d](plan/phase-12d-application-libraries.md) | Application libraries: `compress`, `json`, `web` (not part of M5) | Host | Not started (split from 12, 2026-12-13) |
 | [13](plan/phase-13-precision-time.md) | Precision time: a multi-source NTP client that converges like chrony or better, NTP interleaved mode and NTPv5, PPS, GNSS, oscillator disciplining and statistics | Host, QEMU (hardware parts in 15) | In progress: the full NTP client and oscillator statistics landed |
-| [13b](plan/phase-13b-emulated-devices.md) | Devices and boards on emulation: Raspberry Pi silicon on QEMU `raspi3b`, GEM and GIC-400 on `xlnx-zcu102`, PCIe, USB, SD, Intel NICs, register models for the rest (**M5**) | Host, QEMU | Started: the kernel-image platform boots four QEMU boards; the M1 app runs on xlnx-zcu102's GEM (no twin yet) and on raspi3b as the Pi 3B and Zero 2 W over DWC2 and CDC-ECM with simulated twins; the 3B reads its SD card through the SDHCI, and a LAN95xx driver runs against a model (all partial) |
+| [13b](plan/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Started: the kernel-image platform boots four QEMU boards; the M1 app runs on xlnx-zcu102's GEM (no twin yet) and on raspi3b as the Pi 3B and Zero 2 W over DWC2 and CDC-ECM with simulated twins; the 3B reads its SD card through the SDHCI, and a LAN95xx driver runs against a model (all partial) |
+| [13f](plan/phase-13f-peripheral-drivers.md) | The drivers no composition needs, on QEMU and register models: the BCM2837 peripherals, serial-bus concepts, PCIe enumeration, xHCI, SDIO, SPI NOR, RP1, RP2350 blocks (**M5**, with 13b) | Host, QEMU | Not started (split from 13b, 2026-12-13) |
+| [13g](plan/phase-13g-virtual-machines.md) | Virtual-machine targets on QEMU, ahead of phase 14: GICv3 and ACPI on Arm, virtio-console, microvm, a DHCPv4 server (not part of M5) | Host, QEMU | Not started (split from 13b, 2026-12-13) |
 | [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread (not part of M5) | Host, QEMU | Not started (added 2026-12-11) |
 | [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets (not part of M5) | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); 29 open items carried |
 | [13e](plan/phase-13e-gpsdo-hat.md) | The GPSDO HAT for the Raspberry Pi: BOM, schematic and routed board ready to order, the RP2350 firmware as a vtr image with its twin, the update paths (not part of M5) | Host, QEMU | Started: the HAT's libraries, drivers, firmware composition and twin, and its schematic and placement, landed from the ad-hoc branch (2026-12-12, incomplete); routing, reviews and 28 items open |
@@ -62,8 +72,8 @@ application over HTTPS and its review fixes).
 
 ## No blocking on hardware
 
-Phases 0 to 13e and milestones M1 to M5 need nothing but a development machine and QEMU
-(phase 13's hardware verification is an item of phase 15; phase 11b's Windows items
+Phases 0 to 13g and milestones M1 to M5 need nothing but a development machine and QEMU
+(phase 13's hardware verification is an item of phase 15; phase 11c's Windows items
 also need a Windows VM, which the owner provides).
 Every exit criterion in those phases is checked by a test that runs in CI on emulated or
 simulated devices.
@@ -88,11 +98,18 @@ Phases are not strictly sequential:
   a Linux implementation, a no-OS implementation and a simulated one (see
   [plan/rules.md](plan/rules.md)), and Linux is where most development and debugging
   happens.
-- Phases 9 to 13e can be reordered by interest. The exceptions:
-  - 13b needs phase 8's AArch64 and driver foundations, and phase 12's `block` and
-    `nvme`.
-  - 11b's prototype needs phase 10's TLS record code. Its Windows items need the owner's
-    VM.
+- The path to M5 is short (the owner, 2026-12-13): phase 10 (M4), then 13b and 13f.
+  13b's needs (phase 8's AArch64 and driver foundations, phase 12's `block` and `nvme`)
+  have landed. Phases 11 to 11c, 12 to 12d, 13, 13c to 13e and 13g do not gate M5; they
+  run beside that path as capacity allows.
+- Phases 10 to 13g can be reordered by interest. The exceptions:
+  - 11b's prototype needs phase 10's TLS record code, and its verdict comes before
+    phase 11's HTTP/3 and connection pool, so that those are written once.
+  - 11c follows 11 and 11b. Its Windows items need the owner's VM.
+  - 12b's image and configuration items need phase 12's `fat` and raw flash, and its
+    ACME client needs 12d's `json`.
+  - 13f's items are independent of each other and of 13b's compositions.
+  - 13g comes before phase 14, whose Arm hosts need its GICv3 and ACPI items.
   - 13c is not part of M5. Its Thread item needs phase 14's multiple-interface item.
   - 13d is not part of M5. Its listening items need the owner, and its ZO-fidelity items
     need a unit or calibrated captures; neither blocks its software items.
@@ -101,6 +118,8 @@ Phases are not strictly sequential:
 
   Each phase starts with the items carried into it (open review findings, open items of
   merged ad-hoc branches).
+- Repository upkeep (file splits, README structure) is in
+  [plan/upkeep.md](plan/upkeep.md). It belongs to no phase and gates no milestone.
 - Phase 15 (physical hardware) is last, after everything else, including the cloud hosts
   of phase 14.
 - From 6c on, a phase is declared done by the owner, after the `adversarial-review` skill
@@ -119,5 +138,5 @@ How the finished phases were ordered (phase 3 beside 4 and 5, 6b and 6c before 7
 | **M2: Scale and standalone releases** (declared 2026-12-09) | Executors run one per core with bounded cross-core messaging; the HTTP/1.1 client exists, with prepared headers and buffered requests and responses; an SNTP client and server exist; the M1-path libraries are released standalone with published benchmarks against tuned alternatives. See [M2 definition](plan/milestones.md#m2-definition). | 7 |
 | M3: Portable and constrained | The M1 application runs on a second architecture under QEMU, and a no-heap, no-OS coroutine application with bounded frame storage runs on an emulated microcontroller. | 8 |
 | M4: HTTPS | The M1 application serves HTTPS (TLS 1.3, the project's own stack) and plain HTTP at the same time, and a plaintext-only build contains no TLS code. | 10 |
-| M5: Boards on emulation | The M1 application runs in CI on QEMU `raspi3b` (as the Pi 3B and Zero 2 W compositions), on `xlnx-zcu102` over GIC-400 and Cadence GEM, and on `q35` over `e1000e` and `igb`. Every Raspberry Pi driver that QEMU does not model passes its contract suite against a register model, and what is left for phase 15 needs a board. | 13b |
+| M5: Boards on emulation | The M1 application runs in CI on QEMU `raspi3b` (as the Pi 3B and Zero 2 W compositions), on `xlnx-zcu102` over GIC-400 and Cadence GEM, and on `q35` over `e1000e` and `igb`. Every Raspberry Pi driver that QEMU does not model passes its contract suite against a register model, and what is left for phase 15 needs a board. | 13b, 13f |
 | M6: Real machines | Hyper-V, a cloud VM, x86-64 bare metal and the Raspberry Pi boards run the application with native networking and out-of-band diagnostics. Open-ended; reached item by item. | 14, 15 |

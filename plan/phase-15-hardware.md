@@ -2,7 +2,7 @@
 
 The last phase, started when everything else is complete (the owner's direction,
 2026-12-09): final bring-up on real machines. Nothing before it depends on hardware.
-Everything that emulation can run has already run there (phase 13b, M5), so this phase
+Everything that emulation can run has already run there (phases 13b and 13f, M5), so this phase
 does two things:
 - verifies, on the board, what QEMU and the register models stood in for;
 - writes the few drivers whose hardware has no emulation and no public register
@@ -70,11 +70,11 @@ Decisions to close: device firmware.
 - [ ] ESP32 family bring-up. Espressif's QEMU fork models some ESP32 parts. Evaluating it
       as a development tool (a decision record) comes before this item, so the portable
       part can run in emulation first.
-- [ ] SPI NOR flash on a real part (the phase 13b driver), and SD on real cards.
+- [ ] SPI NOR flash on a real part (the phase 13f driver), and SD on real cards.
 
 ## Raspberry Pi
 
-The inventory, the layer mapping and the emulated work are in phase 13b. Board order, by
+The inventory, the layer mapping and the emulated work are in phases 13b and 13f. Board order, by
 dependency depth: 3B, then Zero 2 W, 4B, and 5.
 
 - [ ] Device firmware decision record:
@@ -105,7 +105,7 @@ dependency depth: 3B, then Zero 2 W, 4B, and 5.
 - [ ] **4B:** Broadcom STB PCIe root complex (link, windows, configuration access through
       `libraries/platform/pci`, its MSI controller) and the VL805 xHCI: the firmware call
       that reloads VL805's firmware after a PCIe reset on the revisions that need it,
-      then the phase 13b xHCI driver.
+      then the phase 13f xHCI driver.
 - [ ] **4B:** GENET v5 Ethernet. It is documented only by Linux source, so it is written
       and tested on the board. The BCM54213PE PHY's vendor registers, beyond the generic
       Clause 22 and 45 ones, are handled the same way.
@@ -116,7 +116,7 @@ dependency depth: 3B, then Zero 2 W, 4B, and 5.
       - the STB root complex to RP1 and to the external connector;
       - NVMe on the external connector (phase 12's `nvme`).
 - [ ] **5:**
-      - the phase 13b RP1 drivers on the real RP1, which checks the models;
+      - the phase 13f RP1 drivers on the real RP1, which checks the models;
       - Cadence GEM behind RP1, with PTP timestamps for phase 13;
       - RP1's two xHCI controllers.
 - [ ] **5:** RP1 PIO as a service of RP1's Cortex-M3 firmware: configuration through its
@@ -127,7 +127,7 @@ dependency depth: 3B, then Zero 2 W, 4B, and 5.
 - [ ] **5:** the `rpi-5` composition: PCIe to RP1, GEM with its PHY, RP1 GPIO and UART,
       xHCI.
 - [ ] **Wi-Fi (all four):** CYW43xx:
-      - SDIO backplane transport, on the phase 13b SDIO bus;
+      - SDIO backplane transport, on the phase 13f SDIO bus;
       - chip and revision probed at run time (43430, 43436 or 43436s, 43455), since
         Zero 2 W boards differ;
       - firmware and NVRAM loading;

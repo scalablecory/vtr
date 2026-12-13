@@ -229,7 +229,7 @@ M1c is reached when all of these hold:
    open findings went into phase 7 by the owner's rule that they go to the next wave.
 
 The 24-hour soak stays deferred (owner, 2026-12-07) and is not part of M1c; it moves to
-phase 12.
+phase 12 (12b since the split of 2026-12-13).
 
 ## M1b definition
 

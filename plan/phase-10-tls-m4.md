@@ -53,7 +53,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
           (the interval clamp) and M16 (the PSS length guard).
 - [ ] An entropy source on each native target. x86-64 (RDSEED/RDRAND) and AArch64
       (RNDR) exist; the constrained profiles have no TRNG under QEMU (the AN505 has none;
-      Hazard3 has no Zkr): the RP2350 TRNG driver goes with its register model in 13b.
+      Hazard3 has no Zkr): the RP2350 TRNG driver goes with its register model in 13f.
 - [x] X.509 parsing and path validation: a DER reader, certificates (RFC 5280 profile),
       chain building to trust anchors, validity, basicConstraints, keyUsage and
       extendedKeyUsage, name constraints, host-name matching (RFC 6125/9525),
@@ -183,25 +183,9 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         through the API: TCP SYN to a joined multicast group (review M1), dns
         "cancelable send" on the native stack (P9A-16). P9R-10's spin cannot be mutated
         (the mutant hangs). `segmenting_tap_device` is in no composition yet (P9R-3).
-  - [ ] `ntp_full_interop_chrony` failed once in phase 9's outer CI (linux-asan, load
-        about 18, 2026-12-12). Our clock ended at +25.8 ppm against chronyd's −30 ppm
-        target, with a 0.25 s offset. Rerun alone, it passed (178 s). That is the wrong
-        sign, not a missed margin, so this is a plausible discipline bug under scheduling
-        delay, not only a slow-machine flake. Find the input that produces it (for
-        example, a sample taken while the process was descheduled), or show it cannot.
-        Log (local, not committed): `build/ci-logs/chrony-asan-fail-2026-12-12.log`.
-        2026-12-13, partial: not the wrong sign (ours is the server's rate, +30; chronyd
-        reports the clock's own error, −30), but a real miss, now reproduced. With both
-        clients tracking the server at the same time (the test does so now; chronyd
-        sends from 127.0.0.2, since the server's per-address limit kissed two clients on
-        127.0.0.1), runs of 35 s under ASan at load 8 to 12 ended ours at 15.2 and 36.3
-        ppm while chronyd, on the same input, ended within 0.3 ppm; once at 39.7 ppm for
-        25 s. On linux-gcc at load 10, once 24.3 ppm. In the 15.2 ppm run ours fell 420
-        us behind the server and kept falling while it slewed: its offsets did not show
-        the error, so its samples (user-space T1/T4) or their selection are biased, not
-        only noisy. Next: log each sample (T1 to T4, delay, the filter's choice) in
-        `sntp_tool sync` and replay a failing run into the twin. At 50 s, on linux-gcc
-        ours settled within 1 ppm in 20 to 40 s and passed every run.
+  - The `ntp_full_interop_chrony` miss under load (an NTP discipline bug) moved to
+    phase 13 on 2026-12-13 (the owner): it is not about HTTPS. The test passes at its
+    50 s size, so the tiers below do not wait for the fix.
   - [ ] Fit the test tiers (the owner, 2026-12-12; `tools/ci/run.py`). Inner loop under 5
         minutes, outer under 20, last line under 60. Before M4 is declared, `tools/ci.sh
         status last-line` must show everything passed. The 31 tests over a minute on
@@ -216,7 +200,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         `tls_connection_test` 6 s and 24 s; `ntp_full_interop_chrony` split from
         `ntp_full_interop_chrony_server` (17 s and 18 s), both clients at once: 53 s and
         53 s, over the 40 s aimed at: our client needs 20 to 40 s to settle (the chrony
-        item above).
+        item, now in phase 13).
         Under ASan the long scenarios run at a small size: the full size
         runs on linux-gcc and linux-clang. Web-app twin part done 2026-12-13: the fault
         matrices run one test per row, the scenarios run at the smallest sizes that keep
@@ -226,7 +210,7 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         about four minutes (examples/web-app/README.md). Open from that work:
         `interop_linux_tap` (a Python interop test, 60 to 94 s) is still over a minute;
         `examples/web-app/sim.cpp` grew past its soft size limit (2,589 lines) and needs
-        splitting; and under ASan the keyupdate case runs 3 clients (not every HTTPS
+        splitting (now on `plan/upkeep.md`'s split list); and under ASan the keyupdate case runs 3 clients (not every HTTPS
         slot) and the budget case 26 hogs (not 30), while linux-gcc and linux-clang
         keep the full sizes. The GitHub workflow still runs whole stages
         cold: give it the tiers, with ccache and `build/ci-state/` cached between runs.
@@ -239,7 +223,8 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
           dependencies and compliance, not built or tested on any preset.
         - What is left before M4 is declared: run `tools/ci.sh outer`, then
           `last-line`, until `status last-line` shows everything passed, fixing what
-          they find; then close phase 9 and declare M4.
+          they find; then declare M4. (Phase 9 was closed on 2026-12-13 by the owner,
+          ahead of this run: it had no open item, and what its review left is here.)
 
 - [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
       and plain HTTP at the same time (the owner, 2026-12-11): port 443 and port 80 from
@@ -374,22 +359,19 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         `mutate.py --self-test` (ci.sh deps) fails on the old marker.
 - [ ] From the gap review (`plan/reviews/2026-12-11-gaps/`; placed by Claude under the
       delegation, 2026-12-11):
-  - [ ] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, and
-        AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`. Both are needed by NTS in phase
-        13 (GAP-1), and they are cheap while these libraries are open. The exporter is
-        done (`export_keying_material`, `with_exporter`, checked against OpenSSL in
-        `tls_interop`; 2026-12-11). AES-SIV is open.
+  - [x] TLS exporters (RFC 8446 7.5, the RFC 5705 interface) in `tls`, needed by NTS in
+        phase 13 (GAP-1): `export_keying_material`, `with_exporter`, checked against
+        OpenSSL in `tls_interop` (2026-12-11). The other half of this item,
+        AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`, moved to phase 13's NTS item on
+        2026-12-13 (the owner): only NTS uses it.
   - [ ] The handshake runs through an interface that either a record layer or QUIC can
         sit behind. For QUIC that means handshake bytes in CRYPTO frames, secrets per
         encryption level, the `quic_transport_parameters` extension, and header
         protection from raw AES and ChaCha20 blocks (RFC 9001; GAP-8). Check this
         against what phase 11's `quic` already does.
-  - [ ] EDNS(0) (RFC 6891) in `dns`, beside the TCP fallback, followed by DNS over TLS
-        (RFC 7858) once `tls` has a client stream (GAP-5).
-  - [ ] Post-quantum hybrid key exchange (GAP-6). First check the IANA registry for
-        X25519MLKEM768's code point and the draft's status. If it is confirmed, add
-        ML-KEM-768 (FIPS 203, with the constant-time check) to `crypto` and the hybrid
-        group to `tls`. This does not gate M4: a server without it negotiates X25519.
+  - Moved on 2026-12-13 (the owner), since neither gates M4: EDNS(0) and DNS over TLS
+    (GAP-5) to phase 11, beside DNS over HTTPS and QUIC; post-quantum hybrid key
+    exchange (GAP-6) to phase 12b.
   - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), before M4 is
         declared:
     - BoGo (through a shim) or tlsfuzzer against the server;

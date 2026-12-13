@@ -189,7 +189,9 @@
     - [x] Found on the way: `tools/check.py gate` passed when building a component's
       tests failed in a fresh build directory (the tests it did not build dropped out of
       the run); now the gate fails.
-- [ ] HTTP/3 with QPACK.
+- [ ] HTTP/3 with QPACK. It and the pool below start after
+      [phase 11b](phase-11b-io-model.md)'s prototype has its verdict (the owner,
+      2026-12-13), so that they are written once, on the stream contract that stands.
 - [ ] Protocol negotiation and pooled connections across versions, with per-core shards.
   - [ ] Finding HTTP/3: `Alt-Svc` (RFC 7838) in both roles, and HTTPS/SVCB resource
         records (RFC 9460) in `dns`. Without one of these, negotiation stops at ALPN,
@@ -202,7 +204,9 @@
     - extended CONNECT (RFC 8441) in `http2`;
     - RFC 9220 over HTTP/3.
 
-    permessage-deflate (RFC 7692) follows phase 12's `compress`.
+    permessage-deflate (RFC 7692) follows phase 12d's `compress`.
+- [ ] EDNS(0) (RFC 6891) in `dns`, beside the TCP fallback, followed by DNS over TLS
+      (RFC 7858) on `tls`'s client stream (GAP-5; moved from phase 10 on 2026-12-13).
 - [ ] DNS over HTTPS (RFC 8484) on the HTTP/2 client, and DNS over QUIC (RFC 9250) on
       `quic` (GAP-5).
 - [ ] UDP segmentation and receive offload (`UDP_SEGMENT`, `UDP_GRO`) and multishot

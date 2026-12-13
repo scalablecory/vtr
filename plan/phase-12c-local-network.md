@@ -1,0 +1,37 @@
+# Phase 12c: The local link, interfaces and network test evidence
+
+Split from phase 12 (the owner, 2026-12-13). It is a second round of phase 9's protocol
+work, and it is not part of M5.
+
+- [ ] Zero configuration on the local link (GAP-11, GAP-12, GAP-14). M1's premise is a
+      device that appears on a network with no configuration. For that:
+  - [ ] An mDNS querier with a bounded cache, continuous queries, known-answer
+        suppression and DNS-SD browsing. `dns::named_endpoint` routes `.local` names to
+        it (RFC 6762 3).
+  - [ ] IPv4 link-local addresses (RFC 3927): taken when DHCP fails, given up when a
+        lease arrives.
+  - [ ] IGMPv3 on the host side (RFC 3376), mirroring the MLDv2 code.
+- [ ] More than one interface (GAP-13): a decision record that chooses between stacks
+      composed side by side and one stack with an interface table. Either way, a
+      single-interface build must not grow. The implementation is in phase 14.
+- [ ] AF_XDP as a packet device in `hal/linux` (GAP-7). It runs the native stack on a
+      real Linux NIC, and on veth in the namespace lab, with zero-copy semantics close to
+      the drivers'. It is the packet-device contract's fourth implementation, and it
+      gives the TAP path's per-frame cost (GAP-27 item 7) its real answer.
+- [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), as catch-up for the
+      libraries declared since M1:
+  - [ ] The baseline: a table of what is tested against which peer today
+        (`research/protocols/peers.md`), filled in from the tests. It is a reading task,
+        and it comes first.
+  - [ ] packetdrill against `tcp` through TAP in the namespace lab.
+  - [ ] Surveys and behaviour checklists:
+    - TCP/IP: Linux selftests and packetdrill scripts, FreeBSD, lwIP, smoltcp, gVisor;
+    - DHCP and DNS: dnsmasq, Kea, systemd-networkd and resolved, Avahi, Unbound;
+    - HTTP/1.1: curl, nginx, hyper, Go's `net/http`;
+    - filesystems: the FAT tests of Linux, FreeBSD and FatFs.
+  - [ ] An HTTP/1.1 probing suite for smuggling and malformed input, and `wrk` and `ab`
+        as load peers.
+  - [ ] The TAHI IPv6 conformance suite; Apple's Bonjour conformance test.
+
+  The evidence for `json`, `compress` and the browser harness is in
+  [phase 12d](phase-12d-application-libraries.md).

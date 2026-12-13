@@ -28,7 +28,7 @@ checking them against the specification or the source.
   - [ ] A simulated radio medium in `simulation`: positions or a link matrix, airtime,
         collisions, capture and loss, with fixed seeds.
   - [ ] AES-CCM (RFC 3610) and CCM* for 802.15.4, and AES-CMAC (RFC 4493), in `crypto`.
-  - [ ] SX126x and SX127x LoRa drivers over the portable SPI concept (13b), against
+  - [ ] SX126x and SX127x LoRa drivers over the portable SPI concept (13f), against
         register models written from Semtech's datasheets.
 - [ ] MeshCore (GAP-25): its packet format, crypto and path routing, checked against its
       source; interoperable with it. Regional rules (frequency plan, duty cycle, dwell
@@ -43,7 +43,7 @@ checking them against the specification or the source.
   - the BLE link is unpaired and unencrypted.
 
   The test peer is a virtual controller on Linux (vhci) with BlueZ, and the browser
-  harness is phase 12's.
+  harness is phase 12d's.
 - [ ] Thread (GAP-23). It needs more than one interface, so phase 14's
       multiple-interface item is done first, ahead of the rest of phase 14. Phase 14's
       items are independent, and that one needs no external host. Thread's pieces:

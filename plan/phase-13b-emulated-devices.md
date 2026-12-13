@@ -1,4 +1,10 @@
-# Phase 13b: Devices and boards on emulation (M5)
+# Phase 13b: Boards on emulation (M5, with phase 13f)
+
+Split on 2026-12-13 (the owner). This phase keeps the boot path, the devices the board
+compositions use, the compositions and their reviews. The drivers no composition needs
+are [phase 13f](phase-13f-peripheral-drivers.md), which completes M5. The
+virtual-machine items (GICv3, ACPI on Arm, virtio-console, microvm, the DHCP server) are
+[phase 13g](phase-13g-virtual-machines.md), which is not part of M5.
 
 Goal: stand up as much of the physical-hardware work as emulation allows, so that phase
 15 is final bring-up and verification, not development. The owner's direction
@@ -63,23 +69,6 @@ copied.
       raspi3b|raspi4b|virt|xlnx-zcu102 --dtb D [--serial N] [--no-semihosting]`; the
       trees QEMU does not make are `platforms/aarch64-kernel/dts/`, compiled by
       `tools/image-builder/dts2dtb.py`.
-- [ ] Open items of decision 0036, carried from phase 8 (the Arm cloud hosts of phase 14
-      need the first two):
-      - GICv3 with the ITS on `virt` (`gic-version=3`), beside GICv2 and v2m;
-      - ACPI on Arm (`virt` with `acpi=on`: MADT, GTDT, MCFG, SPCR) through `acpi`;
-      - an entropy fallback for cores without FEAT_RNG (virtio-rng, or EFI_RNG_PROTOCOL
-        before ExitBootServices);
-      - [x] `pl011` and `gicv2` moved to their own components (`hal/arm/<block>`) when the
-        `raspi3b` platform becomes their second consumer. Done (decision 0059): one
-        component, `hal/arm` (`vtr::arm`, target `arm`), holding both.
-      - The entropy fallback is also needed on `xlnx-zcu102` (A53, no FEAT_RNG, no
-        BCM2835 RNG). Done there (decision 0066, proposed): `board_entropy` falls back to
-        `/chosen/rng-seed`, which QEMU fills with random bytes when it loads the tree
-        (`qemu_fdt_randomize_seeds`, at every reset; P13BG-2: the harness writes nothing)
-        (`kernel_validate_zcu102_qemu` expects `entropy: rng-seed, 32 bytes`, which also
-        shows QEMU replaced the placeholder; `aarch64_kernel_board_test` refuses a short
-        seed, the placeholder, one byte repeated and a tree without one, and checks the
-        wipe).
 - [ ] A board validation image that prints:
       - board and SoC revision;
       - `CurrentEL`, `MPIDR_EL1`, `MIDR_EL1`, the `ID_AA64*` registers and `CNTFRQ_EL0`;
@@ -97,7 +86,8 @@ copied.
       - [x] the PHY ID: on xlnx-zcu102 through the GEM's MDIO port and `phy::c22_phy`
             (`kernel_validate_zcu102_qemu` expects "PHY at 23, ID 0x01410cc2 ... link up
             1000 Mb/s full duplex"); the other machines have no MAC QEMU models;
-      - [ ] the PCIe link state (virt's bus 0 is listed; links wait for the PCIe item).
+      - [ ] the PCIe link state (virt's bus 0 is listed; links wait for 13f's PCIe
+            item).
 
 ## BCM2837 on QEMU `raspi3b` (Pi 3B and Zero 2 W silicon)
 
@@ -139,20 +129,11 @@ copied.
       - [ ] DMA, on hardware (phase 15) or a QEMU that models it.
 - [x] Mini UART (AUX): `hal/bcm2835/aux_uart.hpp`, polled; the console when the tree's
       `stdout-path` names it (`kernel_mini_uart_raspi3b_qemu`).
-- [ ] GPIO, pin mux and pads:
-      - digital input, output and toggle as separate concepts;
-      - `take_gpio<17>()` folds to constant-offset MMIO, while `take_gpio(n)` pays for
-        its index;
-      - edge interrupts.
-
-      There is a portable GPIO concept library with contract tests that check behavior.
 - [ ] Firmware mailbox and property channel: memory split, clock rates, power, board
       revision, MAC address and framebuffer. partial: `hal/bcm2835/mailbox.hpp` and
       `firmware.hpp` (all but the framebuffer; the property parser fuzzed by
       `bcm2835_property_fuzz`), on raspi3b in `kernel_validate_raspi3b_qemu`. Open:
-      - [ ] the framebuffer tags (with the framebuffer item).
-- [ ] Clocks (CPRMAN, or the mailbox where the firmware owns a clock); power domains
-      through the firmware.
+      - [ ] the framebuffer tags (with 13f's framebuffer item).
 - [x] System timer, as a second clock and timer source beside the generic timer
       (`hal/bcm2835/system_timer.hpp`: `system_clock`, compare channels 1 and 3 by
       interrupt).
@@ -163,11 +144,6 @@ copied.
 - [x] Hardware RNG as the platform entropy source (`hal/bcm2835/rng.hpp` through
       `random::hardware_source`; `kernel_bcm_raspi3b_qemu`). The BCM2711's RNG200 is
       another block, not modelled by QEMU: phase 15.
-- [ ] Thermal sensor, and the firmware's throttling state.
-- [ ] OTP and the board revision code: board and SoC detection, checked against the
-      composition.
-- [ ] BCM DMA engine (the legacy channels), with DMA tests against cache maintenance
-      through the DMA domains.
 - [ ] SDHOST and the Arasan SDHCI. The board's device tree says which serves the card
       and which serves Wi-Fi.
       Partial: the Arasan SDHCI is `hal/sdhci` (decision 0080: the card on the SDHCI,
@@ -186,19 +162,14 @@ copied.
       `dwc2_channel_fuzz`. Reviewed 2026-12-12 (P13BU-6, 7, 9, 10 fixed: "Fixes for the
       USB/Pi review" below). Gaps: split transactions, isochronous and gadget mode not
       done; untested on a board (phase 15).
-- [ ] Framebuffer through the mailbox.
-- [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. None is modelled in QEMU
-      8.2 (the I²C controller is in QEMU 9), so each gets a register model from the
-      BCM2835 peripherals manual (with its errata). These need portable SPI, I²C, I²S
-      and PWM concept libraries.
+
+GPIO, clocks, thermal, OTP, the DMA engine, the framebuffer and the serial buses (SPI,
+I²C, I²S, PWM) are in [phase 13f](phase-13f-peripheral-drivers.md).
 
 ## Portable buses and protocols
 
-- [ ] Generic PCIe enumeration on `virt` with root ports and bridges (with phase 9's
-      ECAM):
-      - bus numbering, BAR sizing and assignment, and the capability walk;
-      - INTx, MSI and MSI-X;
-      - DMA-domain attachment, link and error reporting, and downstream reset.
+PCIe enumeration, xHCI, SDIO and SPI NOR are in phase 13f.
+
 - [ ] USB core:
       - enumeration and descriptors;
       - control, bulk and interrupt transfers;
@@ -212,7 +183,6 @@ copied.
       fixed; recovery after a loss re-enumerates from the root port: `recovery.hpp`).
       Gaps: the hub's status-change endpoint is not read (only the function's port is
       polled).
-- [ ] xHCI on `qemu-xhci`. On hardware it is VL805 on 4B and RP1's two controllers on 5.
 - [ ] USB class drivers:
       - HID keyboard (`usb-kbd`), the first enumeration test;
       - mass storage under `block` (`usb-storage`);
@@ -235,10 +205,6 @@ copied.
       on raspi3b `rpi_3b_sd_qemu`. Reviewed 2026-12-12 (P13BS-1, 2, 3, 9, 14, 15, 16
       fixed). Gaps: speed modes above default speed (CMD6, UHS) not done; no `sdhci-pci`
       composition yet.
-- [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
-      SDIO simplified specification.
-- [ ] SPI NOR flash (JEDEC SFDP) on QEMU's emulated flash; the raw flash item of phase
-      15 starts here.
 - [ ] LAN95xx USB Ethernet (the Pi 3B's LAN9514), against a simulated device at the USB
       transfer interface, written from Microchip's datasheet and databook.
       Partial: `hal/lan95xx` (decision 0081), an `io::packet_device` over any USB host
@@ -293,24 +259,8 @@ Each implements `io::packet_device`, which the native stack runs on.
       121) on raspi4b, the PL011 on virt, the Cadence UART (SPI 21) on xlnx-zcu102
       (`kernel_uart_*_qemu`, `kernel_uart_input_*_qemu`). QEMU's raspi4b wires no
       system-timer or other BCM2835 GPU line to its GIC.
-- [ ] PMU cycle and event counting as a `time` source for measurement.
 
-## RP1 against register models (Pi 5)
-
-RP1's peripheral specification is public, so its blocks get models.
-
-- [ ] RP1 endpoint layer, against a simulated RP1 on the simulated PCIe bus:
-      - its BARs, and its sub-devices given out through the resource model;
-      - interrupt aggregation into MSI;
-      - its resets and clocks.
-- [ ] RP1 GPIO, pin mux and pads.
-- [ ] RP1 DesignWare SSI (SPI) and DesignWare I²C.
-- [ ] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.
-- [ ] RP1 DMA controller.
-- [ ] RP2350 Xh3irq (the Hazard3 cores' external interrupt controller: `meiea`, `meipa`,
-      `meifa`, `meinext`, `meicontext` CSRs) in `hal/riscv`, behind a CSR accessor a host
-      model implements, as the PLIC's lines are on QEMU (moved from phase 9 by Claude
-      under the delegation, 2026-12-10: QEMU does not model it).
+PMU counting, the RP1 blocks (Pi 5) and the RP2350's Xh3irq are in phase 13f.
 
 ## Review of the merged 13b work (2026-12-11)
 
@@ -560,18 +510,6 @@ keyboard, the Pi twins). Each fix has a test that fails without it, shown with
 Benchmarks (sd, sdhci, lan95xx): not recorded; the machine's load was 28 to 37 during
 this work, and the READMEs still say "to be recorded on a quiet machine".
 
-## Virtual machines (from the gap review; Claude, under the delegation, 2026-12-11)
-
-- [ ] virtio-console: an out-of-band channel on VMs that is not the UART, because
-      debugging the network must not need the network (GAP-18).
-- [ ] MicroVM targets on QEMU's `microvm` machine: the virtio-mmio transport, direct
-      kernel boot (PVH on x86-64; the arm64 Image path already exists), and vsock as the
-      channel to the host. Together these are what a Firecracker or Cloud Hypervisor
-      guest needs (GAP-20).
-- [ ] A minimal DHCPv4 server in `dhcp` (one pool, no relay, its own target), together
-      with the optional gadget mode above, since a USB Ethernet gadget has to give the
-      host an address (GAP-15). It would also let the lab stop borrowing dnsmasq.
-
 ## Board compositions on emulation
 
 - [ ] `platforms/rpi-3b` on `raspi3b`: the M1 web application over DWC2 and CDC-ECM
@@ -622,6 +560,10 @@ this work, and the READMEs still say "to be recorded on a quiet machine".
 
 Decisions to close: first physical NICs (from the list in `decisions-and-risks.md`).
 
-Exit criteria (M5): the compositions above run in CI on QEMU, every driver in this phase
+Exit criteria: the compositions above run in CI on QEMU, each with its simulated twin
+and footprint gate, and every driver they use passes its contract suite against QEMU or
+its model. Gaps of the partial items above that no composition needs are carried into
+phase 13f at this phase's close. M5 is declared when this phase and
+[phase 13f](phase-13f-peripheral-drivers.md) are both done: every driver in the two
 passes its contract suite against QEMU or its model, and phase 15's remaining items are
 only those that need a board.
