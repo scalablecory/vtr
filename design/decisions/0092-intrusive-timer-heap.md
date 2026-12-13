@@ -78,6 +78,11 @@ index needs nothing of its own if its links live in the node too.
   alignment), paid by every awaiter or deadline that holds one; the executor's
   256-pointer storage (2 KiB on 64-bit, 1 KiB on 32-bit) is gone, and with it the
   executor's capacity bound on concurrent timers.
+- Code size (2026-12-13, kvm-x86_64 `web_app_uefi.elf`, main at the time against this
+  change, `size -A`): `.text` 279,878 to 275,670 bytes (4.2 KB less: the refusal paths,
+  `backoff_until`, the room waiters and the frame of `pause_until` are gone), `.rodata`
+  18,224 to 17,968, `.data` 3,688 to 3,656, `.bss` unchanged; the `.efi` 308,736 to
+  304,128 bytes.
 - Amortized, not worst-case, bounds: one pop after n inserts with no pop in between
   merges a list of n. Iterative, so it costs time, not stack.
 - Speed (Evidence): on the mostly-cancelled timeout mix the pairing heap is the fastest
