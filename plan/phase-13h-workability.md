@@ -143,9 +143,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       clones) and C13 (`tools/check.py outline`).
 - [ ] From the workers' self-reviews (2026-12-13), the tool gaps that this phase's own
       Python checks hit first:
-      - [ ] `tools/mutate.py --cmd CMD` (and a `"cmd"` field in `--spec` files), so a
+      - [x] `tools/mutate.py --cmd CMD` (and a `"cmd"` field in `--spec` files), so a
             Python tool's unit tests can be the oracle. Each tool's mutations go in a
-            spec beside its tests.
+            spec beside its tests. A `.py` mutant that does not compile, a run of no
+            test, an all-skipped run and a timeout are `[INVALID]` (`--self-test`).
       - [ ] `compliance.py check` and `check_release.py` report names they cannot look
             up in an unconfigured build tree as unchecked, not as failures.
       - [ ] `ci.sh deps` notices a linux-gcc manifest older than the CMake files or
