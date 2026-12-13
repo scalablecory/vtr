@@ -1,5 +1,6 @@
 // Fuzz target: everything a USB device returns that the host parses. The input is read
-// as a configuration (the descriptor walk, every interface and endpoint, find_ecm), a
+// as a configuration (the descriptor walk, every interface and endpoint, find_ecm,
+// find_keyboard), a HID boot keyboard report, a
 // device descriptor, a string descriptor (languages and the MAC string), and a CDC
 // notification, a hub descriptor and a hub port status. None may read past the input; what
 // find_ecm returns must lie inside it.
@@ -8,6 +9,7 @@
 #include <cstdlib>
 #include <span>
 #include <vtr/usb/cdc_ecm.hpp>
+#include <vtr/usb/hid_keyboard.hpp>
 #include <vtr/usb/hub.hpp>
 #include <vtr/usb/usb.hpp>
 
@@ -31,6 +33,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (f->max_segment < 64 || f->max_segment > cdc::max_frame || f->mac_string == 0 ||
         f->bulk_in.dir() != direction::in || f->bulk_out.dir() != direction::out)
       std::abort();
+  }
+  if (const auto k = hid::find_keyboard(in);
+      k && (k->in.dir() != direction::in || k->in.max_packet < 8))
+    std::abort();
+  if (const auto r = hid::parse_report(in)) {
+    for (auto key : r->keys)
+      (void)hid::to_ascii(key, r->modifiers);
   }
   (void)parse_configuration_header(in);
   if (const auto d = parse_device_descriptor(in); d && d->max_packet0 > 64)

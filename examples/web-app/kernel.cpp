@@ -287,7 +287,7 @@ int vtr::platform::app_main() noexcept {
 
   net::stack_config scfg{.secret = new_key()};
   scfg.mac = mac;
-  apply_native_buffers(scfg);
+  apply_native_config(scfg);
   static native_stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, nic);
   st.enable_reassembly(reasm_pool);

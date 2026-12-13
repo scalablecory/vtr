@@ -31,6 +31,17 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_qemu_test(NAME rpi_3b_empty_hub_qemu IMAGE web_app_rpi_3b TIMEOUT 60
     ARGS ${raspi3b} ${hub} --expect-status 35
     EXPECT "usb: hub 0409:55aa, 8 ports" "usb: no CDC-ECM function")
+  # The board's SD card (decision 0080): the Arasan SDHCI, the card identified, blocks read
+  # and checked against the pattern of a 4 MiB card, a write read back; without a card, the
+  # image says so and stops.
+  vtr_kernel_image(NAME rpi_3b_sd SOURCES ${VTR_ROOT}/platforms/aarch64-kernel/demo/sd_demo.cpp
+    DEPS aarch64-kernel sdhci sd pools)
+  vtr_qemu_test(NAME rpi_3b_sd_qemu IMAGE rpi_3b_sd TIMEOUT 120
+    ARGS ${raspi3b} --sd-pattern 4
+    EXPECT "sd: SDSC v2 card .*, 8192 blocks" "sd: blocks read and checked: 337"
+    "sd: write and read-back of 2 blocks ok" "sd demo ok")
+  vtr_qemu_test(NAME rpi_3b_no_card_qemu IMAGE rpi_3b_sd TIMEOUT 60
+    ARGS ${raspi3b} --expect-status 35 EXPECT "sd: no card")
   vtr_qemu_test(NAME rpi_3b_bench_qemu IMAGE rpi_3b_bench TIMEOUT 120
     ARGS ${raspi3b} ${hub} --netdev user,id=n0 --device usb-net,netdev=n0,port=1.1
     EXPECT "usb: hub 0409:55aa, 8 ports" "usb bench: [0-9]+ ARP exchanges, mean [0-9]+ us"
@@ -57,5 +68,29 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       --board 3b --dtb ${VTR_DTB_raspi3b})
     set_tests_properties(m1_rpi_3b m1_rpi_3b_shipped PROPERTIES
       LABELS "netns;m1;qemu" TIMEOUT 240)
+  endif()
+elseif(NOT VTR_FREESTANDING)
+  # The simulated twin (examples/web-app/sim_rpi.cpp): the same app and USB path (DWC2
+  # driver over its register model, the hub driver, CDC-ECM) over the simulator, with the
+  # function behind a simulated hub; the link fault matrix with a flap, USB bring-up, /stats.
+  vtr_test(NAME m1_sim_rpi_3b SOURCES ${VTR_ROOT}/examples/web-app/sim_rpi.cpp
+    ARGS "fault matrix" LABELS "m1;sim" TIMEOUT 900
+    DEPS http mdns dhcp netstack dwc2 usb lan95xx executor simulation pools random telemetry)
+  if(TARGET m1_sim_rpi_3b)
+    target_include_directories(m1_sim_rpi_3b PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
+      ${VTR_ROOT}/hal/dwc2/tests ${VTR_ROOT}/hal/lan95xx/tests ${VTR_ROOT}/examples/web-app)
+    target_compile_definitions(m1_sim_rpi_3b PRIVATE VTR_WEB_APP_BOARD_RPI_3B)
+    add_test(NAME m1_sim_rpi_3b_usb COMMAND m1_sim_rpi_3b "USB bring-up")
+    add_test(NAME m1_sim_rpi_3b_stats COMMAND m1_sim_rpi_3b "/stats")
+    set_tests_properties(m1_sim_rpi_3b_usb m1_sim_rpi_3b_stats PROPERTIES
+      LABELS "m1;sim" TIMEOUT 120)
+  endif()
+  # The rpi_3b_sd image's twin: its checks (demo/sd_check.hpp) over the SDHCI register model
+  # and the SD card model.
+  vtr_test(NAME rpi_3b_sd_sim SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sim_sd.cpp LABELS "sim"
+    DEPS sdhci sd executor simulation pools)
+  if(TARGET rpi_3b_sd_sim)
+    target_include_directories(rpi_3b_sd_sim PRIVATE ${VTR_ROOT}/hal/sdhci/tests
+      ${VTR_ROOT}/platforms/aarch64-kernel/demo)
   endif()
 endif()

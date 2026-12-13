@@ -28,6 +28,7 @@ a finding's item is ticked, and add one per new report.
 | [2026-12-12-p11-quic.md](2026-12-12-p11-quic.md) | Phase 11: the QUIC transport | 2026-12-12 | 12 (P11Q-) | 12 (not yet placed; phase 11) |
 | [2026-12-11-p13-time.md](2026-12-11-p13-time.md) | Phase 13: precision time | 2026-12-11 | 15 (P13T-) | 15 (phase 13) |
 | [2026-12-11-p13b-devices.md](2026-12-11-p13b-devices.md) | Phase 13b: devices and boards | 2026-12-11 | 14 (P13B-) | 14 (phase 13b) |
+| [2026-12-12-p13b-sd-lan95xx.md](2026-12-12-p13b-sd-lan95xx.md) | Phase 13b: SD card driver, SDHCI, LAN95xx, the HID keyboard, the Pi twins (repros: `.patch` and `-mutations.json` beside it) | 2026-12-12 | 19 (P13BS-) | 19 (not yet placed; phase 13b) |
 | [2026-12-11-gaps/](2026-12-11-gaps/README.md) | Gaps: protocols, radio, io_uring, I/O backends, buffers, streams, parsing, testing | 2026-12-11 | 37 (GAP-) | 36 (all but GAP-24, the owner's ruling on Meshtastic; placed in phases 10 to 14, 11b and 13c) |
 | [2026-12-11-navigability.md](2026-12-11-navigability.md) | How well an agent finds its way in the code base | 2026-12-11 | 7 (numbered) | 4 (1, 3; 4 and 5 partial; phase 12) |
 

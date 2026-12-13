@@ -20,8 +20,12 @@ behind a hub; it is not a device-side (gadget) stack.
 - `usb::hub_device`: the hub class (USB 2.0 ch. 11): configuration, port power, port
   status, port reset and disable, so a function behind a hub enumerates like one on a
   root port (`enumerate_port` disables the port of a device that fails).
-- Halted endpoints: the ECM driver clears a STALLed bulk or notification endpoint
-  (CLEAR_FEATURE(ENDPOINT_HALT)) and restarts its toggle at DATA0.
+- `usb::hid::keyboard`: a keyboard in the HID boot protocol (8-byte reports turned into
+  press and release events with US-layout characters, a bounded event ring). Reports
+  with an error usage (ErrorRollOver, POSTFail, ErrorUndefined) keep the state; a usage
+  repeated in one report is one key; interrupt endpoints of 8 to 64 bytes.
+- Halted endpoints: the ECM driver and the HID keyboard clear a STALLed endpoint
+  (CLEAR_FEATURE(ENDPOINT_HALT)) and restart its toggle at DATA0.
 - A transmit deadline: an ECM send the function does not take within `tx_limit` (2 s) is
   canceled, its slot and lease free once the controller completed it (review P13BU-12).
 - Loss and recovery (review P13BU-11): `ecm_device::detach` tears a lost function down
@@ -30,7 +34,7 @@ behind a hub; it is not a device-side (gadget) stack.
   and does both, re-enumerating from the root port's reset through a path: `root_path`
   (the function on the root port) or `hub_path` (behind a hub, `hub_path.hpp`).
 
-Untrusted input: descriptors, strings, notifications and hub status from a USB device, fuzzed by its own target (`usb_descriptor_fuzz`)
+Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device, fuzzed by its own target (`usb_descriptor_fuzz`)
 Footprint gate: `usb_footprint`
 
 ## Files
@@ -48,6 +52,8 @@ Footprint gate: `usb_footprint`
   port disable, `enumerate_port`).
 - `include/vtr/usb/cdc_ecm.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`, `ecm_device`.
+- `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
+  `parse_report`, `to_ascii`, `keyboard` (its model is in `tests/hid_test.cpp`).
 - `include/vtr/usb/recovery.hpp`: `find_function` (the ECM function of an enumerated
   device), `root_path`, `ecm_supervisor`.
 - `include/vtr/usb/hub_path.hpp`: `hub_path`, the function behind a hub on the root port.
@@ -190,7 +196,14 @@ Mutations (`tools/mutate.py`, each `[killed]`, test and filter given):
   data (`dwc2_test`, `ECM comes up`);
 - `hub.hpp`: a port reset taken as done at the first poll (`usb_test`, `hub port
   reset`); a port its reset left disabled accepted (`leaves disabled`); a low-speed
-  function behind a hub accepted (`low-speed device behind`).
+  function behind a hub accepted (`low-speed device behind`);
+- `hid_keyboard.hpp` (`usb_hid_test`): the phantom state taken as keys (`phantom`); a
+  read longer than one packet (`presses and releases`); SET_PROTOCOL asking for the
+  report protocol (`boot protocol`); no wait after a failed read (`not in a spin`); a
+  repeated usage pressed or released twice (`repeated in one report`); POSTFail and
+  ErrorUndefined taken as keys (`POSTFail and ErrorUndefined`, review P13BS-19); no
+  clear of a halted endpoint (`halted endpoint is cleared`); an endpoint over 64 bytes
+  taken by `find_keyboard` or `start` (`more than 64 bytes`).
 
 Review fixes (`plan/reviews/2026-12-12-p13b-usb-rpi.md`), each `[killed]` (linux-gcc):
 - `hub.hpp`: no port disable after a failed enumeration (`usb_test`, `review P13BU-1`);

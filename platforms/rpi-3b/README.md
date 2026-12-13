@@ -14,11 +14,14 @@ the first CDC-ECM function it finds on them.
 - `web_app_rpi_3b`: the shipped image (the greeting only).
 - `web_app_rpi_3b_test`: with the test services (TCP discard, chargen, `/stats`).
 - `rpi_3b_bench`: ARP exchanges through the hub and the function, timed in the guest.
+- `rpi_3b_sd`: the SD card through the Arasan SDHCI (`hal/sdhci`, `libraries/storage/sd`,
+  decision 0080), the card pins (GPIO 48 to 53) set to ALT3 as the `mmc` overlay does;
+  it identifies the card, reads and checks blocks, writes two and reads them back.
 
 Build and run with the `qemu-aarch64-kernel` preset (`tools/check.py test -p
 qemu-aarch64-kernel m1_rpi_3b`).
 
-Untrusted input: none of its own (the network and USB input is parsed by netstack, dhcp, mdns, http, usb and dwc2, each fuzzed by its own targets)
+Untrusted input: none of its own (the network, USB and SD input is parsed by netstack, dhcp, mdns, http, usb, dwc2, sd and sdhci, each fuzzed by its own targets)
 Footprint gate: `rpi_3b_footprint`
 
 ## Ownership, interrupts, allocation
@@ -30,9 +33,10 @@ live for the image's lifetime.
 
 ## Known hazards
 
-- **The board's Ethernet is not driven.** The LAN9514's LAN95xx Ethernet (a vendor
-  protocol, not CDC-ECM) has no driver yet: on a real 3B this image finds no network
-  function unless a CDC-ECM adapter is plugged into the hub.
+- **The board's Ethernet is not driven by the web application.** The LAN9514's LAN95xx
+  Ethernet (a vendor protocol, not CDC-ECM) has a driver (`hal/lan95xx`), but the image
+  does not select it, since QEMU cannot run it: on a real 3B this image finds no
+  network function unless a CDC-ECM adapter is plugged into the hub.
 - **Hub changes are watched on the function's port only.** A function first plugged in
   after start-up is not found (the image stops when the bring-up finds none); the hub's
   status-change endpoint is not read.
@@ -57,10 +61,11 @@ live for the image's lifetime.
 
 ## Not supported
 
-The LAN95xx Ethernet, SD card block reads (phase 13b lists them for this board; not
-done), Wi-Fi and Bluetooth, split transactions (a high-speed hub with a full-speed
-function), more than one function behind the hub (a lost one is looked for again on
-every port, the first ECM function taken), TLS, IPv6.
+The LAN95xx Ethernet in the web application (the driver is `hal/lan95xx`; QEMU has no
+LAN95xx to run it against), the SD card in the web application (the card is read by
+`rpi_3b_sd`, below), Wi-Fi and Bluetooth, split transactions (a high-speed hub with a
+full-speed function), more than one function behind the hub (a lost one is looked for
+again on every port, the first ECM function taken), TLS, IPv6.
 
 ## Verification
 
@@ -77,8 +82,22 @@ every port, the first ECM function taken), TLS, IPv6.
   (`device_del`) makes QEMU 11.1.4's DWC2 model assert (`usb_ep_get`, a channel still
   retried after a NAK).
 - `rpi_3b_footprint`: the hub driver present; no GEM, virtio or Intel NIC code.
-- Simulated twin: partial (the hub and the USB path are simulated in `usb_test`; the
-  whole composition has no simulated build yet).
+- `rpi_3b_sd_qemu` (QEMU raspi3b with a 4 MiB patterned card from `qemu_run.py
+  --sd-pattern`): an SDSC v2 card of 8192 blocks at 25 MHz on a 4-bit bus, 337 blocks
+  read one, eight and 128 at a time and checked, two written and read back;
+  `rpi_3b_no_card_qemu`: without a card the image says so and stops. The pin routing is
+  shown to matter: with the pins at ALT0 QEMU gives the card to SDHOST and the test
+  fails (`tools/mutate.py`).
+- Simulated twin (`examples/web-app/sim_rpi.cpp`, as `platforms/rpi-zero-2w`'s, with a
+  four-port hub model between the DWC2 model and the function, the LAN9514's own
+  Ethernet function (hal/lan95xx's model) on its first port, which the image passes over
+  as it must on a board, and the ECM function on its third): `m1_sim_rpi_3b_usb`,
+  `m1_sim_rpi_3b`, `m1_sim_rpi_3b_stats`. Its USB path is `rpi_usb.hpp`, the image's;
+  partial in the same way as the Zero 2 W's for the rest.
+- `rpi_3b_sd_sim`: the `rpi_3b_sd` image's twin; the demo's checks
+  (`platforms/aarch64-kernel/demo/sd_check.hpp`, compiled by both) over the SDHCI register
+  model and an SDSC card model of the QEMU test's shape, with and without a card. It does
+  not cover the GPIO routing or the interrupt binding (the QEMU test does).
 
 ## Benchmarks
 
