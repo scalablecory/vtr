@@ -33,8 +33,9 @@ What the measurements say, and so what the design must respect:
    - the personality routine and LSDA parser;
    - the `__cxa_*` layer.
 
-   Exception objects come from a fixed per-core pool; exhaustion is a panic. It uses no
-   general-purpose heap and no TLS.
+   Exception objects come from a fixed per-core pool, independent of 13i's heap, so a
+   throw never allocates and `std::bad_alloc` can always be thrown. Exhaustion of that
+   pool is a panic. The runtime uses no TLS.
 3. **RTTI is on everywhere** (the owner, 2026-12-13). `-fno-rtti` leaves `vtr_profile`
    with `-fno-exceptions`. The no-OS runtime implements the `__cxxabiv1` type-info
    classes (`__class_type_info`, `__si_class_type_info`, `__vmi_class_type_info`, the
@@ -77,7 +78,7 @@ What the measurements say, and so what the design must respect:
    concepts that accept them (13h's D23). An exception escaping a detached task is a
    panic with the task's name.
 7. **The freestanding rule changes** from "no exceptions, RTTI" to "exceptions and RTTI
-   through the in-tree runtime, no general-purpose heap". It changes in `CLAUDE.md`, `plan/rules.md`,
+   through the in-tree runtime" (13i retires the heap part). It changes in `CLAUDE.md`, `plan/rules.md`,
    `.claude/rules/code.md`, the `new-library` gates and `freestanding_link_probe`, all in
    E1's commit.
 8. **Fuzz targets** treat an exception escaping the target's documented entry, or of a

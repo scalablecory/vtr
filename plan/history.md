@@ -8,6 +8,12 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 13i: the heap is available to no-OS code (2026-12-13)
+
+- The owner: no-OS images have the general-purpose heap and may use it where
+  appropriate; pools and arenas stay preferred where performance calls for them. 13i's
+  decision record retires the "no general-purpose heap" freestanding rule.
+
 ## Phase 13j added (2026-12-13)
 
 - vtr designed around C++ exceptions in every build, from the research in
