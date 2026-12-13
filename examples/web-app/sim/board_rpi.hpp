@@ -144,7 +144,10 @@ struct app_host {
 
   // The model moves a packet per enabled channel (what the controller does on its own).
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
-  bool device_step() { return dev.step() | sdev.step(); }
+  bool device_step() {
+    const bool usb = dev.step(); // both models step every pass: no short circuit
+    return sdev.step() || usb;
+  }
 #else
   bool device_step() { return dev.step(); }
 #endif

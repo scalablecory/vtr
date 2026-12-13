@@ -367,7 +367,8 @@ struct sim_world {
     ++passes;
     // The device model's own progress (the USB model moves a packet a pass, which silicon
     // does without the core) is progress, not the app's work.
-    bool p = n->pass() | app->device_step();
+    bool p = n->pass(); // both run every pass: no short circuit
+    p = app->device_step() || p;
     bool a = app->own_ex.fire_timers() > 0;
     a |= app->own_ex.run_ready(64) > 0;
     a |= app->step();
