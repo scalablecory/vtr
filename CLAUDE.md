@@ -184,6 +184,11 @@ appear (check-deps enforces it). Each has its own
 - **Keep output out of the context.** Don't print whole documents, RFC tables, captures
   or logs: grep for the rows you need or Read a range. A command expected to print more
   than a screen is filtered or written to `build/` and queried.
+- **Don't oversubscribe the machine.** It has 8 cores, and every agent worktree builds
+  and tests on its own (the presets use ccache, shared across worktrees). Run at most two
+  build-heavy agents at once. Beyond that, nothing finishes sooner: ASan and QEMU tests
+  time out and get rerun (2026-12-12: load 40 to 50, a 1.9-hour tidy). Agents gate on
+  their component; the full preset matrix is one `ci.sh all` on main after merging.
 - **Long jobs run in the background and report when done.** Start CI stages, fuzz
   campaigns, soaks and QEMU runs with `run_in_background`, carry on with other work, and
   act on the completion notice. Never `sleep N; cat log` to poll, and don't start a job
@@ -245,6 +250,7 @@ tools/check.py test tcp_test,udp_test           # several tests, one build
 tools/check.py build -k                         # keep going; every distinct compile error
 tools/check.py test -p kvm-x86_64 m1_uefi       # any preset; QEMU and netns tests too
 tools/check.py lint                             # format + tidy on changed files (--fix)
+tools/check.py lint --fix --format-only F...    # clang-format only, seconds (no tidy)
 tools/check.py gate tcp                         # every new-library gate for one component
 tools/check.py list "zero window"               # find component, test, test-case, header names
 tools/mutate.py F --from A --to B TEST [FILTER] # does TEST fail when A becomes B? (restores F)
