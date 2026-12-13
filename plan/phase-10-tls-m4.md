@@ -203,7 +203,12 @@ Libraries: `crypto`, `x509`, `x509-crypto` (x509's verifier on crypto), `tls`, i
         their claims and the mutations their documents cite (all still killed), smaller
         under ASan (`sanitized` in `sim.cpp`); every twin test under 30 s alone on
         linux-gcc and under 60 s on linux-asan, `tools/ci.sh inner examples/web-app` in
-        about four minutes (examples/web-app/README.md). The GitHub workflow still runs whole stages
+        about four minutes (examples/web-app/README.md). Open from that work:
+        `interop_linux_tap` (a Python interop test, 60 to 94 s) is still over a minute;
+        `examples/web-app/sim.cpp` grew past its soft size limit (2,589 lines) and needs
+        splitting; and under ASan the keyupdate case runs 3 clients (not every HTTPS
+        slot) and the budget case 26 hogs (not 30), while linux-gcc and linux-clang
+        keep the full sizes. The GitHub workflow still runs whole stages
         cold: give it the tiers, with ccache and `build/ci-state/` cached between runs.
 
 - [ ] M4 itself: the M1 web application (`examples/web-app`) serves HTTPS with TLS 1.3
