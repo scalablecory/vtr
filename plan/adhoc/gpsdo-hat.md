@@ -416,10 +416,44 @@ peripherals are driven against register models written from the datasheet (the p
 - [ ] F3. The composition root `platforms/rp2350-gpsdo-hat`: boot, the measurement
       loop (captures to the ensemble to the actuators and outputs), the host and
       receiver protocols on their ports, the PPS-time cross-timestamp messages. Links
-      in the constrained profile's budget, with a footprint check.
+      in the constrained profile's budget, with a footprint check. **Partial:**
+      - Not composed:
+        - the cross-timestamp messages (`cross`/`$PVTRX`) and the marker input;
+        - host commands (`$PVTRC`, `config`);
+        - the USB supply check before the OCXO starts (needs an ADC driver);
+        - a watchdog (a panic halts).
+      - The ensemble-outputs controller (L6) plugs into the `outputs_controller` seam
+        and is not yet merged.
+      - Not run anywhere (F5), and the adversarial review has not run.
+
+      What landed 2026-12-12 (merge 0b5cf766):
+      - `firmware<hat_board, outputs_controller>`: the measurement loop from captures
+        to the DACs, the receiver (`$PSTMPPSDATA`, `$PSTMUTC`), and the host stream
+        (`epoch` frames, `$PVTRT`, `$PVTRS`).
+      - The L8 findings are applied: CUSUM h = 15; ratio learning only in warm-up and
+        lock; the TCXO weighted as untrained.
+      - The Cortex-M33 image: flash 80.2 KiB of 256, RAM 70.4 KiB of 128. The linker
+        script fails over budget; no static constructors and no heap (footprint check).
+      - `gate rp2350-gpsdo-hat` passed. `tools/check.py gate` now gates rp2350
+        platforms on qemu-cortex-m instead of kvm-x86_64.
 - [ ] F4. Its simulated twin: the same composition built against the simulator and the
       L8 clock model, in ctest with fixed seeds and faults (GNSS outage, a jump in the
       receiver's time, a converter fault, an OCXO step), as every composition has.
+      **Partial:**
+      - The adversarial review has not run.
+      - The ratio-learning gate is untested: its mutation survives, because the twin's
+        DAC gain error is too small to show the leak.
+      - The Pi clock is not modelled.
+
+      Results from the 9 twin cases, each with its own fixed seed (merge 0b5cf766):
+      - lock in 3310 s (bound 3467 s);
+      - 4 h locked at 1.13 ns rms (bound 5.9 ns), the ensemble inside 3σ for 99.9 %;
+      - a 2 h outage drifts 47.6 ns (3σ 408 ns), with the alarm and holdover shown;
+      - a 300 ns receiver jump settles 3.5 ns from the new time;
+      - a stuck converter: 600 PPS refused, 2.1 ns drift;
+      - an OCXO step: 21.6 ns worst (bound 103 ns);
+      - a cut DAC write is rewritten the next second.
+      Mutations: five fail a twin case; one survives (above).
 - [ ] F5. The same image on QEMU: the board-independent part of the composition on
       `qemu-cortex-m` (the constrained profile's preset), the chip's peripherals
       replaced by their register models.
