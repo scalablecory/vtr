@@ -409,6 +409,26 @@ def main():
             c0 = courtyard(fp)
             cw = int(math.ceil((c0.x1 - c0.x0) / CELL))
             ch = int(math.ceil((c0.y1 - c0.y0) / CELL))
+            # Pads this part also has on the other side (through-hole pins, thermal
+            # vias in an exposed pad), as cell rectangles relative to the courtyard
+            # corner: they must land on free space there too.
+            other = occ["F" if side == "B" else "B"]
+            olayer = P.F_Cu if side == "B" else P.B_Cu
+            through = []
+            for pd in fp.Pads():
+                if pd.IsOnLayer(olayer):
+                    r = bbox_mm(pd.GetBoundingBox())
+                    through.append((int(math.floor((r.x0 - c0.x0) / CELL)),
+                                    int(math.ceil((r.x1 - c0.x0) / CELL)),
+                                    int(math.floor((r.y0 - c0.y0) / CELL)),
+                                    int(math.ceil((r.y1 - c0.y0) / CELL))))
+
+            def clear(x0, y0):
+                for a, b, c, e in through:
+                    if not fits(other, x0 + a, y0 + c, b - a, e - c):
+                        return False
+                return True
+
             found = None
             # A part with no room within SEARCH mm of its pins is reported, not packed far
             # away: a full-board search per part costs minutes, and the answer is a
@@ -426,7 +446,8 @@ def main():
                             [(hcx + d, hcy + k) for k in range(-d + 1, d)])
                 cands = [(math.hypot(cx - hcx, cy - hcy), cx, cy) for cx, cy in ring]
                 for dist, cx, cy in sorted(cands):
-                    if fits(g, cx - cw // 2, cy - ch // 2, cw, ch):
+                    if (fits(g, cx - cw // 2, cy - ch // 2, cw, ch) and
+                            clear(cx - cw // 2, cy - ch // 2)):
                         found = (dist * CELL, cx, cy)
                         break
                 if found:

@@ -87,8 +87,10 @@ _RF = ["D504", "C509", "C510", "R505", "C511", "FL501", "L502", "L503", "C512", 
 FIRST = _RF + ["U502", "R509",                         # antenna supply and shunt
                "U404", "U405", "U406", "U407", "U408",  # reference, buffers, DACs
                "U107", "L102", "U108", "U109"]          # boost and OCXO LDOs
-# Never under the board: the RF chain stays on the side of its ground-referenced line.
-TOP_ONLY = set(_RF)
+# Never under the board: the RF chain stays on the side of its ground-referenced line,
+# and the boost converter's switching loop stays on top in the power corner (under the
+# board it landed beneath the RP2350's ADC pins).
+TOP_ONLY = set(_RF) | {"U107", "L102"}
 
 EDGE_MARGIN = 0.5  # courtyard to board edge, mm (connectors overhang by design: anchored)
 GAP = 0.25  # courtyard to courtyard, mm
