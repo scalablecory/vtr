@@ -203,6 +203,37 @@ TEST_CASE("dma: a lite channel chains control blocks of at most 65532 bytes") {
   CHECK_EQ(g.m.blocks_loaded, 1u);
 }
 
+TEST_CASE("dma: a configured block limit chains; a cancel in the second block counts both") {
+  model_t m{g_mem};
+  g_mem.cpu.fill(std::byte{0});
+  g_mem.sync();
+  domain_of<noncoherent_memory> dom;
+  channel_t<noncoherent_memory> ch(m.s.bus(), dom, m.clock, blocks(4),
+                                   {.channel = 4, .channel_mask = pi3_mask,
+                                    .max_block_bytes = 1026}); // whole words: 1024
+  REQUIRE(ch.init().has_value());
+  CHECK_EQ(ch.per_block(), 1024u);
+  CHECK_EQ(ch.max_transfer(), 4096u);
+  bcm2835::dma_completion c;
+  CHECK(drive(ch, m, copy_into(ch, region(buffers_at, 3000, 9), region(buffers_at + 4096, 3000, 0), c)));
+  REQUIRE(c.status.has_value());
+  CHECK_EQ(m.blocks_loaded, 3u);
+  CHECK(holds(c.destination, 9));
+  // 1024 + 100 words: the cancel lands in the second block.
+  io::cancel_source s;
+  bcm2835::model::done_hook hook;
+  start_detached(copy_into(ch, region(buffers_at, 3000, 9), region(buffers_at + 4096, 3000, 0), c,
+                           s.token()),
+                 &hook);
+  ch.poll();
+  m.advance_to(m.clock.t + time::nanoseconds((256 + 100) * m.word_ns));
+  s.request_cancel();
+  bcm2835::model::settle(ch, m);
+  REQUIRE(hook.done);
+  CHECK_EQ(c.status.error(), dma_error::canceled);
+  CHECK_EQ(c.transferred, 1024u + 400u);
+}
+
 TEST_CASE("dma: malformed and unreachable requests are refused with the leases back") {
   fixture<noncoherent_memory> f;
   REQUIRE(f.chan.init().has_value());

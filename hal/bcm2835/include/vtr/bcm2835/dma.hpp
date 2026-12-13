@@ -123,6 +123,7 @@ struct dma_channel_config {
   std::uint8_t priority = 0, panic_priority = 0;
   std::uint32_t min_bytes_per_second = 1'000'000; // the bound's rate: slower is timeout
   time::duration slack = time::milliseconds(10);
+  std::uint32_t max_block_bytes = 0; // a control block's most; 0: the channel's limit
 };
 
 namespace detail {
@@ -271,8 +272,15 @@ public:
   }
 
   [[nodiscard]] bool lite() const noexcept { return lite_; }
+  // The most one control block moves: the channel's TXFR_LEN limit, or the configured
+  // max_block_bytes when that is smaller (whole words).
+  [[nodiscard]] std::uint32_t per_block() const noexcept {
+    const std::uint32_t hw = lite_ ? dma_lite_max : dma_full_max;
+    const std::uint32_t cap = cfg_.max_block_bytes & ~3u;
+    return cap != 0 && cap < hw ? cap : hw;
+  }
   [[nodiscard]] std::uint32_t max_transfer() const noexcept {
-    const std::uint64_t per = lite_ ? dma_lite_max : dma_full_max;
+    const std::uint64_t per = per_block();
     const std::uint64_t all = per * cbs_.size();
     return all > dma_full_max ? dma_full_max : static_cast<std::uint32_t>(all);
   }
@@ -366,7 +374,7 @@ private:
       to = static_cast<std::uint32_t>(a->value);
     }
     // The control blocks: as many as the length needs, chained.
-    const std::uint32_t per = lite_ ? dma_lite_max : dma_full_max;
+    const std::uint32_t per = per_block();
     cb_count_ = (n + per - 1) / per;
     std::uint32_t ti = dma_regs::ti_wait_resp;
     if (p.kind == detail::dma_kind::copy)
@@ -438,7 +446,7 @@ private:
     const std::uint32_t at = rd(dma_regs::conblk_ad);
     if (at == 0)
       return total_;
-    const std::uint32_t per = lite_ ? dma_lite_max : dma_full_max;
+    const std::uint32_t per = per_block();
     const std::uint32_t i = (at - cb_bus_) / 32u;
     if (at < cb_bus_ || i >= cb_count_)
       return 0;

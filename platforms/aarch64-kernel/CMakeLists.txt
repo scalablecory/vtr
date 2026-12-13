@@ -108,6 +108,18 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "firmware 25.000 C, limit 99.000 C, throttled 0x0" "firmware power: USB domain on"
     "framebuffer: 640x480, 32 bits, pitch 2560" "framebuffer: drawn and read back"
     "soc demo ok")
+  # The BCM2837's buses (phase 13f): BSC1 with QEMU's at24c-eeprom on its bus (i2c-bus.1:
+  # QEMU names BSC0's bus i2c-bus.0) and the legacy DMA engine through dma-ranges.
+  vtr_kernel_image(NAME kernel_bus_demo SOURCES demo/bus_demo.cpp
+    DEPS aarch64-kernel bcm2835 i2c machine pools)
+  vtr_qemu_test(NAME kernel_bus_raspi3b_qemu IMAGE kernel_bus_demo TIMEOUT 60
+    ARGS ${raspi3b} --device at24c-eeprom,bus=i2c-bus.1,address=0x50,rom-size=256
+    EXPECT "i2c: BSC1, core clock 250000000 Hz" "i2c: 0x60 absent: nack_address"
+    "i2c: at24c at 0x50: 8 bytes written at 0x10 and read back"
+    "i2c: 1 repeated STARTs became STOP and START"
+    "dma: channel 4 of mask 0x7f35, bus address of RAM 0xc0000000, full"
+    "dma: 256 bytes copied in one control block"
+    "dma: 3072 bytes copied in a chain of 3 control blocks" "bus demo ok")
   # USB (phase 13b, decision 0070): the DWC2 host with QEMU's usb-net on its root port,
   # enumerated and brought up as CDC-ECM; an ARP exchange with the user network's
   # gateway proves both bulk directions, the DMA through dma-ranges and the interrupt.
