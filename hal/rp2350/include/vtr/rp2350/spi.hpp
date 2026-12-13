@@ -217,8 +217,9 @@ public:
     std::uint32_t dr; // the SSP's SSPDR bus address (base::spi1 + spi_regs::dr)
   };
   template <regs::bus DB>
-  bus_result<void> start_exchange(const spi_config& cfg, dma<DB>& d, dma_channels ch, std::uint32_t tx_addr,
-                                  std::uint32_t rx_addr, std::uint32_t n) noexcept {
+  bus_result<void> start_exchange(const spi_config& cfg, dma<DB>& d, dma_channels ch,
+                                  std::uint32_t tx_addr, std::uint32_t rx_addr,
+                                  std::uint32_t n) noexcept {
     if (exch_.active || cfg.chip_select >= cs_.count() || n == 0 || ch.tx == ch.rx)
       return std::unexpected(bus_error::fault);
     if (!program(cfg))
@@ -240,7 +241,8 @@ public:
     if (!dma<DB>::valid(ch.rx, rx) || !dma<DB>::valid(ch.tx, tx))
       return std::unexpected(bus_error::fault);
     cs_.select(cfg.chip_select);
-    b.template write<std::uint32_t>(spi_regs::dmacr, spi_regs::dmacr_rxdmae | spi_regs::dmacr_txdmae);
+    b.template write<std::uint32_t>(spi_regs::dmacr,
+                                    spi_regs::dmacr_rxdmae | spi_regs::dmacr_txdmae);
     // RX first: it is waiting before the first frame can arrive.
     if (!d.start(ch.rx, rx)) {
       b.template write<std::uint32_t>(spi_regs::dmacr, 0);
@@ -261,7 +263,8 @@ public:
     if (!exch_.active)
       return std::unexpected(bus_error::fault);
     const dma_state rs = d.state(exch_.ch.rx), ts = d.state(exch_.ch.tx);
-    const bool lost = (r_.bus().template read<std::uint32_t>(spi_regs::ris) & spi_regs::ris_ror) != 0;
+    const bool lost =
+        (r_.bus().template read<std::uint32_t>(spi_regs::ris) & spi_regs::ris_ror) != 0;
     if (rs == dma_state::error || ts == dma_state::error || lost) {
       (void)stop_exchange(d);
       return std::unexpected(bus_error::fault);
@@ -298,7 +301,8 @@ private:
   // released. False if the abort or the reset did not finish.
   template <regs::bus DB>
   bool stop_exchange(dma<DB>& d) noexcept {
-    const bool aborted = d.abort(static_cast<std::uint16_t>((1u << exch_.ch.rx) | (1u << exch_.ch.tx)));
+    const bool aborted =
+        d.abort(static_cast<std::uint16_t>((1u << exch_.ch.rx) | (1u << exch_.ch.tx)));
     const bool reset = reset_block();
     cs_.deselect(exch_.cs);
     exch_.active = false;

@@ -136,7 +136,8 @@ TEST_CASE("rp2350 dma: a high-priority channel is served before the others") {
   CHECK(wait(d, 0) == dma_state::done);
 }
 
-TEST_CASE("rp2350 dma: a bus error halts the channel without chaining; it restarts only once cleared") {
+TEST_CASE(
+    "rp2350 dma: a bus error halts the channel without chaining; it restarts only once cleared") {
   dma_model m;
   dma_t d(m.s.bus());
   REQUIRE(d.arm(1, copy(ram, ram + 0x300, 4)).has_value());
@@ -224,10 +225,13 @@ struct spi_rig {
   spi_rig() {
     sm.devices[0].mode = spi_mode::mode1;
     sm.devices[0].max_hz = 20'000'000;
-    dm.ports.push_back({spi1_base, 0x1000, [this](std::uint32_t off) { return sm.s.bus().read<std::uint32_t>(off); },
-                        [this](std::uint32_t off, std::uint32_t v) { sm.s.bus().write<std::uint32_t>(off, v); }});
+    dm.ports.push_back(
+        {spi1_base, 0x1000,
+         [this](std::uint32_t off) { return sm.s.bus().read<std::uint32_t>(off); },
+         [this](std::uint32_t off, std::uint32_t v) { sm.s.bus().write<std::uint32_t>(off, v); }});
     dm.dreqs[dreq::spi1_tx] = [this] {
-      return (sm.s.peek(spi_regs::dmacr) & spi_regs::dmacr_txdmae) && sm.tx_size() < spi_regs::fifo_depth;
+      return (sm.s.peek(spi_regs::dmacr) & spi_regs::dmacr_txdmae) &&
+             sm.tx_size() < spi_regs::fifo_depth;
     };
     dm.dreqs[dreq::spi1_rx] = [this] {
       return (sm.s.peek(spi_regs::dmacr) & spi_regs::dmacr_rxdmae) && sm.rx_size() > 0;
@@ -354,7 +358,8 @@ TEST_CASE("rp2350 dma: a DMA bus error in an exchange is a fault with the select
   CHECK(!r.sm.devices[0].selected);
 }
 
-// --- the PIO edge captures into a ring ------------------------------------------------------------
+// --- the PIO edge captures into a ring
+// ------------------------------------------------------------
 
 namespace {
 using pbus = model::pio_model::sp::bus_type;
@@ -369,8 +374,10 @@ struct ring_rig {
   std::uint64_t start = 0;
   static constexpr pio::pulse_train pps{300, 30};
   explicit ring_rig(std::uint32_t sequence = 0) {
-    dm.ports.push_back({pio0_base, 0x1000, [this](std::uint32_t off) { return pm.s.bus().read<std::uint32_t>(off); },
-                        [this](std::uint32_t off, std::uint32_t v) { pm.s.bus().write<std::uint32_t>(off, v); }});
+    dm.ports.push_back(
+        {pio0_base, 0x1000,
+         [this](std::uint32_t off) { return pm.s.bus().read<std::uint32_t>(off); },
+         [this](std::uint32_t off, std::uint32_t v) { pm.s.bus().write<std::uint32_t>(off, v); }});
     dm.dreqs[dreq::pio0_rx(0)] = [this] { return pm.rx_size(0) > 0; };
     dm.on_step = [this] { pm.run(10); };
     // The divider's output (SM1, pin 21) wired back to the capture (SM0).
@@ -378,7 +385,8 @@ struct ring_rig {
     REQUIRE(b.load(pio::pps_divider_program, 14).has_value());
     REQUIRE(pio::edge_capture::setup(b, 0, 0, 21).has_value());
     REQUIRE(pio::pps_divider::setup(b, 1, 14, 21, pps).has_value());
-    REQUIRE(ring.start(d, 3, pio0_base + pio::regs_::rxf0, dreq::pio0_rx(0), ring_addr, 3, sequence).has_value());
+    REQUIRE(ring.start(d, 3, pio0_base + pio::regs_::rxf0, dreq::pio0_rx(0), ring_addr, 3, sequence)
+                .has_value());
     start = pm.cycle;
     b.enable(3);
   }
@@ -388,7 +396,8 @@ struct ring_rig {
     auto p = ring.pending(d);
     REQUIRE(p.has_value());
     for (std::uint32_t i = 0; i < p->count; ++i)
-      v.push_back(pio::edge_capture::sample_cycle(word(dm, ring_addr + 4 * ((p->first + i) % ring.entries()))));
+      v.push_back(pio::edge_capture::sample_cycle(
+          word(dm, ring_addr + 4 * ((p->first + i) % ring.entries()))));
     ring.consume(p->count);
     return v;
   }
@@ -447,16 +456,22 @@ TEST_CASE("rp2350 dma: a consumer lapped by the captures is told, and resyncs") 
 // of the ring keeps word k at k mod entries across the reload. (2^28 words take too long
 // to run through the model; this is checked here instead.)
 static_assert(fifo_ring::period(1) % 2 == 0 && fifo_ring::period(13) % 8192 == 0);
-static_assert(fifo_ring::period(3) <= dma_regs::count_max && fifo_ring::period(3) > dma_regs::count_max - 8);
+static_assert(fifo_ring::period(3) <= dma_regs::count_max &&
+              fifo_ring::period(3) > dma_regs::count_max - 8);
 
 TEST_CASE("rp2350 dma: a ring the DMA cannot do is refused") {
   dma_model m;
   dma_t d(m.s.bus());
   fifo_ring ring;
-  CHECK(ring.start(d, 0, 0x50200020, dreq::pio0_rx(0), ring_addr + 4, 3).error() == dma_error::bad_config);
-  CHECK(ring.start(d, 0, 0x50200020, dreq::pio0_rx(0), ring_addr, 0).error() == dma_error::bad_config);
-  CHECK(ring.start(d, 0, 0x50200020, dreq::pio0_rx(0), ring_addr, 14).error() == dma_error::bad_config);
-  CHECK(ring.start(d, 0, 0x50200020, dreq::pio0_rx(0), ring_addr, 3, 8).error() == dma_error::bad_config);
-  CHECK(ring.start(d, 0, 0x50200020, dreq::pio0_rx(0), ring_addr, 3, 20).error() == dma_error::bad_config);
+  CHECK(ring.start(d, 0, 0x50200020, dreq::pio0_rx(0), ring_addr + 4, 3).error() ==
+        dma_error::bad_config);
+  CHECK(ring.start(d, 0, 0x50200020, dreq::pio0_rx(0), ring_addr, 0).error() ==
+        dma_error::bad_config);
+  CHECK(ring.start(d, 0, 0x50200020, dreq::pio0_rx(0), ring_addr, 14).error() ==
+        dma_error::bad_config);
+  CHECK(ring.start(d, 0, 0x50200020, dreq::pio0_rx(0), ring_addr, 3, 8).error() ==
+        dma_error::bad_config);
+  CHECK(ring.start(d, 0, 0x50200020, dreq::pio0_rx(0), ring_addr, 3, 20).error() ==
+        dma_error::bad_config);
   CHECK_EQ(m.s.writes(), 0u);
 }

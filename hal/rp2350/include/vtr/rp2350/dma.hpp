@@ -25,16 +25,17 @@ namespace dma_regs { // 12.6.10
 inline constexpr unsigned channels = 16;
 inline constexpr std::uint32_t ch_stride = 0x40;
 // Alias 0 (Table 1253): CTRL_TRIG is the trigger. AL1_CTRL is CTRL without a trigger.
-inline constexpr std::uint32_t read_addr = 0x00, write_addr = 0x04, trans_count = 0x08, ctrl_trig = 0x0c,
-                               al1_ctrl = 0x10;
+inline constexpr std::uint32_t read_addr = 0x00, write_addr = 0x04, trans_count = 0x08,
+                               ctrl_trig = 0x0c, al1_ctrl = 0x10;
 inline constexpr std::uint32_t intr = 0x400, multi_chan_trigger = 0x450, chan_abort = 0x464;
 // CH0_CTRL_TRIG (Table 1259).
-inline constexpr std::uint32_t ctrl_en = 1u << 0, ctrl_high_priority = 1u << 1, ctrl_data_size_shift = 2,
-                               ctrl_incr_read = 1u << 4, ctrl_incr_write = 1u << 6,
-                               ctrl_ring_size_shift = 8, ctrl_ring_sel = 1u << 12, ctrl_chain_to_shift = 13,
-                               ctrl_treq_sel_shift = 17, ctrl_irq_quiet = 1u << 23, ctrl_busy = 1u << 26,
-                               ctrl_write_error = 1u << 29, ctrl_read_error = 1u << 30,
-                               ctrl_ahb_error = 1u << 31;
+inline constexpr std::uint32_t ctrl_en = 1u << 0, ctrl_high_priority = 1u << 1,
+                               ctrl_data_size_shift = 2, ctrl_incr_read = 1u << 4,
+                               ctrl_incr_write = 1u << 6, ctrl_ring_size_shift = 8,
+                               ctrl_ring_sel = 1u << 12, ctrl_chain_to_shift = 13,
+                               ctrl_treq_sel_shift = 17, ctrl_irq_quiet = 1u << 23,
+                               ctrl_busy = 1u << 26, ctrl_write_error = 1u << 29,
+                               ctrl_read_error = 1u << 30, ctrl_ahb_error = 1u << 31;
 // CH0_TRANS_COUNT (Table 1258): MODE 31:28 (0 normal, 1 trigger self, 0xf endless), COUNT 27:0.
 inline constexpr std::uint32_t count_max = 0x0fffffff, mode_trigger_self = 1u << 28;
 constexpr std::uint32_t ch(unsigned c, std::uint32_t reg) noexcept { return c * ch_stride + reg; }
@@ -43,8 +44,12 @@ constexpr std::uint32_t ch(unsigned c, std::uint32_t reg) noexcept { return c * 
 // DREQ numbers (Table 1254) and the unpaced request (TREQ_SEL 63).
 namespace dreq {
 constexpr std::uint8_t pio0_tx(unsigned sm) noexcept { return static_cast<std::uint8_t>(sm & 3); }
-constexpr std::uint8_t pio0_rx(unsigned sm) noexcept { return static_cast<std::uint8_t>(4 + (sm & 3)); }
-constexpr std::uint8_t pio1_rx(unsigned sm) noexcept { return static_cast<std::uint8_t>(12 + (sm & 3)); }
+constexpr std::uint8_t pio0_rx(unsigned sm) noexcept {
+  return static_cast<std::uint8_t>(4 + (sm & 3));
+}
+constexpr std::uint8_t pio1_rx(unsigned sm) noexcept {
+  return static_cast<std::uint8_t>(12 + (sm & 3));
+}
 inline constexpr std::uint8_t spi0_tx = 24, spi0_rx = 25, spi1_tx = 26, spi1_rx = 27, uart0_tx = 28,
                               uart0_rx = 29, uart1_tx = 30, uart1_rx = 31, permanent = 63;
 } // namespace dreq
@@ -121,22 +126,25 @@ public:
   [[nodiscard]] dma_state state(unsigned ch) noexcept {
     if (ch >= dma_regs::channels)
       return dma_state::idle;
-    const std::uint32_t ctrl = r_.bus().template read<std::uint32_t>(dma_regs::ch(ch, dma_regs::al1_ctrl));
+    const std::uint32_t ctrl =
+        r_.bus().template read<std::uint32_t>(dma_regs::ch(ch, dma_regs::al1_ctrl));
     if (ctrl & (dma_regs::ctrl_read_error | dma_regs::ctrl_write_error))
       return dma_state::error;
     if (ctrl & dma_regs::ctrl_busy)
       return dma_state::running;
     return (r_.bus().template read<std::uint32_t>(dma_regs::intr) >> ch) & 1u ? dma_state::done
-                                                                               : dma_state::idle;
+                                                                              : dma_state::idle;
   }
   // The error a halted channel reports (read before write when both are set).
   [[nodiscard]] dma_error error(unsigned ch) noexcept {
-    const std::uint32_t ctrl = r_.bus().template read<std::uint32_t>(dma_regs::ch(ch, dma_regs::al1_ctrl));
+    const std::uint32_t ctrl =
+        r_.bus().template read<std::uint32_t>(dma_regs::ch(ch, dma_regs::al1_ctrl));
     return (ctrl & dma_regs::ctrl_read_error) ? dma_error::read_error : dma_error::write_error;
   }
   // Transfers left in the current sequence.
   [[nodiscard]] std::uint32_t remaining(unsigned ch) noexcept {
-    return r_.bus().template read<std::uint32_t>(dma_regs::ch(ch, dma_regs::trans_count)) & dma_regs::count_max;
+    return r_.bus().template read<std::uint32_t>(dma_regs::ch(ch, dma_regs::trans_count)) &
+           dma_regs::count_max;
   }
 
   // Stops the channels in `mask` whatever their state (12.6.8.3 and RP2350-E5): EN
@@ -147,9 +155,11 @@ public:
     for (unsigned c = 0; c < dma_regs::channels; ++c) {
       if (!((mask >> c) & 1u))
         continue;
-      const std::uint32_t ctrl = b.template read<std::uint32_t>(dma_regs::ch(c, dma_regs::al1_ctrl));
-      const std::uint32_t keep = ctrl & ~(dma_regs::ctrl_en | (0xfu << dma_regs::ctrl_chain_to_shift) |
-                                          dma_regs::ctrl_read_error | dma_regs::ctrl_write_error);
+      const std::uint32_t ctrl =
+          b.template read<std::uint32_t>(dma_regs::ch(c, dma_regs::al1_ctrl));
+      const std::uint32_t keep =
+          ctrl & ~(dma_regs::ctrl_en | (0xfu << dma_regs::ctrl_chain_to_shift) |
+                   dma_regs::ctrl_read_error | dma_regs::ctrl_write_error);
       b.template write<std::uint32_t>(dma_regs::ch(c, dma_regs::al1_ctrl),
                                       keep | (c << dma_regs::ctrl_chain_to_shift));
     }
@@ -164,9 +174,11 @@ public:
     // started again.
     for (unsigned c = 0; c < dma_regs::channels && done; ++c)
       if ((mask >> c) & 1u) {
-        const std::uint32_t ctrl = b.template read<std::uint32_t>(dma_regs::ch(c, dma_regs::al1_ctrl));
+        const std::uint32_t ctrl =
+            b.template read<std::uint32_t>(dma_regs::ch(c, dma_regs::al1_ctrl));
         if (ctrl & (dma_regs::ctrl_read_error | dma_regs::ctrl_write_error))
-          b.template write<std::uint32_t>(dma_regs::ch(c, dma_regs::al1_ctrl), ctrl & ~dma_regs::ctrl_en);
+          b.template write<std::uint32_t>(dma_regs::ch(c, dma_regs::al1_ctrl),
+                                          ctrl & ~dma_regs::ctrl_en);
       }
     b.template write<std::uint32_t>(dma_regs::intr, mask);
     return done;
@@ -211,12 +223,14 @@ private:
     return ctrl_en | (c.high_priority ? ctrl_high_priority : 0) |
            static_cast<std::uint32_t>(c.size) << ctrl_data_size_shift |
            (c.incr_read ? ctrl_incr_read : 0) | (c.incr_write ? ctrl_incr_write : 0) |
-           std::uint32_t{c.ring_bits} << ctrl_ring_size_shift | (c.ring_on_write ? ctrl_ring_sel : 0) |
-           chain << ctrl_chain_to_shift | std::uint32_t{c.treq} << ctrl_treq_sel_shift;
+           std::uint32_t{c.ring_bits} << ctrl_ring_size_shift |
+           (c.ring_on_write ? ctrl_ring_sel : 0) | chain << ctrl_chain_to_shift |
+           std::uint32_t{c.treq} << ctrl_treq_sel_shift;
   }
   bool wait_idle(unsigned ch) noexcept {
     for (unsigned i = 0; i < max_polls; ++i)
-      if (!(r_.bus().template read<std::uint32_t>(dma_regs::ch(ch, dma_regs::al1_ctrl)) & dma_regs::ctrl_busy))
+      if (!(r_.bus().template read<std::uint32_t>(dma_regs::ch(ch, dma_regs::al1_ctrl)) &
+            dma_regs::ctrl_busy))
         return true;
     return false;
   }
@@ -236,8 +250,8 @@ public:
   // `sequence` is the count per sequence (0: period(log2_entries)); another must be a
   // multiple of the ring's size, at least twice it (or a lap could not be seen).
   template <regs::bus B>
-  std::expected<void, dma_error> start(dma<B>& d, unsigned ch, std::uint32_t fifo, std::uint8_t treq,
-                                       std::uint32_t ring, unsigned log2_entries,
+  std::expected<void, dma_error> start(dma<B>& d, unsigned ch, std::uint32_t fifo,
+                                       std::uint8_t treq, std::uint32_t ring, unsigned log2_entries,
                                        std::uint32_t sequence = 0) noexcept {
     if (log2_entries < 1 || log2_entries > 13)
       return std::unexpected(dma_error::bad_config);

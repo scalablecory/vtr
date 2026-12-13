@@ -11,10 +11,10 @@
 // and does not chain (12.6.7.1).
 //
 // The abort (12.6.8.3) takes `abort_steps` steps; BUSY drops `busy_lead` steps before
-// CHAN_ABORT clears (a restart then is ignored and counted as `abort_triggers`). RP2350-E5 is modelled: as the abort ends, the channel that last completed a
-// write fires its CHAIN_TO, and a trigger in the abort's last step (the channel inactive
-// and enabled) completes with a zero count, raising INTR and firing CHAIN_TO, without
-// transferring anything.
+// CHAN_ABORT clears (a restart then is ignored and counted as `abort_triggers`). RP2350-E5 is
+// modelled: as the abort ends, the channel that last completed a write fires its CHAIN_TO, and a
+// trigger in the abort's last step (the channel inactive and enabled) completes with a zero count,
+// raising INTR and firing CHAIN_TO, without transferring anything.
 //
 // Misuse is counted, not obeyed: a channel's registers written while it runs (`live`),
 // a trigger of a channel halted on an error (`refused`), unaligned addresses, other
@@ -38,7 +38,7 @@ public:
   std::vector<std::uint8_t> sram = std::vector<std::uint8_t>(sram_size);
   struct port {
     std::uint32_t base, size;
-    std::function<std::uint32_t(std::uint32_t)> read;     // offset
+    std::function<std::uint32_t(std::uint32_t)> read;        // offset
     std::function<void(std::uint32_t, std::uint32_t)> write; // offset, value
   };
   std::vector<port> ports;
@@ -271,7 +271,8 @@ private:
     case r::trans_count:
       return k.count;
     default: {
-      std::uint32_t v = k.ctrl & ~(r::ctrl_busy | r::ctrl_read_error | r::ctrl_write_error | r::ctrl_ahb_error);
+      std::uint32_t v =
+          k.ctrl & ~(r::ctrl_busy | r::ctrl_read_error | r::ctrl_write_error | r::ctrl_ahb_error);
       if (k.busy || k.aborting > m.busy_lead)
         v |= r::ctrl_busy;
       if (k.read_error)
@@ -309,7 +310,8 @@ private:
         k.read_error = false;
       if (v & r::ctrl_write_error)
         k.write_error = false;
-      const std::uint32_t keep_mask = ~(r::ctrl_busy | r::ctrl_read_error | r::ctrl_write_error | r::ctrl_ahb_error);
+      const std::uint32_t keep_mask =
+          ~(r::ctrl_busy | r::ctrl_read_error | r::ctrl_write_error | r::ctrl_ahb_error);
       if (k.busy && ((k.ctrl ^ v) & keep_mask & ~(r::ctrl_en | (0xfu << r::ctrl_chain_to_shift))))
         ++m.live;
       k.ctrl = v & keep_mask;
@@ -323,7 +325,9 @@ private:
     m.step1();
     return m.intr_;
   }
-  static void w_intr(void* c, sp::slot&, std::uint64_t v) noexcept { self(c).intr_ &= ~static_cast<std::uint32_t>(v); }
+  static void w_intr(void* c, sp::slot&, std::uint64_t v) noexcept {
+    self(c).intr_ &= ~static_cast<std::uint32_t>(v);
+  }
   static void w_multi(void* c, sp::slot&, std::uint64_t v) noexcept {
     auto& m = self(c);
     for (unsigned i = 0; i < dma_regs::channels; ++i)

@@ -2,8 +2,8 @@
 // over the chip's fixed block addresses (decision 0038's 32-bit rules: uint32_t is
 // unsigned long, no __int128, no 64-bit atomics). Nothing calls these; the object exists
 // so a driver that does not compile for the target fails the build.
-#include <vtr/regs/regs.hpp>
 #include <cstdint>
+#include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/dma.hpp>
 #include <vtr/rp2350/gpio.hpp>
@@ -33,9 +33,11 @@ static std::uint8_t tdc_tx[4], tdc_rx[4];
 bool rp2350_probe_dma() {
   rp::dma<mmio_bus<>> d{mmio_bus<>(rp::base::dma)};
   rp::fifo_ring ring;
-  const auto addr = [](const void* p) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(p)); };
-  if (!ring.start(d, 2, static_cast<std::uint32_t>(rp::base::pio0) + rp::pio::regs_::rxf0, rp::dreq::pio0_rx(0),
-                  addr(capture_ring), 4))
+  const auto addr = [](const void* p) {
+    return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(p));
+  };
+  if (!ring.start(d, 2, static_cast<std::uint32_t>(rp::base::pio0) + rp::pio::regs_::rxf0,
+                  rp::dreq::pio0_rx(0), addr(capture_ring), 4))
     return false;
   rp::gpio<mmio_bus<>> g({mmio_bus<>(rp::base::io_bank0), mmio_bus<>(rp::base::pads_bank0),
                           mmio_bus<>(rp::base::sio)});
@@ -44,7 +46,8 @@ bool rp2350_probe_dma() {
   rp::spi_master<mmio_bus<>, cs_t> m(mmio_bus<>(rp::base::spi1), mmio_bus<>(rp::base::resets),
                                      rp::block_reset::spi1, cs, 150'000'000);
   m.open();
-  const decltype(m)::dma_channels ch{0, 1, static_cast<std::uint32_t>(rp::base::spi1) + rp::spi_regs::dr};
+  const decltype(m)::dma_channels ch{0, 1,
+                                     static_cast<std::uint32_t>(rp::base::spi1) + rp::spi_regs::dr};
   if (!m.start_exchange({1, rp::spi_mode::mode1, 20'000'000}, d, ch, addr(tdc_tx), addr(tdc_rx), 4))
     return false;
   auto r = m.poll_exchange(d);
