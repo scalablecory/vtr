@@ -1,0 +1,50 @@
+# core
+
+The libraries everything else stands on: memory, buffers, coroutines, time and numbers.
+All are portable and freestanding. Several put their names in plain `vtr` rather than a
+namespace of their own (see the "Names that differ" table in
+[libraries/README.md](../README.md#names-that-differ)).
+
+| Library | What it is for |
+|---|---|
+| [`core`](core/README.md) | What every library needs and nothing more: `panic`, byte order, typed physical, bus and DMA addresses, intrusive links, a small `printf`-style formatter for consoles |
+| [`buffer`](buffer/README.md) | `vtr::lease` (one owned buffer with headroom and tailroom), slices shared from it, bounded chains (decision 0012) |
+| [`pools`](pools/README.md) | `buffer_pool` and `object_pool`: fixed-size pools over caller memory that hand out leases and handles |
+| [`allocators`](allocators/README.md) | The allocator family: pages, arenas, size-class pools, providers, the `std` adapter (decisions 0014, 0040) |
+| [`core-cache`](core-cache/README.md) | Per-core allocation caches; a block freed on another core goes back in batches through `sync`'s rings |
+| [`coro`](coro/README.md) | `vtr::task<T>` and where its frames come from; `when_all`; no scheduler (decision 0013) |
+| [`sync`](sync/README.md) | One core's `event`, `semaphore`, `mutex` and `channel`; across cores, the rings and `wake_flag` (decision 0029) |
+| [`time`](time/README.md) | Clocks, durations, deadlines and the intrusive timer heap (decision 0093); not the `libraries/time/` area |
+| [`random`](random/README.md) | Entropy sources, SipHash keys and a fast generator for protocol randomness (decision 0021) |
+| [`telemetry`](telemetry/README.md) | Counters and gauges, and their text dump |
+| [`wide`](wide/README.md) | Fixed-width multi-precision integers (`UInt<Bits>`, `Int<Bits>`) |
+| [`fmath`](fmath/README.md) | Freestanding double-precision math with stated accuracy |
+| [`linalg`](linalg/README.md) | Fixed-size dense linear algebra in double precision |
+
+## How they depend on each other
+
+`a <- b` means b depends on a:
+
+```text
+core       <- buffer, pools, allocators, core-cache, coro, time, random, telemetry, wide
+buffer     <- pools
+allocators <- coro
+sync       <- core-cache
+wide       <- fmath <- linalg
+```
+
+`sync` depends on `executor` (`libraries/io/`), not on anything here: an area is a topic,
+not a layer.
+
+## Shared conventions
+
+- **Leases, not copies.** Storage handed between libraries is a `vtr::lease`; its owner
+  (a pool, an allocator) gets it back when the lease is destroyed. `empty()` on a lease
+  means "no storage", not "size 0".
+- **Bounded, and failure is a value.** A pool or allocator that is exhausted returns an
+  empty lease, a null pointer or an error, counted in its statistics; it never blocks
+  and never falls back to a general-purpose heap.
+- **Single core unless named.** Nothing here synchronizes except `core-cache`, `sync`'s
+  rings and the `allocators` built for several cores (`VTR_ALLOC_MAX_CPUS`).
+- **Floating point as written.** `fmath` and `linalg` results are tested against a
+  higher-precision reference and must not change with FMA (the `linux-fma` preset).

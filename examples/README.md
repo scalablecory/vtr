@@ -9,14 +9,9 @@ library's own `examples/` directory.
 - [`web-app`](web-app/README.md): the M1 application. It configures itself with DHCPv4,
   answers mDNS for its name, and serves an HTTP response (and, in its TLS builds, HTTPS)
   with a greeting and its uptime. One application source (`app.hpp`), several
-  composition roots; its README lists each entry file and the images it builds:
-  - Linux process on io_uring kernel sockets (the OS owns the address, so no DHCP);
-  - Linux process running the native TCP/IP stack on a TAP device, for development and
-    debugging of the no-OS path;
-  - bootable UEFI images on QEMU (x86-64 and AArch64), over virtio-net or the Intel NICs;
-  - arm64 kernel images on QEMU: `xlnx-zcu102` over the Cadence GEM, and the Raspberry
-    Pi compositions on `raspi3b` (built in `platforms/rpi-3b` and `platforms/rpi-zero-2w`);
-  - the simulated twin (`sim/`), run in ctest with fixed seeds and link faults.
+  composition roots (Linux sockets, Linux TAP, UEFI, arm64 kernel images) and their
+  simulated twins (`sim/`); every build is a row of its README's
+  [build table](web-app/README.md#builds).
 
 - [`https`](https/README.md): the `http` server and client over `tls-stream` on io_uring
   kernel sockets, with a simulated twin and the curl, OpenSSL, tlsfuzzer and testssl.sh

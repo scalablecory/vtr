@@ -7,18 +7,21 @@ portable protocol code may not import hardware or hypervisor APIs.
 
 Libraries are grouped by area ([decision 0024](../design/decisions/0024-library-sub-areas.md)).
 Only the directories moved: target names (`vtr::<name>`) and include paths
-(`<vtr/<name>/...>`) are unchanged.
+(`<vtr/<name>/...>`) are unchanged. An area is a topic, not a layer: a library may
+depend on one in another area (`core/sync` on `io/executor`), and the dependency rules
+are in `tools/check-deps/rules.json`, not in the directory names. Each area's README says
+what each library is for, how they depend on each other and what conventions they share.
 
 | Area | Libraries |
 |---|---|
-| `core/` | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, random |
-| `io/` | async-io, executor, simulation |
-| `net/` | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, dns, mdns, http, http2, quic, ntp, phy |
-| `platform/` | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm (firmware, bus and machine description; HAL concepts; the portable USB host core) |
-| `time/` | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto (clock statistics, representation, estimation and control; GNSS receiver protocol; the GPSDO HAT's host protocol; PTP to come). Added by decision 0031, extended by 0032, 0049 and 0086 |
-| `media/` | color (typed color spaces, conversion, differences, gamut mapping, pixel formats, Y'CbCr video signals, BT.2100 HDR; images to come); signal-filter (section kernels); audio-sample (PCM/float conversion); wav (RIFF/WAVE); filter-design (coefficient preparation); audio-process (caller-backed cascade); audio-transition (two-bank structural changes); signal-envelope (power/smoothing); gain-curve (bounded compression transfer); audio-dynamics (linked dynamic band); audio-meter (caller-backed sample peak/DC/RMS); contour (enhancement profile preparation; patent-inspired initial default). The area was added by decision 0033 |
-| `security/` | crypto (hashes, MACs, KDFs, AEADs, key exchange, signatures, HMAC-DRBG), x509 (certificates, path validation; decision 0046), x509-crypto (x509's signature verifier on crypto), tls (TLS 1.3 client and server, sans-I/O, decision 0047), tls-stream (TLS over any byte stream, as a byte stream; decision 0047 amendment 2). Added by decision 0045 |
-| `storage/` | block (memory and fault-injecting devices, slices), partition (MBR, GPT), fat (FAT12/16/32 with long names), exfat, sd (SD memory cards as block devices over a host-controller concept; decision 0080). Added by decision 0051 |
+| [`core/`](core/README.md) | core, wide, fmath, linalg, buffer, pools, allocators, core-cache, coro, sync, time, telemetry, random |
+| [`io/`](io/README.md) | async-io, executor, simulation |
+| [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, dns, mdns, http, http2, quic, ntp, phy |
+| [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm |
+| [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
+| [`media/`](media/README.md) | color, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, gain-curve, audio-dynamics, audio-meter, contour |
+| [`security/`](security/README.md) | crypto, x509, x509-crypto, tls, tls-stream |
+| [`storage/`](storage/README.md) | block, partition, fat, exfat, sd |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
 0025): `hal/linux/` holds uring, allocators-hosted, random-linux and topology-linux.
@@ -71,6 +74,23 @@ unavoidable.
 | `hal/linux/topology-linux` | `vtr::topology-linux` | `<vtr/topology/...>` | `vtr::topology::linux_sysfs` |
 | `hal/cortex_m` | `vtr::cortex_m` | `<vtr/cortex_m/...>` | `vtr::cortex_m` (the project is `vtr-cortex-m`) |
 | `hal/x86_64` | `vtr::x86_64` | `<vtr/x86_64/...>` | `vtr::x86_64` (the project is `vtr-x86-64`) |
+
+## Names that mean two things
+
+A search for one of these finds unrelated things. Before naming a public type, run
+`tools/check.py list NAME`; if the name is taken, pick another.
+
+| Name | One | The other |
+|---|---|---|
+| `pool_stats` | `vtr::pool_stats`: buffer pools (`pools`) | `vtr::alloc::pool_stats`: allocator pools, other fields (`allocators`) |
+| "pool" | buffer pools (`pools`) | allocator pools (`allocators`), coroutine frame pools (`coro`), per-core caches (`core-cache`) |
+| `address.hpp` | physical, bus and DMA addresses (`core`) | IP and MAC addresses (`async-io`) |
+| `empty()` | "holds no storage" on `vtr::lease` | "size 0" on a slice |
+| `secret` | `crypto::secret<N>`: copyable | `tls::secret<H>` (a `tls::secret_bytes`): move-only |
+| `lease` | a buffer (`vtr::lease`) | a DHCP address lease (`dhcp6::lease`, `dhcp`'s lease store) |
+| `time` | the library `libraries/core/time` (clocks, durations) | the area `libraries/time/` (timekeeping algorithms) |
+| `gpio`, `pad_config` | the `gpio` library's concepts | `hal/rp2350`'s own `gpio` and `pad_config` |
+| the web app | targets `web_app_*` | tests `m1_*`, the twin's namespace `m1_sim` |
 
 ## Libraries to come
 

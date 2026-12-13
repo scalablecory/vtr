@@ -117,10 +117,24 @@ Each wave's workers branch from main after the previous wave's merges.
             from the intrusive timer heap under way on 2026-12-13.
       - [ ] C9: `tools/wait.py` caps its wait below the Bash limit.
       - [ ] C10: memory and `plan/rules.md` (the repository part).
-      - [ ] C11: `ARCHITECTURE.md`.
-      - [ ] C12: the hand-written maps (web-app builds, the device index, the area
+      - [x] C11: `ARCHITECTURE.md`.
+      - [x] C12: the hand-written maps (web-app builds, the device index, the area
             READMEs, `libraries/README.md`'s names table, `cmake/README.md`,
             `tools/test-runner/README.md`).
+            - [ ] The media READMEs still paste the same ownership and "not supported"
+                  paragraphs (`audio-process`, `audio-sample`, `filter-design`,
+                  `contour`, `wav`); `libraries/media/README.md` now states the
+                  convention, and the copies wait for D20's README pass.
+            - [ ] The library names are listed twice: in `libraries/README.md`'s area
+                  table and in each area README's table. B10 generates the first; the
+                  area tables stay hand-written (they say what each library is for).
+            - [ ] `examples/web-app/README.md` keeps its per-file prose under "Entry
+                  files" rather than per build; the build table is on top.
+            - [ ] Findings while writing them, for D8 and D13: `VTR_WEB_APP_TLS` changes
+                  `native_connections` and `accept_loops` in shared headers (the rule in
+                  `compositions.md` forbids it); `HOSTED_ONLY` is parsed and ignored;
+                  `VTR_UEFI_ARCH` holds non-UEFI profiles; `m1_test.py` and
+                  `interop_test.py` build the x86-64 QEMU line by hand.
       - [ ] C15: the small corrections.
 
 ### Wave 3: the checks (light builds; three workers by tool)

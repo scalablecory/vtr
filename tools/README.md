@@ -51,5 +51,6 @@ Components:
 - `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image.
 - `netns/`: unprivileged network namespace helpers (`netns.py`), the dnsmasq
   `nosetgroups` shim, `run_in_netns.py` and the lab.
-- `test-runner/`: boots images under QEMU and asserts on serial output (`qemu_run.py`).
+- [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
+  output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.
