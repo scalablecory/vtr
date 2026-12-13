@@ -41,6 +41,28 @@ links no crypto; its example validates the same chain with real signatures.
 Untrusted input: certificates from a peer's Certificate message (DER), fuzzed by `x509_parse_fuzz` (DER reader and parser) and `x509_path_fuzz` (chains and trust stores through path validation)
 Footprint gate: `x509_footprint`
 
+## Files
+
+- `include/vtr/x509/der.hpp`: the strict DER `reader` and typed decoders (integers, bit
+  strings, OIDs, times), zero-copy over the caller's bytes.
+- `include/vtr/x509/certificate.hpp`: `certificate`, `parse` and `parse_trust_anchor`, the
+  signature and key algorithms, `general_name`, the `signature_verifier` concept and
+  `decode_ecdsa_signature`.
+- `include/vtr/x509/path.hpp`: `verify_chain` (depth-first path building and RFC 5280
+  6.1 validation), `verify_options`, `verified_path` and `check_name_constraints`.
+- `include/vtr/x509/hostname.hpp`: `reference_identity` and `match_host`, RFC 9525
+  identity checks against subjectAltName.
+- `include/vtr/x509/error.hpp`: `error` for the reader, the profile and validation, with
+  `to_alert` and `to_string`.
+- `include/vtr/x509/detail/oids.hpp`: the profile's object identifiers as DER content
+  octets.
+- `src/der.cpp`: integer, OID, bit string and time decoding.
+- `src/certificate.cpp`: certificate parsing and the profile's checks (extensions, names,
+  string types).
+- `src/path.cpp`: name comparison (RFC 4518 preparation), name constraints and chain
+  search.
+- `src/hostname.cpp`: DNS name validity and matching, IP literal parsing.
+
 ## The profile (decision 0046)
 
 Decided by Claude under the owner's delegation; decision 0046 has the alternatives.

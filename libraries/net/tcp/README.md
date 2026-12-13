@@ -28,6 +28,23 @@ by default) makes a mismatch a link error. A feature built out has none of its f
 counters or code: with every one off, `connection` is 848 bytes (1488 by default).
 Footprint gate: `tcp_footprint`
 
+## Files
+
+- `include/vtr/tcp/tcp.hpp`: the whole interface: `seq`, `segment` and its header codec,
+  `byte_ring` and `send_buffer`, the `reno` and `cubic` congestion controllers,
+  `challenge_limiter`, `config`, `state`, `connection_stats` and `connection`, with the
+  feature switches (`has_timestamps`, `has_sack`, ...).
+- `src/tcp.cpp`: the segment codec, the send buffer and ring, and the connection's setup
+  (reset, opens, SYN cookies), MSS and path MTU, state changes and the application's
+  read, write and close.
+- `src/tcp_input.cpp`: segment arrival: acceptability, the state machine's input side,
+  ACK and data processing, out-of-order ranges and D-SACK.
+- `src/tcp_output.cpp`: segment output: the advertised window, SACK blocks, headers,
+  `next_output`'s choice of what goes next, and undoing a segment that never left.
+- `src/tcp_recovery.cpp`: loss recovery: the SACK scoreboard, fast recovery's entry and
+  RACK-TLP.
+- `src/tcp_timers.cpp`: RTT and RTO, keepalive, and every timer's expiry (`on_timer`).
+
 ## Defaults and options (`tcp::config`, per connection)
 A FIN queued before the last data goes out rides on the last data segment when the peer's
 window has room for it (otherwise it follows alone), and goes again with that data when a

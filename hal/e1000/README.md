@@ -32,6 +32,20 @@ Example: `examples/e1000_example.cpp` (both drivers over the register models).
 Untrusted input: what the device writes back (receive descriptors' status, errors and length; transmit descriptors' done bit), fuzzed by `e1000_writeback_fuzz`
 Footprint gate: `e1000_footprint`, `m1_footprint_uefi_e1000e`, `m1_footprint_uefi_igb`
 
+## Files
+
+Header-only.
+
+- `include/vtr/e1000/nic.hpp`: `nic_device`, the common driver (one receive and one
+  transmit ring) over a register bus, a DMA domain and a `chip`; `nic_config`,
+  `nic_stats` and `init_error`.
+- `include/vtr/e1000/e1000e.hpp`: `e1000e_chip` and `e1000e_device`, the 82574L's
+  register layout, legacy descriptors and MSI-X wiring.
+- `include/vtr/e1000/igb.hpp`: `igb_chip` and `igb_device`, the 82576's advanced
+  descriptors, queue enables and MSI-X wiring.
+- `include/vtr/e1000/pci.hpp`: `pci_function`: BAR0 and the MSI-X table mapped, memory
+  decoding and bus mastering enabled.
+
 ## Ownership and lifetime
 Every lease posted to the device stays the driver's until the device completes it (DD
 written back) or until `shutdown()` (also the destructor) resets the device and then

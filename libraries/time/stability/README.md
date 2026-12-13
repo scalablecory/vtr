@@ -99,6 +99,34 @@ accuracy as measured is under "Verification". `edf_reference.py` regenerates all
 agrees with the exact values for large m; its MTOT and Theo1 forms as recalled do not,
 and its MTOT bias constants are up to 12% off, so none of them is used as such.
 
+## Files
+
+Header-only.
+
+- `include/vtr/stability/ratio.hpp`: `ratio`, an exact variance as an unreduced fraction
+  of wide integers, with conversions that need neither libm nor an FPU; `error` and
+  `result`.
+- `include/vtr/stability/history.hpp`: `history`, the ring of recent phase samples (with
+  running moment sums) the streaming estimators read.
+- `include/vtr/stability/streaming.hpp`: the streaming overlapping estimators `adev`,
+  `hdev`, `mdev`, `tdev`, `pdev` and `tie_rms` over K averaging factors, and `octaves`.
+- `include/vtr/stability/windowed.hpp`: `windowed_estimator` and its `windowed_*` forms,
+  the streaming estimators over the newest window of samples only.
+- `include/vtr/stability/mtie.hpp`: `mtie`, streaming MTIE with monotonic deques.
+- `include/vtr/stability/davar.hpp`: `davar`, the streaming dynamic Allan variance.
+- `include/vtr/stability/gcodev.hpp`: `gcodev`, the streaming Groslambert codeviance of
+  two series measured against independent references.
+- `include/vtr/stability/total.hpp`: the batch estimators `avar`, `hvar`, `totvar`,
+  `mtotvar`, `ttotvar` and `htotvar` over a whole record, and the Total bias factors.
+- `include/vtr/stability/theo.hpp`: `theo1`, `theobr` and `theoh` for averaging times up
+  to 75% of the record.
+- `include/vtr/stability/confidence.hpp`: `identify_noise`, the EDF functions,
+  `chi2_interval`, and the three- and N-cornered hat.
+- `include/vtr/stability/holdover.hpp`: `holdover`, the drift a clock would have shown
+  had its reference been lost at a given time.
+- `include/vtr/stability/telemetry.hpp`: `deviation_report`, an estimator's deviations as
+  telemetry gauges (its own header, so a composition that does not export pays nothing).
+
 ## Not supported
 EDF of TheoBR, and so of TheoH above its boundary: it is not a quadratic form, and its
 spread is much wider than Theo1's on short records (simulated EDF 1.9 against Theo1's

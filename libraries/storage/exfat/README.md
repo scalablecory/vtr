@@ -40,6 +40,21 @@ back, renamed, listed, checked).
 Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table, directory entry sets), fuzzed by `exfat_fuzz`
 Footprint gate: `exfat_footprint`
 
+## Files
+
+Header-only.
+
+- `include/vtr/exfat/exfat.hpp`: `volume<D, CacheSectors>` with its sector cache, path
+  operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `error`,
+  `timestamp`, `mount_options` and `volume_stats`.
+- `include/vtr/exfat/name.hpp`: UTF-8 and UTF-16 conversion, name validity, the name
+  hash, the entry-set, boot-region and up-case table checksums, and the up-case table
+  (`upcase_map`, `upcase_reader`).
+- `include/vtr/exfat/format.hpp`: `format`: FAT, allocation bitmap, compressed up-case
+  table, root directory, then the backup and main boot regions.
+- `include/vtr/exfat/check.hpp`: `check` and `repair`: both boot regions' checksums,
+  every directory and file's clusters, and the allocation bitmap against what was found.
+
 ## Crash consistency
 
 exFAT has no journal; what this library guarantees after a power loss, with a device

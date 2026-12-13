@@ -47,14 +47,9 @@ KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
 # A "## Files" section is required above this many headers plus src/ files.
 FILES_THRESHOLD = 3
 # Components whose README has no "## Files" section yet: they were being edited on other
-# branches when the requirement landed (plan/upkeep.md,
-# "Navigability", the "## Files" item). Remove a name when its section is written.
-FILES_PENDING = frozenset((
-    'aarch64', 'aarch64-kernel', 'aarch64-uefi', 'arm', 'async-io', 'bcm2835', 'block',
-    'cadence', 'crypto', 'devicetree', 'e1000', 'exfat', 'fat', 'gpsdo', 'http', 'http2',
-    'mdns', 'mps2-an505', 'netstack', 'ntp', 'nvme', 'oscillator', 'partition', 'quic',
-    'riscv32-virt', 'stability', 'tcp', 'tls', 'uefi-common', 'uring', 'virtio',
-    'x509', 'x86_64-uefi'))
+# branches when the sections were written (plan/phase-13h-workability.md, D17). Remove a
+# name when its section is written.
+FILES_PENDING = frozenset(('aarch64-kernel', 'async-io', 'bcm2835'))
 
 
 def source_files(d):

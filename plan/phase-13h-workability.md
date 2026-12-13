@@ -44,7 +44,13 @@ Each wave's workers branch from main after the previous wave's merges.
 - [ ] A7: plan items ticked over `partial:`/`untested` text become unticked sub-items;
       13b's ticked body moves to `plan/done/`. One worker; it owns `plan/phase-*.md`.
 - [ ] D17: the 19 missing `## Files` sections, split across two or three workers by
-      component.
+      component. 16 written (crypto, quic, netstack, tls, http2, stability, http, x509,
+      uring, aarch64, ntp, tcp, virtio, fat, exfat, e1000), a README with one for
+      `tools/testing` (kind `tool`, which the release check does not read), and the
+      `capture.hpp` line `gpsdo`'s omitted. `FILES_PENDING` is down from 33 names (15 of
+      them stale) to three.
+      partial: `async-io`, `bcm2835` and `aarch64-kernel` (7 files) are left for after
+      the workers changing them merge; they are what `FILES_PENDING` still lists.
 - [ ] D21: re-point the sixteen `rfc9293.md` rows that cite `next_output`.
 - [ ] C14: the decision template's "Governs:" line, backfilled by script; numbered
       sub-decisions in the long records.

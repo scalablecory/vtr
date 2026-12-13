@@ -91,6 +91,39 @@ example links no RSA, P-384, Ed25519 or ChaCha20; `tls_footprint_server_only` no
 x509 chain verification or RSA; `tls_footprint_client_only` no server, ticket sealing,
 signing or RSA.
 
+## Files
+
+- `include/vtr/tls/alert.hpp`: `alert`, `alert_level` and `result`, the library's error
+  type (every refusal carries the alert it sends).
+- `include/vtr/tls/wire.hpp`: `reader` and `writer` for the presentation language's
+  integers and length-prefixed vectors; a failure latches.
+- `include/vtr/tls/suites.hpp`: the three cipher suites as types and `suite_list`.
+- `include/vtr/tls/provider.hpp`: the static provider: key-exchange groups, signature
+  schemes (including the x509 signature mapping), `random_generator`, `provider`, and the
+  wrappers that add features (`with_exporter`, `with_record_size_limit`, `with_quic`).
+- `include/vtr/tls/record.hpp`: the record layer: `frame_record`, `open_plaintext` and
+  `record_protection` (seal and open in place).
+- `include/vtr/tls/handshake.hpp`: the handshake messages and extensions, zero-copy
+  parsers, serializers and message reassembly.
+- `include/vtr/tls/key_schedule.hpp`: the key schedule as three stage types,
+  `hkdf_expand_label`, `traffic_keys`, `transcript`, Finished, resumption PSKs and the
+  exporter.
+- `include/vtr/tls/connection.hpp`: what client and server share: the step interface,
+  record input and output, the transcript, secrets, application data, KeyUpdate and
+  closure.
+- `include/vtr/tls/client.hpp`: `client` and `client_config`, the client state machine.
+- `include/vtr/tls/server.hpp`: `server`, `server_config` and `tls_signer`, the server
+  state machine.
+- `include/vtr/tls/ticket.hpp`: stateless session tickets: `ticket_state` and its codec,
+  `ticket_sealer` and the rotating `ticket_keys`.
+- `include/vtr/tls/authenticate.hpp`: `x509_signature_verifier` and
+  `x509_authenticator`, which validate a server's chain with x509.
+- `include/vtr/tls/quic.hpp`: `quic_handler` and `quic_level`, the handshake without the
+  record layer for QUIC (`with_quic`).
+- `src/handshake.cpp`: the handshake message and extension parsers, with each
+  extension's allowed contexts.
+- `src/record.cpp`: record framing and plaintext records.
+
 ## Ownership, cancellation, allocation
 
 Nothing allocates or blocks. The caller owns every buffer: received bytes stay in its
