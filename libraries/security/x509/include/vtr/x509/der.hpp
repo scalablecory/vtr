@@ -97,6 +97,9 @@ private:
 
 // Checks INTEGER content octets: non-empty and minimal (X.690 8.3.2).
 result<void> check_integer(bytes content);
+// Decodes BIT STRING content octets (X.690 8.6, 11.2): an unused-bits count of at most 7,
+// zero for an empty string, and those bits zero. For IMPLICIT-tagged bit strings.
+result<bit_string> decode_bit_string(bytes content);
 // A non-negative INTEGER's value, which must fit 64 bits.
 result<std::uint64_t> to_u64(bytes integer_content);
 // Checks OBJECT IDENTIFIER content octets (X.690 8.19): non-empty, every subidentifier

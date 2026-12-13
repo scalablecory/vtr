@@ -144,3 +144,35 @@ TEST_CASE("x509-crypto: a verifier built for P-256 verifies nothing else") {
     CHECK_EQ(ok, issuer.key.algorithm == key_algorithm::ec_p256);
   }
 }
+
+// surveys/x509.md row 81: x509 parses an EC point for its form and length only (it has no
+// curve arithmetic); the verifier refuses a point that is not on the key's curve, before
+// any signature arithmetic (crypto's "point decoding refuses ... off-curve" proves the
+// check itself).
+TEST_CASE("x509-crypto: a public key off its curve is refused (survey 81)") {
+  const struct {
+    const char* issuer;
+    const char* subject;
+  } ec_pairs[] = {{"ica", "leaf"}, {"root384", "leaf384"}};
+  for (const auto& p : ec_pairs) {
+    const auto issuer = parsed(p.issuer), subject = parsed(p.subject);
+    REQUIRE(x509_crypto::verifier{}.verify(subject.sig_alg, issuer.key, subject.tbs,
+                                           subject.signature));
+    const std::size_t coord = (issuer.key.key.size() - 1) / 2;
+    auto refused = [&](std::vector<std::byte> point) {
+      public_key_view k = issuer.key;
+      k.key = point;
+      return !x509_crypto::verifier{}.verify(subject.sig_alg, k, subject.tbs, subject.signature);
+    };
+    std::vector<std::byte> y_changed(issuer.key.key.begin(), issuer.key.key.end());
+    y_changed.back() ^= std::byte{0x01};
+    CHECK(refused(y_changed));
+    std::vector<std::byte> zero(issuer.key.key.size(), std::byte{0});
+    zero[0] = std::byte{4};
+    CHECK(refused(zero));
+    std::vector<std::byte> x_past_p(issuer.key.key.begin(), issuer.key.key.end());
+    for (std::size_t i = 1; i <= coord; ++i)
+      x_past_p[i] = std::byte{0xff};
+    CHECK(refused(x_past_p));
+  }
+}

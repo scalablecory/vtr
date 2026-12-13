@@ -121,15 +121,19 @@ def typed_name(*attrs):
 
 # --- algorithms and keys ----------------------------------------------------------------
 
-SHA = {256: hashes.SHA256, 384: hashes.SHA384, 512: hashes.SHA512}
+SHA = {1: hashes.SHA1, 256: hashes.SHA256, 384: hashes.SHA384, 512: hashes.SHA512}
 HASH_OID = {256: '2.16.840.1.101.3.4.2.1', 384: '2.16.840.1.101.3.4.2.2',
             512: '2.16.840.1.101.3.4.2.3'}
 
 
-def pss_params(h, salt=None, trailer=False):
-    params = [ctx(0, seq(oid(HASH_OID[h]))),
-              ctx(1, seq(oid('1.2.840.113549.1.1.8'), seq(oid(HASH_OID[h])))),
-              ctx(2, integer(h // 8 if salt is None else salt))]
+def pss_params(h, salt=None, trailer=False, no_hash=False, mgf_hash=None, hash_null=False):
+    """no_hash: hashAlgorithm absent (the SHA-1 default); mgf_hash: MGF1's hash, if not h;
+    hash_null: the hash AlgorithmIdentifiers carry NULL parameters."""
+    def hash_id(n):
+        return seq(oid(HASH_OID[n]), null()) if hash_null else seq(oid(HASH_OID[n]))
+    params = [] if no_hash else [ctx(0, hash_id(h))]
+    params += [ctx(1, seq(oid('1.2.840.113549.1.1.8'), hash_id(mgf_hash or h))),
+               ctx(2, integer(h // 8 if salt is None else salt))]
     if trailer:
         params.append(ctx(3, integer(1)))
     return seq(*params)
@@ -139,6 +143,9 @@ ALG = {
     'ecdsa256': seq(oid('1.2.840.10045.4.3.2')),
     'ecdsa384': seq(oid('1.2.840.10045.4.3.3')),
     'ecdsa512': seq(oid('1.2.840.10045.4.3.4')),  # outside the profile
+    'ecdsa1': seq(oid('1.2.840.10045.4.1')),  # ecdsa-with-SHA1: outside the profile
+    'rsa1': seq(oid('1.2.840.113549.1.1.5'), null()),  # sha1WithRSAEncryption: outside
+    'md5rsa': seq(oid('1.2.840.113549.1.1.4'), null()),  # md5WithRSAEncryption: outside
     'ed25519': seq(oid('1.3.101.112')),
     'rsa256': seq(oid('1.2.840.113549.1.1.11'), null()),
     'rsa384': seq(oid('1.2.840.113549.1.1.12'), null()),
@@ -299,9 +306,15 @@ serials = iter(range(0x1000, 0x10000))
 
 def cert(subject, issuer, key, issuer_key, exts=(), *, alg='ecdsa256', outer_alg=None,
          version=3, serial=None, nb=NB, na=NA, nb_enc=None, na_enc=None, spki=None,
-         extra=b'', bad_signer=None, sign_as=None):
+         extra=b'', bad_signer=None, sign_as=None, version_raw=None, unique_ids=b'',
+         ext_block=None, signature_bits=None):
+    """version_raw: the [0] element as given; unique_ids: encoded issuerUniqueID and
+    subjectUniqueID; ext_block: the [3] element as given (instead of exts);
+    signature_bits: a function from the signature to the signatureValue element."""
     tbs_items = []
-    if version is not None and version != 1:
+    if version_raw is not None:
+        tbs_items.append(version_raw)
+    elif version is not None and version != 1:
         tbs_items.append(ctx(0, integer(version - 1)))
     elif version == 1 and extra == b'explicit-v1':
         tbs_items.append(ctx(0, integer(0)))
@@ -312,13 +325,18 @@ def cert(subject, issuer, key, issuer_key, exts=(), *, alg='ecdsa256', outer_alg
     tbs_items.append(seq(nb_enc or time(nb), na_enc or time(na)))
     tbs_items.append(subject)
     tbs_items.append(spki or key.spki())
-    if exts:
+    tbs_items.append(unique_ids)
+    if ext_block is not None:
+        tbs_items.append(ext_block)
+    elif exts:
         tbs_items.append(ctx(3, seq(*exts)))
     tbs = seq(*tbs_items)
-    sign_alg = sign_as or (alg if isinstance(alg, str) and alg != 'ecdsa512' else 'ecdsa256')
+    sign_alg = sign_as or (alg if isinstance(alg, str) and alg not in ('ecdsa512', 'md5rsa')
+                           else 'ecdsa256')
     signature = (bad_signer or issuer_key).sign(tbs, sign_alg)
     outer = outer_alg if outer_alg is not None else (ALG[alg] if isinstance(alg, str) else alg)
-    return seq(tbs, ALG[outer] if isinstance(outer, str) else outer, bits(signature))
+    sig = signature_bits(signature) if signature_bits else bits(signature)
+    return seq(tbs, ALG[outer] if isinstance(outer, str) else outer, sig)
 
 
 def ca_exts(key, issuer_key=None, pathlen=None):
@@ -606,7 +624,162 @@ def build():
                                    ca_exts(K_ICA2, K_ICA) + [san(('dns', 'ca.example.org'))])
     c['nc_sub_leaf'] = cert(o_vtr, N_ICA2, K_LEAF, K_ICA2,
                             leaf_exts(K_ICA2, names=san(('dns', 'a.example.com'))))
+    survey(c, leaf, ica, nc_ca, nc_leaf, o_vtr, n_rsa, n_ed)
     return c
+
+
+def raw_name(*rdns):
+    """rdns: lists of (short type, string tag, raw value octets), one list per RDN."""
+    return seq(*(set_(*(seq(oid(NAME_TYPES[t]), tlv(tag, v)) for t, tag, v in rdn))
+                 for rdn in rdns))
+
+
+def rsa_spki(modulus, exponent=65537, params=True):
+    alg = seq(oid('1.2.840.113549.1.1.1'), null()) if params else seq(oid('1.2.840.113549.1.1.1'))
+    return seq(alg, bits(seq(integer(modulus), integer(exponent))))
+
+
+def survey(c, leaf, ica, nc_ca, nc_leaf, o_vtr, n_rsa, n_ed):
+    """The certificates for the gaps of research/protocols/compliance/surveys/x509.md; the
+    comment before each names its row."""
+    base = [ku('digitalSignature'), eku('serverAuth'), LEAF_SAN, ski(K_LEAF), aki(K_ICA)]
+
+    def replacing(index, new):
+        return base[:index] + [new] + base[index + 1:]
+
+    # Row 9: an Extension's critical field encoded as an explicit FALSE (a DEFAULT).
+    c['ext_critical_false'] = leaf(exts=replacing(2, seq(oid('2.5.29.17'), boolean(False), octets(
+        seq(general_name('dns', 'example.com'))))))
+    # Row 13: a signatureValue BIT STRING with unused bits (zero padding, so otherwise DER).
+    c['signature_unused_bits'] = leaf(signature_bits=lambda s: bits(s + b'\x00', 7))
+    # Row 15: Name structure.
+    cn_leaf = set_(seq(oid(NAME_TYPES['CN']), utf8('leaf')))
+    c['name_empty_rdn'] = leaf(subject=seq(cn_leaf, set_()))
+    c['name_rdn_not_set'] = leaf(subject=seq(seq(seq(oid(NAME_TYPES['CN']), utf8('leaf')))))
+    c['name_atv_short'] = leaf(subject=seq(set_(seq(oid(NAME_TYPES['CN'])))))
+    c['name_atv_long'] = leaf(subject=seq(set_(seq(oid(NAME_TYPES['CN']), utf8('a'), utf8('b')))))
+    # Row 16: attribute values valid for their string type. Each is O=<value>, CN=leaf.
+    for label, tag, value in [
+            ('printable_bad', 0x13, b'a@b'), ('printable_star_amp', 0x13, b'*.Smith & Co'),
+            ('utf8_ok', 0x0c, 'Ünïcode ✓ 𝄞'.encode()), ('utf8_bad', 0x0c, b'\xc3\x28'),
+            ('utf8_overlong', 0x0c, b'\xc0\xaf'), ('utf8_surrogate', 0x0c, b'\xed\xa0\x80'),
+            ('utf8_above_max', 0x0c, b'\xf4\x90\x80\x80'), ('utf8_truncated', 0x0c, b'ab\xe2\x82'),
+            ('bmp_ok', 0x1e, 'vtr ✓'.encode('utf-16-be')), ('bmp_odd', 0x1e, b'\x00a\x00'),
+            ('bmp_surrogate', 0x1e, b'\xd8\x00\xdc\x00'),
+            ('universal_ok', 0x1c, 'vtr'.encode('utf-32-be')),
+            ('universal_bad_length', 0x1c, b'\x00\x00\x00a\x00'),
+            ('universal_above_max', 0x1c, b'\x00\x11\x00\x00'),
+            ('ia5_bad', 0x16, b'caf\xe9'), ('numeric_ok', 0x12, b'123 45'),
+            ('numeric_bad', 0x12, b'12a'), ('visible_bad', 0x1a, b'a\x7f'),
+            ('teletex', 0x14, b'caf\xe9')]:
+        c['name_' + label] = leaf(subject=raw_name([('O', tag, value)], [('CN', 0x0c, b'leaf')]))
+    c['issuer_bad_printable'] = cert(N_LEAF, raw_name([('CN', 0x13, b'vtr@ica')]), K_LEAF, K_ICA,
+                                     leaf_exts(K_ICA))
+    c['san_dir_bad_utf8'] = leaf(exts=replacing(2, san(('dns', 'example.com'), (
+        'dir', raw_name([('O', 0x0c, b'\xff')])))))
+    # Row 24: versions after v3.
+    c['version_4'] = leaf(version=4)
+    c['version_huge'] = leaf(version_raw=ctx(0, raw_integer(b'\x01' + bytes(9))))
+    c['version_negative'] = leaf(version_raw=ctx(0, integer(-1)))
+    # Row 26: issuerUniqueID [1] and subjectUniqueID [2] (IMPLICIT BIT STRING).
+    uid1, uid2 = tlv(0x81, b'\x00\x01\x02'), tlv(0x82, b'\x04\x30')
+    c['unique_ids_v3'] = leaf(unique_ids=uid1 + uid2)
+    c['unique_id_subject_only'] = leaf(unique_ids=uid2)
+    c['unique_ids_reversed'] = leaf(unique_ids=uid2 + uid1)
+    c['unique_id_bad_bits'] = leaf(unique_ids=tlv(0x81, b'\x08\x00'))
+    c['unique_id_constructed'] = leaf(unique_ids=tlv(0xa1, bits(b'\x01')))
+    c['unique_ids_v1'] = cert(N_ROOT_V1, N_ROOT_V1, K_ROOT, K_ROOT, version=1,
+                              unique_ids=uid1 + uid2)
+    # Row 31: a critical subjectAltName beside a non-empty subject.
+    c['leaf_san_critical'] = leaf(exts=replacing(2, san(('dns', 'example.com'),
+                                                        ('dns', 'www.example.com'), critical=True)))
+    # Row 36: a v3 certificate without extensions, and an empty Extensions SEQUENCE.
+    c['v3_no_extensions'] = leaf(exts=[])
+    c['extensions_empty'] = leaf(ext_block=ctx(3, seq()))
+    # Row 37: data after the Extensions SEQUENCE, after an Extension's fields, and after the
+    # structure inside an extension's OCTET STRING.
+    c['extensions_trailing'] = leaf(ext_block=ctx(3, seq(*base) + null()))
+    c['extension_entry_trailing'] = leaf(exts=replacing(2, seq(oid('2.5.29.17'), octets(seq(
+        general_name('dns', 'example.com'))), null())))
+    for label, index, value in [
+            ('ku', 0, ext('2.5.29.15', bits(b'\x80', 7) + null(), True)),
+            ('eku', 1, ext('2.5.29.37', seq(oid(EKU['serverAuth'])) + null())),
+            ('san', 2, ext('2.5.29.17', seq(general_name('dns', 'example.com')) + null())),
+            ('ski', 3, ext('2.5.29.14', octets(K_LEAF.key_id()) + null())),
+            ('aki', 4, ext('2.5.29.35', seq(tlv(0x80, K_ICA.key_id())) + null()))]:
+        c['ext_trailing_' + label] = leaf(exts=replacing(index, value))
+    c['ext_trailing_bc'] = leaf(exts=[ext('2.5.29.19', seq() + null(), True)] + base)
+    c['ext_trailing_aia'] = leaf(exts=base + [ext('1.3.6.1.5.5.7.1.1', seq(seq(
+        oid('1.3.6.1.5.5.7.48.2'), general_name('uri', 'http://example.com/ca.der'))) + null())])
+    c['ext_trailing_nc'] = nc_ca(ext('2.5.29.30', seq(ctx(0, subtrees([('dns', 'example.com')])))
+                                     + null(), True))
+    c['bc_unconsumed'] = ica([ext('2.5.29.19', seq(boolean(True), integer(0), null()), True),
+                              ku('keyCertSign'), ski(K_ICA), aki(K_ROOT)])
+    # Row 41: pathLenConstraint values.
+    for label, value in [('255', integer(255)), ('256', integer(256)),
+                         ('huge', raw_integer(b'\x01' + bytes(9))), ('negative', integer(-1))]:
+        c['ica_pathlen_' + label] = ica([ext('2.5.29.19', seq(boolean(True), value), True),
+                                         ku('keyCertSign'), ski(K_ICA), aki(K_ROOT)])
+    # Rows 50, 51: anyExtendedKeyUsage beside serverAuth; a critical extKeyUsage.
+    c['leaf_eku_server_any'] = leaf(exts=replacing(1, eku('serverAuth', 'any')))
+    c['leaf_eku_critical'] = leaf(exts=replacing(1, eku('serverAuth', critical=True)))
+    # Row 54: an anchor whose extKeyUsage names serverAuth.
+    c['root_eku_server'] = cert(N_ROOT, N_ROOT, K_ROOT, K_ROOT, ca_exts(K_ROOT) + [eku('serverAuth')])
+    # Row 74: SHA-1 and MD5 signatures on a leaf and an intermediate. (MD5 is signed with
+    # SHA-256: the algorithm is refused before any signature is checked.)
+    c['leaf_ecdsa_sha1'] = leaf(alg='ecdsa1')
+    c['ica_ecdsa_sha1'] = ica(ca_exts(K_ICA, K_ROOT), alg='ecdsa1')
+    c['leaf_rsa_sha1'] = cert(N_LEAF, n_rsa, K_LEAF, K_RSA, leaf_exts(K_RSA), alg='rsa1')
+    c['leaf_rsa_md5'] = cert(N_LEAF, n_rsa, K_LEAF, K_RSA, leaf_exts(K_RSA), alg='md5rsa',
+                             sign_as='rsa256')
+    # Row 75: the root's name and key, self-signed with ecdsa-with-SHA1.
+    c['root_sha1'] = cert(N_ROOT, N_ROOT, K_ROOT, K_ROOT, ca_exts(K_ROOT), alg='ecdsa1')
+    # Row 77: RSA moduli at and over 4096 bits (all-ones moduli: parsed, never used).
+    for nbits in (4096, 4104, 8192):
+        c['key_rsa%d' % nbits] = leaf(spki=rsa_spki((1 << nbits) - 1))
+    # Row 83: NULL parameters where the algorithm has none; an rsaEncryption key without.
+    c['sig_ecdsa_null_params'] = leaf(alg=seq(oid('1.2.840.10045.4.3.2'), null()),
+                                      sign_as='ecdsa256')
+    c['sig_ed25519_null_params'] = cert(N_LEAF, n_ed, K_ED_LEAF, K_ED_ROOT,
+                                        leaf_exts(K_ED_ROOT, key=K_ED_LEAF),
+                                        alg=seq(oid('1.3.101.112'), null()), sign_as='ed25519')
+    numbers = K_RSA.private.public_key().public_numbers()
+    c['key_rsa_no_null'] = leaf(spki=rsa_spki(numbers.n, numbers.e, params=False))
+    # Row 85: RSASSA-PSS parameters: the SHA-1 default hash, another MGF1 hash, and hash
+    # AlgorithmIdentifiers with NULL parameters.
+    pss = '1.2.840.113549.1.1.10'
+    for label, params in [('no_hash', pss_params(256, no_hash=True)),
+                          ('mgf_mismatch', pss_params(256, mgf_hash=384)),
+                          ('hash_null', pss_params(256, hash_null=True))]:
+        c['leaf_pss_' + label] = cert(N_LEAF, n_rsa, K_LEAF, K_RSA, leaf_exts(K_RSA),
+                                      alg=seq(oid(pss), params), sign_as='pss256')
+    # Row 98: a NUL or a control character in a dNSName (the null-prefix attack).
+    c['san_nul'] = leaf(exts=replacing(2, san(('dns', 'example.com\x00.evil.example'))))
+    c['san_control'] = leaf(exts=replacing(2, san(('dns', 'exa\x07mple.com'))))
+    # Row 112: an authorityKeyIdentifier that is not the issuer's subjectKeyIdentifier.
+    c['leaf_aki_mismatch'] = leaf(exts=leaf_exts(K_OTHER))
+    # Row 128: the empty dNSName constraint, excluded and permitted.
+    c['nc_dns_empty_excluded'] = nc_ca(nc(excluded=[('dns', '')]))
+    c['nc_dns_empty_permitted'] = nc_ca(nc(permitted=[('dns', '')]))
+    c['ncleaf_ip_only'] = nc_leaf(o_vtr, ('ip', ip4('192.0.2.5')))
+    # Row 130: a wildcard under a permitted subtree narrower than it.
+    c['nc_dns_permitted_host'] = nc_ca(nc(permitted=[('dns', 'a.example.com')]))
+    c['ncleaf_dns_a'] = nc_leaf(o_vtr, ('dns', 'a.example.com'))
+    # Row 132: iPAddress constraint edge cases.
+    c['nc_ip_host_bits'] = nc_ca(nc(permitted=[('ip', ip4('192.0.2.77') + ip4('255.255.255.0'))]))
+    c['nc_ip_all'] = nc_ca(nc(permitted=[('ip', ip4('0.0.0.0') + ip4('0.0.0.0'))]))
+    c['nc_ip_single'] = nc_ca(nc(permitted=[('ip', ip4('192.0.2.5') + ip4('255.255.255.255'))]))
+    c['nc_ip_mapped_excluded'] = nc_ca(nc(excluded=[('ip', ip6('::ffff:192.0.2.0') +
+                                                     ip6('ffff:ffff:ffff:ffff:ffff:ffff:ffff:ff00'))]))
+    c['ncleaf_ip_6'] = nc_leaf(o_vtr, ('ip', ip4('192.0.2.6')))
+    # Row 134: a multi-valued RDN {O=vtr, OU=x} as a permitted directoryName.
+    o, ou, cn = (seq(oid(NAME_TYPES[t]), utf8(v)) for t, v in (('O', 'vtr'), ('OU', 'x'), ('CN', 'a')))
+    c['nc_dn_multi_permitted'] = nc_ca(nc(permitted=[('dir', seq(set_(o, ou)))]))
+    for label, subject in [('exact', seq(set_(o, ou), set_(cn))),
+                           ('reordered', seq(set_(ou, o), set_(cn))),
+                           ('extra', seq(set_(o, ou, cn))),
+                           ('dupe', seq(set_(o, o), set_(cn)))]:
+        c['ncleaf_dn_multi_' + label] = nc_leaf(subject, ('dns', 'a.example.com'))
 
 
 def main():

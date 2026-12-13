@@ -52,7 +52,13 @@ Decided by Claude under the owner's delegation; decision 0046 has the alternativ
 - **Certificates**: version 3 (version 1 only as a trust anchor); TBS and outer signature
   algorithms equal; serials positive, at most 20 octets (not checked for an anchor:
   roots in service have zero serials); issuer non-empty; a CA's subject
-  non-empty; an empty subject needs a critical subjectAltName. Processed extensions:
+  non-empty; an empty subject needs a critical subjectAltName. Names are SEQUENCEs of
+  non-empty RDN SETs of one type and one value; string values are valid for their type
+  (PrintableString, with '*' and '&' as certificates in service use them; NumericString,
+  IA5String, VisibleString; UTF8String well formed; BMPString and UniversalString
+  without surrogates; TeletexString not interpreted). Unique identifiers (v3) are
+  checked as bit strings and ignored. pathLenConstraint is any non-negative INTEGER;
+  past 2^32 - 2 it is no limit. Processed extensions:
   basicConstraints, keyUsage, extKeyUsage, subjectAltName, nameConstraints, authority and
   subject key identifiers, authorityInfoAccess (structure). Other critical extensions and
   repeated OIDs are refused. keyCertSign needs cA, and so does pathLenConstraint;
@@ -64,7 +70,10 @@ Decided by Claude under the owner's delegation; decision 0046 has the alternativ
   RSA (NULL parameters), RSASSA-PSS with SHA-256/384/512, MGF1 of the same hash, salt of
   the hash length. Others parse as `unsupported` and fail only where used.
 - **Path**: depth-first from the leaf; issuers by byte-equal names, anchors first, matching
-  key identifiers first; failed candidates are skipped (backtracking). Every CA in the
+  key identifiers first (a mismatch is a hint: the candidate is still tried); failed
+  candidates are skipped (backtracking). An anchor is an issuer, never a pin: its own
+  signature, serial and key identifiers are not checked, and a leaf in the trust store
+  validates only by a path to an issuer (or as itself when self-signed). Every CA in the
   path, the anchor included: validity, critical basicConstraints with cA, keyCertSign if
   keyUsage, the purpose or anyExtendedKeyUsage if extKeyUsage, a subjectKeyIdentifier,
   pathLenConstraint (self-issued intermediates not counted), name constraints. A v1
@@ -75,8 +84,12 @@ Decided by Claude under the owner's delegation; decision 0046 has the alternativ
   must carry a keyIdentifier; an anchor is trusted as configured (x509-limbo's
   cve-2024-0567 case anchors at a cross-signed root without one).
 - **Name constraints**: dNSName, iPAddress and directoryName (subject and SAN), permitted
-  and excluded; non-critical ones applied too. A wildcard SAN is excluded if it could
-  name an excluded host. Directory names compare per RFC 5280 7.1: ASCII values in their
+  and excluded; non-critical ones applied too. The empty dNSName constraint holds every
+  DNS name. A wildcard SAN is excluded if it could name an excluded host, and outside a
+  permitted subtree narrower than it. An iPAddress constraint's host bits are masked
+  off; an address of the other family (IPv4-mapped IPv6 included) is outside it.
+  Multi-valued RDNs match attribute to attribute, one to one, in any order. Directory
+  names compare per RFC 5280 7.1: ASCII values in their
   RFC 4518 prepared form (case, string type and insignificant spaces ignored;
   domainComponent as a DNS label); any other value equals only an identical encoding and
   otherwise fails closed, outside a permitted subtree and inside an excluded one
@@ -181,8 +194,14 @@ the subject common name as a host name; BER, high tag numbers, version 2 certifi
   (9, CABF 7.1.4.3), ML-DSA (6), certificate policies (1), and 12 where this profile
   decides otherwise (decision 0046; four of them are one side of a pair limbo marks as
   conflicting). A case without a validation time is checked at the suite's commit date.
+- Other implementations' tests (`research/protocols/compliance/surveys/x509.md`): the
+  behaviours BoringSSL, rustls-webpki, OpenSSL, s2n-tls and Go test, 144 rows, each
+  covered by a test of ours (named "(survey N)" where it was added for the survey) or
+  out of scope by decision; the RFC 5280 matrix is `research/protocols/compliance/
+  rfc5280.md`.
 - `x509_parse_fuzz`, `x509_path_fuzz`: seed corpora of real certificates and chains
-  (`tools/x509-certs/corpus.py`).
+  (`tools/x509-certs/corpus.py`), with the survey's malformed names, extensions and
+  algorithm parameters among the parse seeds.
 - Signatures in the tests are checked by vtr::crypto (`x509-crypto`; the tests depend
   on it, the library does not). OpenSSL in tests only, as the cross-check (decision
   0045): `tests/support.hpp` declares the OpenSSL 3 functions it calls, so the test
@@ -196,6 +215,11 @@ the subject common name as a host name; BER, high tag numbers, version 2 certifi
   first attempts did not compile or missed and were replaced, and the tests that let
   three survive were strengthened (wrong-length IP constraint, mixed-case constraint,
   a self-issued intermediate under `max_intermediates`).
+- Mutations of the survey's tests (2026-12-13): 28, one per gap's behaviour, all killed
+  by the "(survey N)" test named for it (two first attempts did not compile and were
+  replaced). Survey 81's off-curve check lives in vtr::crypto: removing it is killed by
+  crypto's point-decoding test, while x509-crypto's test still refuses the off-curve key
+  (its signature cannot verify), so that test shows the consequence, not the check.
 
 ## Benchmarks
 
