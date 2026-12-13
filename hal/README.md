@@ -28,6 +28,9 @@ only here.
 | `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off | driver |
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+): the UART | driver |
 | `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
+| `ti/` | Texas Instruments parts on SPI and I2C: the DAC8830 DAC and the TMP117 temperature sensor (GPSDO HAT) | driver |
+| `sciosense/` | ScioSense parts on SPI: the AS6500 time-to-digital converter (GPSDO HAT) | driver |
+| `skyworks/` | Skyworks timing parts on I2C: the Si534x clock generator and its DCO steps (GPSDO HAT) | driver |
 
 `platforms/x86_64-uefi` composes `x86_64` and `uefi` into a bootable image, and
 `platforms/aarch64-uefi` composes `aarch64`, `arm` and `uefi` (decision 0036), and
