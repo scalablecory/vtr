@@ -2,54 +2,112 @@
 
 Status: preview (0.4.0).
 
-PCI configuration space over a platform-supplied `config_access` (port I/O, ECAM or a
-simulation): bridge-aware enumeration, BAR decoding and sizing, capability walking and
-MSI-X setup (`vtr/pci/pci.hpp`). Header-only, portable, no allocation. Message addresses
-and vectors for MSI-X come from the platform.
+PCI and PCI Express configuration over a platform-supplied `config_access` (port I/O,
+ECAM or a simulation): reading what firmware set up, or enumerating and assigning a whole
+hierarchy below a host bridge, then the per-function pieces drivers need. Header-only,
+portable, no allocation. It does not map memory, take interrupts or own a function:
+message addresses, mappings and interrupt maps come from the platform (decisions 0039,
+0090).
 
-Entry points: `pci::enumerate(access, f)` calls `f(device<C>&)` for every function
-reachable from bus 0; `device::read_bar`, `find_capability`, `read_msix`, `enable_msix`,
-`set_command`. A BAR's base is a `bus_addr`; `host_bridge` (up to four windows,
-`identity()` for a PC) gives the physical address the CPU maps it at, or nothing outside
-its windows (decision 0039). Example: `examples/pci_example.cpp`.
+- Enumeration with assignment: buses numbered depth first through bridges and root
+  ports, BARs and bridge windows sized, placed from the host's apertures and programmed.
+- A fixed-capacity topology: parents, BARs, windows, the INTx swizzle, restore after reset.
+- Capability walks, standard and extended.
+- MSI (32/64-bit, multiple messages, per-vector masks) and MSI-X.
+- The PCI Express capability: port type, link capabilities and status.
+- Error reporting: status, PCIe Device Status and AER; enable, read, clear.
+- Secondary bus reset of a bridge with every wait bounded, as a stepper or blocking.
+- A simulated configuration space for host tests (`vtr/pci/testing/sim_config.hpp`).
 
-Untrusted input: configuration space (what a device or device model answers), fuzzed by `pci_config_fuzz`
-Footprint gate: `pci_footprint`
+Entry points: `pci::assign(access, resources, topology)` (`topology.hpp`) and
+`resources_of(host_bridge, first_bus, last_bus)`; `topology_view::find`, `intx`,
+`program`, `restore`; `device::read_bar`, `find_capability`, `find_ext_capability`,
+`read_msi`/`enable_msi`, `read_msix`/`enable_msix`; `read_link`, `read_errors`,
+`clear_errors`, `enable_error_reporting`, `secondary_reset`, `reset_secondary_bus`
+(`pcie.hpp`); `pci::enumerate(access, f)` for a firmware-numbered hierarchy, read only.
+A BAR's base is a `bus_addr`; `host_bridge` (up to four windows, each I/O, 32- or 64-bit
+memory) gives the physical address the CPU maps it at. Example: `examples/pci_example.cpp`.
+
+Untrusted input: configuration space (what a device or device model answers), fuzzed by
+`pci_config_fuzz` (the read-only scan) and `pci_topology_fuzz` (assignment and every reader)
+Footprint gate: `pci_footprint`; `kernel_pci_footprint` (an image without PCI links none)
+
+## Files
+
+- `include/vtr/pci/pci.hpp`: addresses, `config_access`, `device` (registers, BARs,
+  capability walks, MSI, MSI-X), `host_bridge`, `ecam_access`, the read-only `enumerate`.
+- `include/vtr/pci/topology.hpp`: `resources`, `node`, `topology<N>`, `assign`.
+- `include/vtr/pci/pcie.hpp`: the PCI Express capability, link state, error reporting,
+  secondary bus reset.
+- `include/vtr/pci/testing/sim_config.hpp`: the simulated configuration space.
 
 ## Ownership, cancellation, allocation
 
-A `device<C>` is a value (an accessor pointer and an address); it owns nothing. BAR
-sizing writes all-ones with decoding disabled and restores the BAR and command register
-before returning. Enumeration recurses into bridges only towards higher bus numbers, at
-most 8 deep, and scans each bus once (a 256-bit set on the stack); the capability walk
-stops after 48 entries. Nothing allocates, blocks or is cancellable.
+A `device<C>` is a value (an accessor pointer and an address); it owns nothing. A
+`topology<N>` holds N nodes (about 260 bytes each) and is not copyable; `assign` fills it
+and nothing else keeps state. BAR sizing writes all-ones with decoding disabled and
+restores the BAR and command register. `secondary_reset` holds a device value and its
+saved registers; abandoning it mid-reset leaves Secondary Bus Reset as it was at the last
+poll (set while asserting), so a caller that gives up polls it to the end or clears the
+bit. Nothing allocates, blocks (except `reset_secondary_bus`, through the caller's sleep)
+or is cancellable.
 
 ## Limits and frames
-Enumeration recurses at most 8 bridges deep and scans each of the 256 buses once; a
-capability walk stops after 48 entries (a looping list cannot hang it). No coroutines,
-no frames, no allocation.
+
+- `assign`: at most N functions (the rest counted as dropped), buses up to
+  `resources::last_bus`, bridges 32 levels deep (deeper ones closed and counted);
+  configuration reads at most 32 devices x 8 functions a bus, one device below a PCIe
+  downstream port. Placement is O(64 x N) per bridge and space.
+- I/O assigned from 0x1000 to 64 KiB only; non-prefetchable memory below 4 GiB.
+- Capability walks: 48 standard entries, 960 extended; offsets past 4 KiB read all ones.
+- `enumerate`: 8 bridges deep, each bus once. No coroutines, no frames.
+- Reset waits (defaults, `reset_timing`): assert 2 ms, link 1 s, settle 100 ms (1 s
+  below a conventional bridge), ready 1 s, polls 1 ms apart.
 
 ## Known hazards
-- **BAR sizing briefly disables decoding.** Sizing writes all-ones to a BAR with memory
-  and I/O decoding off, then restores both. It is meant for boot, before the device is
-  in use; sizing a device a driver is using would cut its accesses for that moment.
+
+- **`assign` reprograms everything.** It quiesces every function and moves every BAR and
+  bus number: called on a hierarchy with drivers running, it cuts them off. Call it once
+  at boot, before any driver probes.
+- **A BAR that did not fit has no address but still decodes if enabled.** `assign` leaves
+  decoding off; a driver that enables a function whose `node::complete()` is false may
+  decode at the BAR's reset value. The `pci_function` probes of e1000 and NVMe check the
+  bridge translation, which refuses address 0 on `virt`, but do not consult the topology.
+- **BAR sizing briefly disables decoding** (`read_bar`): meant for boot.
+- **`reset_secondary_bus` blocks** for at least 100 ms (1 s behind a conventional
+  bridge); a cooperative caller at run time drives `secondary_reset` from its timer.
 
 ## Not supported
 
-- Assigning resources: BARs and bridge windows are read as firmware left them, never
-  programmed.
-- Legacy INTx routing and MSI (only MSI-X is configured).
-- PCIe extended configuration space (offsets 256 and up) and extended capabilities.
-- Hot plug.
+- Hot plug: no window space is reserved for an empty slot.
+- ARI, SR-IOV, expansion ROM BARs, Enhanced Allocation.
+- 32-bit I/O space above 64 KiB; a host bridge whose bus numbers do not start where its
+  ECAM window does (the kernel platform refuses one not starting at 0).
+- An IOMMU: every function shares the host bridge's DMA domain (decision 0090).
 
 ## Verification
 
-- `tests/pci_test.cpp`: a simulated configuration space with a bridge, BAR sizing of
-  32- and 64-bit BARs, MSI-X, and two bridges naming the same bus (scanned twice,
-  exponentially in depth, until 2026-12-07).
-- `pci_config_fuzz`: register values and sizing answers from the fuzzer; corpus in
-  `fuzz/corpus/`, replayed by `pci_config_fuzz_replay`.
-- Under QEMU in the image (virtio-net found and configured through this library).
+- `tests/topology_test.cpp`: assignment over `sim_config` (which routes by the bus numbers
+  programmed, so a wrong subordinate hides devices), checked by an oracle (inside the
+  window above, aligned, disjoint, registers as recorded): depth-first numbering, stale
+  firmware numbers, window alignment to the largest BAR, 64-bit prefetchable above 4 GiB
+  and its fallback behind a 32-bit window, 8 GiB BARs, I/O windows and their absence,
+  BARs and windows that do not fit, empty bridges, functions reading all ones, capacity
+  and bus-number overflow, device 0 only below root ports, multifunction, the INTx
+  swizzle, restore after reset, host windows to resources.
+- `tests/pcie_test.cpp`: extended capability walks (loops, bad pointers, no extended
+  space), BAR masks with holes, MSI and its refusals, MSI-X, write-1-to-clear neighbours,
+  link state, error reporting and clearing (an error arriving between read and clear is
+  kept), root port AER, and the reset stepper's every outcome (done, timed out, no device,
+  link down, no link reporting, conventional bus, blocking form), each with its bound.
+- `tests/pci_test.cpp`: ECAM addressing, the read-only scan, BAR sizing, MSI-X, host
+  bridge windows.
+- `pci_config_fuzz`, `pci_topology_fuzz` (corpora in `fuzz/corpus/`,
+  `fuzz/topology_corpus/`, replayed by `*_fuzz_replay`).
+- QEMU 11.1.4 `virt` (platforms/aarch64-kernel): `kernel_pci_virt_qemu`,
+  `kernel_pci_aer_virt_qemu`, `kernel_validate_virt_qemu`; under UEFI and on q35 the
+  virtio, e1000 and NVMe compositions use the read-only path.
+- Mutations (`tools/mutate.py`, 2026-12-13): see the CHANGELOG entry.
 
 ## Benchmarks
 

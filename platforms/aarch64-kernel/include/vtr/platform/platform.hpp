@@ -19,7 +19,9 @@
 #include <vtr/aarch64/aarch64.hpp>
 #include <vtr/allocators/provider.hpp>
 #include <vtr/devicetree/devicetree.hpp>
+#include <optional>
 #include <vtr/pci/pci.hpp>
+#include <vtr/pci/topology.hpp>
 #include <vtr/platform/board.hpp>
 
 namespace vtr::platform {
@@ -91,8 +93,6 @@ struct boot_info {
   std::uint64_t image_start = 0, image_end = 0;
   std::uint64_t memory_bytes = 0; // in memory() before the heap was taken
   board::description board{};
-  std::uint64_t ecam = 0, ecam_size = 0;
-  pci::host_bridge pci_bridge{};
   std::uint64_t counter_entry = 0, counter_ready = 0;
 };
 const boot_info& info() noexcept;
@@ -111,6 +111,28 @@ void print_boot_timing() noexcept;
 // controller's specifier), or a line bound already.
 bool bind_irq(const devicetree::blob::specifier& s, unsigned line) noexcept;
 void rearm_irq(unsigned line) noexcept;
+
+// --- PCI Express (src/pci.cpp: linked only into images that use it; decision 0090) --------
+// The tree's pci-host-ecam-generic host bridge (QEMU's virt). Its description, read from
+// the tree on first use (nothing without one).
+const std::optional<board::pci_host>& pci_host() noexcept;
+// ECAM over it, mapped on first use: the boot core's, before start_cores (it changes the
+// page tables). An accessor over no buses (everything reads absent) without a host.
+pci::ecam_access pci_config() noexcept;
+// Its windows (decision 0039: BAR bus addresses to CPU addresses), and its buses and
+// windows as what pci::assign hands out.
+const pci::host_bridge& pci_bridge() noexcept;
+pci::resources pci_resources() noexcept;
+// A function's INTx (pci::topology_view::intx) through the host's interrupt-map to a GIC
+// SPI, raising sink line `line` as bind_irq does. INTx is level-triggered: the line is
+// masked when it fires and rearm_irq unmasks it once the driver has serviced the
+// function. False without a host, a map entry or a controller bind_irq takes.
+bool pci_bind_intx(const pci::intx_route& r, unsigned line) noexcept;
+// The DMA domain of every function below the host (no IOMMU: they share it): bus
+// addresses are physical and coherent, as QEMU's virt describes its host (dma-coherent,
+// no iommu-map, no dma-ranges). Nothing when the tree says otherwise: a function's DMA
+// would then go through a translation or need cache maintenance this domain does not do.
+std::optional<identity_dma> pci_dma() noexcept;
 
 // --- entropy -------------------------------------------------------------------------------
 // FEAT_RNG where the cores have it (RNDRRS, RNDR), else the SoC's RNG the tree names (the
@@ -140,8 +162,6 @@ using entropy = board_entropy;
 using interrupt_lines = gic_lines;
 using mmio = device_mmio;
 using config_access = pci::ecam_access;
-config_access pci_config() noexcept;
-inline const pci::host_bridge& pci_bridge() noexcept { return info().pci_bridge; }
 inline void disable_interrupts() noexcept { cpu::irq_disable(); }
 
 } // namespace vtr::platform

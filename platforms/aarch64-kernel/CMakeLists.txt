@@ -13,7 +13,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   set(VTR_KERNEL_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/kernel.ld CACHE INTERNAL "")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME aarch64-kernel KIND platform DEPS ${kernel_deps}
-    SOURCES src/entry.cpp src/board.cpp src/smp.cpp ${runtime})
+    SOURCES src/entry.cpp src/board.cpp src/smp.cpp src/pci.cpp ${runtime})
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
   # The QEMU machines' trees (QEMU makes none for raspi3b, raspi4b or xlnx-zcu102).
@@ -39,8 +39,14 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_qemu_test(NAME kernel_validate_raspi4b_qemu IMAGE kernel_validate TIMEOUT 60
     ARGS ${raspi4b} EXPECT ${validated} "entered at EL2, running at EL1"
     "compatible: raspberrypi,4-model-b" "interrupts: GICv2 .0xff841000" "board revision 0xb03115")
+  # virt with root ports (one empty) and a device behind one: the PCIe link state.
   vtr_qemu_test(NAME kernel_validate_virt_qemu IMAGE kernel_validate TIMEOUT 60
-    ARGS ${virt} EXPECT ${validated} "compatible: linux,dummy-virt" "interrupts: GICv2 .0x8000000")
+    ARGS ${virt} --device pcie-root-port,id=rp1,chassis=1,slot=1,addr=1
+    --device e1000e,bus=rp1 --device pcie-root-port,id=rp2,chassis=2,slot=2,addr=2
+    EXPECT ${validated} "compatible: linux,dummy-virt" "interrupts: GICv2 .0x8000000"
+    "pci link: 00:01.0 [0-9]+ MT/s x[0-9]+ of [0-9]+ MT/s x[0-9]+, active"
+    "pci link: 00:02.0 .*, down" "pci link: 01:00.0 [0-9]+ MT/s x[0-9]+"
+    "pci: ECAM 0x4010000000, 4 function.s., 2 bridge.s., buses 0-2[^,0-9]")
   vtr_qemu_test(NAME kernel_validate_zcu102_qemu IMAGE kernel_validate TIMEOUT 60
     ARGS ${zcu102} EXPECT ${validated} "compatible: xlnx,zynqmp-zcu102" "console: Cadence"
     "interrupts: GICv2 .0xf9010000"
@@ -142,6 +148,46 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "gem: 40 frames sent at a ring of 32: 32 received in order, then one more after the restart"
     "gem demo ok")
 
+  # PCIe enumeration on virt (phase 13f, decision 0090): root ports, a PCIe-to-PCI bridge
+  # with two functions, a PCI bridge, an empty root port, NVMe; every bus numbered and every
+  # BAR placed from the host's ranges, the link of each port, the e1000e's interrupt by
+  # INTx, MSI and MSI-X, a secondary bus reset and restore. The AER form injects a
+  # correctable error at the NIC through the monitor.
+  set(pci_topology
+    --device pcie-root-port,id=rp1,chassis=1,slot=1,addr=1 --device e1000e,id=nic,bus=rp1
+    --device pcie-root-port,id=rp2,chassis=2,slot=2,addr=2 --device pcie-pci-bridge,id=br,bus=rp2
+    --device virtio-net-pci,bus=br,addr=1 --device e1000,bus=br,addr=2
+    --device pcie-root-port,id=rp3,chassis=3,slot=3,addr=3
+    --device pcie-root-port,id=rp4,chassis=4,slot=4,addr=4 --device nvme,bus=rp4,serial=vtr0
+    --device pci-bridge,id=pb,chassis_nr=5,addr=5 --device virtio-rng-pci,bus=pb,addr=3)
+  vtr_kernel_image(NAME kernel_pci_demo SOURCES demo/pci_demo.cpp DEPS aarch64-kernel executor)
+  vtr_qemu_test(NAME kernel_pci_virt_qemu IMAGE kernel_pci_demo TIMEOUT 120
+    ARGS ${virt} ${pci_topology}
+    EXPECT "pci: 12 functions, 6 bridges, buses 0-6, 0 unassigned, 0 dropped, 0 layout problems"
+    "pci: 03:02.0 8086:100e" "pci: 06:03.0 1af4:"
+    "pci link: 00:01.0 root port, [0-9]+ MT/s x[0-9]+ .up to [0-9]+ MT/s x[0-9]+., active"
+    "pci link: 00:03.0 root port, .*, down"
+    "pci irq: INTx pin A at 00:01.0: raised" "pci irq: MSI: raised" "pci irq: MSI-X: raised"
+    "pci reset: state 4 after 1[0-9][0-9] ms" "pci dma: identity, coherent" "pci demo ok")
+  vtr_kernel_image(NAME kernel_pci_aer_demo SOURCES demo/pci_demo.cpp DEPS aarch64-kernel executor)
+  target_compile_definitions(kernel_pci_aer_demo PRIVATE VTR_PCI_AER)
+  vtr_qemu_test(NAME kernel_pci_aer_virt_qemu IMAGE kernel_pci_aer_demo TIMEOUT 120
+    ARGS ${virt} ${pci_topology} --monitor
+    --input "\\x01cpcie_aer_inject_error -c nic 0x1\\n\\x01c" --input-after "pci aer: ready"
+    EXPECT "pci aer: root status 0x[0-9a-f]*[13579bdf], correctable error from 01:00.0"
+    "pci aer: cleared" "pci demo ok")
+  # Pay for use: an image that never asks for PCI links none of it.
+  if(VTR_BUILD_TESTS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME kernel_pci_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_uart_demo>
+      --forbid "vtr::pci::" --forbid "vtr::platform::pci_")
+    add_test(NAME kernel_pci_demo_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_pci_demo>
+      --require "vtr::pci::assigner" --require "vtr::platform::pci_config")
+    set_tests_properties(kernel_pci_footprint kernel_pci_demo_footprint PROPERTIES LABELS "footprint")
+  endif()
+
   # The mini UART as the console, as on a Pi 3 whose PL011 serves Bluetooth: the tree's
   # stdout-path names serial1, QEMU's second serial port (--serial 1).
   vtr_dtb(NAME raspi3b_mini_uart SOURCE ${CMAKE_CURRENT_LIST_DIR}/dts/raspi3b.dts
@@ -180,7 +226,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
 elseif(NOT VTR_FREESTANDING)
   # On any host: the board description read from the QEMU machines' trees. board.hpp
   # needs only devicetree; the platform itself is not a host component.
-  vtr_test(NAME aarch64_kernel_board_test SOURCES tests/board_test.cpp DEPS devicetree)
+  vtr_test(NAME aarch64_kernel_board_test SOURCES tests/board_test.cpp DEPS devicetree pci)
   target_include_directories(aarch64_kernel_board_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include
     ${VTR_ROOT}/libraries/platform/devicetree/tests) # fdt_builder.hpp
   # The seed trees, by absolute path: __FILE__ is relative under ccache's base_dir.

@@ -263,6 +263,25 @@ TEST_CASE("devicetree: QEMU's virt machine tree (dumpdtb, QEMU 8.2, 256 MiB, cor
     CHECK_EQ((mem64->child_hi >> 24) & 3, 3u);
     CHECK_EQ(mem64->child, mem64->parent);
     CHECK(!n.range(3).has_value());
+    // INTx through its interrupt-map: slot s pin p is SPI 3 + (s + p - 1) mod 4, level
+    // high (hw/arm/virt.c, create_pcie_irq_map), whatever the bus and function.
+    const auto spi = [&](std::uint32_t slot, std::uint32_t pin, std::uint32_t fn = 0) {
+      const std::uint32_t unit[3] = {slot << 11 | fn << 8, 0, 0}, irq[1] = {pin};
+      const auto s = b->map_interrupt(n, unit, irq);
+      return s && s->count == 3 && s->provider.compatible("arm,cortex-a15-gic") &&
+                     s->cells[0] == 0 && s->cells[2] == 4
+                 ? std::optional<std::uint32_t>(s->cells[1])
+                 : std::nullopt;
+    };
+    CHECK(spi(0, 1) == 3u);
+    CHECK(spi(1, 1) == 4u);
+    CHECK(spi(2, 2) == 6u);
+    CHECK(spi(3, 4) == 5u); // (3 + 3) mod 4 = 2
+    CHECK(spi(5, 1, 3) == 4u); // slot 5 is slot 1 under the mask; the function is masked
+    // A pin out of range matches no entry; cell counts other than the nexus's are refused.
+    CHECK(!spi(0, 5).has_value());
+    const std::uint32_t two[2] = {0, 0}, pin[1] = {1};
+    CHECK(!b->map_interrupt(n, two, pin).has_value());
     return true;
   });
   CHECK_EQ(pcie, 1u);
@@ -515,6 +534,64 @@ TEST_CASE("devicetree: bad specifiers: no parent, bad cell counts, dangling phan
   unsigned kids = 0;
   empty.each_child([&](const dt::node&) { return ++kids, true; });
   CHECK_EQ(kids, 0u);
+}
+
+TEST_CASE("devicetree: interrupt-map: parent unit addresses, no mask, and malformed maps") {
+  builder t;
+  t.begin("");
+  // A parent with no #address-cells (none in the map) and one with two.
+  t.begin("ic").prop_cells("phandle", {1}).prop_cells("#interrupt-cells", {2}).end();
+  t.begin("gic")
+      .prop_cells("phandle", {2})
+      .prop_cells("#interrupt-cells", {3})
+      .prop_cells("#address-cells", {2})
+      .end();
+  t.begin("bad").prop_cells("phandle", {3}).prop_cells("#interrupt-cells", {9}).end();
+  // No mask: every cell compared. Entries: (unit 1, irq 1) -> ic <7 8>;
+  // (unit 2, irq 1) -> gic <0 0> <0 40 4>.
+  t.begin("nexus")
+      .prop_cells("#address-cells", {1})
+      .prop_cells("#interrupt-cells", {1})
+      .prop_cells("interrupt-map", {1, 1, 1, 7, 8, 2, 1, 2, 0, 0, 0, 40, 4})
+      .end();
+  t.begin("truncated") // the last entry's specifier is cut short
+      .prop_cells("#address-cells", {1})
+      .prop_cells("#interrupt-cells", {1})
+      .prop_cells("interrupt-map", {1, 1, 2, 0, 0, 0, 40})
+      .end();
+  t.begin("dangling") // names a phandle no node has
+      .prop_cells("#address-cells", {1})
+      .prop_cells("#interrupt-cells", {1})
+      .prop_cells("interrupt-map", {1, 1, 9, 7, 8})
+      .end();
+  t.begin("badparent") // a parent with #interrupt-cells past 4
+      .prop_cells("#address-cells", {1})
+      .prop_cells("#interrupt-cells", {1})
+      .prop_cells("interrupt-map", {1, 1, 3, 7})
+      .end();
+  t.end();
+  const auto bytes = t.finish();
+  const auto b = parse(bytes);
+  REQUIRE(b.has_value());
+  const auto look = [&](const char* path, std::uint32_t unit, std::uint32_t irq) {
+    const std::uint32_t u[1] = {unit}, i[1] = {irq};
+    return b->map_interrupt(*b->find_path(path), u, i);
+  };
+  auto s = look("/nexus", 1, 1);
+  REQUIRE(s.has_value());
+  CHECK(s->provider == *b->find_path("/ic"));
+  CHECK_EQ(s->count, 2u);
+  CHECK_EQ(s->cells[0], 7u);
+  CHECK_EQ(s->cells[1], 8u);
+  s = look("/nexus", 2, 1); // past an entry whose parent has no address cells
+  REQUIRE(s.has_value());
+  CHECK(s->provider == *b->find_path("/gic"));
+  CHECK_EQ(s->cells[1], 40u);
+  CHECK(!look("/nexus", 3, 1).has_value()); // no mask: the unit must match exactly
+  CHECK(!look("/truncated", 1, 1).has_value());
+  CHECK(!look("/dangling", 1, 1).has_value());
+  CHECK(!look("/badparent", 1, 1).has_value());
+  CHECK(!look("/ic", 1, 1).has_value()); // not a nexus
 }
 
 // P13B-3: the reservation block is read (and checked), so the platform can keep the

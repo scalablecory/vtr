@@ -43,6 +43,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         (void)b->clock_rate(n, i);
       }
       (void)b->dma_address(n, 0x1000);
+      // A PCI nexus's interrupt-map (three address cells, one interrupt cell).
+      if (nodes <= 16) {
+        const std::uint32_t unit[3] = {0x0800, 0, 0}, pin[1] = {1};
+        if (const auto s = b->map_interrupt(n, unit, pin); s && s->count > 4)
+          __builtin_trap();
+      }
       (void)b->parent(n);
     }
     return nodes < 4096;

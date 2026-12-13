@@ -7,12 +7,14 @@
 // trees with it (tests/board_test.cpp).
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <vtr/devicetree/devicetree.hpp>
+#include <vtr/pci/pci.hpp>
 
 namespace vtr::platform::board {
 
@@ -439,6 +441,80 @@ inline std::optional<gem_node> find_gem(const devicetree::blob& t) noexcept {
     }
   }
   return g;
+}
+
+// The PCIe host bridge (pci-host-ecam-generic: QEMU's virt), as enumeration needs it
+// (decision 0090): its ECAM window (CPU address), the buses it decodes (bus-range,
+// clipped to the ECAM window's 1 MiB a bus), its windows from `ranges` by space (I/O,
+// 32-bit and 64-bit memory; those past pci::host_bridge::max_windows counted and left
+// out), and what its DMA goes through: `dma-coherent`, no IOMMU (`iommu-map`) and no
+// `dma-ranges` (or an identity one) is the identity, coherent domain the platform offers.
+struct pci_host {
+  devicetree::node node;
+  std::uint64_t ecam = 0, ecam_size = 0;
+  std::uint8_t first_bus = 0, last_bus = 0;
+  pci::host_bridge bridge{};
+  unsigned windows_ignored = 0;
+  bool coherent = false, iommu = false, dma_identity = true;
+};
+inline std::optional<pci_host> find_pci_host(const devicetree::blob& t) noexcept {
+  const auto n = detail::first(t, "pci-host-ecam-generic");
+  const auto r = n ? t.cpu_reg(*n, 0) : std::nullopt;
+  if (!r || r->size < (1u << 20))
+    return std::nullopt;
+  pci_host h;
+  h.node = *n;
+  h.ecam = r->address;
+  h.ecam_size = r->size > (256ull << 20) ? 256ull << 20 : r->size;
+  unsigned first = 0, last = 255;
+  if (const auto br = n->find("bus-range")) {
+    first = br->cell(0).value_or(0);
+    last = br->cell(1).value_or(255);
+  }
+  // The ECAM window starts at the first bus (PCIe 6.0 7.2.2) and holds size >> 20 buses.
+  // pci::ecam_access numbers buses from the window's start, so a bus range that does not
+  // start at 0 is not supported (no such host on the machines here).
+  const std::uint64_t buses = h.ecam_size >> 20;
+  if (first != 0 || last < first)
+    return std::nullopt;
+  if (last > 255)
+    last = 255;
+  if (last - first + 1 > buses)
+    last = first + static_cast<unsigned>(buses) - 1;
+  h.first_bus = static_cast<std::uint8_t>(first);
+  h.last_bus = static_cast<std::uint8_t>(last);
+  // ranges: space code 1 is I/O, 2 32-bit memory, 3 64-bit memory (IEEE 1275 PCI binding).
+  for (std::size_t i = 0;; ++i) {
+    const auto w = n->range(i);
+    if (!w)
+      break;
+    const unsigned space = (w->child_hi >> 24) & 3;
+    if (space == 0)
+      continue; // configuration space: ECAM is in reg
+    const pci::window_kind k = space == 1   ? pci::window_kind::io
+                               : space == 2 ? pci::window_kind::memory
+                                            : pci::window_kind::memory64;
+    if (!h.bridge.add({bus_addr{w->child}, phys_addr{w->parent}, w->size}, k))
+      ++h.windows_ignored;
+  }
+  h.coherent = n->find("dma-coherent").has_value();
+  h.iommu = n->find("iommu-map").has_value() || n->find("iommus").has_value();
+  if (const auto d = n->find("dma-ranges"); d && !d->value.empty()) {
+    for (std::size_t i = 0;; ++i) {
+      const auto w = n->dma_range(i);
+      if (!w)
+        break;
+      h.dma_identity = h.dma_identity && w->child == w->parent;
+    }
+  }
+  return h;
+}
+
+// The child unit address interrupt-map matches for a PCI function (phys.hi: bus,
+// device, function; mid and low zero).
+inline std::array<std::uint32_t, 3> pci_unit(pci::address a) noexcept {
+  return {std::uint32_t{a.bus} << 16 | std::uint32_t{a.device} << 11 | std::uint32_t{a.function} << 8,
+          0, 0};
 }
 
 } // namespace vtr::platform::board

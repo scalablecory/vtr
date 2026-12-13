@@ -236,7 +236,7 @@ class Guest:
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
-                 sd_mib=0):
+                 sd_mib=0, monitor=False):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         sd_card = None
         if sd_mib:
@@ -248,12 +248,16 @@ class Guest:
         img_copy = os.path.join(self.tmp, 'esp.img')
         shutil.copy(image, img_copy)
         self.start = time.monotonic()
-        self.proc = subprocess.Popen(qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu,
-                                                  arch=arch, smp=smp, queues=queues,
-                                                  semihosting=semihosting, machine=machine,
-                                                  devices=devices, dtb=dtb, serial=serial,
-                                                  drives=drives, nvme_drives=nvme_drives,
-                                                  sd_card=sd_card),
+        cmd = qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu, arch=arch, smp=smp,
+                           queues=queues, semihosting=semihosting, machine=machine,
+                           devices=devices, dtb=dtb, serial=serial, drives=drives,
+                           nvme_drives=nvme_drives, sd_card=sd_card)
+        if monitor:
+            # The console multiplexed with QEMU's monitor: input Ctrl-A c switches between
+            # them (the monitor's replies land in the output too).
+            cmd = ['mon:stdio' if x == 'stdio' and i and cmd[i - 1] == '-serial' else x
+                   for i, x in enumerate(cmd)]
+        self.proc = subprocess.Popen(cmd,
                                      stdin=subprocess.PIPE if input_text else subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.input_text = input_text
@@ -367,6 +371,9 @@ def main():
                     help='an extra QEMU -device (repeatable)')
     ap.add_argument('--input', help='text typed into the console (backslash escapes: \\n)')
     ap.add_argument('--input-after', help='type --input once the output matches this regex')
+    ap.add_argument('--monitor', action='store_true',
+                    help='multiplex the console with the QEMU monitor (-serial mon:stdio): '
+                         '--input "\\x01c...\\x01c" types monitor commands')
     ap.add_argument('--sd-pattern', type=int, default=0, metavar='MIB',
                     help='aarch64-kernel: an SD card of MIB MiB (a power of two) with a '
                          'pattern per block (sd_pattern_image) in the board\'s slot')
@@ -378,7 +385,8 @@ def main():
     g = Guest(args.image, args.netdev, cpu=args.cpu, arch=args.arch, smp=args.smp,
               queues=args.queues, semihosting=not (args.halts or args.no_semihosting),
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
-              input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern)
+              input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern,
+              monitor=args.monitor)
     try:
         if args.halts:
             return halts(g, args)

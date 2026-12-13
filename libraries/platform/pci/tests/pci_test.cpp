@@ -139,7 +139,7 @@ TEST_CASE("pci: enumeration, BAR sizing and MSI-X capability") {
   d.enable_msix(m, true);
   CHECK(d.read16(m.cap_offset + 2) & 0x8000);
   d.set_command(pci::cmd::bus_master);
-  CHECK_EQ(nic.cfg[1] & 0xffff, 0x0006u);
+  CHECK_EQ(nic.cfg[1] & 0xffff, 0x0406u); // MSI-X enable set INTx Disable
   CHECK_EQ(nic.cfg[1] >> 16, 1u << 4); // status bits not cleared by command writes
 
   std::uint32_t table[12]{};
