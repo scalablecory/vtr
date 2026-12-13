@@ -106,7 +106,10 @@ Each wave's workers branch from main after the previous wave's merges.
       - [ ] Path-scoped loading is untested here: no session has yet run on the new
             layout (E2's "after" numbers will show whether the files load).
 - [ ] Then, in parallel, each into the files C2 created:
-      - [ ] C3: `.claude/rules/code.md` (comments, names, outputs, constants and limits).
+      - [x] C3: `.claude/rules/code.md` (comments, names, outputs, constants and limits).
+            Done 2026-12-13: R-3's text under the four headings, all advice; the
+            inventory gains a `rules/code.md` table naming the B checks that would hold
+            each part (B4, B9, B15, B16).
       - [ ] C4: the `new-library` skill (exemplars, reference files, README template).
       - [ ] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
       - [ ] C6: the `adversarial-review` skill's five close-out questions.

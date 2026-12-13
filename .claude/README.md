@@ -150,6 +150,20 @@ two places names the second as a pointer.
 | `adversarial-review` | advice (a procedure) | |
 | `debug-network` | advice (a procedure and known traps) | the freestanding-runtime trap is also in `rules/toolchain.md` |
 
+### `rules/code.md`
+
+| Rule | State | Check or note |
+|---|---|---|
+| Correctness rules reviews keep catching | advice | |
+| Comments say what the code cannot; public header, type, contract and member comments | advice | phase 13h's B9 plans a ratcheted coverage scan |
+| No review id, phase, date or history in a comment; prose names a constant | advice | phase 13h's B4 plans the ratchet |
+| Comment still on its subject after an insertion | advice | phase 13h's B16 |
+| Mirrored blocks and must-match tables name each other | advice | |
+| Names as long as their reach; no `l` | advice | phase 13h's B15 plans tidy options |
+| Outputs by value; out-parameters named `out`; unwritten parameters `const` | advice | phase 13h's B15 |
+| Named constants with unit and source; units in config names; designated initializers; limits refuse | advice | |
+| File and function size | advice; lint warns | home `plan/rules.md` |
+
 ### `agents/vtr-worker.md`
 
 | Rule | State | Check |
