@@ -82,7 +82,7 @@ host_t hc;
 void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }
 long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000); }
 
-// Every library's counters every 30 s, through a full timer heap too (report.hpp).
+// Every library's counters every 30 s (report.hpp).
 struct dump {
   exec::executor* ex;
   app_type* a;

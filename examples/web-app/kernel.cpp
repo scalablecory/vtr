@@ -143,7 +143,7 @@ void env::on_mdns_state(mdns::state s, const char* hostname) noexcept {
                   ms(ex.now()));
 }
 
-// Every library's counters every 30 s, through a full timer heap too (report.hpp).
+// Every library's counters every 30 s (report.hpp).
 struct dump {
   exec::executor* ex;
   web_app::app<env>* a;

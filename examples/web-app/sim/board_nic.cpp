@@ -64,8 +64,7 @@ app_host::app_host(network& n, std::uint64_t seed)
 bool app_host::step() {
   bool progress = nic.poll();
   progress |= pump_frames(dev->sent, bridge_pool, port);
-  // The image's link-change interrupt (uefi.cpp's watch_link), here checked on every pass:
-  // no timer, so a full timer heap cannot stop it.
+  // The image's link-change interrupt (uefi.cpp's watch_link), here checked on every pass.
   if (auto up = nic.link_changed()) {
     ++link_events;
     dhcp->link_changed(*up);
