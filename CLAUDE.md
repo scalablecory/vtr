@@ -265,6 +265,11 @@ board's `build.py`; edit the Python, never the KiCad files (`hardware/README.md`
   docs), `debug-network` (simulator first, then the namespace lab; known traps) and
   `adversarial-review` (the fresh-session review required before a phase, milestone or
   library is called implemented).
+- **Delegated work** goes to the `vtr-worker` agent (`.claude/agents/vtr-worker.md`),
+  started with worktree isolation. It carries the standing rules for a worker: machine
+  share, tiers, plan records, quality and the report. Its prompt is only the task: the
+  plan item, the goal, and context the repository does not hold (findings, the owner's
+  words, what was ruled out), plus the session's commit trailers.
 
 ## Committing
 
