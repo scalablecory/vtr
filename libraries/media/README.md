@@ -1,8 +1,7 @@
 # media
 
 Color, and audio signal processing: from section arithmetic up to the Contour enhancement
-profile. The area was added by decision 0033 (color); the audio libraries follow
-decisions 0061 and 0082 to 0085. Every library here is portable, header-only and
+profile. Each library's README cites the decision records behind it. Every library here is portable, header-only and
 allocates nothing; storage belongs to the caller.
 
 | Library | What it is for |

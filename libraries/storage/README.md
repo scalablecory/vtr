@@ -1,7 +1,7 @@
 # storage
 
-Block devices, partition tables, file systems and SD cards (decision 0051; SD cards
-0080). The `io::block_device` concept itself, and its contract suite, are in `async-io`
+Block devices, partition tables, file systems and SD cards; each library's README cites
+the decision records behind it. The `io::block_device` concept itself, and its contract suite, are in `async-io`
 (`vtr/io/block.hpp`); the device drivers are in `hal/` (`virtio` blk, `nvme`, `sdhci`,
 and `hal/linux/uring`'s files).
 
@@ -11,7 +11,7 @@ and `hal/linux/uring`'s files).
 | [`partition`](partition/README.md) | GPT and MBR partition tables read from any block device |
 | [`fat`](fat/README.md) | FAT12, FAT16 and FAT32 with long file names, read and write |
 | [`exfat`](exfat/README.md) | exFAT, read and write |
-| [`sd`](sd/README.md) | SD memory cards as block devices, over a host-controller concept (decision 0080) |
+| [`sd`](sd/README.md) | SD memory cards as block devices, over a host-controller concept |
 
 ## How they depend on each other
 

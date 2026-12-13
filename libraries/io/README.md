@@ -7,8 +7,8 @@ on an image, `simulation` in a test ([ARCHITECTURE.md](../../ARCHITECTURE.md)).
 
 | Library | What it is for |
 |---|---|
-| [`async-io`](async-io/README.md) | The concepts (`byte_stream`, `stream_listener`, `datagram_socket`, `packet_device`, `block_device`), completions, cancellation, the operation table, and the contract suites every implementation passes (decision 0011) |
-| [`executor`](executor/README.md) | One core's cooperative executor: ready queue, timers, the run loop with the I/O sources, task scopes and races, the interrupt handoff (decisions 0016, 0029, 0093) |
+| [`async-io`](async-io/README.md) | The concepts (`byte_stream`, `stream_listener`, `datagram_socket`, `packet_device`, `block_device`), completions, cancellation, the operation table, and the contract suites every implementation passes |
+| [`executor`](executor/README.md) | One core's cooperative executor: ready queue, timers, the run loop with the I/O sources, task scopes and races, the interrupt handoff |
 | [`simulation`](simulation/README.md) | A deterministic world in virtual time with seeded faults: simulated streams, datagram networks, Ethernet segments and allocation failure; hosted only |
 
 ## How they depend on each other

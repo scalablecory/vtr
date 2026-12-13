@@ -1,8 +1,8 @@
 # time
 
 Timekeeping algorithms: how time is represented, measured, estimated and steered, for the
-GPSDO and its NTP and PTP servers. Added by decision 0031, extended by 0032, 0049 and
-0086; the designs are `design/hardware/gpsdo.md` and
+GPSDO and its NTP and PTP servers. Each library's README cites the decision records
+behind it; the designs are `design/hardware/gpsdo.md` and
 `design/hardware/gpsdo-hat-protocol.md`. Not the `time` library (`libraries/core/time`:
 clocks, durations and timers), which every library uses.
 

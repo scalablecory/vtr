@@ -29,8 +29,8 @@ else, or a timeout, fails the run.
 | `cortex-m` | `mps2-an505` | the `.elf` | none |
 | `riscv32` | `virt` with the RP2350's Hazard3 ISA, `-bios none` | the `.elf` | none |
 
-The kernel-image machines run on the QEMU in `~/.local/opt/qemu-11.1.4` (decision 0049;
-the system QEMU has no `raspi4b`), or the one under `VTR_QEMU_PREFIX`; the other
+The kernel-image machines run on the QEMU in `~/.local/opt/qemu-11.1.4` (the system
+QEMU has no `raspi4b`; `design/toolchains.md`), or the one under `VTR_QEMU_PREFIX`; the other
 architectures use the system QEMU on `PATH`.
 
 | Flag | Meaning |

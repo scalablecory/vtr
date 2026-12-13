@@ -1,15 +1,15 @@
 # security
 
 Cryptography, certificates and TLS 1.3, written from the standards for the project's
-HTTPS and QUIC (decision 0045; certificates 0046; the record layer and codecs 0047).
+HTTPS and QUIC. Each library's README cites the decision records behind it.
 
 | Library | What it is for |
 |---|---|
 | [`crypto`](crypto/README.md) | The primitives: hashes, MACs, KDFs, AEADs, key exchange, signatures, HMAC-DRBG |
-| [`x509`](x509/README.md) | X.509 certificates and certification path validation; names no algorithm (decision 0046) |
+| [`x509`](x509/README.md) | X.509 certificates and certification path validation; names no algorithm |
 | [`x509-crypto`](x509-crypto/README.md) | A signature verifier for `x509` on `crypto`, for callers that want one ready-made |
-| [`tls`](tls/README.md) | TLS 1.3 client and server, sans-I/O: the caller moves bytes in and out (decision 0047) |
-| [`tls-stream`](tls-stream/README.md) | TLS over any `io::byte_stream`, as an `io::byte_stream` (decision 0047, amendment 2) |
+| [`tls`](tls/README.md) | TLS 1.3 client and server, sans-I/O: the caller moves bytes in and out |
+| [`tls-stream`](tls-stream/README.md) | TLS over any `io::byte_stream`, as an `io::byte_stream` |
 
 ## How they depend on each other
 
@@ -41,5 +41,5 @@ Two components do one job here, and the one named for it is not the one TLS uses
 - **Secrets are wiped** (`crypto::wipe`) when their storage is released, and come from
   an entropy-seeded DRBG; configuration fields that hold them have no default.
 - **External evidence.** The primitives are tested against published vectors, and TLS
-  against real peers (OpenSSL, curl, tlsfuzzer, testssl.sh in `examples/https`; decision
-  0089), not only against itself.
+  against real peers (OpenSSL, curl, tlsfuzzer, testssl.sh in `examples/https`), not
+  only against itself.

@@ -3,8 +3,8 @@
 Networking from Ethernet frames to HTTP/2 and QUIC. Two kinds of library live here: the
 native stack's codecs and state machines, which a no-OS composition runs over a packet
 device, and the protocol clients and servers, which run over any stream or datagram
-socket, the kernel's (`hal/linux/uring`) or the native stack's. The scope is decisions
-0019, 0022, 0042 to 0044 and 0063.
+socket, the kernel's (`hal/linux/uring`) or the native stack's. Each library's README
+cites the decision records behind it.
 
 | Library | What it is for |
 |---|---|
@@ -18,7 +18,7 @@ socket, the kernel's (`hal/linux/uring`) or the native stack's. The scope is dec
 | [`dhcp6`](dhcp6/README.md) | The DHCPv6 client and its codec |
 | [`dns`](dns/README.md) | The DNS codec and a caching stub resolver |
 | [`mdns`](mdns/README.md) | Multicast DNS responder and DNS-SD, over IPv4 and IPv6 |
-| [`ntp`](ntp/README.md) | SNTP client and server over the NTPv4 wire format, and the full NTP client (decision 0056) |
+| [`ntp`](ntp/README.md) | SNTP client and server over the NTPv4 wire format, and the full NTP client |
 | [`http`](http/README.md) | HTTP/1.1 client and server, usable alone on any byte stream |
 | [`http2`](http2/README.md) | HTTP/2 with HPACK, reusing `http`'s handler types |
 | [`quic`](quic/README.md) | QUIC version 1 and its packet protection, on `tls` |
