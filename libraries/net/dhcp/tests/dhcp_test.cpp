@@ -1104,6 +1104,58 @@ TEST_CASE("dhcp: the host name is sent without a NUL, and not at all when empty 
   CHECK(!found); // a zero-length option 12 is not valid
 }
 
+TEST_CASE("dhcp: the longest message build writes is max_request_size") {
+  // Every option, and a host name past the 63 octets build keeps.
+  std::byte m[600]{};
+  dhcp::request_fields f;
+  f.type = dhcp::message_type::request;
+  f.requested = addr(50);
+  f.server_id = addr(1);
+  f.hostname = "a-host-name-longer-than-sixty-three-octets-which-build-cuts-to-63-octets";
+  CHECK_EQ(dhcp::build(std::span(m, dhcp::max_request_size), f), dhcp::max_request_size);
+}
+
+TEST_CASE("dhcp: build into a buffer shorter than max_request_size writes nothing") {
+  // build wrote up to about 345 octets into whatever it was given.
+  std::array<std::byte, 600> m{};
+  m.fill(std::byte{0xa5});
+  dhcp::request_fields f; // a short DISCOVER: 300 octets would fit, the bound is fixed
+  const std::size_t n = dhcp::build(std::span(m.data(), dhcp::max_request_size - 1), f);
+  CHECK_EQ(n, 0u);
+  CHECK(std::ranges::all_of(m, [](std::byte b) { return b == std::byte{0xa5}; }));
+}
+
+TEST_CASE("dhcp: a pool of buffers too short for a message sends nothing, paced") {
+  // The client passed a pool lease's spare() to build, whose size nothing compared with
+  // what build writes. Bounded by an alarm, so a spin fails instead of hanging.
+  const ::pid_t pid = ::fork();
+  REQUIRE(pid >= 0);
+  if (pid == 0) {
+    ::alarm(20);
+    setup s;
+    fixed_buffer_pool<256, 8> small; // shorter than max_request_size
+    failing_socket sock;
+    net::dhcp_host_adapter host(s.n.hosts[1]->net);
+    dhcp::config cfg{.seed = random::key{1, 2}};
+    cfg.hostname = "vtr";
+    dhcp::client<failing_socket, exec::executor, net::dhcp_host_adapter> c(
+        sock, s.n.ex, host, s.n.hosts[1]->net.mac(), small, cfg);
+    io::cancel_source stop;
+    s.n.ex.spawn(run_failing(c, stop.token()));
+    (void)s.n.run_until([&] { return s.n.ex.now() >= instant{seconds(60).ns}; });
+    const auto st = c.stats();
+    stop.request_cancel();
+    (void)s.n.run_until([] { return false; }, milliseconds(10));
+    const bool ok = sock.sends == 0 && st.discovers >= 3 && st.discovers <= 8 &&
+                    st.send_short_buffer == st.discovers;
+    vtr::testing::exit_child(ok ? 0 : 1);
+  }
+  int status = 0;
+  REQUIRE(::waitpid(pid, &status, 0) == pid);
+  CHECK(!WIFSIGNALED(status)); // SIGALRM: the client spun
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 // --- address probing (RFC 5227) ----------------------------------------------------------
 
 namespace {

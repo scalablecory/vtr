@@ -77,7 +77,9 @@ value. No allocation.
   REQUESTs tried `request_attempts` times (4); retransmission
   from 4 s doubling to 64 s; at most `max_conflicts` (10) declines before the 60 s rate
   limit (RFC 5227 2.1.1).
-- Allocation: none. One buffer lease per send or receive in flight.
+- Allocation: none. One buffer lease per send or receive in flight. A send needs a pool
+  buffer of at least `max_request_size` (344) octets: `build` writes nothing into a
+  shorter one, and the client counts `stats().send_short_buffer` and sends nothing.
 - Frames: from the client's `Frames` allocator (a template parameter, the default pool by
   default; the object a constructor argument), every frame of the client. At most 5 are
   live at once with GCC 14 (the largest 752 bytes) and 2 with Clang 20 -O2 (the largest
@@ -96,6 +98,11 @@ server loss, RELEASE on stop, INIT-REBOOT from storage (ACK and NAK), link retur
 NAK, silence), and option overload. `fuzz/message_fuzz.cpp` (`dhcp_message_fuzz`) fuzzes
 the parser and a build/parse round trip, seeded from `fuzz/corpus/`. The TAP integration
 test in `examples/web-app` takes a lease from dnsmasq.
+Buffer bounds: "the longest message build writes is max_request_size", "build into a
+buffer shorter than max_request_size writes nothing" and "a pool of buffers too short
+for a message sends nothing, paced". Mutations (`tools/mutate.py`, 2026-12-13), each
+`[killed]`: build's size check removed; `max_request_size` one octet larger; the
+client's `send_short_buffer` branch removed.
 
 ## Benchmarks
 

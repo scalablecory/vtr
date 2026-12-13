@@ -233,12 +233,17 @@ test or a decision record. Builds are needed.
         `hal/barrier` (decision 0095), which every ring driver calls. Barriers behind
         the bus or `machine` were not taken (0095, alternative 4): every bus, domain
         and model would change, and `machine` is portable (no assembly).
-  - [ ] Area 03: `dhcp::build` (`dhcp/dhcp.hpp`, "at least 548 bytes") never checks `out.size()`:
+  - [x] Area 03: `dhcp::build` (`dhcp/dhcp.hpp`, "at least 548 bytes") never checks `out.size()`:
         it clears 300 bytes and writes up to about 345 (the options with a 63-byte
         hostname), and `client::send` passes a pool lease's `spare()` whose size nothing
         compares with that. A composition whose pool buffers are smaller writes past the
         buffer. A size check (or a constructor check of the pool's buffer size), and a
-        test with a short buffer, close it.
+        test with a short buffer, close it. `max_request_size` (344) is the bound: `build`
+        returns 0 and writes nothing below it; the client counts `send_short_buffer`
+        and sends nothing (its receive waits out the attempt, so no spin). Tests "build
+        into a buffer shorter than max_request_size writes nothing", "the longest
+        message build writes is max_request_size", "a pool of buffers too short for a
+        message sends nothing, paced"; three mutations killed.
   - [ ] Area 02: `libraries/net/tcp/README.md`'s "`connection` is 848 bytes (1488 by
         default)" is right today (measured 2026-12-13 with `tools/probe.py`, every
         `VTR_TCP_*` off and at the defaults) but nothing checks it: `tcp_footprint` checks
