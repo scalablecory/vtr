@@ -1,8 +1,111 @@
 # gpsdo-hat: a GPSDO HAT for the Raspberry Pi
 
-- Status: active
+- Status: active, paused 2026-12-12 23:15 at the owner's request
 - Started: 2026-12-12, from bd1ddbe3
 - Worktree: ~/.worktrees/vtr/gpsdo-hat
+
+## Resume here (status at the pause, 2026-12-12)
+Nothing was running when the session paused: every agent and every build had stopped.
+The branch `gpsdo-hat` is committed and clean, except for the generated
+`hardware/gpsdo-hat/gpsdo-hat.kicad_pcb`, which is regenerated (see the board below).
+Nothing has been pushed, and nothing has been merged into `main`.
+
+### Where each item stands
+- **Done:** R1 to R8, D-1 to D-3, B1, F1, U1, U7.
+- **Landed but partial** (each entry below says what it lacks): L1 to L5, L7, L8, F2,
+  F3, F4. None has had its fresh-session adversarial review, so none can be ticked.
+  Benchmark numbers were all taken at load 12 to 60 and need a quiet machine.
+- **On a branch, not merged: L6** (ensemble outputs), branch `ghat-outputs`, last
+  commit b95a21ac.
+  - What passes:
+    - the controller `gpsdo::ensemble_outputs`;
+    - its adapter onto the firmware's `outputs_controller` seam;
+    - a seam fix: read-backs were cleared before the controller saw them;
+    - two firmware-twin cases: 10 MHz 12.1 ps and PPS 12.3 ps rms (theory 13.9 ps);
+    - 12 of 12 plus 23 mutations killed.
+  - Next step: in `~/.worktrees/vtr/ghat-outputs`, run `tools/check.py gate
+    rp2350-gpsdo-hat`, then `gate gpsdo`, then `gate clocksim` (in the background, one
+    after another). Fix and commit, then merge into `gpsdo-hat` and record L6 below.
+  - Still partial after that:
+    - The image uses `no_outputs`: no Si5340 or PIO-placer board driver yet.
+    - The read-back channels run linear in the twin.
+    - A stuck synthesizer faults repeatedly.
+    - No benchmark yet.
+- **Not started:**
+  - R9 (floorplan: written into the profile, not ticked);
+  - D-4 (Pi side: a PTP clock driver or a chrony feed; decide first);
+  - B2 (BOM sourcing, second sources, prices, OCXO incoming test);
+  - B7 (board review) and B8 (fab outputs);
+  - F5 (the image on QEMU);
+  - U2 (needs Quectel's guide, see Open questions), U3 to U6, U8, U9.
+- **Board items:** B3, B4, B5 and B6 are in progress; see the board below.
+
+### The board (B3 to B6), and how to carry on
+- **Schematic:**
+  - 402 parts. `build.py sch`: ERC 0 errors, 0 warnings; 256 nets, 0 differ.
+  - `build.py bom`: 391 BOM parts on 123 lines, none missing a field. Four lines are not
+    stocked by LCSC: the header, the REF7040, the LC99T and the OCXO.
+  - The generated KiCad schematic, symbols and footprints are committed (c481c643, D15).
+- **Stackup:** six layers, JLC06161H-1080 (D16). The 50 ohm line is 0.13 mm,
+  computed; confirm it in JLCPCB's calculator before ordering. B5's text below still
+  says four layers; the profile is current.
+- **Placement:** `gen/board.py` packs both sides on grids (D14). All 406 footprints
+  fit, 284 underneath.
+- **Routing:** not done. Every route before 9e2cca54/d65b042e ran without the net
+  classes: KiCad's DSN export put every net at 0.2 mm track and 0.2 mm clearance, which
+  cannot leave a 0.4 mm-pitch QFN. That, not the layer count, is why those runs stalled.
+  - With the classes applied, Freerouting's fan-out left 29 pins unrouted after its
+    first pass (142 before). It had just entered the main routing stage (539 items)
+    when the pause stopped it.
+  - To carry on: `cd hardware/gpsdo-hat && python3 build.py pcb --passes 40` in the
+    background. It takes about 25 minutes to place, about 12 to fan out, then the routing
+    passes. Then `build.py drc` (it must report 0 violations, 0 unconnected, 0
+    footprint errors) and `build.py render`.
+  - `board.py` refuses a DSN that lacks the Power and RF50 classes.
+- **Still open in B6:**
+  - Pours for VBUS and the TPS2121 output to the boost (up to 1.8 A).
+  - Stitching vias along the 50 ohm line.
+- **For B7, the board review:**
+  - Check the underside clearance over the Pi 5's cooler (D14) against a measured
+    Pi 5 with its cooler and the spacers.
+  - Check the computed 50 ohm width.
+- **Traps found here:**
+  - The Flatpak KiCad cannot see `/tmp`: use `~/.cache` for its probes.
+  - Freerouting sends analytics unless told not to; `build.py` passes the flags and
+    `~/.config/freerouting/freerouting.json` turns them off (decision 0065).
+  - Freerouting's fan-out did not converge without the classes; it is capped at two
+    passes (`--router.fanout.max_passes=2`).
+  - A KiCad process that built a board keeps that board's empty project: the DSN is
+    exported from a second process (`board.py --export`).
+  - Software renders at high quality hang; `build.py render` uses basic quality with a
+    timeout.
+
+### Software: open items carried forward
+- **Firmware (F3) not composed yet:**
+  - the cross-timestamp messages (`cross`/`$PVTRX`) and the marker input;
+  - host commands (`$PVTRC`, `config`);
+  - the USB supply check before the OCXO starts (needs an RP2350 ADC driver);
+  - a watchdog.
+- **Firmware twin (F4):**
+  - The rule that ratio learning runs only in warm-up and lock is untested: its mutation
+    survives because the twin's DAC gain error is too small to show it.
+  - The Pi clock is not modelled.
+- **Library follow-ups:**
+  - gpsdo's default `cusum_h = 8` false-alarms about 9 times a day. The firmware uses
+    15; change the library default.
+  - A real `linux-fuzz` campaign for hatproto (only its seeds have run).
+  - Datasheet questions are listed in each component's README: AS6500, Si534x, the
+    RP2350's PIO timing, and the LC99T's qErr sign. They stay open until the bench
+    (phase 15) or the vendors answer.
+
+### Sub-branches and worktrees
+Merged into `gpsdo-hat`, with no commits left; their worktrees in `~/.worktrees/vtr/`
+can be removed:
+- `ghat-sch-power`, `ghat-sch-clock`, `ghat-sch-gnss`, `ghat-sch-mcu`
+- `ghat-nmea`, `ghat-proto`, `ghat-capture`, `ghat-ensemble`, `ghat-efc`
+- `ghat-drivers`, `ghat-twin`, `ghat-rp2350`, `ghat-firmware`, `ghat-reduce`
+
+Not merged: `ghat-outputs` (L6, above).
 
 ## Request
 2026-12-12, the owner: "I want to develop a GPSDO HAT for a Raspberry Pi. It will use
@@ -210,7 +313,10 @@ phase 15 measures it.
       clean; every pin of every part accounted for; the RP2350 pin map matches D-1.
 - [ ] B5. Manufacturer, stackup and design rules: a four-layer stackup with its
       controlled-impedance geometry for the 50 ohm lines, taken from the chosen
-      manufacturer's published capabilities.
+      manufacturer's published capabilities. Revised 2026-12-12: six layers,
+      JLC06161H-1080 (D16). Done in `gen/board.py` and `gen/project.py` (net classes
+      Default 0.15/0.13, Power 0.25/0.15, RF50 0.13/0.2). Open: the RF50 width is
+      computed (0.124 mm), not yet checked in JLCPCB's calculator.
 - [ ] B6. Layout on the HAT outline with its mounting holes, header position and
       keep-outs: placement from R9, the GNSS front end and the OCXO control node kept
       from the digital and switching parts, unbroken return paths under the clock lines.
@@ -581,6 +687,25 @@ choices.
   So a bare HAT on a capable USB-C supply also runs as a standalone GPSDO on the
   bench, and one on a weak port still flashes. A USB serial port in the firmware would
   need a vtr USB device stack, which is left for later (U9).
+- D14. Low parts go on the underside (revised at layout, 2026-12-12). R2 had found
+  that nothing fits under the HAT above a Pi 5's cooler. At layout, though, the top
+  could not hold the board: about 1,460 mm² is free beside the OCXO, the receiver, the
+  header and the connectors, against about 1,900 mm² of parts. Parts up to 0603 (at
+  most 0.9 mm), small low ICs and test pads therefore go underneath when the top has
+  no room within 3 mm of their pins. The 16 mm spacers leave about 2 mm over the
+  cooler. The RF chain, the boost converter and its inductor stay on top.
+  `untested`: the clearance must be measured on a Pi 5 with its cooler (B7).
+- D15. The generated KiCad project (the schematic sheets, the symbols, the footprints,
+  the `.kicad_pro`) is committed, as a reading of D7. Those files are what a reviewer
+  or the owner opens. They are regenerated by `build.py sch` and checked by ERC and the
+  netlist comparison. D7's "generated outputs" are the build products (Gerbers, renders,
+  reports, the DSN and SES) and stay out. The routed `.kicad_pcb` is committed once
+  it passes DRC.
+- D16. Six layers (JLC06161H-1080), and the schematic reduced from 478 parts to 402. At
+  478 parts the 4-layer board did not route, and the owner accepted more layers or
+  fewer parts (2026-12-12); both were done. The routing stall later turned out to be
+  the missing net classes in the DSN as well (see Resume here). Six layers stay for
+  the ground planes under both component sides.
 
 ## Changes to shared rules
 - A new top-level directory, `hardware/` (D7). `CLAUDE.md` and `README.md` gain a line
@@ -641,3 +766,20 @@ choices.
   B1 done. Four sub-branches draw the sheets: `ghat-sch-power` (power and Pi header),
   `ghat-sch-clock` (OCXO, control voltage, synthesizer and outputs), `ghat-sch-gnss`
   (receiver and measurement) and `ghat-sch-mcu` (RP2350).
+- 2026-12-12: The four sheets were merged, and so were the libraries, each partial
+  until its review:
+  - L1 `nmea`, L2 `hatproto`, L3 capture, L4 `clock_ensemble`, L5 two-DAC;
+  - L7 `serial-bus` and the TI, ScioSense and Skyworks drivers;
+  - L8 the HAT twin;
+  - F2 `hal/rp2350`;
+  - F3 and F4, the firmware and its twin.
+
+  The board:
+  - Placement went two-sided (D14).
+  - The 4-layer route stalled, and the owner accepted more layers or fewer parts. Both
+    were done (D16): six layers, and 478 parts down to 402.
+  - The stall's real cause was found later: the DSN carried no net classes.
+    9e2cca54 and d65b042e fix it, and the first route with them was cut short by the
+    pause.
+- 2026-12-12 23:15: Paused at the owner's request. Every agent and every build was
+  stopped. "Resume here" at the top says where everything stands and what comes next.
