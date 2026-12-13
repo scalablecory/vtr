@@ -48,6 +48,9 @@ decisions below do not replace it.
     less.
 12. **Read-only searches are multicore.** A read-only snapshot runs on any core, in
     parallel with the others and with the writers.
+13. **Threading is a configuration:** the store is built single-threaded or
+    multi-threaded. The page cache follows it: a single-threaded cache with no
+    synchronization, or a shared one using fine-grained locking or atomics.
 
 ## Proposals (Claude; each stands until the owner changes it)
 
@@ -55,7 +58,7 @@ decisions below do not replace it.
    (more conflicts, never a wrong commit). `nearest` and `within` are not validated.
 2. Everything that writes lives on one executor, the engine core: read-write
    transactions, commit, checkpoint and maintenance. Parallel writers are not designed.
-   Read-only snapshots run on any core (decision 12; "Multicore reads" below).
+   Read-only snapshots run on any core in the multi-threaded build (decisions 12 and 13; "Threading" below).
 3. The store runs on `block_device` only (SD, virtio-blk, NVMe). Decision 11's floor has
    an SD card, so nothing here needs raw flash: phase 12's raw-flash and
    littlefs-compatible item stays what the constrained targets use, independent of this
@@ -219,17 +222,31 @@ Supporting rules:
   work and one loses. Where that is likely the caller claims the file in a short
   transaction first; the engine adds no locks.
 
-## Multicore reads (draft, decision 12)
+## Threading (draft, decisions 12 and 13)
 
-A read-only snapshot taken on any core sees every commit up to the moment it was taken,
-and then touches the engine core only to begin and to end. What makes that cheap is that
-almost everything it reads is immutable:
+The store takes a threading policy as a template parameter, `single_threaded` or
+`multi_threaded`, and every synchronized part is chosen by it:
 
-- **Tree pages never change in place** (copy-on-write), so they are read without locks.
-- **Each reader core has its own page cache.** No cache is shared across cores, so the
-  hot path has no atomics. A pointer to a page carries that page's generation and
-  checksum, and a cached or freshly read page that does not match is re-read or refused;
-  that is what makes a per-core cache safe when a freed location is reused.
+| Part | `single_threaded` | `multi_threaded` |
+|---|---|---|
+| Page cache | plain counters, no locks | one cache shared by all cores: atomic pin counts and reference bits, a short lock per hash bucket for insert and evict |
+| Delta | plain pointer stores | single writer, lock-free readers |
+| Snapshot begin, end, expiry | direct calls | a message to the engine core |
+| Read-only snapshots | on the engine core | on any core |
+
+In the multi-threaded build a read-only snapshot taken on any core sees every commit up
+to the moment it was taken, and then touches the engine core only to begin and to end.
+What makes that cheap is that almost everything it reads is immutable:
+
+- **Tree pages never change in place** (copy-on-write), so their contents are read
+  without locks. The shared cache synchronizes only a frame's lifecycle (find, pin, load,
+  evict), never its bytes.
+- **No lock is held across a suspension.** A bucket lock covers a lookup or an insert and
+  nothing that awaits. A page being read from the device is a frame in a `loading` state
+  with a list of waiters, not a held lock.
+- **A pointer to a page carries that page's generation and checksum**, and a page that
+  does not match is refused. That catches a location freed and reused under a stale
+  reader, as well as corruption.
 - **The delta is a single-writer ordered map that other cores read without locks**: the
   engine core links a node with one atomic store, readers skip entries newer than their
   snapshot, and nodes are freed only by resetting the whole arena after a checkpoint.
@@ -248,8 +265,8 @@ Two limits:
 - **The device decides how far cold searches scale.** An SD card runs one command at a
   time, so on decision 11's floor parallel searches gain on cached pages and on the
   arithmetic (code scans, the rerank), not on cache misses. NVMe has queues per core.
-- **The single-core profile carries none of this:** the atomic store, the per-core
-  caches and the registration messages are selected statically, and the one-core
+- **The single-threaded build carries none of this:** the atomics, the bucket locks and
+  the registration messages exist only under `multi_threaded`, and the one-core
   footprint gate proves it.
 
 ## The embedding index (draft)
@@ -322,10 +339,11 @@ collections of millions of vectors, so a lookup is about one read.
 - [ ] The redo log, the delta, checkpoint and recovery.
 - [ ] Transactions: write sets with spill, read sets with coarsening, validation, group
       commit, early dooming, the snapshot bound.
-- [ ] Multicore read-only snapshots: the lock-free-read delta, per-core page caches with
-      generation-checked pointers, cross-core registration and expiry; run under TSan
-      and in a multicore simulated twin, with a footprint gate showing the one-core
-      build has no atomics from it.
+- [ ] The threading policy, with the single-threaded build first and whole. Then
+      `multi_threaded`: the shared page cache, the lock-free-read delta, cross-core
+      snapshot registration and expiry, read-only snapshots on any core; run under TSan
+      and in a multicore simulated twin, with a footprint gate showing the
+      single-threaded build has no atomics or locks from it.
 - [ ] The ordered-collection view.
 - [ ] The file view: directories, files, sparse I/O, attributes, open by ID.
 - [ ] The generic reductions: the portable reference and contract suite, then the `hal/`
@@ -363,9 +381,13 @@ collections of millions of vectors, so a lookup is about one read.
    whether a device may be called from a core other than its own. Either each miss is a
    message to the device's core, or the contract gains a statement (and multi-queue
    devices a per-core path). Needs a look at decision 0051 and the multicore executor.
-7. Per-core page caches divide the cache memory by the number of reader cores and can
-   hold the same page several times. Whether a shared cache is worth its atomics is a
-   measurement, after the per-core version exists.
+7. Inside the shared cache, where locking ends and atomics begin (decision 13 allows
+   either): the draft has a short lock per bucket with atomic pins. Whether lookups go
+   lock-free is a measurement on the four-core floor, after the locked version exists.
+8. Read-write transactions on other cores in the multi-threaded build. Their bodies
+   could run anywhere (write and read sets are private), with only the commit step on
+   the engine core; early dooming would then reach across cores. Not designed; decision
+   12 asks only for read-only searches.
 
 Closed: the RAM floor (decision 11), the component split (decision 10), the order
 (decision 9, proposal 9), the relation to raw flash (proposal 3), the other cores
@@ -391,3 +413,6 @@ Closed: the RAM floor (decision 11), the component split (decision 10), the orde
   megabyte arenas, an in-RAM split, block devices only.
 - 2026-12-13: the owner: read-only searches are multicore. Added "Multicore reads":
   writers stay on one core, read-only snapshots run on any.
+- 2026-12-13: the owner: threading is a configuration, and the cache is single-threaded
+  or shared with fine-grained locking or atomics. "Multicore reads" became "Threading";
+  the per-core page caches were replaced by one shared cache.
