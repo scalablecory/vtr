@@ -223,6 +223,25 @@ phase 15 measures it.
 
 ### Libraries and firmware (the `new-library` gates and `plan/rules.md` apply)
 - [ ] L1. Receiver protocol: NMEA and PSTM parser and framer, with its fuzz target.
+      **Partial:**
+      - The adversarial review has not run.
+      - There is no real peer: the LC99T is hardware, and hardware comes last.
+      - The benchmark has not been measured on a quiet machine.
+
+      What landed 2026-12-12 (merge 01b9f299):
+      - The library `vtr::nmea`: a framer, exact field values with no floating point,
+        and the RMC, GGA, ZDA, GSA, GSV, GNS and GBS decoders.
+      - PSTM support: `$PSTMPPSDATA` (the quantization error kept exact), `$PSTMUTC`,
+        `$PSTMPOSHOLD` and the PPS replies, plus the command writers. The writers
+        reproduce the LC99T specification's examples byte for byte.
+      - Evidence: 73 test cases; 25 of 25 mutations killed; `nmea_stream_fuzz` with 5
+        seeds ran 200k inputs clean; `gate nmea` passed.
+      - Found in the specification: `$PSTMUTC` counts seconds from 1980-01-06 without
+        leap seconds.
+      - Not known:
+        - which pulse the quantization error applies to, and its sign;
+        - how `$PSTMPPSDATA` is filled before a fix (every field is optional).
+      - Not supported: tag blocks and typed TRAIM decoders.
 - [ ] L2. Host protocol codec (D-3), with its fuzz target.
 - [ ] L3. Capture: coarse count plus converter reading to exact phase, with converter
       calibration; extends `gpsdo/pps.hpp`.
