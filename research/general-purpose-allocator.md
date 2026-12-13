@@ -457,8 +457,40 @@ Teardown follows 0029 point 12: stop producers, collect, then free.
   care about.
 - Native: segments return to the platform page heap, which today never merges runs;
   the matching back-end item is a page-frame allocator that coalesces (a buddy or
-  LLFree-style bit-field trees). Hosted: `mmap`/`munmap` plus `MADV_DONTNEED`; huge-page
-  awareness (tcmalloc's Temeraire) is a later item, measured first.
+  LLFree-style bit-field trees). Hosted: `mmap`/`munmap` plus `MADV_DONTNEED`, at huge-page
+  granularity where huge pages are in use (5.3a).
+
+### 5.3a Huge pages (the owner, 2026-12-13)
+The owner wants huge pages used on CPUs that support them. That moves huge-page
+awareness from "later, on a measured need" into the core design:
+- **Native, already true for the identity map.** x86-64 maps RAM with 1 GiB pages (the
+  HAL panics without `pdpe1gb`, `hal/x86_64/src/machine.cpp`) and AArch64 with 1 GiB and
+  2 MiB blocks (`hal/aarch64/include/vtr/aarch64/page_tables.hpp`). The heap's job there
+  is not to break them: guard pages and decommit split a huge mapping into 4 KiB ones
+  (`split` in `machine.cpp`, with no TLB shootdown to other cores). So natively the
+  hardened policy uses canaries and the segment bitmap instead of guard pages, and
+  decommit returns segments to the page allocator without changing mappings. Cortex-M
+  and RV32 have no paging, so this does not apply.
+- **The provider reports its page sizes.** The memory-provider contract gains a query for
+  the sizes it can back (4 KiB, 2 MiB, 1 GiB) and an allocation flag asking for a huge
+  backing; all three providers implement it, the simulated one with faults (a huge
+  request refused, falling back).
+- **Segments are huge-page sized and aligned**: 2 MiB on x86-64 and AArch64 with 4 KiB
+  granules, so one segment is one TLB entry (the 4 MiB in 5.1 becomes 2 MiB, or a whole
+  number of huge pages). Large allocations of 2 MiB or more are rounded to huge pages.
+- **Hosted Linux.** Detection at run time: `/sys/kernel/mm/transparent_hugepage/enabled`
+  and `/proc/meminfo` `Hugepagesize`, `HugePages_Free`. Segments are reserved 2 MiB
+  aligned and given `madvise(MADV_HUGEPAGE)`; an opt-in uses `MAP_HUGETLB` from the
+  reserved pool (and 1 GiB pages where the pool has them), falling back to THP and then
+  4 KiB pages when a request fails, never failing the allocation for want of huge pages.
+- **Memory return keeps huge pages whole** (tcmalloc's Temeraire): the heap fills the
+  fullest segments first so empty ones appear, returns whole huge pages, and returns
+  part of one (breaking it) only under a configured memory limit. The bench records
+  `AnonHugePages` and TLB misses (`perf stat -e dTLB-load-misses`) beside RSS.
+- **Tests.** The provider contract on each page size; a hosted test that asks for THP
+  and reads `/proc/self/smaps` to see it granted (a `SKIP` where the kernel has THP off);
+  a native test that the identity map's huge entries are still huge after heap churn
+  with the hardened policy.
 
 ### 5.4 Hosted: thread-local, not rseq
 - **Thread-local heaps** (mimalloc, rpmalloc, the default pool today): a heap per thread,
@@ -549,7 +581,8 @@ recorded in the README and a `research/benchmarks/` page:
 | Native back end: a coalescing page-frame allocator (buddy or LLFree-style) replacing never-merging runs | L | affects every native image; its own review |
 | Executor integration: `collect()` at the idle point in multicore compositions | S | |
 | Possibly re-base `default_pool` on the heap's class layer | M | only if open question 1 says so |
-| Later: MTE tagging on AArch64; huge-page awareness hosted; rseq per-CPU mode | L each | each only on a measured need |
+| Huge pages (5.3a): provider page-size query and huge flag in all three providers; 2 MiB segments; hosted THP and `MAP_HUGETLB` with fallback; huge-page-preserving return; native policy that never splits the identity map | M | the owner's requirement, 2026-12-13 |
+| Later: MTE tagging on AArch64; rseq per-CPU mode | L each | each only on a measured need |
 
 About 4 to 6 weeks of agent work for everything but the L items. Phase: none of it gates
 M5, and the libraries need none of it. It fits as a phase of its own after M5, or
@@ -573,8 +606,11 @@ Where it goes is the owner's decision.
   pollution; a published comparison needs the machine lock and the load recorded.
 - **Pay-for-use regressions**: a policy parameter that leaks a field or an atomic into the
   single-core build. The footprint gate is the defence and must be written first.
-- **Scope**: "world-class" invites hugepage, rseq, meshing and MTE work with no vtr user;
-  each stays behind a measured need.
+- **Scope**: "world-class" invites rseq, meshing and MTE work with no vtr user; each
+  stays behind a measured need. Huge pages are in scope (5.3a).
+- **Huge pages against hardening and return**: guard pages and partial decommit break
+  huge mappings, and a hosted THP request can silently fall back to 4 KiB pages. The
+  native policy avoids splitting; the hosted test reads `smaps` to see what it got.
 
 ## 6. Open questions for the owner
 
