@@ -204,8 +204,7 @@ TEST_CASE("devicetree: malformed blobs are refused with their reason") {
 
 TEST_CASE("devicetree: QEMU's virt machine tree (dumpdtb, QEMU 8.2, 256 MiB, cortex-a76)") {
   // The seed in the fuzz corpus: QEMU's own output, trimmed to its blocks.
-  const std::string path = std::string(__FILE__).substr(0, std::string(__FILE__).rfind('/')) +
-                           "/../fuzz/corpus/qemu_virt";
+  const std::string path = std::string(VTR_DEVICETREE_CORPUS) + "/qemu_virt";
   std::ifstream in(path, std::ios::binary);
   REQUIRE(in.good());
   const std::vector<char> raw((std::istreambuf_iterator<char>(in)),
@@ -344,8 +343,7 @@ TEST_CASE("devicetree: string properties must be terminated; lists are searched 
 
 namespace {
 std::vector<std::byte> seed(const char* name) {
-  const std::string path =
-      std::string(__FILE__).substr(0, std::string(__FILE__).rfind('/')) + "/../fuzz/corpus/" + name;
+  const std::string path = std::string(VTR_DEVICETREE_CORPUS) + "/" + name;
   std::ifstream in(path, std::ios::binary);
   const std::vector<char> raw((std::istreambuf_iterator<char>(in)),
                               std::istreambuf_iterator<char>());

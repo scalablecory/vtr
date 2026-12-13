@@ -17,9 +17,7 @@ namespace board = vtr::platform::board;
 
 namespace {
 std::vector<std::byte> seed(const char* name) {
-  const std::string here = std::string(__FILE__).substr(0, std::string(__FILE__).rfind('/'));
-  std::ifstream in(here + "/../../../libraries/platform/devicetree/fuzz/corpus/" + name,
-                   std::ios::binary);
+  std::ifstream in(std::string(VTR_DEVICETREE_CORPUS) + "/" + name, std::ios::binary);
   const std::vector<char> raw((std::istreambuf_iterator<char>(in)),
                               std::istreambuf_iterator<char>());
   std::vector<std::byte> bytes(raw.size());

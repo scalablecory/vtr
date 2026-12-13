@@ -183,6 +183,9 @@ elseif(NOT VTR_FREESTANDING)
   vtr_test(NAME aarch64_kernel_board_test SOURCES tests/board_test.cpp DEPS devicetree)
   target_include_directories(aarch64_kernel_board_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include
     ${VTR_ROOT}/libraries/platform/devicetree/tests) # fdt_builder.hpp
+  # The seed trees, by absolute path: __FILE__ is relative under ccache's base_dir.
+  target_compile_definitions(aarch64_kernel_board_test PRIVATE
+    VTR_DEVICETREE_CORPUS="${VTR_ROOT}/libraries/platform/devicetree/fuzz/corpus")
   # The tree compiler the boards' trees go through (tools/image-builder/dts2dtb.py).
   if(VTR_BUILD_TESTS)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
