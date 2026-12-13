@@ -239,11 +239,8 @@ inline constexpr std::byte change_cipher_spec_record[6] = {
 //       change follows the message, so it must end its record, 5.1)
 //   result<void> on_post_handshake(const handshake_message&, step&)  (after the handshake,
 //       anything but KeyUpdate)
-// Derived also writes these protected fields directly, each at one step of its handshake:
-// suite_ and suite_fixed_ (the chosen suite), phase_ (connected, failed), rules_ (what a
-// record may be at that point), app_read_, plain_version_ and ccs_pending_ (client),
-// c_hs_, s_hs_, master_ and res_master_ (through store), quic_ (its levels) and limit_.
-// The field comments below say what each holds.
+// Derived writes suite_, suite_fixed_, phase_, rules_, app_read_, plain_version_, ccs_pending_,
+// c_hs_, s_hs_, master_, res_master_ (store), quic_ and limit_ directly, at its handshake's steps.
 template <tls_provider P, class Derived>
 class core {
   static_assert(!(is_quic<P> && record_size_limit_of<P> != 0),
@@ -508,9 +505,7 @@ protected:
   Derived& self() noexcept { return static_cast<Derived&>(*this); }
 
   // --- Output ------------------------------------------------------------------------
-  // Every public call that writes starts with begin_output(out): what it writes goes to
-  // out_ from offset 0, pos_ is the end of what is complete, and at most one handshake
-  // record is open (rec_, len_) until close_record() frames or seals it.
+  // A writing call starts with begin_output(out); one handshake record open until close_record().
 
   void begin_output(std::span<std::byte> out) noexcept {
     out_ = out;
@@ -518,7 +513,6 @@ protected:
     open_ = open_kind::none;
   }
 
-  // Whether a write key is installed (records we send are sealed).
   [[nodiscard]] bool writing_protected() const noexcept { return write_.index() != 0; }
 
   // Seals or frames the open handshake record.
@@ -569,8 +563,6 @@ protected:
     return {};
   }
 
-  // Closes the open record, then appends alert `a` (plaintext or sealed, as the write side
-  // stands); internal_error when it does not fit.
   result<void> write_alert(alert a) noexcept {
     if constexpr (is_quic<P>)
       return {}; // QUIC sends the alert as CRYPTO_ERROR (RFC 9001 4.8)
@@ -676,7 +668,6 @@ protected:
     return {};
   }
 
-  // emit() for a message that goes into the transcript as written.
   template <class Body>
   result<void> emit_hashed(handshake_type type, Body&& body) noexcept {
     return emit(
@@ -698,7 +689,6 @@ protected:
     return {};
   }
 
-  // Whether the sending key has reached its usage limit and must be updated (5.5).
   [[nodiscard]] bool write_key_due() const noexcept {
     bool due = false;
     visit_active(write_, [&](const auto& p) { due = p.key_update_due(); });
@@ -729,7 +719,6 @@ protected:
       store(exp_master_, derive_secret<H>(get<H>(master_), "exp master", th).view());
   }
 
-  // Ends a receive() step: closes the open record and reports what was written.
   step finish(step& s) noexcept {
     if (auto r = close_record(); !r)
       return fail(s, r.error());
@@ -752,8 +741,6 @@ protected:
     return s;
   }
 
-  // An alert record from the peer: close_notify closes the read side, user_canceled is
-  // reported (and counted as idle), anything else fails the connection from the peer.
   step on_alert(step& s, std::span<const std::byte> body) noexcept {
     if (auto b = reader_.check_boundary(); !b)
       return fail(s, b.error());
@@ -789,8 +776,6 @@ protected:
 
   // --- Input -------------------------------------------------------------------------
 
-  // One framed record, opened with the read key (or as plaintext before one), under
-  // rules_; decrypts in place.
   result<record> open_record(std::span<std::byte> rec) noexcept {
     if (read_.index() == 0)
       return open_plaintext(rec, rules_);
@@ -843,7 +828,6 @@ protected:
     }
   }
 
-  // A KeyUpdate from the peer (4.6.3): the next reading key, and an answer when asked.
   result<void> on_key_update(const handshake_message& m) noexcept {
     auto ku = parse_key_update(m.body);
     if (!ku)
@@ -864,7 +848,6 @@ protected:
 
   // --- Transcript and secrets ----------------------------------------------------------
 
-  // The transcript hash kept with hash H.
   template <class H>
   transcript<H>& transcript_for() noexcept {
     return std::get<transcript<H>>(transcripts_);
@@ -880,8 +863,6 @@ protected:
     std::apply([&](auto&... t) { (t.update(m), ...); }, transcripts_);
   }
 
-  // A secret of N bytes into a stored_secret (zero-padded), and its first digest_size bytes
-  // back out as hash H's.
   template <std::size_t N>
   static void store(stored_secret& to, std::span<const std::byte, N> from) noexcept {
     static_assert(N <= digest_max);
@@ -929,9 +910,6 @@ protected:
       return {};
     }
   }
-  // QUIC: advances level `l` (initial to handshake to application) and hands the handler
-  // that level's secret; internal_error past the application level or when the handler
-  // refuses it.
   template <class S>
   result<void> quic_secret(quic_level& l, bool write,
                            std::span<const std::byte> secret_in) noexcept {
@@ -957,8 +935,6 @@ protected:
     const auto key = finished_key<H>(get<H>(base));
     return verify_data<H>(key.view(), transcript_for<H>().current());
   }
-  // Whether the peer's Finished `received` matches the transcript as it stands (base: the
-  // peer's handshake traffic secret); compared in constant time by check_verify_data.
   template <class S>
   bool check_finished(const stored_secret& base, std::span<const std::byte> received) noexcept {
     using H = typename S::hash;
@@ -977,9 +953,7 @@ protected:
   protection read_;           // the reading key (monostate: none yet, records are plaintext)
   protection write_;          // the sending key, likewise
   transcripts transcripts_{}; // one per hash until the suite is fixed (hash_message)
-  // Client and server handshake traffic secrets, the master secret and the resumption
-  // master secret (RFC 8446 7.1), each at most digest_max bytes.
-  stored_secret c_hs_, s_hs_, master_, res_master_;
+  stored_secret c_hs_, s_hs_, master_, res_master_; // handshake, master, resumption (7.1)
   connection_stats stats_;
 
   // Optional features (provider.hpp): no state unless selected.
@@ -1002,17 +976,12 @@ protected:
   struct no_quic {};
   [[no_unique_address]] std::conditional_t<is_quic<P>, quic_state, no_quic> quic_;
 
-  // Output of the current call (begin_output): the caller's buffer, the end of the bytes
-  // written and complete in it, and the open handshake record's offset in it and content
-  // length so far (valid while open_ is not none).
-  std::span<std::byte> out_;
-  std::size_t pos_ = 0;
-  std::size_t rec_ = 0;
-  std::size_t len_ = 0;
-  // Size of a received handshake record whose messages are not all drained: the next
-  // receive() drains more without new input and reports it consumed when done.
-  std::size_t pending_record_ = 0;
-  std::uint16_t suite_ = 0; // the cipher suite; meaningful once suite_fixed_
+  std::span<std::byte> out_;       // the current call's output (begin_output)
+  std::size_t pos_ = 0;            // end of the complete bytes in out_
+  std::size_t rec_ = 0;            // the open handshake record's offset in out_
+  std::size_t len_ = 0;            // its content length so far (while open_ is not none)
+  std::size_t pending_record_ = 0; // size of a record still draining: receive() resumes it
+  std::uint16_t suite_ = 0;        // the cipher suite; meaningful once suite_fixed_
   std::uint16_t plain_version_ = legacy_record_version; // version field of plaintext records
   open_kind open_ = open_kind::none; // the kind of the open handshake record, if any
   phase phase_ = phase::handshake;

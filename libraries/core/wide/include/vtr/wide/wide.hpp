@@ -1,5 +1,4 @@
-// Fixed-width multi-precision integers: UInt<Bits> and Int<Bits> (two's complement), for
-// exact arithmetic wider than the machine word (time-stability sums, fixed-point time).
+// UInt<Bits> and Int<Bits>: exact fixed-width integers wider than the machine word.
 //
 // Value types of Bits / limb_bits limbs, least significant first. Everything is constexpr,
 // freestanding and allocation-free. The limb is the widest word the target multiplies
@@ -54,8 +53,7 @@ constexpr limb sub_borrow(limb a, limb b, limb& borrow) noexcept {
   return static_cast<limb>(d);
 }
 
-// Quotient of (u1:u0) / d for normalized d (top bit set) and u1 < d, by half-limb digits
-// (Hacker's Delight divlu). Used once per divisor, to compute its reciprocal.
+// (u1:u0) / d, d normalized, u1 < d, by half-limb digits (Hacker's Delight divlu).
 constexpr limb div_half_limbs(limb u1, limb u0, limb d) noexcept {
   constexpr unsigned h = limb_bits / 2;
   constexpr limb b = limb{1} << h;
@@ -208,8 +206,7 @@ constexpr double scale2(double d, int e) noexcept {
 
 } // namespace detail
 
-// An unsigned Bits-bit integer (Bits a multiple of 64) with the built-in unsigned types'
-// wrapping arithmetic; the contract is at the top of this file.
+// An unsigned Bits-bit integer; the contract is at the top of this file.
 template <std::size_t Bits>
 class UInt {
   static_assert(Bits > 0 && Bits % 64 == 0, "wide: Bits must be a positive multiple of 64");
@@ -243,8 +240,7 @@ public:
     return r;
   }
 
-  // Parses decimal digits (constexpr literals in tests and tables); wraps on overflow.
-  // Characters other than digits are skipped, not refused; s is NUL-terminated.
+  // Parses NUL-terminated decimal digits, skipping other characters; wraps on overflow.
   static constexpr UInt from_decimal(const char* s) noexcept {
     UInt r;
     for (; *s; ++s)
@@ -253,7 +249,6 @@ public:
     return r;
   }
 
-  // The low 64 bits.
   [[nodiscard]] constexpr std::uint64_t low64() const noexcept {
     if constexpr (limb_bits == 64)
       return w[0];
@@ -267,7 +262,6 @@ public:
     return true;
   }
   constexpr explicit operator bool() const noexcept { return !is_zero(); }
-  // Bits needed to hold the value (0 for zero), as std::bit_width.
   [[nodiscard]] constexpr std::size_t bit_width() const noexcept {
     const std::size_t n = detail::used(w);
     return n == 0 ? 0 : (n - 1) * limb_bits + static_cast<std::size_t>(std::bit_width(w[n - 1]));
@@ -353,7 +347,6 @@ public:
     }
     return r;
   }
-  // Floor division and remainder; a zero divisor panics.
   friend constexpr UInt operator/(const UInt& a, const UInt& b) noexcept {
     UInt q, r;
     detail::divmod(a.w, b.w, q.w, r.w);
@@ -364,7 +357,6 @@ public:
     detail::divmod(a.w, b.w, q.w, r.w);
     return r;
   }
-  // Both at once: q = a / b, r = a % b.
   friend constexpr void divmod(const UInt& a, const UInt& b, UInt& q, UInt& r) noexcept {
     detail::divmod(a.w, b.w, q.w, r.w);
   }
@@ -460,8 +452,7 @@ constexpr UInt<Bits> isqrt(const UInt<Bits>& n) noexcept {
   }
 }
 
-// Decimal digits into [first, last); returns one past the last written, or nullptr when
-// the range is too small. No terminator.
+// Decimal digits into [first, last), unterminated: one past the last, or nullptr if short.
 template <std::size_t Bits>
 constexpr char* to_chars(char* first, char* last, UInt<Bits> v) noexcept {
   char tmp[Bits / 3 + 2]{};
@@ -480,8 +471,7 @@ constexpr char* to_chars(char* first, char* last, UInt<Bits> v) noexcept {
   return first;
 }
 
-// A signed Bits-bit two's complement integer over UInt<Bits>; it wraps like UInt (unlike the
-// built-in signed types, overflow is defined).
+// A signed Bits-bit two's complement integer over UInt<Bits>; it wraps like UInt.
 template <std::size_t Bits>
 class Int {
 public:
@@ -513,7 +503,6 @@ public:
 
   static constexpr Int max() noexcept { return Int(UInt<Bits>::max() >> 1); }
   static constexpr Int min() noexcept { return Int(UInt<Bits>(1u) << (Bits - 1)); }
-  // An optional leading '-' then UInt::from_decimal's digits.
   static constexpr Int from_decimal(const char* s) noexcept {
     const bool neg = *s == '-';
     Int r(UInt<Bits>::from_decimal(neg ? s + 1 : s));
@@ -527,7 +516,6 @@ public:
   [[nodiscard]] constexpr bool is_zero() const noexcept { return u.is_zero(); }
   // |v| as unsigned (min() maps to 2^(Bits-1), which UInt holds).
   [[nodiscard]] constexpr UInt<Bits> magnitude() const noexcept { return negative() ? -u : u; }
-  // The low 64 bits as a signed value (truncates; the value when it fits in int64_t).
   [[nodiscard]] constexpr std::int64_t low64() const noexcept {
     return static_cast<std::int64_t>(u.low64());
   }

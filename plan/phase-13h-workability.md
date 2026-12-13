@@ -385,9 +385,13 @@ component's inner tier.
       components.
   - [x] The eleven audio libraries' headers, with the stage protocol written out in
         `audio_process/cascade.hpp`; pools, wide, coro, uring, simulation,
-        `quic/connection.hpp` and `tls::detail::core`. Comments only, each header
-        compiled alone.
+        `quic/connection.hpp` and `tls::detail::core`'s state fields and the fields its
+        derived classes write. Comments only, each header compiled alone.
   - [ ] `hal/e1000` and `hal/dwc2` (held back while the A5 worker changed their code).
+  - [ ] `tls::detail::core`'s protected functions: `tls/connection.hpp` is at the
+        1000-line size limit, so their comments wait for D15's split; `wide.hpp` is held
+        at its recorded `header-bodies` size, so its function comments wait for its
+        bodies to move to `detail/`.
   - [ ] The stage protocol as `wet_stage` and `detailed_wet_stage` concepts, with a
         `static_assert` in each implementer (a code change).
   - [ ] Findings the comments recorded, code unchanged: `audio_process::cascade::reset`
@@ -396,8 +400,7 @@ component's inner tier.
         only in warmup, as the README implies); `sim::world::run` returning false leaves
         the task's completion hook on its stack, dangling (now a Known hazard in the
         simulation README); `sim::op_payload::kind` is never read;
-        `sim::rng::below` is biased by its modulo; `tls/connection.hpp` is 1031 lines,
-        over the soft limit (D15 restructures it).
+        `sim::rng::below` is biased by its modulo.
 - [ ] D15: mark internals; `tls::detail::core`'s public surface out of `detail`.
 - [ ] D16: name the constants.
 - [ ] D20: README API lists become pointers; verification evidence moves to
