@@ -397,7 +397,7 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
 - [ ] D12: the cheap renames.
 - [ ] D19: `mdns_test.cpp`'s boolean scenarios record and check fields.
 - [ ] D22: `allocators/pool.hpp`'s freestanding shape in a preset the inner tier builds.
-- [ ] D23 (from phase 13j's E2): `noexcept` checks for callbacks and handlers, with
+- [ ] D23 (phase 13j's first boundary): `noexcept` checks for callbacks and handlers, with
       `static_assert(std::is_nothrow_invocable_v<...>)` in the concepts that accept them,
       in `io`, `executor`, `timer`, `http` and `http2`.
 - [ ] D10: each "two components, one job" row.

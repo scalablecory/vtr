@@ -56,7 +56,7 @@ Last updated: 2026-12-13. What changed is in [plan/history.md](plan/history.md).
 | [13f](plan/phase-13f-peripheral-drivers.md) | The drivers no composition needs, on QEMU and register models: the BCM2837 peripherals, serial-bus concepts, PCIe enumeration, xHCI, SDIO, SPI NOR, RP1, RP2350 blocks (**M5**, with 13b) | Host, QEMU | Started: the GPIO, SPI, I²C, I²S and PWM concepts (simulated); partial (no review yet): PCIe enumeration on virt, xHCI on qemu-xhci, and the BCM2837's GPIO, clocks, thermal, revision, framebuffer, BSC I²C, SPI0, AUX SPI and DMA on raspi3b (PCM/I²S, PWM and GPCLK open) |
 | [13g](plan/phase-13g-virtual-machines.md) | Virtual-machine targets on QEMU, ahead of phase 14: GICv3 and ACPI on Arm, virtio-console, microvm, a DHCPv4 server (not part of M5) | Host, QEMU | Not started (split from 13b, 2026-12-13) |
 | [13i](plan/phase-13i-general-heap.md) | A general-purpose heap: per-core heaps, huge pages where the CPU has them, a hardened default, a `pmr` resource, a Linux `malloc` shim for testing, a coalescing native page allocator (not part of M5; before phase 15) | Host, QEMU | Not started (added 2026-12-13, the owner) |
-| [13j](plan/phase-13j-exceptions.md) | C++ exceptions as an opt-in mode per image: an in-tree unwinder and runtime, no RTTI, a closed set of types, no exception across `co_await`, a go/no-go after the file-system and devicetree conversion (not part of M5; before phase 15) | Host, QEMU | Not started (added 2026-12-13, the owner) |
+| [13j](plan/phase-13j-exceptions.md) | vtr designed around C++ exceptions in every build: an in-tree no-OS unwinder and runtime, no RTTI, a closed exception hierarchy, propagation through coroutines, values kept for non-failures and line-rate input, every library converted by layer (not part of M5; first after it; before phase 15) | Host, QEMU | Not started (added 2026-12-13, the owner) |
 | [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread, Matter, Zigbee (not part of M5) | Host, QEMU | Not started (added 2026-12-11; Matter and Zigbee added 2026-12-13) |
 | [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets (not part of M5) | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); 29 open items carried |
 | [13e](plan/phase-13e-gpsdo-hat.md) | The GPSDO HAT for the Raspberry Pi: BOM, schematic and routed board ready to order, the RP2350 firmware as a vtr image with its twin, the update paths (not part of M5) | Host, QEMU | Started: the HAT's libraries, drivers, firmware composition and twin, and its schematic and placement, landed from the ad-hoc branch (2026-12-12, incomplete); routing, reviews and 28 items open |
@@ -115,8 +115,9 @@ Phases are not strictly sequential:
     phase 15's.
   - 13i is not part of M5 and runs after it; it is done before any hardware work (the
     owner, 2026-12-13), and its `pmr` resource lands before 12d's `json` and `web`.
-  - 13j is not part of M5 and runs after it; it is done before any hardware work (the
-    owner, 2026-12-13).
+  - 13j is not part of M5 and is the first phase after it, so that 13i, 12d and later
+    work is written exception-first; it is done before any hardware work (the owner,
+    2026-12-13).
 
   Each phase starts with the items carried into it (open review findings, open items of
   merged ad-hoc branches).

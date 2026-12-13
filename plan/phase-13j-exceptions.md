@@ -1,73 +1,120 @@
-# Phase 13j: C++ exceptions in no-OS images
+# Phase 13j: designing vtr around C++ exceptions
 
-C++ exceptions as an opt-in mode per image (`VTR_EXCEPTIONS`), with an in-tree runtime,
-designed in [research/cxx-exceptions-hot-paths.md](../research/cxx-exceptions-hot-paths.md)
-(measurements, taxonomy, migration path) and
-[research/cxx-exceptions-rtti-noos.md](../research/cxx-exceptions-rtti-noos.md) (the
-runtime's parts). Added on 2026-12-13 at the owner's request: the owner is interested in
-exceptions shrinking hot paths and in moving the library to use them where they pay, and
-wants the phase done before any hardware work (phase 15). It does not gate M5; it runs
-after M5.
+vtr moves from error values everywhere to C++ exceptions as its error mechanism, in every
+build: hosted, freestanding and simulated. Exceptions are not an opt-in mode. Each API is
+designed around them, and error values remain only where this phase's taxonomy says an
+error value is the right design. The owner's direction (2026-12-13): the whole library
+uses exceptions, appropriately, and the phase is done before any hardware work (phase
+15). It does not gate M5; it is the first phase after M5, so that 13i, 12d and later work
+is written exception-first rather than converted.
 
-What the measurements say, and so what this phase does: exceptions pay in deep,
-synchronous call chains that carry an error out of several frames (HPACK's decoder lost
-16 to 22% of its code on 64-bit; a plain six-deep chain lost about half). They gain
-nothing in flat parsers that fail in place (the HTTP/1.1 head parser, `tcp::parse`), cost
-87 to 279% in code carried through coroutine chains, and make each failure 3 to 60 times
-dearer, which matters wherever a peer chooses the failure rate.
+Background:
+- [research/cxx-exceptions-hot-paths.md](../research/cxx-exceptions-hot-paths.md):
+  measurements, taxonomy, migration path. It assumed an opt-in mode; decisions 1 and 5
+  below replace that.
+- [research/cxx-exceptions-rtti-noos.md](../research/cxx-exceptions-rtti-noos.md): the
+  runtime's parts.
+
+What the measurements say, and so what the design must respect:
+- Exceptions shrink deep synchronous chains (HPACK's decoder lost 16 to 22% of its code
+  on 64-bit; a plain six-deep chain about half).
+- They gain nothing in flat parsers that fail in place.
+- Carried through coroutines, they cost one rethrow per frame and grow code 53 to 183%.
+- Each failure is 3 to 60 times dearer than a returned value.
 
 ## Decisions (Claude, under the owner's direction, 2026-12-13)
-1. **One mode per image.** `VTR_EXCEPTIONS` is chosen by the composition; every library
-   in the image is built in that mode. An image without it carries no runtime symbol and
-   no unwind table (a footprint gate on every existing image).
-2. **The runtime is in-tree** (the from-scratch rule): a DWARF CFI unwinder for x86-64,
-   AArch64 and RV32, an EHABI unwinder for Cortex-M, the personality routine and LSDA
-   parser, and the `__cxa_*` layer. Exception objects come from a fixed per-core pool;
-   exhaustion is a panic. No general-purpose heap and no TLS.
-3. **No RTTI.** A closed set of exception types, matched by the runtime without
-   `type_info`; `vtr::raise` is the only throw.
-4. **The taxonomy** (research, "Which errors"): contract violations panic; exhaustion,
-   input a peer sends at line rate, peer behaviour and cancellation stay values;
-   exceptions are allowed for I/O failure, malformed stored input and connection-fatal
-   protocol errors, in synchronous code only.
-5. **Coroutines are a conversion boundary.** A task's body may throw and catch inside;
-   what leaves a task is a value (`task<std::expected<T, E>>`). No exception crosses
-   `co_await`, so `task`'s layout is the same in both modes.
-6. **`noexcept` boundaries:** interrupt handlers, completion callbacks, timer callbacks
-   and the executor loop, checked in the concepts that accept them.
-7. **Never throwing:** TCP, IP, UDP, ICMP, Ethernet, DHCP, DNS, mDNS, NTP input, the
-   HTTP/1.1 head parser, executors, timers, ISRs and drivers' completion paths.
-8. **A go/no-go gate** after the first conversion (E10). It covers the file-system
-   metadata paths and the devicetree parser. If those images do not shrink, the phase
-   stops there, and the result is recorded.
+1. **Exceptions are on everywhere.** `-fno-exceptions` leaves `vtr_profile` once the
+   runtime works on every no-OS target (E6). Hosted builds use the toolchain's runtime;
+   no-OS images use the in-tree one. The footprint gates are re-baselined with tables
+   counted, and the M1 images' size before and after is recorded.
+2. **The no-OS runtime is in-tree** (the from-scratch rule):
+   - a DWARF CFI unwinder for x86-64, AArch64 and RV32;
+   - an EHABI unwinder for Cortex-M;
+   - the personality routine and LSDA parser;
+   - the `__cxa_*` layer.
+
+   Exception objects come from a fixed per-core pool; exhaustion is a panic. It uses no
+   general-purpose heap and no TLS.
+3. **No RTTI.** A closed hierarchy of vtr exception types, rooted in one base that
+   carries the `io::error` code, is matched by the runtime without `type_info`. Code
+   outside vtr that throws other types is caught at vtr's boundaries and treated as a
+   panic.
+4. **What throws and what stays a value** (the taxonomy):
+   - **Throw:** failures, meaning an operation that could not do what it promised.
+     These include I/O failure, a reset or timed-out connection, malformed stored input
+     (file systems, devicetree, images), and connection-fatal protocol errors.
+   - **Stay a value:** outcomes that are not failures. These are would-block, end of
+     stream, an incomplete parse, a lookup that found nothing, and a refused optional
+     request.
+   - **Stay a value:** rejecting input a peer sends at line rate (a bad checksum or
+     frame, a malformed datagram, an HTTP 400). Otherwise a peer chooses how often vtr
+     pays for a throw. These parsers report a value to a caller one frame up, which
+     counts and drops.
+   - **Panic:** contract violations stay panics.
+   - **Exhaustion:** a full pool or queue stays a value where the caller can wait or
+     retry ("Failures are not timeouts"). It throws only where the caller cannot
+     sensibly continue.
+5. **Exceptions propagate through coroutines.** `task<T>` carries an exception across
+   `co_await` with standard semantics. Cancellation stays a value (`io::error`
+   `cancelled`), not an exception.
+
+   Its cost is measured on the M1 compositions and recorded: one rethrow per frame, and
+   the per-frame handler. Where a measured hot coroutine path grows past its footprint
+   or benchmark budget, the fix is to flatten that path, not to remove propagation.
+6. **`noexcept` boundaries:**
+   - interrupt handlers;
+   - completion and timer callbacks;
+   - the executor loop and everything an ISR calls.
+
+   These are checked by `static_assert(std::is_nothrow_invocable_v<...>)` in the
+   concepts that accept them (13h's D23). An exception escaping a detached task is a
+   panic with the task's name.
+7. **The freestanding rule changes** from "no exceptions" to "exceptions through the
+   in-tree runtime, no RTTI, no heap". It changes in `CLAUDE.md`, `plan/rules.md`,
+   `.claude/rules/code.md`, the `new-library` gates and `freestanding_link_probe`, all in
+   E1's commit.
+8. **Fuzz targets** treat an exception outside the closed set, or one escaping the
+   target's documented entry, as a crash. Executions per second before and after are
+   recorded for every parser.
 
 ## Items
-- [ ] E1. Decision record: decisions 1 to 8, superseding decision 0004's second and
-      fourth bullets (the next free number; `- Governs:` the new directories). Then the
-      rule edits the research drafts: `CLAUDE.md` "Freestanding profiles",
-      `.claude/rules/code.md`, `plan/rules.md` and the `new-library` gates (a library
-      that throws is gated in both modes).
-- [ ] E3. The `VTR_EXCEPTIONS` build option, the `kvm-x86_64-eh` and
-      `qemu-cortex-m-eh` presets, linker scripts that keep the tables, and an
-      "exceptions off" footprint gate on every existing image.
-- [ ] E4. The DWARF unwinder: CFI parser and row interpreter, `.eh_frame_hdr` search,
-      two-phase raise and resume. x86-64 first, then AArch64 and RV32.
-- [ ] E5. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
-      stack, closed-set matching, and `vtr::raise`.
-- [ ] E6. The EHABI unwinder and `__aeabi_unwind_cpp_pr0/1/2` for Cortex-M.
-- [ ] E7. Tests on all five no-OS presets: both sides, nested throws, pool exhaustion,
-      an ISR frame, a frame with no table. Fuzz targets for the CFI and LSDA parsers.
-- [ ] E8. A post-link check that every function in an exceptions image has an unwind
-      entry. A whole-image measurement of the M1 composition with exceptions on and
-      nothing throwing, recorded with the machine.
-- [ ] E9. The `task` conversion boundary (`unhandled_exception` to `expected`) and its
-      tests.
-- [ ] E10. `fat`/`exfat` metadata paths and the devicetree parser throwing inside, with
-      values at their entries. Image size before and after; the go/no-go for E11,
-      recorded here and in the research.
-- [ ] E11. If E10 showed a gain: the HPACK decoder and the TLS handshake message parser,
-      each throwing inside and converting to the connection error at its entry. Fuzzed
-      in both modes, with executions per second recorded as the cost evidence.
+- [ ] E1. Decision record: decisions 1 to 8, superseding decision 0004 (the next free
+      number; `- Governs:` the new directories). It includes the API conventions: how a
+      throwing function is named and documented, which types it throws, and what a
+      README's "Ownership" section says about exception safety (basic or strong, per
+      operation). The rule edits of decision 7 land in the same commit.
+- [ ] E2. Build: presets and linker scripts that keep `.eh_frame`/`.ARM.exidx`, and a
+      post-link check that every function in a no-OS image has an unwind entry.
+- [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
+      two-phase raise and resume): x86-64 first, then AArch64 and RV32.
+- [ ] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
+      stack, and closed-hierarchy matching.
+- [ ] E5. The EHABI unwinder and `__aeabi_unwind_cpp_pr0/1/2` for Cortex-M.
+- [ ] E6. Runtime tests on all five no-OS presets:
+      - [ ] both sides, nested throws, pool exhaustion, an ISR frame, a frame with no
+            table;
+      - [ ] fuzz targets for the CFI and LSDA parsers;
+      - [ ] `-fno-exceptions` removed from `vtr_profile`, every footprint gate
+            re-baselined, and the M1 sizes recorded.
+- [ ] E7. `task`, `task_scope` and the executors: propagation across `co_await`, the
+      detached-task panic, cancellation as a value. Tests, the coroutine-chain
+      measurement on the M1 compositions, and benchmarks before and after.
+- [ ] E8. The I/O concepts and contract suites (stream, datagram, packet, block, clock,
+      memory provider) redesigned around decision 4. All three implementations of each
+      (Linux, no-OS, simulated) pass the new suites.
+- [ ] E9. Library conversion, by layer, each with its gates, CHANGELOG and benchmarks
+      before and after:
+      - [ ] core and io
+      - [ ] storage (`fat`, `exfat`, block devices, partitions) and the devicetree
+      - [ ] security (TLS handshake, x509)
+      - [ ] net (transport and application protocols; line-rate input stays values per
+            decision 4)
+      - [ ] http, http2, http3 and HPACK
+      - [ ] time, media and platform
+      - [ ] hal drivers (completion paths stay `noexcept`)
+- [ ] E10. Compositions and twins: every board image, the web-app builds and their
+      simulated twins pass the outer tier with exceptions on.
+- [ ] E11. The measured result recorded in the research: sizes, benchmarks and fuzz
+      rates for every converted library, and every path flattened under decision 5.
 
-E2, the `noexcept` checks for callbacks and handlers, is useful without exceptions and is
-in phase 13h.
+13h's D23 (`noexcept` checks) lands before M5 and is this phase's first boundary.
