@@ -191,12 +191,12 @@ The register model adds what QEMU lacks: NEW staying set until `step()` (and the
 wait it implies); CRC7, CRC16 and REW timeouts from the `sim_card`'s faults; SDEDM's FIFO
 level and FSM with the threshold rule; FIFO overflow and underflow as violations; SDHSTS
 W1C, with violations for a command written while NEW is set and SDDATA read with the FIFO
-empty. It goes in `hal/bcm2835/tests/sdhost_model.hpp`, in the shape of `bsc_model.hpp` and
+empty. It goes in a new hal/bcm2835/tests/sdhost_model.hpp, in the shape of `bsc_model.hpp` and
 `spi0_model.hpp`, with `sd::testing::sim_card` in the slot as `sim_sdhci` has it.
 
 **Builds on.** `libraries/storage/sd` (`sd::host_controller`, `sd::card`), `hal/bcm2835`
 (`gpio.hpp`, `pins.hpp`), `regs`. A second `sd::host_controller`:
-`hal/bcm2835/sdhost.hpp` (BCM-only IP, so not `hal/sdhci`).
+new hal/bcm2835/sdhost.hpp (BCM-only IP, so not `hal/sdhci`).
 
 **Test plan.**
 
@@ -450,7 +450,7 @@ Interrupt.
 **Builds on.** `sd` (`host_controller`, `request`; R4 is 48-bit with no CRC and no index
 check like R3, R5 is like R1), plus card interrupts in the concept
 (`enable_card_interrupt`, a callback from `poll()`). New component
-`libraries/storage/sdio` (portable): `sdio::bus` (init, CCCR, enable a function, CIS walk)
+new libraries/storage/sdio (portable): `sdio::bus` (init, CCCR, enable a function, CIS walk)
 and `sdio::function` (CMD52 byte, CMD53 block or byte transfer with a lease, the interrupt
 awaitable). A class driver (WLAN) comes later, against `sdio::function`.
 
@@ -1161,7 +1161,7 @@ extend is `pci::testing::sim_config`; an SMMU model would follow `hal/xhci/tests
 
 **Builds on.** `libraries/platform/pci`, `machine`'s DMA domains, `devicetree`
 (`iommu-map`), `hal/barrier`. The IOMMU implements the `machine` DMA-domain concept per
-function, in `hal/arm/smmuv3` (decision 0059's placement of Arm IP).
+function, in a new hal/arm/smmuv3 (decision 0059's placement of Arm IP).
 
 **Test plan (IOMMU).** Accept: a function's DMA through its domain reaches the mapped page
 (virtio-net or NVMe under `iommu=smmuv3`). Refuse: an unmapped IOVA raises a translation
@@ -1229,7 +1229,7 @@ and exit, soft reset, rev B+). Lengths: 9 dwords at 1.0 (QEMU's n25q256a,
 **Builds on.** `libraries/platform/spi` (a message of up to four segments in one lease:
 command, address, dummy, data). It implements phase 12's flash contract once that decision
 exists; until then a provisional interface (read, program a page, erase a block,
-geometry) in a new `libraries/storage/spi-nor`, with the hardware-neutral SFDP parser.
+geometry) in a new libraries/storage/spi-nor, with the hardware-neutral SFDP parser.
 
 **Test plan.** On a NOR model behind `spi`'s simulated controller, written from the
 datasheets (WEL and WIP, page wrap within 256 bytes, erase to 0xFF, program only clearing
@@ -1549,7 +1549,7 @@ write it. Per-block reset is each block's own (I²C IC_ENABLE abort, SSI SSIENR 
 DMAC_RESET); whole-chip reset is the root port's secondary bus reset
 (`pci::reset_secondary_bus`). A gap to record, not to guess.
 
-**Design.** `hal/rp1` (one component, a header per block, a decision record):
+**Design.** A new hal/rp1 (one component, a header per block, a decision record):
 `rp1::endpoint` takes a `pci::device` and the platform's MSI-X binding. Bring-up checks
 vendor, device, revision, BAR1 above 64 KiB and CHIP_ID, maps BAR1 and BAR2, enables MSI-X
 with every entry masked, and hands out sub-devices as values: a block's register window (a
@@ -1557,7 +1557,7 @@ with every entry masked, and hands out sub-devices as values: a block's register
 line plus the IACK hand-back), its DMA domain, and its clock rate. A vector is unmasked only
 for a claimed source (an unclaimed block costs no vector and no code).
 
-**Model.** `tests/sim_rp1.hpp`: a `sim_config` function (the ids above, MSI-X with 61
+**Model.** A new tests/sim_rp1.hpp: a `sim_config` function (the ids above, MSI-X with 61
 entries in BAR0, three BARs; BAR1 64 KiB or 4 MiB) plus an MMIO dispatcher for BAR1/2
 routing `offset >> 14` to per-block models and decoding bits 13:12 as the alias. The
 endpoint's own blocks: SYSINFO, PCIE_CFG (IACK masking and the rising-edge rule),

@@ -119,7 +119,7 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - libstdc++'s `std::__throw_*` helpers (R8);
       - a lint rule against `.value()` in library code (R8).
 - [ ] At E9's start, `research/exceptions-api-conventions/survey.py` moves to
-      `tools/errors/error_sites.py` as E9's progress count. It groups by layer, has a
+      a new tools/errors/error_sites.py as E9's progress count. It groups by layer, has a
       `noexcept` column, and counts `vtr::raise` as a throw site.
 - [ ] E9 gates run `clang-tidy-20 bugprone-exception-escape` (R4: the 8,252 `noexcept` in
       library code terminate only at run time if one is wrong). E7 re-sizes the frame
