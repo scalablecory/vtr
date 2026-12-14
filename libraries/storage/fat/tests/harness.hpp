@@ -4,7 +4,7 @@
 // sizes for each FAT type.
 #pragma once
 
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/legacy.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/fat/check.hpp>
 #include <vtr/fat/fat.hpp>
@@ -21,7 +21,7 @@
 
 namespace vtr::fat::testing {
 
-using device = block::memory_device<8, 64>;
+using device = block::legacy::memory_device<8, 64>; // the old form until 13j's E9
 inline constexpr std::size_t cache_sectors = 16;
 using vol_t = fat::volume<device, cache_sectors>;
 using small_vol = fat::volume<device, 4>; // the smallest cache a volume takes

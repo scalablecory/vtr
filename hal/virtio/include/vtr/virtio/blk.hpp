@@ -15,7 +15,7 @@
 // VIRTIO_BLK_F_FLUSH means a write-back cache (5.2.5) and flush() sends VIRTIO_BLK_T_FLUSH;
 // without it the device is write-through and flush() completes at once. virtio-blk has no
 // FUA: a FUA write is the write, then a flush, before it completes. Read-only devices
-// (VIRTIO_BLK_F_RO) refuse writes with unsupported.
+// (VIRTIO_BLK_F_RO) refuse writes with read_only.
 //
 // The device's answer is checked: a status other than OK is io_failure (IOERR, or a value
 // the spec does not define, counted in bad_status) or unsupported (UNSUPP); a used length
@@ -25,6 +25,17 @@
 // with shutdown() (reset, then every operation fails with error::closed); one that sets
 // DEVICE_NEEDS_RESET is found by check_device() (call it on a configuration-change
 // interrupt or a timer), which does the same with io_failure.
+//
+// Errors (decision 0096; concepts.hpp's block_device): read_blocks, write_blocks and flush
+// throw from their awaiter's await_resume, never from the completion path (poll(),
+// check_device() and shutdown() stay noexcept): io_failure (io_failure) for the answers
+// above, invalid_argument (unsupported) for UNSUPP, invalid_argument (invalid_argument) for
+// a request the checks refuse, state_conflict (read_only) for a write to a read-only
+// device, state_conflict (closed) once the device was stopped. Values: the bytes moved,
+// canceled, and no_buffer_space for a full queue or a DMA mapping the domain refused (both
+// free again as requests complete). The lease is back in its pool when the failure is
+// thrown. init() keeps its std::expected<void, blk_init_error> until 13j's E9 converts the
+// virtio transports. vtr/virtio/legacy.hpp has the old form.
 //
 // Negotiated when offered: VERSION_1 (required), BLK_SIZE, SIZE_MAX (bounds one transfer;
 // one below the block size is refused at init), SEG_MAX (a request has one data segment,
@@ -122,7 +133,8 @@ class blk_device {
     kind k;
     io::block_write option;
   };
-  struct ops_common {
+  // Converted (decision 0096): failures throw through io::raise_block_failure.
+  struct ops_common : io::block_failures {
     using backend_type = blk_device;
     using table_type = blk_device::table_type;
     using params_type = params;

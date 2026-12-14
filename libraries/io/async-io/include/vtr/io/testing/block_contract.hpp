@@ -9,6 +9,17 @@
 // Optional:
 //   void lose_unflushed();     // power fails with every unflushed write lost, and returns
 //                              // (flush_durable checks durability only with it)
+// and, for a converted implementation (report.hpp's converted_fixture: its failures throw,
+// decision 0096):
+//   static constexpr bool throws_failures = true;
+//   std::size_t buffers_free(); // leases buffer() can still hand out
+// Optional for a converted one:
+//   void fail_device();         // every later request fails as the hardware's does (a
+//                               // medium error, a device that went away); the device
+//                               // stays failed, so failed_device_throws runs last
+// A refused request then throws invalid_argument with its lease back in the pool and the
+// device serving the next request (invalid_requests); a failed device throws io_failure
+// (failed_device_throws). A case that meets a throw it does not expect fails, naming it.
 // The device has at least 64 blocks, none of them read-only unless geometry() says so;
 // the suite overwrites blocks 0 to 31 and the last two.
 #pragma once
@@ -20,6 +31,7 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/testing/report.hpp>
+#include <vtr/io/testing/thrown.hpp>
 
 namespace vtr::io::testing {
 
@@ -167,28 +179,65 @@ vtr::task<void> read_appends(F& f, report& r) {
   VTR_CONTRACT(r, is_block(c.buffer.bytes().subspan(bs, bs), 12, 4));
 }
 
-// The request is refused with invalid_argument and the lease comes back as it went in.
+// The request is refused with invalid_argument and the lease comes back as it went in; a
+// converted device throws invalid_argument (invalid_argument) instead, the lease released
+// (invalid_requests checks the pool).
 template <class F>
 vtr::task<bool> read_refused(F& f, std::uint64_t lba, std::uint32_t count, vtr::lease l) {
-  const std::byte* s = l.storage();
-  const std::uint32_t off = l.offset(), size = l.size();
-  auto c = co_await f.device().read_blocks(lba, count, std::move(l));
-  co_return !c.status && c.status.error() == error::invalid_argument && c.buffer.storage() == s &&
-      c.buffer.offset() == off && c.buffer.size() == size;
+  if constexpr (converted_fixture<F>) {
+    thrown kind = thrown::none;
+    error code{};
+    try {
+      (void)co_await f.device().read_blocks(lba, count, std::move(l));
+    } catch (const vtr::failure& e) {
+      kind = kind_of(e);
+      code = e.code();
+    }
+    co_return kind == thrown::invalid_argument && code == error::invalid_argument;
+  } else {
+    const std::byte* s = l.storage();
+    const std::uint32_t off = l.offset(), size = l.size();
+    auto c = co_await f.device().read_blocks(lba, count, std::move(l));
+    co_return !c.status && c.status.error() == error::invalid_argument &&
+        c.buffer.storage() == s && c.buffer.offset() == off && c.buffer.size() == size;
+  }
 }
 template <class F>
 vtr::task<bool> write_refused(F& f, std::uint64_t lba, vtr::lease l) {
-  const std::byte* s = l.storage();
-  const std::uint32_t off = l.offset(), size = l.size();
-  auto c = co_await f.device().write_blocks(lba, std::move(l));
-  co_return !c.status && c.status.error() == error::invalid_argument && c.buffer.storage() == s &&
-      c.buffer.offset() == off && c.buffer.size() == size;
+  if constexpr (converted_fixture<F>) {
+    thrown kind = thrown::none;
+    error code{};
+    try {
+      (void)co_await f.device().write_blocks(lba, std::move(l));
+    } catch (const vtr::failure& e) {
+      kind = kind_of(e);
+      code = e.code();
+    }
+    co_return kind == thrown::invalid_argument && code == error::invalid_argument;
+  } else {
+    const std::byte* s = l.storage();
+    const std::uint32_t off = l.offset(), size = l.size();
+    auto c = co_await f.device().write_blocks(lba, std::move(l));
+    co_return !c.status && c.status.error() == error::invalid_argument &&
+        c.buffer.storage() == s && c.buffer.offset() == off && c.buffer.size() == size;
+  }
 }
 
-// Every malformed request is refused with invalid_argument, the lease back as it was.
+// The leases buffer() can still hand out, for a converted fixture (0 otherwise: unchecked).
+template <class F>
+std::size_t free_buffers(F& f) {
+  if constexpr (converted_fixture<F>)
+    return f.buffers_free();
+  else
+    return 0;
+}
+
+// Every malformed request is refused with invalid_argument, the lease back as it was (in
+// its pool, for a converted device), and the device serves the next request.
 template <class F>
 vtr::task<void> invalid_requests(F& f, report& r) {
   auto& d = f.device();
+  const std::size_t free_before = free_buffers(f);
   const block_geometry g = d.geometry();
   const std::uint32_t bs = g.block_size;
   const std::uint64_t n = g.block_count;
@@ -222,10 +271,56 @@ vtr::task<void> invalid_requests(F& f, report& r) {
     w.set_region(1, bs);
     VTR_CONTRACT(r, co_await write_refused(f, 0, std::move(w)));
   }
+  VTR_CONTRACT(r, free_buffers(f) == free_before);
   // Nothing refused reached the device: block n - 1 still reads as written by write_read
   // when it ran first, and is at least readable.
   auto c = co_await d.read_blocks(n - 1, 1, f.buffer());
   VTR_CONTRACT(r, c.status && *c.status == bs);
+}
+
+// The kind and code an operation threw, recorded after its handler ended.
+struct caught {
+  thrown kind = thrown::none;
+  error code{};
+};
+template <class F>
+vtr::task<caught> read_failure(F& f, std::uint64_t lba) {
+  caught out;
+  try {
+    (void)co_await f.device().read_blocks(lba, 1, f.buffer());
+  } catch (const vtr::failure& e) {
+    out = {kind_of(e), e.code()};
+  }
+  co_return out;
+}
+template <class F>
+vtr::task<caught> write_failure(F& f, std::uint64_t lba) {
+  caught out;
+  try {
+    (void)co_await f.device().write_blocks(lba, pattern(f, lba, 1, 14));
+  } catch (const vtr::failure& e) {
+    out = {kind_of(e), e.code()};
+  }
+  co_return out;
+}
+inline bool is_io_failure(const caught& c) noexcept { return c.kind == thrown::io_failure; }
+
+// A device that failed (the fixture's fail_device()) throws io_failure from a read and a
+// write, the code the device's (io_failure, timed_out, ...), with every lease back in its
+// pool. Runs for a converted fixture with fail_device(); the device stays failed.
+template <class F>
+vtr::task<void> failed_device_throws(F& f, report& r) {
+  if constexpr (converted_fixture<F> && requires { f.fail_device(); }) {
+    const std::size_t free_before = f.buffers_free();
+    f.fail_device();
+    VTR_CONTRACT(r, is_io_failure(co_await read_failure(f, 3)));
+    VTR_CONTRACT(r, is_io_failure(co_await write_failure(f, 3)));
+    VTR_CONTRACT(r, f.buffers_free() == free_before);
+  } else {
+    (void)f;
+    (void)r;
+  }
+  co_return;
 }
 
 template <class F>
@@ -324,11 +419,28 @@ vtr::task<void> cancel_in_flight(F& f, report& r) {
   VTR_CONTRACT(r, co_await read_is(f, 26, 1, 10));
 }
 
+// Runs one case; a vtr::failure that escapes it (a converted device throwing where the case
+// expected a value) fails the case instead of reaching the fixture's detached task.
+template <class F>
+vtr::task<void> guarded(vtr::task<void> (*fn)(F&, report&), F& f, report& r) {
+  bool threw = false;
+  try {
+    co_await fn(f, r);
+  } catch (const vtr::failure&) {
+    threw = true;
+  }
+  if (threw && r.ok())
+    r.expr = "an operation threw a vtr::failure the case did not expect";
+}
+
 } // namespace block_cases
 
+// failed_device_throws is last: it leaves the device failed.
 inline constexpr const char* block_case_names[] = {
-    "geometry", "write_read", "multi_block",   "read_appends", "write_offset",  "invalid_requests",
-    "flush",    "fua",        "flush_durable", "concurrent",   "cancel_before", "cancel_in_flight"};
+    "geometry",      "write_read",       "multi_block",         "read_appends",
+    "write_offset",  "invalid_requests", "flush",               "fua",
+    "flush_durable", "concurrent",       "cancel_before",       "cancel_in_flight",
+    "failed_device_throws"};
 
 template <class F>
 report run_block_case(F& f, std::string_view name) {
@@ -344,6 +456,7 @@ report run_block_case(F& f, std::string_view name) {
       {"flush", &block_cases::flush<F>},    {"fua", &fua<F>},
       {"flush_durable", &flush_durable<F>}, {"concurrent", &concurrent<F>},
       {"cancel_before", &cancel_before<F>}, {"cancel_in_flight", &cancel_in_flight<F>},
+      {"failed_device_throws", &failed_device_throws<F>},
   };
   static_assert(std::size(cases) == std::size(block_case_names));
   report r;
@@ -351,7 +464,7 @@ report run_block_case(F& f, std::string_view name) {
     if (name != c.name)
       continue;
     r.suite_case = c.name;
-    if (!f.run(c.fn(f, r)))
+    if (!f.run(guarded(c.fn, f, r)))
       r.expr = "did not complete (stall or timeout)";
     return r;
   }

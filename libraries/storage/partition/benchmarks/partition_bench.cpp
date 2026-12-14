@@ -2,7 +2,7 @@
 // simulated device (34 block reads for the primary, 33 for the backup, CRCs over 16 KiB
 // each), and the header parser alone.
 #include <vtr/bench/bench.hpp>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/legacy.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/partition/build.hpp>
 #include <vtr/partition/partition.hpp>
@@ -14,7 +14,7 @@ namespace {
 alignas(64) std::byte image[4096 * 512];
 alignas(64) std::byte log_bytes[8 * 512];
 alignas(64) std::byte scratch_mem[512];
-using device = block::memory_device<2, 4>;
+using device = block::legacy::memory_device<2, 4>; // the old form until 13j's E9
 
 void build() {
   const auto l = pt::layout_for(4096, 512);

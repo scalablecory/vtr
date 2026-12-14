@@ -3,6 +3,7 @@
 // arrangement and reordered unflushed writes, those larger than the log too; flushed and
 // FUA writes kept; bit flips; failing ranges; a stalled device; a full queue) and the
 // slice view.
+#include <vtr/block/legacy.hpp>
 #include <vtr/block/memory_device.hpp>
 #include <vtr/block/slice.hpp>
 #include <vtr/coro/detached.hpp>
@@ -48,16 +49,19 @@ struct mem_fixture {
       : media(blocks * o.block_size), cache(o.volatile_cache ? blocks * o.block_size : 0),
         log(log_blocks * o.block_size), dev(o, media, cache, log) {}
   using device_type = memory_device<Q, P>;
+  static constexpr bool throws_failures = true;
   std::vector<std::byte> media, cache, log;
   memory_device<Q, P> dev;
   aligned_pool buffers;
   device_type& device() { return dev; }
   lease buffer() { return buffers.pool.try_acquire(); }
+  std::size_t buffers_free() { return buffers.pool.available(); }
   bool run(task<void> t) { return drive(dev, std::move(t)); }
   void lose_unflushed() {
     dev.power_cut(block::lose_every_unflushed_write);
     dev.power_on();
   }
+  void fail_device() { dev.fail_next(~std::uint32_t{0}); }
 };
 
 template <class F>
@@ -74,51 +78,81 @@ void whole_contract(F& f) {
     contract_case(f, name);
 }
 
-// Synchronous helpers over a device, for the fault tests.
+// Synchronous helpers over a device, for the fault tests. The device throws its failures
+// (decision 0096): each helper returns a thrown failure's code as its status, and its kind
+// in `kind` when given (thrown::none when nothing was thrown).
+using io::testing::thrown;
 template <class F>
 io::result<std::size_t> write_sync(F& f, std::uint64_t lba, std::uint32_t count, std::uint8_t v,
-                                   io::block_write o = io::block_write::none) {
+                                   io::block_write o = io::block_write::none,
+                                   thrown* kind = nullptr) {
   io::result<std::size_t> out = std::unexpected(io::error::io_failure);
+  thrown k = thrown::none;
   struct body {
     static task<void> run(F& f, std::uint64_t lba, std::uint32_t count, std::uint8_t v,
-                          io::block_write o, io::result<std::size_t>& out) {
+                          io::block_write o, io::result<std::size_t>& out, thrown& k) {
       lease l = f.buffer();
       std::memset(l.append(count * f.device().geometry().block_size).data(), v,
                   count * f.device().geometry().block_size);
-      auto c = co_await f.device().write_blocks(lba, std::move(l), {}, o);
-      out = c.status;
+      try {
+        auto c = co_await f.device().write_blocks(lba, std::move(l), {}, o);
+        out = c.status;
+      } catch (const vtr::failure& e) {
+        out = std::unexpected(e.code());
+        k = io::testing::kind_of(e);
+      }
     }
   };
-  REQUIRE(f.run(body::run(f, lba, count, v, o, out)));
+  REQUIRE(f.run(body::run(f, lba, count, v, o, out, k)));
+  if (kind)
+    *kind = k;
   return out;
 }
 template <class F>
-io::result<void> flush_sync(F& f) {
+io::result<void> flush_sync(F& f, thrown* kind = nullptr) {
   io::result<void> out = std::unexpected(io::error::io_failure);
+  thrown k = thrown::none;
   struct body {
-    static task<void> run(F& f, io::result<void>& out) { out = co_await f.device().flush(); }
+    static task<void> run(F& f, io::result<void>& out, thrown& k) {
+      try {
+        out = co_await f.device().flush();
+      } catch (const vtr::failure& e) {
+        out = std::unexpected(e.code());
+        k = io::testing::kind_of(e);
+      }
+    }
   };
-  REQUIRE(f.run(body::run(f, out)));
+  REQUIRE(f.run(body::run(f, out, k)));
+  if (kind)
+    *kind = k;
   return out;
 }
 // Block `lba` as reads see it.
 template <class F>
-std::vector<std::byte> read_sync(F& f, std::uint64_t lba,
-                                 io::result<std::size_t>* status = nullptr) {
+std::vector<std::byte> read_sync(F& f, std::uint64_t lba, io::result<std::size_t>* status = nullptr,
+                                 thrown* kind = nullptr) {
   std::vector<std::byte> out;
   io::result<std::size_t> st = std::unexpected(io::error::io_failure);
+  thrown k = thrown::none;
   struct body {
     static task<void> run(F& f, std::uint64_t lba, std::vector<std::byte>& out,
-                          io::result<std::size_t>& st) {
-      auto c = co_await f.device().read_blocks(lba, 1, f.buffer());
-      st = c.status;
-      if (c.status)
-        out.assign(c.buffer.bytes().begin(), c.buffer.bytes().end());
+                          io::result<std::size_t>& st, thrown& k) {
+      try {
+        auto c = co_await f.device().read_blocks(lba, 1, f.buffer());
+        st = c.status;
+        if (c.status)
+          out.assign(c.buffer.bytes().begin(), c.buffer.bytes().end());
+      } catch (const vtr::failure& e) {
+        st = std::unexpected(e.code());
+        k = io::testing::kind_of(e);
+      }
     }
   };
-  REQUIRE(f.run(body::run(f, lba, out, st)));
+  REQUIRE(f.run(body::run(f, lba, out, st, k)));
   if (status)
     *status = st;
+  if (kind)
+    *kind = k;
   return out;
 }
 // Block `lba` of the media (what a power cut left).
@@ -165,18 +199,25 @@ TEST_CASE("block: the simulated device passes the block contract with a queue of
   whole_contract(f);
 }
 
+namespace {
+// A slice of a mem_fixture's device, as a contract fixture.
+struct slice_fixture {
+  using device_type = block::slice<memory_device<>>;
+  static constexpr bool throws_failures = true;
+  mem_fixture<>& outer;
+  device_type& s;
+  device_type& device() { return s; }
+  lease buffer() { return outer.buffer(); }
+  std::size_t buffers_free() { return outer.buffers_free(); }
+  bool run(task<void> t) { return drive(outer.dev, std::move(t)); }
+  void lose_unflushed() { outer.lose_unflushed(); }
+};
+} // namespace
+
 TEST_CASE("block: a slice passes the block contract and renumbers its window") {
   mem_fixture<> f({}, 512);
   block::slice<memory_device<>> s(f.dev, 100, 200);
-  struct slice_fixture {
-    using device_type = block::slice<memory_device<>>;
-    mem_fixture<>& outer;
-    device_type& s;
-    device_type& device() { return s; }
-    lease buffer() { return outer.buffer(); }
-    bool run(task<void> t) { return drive(outer.dev, std::move(t)); }
-    void lose_unflushed() { outer.lose_unflushed(); }
-  } sf{f, s};
+  slice_fixture sf{f, s};
   whole_contract(sf);
   CHECK_EQ(s.geometry().block_count, 200u);
   // Block 0 of the slice is block 100 of the device; nothing outside the window changed.
@@ -185,7 +226,9 @@ TEST_CASE("block: a slice passes the block contract and renumbers its window") {
   CHECK(all_are(read_sync(f, 99), 0));
   CHECK(all_are(read_sync(f, 300), 0));
   // A request leaving the window is refused, not cut short or wrapped.
-  CHECK(write_sync(sf, 199, 2, 1).error() == io::error::invalid_argument);
+  thrown kind = thrown::none;
+  CHECK(write_sync(sf, 199, 2, 1, {}, &kind).error() == io::error::invalid_argument);
+  CHECK(kind == thrown::invalid_argument);
   CHECK(write_sync(sf, 200, 1, 1).error() == io::error::invalid_argument);
   CHECK(all_are(read_sync(f, 300), 0));
 }
@@ -384,9 +427,14 @@ TEST_CASE("block: unflushed writes to one block land in either order") {
 
 namespace {
 task<void> write_then_record(memory_device<>& d, lease l, std::uint64_t lba,
-                             io::result<std::size_t>& out, bool& done) {
-  auto c = co_await d.write_blocks(lba, std::move(l));
-  out = c.status;
+                             io::result<std::size_t>& out, thrown& kind, bool& done) {
+  try {
+    auto c = co_await d.write_blocks(lba, std::move(l));
+    out = c.status;
+  } catch (const vtr::failure& e) {
+    out = std::unexpected(e.code());
+    kind = io::testing::kind_of(e);
+  }
   done = true;
 }
 } // namespace
@@ -398,16 +446,18 @@ TEST_CASE("block: operations in flight at a power cut fail, the device stays off
   REQUIRE(flush_sync(f));
   f.dev.stall = true;
   io::result<std::size_t> st = 0;
+  thrown kind = thrown::none;
   bool done = false;
   lease l = f.buffer();
   std::memset(l.append(512).data(), 0x20, 512);
-  start_detached(write_then_record(f.dev, std::move(l), 2, st, done));
+  start_detached(write_then_record(f.dev, std::move(l), 2, st, kind, done));
   CHECK(!done);
   f.dev.power_cut({.seed = 3, .lose = false, .tear = false, .torn_blocks = false});
   f.dev.stall = false;
   f.dev.poll();
   REQUIRE(done);
   CHECK(st.error() == io::error::io_failure);
+  CHECK(kind == thrown::io_failure);
   // In flight, so it may land: here (no faults) it did.
   CHECK(all_are(media_block(f, 2), 0x20));
   // Off: every request fails until power_on().
@@ -452,7 +502,10 @@ TEST_CASE("block: failing ranges fail reads and writes there, and a failed write
   mem_fixture<> f;
   REQUIRE(write_sync(f, 40, 1, 0x5));
   f.dev.fail_writes(40, 2);
-  CHECK(write_sync(f, 39, 2, 0x6).error() == io::error::io_failure); // touches 40
+  thrown kind = thrown::none;
+  CHECK(write_sync(f, 39, 2, 0x6, {}, &kind).error() == io::error::io_failure); // touches 40
+  CHECK(kind == thrown::io_failure);
+  CHECK_EQ(f.buffers.pool.available(), buf_count);
   CHECK(all_are(read_sync(f, 39), 0));
   CHECK(all_are(read_sync(f, 40), 0x5));
   CHECK(write_sync(f, 42, 1, 0x6).has_value()); // outside
@@ -577,13 +630,45 @@ TEST_CASE("block: a full log or record table writes the unflushed writes back fi
   CHECK(f.dev.stats().destages >= 3u);
 }
 
-TEST_CASE("block: a read-only device refuses writes with unsupported, reads work") {
+TEST_CASE("block: a read-only device refuses writes with state_conflict (read_only), reads "
+          "work") {
   memory_options o;
   o.read_only = true;
   mem_fixture<> f(o);
-  CHECK(write_sync(f, 0, 1, 1).error() == io::error::unsupported);
+  thrown kind = thrown::none;
+  CHECK(write_sync(f, 0, 1, 1, {}, &kind).error() == io::error::read_only);
+  CHECK(kind == thrown::state_conflict);
+  CHECK_EQ(f.buffers.pool.available(), buf_count);
   io::result<std::size_t> rs = 0;
   read_sync(f, 0, &rs);
   CHECK(rs.has_value());
   CHECK(f.dev.geometry().read_only);
+}
+
+TEST_CASE("block: the legacy memory device returns a failure as its code, its faults reached as "
+          "before") {
+  std::vector<std::byte> media(64 * 512), cache(64 * 512), log(8 * 512);
+  block::legacy::memory_device<> dev({}, media, cache, log);
+  aligned_pool buffers;
+  struct legacy_fixture {
+    block::legacy::memory_device<>& dev;
+    aligned_pool& buffers;
+    block::legacy::memory_device<>& device() { return dev; }
+    lease buffer() { return buffers.pool.try_acquire(); }
+    bool run(task<void> t) { return drive(dev, std::move(t)); }
+  } f{dev, buffers};
+  dev.fail_reads(5, 1);
+  io::result<std::size_t> rs = 0;
+  thrown kind = thrown::none;
+  read_sync(f, 5, &rs, &kind);
+  CHECK(rs.error() == io::error::io_failure);
+  CHECK(kind == thrown::none); // a code, not a throw
+  CHECK(write_sync(f, 70, 1, 1, {}, &kind).error() == io::error::invalid_argument);
+  CHECK(kind == thrown::none);
+  CHECK(write_sync(f, 6, 1, 1).has_value());
+  dev.fail_next(1);
+  CHECK(flush_sync(f, &kind).error() == io::error::io_failure);
+  CHECK(kind == thrown::none);
+  CHECK_EQ(buffers.pool.available(), buf_count);
+  CHECK_EQ(dev.converted().stats().injected_failures, 1u);
 }
