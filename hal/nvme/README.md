@@ -10,7 +10,9 @@ controller's bus mastering on and off) and maps buffers through a `machine::dma_
 
 API: `vtr/nvme/nvme.hpp` (`device`, `pci_registers`, and the parsers of what the
 controller writes: `parse_cap`, `parse_identify_controller`, `parse_identify_namespace`,
-`decode_completion`); the contracts are in its comments.
+`decode_completion`); the contracts are in its comments. `vtr/nvme/legacy.hpp`:
+`legacy::device`, the driver in the old form (every failure a code) for callers not yet
+converted.
 
 Example: `examples/nvme_example.cpp` (the driver over the simulated controller). On QEMU:
 `examples/storage-demo`, which drives QEMU's `-device nvme` with it.
@@ -59,6 +61,21 @@ so it writes back its cache; bounded), disable it (bounded) and then always stop
 (`closed`, `io_failure`) and giving their buffers back: a controller that never disables
 still cannot write a buffer after it is returned.
 
+### Errors
+
+`device` is converted (decision 0096; `io::block_device`'s comment): read, write and
+flush throw from the awaiter's `await_resume`, never from `poll()`, `check_device()` or
+`shutdown()` (all `noexcept`), with the lease back in its pool first: `io_failure` for a
+failure status and a fatal or vanished controller; `invalid_argument` (`unsupported`)
+for Invalid Command Opcode; `state_conflict` (`read_only`) for Namespace Is Write
+Protected and a write to a namespace that was write-protected at init;
+`invalid_argument` (`invalid_argument`) for a request the checks refuse; `state_conflict`
+(`closed`) once the controller was stopped. A failed request leaves the driver serving
+the next one. Values: the bytes moved, `canceled`, and `no_buffer_space` for a full
+queue or a lease the DMA domain cannot map (the caller waits for a completion). `init()`
+keeps its `std::expected<void, init_error>` until 13j's E9. `legacy::device` is the
+conversion boundary for FAT on the namespace (the storage demo) until then.
+
 ## Completions
 
 Taken by phase tag from the head of the completion queue, at most one queue's worth per
@@ -68,8 +85,9 @@ flight, a stale generation or a repeated completion is counted (`bad_cid`) and i
 an entry for another submission queue is ignored (`bad_sq_id`); a submission-queue head
 pointer that is not between the old head and the tail is not taken (`bad_sq_head`), so
 it cannot make the driver overwrite commands the controller has not fetched. A status
-other than success fails the request: Invalid Command Opcode and Namespace Is Write
-Protected as `unsupported`, any other as `io_failure`. An entry written with the stale
+other than success fails the request: Invalid Command Opcode as `unsupported`, Namespace
+Is Write Protected as `read_only` (both counted in `unsupported`), any other as
+`io_failure`. An entry written with the stale
 phase is not new and is not taken.
 
 ## Cancellation

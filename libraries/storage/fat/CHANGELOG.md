@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The tests, fuzzer, example and benchmark run on `block::legacy::memory_device` (13j E8
+  Block devices: the block devices throw their failures; FAT keeps the old form until
+  13j's E9).
 - `check()` and `repair()` range-check a directory entry's first cluster before they
   look it up in the bitmap: a cluster number past the volume read past the caller's
   bitmap (a heap overflow under ASan; without it, a stray bit could count a cross-link

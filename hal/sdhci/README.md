@@ -43,6 +43,14 @@ canceled request is completed at once with `canceled` after the CMD and DAT line
 reset (the controller holds no reference to memory: programmed I/O). `submit` only
 queues; completions run from `poll()` or `shutdown()`, never inline. Nothing allocates.
 
+### Errors
+
+The controller is not a block device: a request completes with its status as a value
+(`sd::request::status`), from a `noexcept` callback, and nothing here throws. The block
+device over it is `sd::card`, which throws its failures (decision 0096; the `sd`
+README's Errors): a `closed` from a shut-down controller becomes `state_conflict`, its
+`io_failure` and `timed_out` become `io_failure`.
+
 ## Limits and frames
 
 - One request at a time on the bus; the rest wait in an intrusive queue.

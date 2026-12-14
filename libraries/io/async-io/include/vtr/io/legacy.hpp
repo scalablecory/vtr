@@ -1,8 +1,7 @@
-// The old form of a converted stream, listener, connect, datagram socket or source, for a
-// caller not yet converted to decision 0096 (until 13j's E9): every failure a value again,
-// as before the object threw. Each adapter derives from the converted object, so
-// everything else it offers (endpoints, options, a test double's controls) is reached as
-// before.
+// The old form of a converted stream, listener, connect, datagram socket, source or block
+// device, for a caller not yet converted to decision 0096 (until 13j's E9): every failure a value
+// again, as before the object threw. Each adapter derives from the converted object, so everything
+// else it offers (endpoints, options, a test double's controls) is reached as before.
 //
 // A failure the converted operation throws is caught at the adapter's `await_resume` and
 // returned as its code (`vtr::failure::code()`). The operation's lease went back to its pool
@@ -295,5 +294,90 @@ template <class Src>
 result<typename legacy_socket_source<Src>::socket_type> legacy_socket_source<Src>::open() {
   return legacy_open([&] { return Src::open(); });
 }
+
+// A block device's read or write in the old form (legacy_block_device): legacy_op's
+// completion, and a borrowed lease (lease::borrow: no release function) back as it went
+// in when the converted operation threw, where legacy_op gives an empty one. A borrowed
+// lease's storage is the caller's, so it is still there; a pooled lease went back to its
+// pool while the failure was thrown and comes back empty.
+template <class A>
+class legacy_block_op {
+public:
+  template <class Make>
+  legacy_block_op(std::in_place_t, const vtr::lease::raw& lent, std::uint32_t offset,
+                  std::uint32_t size, Make make)
+      : borrowed_(lent.release == nullptr ? lent.storage : nullptr), capacity_(lent.capacity),
+        offset_(offset), size_(size), op_(std::in_place, std::move(make)) {}
+  legacy_block_op(const legacy_block_op&) = delete;
+  legacy_block_op& operator=(const legacy_block_op&) = delete;
+
+  bool await_ready() noexcept { return op_.await_ready(); }
+  decltype(auto) await_suspend(std::coroutine_handle<> waiter) noexcept {
+    return op_.await_suspend(waiter);
+  }
+  // Throws: only what the converted operation throws that is not a `vtr::failure`.
+  completion<std::size_t> await_resume() {
+    completion<std::size_t> done = op_.await_resume();
+    if (!done.status && done.buffer.empty() && borrowed_ != nullptr) {
+      done.buffer = vtr::lease::borrow({borrowed_, capacity_});
+      done.buffer.set_region(offset_, size_);
+    }
+    return done;
+  }
+
+private:
+  std::byte* borrowed_; // the storage of a borrowed lease, else nullptr
+  std::uint32_t capacity_, offset_, size_;
+  legacy_op<A> op_;
+};
+
+namespace detail {
+// Notes what `buffer` is (its storage, whether borrowed, its region), then makes the
+// operation with `make`, which takes `buffer`.
+template <class Make>
+legacy_block_op<std::invoke_result_t<Make&>> make_legacy_block_op(vtr::lease& buffer, Make make) {
+  const std::uint32_t offset = buffer.offset(), size = buffer.size();
+  const vtr::lease::raw lent = buffer.detach();
+  buffer = vtr::lease(lent.storage, lent.capacity, lent.release, lent.ctx);
+  if (!buffer.empty())
+    buffer.set_region(offset, size);
+  return {std::in_place, lent, offset, size, std::move(make)};
+}
+} // namespace detail
+
+// A converted block device in the old form (until 13j's E9 converts fat, exfat and
+// partition): read_blocks and write_blocks return every code in the completion, flush()
+// in its outcome. Built in place with `D`'s own constructors (drivers do not move), or
+// from a converted device that moves (uring::block_file). Everything else is `D`'s: its
+// opening (init, open), faults and statistics are reached as before, and converted()
+// gives the converted device itself, for a contract suite or a converted caller.
+template <block_device D>
+class legacy_block_device : public D {
+public:
+  using D::D;
+  legacy_block_device() noexcept(std::is_nothrow_default_constructible_v<D>)
+    requires std::default_initializable<D>
+  = default;
+  // NOLINTNEXTLINE(google-explicit-constructor): a converted device is taken as is
+  legacy_block_device(D&& device) noexcept
+    requires std::move_constructible<D>
+      : D(std::move(device)) {}
+
+  auto read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
+                   cancel_token token = {}) {
+    return detail::make_legacy_block_op(
+        buffer, [&] { return D::read_blocks(lba, count, std::move(buffer), token); });
+  }
+  auto write_blocks(std::uint64_t lba, vtr::lease buffer, cancel_token token = {},
+                    block_write option = block_write::none) {
+    return detail::make_legacy_block_op(
+        buffer, [&] { return D::write_blocks(lba, std::move(buffer), token, option); });
+  }
+  auto flush(cancel_token token = {}) {
+    return make_legacy_op([&] { return D::flush(token); });
+  }
+  // The converted device, for a caller that is converted.
+  D& converted() noexcept { return *this; }
+};
 
 } // namespace vtr::io

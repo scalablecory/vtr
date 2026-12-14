@@ -20,10 +20,12 @@
 // and, for an operation converted to decision 0096 (its failures throw):
 //   static bool outcome(io::error) noexcept; // the codes it keeps as values besides
 //                                            // canceled and no_buffer_space (is_outcome)
+//   static void raise(io::error);            // optional: how the rest throw (a family's
+//                                            // mapping, as block.hpp's raise_block_failure)
 // With `outcome`, await_resume returns a result_type (an io::completion or io::outcome)
-// whose status is a result or a value, and raises every other code (raise_failure) after
-// the slot is freed and the buffer released. Without it, every code is returned (an
-// implementation not yet converted).
+// whose status is a result or a value, and raises every other code (`raise`, else
+// raise_failure) after the slot is freed and the buffer released. Without it, every code
+// is returned (an implementation not yet converted).
 #pragma once
 
 #include <concepts>
@@ -109,7 +111,7 @@ public:
   result_type await_resume() noexcept(!raising_policy<Ops>) {
     unregister();
     if constexpr (raising_policy<Ops>)
-      return raise_failures(take(), &is_value);
+      return raise_failures(take(), &is_value, raiser());
     else
       return take();
   }
@@ -125,6 +127,12 @@ private:
     return r;
   }
   static bool is_value(error e) noexcept { return is_outcome(e) || Ops::outcome(e); }
+  static constexpr raise_fn raiser() noexcept {
+    if constexpr (requires(error e) { Ops::raise(e); })
+      return &Ops::raise;
+    else
+      return &raise_failure;
+  }
 
   static void on_cancel(cancel_registration* r) noexcept {
     auto* self = static_cast<slot_awaiter*>(r);

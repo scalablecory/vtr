@@ -85,5 +85,6 @@
   "to": "constexpr std::uint32_t alt3 = 4, gpfsel4",
   "cmd": "tools/check.py test -p qemu-aarch64-kernel rpi_3b_sd_qemu",
   "why": "the card pins are set to ALT3 (at ALT0 QEMU gives the card to SDHOST); a QEMU test, so the oracle names its preset"
- }
+ },
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "        l.trim_back(l.size() - before);", "to": "        (void)before;", "test": "sdhci_test", "filter": "canceled after blocks arrived", "why": "a canceled read's lease comes back as it went in, the blocks that came trimmed off (sd's simulated host appends only at completion; the SDHCI driver appends a block at a time)"}
 ]

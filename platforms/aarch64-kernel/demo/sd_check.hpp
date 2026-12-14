@@ -36,7 +36,14 @@ template <class Card>
 task<bool> read_check(Card& c, buffer_pool& pool, print_fn print, std::uint64_t first,
                       std::uint32_t count, std::uint32_t per) {
   for (std::uint32_t done = 0; done < count; done += per) {
-    auto r = co_await c.read_blocks(first + done, per, pool.try_acquire());
+    // A failed read throws (decision 0096; libraries/storage/sd's README, Errors): taken here as
+    // its code.
+    io::completion<std::size_t> r{std::unexpected(io::error::closed), {}};
+    try {
+      r = co_await c.read_blocks(first + done, per, pool.try_acquire());
+    } catch (const vtr::failure& e) {
+      r.status = std::unexpected(e.code());
+    }
     if (!r.status) {
       print("sd: read of %u blocks at %llu failed (%d)\n", per,
             static_cast<unsigned long long>(first + done), static_cast<int>(r.status.error()));
@@ -96,8 +103,18 @@ task<outcome> run(Card& card, const Host& hc, buffer_pool& pool, print_fn print,
       for (std::uint32_t j = 0; j < 512; ++j)
         p[j] = pattern_byte(lba, j);
     }
-    const auto wr = co_await card.write_blocks(last - 2, std::move(w));
-    ok = wr.status.has_value() && co_await read_check(card, pool, print, last - 2, 2, 2);
+    io::outcome<std::size_t> written = std::unexpected(io::error::closed);
+    try {
+      const auto wr = co_await card.write_blocks(last - 2, std::move(w));
+      written = wr.status;
+    } catch (const vtr::failure& e) {
+      written = std::unexpected(e.code());
+    }
+    if (!written)
+      print("sd: write of 2 blocks failed (%d)\n", static_cast<int>(written.error()));
+    ok = written.has_value();
+    if (ok)
+      ok = co_await read_check(card, pool, print, last - 2, 2, 2);
     print("sd: write and read-back of 2 blocks %s\n", ok ? "ok" : "FAILED");
   }
   const auto& cs = card.stats();

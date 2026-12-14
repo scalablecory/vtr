@@ -22,25 +22,31 @@
 #include <vtr/fat/fat.hpp>
 #include <vtr/fat/format.hpp>
 #include <vtr/io/testing/block_contract.hpp>
-#include <vtr/nvme/nvme.hpp>
+#include <vtr/nvme/legacy.hpp>
 #include <vtr/partition/partition.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/buffer_pool.hpp>
-#include <vtr/virtio/blk.hpp>
+#include <vtr/virtio/legacy.hpp>
 #include <vtr/virtio/pci_transport.hpp>
 
 using namespace vtr;
 
 namespace {
 
+// The drivers throw their failures (decision 0096); FAT and the partition reader take them
+// in the old form (the legacy aliases) until 13j's E9 converts them. The block contract runs
+// on the converted drivers (converted()).
 using transport_type = virtio::pci_transport;
-using blk_type = virtio::blk_device<transport_type, platform::identity_dma, 16>;
+using blk_type = virtio::legacy::blk_device<transport_type, platform::identity_dma, 16>;
+using blk_driver = virtio::blk_device<transport_type, platform::identity_dma, 16>;
 using part_type = block::slice<blk_type>;
+using contract_part = block::slice<blk_driver>;
 using volume_type = fat::volume<part_type, 16>;
 using esp_volume = fat::volume<blk_type, 16>;
 using nvme_regs = nvme::pci_registers<platform::config_access>;
-using nvme_type = nvme::device<nvme_regs, platform::identity_dma, 16>;
+using nvme_type = nvme::legacy::device<nvme_regs, platform::identity_dma, 16>;
+using nvme_driver = nvme::device<nvme_regs, platform::identity_dma, 16>;
 using nvme_volume = fat::volume<nvme_type, 16>;
 
 constexpr unsigned max_disks = 2;
@@ -72,14 +78,16 @@ void drive(const bool& done) noexcept {
   }
 }
 
-// The contract on a block device (a partition, or the NVMe namespace), as the suite's
-// fixture.
+// The contract on a converted block device (a partition, or the NVMe namespace), as the
+// suite's fixture.
 template <class D>
 struct contract_fixture {
   using device_type = D;
+  static constexpr bool throws_failures = true;
   D& part;
   device_type& device() { return part; }
   lease buffer() { return pool->try_acquire(); }
+  std::size_t buffers_free() { return pool->available(); }
   bool run(task<void> t) {
     bool done = false;
     struct hook_t : detached_hook {
@@ -364,8 +372,9 @@ int vtr::platform::app_main() noexcept {
   bool ok = false;
   layout_found found_layout;
   if (stage(prepare(*cache_mem, found_layout, ok)) && ok) {
-    part_type scratch_part(*found_layout.test, found_layout.first[1], found_layout.count[1]);
-    contract_fixture<part_type> fixture{scratch_part};
+    contract_part scratch_part(found_layout.test->converted(), found_layout.first[1],
+                               found_layout.count[1]);
+    contract_fixture<contract_part> fixture{scratch_part};
     const auto r = io::testing::run_block_contract(fixture);
     if (r.ok()) {
       platform::print("contract: every block case passed on partition 2\n");
@@ -379,7 +388,7 @@ int vtr::platform::app_main() noexcept {
     ok = false;
   }
   if (ok && have_nvme) {
-    contract_fixture<nvme_type> fixture{nvme_disk0.dev};
+    contract_fixture<nvme_driver> fixture{nvme_disk0.dev.converted()};
     const auto r = io::testing::run_block_contract(fixture);
     if (r.ok()) {
       platform::print("nvme: every block case passed on the namespace\n");

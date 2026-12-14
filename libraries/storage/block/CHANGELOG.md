@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- 13j E8 Block devices (decision 0096): `memory_device` throws its failures
+  (`io::block_failures`); a write to a read-only device is `state_conflict`
+  (`read_only`), was `unsupported`. `legacy.hpp`'s `block::legacy::memory_device` keeps
+  the old form for unconverted callers.
 - New (decision 0051): `block::memory_device`, a simulated block device with a volatile
   cache and power-loss injection (unflushed writes lost, torn or reordered), bit flips,
   failing ranges, stalls; `block::slice`, a window onto part of a device.

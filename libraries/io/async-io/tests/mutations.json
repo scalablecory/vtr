@@ -137,7 +137,7 @@
  },
  {
   "file": "libraries/io/async-io/include/vtr/io/slot_awaiter.hpp",
-  "from": "      return raise_failures(take(), &is_value);",
+  "from": "      return raise_failures(take(), &is_value, raiser());",
   "to": "      return take();",
   "test": "async_io_test",
   "filter": "a converted slot awaiter",
@@ -177,7 +177,7 @@
  },
  {
   "file": "libraries/io/async-io/include/vtr/io/testing/failing.hpp",
-  "from": "  R await_resume() { return raise_failures(std::move(value), Values); }",
+  "from": "  R await_resume() { return raise_failures(std::move(value), Values, Raise); }",
   "to": "  R await_resume() { return std::move(value); }",
   "test": "async_io_test",
   "filter": "a failing stream throws io_failure on every read",
@@ -231,5 +231,11 @@
   "filter": "a failing datagram socket throws io_failure",
   "why": "the failing socket's send keeps an ICMP-derived code a value"
  },
- {"file": "libraries/io/async-io/include/vtr/io/legacy.hpp", "from": "      S::set_ttl(ttl);\n      return {};\n    } catch (const vtr::failure& f) {\n      code = f.code();", "to": "      S::set_ttl(ttl);\n      return {};\n    } catch (const vtr::failure& f) {\n      throw;", "test": "async_io_test", "filter": "refused set_ttl is its code", "why": "the legacy socket's set_ttl returns a thrown failure as its code (mdns's responder calls it from a noexcept constructor)"}
+ {"file": "libraries/io/async-io/include/vtr/io/legacy.hpp", "from": "      S::set_ttl(ttl);\n      return {};\n    } catch (const vtr::failure& f) {\n      code = f.code();", "to": "      S::set_ttl(ttl);\n      return {};\n    } catch (const vtr::failure& f) {\n      throw;", "test": "async_io_test", "filter": "refused set_ttl is its code", "why": "the legacy socket's set_ttl returns a thrown failure as its code (mdns's responder calls it from a noexcept constructor)"},
+ {"file": "libraries/io/async-io/include/vtr/io/block.hpp", "from": "  if (g.read_only)\n    return std::unexpected(error::read_only);", "to": "  if (g.read_only && false)\n    return std::unexpected(error::read_only);", "test": "async_io_test", "filter": "a write to a read-only block device is refused with read_only", "why": "a write to a read-only device is refused with read_only, before its range"},
+ {"file": "libraries/io/async-io/include/vtr/io/block.hpp", "from": "  default:\n    vtr::raise<vtr::io_failure>(code);", "to": "  default:\n    raise_failure(code);", "test": "async_io_test", "filter": "raise_block_failure throws a device's failure as io_failure", "why": "a device's own codes (timed_out, not_connected) are io_failure, not raise_failure's network kinds"},
+ {"file": "libraries/io/async-io/include/vtr/io/slot_awaiter.hpp", "from": "      return &Ops::raise;", "to": "      return &raise_failure;", "test": "async_io_test", "filter": "a slot awaiter whose policy declares raise throws through it", "why": "a policy's own raise (block_failures) is the one the awaiter throws through"},
+ {"file": "libraries/io/async-io/include/vtr/io/legacy.hpp", "from": "      done.buffer = vtr::lease::borrow({borrowed_, capacity_});", "to": "      (void)capacity_;", "test": "async_io_test", "filter": "a legacy block device returns a thrown failure as its code", "why": "a borrowed lease comes back from a failed legacy block operation as it went in (partition rereads its scratch lease)"},
+ {"file": "libraries/io/async-io/include/vtr/io/testing/block_contract.hpp", "from": "    threw = true;", "to": "    threw = false;", "test": "async_io_test", "filter": "the block suite fails a case whose device throws", "why": "a failure a case did not expect fails the case, not passes it"},
+ {"file": "libraries/io/async-io/include/vtr/io/testing/block_contract.hpp", "from": "{ return seen.kind == thrown::io_failure; }", "to": "{ return seen.kind != thrown::none; }", "test": "async_io_test", "filter": "failed device must throw io_failure", "why": "failed_device_throws accepts io_failure only, not any kind"}
 ]

@@ -3,7 +3,7 @@
 // table reader runs over the simulated device; whatever it returns must be inside the disk.
 #include <cstdint>
 #include <cstring>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/legacy.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/partition/partition.hpp>
 
@@ -14,7 +14,7 @@ namespace {
 alignas(64) std::byte image[128 * 512];
 alignas(64) std::byte log_bytes[8 * 512];
 alignas(64) std::byte scratch_mem[512];
-using device = block::memory_device<2, 4>;
+using device = block::legacy::memory_device<2, 4>; // the old form until 13j's E9
 
 task<void> run(device& d, lease& s, bool& done) {
   auto t = co_await pt::read_table<8>(d, s);

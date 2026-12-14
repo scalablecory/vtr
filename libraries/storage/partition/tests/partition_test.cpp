@@ -1,7 +1,7 @@
 // partition: GPT (both headers, CRCs, LBAs, entries; the backup used when the primary is
 // damaged) and MBR (primary and logical partitions, the EBR chain's bounds and loops)
 // read through the simulated block device; interop with sgdisk and sfdisk when installed.
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/legacy.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/partition/build.hpp>
 #include <vtr/partition/partition.hpp>
@@ -19,7 +19,7 @@ namespace pt = vtr::partition;
 
 namespace {
 
-using device = block::memory_device<4, 8>;
+using device = block::legacy::memory_device<4, 8>; // the old form until 13j's E9
 
 struct disk {
   explicit disk(std::size_t blocks, std::uint32_t block_size = 512)

@@ -1,6 +1,7 @@
 // I/O objects whose every operation fails at once, for testing that a retry loop suspends
-// on failure instead of spinning (a failure is not a timeout). Each counts its calls, so a
-// test can bound the attempts made in a span of virtual time.
+// on failure instead of spinning (a failure is not a timeout), and that an adapter
+// (legacy.hpp) gives the old form of what they throw. Each counts its calls, so a test can
+// bound the attempts made in a span of virtual time.
 #pragma once
 
 #include <coroutine>
@@ -21,13 +22,13 @@ struct ready {
 
 // An awaiter that is ready with `r`, and throws its code as concepts.hpp says (decision
 // 0096) unless `Values` keeps it: the converted operations' form.
-template <class R, bool (*Values)(error) noexcept = is_outcome>
+template <class R, bool (*Values)(error) noexcept = is_outcome, raise_fn Raise = &raise_failure>
 struct ready_raising {
   R value;
   bool await_ready() const noexcept { return true; }
   void await_suspend(std::coroutine_handle<>) const noexcept {}
-  // Throws: what raise_failure throws for a code `Values` refuses, the lease released.
-  R await_resume() { return raise_failures(std::move(value), Values); }
+  // Throws: what `Raise` throws for a code `Values` refuses, the lease released.
+  R await_resume() { return raise_failures(std::move(value), Values, Raise); }
 };
 
 // A datagram socket that is broken: every receive and send fails with `err`, thrown
@@ -87,5 +88,32 @@ struct failing_listener {
   ipv4_endpoint local_endpoint() const noexcept { return {}; }
 };
 static_assert(stream_listener<failing_listener>);
+
+// A block device whose every request fails with `err`, thrown as a converted device throws
+// it (raise_block_failure: io_failure by default) unless it is a value (canceled,
+// no_buffer_space). 64 blocks of 512 bytes. Counts its calls.
+struct failing_block_device {
+  error err = error::io_failure;
+  unsigned reads = 0, writes = 0, flushes = 0;
+  block_geometry geometry() const noexcept {
+    return {.block_size = 512, .block_count = 64, .max_transfer_blocks = 8};
+  }
+  ready_raising<completion<std::size_t>, is_outcome, &raise_block_failure>
+  read_blocks(std::uint64_t, std::uint32_t, vtr::lease buffer, cancel_token = {}) {
+    ++reads;
+    return {{std::unexpected(err), std::move(buffer)}};
+  }
+  ready_raising<completion<std::size_t>, is_outcome, &raise_block_failure>
+  write_blocks(std::uint64_t, vtr::lease buffer, cancel_token = {},
+               block_write = block_write::none) {
+    ++writes;
+    return {{std::unexpected(err), std::move(buffer)}};
+  }
+  ready_raising<outcome<void>, is_outcome, &raise_block_failure> flush(cancel_token = {}) {
+    ++flushes;
+    return {std::unexpected(err)};
+  }
+};
+static_assert(block_device<failing_block_device>);
 
 } // namespace vtr::io::testing
