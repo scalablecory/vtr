@@ -54,6 +54,38 @@ Boards on emulation ([phase 13b](phase-13b-emulated-devices.md) and
    `tools/ci.sh status last-line` shows everything passed. That run also stands for
    M4's (the owner, 2026-12-13).
 
+## M5b definition
+
+Everything but hardware (the owner, 2026-12-13): every phase except phase 15, so that
+hardware bring-up is a milestone of its own (M6) and starts from a finished library.
+M5b is reached when all of these hold:
+
+1. **M5 is declared.**
+2. **Every phase but 15 is done.** That covers:
+   - 10 and 11 to 11c;
+   - 12 to 12e;
+   - 13, 13c to 13e, and 13g to 13j;
+   - 14.
+
+   Each is done under [rules.md](rules.md#what-implemented-means) and has had its
+   `adversarial-review`.
+3. **Nothing in those phases waits on physical hardware.** An item that needs a board,
+   a unit, a calibrated capture or other physical equipment is moved to phase 15 when it
+   is found. Examples: 13d's ZO-fidelity items, and ordering and bringing up 13e's HAT.
+   An item that needs the owner but no hardware stays and is asked for. Examples: 11c's
+   Windows VM, 13d's listening, and phase 14's cloud accounts.
+4. **The tree is exception-first** (phase 13j) and the no-OS heap is in (13i), so phase 15
+   writes no code in a style about to change.
+5. **Declared by Claude**, after `tools/ci.sh status last-line` shows everything passed
+   on the tree that closes the last phase.
+
+## M6 definition
+
+Hardware bring-up ([phase 15](phase-15-hardware.md)), and nothing else: x86-64 bare
+metal, the Raspberry Pi boards, the GPSDO HAT, and the items M5b moved to phase 15.
+Phase 15 starts only after M5b is declared. M6 is open-ended and is reached item by
+item.
+
 ## M4 definition
 
 HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:

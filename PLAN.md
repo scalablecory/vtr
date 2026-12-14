@@ -132,7 +132,8 @@ Phases are not strictly sequential:
     3. 12d, whose `json` and `web` need 13i's `pmr` resource. Then 12b and 12c, and the
        remaining 13-series phases.
 
-    Phase 15 starts only when all of these are done.
+    These, with every other phase but 15 (phase 14's clouds included), are M5b. Phase
+    15 starts only after M5b is declared (the owner, 2026-12-13).
 
   Each phase starts with the items carried into it (open review findings, open items of
   merged ad-hoc branches).
@@ -157,4 +158,5 @@ How the finished phases were ordered (phase 3 beside 4 and 5, 6b and 6c before 7
 | **M3: Portable and constrained** (declared 2026-12-09) | The M1 application runs on a second architecture under QEMU, and a no-heap, no-OS coroutine application with bounded frame storage runs on an emulated microcontroller. | 8 |
 | **M4: HTTPS** (declared 2026-12-13) | The M1 application serves HTTPS (TLS 1.3, the project's own stack) and plain HTTP at the same time, and a plaintext-only build contains no TLS code. See [M4 definition](plan/milestones.md#m4-definition). | 10 |
 | M5: Boards on emulation | The M1 application runs in CI on QEMU `raspi3b` (as the Pi 3B and Zero 2 W compositions), on `xlnx-zcu102` over GIC-400 and Cadence GEM, and on `q35` over `e1000e` and `igb`. Every Raspberry Pi driver that QEMU does not model passes its contract suite against a register model, and what is left for phase 15 needs a board. Declared after `tools/ci.sh status last-line` shows everything passed, a run that also stands for M4's (the owner, 2026-12-13). See [M5 definition](plan/milestones.md#m5-definition). | 13b, 13f |
-| M6: Real machines | Hyper-V, a cloud VM, x86-64 bare metal and the Raspberry Pi boards run the application with native networking and out-of-band diagnostics. Open-ended; reached item by item. | 14, 15 |
+| M5b: Everything but hardware | Every phase except 15 is done, phase 14's clouds included. The tree is exception-first, with RTTI and the no-OS heap. Nothing left in those phases waits on physical hardware. Declared after a last-line run on the tree that closes the last of them (the owner, 2026-12-13). See [M5b definition](plan/milestones.md#m5b-definition). | 10–14 (all but 15) |
+| M6: Hardware bring-up | x86-64 bare metal, the Raspberry Pi boards and the GPSDO HAT run the application with native networking and out-of-band diagnostics. Phase 15 alone, started after M5b. Open-ended; reached item by item. See [M6 definition](plan/milestones.md#m6-definition). | 15 |

@@ -8,6 +8,12 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## M5b added; M6 is hardware bring-up alone (2026-12-13)
+
+- The owner: hardware bring-up is a milestone of its own, and all non-hardware work
+  belongs to M5b. M5b covers every phase except 15, with phase 14's clouds moving from
+  M6 into it. M6 is now phase 15 alone, started after M5b.
+
 ## Phase 12e added (2026-12-13)
 
 - A transactional store (files, ordered collections, embedding collections, optimistic
