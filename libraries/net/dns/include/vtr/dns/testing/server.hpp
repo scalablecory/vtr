@@ -43,10 +43,10 @@ struct server_script {
   unsigned queries = 0; // queries read (well-formed ones)
   unsigned replies = 0; // replies sent
 
-  // Whether entry `i` is for `asked`.
-  [[nodiscard]] bool names(std::size_t i, const name& asked) const noexcept {
+  // Whether entry `index` is for `asked`.
+  [[nodiscard]] bool names(std::size_t index, const name& asked) const noexcept {
     name n;
-    return hosts[i].name != nullptr && n.assign(hosts[i].name) && equal(n, asked);
+    return hosts[index].name != nullptr && n.assign(hosts[index].name) && equal(n, asked);
   }
   // How many entries are for `asked`.
   [[nodiscard]] unsigned count(const name& asked) const noexcept {

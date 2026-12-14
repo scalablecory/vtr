@@ -26,8 +26,7 @@ constexpr std::size_t parse_resolv_conf(std::string_view text,
     while (!line.empty() && blank(line.front()))
       line.remove_prefix(1);
     constexpr std::string_view keyword = "nameserver";
-    if (!line.starts_with(keyword) || line.size() == keyword.size() ||
-        !blank(line[keyword.size()]))
+    if (!line.starts_with(keyword) || line.size() == keyword.size() || !blank(line[keyword.size()]))
       continue; // a comment, another keyword, or not this one
     line.remove_prefix(keyword.size());
     while (!line.empty() && blank(line.front()))

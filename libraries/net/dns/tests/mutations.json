@@ -290,8 +290,8 @@
   "why": "the scripted server answers every address its table has for a name"
  },
  {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
-  "from": "        !blank(line[keyword.size()]))",
-  "to": "        false)",
+  "from": "    if (!line.starts_with(keyword) || line.size() == keyword.size() || !blank(line[keyword.size()]))",
+  "to": "    if (!line.starts_with(keyword) || line.size() == keyword.size() || false)",
   "test": "dns_resolv_conf_test", "filter": "comments",
   "why": "a keyword run into its address is read"},
  {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
