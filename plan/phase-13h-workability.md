@@ -539,6 +539,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] tools/qemu/qemu_caps.py (new), over QMP: a device's options and a CPU model's
+        properties for the pinned build. `-cpu host,help` prints no `hv-*` properties,
+        so the research worker had to grep QEMU's source for them.
   - [ ] Two network tests fail under load, independent of the QEMU version:
         - `m1_uefi_e1000e_shipped` (kvm-x86_64, 21 s);
         - `mq_http_uefi_more_pairs` (qemu-aarch64, 9 s, "mq_http_test: a fetch failed").
