@@ -219,8 +219,8 @@ TEST_CASE("http: a request's arena goes back before the next request on the conn
   source->at_once = 1;
   f.h.source = source.get();
   std::string reply;
-  REQUIRE(f.run(exchange_with(f, *source, std::string(next_request) + std::string(next_request),
-                              &reply)));
+  REQUIRE(f.run(
+      exchange_with(f, *source, std::string(next_request) + std::string(next_request), &reply)));
   CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 2u);
   CHECK_EQ(f.stats.no_arena, 0u);
 }

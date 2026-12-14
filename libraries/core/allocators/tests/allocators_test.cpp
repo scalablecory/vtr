@@ -104,8 +104,9 @@ TEST_CASE("allocators: owned_arena gives its arena back once, when destroyed or 
     CHECK(bool(o));
     CHECK(o.allocate(100, 16) == src.mem);
     owned_arena moved = std::move(o);
-    CHECK(!o);
-    CHECK(o.allocate(1, 1) == nullptr); // empty: nothing to allocate from
+    // The moved-from state is the contract under test: empty.
+    CHECK(!o);                          // NOLINT(bugprone-use-after-move)
+    CHECK(o.allocate(1, 1) == nullptr); // NOLINT(bugprone-use-after-move): allocates nothing
     CHECK_EQ(src.released, 0);
   }
   CHECK_EQ(src.released, 1);
