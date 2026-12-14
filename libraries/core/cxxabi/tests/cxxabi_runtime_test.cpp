@@ -235,14 +235,14 @@ TEST_CASE("foreign: rethrown, it leaves at its handler's end undeleted, and the 
   core_state state;
   foreign_deleted = 0;
   int object = 0;
-  exception_header* outer = prepare_throw(state, allocate_exception(state, sizeof(object)),
-                                          &object, nullptr, nullptr);
+  exception_header* outer =
+      prepare_throw(state, allocate_exception(state, sizeof(object)), &object, nullptr, nullptr);
   (void)begin_catch(state, outer);
   exception_header foreign{.exception_class = 0x1234, .cleanup = &delete_foreign};
   (void)begin_catch(state, &foreign);
   CHECK(prepare_rethrow(state) == &foreign);
   CHECK(state.caught.top() == &foreign); // until the handler's end
-  end_catch(state);                       // the rethrowing handler's frame is left
+  end_catch(state);                      // the rethrowing handler's frame is left
   CHECK_EQ(foreign_deleted, 0);
   CHECK(state.caught.top() == outer); // the outer handler's exception is still caught
   CHECK(state.rethrown_foreign == nullptr);

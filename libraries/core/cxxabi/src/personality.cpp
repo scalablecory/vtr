@@ -63,9 +63,9 @@ extern "C" reason __gxx_personality_v0(int version, int actions, std::uint64_t /
   if (version != 1 || header == nullptr || frame == nullptr) {
     return search ? reason::fatal_phase1_error : reason::fatal_phase2_error;
   }
-  record* r = vtr::cxxabi::is_native(header) ? vtr::cxxabi::record_of(header) : nullptr;
-  if (r != nullptr && actions == (action::cleanup_phase | action::handler_frame)) {
-    return install(frame, header, r->switch_value, r->landing_pad);
+  record* native = vtr::cxxabi::is_native(header) ? vtr::cxxabi::record_of(header) : nullptr;
+  if (native != nullptr && actions == (action::cleanup_phase | action::handler_frame)) {
+    return install(frame, header, native->switch_value, native->landing_pad);
   }
   const word lsda = _Unwind_GetLanguageSpecificData(frame);
   if (lsda == 0) {
@@ -76,43 +76,44 @@ extern "C" reason __gxx_personality_v0(int version, int actions, std::uint64_t /
   if (exact == 0) {
     --ip; // a return address: the call is the instruction before it
   }
-  record* primary = r != nullptr ? vtr::cxxabi::primary_of(r) : nullptr;
+  record* primary = native != nullptr ? vtr::cxxabi::primary_of(native) : nullptr;
   type_matcher matcher(primary != nullptr ? static_cast<const std::type_info*>(primary->type)
                                           : nullptr,
                        primary != nullptr ? vtr::cxxabi::object_of(primary) : nullptr);
   const vtr::unwind::direct_memory<word> memory;
-  const auto d = vtr::cxxabi::decide(vtr::cxxabi::except_table(), lsda,
-                                     _Unwind_GetRegionStart(frame), ip,
-                                     (actions & action::force_unwind) == 0, matcher, memory);
-  if (!d) {
+  const auto verdict = vtr::cxxabi::decide(vtr::cxxabi::except_table(), lsda,
+                                           static_cast<word>(_Unwind_GetRegionStart(frame)), ip,
+                                           (actions & action::force_unwind) == 0, matcher, memory);
+  if (!verdict) {
     return search ? reason::fatal_phase1_error : reason::fatal_phase2_error;
   }
-  if (d->what == found::terminate) {
+  const found what = verdict->what;
+  if (what == found::terminate) {
     __cxxabiv1::__cxa_call_terminate(header);
   }
   if (search) {
-    if (d->what != found::handler) {
+    if (what != found::handler) {
       return reason::continue_unwind;
     }
-    if (r != nullptr) {
-      r->switch_value = static_cast<int>(d->switch_value);
-      r->landing_pad = d->landing_pad;
-      r->adjusted = matcher.adjusted();
+    if (native != nullptr) {
+      native->switch_value = static_cast<int>(verdict->switch_value);
+      native->landing_pad = verdict->landing_pad;
+      native->adjusted = matcher.adjusted();
     }
     return reason::handler_found;
   }
   const bool forced = (actions & action::force_unwind) != 0;
-  if (d->what == found::handler && (forced || (actions & action::handler_frame) != 0)) {
+  if (what == found::handler && (forced || (actions & action::handler_frame) != 0)) {
     // A forced unwind's catch (...), or a foreign exception's handler (a native one's was
     // cached in the search phase).
-    return install(frame, header, d->switch_value, d->landing_pad);
+    return install(frame, header, verdict->switch_value, verdict->landing_pad);
   }
   if ((actions & action::handler_frame) != 0) {
     return reason::fatal_phase2_error; // the handler the search found is gone
   }
-  if (d->what == found::cleanup) {
-    return install(frame, header, 0, d->landing_pad);
+  if (what == found::cleanup) {
+    return install(frame, header, 0, verdict->landing_pad);
   }
   // A handler the search phase passed over (a broken table): the unwind cannot go on.
-  return d->what == found::handler ? reason::fatal_phase2_error : reason::continue_unwind;
+  return what == found::handler ? reason::fatal_phase2_error : reason::continue_unwind;
 }

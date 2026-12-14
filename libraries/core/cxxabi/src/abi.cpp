@@ -111,7 +111,8 @@ void* __cxa_get_exception_ptr(void* header) noexcept {
 }
 
 void* __cxa_begin_catch(void* header) noexcept {
-  void* object = vtr::cxxabi::begin_catch(this_core_state(), static_cast<exception_header*>(header));
+  void* object =
+      vtr::cxxabi::begin_catch(this_core_state(), static_cast<exception_header*>(header));
   if (object == nullptr) {
     vtr::panic("caught-exception stack full");
   }

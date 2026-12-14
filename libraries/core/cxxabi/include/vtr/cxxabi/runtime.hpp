@@ -47,15 +47,15 @@ using destructor = void (*)(void*);
 // `std::rethrow_exception`) has no object: `primary` names the record whose object it
 // throws.
 struct alignas(16) record {
-  std::size_t references = 0;  // primary: the throw in flight and each exception_ptr
-  const void* type = nullptr;  // primary: the thrown type's std::type_info
+  std::size_t references = 0;   // primary: the throw in flight and each exception_ptr
+  const void* type = nullptr;   // primary: the thrown type's std::type_info
   destructor destroy = nullptr; // primary: the object's destructor, or null
-  record* primary = nullptr;   // dependent: the record it throws; primary: null
+  record* primary = nullptr;    // dependent: the record it throws; primary: null
   // Handlers holding it: positive while caught, negated by a rethrow until its handler
   // ends (Itanium 2.5.3, as GCC and Clang count it).
   int handlers = 0;
-  // Phase 1's findings for phase 2 in the handler frame (Itanium 1.6.4, "the personality
-  // routine may cache").
+  // The search's findings for the cleanup pass's handler frame (Itanium 1.6.4, "the
+  // personality routine may cache").
   int switch_value = 0;
   std::uintptr_t landing_pad = 0;
   void* adjusted = nullptr; // the object as the matching handler sees it
@@ -64,9 +64,9 @@ struct alignas(16) record {
 };
 static_assert(sizeof(record) % 16 == 0, "the object after a record keeps 16-byte alignment");
 
-// The record before `object`, and the object after `r`.
+// The record before `object`, and the object after `entry`.
 inline record* record_of(void* object) noexcept { return static_cast<record*>(object) - 1; }
-inline void* object_of(record* r) noexcept { return r + 1; }
+inline void* object_of(record* entry) noexcept { return entry + 1; }
 // The record whose unwind header is `header` (native exceptions only).
 inline record* record_of(unwind::exception_header* header) noexcept {
   return reinterpret_cast<record*>(reinterpret_cast<std::byte*>(header) -
@@ -76,7 +76,9 @@ inline bool is_native(const unwind::exception_header* header) noexcept {
   return header->exception_class == primary_class || header->exception_class == dependent_class;
 }
 // The primary record a native one throws: itself, or a dependent's primary.
-inline record* primary_of(record* r) noexcept { return r->primary != nullptr ? r->primary : r; }
+inline record* primary_of(record* entry) noexcept {
+  return entry->primary != nullptr ? entry->primary : entry;
+}
 
 // The slots of one core: a record plus `object_capacity` bytes each.
 class exception_pool {
@@ -85,9 +87,9 @@ public:
 
   // A free slot's record, zeroed but for `core`; null when every slot is taken.
   record* take(unsigned core) noexcept;
-  // Puts back the slot `r` came from. `r` must be this pool's.
-  void put(record* r) noexcept;
-  [[nodiscard]] bool owns(const record* r) const noexcept;
+  // Puts back the slot `entry` came from. `entry` must be this pool's.
+  void put(record* entry) noexcept;
+  [[nodiscard]] bool owns(const record* entry) const noexcept;
   [[nodiscard]] std::size_t in_use() const noexcept;
 
 private:

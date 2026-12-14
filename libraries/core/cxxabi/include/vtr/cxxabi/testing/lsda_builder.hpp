@@ -25,7 +25,8 @@ struct call_site_spec {
 
 // An LSDA's contents. `chains` are lists of filters (> 0 a type index, 0 a cleanup,
 // < 0 the 1-based index of an entry of `specs`, negated; a negative filter past `specs`
-// is written as it is); the builder lays out the records and their displacements. `types` are type-info addresses, index 1 first.
+// is written as it is); the builder lays out the records and their displacements. `types` are
+// type-info addresses, index 1 first.
 struct lsda_spec {
   std::uint8_t call_site_encoding = unwind::pe::uleb128;
   std::uint8_t type_encoding = unwind::pe::udata4; // pe::omit: no type table

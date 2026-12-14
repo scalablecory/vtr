@@ -446,8 +446,8 @@ int exception_ptr_rethrow() {
 }
 
 bool cxx_case() {
-  const int results[] = {by_type(), by_base(),  by_std_base(),   catch_all_after_typed(),
-                         nested(),  rethrow(),  cleanup_runs(),  exception_ptr_rethrow()};
+  const int results[] = {by_type(), by_base(), by_std_base(),  catch_all_after_typed(),
+                         nested(),  rethrow(), cleanup_runs(), exception_ptr_rethrow()};
   const int expected[] = {7, 8, 1, 9, 10, 11, 12, 13};
   bool ok = live_errors == 0 && vtr::cxxabi::this_core_state().pool.in_use() == 0 &&
             vtr::cxxabi::this_core_state().caught.size() == 0;

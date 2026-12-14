@@ -41,8 +41,7 @@ type_info::~type_info() = default;
 bool type_info::__is_pointer_p() const { return false; }
 bool type_info::__is_function_p() const { return false; }
 // A type that is not a class catches only itself (E4b adds pointer conversions).
-bool type_info::__do_catch(const type_info* thrown, void** /*object*/,
-                           unsigned /*outer*/) const {
+bool type_info::__do_catch(const type_info* thrown, void** /*object*/, unsigned /*outer*/) const {
   return same_type(*this, *thrown);
 }
 bool type_info::__do_upcast(const __cxxabiv1::__class_type_info* /*target*/,

@@ -52,7 +52,7 @@ struct decision {
 // matcher compares type-infos; tests script it).
 template <class M, class Word>
 concept catch_matcher = requires(M& m, const M& cm, Word type) {
-  { cm.native() } -> std::same_as<bool>;    // a C++ exception of this runtime
+  { cm.native() } -> std::same_as<bool>;     // a C++ exception of this runtime
   { m.catches(type) } -> std::same_as<bool>; // `type` (not 0) catches it; native only
 };
 

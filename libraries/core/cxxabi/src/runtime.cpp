@@ -40,14 +40,14 @@ record* exception_pool::take(unsigned core) noexcept {
   return nullptr;
 }
 
-void exception_pool::put(record* r) noexcept {
-  const std::size_t i = slot_of(slots_[0].data(), r);
+void exception_pool::put(record* entry) noexcept {
+  const std::size_t i = slot_of(slots_[0].data(), entry);
   VTR_ASSERT(i < slots_per_core && used_[i]);
   used_[i] = false;
 }
 
-bool exception_pool::owns(const record* r) const noexcept {
-  const std::size_t i = slot_of(slots_[0].data(), r);
+bool exception_pool::owns(const record* entry) const noexcept {
+  const std::size_t i = slot_of(slots_[0].data(), entry);
   return i < slots_per_core && used_[i];
 }
 
@@ -85,9 +85,7 @@ void* allocate_exception(core_state& state, std::size_t size) noexcept {
   return r != nullptr ? object_of(r) : nullptr;
 }
 
-void free_exception(core_state& state, void* object) noexcept {
-  state.pool.put(record_of(object));
-}
+void free_exception(core_state& state, void* object) noexcept { state.pool.put(record_of(object)); }
 
 record* init_primary(void* object, const void* type, destructor destroy) noexcept {
   record* r = record_of(object);

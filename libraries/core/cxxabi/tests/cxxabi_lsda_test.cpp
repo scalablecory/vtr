@@ -67,6 +67,11 @@ TEST_CASE("lsda: the header gives LPStart, the type table's end and the call sit
   const auto hq = parse_header(q.view(), placed::lsda(), fn, no_memory);
   REQUIRE(hq.has_value());
   CHECK_EQ(hq->landing_base, 0x7000U);
+  // A landing pad counts from LPStart, not from the function's start.
+  const auto site = find_call_site(q.view(), *hq, fn, fn + 0x10, no_memory);
+  REQUIRE(site.has_value() && site->has_value());
+  CHECK_EQ((*site)->landing_pad, 0x7040U);
+  CHECK_EQ((*site)->start, fn + 0x10);
 }
 
 TEST_CASE("lsda: the call site holding the pc, its landing pad from LPStart") {
@@ -230,8 +235,7 @@ TEST_CASE("lsda: an exception specification's types, empty, and bounded") {
   types.clear();
   REQUIRE(walk_spec(p.view(), *h, -4, no_memory, collect).has_value());
   CHECK(types.empty());
-  CHECK(walk_spec(p.view(), *h, -1000, no_memory, collect).error_or(no_error) ==
-        error::truncated);
+  CHECK(walk_spec(p.view(), *h, -1000, no_memory, collect).error_or(no_error) == error::truncated);
   CHECK(walk_spec(p.view(), *h, 1, no_memory, collect).error_or(no_error) == error::malformed);
   CHECK(walk_spec(p.view(), *h, INT64_MIN, no_memory, collect).error_or(no_error) ==
         error::truncated);
@@ -284,8 +288,8 @@ TEST_CASE("lsda: every truncation of a table fails cleanly, and one outside is r
   }
   CHECK(parse_header(full.view(), table_at - 1, fn, no_memory).error_or(no_error) ==
         error::truncated);
-  CHECK(parse_header(full.view(), table_at + full.bytes.size(), fn, no_memory)
-            .error_or(no_error) == error::truncated);
+  CHECK(parse_header(full.view(), table_at + full.bytes.size(), fn, no_memory).error_or(no_error) ==
+        error::truncated);
   // A call-site table longer than the section.
   vtr::unwind::testing::bytes b;
   b.u8(pe::omit).u8(pe::omit).u8(pe::uleb128).uleb(200);

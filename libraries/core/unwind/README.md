@@ -10,8 +10,8 @@ information, and runs the Itanium C++ ABI's two-phase raise over the frames. Por
 the parsing, the rows and the engine are templates over an architecture descriptor and a
 memory policy, so every architecture is tested on any host; the register save and
 restore, which are assembly, live in the architecture's `hal/` component. It is not the
-C++ runtime: the personality routine, the LSDA and `__cxa_*` are 13j's E4, and ARM's
-EHABI (Cortex-M) is E5.
+C++ runtime: the personality routine, the LSDA and `__cxa_*` are `cxxabi`'s, and ARM's
+EHABI (Cortex-M) is 13j's E5.
 
 - `.eh_frame` CIEs and FDEs: versions 1, 3 and 4, augmentations z, L, P, R, S, B and G,
   every DW_EH_PE pointer form but text- and function-relative.
@@ -125,7 +125,8 @@ every architecture's restore switches the stack pointer last and then only jumps
 `unwind_frames_qemu` (`tests/freestanding/unwind_frames.cpp`) boots on kvm-x86_64,
 qemu-aarch64, qemu-aarch64-kernel and qemu-riscv32: a backtrace, a two-phase raise
 through compiler-emitted landing pads to a catch(...), a forced unwind and an unhandled
-raise, on real frames. `unwind_cfi_fuzz` replays its seeds in ctest. Mutations in
+raise, on real frames, through `cxxabi`'s personality routine (which the image's C++
+throw cases also exercise). `unwind_cfi_fuzz` replays its seeds in ctest. Mutations in
 `tests/mutations.json` (the `hal/` save and restore and `src/abi.cpp` with the QEMU test
 as oracle): all killed but one, the search table's count bound, which a 64-bit host
 cannot reach (the reader's bounds refuse the same read; it guards 32-bit `size_t`).

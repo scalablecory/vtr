@@ -60,7 +60,8 @@ struct call_site {
 // start (the default LPStart). `memory` serves an indirect LPStart.
 template <class Word, class Memory>
 constexpr std::expected<lsda_header<Word>, unwind::error>
-parse_header(unwind::section<Word> table, Word lsda, Word region_start, const Memory& memory) noexcept {
+parse_header(unwind::section<Word> table, Word lsda, Word region_start,
+             const Memory& memory) noexcept {
   const auto at = table.offset_of(lsda);
   if (!at) {
     return std::unexpected(unwind::error::truncated);
@@ -116,8 +117,8 @@ find_call_site(unwind::section<Word> table, const lsda_header<Word>& header, Wor
     if (ip - begin < length) {
       return call_site<Word>{.start = begin,
                              .end = static_cast<Word>(begin + length),
-                             .landing_pad = pad == 0 ? Word{0}
-                                                     : static_cast<Word>(header.landing_base + pad),
+                             .landing_pad =
+                                 pad == 0 ? Word{0} : static_cast<Word>(header.landing_base + pad),
                              .action = action};
     }
   }
@@ -160,10 +161,9 @@ walk_actions(unwind::section<Word> table, const lsda_header<Word>& header, std::
 // application (pc-relative, indirect), as compilers write catch (...) in a
 // position-independent image.
 template <class Word, class Memory>
-constexpr std::expected<Word, unwind::error> type_at(unwind::section<Word> table,
-                                                    const lsda_header<Word>& header,
-                                                    std::uint64_t index,
-                                                    const Memory& memory) noexcept {
+constexpr std::expected<Word, unwind::error>
+type_at(unwind::section<Word> table, const lsda_header<Word>& header, std::uint64_t index,
+        const Memory& memory) noexcept {
   if (header.type_encoding == unwind::pe::omit) {
     return std::unexpected(unwind::error::malformed);
   }

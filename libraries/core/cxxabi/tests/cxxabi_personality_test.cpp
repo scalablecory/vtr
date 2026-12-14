@@ -54,21 +54,20 @@ struct scripted {
 // [0x60, 0x70) chain 3, [0x70, 0x80) chain 4. Each pad is at the site's start + 0x100.
 // Types: 1 = a, 2 = b, 3 = catch (...). Specifications: 1 = {a}, 2 = {}.
 lsda_spec table() {
-  return lsda_spec{
-      .sites = {{.start = 0x10, .length = 0x10, .landing_pad = 0x110, .chain = 0},
-                {.start = 0x20, .length = 0x10, .landing_pad = 0x120, .chain = 1},
-                {.start = 0x30, .length = 0x10, .landing_pad = 0x130, .chain = 2},
-                {.start = 0x40, .length = 0x10, .landing_pad = 0x140, .chain = -1},
-                {.start = 0x50, .length = 0x10, .landing_pad = 0, .chain = -1},
-                {.start = 0x60, .length = 0x10, .landing_pad = 0x160, .chain = 3},
-                {.start = 0x70, .length = 0x10, .landing_pad = 0x170, .chain = 4}},
-      .chains = {{1, 2},     // catch (a), catch (b)
-                 {2, 0},     // catch (b), then a cleanup
-                 {3},        // catch (...)
-                 {-1, 0},    // throw(a) specification, then a cleanup
-                 {-2}},      // an empty specification
-      .types = {type_a, type_b, 0},
-      .specs = {{1}, {}}};
+  return lsda_spec{.sites = {{.start = 0x10, .length = 0x10, .landing_pad = 0x110, .chain = 0},
+                             {.start = 0x20, .length = 0x10, .landing_pad = 0x120, .chain = 1},
+                             {.start = 0x30, .length = 0x10, .landing_pad = 0x130, .chain = 2},
+                             {.start = 0x40, .length = 0x10, .landing_pad = 0x140, .chain = -1},
+                             {.start = 0x50, .length = 0x10, .landing_pad = 0, .chain = -1},
+                             {.start = 0x60, .length = 0x10, .landing_pad = 0x160, .chain = 3},
+                             {.start = 0x70, .length = 0x10, .landing_pad = 0x170, .chain = 4}},
+                   .chains = {{1, 2},  // catch (a), catch (b)
+                              {2, 0},  // catch (b), then a cleanup
+                              {3},     // catch (...)
+                              {-1, 0}, // throw(a) specification, then a cleanup
+                              {-2}},   // an empty specification
+                   .types = {type_a, type_b, 0},
+                   .specs = {{1}, {}}};
 }
 
 struct fixture {
@@ -156,10 +155,24 @@ TEST_CASE("personality: an exception specification takes what it does not list")
   CHECK(d.what == found::handler);
   CHECK(d.switch_value < 0);
   CHECK_EQ(d.landing_pad, fn + 0x160);
-  scripted foreign({}, false);
+  // A foreign exception breaks any specification: no type is asked about it.
+  scripted foreign({type_a}, false);
   CHECK(f.at(0x60, foreign).what == found::handler);
+  CHECK(foreign.asked.empty());
   scripted any({type_a, type_b});
   CHECK(f.at(0x70, any).what == found::handler); // throw(): nothing passes
+}
+
+TEST_CASE("personality: a zero type in a specification lists every type") {
+  lsda_spec spec = table();
+  spec.specs = {{3}}; // type 3 is the catch-all entry
+  const auto bytes = build_lsda<word>(spec, table_at);
+  const section<word> sec{bytes, table_at};
+  scripted m;
+  const auto d = decide(sec, table_at, fn, fn + 0x60, true, m, no_memory);
+  REQUIRE(d.has_value());
+  CHECK(d->what == found::cleanup); // let through: the cleanup after it runs
+  CHECK(m.asked.empty());           // the matcher never sees a null type
 }
 
 TEST_CASE("personality: a forced unwind runs cleanups and catch (...), no typed handler") {

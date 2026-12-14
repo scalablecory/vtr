@@ -143,11 +143,38 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             (the `adversarial-review` skill): not run.
       - [ ] `unwind_bench` numbers in the README: the measurement lock refused a run
             (machine not quiet).
-- [ ] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
-      stack. Also:
-      - non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores (R6);
-      - libstdc++'s `std::__throw_*` helpers (R8);
-      - a lint rule against `.value()` in library code (R8).
+- [x] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
+      stack. Evidence: `libraries/core/cxxabi` (`lsda.hpp`, `personality.hpp`,
+      `runtime.hpp`, `src/abi.cpp`, `src/personality.cpp`); host tests
+      `cxxabi_lsda_test`, `cxxabi_personality_test`, `cxxabi_runtime_test`;
+      `unwind_frames_qemu` throws and catches C++ exceptions (by type, by base, catch-all,
+      rethrow, nested try, a cleanup-only frame, `exception_ptr`, a forced unwind through
+      catch (...)) and `unwind_frames_terminate_qemu`, `unwind_frames_exhaust_qemu` end in
+      their panics, on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel and qemu-riscv32;
+      `cxxabi_lsda_fuzz`; mutations in `libraries/core/cxxabi/tests/mutations.json`. The
+      E4b line: catch matching covers classes with no base or one public non-virtual base
+      (`__class_type_info`, `__si_class_type_info`); every other type-info, `__dynamic_cast`
+      and `typeid` of a fundamental type are E4b, and code needing them does not link.
+      - [x] Non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores
+            (R6): `record::references` is a plain integer; a copy, release or rethrow on
+            another core panics (`cxxabi_runtime_test`, "a record of another core is
+            refused").
+      - [x] libstdc++'s `std::__throw_*` helpers (R8): in a `-ffreestanding` build the
+            libstdc++ 13, 14 and 15 headers define them inline as `std::__terminate()`, so
+            nothing refers to them out of line; the runtime supplies what the headers'
+            throwing paths do need (`std::exception`'s and `std::bad_alloc`'s members and
+            type-infos, `src/std_exceptions.cpp`).
+      - [x] A lint rule against `.value()` in library code (R8): `value-call` in
+            `tools/lint/source_lint.py`, tests in `tools/tests/test_source_lint.py`.
+      - [ ] The `value-call` backlog in `tools/lint/ratchet.json`: 21 project accessors
+            named `value()` (buffer, sync, gpio, bcm2835) to rename or exempt, and the
+            `std::expected::value()` in `hal/rp2350/include/vtr/rp2350/clocks.hpp` (E9).
+      - [ ] Adversarial review of `libraries/core/cxxabi` (the `adversarial-review`
+            skill): not run.
+      - [ ] `cxxabi_bench` numbers in the README: no quiet machine yet.
+      - [ ] Type-info comparison by name for two non-merged copies (a type-info emitted
+            in two objects that the linker did not merge): no test reaches it, since a
+            static image merges the names (a surviving mutation in the spec).
       - [x] From the E2/E3 self-review: the resume reads its context block after
             switching sp to the target, so an interrupt on the same stack in that window
             can overwrite it (2 reads on x86 and AArch64, about 30 on RV32). Load every
@@ -164,9 +191,9 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             over it. Evidence: `row::untracked_saved`, `cursor::crossed_untracked`;
             `unwind_raise_test` ("installing past a frame that saved an untracked
             register is fatal", raise and forced) and `unwind_rows_test`.
-      - [ ] The test personality and `__cxa_*` stubs in
-            `tests/freestanding/unwind_frames.cpp` are deleted (they collide with the
-            real ones).
+      - [x] The test personality and `__cxa_*` stubs in
+            `tests/freestanding/unwind_frames.cpp` are deleted; the image runs on
+            `cxxabi`.
 - [ ] At E9's start, `research/exceptions-api-conventions/survey.py` moves to
       a new tools/errors/error_sites.py as E9's progress count. It groups by layer, has a
       `noexcept` column, and counts `vtr::raise` as a throw site.

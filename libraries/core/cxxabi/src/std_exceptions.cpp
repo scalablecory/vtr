@@ -43,9 +43,7 @@ namespace __exception_ptr {
 
 // A reference to the exception's primary record, which must be this core's (R6: an
 // exception_ptr does not cross cores; the counts are not atomic).
-exception_ptr::exception_ptr(void* object) noexcept : _M_exception_object(object) {
-  _M_addref();
-}
+exception_ptr::exception_ptr(void* object) noexcept : _M_exception_object(object) { _M_addref(); }
 
 void exception_ptr::_M_addref() noexcept {
   if (_M_exception_object != nullptr &&
