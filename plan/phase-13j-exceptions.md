@@ -152,9 +152,7 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       catch (...)) and `unwind_frames_terminate_qemu`, `unwind_frames_exhaust_qemu` end in
       their panics, on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel and qemu-riscv32;
       `cxxabi_lsda_fuzz`; mutations in `libraries/core/cxxabi/tests/mutations.json`. The
-      E4b line: catch matching covers classes with no base or one public non-virtual base
-      (`__class_type_info`, `__si_class_type_info`); every other type-info, `__dynamic_cast`
-      and `typeid` of a fundamental type are E4b, and code needing them does not link.
+      rest of RTTI is E4b's.
       - [x] Non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores
             (R6): `record::references` is a plain integer; a copy, release or rethrow on
             another core panics (`cxxabi_runtime_test`, "a record of another core is
