@@ -11,7 +11,11 @@ it on and tests it on real instances.
 Starts after M5b, independently of M6. Items are independent and are done as access
 allows.
 
-- [ ] AWS: the image (13g) boots on an instance with ENA and NVMe; the metadata and
+Secure Boot (Azure's Trusted Launch) and x86 instance types' legacy-BIOS default are
+set per instance: Standard security and UEFI boot mode. The procedures and the evidence
+are in `research/vm-and-cloud-13g.md`.
+
+- [ ] AWS: the image (13g) boots on an instance with ENA and NVMe, x86-64 and Graviton; the metadata and
       network configuration work against the real IMDSv2. Correct the ENA model where
       it was wrong.
 - [ ] Azure: the image (13g) boots with VMBus, NetVSC and MANA (accelerated networking);
