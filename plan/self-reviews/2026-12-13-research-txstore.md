@@ -43,6 +43,11 @@
 ## 4. Rework
 - **The Abyss section number** (§5.6 to §5.2). The cause was a tool that misled me: pdftotext's column interleaving put the theta-sensitivity text right after the §5.1 heading.
 - **The README row conflict.** The cause was the shared index table. research/README.md is not sorted, so two workers adding rows near the end conflict. The lead resolved it. I had placed my row "before register.md" without a sort rule to follow.
+- **docs_check: three backticked paths from other projects** (littlefs's tests/test_exhaustion.toml, twice, and LMDB's libraries/liblmdb/Makefile).
+  - My report said "0 problems", but that run came before `git add`. docs_check apparently scans only tracked files, so the new, untracked document was never checked.
+  - The paths look like repo paths because `tests/` and `libraries/` are top-level directories here.
+  - I found them only when I ran the check again for this self-review. I fixed them in the self-review's commit.
+  - The cause is a tool that misled me, and an order I had not checked: run docs_check after `git add`. If main holds the merged copy, docs_check there fails the same way until this commit is merged.
 - **Nothing in the findings was reworked by the lead.** All eight design findings were adopted.
 
 ## 5. The work product
@@ -68,7 +73,7 @@
   - the three manual copy, pdftotext and grep runs;
   - the wrong section number, by printing the heading beside each match.
 - **WebFetch** does not say up front that a PDF is unreadable through it. Its first answer for ALICE asked me to paste the text. A note in research/FORMAT.md would help: fetch PDFs for their saved file, never for an answer.
-- **`docs_check.py`** was quick and clear: 0 problems on the first run.
+- **`docs_check.py`** reported "0 problems" on a new file that was not yet `git add`ed, which hid three bad paths (section 4). It should check untracked Markdown files too, or say how many files it scanned.
 
 ## 7. Instructions
 - **The brief:**
@@ -82,6 +87,7 @@
 ## 8. Recommendations
 - [rule] Sort research/README.md's table alphabetically by path, as `.claude/rules/plan.md` requires of hand-kept indexes. Concurrent research rows would then stop conflicting.
 - [script] Add `tools/research/pdf_text.py` as in section 6.
+- [script] `docs_check.py`: include untracked Markdown files, or print the count of files scanned. Until then, [agent] vtr-worker.md should say to run it after `git add`.
 - [rule] research/FORMAT.md: for a web page or a moving branch, record the page's own "last updated" date or the fetch date. Fetch PDFs for their saved file, never for an answer.
 - [prompt] A research brief that touches a vtr component should name the local headers and decisions to read *first* (here `memory_device.hpp` and decision 0051), so that the survey targets the gaps.
 - [prompt] Item 14's brief should say that the dataset licenses marked as leads in research/txstore-12e.md section 6 must be verified before any data is fetched.
