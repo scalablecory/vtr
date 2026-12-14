@@ -65,7 +65,7 @@ What E7 cost the M1 images, in two steps measured apart:
 - **Frames grow by one pointer per promise**: 8 bytes on 64-bit, 4 on the 32-bit
   targets. The coroutine-chain frame in `coro_bench` (linux-clang) went from 56 to 64
   bytes; the measurement is in the coro README's Benchmarks.
-- **Clang elides fewer frames (HALO).** CoroElide no longer places an awaited task's
+- **Clang elides fewer frames (HALO; restored by the attribute, last section).** CoroElide no longer places an awaited task's
   frame inside a caller whose `unhandled_exception` returns, and every `task`'s does now
   (`halo_probe.cpp` here: the callee's promise does not matter, the caller's does; a
   rethrowing `await_resume`, the `exception_ptr` member and destroying the callee before
@@ -84,3 +84,28 @@ What E7 cost the M1 images, in two steps measured apart:
   third held one makes the propagation panic ("exception pool exhausted"):
   `coro_exceptions_qemu` and `coro_exceptions_exhaust_qemu` show both on every no-OS
   preset.
+
+## Elision restored: E7 → E7 with `coro_await_elidable`
+
+`task` and `when_all` now carry Clang's `[[clang::coro_await_elidable]]` and
+`when_all`'s, `exec::when_all`'s and `exec::when_any`'s children
+`[[clang::coro_await_elidable_argument]]` (coro's `VTR_CORO_AWAIT_ELIDABLE`): a task
+awaited at once is elided into its caller again, whatever the promise does
+(`halo_probe.cpp`'s `ATTR`). Observed 2026-12-14 with the same targets, "E7" being main
+at `9ceffe29`. Every Clang image shrinks; the unwinder and runtime do not change.
+
+| Image | text | unwind tables | LSDAs | image | delta |
+|---|---|---|---|---|---|
+| kvm-x86_64/web_app_uefi | 309734 → 298630 | 35320 → 34320 | 3000 → 3068 | 372878 → 360282 | -12596 (-3.4%) |
+| kvm-x86_64/web_app_uefi_tls | 578943 → 560447 | 60372 → 58788 | 5120 → 5148 | 692571 → 671943 | -20628 (-3.0%) |
+| qemu-aarch64/web_app_uefi | 288144 → 275856 | 24080 → 23656 | 3352 → 3440 | 337944 → 324768 | -13176 (-3.9%) |
+| qemu-aarch64-kernel/web_app_kernel | 322164 → 309876 | 25056 → 24624 | 3308 → 3400 | 403168 → 389980 | -13188 (-3.3%) |
+| qemu-aarch64-kernel/web_app_rpi_3b | 400108 → 373484 | 30916 → 29596 | 7128 → 6788 | 466320 → 437020 | -29300 (-6.3%) |
+| linux-clang/web_app_linux | 160749 → 155389 | 17004 → 16628 | 2616 → 2592 | 195753 → 189633 | -6120 (-3.1%) |
+| linux-clang/web_app_tap | 248806 → 242662 | 27676 → 26996 | 3092 → 3096 | 297542 → 290290 | -7252 (-2.4%) |
+
+An elided call has no allocation call, no separate ramp and no frame free, so each
+image is 6 to 29 KB below E7. Against the base (E6), what E7 costs in all falls from
++21 to +41 KB to +3 to +27 KB: `web_app_uefi` +8.8 KB on x86-64 and +7.4 KB on AArch64,
+`web_app_uefi_tls` +5.6 KB, `web_app_rpi_3b` +3.3 KB, `web_app_kernel` +27 KB (the
+only image whose base linked no unwinder).

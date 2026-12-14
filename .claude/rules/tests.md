@@ -43,7 +43,9 @@ Show that a test fails without the behaviour with `tools/mutate.py FILE --from O
 NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happens. Each
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
-`why`; `libraries/net/http2/tests/mutations.json`) so a reviewer reruns them with
+`why`, and `preset` for one only another compiler kills, such as Clang's frame elision
+in `libraries/core/coro/tests/mutations.json`;
+`libraries/net/http2/tests/mutations.json`) so a reviewer reruns them with
 `tools/mutate.py --spec`; the README's Verification names the file, not the list. Where a
 composition's spec holds a library's mutations because research reports cite it (the
 audio libraries: `examples/contour-wav/*mutations.json`), the library's

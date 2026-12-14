@@ -91,6 +91,14 @@ are the first application that uses phase 12's storage.
     - Binding: application state `T&`, the request's arena, the request, path captures
       (a syntax check in matching, so failure is 404; overflow at conversion is 400),
       and `web::query<"name", T, default>`.
+    - The handler boundary (from 13j E8's self-review): http's catch sits in
+      `connection::respond`, outside the router, which adds no `try`; its rejections stay
+      values, and a throw discards what it set (CORS and `Allow` included). `on_failure`
+      lives on the router object (the type given to `serve`), `noexcept`, never
+      suspending, and gets the `request_head`, so `web` records the matched route before
+      it calls the handler. A coroutine route runs on the streaming path, where a throw
+      after the first flush is a reset: `web` buffers small responses until the handler
+      returns.
     - Results: text, a status, `web::result<T, Errors...>`, 400/404/405 with `Allow`,
       406, 415 and HEAD. Groups and member-function handlers (controllers). Plain
       handlers may be captureless lambdas given as template arguments.
@@ -103,7 +111,12 @@ are the first application that uses phase 12's storage.
       every rejection, and a compile-failure test for each ambiguity kind.
   - coroutine handlers (M): a buffered-coroutine handler kind in `http`, with its frame
     budget in `libraries/net/http/tests/frames.json`. The router awaits it from one call
-    site, and its frames come from the request arena. It lands before the example,
+    site, and its frames come from the request arena. Under Clang an awaited `vtr::task`
+    is elided into its caller, so the handler would live in the connection's frame for
+    the connection's life, sized for the largest route; the arena is kept (decided by
+    Claude, 2026-12-14, from 13j E7's elision self-review): the handler is a task type
+    without the elision attribute (`web::handler_task`), whose promise allocates from
+    the request arena, with frame counts tested on both compilers. It lands before the example,
     which needs it for its async handler. The handler reaches the composition's I/O
     (the `http` client, a socket factory or a clock) through the application state, so
     the same file runs on every host;

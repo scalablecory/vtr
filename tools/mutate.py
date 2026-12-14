@@ -10,7 +10,9 @@
 Each mutation replaces OLD (which must occur exactly once in FILE) by NEW, runs
 `tools/check.py test TEST [FILTER]`, and puts FILE back byte for byte, whatever happens
 (a failure, a timeout, Ctrl-C). A spec is a JSON list of
-{"file", "from", "to", "test" or "cmd", "filter" (optional), "why" (optional)}.
+{"file", "from", "to", "test" or "cmd", "filter" (optional), "why" (optional),
+"preset" (optional)}. An entry's "preset" overrides -p for that entry: for a behaviour
+one compiler has and the default preset's lacks (Clang's frame elision on linux-clang).
 
 `--cmd` (a spec's "cmd") makes any shell command the oracle, run from the repository
 root: a Python tool's unit tests, for example
@@ -105,7 +107,7 @@ def mutate(m, preset, timeout=300):
     try:
         with open(path, 'wb') as f:
             f.write(text.replace(m['from'], m['to']).encode())
-        out, status = run_oracle(m, preset, path, timeout)
+        out, status = run_oracle(m, m.get('preset') or preset, path, timeout)
     finally:
         with open(path, 'wb') as f:
             f.write(original)

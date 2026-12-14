@@ -21,6 +21,15 @@
 //    task only on their own core, and a no-OS runtime panics on an `exception_ptr` used
 //    on another core.
 // Frames come from the allocation chosen in `vtr/coro/frame.hpp`.
+//
+// Frame elision (decision 0096 item 5): `task` is `VTR_CORO_AWAIT_ELIDABLE`. A call
+// awaited at once as a prvalue (`co_await f(...)`) is a safe elide context: Clang 20 at
+// -O1 and above places the callee's frame inside the caller's and calls no operator new
+// for it. The attribute's precondition is that such a callee's frame cannot outlive the
+// await, which holds because the temporary task owns the frame and is destroyed at the
+// end of the full-expression, and the await never releases it. A task stored and awaited
+// later (`co_await std::move(t)`) or handed to a runner is not elided. GCC ignores the
+// attribute and never elides a task's frame. `coro_elide_test` counts the frames.
 #pragma once
 
 #include <coroutine>
@@ -29,6 +38,19 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/coro/frame.hpp>
+
+// Marks a coroutine return type whose immediately awaited calls may have their frames
+// elided into the awaiting coroutine's (Clang's `coro_await_elidable`), and a parameter
+// through which an awaited call passes such a call on (`coro_await_elidable_argument`).
+// Empty where the compiler lacks them.
+#if defined(__has_cpp_attribute) && __has_cpp_attribute(clang::coro_await_elidable) &&             \
+    __has_cpp_attribute(clang::coro_await_elidable_argument)
+#define VTR_CORO_AWAIT_ELIDABLE [[clang::coro_await_elidable]]
+#define VTR_CORO_AWAIT_ELIDABLE_ARGUMENT [[clang::coro_await_elidable_argument]]
+#else
+#define VTR_CORO_AWAIT_ELIDABLE
+#define VTR_CORO_AWAIT_ELIDABLE_ARGUMENT
+#endif
 
 namespace vtr {
 
@@ -115,7 +137,7 @@ struct task_promise<void> : task_promise_base {
 
 // A lazy coroutine producing a T; the contract is at the top of this file.
 template <class T>
-class [[nodiscard]] task {
+class [[nodiscard]] VTR_CORO_AWAIT_ELIDABLE task {
 public:
   using promise_type = detail::task_promise<T>;
   using handle_type = std::coroutine_handle<promise_type>;

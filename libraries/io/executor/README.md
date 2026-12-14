@@ -25,13 +25,15 @@ Footprint gate: `executor_footprint`
   `deadline`, `spawn`, stall detection and statistics.
 - `include/vtr/exec/event_loop.hpp`: `run`, `drain`, `event_loop` and `loop_config`.
 - `include/vtr/exec/scope.hpp`: `task_scope`.
+- `include/vtr/exec/when_all.hpp`: `when_all` over a cancel source, a join that cancels
+  the others on the first throw.
 - `include/vtr/exec/when_any.hpp`: `when_any`, a race over a cancel source.
 - `include/vtr/exec/interrupt.hpp`: `interrupt_source`, the one place the single-core
   profile uses atomics.
 - `tests/executor_test.cpp`: the executor's tests; `tests/timer_owner_test.cpp`: the
   timer ownership checks, built with `VTR_DEBUG_CHECKS`;
   `tests/executor_exception_test.cpp`: exceptions through scopes, races and spawned
-  tasks.
+  tasks, and the frames `when_all` and `when_any` elide.
 
 ## Targets and profiles
 Header-only, portable: hosted, freestanding (compiled in the native probe) and simulated.
@@ -69,6 +71,11 @@ The executor throws nothing of its own (decision 0096 items 6 and 16):
 - `when_any`: an entry that throws ends the race as a return would (it requests
   cancellation); once every entry has finished, the first exception is rethrown and no
   index is returned.
+- `exec::when_all(src, tasks...)`: the first task to throw requests cancellation on
+  `src`, as `task_scope` does through its token; the join waits for every task, then
+  rethrows that exception (later ones are released unseen, `vtr::when_all`'s rule). A
+  task that returns requests nothing. `vtr::when_all`, which sees no source, lets the
+  others run on.
 - Sleeps, interrupt waits and cancellation return values; nothing here is thrown across
   cores: an executor resumes its tasks only on its own core.
 
@@ -91,8 +98,8 @@ None. Timers need no capacity (their nodes are in their waiters); frames follow 
 0013/0016.
 
 ## Pay-for-use
-Stall detection costs one branch per resumption when off. `when_any`, scopes and
-interrupts are separate headers.
+Stall detection costs one branch per resumption when off. `when_any`, `when_all`, scopes
+and interrupts are separate headers.
 
 ## Not supported
 
@@ -104,8 +111,12 @@ interrupts are separate headers.
 - Fixed limits: the timer heap and the ready queue are intrusive (their nodes live in
   the awaiting frames), so neither has a capacity; `interrupt_source::max_lines` interrupt lines, one per bit of the widest
   always-lock-free word (64 on 64-bit targets, 32 on Cortex-M; decision 0038).
-- Frames: `spawn` takes over the task's frame (freed when it ends); `when_any` takes one
-  frame plus one per entry; sleeping, yielding and deadlines take none.
+- Frames: `spawn` takes over the task's frame (freed when it ends). `when_any` and
+  `exec::when_all` take one frame of their own plus two per entry (the entry's wrapper
+  and `vtr::when_all`'s), besides the entries' own frames. Awaited at once under an
+  optimizing Clang, the entry's wrapper and the entry's own frame are elided, and so is
+  `exec::when_all`'s frame: one per entry remains (`coro`'s README, "Limits and
+  frames"). Sleeping, yielding and deadlines take none.
 
 ## Known hazards
 - **Timer operations are amortized O(log n), not worst-case.** The pairing heap's
@@ -126,10 +137,12 @@ held), and "pause_until waits out every period, and cancellation ends it at once
 "drain waits for a scope's children through the spawned task that owns it".
 `tests/executor_exception_test.cpp`: a scope whose child throws cancels the sibling on
 its token, joins the one without it, rethrows the first and counts the second; a join
-after a rethrow returns; `when_any` ends on a throw; cancellation stays a value through
-three frames; the panics of a spawned and a run task, with their names; `static_assert`s
-that the loop's entries are `noexcept`. `coro_exceptions_qemu` (the `coro` README) runs
-the scope on the in-tree runtime.
+after a rethrow returns; `when_any` ends on a throw; `exec::when_all` cancels the
+others on the first throw and requests nothing when all return; under an optimizing
+Clang, its and `when_any`'s entries take no frames of their own; cancellation stays a
+value through three frames; the panics of a spawned and a run task, with their names;
+`static_assert`s that the loop's entries are `noexcept`. `coro_exceptions_qemu` (the
+`coro` README) runs the scope and `exec::when_all` on the in-tree runtime.
 `tests/timer_owner_test.cpp` (built with `VTR_DEBUG_CHECKS`, its own binary): disarming
 another executor's timer panics, root or not; arming a timer another executor holds
 panics; the owner's own disarm of the same shapes passes.

@@ -721,6 +721,21 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
               trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 13j E7 elision self-review (2026-12-14): `frames.py list --instances`,
+        `list --nested` and `check --propose` (measured plus 64, rounded); a scan listing
+        every test that reads an allocator's counters, run before changes to `coro` or the
+        allocators; tools/bench/ab_bins.py alternating two saved binaries under the lock
+        and printing the before/after table with the load; `ci.sh build-test
+        --keep-going`; the `measure` skill's busy-machine fallback (once at the current
+        load, both sides alternated, provisional, a rerun item); `code.md`: an elided
+        callee lives as long as its caller, so size frame pools from spawned roots; briefs
+        that fence off a component say what to do when a change there is unavoidable; the
+        shell-edit hook resolving a `$VAR` that names the scratchpad.
+  - [ ] From the 13j E8 boundary self-review (2026-12-14): `ci.sh deps` fails on
+        `-fno-exceptions` or `-fno-rtti` set outside `cmake/` (it would have caught the
+        asm-check and package_test conflicts before a build); `frames.py diff BEFORE
+        AFTER`; `check.py lint` runs check_release's test-file naming rule;
+        `mutate.py --append-to SPEC`.
   - [ ] From the 13j E7 self-review (2026-12-14): `tools/bench/collect.py --filter` (the
         measure skill says it passes one through; it has none) and `--compare`;
         tools/tree_at.py; a `frames.py elided` report of which callee frames were elided.

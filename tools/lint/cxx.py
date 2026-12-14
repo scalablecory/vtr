@@ -22,8 +22,11 @@ import size_check  # noqa: E402  blank(), functions() and the function-head patt
 
 _LABEL = re.compile(r'^\s*(public|private|protected)\s*:(?!:)')
 _ATTR = re.compile(r'^\s*(?:\[\[.*?\]\]|alignas\s*\((?:[^()]|\([^()]*\))*\))\s*', re.S)
+# An attribute macro (`VTR_CORO_AWAIT_ELIDABLE`) between the key and the name is skipped
+# like an attribute: all capitals, followed by the name.
 _CLASS = re.compile(r'\b(class|struct|union|enum(?:\s+class|\s+struct)?)\s+'
-                    r'(?:\[\[.*?\]\]\s*|alignas\s*\((?:[^()]|\([^()]*\))*\)\s*)*'
+                    r'(?:\[\[.*?\]\]\s*|alignas\s*\((?:[^()]|\([^()]*\))*\)\s*|'
+                    r'VTR_[A-Z0-9_]+\s+(?=[A-Za-z_]))*'
                     r'([A-Za-z_]\w*)', re.S)
 _ASSIGN = re.compile(r'(?<![=!<>+\-*/%&|^])=(?!=)')
 _SKIP_STMT = re.compile(r'^\s*(?:using\s+namespace\b|using\s+[\w:]+::\w+\s*$|static_assert\b|'
