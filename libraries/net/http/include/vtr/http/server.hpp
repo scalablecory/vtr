@@ -9,11 +9,20 @@
 // answer with the parser's status and close. Closing is graceful: shut down writing, drain
 // input briefly, then close, so the response is not lost to a reset.
 //
-// Two kinds of handler, chosen at compile time (only the chosen path is instantiated):
+// Three kinds of handler, chosen at compile time (only the chosen path is instantiated):
 //   - buffered: `void operator()(const request&, response&)`. The whole body is in the
 //     connection buffer (its capacity bounds head plus body) and the response is built in
 //     one response buffer. The handler may detach the request buffer against a retention
 //     budget and forward it as the response body without a copy.
+//   - buffered and awaited: `operator()(const request&, response&)` returns an awaitable
+//     (awaited_result below), which the connection awaits from one call site
+//     before it sends anything: the request as the buffered kind has it, the response
+//     buffered in the response buffer until the awaitable completes, then sent as the
+//     buffered kind's. The request and the response live in the connection's frame until
+//     then. Under Clang an awaited prvalue of an elidable task type (`vtr::task`) is placed
+//     in the awaiting frame, so the connection would carry the handler's frame for its
+//     whole life: return a type that is not elidable (`web::router` returns one whose
+//     handler frames live in the request's arena).
 //   - streaming: `task<void> stream(const request_head&, auto& body, auto& out)`. The body
 //     is pulled piece by piece (`co_await body.read()`), so it need not fit the buffer and
 //     a handler that stops reading stops the sender (TCP flow control does the rest); the
@@ -163,10 +172,11 @@ struct detach_state {
 // duration of the handler call. To keep them longer, take_arena() and detach().
 class request {
 public:
-  // `arena` holds the request's arena (nullptr: none, and arena() allocates nothing).
+  // `arena` holds the request's arena (nullptr: none, and arena() allocates nothing);
+  // `stop` is the connection's (stop()).
   request(const request_head& h, std::span<const std::byte> b, detail::detach_state* d = nullptr,
-          alloc::owned_arena* arena = nullptr) noexcept
-      : head(h), body(b), d_(d), arena_(arena) {}
+          alloc::owned_arena* arena = nullptr, io::cancel_token stop = {}) noexcept
+      : head(h), body(b), d_(d), arena_(arena), stop_(stop) {}
   const request_head& head;
   std::span<const std::byte> body;
   [[nodiscard]] std::string_view method() const noexcept { return head.method; }
@@ -191,6 +201,10 @@ public:
   [[nodiscard]] alloc::owned_arena take_arena() const noexcept {
     return arena_ ? std::move(*arena_) : alloc::owned_arena();
   }
+  // The server's stop for this connection: requested when the server stops. An awaited
+  // handler passes it to what it awaits, so a stop does not wait out the handler's own
+  // deadlines (a buffered handler, which never suspends, has no use for it).
+  [[nodiscard]] io::cancel_token stop() const noexcept { return stop_; }
 
   // Takes the connection buffer, with the body as its active region, so the body (and the
   // head, in the same storage) outlives the call without a copy. Charged to `budget`; the
@@ -233,6 +247,7 @@ public:
 private:
   detail::detach_state* d_;
   alloc::owned_arena* arena_;
+  io::cancel_token stop_;
 };
 
 // Status, content type and extra fields of a response, shared by both handler kinds.
@@ -355,6 +370,12 @@ private:
 
 template <class H>
 concept handler = requires(H& h, const request& rq, response& rs) { h(rq, rs); };
+
+// What an awaited handler's call operator returns: an awaiter (await_ready, await_suspend,
+// await_resume) or a type with a member operator co_await, whose result is discarded.
+template <class R>
+concept awaited_result =
+    requires(R r) { r.await_ready(); } || requires(R r) { std::move(r).operator co_await(); };
 
 struct server_stats {
   std::uint64_t connections = 0, requests = 0, bad_requests = 0, timeouts = 0,
@@ -506,6 +527,11 @@ private:
       requires(Handler& h, const request_head& hd, body_reader& b, response_stream& w) {
         { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
       };
+  // The buffered handler's call returns an awaitable (the header comment's second kind).
+  static constexpr bool awaited =
+      !streaming && requires(Handler& h, const request& rq, response& rs) {
+        { h(rq, rs) } -> awaited_result;
+      };
 
   read_phase phase(time::instant at, io::cancel_token stop) noexcept { return {*t_, at, stop}; }
 
@@ -563,6 +589,14 @@ private:
                                   chunk_state& ck, const limits& lim) noexcept;
   reply respond(vtr::lease& in, std::size_t head_size, const request_head& head, const body_read& b,
                 io::cancel_token stop) noexcept;
+  // As respond, for the awaited kind: the one place its handler is awaited.
+  vtr::task<reply> respond_awaited(vtr::lease& in, std::size_t head_size, const request_head& head,
+                                   const body_read& b, io::cancel_token stop);
+  // After the handler (either kind): the 500 that replaces what a handler that threw left,
+  // the head, and what goes out (respond's second half).
+  reply finish_reply(vtr::lease& in, vtr::lease& out, response& rs, const detail::detach_state& ds,
+                     bool threw, const request_head& head, const body_read& b,
+                     io::cancel_token stop) noexcept;
   vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                  io::cancel_token stop);
   // The handler threw (decision 0096 item 19); called inside the catch, so it never

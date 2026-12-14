@@ -416,6 +416,9 @@ struct table_of<type_list<P...>> {
   using at = __type_pack_element<I, P...>;
 
   static constexpr route_info infos[count] = {P::info...};
+  // Whether a route's handler is a coroutine (returns a handler_task): only then does the
+  // router return an awaited_response.
+  static constexpr bool coroutines = (is_handler_task<typename P::traits::result>::value || ...);
   static constexpr std::size_t segments = (std::size_t{0} + ... + P::info.pat.count);
 
   // The methods the routes name, then HEAD when a GET exists and no HEAD route does:

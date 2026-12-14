@@ -7,6 +7,7 @@ vtr_library(NAME web KIND portable DEPS core allocators uri http
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
+vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
 vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web RUN FOOTPRINT web)
 # Pay-for-use: the example's table has no predicate, so none of their code (negotiation,
 # media types, case-blind compares) is in it, and none of web's files has a static

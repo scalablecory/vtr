@@ -11,9 +11,9 @@
 // state for the answer when no route takes the request.
 //
 // When a route takes the request the matcher calls `sink.template take<I>(state)`, I being
-// the route's index, and returns true. The sink binds and calls the handler: the plain
-// router calls it there; a sink for an awaited handler kind would build the handler's task
-// there and await it from one site after match() returns.
+// the route's index, and returns true. The sink binds the handler's parameters, then calls
+// a plain handler there, or builds a coroutine handler's task, which the server awaits
+// from one site after the router returns.
 #pragma once
 
 #include <cstddef>

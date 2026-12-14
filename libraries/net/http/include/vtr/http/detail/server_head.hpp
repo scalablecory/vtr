@@ -239,7 +239,11 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::buffered_re
     error = b.error;
     if (b.ok) {
       ++stats_->requests;
-      reply r = respond(in, head_size, head, b, stop);
+      reply r;
+      if constexpr (awaited)
+        r = co_await respond_awaited(in, head_size, head, b, stop);
+      else
+        r = respond(in, head_size, head, b, stop);
       error = r.error;
       if (!error.status) {
         // One send call site for both pieces (see `failure`).
@@ -281,19 +285,17 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond(vtr::lease& in
                                                                   const body_read& b,
                                                                   io::cancel_token stop) noexcept
     -> reply {
-  reply r;
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
   if (out.empty()) {
+    reply r;
     r.error = {503, "no response buffer"};
     return r;
   }
-  const bool is_head = head.method == "HEAD";
-  const bool keep_alive = head.keep_alive && !last_;
   response rs(out);
   detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
   bool threw = false;
   try {
-    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_};
+    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_, stop};
     (*h_)(rq, rs);
   } catch (const std::exception& e) {
     threw = true;
@@ -302,6 +304,46 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond(vtr::lease& in
     threw = true;
     handler_failed(head, nullptr);
   }
+  return finish_reply(in, out, rs, ds, threw, head, b, stop);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
+          alloc::arena_source Arenas>
+auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(
+    vtr::lease& in, std::size_t head_size, const request_head& head, const body_read& b,
+    io::cancel_token stop) -> vtr::task<reply> {
+  vtr::lease out = resp_pool_->try_acquire(response::header_room);
+  if (out.empty()) {
+    reply r;
+    r.error = {503, "no response buffer"};
+    co_return r;
+  }
+  response rs(out);
+  detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
+  bool threw = false;
+  // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
+  // request and the response stay in this frame until the awaitable completes.
+  try {
+    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_, stop};
+    co_await (*h_)(rq, rs);
+  } catch (const std::exception& e) {
+    threw = true;
+    handler_failed(head, &e);
+  } catch (...) {
+    threw = true;
+    handler_failed(head, nullptr);
+  }
+  co_return finish_reply(in, out, rs, ds, threw, head, b, stop);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
+          alloc::arena_source Arenas>
+auto connection<Stream, Timers, Handler, Frames, Arenas>::finish_reply(
+    vtr::lease& in, vtr::lease& out, response& rs, const detail::detach_state& ds, bool threw,
+    const request_head& head, const body_read& b, io::cancel_token stop) noexcept -> reply {
+  reply r;
+  const bool is_head = head.method == "HEAD";
+  const bool keep_alive = head.keep_alive && !last_;
   if (threw) {
     // Decision 0096 item 19: what the handler wrote and set is discarded; 500, no body.
     static_cast<response_fields&>(rs) = response_fields{};

@@ -16,11 +16,12 @@
 #include <vtr/web/bind.hpp>
 #include <vtr/web/detail/handler.hpp>
 #include <vtr/web/detail/respond.hpp>
+#include <vtr/web/handler_task.hpp>
 #include <vtr/web/results.hpp>
 
 namespace vtr::web::detail {
 
-enum class param_kind : std::uint8_t { state, arena, request, response, capture, query };
+enum class param_kind : std::uint8_t { state, arena, request, response, capture, query, stop };
 
 template <class A, class... State>
 consteval param_kind classify() noexcept {
@@ -37,13 +38,16 @@ consteval param_kind classify() noexcept {
     return param_kind::request;
   else if constexpr (std::same_as<A, http::response&>)
     return param_kind::response;
+  else if constexpr (std::same_as<A, io::cancel_token>)
+    return param_kind::stop;
   else if constexpr ((std::same_as<U, State> || ...) && std::is_lvalue_reference_v<A>) {
     static_assert(((std::same_as<U, State> ? 1 : 0) + ...) == 1,
                   "web::router: two state objects of one type");
     return param_kind::state;
   } else {
     static_assert(sizeof(A) == 0, "web: a handler parameter binds a state (S&), web::arena&, const "
-                                  "http::request&, http::response&, a capture or a web::query");
+                                  "http::request&, http::response&, io::cancel_token, a capture "
+                                  "or a web::query");
     return param_kind::state;
   }
 }
@@ -185,15 +189,38 @@ struct no_arena {
   explicit no_arena(alloc::arena_ref) noexcept {}
 };
 
+// Where a table without coroutine routes would put a started handler: never used.
+struct no_pending {};
+
+// An awaited_response's finish for a handler_task<T>: rethrows what the body let escape
+// (its route recorded first), else writes the result as a plain handler's is.
+template <class T>
+void finish_route(awaited_response& a) {
+  auto& p = std::coroutine_handle<handler_promise<T>>::from_address(a.frame().address()).promise();
+  if (p.failure) [[unlikely]] {
+    a.failed();
+    std::rethrow_exception(std::exchange(p.failure, nullptr));
+  }
+  if constexpr (!std::is_void_v<T>) {
+    VTR_ASSERT(p.has_value);
+    write_result(a.response(), p.value);
+  }
+}
+
 // Binds route `Placed`'s parameters from the matched segments and calls its handler on
-// `states`; the response is written from what it returns. Returns the binding's status:
-// 0 when the handler was called, else 400 or 500 (the handler not called, the arena
-// rewound to before the binding).
-template <class Placed, class State, class... S>
-bind_status invoke(const State& m, const http::request& rq, http::response& rs,
+// `states`. A plain handler runs here and the response is written from what it returns.
+// A coroutine handler's task is built after the binding (its frame in the arena, after
+// the decoded values) and given to `started`, not run: the server awaits it. Returns the
+// binding's status: 0 when the handler was called or its task built, else 400 or 500
+// (the handler not called, the arena rewound to before the binding; 500 too when the
+// arena cannot hold the task's frame or arena handle).
+template <class Placed, class Out, class State, class... S>
+bind_status invoke(Out& started, const State& m, const http::request& rq, http::response& rs,
                    std::string_view query, S&... states) {
   using traits = typename Placed::traits;
   using args = typename traits::args;
+  using R = typename traits::result;
+  static constexpr bool coroutine = is_handler_task<R>::value;
   static constexpr auto& pat = Placed::info.pat;
   // The pattern position of each capture, in order.
   static constexpr auto depth_of = [] {
@@ -217,15 +244,26 @@ bind_status invoke(const State& m, const http::request& rq, http::response& rs,
           !std::is_integral_v<std::remove_cvref_t<std::tuple_element_t<J, arg_t>>>) ||
          ...);
     static constexpr bool decodes = decodes_query || decodes_path;
+    // A coroutine's frame keeps its parameters: a reference to a value bound here would
+    // outlive it.
+    static_assert(!coroutine ||
+                      ((!std::is_reference_v<std::tuple_element_t<J, arg_t>> ||
+                        (kinds[J] != param_kind::capture && kinds[J] != param_kind::query)) &&
+                       ...),
+                  "web: a coroutine handler takes its captures and queries by value");
     // Whether this request may decode into the arena: a path capture only with an escape.
     const bool marks = decodes_query || (decodes_path && m.escaped);
     const alloc::arena_ref arena = rq.arena();
-    std::conditional_t<binds_arena, alloc::arena_handle, no_arena> handle(arena);
+    // A plain handler's arena handle lives here; a coroutine's in the arena (`kept`), so
+    // that it outlives this call.
+    std::conditional_t<binds_arena && !coroutine, alloc::arena_handle, no_arena> handle(arena);
+    alloc::arena_handle* kept = nullptr;
     // The converted captures and queries; the other parameters bind by reference.
     std::tuple<std::conditional_t<kinds[J] == param_kind::capture || kinds[J] == param_kind::query,
                                   std::remove_cvref_t<std::tuple_element_t<J, arg_t>>, char>...>
         values{};
-    const alloc::arena_mark before = decodes && marks ? arena.mark() : alloc::arena_mark{};
+    const alloc::arena_mark before =
+        coroutine || (decodes && marks) ? arena.mark() : alloc::arena_mark{};
     bind_status st = bound;
     (void)((
                [&] {
@@ -258,8 +296,12 @@ bind_status invoke(const State& m, const http::request& rq, http::response& rs,
       using U = std::remove_cvref_t<A>;
       if constexpr (kinds[K] == param_kind::capture || kinds[K] == param_kind::query)
         return static_cast<const U&>(std::get<K>(values));
+      else if constexpr (kinds[K] == param_kind::arena && coroutine)
+        return static_cast<alloc::arena_handle&>(*kept);
       else if constexpr (kinds[K] == param_kind::arena)
         return (handle); // an arena_handle here: only a handler that binds it reaches this
+      else if constexpr (kinds[K] == param_kind::stop)
+        return rq.stop();
       else if constexpr (kinds[K] == param_kind::request)
         return static_cast<const http::request&>(rq);
       else if constexpr (kinds[K] == param_kind::response)
@@ -267,7 +309,6 @@ bind_status invoke(const State& m, const http::request& rq, http::response& rs,
       else
         return static_cast<A>(std::get<state_index<U, S...>()>(std::tie(states...)));
     };
-    using R = typename traits::result;
     auto call = [&]() -> decltype(auto) {
       using O = typename traits::object;
       if constexpr (std::is_void_v<O>) {
@@ -277,7 +318,24 @@ bind_status invoke(const State& m, const http::request& rq, http::response& rs,
         return (object.*Placed::handler)(arg.template operator()<J>()...);
       }
     };
-    if constexpr (std::is_void_v<R>) {
+    if constexpr (coroutine) {
+      // Bound: now the arena handle (when bound) and the frame, after the decoded values.
+      if constexpr (binds_arena) {
+        void* at = arena.allocate(sizeof(alloc::arena_handle), alignof(alloc::arena_handle));
+        if (at == nullptr) {
+          (void)arena.rewind(before);
+          return no_room;
+        }
+        kept = ::new (at) alloc::arena_handle(arena); // trivially destroyed: the arena frees it
+      }
+      R task = call();
+      if (!task.valid()) { // the arena could not hold the frame: the handler never ran
+        (void)arena.rewind(before);
+        return no_room;
+      }
+      auto frame = task.release();
+      started.hold(frame, frame.promise(), &finish_route<typename R::value_type>, rs);
+    } else if constexpr (std::is_void_v<R>) {
       call();
     } else {
       const R r = call();

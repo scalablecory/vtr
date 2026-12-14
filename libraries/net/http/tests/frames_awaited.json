@@ -1,0 +1,31 @@
+{
+ "why": "Per-coroutine frame budgets of the server's connection with an awaited handler (http_frames_awaited over http_awaited_test, tools/frames/frames.py check), as tests/frames.json is for the other kinds: each the measured frame plus 64 bytes, rounded up to 64. respond_awaited holds the request, the response and the handler's awaitable across the await (the test's awaitable is a timer sleep); under Clang it is elided into buffered_request, one_request and run. Raise a budget only with the reason in the commit.",
+ "pattern": "^vtr::http::connection<.*frame_set, vtr::http::default_arenas>::",
+ "exclude": "^\\(anonymous namespace\\)::",
+ "budgets": {
+  "GNU-Debug": {
+   "vtr::http::connection<>::respond_awaited": 1152,
+   "vtr::http::connection<>::buffered_request": 704,
+   "vtr::http::connection<>::read_body": 576,
+   "vtr::http::connection<>::one_request": 576,
+   "vtr::http::connection<>::send": 448,
+   "vtr::http::connection<>::read_more": 384,
+   "vtr::http::connection<>::finish": 384,
+   "vtr::http::connection<>::run": 320,
+   "vtr::http::connection<>::send_raw": 256,
+   "vtr::http::connection<>::send_error": 256
+  },
+  "Clang-RelWithDebInfo": {
+   "vtr::http::connection<>::run": 6464,
+   "vtr::http::connection<>::one_request": 5248,
+   "vtr::http::connection<>::buffered_request": 3968,
+   "vtr::http::connection<>::read_body": 1408,
+   "vtr::http::connection<>::respond_awaited": 1024,
+   "vtr::http::connection<>::send_raw": 768,
+   "vtr::http::connection<>::send_error": 768,
+   "vtr::http::connection<>::send": 640,
+   "vtr::http::connection<>::finish": 576,
+   "vtr::http::connection<>::read_more": 320
+  }
+ }
+}
