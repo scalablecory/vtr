@@ -1,6 +1,8 @@
 # Phase 12d: Application libraries
 
-Split from phase 12 (the owner, 2026-12-13). It is part of M5. `web`'s static files
+Split from phase 12 (the owner, 2026-12-13). It is part of M5. `web`'s routing, up to
+and including coroutine handlers, has priority (the owner, 2026-12-13): it runs right
+after 13h and 13j's E1 to E8, ahead of `compress` and `json` (`PLAN.md`). `web`'s static files
 are the first application that uses phase 12's storage.
 
 - [ ] `compress`: inflate first (a client must accept what servers send), deflate
