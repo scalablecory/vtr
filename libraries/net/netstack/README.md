@@ -183,10 +183,10 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 
 ## Files
 
-- `include/vtr/net/stack.hpp`: `stack` for one interface, its `stack_config`,
-  `stack_limits` and `stack_stats`, the sockets (`tcp_stream`, `tcp_listener`,
-  `udp_socket` and their IPv6 forms) and `sized_stack`, which carries the storage its
-  limits ask for.
+- `include/vtr/net/stack.hpp`: `stack` for one interface, its `stack_config` and
+  `stack_limits`, the sockets (`tcp_stream`, `tcp_listener`, `udp_socket` and their IPv6
+  forms) and `sized_stack`, which carries the storage its limits ask for.
+- `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
   `packet_device` to a stack (`steered_receive_loop` for per-core stacks).
 - `include/vtr/net/steering.hpp`: `flow_steering` and `steer`, which say which core's
