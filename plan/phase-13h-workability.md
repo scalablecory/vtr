@@ -680,6 +680,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the 13j E2/E3 self-review (2026-12-13): `mutate.py --only N`; `mutate.py`
+        sets `PYTHONDONTWRITEBYTECODE` for its oracles (a stale `.pyc` let a mutant keep
+        running after its restore); `tools/bench/collect.py --wait`; `check.py gate`
+        stops at its first failed build; a tests rule that a bound's test states the
+        number, not the constant.
   - [ ] From the exfat benign-sets self-review (2026-12-13):
         - specifications are cited from their verbatim text, not a fetched summary: a
           rule in `.claude/rules/` for protocols and file formats, and a kept copy with

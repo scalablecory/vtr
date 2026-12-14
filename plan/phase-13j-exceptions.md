@@ -148,6 +148,19 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores (R6);
       - libstdc++'s `std::__throw_*` helpers (R8);
       - a lint rule against `.value()` in library code (R8).
+      - [ ] From the E2/E3 self-review: the resume reads its context block after
+            switching sp to the target, so an interrupt on the same stack in that window
+            can overwrite it (2 reads on x86 and AArch64, about 30 on RV32). Load every
+            register and the pc first, set sp last, then jump: x86 `jmp *%r11` (which also
+            removes the write below the target sp), AArch64 `x16`/`x17`, RV32 `x30`/`x31`.
+            A test that fails without the fix.
+      - [ ] Phase 2 refuses to install a context that crosses an untracked register's
+            saved rule (ms_abi's xmm6 to xmm15 today; RV32's fs0 to fs11 if F or D is
+            ever enabled) with `fatal_phase2_error`; search and backtrace still pass
+            over it.
+      - [ ] The test personality and `__cxa_*` stubs in
+            `tests/freestanding/unwind_frames.cpp` are deleted (they collide with the
+            real ones).
 - [ ] At E9's start, `research/exceptions-api-conventions/survey.py` moves to
       a new tools/errors/error_sites.py as E9's progress count. It groups by layer, has a
       `noexcept` column, and counts `vtr::raise` as a throw site.
