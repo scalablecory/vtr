@@ -213,3 +213,27 @@ with libgcc's unwinder, about 2.5 us a frame, one rethrow each. Frame bytes
 `http_pipeline_bench` slows 7 to 10% (sequential 479 to 513 ns, pipelined one coroutine
 718 to 792, eight coroutines 649 to 712), and `http::connection::one_request`'s Clang
 frame shrinks from its budgeted 5.9 KB to 4.2 KB as callees leave it.
+
+2026-12-14, same machine, clang 20 (linux-clang), with `task` and `when_all`
+`[[clang::coro_await_elidable]]` against the commit before (`9ceffe29`): the saved
+binaries of both alternated three times under `tools/perf/lock.py run --max-load 1.3`,
+each run the median of five, the fastest run per benchmark kept. Provisional: the load
+average was 1.14 at the start and 1.59 at the end (another worker had just stopped
+building); a quiet-machine rerun is open in the plan.
+
+| Benchmark | before, ns/op | after, ns/op |
+|---|---|---|
+| chain of 8 awaits, the leaf returns | 223 | 221 |
+| chain of 8 awaits, the leaf throws, caught at the top | 23,037 | 23,058 |
+| create+await+destroy child task (default pool frame) | 10.3 | 7.2 |
+| create+await+destroy child task (fixed pool) | 9.9 | 7.2 |
+| create+await+destroy child task (single-instance pool) | 7.5 | 7.2 |
+| `http_pipeline_bench`: sequential | 516 | 495 |
+| `http_pipeline_bench`: pipelined, one coroutine | 801 | 751 |
+| `http_pipeline_bench`: pipelined, eight coroutines | 718 | 684 |
+
+The child is elided again (`loop`'s frame grows from 80 to 120 bytes with `leaf` in it),
+so the allocator no longer matters: 7.2 ns whatever it is. What remains over the 5.8 ns
+before exceptions crossed `co_await` is the propagation itself (the handler's landing
+pad, the check before the result is taken). The recursive chain cannot be elided and
+does not change. `http_pipeline_bench` gets back 4 to 6%, about half of what E7 cost.
