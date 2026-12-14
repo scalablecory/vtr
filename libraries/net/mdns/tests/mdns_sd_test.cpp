@@ -11,6 +11,7 @@
 #include <vector>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -19,8 +20,8 @@ using net::testing::addr;
 using net::testing::sim_network;
 
 namespace {
-using sd_responder =
-    mdns::responder<net::udp_socket, exec::executor, mdns::no_observer, alloc::default_pool, 3>;
+using sd_responder = mdns::responder<net::legacy::udp_socket, exec::executor, mdns::no_observer,
+                                     alloc::default_pool, 3>;
 
 dns::name named(const char* s) {
   dns::name n;
@@ -83,7 +84,7 @@ struct message {
 };
 
 struct listener {
-  net::udp_socket sock;
+  net::legacy::udp_socket sock;
   fixed_buffer_pool<2048, 8> pool;
   std::vector<message> got;
 };
@@ -133,7 +134,7 @@ struct crafted {
   std::vector<out_rec> answers = {}, authority = {};
   std::uint16_t flags = 0; // more header flags (TC)
 };
-task<void> send_task(net::udp_socket& s, crafted m, io::ipv4_endpoint to, bool* done) {
+task<void> send_task(net::legacy::udp_socket& s, crafted m, io::ipv4_endpoint to, bool* done) {
   fixed_buffer_pool<2048, 2> p;
   auto l = p.try_acquire();
   dns::writer w(l.spare());
@@ -165,8 +166,8 @@ struct lab {
     qh = &n.add_host(2);
     for (auto* h : {rh, qh})
       REQUIRE(h->net.join_group(mdns::group));
-    auto rs = rh->net.udp_bind(mdns::port);
-    auto qs = qh->net.udp_bind(mdns::port);
+    auto rs = net::legacy::udp_bind(rh->net, mdns::port);
+    auto qs = net::legacy::udp_bind(qh->net, mdns::port);
     REQUIRE(rs.has_value());
     REQUIRE(qs.has_value());
     rsock = std::move(*rs);
@@ -220,7 +221,7 @@ struct lab {
   sim_network n;
   net::testing::sim_host* rh = nullptr;
   net::testing::sim_host* qh = nullptr;
-  net::udp_socket rsock;
+  net::legacy::udp_socket rsock;
   fixed_buffer_pool<2048, 16> pool;
   std::vector<mdns::service> services;
   listener q;
@@ -533,7 +534,7 @@ TEST_CASE("mdns-sd: a PTR answer is multicast at most once a second (RFC 6762 6)
 TEST_CASE("mdns-sd: a legacy unicast browse is answered at once with TTLs of at most 10 s") {
   lab t;
   REQUIRE(t.serving());
-  auto ls = t.qh->net.udp_bind(0);
+  auto ls = net::legacy::udp_bind(t.qh->net, 0);
   REQUIRE(ls.has_value());
   listener legacy{std::move(*ls), {}, {}};
   t.n.ex.spawn(listen(t.n, legacy, t.stop.token()));
@@ -681,7 +682,7 @@ namespace {
 listener& third_host(lab& t, std::optional<listener>& slot) {
   auto& h3 = t.n.add_host(3);
   REQUIRE(h3.net.join_group(mdns::group));
-  auto s3 = h3.net.udp_bind(mdns::port);
+  auto s3 = net::legacy::udp_bind(h3.net, mdns::port);
   REQUIRE(s3.has_value());
   slot.emplace();
   slot->sock = std::move(*s3);

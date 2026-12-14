@@ -180,12 +180,10 @@ BENCHMARK("netstack: TCP segment to no connection, RST sent", n) {
 BENCHMARK("netstack: UDP 64-byte datagram out (IPv4, UDP checksum, transmit)", n) {
   fixture fx(0);
   auto sock = fx.st->udp_bind(5000);
-  if (!sock)
-    __builtin_trap();
   for (std::uint64_t i = 0; i < n; ++i) {
     lease l = fx.rx.try_acquire(); // the payload; the stack copies it into a frame
     l.append(64);
-    auto r = sock->send_to(std::move(l), {peer_ip, 6000}).await_resume();
+    auto r = sock.send_to(std::move(l), {peer_ip, 6000}).await_resume();
     bench::do_not_optimize(r.status);
   }
   bench::do_not_optimize(fx.out.frames);

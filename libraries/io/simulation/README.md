@@ -57,8 +57,10 @@ deterministic: no wall clock, no OS randomness, no threads.
 The devices follow decision 0096 as async-io's `concepts.hpp` states it per concept
 (its README's `### Errors` has the table): a failure is thrown from the operation's
 `await_resume` after its lease went back to the pool, and only `canceled`,
-`no_buffer_space` and a datagram socket's ICMP codes (none of which the simulator makes)
-stay values.
+`no_buffer_space` and a datagram socket's ICMP codes stay values. A network made with
+`datagram_config::refuse_unbound` models one of them: a datagram to an endpoint nobody
+bound gives its sender `connection_refused` on its next receive, once (a port
+unreachable); without it such a datagram is dropped silently.
 
 | Operation | Throws |
 |---|---|
@@ -73,10 +75,11 @@ The guarantee is basic: a stream or socket stays closeable, and `close()`, `abor
 destruction are `noexcept`. `legacy::stream`, `legacy::make_stream_pair` and
 `legacy::datagram_socket` are the same devices in the form from before the decision
 (every code a value, `bind` and `shutdown_write()` returning `io::result`); `legacy::stream`
-is `io::legacy_stream<stream>` (async-io's `legacy.hpp`: a failure's lease comes back
-empty, a write after the shutdown is `closed`): the callers' tests that use them (http, http2,
-tls-stream, ntp, quic) move to the converted form as phase 13j's E8 and E9 items convert
-those libraries, and the legacy form goes with the last.
+is `io::legacy_stream<stream>` and `legacy::datagram_socket` derives from
+`io::legacy_datagram_socket<datagram_socket>` (async-io's `legacy.hpp`: a failure's lease
+comes back empty, a write after the shutdown is `closed`): the callers' tests that use
+them (http, http2, tls-stream, ntp, quic) move to the converted form as phase 13j's E8 and
+E9 items convert those libraries, and the legacy form goes with the last.
 
 ## Not supported
 
@@ -116,9 +119,8 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
   chunked deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints),
   packet, clock, memory-provider and entropy contracts, every fixture converted (the
   thrown kinds and the leases back in the pool); `stream::abort()` read by the peer
-  before and after the reset arrived. Mutations: `tests/mutations.json`, each killed but
-  one: the datagram socket's own values (`datagram_values`) survive, as the simulated
-  network makes no ICMP-reported code for a case to see.
+  before and after the reset arrived; a port unreachable (`refuse_unbound`) a value on
+  the next receive, once. Mutations: `tests/mutations.json`, each killed.
 - `tests/lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on

@@ -12,6 +12,7 @@
 #include <vector>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -27,7 +28,7 @@ constexpr net::stack_limits v6_limits = [] {
 }();
 using network = net::testing::basic_sim_network<v6_limits>;
 using host_type = network::host_type;
-using responder6 = mdns::responder<net::udp6_socket, exec::executor>;
+using responder6 = mdns::responder<net::legacy::udp6_socket, exec::executor>;
 
 io::ipv6_address v6(std::uint16_t g0, std::uint16_t last) {
   return io::ipv6_address::from_groups(g0, 0xdb8, 0, 1, 0, 0, 0, last);
@@ -87,7 +88,7 @@ struct crafted {
 };
 
 struct listener {
-  net::udp6_socket sock;
+  net::legacy::udp6_socket sock;
   fixed_buffer_pool<2048, 8> pool;
   std::vector<message> got;
 };
@@ -139,8 +140,8 @@ struct lab {
       REQUIRE(h->net.join_group(mdns::group));
       REQUIRE(h->net.join_group6(mdns::group6));
     }
-    auto rs = rh->net.udp6_bind(mdns::port);
-    auto qs = qh->net.udp6_bind(mdns::port);
+    auto rs = net::legacy::udp6_bind(rh->net, mdns::port);
+    auto qs = net::legacy::udp6_bind(qh->net, mdns::port);
     REQUIRE(rs.has_value());
     REQUIRE(qs.has_value());
     rsock = std::move(*rs);
@@ -198,14 +199,14 @@ struct lab {
   io::ipv6_address qll() { return qh->net.ipv6_link_local(); }
 
   // Sends `m` about `qname` from the querier's socket `s` to `to`.
-  void send(net::udp6_socket& s, const crafted& m, io::ipv6_endpoint to,
+  void send(net::legacy::udp6_socket& s, const crafted& m, io::ipv6_endpoint to,
             const char* qname = "box.local") {
     bool done = false;
     n.ex.spawn(send_task(s, m, to, named(qname), &done));
     REQUIRE(n.run_until([&] { return done; }, seconds(5)));
   }
-  static task<void> send_task(net::udp6_socket& s, crafted m, io::ipv6_endpoint to, dns::name qn,
-                              bool* done) {
+  static task<void> send_task(net::legacy::udp6_socket& s, crafted m, io::ipv6_endpoint to,
+                              dns::name qn, bool* done) {
     fixed_buffer_pool<2048, 2> p;
     auto l = p.try_acquire();
     dns::writer w(l.spare());
@@ -239,7 +240,7 @@ struct lab {
   network n;
   host_type* rh = nullptr;
   host_type* qh = nullptr;
-  net::udp6_socket rsock;
+  net::legacy::udp6_socket rsock;
   fixed_buffer_pool<2048, 16> pool;
   listener q;
   listener legacy; // a querier socket on another port, for legacy unicast
@@ -590,7 +591,7 @@ TEST_CASE("mdns6: a legacy unicast query from a link-local source is answered wi
                                      32));
   REQUIRE(t.serving());
   t.advance(seconds(3)); // DAD of both
-  auto ls = t.qh->net.udp6_bind(0);
+  auto ls = net::legacy::udp6_bind(t.qh->net, 0);
   REQUIRE(ls.has_value());
   listener& legacy = t.legacy;
   legacy.sock = std::move(*ls);

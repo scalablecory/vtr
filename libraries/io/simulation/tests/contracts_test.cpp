@@ -47,7 +47,7 @@ struct stream_fixture {
 struct datagram_fixture {
   using socket_type = sim::datagram_socket;
   static constexpr bool throws_failures = true;
-  datagram_fixture() : w(3), b(w), net(b) {}
+  datagram_fixture() : w(3), b(w), net(b, {.refuse_unbound = true}) {}
   sim::world w;
   sim::io_backend b;
   sim::datagram_network net;
@@ -56,6 +56,16 @@ struct datagram_fixture {
     auto a = sim::datagram_socket::bind(net, {io::ipv4_address::from_octets(10, 0, 0, 1), 0});
     auto c = sim::datagram_socket::bind(net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
     co_return std::pair{std::move(a), std::move(c)};
+  }
+  // The pair, the first having sent to a port nobody is bound to (refuse_unbound).
+  task<std::pair<sim::datagram_socket, sim::datagram_socket>> refused_pair() {
+    auto pair = co_await open_pair();
+    auto out = buffer();
+    out.append(1);
+    auto sent = co_await pair.first.send_to(std::move(out),
+                                            {io::ipv4_address::from_octets(10, 0, 0, 9), 9});
+    VTR_ASSERT(sent.status.has_value());
+    co_return pair;
   }
   sim::datagram_socket bind_same(const sim::datagram_socket& s) {
     return sim::datagram_socket::bind(net, s.local_endpoint());
@@ -152,6 +162,10 @@ struct mapped_datagram_fixture {
     co_return std::pair{mapped_socket{std::move(a)}, mapped_socket{std::move(b)}};
   }
   mapped_socket bind_same(const mapped_socket& s) { return mapped_socket{inner.bind_same(s.s)}; }
+  task<std::pair<mapped_socket, mapped_socket>> refused_pair() {
+    auto [a, b] = co_await inner.refused_pair();
+    co_return std::pair{mapped_socket{std::move(a)}, mapped_socket{std::move(b)}};
+  }
   lease buffer() { return inner.buffer(); }
   std::size_t buffers_free() const noexcept { return inner.buffers_free(); }
   bool run(task<void> t) { return inner.run(std::move(t)); }
@@ -378,6 +392,70 @@ TEST_CASE("sim: datagram contract: binding a bound endpoint throws state_conflic
 TEST_CASE("sim: datagram contract: a closed socket's receives and sends throw state_conflict") {
   CHECK(datagram_case("closed_socket_throws"));
 }
+TEST_CASE("sim: datagram contract: a port unreachable is a value on the next receive, once") {
+  CHECK(datagram_case("icmp_error_is_value"));
+}
+
+namespace {
+// Sends one datagram to a port nobody is bound to, then receives with a token canceled
+// after a millisecond: what that receive completed with.
+task<void> send_to_nobody(sim::world& w, sim::datagram_socket& s, fixed_buffer_pool<2048, 64>& pool,
+                          io::error* out) {
+  auto datagram = pool.try_acquire();
+  datagram.append(1);
+  (void)co_await s.send_to(std::move(datagram), {io::ipv4_address::from_octets(10, 0, 0, 9), 9});
+  io::cancel_source stop;
+  w.after(time::milliseconds(1), [&stop] { stop.request_cancel(); });
+  auto got = co_await s.receive_from(pool.try_acquire(), stop.token());
+  *out = got.status ? io::error{} : got.status.error();
+}
+} // namespace
+
+TEST_CASE("sim: without refuse_unbound a datagram to nobody is dropped silently") {
+  sim::world w(3);
+  sim::io_backend b(w);
+  sim::datagram_network net(b);
+  fixed_buffer_pool<2048, 64> pool;
+  auto s = sim::datagram_socket::bind(net, {io::ipv4_address::from_octets(10, 0, 0, 1), 0});
+  io::error seen{};
+  REQUIRE(w.run(send_to_nobody(w, s, pool, &seen)));
+  CHECK(seen == io::error::canceled);
+}
+
+namespace {
+task<void> send_only(sim::datagram_socket& s, fixed_buffer_pool<2048, 64>& pool) {
+  auto datagram = pool.try_acquire();
+  datagram.append(1);
+  (void)co_await s.send_to(std::move(datagram), {io::ipv4_address::from_octets(10, 0, 0, 9), 9});
+}
+// One receive, canceled after 1 ms: its code (none for a datagram).
+task<void> receive_code(sim::world& w, sim::datagram_socket& s, fixed_buffer_pool<2048, 64>& pool,
+                        io::error* out) {
+  io::cancel_source stop;
+  w.after(time::milliseconds(1), [&stop] { stop.request_cancel(); });
+  auto got = co_await s.receive_from(pool.try_acquire(), stop.token());
+  *out = got.status ? io::error{} : got.status.error();
+}
+} // namespace
+
+TEST_CASE("sim: a port unreachable that arrived before the receive is its value, once") {
+  sim::world w(3);
+  sim::io_backend b(w);
+  sim::datagram_network net(b, {.refuse_unbound = true});
+  fixed_buffer_pool<2048, 64> pool;
+  auto s = sim::datagram_socket::bind(net, {io::ipv4_address::from_octets(10, 0, 0, 1), 0});
+  REQUIRE(w.run(send_only(s, pool)));
+  for (int i = 0; i < 8 && w.pending_events() > 0; ++i) // the refusal, with nobody receiving
+    w.wait(w.now() + time::milliseconds(5));
+  REQUIRE(w.pending_events() == 0u);
+  io::error first{}, second{};
+  REQUIRE(w.run(receive_code(w, s, pool, &first)));
+  REQUIRE(w.run(receive_code(w, s, pool, &second)));
+  CHECK(first == io::error::connection_refused);
+  CHECK(second == io::error::canceled);
+  CHECK_EQ(pool.available(), 64u);
+}
+
 TEST_CASE("sim: datagram contract: an unknown case name is reported, not passed") {
   datagram_fixture f;
   CHECK(!io::testing::run_datagram_case(f, "no such case").ok());

@@ -19,9 +19,8 @@ TEST_CASE("netstack-ipv6: Packet Too Big lowers the path MTU for UDP, clamped at
   introduce(t);
   fixed_buffer_pool<2048, 8> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
   REQUIRE(t.h.net.ipv6_path_mtu(peer_ll) == 1500);
-  auto r = send6(*sock, pool, {peer_ll, 4000}, 1400);
+  auto r = send6(sock, pool, {peer_ll, 4000}, 1400);
   REQUIRE(r.status.has_value());
   r.buffer.reset();
   advance(t.n, milliseconds(1));
@@ -34,7 +33,7 @@ TEST_CASE("netstack-ipv6: Packet Too Big lowers the path MTU for UDP, clamped at
                           error_msg(icmp6::type::packet_too_big, 0, 1300, forged)));
   advance(t.n, milliseconds(1));
   CHECK(t.h.net.ipv6_path_mtu(peer_ll) == 1500);
-  CHECK(!sock->take_error().has_value());
+  CHECK(!sock.take_error().has_value());
   CHECK_EQ(t.h.net.ipv6_stats()->errors_ignored, 1u);
   // Ours: lowered to 1300.
   t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
@@ -42,25 +41,25 @@ TEST_CASE("netstack-ipv6: Packet Too Big lowers the path MTU for UDP, clamped at
   advance(t.n, milliseconds(1));
   CHECK_EQ(t.h.net.ipv6_path_mtu(peer_ll), 1300);
   CHECK_EQ(t.h.net.ipv6_path_mtu(remote), 1500); // only for that destination
-  auto e = sock->take_error();
+  auto e = sock.take_error();
   REQUIRE(e.has_value());
   CHECK_EQ(e->type, icmp6::type::packet_too_big);
   CHECK(e->icmp6);
   CHECK(e->destination == io::ipv6_endpoint(peer_ll, 4000));
   CHECK(e->reporter == peer_ll);
   CHECK_EQ(e->mtu, 1300);
-  CHECK(!sock->take_error().has_value()); // once
+  CHECK(!sock.take_error().has_value()); // once
   // A datagram that no longer fits is refused when the socket does not fragment; one that
   // does goes whole.
-  sock->set_dont_fragment(true);
-  r = send6(*sock, pool, {peer_ll, 4000}, 1300 - 48 + 1);
+  sock.set_dont_fragment(true);
+  r = send6(sock, pool, {peer_ll, 4000}, 1300 - 48 + 1);
   CHECK(!r.status.has_value());
   CHECK(r.status.error() == io::error::message_too_long);
   r.buffer.reset();
-  r = send6(*sock, pool, {peer_ll, 4000}, 1300 - 48);
+  r = send6(sock, pool, {peer_ll, 4000}, 1300 - 48);
   CHECK(r.status.has_value());
   r.buffer.reset();
-  sock->set_dont_fragment(false);
+  sock.set_dont_fragment(false);
   // Never raised by a report, never below the IPv6 minimum.
   t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
                           error_msg(icmp6::type::packet_too_big, 0, 1400, out[0])));
@@ -79,12 +78,12 @@ TEST_CASE("netstack-ipv6: Packet Too Big lowers the path MTU for UDP, clamped at
   CHECK_EQ(t.h.net.ipv6_path_mtu(peer_ll), 1500);
   CHECK_EQ(t.h.net.ipv6_stats()->path_mtu_expired, 1u);
   // Port unreachable reaches the socket too.
-  (void)sock->take_error();
+  (void)sock.take_error();
   t.peer.send(
       icmp6_frame(t.mac(), peer_ll, t.ll(),
                   error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::port, 0, out[0])));
   advance(t.n, milliseconds(1));
-  e = sock->take_error();
+  e = sock.take_error();
   REQUIRE(e.has_value());
   CHECK_EQ(e->type, icmp6::type::dest_unreachable);
   CHECK_EQ(e->code, icmp6::unreachable::port);
@@ -97,13 +96,12 @@ TEST_CASE("netstack-ipv6: a UDP datagram over the path MTU goes in fragments") {
   introduce(t);
   fixed_buffer_pool<2048, 8> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
   constexpr std::size_t n = 2000;
   auto l = pool.try_acquire();
   auto body = l.append(n);
   for (std::size_t i = 0; i < n; ++i)
     body[i] = std::byte(i * 7);
-  auto r = sock->send_to(std::move(l), {peer_ll, 4000}).await_resume();
+  auto r = sock.send_to(std::move(l), {peer_ll, 4000}).await_resume();
   REQUIRE(r.status.has_value());
   CHECK_EQ(*r.status, n);
   r.buffer.reset();
@@ -147,7 +145,7 @@ TEST_CASE("netstack-ipv6: a UDP datagram over the path MTU goes in fragments") {
   // The next datagram has another identification.
   l = pool.try_acquire();
   std::memset(l.append(n).data(), 1, n);
-  r = sock->send_to(std::move(l), {peer_ll, 4000}).await_resume();
+  r = sock.send_to(std::move(l), {peer_ll, 4000}).await_resume();
   r.buffer.reset();
   advance(t.n, milliseconds(1));
   frags = packets(t.peer, v6::next::fragment);
@@ -301,15 +299,13 @@ TEST_CASE("netstack-ipv6: a UDP datagram in fragments reaches a socket") {
       seconds(10)));
   auto sa = a.net.udp6_bind(1000);
   auto sb = b.net.udp6_bind(2000);
-  REQUIRE(sa.has_value());
-  REQUIRE(sb.has_value());
   received6 got;
-  n.ex.spawn(receive6(*sb, pool, &got));
+  n.ex.spawn(receive6(sb, pool, &got));
   auto l = pool.try_acquire();
   auto body = l.append(1900);
   for (std::size_t i = 0; i < body.size(); ++i)
     body[i] = std::byte(i * 3);
-  REQUIRE(sa->send_to(std::move(l), {b.net.ipv6_link_local(), 2000}).await_resume().status);
+  REQUIRE(sa.send_to(std::move(l), {b.net.ipv6_link_local(), 2000}).await_resume().status);
   REQUIRE(n.run_until([&] { return got.done; }, seconds(2)));
   REQUIRE(got.c.status.has_value());
   CHECK_EQ(got.c.status->size, 1900u);
@@ -595,8 +591,7 @@ TEST_CASE("netstack-ipv6: an error of unknown type reaches the socket it is abou
   introduce(t);
   fixed_buffer_pool<2048, 8> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
-  auto r = send6(*sock, pool, {peer_ll, 4000}, 100);
+  auto r = send6(sock, pool, {peer_ll, 4000}, 100);
   REQUIRE(r.status.has_value());
   r.buffer.reset();
   advance(t.n, milliseconds(1));
@@ -604,7 +599,7 @@ TEST_CASE("netstack-ipv6: an error of unknown type reaches the socket it is abou
   REQUIRE(out.size() == 1u);
   t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), error_msg(5, 7, 0, out[0])));
   advance(t.n, milliseconds(1));
-  auto e = sock->take_error();
+  auto e = sock.take_error();
   REQUIRE(e.has_value());
   CHECK_EQ(e->type, 5);
   CHECK_EQ(e->code, 7);
@@ -825,8 +820,7 @@ TEST_CASE("netstack-ipv6: every packet the host sends but TCP's has traffic clas
   introduce(t);
   fixed_buffer_pool<2048, 8> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
-  auto r = send6(*sock, pool, {peer_ll, 4000}, 100);
+  auto r = send6(sock, pool, {peer_ll, 4000}, 100);
   r.buffer.reset();
   t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), echo_msg(3, 1)));
   const std::byte junk[8]{};

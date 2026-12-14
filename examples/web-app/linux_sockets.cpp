@@ -24,7 +24,7 @@ fixed_buffer_pool<2048, 16> mdns_pool;
 struct env {
   exec::executor& ex;
   uring::legacy::tcp_listener& listener;
-  uring::udp_socket& mdns;
+  uring::legacy::udp_socket& mdns;
   io::ipv4_address addr;
   const char* host;
   uring::legacy::tcp_listener& discard;
@@ -43,7 +43,7 @@ struct env {
   uring::legacy::tcp_listener& http_listener() { return listener; }
   uring::legacy::tcp_listener& discard_listener() { return discard; }
   uring::legacy::tcp_listener& chargen_listener() { return chargen; }
-  uring::udp_socket& mdns_socket() { return mdns; }
+  uring::legacy::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return addr; }
   buffer_pool& conn_pool() { return ::conn_pool; }
   buffer_pool& resp_pool() { return ::resp_pool; }
@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
   uo.reuse_address = true;
   uo.multicast_group = mdns::group;
   uo.multicast_interface = *addr;
-  auto sock = uring::udp_socket::bind(ring, {io::ipv4_address::any(), mdns::port}, uo);
+  auto sock = uring::legacy::bind(ring, {io::ipv4_address::any(), mdns::port}, uo);
   auto discard = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.discard_port});
   auto chargen = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.chargen_port});
   if (!listener || !sock || !discard || !chargen) {

@@ -6,10 +6,10 @@
 //
 // Errors follow decision 0096 as concepts.hpp states it for each concept: `stream`,
 // `datagram_socket` and `packet_port` throw their failures (the vtr/core/failure.hpp kinds)
-// and keep only their values in a completion. `legacy::datagram_socket` is the same device
-// in the form from before decision 0096, every code a value, and `legacy::stream` the
-// stream through io::legacy_stream (stream.hpp), for callers not yet converted (the
-// README's `### Errors` names them); they go when the last of those converts.
+// and keep only their values in a completion. `legacy::datagram_socket` is the socket
+// through io::legacy_datagram_socket, every code a value, and `legacy::stream` the stream
+// through io::legacy_stream (stream.hpp), for callers not yet converted (the README's
+// `### Errors` names them); they go when the last of those converts.
 //
 // Every device belongs to one io_backend, which belongs to one world; the backend must
 // outlive its devices and keeps each device's shared state alive until it is destroyed,
@@ -25,6 +25,7 @@
 #include <vector>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/gather.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/sim/backend.hpp>
 #include <vtr/sim/stream.hpp>
@@ -41,6 +42,10 @@ struct datagram_config {
   vtr::time::duration jitter = vtr::time::duration::zero(); // uniform extra delay (reorders)
   double loss = 0.0;
   double duplicate = 0.0;
+  // A model of ICMP port unreachable: a datagram that finds no socket bound to its
+  // destination makes the sender's next receive complete with connection_refused (a pending
+  // one at once), once. Off: such a datagram is dropped silently.
+  bool refuse_unbound = false;
 };
 
 namespace detail {
@@ -62,8 +67,8 @@ private:
 };
 
 namespace detail {
-// The slot_awaiter policies of a datagram socket's operations (the form from before
-// decision 0096: every code a value).
+// The slot_awaiter policies of a datagram socket's operations, every code in the
+// completion; raising_ops makes the converted form the socket uses.
 struct datagram_recv_ops {
   using backend_type = io_backend;
   using table_type = io_backend::table_type;
@@ -105,22 +110,17 @@ io::ipv4_endpoint datagram_local(const datagram_end* e) noexcept;
 void close_datagram(io_backend* b, datagram_end*& e) noexcept;
 } // namespace detail
 
-// A simulated UDP socket: io::datagram_socket. Sends complete at once; received datagrams
-// queue without a bound until read. `Throws` selects the form (see the header comment).
-template <bool Throws>
-class basic_datagram_socket {
+// A simulated UDP socket: io::datagram_socket, its failures thrown (decision 0096). Sends
+// complete at once; received datagrams queue without a bound until read.
+class datagram_socket {
 public:
   using endpoint_type = io::ipv4_endpoint;
-  using recv_ops =
-      std::conditional_t<Throws, raising_ops<detail::datagram_recv_ops, &detail::datagram_values>,
-                         detail::datagram_recv_ops>;
-  using send_ops =
-      std::conditional_t<Throws, raising_ops<detail::datagram_send_ops, &detail::datagram_values>,
-                         detail::datagram_send_ops>;
-  basic_datagram_socket() noexcept = default;
-  basic_datagram_socket(basic_datagram_socket&& other) noexcept
+  using recv_ops = raising_ops<detail::datagram_recv_ops, &detail::datagram_values>;
+  using send_ops = raising_ops<detail::datagram_send_ops, &detail::datagram_values>;
+  datagram_socket() noexcept = default;
+  datagram_socket(datagram_socket&& other) noexcept
       : b_(other.b_), e_(std::exchange(other.e_, nullptr)) {}
-  basic_datagram_socket& operator=(basic_datagram_socket&& other) noexcept {
+  datagram_socket& operator=(datagram_socket&& other) noexcept {
     if (this != &other) {
       close();
       b_ = other.b_;
@@ -128,30 +128,24 @@ public:
     }
     return *this;
   }
-  ~basic_datagram_socket() { close(); }
+  ~datagram_socket() { close(); }
 
   // Binds to `ep` on `network`; port 0 takes the next unbound port, counting up from the
   // dynamic range (RFC 6335).
-  // Throws (Throws only): state_conflict (address_in_use) when the endpoint is taken. The
-  // legacy form returns address_in_use instead.
-  static auto bind(datagram_network& network, io::ipv4_endpoint ep)
-      -> std::conditional_t<Throws, basic_datagram_socket, io::result<basic_datagram_socket>> {
+  // Throws: state_conflict (address_in_use) when the endpoint is taken.
+  static datagram_socket bind(datagram_network& network, io::ipv4_endpoint ep) {
     detail::datagram_end* end = detail::bind_datagram(network, ep);
-    if constexpr (Throws) {
-      if (end == nullptr)
-        vtr::raise<vtr::state_conflict>(io::error::address_in_use);
-    } else {
-      if (end == nullptr)
-        return std::unexpected(io::error::address_in_use);
-    }
-    basic_datagram_socket socket;
+    if (end == nullptr)
+      vtr::raise<vtr::state_conflict>(io::error::address_in_use);
+    datagram_socket socket;
     socket.b_ = &network.backend();
     socket.e_ = end;
     return socket;
   }
 
-  // Values and throws as concepts.hpp's datagram_socket; a receive or send pending at
-  // close() or started after it throws state_conflict (closed) (the legacy form: closed).
+  // Values and throws as concepts.hpp's datagram_socket: connection_refused (the network's
+  // model of a port unreachable, datagram_config::refuse_unbound) is a value; a receive or
+  // send pending at close() or started after it throws state_conflict (closed).
   io::slot_awaiter<recv_ops> receive_from(vtr::lease buffer, io::cancel_token token = {}) {
     return {*b_, std::move(buffer), e_, token};
   }
@@ -162,16 +156,14 @@ public:
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept {
     return detail::datagram_local(e_);
   }
-  // Unbinds and ends pending receives (state_conflict, or closed in the legacy form);
-  // datagrams in flight to it are dropped.
+  // Unbinds and ends pending receives (state_conflict); datagrams in flight to it are
+  // dropped.
   void close() noexcept { detail::close_datagram(b_, e_); }
 
 private:
   io_backend* b_ = nullptr;
   detail::datagram_end* e_ = nullptr; // owned by the backend; null once closed
 };
-
-using datagram_socket = basic_datagram_socket<true>;
 
 // ---------------------------------------------------------------------------------------
 // Ethernet segment and packet devices
@@ -266,8 +258,19 @@ struct packet_port::recv_ops {
 };
 
 namespace legacy {
-// The datagram socket in the form from before decision 0096 (the header comment).
-using datagram_socket = basic_datagram_socket<false>;
+// The datagram socket in the form from before decision 0096 (io::legacy_datagram_socket:
+// every code a value), with bind returning address_in_use rather than throwing it.
+class datagram_socket : public io::legacy_datagram_socket<sim::datagram_socket> {
+public:
+  using io::legacy_datagram_socket<sim::datagram_socket>::legacy_datagram_socket;
+  // Throws: only what sim::datagram_socket::bind throws that is not a vtr::failure.
+  static io::result<datagram_socket> bind(datagram_network& network, io::ipv4_endpoint ep) {
+    auto bound = io::legacy_open([&] { return sim::datagram_socket::bind(network, ep); });
+    if (!bound)
+      return std::unexpected(bound.error());
+    return datagram_socket(std::move(bound->converted()));
+  }
+};
 } // namespace legacy
 
 static_assert(io::datagram_socket<datagram_socket>);

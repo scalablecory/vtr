@@ -136,12 +136,10 @@ task<void> send_bytes(net::udp_socket& s, fixed_buffer_pool<2048, 8>& pool,
 
 task<void> server(net::stack& st, server_script& sc, io::cancel_token stop, bool* done) {
   auto sock = st.udp_bind(dns::server_port);
-  VTR_ASSERT(sock.has_value());
   auto other = st.udp_bind(5353); // for the wrong-port forgery
-  VTR_ASSERT(other.has_value());
   fixed_buffer_pool<2048, 8> pool;
   while (!stop.requested()) {
-    auto c = co_await sock->receive_from(pool.try_acquire(), stop);
+    auto c = co_await sock.receive_from(pool.try_acquire(), stop);
     if (!c.status)
       break;
     dns::reader r(c.buffer.bytes());
@@ -155,12 +153,12 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop, bool
       continue;
     const auto to = c.status->source;
     if (sc.forge_id)
-      co_await send_bytes(*sock, pool, answer_message(sc, h->id ^ 1, q, false), to);
+      co_await send_bytes(sock, pool, answer_message(sc, h->id ^ 1, q, false), to);
     if (sc.forge_question)
-      co_await send_bytes(*sock, pool, answer_message(sc, h->id, q, true), to);
+      co_await send_bytes(sock, pool, answer_message(sc, h->id, q, true), to);
     if (sc.forge_port)
-      co_await send_bytes(*other, pool, answer_message(sc, h->id, q, false), to);
-    co_await send_bytes(*sock, pool, answer_message(sc, h->id, q, false), to);
+      co_await send_bytes(other, pool, answer_message(sc, h->id, q, false), to);
+    co_await send_bytes(sock, pool, answer_message(sc, h->id, q, false), to);
   }
   *done = true;
 }
@@ -273,7 +271,8 @@ constexpr net::stack_limits v6_limits = [] {
 // by their scripts' `tcp`).
 template <std::size_t Slots = 8, bool V6 = false, bool Tcp = false>
 struct lab {
-  using source_type = std::conditional_t<V6, net::udp6_socket_source, net::udp_socket_source>;
+  using source_type =
+      std::conditional_t<V6, net::legacy::udp6_socket_source, net::legacy::udp_socket_source>;
   using streams_type = std::conditional_t<
       Tcp, std::conditional_t<V6, net::legacy::tcp6_stream_source, net::legacy::tcp_stream_source>,
       dns::no_streams>;
@@ -311,7 +310,7 @@ struct lab {
   unsigned server_count = 1;
   io::cancel_source stop;
   fixed_buffer_pool<2048, 8> pool;
-  source_type sockets{nullptr}; // the client's stack, set once it exists
+  source_type sockets{}; // the client's stack, set once it exists
   [[no_unique_address]] streams_type streams{};
   dns::config cfg{.seed = {0x646e, 0x7331}};
 
@@ -785,9 +784,11 @@ TEST_CASE("dns: each query's source port is drawn at random, not the one after t
 
 namespace {
 // The socket source contract on the native stack: the client's sockets, a peer on another
-// host of the simulated segment.
+// host of the simulated segment. The source is converted (decision 0096): open() returns
+// the socket and throws a failure to bind.
 struct native_source_fixture {
   using source_type = net::udp_socket_source;
+  static constexpr bool throws_failures = true;
   net::testing::sim_network n;
   fixed_buffer_pool<2048, 16> pool;
   source_type src{nullptr};
@@ -796,9 +797,7 @@ struct native_source_fixture {
     n.add_host(1);
     n.add_host(2);
     src.s = &n.hosts[1]->net;
-    auto p = n.hosts[0]->net.udp_bind(4000);
-    VTR_ASSERT(p.has_value());
-    peer_sock = std::move(*p);
+    peer_sock = n.hosts[0]->net.udp_bind(4000);
   }
   source_type& source() { return src; }
   net::udp_socket& peer() { return peer_sock; }

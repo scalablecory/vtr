@@ -75,10 +75,9 @@ TEST_CASE("netstack-ipv6: a udp6 socket takes IPv6 datagrams and answers them") 
   REQUIRE(t.link_local_up());
   fixed_buffer_pool<2048, 4> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
-  CHECK(sock->local_endpoint() == io::ipv6_endpoint(io::ipv6_address{}, 5000));
+  CHECK(sock.local_endpoint() == io::ipv6_endpoint(io::ipv6_address{}, 5000));
   received6 got;
-  t.n.ex.spawn(receive6(*sock, pool, &got));
+  t.n.ex.spawn(receive6(sock, pool, &got));
   t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
                          udp6_msg(peer_ll, t.ll(), 4000, 5000, 100), 64));
   REQUIRE(t.n.run_until([&] { return got.done; }, seconds(1)));
@@ -89,7 +88,7 @@ TEST_CASE("netstack-ipv6: a udp6 socket takes IPv6 datagrams and answers them") 
   CHECK(std::to_integer<int>(got.c.buffer.bytes()[99]) == 0x42);
   got.c.buffer.reset();
   // The answer: resolved first, then sent with a valid checksum and the default hop limit.
-  auto r = send6(*sock, pool, {peer_ll, 4000}, 300);
+  auto r = send6(sock, pool, {peer_ll, 4000}, 300);
   REQUIRE(r.status.has_value());
   CHECK_EQ(*r.status, 300u);
   r.buffer.reset();
@@ -118,9 +117,8 @@ TEST_CASE("netstack-ipv6: IPv4 datagrams reach a udp6 socket with mapped address
   REQUIRE(t.link_local_up());
   fixed_buffer_pool<2048, 4> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
   received6 got;
-  t.n.ex.spawn(receive6(*sock, pool, &got));
+  t.n.ex.spawn(receive6(sock, pool, &got));
   const auto peer4 = io::ipv4_address::from_octets(10, 0, 0, 99);
   t.peer.send(ipv4_udp_frame(t.mac(), peer4, net::testing::addr(2), 4000, 5000, 20));
   REQUIRE(t.n.run_until([&] { return got.done; }, seconds(1)));
@@ -130,7 +128,7 @@ TEST_CASE("netstack-ipv6: IPv4 datagrams reach a udp6 socket with mapped address
   CHECK(got.c.status->destination == io::ipv6_address::mapped(net::testing::addr(2)));
   got.c.buffer.reset();
   // Sending to a mapped address goes over IPv4 (here: an ARP request for the peer first).
-  auto r = send6(*sock, pool, got.c.status->source, 10);
+  auto r = send6(sock, pool, got.c.status->source, 10);
   REQUIRE(r.status.has_value());
   r.buffer.reset();
   advance(t.n, milliseconds(10));
@@ -139,30 +137,35 @@ TEST_CASE("netstack-ipv6: IPv4 datagrams reach a udp6 socket with mapped address
     arp |= load_be16(f.data() + 12) == ethernet::type_arp;
   CHECK(arp);
   // The port is the socket's in both families: an IPv4 socket cannot take it.
-  CHECK(!t.h.net.udp_bind(5000).has_value());
+  bool taken = false;
+  net::udp_socket (net::stack::* volatile bind4)(std::uint16_t) = &net::stack::udp_bind;
+  try {
+    (void)(t.h.net.*bind4)(5000);
+  } catch (const vtr::state_conflict& f) {
+    taken = f.code() == io::error::address_in_use;
+  }
+  CHECK(taken);
   // Closed with an IPv6 datagram queued, the slot goes to an IPv4 socket: IPv6 datagrams
   // no longer reach it, and its IPv4 ones are not taken for IPv6 ones.
   t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
                          udp6_msg(peer_ll, t.ll(), 4000, 5000, 10), 64));
   advance(t.n, milliseconds(1));
-  sock->close();
+  sock.close();
   auto v4 = t.h.net.udp_bind(5000);
-  REQUIRE(v4.has_value());
   const auto no_port = t.h.net.ipv6_stats()->udp_no_port;
   t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
                          udp6_msg(peer_ll, t.ll(), 4000, 5000, 10), 64));
   advance(t.n, milliseconds(1));
   CHECK_EQ(t.h.net.ipv6_stats()->udp_no_port, no_port + 1);
-  v4->close();
+  v4.close();
   auto again = t.h.net.udp6_bind(5000);
-  REQUIRE(again.has_value());
   // Two IPv4 datagrams: the second lands where the IPv6 one was queued before the close.
   t.peer.send(ipv4_udp_frame(t.mac(), peer4, net::testing::addr(2), 4001, 5000, 20));
   t.peer.send(ipv4_udp_frame(t.mac(), peer4, net::testing::addr(2), 4002, 5000, 20));
   advance(t.n, milliseconds(1));
   for (std::uint16_t port : {std::uint16_t{4001}, std::uint16_t{4002}}) {
     received6 got2;
-    t.n.ex.spawn(receive6(*again, pool, &got2));
+    t.n.ex.spawn(receive6(again, pool, &got2));
     REQUIRE(t.n.run_until([&] { return got2.done; }, seconds(1)));
     REQUIRE(got2.c.status.has_value());
     CHECK(got2.c.status->source == io::ipv6_endpoint(io::ipv4_endpoint{peer4, port}));
@@ -202,6 +205,7 @@ struct udp6_contract_socket {
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const {
     return {address, s.local_endpoint().port()};
   }
+  void close() noexcept { s.close(); }
 };
 static_assert(io::datagram_socket<udp6_contract_socket>);
 
@@ -223,12 +227,16 @@ struct datagram6_fixture {
   task<std::pair<udp6_contract_socket, udp6_contract_socket>> open_pair() {
     auto& a = n.hosts[0]->net;
     auto& b = n.hosts[1]->net;
-    auto sa = a.udp6_bind(0);
-    auto sb = b.udp6_bind(0);
-    VTR_ASSERT(sa && sb);
-    co_return std::pair{udp6_contract_socket{std::move(*sa), a.ipv6_link_local()},
-                        udp6_contract_socket{std::move(*sb), b.ipv6_link_local()}};
+    co_return std::pair{udp6_contract_socket{a.udp6_bind(0), a.ipv6_link_local()},
+                        udp6_contract_socket{b.udp6_bind(0), b.ipv6_link_local()}};
   }
+  // The same port again, on the host whose link-local address `s` reports.
+  udp6_contract_socket bind_same(const udp6_contract_socket& s) {
+    auto& st = s.address == n.hosts[0]->net.ipv6_link_local() ? n.hosts[0]->net : n.hosts[1]->net;
+    return {st.udp6_bind(s.s.local_endpoint().port()), s.address};
+  }
+  static constexpr bool throws_failures = true;
+  std::size_t buffers_free() const noexcept { return pool.available(); }
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return n.run(std::move(t)); }
 };
@@ -258,6 +266,13 @@ TEST_CASE("netstack-ipv6: UDP datagram contract: a datagram larger than the buff
 TEST_CASE("netstack-ipv6: UDP datagram contract: a canceled receive returns its buffer") {
   CHECK(udp6_case("cancel_receive"));
 }
+TEST_CASE("netstack-ipv6: UDP datagram contract: binding a port in use throws state_conflict") {
+  CHECK(udp6_case("bind_in_use"));
+}
+TEST_CASE("netstack-ipv6: UDP datagram contract: a closed socket's receive and send throw "
+          "state_conflict") {
+  CHECK(udp6_case("closed_socket_throws"));
+}
 
 TEST_CASE("netstack-ipv6: bad UDP datagrams are dropped; one for no socket draws port "
           "unreachable") {
@@ -265,9 +280,8 @@ TEST_CASE("netstack-ipv6: bad UDP datagrams are dropped; one for no socket draws
   REQUIRE(t.link_local_up());
   fixed_buffer_pool<2048, 4> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
   received6 got;
-  t.n.ex.spawn(receive6(*sock, pool, &got));
+  t.n.ex.spawn(receive6(sock, pool, &got));
   // RFC 8200 8.1: not optional in IPv6. The datagram is one whose checksum is 0xffff, so a
   // zero in its place (the same in ones' complement) still verifies: only the rule drops it.
   auto zero = udp6_msg(peer_ll, t.ll(), 4000, 5000, 10);
@@ -318,7 +332,7 @@ TEST_CASE("netstack-ipv6: bad UDP datagrams are dropped; one for no socket draws
   CHECK_EQ(load_be16(info->transport.data() + 2), 6000);
   CHECK_EQ(t.h.net.ipv6_stats()->udp_no_port, 2u);
   CHECK_EQ(t.h.net.ipv6_stats()->errors_sent, 1u);
-  sock->close();
+  sock.close();
   advance(t.n, milliseconds(1));
 }
 
@@ -352,15 +366,15 @@ TEST_CASE("netstack-ipv6: udp6 sends: multicast with hop limit 1, too long refus
   lab t;
   fixed_buffer_pool<2048, 4> pool;
   auto sock = t.h.net.udp6_bind(5353);
-  REQUIRE(sock.has_value());
   const auto mdns = io::ipv6_address::from_groups(0xff02, 0, 0, 0, 0, 0, 0, 0xfb);
-  // Before DAD passes there is no source address.
-  auto early = send6(*sock, pool, {mdns, 5353}, 10);
+  // Before DAD passes there is no source address: invalid_argument, as tcp6_connect's.
+  const char* kind = "";
+  auto early = send6(sock, pool, {mdns, 5353}, 10, &kind);
   CHECK(!early.status.has_value());
   CHECK(early.status.error() == io::error::address_unavailable);
-  early.buffer.reset();
+  CHECK_EQ(std::string_view(kind), std::string_view("invalid_argument"));
   REQUIRE(t.link_local_up());
-  auto r = send6(*sock, pool, {mdns, 5353}, 10);
+  auto r = send6(sock, pool, {mdns, 5353}, 10);
   REQUIRE(r.status.has_value());
   r.buffer.reset();
   advance(t.n, milliseconds(1));
@@ -370,23 +384,30 @@ TEST_CASE("netstack-ipv6: udp6 sends: multicast with hop limit 1, too long refus
   CHECK(out[0].dst_mac == mcast_mac(mdns));
   CHECK(out[0].h.source == t.ll());
   // Larger than the link MTU, from a socket that does not fragment.
-  sock->set_dont_fragment(true);
-  auto big = send6(*sock, pool, {peer_ll, 5353}, 1500 - 40 - 8 + 1);
+  sock.set_dont_fragment(true);
+  auto big = send6(sock, pool, {peer_ll, 5353}, 1500 - 40 - 8 + 1, &kind);
   CHECK(!big.status.has_value());
   CHECK(big.status.error() == io::error::message_too_long);
-  big.buffer.reset();
-  sock->set_dont_fragment(false);
-  // A global destination with no router: no route; none of it left a lease behind.
-  auto lost = send6(*sock, pool, {remote, 53}, 10);
+  CHECK_EQ(std::string_view(kind), std::string_view("invalid_argument"));
+  sock.set_dont_fragment(false);
+  // A global destination with no router: no route, a value; none of it left a lease behind.
+  auto lost = send6(sock, pool, {remote, 53}, 10, &kind);
   CHECK(!lost.status.has_value());
+  CHECK(lost.status.error() == io::error::network_unreachable);
+  CHECK_EQ(std::string_view(kind), std::string_view(""));
   lost.buffer.reset();
   CHECK_EQ(pool.available(), 4u);
   // A stack without IPv6 has no udp6 sockets.
   net::testing::sim_network n4(1);
   auto& h4 = n4.add_host(3);
-  auto none = h4.net.udp6_bind(5353);
-  CHECK(!none.has_value());
-  CHECK(none.error() == io::error::unsupported);
+  bool unsupported = false;
+  net::udp6_socket (net::stack::* volatile bind6)(std::uint16_t) = &net::stack::udp6_bind;
+  try {
+    (void)(h4.net.*bind6)(5353);
+  } catch (const vtr::invalid_argument& f) {
+    unsupported = f.code() == io::error::unsupported;
+  }
+  CHECK(unsupported);
 }
 
 // --- flow labels (RFC 6437, RFC 8200 3) and echo requests (RFC 4443 4.1) ----------------------
@@ -437,9 +458,8 @@ TEST_CASE("netstack-ipv6: TCP, UDP and echo flows carry a nonzero label, the key
   fixed_buffer_pool<2048, 8> pool;
   // UDP: two datagrams from one socket to one port share a label; another port has another.
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
   for (const std::uint16_t port : {std::uint16_t{7}, std::uint16_t{7}, std::uint16_t{9}}) {
-    auto r = send6(*sock, pool, {peer_ll, port}, 40);
+    auto r = send6(sock, pool, {peer_ll, port}, 40);
     REQUIRE(r.status.has_value());
   }
   advance(t.n, milliseconds(5));
@@ -532,10 +552,9 @@ TEST_CASE("netstack-ipv6: received flow labels are ignored: UDP and TCP take any
   introduce(t);
   fixed_buffer_pool<2048, 4> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
   for (std::uint32_t label : {0u, 0x1u, 0xfffffu, 0x5a5a5u}) {
     received6 got;
-    t.n.ex.spawn(receive6(*sock, pool, &got));
+    t.n.ex.spawn(receive6(sock, pool, &got));
     t.peer.send(labelled(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::udp,
                                     udp6_msg(peer_ll, t.ll(), 4000, 5000, 10), 64),
                          label));

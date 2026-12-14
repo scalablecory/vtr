@@ -8,8 +8,12 @@ task<void> send_sized(net::udp_socket& s, buffer_pool& pool, std::uint32_t size,
                       io::ipv4_endpoint to, io::result<std::size_t>* out) {
   auto b = pool.try_acquire();
   b.append(size);
-  auto r = co_await s.send_to(std::move(b), to);
-  *out = r.status;
+  try {
+    auto r = co_await s.send_to(std::move(b), to);
+    *out = r.status;
+  } catch (const vtr::invalid_argument& f) { // a datagram over the path with dont_fragment
+    *out = std::unexpected(f.code());
+  }
 }
 } // namespace
 
@@ -246,12 +250,11 @@ TEST_CASE("netstack-ipv4: UDP learns the path MTU, floored at 576; with dont_fra
   auto& a = n.hosts[0]->net;
   // UDP has no sequence to check: the error is taken, with the 576 floor, and reported.
   auto s = a.udp_bind(5353);
-  REQUIRE(s.has_value());
   r.send(frag_needed_quoting(r, {addr(1), 5353}, {far(2), 9}, ip::proto::udp, 0));
   advance(n, milliseconds(10));
   CHECK_EQ(a.path_mtu(far(2)), 576);
   CHECK_EQ(a.stats().path_mtu_clamped, 1u);
-  auto e = s->take_error();
+  auto e = s.take_error();
   REQUIRE(e.has_value());
   CHECK_EQ(e->code, ip::icmp::fragmentation_needed);
   CHECK_EQ(e->mtu, 576);
@@ -259,14 +262,14 @@ TEST_CASE("netstack-ipv4: UDP learns the path MTU, floored at 576; with dont_fra
   // dropped on the way); without, it goes in fragments.
   fixed_buffer_pool<2048, 4> pool;
   io::result<std::size_t> big{0}, small{0}, fragmented{0};
-  s->set_dont_fragment(true);
-  REQUIRE(n.run(send_sized(*s, pool, 1000, {far(2), 9}, &big), seconds(1)));
-  REQUIRE(n.run(send_sized(*s, pool, 500, {far(2), 9}, &small), seconds(1)));
-  CHECK(!big.has_value() && big.error() == io::error::message_too_long);
+  s.set_dont_fragment(true);
+  REQUIRE(n.run(send_sized(s, pool, 1000, {far(2), 9}, &big), seconds(1)));
+  REQUIRE(n.run(send_sized(s, pool, 500, {far(2), 9}, &small), seconds(1)));
+  CHECK(!big.has_value() && big.error() == io::error::message_too_long); // thrown
   CHECK(small.has_value());
   CHECK_EQ(a.stats().datagrams_fragmented, 0u);
-  s->set_dont_fragment(false);
-  REQUIRE(n.run(send_sized(*s, pool, 1000, {far(2), 9}, &fragmented), seconds(1)));
+  s.set_dont_fragment(false);
+  REQUIRE(n.run(send_sized(s, pool, 1000, {far(2), 9}, &fragmented), seconds(1)));
   CHECK(fragmented.has_value());
   CHECK_EQ(a.stats().datagrams_fragmented, 1u);
   CHECK_EQ(a.stats().fragments_sent, 2u); // 552 + 456 (the 8-byte header first)
@@ -281,17 +284,15 @@ TEST_CASE("netstack-ipv4: a UDP datagram larger than the path goes in fragments 
   b.net.enable_reassembly(reasm);
   auto tx = a.net.udp_bind(7000);
   auto rx = b.net.udp_bind(7001);
-  REQUIRE(tx.has_value());
-  REQUIRE(rx.has_value());
   fixed_buffer_pool<4096, 4> pool;
   std::vector<std::byte> got;
-  n.ex.spawn(receive_one(*rx, pool, &got));
+  n.ex.spawn(receive_one(rx, pool, &got));
   vtr::lease l = pool.try_acquire();
   auto w = l.append(3000);
   for (std::size_t i = 0; i < w.size(); ++i)
     w[i] = static_cast<std::byte>(i * 31 + 7);
   const std::vector<std::byte> sent(w.begin(), w.end());
-  auto r = tx->send_to(std::move(l), {addr(2), 7001}); // completes at once
+  auto r = tx.send_to(std::move(l), {addr(2), 7001}); // completes at once
   CHECK(r.result.status.has_value() && *r.result.status == 3000u);
   REQUIRE(n.run_until([&] { return !got.empty(); }, seconds(2)));
   CHECK(got == sent);
