@@ -1,0 +1,95 @@
+diff --git a/libraries/net/uri/tests/uri_test.cpp b/libraries/net/uri/tests/uri_test.cpp
+index 426edfd3..9c2376b7 100644
+--- a/libraries/net/uri/tests/uri_test.cpp
++++ b/libraries/net/uri/tests/uri_test.cpp
+@@ -311,3 +311,25 @@ TEST_CASE("uri: a query's parameters split on '&' and the first '='") {
+   CHECK(!q.find("missing").has_value());
+   CHECK(!q.find("x=1").has_value());
+ }
++
++// Review repro URI-5: RFC 9110 9.3.6 (CONNECT names a port; there is no default) and 4.2.1
++// (an http URI with an empty host is invalid). parse_target's header leaves only the port's
++// range and the scheme to the caller.
++TEST_CASE("uri: CONNECT's authority-form needs a host and a port") {
++  CHECK(!uri::parse_target("example.com:", "CONNECT").has_value()); // empty port
++  CHECK(!uri::parse_target(":443", "CONNECT").has_value());         // empty host
++}
++
++TEST_CASE("uri: an http target with an empty host is refused") {
++  CHECK(!uri::parse_target("http:///x", "GET").has_value());
++  CHECK(!uri::parse_target("http://:80/", "GET").has_value());
++}
++
++// Review repro URI-6: an authority-form target recomposes as "//host:port".
++TEST_CASE("uri: an authority-form target recomposes to the target") {
++  const auto t = uri::parse_target("example.com:443", "CONNECT");
++  REQUIRE(t.has_value());
++  std::string s(t->ref.size(), '\0');
++  s.resize(t->ref.write(s));
++  CHECK_EQ(s, "example.com:443"sv);
++}
+diff --git a/libraries/net/web/tests/web_test.cpp b/libraries/net/web/tests/web_test.cpp
+index aab75784..0c8a31b7 100644
+--- a/libraries/net/web/tests/web_test.cpp
++++ b/libraries/net/web/tests/web_test.cpp
+@@ -242,3 +242,60 @@ TEST_CASE("web: the query does not take part in path matching") {
+   CHECK_EQ(f.send(r, "GET", "/users/me?name=x").body, "me"sv);
+   CHECK_EQ(f.send(r, "GET", "/?").body, "root"sv);
+ }
++
++// Review repro URI-1: a catch-all binds dot segments, raw and decoded from "%2E%2E"; the
++// router neither removes them (RFC 3986 5.2.4) nor refuses them.
++TEST_CASE("web: a catch-all never binds a dot segment") {
++  fixture f;
++  web::router<api> r;
++  for (const std::string_view target :
++       {"/files/../secret"sv, "/files/%2e%2e/secret"sv, "/files/a/%2E%2E/%2e%2e/secret"sv,
++        "/files/./x"sv, "/files/%2e/x"sv}) {
++    const auto a = f.send(r, "GET", target);
++    const bool dot = a.body == "../secret" || a.body.starts_with("a/../") ||
++                     a.body == "./x" || a.body.find("/../") != std::string::npos;
++    CHECK(a.status != 200 || !dot);
++  }
++}
++
++// Review repro URI-2: a one-segment text capture decodes "%2F" to '/' (the catch-all
++// refuses it), so "..%2F..%2Fetc" binds "../../etc" to `{name}`.
++TEST_CASE("web: a text capture never binds a '/' or a dot segment") {
++  fixture f;
++  web::router<api> r;
++  const auto slash = f.send(r, "GET", "/users/..%2F..%2Fetc");
++  CHECK(slash.status != 200 || slash.body.find('/') == std::string::npos);
++  const auto dots = f.send(r, "GET", "/users/%2e%2e");
++  CHECK(dots.status != 200 || dots.body != "..");
++  const auto raw = f.send(r, "GET", "/users/..");
++  CHECK(raw.status != 200 || raw.body != "..");
++}
++
++// Review repro URI-3: "%00" and other control bytes decode into a capture or catch-all.
++TEST_CASE("web: a capture never binds a NUL or another control byte") {
++  fixture f;
++  web::router<api> r;
++  for (const std::string_view target :
++       {"/users/a%00b"sv, "/users/a%0D%0Ab"sv, "/files/a%00.txt"sv, "/files/x%7F"sv}) {
++    const auto a = f.send(r, "GET", target);
++    bool control = false;
++    for (const char c : a.body)
++      control = control || static_cast<unsigned char>(c) < 0x20 || c == 0x7f;
++    CHECK(a.status != 200 || !control);
++  }
++}
++
++// Review repro URI-4: RFC 3986 2.2 and 6.2.2.2: a reserved character and its
++// percent-encoding are not equivalent, but a literal matches the encoded form.
++namespace {
++std::string_view matrix() { return "matrix"; }
++using reserved_api = web::routes<web::get<"/v;1", matrix>, web::get<"/a:b", matrix>>;
++} // namespace
++
++TEST_CASE("web: a literal's reserved character does not match its percent-encoding") {
++  fixture f;
++  web::router<reserved_api> r;
++  CHECK_EQ(f.send(r, "GET", "/v;1").status, 200);
++  CHECK_EQ(f.send(r, "GET", "/v%3B1").status, 404);
++  CHECK_EQ(f.send(r, "GET", "/a%3Ab").status, 404);
++}
