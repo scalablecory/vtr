@@ -532,6 +532,20 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             recorded with the reason.
       - [ ] Moving to 11.2 once it is released is decided by decision 0049's process:
             the signature checked and the checksum recorded.
+  - [x] Every QEMU call goes through `qemu_run.qemu_binary()`, which defaults to the pinned
+        build, and `tools/tests/test_qemu_binary.py` refuses a bare `qemu-system-*`. Its
+        two mutations in `tools/tests/qemu_binary_mutations.json` are killed.
+  - [x] The five QEMU presets' `ci.sh build-test` on 11.1.4 (2026-12-13, load about 14):
+        - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
+        - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
+          networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] Two network tests fail under load, independent of the QEMU version:
+        - `m1_uefi_e1000e_shipped` (kvm-x86_64, 21 s);
+        - `mq_http_uefi_more_pairs` (qemu-aarch64, 9 s, "mq_http_test: a fetch failed").
+
+        Reproduce each under `ci.sh build-test` with the machine loaded, keep the log, and
+        fix the cause. A test that fails only under load is a defect, not a timeout to
+        raise.
 - [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja

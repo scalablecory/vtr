@@ -67,7 +67,7 @@ def qemu_command_cortex_m(image):
     # The constrained profile (phase 8): QEMU's MPS2 board with the AN505 FPGA image, a
     # Cortex-M33, under TCG. No firmware: QEMU loads the ELF and the core starts at the
     # vector table it holds. No network. Semihosting carries the exit status, as on AArch64.
-    return ['qemu-system-arm', '-machine', 'mps2-an505', '-cpu', 'cortex-m33',
+    return [qemu_binary('qemu-system-arm'), '-machine', 'mps2-an505', '-cpu', 'cortex-m33',
             '-display', 'none', '-serial', 'stdio', '-no-reboot',
             '-semihosting-config', 'enable=on,target=native', '-kernel', image]
 
@@ -85,31 +85,28 @@ def qemu_command_riscv32(image, smp=1, semihosting=True):
     # with the Hazard3 ISA, no firmware (-bios none: every hart starts at the ELF in DRAM
     # in machine mode). No network. Semihosting carries the exit status, as on Cortex-M;
     # without it (as on a chip with no debugger) the image must halt instead.
-    cmd = ['qemu-system-riscv32', '-machine', 'virt', '-cpu', HAZARD3_CPU, '-smp', str(smp),
+    cmd = [qemu_binary('qemu-system-riscv32'), '-machine', 'virt', '-cpu', HAZARD3_CPU, '-smp', str(smp),
            '-m', '128', '-bios', 'none', '-display', 'none', '-serial', 'stdio', '-no-reboot']
     if semihosting:
         cmd += ['-semihosting-config', 'enable=on,target=native']
     return cmd + ['-kernel', image]
 
 
-# The QEMU built from source for the board machines (decision 0049): QEMU 8.2 has no
-# raspi4b. The kernel-image profile runs its machines on it; the older profiles keep the
-# system QEMU unless VTR_QEMU_PREFIX names another. xlnx-zcu102 needs pixman: the build
-# is configured with the pixman headers of Ubuntu's libpixman-1-dev unpacked into the
-# user directory (design/hardware/qemu-boards.md), linking the system's libpixman.
+# Every QEMU run uses the QEMU built from source (decision 0049, tools/qemu/build-qemu.sh),
+# never the distribution's: Ubuntu noble's apt has only 8.2, which lacks raspi4b and newer
+# devices (the owner, 2026-12-13: the newest QEMU in the user directory is the one to use).
+# VTR_QEMU_PREFIX names another build. xlnx-zcu102 needs pixman: the build is configured
+# with the pixman headers of Ubuntu's libpixman-1-dev unpacked into the user directory
+# (design/hardware/qemu-boards.md), linking the system's libpixman.
 PINNED_QEMU = os.path.expanduser('~/.local/opt/qemu-11.1.4')
-PINNED_MACHINES = ('raspi3b', 'raspi4b', 'virt', 'xlnx-zcu102', 'virt-el2', 'xlnx-zcu102-el2')
 
 
-def qemu_binary(name, arch, machine=None):
-    prefix = os.environ.get('VTR_QEMU_PREFIX')
-    if not prefix and arch == 'aarch64-kernel' and machine in PINNED_MACHINES:
-        prefix = PINNED_QEMU
-    if not prefix:
-        return name
+def qemu_binary(name):
+    """The path of qemu-system-<arch> (`name`) in the pinned build; exits if it is missing."""
+    prefix = os.environ.get('VTR_QEMU_PREFIX') or PINNED_QEMU
     path = os.path.join(prefix, 'bin', name)
     if not os.access(path, os.X_OK):
-        sys.exit('qemu_run: %s not found: build QEMU into %s (decision 0049)' % (path, prefix))
+        sys.exit('qemu_run: %s not found: run tools/qemu/build-qemu.sh (decision 0049)' % path)
     return path
 
 
@@ -132,7 +129,7 @@ KERNEL_MACHINES = {
 
 def qemu_command_kernel(image, machine, dtb=None, serial=0, semihosting=True, smp=1,
                         netdev=None, mac=None):
-    cmd = [qemu_binary('qemu-system-aarch64', 'aarch64-kernel', machine)] + KERNEL_MACHINES[machine]
+    cmd = [qemu_binary('qemu-system-aarch64')] + KERNEL_MACHINES[machine]
     # virt takes its core count from -smp (and writes it into its tree); the boards' are fixed.
     if machine in ('virt', 'virt-el2') and smp > 1:
         cmd += ['-smp', str(smp)]
@@ -192,7 +189,7 @@ def qemu_command(image, vars_copy, netdev=None, mac=None, memory=256, cpu='host'
     # (RDSEED, for instance, which some hosts lack). TCG is much slower.
     accel = 'kvm' if cpu == 'host' else 'tcg'
     # q35 (PCIe, with an MCFG); 'pc' (i440FX: conventional PCI, no MCFG) tests the ports path.
-    cmd = ['qemu-system-x86_64', '-machine', machine + ',accel=' + accel, '-cpu', cpu, '-smp', str(smp),
+    cmd = [qemu_binary('qemu-system-x86_64'), '-machine', machine + ',accel=' + accel, '-cpu', cpu, '-smp', str(smp),
            '-m', str(memory), '-display', 'none', '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + OVMF_CODE,
            '-drive', 'if=pflash,format=raw,file=' + vars_copy,
@@ -214,7 +211,7 @@ def qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp=1, queues=1)
     # platform drives a GICv2 with v2m MSIs. -cpu max has FEAT_RNG (the entropy source).
     # Semihosting carries the exit status (the platform's finish), as isa-debug-exit does
     # on x86: status 33 for success, 35 for failure.
-    cmd = ['qemu-system-aarch64', '-machine', 'virt,acpi=off,gic-version=2', '-cpu', 'max',
+    cmd = [qemu_binary('qemu-system-aarch64'), '-machine', 'virt,acpi=off,gic-version=2', '-cpu', 'max',
            '-smp', str(smp), '-m', str(memory), '-display', 'none', '-serial', 'stdio',
            '-no-reboot', '-semihosting-config', 'enable=on,target=native',
            '-drive', 'if=pflash,format=raw,readonly=on,file=' + AAVMF_CODE,

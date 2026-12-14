@@ -1,0 +1,4 @@
+[
+ {"file": "tools/test-runner/qemu_run.py", "from": "cmd = [qemu_binary('qemu-system-x86_64'), '-machine'", "to": "cmd = ['qemu-system-x86_64', '-machine'", "cmd": "python3 -m unittest -q -f tools/tests/test_qemu_binary.py", "why": "a bare qemu-system-* command runs the distribution's QEMU"},
+ {"file": "tools/test-runner/qemu_run.py", "from": "os.environ.get('VTR_QEMU_PREFIX') or PINNED_QEMU", "to": "os.environ.get('VTR_QEMU_PREFIX') or '/usr'", "cmd": "python3 -m unittest -q -f tools/tests/test_qemu_binary.py", "why": "the default is the pinned build"}
+]

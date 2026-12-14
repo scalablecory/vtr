@@ -152,7 +152,7 @@ def start(kind, target, out):
                                     mac='02:76:74:72:00:02', arch='aarch64')
         cmd += ['-monitor', 'unix:%s,server,nowait' % mon]
         return subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT), mon
-    cmd = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host', '-m', '256',
+    cmd = [qemu_run.qemu_binary('qemu-system-x86_64'), '-machine', 'q35,accel=kvm', '-cpu', 'host', '-m', '256',
            '-display', 'none', '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',
            '-drive', 'if=pflash,format=raw,file=' + vars_,
