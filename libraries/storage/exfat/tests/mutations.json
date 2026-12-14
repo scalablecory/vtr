@@ -25,6 +25,7 @@
   "from": "    if (up == nullptr)\n      co_return co_await update_entry(d);",
   "to": "    if (true)\n      co_return co_await update_entry(d);",
   "test": "exfat_test",
+  "filter": "growing directory",
   "why": "a growing directory's set is copied into its parent, not updated in place"
  },
  {

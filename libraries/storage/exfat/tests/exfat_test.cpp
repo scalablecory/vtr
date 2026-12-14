@@ -598,6 +598,31 @@ TEST_CASE("exfat: a directory grows when its parent has no room for a copy of it
   expect_clean(g.check());
 }
 
+// When its parent has a free run, a growing directory's set is not updated in place (a torn
+// sector would lose the directory): the copy with the new length goes into free entries,
+// and the old set is deleted.
+TEST_CASE("exfat: a growing directory's set is copied into its parent, the old one deleted") {
+  disk d(small_blocks);
+  REQUIRE(format(d, tiny_clusters()));
+  fs f(d);
+  REQUIRE(f.mount());
+  const std::uint32_t cb = f.vol.geometry().cluster_bytes;
+  REQUIRE(f.mkdir("/a"));
+  const auto before = f.stat("/a");
+  REQUIRE(before);
+  REQUIRE(before->size == cb);
+  for (int i = 0; i < 6; ++i) // six three-entry sets: past /a's one 16-entry cluster
+    REQUIRE(f.put("/a/f" + std::to_string(i), text("a")));
+  REQUIRE(f.sync());
+  const auto after = f.stat("/a");
+  REQUIRE(after);
+  CHECK(after->size > before->size);
+  CHECK(entry_offset(*after) != entry_offset(*before)); // the set moved
+  CHECK_EQ(std::to_integer<int>(d.media[entry_offset(*before)]), exfat::entry_type::file & 0x7f);
+  CHECK_EQ(f.list("/a").size(), 6u);
+  expect_clean(f.check());
+}
+
 TEST_CASE("exfat: rename within and across directories") {
   disk d(small_blocks);
   REQUIRE(format(d, tiny_clusters()));

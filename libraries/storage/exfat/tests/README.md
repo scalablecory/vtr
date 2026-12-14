@@ -28,7 +28,8 @@ run each operation to completion, format, the clean-report check and seeded cont
   in the middle; sets within one sector.
 - Directories (nesting, growth past a cluster, the root growing, listing, `not_empty`,
   `not_dir`, `is_dir`); a directory growing when its parent has no room for a copy of its
-  set (updated in place); rename (same directory, a change of case, across directories
+  set (updated in place), and with room (its set copied to new entries, the old one
+  deleted); rename (same directory, a change of case, across directories
   with a directory's contents, onto an existing name, into itself).
 - No space leaving the volume unchanged (the conversion to a chain undone); a failing
   device and a read-only mount; three flushes per sync.

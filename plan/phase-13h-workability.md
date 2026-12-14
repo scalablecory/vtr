@@ -883,10 +883,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         exFAT 8.2 makes one in the root invalidate the volume and one in another
         directory (or any critical primary but a file there) invalidate that directory;
         neither mount nor check() reports it.
-  - [ ] Finding: exfat's mutation "a growing directory's set is copied into its parent,
+  - [x] Finding: exfat's mutation "a growing directory's set is copied into its parent,
         not updated in place" (`tests/mutations.json`) survives `exfat_test`, at this
         branch's base as well (so not from the checker tests' move): no test now fails
-        when the set is updated in place.
+        when the set is updated in place. Killed by the new case "a growing directory's
+        set is copied into its parent, the old one deleted" (the set's position changes
+        and its old file entry is unused).
 
 ### Wave 4: structural code work (the two build slots, in turn)
 
