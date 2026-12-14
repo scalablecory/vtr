@@ -503,14 +503,22 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       load 13 to 16.
 - [ ] F8 (S): after each merge, the lead prebuilds main at low priority so the cache
       holds main's state for the next worker.
-- [ ] F9 (S): `max_size=60G` in the user's `ccache.conf` (the default 5 GiB applies to
+- [x] F9 (S): `max_size=60G` in the user's `ccache.conf` (the default 5 GiB applies to
       any call without the launcher's settings); reconfigure main's trees that have no
       launcher (linux-fuzz, qemu-cortex-m, qemu-riscv32, linux-coverage).
   - [x] Main's four trees reconfigured from their presets (configure only): each has the
         launcher now.
   - [x] `README.md` ("Building") says what the user's `ccache.conf` should hold.
-  - [ ] `max_size = 60G` in `~/.config/ccache/ccache.conf` (the file `ccache -sv` names;
-        it does not exist): the user's file, outside the repository, for the owner.
+  - [x] `max_size = 60G` in `~/.config/ccache/ccache.conf`, written with the owner's
+        approval on 2026-12-13; `ccache -k max_size` reports 60.0 GB.
+- [ ] F13 (S), from the F work's self-review:
+      - [ ] the configure step refuses an `ld.lld` that is not LLVM 20 (llvm-mos's LLD 24
+            is first on PATH);
+      - [ ] a lint refuses an unanchored `-L`/`-LE` label selection in scripts and
+            workflows: every test now has a `build-target:` label, and an unanchored
+            pattern silently drops tests;
+      - [ ] F3 decides whether the binary tests' labels stay, now that `check.py` reads
+            `CTestTestfile.cmake`.
 - [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja
