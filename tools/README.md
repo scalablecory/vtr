@@ -11,7 +11,7 @@ failure, and the path of the full log, so output stays small:
 | `tools/check.py test [-p PRESET] [--timeout S] TEST[,TEST...] [FILTER]` | Build what the ctest tests need and run them. FILTER selects test cases of one harness binary. Failures show failed checks with values, sanitizer reports and script errors. A run with no test case, or a skipped test, is not a pass. |
 | `tools/check.py gate COMPONENT [--presets A,B] [--no-fix]` | Every `new-library` gate for one component in one call: format (rewriting changed files unless `--no-fix`) and tidy, its tests on linux-gcc, linux-clang and linux-asan (regenerated first, so new tests run; a skip fails), the freestanding link probe, the dependency rules, the standalone build and the release check. All steps run even after a failure. |
 | `tools/check.py list [SUBSTR]` | Components (directory, target, include path, namespace), ctest test names, `TEST_CASE` names (with file and line; wrapped names joined) and public headers containing SUBSTR, so names are looked up instead of guessed. Never configures: test names come from ctest when the preset is configured in this checkout, else from the CMake files (`tools/cmake_tests.py`, a small interpreter of the tree's CMake; `--self-test` compares it with ctest in every configured preset). |
-| `tools/mutate.py FILE --from OLD --to NEW TEST [FILTER]`, `--cmd 'COMMAND'`, `--spec F`, `--restore` | Mutation check: breaks the code, runs the test (or, with `--cmd`, any command such as a Python tool's unit tests), restores the file byte for byte whatever happens; `[killed]`, `[SURVIVED]` or `[INVALID]` per mutation. |
+| `tools/mutate.py FILE --from OLD --to NEW TEST [FILTER]`, `--cmd 'COMMAND'`, `--spec F`, `--restore` | Mutation check: breaks the code, runs the test (or, with `--cmd`, any command such as a Python tool's unit tests), restores the file byte for byte whatever happens; `[killed]`, `[SURVIVED]` or `[INVALID]` per mutation. A spec entry's `preset` overrides `-p` (a mutation only Clang kills). |
 | `tools/check-release/check_release.py build/linux-gcc [--only NAME] [-v]` | The release check (`ci.sh release`, `check.py gate`): per component the release fields, then the README and convention scans of `readme_checks.py` (`## Files` both ways, the `Names:` line, backticked names resolving, compliance matrices named, the fixed heading set, test file names, a `valid()` beside each config struct). Their backlog is held in `ratchet.json`, which only shrinks. Prints failures, one remedy line per failing scan and a count; test names come from the CMake files of every preset, so nothing needs configuring but linux-gcc. Tests: `tools/tests/test_check_release.py`; mutations: `tools/tests/check_release_mutations.json`. |
 | `tools/interop/fetch-ntpsec.sh` | Fetches ntpsec (ntpd, ntpdig) into `build/interop/ntpsec` without root, for `ntp_interop_ntpsec` (the package conflicts with chrony, so it is not installed). |
 | `tools/reference/setup.sh`, `tools/reference/python SCRIPT` | The pinned environment for tests' reference generators (`tests/reference.py`; decision 0034): setup makes it, `python` runs a generator in it. |
@@ -65,8 +65,9 @@ Components:
   `tools/tests/propagating_saves_mutations.json`, 9, all killed).
 - `frames/`: coroutine frame sizes from a binary's DWARF (`frames.py list BINARY
   [REGEX] [--members N]`) and per-coroutine budgets (`frames.py check SPEC BINARY KEY`,
-  the `http_frames` test with `libraries/net/http/tests/frames.json`); tests
-  `tools/tests/test_frames.py`, mutations `tools/tests/frames_mutations.json`, 6, all
+  the `http_frames` test with `libraries/net/http/tests/frames.json`; a spec's
+  `exclude` leaves a test's elided handler frames out); tests
+  `tools/tests/test_frames.py`, mutations `tools/tests/frames_mutations.json`, 9, all
   killed.
 - `lint/`: the source checks (`source_lint.py`, above), their C++ declaration scanner
   (`cxx.py`) and their ratchet (`ratchet.json`).

@@ -13,6 +13,13 @@
 // one more in `loop`'s resume, and the remark "not elided in _Z4loopi.resume"). The caller's returning unhandled_exception is what blocks
 // it: a stored exception_ptr member, a rethrowing await_resume that is not `noexcept`
 // and a conditional destroy in the task's destructor each leave the elision in place.
+//
+// -DATTR='[[clang::coro_await_elidable]]' marks the task type: with LEAF=1 LOOP=1 the
+// count is 2 again (the awaited call `co_await leaf(v)` is a safe elide context, elided
+// whatever the promise does). That is what vtr::task carries (VTR_CORO_AWAIT_ELIDABLE);
+// libraries/core/coro/tests/coro_elide_test.cpp counts the frames at run time. GCC 14
+// ignores the attribute (a -Wattributes warning, hence the macro) and allocates a frame
+// per awaited call with or without it; its count of 2 here is call sites, not calls.
 #include <coroutine>
 #include <exception>
 #include <utility>
@@ -22,8 +29,11 @@
 }
 [[gnu::noinline]] void keep(std::exception_ptr& slot) noexcept { slot = std::current_exception(); }
 
+#ifndef ATTR
+#define ATTR
+#endif
 template <class T, bool Store>
-struct task {
+struct ATTR task {
   struct promise_type {
     std::coroutine_handle<> cont;
     T value;

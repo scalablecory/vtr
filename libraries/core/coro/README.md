@@ -117,6 +117,12 @@ frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cp
   does. A task type without it, or an await that is not of a prvalue call
   (`co_await std::move(t)`, a conditional), may cost a frame allocation per await.
   `coro_elide_test` fails if `task` loses it.
+- **An elided callee is part of its caller's frame for the caller's whole life.** Every
+  call site awaited at once adds its callee's frame to the caller's (code.md: one call
+  site per callee), and a large callee, a handler with a buffer, makes every caller frame
+  large even while it runs something else: an `http` connection's `run` holds its
+  handler's frame between requests. Keep buffers out of frames, and check a
+  component's frames with `tools/frames/frames.py` (`http`'s `tests/frames.json`).
 - **Fallback hides exhaustion.** A set's fallback is the default pool, which panics only
   when the pages run out. Watch `fallbacks()`: a composition
   sized right sees none.
