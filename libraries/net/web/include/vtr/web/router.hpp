@@ -40,7 +40,8 @@
 // rejections are values (a client chooses how often it sends one). What a handler throws
 // passes through to the server's handler boundary, which calls on_failure (below) and
 // answers 500 or aborts the stream; whatever the handler set on the response is
-// discarded there. A coroutine handler's throw comes out of the awaited_response's await,
+// discarded there. A state object that is an error_handler (errors.hpp) writes that 500's
+// body instead: the router then has http's failure_response member (decision 0105). A coroutine handler's throw comes out of the awaited_response's await,
 // its route recorded first, so on_failure names it though other requests ran meanwhile.
 #pragma once
 
@@ -57,6 +58,7 @@
 #include <vtr/web/detail/invoke.hpp>
 #include <vtr/web/detail/match.hpp>
 #include <vtr/web/detail/respond.hpp>
+#include <vtr/web/errors.hpp>
 #include <vtr/web/handler_task.hpp>
 #include <vtr/web/predicates.hpp>
 #include <vtr/web/results.hpp>
@@ -92,6 +94,13 @@ template <class... S>
 consteval std::size_t first_clock() noexcept {
   std::size_t at = 0;
   (void)((wall_clock<S> ? false : (++at, true)) && ...);
+  return at;
+}
+// The index of the first error_handler among `S...` (their count when none is).
+template <class... S>
+consteval std::size_t first_error_handler() noexcept {
+  std::size_t at = 0;
+  (void)((error_handler<S> ? false : (++at, true)) && ...);
   return at;
 }
 } // namespace detail
@@ -138,6 +147,17 @@ public:
     (void)thrown;
     ++stats_.failures;
     last_failure_ = current_;
+  }
+
+  // Called by the server's handler boundary after on_failure, for a failure before the head
+  // (http's failure_response, decision 0105): the response, emptied to a 500, is the first
+  // error_handler state's to write (errors.hpp). Only a router over one has this member;
+  // without it the server answers a bare 500.
+  void failure_response(const http::request_head& head, const std::exception* thrown,
+                        http::response& rs) noexcept
+    requires(error_handler<State> || ...)
+  {
+    std::get<detail::first_error_handler<State...>()>(states_).answer_failure(head, thrown, rs);
   }
 
   [[nodiscard]] const router_stats& stats() const noexcept { return stats_; }

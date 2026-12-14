@@ -1,0 +1,93 @@
+// Error handlers: what answers a request whose handler threw (decision 0105).
+//
+// The server's handler boundary (http's server.hpp, decision 0096 item 19) catches what a
+// handler throws before its response head went out, counts it, calls the router's
+// on_failure, and answers a bare 500 with an empty body. A router whose state holds an
+// error handler (the first state object of a type that satisfies `error_handler`) answers
+// instead with what that handler writes: the router gets http's `failure_response` member,
+// which calls it. Without one the router has no such member, and none of this file's code
+// is linked.
+//
+// An error handler is given the request's head, the exception (nullptr for a thrown type
+// not derived from std::exception) and the response, emptied to a 500. It runs inside the
+// boundary's catch, on the connection's core: it must not throw (it is noexcept) or
+// suspend, and does no I/O; what it writes and sets goes out as any response does, the
+// connection kept by the usual rules. It sees every failure the boundary catches before
+// the head; a failure after the head aborts the stream and reaches only on_failure.
+//
+// `basic_error_page<Symbols>` is the default: the standard 500 page, HTML or plain text by
+// the request's Accept, with the exception's dynamic type, its code and domain (a
+// vtr::failure), its what(), and the stack trace of its raise (throw-trace), each frame
+// named by `Symbols`. Every text from the exception or the request is HTML-escaped. Each
+// web host names its own as `web::error_page`; an application opts in by passing one
+// among its state (`web::run<Api>(state, web::error_page{})`), and never by default: a
+// page with a server's internals must not reach every client.
+#pragma once
+
+#include <concepts>
+#include <cstdint>
+#include <exception>
+#include <span>
+#include <string_view>
+#include <vtr/http/server.hpp>
+
+namespace vtr::web {
+
+// What answers a handler's failure (the header comment).
+template <class H>
+concept error_handler = requires(H& handler, const http::request_head& head,
+                                 const std::exception* thrown, http::response& rs) {
+  { handler.answer_failure(head, thrown, rs) } noexcept;
+};
+
+// How a page names what a trace and an exception hold: `function_at` writes into `out` the
+// name of the function holding the return address `pc` and sets `out_offset` to pc's
+// offset in it, or returns empty when it cannot; `type_name` writes the readable name of
+// the type whose mangled name (std::type_info::name) is `mangled`, or returns it as is.
+// Neither throws; both return views of `out` or of static text.
+template <class S>
+concept symbol_source = requires(std::uintptr_t pc, std::span<char> out,
+                                 std::uintptr_t& out_offset, const char* mangled) {
+  { S::function_at(pc, out, out_offset) } noexcept -> std::same_as<std::string_view>;
+  { S::type_name(mangled, out) } noexcept -> std::same_as<std::string_view>;
+};
+
+// Symbols for a host that has none: frames are shown as addresses, types by their mangled
+// names.
+struct no_symbols {
+  static std::string_view function_at(std::uintptr_t pc, std::span<char> out,
+                                      std::uintptr_t& out_offset) noexcept {
+    (void)pc;
+    (void)out;
+    (void)out_offset;
+    return {};
+  }
+  static std::string_view type_name(const char* mangled, std::span<char> out) noexcept {
+    (void)out;
+    return mangled;
+  }
+};
+
+namespace detail {
+// `symbol_source`'s two functions, so the page is one non-template function (src/).
+struct page_symbols {
+  std::string_view (*function_at)(std::uintptr_t, std::span<char>, std::uintptr_t&) noexcept;
+  std::string_view (*type_name)(const char*, std::span<char>) noexcept;
+};
+// The default page (src/error_page.cpp): writes it into `rs`.
+void write_error_page(const http::request_head& head, const std::exception* thrown,
+                      http::response& rs, page_symbols symbols) noexcept;
+} // namespace detail
+
+// The default error handler: the standard 500 page (the header comment). Its body is
+// bounded by the response buffer: the trace has at most throw_trace::max_frames lines and
+// each line is cut at a fixed length, so the page fits a 4 KB response buffer.
+template <symbol_source Symbols = no_symbols>
+struct basic_error_page {
+  void answer_failure(const http::request_head& head, const std::exception* thrown,
+                      http::response& rs) noexcept {
+    detail::write_error_page(head, thrown, rs, {&Symbols::function_at, &Symbols::type_name});
+  }
+};
+
+} // namespace vtr::web

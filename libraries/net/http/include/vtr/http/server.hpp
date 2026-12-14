@@ -40,7 +40,13 @@
 // response head went out, discards the response and answers `500` with an empty body
 // (what() never reaches the client), the connection kept by the usual rules; after it,
 // aborts the stream (io::abortable_stream; closed otherwise), so the client never takes
-// the truncated body for a whole one. The request's arena is given back only after the
+// the truncated body for a whole one. A buffered or awaited handler may answer its own
+// failures instead of the bare 500 (decision 0105): a member
+// `void failure_response(const request_head&, const std::exception*, response&) noexcept`
+// is called inside the catch, after on_failure, with the response emptied to a 500, and
+// what it writes and sets goes out as any response does (web's error handlers). It must
+// not throw or suspend, and is called for a failure only before the head went out; a
+// streaming handler's failures keep the bare 500. The request's arena is given back only after the
 // catch (item 21). A request the parser refuses is a value, not a throw (item 4.3: a
 // client sends one per request, so a throw would let it choose how often the server pays
 // for one).
@@ -637,6 +643,13 @@ private:
   // suspends: counts it and calls the handler's on_failure, when it has one, with the
   // exception (nullptr for one not derived from std::exception).
   void handler_failed(const request_head& head, const std::exception* what) noexcept;
+  // The same for the buffered and awaited kinds, whose response no byte of has gone out:
+  // when the handler has a failure_response, the response is discarded and handed to it,
+  // and false is returned (the response stands); else true (finish_reply's bare 500).
+  bool handler_failed(const request_head& head, const std::exception* what, response& rs,
+                      vtr::lease& out) noexcept;
+  // What a handler that threw left in `rs` and `out`, discarded: 500, no body, no fields.
+  static void discard_failed(response& rs, vtr::lease& out) noexcept;
 
   // The response (detail/server_response.hpp).
   bool write_head(vtr::lease& out, const response_fields& rs, body_kind kind, std::uint64_t length,

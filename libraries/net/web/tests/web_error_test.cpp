@@ -1,0 +1,305 @@
+// Error handlers (errors.hpp, decision 0105) served by http's connection over simulated
+// streams: the default page as HTML and as plain text, its escaping, the trace of a raise
+// named by the page's symbols, a failure that is not a vtr::failure or not a
+// std::exception, a coroutine handler's failure, an application's own handler, and a
+// router without one. The run loop and the exchange are mirrored from
+// tests/web_serve_test.cpp: change both.
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <exception>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/sim/devices.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/web/router.hpp>
+
+namespace web = vtr::web;
+namespace http = vtr::http;
+using namespace vtr::time;
+
+namespace {
+
+using stream_t = vtr::sim::legacy::stream;
+using arenas_t = vtr::alloc::testing::test_arenas<4, 16 * 1024>;
+
+enum class demo_error : std::uint16_t { stuck = 9 };
+const char* describe_demo(std::uint16_t) noexcept { return "stuck <&> \"here\""; }
+constexpr vtr::error_domain demo_domain{"demo", describe_demo};
+constexpr const vtr::error_domain& domain_of(demo_error) noexcept { return demo_domain; }
+constexpr vtr::errc to_errc(demo_error) noexcept { return vtr::errc::io_failure; }
+
+// A std::exception that is not a vtr::failure, whose what() holds markup.
+struct peer_text_error : std::exception {
+  const char* what() const noexcept override { return "<script>alert(1)</script>"; }
+};
+
+[[gnu::noinline]] std::string_view raise_route() {
+  vtr::raise<vtr::io_failure>(demo_error::stuck);
+}
+[[gnu::noinline]] std::string_view std_route() { throw peer_text_error{}; }
+[[gnu::noinline]] std::string_view int_route() { throw 7; }
+std::string_view plain() { return "plain\n"; }
+
+struct sleeper {
+  vtr::exec::executor* ex = nullptr;
+};
+web::handler_task<std::string_view> coro_route(sleeper& s, web::arena& arena) {
+  (void)arena;
+  (void)co_await s.ex->sleep_for(milliseconds(10));
+  vtr::raise<vtr::state_conflict>(vtr::errc::exists);
+}
+
+struct api
+    : web::routes<web::get<"/raise", raise_route>, web::get<"/std", std_route>,
+                  web::get<"/int", int_route>, web::get<"/plain", plain>, web::get<"/coro", coro_route>> {
+};
+struct plain_api : web::routes<web::get<"/raise", raise_route>, web::get<"/plain", plain>> {};
+
+// Names the frames of raise_route and the functions above it: a symbol_source for the page.
+struct test_symbols {
+  static std::string_view function_at(std::uintptr_t pc, std::span<char> out,
+                                      std::uintptr_t& out_offset) noexcept {
+    (void)out;
+    const auto start = reinterpret_cast<std::uintptr_t>(&raise_route);
+    if (pc > start && pc <= start + 256) {
+      out_offset = pc - start;
+      return "raise_route";
+    }
+    return {};
+  }
+  static std::string_view type_name(const char* mangled, std::span<char> out) noexcept {
+    (void)mangled;
+    (void)out;
+    return "peer_text_error";
+  }
+};
+static_assert(web::symbol_source<test_symbols> && web::symbol_source<web::no_symbols>);
+static_assert(web::error_handler<web::basic_error_page<test_symbols>>);
+
+// An application's own error handler: JSON, and a count of what it saw.
+struct json_errors {
+  int answered = 0;
+  int not_std = 0;
+  void answer_failure(const http::request_head& head, const std::exception* thrown,
+                      http::response& rs) noexcept {
+    ++answered;
+    if (thrown == nullptr)
+      ++not_std;
+    rs.status = 503;
+    rs.content_type = "application/json";
+    (void)rs.write("{\"failed\":\"");
+    (void)rs.write(head.target);
+    (void)rs.write("\"}");
+  }
+};
+static_assert(web::error_handler<json_errors>);
+
+// One simulated world with an executor and the server's pools and arenas.
+struct fixture {
+  fixture()
+      : backend(world), clock(world), ex(clock_ref(clock)), arenas(std::make_unique<arenas_t>()) {
+    sleep.ex = &ex;
+  }
+  ~fixture() {
+    stop.request_cancel();
+    run_until([this] { return ex.stats().live_tasks == 0; }, seconds(60));
+  }
+  bool run(vtr::task<void> t, duration limit = seconds(600)) {
+    struct hook_t : vtr::detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](vtr::detached_hook* hk) noexcept { static_cast<hook_t*>(hk)->done = true; };
+    vtr::start_detached(std::move(t), &hook);
+    return run_until([&] { return hook.done; }, limit);
+  }
+  template <class Done>
+  bool run_until(Done&& done, duration limit) {
+    const instant end = world.now() + limit;
+    while (!done()) {
+      bool progress = ex.fire_timers() > 0;
+      progress |= ex.run_ready(64) > 0;
+      progress |= world.poll();
+      if (progress)
+        continue;
+      const instant d = std::min(ex.next_timer(), world.next_event());
+      if (d == instant::max() || d > end)
+        return false;
+      world.wait(d);
+    }
+    return true;
+  }
+
+  vtr::sim::world world;
+  vtr::sim::io_backend backend;
+  vtr::sim::virtual_clock clock;
+  vtr::exec::executor ex;
+  vtr::fixed_buffer_pool<16384, 8> conn_pool;
+  vtr::fixed_buffer_pool<4096, 8> resp_pool;
+  vtr::fixed_buffer_pool<4096, 32> client_pool;
+  std::unique_ptr<arenas_t> arenas;
+  http::server_config cfg;
+  http::server_stats stats;
+  vtr::io::cancel_source stop;
+  sleeper sleep;
+};
+
+// Sends `text` to a connection serving `r`, half-closes, and collects the reply until EOF.
+template <class Router>
+vtr::task<void> exchange(fixture& f, Router& r, std::string text, std::string* reply) {
+  auto [client, server] = vtr::sim::legacy::make_stream_pair(f.backend);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, r, f.cfg,
+                                    f.stats, f.stop.token(), vtr::default_frames, *f.arenas));
+  vtr::lease buffer = f.client_pool.try_acquire();
+  std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
+              text.size());
+  (void)co_await vtr::io::write_all(client, std::move(buffer));
+  (void)client.shutdown_write();
+  vtr::io::cancel_source bound;
+  vtr::exec::executor::deadline dl(f.ex, bound, f.ex.now() + seconds(120));
+  for (;;) {
+    auto c = co_await client.read(f.client_pool.try_acquire(), bound.token());
+    if (!c.status || *c.status == 0)
+      co_return;
+    reply->append(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.size());
+  }
+}
+
+std::string get(std::string_view target, std::string_view accept = {}) {
+  std::string s = "GET " + std::string(target) + " HTTP/1.1\r\nHost: a\r\n";
+  if (!accept.empty())
+    s += "Accept: " + std::string(accept) + "\r\n";
+  return s + "\r\n";
+}
+bool has(const std::string& s, std::string_view part) {
+  return s.find(part) != std::string::npos;
+}
+
+constexpr std::string_view status_500 = "HTTP/1.1 500 Internal Server Error\r\n";
+using page_t = web::basic_error_page<test_symbols>;
+
+// Whether http's boundary finds a failure_response on `Router`.
+template <class Router>
+concept answers_failures = requires(Router& r, const http::request_head& head,
+                                    http::response& rs) { r.failure_response(head, nullptr, rs); };
+
+} // namespace
+
+TEST_CASE("web errors: the default page shows a raised failure's kind, code, domain, what and "
+          "named trace as HTML, and the connection serves the next request") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/raise") + get("/plain"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  CHECK(has(reply, "Content-Type: text/html; charset=utf-8\r\n"));
+  CHECK(has(reply, "<title>500 Internal Server Error</title>"));
+  CHECK(has(reply, "request: GET /raise\n"));
+  CHECK(has(reply, "exception: vtr::io_failure\n"));
+  CHECK(has(reply, "code: I/O failure\n")); // errc_name's text
+  CHECK(has(reply, "domain: demo (detail 9)\n"));
+  CHECK(has(reply, "what: stuck &lt;&amp;&gt; &quot;here&quot;\n"));
+  CHECK(!has(reply, "<&>"));
+  CHECK(has(reply, "trace (the raise first):\n  #0 0x"));
+  CHECK(has(reply, " raise_route+0x"));
+  CHECK(has(reply, "</pre></body></html>\n"));
+  CHECK(has(reply, "HTTP/1.1 200 OK\r\n"));
+  CHECK(reply.ends_with("plain\n"));
+  CHECK_EQ(r.stats().failures, 1u);
+  CHECK_EQ(f.stats.handler_failures, 1u);
+}
+
+TEST_CASE("web errors: the default page is plain text when Accept prefers it or refuses HTML") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  for (const std::string_view accept :
+       {"text/plain", "text/html;q=0.5, text/plain", "text/html;q=0, */*"}) {
+    std::string reply;
+    REQUIRE(f.run(exchange(f, r, get("/raise", accept), &reply)));
+    CHECK(reply.starts_with(status_500));
+    CHECK(has(reply, "Content-Type: text/plain; charset=utf-8\r\n"));
+    CHECK(has(reply, "\r\n\r\n500 Internal Server Error\n\n"));
+    CHECK(has(reply, "what: stuck <&> \"here\"\n")); // as is: text, not markup
+    CHECK(!has(reply, "<html"));
+  }
+  for (const std::string_view accept : {"text/html", "*/*", "text/*", "application/json"}) {
+    std::string reply;
+    REQUIRE(f.run(exchange(f, r, get("/raise", accept), &reply)));
+    CHECK(has(reply, "Content-Type: text/html; charset=utf-8\r\n"));
+  }
+}
+
+TEST_CASE("web errors: a std::exception that is not a vtr::failure shows its type and escaped "
+          "what(), and no trace") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/std"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  CHECK(has(reply, "exception: peer_text_error\n"));
+  CHECK(has(reply, "what: &lt;script&gt;alert(1)&lt;/script&gt;\n"));
+  CHECK(!has(reply, "<script>"));
+  CHECK(!has(reply, "code: "));
+  CHECK(has(reply, "trace: none (not thrown through vtr::raise)\n"));
+}
+
+TEST_CASE("web errors: a thrown type not derived from std::exception is named as such") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/int"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  CHECK(has(reply, "exception: a type not derived from std::exception\n"));
+  CHECK(!has(reply, "what: "));
+}
+
+TEST_CASE("web errors: a coroutine handler's failure is answered by the page too") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/coro"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  CHECK(has(reply, "exception: vtr::state_conflict\n"));
+  CHECK(has(reply, "code: exists\n"));
+  CHECK(has(reply, "trace (the raise first):\n  #0 0x"));
+}
+
+TEST_CASE("web errors: an application's own error handler answers every failure") {
+  fixture f;
+  json_errors mine;
+  web::router<api, json_errors, sleeper> r(mine, f.sleep);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/raise") + get("/int") + get("/plain"), &reply)));
+  CHECK(reply.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
+  CHECK(has(reply, "Content-Type: application/json\r\n"));
+  CHECK(has(reply, "{\"failed\":\"/raise\"}"));
+  CHECK(has(reply, "{\"failed\":\"/int\"}"));
+  CHECK(reply.ends_with("plain\n"));
+  CHECK_EQ(mine.answered, 2);
+  CHECK_EQ(mine.not_std, 1);
+  CHECK_EQ(r.stats().failures, 2u);
+}
+
+TEST_CASE("web errors: a router without an error handler answers a bare 500") {
+  fixture f;
+  web::router<plain_api> r;
+  static_assert(!answers_failures<web::router<plain_api>>);
+  static_assert(answers_failures<web::router<api, sleeper, page_t>>);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/raise"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  CHECK(has(reply, "Content-Length: 0\r\n"));
+  CHECK(!has(reply, "stuck"));
+}

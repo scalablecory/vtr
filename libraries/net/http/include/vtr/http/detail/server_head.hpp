@@ -298,11 +298,9 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond(vtr::lease& in
     const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_, stop};
     (*h_)(rq, rs);
   } catch (const std::exception& e) {
-    threw = true;
-    handler_failed(head, &e);
+    threw = handler_failed(head, &e, rs, out);
   } catch (...) {
-    threw = true;
-    handler_failed(head, nullptr);
+    threw = handler_failed(head, nullptr, rs, out);
   }
   return finish_reply(in, out, rs, ds, threw, head, b, stop);
 }
@@ -346,11 +344,9 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::l
     }
     co_await std::move(answer);
   } catch (const std::exception& e) {
-    threw = true;
-    handler_failed(head, &e);
+    threw = handler_failed(head, &e, rs, out);
   } catch (...) {
-    threw = true;
-    handler_failed(head, nullptr);
+    threw = handler_failed(head, nullptr, rs, out);
   }
   if (watch.valid()) {
     quit.request_cancel();
@@ -387,13 +383,8 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::finish_reply(
   reply r;
   const bool is_head = head.method == "HEAD";
   const bool keep_alive = head.keep_alive && !last_;
-  if (threw) {
-    // Decision 0096 item 19: what the handler wrote and set is discarded; 500, no body.
-    static_cast<response_fields&>(rs) = response_fields{};
-    rs.status = 500;
-    rs.forwarded_ = {};
-    out.clear(out.headroom());
-  }
+  if (threw)
+    discard_failed(rs, out); // decision 0096 item 19: 500, no body
   r.keep = keep_alive && !rs.close;
   r.detached = ds.detached;
   const std::uint64_t length = rs.body_size();
@@ -528,6 +519,35 @@ void connection<Stream, Timers, Handler, Frames, Arenas>::handler_failed(
                   "a handler's on_failure is noexcept (decision 0096 item 19)");
     h_->on_failure(head, what);
   }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
+          alloc::arena_source Arenas>
+bool connection<Stream, Timers, Handler, Frames, Arenas>::handler_failed(
+    const request_head& head, const std::exception* what, response& rs,
+    vtr::lease& out) noexcept {
+  handler_failed(head, what);
+  if constexpr (requires { h_->failure_response(head, what, rs); }) {
+    static_assert(noexcept(h_->failure_response(head, what, rs)),
+                  "a handler's failure_response is noexcept (decision 0105)");
+    discard_failed(rs, out);
+    h_->failure_response(head, what, rs);
+    return false; // the response is the handler's answer to its failure
+  } else {
+    (void)rs;
+    (void)out;
+    return true;
+  }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
+          alloc::arena_source Arenas>
+void connection<Stream, Timers, Handler, Frames, Arenas>::discard_failed(response& rs,
+                                                                         vtr::lease& out) noexcept {
+  static_cast<response_fields&>(rs) = response_fields{};
+  rs.status = 500;
+  rs.forwarded_ = {};
+  out.clear(out.headroom());
 }
 
 } // namespace vtr::http
