@@ -825,6 +825,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         run (load 12).
   - [x] Finding: linux-fuzz (ASan at `RelWithDebInfo`) has no `-fno-omit-frame-pointer`.
         Added in `CMakePresets.json`.
+  - [ ] Finding: `exfat_fuzz` traps within 2 minutes on its repair invariant: after
+        `repair()`, `check()` still counts orphan entries (4 of 4 left on the input found).
+        `scan_step` counts a secondary entry that follows a non-file primary (bitmap,
+        up-case, label, GUID: `s.foreign`) as an orphan, but repairing it keeps such an
+        entry, so check and repair disagree. Decide which is right (exFAT 1.00 section
+        6.3: benign primaries have secondaries, critical ones do not), make both agree,
+        and add the input as a seed once it passes.
 
 ### Wave 4: structural code work (the two build slots, in turn)
 

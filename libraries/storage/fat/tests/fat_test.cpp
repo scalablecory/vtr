@@ -3,7 +3,7 @@
 // generated short names, case-insensitive lookup); the error paths (no space with nothing
 // changed, a failing device, read-only); the checker finding each kind of damage and
 // repair fixing it; interop with mkfs.fat, fsck.fat and mtools when installed; the order
-// of metadata writes. Crash consistency is fat_crash_test (crash_test.cpp).
+// of metadata writes. Crash consistency is fat_crash_test (fat_crash_test.cpp).
 #include "harness.hpp"
 
 #include <algorithm>

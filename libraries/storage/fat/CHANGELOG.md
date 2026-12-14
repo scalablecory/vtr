@@ -9,7 +9,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   bitmap (a heap overflow under ASan; without it, a stray bit could count a cross-link
   instead of a bad chain). The fuzz target's bitmap is now exactly the volume's size, on
   the heap, so ASan sees such an index; seeds `fat16_dir_cluster_past_volume`,
-  `fat32_dir_cluster_past_volume`.
+  `fat32_dir_cluster_past_volume`. The crash test's source is `tests/fat_crash_test.cpp`.
 - The crash-consistency sweeps are a test of their own, `fat_crash_test`; the helpers
   both tests use are `tests/harness.hpp`.
 - A sector past the volume is `corrupt`, never read or written (`sector()`), as exfat

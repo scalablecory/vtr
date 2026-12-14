@@ -68,7 +68,7 @@ bitmap. It fails without ASan when the range check before `marked()` is removed.
 
 ## fat_crash_test
 
-`tests/crash_test.cpp`, a test of its own because its sweeps are most of the
+`tests/fat_crash_test.cpp`, a test of its own because its sweeps are most of the
 component's test time. The guarantees in the README's "Crash consistency": a workload of
 creates, appends, a new directory with twelve entries, a truncate, a remove and an
 overwrite, from a volume whose FAT copies already differ, with a power cut at every one
