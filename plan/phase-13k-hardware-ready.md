@@ -16,6 +16,21 @@ How a part with no emulation and no public register specification is written her
 
 Phase 15 then walks those lists. Item 1 records this as a decision.
 
+The references, what QEMU 11.1.4 models, and draft "To verify on hardware" lists for
+each item are in `research/hardware-ready-13k-pi.md` (items 1 and 8 to 18, 23) and
+`research/hardware-ready-13k-wireless.md` (items 19, 20 and 22).
+
+The order:
+1. Item 1 alone, then item 8.
+2. Two lanes:
+   - **Pi 4:** 9, then 10 (A72), 11, 12, 13 and 14.
+   - **Pi 5:** 10 (A76), then 15 (its root complex after item 12 lands), 16 (after
+     13f's RP1 endpoint layer), 17 and 18.
+3. Item 23 anywhere.
+
+The shared STB root complex (items 12 and 15) is the critical path. The riskiest items
+are the root complex, then GENET with its PHY, then RP1's PIO.
+
 ## Method
 
 - [ ] 1. Decision record: drivers for parts without a public specification. It covers the
@@ -68,19 +83,43 @@ Phase 15 then walks those lists. Item 1 records this as a decision.
       - where each comes from, its license, and how a composition supplies it without
         the repository holding it.
 
+      The proposal to decide on: a per-composition manifest (repository, commit and
+      SHA-256 for each blob), and a fetch tool that puts the blobs into the build tree,
+      never the source tree. The licences are restrictive: Broadcom's for `start4.elf`
+      (no modification, Raspberry Pi devices only) and "custom" for the bootloaders. On
+      the Pi 5 the VideoCore firmware and, probably, RP1's firmware live in the EEPROM
+      (`research/hardware-ready-13k-pi.md`, item 8).
+
       For Wi-Fi and Bluetooth alone that covers two vendors' Wi-Fi images (Cypress and
       Synaptics; the Pi 3B takes Synaptics' 43436s image but Cypress's CLM blob), the
       CLM blobs, the NVRAM text files (GPL-2) and six Bluetooth HCD patch files
       (`research/hardware-ready-13k-wireless.md`).
 
       `design/architecture.md` 10.5 already allows device firmware.
-- [ ] 9. Entry from the firmware: the build generates `config.txt` and the named 64-bit
-      image. Every exception level the firmware may hand over (EL3, EL2, EL1) is
-      handled and tested on QEMU by entering at each. The Pi 5's PSCI secondary start
-      is tested from a device tree that says so.
-- [ ] 10. Cortex-A72 and A76: cache geometry and the errata that matter without an OS,
-      from the TRMs. Tested on QEMU's `cortex-a72` and `cortex-a76`. The A76's Armv8.2
-      features go behind phase 8's feature detection.
+- [ ] 9. Entry from the firmware: the build generates `config.txt` (with
+      `pciex4_reset=0` on the Pi 5 until a board shows otherwise) and the named 64-bit
+      image. Every exception level is handled. `research/hardware-ready-13k-pi.md` gives
+      the QEMU loading option that reaches each:
+      - **Pi 4, EL2:** the firmware's default armstub.
+      - **Pi 4, EL3:** with `armstub=`, vtr is the stub. It takes the tree from the stub
+        words (magic 0x5afe570b at 0xf0, then `dtb_ptr32`), not x0, and does the stub's
+        work itself: CNTFRQ 54 MHz, SCR and ACTLR_EL3, SMPEN, and GIC interrupts into
+        group 1. QEMU's `raspi4b` GIC has no security extensions, so a missed group step
+        shows only on the board; a model checks the sequence.
+      - **EL1:** tested.
+      - **Pi 5:** entered at EL2 from bl31, with secondaries started by PSCI over SMC, at
+        MPIDRs 0x000, 0x100, 0x200 and 0x300. QEMU's `virt` cannot reproduce that
+        layout, so the start is tested against a PSCI model with those MPIDRs.
+- [ ] 10. Cortex-A72 and A76: cache geometry and the errata that matter without an OS.
+      Geometry and features are read at run time, never assumed, and tested against unit
+      models of the ID registers. QEMU's CPUs differ from the SoCs: its A72 reports a
+      4-way L1D where the BCM2711 has 2 ways, and advertises AES and SHA, which the
+      BCM2711 lacks; its A76 reports no L3, where the BCM2712 has 2 MiB.
+
+      The errata: A72 859971 on r0p3 (only an EL3 entry can apply it), and A76 4193800
+      (CVE-2025-10263) once mappings change while several cores run. Arm's TRMs and
+      SDENs are read for the record; the research had them only through TF-A and Linux.
+      The A76's Armv8.2 features go behind phase 8's feature detection.
 - [ ] 11. **4B, BCM2711:**
       - interrupt wiring on GIC-400;
       - the 40-bit DMA4 channels;
@@ -89,32 +128,62 @@ Phase 15 then walks those lists. Item 1 records this as a decision.
       - the RNG200 and the thermal sensor;
       - the GPIO pull registers.
 
-      Each is tested on the pinned QEMU's `raspi4b` (11.1.4, decision 0049) where it
-      models the block, and on a register model otherwise.
+      The GPIO pulls and EMMC2 run on the pinned QEMU's `raspi4b` (11.1.4, decision
+      0049). The others are tested against register models only, because QEMU lacks
+      them:
+      - it has no RNG200 and no thermal sensor;
+      - it models DMA channels 11 to 14 as legacy channels, not DMA4, wired to no GIC
+        line;
+      - it deletes the PCIe, RNG200, thermal and GENET nodes from any tree it loads.
+
+      EMMC2's model enforces 32-bit-only access, which QEMU does not.
 - [ ] 12. **4B, PCIe:** the Broadcom STB root complex (link, windows, configuration
-      access through `libraries/platform/pci`, its MSI controller) against a model. Then
-      the firmware call that reloads VL805's firmware after a PCIe reset, against the
-      13f mailbox model. Then 13f's xHCI driver behind it.
+      access through `pci`'s `config_access` concept, its MSI controller) against a
+      model. It is the critical path, because item 15 reuses it. Its details:
+      - configuration access while the link is down is a CPU abort, so the driver checks
+        the link first and has an SError policy;
+      - inbound DMA reaches only 3 GiB on the BCM2711;
+      - MSI has 32 or 8 vectors, by MISC_REVISION.
+
+      Then the VL805 reload: tag 0x00030058 with 0x00100000, sent after the BARs are
+      assigned and before the first xHCI access, against the 13f mailbox model. QEMU
+      answers unknown tags as if they succeeded, so only the model can show a refusal.
+      Then 13f's xHCI driver behind it, with the legacy handoff skipped.
 - [ ] 13. **4B, Ethernet:** GENET v5 and the BCM54213PE PHY's vendor registers, against a
       model built from references (see Method). The packet-device contract suite, and a
-      fuzz target.
+      fuzz target. The RGMII delays are inverted between Linux's MAC and PHY drivers, so
+      the model makes a wrong delay pair visible. The PHY's vendor registers go in a new
+      hal/broadcom component; `libraries/net/phy` stays generic, Clause 22 and 45 only.
 - [ ] 14. **4B composition:** `rpi-4b` (GIC-400, GENET with its PHY, xHCI), with its
       twin and footprint gate. It runs on QEMU `raspi4b` as far as QEMU models the
       board.
-- [ ] 15. **5, BCM2712:** interrupts, clocks, resets, RNG, thermal and the SD host, with
-      the device tree as the reference. The STB root complex to RP1 and to the external
-      connector, and NVMe on that connector (phase 12's `nvme`), all against models.
+- [ ] 15. **5, BCM2712:** with the device tree as the reference, and the C1 and D0
+      steppings' different trees both handled:
+      - interrupts;
+      - clocks, all through the firmware;
+      - resets: brcmstb SW_INIT (ids 42, 43, 44) and rescal;
+      - RNG and thermal, reusing item 11's drivers;
+      - the SD host, with the AON GPIO and pin control its lines need.
+
+      The STB root complex (item 12's driver) to RP1 and to the external connector, with
+      its three MSI schemes (its own, MIP1 with 8 vectors, MIP0 with 64), and NVMe on the
+      connector (phase 12's `nvme`), all against models.
 - [ ] 16. **5, RP1:**
-      - the GEM behind RP1, with PTP timestamps (item 6);
-      - RP1's two xHCI controllers;
-      - PIO as a service of RP1's Cortex-M3 firmware: configuration through its mailbox
-        and the state-machine FIFOs through DMA, against a model of the mailbox
-        protocol.
+      - the GEM behind RP1, with PTP timestamps (item 6): ETH_CFG's TSU registers are in
+        the public RP1 datasheet, and the GEM's 1588 registers in UG1085;
+      - RP1's two USB controllers, DWC3 v3.30b in host mode. The DWC3 path runs first on
+        QEMU `xlnx-zcu102`, whose DWC3 with xHCI sits at 0xfe200000. vtr's zcu102 tree
+        gains its USB node for that;
+      - PIO as a service of RP1's Cortex-M3 firmware: a 256-byte buffer in shared SRAM
+        at 0x4040ff00, a doorbell in SYSCFG, and GET_FEATURE("PIO ") returning the base
+        operation number at run time; the state-machine FIFOs through DMA. Tested against
+        a model of that protocol.
 
       These sit on 13f's RP1 endpoint layer.
-- [ ] 17. **5, power:** the PMIC and RTC through the firmware's interface, against the
-      mailbox model. Direct DA9091 programming is not publicly documented and stays
-      out.
+- [ ] 17. **5, power:** the RTC through the firmware's GET_RTC_REG and SET_RTC_REG (8
+      registers), and the throttled, temperature and voltage tags, against the mailbox
+      model. Power-off is PSCI. No tag reads the PMIC's ADCs, and direct DA9091
+      programming is not publicly documented, so both stay out.
 - [ ] 18. **5 composition:** `rpi-5` (PCIe to RP1, GEM with its PHY, RP1 GPIO and UART,
       xHCI), with its twin and footprint gate.
 - [ ] 19. **Wi-Fi (all four boards), CYW43xx** (`research/hardware-ready-13k-wireless.md`):
@@ -172,7 +241,10 @@ Phase 15 then walks those lists. Item 1 records this as a decision.
       references, behind a configuration flag. It is never on the detection path, which
       goes through the mailbox. Its guesses are listed under "To verify on hardware".
       13f moved it to phase 15 because a model would only restate a guess. The probe is
-      still code, so it is written here, and phase 15 only runs it.
+      still code, so it is written here, and phase 15 only runs it. The only register
+      sequence is in GPL VideoCore firmware, and the same file programs fuses. So the
+      probe is read-only by construction, never runs while the VideoCore uses the block,
+      and is checked against the firmware's own rows rather than trusted.
 
 ## Microcontrollers
 
