@@ -644,6 +644,14 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       `closed_end_throws` and the new `misuse_throws` (a read into a full
                       lease, a write after `shutdown_write()`); the stream source suite's
                       converted `refused` branch runs in `dns_test`.
+                - [x] io_uring: `tcp_stream`, `tcp_listener::listen` and `connect` throw
+                      (README, Errors); a read into a full lease throws
+                      `invalid_argument`, a write after the shutdown and an operation on a
+                      stream closed under it `state_conflict` (`closed`, not `canceled`);
+                      `uring_test`'s fixtures declare `throws_failures`.
+                      `vtr/uring/legacy.hpp` keeps the callers (http's and http2's
+                      examples, the web-app, https, hosted-http-client, multicore-http and
+                      reverse-proxy Linux builds, `http_failure_test`) on the old form.
             - [ ] Datagrams: netstack's `udp_socket` and `udp6_socket`, io_uring's
                   `udp_socket` (bind throws; ICMP codes values per
                   `is_datagram_outcome`; `message_too_long` throws `invalid_argument`);

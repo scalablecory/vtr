@@ -36,6 +36,9 @@ static_assert(time::clock<monotonic_clock>);
 // Per-operation kernel-visible state, kept in the slot so it outlives abandoned callers.
 struct op_payload {
   int fd = -1; // the descriptor the operation was submitted on (cancel_fd matches it)
+  // Set by cancel_fd, cleared by prep: the operation was canceled because its descriptor
+  // is being closed, so a policy may report closed rather than canceled.
+  bool fd_closed = false;
   // What the kernel reads or writes until the terminal completion: the message header,
   // one iovec, the peer address and its length, and ancillary data.
   ::msghdr msg{};
@@ -221,6 +224,7 @@ struct ops_base {
     e->fd = fd;
     e->user_data = r.table().id_of(s).pack();
     s.payload.fd = fd;
+    s.payload.fd_closed = false;
     return e;
   }
 };
@@ -234,7 +238,8 @@ struct transfer_ops : ops_base {
     return {std::unexpected(e), std::move(l)};
   }
 };
-// IORING_OP_RECV into the lease's spare region.
+// IORING_OP_RECV into the lease's spare region; invalid_argument when it has none (the
+// kernel would complete with 0, which reads as end of stream).
 struct recv_ops : transfer_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const int& fd) noexcept;
 };
@@ -245,7 +250,7 @@ struct recv_ops : transfer_ops {
 struct send_params {
   int fd;
   io::write_option o;
-  bool shut;              // the stream's writes are shut down: fail with invalid_argument
+  bool shut;              // the stream's writes are shut down: fail with closed
   bool zero_copy = false; // owned whole-region sends as IORING_OP_SEND_ZC where available
   // flush_and_shutdown_write: set to true once the send and shutdown are submitted (a
   // failure before that leaves the stream writable). The stream outlives the submission.

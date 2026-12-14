@@ -1,4 +1,4 @@
-// An HTTP/1.1 client on io_uring kernel sockets (http::client over uring::tcp_stream).
+// An HTTP/1.1 client on io_uring kernel sockets (http::client over uring::legacy::tcp_stream).
 //
 //   hosted_http_client ADDRESS PORT [PATH [HOST]]   GET http://ADDRESS:PORT/PATH, print the
 //                                                   status line to stderr, the body to stdout
@@ -17,10 +17,10 @@
 #include <string>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
-#include <vtr/uring/net.hpp>
+#include <vtr/uring/legacy.hpp>
 
 using namespace vtr;
-using client_t = http::client<uring::tcp_stream, exec::executor>;
+using client_t = http::client<uring::legacy::tcp_stream, exec::executor>;
 
 namespace {
 fixed_buffer_pool<16384, 8> client_pool;
@@ -29,7 +29,7 @@ fixed_buffer_pool<4096, 8> resp_pool;
 
 task<void> self_test(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint server,
                      const client_app::origin& o, int* result) {
-  auto s = co_await uring::connect(ring, server);
+  auto s = co_await uring::legacy::connect(ring, server);
   if (!s) {
     *result = 3;
     co_return;
@@ -47,7 +47,7 @@ task<void> self_test(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint se
 
 task<void> get_once(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
                     std::string_view path, std::string_view host, int* result) {
-  auto s = co_await uring::connect(ring, to);
+  auto s = co_await uring::legacy::connect(ring, to);
   if (!s) {
     std::fprintf(stderr, "connect: %s\n", io::to_string(s.error()).data());
     *result = 1;
@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
   exec::executor ex{time::clock_ref(clock)};
   int result = 1;
   if (argc == 2 && std::strcmp(argv[1], "--self-test") == 0) {
-    auto l = uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+    auto l = uring::legacy::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
     if (!l)
       return 2;
     client_app::origin o;

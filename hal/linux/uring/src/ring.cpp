@@ -293,8 +293,10 @@ void ring::cancel_fd(int fd) noexcept {
   // A cancel that finds the SQ full is deferred (retry_cancels).
   table_.for_each_live([&](table_type::slot& s) {
     if (s.payload.fd == fd &&
-        (s.state == io::slot_state::pending || s.state == io::slot_state::abandoned))
+        (s.state == io::slot_state::pending || s.state == io::slot_state::abandoned)) {
+      s.payload.fd_closed = true;
       cancel(s);
+    }
   });
   flush();
 }
@@ -404,6 +406,8 @@ void commit_on_terminal(void* ctx, std::int64_t res) noexcept {
 } // namespace
 
 io::result<bool> recv_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {
+  if (s.buffer.spare().empty()) // decision 0096 R10: nowhere to read into
+    return std::unexpected(io::error::invalid_argument);
   auto e = prep(r, s, IORING_OP_RECV, fd);
   if (!e)
     return std::unexpected(e.error());
@@ -434,8 +438,8 @@ namespace {
 // slot with the shutdown's.
 io::result<bool> submit_send(ring& r, ring::table_type::slot& s, const send_params& p,
                              bool whole) noexcept {
-  if (p.shut)
-    return std::unexpected(io::error::invalid_argument);
+  if (p.shut) // decision 0096 R10: a write after the shutdown is a state conflict
+    return std::unexpected(io::error::closed);
   const bool shutdown = p.o == io::write_option::flush_and_shutdown_write;
   s.payload.linked = false;
   s.payload.link_cqes = 0;
@@ -519,8 +523,8 @@ send_ops::result_type send_ops::finish(ring&, table_type::slot& s) noexcept {
 
 io::result<bool> gather_send_ops::submit(ring& r, table_type::slot& s,
                                          const send_params& p) noexcept {
-  if (p.shut)
-    return std::unexpected(io::error::invalid_argument);
+  if (p.shut) // as submit_send
+    return std::unexpected(io::error::closed);
   const bool shutdown = p.o == io::write_option::flush_and_shutdown_write;
   s.payload.linked = false;
   s.payload.link_cqes = 0;

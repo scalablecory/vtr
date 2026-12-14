@@ -166,11 +166,9 @@ void chunk_sends(std::uint64_t n, bool gather) {
   fixed_buffer_pool<65536, 4> rxp;
   static std::array<std::byte, 16384> body{};
   auto l = uring::tcp_listener::listen(r, {loopback, 0}, 128, {.nodelay = true});
-  if (!l)
-    __builtin_trap();
   uring::tcp_stream a, b;
-  start_detached(accept_one(*l, &b));
-  start_detached(connect_one(r, l->local_endpoint(), &a));
+  start_detached(accept_one(l, &b));
+  start_detached(connect_one(r, l.local_endpoint(), &a));
   while (a.fd() < 0 || b.fd() < 0)
     r.wait(time::instant::max());
   bool done = false;
@@ -189,11 +187,9 @@ void owned_sends(std::uint64_t n, bool zero_copy) {
     __builtin_trap();
   fixed_buffer_pool<65536, 8> txp, rxp;
   auto l = uring::tcp_listener::listen(r, {loopback, 0});
-  if (!l)
-    __builtin_trap();
   uring::tcp_stream a, b;
-  start_detached(accept_one(*l, &b));
-  start_detached(connect_one(r, l->local_endpoint(), &a));
+  start_detached(accept_one(l, &b));
+  start_detached(connect_one(r, l.local_endpoint(), &a));
   while (a.fd() < 0 || b.fd() < 0)
     r.wait(time::instant::max());
   a.set_zero_copy(zero_copy);

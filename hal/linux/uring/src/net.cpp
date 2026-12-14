@@ -39,11 +39,12 @@ void fd_handle::close() noexcept {
   fd_ = -1;
 }
 
-io::result<void> tcp_stream::shutdown_write() noexcept {
+void tcp_stream::shutdown_write() {
+  if (!h_.valid())
+    io::raise_failure(io::error::closed);
   if (::shutdown(h_.fd(), SHUT_WR) < 0)
-    return std::unexpected(from_errno(errno));
+    io::raise_failure(from_errno(errno));
   write_shut_ = true;
-  return {};
 }
 
 void tcp_stream::abort() noexcept {
@@ -104,17 +105,19 @@ connect_ops::result_type connect_ops::finish(ring&, table_type::slot& s) noexcep
   return {};
 }
 
-vtr::task<io::result<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::cancel_token t,
-                                          tcp_options o) {
+vtr::task<io::outcome<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::cancel_token t,
+                                           tcp_options o) {
   int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (fd < 0)
-    co_return std::unexpected(from_errno(errno));
-  tcp_stream s(r, fd);
+    io::raise_failure(from_errno(errno));
+  tcp_stream s(r, fd); // closes the socket on a throw below
   if (o.nodelay) {
     if (auto ok = set_option(fd, IPPROTO_TCP, TCP_NODELAY, 1); !ok)
-      co_return std::unexpected(ok.error());
+      io::raise_failure(ok.error());
   }
-  auto res = co_await io::slot_awaiter<connect_ops>(r, vtr::lease{}, {fd, to}, t);
+  // A refused or failed connect throws (detail::raising); canceled and no_buffer_space
+  // come back as values.
+  auto res = co_await io::slot_awaiter<detail::raising<connect_ops>>(r, vtr::lease{}, {fd, to}, t);
   if (!res)
     co_return std::unexpected(res.error());
   co_return std::move(s);
@@ -152,25 +155,20 @@ io::ipv4_endpoint local_of(int fd) noexcept {
 }
 } // namespace
 
-io::result<tcp_listener> tcp_listener::listen(ring& r, io::ipv4_endpoint ep, int backlog,
-                                              const tcp_options& o) noexcept {
+tcp_listener tcp_listener::listen(ring& r, io::ipv4_endpoint ep, int backlog,
+                                  const tcp_options& o) {
   auto fd = make_socket(SOCK_STREAM, ep, true, o.reuse_port);
   if (!fd)
-    return std::unexpected(fd.error());
+    io::raise_failure(fd.error());
+  tcp_listener listener;
+  listener.h_ = fd_handle(r, *fd); // closes the socket on a throw below
   if (o.nodelay) {
-    if (auto ok = set_option(*fd, IPPROTO_TCP, TCP_NODELAY, 1); !ok) {
-      ::close(*fd);
-      return std::unexpected(ok.error());
-    }
+    if (auto ok = set_option(*fd, IPPROTO_TCP, TCP_NODELAY, 1); !ok)
+      io::raise_failure(ok.error());
   }
-  if (::listen(*fd, backlog) < 0) {
-    int e = errno;
-    ::close(*fd);
-    return std::unexpected(from_errno(e));
-  }
-  tcp_listener l;
-  l.h_ = fd_handle(r, *fd);
-  return l;
+  if (::listen(*fd, backlog) < 0)
+    io::raise_failure(from_errno(errno));
+  return listener;
 }
 
 io::ipv4_endpoint tcp_listener::local_endpoint() const noexcept { return local_of(h_.fd()); }

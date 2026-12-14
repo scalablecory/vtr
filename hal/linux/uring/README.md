@@ -40,6 +40,8 @@ selects it (the M1 TAP image keeps `tap_device`).
   `recv_ops`, `send_ops`, `send_all_ops`, `read_ops`, `gather_send_ops`).
 - `include/vtr/uring/net.hpp`: kernel sockets over the ring: `tcp_stream`,
   `tcp_listener`, `connect`, `udp_socket`, their sources and `interface_address`.
+- `include/vtr/uring/legacy.hpp`: the TCP types, `listen` and `connect` in the form
+  from before decision 0096 (`uring::legacy`), for callers not yet converted.
 - `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
   packet device.
 - `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
@@ -85,6 +87,23 @@ test seam that replaces `io_uring_enter` with injected results.
 ## Locality and concurrency
 Single issuer: one thread per ring.
 
+### Errors
+
+The TCP stream, listener, `connect` and `tcp_stream_source` are converted (decision 0096,
+async-io's README, Errors): reads and writes throw `connection_failure` (reset, aborted,
+timed out), `state_conflict` (`closed`) for an operation pending at `close()` (its
+cancel is reported as `closed`, not `canceled`: `op_payload::fd_closed`), one started
+after it, or a write after the shutdown, `invalid_argument` for a read into a lease with
+no spare room (the kernel would complete it with 0, end of stream), and `io_failure` for
+another errno; `canceled`, `no_buffer_space` (no slot or SQE) and end of stream stay
+values. The lease goes back to its pool before the throw. `listen` throws
+`state_conflict` (`address_in_use`), `invalid_argument` (`address_unavailable`) or
+`io_failure`; `connect` throws `connection_failure` for a refusal, timeout or no route;
+accept's values are `io::is_accept_outcome`'s (a descriptor limit throws `io_failure`).
+`shutdown_write()` throws `state_conflict` (`closed`) on a closed stream. The UDP socket,
+the TAP device and `block_file` still return every code as a value until their families
+convert. Callers not yet converted (until 13j's E9) use `vtr/uring/legacy.hpp`.
+
 ## Allocation
 The op table (1024 slots) is inline in the ring; the TAP device allocates one small shared
 block for in-flight accounting.
@@ -108,7 +127,7 @@ awaiters and take none; `uring::connect` is one coroutine frame.
 - **A failed `write_owned` may have sent part of its lease** (`MSG_WAITALL` cut short):
   close the stream rather than retry the write.
 - **A `flush_and_shutdown_write` that failed once submitted leaves the stream refusing
-  writes** (`invalid_argument`): the stream marks the shutdown when the write is
+  writes** (they throw `state_conflict` (`closed`)): the stream marks the shutdown when the write is
   submitted, since a stream may move while its write is in flight and the completion
   cannot reach it. The send may have gone in part and the shutdown did not happen: close
   the stream. One that failed before submission (canceled first, no slot or SQE) sent

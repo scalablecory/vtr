@@ -72,9 +72,8 @@ struct stream_fixture {
   }
   task<std::pair<uring::tcp_stream, uring::tcp_stream>> connect() {
     auto l = uring::tcp_listener::listen(r, {loopback, 0});
-    VTR_ASSERT(l.has_value());
     uring::tcp_stream a, b;
-    co_await when_all(do_accept(*l, &b), do_connect(r, l->local_endpoint(), &a));
+    co_await when_all(do_accept(l, &b), do_connect(r, l.local_endpoint(), &a));
     a.set_zero_copy(zero_copy);
     b.set_zero_copy(zero_copy);
     if (small_buffers) {
@@ -94,6 +93,9 @@ struct stream_fixture {
     return l;
   }
   bool run(task<void> t) { return drive(r, std::move(t)); }
+  // The stream contract's converted cases (decision 0096): failures throw, leases go back.
+  static constexpr bool throws_failures = true;
+  std::size_t buffers_free() const noexcept { return pool.available(); }
   bool zero_copy = false;     // owned writes as IORING_OP_SEND_ZC
   bool small_buffers = false; // 4 KiB socket buffers: large sends are taken in parts
 };
@@ -139,6 +141,7 @@ struct socket_source_fixture {
 // was closed (nobody listens there).
 struct stream_source_fixture {
   using source_type = uring::tcp_stream_source;
+  static constexpr bool throws_failures = true; // a refusal throws (decision 0096)
   uring::sized_ring<> r;
   fixed_buffer_pool<2048, 64> pool;
   source_type src{&r};
@@ -146,11 +149,8 @@ struct stream_source_fixture {
   io::ipv4_endpoint closed{};
   stream_source_fixture() {
     VTR_ASSERT(r.init().has_value());
-    auto a = uring::tcp_listener::listen(r, {loopback, 0});
-    auto b = uring::tcp_listener::listen(r, {loopback, 0});
-    VTR_ASSERT(a.has_value() && b.has_value());
-    l = std::move(*a);
-    closed = b->local_endpoint();
+    l = uring::tcp_listener::listen(r, {loopback, 0});
+    closed = uring::tcp_listener::listen(r, {loopback, 0}).local_endpoint();
   }
   source_type& source() { return src; }
   uring::tcp_listener& listener() { return l; }
@@ -229,6 +229,14 @@ TEST_CASE("uring: TCP stream contract: gathers ending in a shutdown deliver ever
 }
 TEST_CASE("uring: TCP stream contract: an empty gather with a shutdown still shuts down") {
   CHECK(tcp_case("gather_shutdown_empty"));
+}
+TEST_CASE("uring: TCP stream contract: a closed end's operations throw closed, the leases "
+          "back") {
+  CHECK(tcp_case("closed_end_throws"));
+}
+TEST_CASE("uring: TCP stream contract: a read into a full lease and a write after shutdown "
+          "throw") {
+  CHECK(tcp_case("misuse_throws"));
 }
 TEST_CASE("uring: with 4 KiB socket buffers, sends that shut down deliver every byte, then EOF") {
   // A send linked to its shutdown must take all of its bytes (MSG_WAITALL): a short send
@@ -423,9 +431,8 @@ task<void> connect_with(uring::ring& r, io::ipv4_endpoint ep, uring::tcp_options
 }
 task<void> connect_pair(uring::ring& r, uring::tcp_options o, int* accepted, int* connected) {
   auto l = uring::tcp_listener::listen(r, {loopback, 0}, 16, o);
-  VTR_ASSERT(l.has_value());
   uring::tcp_stream a, b;
-  co_await when_all(stream_fixture::do_accept(*l, &b), connect_with(r, l->local_endpoint(), o, &a));
+  co_await when_all(stream_fixture::do_accept(l, &b), connect_with(r, l.local_endpoint(), o, &a));
   *accepted = nodelay_of(b.fd());
   *connected = nodelay_of(a.fd());
 }
@@ -731,31 +738,39 @@ namespace {
 // A connected pair on `r`, for tests that need a ring set up their own way.
 task<void> pair_on(uring::ring& r, uring::tcp_stream* a, uring::tcp_stream* b) {
   auto l = uring::tcp_listener::listen(r, {loopback, 0});
-  VTR_ASSERT(l.has_value());
-  co_await when_all(stream_fixture::do_accept(*l, b),
-                    stream_fixture::do_connect(r, l->local_endpoint(), a));
+  co_await when_all(stream_fixture::do_accept(l, b),
+                    stream_fixture::do_connect(r, l.local_endpoint(), a));
 }
 struct write_result {
   bool done = false;
   io::result<std::size_t> status = std::unexpected(io::error::io_failure);
-  bool lease_back = false;
+  bool lease_back = false; // a value's lease came back in the completion
+  bool thrown = false;     // the status is the code a failure threw
 };
 task<void> shutdown_write_status(uring::tcp_stream& s, lease l, write_result* out) {
-  auto c = co_await s.write(std::move(l), {}, io::write_option::flush_and_shutdown_write);
-  out->status = c.status;
-  out->lease_back = !c.buffer.empty();
+  try {
+    auto c = co_await s.write(std::move(l), {}, io::write_option::flush_and_shutdown_write);
+    out->status = c.status;
+    out->lease_back = !c.buffer.empty();
+  } catch (const vtr::failure& f) {
+    out->status = std::unexpected(f.code());
+    out->thrown = true;
+  }
   out->done = true;
 }
 task<void> read_all(uring::tcp_stream& s, lease l, std::size_t* got, bool* eof) {
-  for (;;) {
-    auto c = co_await s.read(std::move(l));
-    l = std::move(c.buffer);
-    if (!c.status || *c.status == 0) {
-      *eof = c.status.has_value();
-      co_return;
+  try {
+    for (;;) {
+      auto c = co_await s.read(std::move(l));
+      l = std::move(c.buffer);
+      if (!c.status || *c.status == 0) {
+        *eof = c.status.has_value();
+        co_return;
+      }
+      *got += *c.status;
+      l.clear();
     }
-    *got += *c.status;
-    l.clear();
+  } catch (const vtr::connection_failure&) { // a reset: no end of stream
   }
 }
 } // namespace
@@ -796,7 +811,8 @@ TEST_CASE("uring: a shutdown write needs two SQEs: with one free it fails, nothi
   auto t3 = shutdown_write_status(a, std::move(l3), &third);
   t3.handle().resume();
   CHECK(third.done);
-  CHECK(!third.status && third.status.error() == io::error::invalid_argument);
+  CHECK(third.thrown); // state_conflict (closed): decision 0096 R10
+  CHECK(!third.status && third.status.error() == io::error::closed);
 }
 
 TEST_CASE("uring: a shutdown write to a reset peer fails, and the shutdown is canceled") {
@@ -816,7 +832,7 @@ TEST_CASE("uring: a shutdown write to a reset peer fails, and the shutdown is ca
   CHECK(!w.status.has_value());
   if (!w.status)
     CHECK(w.status.error() == io::error::connection_reset);
-  CHECK(w.lease_back);
+  CHECK(w.thrown);                  // connection_failure, the lease back in its pool (below)
   CHECK_EQ(r.table().in_use(), 0u); // both completions reaped, the slot released
   CHECK_EQ(pool.available(), 4u);
 }
@@ -1009,17 +1025,30 @@ TEST_CASE("uring: a zero-copy send canceled while the peer does not read complet
   CHECK_EQ(f.pool.available(), 512u);
 }
 
-TEST_CASE("uring: listeners with reuse_port share a port; without it the second is refused") {
+namespace {
+// Listens without reuse_port, through a volatile pointer (tests.md: the throw path).
+uring::tcp_listener plain_listen(uring::ring& r, io::ipv4_endpoint ep) {
+  return uring::tcp_listener::listen(r, ep, 16);
+}
+uring::tcp_listener (*volatile plain_listen_ptr)(uring::ring&, io::ipv4_endpoint) = &plain_listen;
+} // namespace
+
+TEST_CASE("uring: listeners with reuse_port share a port; without it the second throws "
+          "address_in_use") {
   uring::sized_ring<> r;
   REQUIRE(r.init().has_value());
   uring::tcp_options o;
   o.reuse_port = true;
   auto a = uring::tcp_listener::listen(r, {loopback, 0}, 16, o);
-  REQUIRE(a.has_value());
-  auto b = uring::tcp_listener::listen(r, a->local_endpoint(), 16, o);
-  CHECK(b.has_value());
-  auto c = uring::tcp_listener::listen(r, a->local_endpoint(), 16);
-  CHECK(!c.has_value());
+  auto b = uring::tcp_listener::listen(r, a.local_endpoint(), 16, o);
+  CHECK_EQ(b.local_endpoint().port(), a.local_endpoint().port());
+  bool refused = false;
+  try {
+    (void)plain_listen_ptr(r, a.local_endpoint());
+  } catch (const vtr::state_conflict& e) {
+    refused = e.code() == io::error::address_in_use;
+  }
+  CHECK(refused);
 }
 
 TEST_CASE("uring: a persistent submission error panics instead of spinning") {

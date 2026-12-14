@@ -6,7 +6,10 @@
 // Every socket belongs to the ring it was made on, which must outlive it; closing or
 // destroying one cancels its operations in flight (fd_handle::close). The contracts of the
 // operations are the concepts' (vtr/io/concepts.hpp); errors are errno mapped by
-// from_errno.
+// from_errno. The TCP stream, listener and connect are converted (decision 0096): their
+// failures throw as concepts.hpp says, an operation pending at close() throwing
+// state_conflict (closed); the UDP socket still returns every code as a value.
+// vtr/uring/legacy.hpp gives the TCP types the old form for callers not yet converted.
 #pragma once
 
 #include <utility>
@@ -46,24 +49,59 @@ private:
   int fd_ = -1;       // -1 once closed or moved from
 };
 
-// A connected kernel TCP socket: io::byte_stream, owned and gather writes.
+namespace detail {
+// No codes besides io::is_outcome's stay values (a stream's transfers, connect).
+constexpr bool no_more_values(io::error) noexcept { return false; }
+// The status of a completion, or an outcome itself.
+template <class T>
+io::outcome<T>& status_of(io::completion<T>& c) noexcept {
+  return c.status;
+}
+template <class T>
+io::outcome<T>& status_of(io::outcome<T>& value) noexcept {
+  return value;
+}
+// The converted form of the slot_awaiter policy `Base` (raising_policy): codes outside
+// `Values` and io::is_outcome throw, and an operation canceled because its descriptor was
+// closed (fd_handle::close) completes as closed, not canceled (decision 0096 R10).
+template <class Base, bool (*Values)(io::error) noexcept = &no_more_values>
+struct raising : Base {
+  static constexpr bool outcome(io::error code) noexcept { return Values(code); }
+  static typename Base::result_type finish(ring& r, ring::table_type::slot& s) noexcept {
+    auto result = Base::finish(r, s);
+    if (s.payload.fd_closed) {
+      auto& status = status_of(result);
+      if (!status && status.error() == io::error::canceled)
+        status = std::unexpected(io::error::closed);
+    }
+    return result;
+  }
+};
+} // namespace detail
+
+// A connected kernel TCP socket: io::byte_stream, owned and gather writes. Throws as
+// concepts.hpp's byte_stream says (the README's Errors).
 class tcp_stream {
 public:
   using endpoint_type = io::ipv4_endpoint;
+  using read_ops = detail::raising<recv_ops>;
+  using write_ops = detail::raising<send_ops>;
+  using owned_write_ops = detail::raising<send_all_ops>;
+  using gather_write_ops = detail::raising<gather_send_ops>;
   tcp_stream() noexcept = default;
   tcp_stream(ring& r, int fd) noexcept : h_(r, fd) {}
 
-  io::slot_awaiter<recv_ops> read(vtr::lease l, io::cancel_token t = {}) noexcept {
+  io::slot_awaiter<read_ops> read(vtr::lease l, io::cancel_token t = {}) noexcept {
     return {h_.owner(), std::move(l), h_.fd(), t};
   }
   // The option (decision 0027): flush is none (the kernel does not hold our bytes);
   // flush_and_shutdown_write links IORING_OP_SHUTDOWN after a whole-region send. Writes
-  // after a shutdown (either form, issued) fail with invalid_argument, including after a
-  // flush_and_shutdown_write that failed once submitted: its output is not resumable,
+  // after a shutdown (either form, issued) throw state_conflict (closed), including after
+  // a flush_and_shutdown_write that failed once submitted: its output is not resumable,
   // close the stream. One that was never submitted (canceled before, no slot or SQE)
   // leaves the stream writable, as the native stack's does.
-  io::slot_awaiter<send_ops> write(vtr::lease l, io::cancel_token t = {},
-                                   io::write_option o = io::write_option::none) noexcept {
+  io::slot_awaiter<write_ops> write(vtr::lease l, io::cancel_token t = {},
+                                    io::write_option o = io::write_option::none) noexcept {
     return {h_.owner(), std::move(l), params(o), t};
   }
   // Owned writes as zero-copy sends (IORING_OP_SEND_ZC, Linux 6.0) where the kernel has
@@ -73,18 +111,21 @@ public:
   // send with a linked shutdown stays ordinary. Without the opcode, ordinary sends.
   void set_zero_copy(bool on) noexcept { zero_copy_ = on; }
   // io::owned_write_stream: the kernel takes the whole region, then the lease is released.
-  io::slot_awaiter<send_all_ops> write_owned(vtr::lease l, io::cancel_token t = {},
-                                             io::write_option o = io::write_option::none) noexcept {
+  io::slot_awaiter<owned_write_ops>
+  write_owned(vtr::lease l, io::cancel_token t = {},
+              io::write_option o = io::write_option::none) noexcept {
     return {h_.owner(), std::move(l), params(o), t};
   }
   // io::gather_write_stream: the gather table's ranges in one sendmsg.
-  io::slot_awaiter<gather_send_ops>
+  io::slot_awaiter<gather_write_ops>
   write_gather(vtr::lease l, io::cancel_token t = {},
                io::write_option o = io::write_option::none) noexcept {
     return {h_.owner(), std::move(l), params(o), t};
   }
-  // shutdown(SHUT_WR) now, synchronously; later writes fail with invalid_argument.
-  io::result<void> shutdown_write() noexcept;
+  // shutdown(SHUT_WR) now, synchronously; later writes throw state_conflict (closed).
+  // Throws: state_conflict (closed) on a closed stream; what shutdown(2)'s errno maps to
+  // (state_conflict (not_connected) for a socket the peer already reset).
+  void shutdown_write();
   void close() noexcept { h_.close(); }
   // io::abortable_stream: SO_LINGER with a zero timeout, then close: the kernel sends a
   // reset and drops what it still holds. Synchronous; a no-op once closed.
@@ -102,6 +143,7 @@ private:
   bool write_shut_ = false;
   bool zero_copy_ = false; // set_zero_copy
 };
+static_assert(io::converted_stream<tcp_stream>);
 static_assert(io::owned_write_stream<tcp_stream>);
 static_assert(io::gather_write_stream<tcp_stream>);
 static_assert(io::abortable_stream<tcp_stream>);
@@ -140,10 +182,16 @@ class tcp_listener {
 public:
   using stream_type = tcp_stream;
   using endpoint_type = io::ipv4_endpoint;
+  // accept's values are io::is_accept_outcome's (closed for a listener closed before or
+  // during it; connection_aborted); anything else (EMFILE, ENFILE...) throws io_failure.
+  using accept_ops = detail::raising<uring::accept_ops, &io::is_accept_outcome>;
   // Binds and listens (SO_REUSEADDR). Port 0 picks an ephemeral port. Accepted streams
   // inherit the options (Linux copies TCP_NODELAY from the listener).
-  static io::result<tcp_listener> listen(ring& r, io::ipv4_endpoint ep, int backlog = 128,
-                                         const tcp_options& o = {}) noexcept;
+  // Throws: state_conflict (address_in_use) for a port taken; invalid_argument
+  // (address_unavailable) for an address not ours; io_failure for the rest of socket(2),
+  // setsockopt(2), bind(2) and listen(2)'s errors.
+  static tcp_listener listen(ring& r, io::ipv4_endpoint ep, int backlog = 128,
+                             const tcp_options& o = {});
 
   io::slot_awaiter<accept_ops> accept(io::cancel_token t = {}) noexcept {
     return {h_.owner(), vtr::lease{}, h_.fd(), t};
@@ -156,10 +204,13 @@ private:
 };
 static_assert(io::stream_listener<tcp_listener>);
 
-// Active open: a socket with the options, then IORING_OP_CONNECT to `to`; the errno of
-// the socket or the connect on failure.
-vtr::task<io::result<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::cancel_token t = {},
-                                          tcp_options o = {});
+// Active open: a socket with the options, then IORING_OP_CONNECT to `to`. Values:
+// canceled, no_buffer_space (no SQE).
+// Throws: connection_failure (connection_refused, timed_out, network_unreachable,
+// host_unreachable, connection_reset); invalid_argument (address_unavailable); io_failure
+// for the rest of socket(2), setsockopt(2) and connect(2)'s errors.
+vtr::task<io::outcome<tcp_stream>> connect(ring& r, io::ipv4_endpoint to, io::cancel_token t = {},
+                                           tcp_options o = {});
 
 // The slot_awaiter policies of udp_socket's receive_from (IORING_OP_RECVMSG) and send_to
 // (IORING_OP_SENDMSG).
@@ -238,12 +289,12 @@ struct udp_socket_source {
   }
 };
 // TCP connections to a server, for a resolver's retry of a truncated answer
-// (`dns::stream_source`, RFC 7766).
+// (`dns::stream_source`, RFC 7766). Throws as uring::connect.
 struct tcp_stream_source {
   using stream_type = tcp_stream;
   using endpoint_type = io::ipv4_endpoint;
   ring* r; // as udp_socket_source's
-  vtr::task<io::result<tcp_stream>> connect(io::ipv4_endpoint to, io::cancel_token t) {
+  vtr::task<io::outcome<tcp_stream>> connect(io::ipv4_endpoint to, io::cancel_token t) {
     return uring::connect(*r, to, t);
   }
 };

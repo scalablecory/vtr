@@ -17,7 +17,7 @@
 #include <vtr/http/server.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
-#include <vtr/uring/net.hpp>
+#include <vtr/uring/legacy.hpp>
 
 using namespace vtr;
 
@@ -141,10 +141,10 @@ struct uring_outcome {
   http::server_stats stats;
 };
 
-task<void> uring_main(uring::ring& r, exec::executor& ex, uring::tcp_listener& listener,
+task<void> uring_main(uring::ring& r, exec::executor& ex, uring::legacy::tcp_listener& listener,
                       buffer_pool& client_pool, std::string_view request, bool half_close,
                       uring_outcome* o) {
-  auto s = co_await uring::connect(r, listener.local_endpoint());
+  auto s = co_await uring::legacy::connect(r, listener.local_endpoint());
   if (!s)
     co_return;
   o->connected = true;
@@ -161,8 +161,7 @@ void run_uring(std::string_view request, bool half_close, uring_outcome& o) {
   REQUIRE(ring.init().has_value());
   uring::monotonic_clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  auto listener =
-      uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+  auto listener = uring::legacy::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   REQUIRE(listener.has_value());
   http::server_config cfg;
   io::cancel_source stop;
