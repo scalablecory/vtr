@@ -148,6 +148,11 @@ Each composition has a TLS build that serves plain HTTP on port 80 and HTTPS (TL
 project's `tls` over `tls-stream`) on port 443 at once, from the same handler:
 `web_app_linux_tls`, `web_app_tap_tls`, `web_app_uefi_tls` and the twin `m1_sim_https`
 (`https.hpp`, selected by the env's `https()` and `https_listener()`; `VTR_WEB_APP_TLS`).
+The server is the web host's (`web_host::https_server`, `<vtr/web_host/https.hpp>` in
+`platforms/web-host/common`, decision 0103): the budget, the TLS slots, the handshake
+deadline and the counters below are its, as are the Linux builds' file credentials
+(`<vtr/web_host/linux_tls.hpp>`) and the image's DRBG and clock
+(`<vtr/web_host/uefi_https.hpp>`); the app keeps its credentials and its names for them.
 The plaintext builds are unchanged and their footprint gates forbid `vtr::tls::`,
 `vtr::x509::`, `vtr::crypto::` (every primitive: hashes, MACs, AEADs, key exchange,
 signatures), `hmac_drbg` and the HTTPS composition (`https_server`, `connection_budget`);
@@ -160,18 +165,19 @@ services, as `web_app_linux` does, and the TAP and UEFI ones serve no bulk servi
 advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.py` and
 `m1_sim_https_dnssd`).
 
-- **Configuration, no defaults.** `https_config` holds the DRBG, the clock and
-  `tls_credentials` (the chain, DER, leaf first, and the leaf's P-256 key); none has a
-  default, so a composition that forgets one does not compile. The Linux builds read
+- **Configuration, no defaults.** The server takes `web::tls_credentials` (the chain,
+  DER, leaf first, and the leaf's P-256 scalar), the entropy source its DRBG reseeds from
+  and the clock; none has a default, so a composition that forgets one does not compile.
+  The Linux builds read
   `--tls-chain FILE` (DER certificates, concatenated, leaf first) and `--tls-key FILE` (64
   hex digits and whitespace, nothing else) and refuse to start without them, or when the
-  key is not the leaf's (`key_matches_leaf`; `--https-port`, default 443), before they open
+  key is not the leaf's (`web_host::key_matches_leaf`; `--https-port`, default 443), before they open
   anything; port options (`--port`, `--https-port`, `--discard-port`, `--chargen-port`)
   take decimal 1 to 65535 and nothing else (`m1_tls_startup_refused`: a wrong key, PEM,
   `0x`-prefixed and short key files, a PEM chain, and bad ports, on both Linux TLS
   builds; review M4RR-5). The key file is
-  read with read(2) onto the stack and wiped there with `crypto::wipe`, as is the parsed
-  scalar. The image compiles in the header `VTR_WEB_APP_TLS_CREDENTIALS` names (`uefi.cpp`
+  read with read(2) onto the stack and wiped there with `crypto::wipe`; the parsed scalar
+  is wiped once the server has built its key from it. The image compiles in the header `VTR_WEB_APP_TLS_CREDENTIALS` names (`uefi.cpp`
   has no default and does not compile without it): `test_only`, `chain` (leaf first, then
   intermediates) and `key` (`credentials_check.hpp`). `web_app_uefi_tls_test` and the twin
   use `test_credentials.hpp` (a vtr.local leaf, the intermediate CA that signed it and the
@@ -188,7 +194,7 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
   client trusts), the image says so on its console at boot, and it can be booted in CI
   (`m1_uefi_https_shipped`). A throwaway header in a build that did not ask is refused at
   compile time (`m1_tls_credentials_refused_2/3`).
-  `https_server` refuses at construction a key that is not the leaf's.
+  `https_server` refuses at construction (a panic) a key that is not the leaf's.
   The DRBG (HMAC-DRBG, SP 800-90A) is instantiated from getrandom(2) on Linux, RDSEED/RDRAND
   (RNDR on AArch64) on the image, the seed in the twin. The image has no wall clock;
   the server issues no tickets, so its clock (milliseconds since power-on) reaches no client.
@@ -224,7 +230,7 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
   16 extra TCP connections (16 x 144 KiB = 2,359,296 bytes) the TLS image's `.bss` is
   3,375,104 bytes larger than the plaintext one's (11.8 MB against 8.4 MB), of the 256 MiB
   QEMU gives it (about 202 MiB of conventional memory left to the image).
-  The handshake runs under a 10 s deadline (`https_config::handshake_timeout`), then
+  The handshake runs under a 10 s deadline (the server's `handshake_timeout`), then
   `http::connection` over the TLS stream; the slot is free again once the stream's last
   send completed. Coroutine frames come from the app's `frame_pools`, as plain
   connections' do (no fallback in the tests, including `m1_sim_https_keyupdate` with all

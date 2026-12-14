@@ -135,7 +135,7 @@ after it) is the `merge-worker` skill.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`,
   not a full gate; a changed or added behaviour needs the gate. To remove an overload,
   delete it first and let `check.py build -k` list its callers.
-- Run `tools/lint/source_lint.py` on every new header, source and test file at its first
+- Run `tools/lint/source_lint.py` on every new or moved header, source and test file at its first
   build (a new component's or not), not first at its gate, and before writing mutation specs (2026-12-13: a first run
   at the gate found 100 findings and cost a rename pass, a split and reruns; 2026-12-14:
   a rename pass after the specs made all 28 entries stale). While a background gate or `mutate.py` runs, edit only Markdown: an edit

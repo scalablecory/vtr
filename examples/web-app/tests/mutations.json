@@ -63,5 +63,20 @@
   "from": "using nic = host::igb_nic;",
   "to": "using nic = host::e1000e_nic;",
   "test": "m1_footprint_uefi_igb", "preset": "kvm-x86_64",
-  "why": "VTR_WEB_APP_NIC_IGB selects the 82576's driver, and only it"}
+  "why": "VTR_WEB_APP_NIC_IGB selects the 82576's driver, and only it"},
+ {"file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+  "from": "    if (!budget_.admit(connection_budget::secure)) {",
+  "to": "    if (false) {",
+  "test": "m1_sim_https_budget",
+  "why": "the host's HTTPS server admits a TLS connection only under the shared budget, so a flood on 443 holds at most max_https_connections"},
+ {"file": "platforms/web-host/linux/include/vtr/web_host/linux_tls.hpp",
+  "from": "  if (!web_host::key_matches_leaf(material.chain, *key)) {",
+  "to": "  if (false) {",
+  "test": "m1_tls_startup_refused",
+  "why": "the Linux host's file loader refuses a key that is not the leaf's before anything is opened"},
+ {"file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+  "from": "  if (!key_matches_leaf(credentials.chain, *key))",
+  "to": "  if (false)",
+  "test": "m1_sim_https_key", "expect": "survives",
+  "why": "the server's own refusal is a panic at construction: every composition's credentials reach it already checked (the Linux loader, m1_tls_startup_refused) or compiled in, and no test builds a server over a mismatched key"}
 ]

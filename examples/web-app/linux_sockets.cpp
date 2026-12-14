@@ -1,12 +1,16 @@
 // Composition root: Linux process on io_uring kernel sockets. The OS owns the address, so
 // there is no DHCP client (and no native stack, driver or platform code) in this binary.
 // Usage: web_app_linux --interface eth0 [--port 80] [--hostname vtr]
-// The TLS build (web_app_linux_tls, VTR_WEB_APP_TLS) also serves HTTPS (https.hpp):
+// The TLS build (web_app_linux_tls, VTR_WEB_APP_TLS) also serves HTTPS (https.hpp) with
+// credentials from files (the Linux web host's <vtr/web_host/linux_tls.hpp>):
 //   web_app_linux_tls ... --tls-chain FILE --tls-key FILE [--https-port 443]
 #include "app.hpp"
 #include "linux_common.hpp"
 #ifdef VTR_WEB_APP_TLS
-#include "linux_tls.hpp"
+#include "https.hpp"
+
+#include <vtr/web_host/linux_tls.hpp>
+namespace tls_files = vtr::web::linux_host;
 #endif
 
 #include <vtr/exec/event_loop.hpp>
@@ -75,9 +79,9 @@ int main(int argc, char** argv) {
 #ifdef VTR_WEB_APP_TLS
   // The credentials first: a bad option, chain or key exits before anything is opened
   // (m1_tls_startup_refused).
-  const auto topt = lh::parse_tls(argc, argv);
-  static lh::tls_material material;
-  lh::load_tls(topt, material);
+  const auto topt = tls_files::parse_tls(argc, argv);
+  static tls_files::tls_material material;
+  tls_files::load_tls(topt, material);
 #endif
   lh::install_signals();
   uring::sized_ring<> ring;
@@ -103,7 +107,8 @@ int main(int argc, char** argv) {
     return 1;
   }
 #ifdef VTR_WEB_APP_TLS
-  static web_app::https_server<uring::legacy::tcp_listener> tls(lh::tls_config(material));
+  auto& tls =
+      tls_files::https_server_for<uring::legacy::tcp_listener, web_app::frame_pools>(material);
   auto secure = uring::legacy::listen(ring, {io::ipv4_address::any(), topt.port});
   if (!secure) {
     std::fprintf(stderr, "cannot open the HTTPS socket\n");

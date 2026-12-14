@@ -43,7 +43,9 @@ vtr_test(NAME m1_sim_https SOURCES ${m1_sim_sources} sim/https.cpp
   ARGS "m1-sim https fault matrix: clean link" LABELS "m1;sim"
   DEPS ${web_app_deps} dhcp netstack virtio simulation random tls tls-stream TIMEOUT 120)
 if(TARGET m1_sim_https)
-  target_include_directories(m1_sim_https PRIVATE ${VTR_ROOT}/hal/virtio/tests)
+  # The HTTPS server is the web host's (<vtr/web_host/https.hpp>; decision 0103).
+  target_include_directories(m1_sim_https PRIVATE ${VTR_ROOT}/hal/virtio/tests
+    ${VTR_ROOT}/platforms/web-host/common/include)
   m1_sim_fault_rows(m1_sim_https "m1-sim https" 120 loss duplication corruption jitter
     "every fault")
   # A test build: the test credentials are allowed (credentials_check.hpp).

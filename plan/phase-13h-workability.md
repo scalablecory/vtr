@@ -745,6 +745,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the 12d HTTPS-on-host self-review (2026-12-14): `check.py test` refuses a
+        test with no `build-target` label unless asked to build the whole tree (one cost a
+        276 s full build); `lint --format-only` skips deleted paths instead of crashing;
+        a `footprint.py diff` gives before-and-after size tables in one command.
   - [ ] From the 13j Block devices self-review (2026-12-14): `source_lint.py --headroom`
         shows how close a header is to its ratchet before editing (three headers went
         past their limit); `check.py list --test`; `check.py lint --changed`;

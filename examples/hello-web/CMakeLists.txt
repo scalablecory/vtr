@@ -12,6 +12,56 @@ if(TARGET hello_web_sim)
   endif()
 endif()
 
+# hello.cpp's table on HTTP and HTTPS (https/hello_https.cpp: a web::https argument to
+# run, decision 0103), on every host as hello_web is, with the web-app's TEST credentials.
+vtr_app(NAME hello_web_https SOURCES https/hello_https.cpp DEPS tls tls-stream crypto x509 random
+  telemetry)
+if(TARGET hello_web_https_sim)
+  # The twin: both schemes from one router, the chain verified by the client, link faults.
+  vtr_test(NAME hello_web_https_twin SOURCES sim/https_twin_test.cpp LABELS "sim"
+    DEPS web dns netstack simulation executor pools tls tls-stream crypto x509 random)
+  if(TARGET hello_web_https_twin)
+    target_link_libraries(hello_web_https_twin PRIVATE hello_web_https_sim)
+  endif()
+endif()
+
+if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
+  # The Linux host's processes in a network namespace: the routes over HTTP (and HTTPS on
+  # --https-port), and SIGTERM's clean exit.
+  foreach(app hello_web hello_web_https)
+    if(TARGET ${app})
+      set(tls_args "")
+      if(app STREQUAL "hello_web_https")
+        set(tls_args --https ${VTR_ROOT}/examples/web-app/tests/test_ca.pem)
+      endif()
+      add_test(NAME ${app}_linux COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_linux_test.py $<TARGET_FILE:${app}> ${tls_args})
+      set_tests_properties(${app}_linux PROPERTIES LABELS "netns;build-target:${app}" TIMEOUT 60)
+    endif()
+  endforeach()
+endif()
+
+if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
+  # Pay-for-use: an application that does not ask for HTTPS links no TLS, X.509, DRBG or
+  # cryptographic code and no HTTPS server; the one that asks links the server side only.
+  set(hello_no_tls --forbid "vtr::tls::" --forbid "vtr::x509::" --forbid "vtr::crypto::"
+    --forbid "hmac_drbg" --forbid "https_server" --forbid "connection_budget")
+  if(TARGET hello_web)
+    add_test(NAME hello_web_footprint_no_tls COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web> ${hello_no_tls})
+    set_tests_properties(hello_web_footprint_no_tls PROPERTIES
+      LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+  endif()
+  if(TARGET hello_web_https)
+    add_test(NAME hello_web_https_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_https>
+      --require "vtr::tls::server<" --require "web_host::https_server<" --require "hmac_drbg"
+      --forbid "vtr::tls::client<")
+    set_tests_properties(hello_web_https_footprint PROPERTIES
+      LABELS "footprint;build-target:hello_web_https" TIMEOUT 60)
+  endif()
+endif()
+
 if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
   # The image in a network namespace: dnsmasq's lease and DNS, the routes, /now's 200
   # through the lease's DNS server, 502 and 504; the boot time is printed.
@@ -20,6 +70,15 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH})
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120)
+  # The same on hello_web_https, and every route over HTTPS on 443 too (the test root).
+  if(TARGET hello_web_https)
+    add_test(NAME hello_web_https_qemu COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
+      $<TARGET_FILE_DIR:hello_web_https>/hello_web_https.img --arch ${VTR_UEFI_ARCH}
+      --https ${VTR_ROOT}/examples/web-app/tests/test_ca.pem)
+    set_tests_properties(hello_web_https_qemu PROPERTIES
+      LABELS "netns;qemu;build-target:hello_web_https" TIMEOUT 120)
+  endif()
   # tools/run.py's serve mode on this application (QEMU's user-mode network).
   if(VTR_UEFI_ARCH STREQUAL "x86_64")
     add_test(NAME hello_web_serve_uefi COMMAND ${Python3_EXECUTABLE}

@@ -129,22 +129,18 @@ struct virtual_wall_clock {
   }
 };
 crypto::hmac_drbg make_drbg(random::seeded_source& s);
-web_app::tls_signer test_key();
-// The app host's TLS configuration: the test credentials, a DRBG from the seed.
+// The app host's HTTPS server (the web host's): the test credentials, a DRBG from the seed.
 struct server_tls {
   server_tls(std::uint64_t seed, exec::executor& ex) : entropy(seed ^ 0x746c73), clock{&ex} {}
   random::seeded_source entropy;
-  crypto::hmac_drbg drbg = make_drbg(entropy);
   virtual_wall_clock clock;
-  web_app::tls_signer key = test_key();
   // The leaf and its intermediate: the clients trust the root alone, so every handshake
-  // checks that the server sends the whole chain (review M4R-8).
+  // checks that the server sends the whole chain.
   std::array<std::span<const std::byte>, web_app::compiled_chain_length> chain =
       web_app::compiled_chain();
   web_app::https_server<net::legacy::tcp_listener> server{
-      {.random = drbg,
-       .clock = tls::clock_ref(clock),
-       .credentials = web_app::tls_credentials(chain, key)}};
+      web::tls_credentials(chain, web_app::compiled_key()), random::entropy_ref(entropy),
+      tls::clock_ref(clock)};
 };
 #endif
 

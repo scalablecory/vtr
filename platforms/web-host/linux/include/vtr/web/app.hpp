@@ -4,13 +4,18 @@
 // or SIGTERM, then returns 0 (1 when io_uring or the port is unavailable). The OS owns the
 // address and the routes; a fetch resolves through the name servers of /etc/resolv.conf
 // (its IPv4 ones, at most three, read once at start: dns::parse_resolv_conf). Every
-// secret and seed comes from getrandom(2); responses carry Date from the realtime clock.
-// Hosted: the pools are static, the rest lives in run's frame for the process's life.
+// secret and seed comes from getrandom(2); responses, plain and secure, carry Date from the
+// realtime clock. Hosted: the pools are static, the rest lives in run's frame for the
+// process's life. An application that also asks for HTTPS passes a `web::https` first,
+// declared with that overload by <vtr/web/https.hpp> (decision 0103); `--https-port N`
+// then replaces its port.
 #pragma once
 
 #include <cstdint>
 #include <cstdio>
 #include <span>
+#include <type_traits>
+#include <utility>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -37,6 +42,7 @@ using connector_type =
 // The host's options, from the command line (main sets them before app_main).
 struct options {
   std::uint16_t port = 8080;
+  std::uint16_t https_port = 0; // 0: the application's web::https::port
 };
 inline options settings;
 
@@ -99,29 +105,36 @@ struct no_fetch_parts {
 inline fixed_buffer_pool<16384, web_host::max_connections + 8> conn_pool;
 inline fixed_buffer_pool<4096, web_host::max_connections + 8> resp_pool;
 
-template <class Router>
-vtr::task<void> serve(uring::ring& ring, exec::executor& ex, uring::legacy::tcp_listener& listener,
-                      Router& router, io::cancel_source& stop) {
-  const http::server_config cfg = web_host::server_config();
-  http::server_stats stats;
-  ex.spawn(watch_signals(ring, stop));
-  co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats,
-                       web_host::max_connections, stop.token());
-}
+// Plain HTTP alone: the accept loop on the host's port, with the signal watcher.
+struct plain_server {
+  // Nothing more to open.
+  bool open(uring::ring&) noexcept { return true; }
+  void announce() const noexcept {}
+  template <class Router>
+  vtr::task<void> serve(uring::ring& ring, exec::executor& ex,
+                        uring::legacy::tcp_listener& listener, Router& router,
+                        io::cancel_source& stop) {
+    const http::server_config cfg = web_host::server_config();
+    http::server_stats stats;
+    ex.spawn(watch_signals(ring, stop));
+    co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats,
+                         web_host::max_connections, stop.token());
+  }
+};
 
-} // namespace linux_host
-
-// Serves `Api` over `state` until a signal (see the header comment).
-template <class Api, class... State>
-int run(State&&... state) {
+// What every run shares: the ring, the executor, the HTTP listener on settings.port, the
+// fetcher's parts when the table takes one, and the application over `state` and the
+// realtime clock; then `server` opens what else it serves (false: run returns 1), and
+// serves until a signal. Both servers answer through that one application's router.
+template <class Api, class Server, class... State>
+int run_with(Server& server, State&&... state) {
   using application_type =
-      web_host::application<Api, fetcher, std::decay_t<State>..., linux_host::realtime_clock>;
+      web_host::application<Api, fetcher, std::decay_t<State>..., realtime_clock>;
   static_assert(
       requires(const typename application_type::router_type& r) { r.unix_time(); },
       "the router has the host's wall clock, so responses carry Date");
-  using parts_type = std::conditional_t<application_type::fetches, linux_host::fetch_parts,
-                                        linux_host::no_fetch_parts>;
-  linux_host::install_signals();
+  using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
+  install_signals();
   uring::sized_ring<> ring;
   if (!ring.init()) {
     std::fprintf(stderr, "io_uring is not available\n");
@@ -129,24 +142,39 @@ int run(State&&... state) {
   }
   uring::monotonic_clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  auto listener = uring::legacy::listen(ring, {io::ipv4_address::any(), linux_host::settings.port});
+  auto listener = uring::legacy::listen(ring, {io::ipv4_address::any(), settings.port});
   if (!listener) {
-    std::fprintf(stderr, "cannot listen on port %u\n", unsigned{linux_host::settings.port});
+    std::fprintf(stderr, "cannot listen on port %u\n", unsigned{settings.port});
     return 1;
   }
+  if (!server.open(ring))
+    return 1;
   parts_type parts(ring, ex);
   fetcher* fetch = nullptr;
   if constexpr (application_type::fetches)
     fetch = &parts.fetch;
-  application_type app(fetch, std::forward<State>(state)..., linux_host::realtime_clock{});
+  application_type app(fetch, std::forward<State>(state)..., realtime_clock{});
   std::printf("serving on http://127.0.0.1:%u/\n", unsigned{listener->local_endpoint().port()});
+  server.announce();
   std::fflush(stdout);
   io::cancel_source stop;
-  exec::run(ex, linux_host::serve(ring, ex, *listener, app.handler(), stop), ring);
+  exec::run(ex, server.serve(ring, ex, *listener, app.handler(), stop), ring);
   // The connections end on the stop; the ring must not resume them after the executor.
   stop.request_cancel();
   exec::drain(ex, ring);
   return 0;
+}
+
+} // namespace linux_host
+
+struct https; // <vtr/web/https.hpp>
+
+// Serves `Api` over `state` until a signal (see the header comment).
+template <class Api, class... State>
+  requires(!(std::is_same_v<std::remove_cvref_t<State>, https> || ...))
+int run(State&&... state) {
+  linux_host::plain_server server;
+  return linux_host::run_with<Api>(server, std::forward<State>(state)...);
 }
 
 } // namespace vtr::web
