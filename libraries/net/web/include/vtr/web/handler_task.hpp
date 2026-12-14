@@ -73,15 +73,17 @@ struct handler_promise_base {
   // C++ passes the coroutine's arguments (the object first, for a member function): the
   // frame comes from the arena of the first that holds one. nullptr when the arena is
   // full: the call then returns an empty task (get_return_object_on_allocation_failure).
+  // Both operators inlined into the coroutine, as coro's are (frame.hpp): GCC otherwise
+  // pairs a class's operator new with its delete and warns that they do not match.
   template <class... Args>
-  static void* operator new(std::size_t size, const Args&... args) noexcept {
+  VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t size, const Args&... args) noexcept {
     static_assert((holds_arena<Args> || ...),
                   "web::handler_task: a coroutine handler takes web::arena& or const "
                   "http::request&, whose arena holds its frame");
     return arena_among(args...).allocate(size, frame_alignment);
   }
   // The arena frees the frame when the request ends.
-  static void operator delete(void* frame, std::size_t size) noexcept {
+  VTR_ALLOC_FORCE_INLINE static void operator delete(void* frame, std::size_t size) noexcept {
     (void)frame;
     (void)size;
   }
