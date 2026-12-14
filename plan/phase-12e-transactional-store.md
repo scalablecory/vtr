@@ -6,8 +6,8 @@ collections, all inside one optimistic transaction. The owner's example is the b
 a file, create a new file from it, add an object for it, add its embeddings, and mark
 the source file as processed, in one transaction that commits or does not.
 
-`vtr::txstore` (`libraries/storage/txstore/`), with the generic reductions it needs in
-`vtr::reduce` (`libraries/core/reduce/`, accelerated in `hal/`). Added on 2026-12-13 from
+`vtr::txstore` (a new libraries/storage/txstore/), with the generic reductions it needs in
+`vtr::reduce` (a new libraries/core/reduce/, accelerated in `hal/`). Added on 2026-12-13 from
 a discussion with the owner. The owner's terms: performance and flexibility are the
 goals, the design choices are Claude's, and it is done before hardware bring-up (phase
 15). It does not gate M5; it runs after phase 13j, so it is written exception-first, and
@@ -128,7 +128,7 @@ Kernels:
 
 23. **The reductions are a component of their own, `reduce`,** because decision 7 makes
     them generic: the concept, a scalar reference and a contract suite in
-    `libraries/core/reduce/`, accelerated implementations in `hal/` (NEON for the floor,
+    libraries/core/reduce/, accelerated implementations in `hal/` (NEON for the floor,
     AVX2 for development machines), chosen statically by the composition root.
 24. **Float reductions fix their summation order** (striped lanes, a fixed final
     reduction, no FMA) and every implementation matches the scalar reference bit for
