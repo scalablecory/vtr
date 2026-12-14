@@ -302,9 +302,13 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             decision 0096 items 11 to 17, citing 0096 for the why. It replaces the
             error sentences spread over `code.md`, the `new-library` conventions and
             SKILL.md, and gives one example of an item-4 classification comment.
-- [ ] Before E6: the interim "until E6" sentences carry one fixed marker phrase, and a
+- [x] Before E6: the interim "until E6" sentences carry one fixed marker phrase, and a
       script lists every sentence that has it, so E6 removes them all (seven files and
-      three spellings today).
+      three spellings today). Evidence: the marker `until 13j's E<n>`;
+      `tools/interim.py E6` lists the sentences (21 in 15 files when it landed) and
+      `tools/interim.py variants` the wording that misses the marker;
+      `tools/tests/test_interim.py`, 9 of 9 mutations killed
+      (`tools/tests/interim_mutations.json`).
 - [ ] E9. Library conversion, by layer, each with its gates, CHANGELOG and benchmarks
       before and after:
       - [ ] core and io
