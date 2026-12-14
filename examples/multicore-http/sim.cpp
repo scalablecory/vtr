@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <memory>
 #include <vector>
+#include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -89,9 +90,9 @@ struct group {
 };
 
 struct net_connector {
-  using stream_type = net::tcp_stream;
+  using stream_type = net::legacy::tcp_stream;
   net::stack* st;
-  auto operator()(io::ipv4_endpoint to) const { return st->tcp_connect(to); }
+  auto operator()(io::ipv4_endpoint to) const { return net::legacy::tcp_connect(*st, to); }
 };
 
 // Spreads `connections` over the cores, `per_connection` requests each.
@@ -123,7 +124,7 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t cores, int cl
   std::vector<std::unique_ptr<exec::executor>> exs;
   group g;
   network n(seed, link);
-  std::vector<std::optional<net::tcp_listener>> listeners;
+  std::vector<std::optional<net::legacy::tcp_listener>> listeners;
   for (std::size_t i = 0; i < cores; ++i) {
     auto& h = n.add_host(static_cast<std::uint8_t>(1 + i));
     exs.push_back(std::make_unique<exec::executor>(time::clock_ref(n.clock)));
@@ -134,7 +135,7 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t cores, int cl
     c.bell.fail_waits = fail_waits;
     servers.push_back(std::make_unique<core_server>());
     servers.back()->h.served = &c.served;
-    auto l = h.net.tcp_listen(http_port);
+    auto l = net::legacy::tcp_listen(h.net, http_port);
     REQUIRE(l.has_value());
     listeners.emplace_back(std::move(*l));
   }

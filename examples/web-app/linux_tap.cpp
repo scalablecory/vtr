@@ -18,6 +18,7 @@
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/uring/tap.hpp>
 
 using namespace vtr;
@@ -72,7 +73,7 @@ using dhcp_client =
 struct env {
   exec::executor& ex;
   net::stack& st;
-  net::tcp_listener& listener;
+  net::legacy::tcp_listener& listener;
   net::udp_socket& mdns;
   dhcp_client& dhcp;
   const char* host;
@@ -80,11 +81,11 @@ struct env {
   const uring::tap_device& tap;
 #ifdef VTR_WEB_APP_TEST_SERVICES
   // The test build (web_app_tap_test) also serves TCP discard, chargen and /stats.
-  net::tcp_listener& discard;
-  net::tcp_listener& chargen;
+  net::legacy::tcp_listener& discard;
+  net::legacy::tcp_listener& chargen;
   static constexpr bool stats_route = true;
-  net::tcp_listener& discard_listener() { return discard; }
-  net::tcp_listener& chargen_listener() { return chargen; }
+  net::legacy::tcp_listener& discard_listener() { return discard; }
+  net::legacy::tcp_listener& chargen_listener() { return chargen; }
 #endif
 #ifdef VTR_WEB_APP_TLS
 #ifdef VTR_WEB_APP_TLS_TEST
@@ -93,10 +94,10 @@ struct env {
   // M4R-7). No TLS build serves the bulk services.
   static constexpr bool stats_route = true;
 #endif
-  web_app::https_server<net::tcp_listener>& tls;
-  net::tcp_listener& secure;
-  web_app::https_server<net::tcp_listener>& https() { return tls; }
-  net::tcp_listener& https_listener() { return secure; }
+  web_app::https_server<net::legacy::tcp_listener>& tls;
+  net::legacy::tcp_listener& secure;
+  web_app::https_server<net::legacy::tcp_listener>& https() { return tls; }
+  net::legacy::tcp_listener& https_listener() { return secure; }
 #endif
 
   // Address changes come from the DHCP host's hook (address_changed below).
@@ -104,7 +105,7 @@ struct env {
 
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
-  net::tcp_listener& http_listener() { return listener; }
+  net::legacy::tcp_listener& http_listener() { return listener; }
   net::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return st.interface().address; }
   bool on_link(io::ipv4_address a) const noexcept { return st.interface().on_link(a); }
@@ -184,14 +185,14 @@ int main(int argc, char** argv) {
   native_stack st(cfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, *tap);
   st.enable_reassembly(reasm_pool);
-  auto listener = st.tcp_listen(opt.port);
+  auto listener = net::legacy::tcp_listen(st,opt.port);
   auto mdns_sock = st.udp_bind(mdns::port);
   auto dhcp_sock = st.udp_bind(dhcp::client_port);
   if (!listener || !mdns_sock || !dhcp_sock)
     return 1;
 #ifdef VTR_WEB_APP_TEST_SERVICES
-  auto discard = st.tcp_listen(opt.discard_port);
-  auto chargen = st.tcp_listen(opt.chargen_port);
+  auto discard = net::legacy::tcp_listen(st,opt.discard_port);
+  auto chargen = net::legacy::tcp_listen(st,opt.chargen_port);
   if (!discard || !chargen)
     return 1;
 #endif
@@ -204,8 +205,8 @@ int main(int argc, char** argv) {
   dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc, file_lease_store{opt.lease_file});
   net::report_address_loss(st, dhcp);
 #ifdef VTR_WEB_APP_TLS
-  static web_app::https_server<net::tcp_listener> tls(lh::tls_config(material));
-  auto secure = st.tcp_listen(topt.port);
+  static web_app::https_server<net::legacy::tcp_listener> tls(lh::tls_config(material));
+  auto secure = net::legacy::tcp_listen(st,topt.port);
   if (!secure)
     return 1;
   env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, ring, *tap, tls, *secure};

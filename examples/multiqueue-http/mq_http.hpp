@@ -17,6 +17,7 @@
 #include <vtr/http/server.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/net/device.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/net/steering.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -161,7 +162,7 @@ vtr::task<void> report_in(vtr::net::stack& st, Timers& ex, vtr::buffer_pool& poo
   for (int attempt = 0; attempt < 50 && !t.requested(); ++attempt) {
     if (attempt > 0 && !co_await ex.sleep_for(vtr::time::milliseconds(200), t))
       co_return;
-    auto s = co_await st.tcp_connect(to);
+    auto s = co_await vtr::net::legacy::tcp_connect(st, to);
     if (!s)
       continue;
     auto l = pool.try_acquire();

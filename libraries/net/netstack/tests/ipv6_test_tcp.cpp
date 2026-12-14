@@ -34,7 +34,8 @@ struct stream6_fixture {
     *out = std::move(*s);
   }
   static task<void> do_connect(net::stack& st, io::ipv6_endpoint to, net::tcp6_stream* out) {
-    auto s = co_await st.tcp6_connect(to);
+    io::result<net::tcp6_stream> s = std::unexpected(io::error::io_failure);
+    co_await connect6(st, to, &s);
     if (!s)
       std::fprintf(stderr, "connect: %s\n", io::to_string(s.error()).data());
     VTR_ASSERT(s.has_value());
@@ -42,9 +43,8 @@ struct stream6_fixture {
   }
   task<std::pair<net::tcp6_stream, net::tcp6_stream>> connect() {
     auto l = n.hosts[1]->net.tcp6_listen(++port);
-    VTR_ASSERT(l.has_value());
     net::tcp6_stream a, b;
-    co_await when_all(do_accept(*l, &b),
+    co_await when_all(do_accept(l, &b),
                       do_connect(n.hosts[0]->net, {n.hosts[1]->net.ipv6_link_local(), port}, &a));
     co_return std::pair{std::move(a), std::move(b)};
   }
@@ -54,6 +54,9 @@ struct stream6_fixture {
     return l;
   }
   bool run(task<void> t) { return n.run(std::move(t)); }
+  // The stream contract's converted cases (decision 0096): failures throw, leases go back.
+  static constexpr bool throws_failures = true;
+  std::size_t buffers_free() const noexcept { return pool.available(); }
 };
 
 // A segment with an established connection's ports but another source address belongs to
@@ -97,7 +100,11 @@ task<void> accept_one(net::tcp6_listener& l, io::result<net::tcp6_stream>* out) 
   *out = co_await l.accept();
 }
 task<void> connect4(net::stack& st, io::ipv4_endpoint to, io::result<net::tcp_stream>* out) {
-  *out = co_await st.tcp_connect(to);
+  try {
+    *out = co_await st.tcp_connect(to);
+  } catch (const vtr::failure& f) {
+    *out = std::unexpected(f.code());
+  }
 }
 } // namespace
 
@@ -154,12 +161,17 @@ TEST_CASE("netstack-ipv6: an IPv4 client reaches a tcp6 listener and is seen map
           "tcp6_connect to a mapped address goes over IPv4") {
   stream6_fixture f(23);
   auto l = f.n.hosts[1]->net.tcp6_listen(80);
-  REQUIRE(l.has_value());
-  CHECK(l->local_endpoint() == io::ipv6_endpoint(io::ipv6_address{}, 80));
-  CHECK(!f.n.hosts[1]->net.tcp_listen(80).has_value()); // the port is taken for both
+  CHECK(l.local_endpoint() == io::ipv6_endpoint(io::ipv6_address{}, 80));
+  bool taken = false; // the port is taken for both
+  try {
+    (void)f.n.hosts[1]->net.tcp_listen(80);
+  } catch (const vtr::state_conflict& e) {
+    taken = e.code() == io::error::address_in_use;
+  }
+  CHECK(taken);
   io::result<net::tcp6_stream> server = std::unexpected(io::error::closed);
   io::result<net::tcp_stream> client = std::unexpected(io::error::closed);
-  REQUIRE(f.run(both(accept_one(*l, &server),
+  REQUIRE(f.run(both(accept_one(l,&server),
                      connect4(f.n.hosts[0]->net, {net::testing::addr(2), 80}, &client))));
   REQUIRE(server.has_value());
   REQUIRE(client.has_value());
@@ -171,7 +183,7 @@ TEST_CASE("netstack-ipv6: an IPv4 client reaches a tcp6 listener and is seen map
   io::result<net::tcp6_stream> server2 = std::unexpected(io::error::closed);
   io::result<net::tcp6_stream> client2 = std::unexpected(io::error::closed);
   const io::ipv6_endpoint mapped(io::ipv4_endpoint{net::testing::addr(2), 80});
-  REQUIRE(f.run(both(accept_one(*l, &server2), connect6(f.n.hosts[0]->net, mapped, &client2))));
+  REQUIRE(f.run(both(accept_one(l,&server2), connect6(f.n.hosts[0]->net, mapped, &client2))));
   REQUIRE(client2.has_value());
   CHECK(client2->peer_endpoint() == mapped);
   CHECK(client2->v4().peer_endpoint() == io::ipv4_endpoint{net::testing::addr(2), 80});
@@ -187,24 +199,36 @@ TEST_CASE("netstack-ipv6: tcp6_connect fails early without IPv6, a source or a v
     net::testing::sim_network n4(1);
     auto& h4 = n4.add_host(3);
     io::result<net::tcp6_stream> r = std::unexpected(io::error::closed);
-    REQUIRE(n4.run(connect6(h4.net, {peer_ll, 80}, &r)));
+    const char* kind = "";
+    REQUIRE(n4.run(connect6(h4.net, {peer_ll, 80}, &r, &kind)));
     REQUIRE(!r.has_value());
     CHECK(r.error() == io::error::unsupported);
-    CHECK(!h4.net.tcp6_listen(80).has_value());
+    CHECK_EQ(std::string_view(kind), std::string_view("invalid_argument"));
+    bool refused = false;
+    try {
+      (void)h4.net.tcp6_listen(80);
+    } catch (const vtr::invalid_argument& e) {
+      refused = e.code() == io::error::unsupported;
+    }
+    CHECK(refused);
   }
   lab t;
   io::result<net::tcp6_stream> r = std::unexpected(io::error::closed);
+  const char* kind = "";
   // Before DAD passes there is no source address.
-  REQUIRE(t.n.run(connect6(t.h.net, {peer_ll, 80}, &r)));
+  REQUIRE(t.n.run(connect6(t.h.net, {peer_ll, 80}, &r, &kind)));
   CHECK(!r.has_value() && r.error() == io::error::address_unavailable);
+  CHECK_EQ(std::string_view(kind), std::string_view("invalid_argument"));
   REQUIRE(t.link_local_up());
-  REQUIRE(t.n.run(connect6(t.h.net, {io::ipv6_address::all_nodes(), 80}, &r)));
+  REQUIRE(t.n.run(connect6(t.h.net, {io::ipv6_address::all_nodes(), 80}, &r, &kind)));
   CHECK(!r.has_value() && r.error() == io::error::invalid_argument);
+  CHECK_EQ(std::string_view(kind), std::string_view("invalid_argument"));
   REQUIRE(t.n.run(connect6(t.h.net, {peer_ll, 0}, &r)));
   CHECK(!r.has_value() && r.error() == io::error::invalid_argument);
   // No route off the link.
-  REQUIRE(t.n.run(connect6(t.h.net, {remote, 80}, &r)));
+  REQUIRE(t.n.run(connect6(t.h.net, {remote, 80}, &r, &kind)));
   CHECK(!r.has_value() && r.error() == io::error::network_unreachable);
+  CHECK_EQ(std::string_view(kind), std::string_view("connection_failure"));
 }
 
 TEST_CASE("netstack-ipv6: a segment for no connection is reset; a SYN-ACK from a refusing peer "
@@ -259,10 +283,8 @@ TEST_CASE("netstack-ipv6: a segment for no connection is reset; a SYN-ACK from a
   CHECK_EQ(t.h.net.stats().bad_tcp, 1u);
   // An IPv4 listener takes no IPv6 SYN, nor one on a slot a tcp6_listener had before.
   auto l6 = t.h.net.tcp6_listen(81);
-  REQUIRE(l6.has_value());
-  l6->close();
+  l6.close();
   auto l4 = t.h.net.tcp_listen(81);
-  REQUIRE(l4.has_value());
   seg[0] ^= std::byte{1};
   t.peer.send(ipv6_frame(t.mac(), peer_ll, t.ll(), v6::next::tcp, seg, 64));
   advance(t.n, milliseconds(1));
@@ -284,8 +306,7 @@ using small_network = net::testing::basic_sim_network<one_conn>;
 
 task<void> serve_bytes(net::stack& st, std::uint16_t port, buffer_pool& pool, std::size_t total) {
   auto l = st.tcp6_listen(port);
-  VTR_ASSERT(l.has_value());
-  auto s = co_await l->accept();
+  auto s = co_await l.accept();
   VTR_ASSERT(s.has_value());
   for (std::size_t sent = 0; sent < total;) {
     auto b = pool.try_acquire();
@@ -310,13 +331,13 @@ task<void> read_all6(net::stack& st, io::ipv6_endpoint to, buffer_pool& pool, st
   s->close();
 }
 task<void> ping4(net::stack& st, io::ipv4_endpoint to, bool* ok) {
-  auto s = co_await st.tcp_connect(to);
+  io::result<net::tcp_stream> s = std::unexpected(io::error::io_failure);
+  co_await connect4(st, to, &s);
   *ok = s.has_value();
 }
 task<void> accept4(net::stack& st, std::uint16_t port, bool* ok) {
   auto l = st.tcp_listen(port);
-  VTR_ASSERT(l.has_value());
-  auto s = co_await l->accept();
+  auto s = co_await l.accept();
   *ok = s.has_value();
 }
 } // namespace
@@ -384,7 +405,6 @@ TEST_CASE("netstack-ipv6: with SYN cookies a flood over IPv6 evicts nothing, and
           "completing a cookie handshake gets a connection (RFC 4987 3.6)") {
   lab t;
   auto l = t.h.net.tcp6_listen(80);
-  REQUIRE(l.has_value());
   flood6(t);
   const std::size_t full = t.h.net.connections_in_use();
   CHECK_EQ(t.h.net.stats().tcp_syn_evicted, 0u);
@@ -420,7 +440,7 @@ TEST_CASE("netstack-ipv6: with SYN cookies a flood over IPv6 evicts nothing, and
   CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 1u);
   CHECK_EQ(t.h.net.stats().tcp_resets_sent, 0u);
   io::result<net::tcp6_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(t.n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(t.n.run(accept_one(l,&r), seconds(1)));
   REQUIRE(r.has_value());
   CHECK(r->peer_endpoint() == io::ipv6_endpoint(peer_ll, 41000));
   fixed_buffer_pool<2048, 4> pool;
@@ -440,7 +460,6 @@ TEST_CASE("netstack-ipv6: a forged, altered or stale SYN cookie over IPv6 is res
           "accepted") {
   lab t;
   auto l = t.h.net.tcp6_listen(80);
-  REQUIRE(l.has_value());
   flood6(t);
   std::size_t from = t.peer.captured.size();
   send_tcp6(t, syn6(41001));
@@ -474,7 +493,6 @@ TEST_CASE("netstack-ipv6: a forged, altered or stale SYN cookie over IPv6 is res
 TEST_CASE("netstack-ipv6: connections from SYN cookies wait for room in the accept backlog") {
   lab t;
   auto l = t.h.net.tcp6_listen(80);
-  REQUIRE(l.has_value());
   flood6(t);
   tcp::seq cookies[9];
   for (std::uint16_t i = 0; i < 9; ++i) {
@@ -489,7 +507,7 @@ TEST_CASE("netstack-ipv6: connections from SYN cookies wait for room in the acce
   CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 8u); // the backlog holds eight
   CHECK_EQ(t.h.net.stats().tcp_resets_sent, 0u);          // the ninth is dropped, not reset
   io::result<net::tcp6_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(t.n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(t.n.run(accept_one(l,&r), seconds(1)));
   REQUIRE(r.has_value());
   send_tcp6(t, ack6(42008, tcp::seq{7001}, cookies[8] + 1)); // its retransmission: room now
   CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 9u);
@@ -509,14 +527,13 @@ task<void> open_both(stream6_fixture& f, std::size_t count, both_families* out) 
   auto& b = f.n.hosts[1]->net;
   auto l6 = b.tcp6_listen(9000);
   auto l4 = b.tcp_listen(9001);
-  VTR_ASSERT(l6.has_value() && l4.has_value());
   for (std::size_t i = 0; i < count; ++i) {
     io::result<net::tcp6_stream> x = std::unexpected(io::error::closed);
     io::result<net::tcp6_stream> y = std::unexpected(io::error::closed);
-    co_await when_all(accept_one(*l6, &y), connect6(a, {b.ipv6_link_local(), 9000}, &x));
+    co_await when_all(accept_one(l6, &y), connect6(a, {b.ipv6_link_local(), 9000}, &x));
     io::result<net::tcp_stream> p = std::unexpected(io::error::closed);
     io::result<net::tcp_stream> q = std::unexpected(io::error::closed);
-    co_await when_all(accept_v4(*l4, &q), connect4(a, {net::testing::addr(2), 9001}, &p));
+    co_await when_all(accept_v4(l4, &q), connect4(a, {net::testing::addr(2), 9001}, &p));
     VTR_ASSERT(x && y && p && q);
     out->c6.push_back(std::move(*x));
     out->s6.push_back(std::move(*y));
@@ -587,8 +604,7 @@ namespace {
 // Sends 200 KB.
 task<void> send_200k(net::stack& st, buffer_pool& pool) {
   auto l = st.tcp6_listen(7200);
-  VTR_ASSERT(l.has_value());
-  auto s = co_await l->accept();
+  auto s = co_await l.accept();
   VTR_ASSERT(s.has_value());
   for (int i = 0; i < 200; ++i) {
     auto b = pool.try_acquire();

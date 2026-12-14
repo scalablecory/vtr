@@ -71,7 +71,7 @@ struct guest_core {
   std::vector<std::byte> tcp_mem;
   std::unique_ptr<exec::executor> ex;
   std::unique_ptr<net::sized_stack<>> st;
-  std::optional<net::tcp_listener> listener;
+  std::optional<net::legacy::tcp_listener> listener;
   core_state state;
   const http::server_config hcfg = mq_http::server_config();
   http::server_stats http_stats;
@@ -112,7 +112,7 @@ task<void> fetch_page(net::stack& st, exec::executor& ex, buffer_pool& pool, std
                       client_counts* counts) {
   for (int attempt = 0; attempt < 10; ++attempt) {
     got->clear();
-    auto s = co_await st.tcp_connect({addr(2), mq_http::http_port});
+    auto s = co_await net::legacy::tcp_connect(st, {addr(2), mq_http::http_port});
     if (!s)
       co_return;
     constexpr std::string_view req = "GET / HTTP/1.1\r\nHost: vtr\r\nConnection: close\r\n\r\n";
@@ -148,7 +148,7 @@ task<void> fetch(net::stack& st, exec::executor& ex, buffer_pool& pool, std::str
   ++counts->finished;
 }
 
-task<void> hear(net::tcp_stream s, buffer_pool& pool, unsigned (&heard)[max_cores]) {
+task<void> hear(net::legacy::tcp_stream s, buffer_pool& pool, unsigned (&heard)[max_cores]) {
   auto c = co_await s.read(pool.try_acquire());
   if (c.status && *c.status == 1) {
     const unsigned k = std::to_integer<unsigned>(c.buffer.bytes()[0]) - '0';
@@ -160,7 +160,7 @@ task<void> hear(net::tcp_stream s, buffer_pool& pool, unsigned (&heard)[max_core
 
 task<void> sink(net::stack& st, exec::executor& ex, buffer_pool& pool,
                 unsigned (&heard)[max_cores]) {
-  auto l = st.tcp_listen(mq_http::report_port);
+  auto l = net::legacy::tcp_listen(st, mq_http::report_port);
   VTR_ASSERT(l.has_value());
   for (;;) {
     auto s = co_await l->accept();
@@ -204,7 +204,7 @@ outcome run(std::uint64_t seed, int connections, sim::link_config link = {},
     c.ex = std::make_unique<exec::executor>(time::clock_ref(n.clock));
     c.st = std::make_unique<net::sized_stack<>>(cfg, time::clock_ref(n.clock), c.tx, c.tcp_mem);
     net::attach_device(*c.st, nic);
-    auto l = c.st->tcp_listen(mq_http::http_port);
+    auto l = net::legacy::tcp_listen(*c.st, mq_http::http_port);
     REQUIRE(l.has_value());
     c.listener.emplace(std::move(*l));
     c.state.index = i;

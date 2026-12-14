@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <vector>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -52,7 +53,7 @@ task<void> client(net::stack& st, network& n, https_app::slot& sl, buffer_pool& 
                   const tls::client_config<https_app::provider, https_app::auth_t>& cfg,
                   std::string_view body, https_app::exchange_result* out, bool* connected,
                   [[maybe_unused]] std::string* alpn) {
-  auto s = co_await st.tcp_connect({net::testing::addr(1), https_port});
+  auto s = co_await net::legacy::tcp_connect(st, {net::testing::addr(1), https_port});
   if (!s)
     co_return;
   *connected = true;
@@ -71,7 +72,7 @@ task<void> client(net::stack& st, network& n, https_app::slot& sl, buffer_pool& 
 task<void> uploader(net::stack& st, network& n, https_app::slot& sl,
                     const tls::client_config<https_app::provider, https_app::auth_t>& cfg,
                     std::uint32_t streams, bool* holding, const bool* release) {
-  auto s = co_await st.tcp_connect({net::testing::addr(1), https_port});
+  auto s = co_await net::legacy::tcp_connect(st, {net::testing::addr(1), https_port});
   if (!s)
     co_return;
   using conn_t = tls::client<https_app::provider>;
@@ -171,7 +172,7 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size,
     network n(seed, link);
     auto& server = n.add_host(1);
     auto& client_host = n.add_host(2);
-    auto l = server.net.tcp_listen(https_port);
+    auto l = net::legacy::tcp_listen(server.net, https_port);
     REQUIRE(l.has_value());
     n.ex.spawn(https_app::serve(*l, n.ex, n.ex, server_slots, ctx, stop.token(), h2_ptr));
     std::string body(body_size, '\0');

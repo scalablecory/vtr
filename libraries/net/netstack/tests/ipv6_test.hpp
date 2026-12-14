@@ -321,9 +321,26 @@ inline std::vector<sent> udp_sent(const raw_peer& p) {
 inline task<void> both(task<void> a, task<void> b) {
   co_await when_all(std::move(a), std::move(b));
 }
-inline task<void> connect6(net::stack& st, io::ipv6_endpoint to,
-                           io::result<net::tcp6_stream>* out) {
-  *out = co_await st.tcp6_connect(to);
+// The connect's stream, its value (canceled, no_buffer_space) or the code it threw; `kind`,
+// when given, gets the thrown kind's name ("" for none).
+inline const char* thrown_kind(const vtr::failure& f) noexcept {
+  if (dynamic_cast<const vtr::connection_failure*>(&f) != nullptr)
+    return "connection_failure";
+  if (dynamic_cast<const vtr::invalid_argument*>(&f) != nullptr)
+    return "invalid_argument";
+  return "other";
+}
+inline task<void> connect6(net::stack& st, io::ipv6_endpoint to, io::result<net::tcp6_stream>* out,
+                           const char** kind = nullptr) {
+  const char* thrown = "";
+  try {
+    *out = co_await st.tcp6_connect(to);
+  } catch (const vtr::failure& f) {
+    *out = std::unexpected(f.code());
+    thrown = thrown_kind(f);
+  }
+  if (kind != nullptr)
+    *kind = thrown;
 }
 
 // An ICMPv6 error quoting `packet` (from its IPv6 header), checksum left to icmp6_frame.

@@ -187,7 +187,6 @@ TEST_CASE("netstack-ipv4: giving up the address resets its TCP connections (RFC 
   sim_network n(36);
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));

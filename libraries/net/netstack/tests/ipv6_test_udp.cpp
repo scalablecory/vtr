@@ -544,7 +544,6 @@ TEST_CASE("netstack-ipv6: received flow labels are ignored: UDP and TCP take any
   }
   // A SYN with a label is answered by a SYN-ACK with ours.
   auto l = t.h.net.tcp6_listen(80);
-  REQUIRE(l.has_value());
   tcp::segment syn;
   syn.source_port = 4444;
   syn.destination_port = 80;

@@ -15,6 +15,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uring/net.hpp>
 
@@ -106,7 +107,7 @@ struct native_outcome {
 
 task<void> native_client(net::stack& st, buffer_pool& pool, std::string_view request,
                          bool half_close, transcript* out) {
-  auto s = co_await st.tcp_connect({net::testing::addr(1), http_port});
+  auto s = co_await net::legacy::tcp_connect(st, {net::testing::addr(1), http_port});
   if (!s)
     co_return;
   co_await converse(*s, pool, std::string(request), half_close, out);
@@ -121,7 +122,7 @@ void run_native(std::string_view request, bool half_close, native_outcome& o) {
   network n(11);
   auto& server = n.add_host(1);
   auto& client_host = n.add_host(2);
-  auto listener = server.net.tcp_listen(http_port);
+  auto listener = net::legacy::tcp_listen(server.net, http_port);
   REQUIRE(listener.has_value());
   n.ex.spawn(http::serve(*listener, n.ex, n.ex, conn_pool, resp_pool, o.handler, cfg, o.stats, 4,
                          stop.token()));

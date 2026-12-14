@@ -18,13 +18,13 @@ web_app::tls_signer test_key() {
   return std::move(*k);
 }
 
-web_app::https_server<net::tcp_listener>& env::https() { return h->tls->server; }
-net::tcp_listener& env::https_listener() { return *h->secure; }
+web_app::https_server<net::legacy::tcp_listener>& env::https() { return h->tls->server; }
+net::legacy::tcp_listener& env::https_listener() { return *h->secure; }
 #endif
 
 exec::executor& env::timers() { return h->own_ex; }
 exec::executor& env::spawner() { return h->own_ex; }
-net::tcp_listener& env::http_listener() { return *h->listener; }
+net::legacy::tcp_listener& env::http_listener() { return *h->listener; }
 net::udp_socket& env::mdns_socket() { return *h->mdns; }
 io::ipv4_address env::address() const noexcept { return h->st->interface().address; }
 bool env::on_link(io::ipv4_address a) const noexcept { return h->st->interface().on_link(a); }

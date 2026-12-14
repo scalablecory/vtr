@@ -157,9 +157,8 @@ TEST_CASE("netstack-ipv6: an IPv6 connection's black hole lowers its own estimat
   introduce(t);
   fixed_buffer_pool<2048, 16> pool;
   auto l = t.h.net.tcp6_listen(90);
-  REQUIRE(l.has_value());
   net::tcp6_stream keep;
-  auto seg = open_unacked(t, *l, pool, 4000, &keep); // the peer never acknowledges data
+  auto seg = open_unacked(t, l,pool, 4000, &keep); // the peer never acknowledges data
   REQUIRE(seg.size() > 1400u);
   REQUIRE(t.h.net.path_mtu(io::ipv4_address{}) == 1500);
   const std::size_t mark = t.peer.captured.size();
@@ -182,9 +181,8 @@ TEST_CASE("netstack-ipv6: losing the IPv4 address to a conflict leaves IPv6 conn
   introduce(t);
   fixed_buffer_pool<2048, 16> pool;
   auto l = t.h.net.tcp6_listen(90);
-  REQUIRE(l.has_value());
   net::tcp6_stream keep;
-  auto seg = open_unacked(t, *l, pool, 4000, &keep);
+  auto seg = open_unacked(t, l,pool, 4000, &keep);
   REQUIRE(!seg.empty());
   const auto own4 = io::ipv4_address::from_octets(10, 0, 0, 2);
   auto claim = [&] { // another host claims our IPv4 address (RFC 5227 2.4)
@@ -218,9 +216,8 @@ TEST_CASE("netstack-ipv6: a connection on a removed address ends; nothing is sen
   REQUIRE(t.h.net.find_ipv6_address(a)->usable());
   fixed_buffer_pool<2048, 16> pool;
   auto l = t.h.net.tcp6_listen(90);
-  REQUIRE(l.has_value());
   net::tcp6_stream keep;
-  t.n.ex.spawn(accept_and_send(*l, pool, 6000, &keep));
+  t.n.ex.spawn(accept_and_send(l,pool, 6000, &keep));
   auto frame_to = [&](const tcp::segment& s) {
     std::vector<std::byte> seg(tcp::header_length(s));
     tcp::write(seg, s, {}, {}, true);
@@ -266,7 +263,6 @@ TEST_CASE("netstack-ipv6: a reset, unaccepted connection's 4-tuple answers a str
           "with a reset and a new SYN with a SYN-ACK (RFC 9293 3.10.7.1)") {
   lab t;
   auto l = t.h.net.tcp6_listen(80);
-  REQUIRE(l.has_value());
   REQUIRE(t.link_local_up());
   t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), ns_msg(t.ll(), true)));
   advance(t.n, milliseconds(1));
@@ -377,7 +373,6 @@ TEST_CASE("netstack-ipv6: packets from the unspecified or loopback address reach
   REQUIRE(t.link_local_up());
   introduce(t);
   auto l = t.h.net.tcp6_listen(80);
-  REQUIRE(l.has_value());
   const std::size_t from = t.peer.captured.size();
   tcp::segment s = syn6(41002);
   std::vector<std::byte> seg(tcp::header_length(s));
@@ -577,7 +572,6 @@ TEST_CASE("netstack-ipv6: a SYN to a group the host joined makes no connection "
   REQUIRE(t.link_local_up());
   introduce(t);
   auto l = t.h.net.tcp6_listen(80);
-  REQUIRE(l.has_value());
   REQUIRE(t.h.net.join_group6(mdns_group));
   const std::size_t from = t.peer.captured.size();
   tcp::segment s = syn6(41003);
@@ -674,9 +668,8 @@ TEST_CASE("netstack-ipv6: the reports sent during DAD come from the unspecified 
 
 namespace {
 task<void> trickle(net::stack& st, buffer_pool& pool, network& n, int count) {
-  auto l = st.tcp6_listen(7300);
-  VTR_ASSERT(l.has_value());
-  auto s = co_await l->accept();
+  auto listener = st.tcp6_listen(7300);
+  auto s = co_await listener.accept();
   VTR_ASSERT(s.has_value());
   for (int i = 0; i < count; ++i) {
     auto b = pool.try_acquire();

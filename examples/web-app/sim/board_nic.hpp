@@ -139,13 +139,13 @@ struct app_host {
   nic_type nic;
   std::vector<std::byte> tcp_mem;
   std::optional<native_stack> st;
-  std::optional<net::tcp_listener> listener;
+  std::optional<net::legacy::tcp_listener> listener;
   std::optional<net::udp_socket> mdns, dhcp_sock;
   std::optional<notifying_dhcp_host> adapter;
   std::optional<dhcp_client> dhcp;
 #ifdef VTR_WEB_APP_SIM_HTTPS
   std::unique_ptr<server_tls> tls;
-  std::optional<net::tcp_listener> secure;
+  std::optional<net::legacy::tcp_listener> secure;
 #endif
   env e{};
   std::optional<web_app::app<env>> a;

@@ -204,6 +204,7 @@ template <class Src>
 class legacy_stream_source : public Src {
 public:
   using stream_type = legacy_stream<typename Src::stream_type>;
+  legacy_stream_source() = default;
   explicit legacy_stream_source(Src source) noexcept : Src(std::move(source)) {}
   auto connect(typename Src::endpoint_type to, cancel_token token) {
     return make_legacy_op([&] { return Src::connect(to, token); });

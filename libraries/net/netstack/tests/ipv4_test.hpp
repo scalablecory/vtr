@@ -165,9 +165,17 @@ inline task<void> send_to_closed(net::udp_socket& s, buffer_pool& pool, io::ipv4
   (void)co_await s.send_to(std::move(l), to);
 }
 
+// The connect's code: its value (canceled, no_buffer_space), the code it threw (a refused
+// or timed-out connect throws connection_failure), or none.
 inline task<void> connect_expect(net::stack& st, io::ipv4_endpoint to, io::error* out) {
-  auto s = co_await st.tcp_connect(to);
-  *out = s ? io::error{} : s.error();
+  io::error code{};
+  try {
+    auto s = co_await st.tcp_connect(to);
+    code = s ? io::error{} : s.error();
+  } catch (const vtr::failure& f) {
+    code = f.code();
+  }
+  *out = code;
 }
 
 // A router joining 10.0.0.0/24 and 10.0.1.0/24 (gateway .254 on each) on the shared segment.
@@ -300,10 +308,14 @@ inline task<void> accept_into(net::tcp_listener& l, net::tcp_stream* out) {
   if (s)
     *out = std::move(*s);
 }
+// Connects, leaving `out` invalid when the connect failed (thrown or a value).
 inline task<void> connect_into(net::stack& st, io::ipv4_endpoint to, net::tcp_stream* out) {
-  auto s = co_await st.tcp_connect(to);
-  if (s)
-    *out = std::move(*s);
+  try {
+    auto s = co_await st.tcp_connect(to);
+    if (s)
+      *out = std::move(*s);
+  } catch (const vtr::connection_failure&) { // the caller checks out->valid()
+  }
 }
 inline task<void> write_bytes(net::tcp_stream& s, std::size_t total) {
   fixed_buffer_pool<2048, 16> pool;
@@ -328,7 +340,7 @@ inline task<void> read_bytes(net::tcp_stream& s, std::size_t total, std::size_t*
 // Connects host 0 to host 1 port 80 through the router.
 inline task<void> open_pair(sim_network& n, net::tcp_stream* client, net::tcp_stream* server) {
   auto l = n.hosts[1]->net.tcp_listen(80);
-  co_await when_all(accept_into(*l, server), connect_into(n.hosts[0]->net, {far(2), 80}, client));
+  co_await when_all(accept_into(l, server),connect_into(n.hosts[0]->net, {far(2), 80}, client));
 }
 // Sends `total` bytes from client to server; `got` counts what arrived.
 inline task<void> push(net::tcp_stream& client, net::tcp_stream& server, std::size_t total,

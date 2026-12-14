@@ -12,7 +12,7 @@ struct env {
   static constexpr bool address_events = true; // app_host wires the DHCP host's hook
   exec::executor& timers();
   exec::executor& spawner();
-  net::tcp_listener& http_listener();
+  net::legacy::tcp_listener& http_listener();
   net::udp_socket& mdns_socket();
   io::ipv4_address address() const noexcept;
   bool on_link(io::ipv4_address a) const noexcept;
@@ -27,8 +27,8 @@ struct env {
   template <class Emit>
   void report_counters(Emit&& emit) const;
 #ifdef VTR_WEB_APP_SIM_HTTPS
-  web_app::https_server<net::tcp_listener>& https();
-  net::tcp_listener& https_listener();
+  web_app::https_server<net::legacy::tcp_listener>& https();
+  net::legacy::tcp_listener& https_listener();
 #endif
 };
 } // namespace m1_sim

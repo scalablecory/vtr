@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The TCP handles throw (decision 0096, 13j E8 Streams): `tcp_listen` and `tcp6_listen`
+  return the listener and throw `state_conflict` (`address_in_use`), `out_of_space`
+  (`no_space`, was `no_buffer_space`) or `invalid_argument` (`unsupported`); connect throws
+  its failures (`connection_failure`, `invalid_argument`) and keeps `canceled` and
+  `no_buffer_space` as values; accept's values are `io::is_accept_outcome`'s; read and the
+  writes throw `connection_failure` and `state_conflict` (`closed`, also for a write after
+  `shutdown_write()`, which was `invalid_argument`); a read into a full lease throws `invalid_argument` instead of waiting;
+  `shutdown_write()` returns nothing and throws on a closed handle. `vtr/net/legacy.hpp`
+  keeps the old form for callers not yet converted. `netstack_test`'s stream fixture
+  declares `throws_failures`.
+
 - `tcp_stream::abort()` and `tcp6_stream::abort()` (`io::abortable_stream`): the
   application's ABORT (RFC 9293 3.10.5), a reset whatever was read; the stream contract's
   abort cases in `netstack_test`. `tcp_stream`'s move assignment moved to

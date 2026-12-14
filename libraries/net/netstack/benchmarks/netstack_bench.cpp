@@ -90,7 +90,7 @@ struct fixture {
     ethernet::write_arp(std::span(arp).subspan(14),
                         {ethernet::arp_op::reply, peer_mac, peer_ip, host_mac, host_ip});
     feed(arp);
-    listener.emplace(*st->tcp_listen(80));
+    listener.emplace(st->tcp_listen(80));
     accepted.reserve(n);
     make_detached(accept_all(*listener, accepted, stop.token())).resume();
     for (unsigned i = 0; i < n; ++i) {

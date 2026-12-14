@@ -6,10 +6,10 @@
 //
 // Errors follow decision 0096 as concepts.hpp states it for each concept: `stream`,
 // `datagram_socket` and `packet_port` throw their failures (the vtr/core/failure.hpp kinds)
-// and keep only their values in a completion. `legacy::stream` and
-// `legacy::datagram_socket` are the same devices in the form from before decision 0096,
-// every code a value, for callers not yet converted (the README's `### Errors` names
-// them); they go when the last of those converts.
+// and keep only their values in a completion. `legacy::datagram_socket` is the same device
+// in the form from before decision 0096, every code a value, and `legacy::stream` the
+// stream through io::legacy_stream (stream.hpp), for callers not yet converted (the
+// README's `### Errors` names them); they go when the last of those converts.
 //
 // Every device belongs to one io_backend, which belongs to one world; the backend must
 // outlive its devices and keeps each device's shared state alive until it is destroyed,

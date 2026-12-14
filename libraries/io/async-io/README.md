@@ -30,6 +30,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
   that serializes them on one bus (the BCM2835 and DesignWare bus drivers).
 - `slot_awaiter.hpp`: the awaiter over an `op_table` slot (ownership, cancellation,
   abandonment), and `raising_policy`, a policy whose failures throw.
+- `legacy.hpp`: `legacy_stream`, `legacy_listener`, `legacy_stream_source` and their
+  helpers: a converted stream in the old form, every failure a value, for callers not yet
+  converted.
 - `stream_util.hpp`: `write_all`, `send_owned` and `write_all_gather` over any stream.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
 - `testing/report.hpp`: result reporting for the contract suites, `VTR_CONTRACT_THROWS`,
@@ -101,7 +104,13 @@ yet converted returns every code as a value in `io::result<T>`, the same type as
 `io::result<void>`, and the contract suites check the thrown kinds only for a fixture
 that declares `throws_failures` (`testing/report.hpp`). The simulated devices are
 converted; `simulation`'s `legacy::stream` and `legacy::datagram_socket` keep the old form
-for callers not yet converted.
+for callers not yet converted. `legacy.hpp` is the streams' conversion boundary until their
+callers convert (13j's E9): `legacy_stream<S>`, `legacy_listener<L>` and
+`legacy_stream_source<Src>` derive from a converted stream, listener or source and catch
+each thrown `vtr::failure` at `await_resume`, returning its code; a failed operation's
+lease comes back empty (the converted operation released it while throwing), and a write
+after the shutdown reports `closed`. `legacy_open` and `legacy_connect` do the same for
+opening.
 
 ## Cancellation
 A `cancel_token` request makes the operation finish early with `error::canceled`; callbacks

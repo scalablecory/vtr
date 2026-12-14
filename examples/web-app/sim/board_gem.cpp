@@ -44,7 +44,7 @@ app_host::app_host(network& n, std::uint64_t seed)
   st.emplace(cfg, time::clock_ref(n.clock), tx_pool, tcp_mem);
   net::attach_device(*st, nic);
   st->enable_reassembly(reasm_pool);
-  listener.emplace(*st->tcp_listen(80));
+  listener.emplace(*net::legacy::tcp_listen(*st, 80));
   mdns.emplace(*st->udp_bind(mdns::port));
   dhcp_sock.emplace(*st->udp_bind(dhcp::client_port));
   st->join_group(mdns::group);

@@ -30,6 +30,7 @@
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/phy/phy.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/regs/regs.hpp>
@@ -65,16 +66,16 @@ random::key new_key() noexcept { return random::key{root_rng.next(), root_rng.ne
 struct env {
   exec::executor& ex;
   net::stack& st;
-  net::tcp_listener& listener;
+  net::legacy::tcp_listener& listener;
   net::udp_socket& mdns;
   dhcp_client& dhcp;
   const nic_type& nic;
 #ifdef VTR_WEB_APP_TEST_SERVICES
-  net::tcp_listener& discard;
-  net::tcp_listener& chargen;
+  net::legacy::tcp_listener& discard;
+  net::legacy::tcp_listener& chargen;
   static constexpr bool stats_route = true;
-  net::tcp_listener& discard_listener() { return discard; }
-  net::tcp_listener& chargen_listener() { return chargen; }
+  net::legacy::tcp_listener& discard_listener() { return discard; }
+  net::legacy::tcp_listener& chargen_listener() { return chargen; }
 #endif
 
   static constexpr bool address_events = true;
@@ -82,7 +83,7 @@ struct env {
 
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
-  net::tcp_listener& http_listener() { return listener; }
+  net::legacy::tcp_listener& http_listener() { return listener; }
   net::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return st.interface().address; }
   bool on_link(io::ipv4_address a) const noexcept { return st.interface().on_link(a); }
@@ -248,14 +249,14 @@ int vtr::platform::app_main() noexcept {
   static native_stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, nic);
   st.enable_reassembly(reasm_pool);
-  auto listener = st.tcp_listen(80);
+  auto listener = net::legacy::tcp_listen(st,80);
   auto mdns_sock = st.udp_bind(mdns::port);
   auto dhcp_sock = st.udp_bind(dhcp::client_port);
   if (!listener || !mdns_sock || !dhcp_sock)
     return 1;
 #ifdef VTR_WEB_APP_TEST_SERVICES
-  auto discard = st.tcp_listen(9);
-  auto chargen = st.tcp_listen(19);
+  auto discard = net::legacy::tcp_listen(st,9);
+  auto chargen = net::legacy::tcp_listen(st,19);
   if (!discard || !chargen)
     return 1;
 #endif

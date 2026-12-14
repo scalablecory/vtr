@@ -614,6 +614,36 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   `legacy::make_stream_pair` go once http, http2 and tls-stream's tests
                   use the converted stream, with `byte_stream`'s `io::result<void>`
                   `shutdown_write()` and `converted_stream`.
+                - [x] Decided: a generic adapter, not converted callers. `vtr/io/legacy.hpp`
+                      (`io::legacy_stream<S>`, `legacy_listener<L>`,
+                      `legacy_stream_source<Src>`, `make_legacy_op`, `legacy_connect`,
+                      `legacy_open`) derives from the converted type, so endpoints,
+                      `set_nodelay` and test-double controls stay reachable, and returns a
+                      thrown failure as its code with an empty lease (the converted op
+                      released it while throwing; `io::write_all` copes). Converting the
+                      callers is E9's and larger (http alone has six test files and the
+                      fuzz target on the old form). Per-library names:
+                      `vtr/net/legacy.hpp` (`net::legacy::tcp_stream`, `tcp_listen`,
+                      `tcp_connect`, the sources). Instantiation sites: http's tests and
+                      `pipeline_fuzz`, http2's adapter test, tls-stream's tests, bench and
+                      example, `tests/freestanding/http_exceptions.cpp`,
+                      `tests/integration/http_failure_test.cpp`, dns's resolver and test,
+                      `examples/web-app` (kernel, linux_tap, uefi, rpi_app, sim/host, env,
+                      board_gem, board_nic, https, peers, long_runs),
+                      `examples/https/sim.cpp`, `examples/hosted-http-client/sim.cpp`,
+                      `examples/multicore-http/sim.cpp`, `examples/multiqueue-http`
+                      (mq_http, sim, uefi), `examples/reverse-proxy/sim.cpp`.
+                - [x] The doubles: `failing.hpp`'s stream and listener throw (a catching
+                      retry loop suspends once per attempt: `async_io_test`),
+                      `scripted_stream` throws; `sim::stream` is converted only, and
+                      `sim::legacy::stream` is `io::legacy_stream<sim::stream>`; a simulated
+                      read into a full lease throws `invalid_argument`.
+                - [x] netstack: `tcp_stream`, `tcp6_stream`, listeners and connects throw
+                      (README, Errors); `netstack_test` and `netstack_ipv6_test` fixtures
+                      declare `throws_failures`; stream contract cases
+                      `closed_end_throws` and the new `misuse_throws` (a read into a full
+                      lease, a write after `shutdown_write()`); the stream source suite's
+                      converted `refused` branch runs in `dns_test`.
             - [ ] Datagrams: netstack's `udp_socket` and `udp6_socket`, io_uring's
                   `udp_socket` (bind throws; ICMP codes values per
                   `is_datagram_outcome`; `message_too_long` throws `invalid_argument`);

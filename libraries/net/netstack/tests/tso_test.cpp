@@ -24,9 +24,8 @@ std::byte pattern_at(std::size_t i) { return std::byte(static_cast<unsigned char
 
 task<void> send_pattern(net::stack& st, std::uint16_t port, buffer_pool& pool, std::size_t total,
                         std::size_t* sent_out) {
-  auto l = st.tcp_listen(port);
-  VTR_ASSERT(l.has_value());
-  auto s = co_await l->accept();
+  auto listener = st.tcp_listen(port);
+  auto s = co_await listener.accept();
   VTR_ASSERT(s.has_value());
   std::size_t sent = 0;
   while (sent < total) {
@@ -165,9 +164,8 @@ TEST_CASE("netstack-tso: a frame the device cuts is never left waiting for addre
   struct paused {
     static task<void> send(sim_network& n, buffer_pool& pool, std::size_t* sent,
                            std::uint64_t* requests) {
-      auto l = n.hosts[0]->net.tcp_listen(5003);
-      VTR_ASSERT(l.has_value());
-      auto s = co_await l->accept();
+      auto listener = n.hosts[0]->net.tcp_listen(5003);
+      auto s = co_await listener.accept();
       VTR_ASSERT(s.has_value());
       for (int phase = 0; phase < 2; ++phase) {
         if (phase == 1) {

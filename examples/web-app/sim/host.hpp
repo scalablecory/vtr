@@ -59,6 +59,7 @@
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/udp/udp.hpp>
@@ -139,7 +140,7 @@ struct server_tls {
   // checks that the server sends the whole chain (review M4R-8).
   std::array<std::span<const std::byte>, web_app::compiled_chain_length> chain =
       web_app::compiled_chain();
-  web_app::https_server<net::tcp_listener> server{
+  web_app::https_server<net::legacy::tcp_listener> server{
       {.random = drbg,
        .clock = tls::clock_ref(clock),
        .credentials = web_app::tls_credentials(chain, key)}};

@@ -67,10 +67,14 @@ TEST_CASE("netstack-ipv4: no TCP to broadcast or multicast addresses (RFC 1122 4
                                io::ipv4_address::from_octets(255, 255, 255, 255),
                                io::ipv4_address::from_octets(10, 0, 0, 255)}) {
     auto a = d.st.tcp_connect({bad, 80});
-    REQUIRE(a.await_ready()); // refused at once
-    auto r = a.await_resume();
-    REQUIRE(!r.has_value());
-    CHECK(r.error() == io::error::invalid_argument);
+    REQUIRE(a.await_ready()); // refused at once, thrown as the caller's mistake
+    bool refused = false;
+    try {
+      (void)a.await_resume();
+    } catch (const vtr::invalid_argument& f) {
+      refused = f.code() == io::error::invalid_argument;
+    }
+    CHECK(refused);
   }
   CHECK_EQ(d.st.connections_in_use(), 0u);
   CHECK(d.out.frames.empty()); // nothing was sent
@@ -156,9 +160,13 @@ TEST_CASE("netstack: table sizes are the composition's choice") {
   feed(arp_reply_to(cfg.mac, addr(2)));
 
   auto l = st.tcp_listen(80);
-  REQUIRE(l.has_value());
-  auto l2 = st.tcp_listen(81); // one listener
-  CHECK(!l2 && l2.error() == io::error::no_buffer_space);
+  bool full = false;
+  try {
+    (void)st.tcp_listen(81); // one listener
+  } catch (const vtr::out_of_space& f) {
+    full = f.code() == io::error::no_space;
+  }
+  CHECK(full);
   auto u = st.udp_bind(53); // no UDP sockets
   CHECK(!u && u.error() == io::error::no_buffer_space);
 
@@ -223,7 +231,7 @@ task<void> ttl_scenario(sim_network& n, sim::packet_port& sniffer, std::vector<s
   }
   auto l = b.tcp_listen(80);
   net::tcp_stream client, server;
-  co_await when_all(accept_into(*l, &server), connect_into(a, {addr(2), 80}, &client));
+  co_await when_all(accept_into(l,&server), connect_into(a, {addr(2), 80}, &client));
   client.set_ttl(9);
   std::size_t got = 0;
   co_await when_all(write_bytes(client, 3000), read_bytes(server, 3000, &got));
@@ -275,8 +283,8 @@ task<void> scale_scenario(sim_network& n, sim::packet_port& sniffer, std::vector
   auto l_far = n.hosts[1]->net.tcp_listen(80);
   auto l_near = n.hosts[2]->net.tcp_listen(80);
   net::tcp_stream c1, s1, c2, s2;
-  co_await when_all(accept_into(*l_near, &s1), connect_into(n.hosts[0]->net, {addr(3), 80}, &c1));
-  co_await when_all(accept_into(*l_far, &s2), connect_into(n.hosts[0]->net, {far(2), 80}, &c2));
+  co_await when_all(accept_into(l_near, &s1), connect_into(n.hosts[0]->net, {addr(3), 80}, &c1));
+  co_await when_all(accept_into(l_far, &s2), connect_into(n.hosts[0]->net, {far(2), 80}, &c2));
   *ok = c1.valid() && s1.valid() && c2.valid() && s2.valid();
 #if VTR_TCP_TIMESTAMPS
   // Both ends negotiate timestamps, so the off-link pair may use a scaled window.
@@ -644,7 +652,6 @@ TEST_CASE("netstack-ipv4: a SYN to a broadcast or multicast address is dropped (
   sim_network n(29);
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -666,23 +673,20 @@ TEST_CASE("netstack-ipv4: one listener's connections do not reach another (RFC 9
   auto& b = n.add_host(2);
   auto l80 = b.net.tcp_listen(80);
   auto l81 = b.net.tcp_listen(81);
-  REQUIRE(l80.has_value());
-  REQUIRE(l81.has_value());
   net::tcp_stream s80, s81, c;
-  n.ex.spawn(accept_into(*l80, &s80));
-  n.ex.spawn(accept_into(*l81, &s81));
+  n.ex.spawn(accept_into(l80, &s80));
+  n.ex.spawn(accept_into(l81, &s81));
   n.ex.spawn(connect_into(a.net, {addr(2), 81}, &c));
   REQUIRE(n.run_until([&] { return s81.valid() && c.valid(); }, seconds(2)));
   advance(n, milliseconds(100));
   CHECK(!s80.valid()); // the other listener still waits
-  l80->close();
+  l80.close();
 }
 
 TEST_CASE("netstack-ipv4: a SYN from a broadcast source address is dropped (RFC 9293 3.9.1)") {
   sim_network n(28);
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));

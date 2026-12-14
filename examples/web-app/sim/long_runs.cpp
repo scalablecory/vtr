@@ -131,7 +131,7 @@ namespace {
 // chargen: one that never reads, so the server's sends stall on its zero window).
 task<void> silent_client(exec::executor& ex, net::stack& st, io::ipv4_address server,
                          std::uint16_t port, io::cancel_token stop, bool* connected) {
-  auto s = co_await st.tcp_connect({server, port}, stop);
+  auto s = co_await net::legacy::tcp_connect(st, {server, port}, stop);
   if (!s)
     co_return;
   *connected = true;
@@ -142,7 +142,7 @@ bool bulk_session_times_out(bool generate) {
   network n(7);
   auto& server = n.add_host(1);
   auto& client = n.add_host(2);
-  auto l = server.net.tcp_listen(generate ? 19 : 9);
+  auto l = net::legacy::tcp_listen(server.net, generate ? 19 : 9);
   REQUIRE(l.has_value());
   fixed_buffer_pool<2048, 32> pool;
   web_app::bulk_stats st{};
