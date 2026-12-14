@@ -34,8 +34,10 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/http/detail/head_entries.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
 #include <vtr/io/concepts.hpp>
@@ -70,16 +72,15 @@ struct server_config {
   // timer heap for max_connections + this.
   unsigned lingering_rejections = 0;
 
-  // Refuses limits with no head size or more fields than a head stores
-  // (max_fields_storage); a timeout, the accept backoff (0 would spin on a failing accept)
-  // or the reject timeout that is not positive; a negative linger; no requests per
-  // connection; a server name that is not a valid field value (CR, LF or NUL would inject
-  // a field). serve() returns at once, and a connection closes its stream at once
-  // (counted in invalid_config), when the config is not valid.
+  // Refuses limits with no head budget; a timeout, the accept backoff (0 would spin on a
+  // failing accept) or the reject timeout that is not positive; a negative linger; no
+  // requests per connection; a server name that is not a valid field value (CR, LF or NUL
+  // would inject a field). serve() returns at once, and a connection closes its stream at
+  // once (counted in invalid_config), when the config is not valid.
   [[nodiscard]] constexpr bool valid() const noexcept {
     const time::duration zero{};
-    return limits.max_head > 0 && limits.max_fields <= max_fields_storage && idle_timeout > zero &&
-           head_timeout > zero && body_timeout > zero && write_timeout > zero && linger >= zero &&
+    return limits.max_head > 0 && idle_timeout > zero && head_timeout > zero &&
+           body_timeout > zero && write_timeout > zero && linger >= zero &&
            max_requests_per_connection > 0 && detail::prepared_value_ok(server_name) &&
            accept_backoff > zero && reject_timeout > zero;
   }
@@ -375,23 +376,22 @@ public:
       // error with no cause).
       ++stats_->no_buffer;
       co_await send_error(503, "no connection buffer");
-      co_await finish(in, stop);
-      co_return;
+    } else {
+      // Every request's frame is the same block (decision 0040): taken from the configured
+      // allocator at the first request and kept until the connection ends, so a kept-alive
+      // connection allocates no frame per request at this level.
+      request_frames frames(frames_.get());
+      for (std::uint32_t served = 0;
+           served < cfg_->max_requests_per_connection && !stop.requested(); ++served) {
+        // The last request this connection may carry is answered with Connection: close
+        // (RFC 9112 9.6), so the client does not send another into the closing connection.
+        last_ = served + 1 == cfg_->max_requests_per_connection;
+        const bool keep = co_await one_request(std::allocator_arg, frames, in, stop);
+        if (!keep)
+          break;
+      }
     }
-    // Every request's frame is the same block (decision 0040): taken from the configured
-    // allocator at the first request and kept until the connection ends, so a kept-alive
-    // connection allocates no frame per request at this level.
-    request_frames frames(frames_.get());
-    for (std::uint32_t served = 0; served < cfg_->max_requests_per_connection && !stop.requested();
-         ++served) {
-      // The last request this connection may carry is answered with Connection: close
-      // (RFC 9112 9.6), so the client does not send another one into the closing connection.
-      last_ = served + 1 == cfg_->max_requests_per_connection;
-      const bool keep = co_await one_request(std::allocator_arg, frames, in, stop);
-      if (!keep)
-        break;
-    }
-    co_await finish(in, stop);
+    co_await finish(in, stop); // one call site (see `failure`)
   }
 
   // --- streaming (detail/server_body.hpp, detail/server_response.hpp) -----------------
@@ -414,13 +414,71 @@ private:
     return {reinterpret_cast<const char*>(l.bytes().data()), l.size()};
   }
 
-  // The request (detail/server_head.hpp).
-  auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
+  // The request (detail/server_head.hpp). A failure that is answered carries its status
+  // and reason out to one send_error call per coroutine: Clang places an elided callee's
+  // frame in its caller's frame once per call site.
+  struct failure {
+    std::uint16_t status = 0; // 0: close without answering
+    const char* why = "";
+  };
+  // A buffered request's body, read into `in` behind the head (detail/server_head.hpp).
+  struct body_read {
+    bool ok = false;
+    failure error{};
+    std::size_t body_size = 0, consumed = 0; // consumed: bytes of `in` this request used
+  };
+  // What a buffered handler's response sends: `first`, then `second` when not empty;
+  // neither when the response is held (decision 0052). `refund` holds a forwarded body's
+  // budget charge until the sends are done.
+  struct reply {
+    failure error{};
+    vtr::lease first, second;
+    retained refund;
+    bool keep = false, detached = false;
+  };
+  // The chunked body's decoding state, across reads.
+  struct chunk_state {
+    chunked_decoder dec;
+    std::size_t raw = 0;     // next undecoded byte of `in`
+    std::size_t trailer = 0; // trailer bytes kept after the decoded body
+  };
+  enum class chunk_step : std::uint8_t { more, done, failed };
+  // Reads more input into `in` (appending), filling it at most to `room` bytes from the
+  // start of its storage.
+  auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop, std::uint32_t room)
+      -> vtr::task<read_result>;
+  // Where reads into the connection buffer stop (detail/head_entries.hpp): the head
+  // reserve is kept free, so a head that completes always finds room for its field
+  // entries behind it, however much was read ahead. A buffered body of declared length
+  // may use it (its reads stop at the body's end, so nothing is read ahead then).
+  [[nodiscard]] std::uint32_t read_room(const vtr::lease& in) const noexcept {
+    return detail::read_room(in, cfg_->limits.max_head);
+  }
+  // Where reads of a buffered chunked body stop, `decoded` bytes (head and body so far)
+  // into `in`: the trailer reserve is kept free for the trailer entries, and what is read
+  // past the body's end stays within read_room once the request is dropped from the front.
+  [[nodiscard]] std::uint32_t chunked_room(const vtr::lease& in,
+                                           std::size_t decoded) const noexcept {
+    return detail::chunked_room(in, decoded, cfg_->limits.max_head, cfg_->limits.max_trailer);
+  }
+  // Parses the located head in `in`, its field entries right behind it
+  // (detail::place_entries). Returns the bytes of `in` the head takes; 0 when it failed.
+  std::size_t place_head(vtr::lease& in, head_parser& parser, request_head& head) const noexcept {
+    return detail::place_entries(in, parser.head_size(), [&](alloc::span_arena& entries) {
+      return parser.parse(chars(in), cfg_->limits, head, entries) == head_state::complete;
+    });
+  }
   using request_frames = vtr::alloc::single_instance_over<Frames>;
   vtr::task<bool> one_request(std::allocator_arg_t, request_frames&, vtr::lease& in,
                               io::cancel_token stop);
   vtr::task<bool> buffered_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                    io::cancel_token stop);
+  vtr::task<body_read> read_body(vtr::lease& in, std::size_t head_size, request_head& head,
+                                 io::cancel_token stop);
+  static chunk_step decode_chunks(vtr::lease& in, std::size_t head_size, std::size_t& body_size,
+                                  chunk_state& ck, const limits& lim) noexcept;
+  reply respond(vtr::lease& in, std::size_t head_size, const request_head& head, const body_read& b,
+                io::cancel_token stop) noexcept;
   vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                  io::cancel_token stop);
 
@@ -443,6 +501,7 @@ private:
   }
   vtr::task<bool> send_raw(std::string_view s);
   vtr::task<void> send_error(std::uint16_t status, const char* why, vtr::lease* fallback = nullptr);
+  vtr::lease error_response(std::uint16_t status, const char* why, vtr::lease* fallback) noexcept;
   vtr::task<void> finish(vtr::lease& scratch, io::cancel_token stop);
   // Pipelined responses (decision 0052): a buffered response whose next request is
   // already complete in the connection buffer is held and leaves with the next one's

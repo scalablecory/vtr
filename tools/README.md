@@ -45,6 +45,11 @@ Components:
   `tools/tests/check_deps_mutations.json`, 8, all killed); `docs_check.py` (above).
   Every `tools/tests/test_*.py` runs in `ci.sh deps`.
 - `footprint/`: binary content reports and gates (sections, symbols).
+- `frames/`: coroutine frame sizes from a binary's DWARF (`frames.py list BINARY
+  [REGEX] [--members N]`) and per-coroutine budgets (`frames.py check SPEC BINARY KEY`,
+  the `http_frames` test with `libraries/net/http/tests/frames.json`); tests
+  `tools/tests/test_frames.py`, mutations `tools/tests/frames_mutations.json`, 6, all
+  killed.
 - `lint/`: the source checks (`source_lint.py`, above), their C++ declaration scanner
   (`cxx.py`) and their ratchet (`ratchet.json`).
 - `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image.

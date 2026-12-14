@@ -216,11 +216,27 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "    return protocol.valid() && limits.max_fields <= http::max_fields_storage &&",
-  "to": "    return limits.max_fields <= http::max_fields_storage &&",
+  "from": "    return protocol.valid() && idle_timeout > zero && read_timeout > zero && write_timeout > zero &&",
+  "to": "    return idle_timeout > zero && read_timeout > zero && write_timeout > zero &&",
   "test": "http2_adapter_test",
   "why": "server_config::valid does not apply the protocol config's",
   "filter": "valid refuses what the loops"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "  head.fields = fields;",
+  "to": "  head.fields = nullptr;",
+  "test": "http2_adapter_test",
+  "why": "a request with a body reaches the handler without its fields",
+  "filter": "concurrent requests"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "  head.trailer_fields = trailers.data(); // borrowed from the event, for the handler call",
+  "to": "  head.trailer_fields = nullptr;",
+  "test": "http2_adapter_test",
+  "why": "a request's trailers do not reach the handler (survives: http2::client sends no trailers, so no adapter test sends any; recorded in the README's Verification)",
+  "filter": ""
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/client.hpp",

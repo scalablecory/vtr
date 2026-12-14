@@ -61,6 +61,10 @@ struct echo {
       rs.write(" ");
       rs.write(rq.trailers()[0].value);
     }
+    if (const std::string_view tag = rq.head.find("x-tag"); !tag.empty()) {
+      rs.write(" tag=");
+      rs.write(tag);
+    }
   }
 };
 
@@ -151,9 +155,14 @@ TEST_CASE("h2 twin: concurrent requests on one connection, each answered") {
   auto s = f.serve();
   client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   const std::string post(20000, 'p');
+  const http::field tag[] = {{"x-other", "1"}, {"x-tag", "7"}}; // kept with the body's head
   const http2::client_request rq[] = {
       {.authority = "a.example", .path = "/one"},
-      {.method = "POST", .authority = "a.example", .path = "/two?x", .body = as_bytes(post)},
+      {.method = "POST",
+       .authority = "a.example",
+       .path = "/two?x",
+       .fields = tag,
+       .body = as_bytes(post)},
       {.authority = "a.example", .path = "/prep"},
       {.authority = "a.example", .path = "/nocontent"},
       {.method = "HEAD", .authority = "a.example", .path = "/h"},
@@ -185,7 +194,7 @@ TEST_CASE("h2 twin: concurrent requests on one connection, each answered") {
   CHECK(std::string(sl[0].fields.data(), rs[0].field_size).find("content-length: 10\n") !=
         std::string::npos);
   CHECK_EQ(std::string(reinterpret_cast<const char*>(sl[1].body.data()), rs[1].body_size),
-           std::string("POST /two?x 20000"));
+           std::string("POST /two?x 20000 tag=7"));
   CHECK_EQ(std::string(reinterpret_cast<const char*>(sl[2].body.data()), rs[2].body_size),
            std::string("{}"));
   const std::string prep_head(sl[2].fields.data(), rs[2].field_size);
@@ -407,7 +416,6 @@ TEST_CASE("h2 server_config and client_config: valid refuses what the loops cann
     return c.valid();
   };
   CHECK(!server_with([](auto& c) { c.protocol.max_frame_size = 1000; }));
-  CHECK(!server_with([](auto& c) { c.limits.max_fields = http::max_fields_storage + 1; }));
   CHECK(!server_with([](auto& c) { c.idle_timeout = duration{}; }));
   CHECK(!server_with([](auto& c) { c.read_timeout = duration{}; }));
   CHECK(!server_with([](auto& c) { c.write_timeout = duration{}; }));

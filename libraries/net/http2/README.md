@@ -50,7 +50,8 @@ parser (the footprint gates below).
   on each request's END_STREAM: the same handler object serves both protocols. The
   handler's response is an `http2::response`, which also takes an HPACK prepared set.
   Requests are answered 413 (body over `limits.max_body`), 431 (fields over
-  `max_header_list_size`, or more than 64), 500 (an invalid status, or response fields
+  `max_header_list_size`, or a request with a body whose field entries do not fit its
+  buffer beside the head and body), 500 (an invalid status, or response fields
   over 4096 octets) or 503 (no response buffer) without ending the connection.
 - `vtr/http2/client.hpp`: `http2::client`, one connection, `exchange()` sending a batch of
   requests multiplexed (as many at once as the server's SETTINGS_MAX_CONCURRENT_STREAMS
@@ -120,7 +121,7 @@ Every limit is a template argument or a config value; the defaults:
 - Each config has a `valid()` saying what it refuses (`config::valid`: settings outside
   RFC 9113 6.5.2's ranges, a connection window under 65,535, empty budgets;
   `server_config::valid` and `client_config::valid`: also timeouts and the accept backoff
-  that are not positive, more fields than a head stores, no request buffers). An invalid
+  that are not positive, no request buffers). An invalid
   one is refused where it is used: a `connection` starts failed and writes nothing,
   `serve()` returns at once, a server connection closes its stream at once
   (`server_stats::invalid_config`), and `client::exchange` sends nothing and fails every
@@ -171,7 +172,9 @@ Every limit is a template argument or a config value; the defaults:
   tool that is not installed is skipped, never passed.
 - Fuzz targets `http2_connection_fuzz` (either role, with an adapter's actions between
   pieces) and `http2_hpack_fuzz` (blocks sharing a table, round trip through the encoder).
-- Mutations (`tools/mutate.py --spec tests/mutations.json`, 32, each killed): the
+- Mutations (`tools/mutate.py --spec tests/mutations.json`, 34, each killed but one: a
+  request's trailers reaching the handler survives, as `http2::client` sends no trailers
+  and no adapter test sends any): the fields of a request with a body, the
   configs' `valid()` and where each is refused, the rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
   the connection and stream window overflow checks, the stream receive window, the
   SETTINGS flood bound, DATA padding at its boundary, the SETTINGS_MAX_FRAME_SIZE range,

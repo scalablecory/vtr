@@ -1,22 +1,28 @@
 // The request side of a connection (http::connection's reads, the request head, and the
 // buffered and streamed requests). Part of server.hpp, which includes it after the class;
 // included first, it includes server.hpp.
+//
+// Frames: what lives across a suspension is in the coroutine frame (GCC keeps every local
+// there), so the work between suspensions is in plain functions (decode_chunks, respond,
+// error_response) and each coroutine awaits send_error at one call site (`failure`).
 #pragma once
 
 #include <vtr/http/server.hpp> // IWYU pragma: keep
 
 namespace vtr::http {
 
-// Reads more input into `in` (appending) until the phase's deadline.
+// Reads more input into `in` (appending, up to `room`) until the phase's deadline.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 auto connection<Stream, Timers, Handler, Frames>::read_more(vtr::lease& in, read_phase& ph,
-                                                            io::cancel_token stop)
+                                                            io::cancel_token stop,
+                                                            std::uint32_t room)
     -> vtr::task<read_result> {
-  if (in.tailroom() == 0)
+  if (in.offset() + in.size() >= room)
     co_return read_result::failed;
   ph.arm();
-  auto c = co_await s_->read(std::move(in), ph.token());
-  in = std::move(c.buffer);
+  const std::uint32_t whole = in.capacity();
+  auto c = co_await s_->read(detail::with_capacity(std::move(in), room), ph.token());
+  in = detail::with_capacity(std::move(c.buffer), whole);
   if (!c.status) {
     if (c.status.error() == io::error::canceled && !stop.requested())
       co_return read_result::timeout;
@@ -33,203 +39,262 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
                                                          vtr::lease& in, io::cancel_token stop) {
   head_parser parser;
   request_head head;
-  const limits& lim = cfg_->limits;
+  failure error{};
   // Wait for the first byte under the idle timeout, the rest of the head under the head
   // timeout.
   read_phase head_phase = phase(t_->now() + cfg_->idle_timeout, stop);
-  if (in.size() == 0) {
+  bool waiting = in.size() == 0; // for the first byte, under the idle timeout
+  if (waiting) {
     in.clear();
-    const auto r = co_await read_more(in, head_phase, stop);
-    if (r != read_result::data)
-      co_return false;
   } else {
     ++stats_->pipelined;
+    head_phase.restart(t_->now() + cfg_->head_timeout);
   }
-  head_phase.restart(t_->now() + cfg_->head_timeout);
-  head_state hs;
-  while ((hs = parser.feed(chars(in), lim, head)) == head_state::incomplete) {
-    if (in.tailroom() == 0) {
-      co_await send_error(431, "request head too large");
-      co_return false;
+  head_state hs = head_state::incomplete;
+  std::size_t head_size = 0; // the head's bytes in `in`, its field entries included
+  for (;;) {
+    if (!waiting && (hs = parser.locate(chars(in), cfg_->limits)) != head_state::incomplete)
+      break;
+    if (!waiting && in.offset() + in.size() >= read_room(in)) {
+      error = {431, "request head too large"};
+      break;
     }
-    const auto r = co_await read_more(in, head_phase, stop);
-    if (r == read_result::timeout) {
+    const auto r = co_await read_more(in, head_phase, stop, read_room(in));
+    if (r == read_result::timeout && !waiting) {
       ++stats_->timeouts;
-      co_await send_error(408, "request head timeout");
-      co_return false;
+      error = {408, "request head timeout"};
+      break;
     }
     if (r != read_result::data)
       co_return false;
+    if (waiting)
+      head_phase.restart(t_->now() + cfg_->head_timeout);
+    waiting = false;
   }
+  if (hs == head_state::complete && (head_size = place_head(in, parser, head)) == 0)
+    hs = head_state::failed;
   if (hs == head_state::failed) {
     ++stats_->bad_requests;
-    co_await send_error(parser.error().status, parser.error().reason);
+    error = {parser.error().status, parser.error().reason};
+  }
+  if (error.status) {
+    co_await send_error(error.status, error.why);
     co_return false;
   }
   if constexpr (streaming)
-    co_return co_await stream_request(in, parser.head_size(), head, stop);
+    co_return co_await stream_request(in, head_size, head, stop);
   else
-    co_return co_await buffered_request(in, parser.head_size(), head, stop);
+    co_return co_await buffered_request(in, head_size, head, stop);
+}
+
+// Reads a buffered request's body behind its head in `in` (Content-Length, or chunked
+// decoded in place with the trailer section after it), answering 100 Continue first when
+// the client waits for it. Under the body timeout, from the end of the head.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::read_body(vtr::lease& in, std::size_t head_size,
+                                                            request_head& head,
+                                                            io::cancel_token stop)
+    -> vtr::task<body_read> {
+  const limits& lim = cfg_->limits;
+  body_read b;
+  b.consumed = head_size;
+  read_phase body_phase = phase(t_->now() + cfg_->body_timeout, stop);
+  if (head.body != framing::none && head.expect_continue && in.size() == head_size) {
+    if (!co_await send_raw("HTTP/1.1 100 Continue\r\n\r\n"))
+      co_return b;
+  }
+  if (head.body == framing::length &&
+      head_size + head.content_length > in.capacity() - in.offset()) {
+    ++stats_->bad_requests;
+    b.error = {413, "content too large"};
+    co_return b;
+  }
+  chunk_state ck;
+  ck.raw = head_size;
+  while (head.body != framing::none) {
+    if (head.body == framing::length) {
+      if (in.size() >= head_size + head.content_length)
+        break;
+    } else {
+      const chunk_step step = decode_chunks(in, head_size, b.body_size, ck, lim);
+      if (step == chunk_step::failed) {
+        ++stats_->bad_requests;
+        b.error = {ck.dec.error().status, ck.dec.error().reason};
+        co_return b;
+      }
+      if (step == chunk_step::done)
+        break;
+      if (in.offset() + in.size() >= chunked_room(in, head_size + b.body_size)) {
+        ++stats_->bad_requests;
+        b.error = {413, "content too large"};
+        co_return b;
+      }
+    }
+    // A declared length reads to its end, into the head reserve if it needs it.
+    const std::uint32_t room =
+        head.body == framing::length
+            ? std::max(read_room(in),
+                       static_cast<std::uint32_t>(in.offset() + head_size + head.content_length))
+            : chunked_room(in, head_size + b.body_size);
+    const auto r = co_await read_more(in, body_phase, stop, room);
+    if (r == read_result::timeout) {
+      ++stats_->timeouts;
+      b.error = {408, "request body timeout"};
+      co_return b;
+    }
+    if (r != read_result::data)
+      co_return b;
+  }
+  if (head.body == framing::length) {
+    b.body_size = static_cast<std::size_t>(head.content_length);
+    b.consumed = head_size + b.body_size;
+  } else if (head.body == framing::chunked) {
+    // The trailer entries go into the spare room: nothing is read into `in` again before
+    // the handler has run (a detached buffer takes them with it).
+    parse_error e;
+    alloc::span_arena entries(in.spare());
+    if (!parse_trailers({reinterpret_cast<const char*>(in.bytes().data()) + head_size + b.body_size,
+                         ck.trailer},
+                        lim, head, entries, e)) {
+      ++stats_->bad_requests;
+      b.error = {e.status, e.reason};
+      co_return b;
+    }
+    b.consumed = ck.raw;
+  }
+  b.ok = true;
+  co_return b;
+}
+
+// Decodes what `in` holds of a chunked body: decoded bytes move down to follow the
+// previous ones behind the head, trailer bytes behind them (trailers only follow the last
+// data), and the consumed raw bytes are dropped from `in`.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::decode_chunks(vtr::lease& in,
+                                                                std::size_t head_size,
+                                                                std::size_t& body_size,
+                                                                chunk_state& ck,
+                                                                const limits& lim) noexcept
+    -> chunk_step {
+  auto* base = reinterpret_cast<char*>(in.bytes().data());
+  const auto res = ck.dec.feed({base + ck.raw, in.size() - ck.raw}, lim);
+  std::memmove(base + head_size + body_size, base + ck.raw, res.produced);
+  body_size += res.produced;
+  if (res.trailer_size) {
+    std::memmove(base + head_size + body_size + ck.trailer, base + ck.raw + res.trailer_from,
+                 res.trailer_size);
+    ck.trailer += res.trailer_size;
+  }
+  ck.raw += res.consumed;
+  if (res.failed)
+    return chunk_step::failed;
+  const std::size_t keep_from = head_size + body_size + ck.trailer;
+  const std::size_t rest = in.size() - ck.raw;
+  std::memmove(base + keep_from, base + ck.raw, rest);
+  in.trim_back(static_cast<std::uint32_t>(ck.raw - keep_from));
+  ck.raw = keep_from;
+  return res.done ? chunk_step::done : chunk_step::more;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
     vtr::lease& in, std::size_t head_size, request_head& head, io::cancel_token stop) {
-  const limits& lim = cfg_->limits;
-  // Body. The head and decoded body (then trailers) stay contiguous in `in`.
-  const time::instant body_deadline = t_->now() + cfg_->body_timeout;
-  std::size_t body_size = 0, consumed = head_size; // consumed: bytes of `in` used by this request
-  if (head.body != framing::none && head.expect_continue && in.size() == head_size) {
-    if (!co_await send_raw("HTTP/1.1 100 Continue\r\n\r\n"))
-      co_return false;
+  failure error{};
+  {
+    const body_read b = co_await read_body(in, head_size, head, stop);
+    error = b.error;
+    if (b.ok) {
+      ++stats_->requests;
+      reply r = respond(in, head_size, head, b, stop);
+      error = r.error;
+      if (!error.status) {
+        // One send call site for both pieces (see `failure`).
+        bool ok = true;
+        for (int i = 0; ok && i < 2; ++i) {
+          vtr::lease& piece = i == 0 ? r.first : r.second;
+          if (piece.empty())
+            continue;
+          const bool last = i == 1 || r.second.empty();
+          ok = co_await send(std::move(piece), last ? last_write(r.keep) : io::write_option::none);
+        }
+        r.refund.release();
+        if (!ok)
+          co_return false;
+        // Keep pipelined bytes, drop this request's (a detached buffer left only them).
+        if (!r.detached) {
+          const std::size_t rest = in.size() - b.consumed;
+          if (rest)
+            std::memmove(in.bytes().data(), in.bytes().data() + b.consumed, rest);
+          in.trim_back(static_cast<std::uint32_t>(b.consumed));
+        }
+        co_return r.keep;
+      }
+    }
   }
-  if (head.body == framing::length) {
-    if (head_size + head.content_length > in.capacity() - in.offset()) {
-      ++stats_->bad_requests;
-      co_await send_error(413, "content too large");
-      co_return false;
-    }
-    read_phase body_phase = phase(body_deadline, stop);
-    while (in.size() < head_size + head.content_length) {
-      const auto r = co_await read_more(in, body_phase, stop);
-      if (r == read_result::timeout) {
-        ++stats_->timeouts;
-        co_await send_error(408, "request body timeout");
-        co_return false;
-      }
-      if (r != read_result::data)
-        co_return false;
-    }
-    body_size = static_cast<std::size_t>(head.content_length);
-    consumed = head_size + body_size;
-  } else if (head.body == framing::chunked) {
-    chunked_decoder dec;
-    read_phase body_phase = phase(body_deadline, stop);
-    std::size_t raw = head_size; // next undecoded byte
-    std::size_t trailer = 0;     // trailer bytes kept after the body
-    for (;;) {
-      auto* base = reinterpret_cast<char*>(in.bytes().data());
-      auto res = dec.feed({base + raw, in.size() - raw}, lim);
-      // Move decoded bytes down to directly follow the previous decoded data, and
-      // trailer bytes behind them (trailers only follow the last data).
-      std::memmove(base + head_size + body_size, base + raw, res.produced);
-      body_size += res.produced;
-      if (res.trailer_size) {
-        std::memmove(base + head_size + body_size + trailer, base + raw + res.trailer_from,
-                     res.trailer_size);
-        trailer += res.trailer_size;
-      }
-      raw += res.consumed;
-      if (res.failed) {
-        ++stats_->bad_requests;
-        co_await send_error(dec.error().status, dec.error().reason);
-        co_return false;
-      }
-      // Compact: drop the consumed raw bytes between what is kept and the rest.
-      const std::size_t keep_from = head_size + body_size + trailer;
-      const std::size_t rest = in.size() - raw;
-      std::memmove(base + keep_from, base + raw, rest);
-      in.trim_back(static_cast<std::uint32_t>(raw - keep_from));
-      raw = keep_from;
-      if (res.done)
-        break;
-      if (in.tailroom() == 0) {
-        ++stats_->bad_requests;
-        co_await send_error(413, "content too large");
-        co_return false;
-      }
-      const auto r = co_await read_more(in, body_phase, stop);
-      if (r == read_result::timeout) {
-        ++stats_->timeouts;
-        co_await send_error(408, "request body timeout");
-        co_return false;
-      }
-      if (r != read_result::data)
-        co_return false;
-    }
-    parse_error e;
-    if (!parse_trailers(
-            {reinterpret_cast<const char*>(in.bytes().data()) + head_size + body_size, trailer},
-            lim, head, e)) {
-      ++stats_->bad_requests;
-      co_await send_error(e.status, e.reason);
-      co_return false;
-    }
-    consumed = raw;
-  }
-  ++stats_->requests;
+  if (error.status) // the request is done with `in`: it may carry the answer
+    co_await send_error(error.status, error.why, &in);
+  co_return false;
+}
 
-  // Handler and response. What the connection needs from the head is read first: a
-  // detached buffer takes the head with it.
+// Calls the buffered handler and builds what goes out: the head in front of the body, or
+// a forwarded body. What the connection needs from the head is read first: a detached
+// buffer takes the head with it.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::respond(vtr::lease& in, std::size_t head_size,
+                                                          const request_head& head,
+                                                          const body_read& b,
+                                                          io::cancel_token stop) noexcept -> reply {
+  reply r;
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
   if (out.empty()) {
-    co_await send_error(503, "no response buffer", &in); // the request is done with `in`
-    co_return false;
+    r.error = {503, "no response buffer"};
+    return r;
   }
   const bool is_head = head.method == "HEAD";
   const bool keep_alive = head.keep_alive && !last_;
   response rs(out);
-  detail::detach_state ds{&in, conn_pool_, head_size, body_size, consumed};
+  detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
   {
-    const request rq{head, in.bytes().subspan(head_size, body_size), &ds};
+    const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds};
     (*h_)(rq, rs);
   }
-  const bool keep = keep_alive && !rs.close;
+  r.keep = keep_alive && !rs.close;
+  r.detached = ds.detached;
   const std::uint64_t length = rs.body_size();
   const bool no_body = is_head || rs.empty_content();
   if (rs.forwarded_ || no_body)
     out.clear(out.headroom()); // fields describe the body that GET would send
   const bool bad_status = !rs.valid_status();
-  if (bad_status || !write_head(out, rs, body_kind::length, length, keep)) {
+  if (bad_status || !write_head(out, rs, body_kind::length, length, r.keep)) {
     // A status outside 200 to 599, or fields that do not fit the head's room: say so
     // rather than drop the connection without a word. The response buffer goes back
-    // first, for the error. One await for both: Clang places an elided callee frame
-    // in the caller's frame per call site, and frames have size classes.
+    // first, for the error.
     ++(bad_status ? stats_->invalid_status : stats_->oversized_heads);
-    rs.forwarded_.release();
-    out = {};
-    co_await send_error(500, bad_status ? "invalid response status" : "response head too large",
-                        &in);
-    co_return false;
+    r.error = {500, bad_status ? "invalid response status" : "response head too large"};
+    return r;
   }
   if (rs.forwarded_ && !no_body && rs.forwarded_.size()) {
     // One send when the head fits in front of the forwarded body (its buffer's room
     // before the body: the request head it came with), or the body behind the head.
     vtr::lease body = std::move(rs.forwarded_.l_);
-    bool ok = true;
     if (body.headroom() >= out.size()) {
       std::memcpy(body.prepend(out.size()).data(), out.bytes().data(), out.size());
-      out = {};
-      ok = co_await send(std::move(body), last_write(keep));
+      r.first = std::move(body);
     } else if (out.tailroom() >= body.size()) {
       std::memcpy(out.append(body.size()).data(), body.bytes().data(), body.size());
-      body = {};
-      ok = co_await send(std::move(out), last_write(keep));
+      r.first = std::move(out);
     } else {
-      ok = co_await send(std::move(out)) && co_await send(std::move(body), last_write(keep));
+      r.first = std::move(out);
+      r.second = std::move(body);
     }
-    rs.forwarded_.release();
-    if (!ok)
-      co_return false;
-  } else if (keep && !ds.detached && !stop.requested() &&
-             next_request_complete({reinterpret_cast<const char*>(in.bytes().data()) + consumed,
-                                    in.size() - consumed}) &&
-             try_hold(out)) {
-    // held: it leaves with the next response
-  } else if (!co_await send(std::move(out), last_write(keep))) {
-    rs.forwarded_.release();
-    co_return false;
+  } else if (!(r.keep && !ds.detached && !stop.requested() &&
+               next_request_complete({reinterpret_cast<const char*>(in.bytes().data()) + b.consumed,
+                                      in.size() - b.consumed}) &&
+               try_hold(out))) {
+    r.first = std::move(out); // else held: it leaves with the next response
   }
-  rs.forwarded_.release();
-
-  // Keep pipelined bytes, drop this request's (a detached buffer already left only them).
-  if (!ds.detached) {
-    const std::size_t rest = in.size() - consumed;
-    if (rest)
-      std::memmove(in.bytes().data(), in.bytes().data() + consumed, rest);
-    in.trim_back(static_cast<std::uint32_t>(consumed));
-  }
-  co_return keep;
+  r.refund = std::move(rs.forwarded_);
+  return r;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -243,25 +308,22 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   response_stream out(this, head.method == "HEAD", head.version_minor == 0);
   out.keep_ = head.keep_alive && !last_;
   co_await h_->stream(head, body, out);
-  if (out.invalid_status_ || out.head_failed_) { // one await site (see buffered requests)
-    ++(out.invalid_status_ ? stats_->invalid_status : stats_->oversized_heads);
-    co_await send_error(500, out.invalid_status_ ? "invalid response status"
-                                                 : "response head too large");
-    co_return false;
-  }
-  // The handler may stop reading early: the rest of the body is read and discarded so the
-  // next request can be found, unless the client still waits for 100 Continue (then it
-  // never sent the body and the connection closes). A failed body is answered here if
-  // the response has not started.
+  failure error{};
   bool keep = !out.failed_;
-  if (body.error_) {
+  if (out.invalid_status_ || out.head_failed_) {
+    ++(out.invalid_status_ ? stats_->invalid_status : stats_->oversized_heads);
+    error = {500, out.invalid_status_ ? "invalid response status" : "response head too large"};
+  } else if (body.error_) {
+    // A failed body is answered here if the response has not started.
     keep = false;
     if (body.status_ && !out.started()) {
       ++stats_->bad_requests;
-      co_await send_error(body.status_, body.why_);
-      co_return false;
+      error = {body.status_, body.why_};
     }
   } else if (!body.done()) {
+    // The handler stopped reading early: the rest of the body is read and discarded so the
+    // next request can be found, unless the client still waits for 100 Continue (then it
+    // never sent the body and the connection closes).
     if (head.expect_continue && !body.continued_ && in.size() == head_size) {
       keep = false;
     } else {
@@ -276,6 +338,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
           break;
       }
     }
+  }
+  if (error.status) { // one send_error call site (see `failure`)
+    co_await send_error(error.status, error.why);
+    co_return false;
   }
   if (!keep)
     out.keep_ = false; // said in the head when it has not gone out yet

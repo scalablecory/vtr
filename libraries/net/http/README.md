@@ -149,12 +149,18 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   head formatting, sends and graceful close (part of `server.hpp`).
 - `include/vtr/http/client.hpp`: `client`, one request at a time on a kept-alive
   connection, with `client_config` and `prepared_request`.
-- `include/vtr/http/detail/client_read.hpp`: `client::read`, a response body piece by
-  piece for each framing (part of `client.hpp`).
+- `include/vtr/http/detail/client_read.hpp`: `client::receive` and `client::read`, the
+  response head, then its body piece by piece for each framing (part of `client.hpp`).
 - `include/vtr/http/pipeline.hpp`: `pipelined_client`, several coroutines sharing one
   connection with requests in flight at once.
-- `include/vtr/http/detail/pipeline_read.hpp`: `pipelined_client::next_piece`, the head
-  slot's response body piece by piece (part of `pipeline.hpp`).
+- `include/vtr/http/detail/pipeline_read.hpp`: `pipelined_client::read_head` and
+  `next_piece`, the head slot's response head, then its body piece by piece (part of
+  `pipeline.hpp`).
+- `include/vtr/http/detail/head_entries.hpp`: the field entries placed in the read buffer
+  behind each head, and the read rooms that keep space for them (the server and both
+  clients).
+- `include/vtr/http/testing/entries.hpp`: storage and an arena for the field entries of a
+  head parsed outside a connection (tests, fuzz targets, benchmarks).
 - `include/vtr/http/detail/request_head.hpp`: the request head and chunk framing both
   clients write, so their output is the same.
 - `include/vtr/http/detail/scan.hpp`: the head parser's byte scans, portable, SSE2 and
@@ -173,26 +179,48 @@ Coroutine frames: every frame of the server's own coroutines (the connection, ea
 request, reads, sends, the streaming body reader and response writer) comes from the
 allocator passed to `serve` or `serve_connection` (its type a template argument, the
 default pool when none is passed; the client takes one as a constructor argument); a
-streaming handler's `stream()` frames are its own. Measured with GCC 14 (`http_test` "a
-connection's coroutine frames come from the allocator it is given"): a connection's first buffered request takes 9 frames and each
-further one 3; a streaming request 7. Clang at -O2 merges most of them into the
-connection's frame (HALO): fewer, larger frames. Frames are freed as each coroutine ends,
+streaming handler's `stream()` frames are its own. Measured (`http_test` "a connection's
+coroutine frames come from the allocator it is given"), with GCC 14: a connection's
+first buffered request takes 10 frames (the largest 528 B) and each further one 2; the
+first streaming request 14 (the largest 1104 B) and each further one 8. Clang 20 at -O2
+places callee frames inside their callers' (HALO): a buffered connection takes 5 frames
+(the largest 3552 B) and none per further request; streaming 7, then 3 (the largest
+5856 B, most of it the test handler's own `stream()` frame). No frame holds a byte buffer
+or a field table: the request head's field entries are in the connection buffer, behind
+the head. Frames are freed as each coroutine ends,
 so a connection holds at most its call depth at once. `serve()` allocates the connection's
 outermost frame (which holds its state) from the resource too; `serve_connection()` uses
 the default for that one.
 
 ## Limits and frames
-`http::limits` (per server, defaults): a request head of 8192 bytes and 64 fields, a
-decoded body of 64 KiB, 256 bytes of chunk extensions per chunk line, 4096 bytes of
-trailers; each also bounded by the connection buffer. A response head is built in the
+`http::limits` (per server, defaults): a head budget of 8192 bytes, a decoded body of 64
+KiB, 256 bytes of chunk extensions per chunk line, a trailer budget of 4096 bytes; each
+also bounded by the connection buffer.
+
+`max_head` is the head's budget, not a bound on its raw bytes alone: the head's bytes
+plus one field entry (`field_entry_bytes`, the size of `http::field`) per field. There is
+no field count; many small fields reach the budget sooner than few long ones. A head over
+it gets 431 (a response over it fails the client's receive, 502), never truncated.
+`max_trailer` is the same budget for a trailer section. The entries are not in a table of
+the head's own: the parser takes a `vtr/allocators` span arena, and the server and both
+clients give it the room behind the head in the read buffer
+(`detail/head_entries.hpp`), the bytes read after the head moved up for the parse and
+back behind the entries. For that room to exist, reads stop short of the buffer's end by
+the head reserve (`max_head`, at most half the buffer) while a head may be incomplete: a
+body of declared length still reads to its end, and a buffered chunked body may grow
+past the reserve by what it has decoded, up to the trailer reserve (`max_trailer`, at
+most half the buffer). So a buffered chunked body is at most the connection buffer less
+its head and the trailer reserve (12 KiB of a 16 KiB buffer with the defaults), and a
+client's 4 KiB buffer reads a response head into its first 2 KiB.
+
+A response head is built in the
 first 512 bytes of a response buffer (`response::header_room`: a longer one gets 500 and
 counts `oversized_heads`), with at most 8 extra fields and 4 trailers. 1000 requests per
 connection (`max_requests_per_connection`). Allocation and frames: see "Ownership,
 cancellation, allocation" above.
 
 Each config has a `valid()` saying what it refuses (`server_config::valid`,
-`client_config::valid`, `pipeline_config::valid`: no head size, more fields than a head
-stores, a timeout or the accept backoff that is not positive, a server name with CR, LF
+`client_config::valid`, `pipeline_config::valid`: no head budget, a timeout or the accept backoff that is not positive, a server name with CR, LF
 or NUL, no batch or send rounds). An invalid one is refused where it is used: `serve()`
 returns at once, a connection closes its stream at once (`server_stats::invalid_config`),
 `client::begin` returns false and `pipelined_client::begin` fails with
@@ -245,6 +273,11 @@ pooling or name resolution (the composition connects the stream).
   HTTP/1.0, HEAD), unread bodies drained, lazy 100-continue, one buffer held under a slow
   handler, zero-copy lease writes, and pipelined responses held and sent together (not
   when the next request is incomplete).
+- `http_frames`: each server coroutine's frame against its budget in `tests/frames.json`
+  (`tools/frames/frames.py check` on `http_test`'s DWARF; linux-gcc and linux-clang).
+- `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
+  their entries, a full arena refused, and the server's entries behind each head with
+  pipelined reads to the buffer's end and a chunked body past the head reserve.
 - `tests/http_client_test.cpp` (`http_client_test`): the sequential client against the
   server and scripted responses, and each config's `valid()` with its refusal where the
   config is used (the accept loop, a connection, `begin`).

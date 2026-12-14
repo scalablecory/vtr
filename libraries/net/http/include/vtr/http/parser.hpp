@@ -7,6 +7,14 @@
 // same for a response, on the client side (the "responses" section below). The file also
 // holds the shared helpers: is_tchar, iequal, reason_phrase and format_http_date.
 //
+// Field entries: the parsers keep no table of their own. Each field's entry (a `field`)
+// is taken from a span arena the caller gives (vtr/allocators/arena.hpp), one behind the
+// other, so a head's fields are one contiguous run there; the caller owns the storage and
+// rewinds it. A head is bounded by one byte budget, limits::max_head, which counts its
+// bytes and its entries together (field_entry_bytes each); trailers likewise under
+// max_trailer. Over the budget, or with the arena full, the message is refused (431 for a
+// request, a 502 error for a response): nothing is truncated.
+//
 // Framing is strict, to leave no room for request smuggling: CR LF line endings only, no
 // obs-fold, no whitespace between field name and colon, one Content-Length value (repeats
 // must agree), Transfer-Encoding only as exactly "chunked" in HTTP/1.1, and never together
@@ -18,60 +26,59 @@
 #include <cstring>
 #include <span>
 #include <string_view>
+#include <vtr/allocators/arena.hpp>
 
 namespace vtr::http {
 
+// Per-message bounds on what a peer may send.
 struct limits {
-  std::uint32_t max_head = 8192; // request line + fields + terminating empty line
-  std::uint16_t max_fields = 64;
+  // The head's budget in bytes: the request or status line, the field lines with their
+  // framing, the empty line, and field_entry_bytes per field. A request over it gets 431
+  // (414 when the request line alone is longer); a response over it is refused.
+  std::uint32_t max_head = 8192;
   std::uint64_t max_body = 64 * 1024; // decoded body bytes
   std::uint32_t max_chunk_ext = 256;  // bytes of chunk extensions per chunk line
-  std::uint32_t max_trailer = 4096;   // bytes of trailer section
+  // The trailer section's budget, counted as max_head is: its bytes plus
+  // field_entry_bytes per trailer field.
+  std::uint32_t max_trailer = 4096;
 };
 
-inline constexpr std::uint16_t max_fields_storage = 64;
-
+// A field: name and value borrowed from the message bytes.
 struct field {
   std::string_view name, value;
 };
 
+// What each field costs against a head's or trailer section's budget beyond its bytes:
+// its entry in the arena.
+inline constexpr std::size_t field_entry_bytes = sizeof(field);
+
 enum class framing : std::uint8_t { none, length, chunked };
 
+// A parsed request head. Strings borrow from the bytes given to the parser; `fields` and
+// `trailer_fields` point into the arena it was given (or wherever the code that filled
+// the head keeps them: HTTP/2's adapter).
 struct request_head {
-  // The field storage is left uninitialized (it is 2 KiB, and zeroing it dominated the
-  // cost of parsing a small head); only the first field_count + trailer_count entries are
-  // ever read.
-  request_head() noexcept {}
   std::string_view method, target;
   std::uint8_t version_minor = 1; // HTTP/1.x
-  union {
-    field fields[max_fields_storage];
-  };
-  std::uint16_t field_count = 0;
   framing body = framing::none;
+  std::uint16_t field_count = 0;
+  // Trailer fields of a chunked body (parse_trailers), in their own run.
+  std::uint16_t trailer_count = 0;
+  const field* fields = nullptr;
+  const field* trailer_fields = nullptr;
   std::uint64_t content_length = 0;
   std::string_view host;
   bool keep_alive = true;
   bool expect_continue = false;
-  // Trailer fields of a chunked body, stored after the head's fields (parse_trailers).
-  std::uint16_t trailer_count = 0;
 
-  // Back to the state of a new head (the field storage is not touched).
-  void clear() noexcept {
-    method = target = host = {};
-    version_minor = 1;
-    field_count = trailer_count = 0;
-    body = framing::none;
-    content_length = 0;
-    keep_alive = true;
-    expect_continue = false;
-  }
+  // Back to the state of a new head.
+  void clear() noexcept { *this = {}; }
 
   // First field with this name (case-insensitive), or empty.
   [[nodiscard]] std::string_view find(std::string_view name) const noexcept;
   [[nodiscard]] std::span<const field> all_fields() const noexcept { return {fields, field_count}; }
   [[nodiscard]] std::span<const field> trailers() const noexcept {
-    return {fields + field_count, trailer_count};
+    return {trailer_fields, trailer_count};
   }
   // First trailer field with this name (case-insensitive), or empty.
   [[nodiscard]] std::string_view find_trailer(std::string_view name) const noexcept;
@@ -86,12 +93,20 @@ struct parse_error {
 
 enum class head_state : std::uint8_t { incomplete, complete, failed };
 
+// Finds and parses a request head. One per request (reset() for the next).
 class head_parser {
 public:
   // `data` is everything received so far for this request (it may grow between calls; it
   // must start at the same place). Returns complete once the head ended; head_size() is
-  // then its length in bytes and `out` is filled.
-  head_state feed(std::span<const char> data, const limits& lim, request_head& out) noexcept;
+  // then its length in bytes and `out` is filled, its field entries taken from `entries`.
+  head_state feed(std::span<const char> data, const limits& lim, request_head& out,
+                  alloc::span_arena& entries) noexcept;
+  // feed() in two steps, for a caller that places the entries once it knows where the head
+  // ends: locate() as feed() without parsing; once it returned complete, parse() with the
+  // same `data` (still holding the head).
+  head_state locate(std::span<const char> data, const limits& lim) noexcept;
+  head_state parse(std::span<const char> data, const limits& lim, request_head& out,
+                   alloc::span_arena& entries) noexcept;
   [[nodiscard]] std::size_t head_size() const noexcept { return end_; }
   [[nodiscard]] const parse_error& error() const noexcept { return err_; }
   void reset() noexcept { *this = {}; }
@@ -101,7 +116,10 @@ private:
     err_ = {status, why};
     return head_state::failed;
   }
-  head_state parse(std::string_view head, const limits& lim, request_head& out) noexcept;
+  head_state parse_head(std::string_view head, const limits& lim, request_head& out,
+                        alloc::span_arena& entries) noexcept;
+  head_state request_line(std::string_view line, request_head& out) noexcept;
+  head_state check_target(request_head& out) noexcept;
   head_state too_large(std::string_view head, const limits& lim) noexcept;
   std::size_t scanned_ = 0; // bytes already searched for the terminator
   std::size_t start_ = 0;   // leading empty lines skipped
@@ -157,50 +175,46 @@ private:
 
 enum class response_framing : std::uint8_t { none, length, chunked, until_close };
 
+// A parsed response head; strings and entries as in request_head.
 struct response_head {
-  response_head() noexcept {} // field storage left uninitialized, as in request_head
   std::uint8_t version_minor = 1;
   std::uint16_t status = 0;
   std::string_view reason;
-  union {
-    field fields[max_fields_storage];
-  };
   std::uint16_t field_count = 0;
-  std::uint16_t trailer_count = 0; // after the fields (parse_response_trailers)
+  std::uint16_t trailer_count = 0; // parse_response_trailers
+  const field* fields = nullptr;
+  const field* trailer_fields = nullptr;
   response_framing body = response_framing::none;
   std::uint64_t content_length = 0;
   bool keep_alive = true; // the connection may carry another request after this response
-  void clear() noexcept {
-    version_minor = 1;
-    status = 0;
-    reason = {};
-    field_count = trailer_count = 0;
-    body = response_framing::none;
-    content_length = 0;
-    keep_alive = true;
-  }
+  void clear() noexcept { *this = {}; }
   [[nodiscard]] bool interim() const noexcept { return status >= 100 && status < 200; }
   [[nodiscard]] std::string_view find(std::string_view name) const noexcept;
   [[nodiscard]] std::span<const field> all_fields() const noexcept { return {fields, field_count}; }
   [[nodiscard]] std::span<const field> trailers() const noexcept {
-    return {fields + field_count, trailer_count};
+    return {trailer_fields, trailer_count};
   }
   [[nodiscard]] std::string_view find_trailer(std::string_view name) const noexcept;
 };
 
+// Finds and parses a response head. One per response (reset() for the next).
 class response_parser {
 public:
   // As head_parser::feed. `head_request`: the request was HEAD (no body, whatever the
   // fields say). `lim.max_body` bounds a declared length.
   head_state feed(std::span<const char> data, const limits& lim, bool head_request,
-                  response_head& out) noexcept;
+                  response_head& out, alloc::span_arena& entries) noexcept;
   // The same for a user agent that owns the bytes: each obs-fold in a field value (CR LF
   // followed by SP or HTAB) is replaced in place with SP before the value is interpreted
   // (RFC 9112 5.2, MUST), rather than refused as the overload above does (which a gateway
   // may do instead: it answers 502). A fold right after the status line is still refused
   // (RFC 9112 2.2: whitespace before the first field).
   head_state feed_unfolding(std::span<char> data, const limits& lim, bool head_request,
-                            response_head& out) noexcept;
+                            response_head& out, alloc::span_arena& entries) noexcept;
+  // feed_unfolding() in two steps, as head_parser::locate and parse.
+  head_state locate(std::span<const char> data, const limits& lim) noexcept;
+  head_state parse_unfolding(std::span<char> data, const limits& lim, bool head_request,
+                             response_head& out, alloc::span_arena& entries) noexcept;
   [[nodiscard]] std::size_t head_size() const noexcept { return end_; }
   [[nodiscard]] const parse_error& error() const noexcept { return err_; }
   void reset() noexcept { *this = {}; }
@@ -210,31 +224,29 @@ private:
     err_ = {502, why};
     return head_state::failed;
   }
-  // Finds the end of the head (complete, end_ set), or reports incomplete or too large.
-  head_state locate(std::span<const char> data, const limits& lim) noexcept;
-  head_state parse(std::string_view head, const limits& lim, bool head_request,
-                   response_head& out) noexcept;
+  head_state parse(std::string_view head, const limits& lim, bool head_request, response_head& out,
+                   alloc::span_arena& entries) noexcept;
   std::size_t scanned_ = 0;
   std::size_t end_ = 0;
   parse_error err_{};
 };
 
-// A response's trailer section, as parse_trailers.
+// A response's trailer section, as parse_trailers (errors carry 502).
 bool parse_response_trailers(std::string_view text, const limits& lim, response_head& head,
-                             parse_error& err) noexcept;
+                             alloc::span_arena& entries, parse_error& err) noexcept;
 // The same for a user agent that owns the buffer: each obs-fold after a field line is
 // replaced in place with SP first (RFC 9112 5.2, MUST, as response_parser::feed_unfolding
 // does for the head); a fold before the first field is still refused.
 bool parse_response_trailers_unfolding(std::span<char> text, const limits& lim, response_head& head,
-                                       parse_error& err) noexcept;
+                                       alloc::span_arena& entries, parse_error& err) noexcept;
 
 // Parses a trailer section (field lines each ending in CR LF, optionally the final empty
-// line) into `head`'s field storage after its header fields, setting trailer_count. The
-// strings borrow from `text`. Fails with 431 when the fields do not fit (max_fields counts
-// header and trailer fields together) and 400 for a malformed line. Trailer fields never
+// line) into `head`'s trailer_fields, taken from `entries`, setting trailer_count. The
+// strings borrow from `text`. Fails with 431 when the section's bytes and entries exceed
+// max_trailer or the arena is full, and 400 for a malformed line. Trailer fields never
 // change framing or routing; the server only exposes them (RFC 9110 6.5).
 bool parse_trailers(std::string_view text, const limits& lim, request_head& head,
-                    parse_error& err) noexcept;
+                    alloc::span_arena& entries, parse_error& err) noexcept;
 
 namespace detail {
 // RFC 9110 token character, the definition.

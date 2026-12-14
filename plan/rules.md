@@ -193,6 +193,10 @@ milestones, open findings go into the next phase, hardware is last.
     verify on hardware".
   - Only the part of an item that needs a board moves to phase 15, and only the part
     that needs a cloud instance moves to phase 14.
+- **Per-request arenas** (the owner, 2026-12-13): every request or response has an
+  arena, specified by the caller, for any allocation made for it, so the caller controls
+  the lifetime of what it holds. `http` first (13h's caller-specified arenas item), then
+  every protocol and application library that allocates per request or response.
 - **Coroutine frames** (the owner, 2026-12-13): a frame carries no byte buffers or large
   tables; those come from the buffer pool or an arena. Large frames are not encouraged.
 

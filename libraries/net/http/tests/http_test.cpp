@@ -1,10 +1,11 @@
 // HTTP parser and server tests. The server runs over simulated byte streams with a virtual
-// clock, so timeouts are exact and runs are deterministic.
+// clock, so timeouts are exact and runs are deterministic (the fixture: http_fixture.hpp).
 //
 // Sections, in order (each opens with a "// --- " banner): the parser; the server over
 // simulated streams; trailers, Date and retention; streaming; sends per response; the head
 // scans; responses without content; admission; resource failures.
 // `tools/check.py list "http: <words>"` finds a case by name.
+#include "http_fixture.hpp"
 #include <cstdio>
 #include <string>
 #include <sys/wait.h>
@@ -12,6 +13,7 @@
 #include <vector>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/http/testing/entries.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -22,9 +24,10 @@ using namespace vtr::time;
 using http::head_state;
 
 namespace {
+http::testing::entries<> entries; // each parse's field entries (it starts empty for each)
 head_state parse_all(std::string_view s, http::request_head& h, http::head_parser& p,
                      const http::limits& lim = {}) {
-  return p.feed({s.data(), s.size()}, lim, h);
+  return p.feed({s.data(), s.size()}, lim, h, entries);
 }
 std::uint16_t reject_status(std::string_view s, const http::limits& lim = {}) {
   http::head_parser p;
@@ -42,9 +45,9 @@ TEST_CASE("http: parses a request head across every segmentation") {
   for (std::size_t split = 0; split <= req.size(); ++split) {
     http::head_parser p;
     http::request_head h;
-    auto st = p.feed({req.data(), split}, {}, h);
+    auto st = p.feed({req.data(), split}, {}, h, entries);
     if (st == head_state::incomplete)
-      st = p.feed({req.data(), req.size()}, {}, h);
+      st = p.feed({req.data(), req.size()}, {}, h, entries);
     REQUIRE(st == head_state::complete);
     CHECK_EQ(p.head_size(), req.size() - 4);
     CHECK(h.method == "GET");
@@ -59,7 +62,7 @@ TEST_CASE("http: parses a request head across every segmentation") {
   http::request_head h;
   head_state st = head_state::incomplete;
   for (std::size_t n = 1; n <= req.size() && st == head_state::incomplete; ++n)
-    st = p.feed({req.data(), n}, {}, h);
+    st = p.feed({req.data(), n}, {}, h, entries);
   CHECK(st == head_state::complete);
 }
 
@@ -115,8 +118,10 @@ TEST_CASE("http: rejects ambiguous framing and malformed heads") {
   // Size limits.
   std::string big = "GET / HTTP/1.1\r\nHost: a\r\nX: " + std::string(9000, 'a') + "\r\n\r\n";
   CHECK_EQ(reject_status(big), 431);
+  // The budget counts an entry per field as well as the bytes: 250 fields of 6 bytes are
+  // 1.5 KB of head but over 8 KB with their entries.
   std::string many = "GET / HTTP/1.1\r\nHost: a\r\n";
-  for (int i = 0; i < 70; ++i)
+  for (int i = 0; i < 250; ++i)
     many += "X: y\r\n";
   CHECK_EQ(reject_status(many + "\r\n"), 431);
   // Incomplete but already over the limit fails early.
@@ -218,163 +223,6 @@ TEST_CASE("http: chunked decoding across segmentation and its limits") {
 }
 
 // --- server over simulated streams --------------------------------------------------------
-namespace {
-struct echo_handler {
-  void operator()(const http::request& rq, http::response& rs) {
-    if (rq.path() == "/missing") {
-      rs.status = 404;
-      rs.write("no\n");
-      return;
-    }
-    if (rq.path() == "/close")
-      rs.close = true;
-    if (rq.path() == "/nocontent")
-      rs.status = 204; // what the handler writes after this is dropped
-    if (rq.path() == "/notmodified")
-      rs.status = 304;
-    if (rq.path() == "/reset")
-      rs.status = 205;
-    if (rq.path() == "/status600")
-      rs.status = 600; // not a status code (RFC 9110 15)
-    if (rq.path() == "/status99")
-      rs.status = 99;
-    if (rq.path() == "/status100")
-      rs.status = 100; // interim: a client would take the next response as this one's
-    if (rq.path() == "/status101")
-      rs.status = 101;             // no upgrade is implemented
-    if (rq.path() == "/bighead") { // more fields than the head's 512 bytes hold
-      static const std::string big(600, 'v');
-      rs.add_field("X-Big", big);
-    }
-    rs.add_field("X-Path", rq.path());
-    rs.write(rq.method());
-    rs.write(" ");
-    rs.write(rq.target());
-    rs.write(" ");
-    rs.write_number(rq.body.size());
-    rs.write(" ");
-    rs.write({reinterpret_cast<const char*>(rq.body.data()), rq.body.size()});
-  }
-};
-
-// Frame storage in the four classes the M1 composition uses. GCC keeps each coroutine
-// separate; Clang at -O2 merges a connection's coroutines into larger frames (HALO): the
-// 16 KiB class.
-using frame_classes = frame_pool_set<fixed_frame_pool<512, 16>, fixed_frame_pool<1024, 16>,
-                                     fixed_frame_pool<4096, 8>, fixed_frame_pool<16384, 4>>;
-// Counts the requests made with an explicit alignment: a coroutine frame asks for
-// `natural`, a single-instance pool for its block's alignment, so these are the blocks the
-// connection's per-request pool took.
-struct frame_set : frame_classes {
-  std::size_t aligned_requests = 0;
-  void* allocate(std::size_t n, std::size_t align = vtr::alloc::natural) noexcept {
-    if (align != vtr::alloc::natural)
-      ++aligned_requests;
-    return frame_classes::allocate(n, align);
-  }
-};
-
-template <class Handler, std::size_t RespSize = 4096>
-struct fixture_t {
-  fixture_t() : b(w), clock(w), ex(clock_ref(clock)) {}
-  frame_set* frames = nullptr; // the connections' frames when set, else the default pool
-  sim::world w;
-  sim::io_backend b;
-  sim::virtual_clock clock;
-  exec::executor ex;
-  fixed_buffer_pool<16384, 8> conn_pool;
-  fixed_buffer_pool<RespSize, 8> resp_pool;
-  fixed_buffer_pool<4096, 32> client_pool;
-  http::server_config cfg;
-  http::server_stats stats;
-  Handler h;
-  io::cancel_source stop;
-
-  ~fixture_t() {
-    // Stop lingering server connections before their streams and pools go away.
-    stop.request_cancel();
-    run_until([this] { return ex.stats().live_tasks == 0; }, seconds(60));
-  }
-
-  bool run(task<void> t, duration limit = seconds(600)) {
-    struct hook_t : detached_hook {
-      bool done = false;
-    } hook;
-    hook.on_done = [](detached_hook* hk) noexcept { static_cast<hook_t*>(hk)->done = true; };
-    start_detached(std::move(t), &hook);
-    return run_until([&] { return hook.done; }, limit);
-  }
-  template <class Done>
-  bool run_until(Done&& done, duration limit) {
-    const instant end = w.now() + limit;
-    while (!done()) {
-      bool progress = ex.fire_timers() > 0;
-      progress |= ex.run_ready(64) > 0;
-      progress |= w.poll();
-      if (progress)
-        continue;
-      const instant d = std::min(ex.next_timer(), w.next_event());
-      if (d == instant::max() || d > end)
-        return false;
-      w.wait(d);
-    }
-    return true;
-  }
-};
-
-using fixture = fixture_t<echo_handler>;
-
-task<void> send_text(sim::stream& s, lease l, std::string_view text) {
-  std::memcpy(l.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
-  (void)co_await io::write_all(s, std::move(l));
-}
-
-// Reads until EOF (or the deadline).
-template <class F>
-task<void> read_all(F& f, sim::stream& s, std::string* out, duration limit = seconds(120)) {
-  io::cancel_source src;
-  exec::executor::deadline dl(f.ex, src, f.ex.now() + limit);
-  for (;;) {
-    auto c = co_await s.read(f.client_pool.try_acquire(), src.token());
-    if (!c.status || *c.status == 0)
-      co_return;
-    out->append(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.size());
-  }
-}
-
-// Sends `text` (in pieces of `chunk` bytes, `gap` apart), optionally half-closes, and
-// collects the reply until EOF.
-template <class F>
-task<void> exchange(F& f, std::string text, std::string* reply, std::size_t chunk = 0,
-                    duration gap = {}, bool half_close = true) {
-  auto [client, server] = sim::make_stream_pair(f.b);
-  if (f.frames)
-    f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
-                                      f.stats, f.stop.token(), *f.frames));
-  else
-    f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
-                                      f.stats, f.stop.token()));
-  if (chunk == 0)
-    chunk = text.size();
-  for (std::size_t at = 0; at < text.size(); at += chunk) {
-    co_await send_text(client, f.client_pool.try_acquire(),
-                       std::string_view(text).substr(at, chunk));
-    if (gap.ns)
-      co_await f.ex.sleep_for(gap);
-  }
-  if (half_close)
-    (void)client.shutdown_write();
-  co_await read_all(f, client, reply);
-}
-
-std::size_t count(const std::string& s, std::string_view what) {
-  std::size_t n = 0;
-  for (auto p = s.find(what); p != std::string::npos; p = s.find(what, p + 1))
-    ++n;
-  return n;
-}
-} // namespace
-
 TEST_CASE(
     "http: response heads: status line, one of each field, HEAD, Upgrade, HTTP/1.0 (RFC 9110)") {
   fixture f;
@@ -630,18 +478,19 @@ TEST_CASE("http: trailers of a chunked body reach the handler; malformed ones ge
   CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 2u);
   // Field lookups do not see trailers, and trailers do not see fields.
   http::request_head h;
-  h.fields[0] = {"Host", "a"};
+  const http::field host{"Host", "a"};
+  h.fields = &host;
   h.field_count = 1;
   http::parse_error e;
-  REQUIRE(http::parse_trailers("Host: b\r\nT: 1\r\n\r\n", {}, h, e));
+  REQUIRE(http::parse_trailers("Host: b\r\nT: 1\r\n\r\n", {}, h, entries, e));
   CHECK(h.find("host") == "a");
   CHECK(h.find_trailer("host") == "b");
   CHECK(h.find("t").empty());
-  CHECK(!http::parse_trailers("bad trailer\r\n\r\n", {}, h, e));
+  CHECK(!http::parse_trailers("bad trailer\r\n\r\n", {}, h, entries, e));
   CHECK_EQ(e.status, 400u);
-  http::limits few;
-  few.max_fields = 2;
-  CHECK(!http::parse_trailers("A: 1\r\nB: 2\r\n\r\n", few, h, e));
+  // The budget counts the section's 14 bytes and an entry per field: 2 need 78.
+  CHECK(http::parse_trailers("A: 1\r\nB: 2\r\n\r\n", {.max_trailer = 78}, h, entries, e));
+  CHECK(!http::parse_trailers("A: 1\r\nB: 2\r\n\r\n", {.max_trailer = 77}, h, entries, e));
   CHECK_EQ(e.status, 431u);
   std::string bad;
   REQUIRE(f.run(exchange(f,
@@ -1316,6 +1165,9 @@ TEST_CASE("http: a forwarded body leaves with its head in one send when they fit
   http::retention_budget budget(4 * 16384);
   fixture_t<forwarding_handler> f;
   f.h.budget = &budget;
+  // A response head longer than a short request head and its field entries.
+  const std::string server_name(200, 'v');
+  f.cfg.server_name = server_name;
   const std::string big(5000, 'z'); // more than a response buffer holds after its head
   const std::string pad(300, 'p');  // a request head long enough to hold the response's
   struct run_case {
@@ -1734,9 +1586,8 @@ std::size_t frames_for(F& f, frame_set& set, int requests, const char* req) {
 } // namespace
 
 TEST_CASE("http: a connection's coroutine frames come from the allocator it is given") {
-  // Each request used to take its frames from the general allocator (a first-fit list with
-  // O(n) free on UEFI). Given an allocator, every frame of the server's own coroutines
-  // comes from it, and the number per request is fixed.
+  // Given an allocator, every frame of the server's own coroutines comes from it, and the
+  // number per request is fixed. Each frame's size: the http_frames test (frames.json).
   {
     fixture f;
     frame_set set;

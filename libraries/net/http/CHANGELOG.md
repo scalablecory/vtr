@@ -4,6 +4,24 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Field entries come from a span arena, not a 64-entry table in each head: the parsers
+  (`head_parser::feed`, `response_parser::feed`, `feed_unfolding` and the trailer
+  parsers) take an `alloc::span_arena&`, and `request_head` and `response_head` hold
+  pointers to their fields and trailers. The server and both clients place the entries
+  in the read buffer behind each head (`detail/head_entries.hpp`), keeping a head reserve
+  free in every read. `limits::max_fields` and `max_fields_storage` are removed: the
+  budget is `max_head` (`max_trailer` for trailers), the bytes plus `field_entry_bytes`
+  per field, 431 when it is passed. A buffered chunked body may now fill the connection
+  buffer less the trailer reserve. `head_parser` and `response_parser` gain `locate()`
+  and `parse()`, `feed()` in two steps. `testing/entries.hpp` holds entries for parses
+  outside a connection.
+- The connection's coroutine frames hold no byte buffer or field table: with Clang, a
+  buffered request's largest frame went from 16552 to 3552 bytes, a streamed one's from
+  11088 to 5856; with GCC from 2560 to 528 and 1104. Each coroutine has one `send_error`
+  call site, the response is built in plain functions (`respond`, `error_response`), and
+  the chunked decode step is a plain function.
+- `pipelined_client::read_head` moved to `detail/pipeline_read.hpp`. The server's test
+  fixture moved to `tests/http_fixture.hpp`; field entry tests in `http_entries_test`.
 - A `valid()` on `server_config`, `client_config` and `pipeline_config`, refused where
   it is used: `serve()` returns at once, a connection closes its stream at once (the new
   `server_stats::invalid_config`), `client::begin` returns false and

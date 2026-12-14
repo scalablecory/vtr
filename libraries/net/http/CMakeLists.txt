@@ -4,15 +4,35 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME http KIND portable DEPS core allocators coro time async-io pools buffer SOURCES src/parser.cpp)
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
+# Each server coroutine's frame against its budget (tests/frames.json), read from
+# http_test's DWARF, for the compiler and build type of linux-gcc and linux-clang only:
+# other flags (sanitizers, optimization) give other frames.
+set(http_frames_key "")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT VTR_URING_RUNS)
+  # no key: another target's frames (cross builds run under an emulator)
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(http_frames_key "GNU-Debug")
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(http_frames_key "Clang-RelWithDebInfo")
+endif()
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND http_frames_key)
+  add_test(NAME http_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py check
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:http_test> ${http_frames_key})
+  set_tests_properties(http_frames PROPERTIES LABELS "build-target:http_test" TIMEOUT 60
+    SKIP_RETURN_CODE 77)
+endif()
+vtr_test(NAME http_entries_test SOURCES tests/http_entries_test.cpp DEPS http executor simulation sync)
 vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)
 vtr_test(NAME http_client_test SOURCES tests/http_client_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_pipeline_test SOURCES tests/http_pipeline_test.cpp DEPS http executor simulation sync)
 # A prepared set with an invalid or owned field must not compile: each case is compiled
 # and must fail with prepare's own diagnostic (case 0, a valid set, must compile).
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
-  foreach(n 0 1 2 3 4) # prepared.hpp needs only the standard library and parser.hpp
+  foreach(n 0 1 2 3 4) # prepared.hpp needs parser.hpp, which needs allocators' arena.hpp
     add_test(NAME http_prepared_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
+      -I${VTR_ROOT}/libraries/core/allocators/include -I${VTR_ROOT}/libraries/core/core/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/http_prepared_refused.cpp)
     if(NOT n EQUAL 0)
       set_tests_properties(http_prepared_refused_${n} PROPERTIES

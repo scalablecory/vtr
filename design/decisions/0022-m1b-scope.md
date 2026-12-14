@@ -278,8 +278,9 @@ its own phase with the infrastructure it needs (crypto, multicore, a second addr
 - **24. Date**: sent only by handlers that expose a wall clock (`unix_time()`), as RFC 9110
   6.6.1 requires of servers without a reliable clock; the bootable image has none in M1
   and sends none.
-- **25. Trailers**: exposed to handlers, stored in the head's field slots after the header
-  fields (max_fields bounds both), never merged into the header fields (RFC 9110 6.5.1).
+- **25. Trailers**: exposed to handlers, stored as field entries of their own after the
+  header fields (`max_trailer` bounds their bytes and entries), never merged into the
+  header fields (RFC 9110 6.5.1).
 
 - **26. Last request on a connection**: the response to the last request a connection may
   carry (`max_requests_per_connection`) says `Connection: close` (RFC 9112 9.6); closing
