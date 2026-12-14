@@ -4,10 +4,9 @@
 // probes, the divider and CTRLR0 for each mode, attach's refusals, a native select's one
 // burst, transfers longer than the FIFO with the FIFO running dry, the select's setup, hold
 // and idle times, word sizes from 4 to 32 bits, the interrupt mask, and a dropped link.
-#include "drive.hpp"
-
 #include <cstdio>
 #include <vtr/designware/ssi.hpp>
+#include <vtr/designware/testing/drive.hpp>
 #include <vtr/designware/testing/ssi_model.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/spi/testing/contract.hpp>
@@ -15,7 +14,7 @@
 
 using namespace vtr;
 using designware::testing::ssi_model;
-using designware_tests::drive;
+using designware::testing::drive;
 using spi::error;
 using spi::message;
 using spi::testing::recorder;
@@ -61,7 +60,7 @@ struct fixture {
   bool interrupts;
   C ctl;
   bool started = false;
-  designware_tests::run_stats last{};
+  designware::testing::run_stats last{};
 
   C make() {
     designware::ssi_config c{.clock_hz = 200'000'000, .native_selects = gpio ? 0u : 2u};
@@ -309,7 +308,7 @@ TEST_CASE("designware ssi: a FIFO that runs dry keeps the GPIO select asserted")
   auto d = f.ctl.attach({.chip_select = 0, .max_hz = 50'000'000});
   REQUIRE(d.has_value());
   spi::completion c;
-  designware_tests::done_hook hook;
+  designware::testing::done_hook hook;
   start_detached(send(*d, filled(f, 100), message::write(100), c), &hook);
   // A late host: each poll comes long after the FIFO emptied.
   for (int i = 0; i < 50 && !hook.done; ++i) {

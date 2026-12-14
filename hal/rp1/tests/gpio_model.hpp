@@ -24,8 +24,8 @@
 // `overvolted`).
 //
 // The test's side: drive(), release(), the wire level and its changes, `stick` faults through
-// drive(), the counters below, and `on_ints_read`, called after each PCIE_INTS read (to
-// raise an edge while the driver handles one).
+// drive(), the counters below, `on_ints_read`, called after each PCIE_INTS read (to
+// raise an edge while the driver handles one), and `on_pin`, called when a line changes.
 #pragma once
 
 #include <array>
@@ -52,6 +52,7 @@ public:
     bool edge_low = false, edge_high = false; // STATUS's latches
     bool driven = false, external = false;    // the test drives the line from outside
     bool wire = false;                        // the line's level now
+    bool drives = false;                      // the pin drives its line (OE to the pad, not OD)
     bool in = false;                          // the pad's input (IE gated) now
     unsigned wire_changes = 0;
     unsigned contention = 0; // the pin drove while the test drove the other level
@@ -94,6 +95,9 @@ public:
   }
 
   void (*on_ints_read)(void* ctx) = nullptr;
+  // Called after pin `n`'s wire level or whether it drives the wire changed (a bus model
+  // follows the line through it).
+  void (*on_pin)(void* ctx, std::uint32_t n) = nullptr;
   void* hook_ctx = nullptr;
 
   unsigned unknown = 0;          // an access to an offset the model has no register at
@@ -158,7 +162,8 @@ private:
       level = false;
     if (drives && s.driven && s.external != level)
       ++s.contention;
-    if (level != s.wire) {
+    const bool changed = level != s.wire;
+    if (changed) {
       s.wire = level;
       ++s.wire_changes;
     }
@@ -167,7 +172,11 @@ private:
       (in ? s.edge_high : s.edge_low) = true;
       s.in = in;
     }
+    const bool drive_changed = drives != s.drives;
+    s.drives = drives;
     signal();
+    if ((changed || drive_changed) && on_pin != nullptr)
+      on_pin(hook_ctx, n);
   }
   void update_all() {
     for (std::uint32_t n = 0; n < pins; ++n)

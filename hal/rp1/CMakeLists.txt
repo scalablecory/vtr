@@ -7,10 +7,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # clock generators; GPIO bank 0 (decision 0088's concepts); and the simulated RP1 on
 # pci::testing::sim_config (include/vtr/rp1/testing/), which the RP1 block drivers' tests
 # build on. Header-only.
-vtr_library(NAME rp1 KIND driver HEADER_ONLY DEPS core machine pci regs gpio async-io)
+vtr_library(NAME rp1 KIND driver HEADER_ONLY DEPS core machine pci regs gpio async-io
+            designware i2c spi time)
 vtr_test(NAME rp1_test SOURCES tests/rp1_test.cpp tests/rp1_clocks_test.cpp DEPS rp1)
 vtr_test(NAME rp1_gpio_test SOURCES tests/rp1_gpio_test.cpp tests/rp1_gpio_irq_test.cpp
          DEPS rp1 gpio coro)
+vtr_test(NAME rp1_i2c_test SOURCES tests/rp1_i2c_test.cpp DEPS rp1 coro pools)
+vtr_test(NAME rp1_spi_test SOURCES tests/rp1_spi_test.cpp DEPS rp1 coro pools)
 vtr_fuzz(NAME rp1_fuzz SOURCES fuzz/rp1_fuzz.cpp DEPS rp1
          CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
 vtr_fuzz(NAME rp1_gpio_fuzz SOURCES fuzz/rp1_gpio_fuzz.cpp DEPS rp1

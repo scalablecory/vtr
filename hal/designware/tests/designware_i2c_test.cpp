@@ -4,10 +4,9 @@
 // longer than the FIFOs, the interrupt mask, the abort sources and TX_FLUSH_CNT, a stretch
 // within and past the bound, SCL held low for good, SDA held low (nine pulses and a STOP),
 // a controller without recovery lines, and a dropped link.
-#include "drive.hpp"
-
 #include <cstdio>
 #include <vtr/designware/i2c.hpp>
+#include <vtr/designware/testing/drive.hpp>
 #include <vtr/designware/testing/i2c_model.hpp>
 #include <vtr/i2c/testing/contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -15,7 +14,7 @@
 
 using namespace vtr;
 using designware::testing::i2c_model;
-using designware_tests::drive;
+using designware::testing::drive;
 using i2c::address;
 using i2c::error;
 using i2c::message;
@@ -69,7 +68,7 @@ struct basic_fixture {
   bool interrupts;
   C ctl = make();
   bool started = false;
-  designware_tests::run_stats last{};
+  designware::testing::run_stats last{};
 
   C make() {
     designware::i2c_config c = board;
