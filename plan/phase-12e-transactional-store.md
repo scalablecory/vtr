@@ -14,9 +14,6 @@ goals, the design choices are Claude's, and it is done before hardware bring-up 
 on phase 12's block and SD work. No code exists yet; the first item is the decision
 record.
 
-It started from the owner's research synthesis "Hybrid Filesystem Database" (not in the
-repository), whose architecture this keeps where the decisions below do not replace it.
-
 ## Decisions (the owner, 2026-12-13)
 
 1. **One transaction covers everything.** Files, ordered collections and embedding
