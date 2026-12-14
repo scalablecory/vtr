@@ -13,5 +13,11 @@
   "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
  {"file": "tools/cmake_tests.py", "why": "an unquoted expansion keeps empty items",
   "from": "                out.extend(split_list(self.expand(a.text)))", "to": "                out.extend(split_list(self.expand(a.text), keep_empty=True))",
+  "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "get_property does not read a global property (vtr_library's definition guard)",
+  "from": "            self.scope[a[0]] = self.global_properties.get(a[3], '')", "to": "            self.scope[a[0]] = ''",
+  "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "set_property(GLOBAL APPEND) replaces instead of appending",
+  "from": "        cur = split_list(self.global_properties.get(name, ''), keep_empty=True) if append else []", "to": "        cur = []",
   "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"}
 ]

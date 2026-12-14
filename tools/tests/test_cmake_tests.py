@@ -16,6 +16,25 @@ def run(src):
     return it
 
 
+class GlobalProperties(unittest.TestCase):
+    def test_a_global_property_reads_back_what_was_set(self):
+        it = run('get_property(a GLOBAL PROPERTY P)\nset_property(GLOBAL PROPERTY P TRUE)\n'
+                 'get_property(b GLOBAL PROPERTY P)\n')
+        self.assertEqual((it.scope['a'], it.scope['b']), ('', 'TRUE'))
+
+    def test_append_adds_to_a_global_property(self):
+        it = run('set_property(GLOBAL APPEND PROPERTY Q a)\nset_property(GLOBAL APPEND PROPERTY Q b)\n'
+                 'get_property(q GLOBAL PROPERTY Q)\n')
+        self.assertEqual(it.scope['q'], 'a;b')
+
+    def test_a_definition_guard_reads_a_component_once(self):
+        # vtr_library's VTR_DEFINING_<target>: a cycle through tests must not define twice.
+        it = run('function(lib)\n  get_property(d GLOBAL PROPERTY DEF)\n  if(d)\n    return()\n'
+                 '  endif()\n  set_property(GLOBAL PROPERTY DEF TRUE)\n'
+                 '  add_test(NAME once COMMAND z)\nendfunction()\nlib()\nlib()\n')
+        self.assertEqual(it.tests, ['once'])
+
+
 class EmptyListItems(unittest.TestCase):
     def test_list_length_counts_empty_items(self):
         it = run('set(L "" a "" b)\nlist(LENGTH L n)\n')
