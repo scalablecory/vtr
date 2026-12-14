@@ -82,9 +82,11 @@ value. No allocation.
   shorter one, and the client counts `stats().send_short_buffer` and sends nothing.
 - Frames: from the client's `Frames` allocator (a template parameter, the default pool by
   default; the object a constructor argument), every frame of the client. At most 5 are
-  live at once with GCC 14 (the largest 752 bytes) and 2 with Clang 20 -O2 (the largest
-  944 bytes); `dhcp_test` "the client's coroutine frames all come from its Frames
-  allocator" checks the bound of 5.
+  live at once with GCC 14 (the largest 752 bytes). Clang 20 -O2 elides every frame the
+  client awaits at once into its caller's (coro's `VTR_CORO_AWAIT_ELIDABLE`): `run`
+  awaited at once takes none from the allocator, all of it in the awaiting frame;
+  `dhcp_test` "the client's coroutine frames all come from its Frames allocator" checks
+  the bound of 5.
 
 ## Known hazards
 - **No lease storage by default.** `load()` of the default store returns nothing, so a

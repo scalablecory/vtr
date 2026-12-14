@@ -7,6 +7,7 @@
 // `tools/check.py list "dhcp: <words>"` finds a case by name.
 #include "sim_network.hpp"
 
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -329,7 +330,10 @@ TEST_CASE("dhcp: the client's coroutine frames all come from its Frames allocato
   CHECK(frames.pool<0>().high_water() + frames.pool<1>().high_water() +
             frames.pool<2>().high_water() <=
         5u);
-  CHECK(frames.allocations() > 0);
+  // Under an optimizing Clang the client's run is awaited at once, so it and every state
+  // it awaits are elided into the test's frame (coro's VTR_CORO_AWAIT_ELIDABLE): none
+  // is allocated at all.
+  CHECK(frames.allocations() > 0 || vtr::testing::elides_awaited_frames);
   CHECK_EQ(frames.fallbacks(), 0u);
   CHECK_EQ(frames.in_use(), 0u);
 }

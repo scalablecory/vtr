@@ -104,7 +104,9 @@ answers in the request's buffer. `query` and `run` end on their token.
   slot another takes starts afresh (`server_stats::evictions`).
 - Frames: `query` (with its receive), `run`, and the server's `run`, from the client's or
   server's `Frames` allocator (a template parameter, the default pool by default; the
-  object a constructor argument).
+  object a constructor argument). Under Clang 20 -O2 a coroutine awaited at once is
+  elided into its caller's frame (coro's `VTR_CORO_AWAIT_ELIDABLE`): `run`'s queries
+  take no frame at all.
 - Each config has a `valid()` saying what it refuses, and an invalid one is refused where
   it is used: `client_config` (no timeout or attempts, a longest poll under the poll):
   `query`, `run` and `run_named` return `invalid_config` at once, sending nothing;

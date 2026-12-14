@@ -2,6 +2,7 @@
 // the simulator with skewed clocks, and every way a reply or a request can go wrong.
 #include <vector>
 #include <vtr/coro/detached.hpp>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/ntp/ntp.hpp>
 #include <vtr/sim/devices.hpp>
@@ -788,7 +789,9 @@ TEST_CASE("ntp: run()'s polls share one frame block") {
   std::size_t samples = 0;
   REQUIRE(f.run(run_counted(f, frames, &samples)));
   REQUIRE(samples >= 6u);
-  CHECK_EQ(frames.aligned_requests, 1u);
+  // Under an optimizing Clang each query, awaited at once, is elided into run's frame
+  // (coro's VTR_CORO_AWAIT_ELIDABLE), so the block is never taken.
+  CHECK_EQ(frames.aligned_requests, (vtr::testing::elides_awaited_frames ? 0u : 1u));
 }
 
 namespace {

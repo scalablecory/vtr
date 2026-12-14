@@ -9,6 +9,7 @@
 
 #include <cstring>
 #include <vector>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/dhcp6/dhcp6.hpp>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/io/testing/failing.hpp>
@@ -1104,7 +1105,10 @@ TEST_CASE("dhcp6: the client's coroutine frames all come from its Frames allocat
                c.current() == dhcp6::state::bound;
       },
       seconds(200), [](auto&, auto&) {}));
-  CHECK(frames.allocations() > 0);
+  // Under an optimizing Clang the client's run is awaited at once, so it and every state
+  // it awaits are elided into the test's frame (coro's VTR_CORO_AWAIT_ELIDABLE): none
+  // is allocated at all.
+  CHECK(frames.allocations() > 0 || vtr::testing::elides_awaited_frames);
   CHECK_EQ(frames.fallbacks(), 0u);
   CHECK_EQ(frames.in_use(), 0u);
 }
