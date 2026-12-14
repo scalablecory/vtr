@@ -571,14 +571,21 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] `mutate.py` builds an entry's test target before deciding it is a script
             test, and stops with "test binary not built" rather than building the tree
             and reporting INVALID; `--stale` lists entries whose `from` is gone;
-            `--spec F --match TEXT` runs a subset.
-      - [ ] A mutation spec entry may be marked as an expected survivor (an unreachable
+            `--spec F --match TEXT` runs a subset. (Entries whose `from` is gone: done
+            by `--check-spec`, below.)
+      - [x] A mutation spec entry may be marked as an expected survivor (an unreachable
             branch, with its reason), so `mutate.py --spec` passes on a spec that records
-            one (tls has one).
-      - [ ] `mutate.py --check-spec`, run by `ci.sh deps`: every entry's `from` occurs
+            one (tls has one). Done 2026-12-14: `"expect": "survives"`, reported
+            `[survives]`; killed, it fails the run.
+            - [ ] Mark tls's survivor (and any other spec's recorded survivors) with it;
+                  none was marked in this change.
+      - [x] `mutate.py --check-spec`, run by `ci.sh deps`: every entry's `from` occurs
             exactly once in its file (14 http2 entries went stale after a file split
             with nothing to say so). `tests.md`: a spec must still apply after code
-            moves.
+            moves. Done 2026-12-14 (with `--since REV` and `--append-to SPEC`); the
+            nine stale entries it found (unwind 7, web 1, tls 1) were updated and rerun,
+            all killed. Specs under `plan/` (review records) are not checked: 10 entries
+            of `plan/reviews/2026-12-12-p13b-sd-lan95xx-mutations.json` are stale.
       - [ ] A file rename moves its entries in all three ratchet files (one tool, not
             hand edits).
       - [ ] `wait.py --cap` defaults to the timeout; `add-board` says a board README has
@@ -721,6 +728,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
               trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 12d run-command self-review (2026-12-14): a shared helper in `qemu_run.py`
+        that kills a guest still holding a test's forwarded port, for every QEMU test that
+        can leak one; the import-by-path and literal-scratch-path brief lines are done.
   - [ ] From the 12d web coroutine handlers self-review (2026-12-14): `frames.py budget`
         writing budgets, and specs covering several binaries; a standalone build of one
         component in `check.py` (GCC's `-Wmismatched-new-delete` showed only there and cost
@@ -738,42 +748,56 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         listing a function's call sites; `no_shell_edits.py` letting a write into the
         scratchpad through (the `errors.md` audit rule is done). `mutate.py --since` and `--check-spec` and `build-test --keep-going`
         are filed above.
-  - [ ] From the 12d web router self-review (2026-12-14): a callgrind script counting
-        instructions per operation, so a busy machine still gives usable ratios;
-        `tools/cmake_tests.py` keeps empty list items as CMake's `list(LENGTH)` does;
-        `check.py lint --component` covering committed files; the short-name lint
-        reading a lambda in a struct's base list as a one-letter member; a note in the
-        footprint rule that sanitizer builds link their own `operator new` and static
-        initializers, so a hosted gate forbids only the component's own symbols.
-  - [ ] From the 13j E8 redesign-core self-review (2026-12-14): `check.py tidy FILE...`
-        (tidy on the translation units that include a header, before the gate); `mutate.py
-        --spec F --check` (every `from` validated without building) and an `"expect":
-        "survives"` field reported with exit 0; `check.py users NAME` (callers of a type
-        grouped by component); `source_lint.py --since main`; `check_release`'s
-        `config-valid` ratchet keyed by component and struct, not header path;
-        `errors.md` or `tests.md`: a lease-released check in a handler holds the lease in
-        an object outside the `try`.
+  - [ ] From the 12d web router self-review (2026-12-14):
+        - [x] `tools/cmake_tests.py` keeps empty list items as CMake's `list(LENGTH)` does
+              (done 2026-12-14: `list()`, `foreach(IN LISTS)` and `if(IN_LIST)` keep
+              them; an unquoted expansion still drops them, as CMake does).
+              - [ ] `web_refused_expect`'s item 0 (`"compiles"`, a workaround) may now be
+                    `""`, with its comment; web was another worker's then.
+        - [ ] a callgrind script counting instructions per operation, so a busy machine
+              still gives usable ratios; `check.py lint --component` covering committed
+              files; the short-name lint reading a lambda in a struct's base list as a
+              one-letter member; a note in the footprint rule that sanitizer builds link
+              their own `operator new` and static initializers, so a hosted gate forbids
+              only the component's own symbols.
+  - [ ] From the 13j E8 redesign-core self-review (2026-12-14):
+        - [x] `mutate.py --spec F --check` (every `from` validated without building) and
+              an `"expect": "survives"` field reported with exit 0 (done 2026-12-14).
+        - [ ] `check.py tidy FILE...` (tidy on the translation units that include a
+              header, before the gate); `check.py users NAME` (callers of a type grouped
+              by component); `source_lint.py --since main`; `check_release`'s
+              `config-valid` ratchet keyed by component and struct, not header path;
+              `errors.md` or `tests.md`: a lease-released check in a handler holds the
+              lease in an object outside the `try`.
   - [ ] From the 12d URI and arenas self-review (2026-12-14; the source_lint brief line
-        is done): `mutate.py
-        --check-spec` (entries whose `from` text is gone) and `--since REV`; `check.py
-        test` warns when the selected tests build the whole tree; one `vtr::alloc::detail`
-        namespace only (a second clashed with `pool.hpp`'s inline one); the new-library
-        skill builds `-k` after a change to a widely included core header, before the gate.
-  - [ ] From the 13j E7 elision self-review (2026-12-14): `frames.py list --instances`,
-        `list --nested` and `check --propose` (measured plus 64, rounded); a scan listing
-        every test that reads an allocator's counters, run before changes to `coro` or the
-        allocators; tools/bench/ab_bins.py alternating two saved binaries under the lock
-        and printing the before/after table with the load; `ci.sh build-test
-        --keep-going`; the `measure` skill's busy-machine fallback (once at the current
-        load, both sides alternated, provisional, a rerun item); `code.md`: an elided
-        callee lives as long as its caller, so size frame pools from spawned roots; briefs
-        that fence off a component say what to do when a change there is unavoidable; the
-        shell-edit hook resolving a `$VAR` that names the scratchpad.
-  - [ ] From the 13j E8 boundary self-review (2026-12-14): `ci.sh deps` fails on
-        `-fno-exceptions` or `-fno-rtti` set outside `cmake/` (it would have caught the
-        asm-check and package_test conflicts before a build); `frames.py diff BEFORE
-        AFTER`; `check.py lint` runs check_release's test-file naming rule;
-        `mutate.py --append-to SPEC`.
+        is done):
+        - [x] `mutate.py --check-spec` (entries whose `from` text is gone) and `--since
+              REV` (done 2026-12-14).
+        - [ ] `check.py test` warns when the selected tests build the whole tree; one
+              `vtr::alloc::detail` namespace only (a second clashed with `pool.hpp`'s
+              inline one); the new-library skill builds `-k` after a change to a widely
+              included core header, before the gate.
+  - [ ] From the 13j E7 elision self-review (2026-12-14):
+        - [x] `frames.py check --propose` (measured plus 64, rounded up to 64) and
+              `ci.sh build-test --keep-going` (done 2026-12-14).
+        - [ ] `frames.py list --instances` and `list --nested`; a scan listing every test
+              that reads an allocator's counters, run before changes to `coro` or the
+              allocators; tools/bench/ab_bins.py alternating two saved binaries under the
+              lock and printing the before/after table with the load; the `measure`
+              skill's busy-machine fallback (once at the current load, both sides
+              alternated, provisional, a rerun item); `code.md`: an elided callee lives
+              as long as its caller, so size frame pools from spawned roots; briefs that
+              fence off a component say what to do when a change there is unavoidable;
+              the shell-edit hook resolving a `$VAR` that names the scratchpad.
+  - [ ] From the 13j E8 boundary self-review (2026-12-14):
+        - [x] `ci.sh deps` fails on `-fno-exceptions` or `-fno-rtti` set outside `cmake/`
+              (done 2026-12-14: `tools/check-deps/exception_flags.py`; the barrier asm
+              check and the http-parser comparison dropped the flags, and the root
+              CMakeLists.txt's no-table frame carries `exceptions-off:` with its reason);
+              `frames.py diff BEFORE AFTER`; `mutate.py --append-to SPEC`.
+              - [ ] `benchmarks/compare/http-parser`'s recorded numbers were taken with
+                    exceptions off; the next run of it records them with exceptions on.
+        - [ ] `check.py lint` runs check_release's test-file naming rule.
   - [ ] From the 13j E7 self-review (2026-12-14): `tools/bench/collect.py --filter` (the
         measure skill says it passes one through; it has none) and `--compare`;
         tools/tree_at.py; a `frames.py elided` report of which callee frames were elided.
@@ -790,7 +814,8 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [ ] From the 13j E5 self-review (2026-12-13): tools/unwind/show_frame.py (one
         function's prologue with its decoded exidx or CFI); `map_sizes.py` promoted from
         `research/cxx-exceptions-rtti-noos/` to `tools/footprint/`; `mutate.py --spec F
-        --validate` lists entries whose `from` doesn't match exactly once; a tidy failure
+        --validate` lists entries whose `from` doesn't match exactly once (done
+        2026-12-14 as `--spec F --check`); a tidy failure
         on a cross-only source names `TIDY_CROSS`.
   - [ ] From the 13j E4b self-review (2026-12-13): `mutate.py` reports each mutant's
         result as it finishes and has a mode that builds every mutant before running any;
@@ -814,7 +839,7 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (`hal/bcm2835/tests/gpio_asm_check.py`, `hal/rp1/tests/rp1_gpio_asm_check.py`)
         become one parameterized tool; `check_release.py` gains a names-only mode that
         needs no build; `mutate.py --append` records an entry only after it ran and was
-        killed.
+        killed (done 2026-12-14 as `--append-to SPEC --why TEXT`).
   - [ ] From the RP1 endpoint self-review (2026-12-13):
         - a tests rule and a lint pattern against `.error() ==` on a result that may
           hold a value (undefined; it hid a surviving mutant). Use `error_or(...)`;
@@ -822,8 +847,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
           specification carries `// unverified: <source>`, so phase 15's checklist is a
           grep; hal/rp1's clocks and block constants get the tags first;
         - a fuzz seed generator lives in its component's `fuzz/`, never the scratchpad;
-        - once `mutate.py` can check specs without building, remove the parameter aliases
-          in `hal/rp1/include/vtr/rp1/detail/chip.hpp` kept only for stable `from` text.
+        - once `mutate.py` can check specs without building (it can since 2026-12-14:
+          `--check-spec`), remove the parameter aliases in
+          `hal/rp1/include/vtr/rp1/detail/chip.hpp` kept only for stable `from` text.
   - [ ] A build directory notices a changed toolchain file. A configured tree keeps its
         old toolchain flags until `cmake --preset P --fresh`, so after 13j E2 changed
         the freestanding toolchains, about 20 `*_unwind_tables` tests failed in a stale
@@ -862,7 +888,8 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - `mutate.py --check-specs`, run in `ci.sh deps` with no build: each entry's
           `from` occurs exactly once in its file, its test is registered, and its filter
           matches a test case (three entries on main had gone stale through reformats
-          and a move);
+          and a move). The `from` part is done (2026-12-14, `--check-spec`); whether
+          the test is registered and the filter matches a case is not checked yet;
         - `mutate.py` and `check.py build` refuse to run while the other holds the same
           checkout; `.claude/agents/vtr-worker.md` says why (a clang tree build was lost
           to a mutation run on the same sources). It also says: find callers with grep,

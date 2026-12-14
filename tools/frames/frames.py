@@ -18,6 +18,15 @@ usage:
       With "exclude": REGEX, a frame is measured without the elided frames of the
       coroutines whose short name REGEX matches, at any depth (a test's handlers, which Clang places in
       the budgeted frames when they are awaited at once): what the budgeted code holds.
+  frames.py check SPEC BINARY KEY --propose
+      prints, in place of the verdict, a JSON object of budgets for KEY (which the spec
+      need not have yet): each matching
+      coroutine's measured size plus 64, rounded up to a multiple of 64; exit 0. Paste it
+      into the spec after reading which sizes moved and why.
+  frames.py diff BEFORE AFTER [REGEX]
+      the coroutines whose largest frame differs between two binaries (two builds of one
+      test), one line each with the change, then the ones only in one of them, then a
+      count; growth and shrinkage both show, which a budget (a maximum) cannot.
 
 Needs llvm-dwarfdump-20 and llvm-cxxfilt-20 (c++filt cannot demangle Clang's constrained
 templates): exit 77 (a skip) when they are missing; exit 2 for a usage error, a spec with
@@ -152,6 +161,35 @@ def check(found, budgets):
     return errors
 
 
+PROPOSE_SLACK = 64
+
+
+def propose(found):
+    """{name: budget} for `found` ({name: frame}): the size plus 64, rounded up to 64."""
+    step = PROPOSE_SLACK
+    return {name: -(-(f['size'] + step) // step) * step for name, f in sorted(found.items())}
+
+
+def diff(before, after):
+    """Lines comparing two {name: frame} maps: each changed size (largest change first),
+    then each name in one map only, then a summary line."""
+    changed = [(after[n]['size'] - before[n]['size'], n) for n in set(before) & set(after)
+               if after[n]['size'] != before[n]['size']]
+    lines = []
+    for delta, n in sorted(changed, key=lambda c: (-abs(c[0]), c[1])):
+        lines.append(f'{delta:+6d}  {before[n]["size"]:6d} -> {after[n]["size"]:6d}  {n}')
+    for n in sorted(set(after) - set(before)):
+        lines.append(f'   new  {"":6s}    {after[n]["size"]:6d}  {n}')
+    for n in sorted(set(before) - set(after)):
+        lines.append(f'  gone  {before[n]["size"]:6d}              {n}')
+    total = sum(f['size'] for f in after.values()) - sum(f['size'] for f in before.values())
+    lines.append(f'frames diff: {len(changed)} changed, {len(set(after) - set(before))} new, '
+                 f'{len(set(before) - set(after))} gone, '
+                 f'{len(set(before) & set(after)) - len(changed)} unchanged; '
+                 f'total {total:+d} B')
+    return lines
+
+
 def largest_members(frame, count):
     """The `count` largest members of `frame`, as (bytes to the next member, name, type)."""
     ms = sorted((m for m in frame['members'] if m['offset'] is not None),
@@ -180,9 +218,19 @@ def demangle(names):
 
 
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ('list', 'check'):
+    if len(argv) < 2 or argv[0] not in ('list', 'check', 'diff'):
         print(__doc__, file=sys.stderr)
         return 2
+    if argv[0] == 'diff':
+        if len(argv) not in (3, 4):
+            print(__doc__, file=sys.stderr)
+            return 2
+        pattern = argv[3] if len(argv) > 3 else None
+        before = frames(read_binary(argv[1]), demangle, pattern)
+        after = frames(read_binary(argv[2]), demangle, pattern)
+        for line in diff(before, after):
+            print(line)
+        return 0
     if argv[0] == 'list':
         args = argv[1:]
         count = 0
@@ -196,19 +244,24 @@ def main(argv):
             for span, member, typ in largest_members(f, count):
                 print(f'          {span:6d}  {member}  {typ[:70]}')
         return 0
+    proposing = '--propose' in argv
+    argv = [a for a in argv if a != '--propose']
     if len(argv) != 4:
         print(__doc__, file=sys.stderr)
         return 2
     with open(argv[1]) as fh:
         spec = json.load(fh)
     key = argv[3]
-    if key not in spec['budgets']:
+    if key not in spec['budgets'] and not proposing:
         print(f'frames: {argv[1]} has no budgets for {key}', file=sys.stderr)
         return 2
     found = frames(read_binary(argv[2]), demangle, spec['pattern'], spec.get('exclude'))
     if not found:
         print(f'frames: no coroutine frames match {spec["pattern"]}', file=sys.stderr)
         return 2
+    if proposing:
+        print(json.dumps(propose(found), indent=2))
+        return 0
     errors = check(found, spec['budgets'][key])
     for e in errors:
         print(e)

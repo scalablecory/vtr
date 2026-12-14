@@ -1,0 +1,17 @@
+[
+ {"file": "tools/ci.sh", "why": "--keep-going still stops at the first failure",
+  "from": "    (run_stage \"build-test $preset\" stage_build_test \"$preset\")", "to": "    run_stage \"build-test $preset\" stage_build_test \"$preset\"",
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "--keep-going is ignored",
+  "from": "      --keep-going) keep=1 ;;", "to": "      --keep-going) ;;",
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "a failed preset is left out of the last line, which passes",
+  "from": "    [ \"$status\" -eq 0 ] || failed=\"$failed $preset\"", "to": "    true",
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "a misspelt option is taken silently",
+  "from": "      -*) echo \"ci: build-test: unknown option $arg\"; exit 2 ;;", "to": "      -*) ;;",
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"},
+ {"file": "tools/ci.sh", "why": "the logs ignore VTR_CI_LOGS",
+  "from": "LOGS=\"${VTR_CI_LOGS:-$ROOT/build/ci-logs}\"", "to": "LOGS=\"$ROOT/build/ci-logs\"",
+  "cmd": "python3 -m unittest -q tools/tests/test_ci_sh.py"}
+]

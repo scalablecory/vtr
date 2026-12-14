@@ -1,0 +1,17 @@
+[
+ {"file": "tools/cmake_tests.py", "why": "empty list items are dropped even when kept is asked for",
+  "from": "if keep_empty or p != ''", "to": "if p != ''",
+  "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "list() drops empty items (list(LENGTH) of \";a\" is 1)",
+  "from": "        cur = split_list(self.lookup(var, ''), keep_empty=True)", "to": "        cur = split_list(self.lookup(var, ''))",
+  "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "foreach(IN LISTS) skips empty items",
+  "from": "                    items.extend(split_list(self.lookup(x, ''), keep_empty=True))", "to": "                    items.extend(split_list(self.lookup(x, '')))",
+  "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "if(IN_LIST) does not find an empty item",
+  "from": "            return a in split_list(self.lookup(right[0], ''), keep_empty=True)", "to": "            return a in split_list(self.lookup(right[0], ''))",
+  "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "an unquoted expansion keeps empty items",
+  "from": "                out.extend(split_list(self.expand(a.text)))", "to": "                out.extend(split_list(self.expand(a.text), keep_empty=True))",
+  "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"}
+]
