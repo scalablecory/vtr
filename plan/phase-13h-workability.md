@@ -733,6 +733,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
               trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the second tool batch's self-review (2026-12-14), before any further
+        `mutate.py` feature: split it into a tools/mutate/ package (`apply`, `oracle`
+        with the baseline, `compile`, `spec`, `cli`; `tools/mutate.py` stays the entry
+        point; `ROOT` and `SAVE` become parameters, as `--at` rebinds them; the 50 entries
+        of `tools/tests/mutate_mutations.json` move their `file`); then `--quiet` (only
+        lines not `[killed]`, and the summary), `classify()` not reading a timeout line
+        quoted in a unittest failure message as the oracle's, and `--check-spec --stats`.
+        `tests.md`: a tool's own mutation spec runs its tests under that tool, so its
+        environment and verdict markers stay out of the tests' failure messages.
   - [ ] From the 12d run-command self-review (2026-12-14): a shared helper in `qemu_run.py`
         that kills a guest still holding a test's forwarded port, for every QEMU test that
         can leak one; the import-by-path and literal-scratch-path brief lines are done.
