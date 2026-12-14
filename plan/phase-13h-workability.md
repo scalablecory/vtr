@@ -659,6 +659,21 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the F6/F10 self-review (2026-12-13). A heap overflow in `fat` went unseen
+        because no tier anyone runs includes ASan:
+        - `ci.sh inner NAME` also runs the component's tests under linux-asan (`fat_test`
+          takes 8 s there);
+        - the outer tier runs linux-asan (265 s of ctest wall time at `-O1`) when its
+          prebuild keeps that tree built; otherwise record why not;
+        - `ci.sh build-test` passes `--no-tests=error`, so a selection that matches
+          nothing fails;
+        - a tools/perf/ctest_times.py that sums and compares ctest logs;
+        - `.claude/agents/vtr-worker.md`: code moved to a new file must pass `source_lint`
+          (ratchet entries don't move with it); build only the targets a measurement
+          needs, not the whole tree;
+        - the six per-target `-O2` overrides: `sync_rings_test`'s goes after one ASan
+          and TSan check; the five GPSDO and clock tests get scenarios that fit about
+          20 s at `-Og`, with the long versions labelled `long`.
   - [ ] From the 13j E1 self-review (2026-12-13): a `decisions.py governs --diff` mode,
         so a rewrap is told apart from a real change; the merge-worker skill's brief
         asks for existing paths only in a Governs line, with planned ones in the text.
