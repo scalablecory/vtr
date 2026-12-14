@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `vtr_unwind_capture` and `vtr_unwind_restore` for the `unwind` library (decision 0096
+  item 2), in the no-OS build and on the host (`x86_64_unwind_frames_test`).
+
 - `pci_config_access`: configuration through an ECAM window for the buses it covers,
   through ports for the rest. `port_config_access` now reads all ones past offset 255 and
   ignores writes there (it aliased the low 256 bytes). `map_mmio` makes the whole 2 MiB

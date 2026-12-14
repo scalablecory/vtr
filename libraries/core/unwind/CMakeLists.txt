@@ -1,0 +1,24 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-unwind VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+# The DWARF unwinder (decision 0096 item 2). The parser, the row interpreter, the table
+# search and the two-phase engine are header-only templates, tested on any host for
+# every architecture. A no-OS build of a DWARF target (x86-64, AArch64, RV32) also
+# compiles the level I ABI over the image's own tables, whose register save and restore
+# the architecture's hal/ component supplies.
+if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32)$")
+  vtr_library(NAME unwind KIND portable SOURCES src/abi.cpp src/image_tables.cpp)
+else()
+  vtr_library(NAME unwind KIND portable HEADER_ONLY)
+endif()
+vtr_test(NAME unwind_cfi_test SOURCES tests/unwind_cfi_test.cpp DEPS unwind)
+vtr_test(NAME unwind_rows_test SOURCES tests/unwind_rows_test.cpp DEPS unwind)
+vtr_test(NAME unwind_expression_test SOURCES tests/unwind_expression_test.cpp DEPS unwind)
+vtr_test(NAME unwind_walk_test SOURCES tests/unwind_walk_test.cpp DEPS unwind)
+vtr_test(NAME unwind_raise_test SOURCES tests/unwind_raise_test.cpp DEPS unwind)
+vtr_fuzz(NAME unwind_cfi_fuzz SOURCES fuzz/cfi_fuzz.cpp DEPS unwind
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_benchmark(NAME unwind_bench SOURCES benchmarks/unwind_bench.cpp DEPS unwind)
+vtr_example(NAME unwind_example SOURCES examples/unwind_example.cpp DEPS unwind RUN
+  FOOTPRINT unwind)

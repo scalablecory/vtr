@@ -21,6 +21,7 @@ decision records behind it.
 | [`wide`](wide/README.md) | Fixed-width multi-precision integers (`UInt<Bits>`, `Int<Bits>`) |
 | [`fmath`](fmath/README.md) | Freestanding double-precision math with stated accuracy |
 | [`linalg`](linalg/README.md) | Fixed-size dense linear algebra in double precision |
+| [`unwind`](unwind/README.md) | The DWARF unwinder no-OS images throw through: `.eh_frame` rows, the search table, two-phase raise |
 
 ## How they depend on each other
 

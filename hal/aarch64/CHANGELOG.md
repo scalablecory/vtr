@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `vtr_unwind_capture` and `vtr_unwind_restore` for the `unwind` library (decision 0096
+  item 2); `vtr_a64_switch_translation` gained its unwind entry (13j's E2 check).
+
 - 13b review fixes: a core PSCI starts at EL2 drops to EL1 as a spin-table core does
   (P13B-2); entered with the caches off, `setup` invalidates the image's lines before
   turning them on (P13B-7).

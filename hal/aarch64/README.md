@@ -55,6 +55,8 @@ Footprint gate: `a64_footprint`
 - `src/console.cpp`: the PL011 console.
 - `src/cache.cpp`: data cache clean and invalidate by address (non-coherent DMA, cores
   started with caches off).
+- `src/unwind_registers.cpp`: `vtr_unwind_capture` and `vtr_unwind_restore`, the
+  register save and restore of the `unwind` library (decision 0096 item 2).
 
 ## Ownership, interrupts, allocation
 

@@ -128,8 +128,21 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       0096 item 6), with `tools/tests/test_unwind_check.py` and 14 of 14 mutations
       killed (`tools/tests/unwind_check_mutations.json`); sizes before and after per
       image in `research/cxx-exceptions-rtti-noos/unwind-table-sizes.md`.
-- [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
+- [x] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
       two-phase raise and resume): x86-64 first, then AArch64 and RV32.
+      Evidence: `libraries/core/unwind` (portable, bounded parser and interpreter, the
+      `_Unwind_*` level I ABI in `src/abi.cpp`), register capture and restore in
+      `hal/{x86_64,aarch64,riscv}/src/unwind_registers.cpp`; hand-written CFI in the five
+      `unwind_*_test` binaries, compiler tables in `x86_64_unwind_frames_test` (hosted)
+      and the `unwind_cfi_fuzz` seeds; real frames, raise, forced unwind and resume in
+      `unwind_frames_qemu` on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel and
+      qemu-riscv32; `check.py gate unwind`; mutations in
+      `libraries/core/unwind/tests/mutations.json` (54 of 55 killed, the survivor
+      recorded in the README).
+      - [ ] Adversarial review of `libraries/core/unwind` and the three register files
+            (the `adversarial-review` skill): not run.
+      - [ ] `unwind_bench` numbers in the README: the measurement lock refused a run
+            (machine not quiet).
 - [ ] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
       stack. Also:
       - non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores (R6);
