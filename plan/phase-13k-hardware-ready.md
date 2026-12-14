@@ -68,6 +68,11 @@ Phase 15 then walks those lists. Item 1 records this as a decision.
       - where each comes from, its license, and how a composition supplies it without
         the repository holding it.
 
+      For Wi-Fi and Bluetooth alone that covers two vendors' Wi-Fi images (Cypress and
+      Synaptics; the Pi 3B takes Synaptics' 43436s image but Cypress's CLM blob), the
+      CLM blobs, the NVRAM text files (GPL-2) and six Bluetooth HCD patch files
+      (`research/hardware-ready-13k-wireless.md`).
+
       `design/architecture.md` 10.5 already allows device firmware.
 - [ ] 9. Entry from the firmware: the build generates `config.txt` and the named 64-bit
       image. Every exception level the firmware may hand over (EL3, EL2, EL1) is
@@ -112,18 +117,50 @@ Phase 15 then walks those lists. Item 1 records this as a decision.
       out.
 - [ ] 18. **5 composition:** `rpi-5` (PCIe to RP1, GEM with its PHY, RP1 GPIO and UART,
       xHCI), with its twin and footprint gate.
-- [ ] 19. **Wi-Fi (all four boards), CYW43xx:**
-      - the SDIO backplane transport, on 13f's SDIO bus, against a model;
-      - chip and revision probed at run time (43430, 43436 or 43436s, 43455);
-      - firmware and NVRAM loading, under item 8's record;
+- [ ] 19. **Wi-Fi (all four boards), CYW43xx** (`research/hardware-ready-13k-wireless.md`):
+      - the SDIO backplane transport, on 13f's SDIO bus and its in-band card interrupt,
+        against a model. On the Pi 5 the chip is on the BCM2712's own SDHCI (`sdio2`,
+        DDR50), not the Arasan, so that host variant comes first;
+      - WL_ON switched through the firmware's GPIO expander on the 3B and 4B, which needs
+        a new call in `hal/bcm2835`'s firmware interface;
+      - chip and revision probed at run time. Chip ID 43430 is the 43436s family at
+        revision 1 and the 43436 from revision 2. Features are read from the firmware's
+        `cap` iovar, since the 43436's version string lists none;
+      - firmware, CLM and NVRAM loading, under item 8's record;
       - the FullMAC command and event protocol, as a packet device, against a
         simulated firmware, with its events fuzzed;
-      - WPA2 and WPA3 personal (the 4-way handshake and SAE) on phase 10's crypto.
-        Tested against the standards' vectors and, on Linux, against hostapd over
+      - WPA2 and WPA3 personal with a host supplicant: the 4-way handshake, then SAE
+        (hunting-and-pecking, then hash-to-element), with PMF. No firmware image
+        Raspberry Pi ships does SAE itself, and Raspberry Pi OS turns the firmware's
+        supplicant off, so the host does both. WPA3 is refused on firmware without
+        `mfp` and `extsae` (Cypress's 43430 image, the 43455 "minimal" image). Tested
+        against IEEE 802.11-2020 Annex J's vectors, and on Linux against hostapd over
         `mac80211_hwsim` as an external peer.
+  - [ ] Crypto prerequisites first. Phase 10's crypto cannot do WPA yet, and these
+        missing pieces are added:
+        - SHA-1, HMAC-SHA1 and PBKDF2, which need an amendment to decision 0045 (it
+          excludes SHA-1, and WPA2 requires it);
+        - the 802.11 PRF and KDF;
+        - AES-CMAC (shared with 13c);
+        - AES key unwrap, which needs AES decryption;
+        - the SSWU hash-to-curve map;
+        - P-256 group arithmetic moved out of `detail/`.
+  - [ ] For the hostapd peer test, the owner loads `mac80211_hwsim radios=0` once (root).
+        After that an unprivileged test creates its radios in its own namespace. hostapd
+        is built from source under `~/.local/opt`, after asking the owner for the libnl
+        and OpenSSL development headers it needs. The test's hostapd config sets no
+        country code, because the regulatory commands need root.
 - [ ] 20. **Bluetooth (all four boards):** H4 over the UART, vendor patch download, HCI
-      reset and version, against a simulated controller. L2CAP, ATT and GATT come when a
-      use needs them.
+      reset and version, against vtr's own simulated controller (BlueZ's `btvirt`
+      rejects Broadcom's vendor commands). Then `btvirt -s` over a Unix socket, with no
+      root, as an external peer for the standard bring-up. L2CAP, ATT and GATT come when
+      a use needs them.
+  - [ ] Prerequisites:
+        - RTS/CTS flow control in `hal/arm`'s PL011 stream, which the 4B and Zero 2 W
+          need at 3 Mbaud (the 3B has no flow-control pins and runs at 921,600);
+        - BT_ON through the firmware GPIO call (item 19);
+        - an 8250-family UART for the Pi 5's `brcm,bcm7271-uart`, made by moving
+          `hal/riscv`'s NS16550 somewhere shared rather than copying it.
 - [ ] 21. **Multimedia (optional, last):**
       - a decision record for each of HVS with HDMI and DSI, CSI with the ISP, and the
         codecs;
@@ -140,8 +177,21 @@ Phase 15 then walks those lists. Item 1 records this as a decision.
 ## Microcontrollers
 
 - [ ] 22. ESP32: a decision record that evaluates Espressif's QEMU fork as a development
-      tool (a third-party tool, so it needs one). Then the port on that emulator: the
-      constrained profile, GPIO and the console.
+      tool (a third-party tool, so it needs one). The fork is GPL-2.0-or-later, based on
+      QEMU 9.2.2, not upstream, and unsupported by Espressif. It publishes release
+      tarballs with SHA-256 checksums.
+
+      Then the port, starting with the ESP32-C3. It is RV32IMC, covered by decision
+      0041's xPack GCC. Clang-20's Xtensa target cannot build for the ESP32 or S3, which
+      would need Espressif's toolchain fork. The C3 needs:
+      - a constrained profile with no atomics (no A extension), which decision 0041's
+        assumption does not cover;
+      - SYSTIMER for time, since it has no CLINT;
+      - its interrupt matrix, since it has no PLIC.
+
+      The console and the profile run on the emulator. GPIO is tested against a register
+      model, because the fork models no GPIO matrix, IOMUX or GPIO beyond the strap
+      register (`research/hardware-ready-13k-wireless.md`).
 
 Exit criteria:
 - every Raspberry Pi board, ESP32 and x86-64 item above runs on QEMU or against its
