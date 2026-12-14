@@ -181,11 +181,14 @@ Each wave's workers branch from main after the previous wave's merges.
                         that table was chosen for parse speed (http README, Benchmarks).
                         Done 2026-12-13. `max_head` became the budget (README, "Limits
                         and frames"): the head's bytes plus `field_entry_bytes` per field.
-                        The arena is not a per-connection one rewound per request: each
-                        head gets a span arena over the read buffer's room behind it (the
+                        What landed differs from the text above (the lead accepted it,
+                        2026-12-13): not a per-connection arena rewound per request, but a
+                        span arena per head over the read buffer's room behind it (the
                         bytes read after the head move up for the parse and back behind
                         the entries), so the entries live in the connection's pool block
-                        and a detached buffer takes them with it. Reads leave a head
+                        and a detached buffer takes them with it. The budget is
+                        `max_head`, not the arena's size; the head reserve below makes
+                        the room for it. Reads leave a head
                         reserve (`max_head`, at most half the buffer) free; a buffered
                         chunked body may pass it by what it decoded, up to a trailer
                         reserve. http2's adapter points a bodiless request's head at the
@@ -207,11 +210,12 @@ Each wave's workers branch from main after the previous wave's merges.
                               against the live tree and no longer compiles (its copies
                               use `max_fields` and the old `feed`); left as the record of
                               its measurement.
-                        - [ ] A buffered chunked body is now at most the connection
-                              buffer less its head and the trailer reserve (12 KiB of
-                              16 KiB with the defaults; it was the whole buffer); a
-                              client's 4 KiB buffer reads a response head into its first
-                              2 KiB. Owner's call whether either needs a config.
+                        A buffered chunked body is now at most the connection buffer less
+                        its head and the trailer reserve (12 KiB of 16 KiB with the
+                        defaults; it was the whole buffer), and a client's 4 KiB buffer
+                        reads a response head into its first 2 KiB: accepted by the lead
+                        without a config (2026-12-13), both documented limits answered
+                        with an error, never truncated.
                   - [ ] Other buffers in frames move to the connection's pool lease or
                         to a plain (non-coroutine) callee. Done for the response and the
                         error reply (`respond`, `error_response`, the chunk decode step:
