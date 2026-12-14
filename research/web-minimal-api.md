@@ -7,8 +7,10 @@ one-screen "hello world" REST server, and the one command that turns that file i
 bootable VM image. Written for phase 12d's `web` item
 ([plan/phase-12d-application-libraries.md](../plan/phase-12d-application-libraries.md)).
 
-- **Observed:** 2026-12-13. vtr at 62f611b3 (this branch's base), with main's 13h text
-  on caller-specified arenas read at 21301b2d. The images measured were built in the
+- **Observed:** 2026-12-13. vtr at 62f611b3 (this branch's base), then merged with main
+  at d5a11dd7. Phase 13h's "Caller-specified arenas" text was read there; the `http` it
+  describes has not landed. `route_table_probe.cpp` was rebuilt against the merged
+  headers. The images measured were built in the
   main checkout's `build/kvm-x86_64` and `build/qemu-aarch64` on 2026-12-13 (16:22 and
   16:28 local), from a tree at or near 62f611b3. QEMU 11.1.4 (the pinned build,
   `qemu_run.qemu_binary`), OVMF as `qemu_run.py` passes it. Other projects, pinned:
@@ -106,7 +108,7 @@ The design proposed here, in four parts:
 4. **The image:** `vtr_app(NAME hello SOURCES hello.cpp DEPS web)` builds a Linux
    process in a hosted preset and a bootable ESP image in `kvm-x86_64`. DHCP, entropy
    and the serial console come wired by a host header that the user does not see.
-   `tools/run.py hello` boots the image with port 8080 forwarded.
+   A proposed tools/run.py boots it (`run.py hello`) with port 8080 forwarded.
 
 The first response comes 10 to 12 s after launch on a loaded machine. That time is
 OVMF (4 to 6 s) plus the DHCP address's RFC 5227 conflict probe (about 5.5 s), not
@@ -378,7 +380,7 @@ Smallest documented hello worlds:
 |---|---|---|
 | Crow | README | 12 |
 | actix-web | README | 16 |
-| axum | `examples/hello-world` | 24 |
+| axum | its examples/hello-world | 24 |
 | Pistache | README handler, no router | 14 |
 | Drogon | `registerHandler` fragment / README `main()` with no route | 12 / 13 |
 | oatpp | step-by-step tutorial (read through a summarizing fetch, not line by line) | 58 |
@@ -999,7 +1001,7 @@ and each host supplies its own body. `<vtr/platform/platform.hpp>` resolves the 
 today (decision 0036). The host header is composition code, so it lives under
 `platforms/`, and `libraries/` never names it: the dependency direction holds.
 
-`tools/run.py hello` (proposed):
+A new tools/run.py, run as `run.py hello`:
 
 1. configures and builds `kvm-x86_64` if needed;
 2. boots `hello.img` with `qemu_run.py`, using user networking and
@@ -1102,10 +1104,10 @@ week or more; estimates) and dependencies:
 
    The web app can then be rewritten on the router as a check that nothing is lost.
    Depends on 3 for the example; the host itself only on today's `http`.
-5. **(S, tools) `tools/run.py` and a serve mode in `qemu_run.py`** (no timeout, host
+5. **(S, tools) A new tools/run.py and a serve mode in `qemu_run.py`** (no timeout, host
    forward). Independent; can land first.
 6. **(M, `http` then `web`) Coroutine handlers:** the buffered-coroutine handler kind in
-   `http`, its frames budget in `tests/frames.json`; the router's one-await dispatch
+   `http`, its frames budget in `libraries/net/http/tests/frames.json`; the router's one-await dispatch
    with frames from the request arena.
 7. **(M, after 12d `json`) JSON binding:**
    - `json::fields` descriptions;
@@ -1148,7 +1150,7 @@ These are for the lead and the owner. No plan file is changed here.
     process and as an image, booted on QEMU in ctest, a request answered.
 - Phase 13h:
   - the host composition and `vtr_app` (item 4);
-  - `tools/run.py` with `qemu_run.py`'s serve mode (item 5).
+  - a new tools/run.py with `qemu_run.py`'s serve mode (item 5).
 - Phase 13g: a research note on direct boot without OVMF on x86-64 (item 10).
 - Phase 13j's E1: decide the handler exception boundary in `web` (item 11).
 - `http`: the buffered-coroutine handler kind (item 6's first half). Its own sub-item
