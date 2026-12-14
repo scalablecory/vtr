@@ -452,7 +452,15 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             now hold only under GCC. Decide whether frame pools should be sized from the
             composition's outermost frames (the M1 twins' `fallbacks()` still read 0),
             and whether a test that checks frame routing should start the component
-            spawned so Clang has a frame to route.
+            spawned so Clang has a frame to route. The elision self-review's answer
+            (2026-12-14), to carry out: pools are sized from each spawned root's frame
+            (a connection, a client's `run`), with per-root `frames.py` budgets for the
+            compositions (`serve_connection`, `app::run`) on both compilers; decision
+            0040 gains a sentence that under Clang an awaited coroutine's frame is its
+            caller's, so a composition's allocator governs only the roots it spawns;
+            `when_all_child` gets an allocator route (its frames always come from the
+            default pool); the dhcp, dhcp6, ntp and http routing tests start their
+            component spawned when each is next opened.
       - [x] `when_all(io::cancel_source&, tasks...)` in the executor (beside `when_any`),
             canceling the other children on the first throw; `coro`'s `when_all` keeps
             them running because it can't see a cancel source. Before 12d's handlers fan
