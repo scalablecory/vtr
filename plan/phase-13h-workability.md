@@ -680,6 +680,16 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the caller-arenas self-review (2026-12-13):
+        - `mutate.py --check-specs`, run in `ci.sh deps` with no build: each entry's
+          `from` occurs exactly once in its file, its test is registered, and its filter
+          matches a test case (three entries on main had gone stale through reformats
+          and a move);
+        - `mutate.py` and `check.py build` refuse to run while the other holds the same
+          checkout; `.claude/agents/vtr-worker.md` says why (a clang tree build was lost
+          to a mutation run on the same sources). It also says: find callers with grep,
+          not a tree build, and run `check.py lint` before a gate;
+        - http2's frame-by-frame test peer moves into its `tests/harness.hpp`.
   - [ ] From the F6/F10 self-review (2026-12-13). A heap overflow in `fat` went unseen
         because no tier anyone runs includes ASan:
         - `ci.sh inner NAME` also runs the component's tests under linux-asan (`fat_test`
