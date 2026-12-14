@@ -89,7 +89,7 @@ two places names the second as a pointer.
 | Dependent commands in sequence; no commit with conflict markers | enforced for markers, advice otherwise | `tools/hooks/no_conflict_markers.py` |
 | At most two build-heavy agents; quiet machine for measurements | advice | |
 | Three tiers under 5, 20 and 60 minutes | enforced | `tools/ci/run.py` stops a tier at its budget |
-| A test over a minute is a defect | advice; a hard limit at 120 s | `vtr_test`'s default ctest timeout |
+| A test over a minute is a defect (measured on linux-gcc at load up to 16, `tests.md`) | advice; a hard limit at 120 s | `vtr_test`'s default ctest timeout |
 | No last-line run until M5 | advice | the owner, 2026-12-13 |
 | Done means gated | enforced when run | `check.py gate`, `ci.sh status outer` |
 | Implemented means complete and robust | advice | `adversarial-review`; `compliance.py check` for matrix claims |

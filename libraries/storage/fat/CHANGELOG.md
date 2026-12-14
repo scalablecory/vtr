@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The crash-consistency sweeps are a test of their own, `fat_crash_test`; the helpers
+  both tests use are `tests/harness.hpp`.
 - A sector past the volume is `corrupt`, never read or written (`sector()`), as exfat
   has it (phase 13h A5): a caller's handle naming
   one (`file::entry.lba`) wrote there. The fuzz target traps on any request past the

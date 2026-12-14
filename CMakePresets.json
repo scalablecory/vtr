@@ -21,10 +21,11 @@
     {
       "name": "linux-gcc",
       "inherits": ["base", "hosted-lld"],
-      "displayName": "Linux, GCC 14, debug",
+      "displayName": "Linux, GCC 14, debug (-Og)",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/g++-14",
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g",
         "CMAKE_EXE_LINKER_FLAGS": "-B/usr/lib/llvm-20/bin/"
       }
     },
@@ -40,10 +41,11 @@
     {
       "name": "linux-asan",
       "inherits": ["base", "hosted-lld"],
-      "displayName": "Linux, Clang 20, ASan + UBSan",
+      "displayName": "Linux, Clang 20, ASan + UBSan (-O1)",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS_DEBUG": "-O1 -g",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
       }
@@ -51,11 +53,12 @@
     {
       "name": "linux-tsan",
       "inherits": ["base", "hosted-lld"],
-      "displayName": "Linux, Clang 20, TSan",
+      "displayName": "Linux, Clang 20, TSan (-O1)",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_CXX_FLAGS": "-fsanitize=thread",
+        "CMAKE_CXX_FLAGS_DEBUG": "-O1 -g",
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
       }
     },

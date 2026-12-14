@@ -563,14 +563,18 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         Reproduce each under `ci.sh build-test` with the machine loaded, keep the log, and
         fix the cause. A test that fails only under load is a defect, not a timeout to
         raise.
-- [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
+- [x] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
+      `fat_crash_test`; on linux-gcc at `-Og` 15.7 s, `fat_test` 3.4 s (load 8 to 14).
+  - [ ] Finding: `fat_test` fails under ASan, at `-O0` and `-O1`, on main's source as
+        well: "chains and entries out of range never reach past the volume" reads past
+        the checker's bitmap (`checker::marked`, `check.hpp`) during `repair`.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja
       graph, naming the outer tier when the closure is over budget.
 - [ ] F12 (S): build-cost tools: `check.py build` prints its edge count before it builds;
       a `check.py ccache TARGET` mode (one compile with ccache's log, its verdict); edge,
       header fan-out and test cost scans from the research's scratch scripts.
-- [ ] F6 (M): optimization levels for the debug presets. Decided by Claude, 2026-12-13,
+- [x] F6 (M): optimization levels for the debug presets. Decided by Claude, 2026-12-13,
       under the owner's delegation:
       - linux-gcc builds at `-Og`, GCC's level for the edit-compile-debug cycle, which
         keeps variables and stepping usable;
@@ -594,6 +598,24 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         with a comment, never preset-wide.
 
       Kept as-is if the measured test time falls by less than half.
+
+      Measured (research/build-and-test-time.md, section 5a): linux-gcc's test sum 4,408 s
+      to 1,226 s (wall 619 to 167 s); the 36 heaviest ASan tests 2,902 s to 490 s; the
+      full ASan suite 1,987 s at `-O1`; TSan unchanged within the load's noise.
+  - [ ] The six tests with a per-target `-O2` (`gpsdo_test`, `gpsdo_capture_test`,
+        `gpsdo_ensemble_test`, `clocksim_hat_loop_test`, `sync_rings_test`,
+        `gpsdo_hat_twin_test`) keep it, against "no test runs at a level its preset
+        doesn't name": at `-Og` `gpsdo_test` took 84 s and `gpsdo_capture_test` 53 s
+        (17 and 6 s at `-O2`). Removing them needs smaller scenarios, or the owner's
+        acceptance of the override.
+  - [ ] `-Og`'s debug quality in GDB is not measured.
+  - [ ] Finding: `ci.sh build-test linux-tsan` selects `-L '^tsan$'`, a label no test
+        carries, so it builds the tree and runs no test; the outer tier's `TSAN`
+        selection (`tools/ci/run.py`) is right.
+  - [ ] Finding: `ntp_full_interop_chrony` takes 100 to 103 s on linux-gcc at either
+        level (it waits on chrony), over the one-minute limit; it failed in the `-O0`
+        run (load 12).
+  - [ ] Finding: linux-fuzz (ASan at `RelWithDebInfo`) has no `-fno-omit-frame-pointer`.
 
 ### Wave 4: structural code work (the two build slots, in turn)
 

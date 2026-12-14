@@ -220,6 +220,59 @@ is 3 to 8 times slower again (`crypto_ecdsa_test` 533 s, `m1_sim_https` 498 s,
 - Real-peer tests (testssl, tlsfuzzer, chrony, TAP interop) wait on the peer; they are
   the same on every preset.
 
+### 5a. The debug presets' levels, measured (F6)
+
+F6 set linux-gcc to `-Og` and linux-asan and linux-tsan to `-O1`
+(`CMAKE_CXX_FLAGS_DEBUG` in `CMakePresets.json`). Before and after, in one worktree on
+the same sources (F10's split included), one run each, with the load (1-minute average)
+at the start and end of each run; the other build-heavy worker was running throughout.
+Sums are ctest's per-test times; wall is ctest's "Total Test time (real)".
+
+| Run | Tests | Sum | Wall | Over 30 s | Over 60 s | Load |
+|---|---|---|---|---|---|---|
+| linux-gcc `-O0`, `ci.sh build-test` | 815 | 4,408 s | 619 s | 38 | 7 | 12.2 to 12.4 |
+| linux-gcc `-Og`, `ci.sh build-test` | 816 | 1,226 s | 167 s | 9 | 1 | 7.7 to 13.6 |
+| linux-asan `-O0`, the 36 heaviest | 36 | 2,902 s | 370 s | 33 | 24 | 6.5 to 12.2 |
+| linux-asan `-O1`, the same 36 | 36 | 490 s | 64 s | 1 | 1 | 10.4 to 10.7 |
+| linux-asan `-O1`, `ci.sh build-test` | 810 | 1,987 s | 265 s | 14 | 2 | 9.2 to 6.2 |
+| linux-tsan `-O0`, the outer tier's eight TSan tests | 8 | 25 s | 16 s | 0 | 0 | 4.5 to 3.9 |
+| linux-tsan `-O1`, the same eight, two runs | 8 | 55 s, 46 s | 17 s, 16 s | 0 | 0 | 16.0 to 15.2 |
+
+- linux-gcc's test sum fell to 0.27 of `-O0`, over the half the item required, so the
+  levels stand. The only test over a minute at `-Og` is `ntp_full_interop_chrony`
+  (103 s), which waits on chrony and took 100 s (failed) at `-O0` too. The twins went
+  from 30 to 85 s to 1 to 7 s (`m1_sim_rpi_3b_long` 85.0 to 4.8 s, `m1_sim_exhaustion`
+  62.4 to 3.9 s), `http2_hpack_test` 50.8 to 2.0 s, `fmath_test` 41.7 to 4.2 s.
+- The 36 heaviest ASan tests (by main's `CTestCostData`, those still registered, the
+  shards of `crypto_ecdsa_test` and `crypto_rsa_test`, and both fat tests): sum 0.17 of
+  `-O0`. The full suite was not run at `-O0` here: main's running averages give 18,106 s
+  for 794 tests, taken under varying load, against 1,987 s for 810 at `-O1`. The two
+  ASan tests over a minute at `-O1` are `gpsdo_test` (75 s) and `gpsdo_hat_twin_test`
+  (72 s), both already at a per-target `-O2` (below), so unchanged by F6. `fat_test`
+  fails under ASan at either level (a read past the checker's bitmap, in "chains and
+  entries out of range never reach past the volume"), on main's source too.
+- TSan: its wall time is `uring_test` (16 s, waiting on the ring) at either level, and
+  `sync_rings_test`'s shards build at `-O2` in both runs, so the rise in their sum
+  follows the load (4 against 16), not the level. The level changes too little of
+  TSan's test time to measure here. `ci.sh build-test linux-tsan` selects `-L '^tsan$'`,
+  a label no test carries, and ran no test ("No tests were found"); the numbers above
+  use the outer tier's selection (`TSAN` in `tools/ci/run.py`).
+- The six tests with a per-target `-O2` (`gpsdo_test`, `gpsdo_capture_test`,
+  `gpsdo_ensemble_test`, `clocksim_hat_loop_test`, `sync_rings_test`,
+  `gpsdo_hat_twin_test`) keep it: rebuilt without it at `-Og` they took 84.1, 53.4, 35.8,
+  29.1, 6.3 and 28.7 s (load 21, the asan build running), against 17.4, 6.2, 7.3, 11.0,
+  7.2 and 20.2 s at `-O2` right after (load 7 to 16). The numeric loops need `-O2`, not
+  only `-Og`.
+- Build cost: the full linux-asan build took 1,327 s wall and 128 CPU-minutes at `-O1`
+  against 1,063 s and 62 CPU-minutes at `-O0` (both cold in ccache, load 10 to 16); the
+  linux-gcc build at `-Og` took 1,220 s wall and 64 CPU-minutes, and linux-tsan's at
+  `-O1` 1,288 s and 93 CPU-minutes (cold, load up to 20). `-O1` doubles ASan's
+  compile CPU for a full tree; incremental rebuilds were not measured.
+- New warnings: on linux-gcc at `-Og`, `-Wclobbered` in the test harness (a loop's
+  locals live across `setjmp`; fixed by moving the `setjmp` into a function of its own)
+  and `-Wunused-result` on `freopen` (glibc's `_FORTIFY_SOURCE`, which Ubuntu's GCC turns
+  on only when optimizing; fixed by naming the result). None from clang at `-O1`.
+
 ## 6. Configure and regeneration
 
 A configure of linux-gcc took 127.5 s (load 27 to 20) and a reconfigure 162 s wall,
@@ -291,5 +344,6 @@ presets (section 8), mold (section 7).
 - Whether the remaining "bad compiler arguments" calls (9,783) are a cacheable class.
 - A full-tree build with F1 applied, before and after, on a quiet machine: the expected
   hit rate is inferred from the isolated hit and from clang's behaviour.
-- `-Og` test and debug quality (F6), and lld's actual link times (F7).
+- `-Og`'s debug quality in GDB (F6; its test times are section 5a), and lld's actual
+  link times (F7).
 - The gate's 1,841 s on linux-clang in the lan95xx review (section 3).
