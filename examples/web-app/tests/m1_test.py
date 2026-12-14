@@ -64,6 +64,16 @@ def get(url):
     return int(m.group(1)), r.stdout
 
 
+def mdns_probes(addr):
+    """The responder's probes so far, from /stats (a test image's)."""
+    r = subprocess.run(['curl', '-sS', '--max-time', '5', 'http://%s/stats' % addr],
+                       capture_output=True, text=True)
+    m = re.search(r'^mdns\.probes (\d+)', r.stdout, re.M)
+    if r.returncode != 0 or not m:
+        raise RuntimeError('no mdns.probes in /stats: %r' % r.stdout[:200])
+    return int(m.group(1))
+
+
 def make_credentials(work):
     """A P-256 CA and a leaf for vtr.local it signed, by openssl; returns the CA's PEM, the
     leaf's DER and a file with the leaf key's scalar in hex (the Linux TLS builds' format)."""
@@ -428,6 +438,12 @@ def main():
         t_resolved = time.time() - started
         if kind != 'linux-sockets' and not addr.startswith('192.168.100.'):
             raise RuntimeError('resolved to %s, not a DHCP address' % addr)
+        if kind == 'uefi':
+            # One ready line, the app's, once mDNS serves (the host prints none of its own).
+            if not wait_output(out, 'ready: vtr.local serving HTTP', time.time() + 5):
+                raise RuntimeError('no "ready: vtr.local serving HTTP" from the image')
+            if count_output(out, 'ready: ') != 1:
+                raise RuntimeError('%d ready lines from the image' % count_output(out, 'ready: '))
         if board == '3b':
             check_sd(out, sd_card)
         if idle:
@@ -501,6 +517,9 @@ def main():
             # for a PHY change), under TCG: it gets longer to notice.
             # The boot banner may say "link up" too: a report counts only if it is new.
             notice = 15 if kind == 'kernel' else 5
+            # On UEFI the responder hears of the return from the host's link hook: its
+            # probes count (in /stats, the test images) grows.
+            probes = mdns_probes(addr) if kind == 'uefi' and not shipped else None
             downs, ups = count_output(out, 'link down'), count_output(out, 'link up')
             monitor(mon, 'set_link n0 off')
             if not wait_output(out, 'link down', time.time() + notice, downs):
@@ -515,6 +534,8 @@ def main():
             again = netns.resolve(NAME, time.time() + 30)
             if again != addr:
                 raise RuntimeError('address changed across the link flap: %s -> %s' % (addr, again))
+            if probes is not None and mdns_probes(addr) <= probes:
+                raise RuntimeError('mDNS did not probe again after the link returned')
             get('http://%s/' % addr)
             if https:
                 get_https(addr, ca)
