@@ -122,14 +122,17 @@ vtr::task<void> transmit_refuses(F& fixture, report& rep) {
     const std::size_t free_before = fixture.buffers_free();
     VTR_CONTRACT_THROWS(rep, dev.try_transmit(fixture.buffer()), vtr::invalid_argument,
                         error::invalid_argument); // an empty frame
-    auto big = fixture.buffer();
-    const std::uint32_t too_long = dev.capabilities().mtu + 14u + 1u;
-    if (big.tailroom() >= too_long) {
-      big.append(too_long);
-      VTR_CONTRACT_THROWS(rep, dev.try_transmit(std::move(big)), vtr::invalid_argument,
-                          error::invalid_argument);
+    {
+      // A frame one byte longer than the MTU and its Ethernet header, when a buffer holds
+      // one; a smaller buffer goes back to the pool at the end of this block.
+      auto big = fixture.buffer();
+      const std::uint32_t too_long = dev.capabilities().mtu + 14u + 1u;
+      if (big.tailroom() >= too_long) {
+        big.append(too_long);
+        VTR_CONTRACT_THROWS(rep, dev.try_transmit(std::move(big)), vtr::invalid_argument,
+                            error::invalid_argument);
+      }
     }
-    big.reset();
     VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
     auto frame = fixture.buffer();
     std::size_t n = make_frame(frame.spare(), dev.mac(), 46, 1);

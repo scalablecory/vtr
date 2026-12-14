@@ -38,7 +38,7 @@
     "rp2350-gpsdo-hat": ["vtr/gpsdo_hat/config.hpp firmware_config"],
     "sciosense": ["vtr/sciosense/as6500.hpp config"],
     "serial-bus": ["vtr/serial_bus/serial_bus.hpp spi_config"],
-    "simulation": ["vtr/sim/devices.hpp stream_config", "vtr/sim/devices.hpp datagram_config", "vtr/sim/devices.hpp link_config"],
+    "simulation": ["vtr/sim/stream.hpp stream_config", "vtr/sim/devices.hpp datagram_config", "vtr/sim/devices.hpp link_config"],
     "spi": ["vtr/spi/spi.hpp device_config"],
     "tcp": ["vtr/tcp/tcp.hpp config"],
     "tls": ["vtr/tls/client.hpp client_config", "vtr/tls/server.hpp server_config"],
