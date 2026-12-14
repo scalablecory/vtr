@@ -20,10 +20,10 @@ What each test covers; the README's Verification summarises it.
   or word); a direction the block lacks; open's refusals (format, widths, role, a rate off
   the bit clock, no clock, in use); CCR's WSS and WLEN per width; 24- and 32-bit samples
   both ways, extremes included; writes past the FIFO in order with no gap, by interrupt in
-  a poll per chunk; polled at next_due() alone with neither FIFO running dry or over, and writes with no
-  read;
-  underrun and overrun reported and counted, and not when the next operation is queued from
-  the last one's completion; RXFO within a read; cancel of a playing write (stopped at a
+  a poll per chunk; polled at next_due() alone with neither FIFO running dry or over, and
+  writes with no read; underrun, overrun and RXFO within a read reported and counted, polled
+  and by interrupt, and no underrun or overrun when the next operation is queued from the
+  last one's completion; cancel of a playing write (stopped at a
   frame, the next following on) and of a filling read; stop (clocks off at once, what moved
   reported, a fresh stream after); the target role timing out at its bound without a clock
   and running with one; TXFO with a read going on; a dropped link; the interrupt mask while

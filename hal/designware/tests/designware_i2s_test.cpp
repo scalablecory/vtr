@@ -509,23 +509,25 @@ TEST_CASE("designware i2s: polled at next_due() alone, writes with no read play 
 }
 
 TEST_CASE("designware i2s: RXFO while a read fills is flushed, counted and reported in it") {
-  fixture f;
-  f.listen();
-  auto p = f.ctl.open(stereo());
-  REQUIRE(p.has_value());
-  i2s::completion c;
-  c.status = std::unexpected(no_error);
-  done_hook hook;
-  start_detached(read_into(*p, f.buffer(), 40, c), &hook);
-  f.ctl.poll(); // the read starts capture
-  f.pass(20);   // no poll: the FIFO overflows
-  CHECK(f.model.dropped_frames > 0);
-  REQUIRE(f.run_until([&] { return hook.done; }));
-  CHECK_EQ(err(c), no_error);
-  CHECK(c.discontinuity);
-  CHECK_EQ(c.transferred, 160u);
-  CHECK_EQ(f.ctl.stats().overruns, 1u);
-  CHECK_EQ(f.model.violations(), 0u);
+  for (bool irqs : {false, true}) {
+    fixture f(irqs);
+    f.listen();
+    auto p = f.ctl.open(stereo());
+    REQUIRE(p.has_value());
+    i2s::completion c;
+    c.status = std::unexpected(no_error);
+    done_hook hook;
+    start_detached(read_into(*p, f.buffer(), 40, c), &hook);
+    f.ctl.poll(); // the read starts capture
+    f.pass(20);   // no poll: the FIFO overflows
+    CHECK(f.model.dropped_frames > 0);
+    REQUIRE(f.run_until([&] { return hook.done; }));
+    CHECK_EQ(err(c), no_error);
+    CHECK(c.discontinuity);
+    CHECK_EQ(c.transferred, 160u);
+    CHECK_EQ(f.ctl.stats().overruns, 1u);
+    CHECK_EQ(f.model.violations(), 0u);
+  }
 }
 
 TEST_CASE("designware i2s: a cancel stops a playing write at a frame and the next plays on") {
