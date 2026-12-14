@@ -367,17 +367,34 @@ TEST_CASE("web: a catch-all never binds a dot segment") {
   CHECK_EQ(f.send(r, "GET", "/files/%2Ea/x").body, ".a/x"sv);
 }
 
-// Review repro WEB-2: bind.hpp says a handler may join a catch-all onto a directory without
-// climbing out of it. An empty first segment ("//") makes the catch-all an absolute path,
-// which a join (std::filesystem's operator/, or a "root" + "/" + path that a later step
-// resolves) takes instead of the root.
-TEST_CASE("web: a catch-all never binds a path that begins with '/'") {
+// An empty first segment ("//") would make the catch-all an absolute path, which a join
+// (std::filesystem's operator/, or a "root" + "/" + path that a later step resolves) takes
+// instead of the root; an empty segment inside it is refused too, a trailing '/' is not.
+TEST_CASE("web: a catch-all never binds a path that begins with '/' or holds an empty segment") {
   fixture f;
   web::router<api> r;
-  const auto a = f.send(r, "GET", "/files//etc/passwd");
-  CHECK(a.status != 200 || !a.body.starts_with('/'));
-  const auto b = f.send(r, "GET", "/files/%2Fetc/passwd"); // the encoded form is refused
-  CHECK_EQ(b.status, 400);
+  for (const std::string_view target :
+       {"/files//etc/passwd"sv, "/files///x"sv, "/files/a//b"sv, "/files/a/%2Fb"sv,
+        "/files/%2Fetc/passwd"sv, "/files//"sv}) {
+    const auto a = f.send(r, "GET", target);
+    CHECK_EQ(a.status, 400);
+  }
+  CHECK_EQ(r.stats().bad_request, 6u);
+  CHECK_EQ(f.send(r, "GET", "/files/a/b/").body, "a/b/"sv); // a directory's trailing '/'
+}
+
+// A '\' is a separator to Windows-style joins: "..\\x" is one segment to the router but
+// climbs out of a directory there. Refused raw or decoded, in a catch-all or a capture.
+TEST_CASE("web: a catch-all or text capture never binds a backslash") {
+  fixture f;
+  web::router<api> r;
+  for (const std::string_view target :
+       {"/files/..\\x"sv, "/files/a/%5C..%5Cx"sv, "/files/a%5cb"sv, "/files/\\etc"sv,
+        "/users/a\\b"sv, "/users/%5C"sv, "/users/..%5c..%5cx"sv}) {
+    const auto a = f.send(r, "GET", target);
+    CHECK_EQ(a.status, 400);
+  }
+  CHECK_EQ(r.stats().bad_request, 7u);
 }
 
 // The catch-all refuses "%2F"; a one-segment text capture refuses it too, and "." and "..".

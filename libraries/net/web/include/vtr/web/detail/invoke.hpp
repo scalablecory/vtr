@@ -143,14 +143,20 @@ inline bool has_control(std::string_view text) noexcept {
 
 inline bool is_dot_segment(std::string_view seg) noexcept { return seg == "." || seg == ".."; }
 
-// Whether a segment of `path` (split on '/') is "." or "..".
-inline bool has_dot_segment(std::string_view path) noexcept {
+// Whether `path`, joined onto a directory, could name something outside it (bind.hpp): a
+// segment (split on '/') that is "." or "..", an empty segment before a '/' (a leading '/'
+// or a "//": a join may take what follows for an absolute path), or a '\' (a separator
+// where joins treat it as one). An empty last segment (a trailing '/') is a directory's.
+inline bool leaves_directory(std::string_view path) noexcept {
   for (;;) {
     const std::size_t slash = path.find('/');
-    if (is_dot_segment(path.substr(0, slash)))
+    const std::string_view seg = path.substr(0, slash);
+    if (is_dot_segment(seg) || seg.find('\\') != std::string_view::npos)
       return true;
     if (slash == std::string_view::npos)
       return false;
+    if (seg.empty())
+      return true;
     path.remove_prefix(slash + 1);
   }
 }
@@ -162,7 +168,8 @@ inline constexpr bool checks_text = !takes_any_bytes<U>;
 
 // A capture's value from its raw segment: integers and booleans convert as they are (their
 // syntax holds no escape); text decodes first, unless the path holds no '%' (`escaped`),
-// and is refused (400) when it is "." or "..", or decoded to hold a '/' or a control byte.
+// and is refused (400) when it is "." or "..", holds a '\' (raw or decoded), or decoded to
+// hold a '/' or a control byte.
 template <class U>
 bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref arena,
                          U& out) noexcept {
@@ -174,7 +181,7 @@ bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref ar
       if (const bind_status st = decode_text(raw, arena, uri::plus::literal, text); st != bound)
         return st;
     if constexpr (checks_text<U>)
-      if (is_dot_segment(text) ||
+      if (is_dot_segment(text) || text.find('\\') != std::string_view::npos ||
           (escaped && (text.find('/') != std::string_view::npos || has_control(text))))
         return bad_input;
     return convert(text, out);
@@ -182,20 +189,22 @@ bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref ar
 }
 
 // A catch-all's value: its raw text decoded (unless the path holds no '%'). Refused (400):
-// an encoded '/', so that the '/' in the decoded text are exactly the path's separators; a
-// segment that is "." or ".." (raw, or decoded from "%2E"); a decoded control byte.
+// an encoded '/', so that the '/' in the decoded text are exactly the path's separators;
+// text that could leave a directory it is joined onto (leaves_directory: a dot segment,
+// raw or decoded from "%2E", an empty segment before a '/', a '\' raw or from "%5C"); a
+// decoded control byte.
 inline bind_status bind_rest(std::string_view raw, bool escaped, alloc::arena_ref arena,
                              std::string_view& out) noexcept {
   if (!escaped) {
     out = raw;
-    return has_dot_segment(raw) ? bad_input : bound;
+    return leaves_directory(raw) ? bad_input : bound;
   }
   for (std::size_t i = 0; i + 2 < raw.size(); ++i)
     if (raw[i] == '%' && raw[i + 1] == '2' && (raw[i + 2] == 'F' || raw[i + 2] == 'f'))
       return bad_input;
   if (const bind_status st = decode_text(raw, arena, uri::plus::literal, out); st != bound)
     return st;
-  return has_dot_segment(out) || has_control(out) ? bad_input : bound;
+  return leaves_directory(out) || has_control(out) ? bad_input : bound;
 }
 
 // A web::query or web::required_query from the query string.

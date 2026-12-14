@@ -101,6 +101,19 @@ After the adversarial review of `uri` (`plan/reviews/2026-12-14-uri.md`).
   `http2` do), and item 10's control-byte check of a capture or catch-all runs only when
   the path holds an escape.
 
+## Decision (amendment, 2026-12-14, proposed): empty segments and '\' in what `web` binds
+After the adversarial review of `web` (`plan/reviews/2026-12-14-web.md`, its catch-all
+finding). Item 10's refusals kept "." and ".." out of a catch-all, but `/files//etc/passwd`
+bound `/etc/passwd`: no dot segment, yet a join that takes an absolute right side for the
+whole path (`std::filesystem::path`'s `operator/`) replaces the root.
+- **14. Empty segments and '\'**: a catch-all that begins with '/' or holds "//" (an empty
+  segment before a '/'; a trailing '/' stays a directory's) is 400. A '\', raw or from
+  "%5C", in a catch-all or a text capture is 400 by default: a raw '\' is outside RFC 3986's
+  `pchar` anyway, and Windows-style joins split on it, so "..\\x" would climb out of a
+  directory there though it is one segment to the router. A `from_text` type that takes
+  any bytes (item 10) receives it. A query value's '\' stays data: it is not a path.
+  Refused, not normalized, for item 10's reasons.
+
 ## Consequences
 - A router decodes into the request's arena and rewinds a rejected route's decoding; a
   handler keeps typed objects there without casts, and a streaming handler can keep its
