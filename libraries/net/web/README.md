@@ -234,7 +234,7 @@ is no conversion boundary in this component.
   integer conversion, `binds_state` (20 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream, a
-  stop, no arena room (9 cases).
+  stop, no arena room (11 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, split Accept, no field loop without field predicates (15 cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
