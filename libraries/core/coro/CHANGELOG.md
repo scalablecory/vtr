@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Clang elides an awaited task's frame again (decision 0096 item 5): `task` and
+  `when_all`'s awaiter are `[[clang::coro_await_elidable]]` (`VTR_CORO_AWAIT_ELIDABLE`)
+  and `when_all`'s children `coro_await_elidable_argument`, so a call awaited at once
+  (`co_await f()`, `co_await when_all(f(), g())`) takes no frame of its own under an
+  optimizing Clang 20, as before exceptions crossed `co_await`. GCC ignores the
+  attributes. Contract: a task awaited at once must not outlive the await (the task
+  type guarantees it). New `vtr/coro/testing/counting_frames.hpp` and
+  `coro_elide_test`, which fail when elision is lost.
 - Exceptions cross `co_await` (decision 0096 item 5; breaking: an exception that left a
   task panicked): a `task`'s promise keeps what its body lets escape and the await
   rethrows it; `when_all` waits for every child and rethrows the first child's

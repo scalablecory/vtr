@@ -81,6 +81,29 @@ class Select(unittest.TestCase):
         found = frames.frames(structs, fake_demangle)
         self.assertEqual(found['ns::conn<>::foo']['size'], 0x80)
 
+    def test_an_excluded_elided_frame_is_left_out_to_the_next_member(self):
+        found = frames.frames(frames.parse_structs(DUMP.splitlines()), fake_demangle, r'::bar',
+                              r'::foo$')
+        self.assertEqual(found['ns::conn<>::bar']['size'], 0x20)
+        self.assertEqual(found['ns::conn<>::bar']['full_size'], 0x100)
+
+    def test_an_excluded_frame_inside_a_kept_elided_frame_is_left_out(self):
+        structs = frames.parse_structs(DUMP.splitlines())
+        structs.append({'name': '_Z3bazi.coro_frame_ty', 'size': 0x200, 'members': [
+            {'name': 'a', 'type': 'int', 'offset': 0},
+            {'name': '__coro_frame', 'type': '_Z3bari.coro_frame_ty', 'offset': 0x10},
+            {'name': 'b', 'type': 'int', 'offset': 0x110}]})
+        NAMES['_Z3bazi'] = 'ns::conn<char>::baz(int)'
+        try:
+            found = frames.frames(structs, fake_demangle, r'::ba[rz]', r'::foo$')
+        finally:
+            del NAMES['_Z3bazi']
+        self.assertEqual(found['ns::conn<>::baz']['size'], 0x200 - 0xE0)
+
+    def test_without_exclude_an_elided_frame_counts(self):
+        found = frames.frames(frames.parse_structs(DUMP.splitlines()), fake_demangle, r'::bar')
+        self.assertNotIn('full_size', found['ns::conn<>::bar'])
+
     def test_short_name_drops_nested_arguments_and_parameters(self):
         self.assertEqual(frames.short_name('a::b<c<d>, e>::f(g<h>) const'), 'a::b<>::f')
 

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `exec::when_all(io::cancel_source&, tasks...)` (`vtr/exec/when_all.hpp`): the first
+  task to throw requests cancellation on the source; the join waits for every task and
+  rethrows that exception. `when_any`'s and `exec::when_all`'s tasks, awaited at once,
+  have their frames elided into the caller's under Clang (`coro`'s
+  `VTR_CORO_AWAIT_ELIDABLE_ARGUMENT`).
 - `run`, `event_loop` and `drain` are `noexcept` (decision 0096 item 6): the loop has no
   landing pad, and the unwinder it linked into every image goes (19 to 21 KB).
 - Exceptions (decision 0096 items 6 and 16): a `task_scope` keeps its first child's

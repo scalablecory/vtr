@@ -15,6 +15,9 @@ usage:
       SPEC (JSON): {"pattern": REGEX, "budgets": {KEY: {SHORT_NAME: BYTES, ...}}}. Fails
       (exit 1) when a coroutine matching the pattern is over its budget, has no budget,
       or a budgeted coroutine is not in the binary (renamed or gone); one line each.
+      With "exclude": REGEX, a frame is measured without the elided frames of the
+      coroutines whose short name REGEX matches, at any depth (a test's handlers, which Clang places in
+      the budgeted frames when they are awaited at once): what the budgeted code holds.
 
 Needs llvm-dwarfdump-20 and llvm-cxxfilt-20 (c++filt cannot demangle Clang's constrained
 templates): exit 77 (a skip) when they are missing; exit 2 for a usage error, a spec with
@@ -90,17 +93,44 @@ def short_name(demangled):
     return name.replace('[]', '<>').replace('{anon}', '(anonymous namespace)')
 
 
-def frames(structs, demangle, pattern=None):
+def excluded_bytes(frame, by_name, demangled, exclude, depth=0):
+    """The bytes of `frame` that hold elided frames of coroutines whose short name
+    `exclude` matches, at any depth: such a member counts to the next member (or the frame's end), and any
+    other elided frame counts its own excluded bytes."""
+    ms = sorted((m for m in frame['members'] if m['offset'] is not None),
+                key=lambda m: m['offset'])
+    total = 0
+    for i, m in enumerate(ms):
+        if not m['type'].endswith(FRAME_SUFFIXES) or m['type'] not in by_name:
+            continue
+        if exclude.search(short_name(demangled[m['type']])):
+            end = ms[i + 1]['offset'] if i + 1 < len(ms) else frame['size']
+            total += end - m['offset']
+        elif depth < 32:
+            total += excluded_bytes(by_name[m['type']], by_name, demangled, exclude, depth + 1)
+    return total
+
+
+def frames(structs, demangle, pattern=None, exclude=None):
     """{short name: largest frame dict} for the coroutine frames among `structs` whose
-    demangled name matches `pattern` (a regex, or None for all)."""
+    demangled name matches `pattern` (a regex, or None for all). With `exclude` (a
+    regex), a frame's size leaves out the elided frames (Clang's HALO) of coroutines it
+    matches, at any depth; the full size is then in 'full_size'."""
     cands = [s for s in structs if s['name'] and s['size'] is not None and
              s['name'].endswith(FRAME_SUFFIXES)]
     names = demangle([s['name'].rsplit('.', 1)[0] for s in cands])
     rx = re.compile(pattern) if pattern else None
+    if exclude:
+        exclude = re.compile(exclude)
+        by_name = {s['name']: s for s in cands}
+        demangled = dict(zip((s['name'] for s in cands), names))
     out = {}
     for s, dem in zip(cands, names):
         if rx and not rx.search(dem):
             continue
+        if exclude:
+            s = dict(s, full_size=s['size'],
+                     size=s['size'] - excluded_bytes(s, by_name, demangled, exclude))
         key = short_name(dem)
         if key not in out or s['size'] > out[key]['size']:
             out[key] = s
@@ -175,7 +205,7 @@ def main(argv):
     if key not in spec['budgets']:
         print(f'frames: {argv[1]} has no budgets for {key}', file=sys.stderr)
         return 2
-    found = frames(read_binary(argv[2]), demangle, spec['pattern'])
+    found = frames(read_binary(argv[2]), demangle, spec['pattern'], spec.get('exclude'))
     if not found:
         print(f'frames: no coroutine frames match {spec["pattern"]}', file=sys.stderr)
         return 2
