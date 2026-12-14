@@ -276,6 +276,30 @@ are the first application that uses phase 12's storage.
     text is parsed in `dns` (portable, fuzzed) and the file read by the Linux host in
     `platforms/`, not in `hal/`; the twin runs on `sim_network` with static addresses
     (no DHCP), so the run loop of `web_serve_test`/`http_fixture.hpp` was not extracted.
+    - [ ] hello-web gains a route whose handler throws, answered with a standard
+      "500 Internal Server Error" page showing the exception's information (the owner,
+      2026-12-14): the demo shows what decision 0096's handler boundary does with a
+      failure. Notes:
+      - the route throws before the response head (a throw after it aborts the
+        connection, and no page can be sent); one `vtr::failure` kind (its kind, code,
+        domain and `what()`), and a `std::exception` that is not a `vtr::failure`
+        (`what()` only) shown by a second path or a query parameter;
+      - the page is a small HTML document with a plain-text fallback by Accept, its
+        status line and title "500 Internal Server Error", and the exception's
+        information HTML-escaped (a `what()` can hold peer text);
+      - exception detail on the page is opt-in, per table or as a host option, and off by
+        default: a shipped server answers a bare 500 and does not show its internals to
+        any client. hello-web opts in; a footprint gate shows a table without the option
+        carries none of the page's code; the counters (`on_failure`) count the failure
+        either way;
+      - hello.cpp stays one screen (count its lines in the README); the twin and
+        `hello_web_qemu` check the status, the page's title and the escaped detail, and
+        that the server keeps serving the next request on the same and on a new
+        connection;
+      - check `web` and `http`'s handler boundary first: `respond.cpp`, `router.hpp`'s
+        promise (500 before the head), http's `on_failure` hook, and the HTTP/2 boundary
+        (plan/phase-13j-exceptions.md, HTTP/2's per-stream table; WEB-6), so the page is
+        rendered in one place for HTTP/1.1 and later HTTP/2.
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
       `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services). The split
       (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images
