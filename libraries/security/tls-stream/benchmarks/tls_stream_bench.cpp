@@ -12,22 +12,26 @@ using namespace vtr;
 
 namespace {
 
-using client_side = rig::side<rig::client_t, sim::legacy::stream>;
-using server_side = rig::side<rig::server_t, sim::legacy::stream>;
+using client_side = rig::side<rig::client_t, sim::stream>;
+using server_side = rig::side<rig::server_t, sim::stream>;
 
+// A failure ends the run with `ok` false (the run checks only that it completed).
 template <class State>
 task<void> shake(State& s, bool* ok) {
-  const io::result<void> r = co_await s.handshake();
-  *ok = r.has_value();
+  try {
+    *ok = co_await s.handshake();
+  } catch (const vtr::failure&) {
+    *ok = false;
+  }
 }
 
 task<void> transfer(client_side& c, server_side& s, std::uint64_t n, bool* ok) {
   rig::bytes out(16384), in(16384);
   for (std::uint64_t i = 0; i < n; ++i) {
     out[0] = static_cast<std::byte>(i);
-    auto l = lease::borrow(out);
-    l.set_region(0, static_cast<std::uint32_t>(out.size()));
-    auto w = co_await c.state.write(std::move(l), {}, io::write_option::flush);
+    auto region = lease::borrow(out);
+    region.set_region(0, static_cast<std::uint32_t>(out.size()));
+    auto w = co_await c.state.write(std::move(region), {}, io::write_option::flush);
     if (!w.status)
       co_return;
     std::size_t got = 0;
@@ -58,7 +62,7 @@ BENCHMARK("tls-stream: 16 KiB written with flush and read, over a simulated stre
   sim::world w(1);
   sim::io_backend b(w);
   rig::credentials keys;
-  auto [x, y] = sim::legacy::make_stream_pair(b);
+  auto [x, y] = sim::make_stream_pair(b);
   client_side c(keys.client_config(), std::move(x));
   server_side s(keys.server_config(), std::move(y));
   bool ok = false;

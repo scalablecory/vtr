@@ -1,0 +1,451 @@
+// The bodies of tls::stream_state (vtr/tls_stream/stream.hpp, whose file comment is the
+// contract): the operations, each keeping its failures as codes until its awaiter raises
+// them; record input (advance, fill_input); and the pump, the one sender.
+#pragma once
+
+namespace vtr::tls {
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::raise_failure(io::error code) const -> void {
+  if (alert_ && code == to_errc(*alert_))
+    raise_alert(*alert_);
+  io::raise_failure(code);
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::handshake(io::cancel_token token) -> handshake_type {
+  return handshake_type(*this, run_handshake(token), token);
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::read(vtr::lease buffer, io::cancel_token token) -> op_type {
+  return op_type(*this, run_read(std::move(buffer), token), token);
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::write(vtr::lease buffer, io::cancel_token token,
+                                              io::write_option option) -> op_type {
+  return op_type(*this, run_write(std::move(buffer), token, option), token);
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::run_handshake(io::cancel_token token)
+    -> vtr::task<io::outcome<void>> {
+  if (handshake_done_ || started_)
+    co_return std::unexpected(io::error::invalid_argument);
+  started_ = true;
+  if constexpr (requires(Conn& c, std::span<std::byte> o) {
+                  { c.start(o) } -> std::same_as<result<std::size_t>>;
+                }) {
+    auto n = conn_->start(q_.subspan(q_len_));
+    if (!n) {
+      alert_ = n.error();
+      co_return std::unexpected(to_errc(n.error()));
+    }
+    q_len_ += *n;
+    ensure_pump();
+  }
+  while (!conn_->connected()) {
+    switch (advance()) {
+    case next::progressed:
+    case next::data:
+      continue;
+    case next::need_room:
+      if (!token.requested())
+        co_await wait_for_pump(token, reader_wait_);
+      if (token.requested())
+        co_return std::unexpected(io::error::canceled);
+      continue;
+    case next::need_input:
+      if (auto r = co_await fill_input(token); !r)
+        co_return std::unexpected(r.error());
+      continue;
+    case next::closed:
+      co_return std::unexpected(io::error::connection_reset);
+    case next::failed:
+      // The alert goes out before the caller closes; a cancellation meanwhile cancels
+      // the transport write (the pump then stops).
+      while (pump_running_)
+        co_await wait_for_pump(token, drain_wait_);
+      co_return std::unexpected(*in_error_);
+    }
+  }
+  handshake_done_ = true;
+  co_return io::outcome<void>{};
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::quiesce() -> vtr::task<void> {
+  while (pump_running_) {
+    detail::slot_wait w{&drain_wait_};
+    co_await w;
+  }
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::run_read(vtr::lease buffer, io::cancel_token token)
+    -> vtr::task<io::completion<std::size_t>> {
+  using done = io::completion<std::size_t>;
+  if (closed_)
+    co_return done{std::unexpected(io::error::closed), std::move(buffer)};
+  if (!handshake_done_)
+    co_return done{std::unexpected(io::error::not_connected), std::move(buffer)};
+  if (buffer.tailroom() == 0)
+    co_return done{std::unexpected(io::error::invalid_argument), std::move(buffer)};
+  for (;;) {
+    if (pend_len_ != 0) {
+      const auto n =
+          static_cast<std::uint32_t>(std::min<std::size_t>(pend_len_, buffer.tailroom()));
+      std::memcpy(buffer.append(n).data(), in_.data() + pend_off_, n);
+      pend_off_ += n;
+      pend_len_ -= n;
+      if (pend_len_ == 0)
+        drop_input(std::exchange(held_, 0));
+      co_return done{n, std::move(buffer)};
+    }
+    if (peer_closed_)
+      co_return done{std::size_t{0}, std::move(buffer)};
+    if (in_error_)
+      co_return done{std::unexpected(*in_error_), std::move(buffer)};
+    switch (advance()) {
+    case next::progressed:
+    case next::data:
+    case next::closed:
+    case next::failed:
+      continue; // handled at the top
+    case next::need_room:
+      if (!token.requested())
+        co_await wait_for_pump(token, reader_wait_);
+      if (token.requested())
+        co_return done{std::unexpected(io::error::canceled), std::move(buffer)};
+      continue;
+    case next::need_input:
+      if (auto r = co_await fill_input(token); !r) {
+        if (in_error_)
+          continue; // the stream's own end (truncation)
+        co_return done{std::unexpected(r.error()), std::move(buffer)};
+      }
+      continue;
+    }
+  }
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::run_write(vtr::lease buffer, io::cancel_token token,
+                                                  io::write_option option)
+    -> vtr::task<io::completion<std::size_t>> {
+  using done_type = io::completion<std::size_t>;
+  if (closed_ || write_shut_)
+    co_return done_type{std::unexpected(io::error::closed), std::move(buffer)};
+  if (!handshake_done_)
+    co_return done_type{std::unexpected(io::error::not_connected), std::move(buffer)};
+  if (out_error_)
+    co_return done_type{std::unexpected(*out_error_), std::move(buffer)};
+  const auto data = buffer.bytes();
+  std::size_t done = 0;
+  for (;;) {
+    const std::size_t k = std::min(data.size() - done, plain_.size() - plain_len_);
+    std::memcpy(plain_.data() + plain_len_, data.data() + done, k);
+    plain_len_ += k;
+    done += k;
+    if (done == data.size())
+      break;
+    ensure_pump(); // `plain` is full: wait for the pump to seal it
+    if (out_error_ || token.requested())
+      break;
+    if (pump_running_)
+      co_await wait_for_pump(token, writer_wait_);
+    if (out_error_ || token.requested())
+      break;
+  }
+  if (out_error_)
+    co_return done_type{std::unexpected(*out_error_), std::move(buffer)};
+  if (done < data.size()) // canceled while waiting for room
+    co_return done ? done_type{done, std::move(buffer)}
+                   : done_type{std::unexpected(io::error::canceled), std::move(buffer)};
+  if (option == io::write_option::flush)
+    flush_wanted_ = true;
+  else if (option == io::write_option::flush_and_shutdown_write)
+    write_shut_ = shutdown_wanted_ = true;
+  ensure_pump();
+  if (option != io::write_option::none) {
+    while (pump_running_ && !out_error_ && !token.requested())
+      co_await wait_for_pump(token, writer_wait_);
+    if (out_error_)
+      co_return done_type{std::unexpected(*out_error_), std::move(buffer)};
+    if (pump_running_) // canceled; the bytes are queued, the shutdown asked for
+      co_return done_type{std::unexpected(io::error::canceled), std::move(buffer)};
+  }
+  co_return done_type{done, std::move(buffer)};
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::shutdown_write() -> void {
+  if (closed_)
+    raise_failure(io::error::closed);
+  if (!handshake_done_)
+    raise_failure(io::error::not_connected);
+  if (out_error_)
+    raise_failure(*out_error_);
+  write_shut_ = shutdown_wanted_ = true;
+  ensure_pump();
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::close() noexcept -> void {
+  if (closed_)
+    return;
+  closed_ = true;
+  inner_.close();
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+void stream_state<Conn, Inner, Frames>::abort() noexcept
+  requires io::abortable_stream<Inner>
+{
+  if (closed_)
+    return;
+  closed_ = true;
+  inner_.abort();
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+bool stream_state<Conn, Inner, Frames>::update_key(bool ask_peer)
+  requires requires(Conn& c, std::span<std::byte> o) { c.update_key(true, o); }
+{
+  if (closed_ || write_shut_)
+    raise_failure(io::error::closed);
+  if (!handshake_done_)
+    raise_failure(io::error::not_connected);
+  if (out_error_)
+    raise_failure(*out_error_);
+  if (q_.size() - q_len_ < 2 * reserve)
+    return false;
+  auto n = conn_->update_key(ask_peer, q_.subspan(q_len_, q_.size() - q_len_ - reserve));
+  if (!n)
+    vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
+  q_len_ += *n;
+  ensure_pump();
+  return true;
+}
+
+// Waits in `slot` for the pump to make progress; a cancellation of `token` meanwhile
+// cancels the pump's transport write (the callback may not resume anything: the transport
+// completes the write from its poll, and the pump then wakes us). A token canceled already
+// cancels it at once.
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::wait_for_pump(io::cancel_token token,
+                                                      std::coroutine_handle<>& slot)
+    -> vtr::task<void> {
+  cancel_link link;
+  link.state = this;
+  if (token.requested())
+    pump_cancel_.request_cancel();
+  else
+    (void)token.register_callback(link, [](io::cancel_registration* r) noexcept {
+      static_cast<cancel_link*>(r)->state->pump_cancel_.request_cancel();
+    });
+  detail::slot_wait w{&slot};
+  co_await w;
+}
+
+// Processes what `in` holds: at most one record.
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::advance() noexcept -> next {
+  // During the handshake a flight must fit `out` whole: wait for it to empty first.
+  // After it, keep room for what a record may make us answer.
+  if ((!handshake_done_ && q_len_ != 0) || q_.size() - q_len_ < reserve) {
+    ensure_pump();
+    if (pump_running_)
+      return next::need_room;
+    if (out_error_) {
+      in_error_ = *out_error_;
+      return next::failed;
+    }
+  }
+  const step st = conn_->receive(in_.first(in_len_), q_.subspan(q_len_));
+  q_len_ += st.written;
+  if (st.written != 0)
+    ensure_pump();
+  switch (st.what) {
+  case event::data: {
+    const auto at = static_cast<std::size_t>(st.data.data() - in_.data());
+    VTR_ASSERT(at + st.data.size() <= in_len_); // opened in place
+    pend_off_ = at;
+    pend_len_ = st.data.size();
+    held_ = st.consumed; // dropped once the data has been read
+    return next::data;
+  }
+  case event::peer_closed:
+    peer_closed_ = true;
+    drop_input(st.consumed);
+    return next::closed;
+  case event::failed:
+    alert_ = st.error;
+    alert_from_peer_ = st.from_peer;
+    in_error_ = to_errc(st.error);
+    // Writes fail from now on; our alert (if written) still goes out after what was
+    // queued before it, and then nothing more (6.2).
+    if (!out_error_)
+      out_error_ = *in_error_;
+    drop_input(st.consumed);
+    if (!st.from_peer && st.written != 0) {
+      alert_pending_ = true;
+      ensure_pump();
+    }
+    return next::failed;
+  default:
+    break;
+  }
+  drop_input(st.consumed);
+  if (st.what == event::none && st.consumed == 0 && st.written == 0)
+    return next::need_input;
+  return next::progressed;
+}
+
+// Reads more of the transport into `in`. A transport EOF here is a truncation.
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::fill_input(io::cancel_token token)
+    -> vtr::task<io::outcome<void>> {
+  if (in_len_ == in_.size()) { // cannot happen: a record fits; the connection refuses more
+    in_error_ = io::error::message_too_long;
+    co_return std::unexpected(io::error::message_too_long);
+  }
+  if (reading_) { // a transport read was abandoned and may still write into `in`
+    in_error_ = io::error::io_failure;
+    co_return std::unexpected(io::error::io_failure);
+  }
+  reading_ = true;
+  auto c = co_await transport_read(vtr::lease::borrow(in_.subspan(in_len_)), token);
+  reading_ = false;
+  if (!c.status)
+    co_return std::unexpected(c.status.error());
+  if (*c.status == 0) {
+    in_error_ = io::error::connection_reset; // no close_notify: truncated (6.1)
+    co_return std::unexpected(io::error::connection_reset);
+  }
+  in_len_ += *c.status;
+  co_return io::outcome<void>{};
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::drop_input(std::size_t count) noexcept -> void {
+  if (count == 0)
+    return;
+  std::memmove(in_.data(), in_.data() + count, in_len_ - count);
+  in_len_ -= count;
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::transport_shutdown() noexcept -> void {
+  try {
+    inner_.shutdown_write();
+  } catch (const vtr::failure&) { // NOLINT(bugprone-empty-catch): the file comment says why
+  }
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::ensure_pump() noexcept -> void {
+  if (pump_running_ || closed_)
+    return;
+  if (out_error_ && !alert_pending_)
+    return;
+  if (q_len_ == 0 && plain_len_ == 0 && !(shutdown_wanted_ && !transport_shut_))
+    return;
+  pump_running_ = true;
+  vtr::start_detached(pump());
+}
+
+// Seals held plaintext into `out` (leaving `reserve`), then close_notify when asked
+// and everything before it is sealed.
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::fill_queue() noexcept -> void {
+  if (alert_pending_)
+    return; // failed: only the alert already queued goes out
+  if (plain_len_ != 0 && q_.size() - q_len_ > reserve) {
+    auto w =
+        conn_->write(plain_.first(plain_len_), q_.subspan(q_len_, q_.size() - q_len_ - reserve));
+    if (!w) {
+      out_error_ = io::error::connection_aborted;
+      return;
+    }
+    q_len_ += w->written;
+    std::memmove(plain_.data(), plain_.data() + w->consumed, plain_len_ - w->consumed);
+    plain_len_ -= w->consumed;
+  }
+  if (plain_len_ == 0 && shutdown_wanted_ && !close_queued_) {
+    close_queued_ = true;
+    if (auto n = conn_->close(q_.subspan(q_len_)))
+      q_len_ += *n;
+  }
+}
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames>
+auto stream_state<Conn, Inner, Frames>::pump() -> vtr::task<void> {
+  for (;;) {
+    if (pump_cancel_.requested() && !out_error_)
+      out_error_ = io::error::canceled;
+    if (out_error_ && !alert_pending_)
+      break;
+    const std::size_t before = plain_len_;
+    fill_queue();
+    if (plain_len_ < before)
+      detail::wake(writer_wait_); // room in `plain`
+    if (out_error_ && !alert_pending_)
+      break;
+    if (q_len_ == 0)
+      break;
+    const bool last = plain_len_ == 0 && (!shutdown_wanted_ || close_queued_);
+    io::write_option o = io::write_option::none;
+    if (last && shutdown_wanted_ && !alert_pending_)
+      o = io::write_option::flush_and_shutdown_write;
+    else if (last && (flush_wanted_ || alert_pending_))
+      o = io::write_option::flush;
+    vtr::lease out = vtr::lease::borrow(q_.first(q_len_));
+    out.set_region(0, static_cast<std::uint32_t>(q_len_));
+    auto c = co_await transport_write(std::move(out), pump_cancel_.token(), o);
+    if (!c.status) {
+      if (!out_error_)
+        out_error_ = c.status.error();
+      alert_pending_ = false;
+      break;
+    }
+    const std::size_t n = *c.status;
+    std::memmove(q_.data(), q_.data() + n, q_len_ - n);
+    q_len_ -= n;
+    if (q_len_ == 0 && o == io::write_option::flush_and_shutdown_write)
+      transport_shut_ = true;
+    if (q_len_ == 0 && o == io::write_option::flush)
+      flush_wanted_ = false;
+    if (q_len_ == 0 && alert_pending_) {
+      alert_pending_ = false; // the alert is out; nothing more is sent (6.2)
+      break;
+    }
+    detail::wake(reader_wait_); // room in `out`
+    detail::wake(writer_wait_);
+  }
+  if (out_error_) {
+    q_len_ = 0;
+    plain_len_ = 0;
+  } else if (shutdown_wanted_ && !transport_shut_) {
+    // close_notify could not be made (the connection had closed its side already):
+    // the transport's shutdown still follows.
+    transport_shut_ = true;
+    if (!closed_)
+      transport_shutdown();
+  }
+  pump_running_ = false;
+  // Nothing of the state is touched after the first resume: a woken coroutine may end
+  // the state's life (quiesce()).
+  auto w = std::exchange(writer_wait_, {});
+  auto r = std::exchange(reader_wait_, {});
+  auto d = std::exchange(drain_wait_, {});
+  if (w)
+    w.resume();
+  if (r)
+    r.resume();
+  if (d)
+    d.resume();
+}
+
+} // namespace vtr::tls

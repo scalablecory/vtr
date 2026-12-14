@@ -1,25 +1,52 @@
 # tls-stream tests
 
-The evidence behind the Verification summary in `../README.md`. The mutations run so far
-are listed in prose under "Mutations not in mutations.json" below: their specs were
-written to the build directory of the session that ran them and are not in the tree.
+The evidence behind the Verification summary in `../README.md`. Mutations are in
+`mutations.json` (rerun with `tools/mutate.py --spec`); older ones, run before the specs
+were kept, are listed in prose below.
 
 ## tls_stream_test
 
-The byte_stream contract suite (`vtr/io/testing/stream_contract.hpp`, every case) between
-a TLS client and server over simulated streams, ideal and over a transport that splits
-writes into 700-byte chunks and accepts 30% of writes partly; then:
+The converted byte_stream contract suite (`vtr/io/testing/stream_contract.hpp`, every
+case; the fixture declares `throws_failures` and `buffers_free()`) between a TLS client
+and server over simulated streams, ideal and over a transport that splits writes into
+700-byte chunks and accepts 30% of writes partly. Its converted cases check the kinds:
+`closed_end_throws`, `misuse_throws`, and `abort_resets_peer` and `abort_before_read`
+(the abort reaches the simulated transport, and the peer's TLS read throws
+`connection_failure` (`connection_reset`), never end of stream). A static assertion
+checks that `io::legacy_stream<tls::stream<...>>`, the form http's server takes, is still
+an `io::abortable_stream`. Then:
 
 - flush reaching the transport, a flush write completing only once a busy transport has
   taken it;
 - close_notify with the last record and the FIN in one transport write, a shutdown write
   larger than `out` sent whole before the FIN;
 - coalescing while the transport is busy (a gated transport);
-- a truncation;
-- a failed handshake on both sides with its alert (also over partial writes, and with the
-  transport busy when the alert is written);
-- a record read through a small lease, the states before the handshake and after close,
-  and a KeyUpdate request answered by the reading side.
+- a truncation (`connection_failure`, `connection_reset`, no alert), close_notify during
+  the handshake (the same);
+- a failed handshake: both sides throw `authentication_failure` with the detail
+  `bad_certificate` (also over partial writes, and with the transport busy when the
+  alert is written);
+- after a fatal alert (a forged record: `bad_record_mac`), every operation on the side
+  that sent it throws the same, and the peer's read and write throw it too;
+- a transport whose writes throw `io_failure`: a flush write throws it, and a later
+  write again;
+- misuse: before the handshake each operation throws `state_conflict` (`not_connected`),
+  after close `state_conflict` (`closed`), a second handshake `invalid_argument`;
+- a write that waits for the transport, canceled by its token, returns `canceled`; a
+  later write throws `state_conflict` (`canceled`);
+- a read that must wait for room in `out` (the client's data fills `out` to its reserve
+  while the transport takes nothing; its answer to the peer's KeyUpdate request takes the
+  reserve) returns `canceled` when its token is canceled, and `update_key()` with no room
+  returns false;
+- a handshake canceled while its flight waits returns false; a failed handshake canceled
+  while its alert waits throws the alert's kind;
+- a record read through a small lease, and a KeyUpdate request answered by the reading
+  side.
+
+## tls_record_test (tls)
+
+`tls/alert.hpp`'s domain: every alert's `to_errc`, the kind `raise_alert` throws with
+its code and detail, and the description (`what()`).
 
 ## https, https_sim, https_interop
 
@@ -29,11 +56,12 @@ client against `openssl s_server`.
 
 ## Mutations not in mutations.json
 
-14 run with `tools/mutate.py`, 13 killed by `tls_stream_test`: the flush option, the FIN
-with the last record, close_notify, the last-write rule, a flush write waiting for the
-transport, one pump (coalescing), truncation as connection_reset, the alert finished
-after a failure, the peer's alert told from ours, the KeyUpdate answer sent from a read.
-They need rewriting as `mutations.json` entries before they can be rerun.
+14 run with `tools/mutate.py` before the conversion, 13 killed by `tls_stream_test`: the
+flush option, the FIN with the last record, close_notify, the last-write rule, a flush
+write waiting for the transport, one pump (coalescing), truncation as connection_reset,
+the alert finished after a failure, the peer's alert told from ours, the KeyUpdate answer
+sent from a read. They need rewriting as `mutations.json` entries before they can be
+rerun.
 
 ## Equivalent mutants
 

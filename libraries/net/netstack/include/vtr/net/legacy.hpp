@@ -1,7 +1,7 @@
 // The stack's TCP streams, listeners and connects, and its UDP sockets and socket sources,
 // in the form from before decision 0096 (every failure a value: io::legacy_stream,
 // io::legacy_datagram_socket, vtr/io/legacy.hpp), for the callers not yet converted (until
-// 13j's E9): http, http2, tls-stream, dns, dhcp, dhcp6, mdns, ntp and the compositions. A
+// 13j's E9): http, http2, dns, dhcp, dhcp6, mdns, ntp and the compositions. A
 // converted caller uses stack.hpp's names.
 #pragma once
 

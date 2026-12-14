@@ -1,7 +1,7 @@
 // io_uring's TCP stream, listener, connect and stream source, and its UDP socket and socket
 // source, in the form from before decision 0096 (every failure a value: io::legacy_stream,
 // io::legacy_datagram_socket, vtr/io/legacy.hpp), for the callers not yet converted (until
-// 13j's E9): http, http2, tls-stream, dns, mdns, ntp, quic and the compositions. A
+// 13j's E9): http, http2, dns, mdns, ntp, quic and the compositions. A
 // converted caller uses net.hpp's names.
 #pragma once
 

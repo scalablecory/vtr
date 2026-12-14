@@ -2,23 +2,27 @@
 
 Status: experimental (0.1.0).
 
-TLS 1.3 over any `io::byte_stream`, as an `io::byte_stream`: the `tls` library's client or
-server (sans-I/O) driven over a transport (uring TCP, native-stack TCP, a simulated
-stream), so a protocol written against the stream concept runs over TLS unchanged. HTTPS
-is the `http` library over it (`examples/https`). Not reviewed for production use
-(decision 0045). Decision 0047 amendment 2 records the design.
+TLS 1.3 over any converted `io::byte_stream` (decision 0096: its failures throw), as a
+converted `io::byte_stream`: the `tls` library's client or server (sans-I/O) driven over a
+transport (uring TCP, native-stack TCP, a simulated stream), so a protocol written
+against the stream concept runs over TLS unchanged. HTTPS is the `http` library over it
+(`examples/https`), through `io::legacy_stream` until http converts. Not reviewed for
+production use (decision 0045). Decision 0047 amendment 2 records the design.
 
 ## API
 
 `vtr/tls_stream/stream.hpp`, whose file comment states the buffers, the write options
 and what each read result means: `stream_state<Conn, Inner, Frames>` owns the transport
 and runs the handshake; `stream<Conn, Inner, Frames>` is the `io::byte_stream` handle to
-it.
+it, an `io::abortable_stream` when the transport is one.
 
 - Writes coalesce into one record while the transport is busy; `flush` and
   `flush_and_shutdown_write` (decision 0027) carry through to the transport, with
   close_notify in the same transport write as the last record.
-- A transport EOF without close_notify is a truncation (`connection_reset`).
+- A transport EOF without close_notify is a truncation (`connection_failure`,
+  `connection_reset`).
+- A connection that fails with an alert throws the alert's kind, the alert as its detail.
+- `abort()` aborts the transport (a TCP reset): no close_notify, no alert.
 
 Example: `examples/stream_example.cpp` (a client and a server over a simulated stream
 pair: handshake, a line each way, close_notify each way with the last record).
@@ -46,19 +50,64 @@ lease; nothing is borrowed across a call.
 Cancellation: a read's token cancels its transport read (the stream stays usable, as the
 contract requires). A write's token, while the write waits for the transport, cancels the
 pump's transport write: part of a record may have gone, so the output ends (later writes
-fail with `canceled`). The handshake takes a token (a deadline is the caller's: the HTTPS
-example's is 10 s). A read or handshake waiting for room in `out` (the transport has not
-taken what the connection must send first: a flight, or the answers to a peer's
-KeyUpdates while that peer does not read) observes its token in the same way: the
-pump's transport write is canceled, the operation completes with `canceled`, and the
-output ends; a failed handshake waiting for its alert to go out ends the wait and returns
+throw `state_conflict` (`canceled`)). The handshake takes a token (a deadline is the
+caller's: the HTTPS example's is 10 s). A read or handshake waiting for room in `out` (the
+transport has not taken what the connection must send first: a flight, or the answers to
+a peer's KeyUpdates while that peer does not read) observes its token in the same way:
+the pump's transport write is canceled, the operation completes with `canceled`, and the
+output ends; a failed handshake waiting for its alert to go out ends the wait and throws
 the failure. So a peer that floods KeyUpdate requests and never reads holds a connection
-only until the caller's timeout (`tls_stream_test`, "a read waiting for room in `out`
-observes its cancel token").
+only until the caller's timeout.
 
 Frames: the state's coroutines take their frames from `Frames` (decision 0040, the
 default pool by default); each pump start also takes a starter frame from the default
 pool.
+
+### Errors
+
+Decision 0096. Every operation throws from its awaiter, after its lease went back to its
+pool (a borrowed view is not touched after the throw); the values are its outcomes.
+
+| Operation | Values | Throws |
+|---|---|---|
+| `handshake(token)` | `true`; `false` when its token canceled it | the alert's kind (below); `connection_failure` (`connection_reset`) when the transport ended or the peer's close_notify did; `invalid_argument` the second time; what the transport throws |
+| `read` | bytes read; 0 at the peer's close_notify; `canceled` by its own token | the alert's kind; `connection_failure` (`connection_reset`) at a truncation; `state_conflict` (`closed`, `not_connected`, `canceled` when another operation's cancellation ended the output); `invalid_argument` for a lease with no room; `io_failure` after an abandoned transport read; what the transport throws |
+| `write` | bytes accepted; `canceled` by its own token | the alert's kind; `state_conflict` (`closed` once closed or after the write side was shut down, `not_connected`, `canceled` as for a read); what the transport throws |
+| `shutdown_write()` | none | the alert's kind; `state_conflict` (`closed`, `not_connected`) |
+| `update_key(ask)` | `false` when `out` has no room now (wait for the pump, retry) | the alert's kind; `state_conflict` (`closed`, `not_connected`); `invalid_argument` when the connection refuses it |
+| `close()`, `abort()`, `quiesce()` | none | nothing (`noexcept`; `quiesce()` awaits) |
+
+- **An alert's kind** (`tls::raise_alert`, `tls/alert.hpp`'s `to_errc`):
+  `authentication_failure` (`authentication`) for a refused certificate, signature, MAC,
+  PSK or access; `protocol_failure` (`protocol_violation`) for a peer that broke the
+  protocol or shares no parameters; `connection_failure` (`connection_aborted`) for
+  internal_error. The detail is the alert (`e.is(tls::alert::bad_certificate)`), and the
+  same alert gives the same kind on both sides (`peer_failed()` tells them apart). Every
+  error alert ends the connection (RFC 8446 6.2), so a peer can cause one per connection,
+  as a TCP reset, never one per record: it is not input a peer sends at line rate
+  (decision 0096 item 4.3, R3). close_notify is the value 0, not a failure.
+- **Guarantees.** After an alert, ours or the peer's, the stream is **broken**: every
+  later read, write, `shutdown_write()` and `update_key()` throws the same; our alert
+  still goes out after what was queued before it, then nothing (6.2). After a truncation,
+  reads are broken (writes go on until the transport refuses them). After a transport
+  failure the operation's direction keeps the code: a failed transport write ends the
+  output (later writes throw it again); a failed transport read is not remembered (the
+  next read asks the transport). Misuse leaves the stream as it was (**strong**).
+- **Effects outside the object.** A write's bytes are copied into `plain`; after a throw
+  some of the records sealed before it may have gone. An alert we send is queued and
+  goes out when the transport takes it.
+- **The conversion boundary** (decision 0096 item 17): the transport's operations are
+  awaited through `detail::transport_op`, which catches a `vtr::failure` and keeps its
+  code; the operation that sees the code throws the kind async-io's `raise_failure` gives
+  it (the transport's detail is not kept). The transport's `shutdown_write()` failing in
+  the pump is not kept: the stream is then closed or failed, which the next operation
+  finds.
+- **The destructor and `close()`** do no I/O beyond closing the transport: without a
+  prior shutdown the peer sees no close_notify (a truncation). `abort()` closes through
+  the transport's `abort()` (a TCP reset): no close_notify and no alert, and what
+  `plain` and `out` hold is dropped, so the peer's reads throw rather than end. The HTTP
+  server aborts a response whose handler threw after its head (decision 0096 item 19),
+  through `io::legacy_stream<tls::stream<...>>`, which keeps `abort()`.
 
 ## Limits
 
@@ -72,10 +121,10 @@ pool.
 ## Known hazards
 
 - **A transport read abandoned** (its read's awaiter destroyed while waiting, not
-  canceled) may still write into `in`: later reads fail with `io_failure`, and the
+  canceled) may still write into `in`: later reads throw `io_failure`, and the
   buffers must outlive the transport's completion as the async-io rules require.
-- **close() without a shutdown is an abort**: the peer sees the transport end without
-  close_notify. The HTTP server always shuts down first.
+- **close() without a shutdown ends like an abort**: the peer sees the transport end
+  without close_notify. The HTTP server shuts down first unless it aborts.
 - **Not independently reviewed** (decision 0045).
 
 ## Not supported
@@ -86,16 +135,17 @@ inside the first read or write (the composition runs `handshake()` and bounds it
 
 ## Verification
 
-- `tls_stream_test`: the byte_stream contract suite, every case, between a TLS client
-  and server over ideal and partial-write transports; then flush, shutdown and
-  close_notify, coalescing, truncation, failed handshakes with their alerts, small
-  leases and KeyUpdate.
+- `tls_stream_test`: the converted byte_stream contract suite, every case (abort, a
+  closed end, misuse included), between a TLS client and server over ideal and
+  partial-write transports; then flush, shutdown and close_notify, coalescing,
+  truncation, failed handshakes and a later alert with the kinds they throw, a
+  transport's thrown failure, misuse, small leases and KeyUpdate.
+- `tls_record_test`: each alert's kind, code, detail and description.
 - `https`, `https_sim`, `https_interop` (`examples/https`): the HTTP server and client
   over it on io_uring and the simulated native stack, and against curl and
   `openssl s_server`.
 
-Per-test evidence is in `tests/README.md`, with the mutations run so far (not in the
-tree as `tests/mutations.json` specs) and the equivalent mutant.
+Per-test evidence is in `tests/README.md`; mutations in `tests/mutations.json`.
 
 ## Benchmarks
 
