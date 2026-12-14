@@ -407,7 +407,7 @@ RP1's peripheral specification is public, so its blocks get models.
       `designware_i2s_test` (21), GPCLK in `rp1_test`; `rp1_adc_fuzz` and `designware_fuzz`
       with seeds; mutations in the `tests/mutations.json` of rp1, designware, adc and
       async-io, all killed.
-      - [ ] The README's "To verify on hardware" lists (rp1, designware's DW_apb_i2s, adc)
+      - [ ] The README's "To verify on hardware" lists (rp1, and designware's DW_apb_i2s entries)
             checked on a Pi 5 (phase 15).
       - [ ] PWM's other modes (leading edge, phase-correct, PDM, PPM, the serialisers), the
             duty FIFO and its DMA, BIND and COMMON_RANGE, the sigma-delta modulator, PHASE
