@@ -4,11 +4,12 @@
 // or SIGTERM, then returns 0 (1 when io_uring or the port is unavailable). The OS owns the
 // address and the routes; a fetch resolves through the name servers of /etc/resolv.conf
 // (its IPv4 ones, at most three, read once at start: dns::parse_resolv_conf). Every
-// secret and seed comes from getrandom(2). Hosted: the pools are static, the rest lives in
-// run's frame for the process's life. Of the host options (decision 0104,
-// <vtr/web_host/options.hpp>), passed among the state, this host serves web::https
-// (<vtr/web/https.hpp>, decision 0103; `--https-port N` then replaces its port); web::mdns
-// and web::test_services are not served here yet (their headers do not compile on it).
+// secret and seed comes from getrandom(2); responses, plain and secure, carry Date from the
+// realtime clock. Hosted: the pools are static, the rest lives in run's frame for the
+// process's life. Of the host options (decision 0104, <vtr/web_host/options.hpp>), passed
+// among the state, this host serves web::https (<vtr/web/https.hpp>, decision 0103;
+// `--https-port N` then replaces its port); web::mdns and web::test_services are not
+// served here (their headers do not compile on it).
 #pragma once
 
 #include <cstdint>
@@ -59,6 +60,14 @@ random::key new_key();
 // The IPv4 name servers of /etc/resolv.conf, in order, into `out`: how many (0 when the
 // file cannot be read).
 std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept;
+
+// The system's realtime clock (clock_gettime(2)), a web::wall_clock: `run` binds it after
+// the application's state objects, so the router has a wall clock and every response
+// carries Date (RFC 9110 6.6.1). A state object of the application's own that is a
+// wall_clock comes first and wins.
+struct realtime_clock {
+  [[nodiscard]] std::int64_t unix_time() const noexcept;
+};
 } // namespace linux_host
 
 // What an application's handler names to fetch from another web server (fetch.hpp).
@@ -118,11 +127,16 @@ struct plain_server {
 };
 
 // What every run shares: the ring, the executor, the HTTP listener on settings.port, the
-// fetcher's parts when the table takes one, and the application over `state`; then
-// `server` opens what else it serves (false: run returns 1), and serves until a signal.
+// fetcher's parts when the table takes one, and the application over `state` and the
+// realtime clock; then `server` opens what else it serves (false: run returns 1), and
+// serves until a signal. Both servers answer through that one application's router.
 template <class Api, class Server, class... State>
 int run_with(Server& server, State&&... state) {
-  using application_type = web_host::application<Api, fetcher, std::decay_t<State>...>;
+  using application_type =
+      web_host::application<Api, fetcher, std::decay_t<State>..., realtime_clock>;
+  static_assert(
+      requires(const typename application_type::router_type& r) { r.unix_time(); },
+      "the router has the host's wall clock, so responses carry Date");
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
   install_signals();
   uring::sized_ring<> ring;
@@ -143,7 +157,7 @@ int run_with(Server& server, State&&... state) {
   fetcher* fetch = nullptr;
   if constexpr (application_type::fetches)
     fetch = &parts.fetch;
-  application_type app(fetch, std::forward<State>(state)...);
+  application_type app(fetch, std::forward<State>(state)..., realtime_clock{});
   std::printf("serving on http://127.0.0.1:%u/\n", unsigned{listener->local_endpoint().port()});
   server.announce();
   std::fflush(stdout);

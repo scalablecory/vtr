@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `libraries/net/web/`, `examples/web-app/`
+- Governs: `libraries/net/web/`, `examples/web-app/`, `platforms/web-host/`
 
 ## Context
 Phase 12d's `web` puts a typed router over `http`'s plain handler. The owner set its
@@ -90,6 +90,21 @@ Decision 0100 gives the request arena and the URI functions the router builds on
   handler kind would build the task there and await it from one site. Constant
   evaluation compares literals and methods by an FNV-1a hash first, as both compilers
   count each character a string comparison reads against their step limits.
+- **10. Amendment: the server-level answers** (proposed, 2026-12-14). Before item 7's
+  refusals, and whatever the target: a method no route names and no standard defines
+  (RFC 9110 9.3's eight, RFC 5789's PATCH; compared with case) is 501 (RFC 9110 15.6.2),
+  so a route naming a custom method still routes it. `OPTIONS *` (RFC 9110 9.3.7, RFC 9112
+  3.2.4) is 200 with `Allow` listing every method of the table (HEAD with GET) and no
+  content; "*" with another method stays 400. Each is counted (`not_implemented`,
+  `server_options`). An absolute-form target is split by `uri::split_absolute_target`:
+  the whole target checked as `uri::parse_target` checks it (no leniency on input), its
+  path and query only kept, as the router never uses the host; the image keeps none of
+  `uri::parse` or `uri::parse_authority` (a footprint gate forbids both in
+  `web_app_uefi`). A state object
+  that is a `web::wall_clock` (`std::int64_t unix_time() const`) gives the router a
+  `unix_time()` member, the first such state's, so `http` sends Date; a table without one
+  has no such member and no clock code. The application's handler in front of the router
+  had done the 501 and the clock itself.
 
 ## Consequences
 - A table of 200 routes compiles in 11 to 14 s (README, "Benchmarks"); the image tables

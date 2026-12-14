@@ -22,7 +22,14 @@ and what the repository does not hold:
 - the busy list: every other running worker's item and the components and files it
   changes. A worker cannot find churn in other worktrees; never ask it to look;
 - shared files two workers touch (an index table, a README, a plan list): say who takes
-  which rows;
+  which rows; and shared entry points (a host's `run`, a composition's constructor):
+  name them in both briefs and say which worker owns the signature (2026-12-14: two
+  workers both changed the Linux host's `web::run` and the merge conflicted);
+- protocol conformance as "no deviation on input or output" unless a named
+  compatibility exception applies ("on output" alone was read as leaving input open);
+- a size comparison against main at the merge base, with its measure named (`.text`
+  from `footprint.py report`): a baseline taken before editing goes stale when main
+  changes the same images;
 - for findings that several workers append to one plan list, one anchor line per worker,
   committed on main before they start, and named in each prompt (2026-12-13: parallel
   A2 workers conflicted at one shared line four times);

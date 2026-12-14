@@ -36,3 +36,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   says whether a table's handlers take a `T`. Integer captures convert without
   `<charconv>` (`detail::parse_integer`), so web builds freestanding. Tests:
   `web_fetch_test`, `web_bind_test`.
+- A method no route names and no standard defines is 501 (RFC 9110 15.6.2;
+  `router_stats::not_implemented`), where it was 405 or 404; `OPTIONS *` is 200 with
+  `Allow` listing the table's methods and no content (RFC 9110 9.3.7;
+  `router_stats::server_options`), where it was 400. A state object that is a
+  `web::wall_clock` gives the router `unix_time()`, so the server sends Date. An
+  absolute-form target is split by `uri::split_absolute_target`, not `uri::parse_target`:
+  it refuses what `parse_target` refuses, and an image that routes holds none of `uri`'s
+  `parse` or `parse_authority`. Tests: `web_test`, `web_serve_test`.

@@ -3,8 +3,9 @@
 hello_web_https_linux), in an unprivileged network namespace so its ports are its own:
 
 1. the process prints its serving line(s) on --port 8080 (and --https-port 8443);
-2. GET / is the greeting, GET /items/1 an item, GET /items/9 404, over HTTP;
-3. with --https CA: the same three over HTTPS on 8443 (TLS 1.3, the chain verified to the
+2. GET / is the greeting, GET /items/1 an item, GET /items/9 404, over HTTP, each with a
+   Date field (an IMF-fixdate within a minute of now: the host's realtime clock);
+3. with --https CA: the same three, Date included, over HTTPS on 8443 (TLS 1.3, the chain verified to the
    root in CA for vtr.local), from the same table;
 4. SIGTERM: the process exits 0.
 
@@ -12,6 +13,8 @@ hello_web_https_linux), in an unprivileged network namespace so its ports are it
 
 usage: hello_linux_test.py BINARY [--https CA]
 """
+import datetime
+import email.utils
 import http.client
 import os
 import signal
@@ -28,9 +31,26 @@ import netns  # noqa: E402
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'), ('/items/9', 404, None)]
 
 
+def date_problem(value):
+    """Why a Date field value is not an IMF-fixdate within a minute of now (RFC 9110
+    5.6.7, 6.6.1), or None."""
+    if value is None:
+        return 'no Date field'
+    try:
+        sent = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return 'Date %r does not parse' % value
+    if not value.endswith(' GMT') or len(value) != 29:
+        return 'Date %r is not an IMF-fixdate' % value
+    skew = abs((sent - datetime.datetime.now(datetime.timezone.utc)).total_seconds())
+    if skew > 60:
+        return 'Date %r is %d s from now' % (value, skew)
+    return None
+
+
 def get(port, path, tls=None):
-    """(status, body) of GET path on 127.0.0.1, over HTTPS when `tls` is an ssl context, or
-    (None, error)."""
+    """(status, body, Date field) of GET path on 127.0.0.1, over HTTPS when `tls` is an ssl
+    context, or (None, error, None)."""
     if tls is None:
         c = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
     else:
@@ -42,9 +62,9 @@ def get(port, path, tls=None):
             c.sock = tls.wrap_socket(raw, server_hostname='vtr.local')
         c.request('GET', path, headers={'Host': 'vtr.local'})
         r = c.getresponse()
-        return r.status, r.read().decode('utf-8', 'replace')
+        return r.status, r.read().decode('utf-8', 'replace'), r.getheader('Date')
     except (OSError, http.client.HTTPException) as e:
-        return None, str(e)
+        return None, str(e), None
     finally:
         c.close()
 
@@ -81,7 +101,10 @@ def main():
                 got = get(port, path, scheme)
                 if got[0] != status or (body is not None and got[1] != body):
                     raise RuntimeError('GET %s (%s): %r, wanted %r %r' %
-                                       (path, name, got, status, body))
+                                       (path, name, got[:2], status, body))
+                dated = date_problem(got[2])
+                if dated:
+                    raise RuntimeError('GET %s (%s): %s' % (path, name, dated))
                 print('hello_linux: GET %s %d (%s)' % (path, status, name))
         proc.send_signal(signal.SIGTERM)
         code = proc.wait(timeout=10)

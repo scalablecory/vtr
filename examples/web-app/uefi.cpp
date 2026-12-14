@@ -120,7 +120,7 @@ void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s
 class uefi_app {
 public:
   using frames_type = web_app::frame_pools; // the set's frames: every connection's, the parts'
-  using router_type = web_app::router_over<exec::executor, uefi_app, stats_route>;
+  using router_type = web_app::owner_router<exec::executor, uefi_app, stats_route>;
 
   // `running` and `set` live as the image.
   template <class Services>
@@ -128,7 +128,7 @@ public:
       : board_(&running), frames_(&set.frames()), http_(&set.server_stats()),
         responder_(&set.template part<web::mdns>()),
         hello_{&running.ex, running.ex.now(), image_name, &label_},
-        handler_{make_router(), &hello_.served, this} {
+        handler_{make_router(), &hello_.served} {
     label_ = responder_->hostname();
     if constexpr (Services::template has<web::test_services>) {
       discard_ = &set.template part<web::test_services>().discard_stats();
@@ -139,7 +139,7 @@ public:
 #endif
   }
 
-  [[nodiscard]] web_app::front<router_type, uefi_app>& handler() noexcept { return handler_; }
+  [[nodiscard]] web_app::front<router_type>& handler() noexcept { return handler_; }
 
   // The app's settings: http's defaults, with lingering rejections (app.hpp).
   [[nodiscard]] http::server_config server_config() const noexcept {
@@ -224,7 +224,7 @@ private:
   // "/stats" in a test image; nothing otherwise.
   [[no_unique_address]] std::conditional_t<stats_route, web_app::stats_page<uefi_app>,
                                            web_app::no_stats_page> stats_{this};
-  web_app::front<router_type, uefi_app> handler_; // after hello_ and stats_, which it refers to
+  web_app::front<router_type> handler_; // after hello_ and stats_, which it refers to
 };
 
 #ifdef VTR_WEB_APP_TLS

@@ -190,7 +190,7 @@ TEST_CASE("web: Allow lists the methods of every route the path matched") {
   const auto a = f.send(r, "DELETE", "/users/me");
   CHECK_EQ(a.status, 405);
   CHECK_EQ(a.allow, "GET, PUT, HEAD"sv);
-  CHECK_EQ(f.send(r, "BREW", "/").allow, "GET, HEAD"sv); // a method no route names
+  CHECK_EQ(f.send(r, "PATCH", "/").allow, "GET, HEAD"sv); // a standard method no route names
 }
 
 TEST_CASE("web: an Allow the arena cannot hold is 500") {
@@ -213,10 +213,85 @@ TEST_CASE("web: HEAD runs the GET route unless a HEAD route is beside it") {
   CHECK_EQ(f.send(r, "GET", "/probe2").body, "root"sv);
 }
 
+// RFC 9110 9.1: a method is case-sensitive, so "get" is no standard's method.
 TEST_CASE("web: methods compare with case") {
   fixture f;
   web::router<api> r;
-  CHECK_EQ(f.send(r, "get", "/").status, 405);
+  CHECK_EQ(f.send(r, "get", "/").status, 501);
+}
+
+// RFC 9110 15.6.2: a method the server recognizes for no resource.
+TEST_CASE("web: a method no route names and no standard defines is 501, whatever the target") {
+  fixture f;
+  web::router<api> r;
+  for (const std::string_view target : {"/"sv, "/nowhere"sv, "*"sv, "http://h/users/me"sv}) {
+    const auto a = f.send(r, "BREW", target);
+    CHECK_EQ(a.status, 501);
+    CHECK_EQ(a.body, "Not Implemented\n"sv);
+    CHECK(!a.has_allow);
+  }
+  CHECK_EQ(r.stats().not_implemented, 4u);
+  CHECK_EQ(r.stats().method_not_allowed, 0u);
+}
+
+TEST_CASE("web: every standard method a table does not route is 405 or 404, not 501") {
+  fixture f;
+  web::router<api> r;
+  for (const std::string_view method :
+       {"POST"sv, "PUT"sv, "DELETE"sv, "CONNECT"sv, "OPTIONS"sv, "TRACE"sv, "PATCH"sv})
+    CHECK_EQ(f.send(r, method, "/").status, 405);
+  CHECK_EQ(f.send(r, "TRACE", "/nowhere").status, 404);
+  CHECK_EQ(r.stats().not_implemented, 0u);
+}
+
+namespace {
+std::string_view brew() { return "brewed"; }
+using brew_api = web::routes<web::get<"/pot", root>, web::route<"BREW", "/pot", brew>>;
+} // namespace
+
+TEST_CASE("web: a method a route names is routed, though no standard defines it") {
+  fixture f;
+  web::router<brew_api> r;
+  CHECK_EQ(f.send(r, "BREW", "/pot").body, "brewed"sv);
+  const auto a = f.send(r, "BREW", "/kettle");
+  CHECK_EQ(a.status, 404);
+  CHECK_EQ(f.send(r, "POST", "/pot").allow, "GET, BREW, HEAD"sv);
+  CHECK_EQ(r.stats().not_implemented, 0u);
+}
+
+// RFC 9110 9.3.7: OPTIONS with "*" asks about the server, not a resource.
+TEST_CASE("web: OPTIONS * is 200 with Allow listing the table's methods and no content") {
+  fixture f;
+  web::router<api> r;
+  const auto a = f.send(r, "OPTIONS", "*");
+  CHECK_EQ(a.status, 200);
+  CHECK(a.has_allow);
+  CHECK_EQ(a.allow, "GET, PUT, HEAD"sv);
+  CHECK_EQ(a.body, ""sv);
+  CHECK_EQ(r.stats().server_options, 1u);
+  web::router<brew_api> b;
+  CHECK_EQ(f.send(b, "OPTIONS", "*").allow, "GET, BREW, HEAD"sv);
+}
+
+TEST_CASE("web: * with a method other than OPTIONS is 400") {
+  fixture f;
+  web::router<api> r;
+  for (const std::string_view method : {"GET"sv, "HEAD"sv, "POST"sv, "TRACE"sv})
+    CHECK_EQ(f.send(r, method, "*").status, 400);
+  CHECK_EQ(f.send(r, "OPTIONS", "/*").status, 404); // a path, not the asterisk
+  CHECK_EQ(r.stats().bad_request, 4u);
+  CHECK_EQ(r.stats().server_options, 0u);
+}
+
+TEST_CASE("web: an OPTIONS * Allow the arena cannot hold is 500") {
+  fixture f;
+  web::router<api> r;
+  f.source->fail_at = 1;
+  const auto a = f.send(r, "OPTIONS", "*");
+  CHECK_EQ(a.status, 500);
+  CHECK(!a.has_allow);
+  CHECK_EQ(r.stats().no_room, 1u);
+  CHECK_EQ(r.stats().server_options, 0u);
 }
 
 TEST_CASE("web: an absolute-form target routes by its path and query") {
@@ -225,6 +300,38 @@ TEST_CASE("web: an absolute-form target routes by its path and query") {
   CHECK_EQ(f.send(r, "GET", "http://example.com/users/me").body, "me"sv);
   CHECK_EQ(f.send(r, "GET", "http://example.com").body, "root"sv);
   CHECK_EQ(f.send(r, "GET", "http://example.com/users/ada?x=1").body, "ada"sv);
+  CHECK_EQ(f.send(r, "GET", "http://[::1]:8080/users/me").body, "me"sv);
+  CHECK_EQ(f.send(r, "GET", "foo://h/users/me").body, "me"sv);
+  // The host is not used, but it is checked: a malformed IP literal is a bad target.
+  CHECK_EQ(f.send(r, "GET", "http://[1::2::3]/users/me").status, 400);
+}
+
+namespace {
+struct boot_clock {
+  std::int64_t unix_time() const noexcept { return 784111777; }
+};
+struct later_clock {
+  std::int64_t unix_time() const noexcept { return 1; }
+};
+template <class Router>
+concept has_time = requires(const Router& r) { r.unix_time(); };
+} // namespace
+
+// The server sends Date only when its handler has unix_time() (web_serve_test's served
+// case shows the field itself).
+TEST_CASE("web: a router over a wall clock state has its time, and one without has none") {
+  static_assert(web::wall_clock<boot_clock>);
+  static_assert(!web::wall_clock<state>);
+  static_assert(!has_time<web::router<api, state>>);
+  static_assert(!has_time<web::router<api>>);
+  static_assert(has_time<web::router<api, state, boot_clock>>);
+  state s;
+  boot_clock boot;
+  later_clock later;
+  const web::router<api, state, boot_clock, later_clock> r(s, boot, later);
+  CHECK_EQ(r.unix_time(), 784111777); // the first clock
+  const web::router<api, later_clock> l(later);
+  CHECK_EQ(l.unix_time(), 1);
 }
 
 TEST_CASE("web: a target that is neither origin- nor absolute-form is 400") {

@@ -1,9 +1,10 @@
 // The Linux web host's main and its OS pieces (include/vtr/web/app.hpp): the options,
-// the signals, getrandom(2) and /etc/resolv.conf. The signal handling is mirrored in
-// examples/web-app/linux_common.hpp (watch_signals): change both.
+// the signals, getrandom(2), the realtime clock and /etc/resolv.conf. The signal handling is
+// mirrored in examples/web-app/linux_common.hpp (watch_signals): change both.
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <fcntl.h>
 #include <string_view>
 #include <sys/signalfd.h>
@@ -60,6 +61,12 @@ random::key new_key() {
     std::exit(1);
   }
   return random::key{g.next(), g.next()};
+}
+
+std::int64_t realtime_clock::unix_time() const noexcept {
+  ::timespec now{};
+  ::clock_gettime(CLOCK_REALTIME, &now); // cannot fail for CLOCK_REALTIME and a valid pointer
+  return now.tv_sec;
 }
 
 std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept {

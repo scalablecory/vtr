@@ -30,6 +30,7 @@
 
 #include "report.hpp"
 
+#include <concepts>
 #include <exception>
 #include <string_view>
 #include <type_traits>
@@ -164,22 +165,51 @@ struct no_stats_page {
   constexpr explicit no_stats_page(Owner*) noexcept {}
 };
 
+// An env with unix_time() has a wall clock: the router then has one too (env_clock, a state
+// object of web::wall_clock), and responses carry Date.
+template <class Env>
+concept has_wall_clock = requires(const Env& e) {
+  { e.unix_time() } -> std::same_as<std::int64_t>;
+};
+
+// The env's wall clock as the router's state object.
+template <class Env>
+struct env_clock {
+  const Env* env;
+  std::int64_t unix_time() const noexcept { return env->unix_time(); }
+};
+
+// Stands in for env_clock where the env has no wall clock: no field, no code.
+struct no_clock {
+  template <class Env>
+  constexpr explicit no_clock(const Env*) noexcept {}
+};
+
 // The routes (web::routes, decision 0101): "/" and, in a build with has_stats_route,
 // "/stats". The router answers HEAD from the GET routes, 405 with "Allow: GET, HEAD" for
-// another method on a routed path, and 404 for any other path.
+// another standard method on a routed path, 501 for a method no standard defines, 200 with
+// Allow for OPTIONS *, and 404 for any other path.
 template <class Timers>
 using greeting_api = web::routes<web::get<"/", &greeting<Timers>::hello>>;
 template <class Timers, class Owner>
 using stats_api = web::routes<web::get<"/", &greeting<Timers>::hello>,
                               web::get<"/stats", &stats_page<Owner>::show>>;
-// The router over the greeting and, with `Stats`, `Owner`'s stats page.
+// The router over `Api` and `S...`, with the env's clock after them where it has one.
+template <class Api, class Env, class... S>
+using router_over = std::conditional_t<has_wall_clock<Env>, web::router<Api, S..., env_clock<Env>>,
+                                       web::router<Api, S...>>;
+template <class Timers, class Env>
+using router_for = std::conditional_t<
+    has_stats_route<Env>,
+    router_over<stats_api<Timers, app<Env>>, Env, greeting<Timers>, stats_page<app<Env>>>,
+    router_over<greeting_api<Timers>, Env, greeting<Timers>>>;
+// The router of an owner other than app (uefi.cpp's, which has no wall clock): the greeting
+// and, with `Stats`, `Owner`'s stats page.
 template <class Timers, class Owner, bool Stats>
-using router_over =
+using owner_router =
     std::conditional_t<Stats,
                        web::router<stats_api<Timers, Owner>, greeting<Timers>, stats_page<Owner>>,
                        web::router<greeting_api<Timers>, greeting<Timers>>>;
-template <class Timers, class Env>
-using router_for = router_over<Timers, app<Env>, has_stats_route<Env>>;
 
 // The frame pools' counters, as `frames.*`.
 template <class Emit>
@@ -210,44 +240,25 @@ void report_bulk(Emit&& emit, const bulk_stats& discard, const bulk_stats& charg
   emit("bulk", std::span<const report::counter>(b));
 }
 
-// Whether RFC 9110 9.3 or RFC 5789 (PATCH) defines `method`: front answers 501 for the
-// rest, which the server recognizes for no resource (RFC 9110 15.6.2).
-inline bool standard_method(std::string_view method) noexcept {
-  constexpr std::string_view known[] = {"GET",     "HEAD",  "POST",    "PUT",  "DELETE",
-                                        "CONNECT", "TRACE", "OPTIONS", "PATCH"};
-  for (std::string_view k : known)
-    if (k == method)
-      return true;
-  return false;
-}
-
-// The handler the server is given: counts the request, answers 501 for a method no
-// standard defines, and hands the rest to the router; it gives the server the env's wall
-// clock where it has one (then responses carry Date).
-template <class Router, class Env>
+// The handler the server is given: counts the request for the greeting and hands it to the
+// router, whose wall clock (where the env has one) it passes on, so the server sends Date.
+template <class Router>
 struct front {
   Router router;
   std::uint64_t* served; // the greeting's count
-  Env* env;
 
   void operator()(const http::request& rq, http::response& rs) {
     ++*served;
-    if (!standard_method(rq.method())) {
-      rs.status = 501;
-      rs.write("not implemented\n");
-      return;
-    }
     router(rq, rs);
   }
   // Counted by the router (router_stats::failures); never suspends or throws.
   void on_failure(const http::request_head& head, const std::exception* thrown) noexcept {
     router.on_failure(head, thrown);
   }
-  // Only where the composition has a wall clock; the server then sends Date.
   std::int64_t unix_time() const noexcept
-    requires requires(Env& e) { e.unix_time(); }
+    requires requires(const Router& r) { r.unix_time(); }
   {
-    return env->unix_time();
+    return router.unix_time();
   }
 };
 
@@ -270,7 +281,7 @@ struct app {
       : env(&e), responder(e.mdns_socket(), e.timers(), e.mdns_pool(), &address_of<Env>, &e,
                            mdns_config(e), make_observer(e), frame_storage),
         hello{&e.timers(), e.timers().now(), e.name(), &label},
-        handler{make_router(), &hello.served, &e} {
+        handler{make_router(), &hello.served} {
     label = responder.hostname();
     http_cfg.lingering_rejections = lingering_rejections;
   }
@@ -291,10 +302,15 @@ struct app {
     else
       return {&e};
   }
-  // The router over hello (and stats): both are members, so it lives as the app.
+  // The router over hello (and stats, and the clock): all are members, so it lives as the
+  // app.
   router_type make_router() noexcept {
-    if constexpr (has_stats_route<Env>)
+    if constexpr (has_stats_route<Env> && has_wall_clock<Env>)
+      return router_type(hello, stats, clock);
+    else if constexpr (has_stats_route<Env>)
       return router_type(hello, stats);
+    else if constexpr (has_wall_clock<Env>)
+      return router_type(hello, clock);
     else
       return router_type(hello);
   }
@@ -397,7 +413,10 @@ struct app {
   // "/stats" in a build with has_stats_route; nothing otherwise.
   [[no_unique_address]] std::conditional_t<has_stats_route<Env>, stats_page<app>, no_stats_page>
       stats{this};
-  front<router_type, Env> handler; // after hello and stats, which its router refers to
+  // The env's wall clock where it has one; nothing otherwise.
+  [[no_unique_address]] std::conditional_t<has_wall_clock<Env>, env_clock<Env>, no_clock> clock{
+      env};
+  front<router_type> handler; // after hello, stats and clock, which its router refers to
   http::server_config http_cfg{};
   http::server_stats http_stats{};
   bulk_stats discard_stats{}, chargen_stats{};

@@ -121,7 +121,33 @@ are the first application that uses phase 12's storage.
     error), `web_match_fuzz` (against a reference matcher), `web_footprint`,
     `web_footprint_unused`, `web_footprint_absent`, `web_bench`, `tests/mutations.json`;
     compile time at 10, 50 and 200 routes in the README. As specified below:
-    - [ ] An adversarial review of `web`.
+    - [x] An adversarial review of `web`: `plan/reviews/2026-12-14-web.md`, repros in
+      `plan/reviews/2026-12-14-web.patch` (four tests that fail today, an ASan probe, a
+      gcov replay and a mutation probe spec), at main `9e9e1dfa`.
+    - [ ] WEB-1 (review 2026-12-14-web): a coroutine handler that calls `take_arena()`
+      into a local gives the arena back when its body ends, while its frame is still in
+      it (heap-use-after-free under ASan); `handler_task.hpp` and the README call that
+      use safe.
+    - [ ] WEB-2: a catch-all binds a path beginning with '/' (`/files//etc/passwd` binds
+      `/etc/passwd`), against `bind.hpp`'s "join onto a directory without climbing out";
+      '\' is data too.
+    - [ ] WEB-3: `basic_fetcher` reports a get's failure as `timed_out` when another get
+      of the fetcher timed out meanwhile (the summed `client_stats::timeouts`).
+    - [ ] WEB-4: a peer that drops does not stop the coroutine handler it started; each
+      such request holds a connection slot, its arena and a response buffer for the
+      route's whole time. Stop the handler on the peer's EOF or reset, or state the
+      cost in the README's hazards.
+    - [ ] WEB-5: `web_match_fuzz`'s seeds never reach `negotiate.cpp`'s Accept parser
+      (no `accepts` route in its table), a 404, a predicate's refusal, the catch-all and
+      capture refusals (the escaped catch-all seed fails its first allocation), the
+      query refusals or the coroutine path.
+    - [ ] WEB-6: `http2`'s `call_handler` is `noexcept` with no handler boundary, so a
+      plain table's throw terminates there, though `router.hpp` promises a 500 or an
+      aborted stream; a coroutine table given to `http2` drops its `awaited_response`.
+    - [ ] WEB-7: a target or host the `http` client refuses is `fetch_status::
+      no_resources`, which the enum documents as "no buffer".
+    - [ ] WEB-8: no test kills `find_unquoted`'s quoted-pair skip or
+      `host_without_port`'s IP-literal branch (`web_predicates_test`).
     - [ ] The benchmark on a quiet machine: the lock refused every attempt (load 8 to
       12), so the README's times are provisional.
     - [ ] The generated dispatcher is not yet equivalent to the hand-written one in
@@ -214,7 +240,8 @@ are the first application that uses phase 12's storage.
     - [ ] A coroutine handler's awaited `vtr::task` callees take coro's default pool
       under GCC (elided into the handler's arena frame under Clang); a way to give them
       the request's arena without an allocator argument on each is open.
-    - [ ] An adversarial review of the coroutine path (part of `web`'s review above).
+    - [x] An adversarial review of the coroutine path (part of `web`'s review above:
+      WEB-1, WEB-4, WEB-6).
   - [x] the host compositions and `vtr_app` (L). Landed: `platforms/web-host/` (README)
     with `web::run<Api>(state...)` per host, `<vtr/web/app.hpp>`: linux (io_uring,
     `--port`, `/etc/resolv.conf`), uefi (x86_64 and aarch64: entropy, virtio-net, DHCP,
@@ -256,9 +283,9 @@ are the first application that uses phase 12's storage.
         platform heap is the host's 4 MiB, not 2 MiB; a socket the services cannot bind
         panics instead of returning 1. Image text on kvm-x86_64: `web_app_uefi` 376,787 to
         390,899 bytes (the router, about 9.7 KB of it, as on `web_app_uefi_e1000e`).
-        - [ ] The router has no 501 for an unrecognized method (RFC 9110 15.6.2: it
+        - [x] The router has no 501 for an unrecognized method (RFC 9110 15.6.2: it
           answers 405 where a path matched) and no wall-clock hook: `front` in `app.hpp`
-          stands in for both until `web` has them.
+          stands in for both until `web` has them. Closed by the `web` item below.
         - [x] `uefi_intel.cpp` mirrors the host's bring-up (pools, stack, DHCP, the dump)
           for the Intel driver until the next item makes the NIC the host's parameter.
           Landed with the next item: `uefi_intel.cpp` is deleted.
@@ -356,8 +383,9 @@ are the first application that uses phase 12's storage.
         hello_web_mdns (new) 348,118.
         - [ ] The Linux host has no mDNS or test-services part (its headers refuse them);
           `hello_web_mdns` builds for UEFI and the twin only.
-        - [ ] web-app's UEFI handler is still its own `front` around the router (501,
-          the request count, `/stats`), not a plain `web::run` route table.
+        - [ ] web-app's UEFI handler is still its own `front` around the router (the
+          request count) with `/stats` over its counters, not a plain `web::run` route
+          table.
         - [ ] web-app's Linux, TAP, GEM and Pi compositions keep app.hpp's own mDNS and
           bulk services rather than host options.
         - [ ] `require_leaf_covers`' panic (a leaf that does not cover `<label>.local`) has
@@ -384,25 +412,63 @@ are the first application that uses phase 12's storage.
       application whose table takes no fetcher.
     - [ ] Whether `alloc::arena_ref` is a `frame_allocator_source` (the client's frames
       from the request's arena under GCC): not checked.
-    - [ ] The Linux host sends no `Date` field (the router has no wall clock hook).
-    - [ ] From the web-app router self-review (2026-12-14), one `web` item (S to M):
-      - [ ] `OPTIONS *` answers 200 with `Allow` listing the table's methods and an
+    - [x] The Linux host sends no `Date` field (the router has no wall clock hook).
+      Closed by the wall clock below.
+    - [x] From the web-app router self-review (2026-12-14), one `web` item (S to M).
+      Decision 0101 item 10 (an amendment, proposed). Image text on kvm-x86_64 (Clang 20
+      `-O2`), main at 5e6ea301 against this item: `web_app_uefi` 389,863 to 388,707
+      bytes, `web_app_uefi_e1000e` 381,659 to 380,487, `hello_web` 368,815 to 366,395;
+      `web_app_uefi_tls` 704,548 to 704,872 (+324: it drops `uri::parse` too, but
+      its HTTP and HTTPS connections each instantiate the router's new answers and inline
+      differently; not attributed symbol by symbol). The router's dispatch grew from
+      479 to 725 bytes for the 501 and `OPTIONS *`.
+      - [x] `OPTIONS *` answers 200 with `Allow` listing the table's methods and an
         empty body, with a counter; `*` with any other method stays 400 (today the
         router's `split_other` answers 400, against RFC 9110 9.3.7); a `web_test` case,
-        a fuzz seed and a mutation;
-      - [ ] a method no standard defines answers 501 (a nine-entry table of standard
-        methods; a method the table routes wins), with `router_stats::not_implemented`;
-      - [ ] the wall clock: a `State` with `std::int64_t unix_time() const` gives the
+        a fuzz seed and a mutation. Landed: `router_stats::server_options`; `web_test`,
+        `web_serve_test` (Content-Length: 0 on the wire), `m1_sim_routes`; seed
+        `options_asterisk`; `web_match_fuzz` checks the answer.
+      - [x] a method no standard defines answers 501 (a nine-entry table of standard
+        methods; a method the table routes wins), with `router_stats::not_implemented`.
+        Landed: `detail::standard_method` (`src/respond.cpp`), checked before the
+        target, so "BREW *" is 501; seed `not_implemented`.
+      - [x] the wall clock: a `State` with `std::int64_t unix_time() const` gives the
         router a `unix_time()` member so `http` sends `Date` (a table without one pays
         nothing); the Linux host binds its realtime clock, closing the gap above;
-        web-app's `front` then shrinks to its request count;
-      - [ ] a light absolute-form splitter in `uri` for the router's `split_other`, with
+        web-app's `front` then shrinks to its request count. Landed: `web::wall_clock`,
+        the first such state wins; `linux_host::realtime_clock` passed last by the Linux
+        host's `run_with`, so the plain and the HTTPS server both send Date
+        (`hello_web_linux` and `hello_web_https_linux` check it on every response);
+        web-app's env clock is the router's state `env_clock`, and `front` keeps the count
+        and forwards `unix_time`.
+        - [ ] That a table without a clock has no `unix_time()` is a compile-time
+          property (`static_assert`s in `web_test`); no mutation of the `requires` clause
+          builds, so it has no mutation entry.
+      - [x] a light absolute-form splitter in `uri` for the router's `split_other`, with
         a footprint gate forbidding `uri::parse_authority` (about 5.9 KB of the router's
-        9.7 KB per image is `uri`'s full parse).
+        9.7 KB per image is `uri`'s full parse). Landed: `uri::split_absolute_target`
+        (`origin_parts`), taking exactly what `parse_target` takes (no leniency on
+        input: an IP literal is checked against the IPv6 or IPvFuture grammar), tested
+        against it in `uri_test` and by an exact differential in `uri_fuzz`;
+        `m1_footprint_uefi` forbids `uri::parse_authority` and `uri::parse(` and requires
+        the splitter. `uri::is_ipv6` is now one pass (1,069 bytes where `is_ipv6` and
+        `ipv6_groups` were 1,693), checked in `uri_fuzz` against the two-sided form; a
+        2-minute `uri_fuzz` run (1.2 million inputs) was clean. `valid_chars` is out of
+        line (208 bytes less in the image). uri's code in `web_app_uefi`: 5,938 bytes
+        before, 3,072 after (the splitter 1,656, `is_ipv6` 1,069, the character table
+        256, `valid_chars` 91); the exact IP-literal check costs about 1.2 KB over a
+        characters-only check.
     - [ ] `m1_uefi_idle` under a minute (67 s; two 30 s counter dumps): a 20 s
       `dump_period` in one place, `check_idle` taking its window from two dumps'
       `vtr.uptime_ms` (about 45 s, the claim unchanged); the GEM image's PHY-poll bound
       follows the same period.
+    - [ ] `m1_sim_week` under a minute (68 s on linux-gcc): shrink or split it (the web
+      router fixes' self-review, 2026-12-14).
+    - [ ] `uri`: `parse_target` built on `split_absolute_target` plus a host parse, so the
+      grammar has one implementation (today the fuzz differential holds the two equal);
+      when `uri` next changes.
+    - [ ] `router::unix_time()` takes the first state that is a `wall_clock` silently: a
+      `static_assert` that at most one is, replacing the "first clock wins" test.
     - a linux-host composition on io_uring;
     - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP,
       the DNS resolver (from the lease's DNS server) and the console, absorbing the setup

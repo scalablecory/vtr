@@ -1,0 +1,379 @@
+diff --git a/libraries/net/web/tests/review/cov.cpp b/libraries/net/web/tests/review/cov.cpp
+new file mode 100644
+index 00000000..3e7edc0d
+--- /dev/null
++++ b/libraries/net/web/tests/review/cov.cpp
+@@ -0,0 +1,26 @@
++// Review WEB-5: a gcov replay of web_match_fuzz's seeds, the target and web's and uri's
++// sources in one unit.
++//   tools/probe.py libraries/net/web/tests/review/cov.cpp --flags="--coverage -O0" --no-run
++//   (cd build/probe && ./cov ../../libraries/net/web/fuzz/corpus/* && gcov-14 -m cov.gcda)
++#include "../../../uri/src/percent.cpp"
++#include "../../../uri/src/uri.cpp"
++#include "../../fuzz/match_fuzz.cpp"
++#include "../../src/negotiate.cpp"
++#include "../../src/respond.cpp"
++#include <cstdio>
++#include <vector>
++
++int main(int argc, char** argv) {
++  for (int i = 1; i < argc; ++i) {
++    std::FILE* f = std::fopen(argv[i], "rb");
++    if (f == nullptr)
++      continue;
++    std::vector<std::uint8_t> d;
++    int c;
++    while ((c = std::fgetc(f)) != EOF)
++      d.push_back(static_cast<std::uint8_t>(c));
++    std::fclose(f);
++    LLVMFuzzerTestOneInput(d.data(), d.size());
++  }
++  std::printf("replayed %d\n", argc - 1);
++}
+diff --git a/libraries/net/web/tests/review/probe_spec.json b/libraries/net/web/tests/review/probe_spec.json
+new file mode 100644
+index 00000000..a870651e
+--- /dev/null
++++ b/libraries/net/web/tests/review/probe_spec.json
+@@ -0,0 +1,48 @@
++[
++ {
++  "file": "libraries/net/web/src/negotiate.cpp",
++  "from": "      if (c == '\\\\')\n        ++i; // the quoted-pair's second octet",
++  "to": "      if (c == '\\\\' && false)\n        ++i; // the quoted-pair's second octet",
++  "test": "web_predicates_test",
++  "filter": "match_accept ignores elements that do not parse",
++  "why": "review probe WEB-8: a quoted-pair's escaped quote ends the quoted-string (survives)"
++ },
++ {
++  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
++  "from": "    return close == std::string_view::npos ? host : host.substr(0, close + 1);",
++  "to": "    return close == std::string_view::npos ? host : host.substr(0, host.find(':'));",
++  "test": "web_predicates_test",
++  "filter": "a host predicate compares the host without case and without its port",
++  "why": "review probe WEB-8: an IP literal's port is not taken off at its ']' (survives)"
++ },
++ {
++  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
++  "from": "(ok = false, s.miss = s.miss ? s.miss : T::infos[I].preds[P].fail, false)",
++  "to": "(ok = false, s.miss = T::infos[I].preds[P].fail, false)",
++  "test": "web_predicates_test",
++  "why": "review probe: the last refusing predicate's status wins instead of the first (killed)"
++ },
++ {
++  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
++  "from": "    return st == no_room || Q::required ? st : bound;",
++  "to": "    return st;",
++  "test": "web_bind_test",
++  "why": "review probe: an invalid escape in an optional query is 400, not the default (killed)"
++ },
++ {
++  "file": "libraries/net/web/src/negotiate.cpp",
++  "from": "  if (!is_token(rtype) || !is_token(rsub) || (rtype == \"*\" && rsub != \"*\"))",
++  "to": "  if (!is_token(rtype) || !is_token(rsub))",
++  "test": "web_predicates_test",
++  "filter": "match_accept ignores elements that do not parse",
++  "why": "review probe: */html accepted (killed)"
++ },
++ {
++  "file": "libraries/net/web/include/vtr/web/router.hpp",
++  "from": "    out_path = t->path.empty() ? std::string_view(\"/\") : t->path;",
++  "to": "    out_path = t->path;",
++  "test": "web_test",
++  "filter": "an absolute-form target routes by its path and query",
++  "why": "review probe: absolute-form without a path (survives: equivalent, node<0> takes an empty path as the root)"
++ }
++]
+diff --git a/libraries/net/web/tests/review/take_arena_asan.cpp b/libraries/net/web/tests/review/take_arena_asan.cpp
+new file mode 100644
+index 00000000..c259228f
+--- /dev/null
++++ b/libraries/net/web/tests/review/take_arena_asan.cpp
+@@ -0,0 +1,66 @@
++// Review repro WEB-1 under ASan: a coroutine handler that takes the request's arena into a
++// local, the arena a heap block (as http::default_arenas's are, whose default pool keeps
++// its blocks instead, hiding it from ASan): the frame is written after the block is freed.
++//   tools/probe.py libraries/net/web/tests/review/take_arena_asan.cpp --cxx clang \
++//     --flags="-fsanitize=address -O1"
++#include "../../../uri/src/percent.cpp"
++#include "../../../uri/src/uri.cpp"
++#include "../../src/negotiate.cpp"
++#include "../../src/respond.cpp"
++#include <coroutine>
++#include <cstdio>
++#include <cstdlib>
++#include <vector>
++#include <vtr/coro/task.hpp>
++#include <vtr/pools/buffer_pool.hpp>
++#include <vtr/web/router.hpp>
++
++namespace web = vtr::web;
++namespace http = vtr::http;
++
++struct gate {
++  std::coroutine_handle<> waiting;
++  bool await_ready() const noexcept { return false; }
++  void await_suspend(std::coroutine_handle<> h) noexcept { waiting = h; }
++  void await_resume() const noexcept {}
++};
++struct state {
++  gate wait;
++};
++web::handler_task<std::string_view> takes(state& s, const http::request& rq) {
++  vtr::alloc::owned_arena held = rq.take_arena();
++  co_await s.wait;
++  co_return "taken\n";
++}
++struct api : web::routes<web::get<"/take", takes>> {};
++
++// Blocks from malloc, so ASan sees a freed arena.
++struct malloc_blocks {
++  void* allocate(std::size_t n, std::size_t align) noexcept {
++    return std::aligned_alloc(align, (n + align - 1) / align * align);
++  }
++  void deallocate(void* p, std::size_t, std::size_t) noexcept { std::free(p); }
++};
++
++vtr::task<void> await_answer(web::awaited_response& a) { co_await std::move(a); }
++
++int main() {
++  state s;
++  web::router<api, state> r(s);
++  vtr::alloc::block_arenas<malloc_blocks> source(32 * 1024);
++  http::request_head head{};
++  head.method = "GET";
++  head.target = "/take";
++  head.host = "a";
++  vtr::alloc::owned_arena arena(source, source.acquire());
++  std::vector<std::byte> mem(vtr::buffer_pool::memory_required(4096, 1));
++  vtr::buffer_pool pool(mem, 4096, 1);
++  vtr::lease out = pool.try_acquire(http::response::header_room);
++  http::response rs(out);
++  const http::request rq(head, {}, nullptr, &arena);
++  web::awaited_response answer = r(rq, rs);
++  vtr::task<void> w = await_answer(answer);
++  w.handle().resume();
++  std::exchange(s.wait.waiting, {}).resume(); // the body ends: `held` frees the block
++  std::printf("status %u\n", rs.status);
++}
+diff --git a/libraries/net/web/tests/web_coro_test.cpp b/libraries/net/web/tests/web_coro_test.cpp
+index 8ee4429b..b88e01b6 100644
+--- a/libraries/net/web/tests/web_coro_test.cpp
++++ b/libraries/net/web/tests/web_coro_test.cpp
+@@ -313,3 +313,76 @@ TEST_CASE("web: a coroutine handler sees the connection's stop through io::cance
+   CHECK(f.state.stopped);
+   CHECK_EQ(x->body(), "watched");
+ }
++
++// Review repro WEB-1: handler_task.hpp and the README say a handler that calls take_arena()
++// "keeps the arena it took until the handler finishes, since its frame is there". A holder
++// that is a local of the handler is destroyed when the body ends, before final_suspend, so
++// the arena goes back to its source while the frame (its promise, the continuation the
++// final awaiter resumes, the value finish_route writes) is still in it. This source does
++// not poison what it gets back, so the test reports instead of crashing; test_arenas
++// (which overwrites a returned arena with 0xdd) or block_arenas under ASan resume a
++// garbage continuation or read freed memory.
++namespace {
++struct quiet_arenas {
++  using arena_type = vtr::alloc::span_arena;
++  arena_type* acquire() noexcept {
++    ++lent;
++    arena.reset();
++    return &arena;
++  }
++  void release(arena_type*) noexcept { ++returned; }
++  [[nodiscard]] bool holds(const void* where) const noexcept {
++    const auto* b = static_cast<const std::byte*>(where);
++    return b >= mem && b < mem + sizeof mem;
++  }
++  alignas(16) std::byte mem[8192]{};
++  arena_type arena{mem};
++  unsigned lent = 0, returned = 0;
++};
++struct taker {
++  quiet_arenas* source = nullptr;
++  gate wait;
++  unsigned returned_at_end = ~0u; // the source's returns when the body's last local ended
++  bool local_in_arena = false;
++};
++struct end_watch {
++  taker& owner;
++  ~end_watch() {
++    owner.returned_at_end = owner.source->returned;
++    owner.local_in_arena = owner.source->holds(this);
++  }
++};
++web::handler_task<std::string_view> takes(taker& t, const http::request& rq) {
++  end_watch w{t};
++  vtr::alloc::owned_arena held = rq.take_arena(); // kept "until the handler finishes"
++  co_await t.wait;
++  co_return "taken\n";
++}
++struct taker_api : web::routes<web::get<"/take", takes>> {};
++} // namespace
++
++TEST_CASE("web: a coroutine handler that takes the arena into a local keeps it until its frame "
++          "ends") {
++  fixture f;
++  quiet_arenas source;
++  taker t;
++  t.source = &source;
++  web::router<taker_api, taker> r(t);
++  const http::request_head head = in_flight::make_head("/take");
++  vtr::alloc::owned_arena arena(source, source.acquire());
++  vtr::lease out = f.pool.try_acquire(http::response::header_room);
++  {
++    http::response rs(out);
++    const http::request rq(head, {}, nullptr, &arena);
++    web::awaited_response answer = r(rq, rs);
++    bool threw = false, finished = false;
++    vtr::task<void> waiter = in_flight::await_answer(answer, threw, finished);
++    waiter.handle().resume();
++    t.wait.open();
++    CHECK(finished);
++    CHECK(t.local_in_arena);         // the frame is in the arena the handler took
++    CHECK_EQ(t.returned_at_end, 0u); // fails: 1, given back before the frame ended
++    CHECK_EQ(source.returned, 0u);   // ... while the answer still holds the frame
++  }
++  CHECK_EQ(source.returned, 1u);
++}
+diff --git a/libraries/net/web/tests/web_fetch_test.cpp b/libraries/net/web/tests/web_fetch_test.cpp
+index e99ebf57..cb2a43a4 100644
+--- a/libraries/net/web/tests/web_fetch_test.cpp
++++ b/libraries/net/web/tests/web_fetch_test.cpp
+@@ -28,7 +28,16 @@ using fetcher_type = web::basic_fetcher<connector_type, exec::executor>;
+ // How the upstream answers each connection.
+ // large: 10000 bytes after a Content-Length that says so; unframed: the same bytes with
+ // no length, the body ended by the close.
+-enum class upstream_mode : std::uint8_t { answer, garbage, silent, large, unframed, hang_up };
++// late_hang_up: says nothing for 5 s, then closes.
++enum class upstream_mode : std::uint8_t {
++  answer,
++  garbage,
++  silent,
++  large,
++  unframed,
++  hang_up,
++  late_hang_up
++};
+ 
+ constexpr std::string_view answer_text =
+     "HTTP/1.1 200 OK\r\nDate: Mon, 14 Dec 2026 12:00:00 GMT\r\n"
+@@ -39,8 +48,9 @@ constexpr std::string_view unframed_text = "HTTP/1.1 200 OK\r\nConnection: close
+ 
+ // The upstream on one connection: the request read to its blank line, then the mode's
+ // answer.
+-task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool, upstream_mode mode,
+-                               std::string_view* seen_host, io::cancel_token stop) {
++task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool, exec::executor& ex,
++                               upstream_mode mode, std::string_view* seen_host,
++                               io::cancel_token stop) {
+   vtr::lease in = pool.try_acquire();
+   while (true) {
+     auto c = co_await s.read(std::move(in), stop);
+@@ -64,7 +74,9 @@ task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool, ups
+     (void)co_await s.read(std::move(in), stop); // until the client gives up
+     co_return;
+   }
+-  if (mode == upstream_mode::hang_up) {
++  if (mode == upstream_mode::late_hang_up)
++    (void)co_await ex.sleep_for(seconds(5), stop);
++  if (mode == upstream_mode::hang_up || mode == upstream_mode::late_hang_up) {
+     s.close();
+     co_return;
+   }
+@@ -96,7 +108,7 @@ task<void> upstream(net::legacy::tcp_listener& listener, buffer_pool& pool, exec
+     auto s = co_await listener.accept(stop);
+     if (!s)
+       co_return;
+-    ex.spawn(upstream_connection(std::move(*s), pool, mode, seen_host, stop));
++    ex.spawn(upstream_connection(std::move(*s), pool, ex, mode, seen_host, stop));
+   }
+ }
+ 
+@@ -274,6 +286,33 @@ TEST_CASE("web fetch: a stop while the upstream says nothing ends the get at onc
+   CHECK_EQ(t.client_pool.available(), t.client_pool.count());
+ }
+ 
++// Review repro WEB-3: failed() tells a timeout from a bad response by whether the fetcher's
++// summed client_stats::timeouts grew during this get, so another get's timeout in that
++// window turns this one's hang-up into timed_out (a gateway's 504 instead of its 502).
++namespace {
++// Waits `after`, sets the upstream's mode for the connections it accepts next, then gets.
++task<void> get_into(lab& t, duration after, upstream_mode mode, std::uint16_t port,
++                    web::fetched* out, bool* done) {
++  (void)co_await t.sim.ex.sleep_for(after);
++  t.mode = mode;
++  *out = co_await t.fetcher.get("time.test", port, "/", t.arena, {});
++  *done = true;
++}
++} // namespace
++
++TEST_CASE("web fetch: a get that fails while another times out is bad_response") {
++  lab t;
++  web::fetched first, second;
++  bool first_done = false, second_done = false;
++  // The first times out at the head timeout (10 s); the second starts at 8 s and is hung up
++  // on at about 13 s.
++  t.sim.ex.spawn(get_into(t, {}, upstream_mode::silent, 80, &first, &first_done));
++  t.sim.ex.spawn(get_into(t, seconds(8), upstream_mode::late_hang_up, 8080, &second, &second_done));
++  REQUIRE(t.sim.run_until([&] { return first_done && second_done; }, seconds(60)));
++  CHECK(first.status == web::fetch_status::timed_out);
++  CHECK(second.status == web::fetch_status::bad_response); // fails: timed_out
++}
++
+ TEST_CASE("web fetch: an arena without room for the body is too_large") {
+   lab t;
+   void* fill = t.arena.allocate(8192 - 1024, 1); // room for the head, not for max_body
+diff --git a/libraries/net/web/tests/web_serve_test.cpp b/libraries/net/web/tests/web_serve_test.cpp
+index 6fcef9ef..89f24246 100644
+--- a/libraries/net/web/tests/web_serve_test.cpp
++++ b/libraries/net/web/tests/web_serve_test.cpp
+@@ -346,6 +346,23 @@ TEST_CASE("web: a peer that drops while a coroutine handler waits leaves nothing
+   CHECK_EQ(f.arenas->stray, 0u);
+ }
+ 
++// Review repro WEB-4: request::stop() is the server's stop only. A peer that sends a request
++// to a slow coroutine route and drops at once leaves the handler running to its own end
++// (here the minute it sleeps), holding the connection's slot, its arena and its response
++// buffer: a client can hold max_connections handlers for as long as the slowest route
++// takes, at the cost of one request each.
++TEST_CASE("web: a peer that drops while a coroutine handler waits stops what the handler awaits") {
++  fixture f;
++  web::router<api, app> r(f.state);
++  f.ex.spawn(drop_after(f, r, "GET /waits HTTP/1.1\r\nHost: a\r\n\r\n", milliseconds(2)));
++  REQUIRE(f.run_until([&] { return f.state.runs == 1; }, seconds(1)));
++  const instant dropped_by = f.world.now() + milliseconds(2);
++  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
++  CHECK(f.state.canceled);                        // fails: the sleep ran out
++  CHECK(f.world.now() - dropped_by < seconds(1)); // fails: about 60 s
++  CHECK_EQ(f.arenas->lent, f.arenas->returned);
++}
++
+ TEST_CASE("web: a coroutine handler fetches from an upstream through the client in its state") {
+   fixture f;
+   // The upstream server, on its own stream pair; the application's client on the other end.
+diff --git a/libraries/net/web/tests/web_test.cpp b/libraries/net/web/tests/web_test.cpp
+index 7c1949e3..6a83f775 100644
+--- a/libraries/net/web/tests/web_test.cpp
++++ b/libraries/net/web/tests/web_test.cpp
+@@ -367,6 +367,19 @@ TEST_CASE("web: a catch-all never binds a dot segment") {
+   CHECK_EQ(f.send(r, "GET", "/files/%2Ea/x").body, ".a/x"sv);
+ }
+ 
++// Review repro WEB-2: bind.hpp says a handler may join a catch-all onto a directory without
++// climbing out of it. An empty first segment ("//") makes the catch-all an absolute path,
++// which a join (std::filesystem's operator/, or a "root" + "/" + path that a later step
++// resolves) takes instead of the root.
++TEST_CASE("web: a catch-all never binds a path that begins with '/'") {
++  fixture f;
++  web::router<api> r;
++  const auto a = f.send(r, "GET", "/files//etc/passwd");
++  CHECK(a.status != 200 || !a.body.starts_with('/'));
++  const auto b = f.send(r, "GET", "/files/%2Fetc/passwd"); // the encoded form is refused
++  CHECK_EQ(b.status, 400);
++}
++
+ // The catch-all refuses "%2F"; a one-segment text capture refuses it too, and "." and "..".
+ TEST_CASE("web: a text capture never binds a '/' or a dot segment") {
+   fixture f;
