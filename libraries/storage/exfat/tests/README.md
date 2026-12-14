@@ -2,8 +2,10 @@
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
 `mutations.json` (`tools/mutate.py --spec libraries/storage/exfat/tests/mutations.json`),
-each killed by `exfat_test`. A check telling duplicate sets from cross-links was dropped:
-the two are one hazard (two sets naming one chain are reported as a cross-link).
+each killed by the test it names. A check telling duplicate sets from cross-links was
+dropped: the two are one hazard (two sets naming one chain are reported as a cross-link).
+`harness.hpp` holds what the two test binaries share: the disk, the volume helpers that
+run each operation to completion, format, the clean-report check and seeded contents.
 
 ## exfat_test
 
@@ -29,12 +31,24 @@ the two are one hazard (two sets naming one chain are reported as a cross-link).
   set (updated in place); rename (same directory, a change of case, across directories
   with a directory's contents, onto an existing name, into itself).
 - No space leaving the volume unchanged (the conversion to a chain undone); a failing
-  device and a read-only mount.
+  device and a read-only mount; three flushes per sync.
+
+## exfat_check_test
+
+`tests/exfat_check_test.cpp`:
+
 - The checker finding a lost cluster, a cluster in use marked free, a bad set checksum, a
   bad name hash, a cross-link, two entries for one file (a cross-link too), a chain
   longer than the length, a chain out of range, a valid data length past the length,
-  orphan secondary entries; a chain loop read without a hang, a contiguous file running
-  off the volume read as `corrupt`; three flushes per sync.
+  orphan secondary entries; `repair()` leaving each clean from a new mount.
+- Secondary entries outside a file's set (exFAT 6.3.2, 7.3, 7.10, 8.2): an unknown benign
+  primary (0xBE) with its four secondaries is clean and kept byte for byte by repair (the
+  shape `exfat_fuzz` found check and repair disagreeing on); a secondary past a TexFAT
+  padding entry's SecondaryCount, after a label (whose byte 1 is a character count), or
+  after an unused entry is one orphan, and repair deletes it alone.
+- A system cluster the bitmap calls free needing repair before writes; a chain loop read
+  without a hang, a contiguous file running off the volume read as `corrupt`, a read past
+  2^32 clusters `corrupt`.
 
 ### Interop
 
@@ -71,9 +85,7 @@ vanished), hence the copy of point 3 of the guarantees.
 
 A rename cut at every write, eight seeds each: the file keeps at least one name with its
 bytes; a cross-link only when both names remain; repaired, the file has one name, and
-removing the other and writing a new file into what that freed leaves it intact. A
-system cluster the bitmap calls free makes the mount need repair; a read past 2^32
-clusters is `corrupt`.
+removing the other and writing a new file into what that freed leaves it intact.
 
 ### Write order
 

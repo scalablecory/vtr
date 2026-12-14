@@ -170,7 +170,7 @@ come from the default pool (the deepest chain is a create in a growing directory
 ## Not supported
 
 TexFAT (the second FAT and bitmap are not kept), the volume GUID and other benign entries
-(kept as found, skipped), vendor extension and allocation entries (a set holding them is
+(kept as found with their SecondaryCount secondaries, skipped), vendor extension and allocation entries (a set holding them is
 read, and its clusters are not counted by the checker), timestamps from a clock (the
 composition sets one with `set_time()`; access times are not updated; 10 ms and UTC
 offset fields are written as zero), PercentInUse (left as found; `format` writes 0xFF,
@@ -182,8 +182,10 @@ TRIM, repair.
 - `exfat_test`: names, the hash and the checksums, the up-case table, boot sectors and
   the backup boot region, format, mount refusals and VolumeDirty, files and directories
   with 512-byte and 4 KiB clusters (again with a four-sector cache), growth in place and
-  conversion to a chain, rename, no space, a failing device, a read-only mount, and the
-  checker finding each kind of damage.
+  conversion to a chain, rename, no space, a failing device and a read-only mount.
+- `exfat_check_test`: the checker finding each kind of damage and `repair()` leaving it
+  clean, a benign primary's secondaries kept as its set and other secondaries outside a
+  set removed as orphans, reads of a corrupt volume.
 - Interop with `mkfs.exfat` and `fsck.exfat -n`, both ways (a skip without exfatprogs).
 - Crash consistency: a power cut at every write of a workload (every second with 4 KiB
   clusters) with lost, torn and reordered writes, and a rename cut at every write; the
@@ -192,8 +194,8 @@ TRIM, repair.
 - Freestanding: `volume`, `format` and `check` compile freestanding with g++-14 and
   clang++-20; no bootable image links them yet.
 - `exfat_fuzz`: random volumes mounted, checked, walked and written; every call ends.
-- Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs, each
-  killed by `exfat_test`: `tests/mutations.json`.
+- Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs:
+  `tests/mutations.json`.
 
 ## Benchmarks
 

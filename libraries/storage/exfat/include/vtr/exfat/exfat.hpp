@@ -87,7 +87,7 @@ inline constexpr std::uint16_t read_only = 0x01, hidden = 0x02, system = 0x04, d
 namespace entry_type {
 inline constexpr std::uint8_t end = 0x00, bitmap = 0x81, upcase = 0x82, label = 0x83, file = 0x85,
                               guid = 0xa0, stream = 0xc0, name = 0xc1;
-inline constexpr std::uint8_t in_use = 0x80, secondary = 0x40;
+inline constexpr std::uint8_t in_use = 0x80, secondary = 0x40, benign = 0x20; // 6.2.1
 } // namespace entry_type
 namespace volume_flag {
 inline constexpr std::uint16_t active_fat = 1, dirty = 2, media_failure = 4;
@@ -1606,13 +1606,14 @@ private:
     entry_info e;
     set_bytes buf{};
     name16 units;
-    std::uint8_t count = 0, total = 0;
+    std::uint8_t count = 0, total = 0, broken_n = 0;
+    std::uint8_t benign_left = 0;            // secondaries left in a benign primary's set (6.3.2)
     std::uint32_t bad_sets = 0, orphans = 0; // for the checker
-    // For repair: scan_step stops at each broken set or orphan secondary entry outside
-    // another primary's set (step::broken, its entries in e.slots[0, broken_n)).
+    // For repair: scan_step stops at each broken set or orphan (step::broken, its entries in
+    // e.slots[0, broken_n)). orphan() is the one answer for check() and repair(): false for
+    // a benign primary's secondary (kept, 8.2), true for one of no set (counted, deleted).
     bool stop_on_broken = false;
-    bool foreign = false; // since the last primary that was not a file entry
-    std::uint8_t broken_n = 0;
+    bool orphan() noexcept { return benign_left != 0 ? (--benign_left, false) : (++orphans, true); }
   };
 
   // The set in s.buf (s.total entries): checked, decoded into s.e and s.units.
@@ -1701,7 +1702,7 @@ private:
         return step::end;
       }
       if (!(type & entry_type::in_use)) {
-        s.foreign = false;
+        s.benign_left = 0;
         if (s.count != 0 && drop())
           return step::broken;
         continue;
@@ -1711,10 +1712,10 @@ private:
           c.index = at; // read this primary again on the next call
           return step::broken;
         }
-        s.count = 0;
-        s.foreign = type != entry_type::file;
-        if (s.foreign)
-          continue; // bitmap, up-case, label, GUID and others: not files
+        s.count = 0; // a critical primary but a file (bitmap, up-case, label) has no secondaries
+        s.benign_left = type & entry_type::benign ? std::to_integer<std::uint8_t>(d[1]) : 0;
+        if (type != entry_type::file)
+          continue;
         const std::uint8_t sc = std::to_integer<std::uint8_t>(d[1]);
         if (sc < 2 || sc + 1 > static_cast<int>(max_set_entries)) {
           s.e.slots[0] = p;
@@ -1730,8 +1731,7 @@ private:
         continue;
       }
       if (s.count == 0) {
-        ++s.orphans;
-        if (s.stop_on_broken && !s.foreign) { // a secondary of no set (another primary's kept)
+        if (s.orphan() && s.stop_on_broken) { // a secondary of no set
           s.e.slots[0] = p;
           s.broken_n = 1;
           return step::broken;

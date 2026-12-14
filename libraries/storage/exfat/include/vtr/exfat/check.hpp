@@ -6,19 +6,19 @@
 //
 // Errors (check_report::clean() is false with any): a boot region whose checksum or boot
 // sector is wrong (bad_boot_regions); an entry set whose checksum, stream or name entries
-// are wrong (bad_sets) and secondary entries that belong to no set (orphan_entries); a
-// NameHash that does not match the up-cased name (bad_hashes); a cluster out of range, or
-// a chain that ends in something other than end of chain (bad_chains); a cluster reached
-// twice (cross_links, which also stops directory loops), whether or not both entry sets
-// start at it: two sets naming the same clusters are one file under two names (what a
-// rename or a directory's growth cut by power loss leaves) or two files sharing their
-// clusters, which the structures cannot tell apart, and either way removing one frees
-// clusters the other uses; a data length whose cluster count is not the chain's, a valid
-// data length past the data length, a directory whose length is not a whole number of
-// clusters (size_mismatches); a cluster in use whose bitmap bit is clear
-// (unallocated_in_use); clusters the bitmap marks that nothing reaches (lost_clusters);
-// directories deeper than max_check_depth (too_deep, not walked). Not an error:
-// VolumeDirty (`dirty`).
+// are wrong (bad_sets) and secondary entries of no set (orphan_entries: past a benign
+// primary's SecondaryCount, or after a critical primary but a file); a NameHash that does
+// not match the up-cased name (bad_hashes); a cluster out of range, or a chain that ends in
+// something other than end of chain (bad_chains); a cluster reached twice (cross_links,
+// which also stops directory loops), whether or not both entry sets start at it: two sets
+// naming the same clusters are one file under two names (what a rename or a directory's
+// growth cut by power loss leaves) or two files sharing their clusters, which the
+// structures cannot tell apart, and either way removing one frees clusters the other uses;
+// a data length whose cluster count is not the chain's, a valid data length past the data
+// length, a directory whose length is not a whole number of clusters (size_mismatches); a
+// cluster in use whose bitmap bit is clear (unallocated_in_use); clusters the bitmap marks
+// that nothing reaches (lost_clusters); directories deeper than max_check_depth (too_deep,
+// not walked). Not an error: VolumeDirty (`dirty`).
 //
 // repair() fixes what a power cut can leave (README "Crash consistency") and what a
 // damaged volume shows in the same shapes, so that check() then finds it clean: an entry
@@ -27,7 +27,7 @@
 // an unusable or already reached one, and a data length is cut to the clusters there are
 // (a chain longer than the length is cut to it); a valid data length past the length is
 // cut to it; a wrong NameHash is recomputed; broken sets and orphan secondary entries are
-// deleted (secondaries after a primary that is not a file entry are kept); a cluster in
+// deleted (a benign primary's SecondaryCount secondaries are its set, kept); a cluster in
 // use is marked in the bitmap, and lost clusters are freed. A damaged boot region is
 // left (the mount already chose the good one). It needs the whole tree: with a directory
 // deeper than max_check_depth it frees nothing and fails with unsupported. On success the

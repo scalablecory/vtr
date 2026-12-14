@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- check() and repair() agree on secondary entries outside a file's set, through one
+  classification (exFAT 6.3.2, 8.2): an unknown benign primary's SecondaryCount
+  secondaries are its set, kept and not counted (check() counted them as orphans while
+  repair() kept them, so a repaired volume never checked clean); a secondary past that
+  count, or after a bitmap, up-case or label entry (which have no SecondaryCount), is an
+  orphan that repair() now deletes. The checker's tests moved to `exfat_check_test`, with
+  the shared helpers in `tests/harness.hpp`.
 - The fuzz target gives the checker a bitmap of exactly the volume's size, on the heap,
   so ASan reports a cluster number used as an index past it (the checker range-checks
   each before the bitmap; no such read was found).
