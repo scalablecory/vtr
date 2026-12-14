@@ -253,30 +253,36 @@ is no conversion boundary in this component.
 
 - `web_test`: matching, precedence and fall-through, capture syntax and conversion,
   escapes (borrowed, decoded, invalid, no room, reserved ones against a literal), the
-  catch-all, dot segments, '/' and control bytes refused, 404, 405 and `Allow`, HEAD,
-  method case, 501 and a routed custom method, `OPTIONS *` and "*" otherwise, target
-  forms, the wall clock (33 cases).
+  catch-all, dot segments, empty segments, '/', '\' and control bytes refused, 404, 405
+  and `Allow`, HEAD, method case, 501 and a routed custom method, `OPTIONS *` and "*"
+  otherwise, target forms, the wall clock (35 cases).
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind, results, response overflow, lambdas,
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,
   integer conversion, `binds_state` (20 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
-  field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream, a
-  stop, no arena room (11 cases).
+  field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
+  its timeout decided per get, a stop, no arena room, a refused target, an empty pool
+  (14 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
-  negotiation, split Accept, no field loop without field predicates (15 cases).
+  negotiation, split Accept, a quoted-pair, an IP-literal host, no field loop without
+  field predicates (17 cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
   plain routes and refusals ready at once, an arena without room for the frame or the
-  handle, bindings by value, a throw naming its route, a destroyed answer, the stop
-  (9 cases).
+  handle, bindings by value, a throw naming its route, a destroyed answer, the stop, a
+  taken arena kept past the frame (11 cases).
+- `web_arena_test`: a taken arena over heap blocks, given back at once, dropped or kept:
+  the frame's block is freed only after the frame (3 cases; ASan on linux-asan).
 - `web_serve_test`: coroutine handlers through `http`'s connection: the connection's
   frames with a 4 KB and an empty handler on both compilers, a throw's 500, a server stop,
-  a dropped peer, an upstream fetch through the `http` client in the state; Date sent
-  only over a wall clock, a served `OPTIONS *` and 501 (7 cases).
+  a dropped or half-closed peer stopping its handler, a request pipelined behind one, an
+  upstream fetch through the `http` client in the state; Date sent only over a wall
+  clock, a served `OPTIONS *` and 501 (10 cases).
 - `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
-- `web_match_fuzz`: the router against a reference matcher on 17 routes; 300 s, 13.1
-  million runs, clean.
+- `web_match_fuzz`: the router against a reference matcher on 21 routes (an `accepts`
+  group, a HEAD route, a `from_text` capture); its seeds reach negotiation and each
+  refusal. 300 s, 13.1 million runs, clean, on the 17-route table.
 - `web_footprint`, `web_footprint_unused`, `web_footprint_absent`: the example links
   nothing outside web's closure, no predicate code when the table has none, none of the
   awaited path when it has no coroutine route, and no static

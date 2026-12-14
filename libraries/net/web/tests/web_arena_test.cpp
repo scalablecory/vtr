@@ -53,9 +53,13 @@ web::handler_task<std::string_view> keeps(state& s, const http::request& rq) {
   co_await s.wait;
   co_return "kept\n";
 }
-struct api
-    : web::routes<web::get<"/take", takes>, web::get<"/drop", drops>, web::get<"/keep", keeps>> {
-};
+// Binds the request and never takes the arena.
+web::handler_task<std::string_view> leaves(state& s, const http::request& rq) {
+  co_await s.wait;
+  co_return rq.head.method;
+}
+struct api : web::routes<web::get<"/take", takes>, web::get<"/drop", drops>,
+                         web::get<"/keep", keeps>, web::get<"/leave", leaves>> {};
 
 // Blocks from malloc, so ASan sees a freed arena; counts what goes back.
 struct malloc_blocks {
@@ -118,6 +122,14 @@ TEST_CASE("web: a coroutine handler that gives the arena back at once still runs
   state s;
   CHECK_EQ(run(s, "/drop", freed, source), "dropped\n"sv);
   CHECK_EQ(freed, 1u);
+}
+
+TEST_CASE("web: a coroutine handler that never takes the arena leaves it with the request") {
+  unsigned freed = 0;
+  vtr::alloc::block_arenas<malloc_blocks> source(32 * 1024, malloc_blocks{&freed});
+  state s;
+  CHECK_EQ(run(s, "/leave", freed, source), "GET"sv);
+  CHECK_EQ(freed, 1u); // back with the request when its frame ended, freed with it
 }
 
 TEST_CASE("web: a coroutine handler that keeps the arena frees it when the state releases it") {
