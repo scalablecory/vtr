@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- 13j E8 Packet devices (decision 0096): `net_device` and `net_queue` throw their
+  failures (`io::packet_failures`): after DEVICE_NEEDS_RESET `io_failure` (was `closed`),
+  after `shutdown()` `state_conflict` (`closed`), a refused frame `invalid_argument` (an
+  oversized one was `message_too_long`); `message_too_long` on receive stays a value. An
+  802.1Q-tagged frame of the MTU (1518 bytes) is sent, no longer refused. The fuzzer
+  catches the documented kinds. Tests: the packet contract's converted cases on one pair
+  and on a pair of several; the fixture moved to `tests/net_fixture.hpp`.
 - 13j E8 Block devices (decision 0096): `blk_device` throws its failures
   (`io::block_failures`); a write to an RO device is `state_conflict` (`read_only`), was
   `unsupported`. `legacy.hpp`'s `legacy::blk_device` keeps the old form. The blk fuzzer

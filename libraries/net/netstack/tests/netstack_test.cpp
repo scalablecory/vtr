@@ -7,6 +7,7 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/datagram_contract.hpp>
+#include <vtr/io/testing/failing.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/testing/testing.hpp>
@@ -1027,26 +1028,9 @@ TEST_CASE("netstack: ephemeral ports follow RFC 6056 algorithm 3") {
 }
 
 namespace {
-// A device whose receive fails at once with `err`, as VirtIO-net does after a
-// DEVICE_NEEDS_RESET shutdown (closed) or a TAP read error (io_failure).
-struct failing_device {
-  io::error err;
-  std::uint64_t calls = 0;
-  struct awaiter {
-    failing_device* d;
-    vtr::lease l;
-    bool await_ready() noexcept { return true; }
-    void await_suspend(std::coroutine_handle<>) noexcept {}
-    io::completion<std::size_t> await_resume() noexcept {
-      ++d->calls;
-      return {std::unexpected(d->err), std::move(l)};
-    }
-  };
-  awaiter receive(vtr::lease l, io::cancel_token = {}) noexcept { return {this, std::move(l)}; }
-  io::result<void> try_transmit(vtr::lease) noexcept { return std::unexpected(err); }
-  io::mac_address mac() const noexcept { return {}; }
-  io::packet_capabilities capabilities() const noexcept { return {}; }
-};
+// A device whose receive fails at once with `err`, thrown as a converted device throws it
+// (decision 0096): a stopped device's state_conflict (closed), a failed one's io_failure.
+using failing_device = io::testing::failing_packet_device;
 
 // Runs a receive loop over a failing device for 10 virtual seconds in a forked child
 // bounded by an alarm (a loop that never suspends fails the test, not hangs it). The
@@ -1082,17 +1066,44 @@ void failing_device_case(io::error err, Ok ok) {
 }
 } // namespace
 
-TEST_CASE("netstack: a receive loop ends when its device is closed (VirtIO reset)") {
+TEST_CASE("netstack: a receive loop ends when its device is closed (a thrown state_conflict)") {
   failing_device_case(io::error::closed, [](failing_device& d, net::stack&, bool done) {
-    return done && d.calls == 1;
+    return done && d.receives == 1;
   });
 }
 
 TEST_CASE("netstack: a failing device is retried at 1 ms doubling to 1 s, not spun on") {
   failing_device_case(io::error::io_failure, [](failing_device& d, net::stack& s, bool done) {
     // 1, 2, 4 ... 512 ms (10 retries in the first second), then one a second: about 20.
-    return !done && d.calls >= 15 && d.calls <= 25 && s.stats().device_errors == d.calls;
+    return !done && d.receives >= 15 && d.receives <= 25 && s.stats().device_errors == d.receives;
   });
+}
+
+TEST_CASE("netstack: a removed device's io_failure is retried too, not taken for a close") {
+  failing_device_case(io::error::not_connected, [](failing_device& d, net::stack&, bool done) {
+    return !done && d.receives >= 15 && d.receives <= 25;
+  });
+}
+
+TEST_CASE("netstack: a device's thrown transmit failure is a dropped frame, not a terminate") {
+  sim_network n(1);
+  auto& h = n.add_host(2);
+  failing_device d;
+  net::attach_device(h.net, d);
+  auto socket = h.net.udp_bind(0);
+  fixed_buffer_pool<2048, 2> pool;
+  auto send = [](net::udp_socket& s, lease out) -> task<void> {
+    out.append(8);
+    (void)co_await s.send_to(std::move(out), {addr(9), 9});
+  };
+  const auto dropped = h.net.stats().tx_dropped;
+  for (io::error err : {io::error::io_failure, io::error::invalid_argument}) {
+    d.err = err;
+    n.ex.spawn(send(socket, pool.try_acquire()));
+    (void)n.run_until([&] { return n.ex.now() >= instant{seconds(1).ns}; });
+  }
+  CHECK(d.transmits >= 2u);
+  CHECK_EQ(h.net.stats().tx_dropped - dropped, d.transmits);
 }
 
 // The stack secret has no default: forgetting it does not compile.

@@ -28,17 +28,9 @@
 // ring, or until shutdown(), which resets the device (stopping DMA) before releasing them.
 // Used entries naming a slot that is not in flight are counted and ignored.
 //
-// Negotiated when offered and enabled in net_config (each has a software path kept):
-// VIRTIO_F_RING_EVENT_IDX (notification and interrupt suppression by ring index),
-// VIRTIO_NET_F_CSUM (IPv4 TCP/UDP frames go out with NEEDS_CSUM; the stack then writes
-// only the pseudo-header sum, see capabilities()), VIRTIO_NET_F_GUEST_CSUM (received
-// frames marked DATA_VALID or NEEDS_CSUM skip the stack's L4 check, see rx_checksum_ok()),
-// VIRTIO_NET_F_STATUS (link state through link_changed(), with an optional config-change
-// interrupt vector), VIRTIO_NET_F_MRG_RXBUF and VIRTIO_F_INDIRECT_DESC (above; receive
-// chains without MRG_RXBUF stay two direct descriptors: see the README), VIRTIO_NET_F_HOST_TSO4
-// and HOST_TSO6 together, with CSUM (try_transmit_segmented). With MaxPairs > 1 only:
-// VIRTIO_NET_F_CTRL_VQ and VIRTIO_NET_F_MQ (the pair count is set once at init through the control
-// queue; without MQ, one pair).
+// Negotiated when offered and enabled in net_config, each with a software path kept:
+// EVENT_IDX, CSUM, GUEST_CSUM, STATUS, MRG_RXBUF, INDIRECT_DESC, HOST_TSO4 and HOST_TSO6,
+// and with MaxPairs > 1 CTRL_VQ and MQ (README, Features). What throws: README, Errors.
 #pragma once
 
 #include <atomic>
@@ -326,6 +318,7 @@ public:
       return fail(init_error::no_buffers);
     t.set_status(status::acknowledge | status::driver | status::features_ok | status::driver_ok);
     ready_ = true;
+    failed_ = false;
     q_[0].kick(q_[0].rx_, 0);
     link_up_ = read_link();
     if constexpr (multi)
@@ -358,9 +351,9 @@ public:
   //
   // A device that set DEVICE_NEEDS_RESET (VIRTIO 1.2 2.1.2: it hit an error it cannot
   // recover from) is reset and stops: its buffers are released after the reset, the link
-  // reads down from then on (reported here if it was up), a waiting receive fails with
-  // error::closed at the next poll, and stats().needs_reset counts it. ready() is then
-  // false; initializing it again is the composition's choice.
+  // reads down from then on (reported here if it was up), a waiting receive throws
+  // io_failure at the next poll (README, Errors), and stats().needs_reset counts it.
+  // ready() is then false; initializing it again is the composition's choice.
   //
   // With several pairs the other cores are using their queues: this resets the device
   // (no more DMA), releases pair 0's buffers and marks the device stopped; each other pair
@@ -377,6 +370,7 @@ public:
         q_[0].release_all();
       } else {
         shutdown();
+        failed_ = true;
       }
       if (!std::exchange(link_up_, false))
         return std::nullopt;
@@ -391,8 +385,8 @@ public:
     return up;
   }
 
-  // Resets the device, then releases every in-flight buffer; a waiting receive fails with
-  // error::closed at the next poll. With several pairs this releases the other cores'
+  // Resets the device, then releases every in-flight buffer; a waiting receive throws
+  // state_conflict (closed) at the next poll. With several pairs this releases the other cores'
   // buffers into their pools: call it after those cores have stopped using their queues.
   void shutdown() noexcept {
     if (!t_)
@@ -412,12 +406,12 @@ public:
   {
     return q_[0].receive(std::move(l), tok);
   }
-  io::result<void> try_transmit(vtr::lease l) noexcept
+  io::outcome<void> try_transmit(vtr::lease l)
     requires(!multi)
   {
     return q_[0].try_transmit(std::move(l));
   }
-  io::result<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) noexcept
+  io::outcome<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size)
     requires(!multi)
   {
     return q_[0].try_transmit_segmented(std::move(l), segment_size);
@@ -473,29 +467,28 @@ public:
       return {this, std::move(l), tok};
     }
 
-    io::result<void> try_transmit(vtr::lease l) noexcept { return transmit(std::move(l), 0); }
+    io::outcome<void> try_transmit(vtr::lease l) { return transmit(std::move(l), 0); }
     // A TCP frame of several segments (io::segmenting_packet_device), its checksum field
     // holding the pseudo-header sum over the whole length, for the device to cut into
     // `segment_size` bytes of payload each (VIRTIO 1.2 5.1.6.2: GSO_TCPV4 or GSO_TCPV6,
     // NEEDS_CSUM). Refused (invalid_argument) without HOST_TSO, for a frame that is not
     // IPv4 or IPv6 TCP without extension headers or fragmentation, and for one carrying
     // CWR (its ECN bit would need HOST_ECN; the TCP sender never puts it in a burst).
-    io::result<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) noexcept {
+    io::outcome<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) {
       if (segment_size == 0 || segment_size > 0xffff)
-        return std::unexpected(io::error::invalid_argument);
+        io::raise_packet_failure(io::error::invalid_argument);
       return transmit(std::move(l), segment_size);
     }
 
   private:
-    io::result<void> transmit(vtr::lease l, std::uint32_t segment_size) noexcept {
+    io::outcome<void> transmit(vtr::lease l, std::uint32_t segment_size) {
       if (!live()) // stopped, or a pair not started (5.1.6.5.5: none past the pair count)
-        return std::unexpected(io::error::closed);
+        io::raise_packet_failure(d_->stop_code());
       reclaim_tx();
-      if (l.size() > (segment_size ? max_segmented_frame : max_frame) || l.size() == 0)
-        return std::unexpected(io::error::message_too_long);
       std::byte gso[net_hdr_size];
-      if (segment_size != 0 && !gso_header(gso, l.bytes(), segment_size))
-        return std::unexpected(io::error::invalid_argument);
+      if (segment_size ? l.size() > max_segmented_frame || !gso_header(gso, l.bytes(), segment_size)
+                       : !io::frame_fits(capabilities().mtu, l.bytes()))
+        io::raise_packet_failure(io::error::invalid_argument);
       if (tx_free_count_ == 0) {
         ++stats_.tx_full;
         return std::unexpected(io::error::no_buffer_space);
@@ -561,8 +554,8 @@ public:
         w->reg_.unregister();
         if (!w->canceled_ && ready)
           w->result_ = take_rx(std::move(w->l_));
-        else if (!w->canceled_) // stopped: the caller gets its lease back with the error
-          w->result_ = {std::unexpected(io::error::closed), std::move(w->l_)};
+        else if (!w->canceled_) // stopped: the awaiter raises the code, its lease released
+          w->result_ = {std::unexpected(d_->stop_code()), std::move(w->l_)};
         w->done_ = true;
         w->h_.resume();
         progress = true;
@@ -605,11 +598,13 @@ public:
           static_cast<hook*>(r)->self->canceled_ = true;
         });
       }
-      io::completion<std::size_t> await_resume() noexcept {
+      // Throws: io::raise_packet_failure's kinds for a code that is not a value (README).
+      io::completion<std::size_t> await_resume() {
         if (done_ && !canceled_)
-          return std::move(result_);
-        return {std::unexpected(canceled_ ? io::error::canceled : io::error::closed),
-                std::move(l_)};
+          return io::packet_received(std::move(result_));
+        return io::packet_received(
+            {std::unexpected(canceled_ ? io::error::canceled : q_->d_->stop_code()),
+             std::move(l_)});
       }
 
     private:
@@ -1092,6 +1087,7 @@ private:
   std::uint64_t features_ = 0;
   io::mac_address mac_{};
   bool ready_ = false;
+  bool failed_ = false; // stopped after DEVICE_NEEDS_RESET (one pair; several: stopped_)
   bool link_up_ = true;
   // The control queue, with several pairs only.
   [[no_unique_address]] std::conditional_t<multi, control_state, no_control> ctl_;
@@ -1104,6 +1100,10 @@ private:
       return stopped_.load(std::memory_order_acquire);
     else
       return false;
+  }
+  // A pair not live: io_failure after DEVICE_NEEDS_RESET, else closed (shut down, not started).
+  [[nodiscard]] io::error stop_code() const noexcept {
+    return stopped() || failed_ ? io::error::io_failure : io::error::closed;
   }
 };
 

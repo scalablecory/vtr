@@ -60,6 +60,32 @@ into the caller's lease, and each buffer it used is posted again. Transmit takes
 a full ring fails with `no_buffer_space`. Used entries naming slots that are not in flight
 are ignored and counted (`bad_used`).
 
+### Errors
+
+`net_device` and `net_queue` are converted (decision 0096; `io::packet_device`'s comment,
+`vtr/io/packet.hpp`). A receive throws from its awaiter's `await_resume`, never from
+`poll()`, `link_changed()` or `shutdown()` (all `noexcept`), with the caller's lease back
+in its pool first; `try_transmit` and `try_transmit_segmented` throw before taking the
+frame, which goes back to its pool during unwinding.
+
+- `io_failure` (`io_failure`): every receive and transmit once the device set
+  DEVICE_NEEDS_RESET and `link_changed()` stopped it (with several pairs, each pair at its
+  core's next poll), a later `shutdown()` included; and a receive that found only used
+  entries the driver had to drop (forged ids or lengths: nothing left to deliver).
+- `state_conflict` (`closed`): after `shutdown()`, and on a pair that was not started or
+  is past the negotiated count.
+- `invalid_argument` (`invalid_argument`): a frame that is empty or longer than the MTU
+  and header, 4 bytes more with a VLAN tag (`io::frame_fits`); for
+  `try_transmit_segmented`, a segment size of 0 or past 65,535, a frame past
+  `max_segmented_frame`, one that is not IPv4 or IPv6 TCP the device can cut, and CWR.
+
+Values: a received frame's size; `canceled`; `message_too_long` for a frame longer than
+a caller's lease too small to post (dropped, counted in `rx_too_long`: the peer chose its
+length); `no_buffer_space` from `try_transmit` for a full ring or a lease the DMA domain
+cannot map. `init()` and `net_queue::start()` are not converted: they return
+`std::expected<void, init_error>`. The callers' conversion boundary is netstack's `attach_device` and
+receive loops (`libraries/net/netstack`, README, Errors).
+
 ## Cancellation
 A canceled receive completes with `error::canceled` at the next `poll()`; its lease is
 returned to the caller.

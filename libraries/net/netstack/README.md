@@ -341,6 +341,16 @@ compositions, until 13j's E9) use `vtr/net/legacy.hpp`: `net::legacy::tcp_stream
 `net::legacy::udp_socket` and the rest wrap these in `io::legacy_stream`,
 `io::legacy_datagram_socket` and friends, which return each thrown code as before.
 
+The packet devices under the stack are converted too (async-io's `vtr/io/packet.hpp`): a
+device's receive and `try_transmit` throw a refused frame (`invalid_argument`), a stopped
+device (`state_conflict`, `closed`) and a failed one (`io_failure`). The stack itself is
+not converted, and `device.hpp` is its conversion boundary for them: `attach_device`'s
+transmit hook (`noexcept`, as `stack::transmit_fn` is) catches a thrown failure and
+returns its code, so the frame is dropped and counted (`tx_dropped`); `receive_loop` and
+`steered_receive_loop` catch a receive's failure and treat its code as before: `closed`
+ends the loop, any other waits out the device backoff (1 ms doubling to 1 s) and tries
+again, so a failed device is polled once a second, never spun on.
+
 ## Cancellation
 All waits take tokens; canceled operations complete with `error::canceled`. Cancellation
 callbacks only queue wakeups.
