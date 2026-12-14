@@ -1,7 +1,11 @@
-"""tools/cmake_tests.py: empty list elements, read as CMake reads them. Each expected value
-was printed by `cmake -P` (CMake 4.5) on the same script."""
+"""tools/cmake_tests.py: empty list elements, read as CMake reads them (each expected value
+was printed by `cmake -P`, CMake 4.5, on the same script); each test's sources and the
+TEST_CASE names in a file."""
 import importlib.util
+import json
+import os
 from pathlib import Path
+import tempfile
 import unittest
 
 _TOOL = Path(__file__).resolve().parents[1] / 'cmake_tests.py'
@@ -77,6 +81,28 @@ class EmptyListItems(unittest.TestCase):
         self.assertEqual(ct.split_list(';a', keep_empty=True), ['', 'a'])
         self.assertEqual(ct.split_list(';a'), ['a'])
         self.assertEqual(ct.split_list('a\\;b;', keep_empty=True), ['a;b', ''])
+
+
+class TestSources(unittest.TestCase):
+    """test_sources(): each test's executable's sources, for mutate.py's filter check."""
+
+    def test_sources_of_an_executable_and_none_for_a_script(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'CMakePresets.json').write_text(json.dumps(
+                {'configurePresets': [{'name': 'p'}]}))
+            Path(d, 'sub').mkdir()
+            Path(d, 'CMakeLists.txt').write_text('add_subdirectory(sub)\n')
+            Path(d, 'sub', 'CMakeLists.txt').write_text(
+                'add_executable(t a.cpp)\ntarget_sources(t PRIVATE b.cpp)\n'
+                'add_test(NAME t COMMAND t --x)\nadd_test(NAME g COMMAND $<TARGET_FILE:t>)\n'
+                'add_test(NAME s COMMAND python3 s.py)\n')
+            got = ct.test_sources('p', d)
+            want = [os.path.join(d, 'sub', 'a.cpp'), os.path.join(d, 'sub', 'b.cpp')]
+            self.assertEqual(got, {'t': want, 'g': want, 's': None})
+
+    def test_case_names_join_wrapped_literals(self):
+        text = 'int x;\nTEST_CASE("one" " two") {\n}\n  TEST_CASE("three") {}\n'
+        self.assertEqual(list(ct.case_names(text)), [(2, 'one two'), (4, 'three')])
 
 
 if __name__ == '__main__':

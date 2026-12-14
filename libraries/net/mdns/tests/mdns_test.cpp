@@ -11,7 +11,7 @@
 #include <vector>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/mdns/responder.hpp>
-#include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp> // host_adapters.hpp, and sockets in the old form for the responder
 #include <vtr/testing/testing.hpp>
 
 #include <sys/wait.h>
@@ -21,6 +21,7 @@ using namespace vtr;
 using namespace vtr::time;
 using net::testing::addr;
 using net::testing::sim_network;
+using udp_socket = net::legacy::udp_socket;
 
 namespace {
 // The responder's frames: from `set` when a test gives one, else from the default pool. One
@@ -45,13 +46,12 @@ struct test_frames {
   }
 };
 
-using responder_type =
-    mdns::responder<net::udp_socket, exec::executor, mdns::no_observer, test_frames>;
+using responder_type = mdns::responder<udp_socket, exec::executor, mdns::no_observer, test_frames>;
 
 struct responder_host {
   responder_host(sim_network& n, net::stack& st, const char* name, frame_set* set = nullptr)
       : stack(&st), frames{set} {
-    auto s = st.udp_bind(mdns::port);
+    auto s = net::legacy::udp_bind(st, mdns::port);
     VTR_ASSERT(s.has_value());
     sock = std::move(*s);
     st.join_group(mdns::group);
@@ -62,7 +62,7 @@ struct responder_host {
   }
   net::stack* stack;
   test_frames frames; // before the responder, which takes its frames from it
-  net::udp_socket sock;
+  udp_socket sock;
   fixed_buffer_pool<2048, 16> pool;
   std::optional<responder_type> r;
 };
@@ -81,7 +81,7 @@ struct answer {
 };
 
 // Sends a query for `name` from `sock` to `to`; waits up to `wait` for an answer about it.
-task<void> query(sim_network& n, net::udp_socket& sock, const char* name, io::ipv4_endpoint to,
+task<void> query(sim_network& n, udp_socket& sock, const char* name, io::ipv4_endpoint to,
                  std::uint16_t id, std::uint16_t qclass, answer* out,
                  duration wait = milliseconds(500), bool known_answer = false,
                  io::ipv4_address known = {}) {
@@ -147,7 +147,7 @@ struct net3 {
 namespace {
 // Discards what `sock` has queued (here the announcements, which query() would take for
 // answers).
-task<void> drain(sim_network& n, net::udp_socket& sock) {
+task<void> drain(sim_network& n, udp_socket& sock) {
   fixed_buffer_pool<2048, 2> pool;
   for (;;) {
     io::cancel_source src;
@@ -174,13 +174,13 @@ task<void> basic(net3& t, basic_rule rule, bool* ok, frame_set* frames) {
   responder_host a(t.n, t.n.hosts[0]->net, "vtr", frames);
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   auto& qs = t.n.hosts[1]->net;
-  auto mc = qs.udp_bind(mdns::port); // a querier on 5353, a multicast member
+  auto mc = net::legacy::udp_bind(qs, mdns::port); // a querier on 5353, a multicast member
   qs.join_group(mdns::group);
   co_await t.n.ex.sleep_for(seconds(6));
   co_await drain(t.n, *mc);
   const auto& st = a.r->stats();
   const io::ipv4_endpoint g{mdns::group, mdns::port};
-  auto legacy = qs.udp_bind(0);
+  auto legacy = net::legacy::udp_bind(qs, 0);
   switch (rule) {
   case rule_probe_announce: // three probes, two announcements, then serving
     *ok = a.r->current() == mdns::state::serving && st.probes == 3 && st.announcements == 2;
@@ -303,14 +303,14 @@ struct logging_observer {
   state_log* log;
   void state_changed(mdns::state s, const char* name) noexcept { log->state_changed(s, name); }
 };
-using observed_responder = mdns::responder<net::udp_socket, exec::executor, logging_observer>;
+using observed_responder = mdns::responder<udp_socket, exec::executor, logging_observer>;
 
 task<void> run_observed(observed_responder& r, io::cancel_token t) { co_await r.run(t); }
 
 task<void> event_driven(sim_network& n, state_log* log, std::uint64_t* idle_timers, bool* ok) {
   io::cancel_source stop;
   net::stack& st = n.hosts[0]->net; // unconfigured; the base, as the void* context expects
-  auto sock = st.udp_bind(mdns::port);
+  auto sock = net::legacy::udp_bind(st, mdns::port);
   st.join_group(mdns::group);
   fixed_buffer_pool<2048, 16> pool;
   mdns::config c{.seed = random::key{1, 2}};
@@ -364,7 +364,7 @@ task<void> qu_freshness(net3& t, bool* ok) {
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   co_await t.n.ex.sleep_for(seconds(4)); // probed and announced
   auto& qs = t.n.hosts[1]->net;          // bound after the announcements: none queued on it
-  auto mc = qs.udp_bind(mdns::port);
+  auto mc = net::legacy::udp_bind(qs, mdns::port);
   qs.join_group(mdns::group);
   const std::uint16_t qu_class = dns::class_in | mdns::unicast_response;
   // Announced 4 s ago (within TTL/4 = 30 s): unicast.
@@ -430,7 +430,7 @@ task<void> wire_ttl(net3& t, sim::packet_port& sniffer, ttl_log* log, bool* ok) 
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   co_await t.n.ex.sleep_for(seconds(4)); // probes and announcements: multicast
   auto& qs = t.n.hosts[1]->net;
-  auto legacy = qs.udp_bind(0);
+  auto legacy = net::legacy::udp_bind(qs, 0);
   answer l, u;
   co_await query(t.n, *legacy, "vtr.local", {mdns::group, mdns::port}, 1, dns::class_in, &l);
   co_await query(t.n, *legacy, "vtr.local", {addr(2), mdns::port}, 2, dns::class_in, &u);
@@ -466,7 +466,7 @@ task<void> conflict(net3& t, bool* ok) {
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   t.n.ex.spawn(run_responder(*c.r, t.stop.token()));
   co_await t.n.ex.sleep_for(seconds(8));
-  auto legacy = t.n.hosts[1]->net.udp_bind(0);
+  auto legacy = net::legacy::udp_bind(t.n.hosts[1]->net, 0);
   answer x, y;
   co_await query(t.n, *legacy, "vtr.local", {mdns::group, mdns::port}, 1, dns::class_in, &x);
   co_await query(t.n, *legacy, "vtr-2.local", {mdns::group, mdns::port}, 2, dns::class_in, &y);
@@ -495,7 +495,7 @@ task<void> late_address(net3& t, bool* ok) {
   const bool waited = a.r->current() == mdns::state::waiting_address && a.r->stats().probes == 0;
   st.configure({addr(9), 24, {}});
   co_await t.n.ex.sleep_for(seconds(5));
-  auto legacy = t.n.hosts[1]->net.udp_bind(0);
+  auto legacy = net::legacy::udp_bind(t.n.hosts[1]->net, 0);
   answer x;
   co_await query(t.n, *legacy, "late.local", {mdns::group, mdns::port}, 1, dns::class_in, &x);
   *ok = waited && x.got && x.address == addr(9);
@@ -524,7 +524,7 @@ struct seen_record {
 };
 
 // Collects every record arriving on `sock` until `stop`.
-task<void> collect(net::udp_socket& sock, std::vector<seen_record>* out, io::cancel_token stop) {
+task<void> collect(udp_socket& sock, std::vector<seen_record>* out, io::cancel_token stop) {
   fixed_buffer_pool<2048, 4> pool;
   while (!stop.requested()) {
     auto c = co_await sock.receive_from(pool.try_acquire(), stop);
@@ -563,7 +563,7 @@ std::size_t count(const std::vector<seen_record>& v, const char* name, std::uint
 }
 
 // Sends one query (any type) or one unsolicited response claiming `name` for `a`.
-task<void> send_dns(net::udp_socket& sock, const char* name, std::uint16_t type, bool response,
+task<void> send_dns(udp_socket& sock, const char* name, std::uint16_t type, bool response,
                     io::ipv4_address a = {}, std::uint32_t ttl = 120) {
   fixed_buffer_pool<2048, 2> pool;
   dns::name qn;
@@ -591,7 +591,7 @@ task<void> nsec_and_goodbye(net3& t, nsec_rule rule, bool* ok) {
   io::cancel_source rstop;
   t.n.ex.spawn(run_responder(*a.r, rstop.token()));
   auto& qs = t.n.hosts[1]->net;
-  auto mc = qs.udp_bind(mdns::port);
+  auto mc = net::legacy::udp_bind(qs, mdns::port);
   qs.join_group(mdns::group);
   std::vector<seen_record> seen;
   t.n.ex.spawn(collect(*mc, &seen, t.stop.token()));
@@ -643,10 +643,10 @@ task<void> after_probing(net3& t, conflict_rule rule, bool* ok) {
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   co_await t.n.ex.sleep_for(seconds(4));
   const bool served = a.r->current() == mdns::state::serving;
-  auto rogue = t.n.hosts[1]->net.udp_bind(mdns::port);
+  auto rogue = net::legacy::udp_bind(t.n.hosts[1]->net, mdns::port);
   switch (rule) {
   case rule_stray_port: { // a response from a port other than 5353 is ignored (RFC 6762 6)
-    auto stray = t.n.hosts[1]->net.udp_bind(0);
+    auto stray = net::legacy::udp_bind(t.n.hosts[1]->net, 0);
     co_await send_dns(*stray, "vtr.local", 0, true, addr(3));
     co_await t.n.ex.sleep_for(milliseconds(50));
     *ok = a.r->current() == mdns::state::serving && a.r->stats().ignored == 1;
@@ -693,9 +693,9 @@ bool conflict_rule_holds(conflict_rule rule) {
 
 // Sends a message with the given header flags: a question for `name` (unless `qd` is 0)
 // and, if `known` is set, our A record as a known answer (or as a response's answer).
-task<void> send_raw(net::udp_socket& sock, io::ipv4_endpoint to, std::uint16_t flags,
-                    std::uint16_t qd, const char* name, io::ipv4_address known = {},
-                    std::uint32_t ttl = 120, std::uint16_t qclass = dns::class_in) {
+task<void> send_raw(udp_socket& sock, io::ipv4_endpoint to, std::uint16_t flags, std::uint16_t qd,
+                    const char* name, io::ipv4_address known = {}, std::uint32_t ttl = 120,
+                    std::uint16_t qclass = dns::class_in) {
   fixed_buffer_pool<2048, 2> pool;
   dns::name qn;
   qn.assign(name);
@@ -731,7 +731,7 @@ task<void> message_rules(net3& t, message_rule rule, bool* ok) {
   co_await t.n.ex.sleep_for(seconds(4));
   const auto& st = a.r->stats();
   const auto base = st; // counts at the start of the rule
-  auto q = t.n.hosts[1]->net.udp_bind(mdns::port);
+  auto q = net::legacy::udp_bind(t.n.hosts[1]->net, mdns::port);
   const io::ipv4_endpoint g{mdns::group, mdns::port};
   switch (rule) {
   case rule_rcode: // a query with a nonzero RCODE is ignored
@@ -763,7 +763,7 @@ task<void> message_rules(net3& t, message_rule rule, bool* ok) {
     break;
   case rule_off_subnet: { // a unicast query from off the subnet is ignored
     t.n.hosts[2]->net.configure({io::ipv4_address::from_octets(192, 168, 5, 5), 24, addr(2)});
-    auto off = t.n.hosts[2]->net.udp_bind(0);
+    auto off = net::legacy::udp_bind(t.n.hosts[2]->net, 0);
     co_await send_raw(*off, {addr(2), mdns::port}, 0, 1, "vtr.local");
     co_await t.n.ex.sleep_for(milliseconds(200));
     *ok = st.ignored == base.ignored + 1 && st.legacy_unicast == base.legacy_unicast;
@@ -893,20 +893,20 @@ task<void> relink(net3& t, bool* ok) {
 } // namespace
 
 namespace {
-using failing_responder = mdns::responder<io::testing::failing_datagram_socket, exec::executor>;
+using failing_socket = io::legacy_datagram_socket<io::testing::failing_datagram_socket>;
+using failing_responder = mdns::responder<failing_socket, exec::executor>;
 task<void> run_failing(failing_responder& r, io::cancel_token t) { co_await r.run(t); }
 } // namespace
 
 TEST_CASE("mdns: a failing socket is waited out, not spun on") {
-  // Every receive fails at once. The responder used to loop straight back to the next
-  // receive; in a forked child bounded by an alarm, a spin fails the test, not hangs it.
+  // Every receive fails at once; in a forked child bounded by an alarm, a spin fails.
   const ::pid_t pid = ::fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {
     ::alarm(20);
     sim_network n(1);
     n.add_host(2);
-    io::testing::failing_datagram_socket sock;
+    failing_socket sock;
     fixed_buffer_pool<2048, 16> pool;
     mdns::config c{.seed = random::key{1, 2}};
     c.hostname = "vtr";
@@ -1205,8 +1205,8 @@ struct rr_spec {
   std::uint32_t ttl = 120;
 };
 // Sends a message of questions, answers and authority records (A records) to `to`.
-task<void> send_msg(net::udp_socket& sock, io::ipv4_endpoint to, std::uint16_t id,
-                    std::uint16_t flags, std::vector<q_spec> qs, std::vector<rr_spec> an = {},
+task<void> send_msg(udp_socket& sock, io::ipv4_endpoint to, std::uint16_t id, std::uint16_t flags,
+                    std::vector<q_spec> qs, std::vector<rr_spec> an = {},
                     std::vector<rr_spec> ns = {}) {
   fixed_buffer_pool<2048, 2> pool;
   auto l = pool.try_acquire();
@@ -1239,8 +1239,8 @@ task<void> wire_rules(net3& t, sim::packet_port& sn, std::vector<wire_msg>* out,
   t.n.ex.spawn(run_responder(*a.r, t.stop.token()));
   co_await t.n.ex.sleep_for(seconds(4)); // probed and announced
   auto& qs = t.n.hosts[1]->net;
-  auto mc = qs.udp_bind(mdns::port);
-  auto legacy = qs.udp_bind(0);
+  auto mc = net::legacy::udp_bind(qs, mdns::port);
+  auto legacy = net::legacy::udp_bind(qs, 0);
   const io::ipv4_endpoint g{mdns::group, mdns::port};
   const auto gap = milliseconds(1500); // past the one-second multicast rate limit
   // 0: a query with a nonzero ID and RD, Z, AD and CD set: those are ignored.
@@ -1459,7 +1459,7 @@ namespace {
 // within two seconds of our QU probe). A fixed seed puts the first probe after 1 ms.
 task<void> stale_and_unicast(net3& t, bool* steps) {
   net::stack& st = t.n.hosts[0]->net; // the base, as the void* context expects
-  auto s = st.udp_bind(mdns::port);
+  auto s = net::legacy::udp_bind(st, mdns::port);
   st.join_group(mdns::group);
   fixed_buffer_pool<2048, 16> pool;
   mdns::config c{.seed = random::key{0x5354, 0x414c}};
@@ -1468,7 +1468,7 @@ task<void> stale_and_unicast(net3& t, bool* steps) {
   test_frames frames;
   responder_type r(*s, t.n.ex, pool, &net::interface_address, &st, c, {}, frames);
   t.n.ex.spawn(run_responder(r, t.stop.token()));
-  auto rogue = t.n.hosts[1]->net.udp_bind(mdns::port);
+  auto rogue = net::legacy::udp_bind(t.n.hosts[1]->net, mdns::port);
   const io::ipv4_endpoint g{mdns::group, mdns::port};
   const io::ipv4_endpoint direct{addr(2), mdns::port};
   const std::vector<rr_spec> claim{{"vtr.local", addr(3)}};

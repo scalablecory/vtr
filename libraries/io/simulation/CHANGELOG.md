@@ -7,6 +7,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `vtr/net/testing/sim_network.hpp` (simulated hosts on the native stack) moves here from
   netstack's tests, so tests and twins of other components include it; simulation now
   depends on netstack and executor.
+
+- `datagram_socket` is one class, converted only; `legacy::datagram_socket` derives from
+  `io::legacy_datagram_socket<datagram_socket>` (13j E8 Datagrams).
+  `datagram_config::refuse_unbound` (default off): a datagram to an endpoint nobody bound
+  gives its sender `connection_refused` on its next receive, once, so the datagram
+  suite's `icmp_error_is_value` runs here and the `datagram_values` mutation is killed.
+
 - `stream` is one class again (no `basic_stream<bool>`), converted only; `legacy::stream`
   is `io::legacy_stream<stream>` and `legacy::make_stream_pair` wraps the pair (13j E8
   Streams). A read into a lease with no spare room throws `invalid_argument` (it waited,

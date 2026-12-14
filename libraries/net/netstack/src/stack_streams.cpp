@@ -9,18 +9,16 @@ using namespace detail;
 // --- sockets
 // -------------------------------------------------------------------------------------------
 
-io::result<udp_socket> stack::udp_bind(std::uint16_t port) noexcept {
-  return udp_connect({}, port);
-}
+udp_socket stack::udp_bind(std::uint16_t port) { return udp_connect({}, port); }
 
-io::result<udp_socket> stack::udp_connect(io::ipv4_endpoint peer, std::uint16_t port) noexcept {
+udp_socket stack::udp_connect(io::ipv4_endpoint peer, std::uint16_t port) {
   if (port == 0)
     port = ephemeral_port(peer);
   if (port == 0)
-    return std::unexpected(io::error::address_in_use);
+    vtr::raise<vtr::state_conflict>(io::error::address_in_use);
   for (auto& u : udps_)
     if (u.in_use && u.port == port && u.peer == peer)
-      return std::unexpected(io::error::address_in_use);
+      vtr::raise<vtr::state_conflict>(io::error::address_in_use);
   for (std::size_t i = 0; i < udps_.size(); ++i) {
     auto& u = udps_[i];
     if (u.in_use)
@@ -32,11 +30,13 @@ io::result<udp_socket> stack::udp_connect(io::ipv4_endpoint peer, std::uint16_t 
     u.v6 = false;
     u.head = u.count = 0;
     u.has_error = false;
+    u.refused = false;
     u.ttl = 0;
     ++u.generation;
     return udp_socket(this, {static_cast<std::uint16_t>(i), u.generation});
   }
-  return std::unexpected(io::error::no_buffer_space);
+  // Every slot taken: a configuration limit (stack_limits::udp_sockets), not a wait.
+  vtr::raise<vtr::out_of_space>(io::error::no_space);
 }
 
 stack::udp_slot* stack::find_udp(std::uint16_t port, io::ipv4_endpoint remote) noexcept {

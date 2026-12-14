@@ -10,7 +10,8 @@ ARP resolution with parked frames and ongoing address defense (RFC 5227 2.4), IP
 validation (source-routed datagrams dropped), fragment reassembly into leases from an
 optional pool (`enable_reassembly`), ICMP echo and rate-limited errors (port and protocol
 unreachable, reassembly time exceeded), received ICMP errors delivered to TCP (RFC 5927
-window check, RFC 5461 soft errors) and UDP (`udp_socket::take_error`), IGMPv2 membership
+window check, RFC 5461 soft errors) and UDP (`udp_socket::take_error`; a connected
+socket's refusal also on its next receive or send), IGMPv2 membership
 with delayed query responses, report suppression, IGMPv1 querier compatibility and Leave,
 UDP sockets (bound to a port, or connected to a peer with `udp_connect`: a connected one
 takes its peer's datagrams ahead of an unconnected one on the port, so sockets share a
@@ -132,7 +133,8 @@ the Older Version Querier Present Timeout with RFC 2710's report suppression, a 
 mode cancelling pending reports). Packets from `::` or `::1` reach no socket (RFC 4291
 2.5.2, 2.5.3). `add_ipv6_address`, `ipv6_addresses`, `ipv6_link_local`, `ipv6_source_for`
 (RFC 6724 for one interface; no link-local source for a destination beyond the link, so
-a send there before a global address exists fails with `address_unavailable`),
+a send there before a global address exists throws `invalid_argument`
+(`address_unavailable`)),
 `join_group6`/`leave_group6`, `ipv6_neighbors`, `ipv6_routers` and `ipv6_stats` are the
 API. UDP: `udp6_bind` gives a dual-stack `udp6_socket`
 (`endpoint_type = io::ipv6_endpoint`): IPv6 datagrams and IPv4 ones on its port, the
@@ -160,7 +162,7 @@ them through `take_error()`. A router advertisement's new link MTU reaches the c
 too; a black hole an IPv6 connection suspects lowers its destination's estimate to 1280,
 and R1 asks neighbor discovery to check the next hop (no IPv4 state is touched). A UDP datagram over the path MTU (the link MTU to a group) goes in fragments (RFC 8200
 4.5), each identification a keyed hash of the destination and a counter (RFC 7739), unless
-`set_dont_fragment` refuses it with `message_too_long`; an echo reply that does not fit
+`set_dont_fragment` refuses it (`invalid_argument`, `message_too_long`); an echo reply that does not fit
 goes in fragments too. Reassembly (RFC 8200 4.5) takes `stack_limits::ipv6_reassembly`
 packets at once (2 by default) into leases from `ipv6_config::reassembly`:
 fragments keyed by source, destination and
@@ -183,10 +185,10 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 
 ## Files
 
-- `include/vtr/net/stack.hpp`: `stack` for one interface, its `stack_config`,
-  `stack_limits` and `stack_stats`, the sockets (`tcp_stream`, `tcp_listener`,
-  `udp_socket` and their IPv6 forms) and `sized_stack`, which carries the storage its
-  limits ask for.
+- `include/vtr/net/stack.hpp`: `stack` for one interface, its `stack_config` and
+  `stack_limits`, the sockets (`tcp_stream`, `tcp_listener`, `udp_socket` and their IPv6
+  forms) and `sized_stack`, which carries the storage its limits ask for.
+- `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
   `packet_device` to a stack (`steered_receive_loop` for per-core stacks).
 - `include/vtr/net/steering.hpp`: `flow_steering` and `steer`, which say which core's
@@ -197,7 +199,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   socket sources and the interface-address callbacks that attach the protocol clients to
   a stack.
 - `include/vtr/net/legacy.hpp`: `net::legacy`, the TCP streams, listeners, connects and
-  sources in the old form (failures as codes) for callers not yet converted.
+  sources and the UDP sockets, binds and socket sources in the old form (failures as
+  codes) for callers not yet converted.
 - `include/vtr/net/detail/ipv6_tables.hpp`: the IPv6 state (addresses, neighbor cache,
   routers, prefixes, pending frames, MLD groups, path MTUs), held only by a stack whose
   limits ask for IPv6.
@@ -293,9 +296,8 @@ out, so a response and its FIN leave in one segment when the peer's window has r
 
 ### Errors
 
-The TCP handles are converted to decision 0096 (`io::byte_stream`'s converted form,
-async-io's README, Errors); UDP sockets still return failures as values until the
-datagram family converts.
+The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream`'s and
+`io::datagram_socket`'s converted forms, async-io's README, Errors).
 
 - `tcp_listen`, `tcp6_listen`: throw `state_conflict` (`address_in_use`) for a port
   already listened on, in either family; `out_of_space` (`no_space`) when every listener
@@ -316,10 +318,28 @@ datagram family converts.
   End of stream (0 bytes) and `canceled` are values. The lease goes back to its pool as
   the exception leaves the awaiter; the stream is then usable only for `close()`.
 - `shutdown_write()`: throws `state_conflict` (`closed`) on a closed handle.
+- `udp_bind`, `udp_connect`, `udp6_bind` (and the socket sources' `open()`): throw
+  `state_conflict` (`address_in_use`) for a port (or port and peer) already bound, in
+  either family; `out_of_space` (`no_space`) when every UDP slot of `stack_limits` is
+  taken; `udp6_bind` throws `invalid_argument` (`unsupported`) on a stack without IPv6.
+- `receive_from`, `send_to`: the values are `io::is_datagram_outcome`'s: `canceled`,
+  `no_buffer_space` (no frame for the datagram or one of its fragments: wait and retry),
+  `network_unreachable` (no route) and `connection_refused`. A connected socket
+  (`udp_connect`) whose peer answered a datagram with port or protocol unreachable reports
+  `connection_refused` once, on its next receive or send (that send sends nothing and
+  hands its lease back), as a connected Linux socket does; an unconnected socket hears of
+  ICMP errors only through `take_error()`, so a forged error cannot end a server's loop.
+  They throw `state_conflict` (`closed`) on a closed socket (a receive pending at the
+  close included), `invalid_argument` (`message_too_long`) for a datagram over UDP's limit
+  or, with `set_dont_fragment(true)`, over the path MTU, and for IPv6
+  (`address_unavailable`, `invalid_argument`) with no source address for the destination
+  (before DAD passes) or an unspecified destination or port 0. The lease goes back to its
+  pool as the exception leaves the awaiter; nothing was sent.
 
-Callers not yet converted (http, tls-stream, dns, the compositions, until 13j's E9) use
-`vtr/net/legacy.hpp`: `net::legacy::tcp_stream` and the rest wrap these in
-`io::legacy_stream` and friends, which return each thrown code as before.
+Callers not yet converted (http, tls-stream, dhcp, dhcp6, dns, mdns, ntp, the
+compositions, until 13j's E9) use `vtr/net/legacy.hpp`: `net::legacy::tcp_stream`,
+`net::legacy::udp_socket` and the rest wrap these in `io::legacy_stream`,
+`io::legacy_datagram_socket` and friends, which return each thrown code as before.
 
 ## Cancellation
 All waits take tokens; canceled operations complete with `error::canceled`. Cancellation

@@ -53,7 +53,7 @@ public:
   using path_type = path_for<Host>;
 #endif
   using supervisor_type = usb::cdc::supervisor<nic_type, path_type, exec::executor, usb_pool_type>;
-  using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
+  using dhcp_client = dhcp::client<net::legacy::udp_socket, exec::executor, notifying_dhcp_host>;
 
   // The app's environment: the executor, the sockets, the pools and the DHCP client.
   struct env {
@@ -73,7 +73,7 @@ public:
     exec::executor& timers() { return c->ex; }
     exec::executor& spawner() { return c->ex; }
     net::legacy::tcp_listener& http_listener() { return *c->listener; }
-    net::udp_socket& mdns_socket() { return *c->mdns_sock; }
+    net::legacy::udp_socket& mdns_socket() { return *c->mdns_sock; }
     io::ipv4_address address() const noexcept { return c->st->interface().address; }
     bool on_link(io::ipv4_address to) const noexcept { return c->st->interface().on_link(to); }
     vtr::buffer_pool& conn_pool() { return c->conn_pool; }
@@ -180,8 +180,8 @@ public:
     net::attach_device(*st, nic);
     st->enable_reassembly(reasm_pool);
     auto l = net::legacy::tcp_listen(*st, 80);
-    auto m = st->udp_bind(mdns::port);
-    auto d = st->udp_bind(dhcp::client_port);
+    auto m = net::legacy::udp_bind(*st, mdns::port);
+    auto d = net::legacy::udp_bind(*st, dhcp::client_port);
     if (!l || !m || !d)
       return false;
     listener.emplace(std::move(*l));
@@ -241,7 +241,7 @@ public:
   bool reported_ready = false;
   std::optional<native_stack> st;
   std::optional<net::legacy::tcp_listener> listener;
-  std::optional<net::udp_socket> mdns_sock, dhcp_sock;
+  std::optional<net::legacy::udp_socket> mdns_sock, dhcp_sock;
 #ifdef VTR_WEB_APP_TEST_SERVICES
   std::optional<net::legacy::tcp_listener> discard, chargen;
 #endif

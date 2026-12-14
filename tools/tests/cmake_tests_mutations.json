@@ -19,5 +19,10 @@
   "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
  {"file": "tools/cmake_tests.py", "why": "set_property(GLOBAL APPEND) replaces instead of appending",
   "from": "        cur = split_list(self.global_properties.get(name, ''), keep_empty=True) if append else []", "to": "        cur = []",
-  "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"}
+  "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "target_sources is not followed", "from": "        if a and a[0] in self.sources:\n            self._add_sources", "to": "        if False:\n            self._add_sources", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "a $<TARGET_FILE:t> command has no sources", "from": "        out[name] = it.sources.get(m.group(1) if m else cmd)", "to": "        out[name] = it.sources.get(cmd)", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "a source is not resolved against its directory", "from": "os.path.normpath(os.path.join(self.dir, s))", "to": "s", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "a test's command is not its COMMAND's first word", "from": "        self.commands[name] = rest[0] if rest else ''", "to": "        self.commands[name] = name", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
+ {"file": "tools/cmake_tests.py", "why": "a wrapped TEST_CASE name keeps only its first literal", "from": "''.join(LITERAL_RX.findall(m.group(1)))", "to": "LITERAL_RX.findall(m.group(1))[0]", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"}
 ]

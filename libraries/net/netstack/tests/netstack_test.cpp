@@ -101,16 +101,34 @@ struct datagram_fixture {
     n.add_host(1);
     n.add_host(2);
   }
+  fixed_buffer_pool<2048, 64> pool; // first: outlives leases the sockets still hold
   sim_network n;
-  fixed_buffer_pool<2048, 64> pool;
   task<std::pair<net::udp_socket, net::udp_socket>> open_pair() {
     auto a = n.hosts[0]->net.udp_bind(0);
     auto b = n.hosts[1]->net.udp_bind(0);
-    VTR_ASSERT(a && b);
-    co_return std::pair{std::move(*a), std::move(*b)};
+    co_return std::pair{std::move(a), std::move(b)};
+  }
+  // The first is connected to a port of host 2 nobody is bound to and sends there; host 2
+  // answers port unreachable. Then the second binds that port, so the pair can talk.
+  task<std::pair<net::udp_socket, net::udp_socket>> refused_pair() {
+    const io::ipv4_endpoint there{addr(2), 9000};
+    auto a = n.hosts[0]->net.udp_connect(there);
+    auto out = buffer();
+    out.append(1);
+    auto sent = co_await a.send_to(std::move(out), there);
+    VTR_ASSERT(sent.status.has_value());
+    co_await n.ex.sleep_for(milliseconds(50)); // ARP, the datagram, the ICMP error back
+    auto b = n.hosts[1]->net.udp_bind(there.port());
+    co_return std::pair{std::move(a), std::move(b)};
+  }
+  net::udp_socket bind_same(const net::udp_socket& s) {
+    return n.hosts[0]->net.udp_bind(s.local_endpoint().port());
   }
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return n.run(std::move(t)); }
+  // The datagram contract's converted cases (decision 0096): failures throw, leases go back.
+  static constexpr bool throws_failures = true;
+  std::size_t buffers_free() const noexcept { return pool.available(); }
 };
 } // namespace
 
@@ -159,6 +177,120 @@ TEST_CASE("netstack: UDP datagram contract: a datagram larger than the buffer is
 TEST_CASE("netstack: UDP datagram contract: a canceled receive returns its buffer") {
   CHECK(udp_case("cancel_receive"));
 }
+TEST_CASE("netstack: UDP datagram contract: binding a bound port throws state_conflict") {
+  CHECK(udp_case("bind_in_use"));
+}
+TEST_CASE("netstack: UDP datagram contract: a closed socket's receives and sends throw "
+          "state_conflict") {
+  CHECK(udp_case("closed_socket_throws"));
+}
+TEST_CASE("netstack: UDP datagram contract: a port unreachable is a value on a connected "
+          "socket's next receive, once") {
+  CHECK(udp_case("icmp_error_is_value"));
+}
+namespace {
+// What a connected and an unconnected socket saw after each sent to a port of host 2 that
+// nobody is bound to.
+struct refusal_seen {
+  bool connected_error = false, unconnected_error = false;
+  io::error unconnected_receive{}, first_send{}, second_send{};
+  bool first_send_lease = false;
+  std::uint64_t no_port_before = 0, no_port_after_first = 0, no_port_after_second = 0;
+};
+task<void> refusal_on_send(sim_network& n, refusal_seen* out) {
+  fixed_buffer_pool<2048, 4> pool;
+  const io::ipv4_endpoint there{addr(2), 9000};
+  auto& a = n.hosts[0]->net;
+  auto conn = a.udp_connect(there);
+  auto any = a.udp_bind(0);
+  for (auto* s : {&conn, &any}) {
+    auto datagram = pool.try_acquire();
+    datagram.append(1);
+    (void)co_await s->send_to(std::move(datagram), there);
+  }
+  co_await n.ex.sleep_for(milliseconds(50));
+  out->connected_error = conn.take_error().has_value(); // the record is kept apart
+  out->unconnected_error = any.take_error().has_value();
+  io::cancel_source stop;
+  stop.request_cancel();
+  auto r = co_await any.receive_from(pool.try_acquire(), stop.token());
+  out->unconnected_receive = r.status ? io::error{} : r.status.error();
+  r.buffer.reset();
+  const auto& b = n.hosts[1]->net.stats();
+  out->no_port_before = b.udp_no_port;
+  auto l1 = pool.try_acquire();
+  l1.append(1);
+  auto s1 = co_await conn.send_to(std::move(l1), there);
+  out->first_send = s1.status ? io::error{} : s1.status.error();
+  out->first_send_lease = !s1.buffer.empty();
+  s1.buffer.reset();
+  co_await n.ex.sleep_for(milliseconds(10));
+  out->no_port_after_first = b.udp_no_port;
+  auto l2 = pool.try_acquire();
+  l2.append(1);
+  auto s2 = co_await conn.send_to(std::move(l2), there);
+  out->second_send = s2.status ? io::error{} : s2.status.error();
+  co_await n.ex.sleep_for(milliseconds(10));
+  out->no_port_after_second = b.udp_no_port;
+}
+} // namespace
+
+TEST_CASE("netstack: a connected UDP socket hears its peer's refusal on the next send, once; an "
+          "unconnected one only through take_error") {
+  sim_network n(31);
+  n.add_host(1);
+  n.add_host(2);
+  refusal_seen seen;
+  REQUIRE(n.run(refusal_on_send(n, &seen), seconds(10)));
+  CHECK(seen.connected_error);
+  CHECK(seen.unconnected_error);
+  CHECK(seen.unconnected_receive == io::error::canceled);
+  CHECK(seen.first_send == io::error::connection_refused);
+  CHECK(seen.first_send_lease);
+  CHECK_EQ(seen.no_port_after_first, seen.no_port_before); // the refused send sent nothing
+  CHECK(seen.second_send == io::error{});
+  CHECK_EQ(seen.no_port_after_second, seen.no_port_before + 1);
+}
+
+namespace {
+task<void> receive_code(net::udp_socket& s, buffer_pool& pool, io::cancel_token stop,
+                        io::error* out, bool* done) {
+  auto r = co_await s.receive_from(pool.try_acquire(), stop);
+  *out = r.status ? io::error{} : r.status.error();
+  *done = true;
+}
+// A connected socket's receive is pending when its peer refuses the datagram it sends;
+// `woken` says whether the receive ended before the cancel 200 ms later.
+task<void> refusal_while_receiving(sim_network& n, io::error* out, bool* woken) {
+  fixed_buffer_pool<2048, 4> pool;
+  auto conn = n.hosts[0]->net.udp_connect({addr(2), 9000});
+  io::cancel_source stop;
+  bool done = false;
+  n.ex.spawn(receive_code(conn, pool, stop.token(), out, &done));
+  co_await n.ex.sleep_for(milliseconds(1)); // the receive is pending
+  auto datagram = pool.try_acquire();
+  datagram.append(1);
+  (void)co_await conn.send_to(std::move(datagram), {addr(2), 9000});
+  co_await n.ex.sleep_for(milliseconds(200));
+  *woken = done;
+  stop.request_cancel(); // a receive the refusal did not wake ends here
+  while (!done)
+    co_await n.ex.sleep_for(milliseconds(1));
+}
+} // namespace
+
+TEST_CASE("netstack: a receive pending on a connected UDP socket is woken by its peer's "
+          "refusal") {
+  sim_network n(32);
+  n.add_host(1);
+  n.add_host(2);
+  io::error seen{};
+  bool woken = false;
+  REQUIRE(n.run(refusal_while_receiving(n, &seen, &woken), seconds(10)));
+  CHECK(woken);
+  CHECK(seen == io::error::connection_refused);
+}
+
 TEST_CASE("netstack: the first datagram to a new neighbour is sent after ARP resolves it") {
   datagram_fixture f;
   auto r = io::testing::run_datagram_case(f, "roundtrip");
@@ -724,11 +856,18 @@ task<void> api_errors(sim_network& n, api_step step, bool* ok) {
       refused = f.code() == io::error::address_in_use;
     }
     auto u = b.udp_bind(53);
-    auto u2 = b.udp_bind(53);
-    *ok = listener.local_endpoint().port() == 80 && refused && u && !u2 &&
-          u2.error() == io::error::address_in_use;
+    bool taken = false;
+    net::udp_socket (net::stack::* volatile bind)(std::uint16_t) = &net::stack::udp_bind;
+    try {
+      (void)(b.*bind)(53);
+    } catch (const vtr::state_conflict& f) {
+      taken = f.code() == io::error::address_in_use;
+    }
+    *ok = listener.local_endpoint().port() == 80 && refused && u.local_endpoint().port() == 53 &&
+          taken;
   }
-  // Listener and UDP slots exhausted: a listener past the limit throws out_of_space.
+  // Listener and UDP slots exhausted: a listener or socket past the limit throws
+  // out_of_space.
   if (step == slots_exhausted) {
     std::vector<net::tcp_listener> ls;
     io::error last{};
@@ -745,34 +884,46 @@ task<void> api_errors(sim_network& n, api_step step, bool* ok) {
     io::error last_udp{};
     for (std::uint16_t p = 2000;
          p < 2000 + static_cast<std::uint16_t>(net::stack_limits{}.udp_sockets) + 1; ++p) {
-      auto u = b.udp_bind(p);
-      if (!u) {
-        last_udp = u.error();
+      try {
+        us.push_back(b.udp_bind(p));
+      } catch (const vtr::out_of_space& f) {
+        last_udp = f.code();
         break;
       }
-      us.push_back(std::move(*u));
     }
     *ok = last == io::error::no_space && ls.size() == net::stack_limits{}.listeners &&
-          last_udp == io::error::no_buffer_space;
+          last_udp == io::error::no_space && us.size() == net::stack_limits{}.udp_sockets;
   }
-  // Datagrams: too large for the MTU (with dont_fragment), no route off the subnet, a
-  // closed socket.
+  // Datagrams: too large for the MTU (with dont_fragment) throws invalid_argument, no route
+  // off the subnet is a value (concepts.hpp), a closed socket throws state_conflict. Each
+  // lease is back in the pool.
   if (step == bad_datagrams) {
     fixed_buffer_pool<2048, 4> pool;
     auto u = a.udp_bind(0);
-    u->set_dont_fragment(true);
+    u.set_dont_fragment(true);
     auto big = pool.try_acquire();
     big.append(1500);
-    auto r1 = co_await u->send_to(std::move(big), {addr(2), 9});
+    io::error too_long{};
+    try {
+      (void)co_await u.send_to(std::move(big), {addr(2), 9});
+    } catch (const vtr::invalid_argument& f) {
+      too_long = f.code();
+    }
     auto small = pool.try_acquire();
     small.append(10);
     auto r2 =
-        co_await u->send_to(std::move(small), {io::ipv4_address::from_octets(192, 168, 9, 9), 9});
+        co_await u.send_to(std::move(small), {io::ipv4_address::from_octets(192, 168, 9, 9), 9});
+    r2.buffer.reset();
     net::udp_socket closed;
-    auto r3 = co_await closed.send_to(pool.try_acquire(), {addr(2), 9});
-    *ok = !r1.status && r1.status.error() == io::error::message_too_long && !r2.status &&
-          r2.status.error() == io::error::network_unreachable && !r3.status &&
-          r3.status.error() == io::error::closed;
+    io::error was_closed{};
+    try {
+      (void)co_await closed.send_to(pool.try_acquire(), {addr(2), 9});
+    } catch (const vtr::state_conflict& f) {
+      was_closed = f.code();
+    }
+    *ok = too_long == io::error::message_too_long && !r2.status &&
+          r2.status.error() == io::error::network_unreachable && was_closed == io::error::closed &&
+          pool.available() == 4;
   }
   // Connecting without an address.
   if (step == no_address) {
@@ -808,14 +959,14 @@ bool api_case(api_step step) {
 }
 } // namespace
 
-TEST_CASE("netstack: binding or listening on a port in use fails with address_in_use") {
+TEST_CASE("netstack: binding or listening on a port in use throws address_in_use") {
   CHECK(api_case(port_in_use));
 }
-TEST_CASE("netstack: a listener past the stack limit throws out_of_space, a UDP socket fails with "
-          "no_buffer_space") {
+TEST_CASE("netstack: a listener or UDP socket past the stack limit throws out_of_space") {
   CHECK(api_case(slots_exhausted));
 }
-TEST_CASE("netstack: UDP sends too large, off-subnet without a route, or on a closed socket fail") {
+TEST_CASE("netstack: a UDP send too large or on a closed socket throws; off-subnet without a "
+          "route is a value") {
   CHECK(api_case(bad_datagrams));
 }
 TEST_CASE("netstack: connecting without an address fails with network_unreachable") {

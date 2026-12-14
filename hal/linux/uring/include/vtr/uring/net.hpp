@@ -6,10 +6,9 @@
 // Every socket belongs to the ring it was made on, which must outlive it; closing or
 // destroying one cancels its operations in flight (fd_handle::close). The contracts of the
 // operations are the concepts' (vtr/io/concepts.hpp); errors are errno mapped by
-// from_errno. The TCP stream, listener and connect are converted (decision 0096): their
-// failures throw as concepts.hpp says, an operation pending at close() throwing
-// state_conflict (closed); the UDP socket still returns every code as a value.
-// vtr/uring/legacy.hpp gives the TCP types the old form for callers not yet converted.
+// from_errno. The sockets are converted (decision 0096): their failures throw as
+// concepts.hpp says, an operation pending at close() throwing state_conflict (closed).
+// vtr/uring/legacy.hpp gives them the old form for callers not yet converted.
 #pragma once
 
 #include <utility>
@@ -248,28 +247,38 @@ struct udp_options {
   bool multicast_loop = true;
 };
 
-// A bound kernel UDP socket: io::datagram_socket. Received datagrams carry their
-// destination address (IP_PKTINFO).
+// A bound kernel UDP socket: io::datagram_socket, converted (decision 0096). Received
+// datagrams carry their destination address (IP_PKTINFO).
 class udp_socket {
 public:
   using endpoint_type = io::ipv4_endpoint;
+  // The values are io::is_datagram_outcome's: canceled, no_buffer_space (no SQE), and the
+  // ICMP-derived connection_refused, host_unreachable and network_unreachable the kernel
+  // reports on a socket (a connected one, or one with IP_RECVERR) or for a send with no
+  // route. Anything else throws: invalid_argument (message_too_long) for a datagram larger
+  // than the kernel takes; state_conflict (closed) pending at close() or after it;
+  // io_failure for the rest of the errno values.
+  using recv_ops = detail::raising<recvmsg_ops, &io::is_datagram_outcome>;
+  using send_ops = detail::raising<sendmsg_ops, &io::is_datagram_outcome>;
   udp_socket() noexcept = default;
-  // Binds to `ep` (port 0: an ephemeral port) with the options; the errno of the first
-  // call that fails.
-  static io::result<udp_socket> bind(ring& r, io::ipv4_endpoint ep,
-                                     const udp_options& o = {}) noexcept;
+  // Binds to `ep` (port 0: an ephemeral port) with the options.
+  // Throws: state_conflict (address_in_use) for an endpoint taken; invalid_argument
+  // (address_unavailable) for an address not ours; io_failure for the rest of socket(2),
+  // setsockopt(2) and bind(2)'s errors. The socket is closed when one is thrown.
+  static udp_socket bind(ring& r, io::ipv4_endpoint ep, const udp_options& o = {});
 
-  io::slot_awaiter<recvmsg_ops> receive_from(vtr::lease l, io::cancel_token t = {}) noexcept {
+  io::slot_awaiter<recv_ops> receive_from(vtr::lease l, io::cancel_token t = {}) noexcept {
     return {h_.owner(), std::move(l), h_.fd(), t};
   }
-  io::slot_awaiter<sendmsg_ops> send_to(vtr::lease l, io::ipv4_endpoint to,
-                                        io::cancel_token t = {}) noexcept {
+  io::slot_awaiter<send_ops> send_to(vtr::lease l, io::ipv4_endpoint to,
+                                     io::cancel_token t = {}) noexcept {
     return {h_.owner(), std::move(l), {h_.fd(), to}, t};
   }
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
   // IP TTL of unicast and multicast datagrams (IP_TTL, IP_MULTICAST_TTL); 0 restores the
   // kernel's defaults.
-  io::result<void> set_ttl(std::uint8_t ttl) noexcept;
+  // Throws: state_conflict (closed) on a closed socket; what setsockopt(2)'s errno maps to.
+  void set_ttl(std::uint8_t ttl);
   void close() noexcept { h_.close(); }
   [[nodiscard]] int fd() const noexcept { return h_.fd(); }
 
@@ -280,13 +289,11 @@ static_assert(io::datagram_socket<udp_socket>);
 
 // Fresh UDP sockets on ephemeral ports, one per DNS query (`dns::socket_source`). The kernel
 // picks each port at random (bind to port 0), so one query's port says nothing of the next
-// (RFC 5452 10).
+// (RFC 5452 10). Throws as udp_socket::bind.
 struct udp_socket_source {
   using socket_type = udp_socket;
   ring* r; // the ring the sockets are made on; must outlive them
-  io::result<udp_socket> open() noexcept {
-    return udp_socket::bind(*r, {io::ipv4_address::any(), 0});
-  }
+  udp_socket open() { return udp_socket::bind(*r, {io::ipv4_address::any(), 0}); }
 };
 // TCP connections to a server, for a resolver's retry of a truncated answer
 // (`dns::stream_source`, RFC 7766). Throws as uring::connect.

@@ -75,7 +75,7 @@ constexpr duration hours(std::int64_t v) noexcept { return seconds(v * 3600); }
 constexpr duration days(std::int64_t v) noexcept { return seconds(v * 86400); }
 
 using network = net::testing::sim_network;
-using dhcp_client = dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host>;
+using dhcp_client = dhcp::client<net::legacy::udp_socket, exec::executor, notifying_dhcp_host>;
 
 constexpr unsigned client_hosts = 10;
 

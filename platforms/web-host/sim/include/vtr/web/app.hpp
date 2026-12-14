@@ -30,7 +30,7 @@ int app_main() noexcept;
 namespace vtr::web {
 
 namespace sim_host {
-using resolver_type = dns::resolver<net::udp_socket_source, exec::executor, 4>;
+using resolver_type = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
 using connector_type =
     dns::connector<resolver_type, net::legacy::tcp_stream_source, exec::executor>;
 } // namespace sim_host
@@ -78,7 +78,7 @@ inline environment* current = nullptr;
 // its TCP, the client's own pool.
 struct fetch_parts {
   explicit fetch_parts(environment& env)
-      : sockets{env.stack}, streams(net::tcp_stream_source{env.stack}),
+      : sockets(net::udp_socket_source{env.stack}), streams(net::tcp_stream_source{env.stack}),
         resolver(sockets, *env.ex, resolver_pool, dns::config{.seed = env.seed}),
         connector(resolver, streams, *env.ex), fetch(connector, *env.ex, client_pool) {
     if (env.dns_server != io::ipv4_address{}) {
@@ -88,7 +88,7 @@ struct fetch_parts {
   }
   fixed_buffer_pool<2048, 8> resolver_pool;
   fixed_buffer_pool<8192, 16> client_pool; // two per get: request and response
-  net::udp_socket_source sockets;
+  net::legacy::udp_socket_source sockets;
   net::legacy::tcp_stream_source streams;
   resolver_type resolver;
   connector_type connector;

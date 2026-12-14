@@ -108,26 +108,48 @@ struct datagram_fixture {
   task<std::pair<uring::udp_socket, uring::udp_socket>> open_pair() {
     auto a = uring::udp_socket::bind(r, {loopback, 0});
     auto b = uring::udp_socket::bind(r, {loopback, 0});
-    VTR_ASSERT(a && b);
-    co_return std::pair{std::move(*a), std::move(*b)};
+    co_return std::pair{std::move(a), std::move(b)};
+  }
+  // The pair, the first having sent to a loopback port nobody is bound to. With IP_RECVERR
+  // the kernel reports the port unreachable on an unbound socket too (ip(7)): its next
+  // receive returns ECONNREFUSED.
+  task<std::pair<uring::udp_socket, uring::udp_socket>> refused_pair() {
+    auto [a, b] = co_await open_pair();
+    const int on = 1;
+    VTR_ASSERT(::setsockopt(a.fd(), IPPROTO_IP, IP_RECVERR, &on, sizeof on) == 0);
+    io::ipv4_endpoint nobody{};
+    {
+      auto gone = uring::udp_socket::bind(r, {loopback, 0});
+      nobody = gone.local_endpoint();
+    }
+    auto out = buffer();
+    out.append(1);
+    auto sent = co_await a.send_to(std::move(out), nobody);
+    VTR_ASSERT(sent.status.has_value());
+    co_return std::pair{std::move(a), std::move(b)};
+  }
+  uring::udp_socket bind_same(const uring::udp_socket& s) {
+    return uring::udp_socket::bind(r, s.local_endpoint());
   }
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return drive(r, std::move(t)); }
+  // The datagram contract's converted cases (decision 0096): failures throw, leases go back.
+  static constexpr bool throws_failures = true;
+  std::size_t buffers_free() const noexcept { return pool.available(); }
 };
 
 // The source of fresh sockets a DNS resolver takes (`uring::udp_socket_source`), answered by a
 // peer on loopback.
 struct socket_source_fixture {
   using source_type = uring::udp_socket_source;
+  static constexpr bool throws_failures = true; // open() returns the socket (decision 0096)
   uring::sized_ring<> r;
   fixed_buffer_pool<2048, 64> pool;
   source_type src{&r};
   uring::udp_socket peer_sock;
   socket_source_fixture() {
     VTR_ASSERT(r.init().has_value());
-    auto p = uring::udp_socket::bind(r, {loopback, 0});
-    VTR_ASSERT(p.has_value());
-    peer_sock = std::move(*p);
+    peer_sock = uring::udp_socket::bind(r, {loopback, 0});
   }
   source_type& source() { return src; }
   uring::udp_socket& peer() { return peer_sock; }
@@ -304,6 +326,17 @@ TEST_CASE("uring: UDP datagram contract: a datagram larger than the buffer is tr
 TEST_CASE("uring: UDP datagram contract: a canceled receive returns its buffer") {
   CHECK(udp_case("cancel_receive"));
 }
+TEST_CASE("uring: UDP datagram contract: binding a bound endpoint throws state_conflict") {
+  CHECK(udp_case("bind_in_use"));
+}
+TEST_CASE("uring: UDP datagram contract: a closed socket's receives and sends throw "
+          "state_conflict") {
+  CHECK(udp_case("closed_socket_throws"));
+}
+TEST_CASE("uring: UDP datagram contract: a port unreachable is a value on the next receive, "
+          "once") {
+  CHECK(udp_case("icmp_error_is_value"));
+}
 
 namespace {
 bool source_case(const char* name) {
@@ -362,9 +395,8 @@ TEST_CASE("uring: abandoned receive keeps its buffer until the kernel lets go") 
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto s = uring::udp_socket::bind(r, {loopback, 0});
-  REQUIRE(s.has_value());
   {
-    auto t = read_forever(*s, pool.try_acquire());
+    auto t = read_forever(s, pool.try_acquire());
     t.handle().resume(); // suspended with the receive in the kernel
     r.poll();
     CHECK_EQ(pool.available(), 3u);
@@ -391,9 +423,8 @@ TEST_CASE("uring: poll enters the kernel only when completions wait for it") {
   REQUIRE(r.init().has_value());
   fixed_buffer_pool<2048, 2> pool;
   auto s = uring::udp_socket::bind(r, {loopback, 0});
-  REQUIRE(s.has_value());
   bool done = false;
-  auto t = receive_once(*s, pool.try_acquire(), &done);
+  auto t = receive_once(s, pool.try_acquire(), &done);
   t.handle().resume(); // the receive is submitted with the next poll
   r.poll();
   const std::uint64_t before = r.stats().enters;
@@ -406,7 +437,7 @@ TEST_CASE("uring: poll enters the kernel only when completions wait for it") {
   ::sockaddr_in a{};
   a.sin_family = AF_INET;
   a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  a.sin_port = htons(s->local_endpoint().port());
+  a.sin_port = htons(s.local_endpoint().port());
   REQUIRE(::sendto(tx, "x", 1, 0, reinterpret_cast<::sockaddr*>(&a), sizeof a) == 1);
   for (int i = 0; i < 1000 && !done; ++i) {
     r.poll();
@@ -456,8 +487,7 @@ TEST_CASE("uring: a wildcard-bound UDP socket reports INADDR_ANY, not loopback")
   uring::sized_ring<> r;
   REQUIRE(r.init().has_value());
   auto s = uring::udp_socket::bind(r, {io::ipv4_address::any(), 0});
-  REQUIRE(s.has_value());
-  const auto ep = s->local_endpoint();
+  const auto ep = s.local_endpoint();
   CHECK(ep.address().is_any());
   CHECK(ep.port() != 0u);
 }
@@ -506,15 +536,23 @@ TEST_CASE("uring: set_ttl sets the IP TTL of what a UDP socket sends") {
   uring::sized_ring<> r;
   REQUIRE(r.init().has_value());
   auto s = uring::udp_socket::bind(r, {loopback, 0});
-  REQUIRE(s.has_value());
   fixed_buffer_pool<64, 2> pool;
-  REQUIRE(s->set_ttl(255).has_value());
-  REQUIRE(drive(r, send_byte(*s, pool, to)));
+  s.set_ttl(255);
+  REQUIRE(drive(r, send_byte(s, pool, to)));
   CHECK_EQ(received_ttl(rx), 255);
-  REQUIRE(s->set_ttl(0).has_value()); // back to the route's default (64 on Linux)
-  REQUIRE(drive(r, send_byte(*s, pool, to)));
+  s.set_ttl(0); // back to the route's default (64 on Linux)
+  REQUIRE(drive(r, send_byte(s, pool, to)));
   CHECK_EQ(received_ttl(rx), 64);
   ::close(rx);
+  s.close();
+  void (uring::udp_socket::* volatile set)(std::uint8_t) = &uring::udp_socket::set_ttl;
+  bool closed = false;
+  try {
+    (s.*set)(1);
+  } catch (const vtr::state_conflict& e) {
+    closed = e.code() == io::error::closed;
+  }
+  CHECK(closed); // a closed socket's TTL throws, as its operations do
 }
 
 namespace {
@@ -527,6 +565,29 @@ std::size_t open_fds() {
 }
 } // namespace
 
+namespace {
+// What bind threw: its kind's name and code, or "none".
+struct bind_outcome {
+  const char* kind = "none";
+  io::error code{};
+};
+bind_outcome try_bind(uring::ring& r, io::ipv4_endpoint ep, const uring::udp_options& o) {
+  uring::udp_socket (*volatile bind)(uring::ring&, io::ipv4_endpoint, const uring::udp_options&) =
+      &uring::udp_socket::bind;
+  bind_outcome out;
+  try {
+    (void)bind(r, ep, o);
+  } catch (const vtr::invalid_argument& e) {
+    out = {"invalid_argument", e.code()};
+  } catch (const vtr::state_conflict& e) {
+    out = {"state_conflict", e.code()};
+  } catch (const vtr::io_failure& e) {
+    out = {"io_failure", e.code()};
+  }
+  return out;
+}
+} // namespace
+
 TEST_CASE("uring: a socket option that fails fails the bind and closes the socket") {
   uring::sized_ring<> r;
   REQUIRE(r.init().has_value());
@@ -534,9 +595,49 @@ TEST_CASE("uring: a socket option that fails fails the bind and closes the socke
   uring::udp_options o;
   o.multicast_group = io::ipv4_address::from_octets(224, 0, 0, 251);
   o.multicast_interface = io::ipv4_address::from_octets(192, 0, 2, 1); // on no interface
-  auto s = uring::udp_socket::bind(r, {io::ipv4_address::any(), 0}, o);
-  CHECK(!s.has_value());
+  const auto seen = try_bind(r, {io::ipv4_address::any(), 0}, o);
+  CHECK(std::string_view(seen.kind) != "none");
   CHECK_EQ(open_fds(), before);
+}
+
+TEST_CASE("uring: binding an address not ours throws invalid_argument (address_unavailable)") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  const std::size_t before = open_fds();
+  const auto seen = try_bind(r, {io::ipv4_address::from_octets(192, 0, 2, 1), 0}, {});
+  CHECK(std::string_view(seen.kind) == "invalid_argument");
+  CHECK(seen.code == io::error::address_unavailable);
+  CHECK_EQ(open_fds(), before);
+}
+
+namespace {
+task<void> send_status(uring::udp_socket& s, lease datagram, io::ipv4_endpoint to,
+                       const char** kind, io::error* code) {
+  try {
+    auto c = co_await s.send_to(std::move(datagram), to);
+    *kind = "value";
+    *code = c.status ? io::error{} : c.status.error();
+  } catch (const vtr::invalid_argument& e) {
+    *kind = "invalid_argument";
+    *code = e.code();
+  }
+}
+} // namespace
+
+TEST_CASE("uring: a datagram larger than UDP carries throws invalid_argument (message_too_long), "
+          "the lease back") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  auto s = uring::udp_socket::bind(r, {loopback, 0});
+  static std::byte big[70000];
+  auto datagram = lease::borrow(big);
+  datagram.commit(sizeof big);
+  const char* kind = "none";
+  io::error code{};
+  REQUIRE(drive(r, send_status(s, std::move(datagram), s.local_endpoint(), &kind, &code)));
+  CHECK(std::string_view(kind) == "invalid_argument");
+  CHECK(code == io::error::message_too_long);
+  CHECK_EQ(r.table().in_use(), 0u);
 }
 
 TEST_CASE("uring: kernel errno values map to io::error") {
@@ -619,9 +720,14 @@ TEST_CASE("uring: a deferred submission is neither reaped inside flush nor retri
 }
 
 namespace {
+// A value's code, or the code of the state_conflict thrown (closed under it).
 task<void> receive_status(uring::udp_socket& s, lease l, io::error* err) {
-  auto r = co_await s.receive_from(std::move(l));
-  *err = r.status ? io::error{} : r.status.error();
+  try {
+    auto r = co_await s.receive_from(std::move(l));
+    *err = r.status ? io::error{} : r.status.error();
+  } catch (const vtr::state_conflict& e) {
+    *err = e.code();
+  }
 }
 } // namespace
 
@@ -633,27 +739,25 @@ TEST_CASE("uring: close cancels its own operations even when the descriptor is r
   REQUIRE(r.init(8).has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto a = uring::udp_socket::bind(r, {loopback, 0});
-  REQUIRE(a.has_value());
-  const int number = a->fd();
+  const int number = a.fd();
   io::error ea = io::error::io_failure, eb = io::error::io_failure;
-  auto ta = receive_status(*a, pool.try_acquire(), &ea);
+  auto ta = receive_status(a, pool.try_acquire(), &ea);
   ta.handle().resume();
   r.poll(); // the receive is in the kernel
   enter_faults f{-EBUSY, 1};
   r.set_enter_hook(&enter_faults::hook, &f);
-  a->close(); // its cancel is queued, not submitted
+  a.close(); // its cancel is queued, not submitted
   r.set_enter_hook(nullptr, nullptr);
   auto b = uring::udp_socket::bind(r, {loopback, 0});
-  REQUIRE(b.has_value());
-  REQUIRE(b->fd() == number); // the lowest free number: the one just closed
-  auto tb = receive_status(*b, pool.try_acquire(), &eb);
+  REQUIRE(b.fd() == number); // the lowest free number: the one just closed
+  auto tb = receive_status(b, pool.try_acquire(), &eb);
   tb.handle().resume();
   for (int i = 0; i < 50 && !ta.handle().done(); ++i)
     r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
-  CHECK(ta.handle().done()); // the old socket's receive ended
-  CHECK(ea == io::error::canceled);
+  CHECK(ta.handle().done()); // the old socket's receive ended, closed under it
+  CHECK(ea == io::error::closed);
   CHECK(!tb.handle().done()); // the new socket's is untouched
-  b->close();
+  b.close();
   for (int i = 0; i < 50 && !tb.handle().done(); ++i)
     r.wait(uring::monotonic_clock{}.now() + time::milliseconds(10));
 }
@@ -663,10 +767,9 @@ TEST_CASE("uring: a cancel that finds the submission queue full is sent later") 
   REQUIRE(r.init(8).has_value());
   fixed_buffer_pool<2048, 4> pool;
   auto s = uring::udp_socket::bind(r, {loopback, 0});
-  REQUIRE(s.has_value());
   enter_faults f; // every submission fails with EBUSY: the SQ fills
   {
-    auto t = read_forever(*s, pool.try_acquire());
+    auto t = read_forever(s, pool.try_acquire());
     t.handle().resume(); // the receive is in the kernel and never completes on its own
     r.poll();
     REQUIRE(pool.available() == 3u);
@@ -696,12 +799,11 @@ TEST_CASE("uring: operations in flight are bounded by the ring's size") {
   CHECK_EQ(r.table().capacity(), 2u);
   fixed_buffer_pool<2048, 4> pool;
   auto s = uring::udp_socket::bind(r, {loopback, 0});
-  REQUIRE(s.has_value());
   io::error e[3]{io::error::io_failure, io::error::io_failure, io::error::io_failure};
   {
-    auto a = receive_once(*s, pool.try_acquire(), &e[0]);
-    auto b = receive_once(*s, pool.try_acquire(), &e[1]);
-    auto c = receive_once(*s, pool.try_acquire(), &e[2]);
+    auto a = receive_once(s, pool.try_acquire(), &e[0]);
+    auto b = receive_once(s, pool.try_acquire(), &e[1]);
+    auto c = receive_once(s, pool.try_acquire(), &e[2]);
     a.handle().resume();
     b.handle().resume();
     c.handle().resume(); // no slot left: fails at once and keeps its buffer

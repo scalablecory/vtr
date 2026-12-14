@@ -173,7 +173,7 @@ machine* start() noexcept {
   net::attach_device(st, nic);
   st.enable_reassembly(reasm_pool);
   // Kept where it was bound: the image's life.
-  static auto dhcp_sock = st.udp_bind(dhcp::client_port);
+  static auto dhcp_sock = net::legacy::udp_bind(st, dhcp::client_port);
   if (!dhcp_sock)
     return nullptr;
   static console_dhcp_host host(st);
@@ -190,7 +190,7 @@ machine* start() noexcept {
 fetcher& fetcher_for(machine& m) noexcept {
   static fixed_buffer_pool<2048, 8> resolver_pool;
   static fixed_buffer_pool<8192, 16> client_pool; // two per get: request and response
-  static net::udp_socket_source sockets{&m.stack};
+  static net::legacy::udp_socket_source sockets(net::udp_socket_source{&m.stack});
   static net::legacy::tcp_stream_source streams(net::tcp_stream_source{&m.stack});
   static base_resolver resolver(sockets, m.ex, resolver_pool, dns::config{.seed = new_key()});
   static resolver_type following(resolver, m.host);

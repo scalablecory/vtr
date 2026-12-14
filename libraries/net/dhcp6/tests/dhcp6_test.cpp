@@ -16,6 +16,7 @@
 #include <vtr/ip/icmp6.hpp>
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -176,12 +177,11 @@ struct reply_builder {
 
 task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
   auto sock = st.udp6_bind(dhcp6::server_port);
-  VTR_ASSERT(sock.has_value());
   VTR_ASSERT(st.join_group6(dhcp6::all_servers));
   const auto me = dhcp6::duid::from_mac(st.mac());
   fixed_buffer_pool<2048, 8> pool;
   while (!stop.requested()) {
-    auto c = co_await sock->receive_from(pool.try_acquire(), stop);
+    auto c = co_await sock.receive_from(pool.try_acquire(), stop);
     if (!c.status)
       break;
     auto m = parse_client(c.buffer.bytes());
@@ -272,7 +272,7 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
     auto out = pool.try_acquire();
     std::memcpy(out.append(static_cast<std::uint32_t>(r->out.size())).data(), r->out.data(),
                 r->out.size());
-    (void)co_await sock->send_to(std::move(out), c.status->source);
+    (void)co_await sock.send_to(std::move(out), c.status->source);
   }
 }
 
@@ -321,7 +321,7 @@ struct test_frames {
 };
 
 using client_type =
-    dhcp6::client<net::udp6_socket, exec::executor, net::dhcp6_host_adapter, test_frames>;
+    dhcp6::client<net::legacy::udp6_socket, exec::executor, net::dhcp6_host_adapter, test_frames>;
 
 struct lab {
   // `client_stack`, when given, changes the client's stack configuration.
@@ -364,7 +364,7 @@ struct lab {
     if (two_servers)
       n.add_host(3);
     auto& cs = client_stack();
-    auto sock = cs.udp6_bind(dhcp6::client_port);
+    auto sock = net::legacy::udp6_bind(cs, dhcp6::client_port);
     VTR_ASSERT(sock.has_value());
     net::dhcp6_host_adapter host(cs);
     dhcp6::config cfg{.seed = {0x6468, 0x6336}};

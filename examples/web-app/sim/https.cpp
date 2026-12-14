@@ -174,9 +174,8 @@ task<void> vanishing_peer(network& n, network::host_type& h, io::ipv4_address se
 task<void> browse_once(network& n, net::stack& st, const char* type, std::uint16_t port,
                        int* result) {
   auto sock = st.udp_bind(0);
-  VTR_ASSERT(sock.has_value());
   fixed_buffer_pool<2048, 4> pool;
-  *result = co_await browse(n, *sock, pool, 0x4242, type, port) ? 1 : 0;
+  *result = co_await browse(n, sock, pool, 0x4242, type, port) ? 1 : 0;
 }
 } // namespace
 

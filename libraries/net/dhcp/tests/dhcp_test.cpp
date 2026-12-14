@@ -9,8 +9,10 @@
 
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/dhcp/dhcp.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <sys/wait.h>
@@ -99,11 +101,10 @@ std::size_t reply(std::span<std::byte> out, const dhcp::message& req, dhcp::mess
 
 task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
   auto sock = st.udp_bind(dhcp::server_port);
-  VTR_ASSERT(sock.has_value());
   fixed_buffer_pool<2048, 8> pool;
   io::ipv4_address offered{};
   while (!stop.requested()) {
-    auto c = co_await sock->receive_from(pool.try_acquire(), stop);
+    auto c = co_await sock.receive_from(pool.try_acquire(), stop);
     if (!c.status)
       co_return;
     auto m = dhcp::parse(c.buffer.bytes());
@@ -184,7 +185,7 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
       continue;
     }
     out.commit(static_cast<std::uint32_t>(n));
-    (void)co_await sock->send_to(std::move(out), to);
+    (void)co_await sock.send_to(std::move(out), to);
   }
 }
 
@@ -233,8 +234,8 @@ struct setup {
   instant started_at{}, done_at{};
 
   template <class Store = dhcp::no_lease_store>
-  using client_t =
-      dhcp::client<net::udp_socket, exec::executor, net::dhcp_host_adapter, Store, test_frames>;
+  using client_t = dhcp::client<net::legacy::udp_socket, exec::executor, net::dhcp_host_adapter,
+                                Store, test_frames>;
   using client_type = client_t<>;
 
   template <class C>
@@ -258,7 +259,7 @@ task<void>
 scenario(setup& s, std::type_identity_t<std::function<bool(setup&, setup::client_t<Store>&)>> until,
          duration limit, bool* ok, Store store = {}) {
   auto& client_stack = s.n.hosts[1]->net;
-  auto sock = client_stack.udp_bind(dhcp::client_port);
+  auto sock = net::legacy::udp_bind(client_stack, dhcp::client_port);
   VTR_ASSERT(sock.has_value());
   net::dhcp_host_adapter host(client_stack);
   dhcp::config cfg{.seed = s.client_seed};
@@ -559,7 +560,8 @@ TEST_CASE("dhcp: an empty buffer pool paces retries instead of spinning") {
 }
 
 namespace {
-using failing_socket = io::testing::failing_datagram_socket;
+// The client is not converted yet: the socket's thrown io_failure comes back as its code.
+using failing_socket = io::legacy_datagram_socket<io::testing::failing_datagram_socket>;
 
 task<void> run_failing(dhcp::client<failing_socket, exec::executor, net::dhcp_host_adapter>& c,
                        io::cancel_token stop) {

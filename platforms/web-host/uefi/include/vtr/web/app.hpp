@@ -53,8 +53,8 @@ private:
   io::ipv4_address dns_{}; // the bound lease's DNS server; bind and unbind change it
 };
 
-using dhcp_client = dhcp::client<net::udp_socket, exec::executor, console_dhcp_host>;
-using base_resolver = dns::resolver<net::udp_socket_source, exec::executor, 4>;
+using dhcp_client = dhcp::client<net::legacy::udp_socket, exec::executor, console_dhcp_host>;
+using base_resolver = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
 
 // A resolver that follows the lease: before each lookup it gives `Resolver` the lease's
 // DNS server when that changed, and answers no_servers without asking when there is none.

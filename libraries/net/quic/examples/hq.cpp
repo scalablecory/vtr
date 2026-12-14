@@ -39,6 +39,7 @@
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/tls/ticket.hpp>
+#include <vtr/uring/legacy.hpp>
 #include <vtr/uring/net.hpp>
 
 using namespace vtr;
@@ -54,7 +55,7 @@ using client_tls = tls_client_session<provider>;
 using server_tls = tls_server_session<provider, signer>;
 // 16 streams: the default config's 8 bidirectional and 4 unidirectional must fit.
 using storage = connection_storage<16, 65536, 8192, 128>;
-using driver_t = driver<uring::udp_socket, exec::executor>;
+using driver_t = driver<uring::legacy::udp_socket, exec::executor>;
 
 constexpr std::string_view alpn_list[] = {"hq-interop"};
 constexpr std::size_t slot_count = 4;
@@ -364,7 +365,7 @@ struct client_run {
 task<void> fetch(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
                  const client_tls::config& tcfg, const quic::config& qcfg, std::string path,
                  std::string* body, client_run* out) {
-  auto sock = uring::udp_socket::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+  auto sock = uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!sock)
     co_return;
   auto mem = std::make_unique<storage>();
@@ -439,7 +440,7 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
   auto slots = std::make_unique<server_slots>(scfg);
   endpoint ep(endpoint_config{.connection = qcfg, .tls = {slots.get(), &server_slots::make}},
               slots->ptrs);
-  auto sock = uring::udp_socket::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+  auto sock = uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!sock)
     return 2;
   server_app app;
@@ -495,7 +496,7 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
                               .tls = {slots.get(), &server_slots::make},
                               .require_retry = has_flag(argc, argv, "--retry")},
               slots->ptrs);
-  auto sock = uring::udp_socket::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+  auto sock = uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!sock)
     return 2;
   std::printf("%u\n", static_cast<unsigned>(sock->local_endpoint().port()));

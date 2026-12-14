@@ -68,13 +68,13 @@ struct file_lease_store {
 };
 
 using dhcp_client =
-    dhcp::client<net::udp_socket, exec::executor, notifying_dhcp_host, file_lease_store>;
+    dhcp::client<net::legacy::udp_socket, exec::executor, notifying_dhcp_host, file_lease_store>;
 
 struct env {
   exec::executor& ex;
   net::stack& st;
   net::legacy::tcp_listener& listener;
-  net::udp_socket& mdns;
+  net::legacy::udp_socket& mdns;
   dhcp_client& dhcp;
   const char* host;
   const uring::ring& ring;
@@ -106,7 +106,7 @@ struct env {
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
   net::legacy::tcp_listener& http_listener() { return listener; }
-  net::udp_socket& mdns_socket() { return mdns; }
+  net::legacy::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return st.interface().address; }
   bool on_link(io::ipv4_address a) const noexcept { return st.interface().on_link(a); }
   buffer_pool& conn_pool() { return ::conn_pool; }
@@ -186,8 +186,8 @@ int main(int argc, char** argv) {
   net::attach_device(st, *tap);
   st.enable_reassembly(reasm_pool);
   auto listener = net::legacy::tcp_listen(st, opt.port);
-  auto mdns_sock = st.udp_bind(mdns::port);
-  auto dhcp_sock = st.udp_bind(dhcp::client_port);
+  auto mdns_sock = net::legacy::udp_bind(st, mdns::port);
+  auto dhcp_sock = net::legacy::udp_bind(st, dhcp::client_port);
   if (!listener || !mdns_sock || !dhcp_sock)
     return 1;
 #ifdef VTR_WEB_APP_TEST_SERVICES

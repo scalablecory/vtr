@@ -30,7 +30,7 @@ int app_main() noexcept;
 namespace vtr::web {
 
 namespace linux_host {
-using resolver_type = dns::resolver<uring::udp_socket_source, exec::executor, 4>;
+using resolver_type = dns::resolver<uring::legacy::udp_socket_source, exec::executor, 4>;
 using connector_type =
     dns::connector<resolver_type, uring::legacy::tcp_stream_source, exec::executor>;
 
@@ -62,7 +62,7 @@ namespace linux_host {
 // over kernel TCP, the client's own pool.
 struct fetch_parts {
   fetch_parts(uring::ring& ring, exec::executor& ex)
-      : sockets{&ring}, streams(uring::tcp_stream_source{&ring}),
+      : sockets(uring::udp_socket_source{&ring}), streams(uring::tcp_stream_source{&ring}),
         resolver(sockets, ex, resolver_pool, dns::config{.seed = new_key()}),
         connector(resolver, streams, ex), fetch(connector, ex, client_pool) {
     io::ipv4_address found[3];
@@ -76,7 +76,7 @@ struct fetch_parts {
   }
   fixed_buffer_pool<2048, 16> resolver_pool;
   fixed_buffer_pool<8192, 32> client_pool; // two per get: request and response
-  uring::udp_socket_source sockets;
+  uring::legacy::udp_socket_source sockets;
   uring::legacy::tcp_stream_source streams;
   resolver_type resolver;
   connector_type connector;

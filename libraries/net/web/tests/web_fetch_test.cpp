@@ -20,7 +20,7 @@ using std::string_view_literals::operator""sv;
 
 namespace {
 
-using resolver_type = dns::resolver<net::udp_socket_source, exec::executor, 4>;
+using resolver_type = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
 using connector_type =
     dns::connector<resolver_type, net::legacy::tcp_stream_source, exec::executor>;
 using fetcher_type = web::basic_fetcher<connector_type, exec::executor>;
@@ -106,7 +106,7 @@ struct lab {
     sim.add_host(1);
     sim.add_host(2);
     sim.add_host(3);
-    dns_socket.emplace(*sim.hosts[0]->net.udp_bind(dns::server_port));
+    dns_socket.emplace(sim.hosts[0]->net.udp_bind(dns::server_port));
     sim.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
     script.hosts[0] = {"time.test", addr(3), 300};
     for (std::uint16_t port : {std::uint16_t{80}, std::uint16_t{8080}}) {
@@ -143,7 +143,7 @@ struct lab {
   dns::testing::server_script script;
   upstream_mode mode = upstream_mode::answer;
   std::string_view seen_host;
-  net::udp_socket_source sockets{nullptr};
+  net::legacy::udp_socket_source sockets{net::udp_socket_source{nullptr}};
   net::legacy::tcp_stream_source streams;
   io::cancel_source stop;
   resolver_type resolver{sockets, sim.ex, resolver_pool, dns::config{.seed = random::key{5, 5}}};

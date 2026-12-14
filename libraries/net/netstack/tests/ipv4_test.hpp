@@ -129,11 +129,16 @@ inline void advance(sim_network& n, duration d) {
   n.run_until([&] { return n.w.now() >= until; }, d + seconds(1));
 }
 
+// One datagram's bytes into `out`; nothing for a value, or for a receive the socket's
+// close ended (state_conflict: the test's teardown).
 inline task<void> receive_one(net::udp_socket& s, buffer_pool& pool, std::vector<std::byte>* out) {
-  auto r = co_await s.receive_from(pool.try_acquire());
-  if (r.status) {
-    auto b = r.buffer.bytes();
-    out->assign(b.begin(), b.end());
+  try {
+    auto r = co_await s.receive_from(pool.try_acquire());
+    if (r.status) {
+      auto b = r.buffer.bytes();
+      out->assign(b.begin(), b.end());
+    }
+  } catch (const vtr::state_conflict&) {
   }
 }
 

@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `legacy.hpp` (13j E8 Datagrams): `legacy_datagram_socket` and `legacy_socket_source`
+  give a converted datagram socket's callers the old form; `legacy_open` of a socket
+  returns its legacy form. `testing/failing.hpp`'s datagram socket is converted (it throws
+  `io_failure`; an ICMP-derived code stays a value). The datagram suite gains
+  `icmp_error_is_value` (for a fixture with `refused_pair()`: a port unreachable is a
+  value on the next receive, and the socket goes on); the socket source suite takes a
+  converted source's `open()`, which returns the socket.
+
 - `legacy.hpp` (13j E8 Streams): `legacy_stream`, `legacy_listener`,
   `legacy_stream_source`, `make_legacy_op`, `legacy_connect` and `legacy_open` give a
   converted stream's callers the old form, every failure a code (`async_io_legacy_test.cpp` in

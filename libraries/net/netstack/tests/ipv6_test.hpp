@@ -296,19 +296,40 @@ inline std::vector<std::byte> udp6_msg(const io::ipv6_address& src, const io::ip
   return m;
 }
 
+// A receive's completion; the code a thrown failure carried (a close: state_conflict), with
+// an empty lease.
 struct received6 {
   bool done = false;
   io::completion<io::datagram_info<io::ipv6_endpoint>> c{std::unexpected(io::error::closed), {}};
 };
 inline task<void> receive6(net::udp6_socket& s, buffer_pool& pool, received6* out) {
-  out->c = co_await s.receive_from(pool.try_acquire());
+  try {
+    out->c = co_await s.receive_from(pool.try_acquire());
+  } catch (const vtr::failure& f) {
+    out->c = {std::unexpected(f.code()), {}};
+  }
   out->done = true;
 }
+// The kind a failure names, for the cases that check one ("other" for the rest).
+inline const char* thrown_kind(const vtr::failure& f) noexcept;
+// A send of `n` bytes (it completes at once): its completion, or the code it threw with an
+// empty lease; `kind`, when given, gets the thrown kind's name ("" for none).
 inline io::completion<std::size_t> send6(net::udp6_socket& s, buffer_pool& pool,
-                                         io::ipv6_endpoint to, std::size_t n) {
+                                         io::ipv6_endpoint to, std::size_t n,
+                                         const char** kind = nullptr) {
   auto l = pool.try_acquire();
   std::memset(l.append(static_cast<std::uint32_t>(n)).data(), 0x7e, n);
-  return s.send_to(std::move(l), to).await_resume();
+  const char* thrown = "";
+  io::completion<std::size_t> r{std::unexpected(io::error::closed), {}};
+  try {
+    r = s.send_to(std::move(l), to).await_resume();
+  } catch (const vtr::failure& f) {
+    r = {std::unexpected(f.code()), {}};
+    thrown = thrown_kind(f);
+  }
+  if (kind != nullptr)
+    *kind = thrown;
+  return r;
 }
 inline std::vector<sent> udp_sent(const raw_peer& p) {
   std::vector<sent> r;
@@ -328,6 +349,8 @@ inline const char* thrown_kind(const vtr::failure& f) noexcept {
     return "connection_failure";
   if (dynamic_cast<const vtr::invalid_argument*>(&f) != nullptr)
     return "invalid_argument";
+  if (dynamic_cast<const vtr::state_conflict*>(&f) != nullptr)
+    return "state_conflict";
   return "other";
 }
 inline task<void> connect6(net::stack& st, io::ipv6_endpoint to, io::result<net::tcp6_stream>* out,

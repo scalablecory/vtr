@@ -6,7 +6,8 @@
 // listening server whose numbers track the connection. An application accepts connections,
 // reads and answers, and sends datagrams of any size (resolution, path MTU, fragments). The
 // stack must not crash; after cancelling the application and running out the timers, every
-// buffer is back in its pool.
+// buffer is back in its pool. A send's invalid_argument (no source address for the
+// destination) is caught at its call; any other exception escapes and fails the run.
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -144,13 +145,28 @@ task<void> accept_loop(app& a, net::tcp6_listener& l) {
 
 task<void> udp_sink(app& a, net::udp6_socket& s) {
   ++a.live;
-  for (;;) {
-    auto r = co_await s.receive_from(a.pool->try_acquire(), a.stop.token());
-    if (!r.status)
-      break;
-    (void)s.take_error();
+  try {
+    for (;;) {
+      auto r = co_await s.receive_from(a.pool->try_acquire(), a.stop.token());
+      if (!r.status)
+        break;
+      (void)s.take_error();
+    }
+  } catch (const vtr::state_conflict&) { // the shutdown closed the socket under the receive
   }
   --a.live;
+}
+
+// The application's send of `size` bytes (it completes at once). A destination with no
+// source address for it throws invalid_argument (address_unavailable), the lease back in
+// its pool: the one kind caught here.
+void send_datagram(net::udp6_socket& s, lease buffer, std::uint32_t size, io::ipv6_endpoint to) {
+  std::memset(buffer.append(size).data(), 0x33, size);
+  try {
+    auto r = s.send_to(std::move(buffer), to).await_resume();
+    r.buffer.reset();
+  } catch (const vtr::invalid_argument&) {
+  }
 }
 
 std::vector<std::byte> ipv6(const io::ipv6_address& src, const io::ipv6_address& dst,
@@ -201,11 +217,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     (void)st.join_group6(io::ipv6_address::from_groups(0xff02, 0, 0, 0, 0, 0, 0, 0xfb));
     auto listener = st.tcp6_listen(80);
     auto udp = st.udp6_bind(5353);
-    if (!udp)
-      __builtin_trap();
     app a{&app_pool, {}, 0};
     start_detached(accept_loop(a, listener));
-    start_detached(udp_sink(a, *udp));
+    start_detached(udp_sink(a, udp));
 
     auto feed = [&](std::span<const std::byte> f, bool vouched) {
       lease l = rx.try_acquire();
@@ -343,13 +357,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       }
       case 6: { // the application sends a datagram of any size
         const auto to = (op & 0x40) ? far : (op & 0x20) ? io::ipv6_address::all_nodes() : peer_ll;
-        lease l = app_pool.try_acquire();
-        if (!l.empty()) {
-          const auto n = static_cast<std::uint32_t>(in.u16() % 2000);
-          std::memset(l.append(n).data(), 0x33, n);
-          auto r = udp->send_to(std::move(l), {to, 9}).await_resume();
-          r.buffer.reset();
-        }
+        if (lease out = app_pool.try_acquire(); !out.empty())
+          send_datagram(udp, std::move(out), static_cast<std::uint32_t>(in.u16() % 2000), {to, 9});
         break;
       }
       default: { // time passes
@@ -363,7 +372,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     a.stop.request_cancel();
     listener.close();
-    udp->close();
+    udp.close();
     for (int i = 0; i < 4 && (a.live || st.connections_in_use()); ++i) {
       st.poll();
       clock.t = clock.t + time::seconds(600);

@@ -45,8 +45,8 @@ app_host::app_host(network& n, std::uint64_t seed)
   net::attach_device(*st, nic);
   st->enable_reassembly(reasm_pool);
   listener.emplace(*net::legacy::tcp_listen(*st, 80));
-  mdns.emplace(*st->udp_bind(mdns::port));
-  dhcp_sock.emplace(*st->udp_bind(dhcp::client_port));
+  mdns.emplace(st->udp_bind(mdns::port));
+  dhcp_sock.emplace(st->udp_bind(dhcp::client_port));
   st->join_group(mdns::group);
   adapter.emplace(*st);
   dhcp::config dc{.seed = random::key{rng.next(), rng.next()}};

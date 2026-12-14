@@ -231,6 +231,97 @@ TEST_CASE("async-io: legacy_open returns the opened object in the old form, or t
 }
 
 namespace {
+using legacy_failing_socket = legacy_datagram_socket<testing::failing_datagram_socket>;
+static_assert(datagram_socket<legacy_failing_socket>);
+
+// What a datagram operation did: its value, or the code it threw.
+struct seen_datagram {
+  completion<std::size_t> sent{std::unexpected(error::io_failure), {}};
+  completion<datagram_info<>> received{std::unexpected(error::io_failure), {}};
+  bool threw = false;
+  error code{};
+};
+template <class Socket>
+vtr::task<void> exchange_into(Socket& s, vtr::fixed_buffer_pool<64, 2>& pool, seen_datagram* out) {
+  try {
+    out->received = co_await s.receive_from(pool.try_acquire());
+    out->sent = co_await s.send_to(pool.try_acquire(), ipv4_endpoint{});
+  } catch (const vtr::failure& f) {
+    out->threw = true;
+    out->code = f.code();
+  }
+}
+
+testing::failing_datagram_socket bind_socket(error code) {
+  if (code != error{})
+    vtr::raise<vtr::state_conflict>(code);
+  return {};
+}
+
+// A socket source whose sockets fail to bind with `err` (none when it is zero).
+struct converted_socket_source {
+  using socket_type = testing::failing_datagram_socket;
+  error err{};
+  socket_type open() { return bind_socket(err); }
+};
+} // namespace
+
+TEST_CASE("async-io: a failing datagram socket throws io_failure and keeps an ICMP-derived code "
+          "a value") {
+  vtr::fixed_buffer_pool<64, 2> pool;
+  testing::failing_datagram_socket s;
+  seen_datagram broken;
+  vtr::start_detached(exchange_into(s, pool, &broken));
+  CHECK(broken.threw);
+  CHECK(broken.code == error::io_failure);
+  CHECK_EQ(pool.available(), 2u); // the lease went back while the failure was thrown
+  s.err = error::connection_refused;
+  seen_datagram refused;
+  vtr::start_detached(exchange_into(s, pool, &refused));
+  CHECK(!refused.threw);
+  CHECK(!refused.received.status && refused.received.status.error() == error::connection_refused);
+  CHECK(!refused.received.buffer.empty());
+  CHECK(!refused.sent.status && refused.sent.status.error() == error::connection_refused);
+  CHECK_EQ(s.receives, 2u);
+  CHECK_EQ(s.sends, 1u);
+}
+
+TEST_CASE("async-io: a legacy datagram socket returns a thrown failure as its code with an "
+          "empty lease, and values as they are") {
+  vtr::fixed_buffer_pool<64, 2> pool;
+  legacy_failing_socket s{testing::failing_datagram_socket{}};
+  seen_datagram broken;
+  vtr::start_detached(exchange_into(s, pool, &broken));
+  CHECK(!broken.threw);
+  CHECK(!broken.received.status && broken.received.status.error() == error::io_failure);
+  CHECK(broken.received.buffer.empty());
+  CHECK(!broken.sent.status && broken.sent.status.error() == error::io_failure);
+  CHECK(broken.sent.buffer.empty());
+  s.converted().err = error::host_unreachable; // the converted socket's own control
+  seen_datagram unreachable;
+  vtr::start_detached(exchange_into(s, pool, &unreachable));
+  CHECK(!unreachable.threw);
+  CHECK(!unreachable.received.status &&
+        unreachable.received.status.error() == error::host_unreachable);
+  CHECK(!unreachable.received.buffer.empty());
+}
+
+TEST_CASE("async-io: a datagram socket's bind and a socket source in the old form return the "
+          "code bind threw") {
+  auto bound = legacy_open([] { return bind_socket(error{}); });
+  static_assert(std::same_as<decltype(bound), result<legacy_failing_socket>>);
+  CHECK(bound.has_value());
+  auto taken = legacy_open([] { return bind_socket(error::address_in_use); });
+  CHECK(!taken && taken.error() == error::address_in_use);
+  legacy_socket_source<converted_socket_source> src{converted_socket_source{}};
+  static_assert(std::same_as<decltype(src.open()), result<legacy_failing_socket>>);
+  CHECK(src.open().has_value());
+  src.err = error::address_in_use;
+  auto none = src.open();
+  CHECK(!none && none.error() == error::address_in_use);
+}
+
+namespace {
 // A timer service whose every sleep ends at once, counting them.
 struct counting_timers {
   unsigned sleeps = 0;

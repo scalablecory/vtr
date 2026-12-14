@@ -102,7 +102,7 @@ struct twin {
     sim.add_host(2);
     sim.add_host(3);
     sim.add_host(4);
-    dns_socket.emplace(*sim.hosts[0]->net.udp_bind(dns::server_port));
+    dns_socket.emplace(sim.hosts[0]->net.udp_bind(dns::server_port));
     script.hosts[0] = {"example.com", addr(3), 300};
     sim.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
     if (mode != upstream_mode::absent) {

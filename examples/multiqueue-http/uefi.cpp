@@ -93,7 +93,7 @@ void stop_all() noexcept {
 
 // Any datagram to the stop port stops every core (the port's flows are spread over the
 // cores, so each listens).
-task<void> watch_stop_port(net::udp_socket& s, buffer_pool& pool, io::cancel_token t) {
+task<void> watch_stop_port(net::legacy::udp_socket& s, buffer_pool& pool, io::cancel_token t) {
   for (;;) {
     auto r = co_await s.receive_from(pool.try_acquire(), t);
     if (t.requested())
@@ -112,7 +112,7 @@ task<void> watch_stop(exec::interrupt_source& irq, io::cancel_source& stop) {
 
 task<void> serve(exec::executor& ex, exec::interrupt_source& irq, nic_type::net_queue& q,
                  per_core& c, core_stack& st, net::legacy::tcp_listener& l,
-                 net::udp_socket& stop_sock) {
+                 net::legacy::udp_socket& stop_sock) {
   io::cancel_source stop;
   mq_http::hello h{&c.state.served, c.state.index};
   const http::server_config hcfg = mq_http::server_config();
@@ -149,7 +149,7 @@ void run_core(unsigned core) noexcept {
   auto* st = ::new (c.stack_storage) core_stack(c.cfg, time::clock_ref(clock), c.tx, c.tcp_memory);
   net::attach_device(*st, q);
   auto l = net::legacy::tcp_listen(*st, mq_http::http_port);
-  auto u = st->udp_bind(mq_http::stop_port);
+  auto u = net::legacy::udp_bind(*st, mq_http::stop_port);
   if (!l || !u) {
     platform::print("core %u: no listener\n", core);
     stop_all();

@@ -175,6 +175,13 @@ void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
                  e.reporter,
                  frag_needed ? path_mtu(e.original_destination) : std::uint16_t{0}};
       u.has_error = true;
+      // A connected socket hears its peer's refusal on its next receive or send, as a
+      // connected kernel socket does; an unconnected one only through take_error, so a
+      // forged error cannot reach a server's receive loop.
+      if (hard && u.peer == io::ipv4_endpoint{e.original_destination, dport}) {
+        u.refused = true;
+        wake(u.reader);
+      }
       return;
     }
   }

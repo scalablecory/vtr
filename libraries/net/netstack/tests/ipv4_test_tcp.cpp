@@ -119,14 +119,13 @@ TEST_CASE("netstack-ipv4: a fragmented datagram short of frames fails whole; fra
     st.input(std::move(l), false);
   }
   auto s = st.udp_bind(7000);
-  REQUIRE(s.has_value());
-  s->set_ttl(9);
+  s.set_ttl(9);
   auto send = [&](std::uint32_t n) {
     auto l = app.try_acquire();
     auto w = l.append(n);
     for (std::size_t i = 0; i < n; ++i)
       w[i] = static_cast<std::byte>(i * 5 + 1);
-    return s->send_to(std::move(l), {addr(99), 9}).result.status;
+    return s.send_to(std::move(l), {addr(99), 9}).result.status;
   };
   // 2000 bytes: two fragments, three frames free.
   REQUIRE(send(2000).has_value());
@@ -160,7 +159,7 @@ TEST_CASE("netstack-ipv4: a fragmented datagram short of frames fails whole; fra
   auto big_pool = std::make_unique<fixed_buffer_pool<65536, 1>>();
   auto big = big_pool->try_acquire();
   big.append(65508);
-  r = s->send_to(std::move(big), {addr(99), 9}).result.status;
+  r = s.send_to(std::move(big), {addr(99), 9}).result.status; // the code await_resume throws
   CHECK(!r.has_value() && r.error() == io::error::message_too_long);
   CHECK_EQ(st.stats().datagrams_fragmented, 3u);
 }
@@ -757,7 +756,6 @@ TEST_CASE("netstack-ipv4: a connection from a SYN cookie starts from the path MT
   advance(n, milliseconds(1));
   // The path to the peer learned at 576 (from an error about a UDP datagram).
   auto u = h.net.udp_bind(5353);
-  REQUIRE(u.has_value());
   lower_path_to_peer(n, peer, h);
   REQUIRE(h.net.path_mtu(addr(99)) == 576);
   syn_flood(n, peer, h, 0);

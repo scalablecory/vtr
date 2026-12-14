@@ -17,14 +17,12 @@ namespace {
 constexpr std::uint32_t stash_size = 32;
 } // namespace
 
-io::result<udp6_socket> stack::udp6_bind(std::uint16_t port) noexcept {
+udp6_socket stack::udp6_bind(std::uint16_t port) {
   if (!has_ipv6())
-    return std::unexpected(io::error::unsupported);
+    vtr::raise<vtr::invalid_argument>(io::error::unsupported);
   auto s = udp_bind(port);
-  if (!s)
-    return std::unexpected(s.error());
-  udp(s->id_)->v6 = true;
-  return udp6_socket(std::move(*s));
+  udp(s.id_)->v6 = true;
+  return udp6_socket(std::move(s));
 }
 
 stack::udp_slot* stack::find_udp6(std::uint16_t port) noexcept {
@@ -186,13 +184,14 @@ bool udp6_socket::receive_awaiter::await_suspend(std::coroutine_handle<> h) noex
   return s_->register_waiter(w_, s_->udp(id_)->reader, h, t_);
 }
 
-io::completion<io::datagram_info<io::ipv6_endpoint>>
-udp6_socket::receive_awaiter::await_resume() noexcept {
+io::completion<io::datagram_info<io::ipv6_endpoint>> udp6_socket::receive_awaiter::await_resume() {
   auto* u = s_ ? s_->udp(id_) : nullptr;
-  if (!u)
-    return {std::unexpected(io::error::closed), std::move(l_)};
+  if (!u || (u->count == 0 && !w_.canceled)) { // closed before or while it waited
+    l_.reset();
+    io::raise_failure(io::error::closed);
+  }
   if (u->count == 0)
-    return {std::unexpected(w_.canceled ? io::error::canceled : io::error::closed), std::move(l_)};
+    return {std::unexpected(io::error::canceled), std::move(l_)};
   auto& d = u->queue[u->head];
   u->head = static_cast<std::uint8_t>((u->head + 1) % udp_queue);
   --u->count;
