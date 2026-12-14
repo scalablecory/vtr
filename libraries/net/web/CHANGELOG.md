@@ -22,6 +22,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   coroutine route makes the router `http`'s awaited kind, returning an
   `awaited_response`. Captures and queries bind by value for them; `io::cancel_token`
   binds the connection's stop. Tests: `web_coro_test`, `web_serve_test`.
+- After the adversarial review of `web`: a coroutine handler that takes the arena no
+  longer frees its own frame (decision 0102 item 7: the router keeps the arena until the
+  frame is destroyed; `web_arena_test` under ASan); its stop token is also requested
+  when the peer drops (item 8, `http`'s peer watch); a catch-all that begins with '/' or
+  holds "//", and a catch-all or text capture holding '\' (raw or "%5C"), are 400
+  (decision 0100 item 14); a fetch is `timed_out` only by its own client's deadline,
+  `invalid_request` for a target the client refuses or an invalid config, and
+  `no_resources` for an empty pool. The fuzz table gains an `accepts` group, a HEAD
+  route, a predicate and a `from_text` capture, with seeds for each refusal.
 - What binds changed (decision 0100 item 10): a catch-all with a "." or ".." segment
   (raw or from "%2E") is 400, as is a text capture that is "." or "..", or decodes to
   hold '/'; a text capture, a catch-all and a text query value that decode to hold a

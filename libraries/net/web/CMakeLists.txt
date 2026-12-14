@@ -25,7 +25,7 @@ if(TARGET web_example AND VTR_BUILD_TESTS)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_example>
     --forbid "match_accept" --forbid "media_type_of" --forbid "equal_without_case"
     --forbid "read_fields" --forbid "read_query" --forbid "awaited_response"
-    --forbid "handler_promise" --forbid "finish_route"
+    --forbid "handler_promise" --forbid "finish_route" --forbid "frame_arena"
     --forbid "_GLOBAL__sub_I_(web_example|negotiate|respond)")
   set_tests_properties(web_footprint_unused PROPERTIES LABELS "footprint;build-target:web_example"
     TIMEOUT 60)

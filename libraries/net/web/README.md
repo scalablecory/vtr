@@ -74,9 +74,11 @@ struct clock_api : web::routes<web::get<"/now", now>, web::get<"/ping", ping>> {
 `web::basic_fetcher<Connector, Timers>::get(host, port, target, arena, stop)` is the
 upstream such a handler awaits: `Connector` is `dns::connector` over a host's resolver
 and TCP, so a fetch fails with `name_not_found`, `resolver_timeout`, `resolver_failure`,
-`connect_failed`, `bad_response`, `too_large`, `timed_out`, `no_resources` or `canceled`,
-each a value the handler maps to its status (`examples/hello-web/hello.cpp`: 504 for the
-timeouts, 502 for the rest). A host names the type `web::fetcher` and binds it as state
+`connect_failed`, `bad_response`, `too_large`, `timed_out`, `no_resources`, `canceled` or
+`invalid_request` (a target the client refuses, or a config that is not valid), each a
+value the handler maps to its status (`examples/hello-web/hello.cpp`: 504 for the
+timeouts, 502 for the rest). A get is `timed_out` only when its own client's deadline
+passed, whatever other gets of the fetcher do meanwhile. A host names the type `web::fetcher` and binds it as state
 only when `web::binds_state<Table, web::fetcher>`.
 
 Example: `examples/web_example.cpp` (a REST table with a query parameter, a result
@@ -140,11 +142,15 @@ error); state objects, the request and the response are referenced and outlive i
 `awaited_response` the router returns owns the frame: the server awaits it once, and
 destroying it (a connection torn down while the handler waits) destroys the frame, the
 handler's locals with it, abandoning what it awaited as a `vtr::task` does. Text a handler
-returns must outlive its frame (state, the request or the arena); a handler that takes the
-arena (`take_arena()`) keeps it until the handler finishes. Cancellation: the server's
-stop reaches the handler through an `io::cancel_token` parameter, which it passes to what
-it awaits; a peer that drops while the handler waits is seen only when the response is
-written, after the handler finishes.
+returns must outlive its frame (state, the request or the arena). A handler that binds the
+request may take its arena (`take_arena()`): the router keeps the arena for the frame
+(`detail::frame_arena`, decision 0102 item 7), so a holder given back while the frame
+lives (a local of the handler) leaves the arena with the request until the request ends,
+and one kept past it (moved into state) gives it back when it releases. Cancellation: the
+`io::cancel_token` parameter (`http::request::stop()`) is the server's stop joined with
+the peer's drop: while a coroutine handler's request without a body waits, `http` reads the
+connection for the peer's end of stream or reset (decision 0102 item 8), so what the
+handler awaits ends then rather than at its own deadline.
 
 A fetcher refers to its connector, timers and buffer pool, which outlive it. Each `get`
 takes two buffers from that pool (the client's request and response) and gives them back
@@ -183,7 +189,8 @@ is no conversion boundary in this component.
 - Per request, on the stack: one view per trie level, the fields and query parameters
   the predicates read, and a few words of bookkeeping.
 - Coroutine frames: one per coroutine handler call, in the request's arena (with a
-  `web::arena&` handle beside it), none of the router's own; size the arena source for
+  `web::arena&` handle beside it, and the kept arena, a few words, when the handler binds
+  the request), none of the router's own; size the arena source for
   the largest handler's frame. The connection's frames do not grow with the handlers:
   `web_serve_test` measures the same frames with a handler holding 4 KB as with one
   holding nothing (GCC 14 `-Og`: 12 frames, 5,224 B in all, the largest 1,032 B; Clang 20
@@ -204,12 +211,23 @@ is no conversion boundary in this component.
   web::routes<...> {};`).
 - A header predicate compares the field's first value only; a client that repeats the
   field is judged by its first.
-- Decoded text (decision 0100 item 10, `bind.hpp`): a text capture, a catch-all and a
-  text query value never hold a control byte (0x00 to 0x1F, 0x7F); a text capture never
-  holds '/' and is never "." or ".."; no segment of a catch-all is "." or ".." (raw or
-  from "%2E"). A capture or catch-all that would is 400; a query value that would does
-  not convert. Any other byte, non-ASCII included, reaches the handler as data. A
-  `from_text` type with `any_bytes` (`web::takes_any_bytes`) opts out and sees them all.
+- Decoded text (decision 0100 items 10 and 14, `bind.hpp`): a text capture, a catch-all
+  and a text query value never hold a control byte (0x00 to 0x1F, 0x7F); a text capture
+  never holds '/' and is never "." or ".."; no segment of a catch-all is "." or ".." (raw
+  or from "%2E"), and none but the last is empty (no leading '/', no "//"); neither a text
+  capture nor a catch-all holds '\' (raw or "%5C"). A capture or catch-all that would is
+  400; a query value with a control byte does not convert (its '\' is data). Any other
+  byte, non-ASCII included, reaches the handler as data. A `from_text` type with
+  `any_bytes` (`web::takes_any_bytes`) opts out and sees them all. So a join onto a
+  directory that splits on '/' or '\', or takes a leading separator for the root, stays
+  inside it; a join that resolves other syntax (a drive letter "C:", a "~") does not.
+- A coroutine handler's peer watch (`http`, decision 0102 item 8): a request with a body
+  is not watched, so a peer that drops after sending one is seen only when the response
+  is written; a client that half-closes after its request is taken for gone (its
+  handler's stop requested; the answer still goes out); a pipelined request ends the
+  watch. While the connection buffer is watched, `request::detach()` is refused.
+- A coroutine handler that keeps the taken arena past its frame holds one of the arena
+  source's arenas until it releases it: the source lends one fewer meanwhile.
 - The router routes an origin-form target as its caller checked it (`router.hpp`): its
   bytes are visible ASCII, which `http` and `http2` check; the rest of RFC 9112's
   grammar is not checked again ('#' in a path is data).

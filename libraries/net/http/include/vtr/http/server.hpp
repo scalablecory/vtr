@@ -19,10 +19,10 @@
 //     call site before it sends anything: the request as the buffered kind has it, the response
 //     buffered in the response buffer until the awaitable completes, then sent as the
 //     buffered kind's. The request and the response live in the connection's frame until
-//     then. Under Clang an awaited prvalue of an elidable task type (`vtr::task`) is placed
-//     in the awaiting frame, so the connection would carry the handler's frame for its
-//     whole life: return a type that is not elidable (`web::router` returns one whose
-//     handler frames live in the request's arena).
+//     then. The awaitable is held there as a named object, so an elidable task type
+//     (`vtr::task`) is not placed in the connection's frame (`web::router` returns one
+//     whose handler frames live in the request's arena). While it waits, a request without
+//     a body is watched for the peer's drop (request::stop(), connection::watch_peer).
 //   - streaming: `task<void> stream(const request_head&, auto& body, auto& out)`. The body
 //     is pulled piece by piece (`co_await body.read()`), so it need not fit the buffer and
 //     a handler that stops reading stops the sender (TCP flow control does the rest); the
@@ -216,18 +216,22 @@ public:
     VTR_ASSERT(!*arena_);
     *arena_ = std::move(taken);
   }
-  // The server's stop for this connection: requested when the server stops. An awaited
-  // handler passes it to what it awaits, so a stop does not wait out the handler's own
-  // deadlines (a buffered handler, which never suspends, has no use for it).
+  // The server's stop for this connection: requested when the server stops, and for an
+  // awaited handler's request without a body also when the peer drops while the handler
+  // runs (its end of stream or a reset; connection::watch_peer). An awaited handler passes
+  // it to what it awaits, so neither waits out the handler's own deadlines (a buffered
+  // handler, which never suspends, has no use for it).
   [[nodiscard]] io::cancel_token stop() const noexcept { return stop_; }
 
   // Takes the connection buffer, with the body as its active region, so the body (and the
   // head, in the same storage) outlives the call without a copy. Charged to `budget`; the
   // connection continues with a fresh buffer from its pool. Empty (and `budget.refused`
-  // counted) when the budget or the pool cannot cover it, or when already detached.
+  // counted) when the budget or the pool cannot cover it, when already detached, or while
+  // the connection reads its buffer to watch for the peer's drop (an awaited handler's
+  // request without a body).
   [[nodiscard]] retained detach(retention_budget& budget) const noexcept {
     retained r;
-    if (!d_ || d_->detached) {
+    if (!d_ || d_->detached || d_->in->empty()) {
       ++budget.refused;
       return r;
     }
@@ -607,6 +611,21 @@ private:
   // As respond, for the awaited kind: the one place its handler is awaited.
   vtr::task<reply> respond_awaited(vtr::lease& in, std::size_t head_size, const request_head& head,
                                    const body_read& b, io::cancel_token stop);
+  // While an awaited handler runs: reads into `in`'s spare room, and requests `dropped` (the
+  // handler's stop) when the peer ends its stream or the read fails, the peer gone. Data
+  // (a pipelined request, appended to `in`) or `quit` ends it. Started by resuming its
+  // handle, joined with `finished`.
+  vtr::task<void> watch_peer(vtr::lease& in, io::cancel_source& dropped, io::cancel_token quit);
+  // Awaits a task started without an await (its handle resumed): resumes the awaiter when
+  // it finishes, then rethrows what it let escape.
+  struct finished {
+    vtr::task<void>& started;
+    [[nodiscard]] bool await_ready() const noexcept { return started.done(); }
+    void await_suspend(std::coroutine_handle<> caller) noexcept {
+      started.handle().promise().continuation = caller;
+    }
+    void await_resume() { started.handle().promise().rethrow_failure(); }
+  };
   // After the handler (either kind): the 500 that replaces what a handler that threw left,
   // the head, and what goes out (respond's second half).
   reply finish_reply(vtr::lease& in, vtr::lease& out, response& rs, const detail::detach_state& ds,

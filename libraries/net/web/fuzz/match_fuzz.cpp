@@ -1,5 +1,6 @@
 // Fuzzes the router's matching with a peer's request: its method, target and fields, against
-// a table that uses every kind of segment, a catch-all, predicates and query bindings. The
+// a table that uses every kind of segment, a catch-all, a from_text capture, predicates, a
+// group negotiated on Accept, a HEAD route and query bindings. The
 // input is lines: the first byte picks which arena allocation fails (0: none), then the
 // method, the target, and fields "name:value" (the first "host" field is the Host).
 //
@@ -7,7 +8,8 @@
 //   - the route the router takes is the one a reference matcher chooses: of every route
 //     whose path, method and predicates take the request, the most specific segment by
 //     segment (a literal, then digits, signed, boolean and text captures, then a
-//     catch-all), the first declared among equals; its handler answers "r<index>";
+//     catch-all), the first declared among equals; its handler answers "r<index>" (a
+//     route of the negotiated group: any of the group's, chosen by Accept, or 406);
 //   - when the reference takes a route the router answers its body or a binding's 400 or
 //     500; when it takes none, the router answers 400, 404, 405, 415 or 500, never 200;
 //   - a method no standard defines is 501 and nothing else is (every route's method is
@@ -37,6 +39,19 @@ void check(bool ok) {
 using u32 = std::uint32_t;
 using sv = std::string_view;
 
+// A from_text capture: three lowercase letters.
+struct code {
+  sv text;
+  static std::optional<code> from_text(sv t) noexcept {
+    if (t.size() != 3)
+      return std::nullopt;
+    for (const char c : t)
+      if (c < 'a' || c > 'z')
+        return std::nullopt;
+    return code{t};
+  }
+};
+
 using api =
     web::routes<web::get<"/", [] { return "r0"; }>, web::get<"/users/me", [] { return "r1"; }>,
                 web::get<"/users/{name}", [](sv) { return "r2"; }>,
@@ -53,9 +68,12 @@ using api =
                 web::get<"/q", [] { return "r13"; }, web::query_is<"f", "x">>,
                 web::get<"/x/{a}/{b}", [](sv, sv) { return "r14"; }>,
                 web::delete_<"/users/{name}", [](sv) { return "r15"; }>,
-                web::get<"/search", [](web::required_query<"q", sv>, web::query<"n", u32, 3>) {
-                  return "r16";
-                }>>;
+                web::get<"/search", [](web::required_query<"q", sv>,
+                                       web::query<"n", u32, 3>) { return "r16"; }>,
+                web::get<"/doc", [] { return "r17"; }, web::accepts<"application/json">>,
+                web::get<"/doc", [] { return "r18"; }, web::accepts<"text/html">>,
+                web::head<"/h", [] { return "r19"; }>,
+                web::get<"/code/{c}", [](code) { return "r20"; }>>;
 using table = web::detail::table<api>;
 
 struct request {
@@ -134,6 +152,15 @@ bool predicates_take(const web::detail::route_info& r, const request& rq, sv que
     }
   }
   return true;
+}
+
+// Whether route `i` is negotiated by an `accepts` predicate (the table's one group).
+bool negotiated(std::size_t i) {
+  const auto& r = table::infos[i];
+  for (std::uint8_t p = 0; p < r.npreds; ++p)
+    if (r.preds[p].kind == web::detail::predicate_kind::accepts)
+      return true;
+  return false;
 }
 
 // The reference's choice: the index of the route taken, or -1.
@@ -232,7 +259,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const sv path = rq.target.substr(0, qmark);
   const sv query = qmark == sv::npos ? sv{} : rq.target.substr(qmark + 1);
   const int want = reference(rq, path, query);
-  if (want >= 0) {
+  if (want >= 0 && negotiated(static_cast<std::size_t>(want))) {
+    // The reference does not negotiate: any route of the group by the Accept field, or 406.
+    bool group_body = false;
+    for (std::size_t i = 0; i < table::count; ++i)
+      group_body |= negotiated(i) && body == "r" + std::to_string(i);
+    check((rs.status == 200 && group_body) || rs.status == 406 || rs.status == 400 ||
+          rs.status == 500);
+  } else if (want >= 0) {
     const std::string expect = "r" + std::to_string(want);
     check((rs.status == 200 && body == expect) || rs.status == 400 || rs.status == 500);
   } else {
