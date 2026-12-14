@@ -207,6 +207,7 @@ endif()
 # The examples are networked compositions; the constrained profiles have no network.
 if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt|aarch64-kernel)$")
   add_subdirectory(examples/web-app "${CMAKE_BINARY_DIR}/vtr/web-app")
+  add_subdirectory(examples/hello-web "${CMAKE_BINARY_DIR}/vtr/hello-web")
   add_subdirectory(examples/hosted-http-client "${CMAKE_BINARY_DIR}/vtr/hosted-http-client")
   add_subdirectory(examples/https "${CMAKE_BINARY_DIR}/vtr/https")
   add_subdirectory(examples/reverse-proxy "${CMAKE_BINARY_DIR}/vtr/reverse-proxy")

@@ -1,0 +1,140 @@
+// The Linux web host: `web::run<Api>(state...)` as a Linux process on io_uring kernel
+// sockets (vtr::uring). The host's main (src/main.cpp) parses `--port N` (default 8080)
+// and calls vtr::platform::app_main(), whose run serves `Api` on that port until SIGINT
+// or SIGTERM, then returns 0 (1 when io_uring or the port is unavailable). The OS owns the
+// address and the routes; a fetch resolves through the name servers of /etc/resolv.conf
+// (its IPv4 ones, at most three, read once at start: dns::parse_resolv_conf). Every
+// secret and seed comes from getrandom(2). Hosted: the pools are static, the rest lives in
+// run's frame for the process's life.
+#pragma once
+
+#include <cstdint>
+#include <cstdio>
+#include <span>
+#include <vtr/dns/connect.hpp>
+#include <vtr/dns/resolver.hpp>
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/random/generator.hpp>
+#include <vtr/uring/legacy.hpp>
+#include <vtr/uring/net.hpp>
+#include <vtr/uring/ring.hpp>
+#include <vtr/web_host/application.hpp>
+
+namespace vtr::platform {
+// The application file's entry, which calls web::run; main calls it.
+int app_main() noexcept;
+} // namespace vtr::platform
+
+namespace vtr::web {
+
+namespace linux_host {
+using resolver_type = dns::resolver<uring::udp_socket_source, exec::executor, 4>;
+using connector_type =
+    dns::connector<resolver_type, uring::legacy::tcp_stream_source, exec::executor>;
+
+// The host's options, from the command line (main sets them before app_main).
+struct options {
+  std::uint16_t port = 8080;
+};
+inline options settings;
+
+// SIGINT and SIGTERM blocked and read from a signalfd on the ring (src/host.cpp). Exits
+// the process when the signals cannot be blocked.
+void install_signals();
+// Cancels `stop` when SIGINT or SIGTERM arrives; when the read fails the signals are
+// unblocked, so they end the process the default way.
+vtr::task<void> watch_signals(uring::ring& ring, io::cancel_source& stop);
+// A key from getrandom(2); exits the process when it fails.
+random::key new_key();
+// The IPv4 name servers of /etc/resolv.conf, in order, into `out`: how many (0 when the
+// file cannot be read).
+std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept;
+} // namespace linux_host
+
+// What an application's handler names to fetch from another web server (fetch.hpp).
+using fetcher = basic_fetcher<linux_host::connector_type, exec::executor>;
+
+namespace linux_host {
+
+// The fetcher and what it stands on: the resolver over kernel UDP sockets, the connector
+// over kernel TCP, the client's own pool.
+struct fetch_parts {
+  fetch_parts(uring::ring& ring, exec::executor& ex)
+      : sockets{&ring}, streams(uring::tcp_stream_source{&ring}),
+        resolver(sockets, ex, resolver_pool, dns::config{.seed = new_key()}),
+        connector(resolver, streams, ex), fetch(connector, ex, client_pool) {
+    io::ipv4_address found[3];
+    io::ipv4_endpoint servers[3];
+    const std::size_t count = system_name_servers(found);
+    for (std::size_t i = 0; i < count; ++i)
+      servers[i] = {found[i], dns::server_port};
+    resolver.set_servers(std::span(servers, count));
+    if (count == 0)
+      std::fprintf(stderr, "no IPv4 name server in /etc/resolv.conf: fetches fail\n");
+  }
+  fixed_buffer_pool<2048, 16> resolver_pool;
+  fixed_buffer_pool<8192, 32> client_pool; // two per get: request and response
+  uring::udp_socket_source sockets;
+  uring::legacy::tcp_stream_source streams;
+  resolver_type resolver;
+  connector_type connector;
+  fetcher fetch;
+};
+// No fetcher: the table takes none.
+struct no_fetch_parts {
+  no_fetch_parts(uring::ring&, exec::executor&) noexcept {}
+};
+
+// Every connection's input and response buffers.
+inline fixed_buffer_pool<16384, web_host::max_connections + 8> conn_pool;
+inline fixed_buffer_pool<4096, web_host::max_connections + 8> resp_pool;
+
+template <class Router>
+vtr::task<void> serve(uring::ring& ring, exec::executor& ex, uring::legacy::tcp_listener& listener,
+                      Router& router, io::cancel_source& stop) {
+  const http::server_config cfg = web_host::server_config();
+  http::server_stats stats;
+  ex.spawn(watch_signals(ring, stop));
+  co_await http::serve(listener, ex, ex, conn_pool, resp_pool, router, cfg, stats,
+                       web_host::max_connections, stop.token());
+}
+
+} // namespace linux_host
+
+// Serves `Api` over `state` until a signal (see the header comment).
+template <class Api, class... State>
+int run(State&&... state) {
+  using application_type = web_host::application<Api, fetcher, std::decay_t<State>...>;
+  using parts_type = std::conditional_t<application_type::fetches, linux_host::fetch_parts,
+                                        linux_host::no_fetch_parts>;
+  linux_host::install_signals();
+  uring::sized_ring<> ring;
+  if (!ring.init()) {
+    std::fprintf(stderr, "io_uring is not available\n");
+    return 1;
+  }
+  uring::monotonic_clock clock;
+  exec::executor ex{time::clock_ref(clock)};
+  auto listener = uring::legacy::listen(ring, {io::ipv4_address::any(), linux_host::settings.port});
+  if (!listener) {
+    std::fprintf(stderr, "cannot listen on port %u\n", unsigned{linux_host::settings.port});
+    return 1;
+  }
+  parts_type parts(ring, ex);
+  fetcher* fetch = nullptr;
+  if constexpr (application_type::fetches)
+    fetch = &parts.fetch;
+  application_type app(fetch, std::forward<State>(state)...);
+  std::printf("serving on http://127.0.0.1:%u/\n", unsigned{listener->local_endpoint().port()});
+  std::fflush(stdout);
+  io::cancel_source stop;
+  exec::run(ex, linux_host::serve(ring, ex, *listener, app.handler(), stop), ring);
+  // The connections end on the stop; the ring must not resume them after the executor.
+  stop.request_cancel();
+  exec::drain(ex, ring);
+  return 0;
+}
+
+} // namespace vtr::web
