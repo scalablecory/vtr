@@ -1,0 +1,111 @@
+// What a handler's parameters bind to. The router reads a handler's parameter types and
+// gives each its value; any order is allowed:
+//
+//   - `S&` or `const S&`: a state object the router was built with (one per type);
+//   - `web::arena&`: the request's arena, for what the handler allocates for the request;
+//   - `const http::request&`, `http::response&`: the request and the response themselves;
+//   - path captures, in the pattern's order: an unsigned or signed integer, `bool`,
+//     `std::string_view`, or a type with `from_text` (below). A catch-all `{name...}` binds
+//     a `std::string_view`;
+//   - `web::query<"name", T, default>` and `web::required_query<"name", T>`.
+//
+// A capture's syntax is checked while matching (an integer is digits, a bool "true" or
+// "false", text non-empty), so a segment without it matches no route (404). Once the
+// route is chosen each capture converts: an integer that overflows its type, a from_text
+// that refuses, or an invalid escape is 400; a decoded value the arena cannot hold is
+// 500. A `std::string_view` is percent-decoded (RFC 3986 2.1): borrowed from the request
+// when it has no escape, else decoded into the request's arena. Either way it is valid
+// for the request's life; a handler that keeps a value longer copies it.
+#pragma once
+
+#include <concepts>
+#include <optional>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vtr/allocators/arena_ref.hpp>
+#include <vtr/web/detail/pattern.hpp>
+
+namespace vtr::web {
+
+// The request's arena as a handler binds it (by reference): it allocates, marks and
+// rewinds (decision 0100); what it holds lives until the request ends.
+using arena = alloc::arena_handle;
+
+// A type a capture or query parameter converts to through `T::from_text(text)`: the
+// decoded text, or std::nullopt (400) when it is not a T. Its matching syntax is a text
+// capture's (any non-empty segment).
+template <class T>
+concept from_text = requires(std::string_view text) {
+  { T::from_text(text) } noexcept -> std::same_as<std::optional<T>>;
+};
+
+// A query parameter's default as a template argument: a number, `true` or `false`, or a
+// string literal of at most max_text characters.
+struct query_default {
+  static constexpr std::size_t max_text = 63;
+  char text[max_text + 1]{};
+  std::size_t length = 0;
+  long long number = 0;
+  consteval query_default() noexcept = default;
+  consteval query_default(long long n) noexcept : number(n) {} // NOLINT(google-explicit-constructor)
+  template <std::size_t N>
+  consteval query_default(const char (&s)[N]) noexcept // NOLINT(google-explicit-constructor)
+      : length(N - 1) {
+    static_assert(N - 1 <= max_text, "web::query: a text default has at most 63 characters");
+    for (std::size_t i = 0; i < N; ++i)
+      text[i] = s[i];
+  }
+};
+
+// The query parameter `Name` (its first occurrence, the name compared as it decodes),
+// percent-decoded with '+' as a space and converted as a capture is. `value` is the
+// default (`Default`, or T{}) when the parameter is absent, has no '=', or does not
+// convert; `present` says whether it was there and converted. A text default is a string
+// literal: `web::query<"sort", std::string_view, "name">`.
+template <fixed_string Name, class T, query_default Default = query_default{}>
+struct query {
+  static_assert(!Name.view().empty(), "web::query: a parameter has a name");
+  static_assert(Default.length == 0 || std::same_as<T, std::string_view>,
+                "web::query: a text default is for a std::string_view");
+  static_assert(
+      [] {
+        if constexpr (std::same_as<T, bool>)
+          return Default.number == 0 || Default.number == 1;
+        else if constexpr (std::is_integral_v<T>)
+          return std::in_range<T>(Default.number);
+        else
+          return Default.number == 0;
+      }(),
+      "web::query: the default is outside the parameter's type");
+  static constexpr bool is_web_query = true;
+  static constexpr bool required = false;
+  static constexpr std::string_view name = Name.view();
+  using value_type = T;
+  static constexpr T fallback() noexcept {
+    if constexpr (std::same_as<T, std::string_view>)
+      return {Default.text, Default.length};
+    else if constexpr (std::same_as<T, bool>)
+      return Default.number != 0;
+    else if constexpr (std::is_integral_v<T>)
+      return static_cast<T>(Default.number);
+    else
+      return T{};
+  }
+  T value = fallback();
+  bool present = false;
+};
+
+// As query, but a parameter that is absent, has no '=', or does not convert answers 400
+// and the handler is not called.
+template <fixed_string Name, class T>
+struct required_query {
+  static_assert(!Name.view().empty(), "web::required_query: a parameter has a name");
+  static constexpr bool is_web_query = true;
+  static constexpr bool required = true;
+  static constexpr std::string_view name = Name.view();
+  using value_type = T;
+  T value{};
+};
+
+} // namespace vtr::web
