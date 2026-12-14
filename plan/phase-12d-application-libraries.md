@@ -287,13 +287,33 @@ are the first application that uses phase 12's storage.
       - the page is a small HTML document with a plain-text fallback by Accept, its
         status line and title "500 Internal Server Error", and the exception's
         information HTML-escaped (a `what()` can hold peer text);
-      - exception detail on the page is opt-in, per table or as a host option, and off by
-        default: a shipped server answers a bare 500 and does not show its internals to
-        any client. hello-web opts in; a footprint gate shows a table without the option
-        carries none of the page's code; the counters (`on_failure`) count the failure
-        either way;
+      - an error handler concept (the owner, 2026-12-14): the page is made by a
+        customizable error handler, not fixed code. `web` defines the concept (what it is
+        given: the request, the caught exception, its stack trace, the response it writes
+        into; when it runs: before the head, and what it may not do: throw, await
+        unboundedly), a default handler, and how an application supplies its own (a state
+        type the table finds, or a host option in decision 0104's shape). The handler
+        sees every failure the boundary catches, so a custom one can log, count or render
+        JSON instead of HTML; a test supplies a custom handler and checks it ran;
+      - a real stack trace (the owner): the default handler prints the exception's stack
+        trace, captured at the throw (the throw site's frames, not the catch's), with the
+        kind, code, domain, `what()` and the exception's dynamic type. Capture through the
+        in-tree unwinder's backtrace (`libraries/core/unwind`, `_Unwind_Backtrace`) in
+        the images and the toolchain's on Linux (`std::stacktrace` or `_Unwind_Backtrace`
+        from libgcc), at `vtr::raise` or `__cxa_throw`, into a bounded per-exception
+        record (no heap; decision 0096's exception slots). Symbolize: function names and
+        offsets on Linux (the symbol table, or addr2line-style DWARF); in an image, an
+        embedded symbol table (sized and gated) or addresses plus the image's build id
+        with a tool that symbolizes them offline (`tools/`) — decide and record which;
+      - detail is opt-in and off by default: capturing traces costs every throw and a
+        page with internals must not reach every client in a shipped server. Without the
+        opt-in the default handler answers a bare 500 and no trace is captured; a
+        footprint gate shows a table without it carries none of the page's, the
+        capture's or the symbol table's code; the counters (`on_failure`) count the
+        failure either way. hello-web opts in;
       - hello.cpp stays one screen (count its lines in the README); the twin and
-        `hello_web_qemu` check the status, the page's title and the escaped detail, and
+        `hello_web_qemu` check the status, the page's title, the escaped detail and a
+        trace naming the throwing handler's function (symbolized, on QEMU too), and
         that the server keeps serving the next request on the same and on a new
         connection;
       - check `web` and `http`'s handler boundary first: `respond.cpp`, `router.hpp`'s
