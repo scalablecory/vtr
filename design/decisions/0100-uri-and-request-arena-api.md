@@ -3,7 +3,8 @@
 - Status: proposed
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `libraries/net/uri/`, `libraries/core/allocators/include/vtr/allocators/arena_ref.hpp`, `libraries/core/allocators/include/vtr/allocators/testing/arenas.hpp`, `libraries/net/http/include/vtr/http/server.hpp`, `libraries/net/http/include/vtr/http/detail/server_body.hpp`, `libraries/net/http2/include/vtr/http2/server.hpp`
+- Governs: `libraries/net/uri/`, `libraries/core/allocators/`, `libraries/net/http/`,
+  `libraries/net/http2/`
 
 ## Context
 Phase 12d's `web` routes on the request's path and query and binds decoded captures and
