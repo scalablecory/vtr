@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include <vtr/unwind/frame.hpp>
 
@@ -88,10 +89,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t frame_length = std::min<std::size_t>(data[1] | (data[2] << 8), size - 5);
   const std::size_t hdr_length =
       std::min<std::size_t>(data[3] | (data[4] << 8), size - 5 - frame_length);
-  const std::span<const std::byte> frame_bytes(in + 5, frame_length);
-  const std::span<const std::byte> hdr_bytes(in + 5 + frame_length, hdr_length);
-  const std::span<const std::byte> stack_bytes(in + 5 + frame_length + hdr_length,
-                                               size - 5 - frame_length - hdr_length);
+  // Each section in its own heap buffer of exactly its size, so a read past one is an
+  // ASan report rather than a read of the next section's bytes.
+  const std::vector<std::byte> frame_bytes(in + 5, in + 5 + frame_length);
+  const std::vector<std::byte> hdr_bytes(in + 5 + frame_length, in + 5 + frame_length + hdr_length);
+  const std::vector<std::byte> stack_bytes(in + 5 + frame_length + hdr_length, in + size);
   switch (data[0] % 3) {
   case 0:
     run<x86_64>(frame_bytes, hdr_bytes, stack_bytes);

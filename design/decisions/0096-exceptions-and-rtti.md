@@ -6,7 +6,8 @@
 - Supersedes: [0004](0004-error-handling.md).
 - Amends: [0011](0011-native-io-api-shape.md) (a completion's status holds only the
   value-class codes of item 4).
-- Governs: `cmake/`, `hal/`, `libraries/`, `platforms/`, `tests/`, `tools/`
+- Governs: `CMakeLists.txt`, `cmake/`, `hal/`, `libraries/`, `platforms/`, `tests/`,
+  `tools/`
 
 ## Context
 
