@@ -42,7 +42,9 @@ and what the repository does not hold:
   `/usr/include/linux`. Name the vtr headers and decision records the topic touches,
   to read before the survey, and the host-state questions to check first (modules,
   device nodes, installed peers). Ask for narrow web fetches, and no REST API reference
-  pages;
+  pages. Ask for each item's section to be written as soon as its research is done, so
+  a context compaction cannot hold the only copy, and point at `research/FORMAT.md` as
+  a whole rather than quoting one rule from it;
 - for a rule change, grep `tools/` for the literal text first: checked data (a tool's
   vocabulary, `HEADINGS`) wins over prose;
 - the session's commit trailers.

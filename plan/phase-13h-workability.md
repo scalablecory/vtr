@@ -547,7 +547,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
           section number;
         - tools/lab/host_caps.py (new): which kernel modules, device nodes and test
           peers (hostapd, btvirt, `mac80211_hwsim`, `/dev/vhci`) this machine has;
-        - docs_check checks that `research/README.md`'s table stays sorted by path.
+        - docs_check checks that `research/README.md`'s table stays sorted by path;
+        - tools/research/cite_check.py (new): each `file:line` cited from another project
+          checked against a local checkout at its pinned commit. Two research documents
+          had citations written from notes, and both had them wrong;
+        - an inspect mode for `qemu_run.py` that runs `info qtree`, `info mtree` and
+          `info registers` on a machine.
   - [ ] tools/qemu/qemu_caps.py (new), over QMP: a device's options and a CPU model's
         properties for the pinned build. `-cpu host,help` prints no `hv-*` properties,
         so the research worker had to grep QEMU's source for them.
