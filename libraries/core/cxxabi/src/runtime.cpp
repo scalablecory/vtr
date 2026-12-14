@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <new>
+#include <optional>
 
 #include <vtr/core/panic.hpp>
 #include <vtr/cxxabi/runtime.hpp>
@@ -148,9 +149,9 @@ unwind::exception_header* prepare_throw(core_state& state, void* object, const v
   return &r->unwind;
 }
 
-void* begin_catch(core_state& state, unwind::exception_header* header) noexcept {
+std::optional<void*> begin_catch(core_state& state, unwind::exception_header* header) noexcept {
   if (state.caught.top() != header && !state.caught.push(header)) {
-    return nullptr;
+    return std::nullopt;
   }
   if (!is_native(header)) {
     return header + 1; // a foreign exception's object follows its header

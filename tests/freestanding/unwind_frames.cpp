@@ -16,8 +16,11 @@
 // - C++: catch by type (the class, a base, std::exception for std::bad_alloc), a typed
 //   clause passed over for a later one and for catch (...), rethrow, nested try blocks,
 //   a cleanup-only frame's destructor, std::uncaught_exceptions inside it, and
-//   std::exception_ptr captured, carried out of its handler and rethrown; the pool ends
-//   empty.
+//   std::exception_ptr captured, carried out of its handler and rethrown, an int caught
+//   past a `long` clause; the pool ends empty;
+// - RTTI: every case of vtr/cxxabi/testing/rtti_cases.hpp (dynamic_cast, typeid, catch by
+//   class through multiple, virtual, private and ambiguous bases, by pointer with its
+//   conversions) gives the hosted ABI's answer, checked in as rtti_expected.hpp.
 //
 // With VTR_UNWIND_FRAMES_FATAL defined the image runs, after those, one case that must
 // panic, printing its first line: 1, a destructor throwing during unwinding
@@ -27,6 +30,8 @@
 #include <new>
 
 #include <vtr/cxxabi/abi.hpp>
+#include <vtr/cxxabi/testing/rtti_cases.hpp>
+#include <vtr/cxxabi/testing/rtti_expected.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/unwind/abi.hpp>
 #include <vtr/unwind/encoding.hpp>
@@ -445,13 +450,28 @@ int exception_ptr_rethrow() {
   return live_errors == 0 ? code : -9;
 }
 
+[[gnu::noinline]] void throw_int(int code) { throw code; }
+void (*volatile throw_int_fn)(int) = &throw_int;
+
+int by_fundamental() {
+  try {
+    throw_int_fn(14);
+  } catch (long) {
+    return -2;
+  } catch (int e) {
+    return e;
+  }
+  return -1;
+}
+
 bool cxx_case() {
   const int results[] = {by_type(), by_base(), by_std_base(),  catch_all_after_typed(),
-                         nested(),  rethrow(), cleanup_runs(), exception_ptr_rethrow()};
-  const int expected[] = {7, 8, 1, 9, 10, 11, 12, 13};
+                         nested(),  rethrow(), cleanup_runs(), exception_ptr_rethrow(),
+                         by_fundamental()};
+  const int expected[] = {7, 8, 1, 9, 10, 11, 12, 13, 14};
   bool ok = live_errors == 0 && vtr::cxxabi::this_core_state().pool.in_use() == 0 &&
             vtr::cxxabi::this_core_state().caught.size() == 0;
-  for (int i = 0; i < 8; ++i) {
+  for (int i = 0; i < 9; ++i) {
     if (results[i] != expected[i]) {
       vtr::platform::print("  C++ case %d: %d, expected %d\n", i, results[i], expected[i]);
       ok = false;
@@ -460,6 +480,30 @@ bool cxx_case() {
   vtr::platform::print("unwind c++ %s: live objects %d, pool slots in use %d\n",
                        ok ? "ok" : "FAILED", live_errors,
                        static_cast<int>(vtr::cxxabi::this_core_state().pool.in_use()));
+  return ok;
+}
+
+// ---- RTTI: the case table against the hosted ABI's answers
+
+bool rtti_case() {
+  using namespace vtr::cxxabi::testing::rtti;
+  constexpr int count = sizeof(rtti_cases) / sizeof(rtti_cases[0]);
+  static_assert(count == sizeof(rtti_expected) / sizeof(rtti_expected[0]),
+                "rtti_expected.hpp is out of date: rerun cxxabi_rtti_test");
+  int failed = 0;
+  for (int i = 0; i < count; ++i) {
+    const int answer = rtti_cases[i].run();
+    if (!same_name(rtti_cases[i].name, rtti_expected[i].name) ||
+        answer != rtti_expected[i].answer) {
+      vtr::platform::print("  RTTI case %s: %d, the hosted ABI's %d\n", rtti_cases[i].name,
+                           answer, rtti_expected[i].answer);
+      ++failed;
+    }
+  }
+  const bool ok = failed == 0 && vtr::cxxabi::this_core_state().pool.in_use() == 0 &&
+                  vtr::cxxabi::this_core_state().caught.size() == 0;
+  vtr::platform::print("unwind rtti %s: %d cases, %d differ\n", ok ? "ok" : "FAILED", count,
+                       failed);
   return ok;
 }
 
@@ -515,6 +559,7 @@ int run_cases() {
   ok = forced_case() && ok;
   ok = end_of_stack_case() && ok;
   ok = cxx_case() && ok;
+  ok = rtti_case() && ok;
   if (fatal != 0) {
     return fatal_case(fatal); // after the rest: the state they leave is clean
   }

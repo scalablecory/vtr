@@ -71,6 +71,13 @@ if(NOT TARGET vtr_warnings)
   # no-OS target (decision 0096 items 1 and 22).
   add_library(vtr_profile INTERFACE)
   target_compile_options(vtr_profile INTERFACE -fno-exceptions -fno-rtti)
+  # A no-OS image is one statically linked program, whose linker merges each type's
+  # type-info name: <typeinfo> compares type-infos by those addresses (no strcmp, which
+  # the platforms' runtimes do not define). libraries/core/cxxabi's matching compares the
+  # names themselves.
+  if(VTR_FREESTANDING)
+    target_compile_definitions(vtr_profile INTERFACE __GXX_MERGED_TYPEINFO_NAMES=1)
+  endif()
   # Pay-for-use at link time: each function and object in its own section, and programs
   # linked with section GC, so code no composition reaches (a protocol a stack's limits
   # leave out, net::stack::protocol_hooks) is not in the binary.

@@ -78,7 +78,7 @@ if(VTR_FREESTANDING)
     vtr_image(NAME unwind_frames SOURCES ${frames_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
     vtr_qemu_test(NAME unwind_frames_qemu IMAGE unwind_frames TIMEOUT 60
       EXPECT "unwind backtrace ok" "unwind raise ok" "unwind forced ok"
-             "unwind end of stack ok" "unwind c\\+\\+ ok" "unwind frames ok")
+             "unwind end of stack ok" "unwind c\\+\\+ ok" "unwind rtti ok" "unwind frames ok")
     set_property(TEST unwind_frames_qemu APPEND PROPERTY LABELS "build-target:unwind_frames")
     foreach(fatal IN ITEMS "terminate|1|std::terminate" "exhaust|2|exception pool exhausted")
       string(REPLACE "|" ";" parts "${fatal}")

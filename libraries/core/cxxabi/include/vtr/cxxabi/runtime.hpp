@@ -21,6 +21,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include <vtr/unwind/raise.hpp>
 
@@ -157,8 +158,9 @@ unwind::exception_header* prepare_throw(core_state& state, void* object, const v
                                         unwind::exception_cleanup cleanup) noexcept;
 
 // __cxa_begin_catch: the exception goes on the caught stack (unless it is on top already)
-// and the handler's object is returned; null when the stack is full (the caller panics).
-void* begin_catch(core_state& state, unwind::exception_header* header) noexcept;
+// and the handler's object is returned (null for a thrown null pointer, which a pointer
+// handler receives as its value); nothing when the stack is full (the caller panics).
+std::optional<void*> begin_catch(core_state& state, unwind::exception_header* header) noexcept;
 // __cxa_end_catch: the innermost handler ends. A native exception's last handler drops
 // its reference (a dependent's slot is freed and its primary released); a foreign one is
 // deleted through its cleanup. Nothing happens with nothing caught.

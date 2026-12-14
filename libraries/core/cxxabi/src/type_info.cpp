@@ -1,10 +1,16 @@
-// std::type_info's virtual members and the class type-infos of type_info.hpp: catch
-// matching by equality and by single public bases (compiled with RTTI, so the vtables
-// these definitions emit carry their type-infos).
+// std::type_info's virtual members, the type-info comparisons of rtti.hpp, and the
+// members of type_info.hpp's classes that do not walk a hierarchy or match a pointer
+// (those are src/class_walk.cpp and src/pointer_type_info.cpp). Compiled with RTTI: the
+// vtables these definitions emit carry their type-infos, and defining
+// `__fundamental_type_info`'s key function (its destructor) makes the compiler emit the
+// fundamental type-infos, `typeid(T)`, `typeid(T*)` and `typeid(const T*)` for each
+// fundamental `T` (Itanium C++ ABI 2.9.4: the runtime defines them).
 #include <cstring>
 #include <typeinfo>
 
 #include <vtr/cxxabi/type_info.hpp>
+
+#include "rtti.hpp"
 
 namespace {
 
@@ -16,9 +22,18 @@ const char* raw_name(const std::type_info& type) noexcept {
   return name;
 }
 
-// Whether two type-infos name one type, as libstdc++ compares them where type-info names
-// are not merged across objects: the same name, or equal names neither of which is
-// marked local ('*'). Without strcmp: the platforms' runtimes do not define it.
+// The vtable pointer a type-info object starts with.
+const void* vtable_of(const std::type_info& type) noexcept {
+  const void* vtable = nullptr;
+  std::memcpy(&vtable, static_cast<const void*>(&type), sizeof(vtable));
+  return vtable;
+}
+
+} // namespace
+
+namespace vtr::cxxabi::rtti {
+
+// Without strcmp: the platforms' runtimes do not define it.
 bool same_type(const std::type_info& a, const std::type_info& b) noexcept {
   const char* x = raw_name(a);
   const char* y = raw_name(b);
@@ -33,16 +48,20 @@ bool same_type(const std::type_info& a, const std::type_info& b) noexcept {
   return *x == *y;
 }
 
-} // namespace
+bool same_kind(const std::type_info& a, const std::type_info& b) noexcept {
+  return vtable_of(a) == vtable_of(b);
+}
+
+} // namespace vtr::cxxabi::rtti
 
 namespace std {
 
 type_info::~type_info() = default;
 bool type_info::__is_pointer_p() const { return false; }
 bool type_info::__is_function_p() const { return false; }
-// A type that is not a class catches only itself (E4b adds pointer conversions).
+// A type that is neither a class nor a pointer catches only itself.
 bool type_info::__do_catch(const type_info* thrown, void** /*object*/, unsigned /*outer*/) const {
-  return same_type(*this, *thrown);
+  return vtr::cxxabi::rtti::same_type(*this, *thrown);
 }
 bool type_info::__do_upcast(const __cxxabiv1::__class_type_info* /*target*/,
                             void** /*object*/) const {
@@ -53,21 +72,30 @@ bool type_info::__do_upcast(const __cxxabiv1::__class_type_info* /*target*/,
 
 namespace __cxxabiv1 {
 
+__fundamental_type_info::~__fundamental_type_info() = default;
+__array_type_info::~__array_type_info() = default;
+__function_type_info::~__function_type_info() = default;
+bool __function_type_info::__is_function_p() const { return true; }
+__enum_type_info::~__enum_type_info() = default;
+
 __class_type_info::~__class_type_info() = default;
-
-bool __class_type_info::__do_catch(const std::type_info* thrown, void** object,
-                                   unsigned /*outer*/) const {
-  return same_type(*this, *thrown) || thrown->__do_upcast(this, object);
-}
-
-bool __class_type_info::__do_upcast(const __class_type_info* target, void** /*object*/) const {
-  return same_type(*this, *target);
+unsigned __class_type_info::__direct_base_count() const noexcept { return 0; }
+__base_class_type_info __class_type_info::__direct_base(unsigned /*index*/) const noexcept {
+  return {.__base_type = nullptr, .__offset_flags = 0};
 }
 
 __si_class_type_info::~__si_class_type_info() = default;
+unsigned __si_class_type_info::__direct_base_count() const noexcept { return 1; }
+__base_class_type_info __si_class_type_info::__direct_base(unsigned /*index*/) const noexcept {
+  return {.__base_type = __base_type, .__offset_flags = __base_class_type_info::__public_mask};
+}
 
-bool __si_class_type_info::__do_upcast(const __class_type_info* target, void** object) const {
-  return same_type(*this, *target) || __base_type->__do_upcast(target, object);
+__vmi_class_type_info::~__vmi_class_type_info() = default;
+unsigned __vmi_class_type_info::__direct_base_count() const noexcept { return __base_count; }
+// The compiler emits `__base_count` entries from `__base_info` on.
+__base_class_type_info __vmi_class_type_info::__direct_base(unsigned index) const noexcept {
+  const __base_class_type_info* entries = __base_info;
+  return entries[index];
 }
 
 } // namespace __cxxabiv1

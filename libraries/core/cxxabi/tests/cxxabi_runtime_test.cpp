@@ -6,6 +6,7 @@
 // __cxa_rethrow, std::current_exception and std::rethrow_exception.
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include <vtr/cxxabi/runtime.hpp>
 #include <vtr/testing/testing.hpp>
@@ -80,9 +81,9 @@ TEST_CASE("throw and catch: one handler, the object destroyed at its end") {
   CHECK_EQ(state.uncaught, 1U);
   record* r = record_of(header);
   CHECK_EQ(r->references, 1U);
-  void* caught = begin_catch(state, header);
-  REQUIRE(caught != nullptr);
-  CHECK_EQ(*static_cast<std::uint32_t*>(caught), 42U);
+  const std::optional<void*> caught = begin_catch(state, header);
+  REQUIRE(caught.has_value());
+  CHECK_EQ(*static_cast<std::uint32_t*>(*caught), 42U);
   CHECK_EQ(state.uncaught, 0U);
   CHECK(current(state) == r);
   end_catch(state);
@@ -101,7 +102,7 @@ TEST_CASE("nested: an exception caught inside another's handler ends first") {
   (void)begin_catch(state, outer);
   exception_header* inner = throw_one(state, 2);
   CHECK_EQ(state.pool.in_use(), 2U);
-  CHECK(*static_cast<std::uint32_t*>(begin_catch(state, inner)) == 2U);
+  CHECK(*static_cast<std::uint32_t*>(*begin_catch(state, inner)) == 2U);
   CHECK_EQ(state.caught.size(), 2U);
   CHECK(current(state) == record_of(inner));
   end_catch(state);
@@ -170,7 +171,7 @@ TEST_CASE("exception_ptr: a captured exception outlives its handler") {
   CHECK_EQ(captured->references, 2U);
   CHECK_EQ(state.uncaught, 1U);
   CHECK_EQ(state.pool.in_use(), 2U);
-  void* object = begin_catch(state, &dependent->unwind);
+  const std::optional<void*> object = begin_catch(state, &dependent->unwind);
   CHECK(object == object_of(captured));
   CHECK(current(state) == captured);
   end_catch(state);
@@ -223,7 +224,7 @@ TEST_CASE("foreign: caught, then deleted through its cleanup at the handler's en
   core_state state;
   foreign_deleted = 0;
   exception_header foreign{.exception_class = 0x1234, .cleanup = &delete_foreign};
-  void* object = begin_catch(state, &foreign);
+  const std::optional<void*> object = begin_catch(state, &foreign);
   CHECK(object == &foreign + 1);
   CHECK(current(state) == nullptr); // not a C++ exception
   end_catch(state);
@@ -260,9 +261,21 @@ TEST_CASE("caught stack: refused past its depth") {
   exception_header foreign[9]{};
   for (std::size_t i = 0; i < 8; ++i) { // caught_depth, as a literal
     foreign[i].exception_class = 0x1234;
-    CHECK(begin_catch(state, &foreign[i]) != nullptr);
+    CHECK(begin_catch(state, &foreign[i]).has_value());
   }
   foreign[8].exception_class = 0x1234;
-  CHECK(begin_catch(state, &foreign[8]) == nullptr);
+  CHECK(!begin_catch(state, &foreign[8]).has_value());
   CHECK_EQ(state.caught.size(), 8U);
+}
+
+TEST_CASE("a handler's null object (a thrown null pointer) is caught, not refused") {
+  core_state state;
+  exception_header* header = throw_one(state);
+  record_of(header)->adjusted = nullptr; // what a pointer clause leaves for a null pointer
+  const std::optional<void*> caught = begin_catch(state, header);
+  REQUIRE(caught.has_value());
+  CHECK(*caught == nullptr);
+  CHECK_EQ(state.caught.size(), 1U);
+  end_catch(state);
+  CHECK_EQ(state.pool.in_use(), 0U);
 }

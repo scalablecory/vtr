@@ -20,11 +20,13 @@ using word = vtr::unwind::native_arch::word;
 namespace action = vtr::unwind::action;
 
 // Matches catch clauses against the thrown type: the clause's type-info decides
-// (`__do_catch`), and the object as the handler sees it is kept.
+// (`__do_catch`), and the object as the handler sees it is kept. For a thrown pointer
+// that is the pointer's value, which a pointer handler receives from
+// `__cxa_begin_catch` (Itanium C++ ABI 2.5.3) and a base-class conversion adjusts.
 class type_matcher {
 public:
   type_matcher(const std::type_info* thrown, void* object) noexcept
-      : thrown_(thrown), object_(object), adjusted_(object) {}
+      : thrown_(thrown), object_(pointer_value(thrown, object)), adjusted_(object_) {}
 
   [[nodiscard]] bool native() const noexcept { return thrown_ != nullptr; }
   bool catches(word type) noexcept {
@@ -39,6 +41,10 @@ public:
   [[nodiscard]] void* adjusted() const noexcept { return adjusted_; }
 
 private:
+  static void* pointer_value(const std::type_info* thrown, void* object) noexcept {
+    return thrown != nullptr && thrown->__is_pointer_p() ? *static_cast<void**>(object) : object;
+  }
+
   const std::type_info* thrown_;
   void* object_;
   void* adjusted_;

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <exception>
+#include <optional>
 #include <typeinfo>
 
 #include <vtr/core/panic.hpp>
@@ -111,12 +112,12 @@ void* __cxa_get_exception_ptr(void* header) noexcept {
 }
 
 void* __cxa_begin_catch(void* header) noexcept {
-  void* object =
+  const std::optional<void*> object =
       vtr::cxxabi::begin_catch(this_core_state(), static_cast<exception_header*>(header));
-  if (object == nullptr) {
+  if (!object.has_value()) {
     vtr::panic("caught-exception stack full");
   }
-  return object;
+  return *object;
 }
 
 void __cxa_end_catch() { vtr::cxxabi::end_catch(this_core_state()); }
