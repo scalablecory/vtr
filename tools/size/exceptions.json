@@ -15,7 +15,7 @@
   "hal/xhci/include/vtr/xhci/xhci.hpp": 1727,
   "hal/xhci/tests/sim_xhci.hpp": 1565,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
-  "libraries/net/http/include/vtr/http/pipeline.hpp": 1297,
+  "libraries/net/http/include/vtr/http/pipeline.hpp": 1293,
   "libraries/net/http/tests/http_test.cpp": 1710,
   "libraries/net/mdns/include/vtr/mdns/responder.hpp": 1620,
   "libraries/net/mdns/tests/mdns_test.cpp": 1525,
@@ -24,11 +24,10 @@
   "libraries/net/quic/src/send.cpp": 1007,
   "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1095,
   "libraries/security/tls/tests/peer_test.cpp": 2296,
-  "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 2039,
+  "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 1858,
   "libraries/storage/fat/include/vtr/fat/fat.hpp": 1787
  },
  "functions": {
-  "examples/web-app/uefi.cpp:vtr::platform::app_main": 167,
   "hal/cadence/fuzz/gem_fuzz.cpp:run": 159,
   "hal/dwc2/tests/sim_dwc2.hpp:step_channel": 203,
   "hal/rp2350/tests/pio_model.hpp:execute": 351,

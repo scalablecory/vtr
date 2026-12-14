@@ -197,6 +197,46 @@ TEST_CASE("m1-sim: /stats reports every library's counters") {
   CHECK(w.app->device_clean());
 }
 
+// The app's routes (app.hpp: greeting_api or stats_api behind front) on one quiet client,
+// each request on its own connection: what each method and path is answered, and the
+// greeting's count of every request the server handed over, refused ones included.
+TEST_CASE("m1-sim: the routes and their refusals") {
+  world_cfg c;
+  c.seed = 5;
+  c.clients_per_host = 0;
+  c.tls_clients_per_host = 0;
+  sim_world w(c);
+  w.start();
+  w.run_for(seconds(30)); // the lease and mDNS's announcements
+  auto ask = [&](std::string_view method, std::string_view path) {
+    std::string got;
+    w.n->ex.spawn(request(*w.n, w.n->hosts[2]->net, *w.client_pools[0], addr(50), method, path,
+                          got));
+    w.run_for(seconds(2));
+    return got;
+  };
+  auto requests_in = [](const std::string& got) {
+    const auto at = got.find("\nrequests: ");
+    REQUIRE(at != got.npos);
+    return std::strtoull(got.c_str() + at + 11, nullptr, 10);
+  };
+  const std::string first = ask("GET", "/");
+  REQUIRE(first.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(first.find("Hello from vtr!\nhost: vtr.local\n") != first.npos);
+  const std::string head = ask("HEAD", "/");
+  CHECK(head.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(head.ends_with("\r\n\r\n")); // the head only
+  const std::string post = ask("POST", "/");
+  CHECK(post.starts_with("HTTP/1.1 405 "));
+  CHECK(post.find("\r\nAllow: GET, HEAD\r\n") != post.npos);
+  CHECK(ask("BREW", "/").starts_with("HTTP/1.1 501 "));
+  CHECK(ask("GET", "/nope").starts_with("HTTP/1.1 404 "));
+  CHECK(ask("GET", "/stats").starts_with("HTTP/1.1 200 OK\r\n")); // a test build's route
+  // HEAD, POST, BREW, /nope and /stats were counted between the two greetings.
+  CHECK_EQ(requests_in(ask("GET", "/")), requests_in(first) + 6);
+  CHECK(w.app->device_clean());
+}
+
 TEST_CASE("m1-sim: resource exhaustion: slowloris, SYN flood, mDNS and ping floods; recovery") {
   world_cfg c;
   c.seed = 5;

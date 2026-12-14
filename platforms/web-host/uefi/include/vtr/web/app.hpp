@@ -1,59 +1,27 @@
 // The UEFI web host: `web::run<Api>(state...)` as a bootable image on x86_64-uefi or
-// aarch64-uefi, through the platforms' arch-neutral names (decision 0036). What the host
-// does without the application (src/host.cpp): seeds the root generator from the
-// platform's entropy (RDSEED or RDRAND, RNDR) and refuses to start without it; finds
-// virtio-net on PCI, wires its MSI-X to the executor's interrupt source and builds the
-// native stack; runs the DHCP client; serves `Api` on port 80; and prints the boot timing,
-// the NIC, the leased address and readiness to the serial console. A fetch resolves
-// through the lease's DNS server, read at each lookup: before the first lease, and while
-// the lease names none, a lookup answers no_servers at once (a fetch's resolver_failure).
-// `run` returns only when the image cannot start (1); the image then halts.
+// aarch64-uefi, through the platforms' arch-neutral names (decision 0036). The machine it
+// runs on, and the hook an image with more services than a route table uses instead, are
+// <vtr/web_host/uefi.hpp>'s: entropy, virtio-net, the native stack, DHCP and the console.
+// `run` serves `Api` on port 80 as that machine's service set (route_services), and the
+// console prints the ready line at the first lease. A fetch resolves through the lease's
+// DNS server, read at each lookup: before the first lease, and while the lease names
+// none, a lookup answers no_servers at once (a fetch's resolver_failure). `run` returns
+// only when the image cannot start (1); the image then halts.
 #pragma once
 
 #include <cstdint>
 #include <span>
-#include <vtr/dhcp/dhcp.hpp>
+#include <type_traits>
+#include <utility>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/resolver.hpp>
-#include <vtr/exec/executor.hpp>
-#include <vtr/net/host_adapters.hpp>
-#include <vtr/net/legacy.hpp>
-#include <vtr/net/stack.hpp>
-#include <vtr/platform/platform.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/uefi.hpp>
 
 namespace vtr::web {
 
 namespace uefi_host {
 
-// The DHCP host: applies the lease to the stack (as net::dhcp_host_adapter does) and
-// prints the address it gives on the console, with the time since power-on. Mirrored in
-// examples/web-app/native.hpp (notifying_dhcp_host): change both.
-class console_dhcp_host : public net::dhcp_host_adapter {
-public:
-  explicit console_dhcp_host(net::stack& st) noexcept : dhcp_host_adapter(st), stack_(&st) {}
-  template <class Lease>
-  void bind(const Lease& lease) noexcept {
-    dhcp_host_adapter::bind(lease);
-    dns_ = lease.dns;
-    changed();
-  }
-  void unbind() noexcept {
-    dhcp_host_adapter::unbind();
-    dns_ = {};
-    changed();
-  }
-  // The lease's DNS server; unspecified before a lease, after one is given up, or when the
-  // lease names none.
-  [[nodiscard]] io::ipv4_address dns_server() const noexcept { return dns_; }
-
-private:
-  void changed() const noexcept;
-  net::stack* stack_;
-  io::ipv4_address dns_{}; // the bound lease's DNS server; bind and unbind change it
-};
-
-using dhcp_client = dhcp::client<net::legacy::udp_socket, exec::executor, console_dhcp_host>;
 using base_resolver = dns::resolver<net::legacy::udp_socket_source, exec::executor, 4>;
 
 // A resolver that follows the lease: before each lookup it gives `Resolver` the lease's
@@ -92,23 +60,6 @@ using resolver_type = lease_resolver<base_resolver>;
 using connector_type =
     dns::connector<resolver_type, net::legacy::tcp_stream_source, exec::executor>;
 
-// The running machine: what start() brought up, for the image's life.
-struct machine {
-  exec::executor& ex;
-  net::stack& stack;
-  dhcp_client& dhcp;
-  console_dhcp_host& host;
-};
-
-// Brings the machine up (see the header comment); null, with the reason on the console,
-// when it cannot start.
-machine* start() noexcept;
-// Every connection's input and response buffers.
-buffer_pool& conn_pool() noexcept;
-buffer_pool& resp_pool() noexcept;
-// Runs `serving` with the receive loop, the DHCP client and the link watch until it ends.
-void run_loop(machine& running, vtr::task<void> serving, io::cancel_source& stop) noexcept;
-
 } // namespace uefi_host
 
 // What an application's handler names to fetch from another web server (fetch.hpp).
@@ -120,38 +71,48 @@ namespace uefi_host {
 // whose table takes one calls this, so only its image holds the resolver).
 fetcher& fetcher_for(machine& running) noexcept;
 
-// The accept loop, owning its listener.
-template <class Router>
-vtr::task<void> serve(net::legacy::tcp_listener listener, machine& running, Router& router,
-                      io::cancel_token stop) {
-  static const http::server_config cfg = web_host::server_config();
-  static http::server_stats stats;
-  co_await http::serve(listener, running.ex, running.ex, conn_pool(), resp_pool(), router, cfg,
-                       stats, web_host::max_connections, stop);
-}
+// `Api` over `State...` on port 80: the service set `run` gives the machine
+// (<vtr/web_host/uefi.hpp>).
+template <class Api, class... State>
+class route_services {
+public:
+  using application_type = web_host::application<Api, fetcher, State...>;
+
+  template <class... Args>
+  explicit route_services(machine& running, Args&&... state)
+      : machine_(&running), app_(fetcher_of(running), std::forward<Args>(state)...),
+        listener_(listen_or_panic(running.stack, 80)) {}
+
+  // The accept loop, until `stop`.
+  vtr::task<void> run(io::cancel_token stop) {
+    static const http::server_config cfg = web_host::server_config();
+    co_await http::serve(listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
+                         app_.handler(), cfg, stats_, web_host::max_connections, stop);
+  }
+
+private:
+  static fetcher* fetcher_of(machine& running) noexcept {
+    if constexpr (application_type::fetches)
+      return &fetcher_for(running);
+    else {
+      (void)running;
+      return nullptr;
+    }
+  }
+
+  machine* machine_;
+  application_type app_;
+  net::legacy::tcp_listener listener_; // port 80
+  http::server_stats stats_{};
+};
 
 } // namespace uefi_host
 
 // Serves `Api` over `state` on port 80 (see the header comment).
 template <class Api, class... State>
 int run(State&&... state) {
-  using application_type = web_host::application<Api, fetcher, std::decay_t<State>...>;
-  uefi_host::machine* m = uefi_host::start();
-  if (m == nullptr)
-    return 1;
-  fetcher* fetch = nullptr;
-  if constexpr (application_type::fetches)
-    fetch = &uefi_host::fetcher_for(*m);
-  static application_type app(fetch, std::forward<State>(state)...);
-  auto listener = net::legacy::tcp_listen(m->stack, 80);
-  if (!listener) {
-    platform::print("cannot listen on port 80\n");
-    return 1;
-  }
-  io::cancel_source stop;
-  uefi_host::run_loop(*m, uefi_host::serve(std::move(*listener), *m, app.handler(), stop.token()),
-                      stop);
-  return 0;
+  return uefi_host::run_services<uefi_host::route_services<Api, std::decay_t<State>...>>(
+      std::forward<State>(state)...);
 }
 
 } // namespace vtr::web

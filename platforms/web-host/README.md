@@ -10,7 +10,7 @@ on the include path of the targets `vtr_app` makes, and `libraries/` never names
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
 | linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); SIGINT and SIGTERM stop it; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2) |
-| uefi | `uefi/include`, `uefi/src/host.cpp` | kvm-x86_64, qemu-aarch64 | entropy (RDSEED/RDRAND, RNDR), virtio-net on PCI with MSI-X, the native stack, DHCP, port 80, the console's boot timing and ready line; the resolver follows the lease's DNS server |
+| uefi | `uefi/include`, `uefi/src/host.cpp` | kvm-x86_64, qemu-aarch64 | entropy (RDSEED/RDRAND, RNDR), virtio-net on PCI with MSI-X, the native stack, DHCP, port 80, the console's boot timing and ready line; the resolver follows the lease's DNS server. An image with more services than a route table runs them on the same machine (`run_services`, below) |
 | sim | `sim/include` | hosted presets (the `NAME_sim` library) | the native stack of a simulated host a twin test gives through `sim_host::environment`; `run` starts serving and returns |
 
 `common/include/vtr/web_host/application.hpp` is what they share: the state objects kept
@@ -18,14 +18,31 @@ for the server's life, the router over them with `web::fetcher` bound after them
 when a route takes one (`web::binds_state`), and the server's settings. Each host names
 `web::fetcher` as `web::basic_fetcher` over its own resolver, connector and timers.
 
+### The UEFI host's service sets
+
+`<vtr/web_host/uefi.hpp>` is the UEFI machine and its hook for services beyond a route
+table. `uefi_host::run_services<S>(args...)` brings the machine up (entropy, virtio-net,
+a `net::sized_stack` of `S::stack_limits` or `default_limits`, DHCP, the console),
+builds `S(machine&, args...)` once, and runs `S::run(stop)` beside the receive loop,
+the DHCP client and the link watch. `S` may also declare `address_changed()` (after each
+lease bound or given up), `link_changed(bool)` (after DHCP is told) and
+`reports_ready = true` (it prints its own ready line). `S` binds its own sockets on
+`machine::stack` (`listen_or_panic`, `bind_or_panic`) and reports from the machine's
+NIC, DHCP client and pools. `web::run<Api>` is one such set (`route_services`: `Api` on
+port 80); `examples/web-app/uefi.cpp` is another (mDNS, HTTP, the test services or HTTPS,
+the counter dump). `vtr_app_uefi(NAME SOURCES DEPS)` (`cmake/vtr-app.cmake`) builds an
+image on this host for a file that calls `run_services` itself.
+
 ## Files
 
 - `common/include/vtr/web_host/application.hpp`: `application`, `handler_room`,
   `max_connections`, `server_config()`.
 - `linux/include/vtr/web/app.hpp`: the Linux host's `run`, its fetch parts and pools.
 - `linux/src/main.cpp`: `main` (`--port`), the signals, getrandom(2), `/etc/resolv.conf`.
-- `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, `lease_resolver`, the console's
-  DHCP host, the machine.
+- `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, `route_services`,
+  `lease_resolver`, `fetcher_for`.
+- `uefi/include/vtr/web_host/uefi.hpp`: the machine, `start`, the console's DHCP host,
+  `run_services` and its hooks, `listen_or_panic`, `bind_or_panic`.
 - `uefi/src/host.cpp`: the machine's bring-up, the fetcher's parts, the run loop.
 - `sim/include/vtr/web/app.hpp`: the simulated host's `run` and `environment`.
 
@@ -52,7 +69,11 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 
 ## Not supported
 
-- mDNS, TLS, `/stats`, a static address, IPv6: none is wired by a host.
+- mDNS, TLS, `/stats`, a static address, IPv6: none is wired by a host for a route table
+  (`web::run`). On UEFI a service set may run mDNS, TLS and `/stats` itself
+  (`examples/web-app/uefi.cpp`).
+- A service set that cannot bind its sockets: `listen_or_panic` and `bind_or_panic` panic
+  (the stack is fresh, so it is a sizing bug) rather than return from `app_main`.
 - aarch64-kernel, the Raspberry Pi boards and the constrained profiles: `vtr_app` builds
   nothing there.
 
@@ -63,5 +84,9 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - `hello_web_qemu`: the UEFI host in a network namespace with dnsmasq (DHCP and DNS),
   the routes, `/now`'s 200, 502 and 504, and the boot time; `hello_web_serve_uefi`: the
   same image through `tools/run.py`'s serve mode.
+- The service sets: `examples/web-app`'s virtio-net UEFI images run on this host, so
+  `m1_uefi` (`_shipped`, `_idle`), `m1_uefi_https` (`_shipped`), `interop_uefi` and
+  `run_serve_uefi` test `run_services`, its address and link hooks and the ready line a
+  set reports itself.
 - The Linux host: `hello_web` run by hand on this machine (GET /, /items/2, /now through
   the system's resolver); no ctest yet.
