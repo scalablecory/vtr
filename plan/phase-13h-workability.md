@@ -680,6 +680,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] A build directory notices a changed toolchain file. A configured tree keeps its
+        old toolchain flags until `cmake --preset P --fresh`, so after 13j E2 changed
+        the freestanding toolchains, about 20 `*_unwind_tables` tests failed in a stale
+        tree (found by the RP1 endpoint worker, 2026-12-13). `cmake/vtr.cmake` records a
+        hash of the toolchain file and fails configure, naming `--fresh`, when it
+        differs.
   - [ ] From the 13j E2/E3 self-review (2026-12-13): `mutate.py --only N`; `mutate.py`
         sets `PYTHONDONTWRITEBYTECODE` for its oracles (a stale `.pyc` let a mutant keep
         running after its restore); `tools/bench/collect.py --wait`; `check.py gate`
