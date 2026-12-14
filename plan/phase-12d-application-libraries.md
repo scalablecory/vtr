@@ -405,6 +405,13 @@ are the first application that uses phase 12's storage.
       `dump_period` in one place, `check_idle` taking its window from two dumps'
       `vtr.uptime_ms` (about 45 s, the claim unchanged); the GEM image's PHY-poll bound
       follows the same period.
+    - [ ] `m1_sim_week` under a minute (68 s on linux-gcc): shrink or split it (the web
+      router fixes' self-review, 2026-12-14).
+    - [ ] `uri`: `parse_target` built on `split_absolute_target` plus a host parse, so the
+      grammar has one implementation (today the fuzz differential holds the two equal);
+      when `uri` next changes.
+    - [ ] `router::unix_time()` takes the first state that is a `wall_clock` silently: a
+      `static_assert` that at most one is, replacing the "first clock wins" test.
     - a linux-host composition on io_uring;
     - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP,
       the DNS resolver (from the lease's DNS server) and the console, absorbing the setup
