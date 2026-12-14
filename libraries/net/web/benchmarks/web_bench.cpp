@@ -40,15 +40,15 @@ using sv = std::string_view;
 [[gnu::noinline]] sv h_html() { return "html"; }
 [[gnu::noinline]] sv h_config() { return "config"; }
 
-struct api : web::routes<
-    web::get<"/", h_root>, web::get<"/todos", h_list>,
-    web::post<"/todos", h_add, web::content_type<"application/json">>,
-    web::get<"/todos/stats", h_stats>, web::get<"/todos/{id}", h_get>,
-    web::put<"/todos/{id}", h_put>, web::delete_<"/todos/{id}", h_del>,
-    web::get<"/users/{uid}/posts/{pid}", h_post>, web::get<"/users/{name}", h_user>,
-    web::get<"/items", h_json, web::accepts<"application/json">>,
-    web::get<"/items", h_html, web::accepts<"text/html">>,
-    web::get<"/config", h_config, web::header<"x-api-version", "2">>> {};
+struct api
+    : web::routes<web::get<"/", h_root>, web::get<"/todos", h_list>,
+                  web::post<"/todos", h_add, web::content_type<"application/json">>,
+                  web::get<"/todos/stats", h_stats>, web::get<"/todos/{id}", h_get>,
+                  web::put<"/todos/{id}", h_put>, web::delete_<"/todos/{id}", h_del>,
+                  web::get<"/users/{uid}/posts/{pid}", h_post>, web::get<"/users/{name}", h_user>,
+                  web::get<"/items", h_json, web::accepts<"application/json">>,
+                  web::get<"/items", h_html, web::accepts<"text/html">>,
+                  web::get<"/config", h_config, web::header<"x-api-version", "2">>> {};
 
 namespace hand {
 
@@ -73,8 +73,8 @@ void allow(http::response& rs, sv methods) {
 [[gnu::noinline]] void dispatch(const http::request& rq, http::response& rs) {
   const sv target = rq.target();
   const sv path = target.substr(0, target.find('?'));
-  const sv m = rq.method();
-  const bool get = m == "GET" || m == "HEAD";
+  const sv method = rq.method();
+  const bool get = method == "GET" || method == "HEAD";
   sv ctype, accept, version;
   bool has_ctype = false, has_accept = false, has_version = false;
   for (const http::field& f : rq.head.all_fields()) {
@@ -102,35 +102,35 @@ void allow(http::response& rs, sv methods) {
     }
   }
   std::array<sv, 5> seg{};
-  std::size_t n = 0;
+  std::size_t count = 0;
   if (path != "/") {
     sv rest = path;
-    while (!rest.empty() && n < seg.size()) {
+    while (!rest.empty() && count < seg.size()) {
       rest.remove_prefix(1);
       const std::size_t slash = rest.find('/');
-      seg[n++] = rest.substr(0, slash);
+      seg[count++] = rest.substr(0, slash);
       rest = slash == sv::npos ? sv{} : rest.substr(slash);
     }
     if (!rest.empty())
       return web::detail::write_status(rs, 404);
   }
-  if (n == 0) {
+  if (count == 0) {
     if (!get)
       return allow(rs, "GET, HEAD");
     return web::detail::write_text(rs, h_root());
   }
   if (seg[0] == "todos") {
-    if (n == 1) {
+    if (count == 1) {
       if (get)
         return web::detail::write_text(rs, h_list());
-      if (m == "POST") {
+      if (method == "POST") {
         if (!has_ctype || !web::equal_without_case(web::media_type_of(ctype), "application/json"))
           return web::detail::write_status(rs, 415);
         return web::detail::write_text(rs, h_add());
       }
       return allow(rs, "GET, POST, HEAD");
     }
-    if (n == 2) {
+    if (count == 2) {
       if (seg[1] == "stats" && get)
         return web::detail::write_text(rs, h_stats());
       const bool digits = !seg[1].empty() && seg[1].find_first_not_of("0123456789") == sv::npos;
@@ -141,16 +141,16 @@ void allow(http::response& rs, sv methods) {
         return web::detail::write_status(rs, 400);
       if (get)
         return web::detail::write_text(rs, h_get(id));
-      if (m == "PUT")
+      if (method == "PUT")
         return web::detail::write_text(rs, h_put(id));
-      if (m == "DELETE")
+      if (method == "DELETE")
         return web::detail::write_text(rs, h_del(id));
       return allow(rs, "GET, PUT, DELETE, HEAD");
     }
     return web::detail::write_status(rs, 404);
   }
   if (seg[0] == "users") {
-    if (n == 4 && seg[2] == "posts") {
+    if (count == 4 && seg[2] == "posts") {
       std::uint32_t uid = 0, pid = 0;
       const bool d1 = !seg[1].empty() && seg[1].find_first_not_of("0123456789") == sv::npos;
       const bool d3 = !seg[3].empty() && seg[3].find_first_not_of("0123456789") == sv::npos;
@@ -162,14 +162,14 @@ void allow(http::response& rs, sv methods) {
         return web::detail::write_text(rs, h_post(uid, pid));
       }
     }
-    if (n == 2 && !seg[1].empty()) {
+    if (count == 2 && !seg[1].empty()) {
       if (!get)
         return allow(rs, "GET, HEAD");
       return web::detail::write_text(rs, h_user(seg[1]));
     }
     return web::detail::write_status(rs, 404);
   }
-  if (seg[0] == "items" && n == 1) {
+  if (seg[0] == "items" && count == 1) {
     if (!get)
       return allow(rs, "GET, HEAD");
     const web::weight json = has_accept ? web::accept_weight(accept, "application/json") : 1000;
@@ -178,7 +178,7 @@ void allow(http::response& rs, sv methods) {
       return web::detail::write_status(rs, 406);
     return web::detail::write_text(rs, html > json ? h_html() : h_json());
   }
-  if (seg[0] == "config" && n == 1) {
+  if (seg[0] == "config" && count == 1) {
     if (!get)
       return allow(rs, "GET, HEAD");
     if (!has_version || version != "2")
@@ -249,7 +249,8 @@ struct one_arena {
 
 struct bench_state {
   std::vector<http::request_head> heads;
-  std::vector<std::byte> memory = std::vector<std::byte>(vtr::buffer_pool::memory_required(2048, 1));
+  std::vector<std::byte> memory =
+      std::vector<std::byte>(vtr::buffer_pool::memory_required(2048, 1));
   vtr::buffer_pool pool{memory, 2048, 1};
   vtr::lease out = pool.try_acquire(http::response::header_room);
   one_arena arenas;

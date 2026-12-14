@@ -102,8 +102,8 @@ accept_match rate(std::string_view element, std::string_view type) noexcept {
   }
   const std::size_t tslash = type.find('/');
   const std::string_view ttype = type.substr(0, tslash);
-  const std::string_view tsub = tslash == std::string_view::npos ? std::string_view{}
-                                                                 : type.substr(tslash + 1);
+  const std::string_view tsub =
+      tslash == std::string_view::npos ? std::string_view{} : type.substr(tslash + 1);
   std::uint8_t specificity = 0;
   if (rtype == "*")
     specificity = 1;

@@ -35,25 +35,25 @@ void check(bool ok) {
 using u32 = std::uint32_t;
 using sv = std::string_view;
 
-using api = web::routes<
-    web::get<"/", [] { return "r0"; }>, web::get<"/users/me", [] { return "r1"; }>,
-    web::get<"/users/{name}", [](sv) { return "r2"; }>,
-    web::put<"/users/{name}", [](sv) { return "r3"; }>,
-    web::get<"/users/{id}/posts/{post}", [](u32, u32) { return "r4"; }>,
-    web::get<"/files/{path...}", [](sv) { return "r5"; }>,
-    web::get<"/files/index", [] { return "r6"; }>,
-    web::post<"/todos", [] { return "r7"; }, web::content_type<"application/json">>,
-    web::get<"/todos/{id}", [](u32) { return "r8"; }>,
-    web::get<"/todos/{n}/{flag}", [](std::int32_t, bool) { return "r9"; }>,
-    web::get<"/api", [] { return "r10"; }, web::header<"x-v", "1">>,
-    web::get<"/api", [] { return "r11"; }, web::header<"x-v", "2">>,
-    web::get<"/site", [] { return "r12"; }, web::host<"a.example">>,
-    web::get<"/q", [] { return "r13"; }, web::query_is<"f", "x">>,
-    web::get<"/x/{a}/{b}", [](sv, sv) { return "r14"; }>,
-    web::delete_<"/users/{name}", [](sv) { return "r15"; }>,
-    web::get<"/search", [](web::required_query<"q", sv>, web::query<"n", u32, 3>) {
-      return "r16";
-    }>>;
+using api =
+    web::routes<web::get<"/", [] { return "r0"; }>, web::get<"/users/me", [] { return "r1"; }>,
+                web::get<"/users/{name}", [](sv) { return "r2"; }>,
+                web::put<"/users/{name}", [](sv) { return "r3"; }>,
+                web::get<"/users/{id}/posts/{post}", [](u32, u32) { return "r4"; }>,
+                web::get<"/files/{path...}", [](sv) { return "r5"; }>,
+                web::get<"/files/index", [] { return "r6"; }>,
+                web::post<"/todos", [] { return "r7"; }, web::content_type<"application/json">>,
+                web::get<"/todos/{id}", [](u32) { return "r8"; }>,
+                web::get<"/todos/{n}/{flag}", [](std::int32_t, bool) { return "r9"; }>,
+                web::get<"/api", [] { return "r10"; }, web::header<"x-v", "1">>,
+                web::get<"/api", [] { return "r11"; }, web::header<"x-v", "2">>,
+                web::get<"/site", [] { return "r12"; }, web::host<"a.example">>,
+                web::get<"/q", [] { return "r13"; }, web::query_is<"f", "x">>,
+                web::get<"/x/{a}/{b}", [](sv, sv) { return "r14"; }>,
+                web::delete_<"/users/{name}", [](sv) { return "r15"; }>,
+                web::get<"/search", [](web::required_query<"q", sv>, web::query<"n", u32, 3>) {
+                  return "r16";
+                }>>;
 using table = web::detail::table<api>;
 
 struct request {
@@ -62,9 +62,7 @@ struct request {
 };
 
 // Rank of a pattern segment for precedence: lower is tried first.
-int rank(const web::detail::segment& s) {
-  return static_cast<int>(s.kind);
-}
+int rank(const web::detail::segment& s) { return static_cast<int>(s.kind); }
 
 // Whether route `r`'s path takes `path`, by splitting it into raw segments.
 bool path_takes(const web::detail::route_info& r, sv path) {
@@ -124,8 +122,8 @@ bool predicates_take(const web::detail::route_info& r, const request& rq, sv que
       break;
     case web::detail::predicate_kind::query: {
       const auto q = vtr::uri::query_params(query).find(p.name);
-      if (!q.has_value() || !vtr::uri::decodes_to(q->has_value ? q->value : sv{}, p.value,
-                                                  vtr::uri::plus::space))
+      if (!q.has_value() ||
+          !vtr::uri::decodes_to(q->has_value ? q->value : sv{}, p.value, vtr::uri::plus::space))
         return false;
       break;
     }

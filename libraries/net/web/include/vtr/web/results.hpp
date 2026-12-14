@@ -31,7 +31,9 @@ template <std::uint16_t Code>
 struct status_of {
   static_assert(Code >= 200 && Code <= 599, "web: a handler's status is 200 to 599");
   static constexpr std::uint16_t code = Code;
-  constexpr operator status() const noexcept { return {Code}; } // NOLINT(google-explicit-constructor)
+  constexpr operator status() const noexcept {
+    return {Code};
+  } // NOLINT(google-explicit-constructor)
 };
 
 using created_t = status_of<201>;
@@ -73,7 +75,7 @@ public:
   template <std::uint16_t C>
     requires(sizeof...(Errors) == 0 || (std::same_as<status_of<C>, Errors> || ...))
   constexpr result(status_of<C>) noexcept : code_(C) {} // NOLINT(google-explicit-constructor)
-  constexpr result(status outcome) noexcept // NOLINT(google-explicit-constructor)
+  constexpr result(status outcome) noexcept             // NOLINT(google-explicit-constructor)
     requires(sizeof...(Errors) == 0)
       : code_(outcome.code) {}
 

@@ -60,8 +60,7 @@ template <fixed_string Name, fixed_string Value, std::uint16_t Fail = 404>
 struct header {
   static_assert(detail::is_lower_token(Name.view()),
                 "web::header: the field name is a lower-case token");
-  static_assert(Name.view() != "content-type" && Name.view() != "accept" &&
-                    Name.view() != "host",
+  static_assert(Name.view() != "content-type" && Name.view() != "accept" && Name.view() != "host",
                 "web::header: use web::content_type, web::accepts or web::host");
   static_assert(detail::is_field_value(Value.view()), "web::header: a value has no CR, LF or NUL");
   static_assert(Fail >= 400 && Fail <= 599, "web::header: the failure status is 4xx or 5xx");
@@ -75,8 +74,8 @@ template <fixed_string Type>
 struct content_type {
   static_assert(detail::is_media_type(Type.view()),
                 "web::content_type: a lower-case \"type/subtype\" without '*'");
-  static constexpr detail::predicate_info info{detail::predicate_kind::content_type,
-                                               "content-type", Type.view(), 415};
+  static constexpr detail::predicate_info info{detail::predicate_kind::content_type, "content-type",
+                                               Type.view(), 415};
 };
 
 // A response of media type `Type` that the Accept field allows (RFC 9110 12.5.1: the most

@@ -69,8 +69,7 @@ template <fixed_string Prefix, class Item>
 struct flatten {
   static_assert(derived_table<Item>, "web: a table holds web::route, web::group and "
                                      "web::routes, or types derived from them");
-  using type =
-      typename flatten<Prefix, decltype(as_table(std::declval<const Item&>()))>::type;
+  using type = typename flatten<Prefix, decltype(as_table(std::declval<const Item&>()))>::type;
 };
 template <fixed_string Prefix, fixed_string M, fixed_string P, auto H, predicate... Preds>
 struct flatten<Prefix, route<M, P, H, Preds...>> {
@@ -88,7 +87,7 @@ struct flatten<Prefix, routes<Items...>> {
 // A route as the trie and the conflict check see it.
 struct route_info {
   std::string_view method, path; // the method and the full pattern
-  std::uint64_t method_hash = 0;  // text_hash(method)
+  std::uint64_t method_hash = 0; // text_hash(method)
   pattern pat{};
   predicate_info preds[max_predicates]{};
   std::uint8_t npreds = 0;

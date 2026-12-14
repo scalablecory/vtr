@@ -48,13 +48,14 @@ struct query_default {
   std::size_t length = 0;
   long long number = 0;
   consteval query_default() noexcept = default;
-  consteval query_default(long long n) noexcept : number(n) {} // NOLINT(google-explicit-constructor)
+  consteval query_default(long long value) noexcept
+      : number(value) {} // NOLINT(google-explicit-constructor)
   template <std::size_t N>
-  consteval query_default(const char (&s)[N]) noexcept // NOLINT(google-explicit-constructor)
+  consteval query_default(const char (&literal)[N]) noexcept // NOLINT(google-explicit-constructor)
       : length(N - 1) {
     static_assert(N - 1 <= max_text, "web::query: a text default has at most 63 characters");
     for (std::size_t i = 0; i < N; ++i)
-      text[i] = s[i];
+      text[i] = literal[i];
   }
 };
 

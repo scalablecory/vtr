@@ -11,8 +11,8 @@
 
 namespace web = vtr::web;
 using std::string_view_literals::operator""sv;
-using web_test::fixture;
 using vtr::http::field;
+using web_test::fixture;
 
 namespace {
 
@@ -28,17 +28,17 @@ std::string_view site_b() { return "b"; }
 std::string_view report_csv() { return "csv"; }
 std::string_view report_pdf() { return "pdf"; }
 
-using api = web::routes<
-    web::post<"/todos", add, web::content_type<"application/json">>, web::get<"/todos", list>,
-    web::get<"/items", as_json, web::accepts<"application/json">>,
-    web::get<"/items", as_html, web::accepts<"text/html">>,
-    web::get<"/plain", as_text, web::accepts<"text/plain">>,
-    web::get<"/api", v1, web::header<"x-api-version", "1">>,
-    web::get<"/api", v2, web::header<"x-api-version", "2", 403>>,
-    web::get<"/site", site_a, web::host<"a.example">>,
-    web::get<"/site", site_b, web::host<"b.example">>,
-    web::get<"/report", report_csv, web::query_is<"format", "csv">>,
-    web::get<"/report", report_pdf, web::query_is<"format", "pdf">>>;
+using api = web::routes<web::post<"/todos", add, web::content_type<"application/json">>,
+                        web::get<"/todos", list>,
+                        web::get<"/items", as_json, web::accepts<"application/json">>,
+                        web::get<"/items", as_html, web::accepts<"text/html">>,
+                        web::get<"/plain", as_text, web::accepts<"text/plain">>,
+                        web::get<"/api", v1, web::header<"x-api-version", "1">>,
+                        web::get<"/api", v2, web::header<"x-api-version", "2", 403>>,
+                        web::get<"/site", site_a, web::host<"a.example">>,
+                        web::get<"/site", site_b, web::host<"b.example">>,
+                        web::get<"/report", report_csv, web::query_is<"format", "csv">>,
+                        web::get<"/report", report_pdf, web::query_is<"format", "pdf">>>;
 
 using plain_api = web::routes<web::get<"/", list>>;
 
@@ -48,8 +48,7 @@ TEST_CASE("web: a Content-Type predicate compares the media type without case or
   fixture f;
   web::router<api> r;
   CHECK_EQ(f.send(r, "POST", "/todos", {{"Content-Type", "application/json"}}).body, "added"sv);
-  CHECK_EQ(f.send(r, "POST", "/todos", {{"content-type", "Application/JSON; charset=utf-8"}})
-               .body,
+  CHECK_EQ(f.send(r, "POST", "/todos", {{"content-type", "Application/JSON; charset=utf-8"}}).body,
            "added"sv);
 }
 
@@ -77,8 +76,7 @@ TEST_CASE("web: routes that differ by accepts are negotiated by weight") {
   web::router<api> r;
   CHECK_EQ(f.send(r, "GET", "/items", {{"Accept", "application/json"}}).body, "json"sv);
   CHECK_EQ(f.send(r, "GET", "/items", {{"Accept", "text/html"}}).body, "html"sv);
-  CHECK_EQ(f.send(r, "GET", "/items", {{"Accept", "text/html;q=0.5, application/json;q=0.4"}})
-               .body,
+  CHECK_EQ(f.send(r, "GET", "/items", {{"Accept", "text/html;q=0.5, application/json;q=0.4"}}).body,
            "html"sv);
   CHECK_EQ(f.send(r, "GET", "/items", {{"Accept", "text/*;q=0.9, application/json;q=0.8"}}).body,
            "html"sv);
@@ -90,8 +88,7 @@ TEST_CASE("web: among equal weights, or without Accept, the first declared route
   web::router<api> r;
   CHECK_EQ(f.send(r, "GET", "/items").body, "json"sv);
   CHECK_EQ(f.send(r, "GET", "/items", {{"Accept", "*/*"}}).body, "json"sv);
-  CHECK_EQ(f.send(r, "GET", "/items", {{"Accept", "text/html, application/json"}}).body,
-           "json"sv);
+  CHECK_EQ(f.send(r, "GET", "/items", {{"Accept", "text/html, application/json"}}).body, "json"sv);
 }
 
 TEST_CASE("web: an Accept that allows none of a group's types is 406") {
@@ -110,9 +107,8 @@ TEST_CASE("web: an Accept that allows none of a group's types is 406") {
 TEST_CASE("web: Accept split across fields is read as one list") {
   fixture f;
   web::router<api> r;
-  CHECK_EQ(
-      f.send(r, "GET", "/items", {{"Accept", "image/png"}, {"Accept", "text/html"}}).body,
-      "html"sv);
+  CHECK_EQ(f.send(r, "GET", "/items", {{"Accept", "image/png"}, {"Accept", "text/html"}}).body,
+           "html"sv);
   CHECK_EQ(f.send(r, "GET", "/items",
                   {{"Accept", "application/json;q=0.2"}, {"accept", "text/html;q=0.3"}})
                .body,
@@ -123,8 +119,7 @@ TEST_CASE("web: a header predicate compares its first value; a refusal answers i
   fixture f;
   web::router<api> r;
   CHECK_EQ(f.send(r, "GET", "/api", {{"X-API-Version", "1"}}).body, "v1"sv);
-  CHECK_EQ(f.send(r, "GET", "/api", {{"x-api-version", "2"}, {"x-api-version", "1"}}).body,
-           "v2"sv);
+  CHECK_EQ(f.send(r, "GET", "/api", {{"x-api-version", "2"}, {"x-api-version", "1"}}).body, "v2"sv);
   const auto a = f.send(r, "GET", "/api", {{"x-api-version", "3"}});
   CHECK_EQ(a.status, 404); // the first route's refusal
   CHECK_EQ(f.send(r, "GET", "/api").status, 404);

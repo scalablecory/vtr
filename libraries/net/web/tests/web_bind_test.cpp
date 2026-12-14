@@ -61,8 +61,8 @@ void raw(vtr::http::response& rs) {
   (void)rs.write("raw");
 }
 void nothing() {}
-std::string_view page(web::query<"page", std::uint32_t, 1> p, web::query<"sort", std::string_view,
-                                                                         "name"> sort) {
+std::string_view page(web::query<"page", std::uint32_t, 1> p,
+                      web::query<"sort", std::string_view, "name"> sort) {
   return p.value == 1 ? (sort.present ? sort.value : "page one") : sort.value;
 }
 std::string_view search(web::required_query<"q", std::string_view> q) { return q.value; }
@@ -110,16 +110,15 @@ using api = web::routes<
     web::get<"/target", target_of>, web::get<"/raw", raw>, web::get<"/nothing", nothing>,
     web::get<"/page", page>, web::get<"/search", search>, web::get<"/limit", limit>,
     web::get<"/country/{c}", country>, web::get<"/teapot", teapot>, web::get<"/gone", gone>,
-    web::get<"/find/{id}", find>, web::get<"/any/{id}", any_status>,
-    web::post<"/create", created>, web::get<"/big", too_big>, web::get<"/boom", boom>,
-    web::get<"/ping", [] { return "pong"; }>, todos::routes,
-    web::group<"/v1", web::group<"/inner", web::get<"/{id}", find>>>>;
+    web::get<"/find/{id}", find>, web::get<"/any/{id}", any_status>, web::post<"/create", created>,
+    web::get<"/big", too_big>, web::get<"/boom", boom>, web::get<"/ping", [] { return "pong"; }>,
+    todos::routes, web::group<"/v1", web::group<"/inner", web::get<"/{id}", find>>>>;
 
 struct app {
-  counter c;
-  greeting g;
-  todos t;
-  web::router<api, counter, greeting, todos> r{c, g, t};
+  counter count;
+  greeting greet;
+  todos list;
+  web::router<api, counter, greeting, todos> handler{count, greet, list};
 };
 
 } // namespace
@@ -127,28 +126,28 @@ struct app {
 TEST_CASE("web: a handler binds the state objects by type") {
   fixture f;
   app a;
-  CHECK_EQ(f.send(a.r, "GET", "/count").body, "counted"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/greet").body, "hello"sv);
-  CHECK_EQ(a.c.hits, 2u);
+  CHECK_EQ(f.send(a.handler, "GET", "/count").body, "counted"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/greet").body, "hello"sv);
+  CHECK_EQ(a.count.hits, 2u);
 }
 
 TEST_CASE("web: a handler allocates from the request's arena through web::arena") {
   fixture f;
   app a;
-  CHECK_EQ(f.send(a.r, "GET", "/hello/ada").body, "hello, ada!"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/hello/ada").body, "hello, ada!"sv);
   CHECK_EQ(f.used, 11u);
-  CHECK_EQ(f.send(a.r, "GET", "/hello/caf%C3%A9").body, "hello, caf\xc3\xa9!"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/hello/caf%C3%A9").body, "hello, caf\xc3\xa9!"sv);
 }
 
 TEST_CASE("web: a handler binds the request and the response") {
   fixture f;
   app a;
-  CHECK_EQ(f.send(a.r, "GET", "/target?x=1").body, "/target?x=1"sv);
-  const auto raw = f.send(a.r, "GET", "/raw");
+  CHECK_EQ(f.send(a.handler, "GET", "/target?x=1").body, "/target?x=1"sv);
+  const auto raw = f.send(a.handler, "GET", "/raw");
   CHECK_EQ(raw.status, 202);
   CHECK_EQ(raw.body, "raw"sv);
   CHECK_EQ(raw.content_type, "application/octet-stream"sv);
-  const auto none = f.send(a.r, "GET", "/nothing");
+  const auto none = f.send(a.handler, "GET", "/nothing");
   CHECK_EQ(none.status, 200);
   CHECK_EQ(none.body, ""sv);
 }
@@ -156,45 +155,44 @@ TEST_CASE("web: a handler binds the request and the response") {
 TEST_CASE("web: a query binds its first occurrence, decoded, or its default") {
   fixture f;
   app a;
-  CHECK_EQ(f.send(a.r, "GET", "/page").body, "page one"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/page?page=2").body, "name"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/page?page=2&sort=date").body, "date"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/page?page=2&sort=a+b%21&sort=c").body, "a b!"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/page?page=x&sort=s").body, "s"sv); // not a number: default
-  CHECK_EQ(f.send(a.r, "GET", "/page?page=99999999999&sort=s").body, "s"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/page?sort").body, "page one"sv); // no '=': absent
-  CHECK_EQ(f.send(a.r, "GET", "/page?sort=%zz").body, "page one"sv); // bad escape: default
+  CHECK_EQ(f.send(a.handler, "GET", "/page").body, "page one"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/page?page=2").body, "name"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/page?page=2&sort=date").body, "date"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/page?page=2&sort=a+b%21&sort=c").body, "a b!"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/page?page=x&sort=s").body, "s"sv); // not a number: default
+  CHECK_EQ(f.send(a.handler, "GET", "/page?page=99999999999&sort=s").body, "s"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/page?sort").body, "page one"sv);     // no '=': absent
+  CHECK_EQ(f.send(a.handler, "GET", "/page?sort=%zz").body, "page one"sv); // bad escape: default
 }
 
 TEST_CASE("web: a required query that is absent or does not convert is 400") {
   fixture f;
   app a;
-  CHECK_EQ(f.send(a.r, "GET", "/search?q=vtr+web").body, "vtr web"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/search?q=").body, ""sv);
-  CHECK_EQ(f.send(a.r, "GET", "/search").status, 400);
-  CHECK_EQ(f.send(a.r, "GET", "/search?q").status, 400);
-  CHECK_EQ(f.send(a.r, "GET", "/search?q=%2").status, 400);
-  CHECK_EQ(f.send(a.r, "GET", "/limit?n=3").body, "small"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/limit?n=300").status, 400);
-  CHECK_EQ(a.r.stats().bad_request, 4u);
+  CHECK_EQ(f.send(a.handler, "GET", "/search?q=vtr+web").body, "vtr web"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/search?q=").body, ""sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/search").status, 400);
+  CHECK_EQ(f.send(a.handler, "GET", "/search?q").status, 400);
+  CHECK_EQ(f.send(a.handler, "GET", "/search?q=%2").status, 400);
+  CHECK_EQ(f.send(a.handler, "GET", "/limit?n=3").body, "small"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/limit?n=300").status, 400);
+  CHECK_EQ(a.handler.stats().bad_request, 4u);
 }
 
 TEST_CASE("web: a query whose decoded value the arena cannot hold is 500") {
   fixture f;
   app a;
   f.source->fail_at = 1;
-  CHECK_EQ(f.send(a.r, "GET", "/search?q=a%20b").status, 500);
-  CHECK_EQ(f.send(a.r, "GET", "/page?page=2&sort=a%20b").status, 500);
+  CHECK_EQ(f.send(a.handler, "GET", "/search?q=a%20b").status, 500);
+  CHECK_EQ(f.send(a.handler, "GET", "/page?page=2&sort=a%20b").status, 500);
 }
 
 TEST_CASE("web: a binding that fails rewinds what earlier bindings decoded") {
   fixture f;
   app a;
   // The capture decodes into the arena, then the required query fails.
-  using t = web::routes<web::get<"/x/{s}", [](std::string_view s,
-                                              web::required_query<"n", std::uint8_t>) {
-    return s;
-  }>>;
+  using t =
+      web::routes<web::get<"/x/{s}", [](std::string_view s,
+                                        web::required_query<"n", std::uint8_t>) { return s; }>>;
   web::router<t> r;
   CHECK_EQ(f.send(r, "GET", "/x/%41%42?n=1").body, "AB"sv);
   CHECK_EQ(f.used, 2u);
@@ -205,21 +203,21 @@ TEST_CASE("web: a binding that fails rewinds what earlier bindings decoded") {
 TEST_CASE("web: a from_text capture converts, and its refusal is 400") {
   fixture f;
   app a;
-  CHECK_EQ(f.send(a.r, "GET", "/country/no").body, "north"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/country/se").body, "south"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/country/nor").status, 400);
+  CHECK_EQ(f.send(a.handler, "GET", "/country/no").body, "north"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/country/se").body, "south"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/country/nor").status, 400);
 }
 
 TEST_CASE("web: a status result answers that status with its reason as the body") {
   fixture f;
   app a;
-  const auto t = f.send(a.r, "GET", "/teapot");
+  const auto t = f.send(a.handler, "GET", "/teapot");
   CHECK_EQ(t.status, 418);
   CHECK_EQ(t.body, "Client Error\n"sv);
-  const auto g = f.send(a.r, "GET", "/gone");
+  const auto g = f.send(a.handler, "GET", "/gone");
   CHECK_EQ(g.status, 404);
   CHECK_EQ(g.body, "Not Found\n"sv);
-  const auto c = f.send(a.r, "POST", "/create");
+  const auto c = f.send(a.handler, "POST", "/create");
   CHECK_EQ(c.status, 201);
   CHECK_EQ(c.body, ""sv);
 }
@@ -227,10 +225,10 @@ TEST_CASE("web: a status result answers that status with its reason as the body"
 TEST_CASE("web: a result answers its value or its declared status") {
   fixture f;
   app a;
-  CHECK_EQ(f.send(a.r, "GET", "/find/1").body, "one"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/find/2").status, 404);
-  CHECK_EQ(f.send(a.r, "GET", "/any/1").body, "fine"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/any/0").status, 503);
+  CHECK_EQ(f.send(a.handler, "GET", "/find/1").body, "one"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/find/2").status, 404);
+  CHECK_EQ(f.send(a.handler, "GET", "/any/1").body, "fine"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/any/0").status, 503);
   static_assert(std::is_constructible_v<web::result<int, web::not_found_t>, web::not_found_t>);
   static_assert(!std::is_constructible_v<web::result<int, web::not_found_t>, web::conflict_t>);
   static_assert(!std::is_constructible_v<web::result<int, web::not_found_t>, web::status>);
@@ -240,7 +238,7 @@ TEST_CASE("web: a result answers its value or its declared status") {
 TEST_CASE("web: a body larger than the response buffer is 500") {
   fixture f;
   app a;
-  const auto b = f.send(a.r, "GET", "/big");
+  const auto b = f.send(a.handler, "GET", "/big");
   CHECK_EQ(b.status, 500);
   CHECK_EQ(b.body, ""sv);
 }
@@ -248,25 +246,25 @@ TEST_CASE("web: a body larger than the response buffer is 500") {
 TEST_CASE("web: a captureless lambda is a handler") {
   fixture f;
   app a;
-  CHECK_EQ(f.send(a.r, "GET", "/ping").body, "pong"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/ping").body, "pong"sv);
 }
 
 TEST_CASE("web: a controller's handlers run on its state under its group's prefix") {
   fixture f;
   app a;
-  CHECK_EQ(f.send(a.r, "GET", "/todos").body, "all"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/todos/1").body, "serve"sv);
-  CHECK(!a.t.done[2]);
-  CHECK_EQ(f.send(a.r, "POST", "/todos/2/done").body, "done"sv);
-  CHECK(a.t.done[2]);
-  CHECK_EQ(f.send(a.r, "GET", "/todos/").status, 404);
+  CHECK_EQ(f.send(a.handler, "GET", "/todos").body, "all"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/todos/1").body, "serve"sv);
+  CHECK(!a.list.done[2]);
+  CHECK_EQ(f.send(a.handler, "POST", "/todos/2/done").body, "done"sv);
+  CHECK(a.list.done[2]);
+  CHECK_EQ(f.send(a.handler, "GET", "/todos/").status, 404);
 }
 
 TEST_CASE("web: groups nest, their prefixes joined") {
   fixture f;
   app a;
-  CHECK_EQ(f.send(a.r, "GET", "/v1/inner/1").body, "one"sv);
-  CHECK_EQ(f.send(a.r, "GET", "/v1/1").status, 404);
+  CHECK_EQ(f.send(a.handler, "GET", "/v1/inner/1").body, "one"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/v1/1").status, 404);
   CHECK_EQ(web::route_count<api>, 22u);
 }
 
@@ -275,7 +273,8 @@ struct shelf {
   std::string_view count() const { return "3"; }
   struct routes : web::group<"/shelf", web::get<"/count", &shelf::count>> {};
 };
-struct named : web::routes<web::get<"/a", [] { return "a"; }>, shelf::routes> {};
+using letter_a = web::get<"/a", [] { return "a"; }>;
+struct named : web::routes<letter_a, shelf::routes> {};
 } // namespace
 
 TEST_CASE("web: a table or group may be a struct derived from one") {
@@ -290,17 +289,17 @@ TEST_CASE("web: a table or group may be a struct derived from one") {
 TEST_CASE("web: a handler's throw passes through the router, and on_failure names its route") {
   fixture f;
   app a;
-  CHECK(a.r.last_failure().path.empty());
+  CHECK(a.handler.last_failure().path.empty());
   bool thrown = false;
   try {
-    (void)f.send(a.r, "GET", "/boom");
+    (void)f.send(a.handler, "GET", "/boom");
   } catch (const std::runtime_error&) {
     thrown = true;
     vtr::http::request_head h{};
-    a.r.on_failure(h, nullptr);
+    a.handler.on_failure(h, nullptr);
   }
   CHECK(thrown);
-  CHECK_EQ(a.r.stats().failures, 1u);
-  CHECK_EQ(a.r.last_failure().method, "GET"sv);
-  CHECK_EQ(a.r.last_failure().path, "/boom"sv);
+  CHECK_EQ(a.handler.stats().failures, 1u);
+  CHECK_EQ(a.handler.last_failure().method, "GET"sv);
+  CHECK_EQ(a.handler.last_failure().path, "/boom"sv);
 }

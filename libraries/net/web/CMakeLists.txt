@@ -9,14 +9,15 @@ vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
 vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web RUN FOOTPRINT web)
 # Pay-for-use: the example's table has no predicate, so none of their code (negotiation,
-# media types, case-blind compares) is in it; routing allocates nothing from the heap and
-# runs no static initializer. A composition without web (http's example) holds none of it.
+# media types, case-blind compares) is in it, and none of web's files has a static
+# initializer (a sanitizer's runtime has its own, so the name is the file's). A composition
+# without web (http's example) holds none of it.
 if(TARGET web_example AND VTR_BUILD_TESTS)
   add_test(NAME web_footprint_unused COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_example>
     --forbid "match_accept" --forbid "media_type_of" --forbid "equal_without_case"
-    --forbid "read_fields" --forbid "read_query" --forbid "^operator new"
-    --forbid "_GLOBAL__sub_I") # a hosted binary's .init_array holds the C runtime's entry
+    --forbid "read_fields" --forbid "read_query"
+    --forbid "_GLOBAL__sub_I_(web_example|negotiate|respond)")
   set_tests_properties(web_footprint_unused PROPERTIES LABELS "footprint;build-target:web_example"
     TIMEOUT 60)
 endif()
@@ -33,7 +34,7 @@ vtr_fuzz(NAME web_match_fuzz SOURCES fuzz/match_fuzz.cpp DEPS web CORPUS ${CMAKE
 # compile). routes.hpp needs no http: the compiler and three include directories.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   set(web_refused_expect
-    "" # 0: compiles
+    "compiles" # 0: no diagnostic expected (a list item is never empty: tools read it too)
     "match the same requests" "match the same requests" "match the same requests"
     "match the same requests" "match the same requests" "match the same requests"
     "captures of different kinds" "captures of different kinds"

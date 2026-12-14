@@ -41,11 +41,13 @@ struct counter {
   using routes = web::group<"/counter", web::post<"/hit", &counter::hit>>;
 };
 
+// A captureless lambda as a handler.
+using ping = web::get<"/ping", [] { return "pong\n"; }>;
+
 // A struct rather than an alias: the router's functions are named after it, not after
 // every route (the README's compile-time table).
 struct api : web::routes<web::get<"/", hello>, web::get<"/todos", list>,
-                         web::get<"/todos/{id}", find>, counter::routes,
-                         web::get<"/ping", [] { return "pong\n"; }>> {};
+                         web::get<"/todos/{id}", find>, counter::routes, ping> {};
 
 // One arena per request, rewound each time (a server takes them from its arena source).
 struct one_arena {
@@ -75,9 +77,14 @@ int main() {
     std::uint16_t status;
   };
   const exchange script[] = {
-      {"GET", "/", 200},           {"GET", "/todos?limit=2", 200}, {"GET", "/todos/3", 200},
-      {"GET", "/todos/9", 404},    {"GET", "/todos/x", 404},       {"DELETE", "/todos/1", 405},
-      {"POST", "/counter/hit", 200}, {"GET", "/ping", 200},
+      {"GET", "/", 200},
+      {"GET", "/todos?limit=2", 200},
+      {"GET", "/todos/3", 200},
+      {"GET", "/todos/9", 404},
+      {"GET", "/todos/x", 404},
+      {"DELETE", "/todos/1", 405},
+      {"POST", "/counter/hit", 200},
+      {"GET", "/ping", 200},
   };
   int wrong = 0;
   for (const exchange& e : script) {

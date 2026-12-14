@@ -85,9 +85,9 @@ constexpr bool is_capture_param = [] {
 
 // The character types (signed and unsigned char are std::int8_t and std::uint8_t: numbers).
 template <class T>
-constexpr bool is_char_type = std::same_as<T, char> || std::same_as<T, wchar_t> ||
-                              std::same_as<T, char8_t> || std::same_as<T, char16_t> ||
-                              std::same_as<T, char32_t>;
+constexpr bool is_char_type =
+    std::same_as<T, char> || std::same_as<T, wchar_t> || std::same_as<T, char8_t> ||
+    std::same_as<T, char16_t> || std::same_as<T, char32_t>;
 
 // The capture kind a value of type U is matched as.
 template <class U>

@@ -21,7 +21,7 @@ namespace web_test {
 struct answer {
   std::uint16_t status = 0;
   std::string body;
-  std::string allow;     // the Allow field's value, if any
+  std::string allow; // the Allow field's value, if any
   bool has_allow = false;
   std::string content_type;
 };
@@ -30,8 +30,9 @@ struct fixture {
   static constexpr std::uint32_t buffer_size = 2048;
   using arenas_t = vtr::alloc::testing::test_arenas<2, 2048>;
 
-  fixture() : memory(vtr::buffer_pool::memory_required(buffer_size, 2)),
-              pool(memory, buffer_size, 2), source(std::make_unique<arenas_t>()) {}
+  fixture()
+      : memory(vtr::buffer_pool::memory_required(buffer_size, 2)), pool(memory, buffer_size, 2),
+        source(std::make_unique<arenas_t>()) {}
 
   // Sends `method target` with `fields` (and a Host of `host`) to `r`.
   template <class Router>
