@@ -93,9 +93,14 @@ are the first application that uses phase 12's storage.
       times its instructions, and 1.9 (Clang) to 2.8 (GCC) times its code. The README
       says where it goes: the generic field pass with repeat tracking, split-Accept
       reading, the '%' scan, `Allow` built in the arena (a quarter of the gap), the
-      counters, one function per node. Next: `Allow` strings for each trie leaf's method
-      set as constants, a `switch` on field-name length, one `take` per handler
-      signature; or give the twin the same duties and compare again.
+      counters, one function per node. Next, in this order (the router self-review):
+      `Allow` strings for each trie leaf's method set as constants (about a quarter of
+      the instruction gap, and no arena on a 405), a `switch` on field-name length with
+      repeats tracked only for Accept, then one `take` per handler signature (the most
+      bytes, but it may add an indirect call: measure it last); or give the twin the
+      same duties and compare again. Instruction counts by callgrind give ratios a busy
+      machine cannot spoil.
+    - [ ] A second fuzz table covering Accept negotiation.
     - [ ] A `created` result with a `Location` field (results cover the statuses only).
     - Route tables are types. Dispatch is generated at compile time (constexpr) into
       code equivalent to a hand-written router: a trie over path segments built once as
@@ -140,7 +145,14 @@ are the first application that uses phase 12's storage.
     the connection's life, sized for the largest route; the arena is kept (decided by
     Claude, 2026-12-14, from 13j E7's elision self-review): the handler is a task type
     without the elision attribute (`web::handler_task`), whose promise allocates from
-    the request arena, with frame counts tested on both compilers. It lands before the example,
+    the request arena, with frame counts tested on both compilers. The router's shape
+    for it (the router self-review, 2026-12-14): the matcher stays synchronous; on the
+    awaited path the sink binds the parameters first (so a binding failure rewinds the
+    arena before any frame exists; `invoke` splits into bind and call), builds the task,
+    and the router awaits it from one call site after `match` returns, writing the
+    result as the plain path does; the response stays buffered in `http::response`
+    until the task completes; a table with no coroutine route instantiates none of it.
+    It lands before the example,
     which needs it for its async handler. The handler reaches the composition's I/O
     (the `http` client, a socket factory or a clock) through the application state, so
     the same file runs on every host;
