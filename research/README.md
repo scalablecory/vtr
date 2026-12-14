@@ -17,6 +17,7 @@ kept where the code and plan can cite it. How a document here states its sources
 | [`build-and-test-time.md`](build-and-test-time.md) | Where build and test time goes (ccache misses, whole-tree builds, header costs, `-O0` tests, configure) and the proposed fixes, measured with their load | read the section; each number gives its command |
 | [`coverage.md`](coverage.md) | Code coverage of the M1-path libraries, and the reason for each uncovered error path | `tools/coverage/coverage.py` reproduces it |
 | [`drivers-13f.md`](drivers-13f.md) | Phase 13f's open driver items: sources, register subsets, ordering and coherency, what QEMU models, the register model and test plan of each, and the order to run them in | read the item's section before starting it |
+| [`hardware-ready-13k-pi.md`](hardware-ready-13k-pi.md) | Phase 13k's Raspberry Pi 4B and 5 items: ranked sources with licences, register and protocol subsets, what QEMU 11.1.4 models, draft "To verify on hardware" lists, risks and order | read the item's section before starting it |
 | [`register.md`](register.md) | Leads from the architecture proposal that nobody has verified; none may justify a decision | by id (`R-0004`) |
 
 Nothing is relied on until it is checked against its primary source. Other projects are
