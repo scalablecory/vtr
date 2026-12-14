@@ -45,8 +45,8 @@ std::type_info* __cxa_current_exception_type() noexcept;
 unsigned int __cxa_uncaught_exceptions() noexcept;
 // What a landing pad calls when an exception reaches a frame that must not let one
 // through (GCC), or an exception specification it breaks: `std::terminate` after
-// catching it.
-[[noreturn]] void __cxa_call_terminate(void* header) noexcept;
+// catching it. No exception leaves it, so it may be nothrow.
+[[noreturn]] void __cxa_call_terminate(void* header) noexcept; // NOLINT(noreturn-nothrow)
 [[noreturn]] void __cxa_call_unexpected(void* header);
 #if defined(VTR_UNWIND_EHABI)
 // The end of a cleanup's landing pad (the C++ ABI for the Arm Architecture, IHI 0041:
@@ -78,7 +78,9 @@ core_state& this_core_state() noexcept;
 // caught it lets it go (Itanium 2.4.2); any other reason terminates.
 void native_cleanup(unwind::reason why, unwind::exception_header* header) noexcept;
 // After a raise that returned (nothing catches, or the unwind failed): the exception is
-// caught, as std::terminate's handler may look at it, and the program ends (2.4.4).
+// caught, as std::terminate's handler may look at it, and the program ends (2.4.4). No
+// exception leaves it.
+// NOLINTNEXTLINE(noreturn-nothrow)
 [[noreturn]] void unhandled(core_state& state, unwind::exception_header* header) noexcept;
 // The section the image's LSDAs are in: .gcc_except_table, through the linker script's
 // `__gcc_except_table_start` and `__gcc_except_table_end` (tools/image-builder/uefi.ld,

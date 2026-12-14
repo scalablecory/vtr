@@ -76,22 +76,29 @@ if(VTR_FREESTANDING)
     set(frames_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/unwind_frames.cpp)
     set_source_files_properties(${frames_source} PROPERTIES
       COMPILE_OPTIONS "-fexceptions;-frtti")
-    vtr_image(NAME unwind_frames SOURCES ${frames_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
+    # The frame with no unwind entry (tools/footprint/unwind_exempt.json lists it).
+    set(no_table_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/no_table.cpp)
+    set_source_files_properties(${no_table_source} PROPERTIES COMPILE_OPTIONS
+      "-fno-exceptions;-fno-asynchronous-unwind-tables;-fno-unwind-tables")
+    set(frames_sources ${frames_source} ${no_table_source})
+    vtr_image(NAME unwind_frames SOURCES ${frames_sources} DEPS ${VTR_PLATFORM} unwind cxxabi)
     vtr_qemu_test(NAME unwind_frames_qemu IMAGE unwind_frames TIMEOUT 60
       EXPECT "unwind backtrace ok" "unwind raise ok" "unwind forced ok"
-             "unwind end of stack ok" "unwind c\\+\\+ ok" "unwind rtti ok" "unwind frames ok")
+             "unwind end of stack ok" "unwind c\\+\\+ ok" "unwind rtti ok"
+             "unwind lsda bounds ok" "unwind no table ok" "unwind frames ok")
     set_property(TEST unwind_frames_qemu APPEND PROPERTY LABELS "build-target:unwind_frames")
     foreach(fatal IN ITEMS "terminate|1|std::terminate" "exhaust|2|exception pool exhausted"
         "rtti_depth|3|malformed type-info: bases nested past max_class_depth"
         "rtti_visits|4|malformed type-info: a walk past max_class_visits"
         "rtti_bases|5|malformed type-info: more than max_direct_bases bases"
         "rtti_null_base|6|malformed type-info: a null base"
-        "rtti_no_vtable|7|malformed type-info: an object with a null vtable")
+        "rtti_no_vtable|7|malformed type-info: an object with a null vtable"
+        "no_table|8|std::terminate")
       string(REPLACE "|" ";" parts "${fatal}")
       list(GET parts 0 name)
       list(GET parts 1 number)
       list(GET parts 2 message)
-      vtr_image(NAME unwind_frames_${name} SOURCES ${frames_source}
+      vtr_image(NAME unwind_frames_${name} SOURCES ${frames_sources}
         DEPS ${VTR_PLATFORM} unwind cxxabi)
       target_compile_definitions(unwind_frames_${name} PRIVATE VTR_UNWIND_FRAMES_FATAL=${number})
       vtr_qemu_test(NAME unwind_frames_${name}_qemu IMAGE unwind_frames_${name} TIMEOUT 60
@@ -99,6 +106,14 @@ if(VTR_FREESTANDING)
       set_property(TEST unwind_frames_${name}_qemu APPEND PROPERTY LABELS
         "build-target:unwind_frames_${name}")
     endforeach()
+    if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
+      # GCC's Arm backend saves no callee-saved register in a noreturn nothrow function:
+      # each entry an exception leaves through must save what it writes.
+      add_test(NAME cortex_m_propagating_saves COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/footprint/propagating_saves.py $<TARGET_FILE:unwind_frames>)
+      set_tests_properties(cortex_m_propagating_saves PROPERTIES
+        LABELS "footprint;build-target:unwind_frames" TIMEOUT 60)
+    endif()
   endif()
 endif()
 

@@ -190,6 +190,7 @@ two places names the second as a pointer.
 | No `<memory>`, `<chrono>`, `<thread>` or stream header in a header under `include/` (`rules/headers.md`) | ratcheted | `check.py lint`: `heavy-include` |
 | Python is found once, in `cmake/vtr.cmake` (`rules/cmake.md`) | checked | `check.py lint`: `find-python` |
 | No `.value()` on `std::optional` or `std::expected` in library code (`rules/code.md`; decision 0096 item 11) | ratcheted | `check.py lint`: `value-call` |
+| No function of the exception runtime both `[[noreturn]]` and `noexcept` (`rules/toolchain.md`, Cortex-M) | checked | `check.py lint`: `noreturn-nothrow`; `cortex_m_propagating_saves` on qemu-cortex-m |
 
 ### `agents/vtr-worker.md`
 
