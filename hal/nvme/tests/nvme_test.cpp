@@ -28,6 +28,7 @@ constexpr std::uint32_t buf_size = 32768, buf_count = 16;
 template <class D = driver>
 struct fixture {
   using device_type = D;
+  static constexpr bool throws_failures = true;
   explicit fixture(sim_controller::options o = {}, nvme::config c = fast()) : dev(o) {
     auto r = drv.init(dev, dma, dma_memory, c);
     ok = r.has_value();
@@ -64,6 +65,9 @@ struct fixture {
 
   D& device() { return drv; }
   lease buffer() { return pool.try_acquire(); }
+  std::size_t buffers_free() { return pool.available(); }
+  // Every later command completes with SCT 2 (media), Unrecovered Read Error.
+  void fail_device() { dev.force_status = 0x281; }
   bool run(task<void> t) {
     struct hook_t : detached_hook {
       bool done = false;
@@ -90,23 +94,46 @@ void contract(F& f) {
   }
 }
 
+// The driver throws its failures (decision 0096): each helper below returns a thrown
+// failure's code as its status and records its kind here (thrown::none: nothing thrown).
+using io::testing::thrown;
+thrown last_thrown = thrown::none;
+
 template <class D>
 task<void> do_write(D& d, lease l, std::uint64_t lba, io::block_write o,
                     io::result<std::size_t>& out, bool& back) {
-  auto c = co_await d.write_blocks(lba, std::move(l), {}, o);
-  out = c.status;
-  back = !c.buffer.empty();
+  last_thrown = thrown::none;
+  try {
+    auto c = co_await d.write_blocks(lba, std::move(l), {}, o);
+    out = c.status;
+    back = !c.buffer.empty();
+  } catch (const vtr::failure& e) {
+    out = std::unexpected(e.code());
+    last_thrown = io::testing::kind_of(e);
+  }
 }
 template <class D>
 task<void> do_read(D& d, lease l, std::uint64_t lba, std::uint32_t count,
                    io::result<std::size_t>& out, lease& back) {
-  auto c = co_await d.read_blocks(lba, count, std::move(l));
-  out = c.status;
-  back = std::move(c.buffer);
+  last_thrown = thrown::none;
+  try {
+    auto c = co_await d.read_blocks(lba, count, std::move(l));
+    out = c.status;
+    back = std::move(c.buffer);
+  } catch (const vtr::failure& e) {
+    out = std::unexpected(e.code());
+    last_thrown = io::testing::kind_of(e);
+  }
 }
 template <class D>
 task<void> do_flush(D& d, io::result<void>& out) {
-  out = co_await d.flush();
+  last_thrown = thrown::none;
+  try {
+    out = co_await d.flush();
+  } catch (const vtr::failure& e) {
+    out = std::unexpected(e.code());
+    last_thrown = io::testing::kind_of(e);
+  }
 }
 
 template <class F>
@@ -121,7 +148,7 @@ io::result<std::size_t> write_sync(F& f, std::uint64_t lba, std::uint32_t bytes,
   io::result<std::size_t> st = std::unexpected(io::error::io_failure);
   bool back = false;
   REQUIRE(f.run(do_write(f.drv, filled(f, bytes, v), lba, o, st, back)));
-  CHECK(back);
+  CHECK(back == (last_thrown == thrown::none)); // a throw released the lease
   return st;
 }
 template <class F>
@@ -129,7 +156,7 @@ io::result<std::size_t> read_sync(F& f, std::uint64_t lba, std::uint32_t count =
   io::result<std::size_t> st = std::unexpected(io::error::io_failure);
   lease back;
   REQUIRE(f.run(do_read(f.drv, f.buffer(), lba, count, st, back)));
-  CHECK(!back.empty());
+  CHECK(back.empty() == (last_thrown != thrown::none));
   return st;
 }
 template <class F>
@@ -279,21 +306,28 @@ TEST_CASE("nvme: a FUA write sets the FUA bit; a plain write and a flush do not"
   CHECK_EQ(f.drv.stats().fua_writes, 1u);
 }
 
-TEST_CASE("nvme: failure statuses fail the request; the controller keeps serving") {
+TEST_CASE("nvme: failure statuses throw from the request; the controller keeps serving") {
   fixture f;
   REQUIRE(f.ok);
   f.dev.force_status = 0x281; // SCT 2 (media), Unrecovered Read Error
   auto r = read_sync(f, 0);
   CHECK(!r && r.error() == io::error::io_failure);
+  CHECK(last_thrown == thrown::io_failure);
   f.dev.force_status = nvme::sc_invalid_opcode;
   auto w = write_sync(f, 0, 512, 1);
   CHECK(!w && w.error() == io::error::unsupported);
+  CHECK(last_thrown == thrown::invalid_argument);
+  f.dev.force_status = nvme::sc_write_protected; // protected after init: a read-only state
+  w = write_sync(f, 0, 512, 1);
+  CHECK(!w && w.error() == io::error::read_only);
+  CHECK(last_thrown == thrown::state_conflict);
   f.dev.force_status = 0x4000; // DNR alone: still a success status
   CHECK(read_sync(f, 0).has_value());
   f.dev.force_status = -1;
   CHECK(read_sync(f, 0).has_value());
   CHECK_EQ(f.drv.stats().io_errors, 1u);
-  CHECK_EQ(f.drv.stats().unsupported, 1u);
+  CHECK_EQ(f.drv.stats().unsupported, 2u);
+  CHECK_EQ(f.pool.available(), buf_count);
 }
 
 TEST_CASE("nvme: a write-protected namespace is read-only; writes are refused before submission") {
@@ -304,7 +338,8 @@ TEST_CASE("nvme: a write-protected namespace is read-only; writes are refused be
   CHECK(f.drv.geometry().read_only);
   const auto before = f.dev.io_log.size();
   auto w = write_sync(f, 0, 512, 1);
-  CHECK(!w && w.error() == io::error::unsupported);
+  CHECK(!w && w.error() == io::error::read_only);
+  CHECK(last_thrown == thrown::state_conflict);
   CHECK_EQ(f.dev.io_log.size(), before);
   CHECK(read_sync(f, 0).has_value());
 }
@@ -468,7 +503,8 @@ TEST_CASE("nvme: an abandoned request keeps its lease until the controller answe
   CHECK_EQ(f.drv.in_flight(), 0u);
 }
 
-TEST_CASE("nvme: shutdown notifies the controller and fails what is in flight with closed") {
+TEST_CASE("nvme: shutdown notifies the controller and throws state_conflict (closed) from what "
+          "is in flight") {
   fixture f;
   REQUIRE(f.ok);
   f.dev.hold = true;
@@ -480,9 +516,12 @@ TEST_CASE("nvme: shutdown notifies the controller and fails what is in flight wi
   CHECK(!f.dev.enabled());
   CHECK(!f.dev.dma_on);
   CHECK(!st && st.error() == io::error::closed);
-  CHECK(!back.empty());
+  CHECK(last_thrown == thrown::state_conflict);
+  CHECK(back.empty());
+  CHECK_EQ(f.pool.available(), buf_count); // back in its pool while it was thrown
   auto r = read_sync(f, 0);
   CHECK(!r && r.error() == io::error::closed);
+  CHECK(last_thrown == thrown::state_conflict);
 }
 
 TEST_CASE(
@@ -502,7 +541,8 @@ TEST_CASE(
   CHECK(f.dev.enabled()); // it never disabled...
   CHECK(!f.dev.dma_on);   // ...but it can no longer reach memory
   CHECK(!st && st.error() == io::error::closed);
-  CHECK(!back.empty());
+  CHECK(back.empty()); // released while thrown, after the DMA stopped
+  CHECK_EQ(f.pool.available(), buf_count);
   f.dev.stall = false;
   f.dev.inject(0x20, 1, 0, 0); // a late answer cannot be written
   CHECK_EQ(f.dev.posted_after_stop, 1u);
@@ -519,6 +559,7 @@ TEST_CASE("nvme: check_device stops a controller with a fatal status") {
   f.dev.set_fatal();
   CHECK(f.drv.check_device());
   CHECK(!st && st.error() == io::error::io_failure);
+  CHECK(last_thrown == thrown::io_failure);
   CHECK_EQ(f.drv.stats().fatal, 1u);
   CHECK(!f.drv.running());
 }

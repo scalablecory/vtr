@@ -15,7 +15,7 @@ using driver = nvme::device<nvme::testing::sim_controller, nvme::testing::host_d
 namespace {
 alignas(4096) std::byte dma_memory[driver::memory_needed];
 
-task<void> demo(driver& d, buffer_pool& pool, bool& ok) {
+task<void> round_trip(driver& d, buffer_pool& pool, bool& ok) {
   lease w = pool.try_acquire();
   std::memcpy(w.append(512).data(), "hello, namespace", 17);
   auto wc = co_await d.write_blocks(7, std::move(w), {}, io::block_write::fua);
@@ -23,6 +23,15 @@ task<void> demo(driver& d, buffer_pool& pool, bool& ok) {
   auto rc = co_await d.read_blocks(7, 1, pool.try_acquire());
   ok = wc.status && fl && rc.status &&
        std::memcmp(rc.buffer.bytes().data(), "hello, namespace", 17) == 0;
+}
+// A failed request throws (decision 0096): io_failure from the controller, state_conflict
+// once it is stopped; canceled stays a value.
+task<void> demo(driver& d, buffer_pool& pool, bool& ok) {
+  try {
+    co_await round_trip(d, pool, ok);
+  } catch (const vtr::failure&) {
+    ok = false;
+  }
 }
 } // namespace
 

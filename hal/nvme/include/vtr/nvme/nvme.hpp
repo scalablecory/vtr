@@ -23,8 +23,9 @@
 // taken from the completion queue by phase tag, at most one queue's worth per poll().
 // Without a volatile write cache (Identify Controller VWC) flush() completes at once.
 //
-// The controller's answers are checked: a status other than success is io_failure, or
-// unsupported for Invalid Command Opcode and Namespace Is Write Protected. Identify data
+// The controller's answers are checked: a status other than success is io_failure,
+// unsupported for Invalid Command Opcode, or read_only for Namespace Is Write Protected
+// (both counted in stats().unsupported). Identify data
 // is parsed by parse_identify_controller and parse_identify_namespace (fuzzed): a format
 // with metadata, a block size outside 512 B to 64 KiB, an LBA format index past the
 // table or a zero size is refused at init.
@@ -35,6 +36,18 @@
 // check_device(). Both shut the controller down (CC.SHN, bounded), disable it (bounded),
 // and then always turn off its DMA (registers::stop_dma: PCI bus mastering), before any
 // buffer in flight is given back; init turns it on (start_dma).
+//
+// Errors (decision 0096; concepts.hpp's block_device): read_blocks, write_blocks and flush
+// throw from their awaiter's await_resume, never from the completion path (poll(),
+// check_device() and shutdown() stay noexcept): io_failure (io_failure) for a failure
+// status or a fatal or vanished controller, invalid_argument (unsupported) for Invalid
+// Command Opcode, state_conflict (read_only) for Namespace Is Write Protected and for a
+// write to a namespace that was read-only at init, invalid_argument (invalid_argument) for
+// a request the checks refuse, state_conflict (closed) once the controller was stopped.
+// Values: the bytes moved, canceled, and no_buffer_space for a full queue or a lease the
+// DMA domain could not map. The lease is back in its pool when the failure is thrown.
+// init() keeps its std::expected<void, init_error> until 13j's E9. vtr/nvme/legacy.hpp
+// has the old form.
 //
 // Ordering (decision 0095, vtr/barrier/dma.hpp): a command and the zeroed queues are
 // stored before their doorbell or CC.EN after a dma_wmb; a phase tag is read before the
@@ -299,7 +312,8 @@ class device {
     kind k;
     io::block_write option;
   };
-  struct ops_common {
+  // Converted (decision 0096): failures throw through io::raise_block_failure.
+  struct ops_common : io::block_failures {
     using backend_type = device;
     using table_type = device::table_type;
     using params_type = params;
@@ -783,7 +797,7 @@ private:
     if (!c.success()) {
       if (c.sct() == 0 && (c.sc() == sc_invalid_opcode || c.sc() == sc_write_protected)) {
         ++stats_.unsupported;
-        result = err(io::error::unsupported);
+        result = err(c.sc() == sc_write_protected ? io::error::read_only : io::error::unsupported);
       } else {
         ++stats_.io_errors;
         result = err(io::error::io_failure);
