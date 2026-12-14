@@ -59,12 +59,11 @@ vtr::task<void> exchange_h2(Transport t, slot& sl, Timers& timers, vtr::buffer_p
                             std::string* alpn) {
   using conn_t = vtr::tls::client<provider>;
   conn_t conn(cfg, sl.storage);
-  vtr::tls::stream_state<conn_t, Transport> st(conn, std::move(t), sl.spans());
-  const vtr::io::result<void> shaken = co_await st.handshake();
-  out->handshake = shaken.has_value();
+  vtr::tls::stream_state<conn_t, converted_t<Transport>> st(conn, std::move(t), sl.spans());
+  out->handshake = co_await handshake_ended(st);
   *alpn = std::string(conn.alpn());
   if (out->handshake && conn.alpn() == "h2") {
-    auto s = st.handle();
+    auto s = legacy_handle(st);
     vtr::http2::client_config ccfg;
     vtr::http2::client_stats cstats;
     {

@@ -654,3 +654,88 @@ TEST_CASE("the suite list dispatches only to its suites") {
   CHECK_EQ(seen, 0x1302);
   CHECK_EQ(default_suites::codes[0], 0x1301);
 }
+
+namespace {
+
+// What raise_alert threw for `a`: the kind's name, the failure's code, whether it is the
+// alert (domain and detail).
+struct raised {
+  std::string kind;
+  errc code{};
+  bool is_alert = false;
+};
+
+raised raise_of(alert a) {
+  void (*volatile raise)(alert) = &raise_alert;
+  try {
+    raise(a);
+  } catch (const authentication_failure& f) {
+    return {"authentication_failure", f.code(), f.is(a)};
+  } catch (const protocol_failure& f) {
+    return {"protocol_failure", f.code(), f.is(a)};
+  } catch (const connection_failure& f) {
+    return {"connection_failure", f.code(), f.is(a)};
+  } catch (const vtr::failure& f) {
+    return {"other", f.code(), f.is(a)};
+  }
+  return {};
+}
+
+} // namespace
+
+TEST_CASE("each alert raises its class's kind with the alert as the detail") {
+  const alert authentication[] = {alert::bad_record_mac,
+                                  alert::bad_certificate,
+                                  alert::unsupported_certificate,
+                                  alert::certificate_revoked,
+                                  alert::certificate_expired,
+                                  alert::certificate_unknown,
+                                  alert::unknown_ca,
+                                  alert::access_denied,
+                                  alert::decrypt_error,
+                                  alert::bad_certificate_status_response,
+                                  alert::unknown_psk_identity,
+                                  alert::certificate_required};
+  const alert protocol[] = {
+      alert::unexpected_message,    alert::record_overflow,        alert::handshake_failure,
+      alert::illegal_parameter,     alert::decode_error,           alert::protocol_version,
+      alert::insufficient_security, alert::inappropriate_fallback, alert::missing_extension,
+      alert::unsupported_extension, alert::unrecognized_name,      alert::no_application_protocol};
+  const alert ended[] = {alert::close_notify, alert::user_canceled, alert::internal_error};
+  for (const alert a : authentication) {
+    CHECK(to_errc(a) == errc::authentication);
+    const raised r = raise_of(a);
+    CHECK_EQ(r.kind, "authentication_failure");
+    CHECK(r.code == errc::authentication);
+    CHECK(r.is_alert);
+  }
+  for (const alert a : protocol) {
+    CHECK(to_errc(a) == errc::protocol_violation);
+    const raised r = raise_of(a);
+    CHECK_EQ(r.kind, "protocol_failure");
+    CHECK(r.code == errc::protocol_violation);
+    CHECK(r.is_alert);
+  }
+  for (const alert a : ended) {
+    CHECK(to_errc(a) == errc::connection_aborted);
+    const raised r = raise_of(a);
+    CHECK_EQ(r.kind, "connection_failure");
+    CHECK(r.code == errc::connection_aborted);
+    CHECK(r.is_alert);
+  }
+}
+
+TEST_CASE("an alert failure describes itself by the alert's name") {
+  void (*volatile raise)(alert) = &raise_alert;
+  std::string what;
+  try {
+    raise(alert::certificate_expired);
+  } catch (const vtr::failure& f) {
+    what = f.what();
+    CHECK(f.domain() == &alert_domain);
+    CHECK_EQ(f.detail(), 45u);
+  }
+  CHECK_EQ(what, "certificate_expired");
+  CHECK_EQ(std::string(alert_name(alert::no_application_protocol)), "no_application_protocol");
+  CHECK_EQ(std::string(alert_name(static_cast<alert>(99))), "unknown alert");
+}

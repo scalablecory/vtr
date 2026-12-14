@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The alert as a decision 0096 error domain (`alert_domain`, `to_errc`, `raise_alert` in
+  `alert.hpp`): a refused certificate, signature, MAC, PSK or access is
+  `authentication_failure`, internal_error and the warnings `connection_failure`, every
+  other alert `protocol_failure`, each with the alert as the detail. The library itself
+  still returns its refusals as values; `tls-stream` raises them.
 - The client's record of the extensions it sent is an `extension_types` list holding any
   type, up to `max_extensions` (as many as `parse_client_hello` takes); a ClientHello it
   could not record whole would fail the handshake with internal_error. It was a 64-bit

@@ -21,6 +21,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/tls/client.hpp>
@@ -44,6 +45,40 @@ struct slot {
   bool busy = false;
   vtr::tls::stream_buffers spans() noexcept { return {.in = in, .out = out, .plain = plain}; }
 };
+
+// The transports arrive in the form from before decision 0096 (io::legacy_stream, every
+// failure a value) because http and http2 take that form; tls::stream_state takes the
+// converted stream under it, and gives http and http2 its own handle in the old form
+// (legacy_handle). Mirrored in examples/web-app/https.hpp: change both.
+template <class T>
+struct converted_of {
+  using type = T;
+};
+template <class S>
+struct converted_of<vtr::io::legacy_stream<S>> {
+  using type = S;
+};
+template <class T>
+using converted_t = typename converted_of<T>::type;
+
+template <class State>
+auto legacy_handle(State& st) {
+  return vtr::io::legacy_stream<decltype(st.handle())>(st.handle());
+}
+
+// The handshake, a failure (an alert, ours or the peer's; the transport's) ending it as
+// false as a cancellation does: the connection ends either way, and failure() names the
+// alert. The catch only records (decision 0096 item 16).
+template <class State>
+vtr::task<bool> handshake_ended(State& st, vtr::io::cancel_token token = {}) {
+  bool connected = false;
+  try {
+    connected = co_await st.handshake(token);
+  } catch (const vtr::failure&) {
+    connected = false;
+  }
+  co_return connected;
+}
 
 template <std::size_t N>
 struct slots {
@@ -104,13 +139,13 @@ vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context&
                           vtr::io::cancel_token stop, H2* h2 = nullptr) {
   {
     vtr::tls::server<provider, signer> conn(ctx.tls, sl.storage);
-    vtr::tls::stream_state<vtr::tls::server<provider, signer>, Transport> st(conn, std::move(t),
-                                                                             sl.spans());
+    vtr::tls::stream_state<vtr::tls::server<provider, signer>, converted_t<Transport>> st(
+        conn, std::move(t), sl.spans());
     bool ok = false;
     {
       vtr::io::linked_cancel_source src(stop);
       typename Timers::deadline dl(timers, src.source(), timers.now() + ctx.handshake_timeout);
-      ok = static_cast<bool>(co_await st.handshake(src.token()));
+      ok = co_await handshake_ended(st, src.token());
     }
     if (ok) {
       ++ctx.handshakes;
@@ -118,13 +153,13 @@ vtr::task<void> serve_one(Transport t, slot& sl, Timers& timers, server_context&
       if constexpr (!std::is_same_v<H2, no_h2>) {
         if (conn.alpn() == "h2") {
           ++ctx.h2_connections;
-          co_await (*h2)(st.handle(), timers, ctx.g, stop);
+          co_await (*h2)(legacy_handle(st), timers, ctx.g, stop);
           served = true;
         }
       }
       if (!served)
-        co_await vtr::http::serve_connection(st.handle(), timers, *ctx.conn_pool, *ctx.resp_pool,
-                                             ctx.g, ctx.http, ctx.stats, stop);
+        co_await vtr::http::serve_connection(legacy_handle(st), timers, *ctx.conn_pool,
+                                             *ctx.resp_pool, ctx.g, ctx.http, ctx.stats, stop);
       if (const auto f = st.failure(); f && *f != vtr::tls::alert::close_notify)
         ++(st.peer_failed() ? ctx.tls_alerts_received : ctx.tls_alerts_sent);
     } else {
@@ -206,11 +241,10 @@ vtr::task<void> exchange(Transport t, slot& sl, Timers& timers, vtr::buffer_pool
                          std::string_view host, std::string_view body, exchange_result* out) {
   using conn_t = vtr::tls::client<provider>;
   conn_t conn(cfg, sl.storage);
-  vtr::tls::stream_state<conn_t, Transport> st(conn, std::move(t), sl.spans());
-  const vtr::io::result<void> shaken = co_await st.handshake();
-  out->handshake = shaken.has_value();
+  vtr::tls::stream_state<conn_t, converted_t<Transport>> st(conn, std::move(t), sl.spans());
+  out->handshake = co_await handshake_ended(st);
   if (out->handshake) {
-    auto s = st.handle();
+    auto s = legacy_handle(st);
     vtr::http::client_config ccfg;
     vtr::http::client_stats cstats;
     vtr::http::client<decltype(s), Timers> c(s, timers, pool, ccfg, cstats);

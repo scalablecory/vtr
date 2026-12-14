@@ -1,0 +1,98 @@
+[
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
+  "from": "  if (alert_ && code == to_errc(*alert_))",
+  "to": "  if (alert_ && code == to_errc(*alert_) && false)",
+  "test": "tls_stream_test",
+  "filter": "a failed handshake throws the alert's kind",
+  "why": "a connection that failed with an alert throws the alert's kind with the alert as its detail"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
+  "from": "    in_error_ = to_errc(st.error);",
+  "to": "    in_error_ = st.from_peer ? io::error::connection_reset : io::error::connection_aborted;",
+  "test": "tls_stream_test",
+  "filter": "after a fatal alert every operation throws",
+  "why": "an alert's failure is kept as its class, so later operations throw the alert's kind"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/stream.hpp",
+  "from": "    return code == io::error::canceled && token_.requested();",
+  "to": "    return code == io::error::canceled;",
+  "test": "tls_stream_test",
+  "filter": "did not ask for the cancellation",
+  "why": "canceled is a value only for the operation whose own token asked for it"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/stream.hpp",
+  "from": "      code = f.code();",
+  "to": "      code = io::error::io_failure;",
+  "test": "tls_stream_test",
+  "filter": "operations on a closed end throw state_conflict (closed)",
+  "why": "the transport boundary keeps the code the transport threw"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
+  "from": "  if (closed_ || write_shut_)\n    co_return done_type{std::unexpected(io::error::closed), std::move(buffer)};",
+  "to": "  if (closed_)\n    co_return done_type{std::unexpected(io::error::closed), std::move(buffer)};",
+  "test": "tls_stream_test",
+  "filter": "misuse throws, the lease back in its pool",
+  "why": "a write after the write side was shut down throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
+  "from": "  inner_.abort();",
+  "to": "  inner_.close();",
+  "test": "tls_stream_test",
+  "filter": "abort() aborts the transport",
+  "why": "abort() is forwarded to the transport's abort(), a reset rather than an end of stream"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
+  "from": "  if (buffer.tailroom() == 0)",
+  "to": "  if (buffer.tailroom() == 0 && false)",
+  "test": "tls_stream_test",
+  "filter": "misuse throws, the lease back in its pool",
+  "why": "a read into a lease with no room throws invalid_argument"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
+  "from": "auto stream_state<Conn, Inner, Frames>::shutdown_write() -> void {\n  if (closed_)",
+  "to": "auto stream_state<Conn, Inner, Frames>::shutdown_write() -> void {\n  if (closed_ && false)",
+  "test": "tls_stream_test",
+  "filter": "operations on a closed end throw state_conflict (closed)",
+  "why": "shutdown_write() on a closed stream throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
+  "from": "  if (closed_ || write_shut_)\n    raise_failure(io::error::closed);",
+  "to": "  if (write_shut_)\n    raise_failure(io::error::closed);",
+  "test": "tls_stream_test",
+  "filter": "before the handshake nothing is read or written",
+  "why": "update_key() on a closed stream throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
+  "from": "  if (q_.size() - q_len_ < 2 * reserve)\n    return false;",
+  "to": "  if (q_.size() - q_len_ < 2 * reserve)\n    raise_failure(io::error::no_buffer_space);",
+  "test": "tls_stream_test",
+  "filter": "a read waiting for room in `out` observes its cancel token",
+  "why": "update_key() without room in `out` is the value false (exhaustion), not a throw"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/stream.hpp",
+  "from": "      if (done)\n        return true;",
+  "to": "      if (done)\n        return false;",
+  "test": "tls_stream_test",
+  "filter": "written bytes arrive intact",
+  "why": "a completed handshake returns true"
+ },
+ {
+  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
+  "from": "  if (!token.requested())\n        co_await wait_for_pump(token, reader_wait_);\n      if (token.requested())\n        co_return done{",
+  "to": "  if (!token.requested())\n        co_await wait_for_pump({}, reader_wait_);\n      if (token.requested())\n        co_return done{",
+  "test": "tls_stream_test",
+  "filter": "a read waiting for room in `out` observes its cancel token",
+  "why": "a read waiting for room in `out` observes its token"
+ }
+]

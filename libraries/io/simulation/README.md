@@ -82,7 +82,7 @@ destruction are `noexcept`. `legacy::stream`, `legacy::make_stream_pair` and
 is `io::legacy_stream<stream>` and `legacy::datagram_socket` derives from
 `io::legacy_datagram_socket<datagram_socket>` (async-io's `legacy.hpp`: a failure's lease
 comes back empty, a write after the shutdown is `closed`): the callers' tests that use
-them (http, http2, tls-stream, ntp, quic) move to the converted form as phase 13j's E8 and
+them (http, http2, ntp, quic) move to the converted form as phase 13j's E8 and
 E9 items convert those libraries, and the legacy form goes with the last.
 
 ## Not supported

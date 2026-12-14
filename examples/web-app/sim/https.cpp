@@ -514,24 +514,34 @@ task<void> key_update_flooder(network& n, net::stack& st, client_slot& sl,
     co_return;
   using conn_t = tls::client<web_app::tls_provider>;
   conn_t conn(cfg, sl.storage);
-  tls::stream_state<conn_t, net::legacy::tcp_stream> state(
+  tls::stream_state<conn_t, net::tcp_stream> state(
       conn, std::move(*s), tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain});
-  if (co_await state.handshake(stop)) {
+  bool shaken = false;
+  try {
+    shaken = co_await state.handshake(stop);
+  } catch (const vtr::failure&) {
+    shaken = false;
+  }
+  if (shaken) {
     ++*connected;
     // 1,100, or until nothing has left for a second. The answers, 26 bytes each, must be
     // more than the client's receive window (512 bytes, attacker_rx_buffer), the server's
     // send ring (16 KiB) and its `out` (8 KiB) hold: about 965. At 600 the server's read
     // never waits and the mutation dropping P10T-1's token survives; at 1,100 it is killed.
     for (int i = 0, stuck = 0; i < 1100 && stuck < 100 && !stop.requested();) {
-      const auto r = state.update_key(true);
-      if (r) {
+      bool queued = false, failed = false;
+      try {
+        queued = state.update_key(true);
+      } catch (const vtr::failure&) {
+        failed = true; // the connection ended
+      }
+      if (queued) {
         ++i;
         ++*sent;
         stuck = 0;
         continue;
       }
-      if (r.error() != io::error::no_buffer_space ||
-          !co_await n.ex.sleep_for(milliseconds(10), stop))
+      if (failed || !co_await n.ex.sleep_for(milliseconds(10), stop))
         break;
       ++stuck;
     }

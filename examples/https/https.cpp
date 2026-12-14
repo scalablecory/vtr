@@ -310,12 +310,13 @@ task<void> get_once(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
   }
   using conn_t = tls::client<https_app::provider>;
   conn_t conn(cfg, client_slot.storage);
-  tls::stream_state<conn_t, uring::legacy::tcp_stream> st(conn, std::move(*s), client_slot.spans());
-  if (auto h = co_await st.handshake(); !h) {
-    std::fprintf(stderr, "handshake: %s, alert %d\n", io::to_string(h.error()).data(),
+  tls::stream_state<conn_t, uring::tcp_stream> st(conn, std::move(*s), client_slot.spans());
+  const bool shaken = co_await https_app::handshake_ended(st);
+  if (!shaken) {
+    std::fprintf(stderr, "handshake failed, alert %d\n",
                  st.failure() ? static_cast<int>(*st.failure()) : -1);
   } else {
-    auto ts = st.handle();
+    auto ts = https_app::legacy_handle(st);
     http::client_config hc;
     http::client_stats hs;
     http::client<decltype(ts), exec::executor> c(ts, ex, client_pool, hc, hs);

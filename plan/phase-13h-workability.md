@@ -745,6 +745,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the 13j tls_stream self-review (2026-12-14): `ci.sh deps` checks that every
+        compliance matrix and survey test citation names an existing `TEST_CASE` (a text
+        scan, seconds; a renamed netstack test broke three rows that only `ci.sh
+        compliance` saw, after the merge); a header-only library's gate skips or shortens
+        the standalone build (207 s for tls-stream).
   - [ ] From the 12d URI fixes' self-review (2026-12-14): `check_release.py` checks each
         README "(N cases)" against the test binary (a stale `web_fetch_test` count went
         unnoticed); `tools/tests/test_wait.py` is flaky under load (it failed a gate's deps
