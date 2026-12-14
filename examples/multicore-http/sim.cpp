@@ -6,7 +6,8 @@
 // over the cores. The doorbell posts the waiting pump to its own core's executor, as the
 // eventfd completion does on that core's ring.
 #include "multicore_app.hpp"
-#include "sim_network.hpp"
+
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <coroutine>
 #include <cstdio>

@@ -2,11 +2,11 @@
 // its origin over the native stack on two simulated hosts, with fixed seeds, loss,
 // duplication and reordering (jitter larger than a segment's spacing).
 #include "client_app.hpp"
-#include "sim_network.hpp"
 
 #include <cstdio>
 #include <string>
 #include <vtr/net/legacy.hpp>
+#include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;

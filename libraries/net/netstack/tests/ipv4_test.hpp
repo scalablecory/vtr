@@ -16,7 +16,7 @@
 // `tools/check.py list "netstack-ipv4: <words>"` finds a case by name.
 #pragma once
 
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cstring>
 #include <sys/wait.h>

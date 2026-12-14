@@ -237,7 +237,6 @@ endif()
 vtr_test(NAME tcp_differential_test SOURCES tests/interoperability/tcp_differential.cpp
   DEPS netstack executor simulation)
 if(TARGET tcp_differential_test)
-  target_include_directories(tcp_differential_test PRIVATE libraries/net/netstack/tests)
   # Linux's TCP is reached through vtrtap0 in a network namespace.
   set_tests_properties(tcp_differential_test PROPERTIES DISABLED TRUE)
   add_test(NAME tcp_differential_netns COMMAND ${Python3_EXECUTABLE}
@@ -250,6 +249,3 @@ endif()
 # and on io_uring sockets: a 500 before the head, a TCP reset after it.
 vtr_test(NAME http_failure_integration_test SOURCES tests/integration/http_failure_test.cpp
   DEPS http netstack executor simulation uring)
-if(TARGET http_failure_integration_test)
-  target_include_directories(http_failure_integration_test PRIVATE libraries/net/netstack/tests)
-endif()

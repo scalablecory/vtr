@@ -334,8 +334,7 @@ else()
   vtr_test(NAME m1_sim SOURCES ${m1_sim_sources} ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim"
     DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry TIMEOUT 120)
   if(TARGET m1_sim)
-    target_include_directories(m1_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
-      ${VTR_ROOT}/hal/virtio/tests)
+    target_include_directories(m1_sim PRIVATE ${VTR_ROOT}/hal/virtio/tests)
     m1_sim_fault_rows(m1_sim m1-sim 120 ${m1_fault_rows})
     # The scenarios' sizes fit the tiers (CLAUDE.md): alone, each takes 22 s at most on
     # linux-gcc and, at a smaller size (sim/host.hpp, `sanitized`), 44 s at most on linux-asan
@@ -372,8 +371,7 @@ else()
     DEPS http mdns dhcp netstack virtio executor simulation pools random telemetry tls tls-stream
     TIMEOUT 120)
   if(TARGET m1_sim_https)
-    target_include_directories(m1_sim_https PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
-      ${VTR_ROOT}/hal/virtio/tests)
+    target_include_directories(m1_sim_https PRIVATE ${VTR_ROOT}/hal/virtio/tests)
     m1_sim_fault_rows(m1_sim_https "m1-sim https" 120 loss duplication corruption jitter
       "every fault")
     # A test build: the test credentials are allowed (credentials_check.hpp).
@@ -428,8 +426,7 @@ else()
       LABELS "m1;sim"
       DEPS http mdns dhcp netstack e1000 executor simulation pools random telemetry TIMEOUT 120)
     if(TARGET m1_sim_${nic})
-      target_include_directories(m1_sim_${nic} PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
-        ${VTR_ROOT}/hal/e1000/tests)
+      target_include_directories(m1_sim_${nic} PRIVATE ${VTR_ROOT}/hal/e1000/tests)
       target_compile_definitions(m1_sim_${nic} PRIVATE VTR_WEB_APP_SIM_${nic_upper})
       m1_sim_fault_rows(m1_sim_${nic} m1-sim 120 ${m1_fault_rows})
       m1_sim_board(m1_sim_${nic} ${m1_board_shortages} "device receive")
@@ -443,8 +440,8 @@ else()
     DEPS http mdns dhcp netstack cadence phy executor simulation pools random telemetry
     TIMEOUT 120)
   if(TARGET m1_sim_gem)
-    target_include_directories(m1_sim_gem PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
-      ${VTR_ROOT}/hal/cadence/tests ${VTR_ROOT}/libraries/net/phy/tests)
+    target_include_directories(m1_sim_gem PRIVATE ${VTR_ROOT}/hal/cadence/tests
+      ${VTR_ROOT}/libraries/net/phy/tests)
     target_compile_definitions(m1_sim_gem PRIVATE VTR_WEB_APP_SIM_GEM)
     m1_sim_fault_rows(m1_sim_gem m1-sim 120 loss duplication corruption jitter "every fault")
     m1_sim_board(m1_sim_gem ${m1_board_shortages})
@@ -473,8 +470,7 @@ else()
       DEPS http mdns dhcp netstack dwc2 usb lan95xx sdhci sd executor simulation pools random
       telemetry)
     if(TARGET ${t})
-      target_include_directories(${t} PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
-        ${VTR_ROOT}/hal/dwc2/tests ${VTR_ROOT}/hal/lan95xx/tests ${VTR_ROOT}/hal/sdhci/tests)
+      target_include_directories(${t} PRIVATE ${VTR_ROOT}/hal/dwc2/tests ${VTR_ROOT}/hal/lan95xx/tests ${VTR_ROOT}/hal/sdhci/tests)
       target_compile_definitions(${t} PRIVATE ${defs})
       m1_sim_fault_rows(${t} m1-sim 120 loss duplication corruption jitter "every fault")
       m1_sim_board(${t} ${shortages})

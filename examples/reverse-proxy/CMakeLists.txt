@@ -5,6 +5,3 @@ vtr_example(NAME reverse_proxy SOURCES proxy.cpp DEPS http uring executor RUN AR
 # on three native-stack hosts, fixed seeds, link faults, smuggling and splitting end to end.
 vtr_test(NAME reverse_proxy_sim SOURCES sim.cpp LABELS "sim" TIMEOUT 300
   DEPS http netstack simulation executor pools random)
-if(TARGET reverse_proxy_sim)
-  target_include_directories(reverse_proxy_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests)
-endif()

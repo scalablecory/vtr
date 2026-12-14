@@ -34,7 +34,7 @@ to 4). This file is how tests are written here.
   operation failing every time; the test bounds the steps taken, so a spin fails instead
   of hanging.
 - Network behaviour above Ethernet runs in the deterministic simulator
-  (`libraries/net/netstack/tests/sim_network.hpp`) with loss, reordering and corruption
+  (`libraries/net/netstack/include/vtr/net/testing/sim_network.hpp`) with loss, reordering and corruption
   cases and fixed seeds.
 
 ## Proving a test

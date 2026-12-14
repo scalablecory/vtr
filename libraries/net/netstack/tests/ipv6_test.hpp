@@ -20,7 +20,7 @@
 // `tools/check.py list "netstack-ipv6: <words>"` finds a case by name.
 #pragma once
 
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cstring>
 #include <optional>

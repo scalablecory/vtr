@@ -18,16 +18,14 @@ endif()
 vtr_test(NAME https_sim SOURCES sim.cpp LABELS "sim" TIMEOUT 900
   DEPS http tls tls-stream netstack simulation executor pools random)
 if(TARGET https_sim)
-  target_include_directories(https_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
-    ${VTR_ROOT}/libraries/security/tls/examples)
+  target_include_directories(https_sim PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
 endif()
 # The HTTP/2 build's twin: ALPN "h2", both requests as streams of one connection.
 vtr_test(NAME https_h2_sim SOURCES sim.cpp LABELS "sim" TIMEOUT 900
   DEPS http http2 tls tls-stream netstack simulation executor pools random)
 if(TARGET https_h2_sim)
   target_compile_definitions(https_h2_sim PRIVATE HTTPS_H2=1)
-  target_include_directories(https_h2_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests
-    ${VTR_ROOT}/libraries/security/tls/examples)
+  target_include_directories(https_h2_sim PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
 endif()
 if(VTR_BUILD_TESTS AND TARGET https)
   # curl against the HTTPS server, the HTTPS client against openssl s_server -www (exit

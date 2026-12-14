@@ -198,6 +198,9 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   a stack.
 - `include/vtr/net/legacy.hpp`: `net::legacy`, the TCP streams, listeners, connects and
   sources in the old form (failures as codes) for callers not yet converted.
+- `include/vtr/net/testing/sim_network.hpp`: simulated hosts running the stack on a
+  shared segment and the driver that runs them with the executor and the world, for
+  tests and twins (it needs `simulation`).
 - `include/vtr/net/detail/ipv6_tables.hpp`: the IPv6 state (addresses, neighbor cache,
   routers, prefixes, pending frames, MLD groups, path MTUs), held only by a stack whose
   limits ask for IPv6.
@@ -440,7 +443,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 - `netstack_test`: two or three simulated hosts on a shared segment
-  (`tests/sim_network.hpp`) pass the stream and datagram contract suites, also over loss,
+  (`include/vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract suites, also over loss,
   duplication, jitter and corruption; ARP, ICMP, hostile frames, slot recycling.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMP, address defense.

@@ -1,8 +1,9 @@
 // The simulated twin of sntp-tool (C-I1, C-I2): sntp_app's query and server on two hosts
 // running the native stack over the simulator, with fixed seeds: a server 1.5 s ahead, a
 // path whose two directions differ, a server clock stepped backwards, and link faults.
-#include "sim_network.hpp"
 #include "sntp_app.hpp"
+
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cmath>
 #include <cstdio>

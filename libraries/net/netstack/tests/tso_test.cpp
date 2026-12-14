@@ -3,7 +3,7 @@
 // segments, which arrive as ordinary segments with correct checksums; without the large
 // pool, or with an unresolved next hop, it sends ordinary frames. IPv6 has its case in
 // ipv6_test_tcp.cpp.
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cstring>
 #include <vector>

@@ -4,7 +4,7 @@
 // Sections, in order (each opens with a "// --- " banner): answers and the cache; negative
 // answers; failures, retries and server order; forged and stray answers; the parser.
 // `tools/check.py list "dns: <words>"` finds a case by name.
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cstdio>
 #include <cstring>
