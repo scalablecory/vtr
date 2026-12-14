@@ -40,7 +40,6 @@ and what the repository does not hold:
   name the local source trees to read before the web: QEMU 11.1.4's source in
   `~/.local/src/qemu-11.1.4` (its `docs/` and `hw/`), and the kernel headers in
   `/usr/include/linux`. Ask for narrow web fetches, and no REST API reference pages;
-
 - for a rule change, grep `tools/` for the literal text first: checked data (a tool's
   vocabulary, `HEADINGS`) wins over prose;
 - the session's commit trailers.
