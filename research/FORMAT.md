@@ -7,7 +7,11 @@ A compliance matrix follows its own format instead
 
 It opens with:
 
-- **Observed:** the date, and the version, commit or revision of each source;
+- **Observed:** the date, and the version, commit or revision of each source. A source
+  tree is pinned to a commit, and every `file:line` cited from it is re-read at that
+  commit before the document is committed. A web page that changes without versions is
+  given with the date it was read and, where the site shows one, its "last updated"
+  date;
 - **Sources:** primary sources (specification, datasheet, source tree, issue), each with
   the location of what is cited (section, `file:line`, issue comment);
 - **Reproduced:** no, or how, where and when (the probe or measurement program beside the

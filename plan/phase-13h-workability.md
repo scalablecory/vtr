@@ -539,6 +539,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
+        - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
+          a manifest of what was fetched;
+        - tools/research/pdf_text.py (new): text from a PDF, with its columns kept
+          apart, because `pdftotext` interleaved a paper's two columns into a wrong
+          section number;
+        - tools/lab/host_caps.py (new): which kernel modules, device nodes and test
+          peers (hostapd, btvirt, `mac80211_hwsim`, `/dev/vhci`) this machine has;
+        - docs_check checks that `research/README.md`'s table stays sorted by path.
   - [ ] tools/qemu/qemu_caps.py (new), over QMP: a device's options and a CPU model's
         properties for the pinned build. `-cpu host,help` prints no `hv-*` properties,
         so the research worker had to grep QEMU's source for them.

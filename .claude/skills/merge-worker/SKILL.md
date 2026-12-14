@@ -39,7 +39,10 @@ and what the repository does not hold:
 - for research, whether estimates are acceptable or each figure must be measured. Also
   name the local source trees to read before the web: QEMU 11.1.4's source in
   `~/.local/src/qemu-11.1.4` (its `docs/` and `hw/`), and the kernel headers in
-  `/usr/include/linux`. Ask for narrow web fetches, and no REST API reference pages;
+  `/usr/include/linux`. Name the vtr headers and decision records the topic touches,
+  to read before the survey, and the host-state questions to check first (modules,
+  device nodes, installed peers). Ask for narrow web fetches, and no REST API reference
+  pages;
 - for a rule change, grep `tools/` for the literal text first: checked data (a tool's
   vocabulary, `HEADINGS`) wins over prose;
 - the session's commit trailers.
