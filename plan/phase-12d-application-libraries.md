@@ -1,6 +1,6 @@
 # Phase 12d: Application libraries
 
-Split from phase 12 (the owner, 2026-12-13). It is not part of M5. `web`'s static files
+Split from phase 12 (the owner, 2026-12-13). It is part of M5. `web`'s static files
 are the first application that uses phase 12's storage.
 
 - [ ] `compress`: inflate first (a client must accept what servers send), deflate

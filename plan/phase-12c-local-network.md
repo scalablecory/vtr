@@ -1,7 +1,7 @@
 # Phase 12c: The local link, interfaces and network test evidence
 
 Split from phase 12 (the owner, 2026-12-13). It is a second round of phase 9's protocol
-work, and it is not part of M5.
+work, and it is part of M5.
 
 - [ ] Zero configuration on the local link (GAP-11, GAP-12, GAP-14). M1's premise is a
       device that appears on a network with no configuration. For that:

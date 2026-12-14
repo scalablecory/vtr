@@ -5,7 +5,7 @@ RTTI, in every build: hosted, freestanding and simulated. Exceptions are not an 
 designed around them, and error values remain only where this phase's taxonomy says an
 error value is the right design. The owner's direction (2026-12-13): the whole library
 uses exceptions, appropriately, and the phase is done before any hardware work (phase
-15). It does not gate M5; it is the first phase after M5, so that 13i, 12d and later work
+15). It is part of M5, the first phase after 13b and 13f, so that 13i, 12d and later work
 is written exception-first rather than converted.
 
 Background:

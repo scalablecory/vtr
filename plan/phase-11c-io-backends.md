@@ -2,7 +2,7 @@
 
 Split from phase 11b (the owner, 2026-12-13): 11b decides and lands the I/O model on the
 backends that exist, and this phase adds backends under it. It follows phase 11, and it
-is not part of M5: its Windows items wait for the VM the owner provides.
+is part of M5: its Windows items wait for the VM the owner provides, and are asked for.
 
 From the gap review (`plan/reviews/2026-12-11-gaps/`, files 03 to 08). The owner's
 direction (2026-12-11):

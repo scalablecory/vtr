@@ -4,7 +4,7 @@ From the gap review (`plan/reviews/2026-12-11-gaps/02-radio.md`, GAP-21 to GAP-2
 GAP-17). Placed by Claude under the delegation, 2026-12-11.
 
 The owner put Thread, Bluetooth LE and MeshCore in front of the review and ruled
-Meshtastic out as unfriendly to interoperability (GAP-24). This phase is not part of M5.
+Meshtastic out as unfriendly to interoperability (GAP-24). This phase is part of M5.
 It follows 13b and comes before phases 14 and 15, because nothing in it needs a board.
 The protocol code runs against a simulated radio medium and hosted adapters. The radio
 drivers are tested against register models in 13b's manner. Real radios come in phase 15.

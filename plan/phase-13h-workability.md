@@ -8,7 +8,8 @@ there names its findings and its size; the details are there, not repeated here.
 
 Added on 2026-12-13 at the owner's request ("update the plan to address all of its
 findings as the next items"). This phase runs next, ahead of 13f's remaining items. It
-does not gate M5, except item A5, whose correctness questions touch M5's drivers.
+is part of M5 (every phase but 14 and 15); item A5's correctness questions come before the
+boards work, because they touch its drivers.
 
 ## Approvals
 
