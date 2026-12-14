@@ -29,7 +29,7 @@ Footprint gate: `adc_footprint`
 - `include/vtr/adc/sim.hpp`: the simulated converter.
 - `include/vtr/adc/testing/contract.hpp`: the contract suite.
 
-## Converting
+### Converting
 Codes are unsigned and right-aligned; an ideal converter's code is floor(V x 2^bits /
 reference), clamped to the top code. What a request may be, the order operations run in,
 what a cancel does and what each error means are in the comment at the top of
