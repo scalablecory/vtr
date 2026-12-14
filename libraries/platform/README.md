@@ -17,6 +17,7 @@ USB host core. Nothing here touches a device: the drivers are in `hal/`, and
 | [`serial-bus`](serial-bus/README.md) | Synchronous SPI and I²C for drivers that run to completion |
 | [`spi`](spi/README.md), [`i2c`](i2c/README.md) | Asynchronous, transaction-level SPI and I²C |
 | [`gpio`](gpio/README.md), [`pwm`](pwm/README.md), [`i2s`](i2s/README.md) | GPIO pins and edges, PWM channels, I²S and TDM audio streams |
+| [`adc`](adc/README.md) | Analogue inputs: one conversion, or a paced capture with lost samples reported |
 
 Each library's README cites the decision records behind it.
 

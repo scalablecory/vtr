@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+The PWM blocks and the clock outputs, experimental (decision 0088): `pwm_block` (PWM0 and
+PWM1 as the PWM controller at clk_pwm, trailing-edge channels changed at an overflow, a
+stop and a polarity change through the inactive level, bounded waits, the RELOAD
+interrupt or polled) and `pwm_pin_function`; `clock_output` (GPCLK0 to GPCLK5, the pad
+output enabled only on a running generator, a parent PLL's LOCK checked), `gpclk_divider`
+and `gpclk_pin_function`; the PWM register model, `rp1_pwm_test`, GPCLK's cases in
+`rp1_test`, and CLOCKS_MAIN's model counting pad-output glitches. `vtr::rp1` now depends
+on `pwm`.
+
 ## 0.3.0
 
 The I²C and SPI blocks, experimental (decisions 0088 and 0098): `i2c_block` and

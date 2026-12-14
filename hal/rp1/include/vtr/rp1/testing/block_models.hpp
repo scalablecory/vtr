@@ -138,8 +138,13 @@ private:
 };
 
 // CLOCKS_MAIN: every register stored; a generator's SEL reads as the one-hot of its SRC.
+// GPCLK_OE_CTRL (offset 0, bit n for GPCLKn: gpclk.hpp's reading) is watched: an output
+// enabled while its generator is stopped, or a generator stopped or its divider or source
+// changed while its output is enabled, is counted in `oe_glitches`.
 class clocks_model final : public block_device {
 public:
+  unsigned oe_glitches = 0;
+
   std::uint32_t read(std::uint32_t off) noexcept override {
     for (unsigned g = 0; g < generator_count; ++g) {
       const std::uint32_t ctrl = info(static_cast<generator>(g)).ctrl;
@@ -149,11 +154,22 @@ public:
     return off / 4 < regs_.size() ? regs_[off / 4] : 0;
   }
   void write(std::uint32_t off, std::uint32_t value) noexcept override {
-    if (off / 4 < regs_.size())
-      regs_[off / 4] = value;
+    if (off / 4 >= regs_.size())
+      return;
+    for (unsigned n = 0; n < gp_outputs; ++n) {
+      const std::uint32_t ctrl = info(static_cast<generator>(gp_first + n)).ctrl;
+      const bool oe = (regs_[0] >> n & 1u) != 0;
+      const bool running = (regs_[ctrl / 4] & gen_reg::ctrl_enable) != 0;
+      if (off == 0 && (value >> n & 1u) != 0 && !oe && !running)
+        ++oe_glitches; // enabled before its generator runs
+      if (oe && off >= ctrl && off <= ctrl + gen_reg::div_frac && off != 0)
+        ++oe_glitches; // the generator changed under an enabled output
+    }
+    regs_[off / 4] = value;
   }
 
 private:
+  static constexpr unsigned gp_first = static_cast<unsigned>(generator::gp0), gp_outputs = 6;
   std::array<std::uint32_t, 0x240 / 4> regs_{};
 };
 

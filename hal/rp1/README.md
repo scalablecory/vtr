@@ -1,6 +1,6 @@
 # rp1
 
-Status: experimental (0.3.0). Decisions 0097, 0088 and 0098.
+Status: experimental (0.4.0). Decisions 0097, 0088 and 0098.
 
 Names: target `vtr::rp1`, include `<vtr/rp1/...>`, namespace `vtr::rp1`.
 
@@ -9,9 +9,9 @@ layer every RP1 block driver takes its resources from. It identifies the functio
 its BARs, hands each block out once with its registers, clock and interrupt sources,
 routes those sources' MSI-X vectors to platform lines with RP1's acknowledge scheme,
 recovers the chip after a reset, and programs its PLLs and clock generators. It also drives
-GPIO bank 0 (the 40-pin header's 28 pins), and attaches the I²C and SPI blocks to
-`hal/designware`'s controllers. PWM, I²S, ADC, DMA, USB and Ethernet are their own drivers,
-and it ships the simulated RP1 those drivers' tests run on.
+GPIO bank 0 (the 40-pin header's 28 pins), the PWM blocks and the clock outputs, and
+attaches the I²C and SPI blocks to `hal/designware`'s controllers. I²S, ADC, DMA, USB and
+Ethernet are their own drivers, and it ships the simulated RP1 those drivers' tests run on.
 
 - Identification: vendor, device, revision C0, CHIP_ID, and RP1's firmware having run.
 - BAR1 (the blocks), BAR2 (the shared SRAM) and the MSI-X table mapped through the host
@@ -33,6 +33,13 @@ and it ships the simulated RP1 those drivers' tests run on.
 - SPI0 to SPI3, SPI5, SPI6 and SPI8 (3.6) as its SPI controller: modes 0 to 3, the
   instance's own chip selects for one FIFO burst, GPIO chip selects for anything longer;
   the slave-only SPI4 and SPI7 refused.
+- PWM0 and PWM1 (3.4) as decision 0088's PWM controller at clk_pwm: trailing-edge
+  channels, normal or inverted, whose period and duty change at a counter overflow; a stop
+  and a polarity change through the inactive level; bounded waits on SET_UPDATE and the
+  overflow; by the RELOAD interrupt or polled.
+- GPCLK0 to GPCLK5: a generator divided to the nearest 16.16 ratio of its parent, the pad
+  output enabled only once it runs and disabled before it changes; a parent PLL without
+  LOCK refused.
 
 API: `vtr/rp1/rp1.hpp` (`identify`, `map_bars`, `chip<W>`, `peripheral<W>`,
 `firmware_wait`, `wait_for_firmware`), `vtr/rp1/blocks.hpp` (`block_id`, `info`,
@@ -41,7 +48,9 @@ API: `vtr/rp1/rp1.hpp` (`identify`, `map_bars`, `chip<W>`, `peripheral<W>`,
 `gpio_bank<W, Edges>`, `gpio_function`, `has_function`, `pad_settings`, `pin_overrides`,
 `bank_voltage`), `vtr/rp1/i2c.hpp` (`i2c_block`, `i2c_gpio_lines`, `is_i2c`),
 `vtr/rp1/spi.hpp` (`spi_block`, `spi_gpio_selects`, `native_selects`),
-`vtr/rp1/testing/rp1_model.hpp` (`testing::rp1_model`).
+`vtr/rp1/pwm.hpp` (`pwm_block`, `pwm_config`, `pwm_pin_function`),
+`vtr/rp1/gpclk.hpp` (`clock_output`, `gpclk_source`, `gpclk_divider`,
+`gpclk_pin_function`), `vtr/rp1/testing/rp1_model.hpp` (`testing::rp1_model`).
 
 ```cpp
 const auto info = rp1::identify(dev);                       // after pci::assign
@@ -71,6 +80,18 @@ rp1::i2c_block<rp1::mmio_window<>, Clock, decltype(lines)::value_type> i2c1(
 i2c1.route(platform::interrupt_lines{}, line);               // vector 8; poll() acknowledges
 i2c1.start();
 auto sensor = i2c1.attach({i2c::address::seven(0x48), 400'000});
+```
+
+```cpp
+bank.select(12, *rp1::pwm_pin_function(12, 0));             // PWM0 channel 0, Table 4 a0
+rp1::pwm_block<rp1::mmio_window<>, Clock> pwm0(std::move(*chip.claim(rp1::block_id::pwm0)),
+                                               clock, {.interrupts = true});
+pwm0.route(platform::interrupt_lines{}, line);               // vector 5; poll() acknowledges
+pwm0.start();
+auto fan = pwm0.attach(0);                                   // co_await fan->apply({40'000, ...})
+
+rp1::clock_output<rp1::mmio_window<>> mclk(*clocks_main, 0);  // GPCLK0, on GPIO 4 a0
+mclk.start({.src = 1, .auxsrc = n, .parent_hz = audio_pll_hz}, 12'288'000, pll_audio->registers());
 ```
 
 Example: `examples/rp1_example.cpp` (bring-up on the simulated bus, a claim, one
@@ -108,17 +129,25 @@ Footprint gate: `rp1_footprint`
   and `i2c_gpio_lines` (the bus clear through bank 0's overrides).
 - `include/vtr/rp1/spi.hpp`: `spi_block`, `spi_gpio_selects` and 3.6.1's chip-select
   counts.
+- `include/vtr/rp1/pwm.hpp`: PWM's registers, Table 4's PWM cells, `pwm_config` and
+  `pwm_block` with its channels.
+- `include/vtr/rp1/detail/pwm.hpp`: `pwm_block`'s template bodies.
+- `include/vtr/rp1/gpclk.hpp`: GPCLK_OE_CTRL, the divider, Table 4's GPCLK cells and
+  `clock_output`.
 - `tests/fixture.hpp`: a root port with the model below it, assigned from bus address 0.
 - `tests/designware_rig.hpp`: a designware register model as an RP1 block, and the drive
   loop's views that poll on MSIs.
 - `tests/gpio_model.hpp`: IO_BANK0, SYS_RIO0 and PADS_BANK0's register model (its header
   says which parts rest on the datasheet and which on Linux's behaviour).
 - `tests/gpio_rig.hpp`: the fixture brought up, the GPIO model attached, a bank built.
+- `tests/pwm_model.hpp`: PWM's register model: counters on clk_pwm, SET_UPDATE's latch,
+  the shadow RANGE and DUTY loaded at an overflow, the period log (its header says what
+  rests on the datasheet).
 - `tests/rp1_gpio_asm_check.py`, `tests/rp1_gpio_asm_probe.cpp`: the AArch64 code of a
   static pin's accesses (one store each).
 - `fuzz/rp1_gpio_seeds.py`: writes `fuzz/rp1_gpio_corpus/`.
-- `tests/mutations.json`: the mutations `rp1_test`, `rp1_gpio_test`, `rp1_i2c_test` and
-  `rp1_spi_test` kill.
+- `tests/mutations.json`: the mutations `rp1_test`, `rp1_gpio_test`, `rp1_i2c_test`,
+  `rp1_spi_test` and `rp1_pwm_test` kill.
 
 ### For the RP1 block drivers
 A block driver is written against 0088's concept for its bus and constructed from a
@@ -148,6 +177,13 @@ and the clock must outlive it. Its `poll()` steps the controller and then acknow
 block's vector. Transfers own their leases as designware's README says. `i2c_gpio_lines`
 and `spi_gpio_selects` keep their pins claimed; the bank must outlive them.
 
+A `pwm_block` keeps its block claimed; it is neither copied nor moved (its channels point
+at it), and the chip and the clock must outlive it. Its `poll()` decides the applies
+(decision 0088's update slot), writes the registers and acknowledges the block's vector;
+destroying a channel leaves its output as it is. A `clock_output` holds CLOCKS_MAIN's
+windows (the peripheral it was built from must outlive it) and leaves the output running
+when destroyed.
+
 ### Errors
 Every operation returns `rp1::result` (decision 0096 item 4 until 13j's E6). Outcomes
 (class 2): `not_rp1` from `identify` (another function), `no_msi` and `no_vector` from
@@ -162,7 +198,15 @@ cell of Table 4, a drive strength the pads lack), `in_use`, `busy` (a second lev
 a refused request writes nothing. The I²C and SPI blocks answer with `i2c::error` and
 `spi::error` (designware's README, "Errors"); `start` is `invalid_argument` for a block
 that is not I²C, `unsupported` for SPI4, SPI7 or a block that is not SPI, both before any
-access.
+access. The PWM blocks answer with `pwm::error`: `start` is `invalid_argument` for a block
+that is not PWM or a bad config, `unsupported` for an unknown clk_pwm, `fault` for
+GLOBAL_CTRL reading all ones, `in_use` with channels bound; an apply fails with `timeout`
+past its bound (the waveform in effect written again, a start's CHANn_EN cleared) and
+`fault` for a register reading all ones. `clock_output::start` is `invalid_argument` (an
+output past GPCLK5, a block without aliases, a divider or source out of its fields) and
+`not_started` (a parent PLL without LOCK) before any write, `device_gone` when CLOCKS_MAIN
+or the PLL reads all ones or the generator does not take the setting (the output left
+off).
 
 ## Limits and frames
 - 88 blocks in BAR1 plus the SRAM; 61 sources; 64 MSIX_CFG registers. A platform line is
@@ -174,7 +218,14 @@ access.
   28 waiter pointers more. A poll while anything is armed reads PCIE_INTS, one STATUS per
   flagged pin, and posts the acknowledge (each read a PCIe round trip, 3.3.1.1); an idle
   bank's poll touches no register.
-- No coroutines of its own: the GPIO waits are awaiters in the caller's frame.
+- PWM: 4 channels a block; periods of 2 to 2^32 - 1 counts of clk_pwm (at its 50 MHz default,
+  40 ns to 85.9 s, held to 0088's 4.29 s); SET_UPDATE waited for 1 ms, polled every 10 us;
+  an overflow waited for twice the old period plus 2 ms. A poll reads INTR only while a
+  channel waits for an overflow and GLOBAL_CTRL only while one waits for SET_UPDATE; an
+  idle block's poll touches no register but the acknowledge.
+- GPCLK: 6 outputs; dividers 1.0 to 65535.99998 in 16.16.
+- No coroutines of its own: the GPIO waits and PWM applies are awaiters in the caller's
+  frame.
 
 ## Known hazards
 - **Clock rates are what the composition says.** `peripheral::clock_hz` answers from the
@@ -222,6 +273,14 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   IC_COMP_PARAM_1 reads 3.5.1's 32-entry FIFOs; that OEOVER and OUTOVER take an I²C pin
   from the block whatever its function (Table 8), so the bus clear needs no FUNCSEL change;
   the I²C and SPI source numbers (`blocks.hpp`, from the Linux bindings).
+- PWM: that a period is RANGE + 1 counts (3.4.4.1 read so; Linux pwm-rp1 writes the
+  period without the - 1); that a stopped channel's output sits at CTRL.INVERT's level;
+  that SET_UPDATE reads 1 until it has latched in the PWM clock domain; that RANGE and
+  DUTY written to a running channel take effect at the next overflow, which sets
+  CHANn_RELOAD whether or not INTE has it; that INTS is (INTR | INTF) & INTE; that PWM0
+  and PWM1 are sources 5 and 41 and clocked by clk_pwm at 50 MHz by default.
+- GPCLK: GPCLK_OE_CTRL at CLOCKS_MAIN + 0 with bit n for GPCLKn, and its set and clear
+  aliases (Linux clk-rp1's behaviour); that GP0 to GP5 are the GPCLK generators.
 
 ## Not supported
 - RP1's RESETS block (0x4001_4000): it has no public register description, so blocks are
@@ -237,9 +296,12 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
 - GPIO's filtered and debounced interrupts (F_M counts IO_BANK0 ticks, which need the
   TICKS block, 3.8), IRQOVER, the PROC0 and PROC1 interrupt registers (RP1's own cores),
   and PROC_RIO. F_M stays at its reset value.
+- PWM's other modes (Table 31: phase-correct, PDM, PPM, the serialisers, leading edge), the
+  duty FIFO and its DMA, BIND and COMMON_RANGE, the sigma-delta modulator and PHASE offsets.
+- GPCLK as an input (Table 4 lists the function as input and output).
 
 ## Verification
-- `rp1_test` (49 cases): identification and its refusals (vendor, device, revision, BAR1
+- `rp1_test` (54 cases): identification and its refusals (vendor, device, revision, BAR1
   of 64 KiB, an absent BAR, a table that does not fit, a dead function); `map_bars` through
   the Pi 5's outbound window and its refusals; start, start twice, a clock table refused,
   the table clamped to the capability, stop with and without
@@ -249,7 +311,15 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   refusals, a small table, polled operation, unrouting and destruction, rerouting, a
   dropped link; `firmware_wait` done, timed out, gone, not an RP1; a whole reset; the
   block table; PLL validity, lock, integer and fractional power, a lock that never comes,
-  an invalid setting, a dead PLL; generator dividers and their refusals.
+  an invalid setting, a dead PLL; generator dividers and their refusals; GPCLK's divider,
+  pins, start, restart and stop with the pad output never on a changing generator, a
+  parent PLL's LOCK, the refusals and a dropped link.
+- `rp1_pwm_test`: decision 0088's PWM contract polled and by MSI over the PWM model as
+  PWM0; the counts a period; inversion; a change at an overflow with no runt; a stop and a
+  polarity change through the inactive level; starts side by side and a load beside a
+  waiting channel (no stale read taken); a cancel before the poll writing nothing;
+  clk_pwm stopped before and while running; the refusals; Table 4's pins; INTE clear when
+  idle, PWM1's vector and a dropped link.
 - `rp1_gpio_test`: decision 0088's GPIO contract with static pins polled and run-time pins
   over MSI-X; the order a pin is set up in (its line moves once); claims and give-back;
   Table 4 cell by cell; the pads, overrides and VOLTAGE_SELECT; an edge as an MSI re-armed
@@ -264,7 +334,7 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
 - `rp1_fuzz`: a hostile configuration space and BARs; every wait ends within its bound.
   `rp1_gpio_fuzz`: hostile GPIO registers; a dropped link is never pins pending.
 - Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by `rp1_test`
-  or `rp1_gpio_test`.
+  `rp1_gpio_test` or the block tests.
 
 ## Benchmarks
 See `rp1_bench` (an acknowledge plus a pending check, and a claim and release, over the
