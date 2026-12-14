@@ -29,6 +29,12 @@ Advice: no check finds these; fresh reviews did (2026-12-09 and since).
 - Coroutines on a per-request or per-packet path take a frame resource
   (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
   frames per operation and where they come from.
+- A coroutine awaits each callee coroutine from one call site. Clang elides a callee's
+  frame into its caller once per call site, so eight `co_await send_error(...)` calls
+  cost eight copies of that frame. Funnel the cases into one await, and build the
+  response in plain functions. A frame holds no byte buffer or large table (the owner);
+  `tools/frames/frames.py check` holds a component to its budgets (`http`'s
+  `tests/frames.json`).
 - Sequence, window and counter arithmetic is checked at the limit of its type (clamp
   cwnd; wrap sequence numbers through the comparison helpers).
 

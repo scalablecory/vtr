@@ -620,6 +620,17 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the http frames self-review (2026-12-13):
+        - `frames.py check` warns when one callee's frame is nested more than once in
+          a caller's frame (HALO per call site; the DWARF has the nested frames);
+        - `tools/perf/lock.py` refuses, or gives an estimate, when the load stays high.
+          The `measure` skill sets a cut-off, after which the measurement is recorded
+          as a gap instead of waited on (15 minutes were lost at a load of 9 to 17);
+        - `check.py lister TEST`: compares the deps lister with ctest for one test,
+          without running a gate. `.claude/rules/cmake.md` lists the CMake variables
+          the lister understands;
+        - a registry query listing the namespaces a component owns and the header that
+          opened each (a forward declaration of `vtr::alloc` once made `http` own it).
   - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
         - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
           a manifest of what was fetched;
