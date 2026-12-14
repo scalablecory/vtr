@@ -57,18 +57,138 @@
  },
  {
   "file": "libraries/net/netstack/src/stack_streams.cpp",
-  "from": "      vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
-  "to": "      vtr::raise<vtr::io_failure>(io::error::io_failure);",
+  "from": "    if (l.in_use && l.port == port)\n      vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
+  "to": "    if (l.in_use && l.port == port)\n      vtr::raise<vtr::io_failure>(io::error::io_failure);",
   "test": "netstack_test",
   "filter": "binding or listening on a port in use",
   "why": "listening on a port in use throws state_conflict (address_in_use)"
  },
  {
   "file": "libraries/net/netstack/src/stack_streams.cpp",
-  "from": "  vtr::raise<vtr::out_of_space>(io::error::no_space);",
-  "to": "  vtr::raise<vtr::io_failure>(io::error::io_failure);",
+  "from": "  // Every slot taken: a configuration limit (stack_limits::listeners), not a wait.\n  vtr::raise<vtr::out_of_space>(io::error::no_space);",
+  "to": "  // Every slot taken: a configuration limit (stack_limits::listeners), not a wait.\n  vtr::raise<vtr::io_failure>(io::error::io_failure);",
   "test": "netstack_test",
-  "filter": "a listener past the stack limit",
+  "filter": "a listener or UDP socket past the stack limit",
   "why": "a listener past stack_limits::listeners throws out_of_space (no_space)"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_streams.cpp",
+  "from": "    if (u.in_use && u.port == port && u.peer == peer)\n      vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
+  "to": "    if (u.in_use && u.port == port && u.peer == peer)\n      vtr::raise<vtr::io_failure>(io::error::io_failure);",
+  "test": "netstack_test",
+  "filter": "binding or listening on a port in use",
+  "why": "binding a UDP port in use throws state_conflict (address_in_use)"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_streams.cpp",
+  "from": "    if (u.in_use && u.port == port && u.peer == peer)\n      vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
+  "to": "    if (u.in_use && u.port == port && u.peer == peer && false)\n      vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
+  "test": "netstack_ipv4_test",
+  "filter": "UDP sockets share a port only with different peers",
+  "why": "a second socket with the same port and peer is refused"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_streams.cpp",
+  "from": "  // Every slot taken: a configuration limit (stack_limits::udp_sockets), not a wait.\n  vtr::raise<vtr::out_of_space>(io::error::no_space);",
+  "to": "  // Every slot taken: a configuration limit (stack_limits::udp_sockets), not a wait.\n  vtr::raise<vtr::io_failure>(io::error::io_failure);",
+  "test": "netstack_test",
+  "filter": "a listener or UDP socket past the stack limit",
+  "why": "a UDP socket past stack_limits::udp_sockets throws out_of_space (no_space)"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_protocols.cpp",
+  "from": "      if (hard && u.peer == io::ipv4_endpoint{e.original_destination, dport}) {",
+  "to": "      if (hard && u.peer == io::ipv4_endpoint{e.original_destination, dport} && false) {",
+  "test": "netstack_test",
+  "filter": "hears its peer's refusal on the next send",
+  "why": "a hard ICMP error from a connected socket's peer marks it refused"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_protocols.cpp",
+  "from": "      if (hard && u.peer == io::ipv4_endpoint{e.original_destination, dport}) {",
+  "to": "      if (hard) {",
+  "test": "netstack_test",
+  "filter": "hears its peer's refusal on the next send",
+  "why": "an unconnected socket hears of ICMP errors only through take_error"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_protocols.cpp",
+  "from": "      if (hard && u.peer == io::ipv4_endpoint{e.original_destination, dport}) {\n        u.refused = true;\n        wake(u.reader);",
+  "to": "      if (hard && u.peer == io::ipv4_endpoint{e.original_destination, dport}) {\n        u.refused = true;\n        (void)0;",
+  "test": "netstack_test",
+  "filter": "a receive pending on a connected UDP socket",
+  "why": "a receive pending when the refusal arrives is woken to report it"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_udp.cpp",
+  "from": "  if (slot->refused) { // the peer's refusal of an earlier datagram, reported once\n    slot->refused = false;",
+  "to": "  if (slot->refused && false) { // the peer's refusal of an earlier datagram, reported once\n    slot->refused = false;",
+  "test": "netstack_test",
+  "filter": "hears its peer's refusal on the next send",
+  "why": "the next send reports the refusal and sends nothing"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_udp.cpp",
+  "from": "  if (slot->refused) { // the peer's refusal of an earlier datagram, reported once\n    slot->refused = false;",
+  "to": "  if (slot->refused) { // the peer's refusal of an earlier datagram, reported once\n    slot->refused = true;",
+  "test": "netstack_test",
+  "filter": "hears its peer's refusal on the next send",
+  "why": "the send reports the refusal once"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_udp.cpp",
+  "from": "  if (u->refused) { // reported ahead of queued datagrams, once (a value: item 4.3)\n    u->refused = false;",
+  "to": "  if (u->refused) { // reported ahead of queued datagrams, once (a value: item 4.3)\n    u->refused = true;",
+  "test": "netstack_test",
+  "filter": "a port unreachable is a value on a connected",
+  "why": "the receive reports the refusal once; the socket goes on"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_udp.cpp",
+  "from": "  return !u || u->count > 0 || u->refused;",
+  "to": "  return !u || u->count > 0;",
+  "test": "netstack_test",
+  "filter": "a port unreachable is a value on a connected",
+  "why": "a refusal that arrived before the receive is reported at once"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_udp.cpp",
+  "from": "  if (!u || (u->count == 0 && !u->refused && !w_.canceled)) { // closed before or while waiting\n    l_.reset();\n    io::raise_failure(io::error::closed);",
+  "to": "  if (!u || (u->count == 0 && !u->refused && !w_.canceled)) { // closed before or while waiting\n    l_.reset();\n    return {std::unexpected(io::error::closed), std::move(l_)};",
+  "test": "netstack_test",
+  "filter": "datagram contract: a closed socket",
+  "why": "a receive on or pending at a closed socket throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/net/netstack/include/vtr/net/stack.hpp",
+  "from": "      return io::raise_failures(std::move(result), &io::is_datagram_outcome);",
+  "to": "      return std::move(result);",
+  "test": "netstack_test",
+  "filter": "a UDP send too large or on a closed socket throws",
+  "why": "a send's failures throw"
+ },
+ {
+  "file": "libraries/net/netstack/include/vtr/net/stack.hpp",
+  "from": "      return io::raise_failures(std::move(result), &io::is_datagram_outcome);",
+  "to": "      return io::raise_failures(std::move(result), &io::is_outcome);",
+  "test": "netstack_test",
+  "filter": "a UDP send too large or on a closed socket throws",
+  "why": "no route (network_unreachable) stays a value"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_udp6.cpp",
+  "from": "    vtr::raise<vtr::invalid_argument>(io::error::unsupported);",
+  "to": "    vtr::raise<vtr::state_conflict>(io::error::unsupported);",
+  "test": "netstack_ipv6_test",
+  "filter": "udp6 sends: multicast with hop limit 1",
+  "why": "udp6_bind on a stack without IPv6 throws invalid_argument (unsupported)"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_udp6.cpp",
+  "from": "  if (!u || (u->count == 0 && !w_.canceled)) { // closed before or while it waited\n    l_.reset();\n    io::raise_failure(io::error::closed);",
+  "to": "  if (!u || (u->count == 0 && !w_.canceled)) { // closed before or while it waited\n    l_.reset();\n    return {std::unexpected(io::error::closed), std::move(l_)};",
+  "test": "netstack_ipv6_test",
+  "filter": "datagram contract: a closed socket",
+  "why": "a udp6 receive on or pending at a closed socket throws state_conflict (closed)"
  }
 ]

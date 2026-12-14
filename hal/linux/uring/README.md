@@ -40,8 +40,9 @@ selects it (the M1 TAP image keeps `tap_device`).
   `recv_ops`, `send_ops`, `send_all_ops`, `read_ops`, `gather_send_ops`).
 - `include/vtr/uring/net.hpp`: kernel sockets over the ring: `tcp_stream`,
   `tcp_listener`, `connect`, `udp_socket`, their sources and `interface_address`.
-- `include/vtr/uring/legacy.hpp`: the TCP types, `listen` and `connect` in the form
-  from before decision 0096 (`uring::legacy`), for callers not yet converted.
+- `include/vtr/uring/legacy.hpp`: the TCP types, `listen`, `connect`, the UDP socket, its
+  source and `bind` in the form from before decision 0096 (`uring::legacy`), for callers
+  not yet converted.
 - `include/vtr/uring/tap.hpp`: `tap_device` and `segmenting_tap_device`, a TAP as a
   packet device.
 - `include/vtr/uring/block.hpp`: `block_file`, a file or block device as an
@@ -102,8 +103,21 @@ the throw. `listen` throws
 `state_conflict` (`address_in_use`), `invalid_argument` (`address_unavailable`) or
 `io_failure`; `connect` throws `connection_failure` for a refusal, timeout or no route;
 accept's values are `io::is_accept_outcome`'s (a descriptor limit throws `io_failure`).
-`shutdown_write()` throws `state_conflict` (`closed`) on a closed stream. The UDP socket,
-the TAP device and `block_file` still return every code as a value until their families
+`shutdown_write()` throws `state_conflict` (`closed`) on a closed stream.
+
+The UDP socket and `udp_socket_source` are converted too: `udp_socket::bind` (and the
+source's `open()`) throws `state_conflict` (`address_in_use`), `invalid_argument`
+(`address_unavailable`, an address not ours) or `io_failure` (a socket option refused,
+a descriptor limit); the socket is closed before the throw. Receive and send keep
+`io::is_datagram_outcome`'s values (`canceled`, `no_buffer_space`, and the ICMP-derived
+`connection_refused`, `host_unreachable`, `network_unreachable` the kernel reports on a
+connected socket or one with `IP_RECVERR`) and throw `state_conflict` (`closed`, pending at
+`close()` or after it), `invalid_argument` (`message_too_long`) and `io_failure` (another
+errno: `EACCES` for a broadcast without `SO_BROADCAST`, `EPERM` from a firewall). An
+unconnected socket without `IP_RECVERR` hears of no ICMP error. `set_ttl` throws
+`state_conflict` (`closed`) on a closed socket and `io_failure` if the kernel refuses.
+
+The TAP device and `block_file` still return every code as a value until their families
 convert. Callers not yet converted (until 13j's E9) use `vtr/uring/legacy.hpp`.
 
 ## Allocation

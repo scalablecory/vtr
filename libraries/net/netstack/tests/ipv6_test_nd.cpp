@@ -513,8 +513,7 @@ TEST_CASE("netstack-ipv6: a router known reachable is preferred; others are trie
     advertise(t, router_ip(2), ra_bare(1800, 0, 0, true)); // known (stale)
     fixed_buffer_pool<2048, 8> pool;
     auto sock = t.h.net.udp6_bind(5000);
-    REQUIRE(sock.has_value());
-    send6(*sock, pool, {remote, 7}, 10).buffer.reset();
+    send6(sock, pool, {remote, 7}, 10).buffer.reset();
     advance(t.n, milliseconds(10));
     auto out = udp_sent(t.peer);
     REQUIRE(out.size() == 1u);
@@ -529,25 +528,24 @@ TEST_CASE("netstack-ipv6: a router known reachable is preferred; others are trie
     advertise(t, router_ip(2), ra_bare(1800));
     fixed_buffer_pool<2048, 8> pool;
     auto sock = t.h.net.udp6_bind(5000);
-    REQUIRE(sock.has_value());
-    send6(*sock, pool, {remote, 7}, 10).buffer.reset();
+    send6(sock, pool, {remote, 7}, 10).buffer.reset();
     advance(t.n, milliseconds(10));
     CHECK_EQ(solicitations(t.peer, router_ip(1)).size(), 1u);
     CHECK(solicitations(t.peer, router_ip(2)).empty());
     advance(t.n, seconds(4)); // three solicitations unanswered
-    auto e = sock->take_error();
+    auto e = sock.take_error();
     REQUIRE(e.has_value());
     CHECK_EQ(e->type, icmp6::type::dest_unreachable);
     CHECK_EQ(e->code, icmp6::unreachable::address);
     CHECK(e->destination == io::ipv6_endpoint(remote, 7));
     CHECK_EQ(t.h.net.ipv6_stats()->address_unreachable, 1u);
     // The next packet goes to the other router.
-    send6(*sock, pool, {remote, 7}, 10).buffer.reset();
+    send6(sock, pool, {remote, 7}, 10).buffer.reset();
     advance(t.n, milliseconds(10));
     CHECK_EQ(solicitations(t.peer, router_ip(2)).size(), 1u);
     CHECK_EQ(solicitations(t.peer, router_ip(1)).size(), 3u);
     advance(t.n, seconds(4));
-    send6(*sock, pool, {remote, 7}, 10).buffer.reset(); // and back to the first
+    send6(sock, pool, {remote, 7}, 10).buffer.reset(); // and back to the first
     advance(t.n, milliseconds(10));
     CHECK_EQ(solicitations(t.peer, router_ip(1)).size(), 4u);
     advance(t.n, seconds(4));
@@ -577,13 +575,12 @@ TEST_CASE("netstack-ipv6: the resolution queue keeps the newest packets of a nei
   REQUIRE(t.link_local_up());
   fixed_buffer_pool<2048, 16> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
   const auto a = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0xb1);
   const auto b = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0xb2);
   for (std::size_t i = 0; i < 5; ++i) // five for a: the first gives way to the fifth
-    send6(*sock, pool, {a, 7}, 100 + i).buffer.reset();
-  send6(*sock, pool, {b, 7}, 200).buffer.reset(); // b takes a's oldest left
-  send6(*sock, pool, {b, 7}, 201).buffer.reset(); // b's own oldest gives way, not a's
+    send6(sock, pool, {a, 7}, 100 + i).buffer.reset();
+  send6(sock, pool, {b, 7}, 200).buffer.reset(); // b takes a's oldest left
+  send6(sock, pool, {b, 7}, 201).buffer.reset(); // b's own oldest gives way, not a's
   CHECK_EQ(t.h.net.ipv6_stats()->pending_dropped, 3u);
   advance(t.n, milliseconds(10));
   t.peer.send(icmp6_frame(t.mac(), a, t.ll(), na_msg(a, true, true)));
@@ -602,16 +599,15 @@ TEST_CASE("netstack-ipv6: a resolution started while the cache is full of resolu
   REQUIRE(t.link_local_up());
   fixed_buffer_pool<2048, 16> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
   auto nb = [](std::uint16_t n) {
     return io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0xd0 + n);
   };
   for (std::uint16_t i = 1; i <= 5; ++i) {
-    send6(*sock, pool, {nb(i), 7}, 100 + i).buffer.reset();
+    send6(sock, pool, {nb(i), 7}, 100 + i).buffer.reset();
     advance(t.n, milliseconds(1));
   }
   CHECK_EQ(t.h.net.ipv6_stats()->neighbors_evicted, 1u);
-  auto e = sock->take_error();
+  auto e = sock.take_error();
   REQUIRE(e.has_value());
   CHECK_EQ(e->code, icmp6::unreachable::address);
   CHECK(e->destination == io::ipv6_endpoint(nb(1), 7));
@@ -645,14 +641,13 @@ TEST_CASE("netstack-ipv6: a full neighbor cache evicts the least recently used e
   };
   fixed_buffer_pool<2048, 8> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
-  send6(*sock, pool, {nb(0), 7}, 10).buffer.reset(); // resolving, never answered soon
+  send6(sock, pool, {nb(0), 7}, 10).buffer.reset(); // resolving, never answered soon
   advance(t.n, milliseconds(1));
   for (std::uint16_t i = 1; i <= 3; ++i) { // three known, used in order
     t.peer.send(icmp6_frame(t.mac(), nb(i), t.ll(), ns_msg(t.ll(), true)));
     advance(t.n, milliseconds(100));
   }
-  send6(*sock, pool, {nb(2), 7}, 10).buffer.reset(); // 1 is now the least recently used
+  send6(sock, pool, {nb(2), 7}, 10).buffer.reset(); // 1 is now the least recently used
   advance(t.n, milliseconds(1));
   t.peer.send(icmp6_frame(t.mac(), nb(4), t.ll(), ns_msg(t.ll(), true)));
   advance(t.n, milliseconds(1));

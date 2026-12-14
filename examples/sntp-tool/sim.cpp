@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <vector>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/ntp/ntp.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -54,8 +55,8 @@ struct twin {
 
 // `count` queries `spacing` apart; after query `step_after`, the server's clock steps by
 // `step`.
-task<void> queries(twin& t, net::udp_socket& s, std::vector<sntp_app::query_result>& out, int count,
-                   time::duration spacing, int step_after, ntp::duration step) {
+task<void> queries(twin& t, net::legacy::udp_socket& s, std::vector<sntp_app::query_result>& out,
+                   int count, time::duration spacing, int step_after, ntp::duration step) {
   for (int i = 0; i < count; ++i) {
     sntp_app::query_result r = std::unexpected(ntp::query_error::io);
     // A fresh key per client: the transmit timestamps are the key's sequence, so a client
@@ -75,8 +76,8 @@ task<void> queries(twin& t, net::udp_socket& s, std::vector<sntp_app::query_resu
 std::vector<sntp_app::query_result> run(twin& t, int count, int step_after = -1,
                                         ntp::duration step = {}) {
   std::vector<sntp_app::query_result> out;
-  auto ss = t.server_host.net.udp_bind(ntp::port);
-  auto cs = t.client_host.net.udp_bind(client_port);
+  auto ss = net::legacy::udp_bind(t.server_host.net, ntp::port);
+  auto cs = net::legacy::udp_bind(t.client_host.net, client_port);
   REQUIRE(ss.has_value());
   REQUIRE(cs.has_value());
   t.n.ex.spawn(sntp_app::serve(*ss, t.n.ex, t.server_clock, leaps, t.server_pool, random::key{1, 2},
@@ -100,7 +101,7 @@ struct dns_script {
   unsigned queries = 0;
 };
 task<void> dns_server(net::stack& st, dns_script& sc, io::cancel_token stop) {
-  auto sock = st.udp_bind(dns::server_port);
+  auto sock = net::legacy::udp_bind(st, dns::server_port);
   VTR_ASSERT(sock.has_value());
   fixed_buffer_pool<2048, 4> pool;
   dns::name want;
@@ -138,9 +139,9 @@ task<void> dns_server(net::stack& st, dns_script& sc, io::cancel_token stop) {
 sntp_app::named_outcome run_named(twin& t, dns_script& sc, unsigned samples) {
   auto& dns_host = t.n.add_host(3);
   auto& second = t.n.add_host(4);
-  auto ss = t.server_host.net.udp_bind(ntp::port);
-  auto s4 = second.net.udp_bind(ntp::port);
-  auto cs = t.client_host.net.udp_bind(client_port);
+  auto ss = net::legacy::udp_bind(t.server_host.net, ntp::port);
+  auto s4 = net::legacy::udp_bind(second.net, ntp::port);
+  auto cs = net::legacy::udp_bind(t.client_host.net, client_port);
   REQUIRE(ss.has_value());
   REQUIRE(s4.has_value());
   REQUIRE(cs.has_value());
@@ -152,7 +153,7 @@ sntp_app::named_outcome run_named(twin& t, dns_script& sc, unsigned samples) {
   t.n.ex.spawn(
       sntp_app::serve(*s4, t.n.ex, c4, leaps, pool4, random::key{1, 4}, t.stop.token(), &stats4));
   t.n.ex.spawn(dns_server(dns_host.net, sc, t.stop.token()));
-  net::udp_socket_source sockets{&t.client_host.net};
+  net::legacy::udp_socket_source sockets{net::udp_socket_source{&t.client_host.net}};
   sntp_app::named_outcome out;
   REQUIRE(t.n.run(sntp_app::poll_named(sockets, *cs, t.n.ex, t.client_clock, leaps, t.client_pool,
                                        random::key{3, 9}, random::key{4, 9},

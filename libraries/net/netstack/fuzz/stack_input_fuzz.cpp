@@ -139,10 +139,13 @@ task<void> accept_loop(app& a, net::tcp_listener& l) {
 
 task<void> udp_sink(app& a, net::udp_socket& s) {
   ++a.live;
-  for (;;) {
-    auto r = co_await s.receive_from(a.pool->try_acquire(), a.stop.token());
-    if (!r.status)
-      break;
+  try {
+    for (;;) {
+      auto r = co_await s.receive_from(a.pool->try_acquire(), a.stop.token());
+      if (!r.status)
+        break;
+    }
+  } catch (const vtr::state_conflict&) { // the shutdown closed the socket under the receive
   }
   --a.live;
 }
@@ -193,11 +196,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     (void)st.join_group(io::ipv4_address{(224u << 24) | 251});
     auto listener = st.tcp_listen(80);
     auto udp = st.udp_bind(5353);
-    if (!udp)
-      __builtin_trap();
     app a{&st, &app_pool, {}, 0};
     start_detached(accept_loop(a, listener));
-    start_detached(udp_sink(a, *udp));
+    start_detached(udp_sink(a, udp));
 
     auto feed = [&](std::span<const std::byte> f, bool vouched) {
       lease l = rx.try_acquire();
@@ -324,7 +325,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // Shut the application down, then let every connection time out.
     a.stop.request_cancel();
     listener.close();
-    udp->close();
+    udp.close();
     for (int i = 0; i < 4 && (a.live || st.connections_in_use()); ++i) {
       st.poll();
       clock.t = clock.t + time::seconds(600);

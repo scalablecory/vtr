@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The UDP socket throws (decision 0096, 13j E8 Datagrams; README, Errors):
+  `udp_socket::bind` and `udp_socket_source::open()` return the socket and throw
+  `state_conflict`, `invalid_argument` or `io_failure`; receive and send keep
+  `io::is_datagram_outcome`'s values and throw `state_conflict` (`closed`),
+  `invalid_argument` (`message_too_long`) and `io_failure`; `set_ttl` returns nothing and
+  throws. `uring::legacy` gains `udp_socket`, `udp_socket_source` and `bind`;
+  `examples/udp_echo.cpp` uses the converted form. `uring_test`'s datagram fixture
+  declares `throws_failures` and runs `icmp_error_is_value` (a socket with `IP_RECVERR`
+  sending to a closed port).
+
 - The TCP stream, listener and `connect` throw (decision 0096, 13j E8 Streams; README,
   Errors): `tcp_listener::listen` returns the listener, `connect` an `io::outcome`,
   `shutdown_write()` nothing; a write after the shutdown is `state_conflict` (`closed`),

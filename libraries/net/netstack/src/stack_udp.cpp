@@ -52,9 +52,13 @@ void udp_socket::set_ttl(std::uint8_t ttl) noexcept {
 
 udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
                                              io::cancel_token) noexcept {
-  auto* u = s_ ? s_->udp(id_) : nullptr;
-  if (!u)
+  auto* slot = s_ ? s_->udp(id_) : nullptr;
+  if (!slot)
     return {{std::unexpected(io::error::closed), std::move(l)}};
+  if (slot->refused) { // the peer's refusal of an earlier datagram, reported once
+    slot->refused = false;
+    return {{std::unexpected(io::error::connection_refused), std::move(l)}};
+  }
   const std::size_t n = l.size();
   // DF is set on a datagram that fits the path MTU (RFC 1191; the interface MTU for
   // broadcast and multicast); a larger one goes in fragments, or is refused.
@@ -62,16 +66,16 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
                                 ? s_->caps_.mtu
                                 : s_->path_mtu(to.address());
   const bool fits = n + udp::header_size + ip::header_size <= mtu;
-  if ((!fits && u->dont_fragment) || n + udp::header_size + ip::header_size > 65535)
+  if ((!fits && slot->dont_fragment) || n + udp::header_size + ip::header_size > 65535)
     return {{std::unexpected(io::error::message_too_long), std::move(l)}};
   if (!to.address().is_broadcast() && !to.address().is_multicast() &&
       s_->next_hop(to.address()).is_any())
     return {{std::unexpected(io::error::network_unreachable), std::move(l)}};
   const io::ipv4_address src = s_->cfg_.ip.address;
-  const std::uint8_t ttl = u->ttl ? u->ttl : to.address().is_multicast() ? 1 : s_->cfg_.ttl;
+  const std::uint8_t ttl = slot->ttl ? slot->ttl : to.address().is_multicast() ? 1 : s_->cfg_.ttl;
   if (!fits) {
     std::byte h[udp::header_size];
-    udp::write_header(h, u->port, to.port(), src, to.address(), l.bytes());
+    udp::write_header(h, slot->port, to.port(), src, to.address(), l.bytes());
     if (!s_->send_ipv4_fragments(ip::proto::udp, to.address(), ttl, s_->cfg_.tos, h, l.bytes(),
                                  mtu))
       return {{std::unexpected(io::error::no_buffer_space), std::move(l)}};
@@ -82,7 +86,7 @@ udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
     return {{std::unexpected(io::error::no_buffer_space), std::move(l)}};
   auto seg = f.append(static_cast<std::uint32_t>(udp::header_size + n));
   std::memcpy(seg.data() + udp::header_size, l.bytes().data(), n);
-  udp::finish(seg, u->port, to.port(), src, to.address(), s_->caps_.tx_checksum_offload);
+  udp::finish(seg, slot->port, to.port(), src, to.address(), s_->caps_.tx_checksum_offload);
   s_->finish_ipv4(f, ip::proto::udp, src, to.address(), ttl);
   s_->send_ipv4(std::move(f), to.address());
   return {{n, std::move(l)}};
@@ -92,19 +96,25 @@ udp_socket::receive_awaiter::~receive_awaiter() { stack::unregister_waiter(w_); 
 
 bool udp_socket::receive_awaiter::await_ready() noexcept {
   auto* u = s_ ? s_->udp(id_) : nullptr;
-  return !u || u->count > 0;
+  return !u || u->count > 0 || u->refused;
 }
 
 bool udp_socket::receive_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
   return s_->register_waiter(w_, s_->udp(id_)->reader, h, t_);
 }
 
-io::completion<io::datagram_info<>> udp_socket::receive_awaiter::await_resume() noexcept {
+io::completion<io::datagram_info<>> udp_socket::receive_awaiter::await_resume() {
   auto* u = s_ ? s_->udp(id_) : nullptr;
-  if (!u)
-    return {std::unexpected(io::error::closed), std::move(l_)};
+  if (!u || (u->count == 0 && !u->refused && !w_.canceled)) { // closed before or while waiting
+    l_.reset();
+    io::raise_failure(io::error::closed);
+  }
+  if (u->refused) { // reported ahead of queued datagrams, once (a value: item 4.3)
+    u->refused = false;
+    return {std::unexpected(io::error::connection_refused), std::move(l_)};
+  }
   if (u->count == 0)
-    return {std::unexpected(w_.canceled ? io::error::canceled : io::error::closed), std::move(l_)};
+    return {std::unexpected(io::error::canceled), std::move(l_)};
   auto& d = u->queue[u->head];
   u->head = static_cast<std::uint8_t>((u->head + 1) % udp_queue);
   --u->count;

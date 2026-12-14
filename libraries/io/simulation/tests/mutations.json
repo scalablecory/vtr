@@ -84,8 +84,48 @@
   "from": "constexpr bool datagram_values(io::error code) noexcept { return io::is_datagram_outcome(code); }",
   "to": "constexpr bool datagram_values(io::error code) noexcept { return io::is_outcome(code); }",
   "test": "simulation_contracts_test",
-  "filter": "datagram contract",
-  "why": "SURVIVES: the simulated network makes no ICMP-reported code, so no case sees a datagram's own values"
+  "filter": "a port unreachable is a value on the next receive",
+  "why": "an ICMP-derived code (connection_refused) stays a value, not a throw"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "        if (n->cfg.refuse_unbound && !e->closed) { // the sender's state outlives it",
+  "to": "        if (n->cfg.refuse_unbound && !e->closed && false) { // the sender's state outlives it",
+  "test": "simulation_contracts_test",
+  "filter": "a port unreachable is a value on the next receive",
+  "why": "a datagram to nobody on a refusing network marks its sender refused"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "        if (n->cfg.refuse_unbound && !e->closed) { // the sender's state outlives it",
+  "to": "        if (!e->closed) { // the sender's state outlives it",
+  "test": "simulation_contracts_test",
+  "filter": "without refuse_unbound",
+  "why": "without refuse_unbound a datagram to nobody is dropped silently"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "    if (e.refused) { // reported ahead of any queued datagram, as a socket error is\n      e.refused = false;",
+  "to": "    if (e.refused) { // reported ahead of any queued datagram, as a socket error is\n      e.refused = true;",
+  "test": "simulation_contracts_test",
+  "filter": "a port unreachable is a value on the next receive",
+  "why": "a refusal reaching a pending receive is reported once"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "  if (e->readers.empty() && e->refused) {\n    e->refused = false;",
+  "to": "  if (e->readers.empty() && e->refused && false) {\n    e->refused = false;",
+  "test": "simulation_contracts_test",
+  "filter": "a port unreachable that arrived before the receive",
+  "why": "a refusal that arrived before the receive is its value"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "  if (e->readers.empty() && e->refused) {\n    e->refused = false;",
+  "to": "  if (e->readers.empty() && e->refused) {\n    e->refused = true;",
+  "test": "simulation_contracts_test",
+  "filter": "a port unreachable that arrived before the receive",
+  "why": "that refusal is reported once"
  },
  {
   "file": "libraries/io/simulation/src/devices.cpp",

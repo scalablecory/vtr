@@ -10,18 +10,17 @@ TEST_CASE("netstack-ipv4: port unreachable reaches the sending UDP socket") {
   auto& b = n.add_host(2);
   fixed_buffer_pool<2048, 8> pool;
   auto s = a.net.udp_bind(4444);
-  REQUIRE(s.has_value());
-  n.ex.spawn(send_to_closed(*s, pool, {addr(2), 9999}));
+  n.ex.spawn(send_to_closed(s, pool, {addr(2), 9999}));
   REQUIRE(n.run_until([&] { return b.net.stats().icmp_errors_sent == 1; }, seconds(2)));
   REQUIRE(n.run_until([&] { return a.net.stats().icmp_errors_received == 1; }, seconds(1)));
-  auto e = s->take_error();
+  auto e = s.take_error();
   REQUIRE(e.has_value());
   CHECK_EQ(e->type, ip::icmp::dest_unreachable);
   CHECK_EQ(e->code, ip::icmp::port_unreachable);
   CHECK(e->destination == (io::ipv4_endpoint{addr(2), 9999}));
-  CHECK(!s->take_error().has_value());
+  CHECK(!s.take_error().has_value());
   // Broadcast to a closed port: no error (RFC 1122 3.2.2).
-  n.ex.spawn(send_to_closed(*s, pool, {io::ipv4_address::broadcast(), 9999}));
+  n.ex.spawn(send_to_closed(s, pool, {io::ipv4_address::broadcast(), 9999}));
   advance(n, milliseconds(100));
   CHECK_EQ(b.net.stats().icmp_errors_sent, 1u);
   CHECK_EQ(b.net.stats().udp_no_port, 2u);
@@ -261,10 +260,9 @@ TEST_CASE("netstack-ipv4: UDP takes both broadcast forms and all-hosts, and repo
   sim_network n(44);
   auto& h = n.add_host(2);
   auto s = h.net.udp_bind(5000);
-  REQUIRE(s.has_value());
   io::cancel_source stop;
   std::vector<io::ipv4_address> got;
-  n.ex.spawn(destinations(*s, &got, stop.token()));
+  n.ex.spawn(destinations(s, &got, stop.token()));
   raw_peer peer(n.seg);
   const auto bcast_mac = io::mac_address::broadcast();
   const auto limited = io::ipv4_address::from_octets(255, 255, 255, 255);
@@ -322,11 +320,10 @@ sent_frames udp_after(bool redirected) {
     peer.send(resourced(ipv4_frame(h.port.mac(), addr(2), ip::proto::icmp, redirect), addr(1)));
   advance(n, milliseconds(5));
   auto s = h.net.udp_bind(4000);
-  VTR_ASSERT(s.has_value());
-  n.ex.spawn(send_one(*s, {far, 9}));
-  n.ex.spawn(send_one(*s, {io::ipv4_address::from_octets(255, 255, 255, 255), 9}));
-  n.ex.spawn(send_one(*s, {io::ipv4_address::from_octets(10, 0, 0, 255), 9}));
-  n.ex.spawn(send_one(*s, {io::ipv4_address::from_octets(224, 0, 0, 251), 9}));
+  n.ex.spawn(send_one(s, {far, 9}));
+  n.ex.spawn(send_one(s, {io::ipv4_address::from_octets(255, 255, 255, 255), 9}));
+  n.ex.spawn(send_one(s, {io::ipv4_address::from_octets(10, 0, 0, 255), 9}));
+  n.ex.spawn(send_one(s, {io::ipv4_address::from_octets(224, 0, 0, 251), 9}));
   advance(n, milliseconds(20));
   sent_frames out;
   for (const auto& f : peer.captured) {

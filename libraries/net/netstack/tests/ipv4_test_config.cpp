@@ -167,8 +167,13 @@ TEST_CASE("netstack: table sizes are the composition's choice") {
     full = f.code() == io::error::no_space;
   }
   CHECK(full);
-  auto u = st.udp_bind(53); // no UDP sockets
-  CHECK(!u && u.error() == io::error::no_buffer_space);
+  bool no_udp = false;
+  try {
+    (void)st.udp_bind(53); // no UDP sockets
+  } catch (const vtr::out_of_space& f) {
+    no_udp = f.code() == io::error::no_space;
+  }
+  CHECK(no_udp);
 
   for (std::uint16_t i = 0; i < 200; ++i)
     feed(syn_frame(cfg.mac, addr(2), static_cast<std::uint16_t>(4000 + i), 1000u * i));
@@ -218,16 +223,16 @@ task<void> ttl_scenario(sim_network& n, sim::packet_port& sniffer, std::vector<s
   auto& b = n.hosts[1]->net; // 10.0.0.2
   {
     auto u = a.udp_bind(0);
-    co_await send_one(*u, {addr(2), 1001}); // default: 64
-    u->set_ttl(7);
-    co_await send_one(*u, {addr(2), 1002});                                     // 7
-    co_await send_one(*u, {io::ipv4_address::from_octets(224, 0, 0, 9), 1003}); // 7 as well
-    u->set_ttl(0);
-    co_await send_one(*u, {io::ipv4_address::from_octets(224, 0, 0, 9), 1004}); // 1 again
+    co_await send_one(u, {addr(2), 1001}); // default: 64
+    u.set_ttl(7);
+    co_await send_one(u, {addr(2), 1002});                                     // 7
+    co_await send_one(u, {io::ipv4_address::from_octets(224, 0, 0, 9), 1003}); // 7 as well
+    u.set_ttl(0);
+    co_await send_one(u, {io::ipv4_address::from_octets(224, 0, 0, 9), 1004}); // 1 again
   }
   {
     auto u = a.udp_bind(0); // the slot's setting does not outlive its socket
-    co_await send_one(*u, {addr(2), 1005});
+    co_await send_one(u, {addr(2), 1005});
   }
   auto l = b.tcp_listen(80);
   net::tcp_stream client, server;
@@ -411,8 +416,7 @@ TEST_CASE("netstack-ipv4: an ARP request the stack sends is padded to 60 octets 
   n.ex.spawn(capture(peer));
   fixed_buffer_pool<2048, 4> pool;
   auto s = h.net.udp_bind(4000);
-  REQUIRE(s.has_value());
-  n.ex.spawn(send_to_closed(*s, pool, {addr(99), 9}));
+  n.ex.spawn(send_to_closed(s, pool, {addr(99), 9}));
   REQUIRE(n.run_until([&] { return peer.count(ethernet::type_arp) > 0; }, seconds(1)));
   for (const auto& f : peer.captured)
     if (load_be16(f.data() + 12) == ethernet::type_arp)
@@ -436,9 +440,7 @@ struct icmp_case {
     n.ex.spawn(capture(peer));
     peer.send(arp_reply_to(h.port.mac(), addr(2)));
     advance(n, milliseconds(1));
-    auto b = h.net.udp_bind(4000);
-    REQUIRE(b.has_value());
-    s.emplace(std::move(*b));
+    s.emplace(h.net.udp_bind(4000));
     n.ex.spawn(send_to_closed(*s, pool, {addr(99), 9}));
     REQUIRE(n.run_until([&] { return peer.count(ethernet::type_ipv4, ip::proto::udp) == 1; },
                         seconds(1)));
@@ -514,9 +516,8 @@ TEST_CASE("netstack-ipv4: an unconfigured stack takes unicast UDP to port 68 (RF
   REQUIRE(!h.net.interface().configured());
   fixed_buffer_pool<2048, 4> rx;
   auto sock = h.net.udp_bind(68);
-  REQUIRE(sock.has_value());
   std::vector<std::byte> got;
-  n.ex.spawn(receive_one(*sock, rx, &got));
+  n.ex.spawn(receive_one(sock, rx, &got));
   raw_peer peer(n.seg);
   const auto offered = io::ipv4_address::from_octets(10, 0, 0, 50);
   peer.send(ipv4_frame(h.port.mac(), offered, ip::proto::udp, udp_datagram(offered, 68, 12, 4)));
@@ -530,9 +531,8 @@ TEST_CASE("netstack-ipv4: a datagram that arrives with TTL 1 is delivered (RFC 7
   auto& h = n.add_host(2);
   fixed_buffer_pool<2048, 4> rx;
   auto sock = h.net.udp_bind(5000);
-  REQUIRE(sock.has_value());
   std::vector<std::byte> got;
-  n.ex.spawn(receive_one(*sock, rx, &got));
+  n.ex.spawn(receive_one(sock, rx, &got));
   raw_peer peer(n.seg);
   const auto dgram = udp_datagram(addr(2), 5000, 10, 3);
   auto f = ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, dgram);
@@ -553,9 +553,8 @@ TEST_CASE("netstack-ipv4: each datagram sent has its own identification (RFC 791
   advance(n, milliseconds(1));
   fixed_buffer_pool<2048, 16> pool;
   auto s = h.net.udp_bind(4000);
-  REQUIRE(s.has_value());
   for (int i = 0; i < 8; ++i)
-    n.ex.spawn(send_to_closed(*s, pool, {addr(99), 9}));
+    n.ex.spawn(send_to_closed(s, pool, {addr(99), 9}));
   REQUIRE(n.run_until([&] { return peer.count(ethernet::type_ipv4, ip::proto::udp) == 8; },
                       seconds(1)));
   std::vector<std::uint16_t> ids;

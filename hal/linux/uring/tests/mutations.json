@@ -54,5 +54,37 @@
   "test": "uring_test",
   "filter": "zero-copy send canceled",
   "why": "SURVIVES on a quiet machine: a send a requested cancel cut short is canceled, not io_failure; the kernel cuts the stalled send short only under load (1 run in 18 with six at once), so no test reaches it every time"
+ },
+ {
+  "file": "hal/linux/uring/include/vtr/uring/net.hpp",
+  "from": "  using recv_ops = detail::raising<recvmsg_ops, &io::is_datagram_outcome>;",
+  "to": "  using recv_ops = detail::raising<recvmsg_ops>;",
+  "test": "uring_test",
+  "filter": "a port unreachable is a value on the next receive",
+  "why": "an ICMP-derived code on a receive stays a value"
+ },
+ {
+  "file": "hal/linux/uring/include/vtr/uring/net.hpp",
+  "from": "  using send_ops = detail::raising<sendmsg_ops, &io::is_datagram_outcome>;",
+  "to": "  using send_ops = sendmsg_ops;",
+  "test": "uring_test",
+  "filter": "larger than UDP carries throws",
+  "why": "a send's failure (message_too_long) throws invalid_argument"
+ },
+ {
+  "file": "hal/linux/uring/src/net.cpp",
+  "from": "  s.h_ = fd_handle(r, *fd); // closes the socket on a throw below\n  io::result<void> ok = set_option(*fd, IPPROTO_IP, IP_PKTINFO, 1);",
+  "to": "  s.h_ = fd_handle(r, *fd); // closes the socket on a throw below\n  io::result<void> ok = set_option(*fd, IPPROTO_IP, IP_PKTINFO, 1);\n  return s;",
+  "test": "uring_test",
+  "filter": "a socket option that fails fails the bind",
+  "why": "a refused socket option throws from bind"
+ },
+ {
+  "file": "hal/linux/uring/src/net.cpp",
+  "from": "void udp_socket::set_ttl(std::uint8_t ttl) {\n  if (!h_.valid())\n    io::raise_failure(io::error::closed);",
+  "to": "void udp_socket::set_ttl(std::uint8_t ttl) {\n  if (!h_.valid() && false)\n    io::raise_failure(io::error::closed);",
+  "test": "uring_test",
+  "filter": "set_ttl sets the IP TTL",
+  "why": "set_ttl on a closed socket throws state_conflict (closed)"
  }
 ]

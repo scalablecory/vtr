@@ -350,15 +350,14 @@ TEST_CASE("steering: a datagram for another share's ephemeral port draws no port
   auto& peer = n.add_host(1);
   fixed_buffer_pool<2048, 8> pool;
   auto s = peer.net.udp_bind(53);
-  REQUIRE(s.has_value());
   // Another share's port (49152 % 4 == 0): counted, no error.
-  n.ex.spawn(send_one(*s, pool, {addr(2), 49152}));
+  n.ex.spawn(send_one(s, pool, {addr(2), 49152}));
   REQUIRE(n.run_until([&] { return core3.net.stats().udp_no_port == 1; }, seconds(2)));
   CHECK(!n.run_until([&] { return core3.net.stats().icmp_errors_sent != 0; }, seconds(1)));
   // Its own share's port (49155), and a port outside the ephemeral range: unreachable.
-  n.ex.spawn(send_one(*s, pool, {addr(2), 49155}));
+  n.ex.spawn(send_one(s, pool, {addr(2), 49155}));
   REQUIRE(n.run_until([&] { return core3.net.stats().icmp_errors_sent == 1; }, seconds(2)));
-  n.ex.spawn(send_one(*s, pool, {addr(2), 9997})); // 9997 % 4 == 1: no share applies
+  n.ex.spawn(send_one(s, pool, {addr(2), 9997})); // 9997 % 4 == 1: no share applies
   REQUIRE(n.run_until([&] { return core3.net.stats().icmp_errors_sent == 2; }, seconds(2)));
   CHECK_EQ(core3.net.stats().udp_no_port, 3u);
 }

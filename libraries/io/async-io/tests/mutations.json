@@ -190,5 +190,45 @@
   "test": "async_io_test",
   "filter": "the scripted stream throws a failed read and write",
   "why": "the scripted double throws a scripted failure, its lease released"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/legacy.hpp",
+  "from": "    return make_legacy_op([&] { return S::receive_from(std::move(buffer), token); });",
+  "to": "    return S::receive_from(std::move(buffer), token);",
+  "test": "async_io_test",
+  "filter": "a legacy datagram socket returns a thrown failure",
+  "why": "a legacy socket's receive returns the code the converted one threw"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/legacy.hpp",
+  "from": "    return make_legacy_op([&] { return S::send_to(std::move(buffer), to, token); });",
+  "to": "    return S::send_to(std::move(buffer), to, token);",
+  "test": "async_io_test",
+  "filter": "a legacy datagram socket returns a thrown failure",
+  "why": "a legacy socket's send returns the code the converted one threw"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/legacy.hpp",
+  "from": "  return legacy_open([&] { return Src::open(); });",
+  "to": "  return result<typename legacy_socket_source<Src>::socket_type>(Src::open());",
+  "test": "async_io_test",
+  "filter": "a socket source in the old form",
+  "why": "a legacy socket source returns the code open threw"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/testing/failing.hpp",
+  "from": "  ready_raising<completion<datagram_info<>>, is_datagram_outcome>\n  receive_from(",
+  "to": "  ready_raising<completion<datagram_info<>>>\n  receive_from(",
+  "test": "async_io_test",
+  "filter": "a failing datagram socket throws io_failure",
+  "why": "the failing socket's receive keeps an ICMP-derived code a value"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/testing/failing.hpp",
+  "from": "  ready_raising<completion<std::size_t>, is_datagram_outcome>\n  send_to(",
+  "to": "  ready_raising<completion<std::size_t>>\n  send_to(",
+  "test": "async_io_test",
+  "filter": "a failing datagram socket throws io_failure",
+  "why": "the failing socket's send keeps an ICMP-derived code a value"
  }
 ]

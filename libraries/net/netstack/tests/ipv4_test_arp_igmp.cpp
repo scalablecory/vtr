@@ -334,9 +334,8 @@ TEST_CASE("netstack-ipv4: multicast for groups not joined is dropped (RFC 1112 7
   h.net.join_group(joined);
   fixed_buffer_pool<2048, 4> rx;
   auto sock = h.net.udp_bind(5000);
-  REQUIRE(sock.has_value());
   std::vector<std::byte> got;
-  n.ex.spawn(receive_one(*sock, rx, &got));
+  n.ex.spawn(receive_one(sock, rx, &got));
   raw_peer peer(n.seg);
   peer.send(ipv4_frame(io::mac_address::for_ipv4_multicast(other), other, ip::proto::udp,
                        udp_datagram(other, 5000, 7, 5)));
