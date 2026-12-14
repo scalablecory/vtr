@@ -26,10 +26,7 @@
 #include <cstring>
 #include <span>
 #include <string_view>
-
-namespace vtr::alloc {
-class span_arena; // vtr/allocators/arena.hpp, which a caller that makes one includes
-} // namespace vtr::alloc
+#include <vtr/allocators/arena.hpp>
 
 namespace vtr::http {
 
