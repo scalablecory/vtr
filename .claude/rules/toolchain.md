@@ -62,7 +62,11 @@ Each has a section of `design/toolchains.md`:
 - **AArch64 kernel boards** (`qemu-aarch64-kernel`): QEMU 11.1.4 in `~/.local/opt`,
   raspi3b/4b, virt, zcu102, our `dts/` and `dts2dtb.py`, `-mstrict-align`.
 - **Cortex-M** (`qemu-cortex-m`): devkitARM's `arm-none-eabi-g++` 16.1, not on PATH;
-  32-bit rules (`uint32_t` is `unsigned long`, no `__int128`, 64-bit atomics).
+  32-bit rules (`uint32_t` is `unsigned long`, no `__int128`, 64-bit atomics). GCC on
+  Arm saves no callee-saved registers in a function that is `[[noreturn]]` and nothrow
+  (`noexcept`, or a TU built without `-fexceptions`), which breaks unwinding through it.
+  A function an exception propagates through is never declared both, and its TU gets
+  `-fexceptions`.
 - **RV32** (`qemu-riscv32`): xPack's `riscv-none-elf-g++` 15.2 in `~/.local/opt`, not on
   PATH; the Cortex-M rules; clang-tidy's `--target`.
 - **Network namespace lab**: `tools/netns/m1_lab.py` and the `debug-network` skill; the

@@ -683,6 +683,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [ ] From the RP1 SPI and I²C self-review (2026-12-13): `tools/wait.py` honours
         `--timeout` (it returns after 100 s whatever is given) or documents its cap;
         `mutate.py` counts a mutant stopped by a `static_assert` as killed.
+  - [ ] From the 13j E5 self-review (2026-12-13): tools/unwind/show_frame.py (one
+        function's prologue with its decoded exidx or CFI); `map_sizes.py` promoted from
+        `research/cxx-exceptions-rtti-noos/` to `tools/footprint/`; `mutate.py --spec F
+        --validate` lists entries whose `from` doesn't match exactly once; a tidy failure
+        on a cross-only source names `TIDY_CROSS`.
   - [ ] From the 13j E4b self-review (2026-12-13): `mutate.py` reports each mutant's
         result as it finishes and has a mode that builds every mutant before running any;
         `check_deps`'s refusal of a quoted include in `libraries/` says to move the header
