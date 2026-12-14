@@ -33,20 +33,31 @@ function(vtr_app)
   endif()
 endfunction()
 
-# vtr_app_uefi(NAME n SOURCES ... [DEPS ...])
+# vtr_app_uefi(NAME n SOURCES ... [NIC virtio|e1000e|igb] [DEPS ...])
 # The UEFI image `n` on the UEFI web host's machine, on x86_64-uefi or aarch64-uefi only:
 # for an application that runs its own services on the machine
 # (<vtr/web_host/uefi.hpp>, uefi_host::run_services; examples/web-app/uefi.cpp) as well as
-# for vtr_app's. DEPS as vtr_app's.
+# for vtr_app's. NIC (default virtio) is the driver the image links: the SOURCES pass the
+# matching NIC type to run_services (virtio_nic, e1000e_nic or igb_nic; the Intel NICs on
+# x86_64-uefi only). DEPS as vtr_app's.
 function(vtr_app_uefi)
-  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(A "" "NAME;NIC" "SOURCES;DEPS" ${ARGN})
   if(NOT VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$")
     return()
   endif()
   set(host ${VTR_ROOT}/platforms/web-host)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
-  vtr_uefi_image(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/uefi/src/host.cpp
-    DEPS ${VTR_PLATFORM} web http dns dhcp netstack virtio pci executor pools random
+  if(NOT A_NIC OR A_NIC STREQUAL "virtio")
+    set(nic_sources ${host}/uefi/src/virtio_nic.cpp)
+    set(nic_deps virtio)
+  elseif(A_NIC MATCHES "^(e1000e|igb)$" AND VTR_PLATFORM STREQUAL "x86_64-uefi")
+    set(nic_sources "")
+    set(nic_deps e1000 regs)
+  else()
+    message(FATAL_ERROR "vtr_app_uefi(${A_NAME}): no NIC ${A_NIC} on ${VTR_PLATFORM}")
+  endif()
+  vtr_uefi_image(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/uefi/src/host.cpp ${nic_sources}
+    DEPS ${VTR_PLATFORM} web http dns dhcp netstack ${nic_deps} pci executor pools random
     ${A_DEPS})
   target_include_directories(${A_NAME} PRIVATE ${host}/uefi/include ${host}/common/include)
 endfunction()

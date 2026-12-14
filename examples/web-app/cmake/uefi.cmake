@@ -65,7 +65,8 @@ add_test(NAME m1_footprint_uefi COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/
   --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::"
   --require "stack::on_tcp" ${m1_forbid_ipv6} ${m1_forbid_tls})
 add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check
-  $<TARGET_FILE:web_app_uefi_test> --require "serve_bulk" ${m1_forbid_tls})
+  $<TARGET_FILE:web_app_uefi_test> --require "serve_bulk" --require "tso_pool"
+  --forbid "vtr::e1000::" ${m1_forbid_tls})
 set_tests_properties(m1_footprint_uefi m1_footprint_uefi_test PROPERTIES
   LABELS "m1;footprint")
 # A single-core build (kvm-x86_64-1core): atomics only in the interrupt handoff, none in

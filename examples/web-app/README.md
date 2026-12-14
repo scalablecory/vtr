@@ -33,7 +33,7 @@ under `platforms/`), and the twins `m1_sim_*` (namespace `m1_sim`).
 | `web_app_tap_tls` | `linux_tap.cpp` | `cmake/tls.cmake` | `linux-*` | `TLS` | native stack on TAP | `m1_sim_https` | `m1_linux_tap_https(_shipped)` |
 | `web_app_uefi` | `uefi.cpp` on `platforms/web-host/uefi` | `cmake/uefi.cmake` | `kvm-x86_64`, `qemu-aarch64` | | virtio-net (`hal/virtio`) | `m1_sim` | `m1_uefi(_shipped, _idle)`, `interop_uefi(_netem_*)`, `run_serve_uefi` |
 | `web_app_uefi_tls` | `uefi.cpp` on `platforms/web-host/uefi` | `cmake/tls.cmake` | `kvm-x86_64`, `qemu-aarch64` | `TLS`, `TLS_CREDENTIALS` | virtio-net | `m1_sim_https` | `m1_uefi_https(_shipped)`, `m1_tls_credentials_*` |
-| `web_app_uefi_e1000e`, `_igb` | `uefi_intel.cpp` | `cmake/intel.cmake` | `kvm-x86_64` | `NIC_E1000E`, `NIC_IGB` | Intel 82574L, 82576 (`hal/e1000`) | `m1_sim_e1000e`, `m1_sim_igb` | `m1_uefi_e1000e(_shipped)`, `m1_uefi_igb(_shipped)` |
+| `web_app_uefi_e1000e`, `_igb` | `uefi.cpp` on `platforms/web-host/uefi` (`e1000e_nic`, `igb_nic`) | `cmake/intel.cmake` | `kvm-x86_64` | `NIC_E1000E`, `NIC_IGB` | Intel 82574L, 82576 (`hal/e1000`) | `m1_sim_e1000e`, `m1_sim_igb` | `m1_uefi_e1000e(_shipped)`, `m1_uefi_igb(_shipped)` |
 | `web_app_kernel` | `kernel.cpp` | `cmake/kernel.cmake` | `qemu-aarch64-kernel` | | Cadence GEM and its PHY (`hal/cadence`, `phy`) on `xlnx-zcu102` | `m1_sim_gem` | `m1_kernel_zcu102(_shipped, _idle)` |
 | `web_app_rpi_3b` | `rpi.cpp` | `platforms/rpi-3b` | `qemu-aarch64-kernel` | `BOARD_RPI_3B` | CDC-ECM behind a hub on DWC2 (`hal/dwc2`, `usb`) | `m1_sim_rpi_3b` | `m1_rpi_3b(_shipped)`, `rpi_3b_*_qemu` |
 | `web_app_rpi_3b_lan` | `rpi.cpp` | `platforms/rpi-3b` | `qemu-aarch64-kernel` | `BOARD_RPI_3B`, `NIC_LAN95XX` | LAN9514 (`hal/lan95xx`) on DWC2; not booted, QEMU has none | `m1_sim_rpi_3b_lan` | footprint gate only |
@@ -41,7 +41,7 @@ under `platforms/`), and the twins `m1_sim_*` (namespace `m1_sim`).
 
 Every shipped build has a footprint gate (`tools/check.py list footprint` lists them).
 What differs below the table is in the entry file: the pool sizes are its
-`fixed_buffer_pool` definitions (`rpi_app.hpp` for the Pi; on virtio-net UEFI the
+`fixed_buffer_pool` definitions (`rpi_app.hpp` for the Pi; on UEFI the
 machine's are `platforms/web-host/uefi/src/host.cpp`'s), and its comments say where
 entropy and link changes come from. In short: entropy from `getrandom` on Linux,
 RDSEED/RDRAND or RNDR in the UEFI image, the platform's `entropy` in the kernel images
@@ -62,7 +62,7 @@ in the file of its "Defined in" column) unless the row says otherwise.
 | `TLS_CREDENTIALS="file"` | `web_app_uefi_tls(_test)`; for the shipped image, the CMake cache variable of the same name | the header that holds the certificate chain and key |
 | `TLS_THROWAWAY_CREDENTIALS` | the CMake cache variable (the `kvm-x86_64` and `qemu-aarch64` presets set it), passed to `web_app_uefi_tls` | lets a shipped image take throwaway credentials made in the build tree |
 | `TLS_CREDENTIALS_ARE_THROWAWAY` | the header `tools/crypto-vectors/web_app_credentials.py --throwaway` writes | marks those credentials, refused without the previous macro |
-| `NIC_E1000E`, `NIC_IGB` | the Intel UEFI images | the NIC (`uefi_intel.cpp` refuses to compile without one) |
+| `NIC_E1000E`, `NIC_IGB` | the Intel UEFI images | the UEFI host's NIC parameter (`uefi.cpp`: `e1000e_nic` or `igb_nic`; virtio-net without either, and both refuse to compile) |
 | `NIC_LAN95XX` | `web_app_rpi_3b_lan`, `m1_sim_rpi_3b_lan` | the board's LAN9514 instead of CDC-ECM |
 | `BOARD_RPI_3B`, `BOARD_RPI_ZERO_2W` | the Pi images and their twins | the board: a hub or not, the SD card |
 | `SIM_HTTPS` | `m1_sim_https` | the TLS scenarios and peers of the twin |
@@ -81,16 +81,15 @@ in the file of its "Defined in" column) unless the row says otherwise.
 - `linux_sockets.cpp` (`web_app_linux`): io_uring kernel sockets; no DHCP, no native stack.
 - `linux_tap.cpp` (`web_app_tap`): native stack, DHCP client and the app over a TAP device
   driven by io_uring.
-- `uefi.cpp` (`web_app_uefi`, `kvm-x86_64` and `qemu-aarch64` presets): bootable image
-  with virtio-net, on the UEFI web host's machine (`platforms/web-host/uefi`,
-  `<vtr/web_host/uefi.hpp>`), which seeds the generator, brings up virtio-net, the native
-  stack and DHCP, prints the boot lines and runs the loop. The file is the service set the
-  host runs (`uefi_host::run_services`): the app's sockets, mDNS, HTTP and, by macro, the
-  test services or HTTPS, the counter dump and the ready line.
-- `uefi_intel.cpp` (`web_app_uefi_e1000e`, `web_app_uefi_igb`, x86-64 only; with `_test`
-  twins): the same app for QEMU's Intel 82574L and 82576 (decision 0060), the NIC chosen
-  at compile time (`VTR_WEB_APP_NIC_E1000E`, `VTR_WEB_APP_NIC_IGB`), one driver per image.
-  Its bring-up is its own until the host takes the NIC as a parameter.
+- `uefi.cpp` (`web_app_uefi`, `kvm-x86_64` and `qemu-aarch64` presets; and
+  `web_app_uefi_e1000e`, `web_app_uefi_igb`, x86-64 only): bootable images on the UEFI
+  web host's machine (`platforms/web-host/uefi`, `<vtr/web_host/uefi.hpp>`), which seeds
+  the generator, brings up the NIC, the native stack and DHCP, prints the boot lines and
+  runs the loop. The file is the service set the host runs (`uefi_host::run_services`):
+  the app's sockets, mDNS, HTTP and, by macro, the test services or HTTPS, the counter
+  dump and the ready line. The NIC is the host's template parameter, chosen at compile
+  time (decision 0060): virtio-net, or QEMU's Intel 82574L (`VTR_WEB_APP_NIC_E1000E`) or
+  82576 (`VTR_WEB_APP_NIC_IGB`), one driver per image.
 - `cmake/`: the builds, one file per service or board (`common.cmake`: the app's
   components, the footprint symbol lists and the twins' helpers; `uefi.cmake`,
   `intel.cmake` with the Intel twins, `tls.cmake`, `kernel.cmake` with the GEM twin,
@@ -471,8 +470,9 @@ devices, firmware or KVM.
 - `m1_footprint_linux`, `m1_footprint_tap`, `m1_footprint_uefi`: the cross-linkage gates
   (no native stack, driver, DHCP or platform code in the sockets build; no io_uring code in
   the image; no streaming HTTP or date code in the image). `m1_footprint_uefi_e1000e` and
-  `m1_footprint_uefi_igb`: each Intel image holds its own chip and neither the other nor
-  virtio-net; `m1_footprint_uefi` forbids the Intel driver.
+  `m1_footprint_uefi_igb` (and their `_test`): each Intel image runs on the UEFI web host
+  and holds its own chip and neither the other nor virtio-net (nor, in the test images,
+  virtio-net's segmentation pool); `m1_footprint_uefi` forbids the Intel driver.
 
 The simulated twin found two bugs the TAP and QEMU tests had not: a peer advertising a
 tiny MSS made the server send one byte per segment and hold connection slots for minutes

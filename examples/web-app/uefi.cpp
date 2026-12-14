@@ -1,10 +1,14 @@
-// Composition root: the bootable UEFI images on virtio-net, x86-64 (x86_64-uefi) or
-// AArch64 (aarch64-uefi), on the UEFI web host's machine (platforms/web-host/uefi,
-// <vtr/web_host/uefi.hpp>): the host seeds the root generator, brings up virtio-net with
-// its MSI-X, the native stack and the DHCP client, prints the boot lines and runs the
-// loop; this file is the service set it runs (`services`): the app's mDNS and HTTP (and,
-// by macro, the test services and HTTPS), the counter dump, and the ready line. The Intel
-// NIC images are uefi_intel.cpp.
+// Composition root: the bootable UEFI images, on the UEFI web host's machine
+// (platforms/web-host/uefi, <vtr/web_host/uefi.hpp>): the host seeds the root generator,
+// brings up the NIC with its MSI-X, the native stack and the DHCP client, prints the boot
+// lines and runs the loop; this file is the service set it runs (`services`): the app's
+// mDNS and HTTP (and, by macro, the test services and HTTPS), the counter dump, and the
+// ready line.
+//
+// The NIC is the host's template parameter, chosen here at compile time (decision 0060):
+// virtio-net by default, x86-64 (x86_64-uefi) or AArch64 (aarch64-uefi); QEMU q35's Intel
+// 82574L with VTR_WEB_APP_NIC_E1000E or 82576 with VTR_WEB_APP_NIC_IGB (x86-64 only). An
+// image holds its own NIC's driver alone (the footprint gates check it).
 //
 // The TLS images (VTR_WEB_APP_TLS) also serve HTTPS on port 443 (https.hpp). Their
 // credentials are compiled in from the header VTR_WEB_APP_TLS_CREDENTIALS names (no
@@ -30,17 +34,77 @@
 #include <vtr/core/panic.hpp>
 #include <vtr/telemetry/counters.hpp>
 #include <vtr/web_host/uefi.hpp>
+#if defined(VTR_WEB_APP_NIC_E1000E) && defined(VTR_WEB_APP_NIC_IGB)
+#error "an image has one NIC: VTR_WEB_APP_NIC_E1000E or VTR_WEB_APP_NIC_IGB, not both"
+#elif defined(VTR_WEB_APP_NIC_E1000E) || defined(VTR_WEB_APP_NIC_IGB)
+#include <vtr/web_host/intel_nic.hpp>
+#else
+#include <vtr/web_host/virtio_nic.hpp>
+#endif
 
 using namespace vtr;
 namespace host = vtr::web::uefi_host;
 
 namespace {
 
+// The image's NIC, its name in the greeting, and its counters in the dump and /stats.
+#if defined(VTR_WEB_APP_NIC_E1000E) || defined(VTR_WEB_APP_NIC_IGB)
+#ifdef VTR_WEB_APP_NIC_E1000E
+using nic = host::e1000e_nic;
+constexpr const char* image_name = "uefi-e1000e";
+#else
+using nic = host::igb_nic;
+constexpr const char* image_name = "uefi-igb";
+#endif
+template <class Emit>
+void report_nic(Emit& emit, const nic::device& device) {
+  const auto& n = device.stats();
+  const telemetry::counter v[] = {{"rx_frames", n.rx_frames},
+                                  {"tx_frames", n.tx_frames},
+                                  {"tx_full", n.tx_full},
+                                  {"rx_errors", n.rx_errors},
+                                  {"rx_fragmented", n.rx_fragmented},
+                                  {"rx_bad_length", n.rx_bad_length},
+                                  {"rx_copied", n.rx_copied},
+                                  {"dma_map_failures", n.dma_map_failures},
+                                  {"interrupt_rearms", n.interrupt_rearms},
+                                  {"link_changes", n.link_changes}};
+  emit(nic::name, std::span<const telemetry::counter>(v));
+}
+#else
+using nic = host::virtio_nic;
+constexpr const char* image_name = "uefi-virtio";
+template <class Emit>
+void report_nic(Emit& emit, const nic::device& device) {
+  const auto& n = device.stats();
+  const telemetry::counter v[] = {{"rx_frames", n.rx_frames},
+                                  {"tx_frames", n.tx_frames},
+                                  {"tx_full", n.tx_full},
+                                  {"rx_short", n.rx_short},
+                                  {"bad_used", n.bad_used},
+                                  {"notifications", n.notifications},
+                                  {"tx_csum_offloaded", n.tx_csum_offloaded},
+                                  {"tx_segmented", n.tx_segmented},
+                                  {"rx_csum_valid", n.rx_csum_valid},
+                                  {"link_changes", n.link_changes},
+                                  {"needs_reset", n.needs_reset}};
+  emit("virtio", std::span<const telemetry::counter>(v));
+}
+#endif
+
 fixed_buffer_pool<2048, 16> mdns_pool;
 #ifdef VTR_WEB_APP_TEST_SERVICES
 // The bulk services' frames for segmentation offload (HOST_TSO4/6): up to 64 KiB of
-// segments each, cut by the device. Only the test image, which serves bulk data, pays.
-fixed_buffer_pool<65536, 8> tso_pool;
+// segments each, cut by the device. Only the test image on a NIC that segments (virtio-net),
+// which serves bulk data, pays.
+void use_segmentation(net::stack& st) noexcept {
+  if constexpr (io::segmenting_packet_device<nic::device>) {
+    static fixed_buffer_pool<65536, 8> tso_pool;
+    st.use_segmentation(tso_pool); // used when the device negotiated segmentation
+  } else {
+    (void)st;
+  }
+}
 #endif
 
 #ifdef VTR_WEB_APP_TLS
@@ -88,7 +152,7 @@ long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000);
 // The app's environment on the host's machine: the machine's executor, stack, DHCP client
 // and NIC, the sockets the services bound, and the counters the soak test reads.
 struct env {
-  host::machine& board; // the host's machine
+  host::nic_machine<nic>& board; // the host's machine
   net::legacy::tcp_listener& listener;
   net::legacy::udp_socket& mdns;
 #ifdef VTR_WEB_APP_TEST_SERVICES
@@ -125,7 +189,7 @@ struct env {
   buffer_pool& conn_pool() { return host::conn_pool(); }
   buffer_pool& resp_pool() { return host::resp_pool(); }
   buffer_pool& mdns_pool() { return ::mdns_pool; }
-  const char* name() const { return "uefi-virtio"; }
+  const char* name() const { return image_name; }
   const char* hostname() const { return "vtr"; }
   random::generator& rng() { return board.rng; }
 
@@ -133,19 +197,7 @@ struct env {
   void report_counters(Emit&& emit) const {
     web_app::report::stack(emit, board.stack);
     web_app::report::dhcp(emit, board.dhcp.stats());
-    const auto& n = board.nic.stats();
-    const telemetry::counter v[] = {{"rx_frames", n.rx_frames},
-                                    {"tx_frames", n.tx_frames},
-                                    {"tx_full", n.tx_full},
-                                    {"rx_short", n.rx_short},
-                                    {"bad_used", n.bad_used},
-                                    {"notifications", n.notifications},
-                                    {"tx_csum_offloaded", n.tx_csum_offloaded},
-                                    {"tx_segmented", n.tx_segmented},
-                                    {"rx_csum_valid", n.rx_csum_valid},
-                                    {"link_changes", n.link_changes},
-                                    {"needs_reset", n.needs_reset}};
-    emit("virtio", std::span<const telemetry::counter>(v));
+    report_nic(emit, board.nic);
     web_app::report::executor(emit, board.ex);
     web_app::report::pool(emit, "pool.conn", host::conn_pool());
     web_app::report::pool(emit, "pool.resp", host::resp_pool());
@@ -206,7 +258,7 @@ struct services {
   static constexpr bool reports_ready = true; // env::on_mdns_state, once mDNS announces
 
   // `running` lives as the image.
-  explicit services(host::machine& running)
+  explicit services(host::nic_machine<nic>& running)
       : listener(host::listen_or_panic(running.stack, 80)),
         mdns_socket(host::bind_or_panic(running.stack, mdns::port)),
 #ifdef VTR_WEB_APP_TEST_SERVICES
@@ -218,12 +270,12 @@ struct services {
 #endif
         environment{make_env(running)}, application(environment) {
 #ifdef VTR_WEB_APP_TEST_SERVICES
-    running.stack.use_segmentation(tso_pool); // used when the device negotiated segmentation
+    use_segmentation(running.stack);
 #endif
     running.stack.join_group(mdns::group);
   }
 
-  env make_env(host::machine& running) noexcept {
+  env make_env(host::nic_machine<nic>& running) noexcept {
 #if defined(VTR_WEB_APP_TLS)
     return env{running, listener, mdns_socket, make_https(running.ex), secure};
 #elif defined(VTR_WEB_APP_TEST_SERVICES)
@@ -257,4 +309,4 @@ struct services {
 
 } // namespace
 
-int vtr::platform::app_main() noexcept { return host::run_services<services>(); }
+int vtr::platform::app_main() noexcept { return host::run_services<services, nic>(); }
