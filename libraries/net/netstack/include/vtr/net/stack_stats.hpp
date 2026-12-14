@@ -7,6 +7,7 @@
 
 namespace vtr::net {
 
+// One stack's counters, as `stack::stats()` returns them.
 struct stack_stats {
   std::uint64_t tso_frames = 0; // of tx_frames, those the device cut (segmentation offload)
   std::uint64_t rx_frames = 0, tx_frames = 0, rx_dropped = 0, tx_dropped = 0, bad_ip = 0,
