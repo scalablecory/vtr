@@ -6,6 +6,10 @@ The few facilities every other library needs, and nothing else. Header-only,
 freestanding, no allocation, no global state.
 
 - `VTR_ASSERT` and `vtr::panic` for broken invariants (decision 0096 item 4);
+- what vtr throws for every other failure (decision 0096 items 9 to 11): the code enum
+  `vtr::errc` (`io::error` is its alias), `error_domain` for a library's own codes, the
+  root `vtr::failure` with its eight `final` kinds, and `vtr::raise`, the one helper
+  library code throws through;
 - intrusive list and queue hooks;
 - big- and little-endian loads and stores on unaligned bytes;
 - a printf subset for consoles without a C library;
@@ -25,6 +29,11 @@ Footprint gate: `core_footprint`
 
 - `include/vtr/core/panic.hpp`: `vtr::panic`, the `vtr_panic_handler` a platform
   supplies, `VTR_ASSERT` and `VTR_DEBUG_ASSERT`.
+- `include/vtr/core/failure.hpp`: `errc`, `errc_name`, `to_string`, `error_domain`, the
+  `library_error` concept (a library's enum with `domain_of` and `to_errc`), `failure`
+  and its kinds (`io_failure`, `connection_failure`, `protocol_failure`,
+  `malformed_data`, `authentication_failure`, `state_conflict`, `invalid_argument`,
+  `out_of_space`), the `failure_kind` concept and `raise`.
 - `include/vtr/core/intrusive.hpp`: `list_hook`, `intrusive_list`, `queue_hook`,
   `intrusive_queue`.
 - `include/vtr/core/memory.hpp`: `memory_overlaps`, whether two byte ranges overlap
@@ -45,6 +54,17 @@ pointers and do no bounds checks: callers check lengths first. Nothing allocates
 or is cancellable; single owner, no synchronization. Hosted builds' panic prints and
 calls `abort()`; freestanding builds call `vtr_panic_handler`, which the platform
 defines. Header-only: nothing is instantiated unless used.
+
+### Errors
+
+Nothing here throws but `raise`, whose purpose it is: `raise<Kind>(code)` throws `Kind`
+with an `errc`, `raise<Kind>(e)` with a library's code (its `to_errc`, its domain and the
+value as the detail). A kind is at most 32 bytes (24 on 64-bit, 12 on 32-bit), owns
+nothing and copies without failing (`failure_kind`), so it fits one slot of the no-OS
+exception pool and outlives any arena the throwing code used. `what()` is a static string
+(the domain's description, else the code's name), never written to a peer. Which
+failures throw and which stay values is decision 0096 item 4; how to use these is
+`.claude/rules/errors.md`.
 
 ## Limits and frames
 None: no containers with capacity, no coroutines, no allocation.
@@ -68,6 +88,11 @@ None: no containers with capacity, no coroutines, no allocation.
   the address types do not convert into one another (compile-time checks), a range end
   that would reach 2^64 is refused, a window translates only ranges wholly inside it,
   including at its edges and at the top of the address space.
+- `tests/failure_test.cpp` (`core_failure_test`): every kind's shape (compile-time), a
+  raise caught by its kind, by the root and as `std::exception`, the code, domain, detail
+  (all 16 bits) and `what()` with and without a domain, `is()` telling two libraries'
+  equal values apart, and every code's name. Mutations: `tests/mutations.json`, each
+  killed.
 - Every other library's tests exercise the hooks and loads.
 - The freestanding link probe links it with no hosted runtime.
 

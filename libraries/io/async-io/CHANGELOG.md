@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `error.hpp`: `io::error` is now `vtr::errc` from core's `vtr/core/failure.hpp` (an alias,
+  same values; decision 0096 item 9, R1), and `io::to_string` is core's. `errc` has more
+  values than `io::error` had, so a `switch` over `io::error` without a `default` now
+  names them.
+
 - `op_queue.hpp`: `op_queue<Payload, Depth>`, the submission queue the BCM2835 and
   DesignWare bus drivers had each copied, with `size()` and `any_canceled()`.
 - `stream_util.hpp` includes `<tuple>` and `<utility>` in place of `<memory>`, which

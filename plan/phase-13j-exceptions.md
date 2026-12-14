@@ -415,9 +415,13 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
 - [ ] E8. The I/O concepts and contract suites (stream, datagram, packet, block, clock,
       memory provider) redesigned around decision 4. All three implementations of each
       (Linux, no-OS, simulated) pass the new suites.
-      - [ ] `vtr/core/failure.hpp` in `core`: `vtr::errc` (with `io::error` its
+      - [x] `vtr/core/failure.hpp` in `core`: `vtr::errc` (with `io::error` its
             alias), `error_domain`, `failure` and its eight kinds, `vtr::raise`
-            (decision 0096 items 9 to 11, R1).
+            (decision 0096 items 9 to 11, R1). Evidence: core's README `### Errors`;
+            `core_failure_test` (every kind's shape at compile time, catch by kind, root
+            and `std::exception`, code, domain, 16-bit detail, `what()`, `is()` across
+            two domains) on linux-gcc and linux-clang; 8 of 8 mutations killed
+            (`libraries/core/core/tests/mutations.json`).
       - [ ] `http`'s handler boundary (decision 0096 item 19: the 500, the aborted
             stream, `handler_failures`, `on_failure`) and the arena order of item 21,
             tested both sides, before 12d's `web` starts.

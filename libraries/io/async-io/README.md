@@ -19,7 +19,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `block.hpp`: the block-device geometry, write option and shared argument checks.
 - `cancel.hpp`: `cancel_source`, `cancel_token`, `cancel_registration`.
 - `completion.hpp`: `completion<T>`, an operation's status with its buffer.
-- `error.hpp`: `io::error`, `result<T>`, and what an accept loop does after a failure.
+- `error.hpp`: `io::error` (an alias of core's `vtr::errc`), `result<T>`, and what an
+  accept loop does after a failure.
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `op_table.hpp`: operation slots with generation IDs for completion-based backends.
 - `op_queue.hpp`: an `op_table` with its operations in submission order, for a driver
