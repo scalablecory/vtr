@@ -17,19 +17,19 @@
  },
  {
   "file": "libraries/net/uri/src/uri.cpp",
-  "from": "  return before >= 0 && after >= 0 && before + after <= 7;",
-  "to": "  return before >= 0 && after >= 0 && before + after <= 8;",
+  "from": "  return gap ? groups <= 7 : groups == 8;",
+  "to": "  return gap ? groups <= 8 : groups == 8;",
   "test": "uri_test",
   "filter": "IPv6 addresses follow every alternative",
   "why": "\"::\" may stand for no group: nine groups accepted"
  },
  {
   "file": "libraries/net/uri/src/uri.cpp",
-  "from": "      if (tail && group.find('.') != std::string_view::npos)",
-  "to": "      (void)tail;\n      if (group.find('.') != std::string_view::npos)",
+  "from": "      return is_ipv4(text.substr(i)) && (gap ? groups + 2 <= 7 : groups + 2 == 8);",
+  "to": "      return is_ipv4(text.substr(i, text.find(':', i) - i)) && (gap ? groups + 2 <= 7 : groups + 2 == 8);",
   "test": "uri_test",
-  "filter": "IPv6 addresses follow every alternative",
-  "why": "an IPv4 address accepted before \"::\""
+  "filter": "checks an IP literal's grammar",
+  "why": "an IPv4 address accepted before more of the address (\"...:1.2.3.4::\")"
  },
  {
   "file": "libraries/net/uri/src/uri.cpp",
@@ -320,9 +320,10 @@
   "filter": "an http target with an empty host is refused",
   "why": "equals_lower compares with case: \"HTTPS\" is not https"
  },
- {"file": "libraries/net/uri/src/uri.cpp", "from": "      if (!in(c, detail::unreserved | detail::sub_delim) && c != ':')", "to": "      if (!in(c, detail::unreserved | detail::sub_delim) && c != ':' && c != '%')", "test": "uri_test", "filter": "checks an IP literal's characters", "why": "an IP literal's '%' (a zone) passes the light split"},
- {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (host_end == std::string_view::npos || host_end == 1)", "to": "    if (host_end == std::string_view::npos)", "test": "uri_test", "filter": "checks an IP literal's characters", "why": "an empty IP literal \"[]\" passes the light split"},
- {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (!valid_chars(text.substr(0, at), detail::unreserved | detail::sub_delim | detail::colon_at))", "to": "    if (false)", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes any userinfo"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (!is_ipv6(inner) && !is_ipv_future(inner))", "to": "    if (!is_ipv6(inner) && !is_ipv_future(inner) && inner.empty())", "test": "uri_test", "filter": "checks an IP literal's grammar", "why": "the split takes a malformed IP literal that parse_target refuses"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "      return is_ipv4(text.substr(i)) && (gap ? groups + 2 <= 7 : groups + 2 == 8);", "to": "      return is_ipv4(text.substr(i)) && (gap ? groups + 2 <= 8 : groups + 2 == 8);", "test": "uri_test", "filter": "checks an IP literal's grammar", "why": "with \"::\", an IPv4 tail may make nine groups"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (end == i || end - i > 4)", "to": "    if (end == i)", "test": "uri_test", "filter": "checks an IP literal's grammar", "why": "an IPv6 group of five hex digits is accepted"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "      if (gap)\n        return false;\n      gap = true;", "to": "      gap = true;", "test": "uri_test", "filter": "checks an IP literal's grammar", "why": "a second \"::\" is accepted"}, {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (!valid_chars(text.substr(0, at), detail::unreserved | detail::sub_delim | detail::colon_at))", "to": "    if (false)", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes any userinfo"},
  {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (!valid_chars(text.substr(0, host_end), detail::unreserved | detail::sub_delim))", "to": "    if (false)", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes any reg-name"},
  {"file": "libraries/net/uri/src/uri.cpp", "from": "  return text[host_end] == ':' && all_digits(text.substr(host_end + 1));", "to": "  return text[host_end] == ':';", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes a port that is not digits"},
  {"file": "libraries/net/uri/src/uri.cpp", "from": "  return text[host_end] == ':' && all_digits(text.substr(host_end + 1));", "to": "  return all_digits(text.substr(host_end + 1));", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes text after an IP literal's ']'"},

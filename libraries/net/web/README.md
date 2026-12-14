@@ -213,10 +213,6 @@ is no conversion boundary in this component.
 - The router routes an origin-form target as its caller checked it (`router.hpp`): its
   bytes are visible ASCII, which `http` and `http2` check; the rest of RFC 9112's
   grammar is not checked again ('#' in a path is data).
-- An absolute-form target is checked by `uri::split_absolute_target`, which checks an IP
-  literal host's characters but not its groups: "http://[1::2::3]/x" is routed by its
-  path, where `uri::parse_target` would refuse it (400). The router never uses the host,
-  and the image then holds none of `uri`'s full parse (about 6 KB).
 - The wall clock (`router::unix_time`) is called on every response from the server's
   head formatting, which is `noexcept`: a clock that throws terminates.
 - A literal matches an escaped segment only through escapes of unreserved characters

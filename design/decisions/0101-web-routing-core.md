@@ -97,9 +97,10 @@ Decision 0100 gives the request arena and the URI functions the router builds on
   3.2.4) is 200 with `Allow` listing every method of the table (HEAD with GET) and no
   content; "*" with another method stays 400. Each is counted (`not_implemented`,
   `server_options`). An absolute-form target is split by `uri::split_absolute_target`:
-  its path and query only, the host's IP literal checked for its characters and not its
-  groups, as the router never uses the host; the image keeps none of `uri`'s full parse
-  (a footprint gate forbids `uri::parse_authority` in `web_app_uefi`). A state object
+  the whole target checked as `uri::parse_target` checks it (no leniency on input), its
+  path and query only kept, as the router never uses the host; the image keeps none of
+  `uri::parse` or `uri::parse_authority` (a footprint gate forbids both in
+  `web_app_uefi`). A state object
   that is a `web::wall_clock` (`std::int64_t unix_time() const`) gives the router a
   `unix_time()` member, the first such state's, so `http` sends Date; a table without one
   has no such member and no clock code. The application's handler in front of the router

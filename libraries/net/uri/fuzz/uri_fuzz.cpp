@@ -5,8 +5,10 @@
 //     number is its digits' value when there are digits and it is at most 65535;
 //   - parse_target(): agrees with parse() on absolute-form, every form recomposes to the
 //     target, and an http or https target has a host;
-//   - split_absolute_target(): gives parse_target()'s path and query on every absolute-form
-//     target with an authority, and takes more only where the host is an IP literal;
+//   - split_absolute_target(): takes exactly the absolute-form targets with an authority
+//     parse_target() takes, and gives their path and query;
+//   - is_ipv6(): agrees with a second implementation written side by side of the "::", as
+//     RFC 3986 3.2.2's grammar reads;
 //   - decode(): agrees with decoded_size(), decode_into() and decodes_to() (all escapes,
 //     and only unreserved ones);
 //   - path_segments: the segments and their '/' rebuild the path;
@@ -54,26 +56,58 @@ bool is_http(std::string_view scheme) {
   return lower == "http" || lower == "https";
 }
 
-// split_absolute_target() against parse_target(): they agree on every absolute-form target
-// with an authority, and the light splitter takes more only where the host is an IP literal
-// (whose groups it does not parse).
+// split_absolute_target() against parse_target(): it takes exactly the absolute-form
+// targets with an authority that parse_target takes, and gives their path and query.
 void fuzz_split(std::string_view s) {
   const auto light = uri::split_absolute_target(s);
   const auto full = uri::parse_target(s, "GET");
   const bool full_takes =
       full && full->form == uri::target_form::absolute && full->ref.has_authority;
-  if (full_takes) {
-    check(light.has_value());
+  check(light.has_value() == full_takes);
+  if (full_takes)
     check(light->path == full->ref.path && light->query == full->ref.query &&
           light->has_query == full->ref.has_query);
-  } else if (light) {
-    const std::size_t start = s.find("//") + 2;
-    const std::size_t end = std::min(s.find_first_of("/?", start), s.size());
-    const std::string_view authority = s.substr(start, end - start);
-    check(authority.substr(authority.find('@') + 1).starts_with('['));
+}
+
+// The IPv6address grammar as RFC 3986 3.2.2 writes it, side by side of the "::": the
+// reference is_ipv6() is checked against (a second implementation, kept for the fuzzer).
+int reference_groups(std::string_view side, bool tail) {
+  if (side.empty())
+    return 0;
+  int groups = 0;
+  for (;;) {
+    const std::size_t colon = side.find(':');
+    const std::string_view group = side.substr(0, colon);
+    const bool last = colon == std::string_view::npos;
+    if (last && tail && group.find('.') != std::string_view::npos)
+      return uri::is_ipv4(group) ? groups + 2 : -1;
+    if (group.empty() || group.size() > 4 ||
+        group.find_first_not_of("0123456789abcdefABCDEF") != std::string_view::npos)
+      return -1;
+    ++groups;
+    if (last)
+      return groups;
+    side.remove_prefix(colon + 1);
   }
-  if (light)
-    check(light->path.empty() || light->path.starts_with('/'));
+}
+bool reference_ipv6(std::string_view text) {
+  const std::size_t gap = text.find("::");
+  if (gap == std::string_view::npos)
+    return reference_groups(text, true) == 8;
+  const std::string_view left = text.substr(0, gap), right = text.substr(gap + 2);
+  if (right.find("::") != std::string_view::npos)
+    return false;
+  const int before = reference_groups(left, false), after = reference_groups(right, true);
+  return before >= 0 && after >= 0 && before + after <= 7;
+}
+
+void fuzz_ipv6(std::string_view s) {
+  check(uri::is_ipv6(s) == reference_ipv6(s));
+  // Inside brackets too, as an authority's host.
+  if (const std::size_t open = s.find('['), close = s.find(']');
+      open < close && close != std::string_view::npos)
+    check(uri::is_ipv6(s.substr(open + 1, close - open - 1)) ==
+          reference_ipv6(s.substr(open + 1, close - open - 1)));
 }
 
 void fuzz_parse(std::string_view s) {
@@ -234,6 +268,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   const std::string_view s(reinterpret_cast<const char*>(data), size);
   fuzz_parse(s);
+  fuzz_ipv6(s);
   fuzz_decode(s);
   fuzz_segments(s);
   fuzz_query(s);

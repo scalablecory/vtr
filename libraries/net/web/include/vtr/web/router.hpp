@@ -228,8 +228,8 @@ private:
   // The path and query of a target not in origin-form: absolute-form (RFC 9112 3.2.2) with
   // an authority is routed by its path ("" is "/"); any other form, a URI without an
   // authority ("example.com:80" parses as scheme and path), or a target that does not
-  // parse, false. The host is never used, so its IP literal's groups are not parsed
-  // (uri::split_absolute_target, which an image can hold without uri's full parse).
+  // parse, false. The host is checked but never used (uri::split_absolute_target, which an
+  // image can hold without uri's full parse).
   static bool split_other(const http::request& rq, std::string_view& out_path,
                           std::string_view& out_query) noexcept {
     const auto t = uri::split_absolute_target(rq.target());

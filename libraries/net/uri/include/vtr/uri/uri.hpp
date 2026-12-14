@@ -120,12 +120,10 @@ struct origin_parts {
 // Splits an absolute-form request-target that has an authority (scheme "://" authority
 // path-abempty [ "?" query ], RFC 9112 3.2.2) into its path and query, for a server that
 // routes it and never resolves its host: the light form of parse_target(target, "GET"),
-// which takes no part of parse_authority or parse. It checks what parse_target checks (the
-// scheme, the userinfo, a reg-name host, the port's digits, the path and the query, no
-// fragment, a non-empty host for http and https) with one exception: an IP literal's
-// inside ("[...]") is checked against the characters an IPv6address or IPvFuture may hold
-// (unreserved, sub-delims, ':'), not against their grammar, so "[1::2::3]" passes. Every
-// target parse_target takes as absolute-form with an authority it splits the same way.
+// which takes no part of parse_authority or parse. It checks all that parse_target checks
+// (the scheme, the userinfo, the host of every kind, the port's digits, the path and the
+// query, no fragment, a non-empty host for http and https), so it takes exactly the targets
+// parse_target takes as absolute-form with an authority, and gives the same path and query.
 // std::nullopt for anything else, a URI without an authority ("urn:x", "example.com:80")
 // included.
 [[nodiscard]] std::optional<origin_parts> split_absolute_target(std::string_view target) noexcept;

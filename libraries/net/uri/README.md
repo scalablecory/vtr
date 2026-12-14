@@ -88,10 +88,9 @@ No fixed limit: the sizes are the input's. No coroutines.
 - `parse_target` leaves a port's range and userinfo in an http URI to the caller; for
   authority-form, `ref` recomposes as "//" and the target: recompose with
   `request_target::write`.
-- `split_absolute_target` checks an IP literal host's characters, not its groups
-  ("http://[1::2::3]/" passes): it is for a server that routes by the path and never
-  resolves the host, and it links none of `parse`, `parse_authority` or the IPv6
-  grammar. Anything that uses the host parses the target with `parse_target`.
+- `split_absolute_target` takes exactly what `parse_target` takes as absolute-form with
+  an authority but gives only the path and query: anything that uses the host parses the
+  target with `parse_target`.
 - `normalize` decodes `%2E` before removing dot segments (RFC 3986 6.2.2's order), so
   "/a/%2E%2E/b" normalizes to "/b". A router that matches the raw path instead sees the
   segment "%2E%2E".
@@ -110,15 +109,16 @@ No fixed limit: the sizes are the input's. No coroutines.
 - `uri_test`: the grammar's classes at their edges and refusals, every host kind and IPv6
   alternative, the request-target forms (CONNECT's and http's empty hosts and ports
   refused, every form recomposed), `split_absolute_target` against `parse_target` on what
-  both take and refuse and on an IP literal's groups, decoding (borrowed, exact allocation, invalid escape,
+  both take and refuse, IP literals included, decoding (borrowed, exact allocation, invalid escape,
   no room, in place, `escapes::unreserved`), segments and query parameters.
 - `uri_resolve_test`: every example of RFC 3986 5.4.1 (23) and 5.4.2 (19), the 53 other
   entries of Go's `net/url` `resolveReferenceTests` (all pass, no deviation), 5.2.4's
   dot-segment examples, 6.2.2's normalization example and 6.2.3's http rules.
 - `uri_fuzz`: properties over every entry point, `query_params`, `find` and
   `port_number` included (recomposition of a reference and of each target form is the
-  input; an http target has a host; `split_absolute_target` agrees with `parse_target`
-  and takes more only on an IP literal; both `decodes_to` modes agree with `decode`; the
+  input; an http target has a host; `split_absolute_target` takes exactly what
+  `parse_target` takes; `is_ipv6` agrees with a second implementation of the grammar
+  written side by side of the "::"; both `decodes_to` modes agree with `decode`; the
   parameters rebuild the query; normalize is idempotent and its result parses; a
   resolution parses; no dot segment survives). Seeds reach every target form, 5.2.4's
   rootless rules, malformed IP literals and an out-of-range port.

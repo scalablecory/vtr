@@ -10,8 +10,10 @@ namespace vtr::uri {
 namespace {
 using detail::in;
 
-// Every character of `text` is in `classes` or starts a valid percent-encoding (2.1).
-bool valid_chars(std::string_view text, std::uint8_t classes) noexcept {
+// Every character of `text` is in `classes` or starts a valid percent-encoding (2.1). Out
+// of line: Clang would copy its loop into each of split_absolute_target's four calls, in
+// every image that routes.
+[[gnu::noinline]] bool valid_chars(std::string_view text, std::uint8_t classes) noexcept {
   for (std::size_t i = 0; i < text.size(); ++i) {
     const char c = text[i];
     if (in(c, classes))
@@ -39,38 +41,6 @@ bool valid_scheme(std::string_view s) noexcept {
     if (!in(c, detail::scheme_char))
       return false;
   return true;
-}
-
-// h16 = 1*4HEXDIG
-bool is_h16(std::string_view s) noexcept {
-  if (s.empty() || s.size() > 4)
-    return false;
-  for (const char c : s)
-    if (!in(c, detail::hex))
-      return false;
-  return true;
-}
-
-// The groups of one side of an IPv6 address's "::" (or of the whole address without one):
-// h16 separated by single colons, the last one possibly an IPv4address when `tail` is true
-// (counted as two groups). -1 when malformed. An empty side has none.
-int ipv6_groups(std::string_view side, bool tail) noexcept {
-  if (side.empty())
-    return 0;
-  int groups = 0;
-  for (;;) {
-    const std::size_t colon = side.find(':');
-    const std::string_view group = side.substr(0, colon);
-    if (colon == std::string_view::npos) {
-      if (tail && group.find('.') != std::string_view::npos)
-        return is_ipv4(group) ? groups + 2 : -1;
-      return is_h16(group) ? groups + 1 : -1;
-    }
-    if (!is_h16(group))
-      return -1;
-    ++groups;
-    side.remove_prefix(colon + 1);
-  }
 }
 
 // IPvFuture = "v" 1*HEXDIG "." 1*( unreserved / sub-delims / ":" ) (3.2.2; the "v" is
@@ -136,16 +106,38 @@ bool is_ipv4(std::string_view text) noexcept {
 }
 
 bool is_ipv6(std::string_view text) noexcept {
-  // 3.2.2: eight groups (an IPv4address at the end counting two), or fewer with one "::"
-  // standing for at least one group of zeros.
-  const std::size_t gap = text.find("::");
-  if (gap == std::string_view::npos)
-    return ipv6_groups(text, true) == 8;
-  const std::string_view left = text.substr(0, gap), right = text.substr(gap + 2);
-  if (right.find("::") != std::string_view::npos)
-    return false;
-  const int before = ipv6_groups(left, false), after = ipv6_groups(right, true);
-  return before >= 0 && after >= 0 && before + after <= 7;
+  // 3.2.2: eight groups (h16 = 1*4HEXDIG; an IPv4address as the last counting two), or
+  // fewer with one "::" standing for at least one group of zeros. One pass: a group, then
+  // the end, ':' and another group, or "::" (once).
+  int groups = 0;
+  bool gap = false;
+  std::size_t i = 0;
+  if (text.starts_with("::")) {
+    gap = true;
+    i = 2;
+  }
+  while (i < text.size()) {
+    std::size_t end = i;
+    while (end < text.size() && end - i < 5 && in(text[end], detail::hex))
+      ++end;
+    if (end < text.size() && text[end] == '.') // the IPv4address, which ends the address
+      return is_ipv4(text.substr(i)) && (gap ? groups + 2 <= 7 : groups + 2 == 8);
+    if (end == i || end - i > 4)
+      return false;
+    ++groups;
+    if (end == text.size())
+      break;
+    if (text[end] != ':' || end + 1 == text.size())
+      return false; // another byte, or a single ':' at the end
+    i = end + 1;
+    if (text[i] == ':') {
+      if (gap)
+        return false;
+      gap = true;
+      ++i;
+    }
+  }
+  return gap ? groups <= 7 : groups == 8;
 }
 
 std::optional<std::uint16_t> authority::port_number() const noexcept {
@@ -331,9 +323,8 @@ std::optional<request_target> parse_target(std::string_view target,
 }
 
 namespace {
-// An authority (3.2) as split_absolute_target checks it: parse_authority's grammar but for
-// an IP literal's inside, whose characters alone are checked. Whether the host is non-empty
-// into `out_has_host`.
+// Whether `text` is an authority (3.2), checked as parse_authority checks it without
+// building its parts. Whether the host is non-empty into `out_has_host`.
 bool light_authority(std::string_view text, bool& out_has_host) noexcept {
   if (const std::size_t at = text.find('@'); at != std::string_view::npos) {
     if (!valid_chars(text.substr(0, at), detail::unreserved | detail::sub_delim | detail::colon_at))
@@ -343,11 +334,11 @@ bool light_authority(std::string_view text, bool& out_has_host) noexcept {
   std::size_t host_end = 0;
   if (!text.empty() && text.front() == '[') {
     host_end = text.find(']');
-    if (host_end == std::string_view::npos || host_end == 1)
+    if (host_end == std::string_view::npos)
       return false;
-    for (const char c : text.substr(1, host_end - 1))
-      if (!in(c, detail::unreserved | detail::sub_delim) && c != ':')
-        return false;
+    const std::string_view inner = text.substr(1, host_end - 1);
+    if (!is_ipv6(inner) && !is_ipv_future(inner))
+      return false;
     ++host_end;
   } else {
     host_end = std::min(text.find(':'), text.size());

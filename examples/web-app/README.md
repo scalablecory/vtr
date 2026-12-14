@@ -474,7 +474,7 @@ devices, firmware or KVM.
   `m1_footprint_uefi_igb` (and their `_test`): each Intel image runs on the UEFI web host
   and holds its own chip and neither the other nor virtio-net (nor, in the test images,
   virtio-net's segmentation pool); `m1_footprint_uefi` forbids the Intel driver and
-  `uri`'s full parse (`parse_authority`, `parse`, `is_ipv6`: the router splits an
+  `uri`'s full parse (`parse_authority`, `parse`: the router splits an
   absolute-form target with `uri::split_absolute_target`).
 
 The simulated twin found two bugs the TAP and QEMU tests had not: a peer advertising a

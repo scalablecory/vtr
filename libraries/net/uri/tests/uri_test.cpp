@@ -392,15 +392,23 @@ TEST_CASE("uri: split_absolute_target refuses what parse_target refuses") {
   }
 }
 
-// The one difference from parse_target: an IP literal's grammar is not parsed, only its
-// characters checked.
-TEST_CASE("uri: split_absolute_target checks an IP literal's characters, not its groups") {
-  CHECK(uri::split_absolute_target("http://[1::2::3]/").has_value());
-  CHECK(!uri::parse_target("http://[1::2::3]/", "GET").has_value());
-  CHECK(!uri::split_absolute_target("http://[]/").has_value());
-  CHECK(!uri::split_absolute_target("http://[fe80::1%25eth0]/").has_value());
-  CHECK(!uri::split_absolute_target("http://[::1/]/").has_value());
-  CHECK(!uri::split_absolute_target("http://[a@b]/").has_value());
+// An IP literal is checked against its grammar, as parse_target checks it.
+TEST_CASE("uri: split_absolute_target checks an IP literal's grammar") {
+  for (const std::string_view target :
+       {"http://[1::2::3]/"sv, "http://[1:2:3:4:5:6:7]/"sv, "http://[1:2:3:4:5:6:7:8:9]/"sv,
+        "http://[1::2:3:4:5:6:7:8]/"sv, "http://[1::3:4:5:6:7:1.2.3.4]/"sv, "http://[1:]/"sv,
+        "http://[1:2:3:4:5:6:1.2.3.4::]/"sv, "http://[12345::]/"sv, "http://[::1.2.3]/"sv,
+        "http://[]/"sv, "http://[v1]/"sv, "http://[fe80::1%25eth0]/"sv, "http://[::1/]/"sv,
+        "http://[a@b]/"sv}) {
+    CHECK(!uri::parse_target(target, "GET").has_value());
+    CHECK(!uri::split_absolute_target(target).has_value());
+  }
+  for (const std::string_view target :
+       {"http://[1:2:3:4:5:6:7:8]/"sv, "http://[::]/"sv, "http://[1::]/"sv,
+        "http://[::ffff:1.2.3.4]/"sv, "http://[1:2:3:4:5:6:1.2.3.4]/"sv, "http://[V7.x:y]/"sv}) {
+    CHECK(uri::parse_target(target, "GET").has_value());
+    CHECK(uri::split_absolute_target(target).has_value());
+  }
 }
 
 // request_target's own write: authority-form's `ref` would recompose as "//host:port".

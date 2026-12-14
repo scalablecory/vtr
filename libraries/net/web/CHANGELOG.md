@@ -42,5 +42,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `router_stats::server_options`), where it was 400. A state object that is a
   `web::wall_clock` gives the router `unix_time()`, so the server sends Date. An
   absolute-form target is split by `uri::split_absolute_target`, not `uri::parse_target`:
-  an image that routes holds none of `uri`'s full parse, and an IP literal host's groups
-  are no longer checked. Tests: `web_test`, `web_serve_test`.
+  it refuses what `parse_target` refuses, and an image that routes holds none of `uri`'s
+  `parse` or `parse_authority`. Tests: `web_test`, `web_serve_test`.

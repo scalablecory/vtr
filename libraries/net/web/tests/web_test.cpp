@@ -302,8 +302,8 @@ TEST_CASE("web: an absolute-form target routes by its path and query") {
   CHECK_EQ(f.send(r, "GET", "http://example.com/users/ada?x=1").body, "ada"sv);
   CHECK_EQ(f.send(r, "GET", "http://[::1]:8080/users/me").body, "me"sv);
   CHECK_EQ(f.send(r, "GET", "foo://h/users/me").body, "me"sv);
-  // The host is not used, so an IP literal's groups are not parsed (uri::split_absolute_target).
-  CHECK_EQ(f.send(r, "GET", "http://[1::2::3]/users/me").body, "me"sv);
+  // The host is not used, but it is checked: a malformed IP literal is a bad target.
+  CHECK_EQ(f.send(r, "GET", "http://[1::2::3]/users/me").status, 400);
 }
 
 namespace {

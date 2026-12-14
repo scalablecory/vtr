@@ -315,10 +315,11 @@ are the first application that uses phase 12's storage.
       Closed by the wall clock below.
     - [x] From the web-app router self-review (2026-12-14), one `web` item (S to M).
       Decision 0101 item 10 (an amendment, proposed). Image text on kvm-x86_64 (Clang 20
-      `-O2`): `web_app_uefi` 390,899 to 388,691 bytes (uri's code in it 5,938 to 2,093;
-      the router's dispatch 479 to 725 for the 501 and `OPTIONS *`), `web_app_uefi_e1000e`
-      377,787 to 375,443, `hello_web` 369,871 to 366,399, `web_app_uefi_tls` 705,628 to
-      704,900.
+      `-O2`), main at 5e6ea301 against this item: `web_app_uefi` 389,863 to 388,707
+      bytes, `web_app_uefi_e1000e` 381,659 to 380,487, `hello_web` 368,815 to 366,395;
+      `web_app_uefi_tls` 704,548 to 704,872 (+324: it keeps `uri::parse` for TLS, so it
+      gains the splitter and the router's new answers). The router's dispatch grew from
+      479 to 725 bytes for the 501 and `OPTIONS *`.
       - [x] `OPTIONS *` answers 200 with `Allow` listing the table's methods and an
         empty body, with a counter; `*` with any other method stays 400 (today the
         router's `split_other` answers 400, against RFC 9110 9.3.7); a `web_test` case,
@@ -344,17 +345,17 @@ are the first application that uses phase 12's storage.
       - [x] a light absolute-form splitter in `uri` for the router's `split_other`, with
         a footprint gate forbidding `uri::parse_authority` (about 5.9 KB of the router's
         9.7 KB per image is `uri`'s full parse). Landed: `uri::split_absolute_target`
-        (`origin_parts`), differential against `parse_target` in `uri_test` and
-        `uri_fuzz`; `m1_footprint_uefi` forbids `uri::parse_authority`, `uri::parse(` and
-        `uri::is_ipv6` and requires the splitter. It checks an IP literal's characters,
-        not its groups ("http://[1::2::3]/x" is routed, where `parse_target` refused it).
-        - [ ] The splitter itself is 1,746 bytes under Clang (its `valid_chars` calls
-          inlined), so the image saved 3.8 KB of the 5.9 KB, not more; an out-of-line
-          `valid_chars` saved 218 bytes more and was not kept (it would move uri's
-          benchmark numbers).
-        - [ ] Accepting an IP literal whose groups are malformed is a leniency on input
-          (RFC 9112 3: a server SHOULD answer an invalid request-line 400): the owner's
-          to accept as the item asks, or to restore an exact IPv6 check (about 1.7 KB).
+        (`origin_parts`), taking exactly what `parse_target` takes (no leniency on
+        input: an IP literal is checked against the IPv6 or IPvFuture grammar), tested
+        against it in `uri_test` and by an exact differential in `uri_fuzz`;
+        `m1_footprint_uefi` forbids `uri::parse_authority` and `uri::parse(` and requires
+        the splitter. `uri::is_ipv6` is now one pass (1,069 bytes where `is_ipv6` and
+        `ipv6_groups` were 1,693), checked in `uri_fuzz` against the two-sided form; a
+        2-minute `uri_fuzz` run (1.2 million inputs) was clean. `valid_chars` is out of
+        line (208 bytes less in the image). uri's code in `web_app_uefi`: 5,938 bytes
+        before, 3,072 after (the splitter 1,656, `is_ipv6` 1,069, the character table
+        256, `valid_chars` 91); the exact IP-literal check costs about 1.2 KB over a
+        characters-only check.
     - [ ] `m1_uefi_idle` under a minute (67 s; two 30 s counter dumps): a 20 s
       `dump_period` in one place, `check_idle` taking its window from two dumps'
       `vtr.uptime_ms` (about 45 s, the claim unchanged); the GEM image's PHY-poll bound
