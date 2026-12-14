@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Each request has an arena from an `alloc::arena_source` (`server_connection`'s new
+  last template argument; `serve` and `serve_connection` take one after the stop token;
+  `default_arenas`, twice `max_header_list_size` plus 256 octets, when none is given):
+  the head, with a body or without, and the trailers are copied into it when they
+  arrive, and the handler allocates from it or takes it. The rebuild of a body request's
+  fields into the request buffer is gone: that buffer holds the body only. No arena is a
+  503 (`server_stats::no_arena`); an arena too full, 431. The client's responses take
+  the caller's arena (`client_response::arena`) for their fields and trailers, now
+  `client_response::fields` and `trailers` in place of the `field_storage` text; one too
+  full fails the response as `too_large`.
 - The adapter follows http's field entries (no `max_fields`): a request without a body
   points its head at the decoded field list; one with a body rebuilds its fields in the
   request buffer's spare room when it completes (431 when they do not fit), its field

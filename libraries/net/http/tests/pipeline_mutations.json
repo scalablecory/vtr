@@ -64,9 +64,9 @@
   "why": "retry_safe true for a non-idempotent request none of which was submitted"
  },
  {
-  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
-  "from": "    if (s.stage == writing) {\n      s.early = true;",
-  "to": "    if (false) {\n      s.early = true;",
+  "file": "libraries/net/http/include/vtr/http/detail/pipeline_read.hpp",
+  "from": "  if (s.stage == writing) {\n    s.early = true;",
+  "to": "  if (false) {\n    s.early = true;",
   "test": "http_pipeline_test",
   "filter": "early final response",
   "why": "an early final response stops the upload"
@@ -113,8 +113,8 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "                                    in.size() - consumed}) &&\n             try_hold(out)) {",
-  "to": "                                    in.size() - consumed}) &&\n             false) {",
+  "from": "in.size() - b.consumed}) &&\n               try_hold(out))) {",
+  "to": "in.size() - b.consumed}) &&\n               false)) {",
   "test": "http_test",
   "filter": "pipelined responses leave together",
   "why": "the server holds a response whose next request is already here"

@@ -490,9 +490,9 @@ Binding follows the handler's parameter types, in this order:
    type. A controller's state is its own object (`this`).
 2. **`web::arena&`:** the request's arena, for a handler that allocates. It is the
    arena that phase 13h's "Caller-specified arenas" gives every request: the
-   composition supplies an arena source in the server config (a default one sized from
-   `max_head` when it gives none), and each request draws one before its head is
-   parsed.
+   composition passes an `alloc::arena_source` to `http::serve` (a `default_arenas`
+   sized from the limits when it gives none), each request draws one before its head is
+   parsed, and a handler reaches it as `http::request::arena()` (an `alloc::arena_ref`).
 3. **`const http::request&`:** the escape hatch (fields, raw target, body).
 4. **Path captures, in order:** a parameter of an integer type, `bool`,
    `std::string_view`, or a type with a `from_text` customization point.
@@ -1032,7 +1032,7 @@ What the x86_64-uefi host does, from today's `uefi.cpp`, behind `run`:
 - runs `dhcp::client` (RFC 5227 probe included);
 - serves `api` on port 80 with `http::serve`;
 - prints the boot line, the address and each 5xx to the serial console;
-- uses the buffer pools and frame pools sized as the web app's, and the server config's
+- uses the buffer pools and frame pools sized as the web app's, and the server's
   default arena source;
 - pays nothing for mDNS (a `vtr_app(... MDNS name)` option), `/stats`, TLS or a
   static address unless they are asked for.
@@ -1066,10 +1066,10 @@ it firmware and the RFC 5227 probe". That should be re-measured on a quiet machi
 In order, with sizes (S: a day or less of work for one worker; M: a few days; L: a
 week or more; estimates) and dependencies:
 
-1. **(S, 13h, already planned) Caller-specified arenas in `http`** (phase 13h's sub-item):
-   a request's arena, reachable from `request`. Routing binds `web::arena&` to it. Until
-   it lands, a router could use a stack `span_arena` in its plain `operator()`, as the
-   probe does. Doing so would be thrown away, so wait.
+1. **(S, 13h, done) Caller-specified arenas in `http`** (phase 13h's sub-item): a
+   request's arena, reachable from `request` (`request::arena()`, an `alloc::arena_ref`).
+   Routing binds `web::arena&` to it. The probe still uses a stack `span_arena` in its
+   plain `operator()`.
 2. **(S to M, 12d `web`) URI parsing and normalization** (12d's existing sub-item, RFC
    3986): percent-decoding, query splitting and path normalization as a public API,
    fuzzed. Routing uses it, never its own decoder.

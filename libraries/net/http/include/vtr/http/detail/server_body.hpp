@@ -10,8 +10,9 @@ namespace vtr::http {
 // One deadline for every read of a phase (the idle wait, a request head, a body, the
 // lingering close): armed at the first read that needs it, so a head that arrives whole
 // arms none, and one that arrives in many pieces arms one, not one per read.
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-class connection<Stream, Timers, Handler, Frames>::read_phase {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
+          alloc::arena_source Arenas>
+class connection<Stream, Timers, Handler, Frames, Arenas>::read_phase {
 public:
   read_phase(Timers& t, time::instant at, io::cancel_token stop) noexcept
       : t_(&t), at_(at), stop_(stop) {}
@@ -48,8 +49,9 @@ private:
 // trailers() holds a chunked body's trailer fields). An error ends the body for good:
 // timed_out (408 is answered if the response has not started), invalid_argument
 // (malformed framing, 400/413/431), connection_reset (the peer went away).
-template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-class connection<Stream, Timers, Handler, Frames>::body_reader {
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
+          alloc::arena_source Arenas>
+class connection<Stream, Timers, Handler, Frames, Arenas>::body_reader {
 public:
   vtr::task<io::result<std::span<const std::byte>>> read() {
     if (error_)
@@ -83,13 +85,10 @@ public:
           co_return std::span<const std::byte>(base + s, n);
         }
       } else if (ended_) {
-        // The last chunk and the trailer section are in (compacted behind the head). Their
-        // entries go into the spare room: the body is done, nothing is read into it again
-        // for this request.
+        // The last chunk and the trailer section are in (compacted behind the head): the
+        // trailers go into the request's arena, as the head did.
         parse_error e;
-        alloc::span_arena entries(in_->spare());
-        if (!parse_trailers({reinterpret_cast<const char*>(base) + h_, kept_}, c_->cfg_->limits,
-                            *head_, entries, e))
+        if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_, e))
           co_return fail(io::error::invalid_argument, e.status, e.reason);
         finished_ = true;
         co_return std::span<const std::byte>{};
@@ -111,10 +110,9 @@ public:
         compact();
         continue; // ended, or the input was a partial line: decide again
       }
-      const std::uint32_t room = c_->read_room(*in_);
-      if (in_->offset() + in_->size() >= room)
+      if (in_->tailroom() == 0)
         co_return fail(io::error::invalid_argument, 431, "chunk line or trailers too large");
-      const auto r = co_await c_->read_more(*in_, phase_, stop_, room);
+      const auto r = co_await c_->read_more(*in_, phase_, stop_);
       base = in_->bytes().data();
       if (r == read_result::timeout) {
         ++c_->stats_->timeouts;
@@ -127,6 +125,10 @@ public:
   [[nodiscard]] bool done() const noexcept { return finished_; }
   [[nodiscard]] std::uint64_t received() const noexcept { return received_; }
   [[nodiscard]] std::span<const field> trailers() const noexcept { return head_->trailers(); }
+  // The request's arena (as http::request::arena()), for what the handler allocates for
+  // this request: it lives, with the head, until the request ends. A streaming handler
+  // does not take it: the trailers still go into it after the handler started.
+  [[nodiscard]] alloc::arena_ref arena() const noexcept { return c_->arena_; }
 
 private:
   friend class connection;

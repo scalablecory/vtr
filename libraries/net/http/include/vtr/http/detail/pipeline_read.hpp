@@ -1,8 +1,8 @@
-// The receive side of http::pipelined_client: read_head(), the head slot's response head,
-// and next_piece(), one piece of its body per call, for each framing (length, until
-// close, chunked with its trailers). Part of pipeline.hpp, which includes it after the
-// class; included first, it includes pipeline.hpp, which then finishes this file's
-// definitions.
+// The receive side of http::pipelined_client: read_more(), read_head(), the head slot's
+// response head, and next_piece(), one piece of its body per call, for each framing
+// (length, until close, chunked with its trailers). Part of pipeline.hpp, which includes
+// it after the class; included first, it includes pipeline.hpp, which then finishes this
+// file's definitions.
 #pragma once
 
 #include <vtr/http/pipeline.hpp> // IWYU pragma: keep
@@ -11,9 +11,30 @@ namespace vtr::http {
 
 template <io::byte_stream Stream, io::timer_service Timers, wait_queue Waits,
           std::size_t MaxOutstanding, class Clock, class Frames>
+auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::read_more(
+    time::instant cap) -> vtr::task<io::result<std::size_t>> {
+  if (in_.tailroom() == 0) {
+    ++stats_->bad_responses;
+    co_return std::unexpected(io::error::message_too_long);
+  }
+  io::cancel_source src;
+  typename Timers::deadline dl(*t_, src, read_deadline(cap));
+  auto c = co_await s_->read(std::move(in_), src.token());
+  in_ = std::move(c.buffer);
+  if (!c.status) {
+    if (c.status.error() == io::error::canceled && t_->now() < cap)
+      ++stats_->timeouts;
+    co_return std::unexpected(c.status.error());
+  }
+  co_return *c.status;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, wait_queue Waits,
+          std::size_t MaxOutstanding, class Clock, class Frames>
 auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::read_head(
-    bool until_continue, time::instant cap) -> vtr::task<head_result> {
+    bool until_continue, time::instant cap, alloc::arena_ref arena) -> vtr::task<head_result> {
   slot& s = slots_[first_];
+  arena_ = arena;
   if (next_from_) {
     drop_front(next_from_);
     next_from_ = 0;
@@ -30,13 +51,12 @@ auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::rea
   for (;;) {
     parser_.reset();
     head_.clear();
-    std::size_t hs = 0; // the head's bytes in in_, its field entries included
     for (;;) {
       if (in_.size() > 0)
         stamp_one(s, &request_timing::first_response_byte);
       auto st =
           parser_.locate({reinterpret_cast<char*>(in_.bytes().data()), in_.size()}, cfg_->lim);
-      if (st == head_state::complete && (hs = place_head(s.head_request)) == 0)
+      if (st == head_state::complete && !parse_head(s.head_request))
         st = head_state::failed;
       if (st == head_state::complete)
         break;
@@ -58,12 +78,12 @@ auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::rea
     }
     if (head_.interim() && head_.status != 101) {
       ++stats_->interim;
-      drop_front(hs);
+      drop_front(parser_.head_size());
       if (until_continue && head_.status == 100)
         co_return head_result::continued;
       continue;
     }
-    body_from_ = hs;
+    body_from_ = parser_.head_size();
     break;
   }
   ++stats_->responses;
@@ -148,11 +168,13 @@ pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::next_pie
         }
         if (res.done) {
           parse_error err;
-          // Their entries go behind them, in the same buffer.
-          const std::span<char> tr(reinterpret_cast<char*>(trailers_.bytes().data()),
-                                   trailers_.empty() ? 0 : trailers_.size());
-          alloc::span_arena entries(trailers_.spare());
-          if (!parse_response_trailers_unfolding(tr, cfg_->lim, head_, entries, err)) {
+          // Copied into the response's arena, as the head was, then their entries.
+          const std::span<char> tr =
+              copy_into(arena_, {reinterpret_cast<const char*>(trailers_.bytes().data()),
+                                 trailers_.empty() ? 0 : trailers_.size()});
+          const bool copied = !tr.empty() || trailers_.empty();
+          trailers_ = {};
+          if (!copied || !parse_response_trailers_unfolding(tr, cfg_->lim, head_, arena_, err)) {
             ++stats_->bad_responses;
             retire(io::error::io_failure);
             co_return std::unexpected(io::error::io_failure);

@@ -160,8 +160,8 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "c->req.size() - c->head_size + ev.data.size() > cfg_->limits.max_body) {",
-  "to": "false) {",
+  "from": "c->req.size() + ev.data.size() > cfg_->limits.max_body",
+  "to": "false",
   "test": "http2_adapter_test",
   "why": "413",
   "filter": "limits answer"
@@ -208,8 +208,8 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "           accept_backoff > zero && max_request_buffers > 0;",
-  "to": "           max_request_buffers > 0;",
+  "from": "accept_backoff > zero && max_request_buffers > 0;",
+  "to": "max_request_buffers > 0;",
   "test": "http2_adapter_test",
   "why": "an accept backoff of 0 (a spin) is accepted",
   "filter": "valid refuses what the loops"
@@ -224,19 +224,99 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "  head.fields = fields;",
-  "to": "  head.fields = nullptr;",
+  "from": "  head->fields = fields.data();",
+  "to": "  head->fields = nullptr;",
   "test": "http2_adapter_test",
-  "why": "a request with a body reaches the handler without its fields",
+  "why": "a request reaches the handler without its fields",
   "filter": "concurrent requests"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "  head.trailer_fields = trailers.data(); // borrowed from the event, for the handler call",
-  "to": "  head.trailer_fields = nullptr;",
+  "from": "  c->head->trailer_fields = trailers.data();",
+  "to": "  c->head->trailer_fields = nullptr;",
   "test": "http2_adapter_test",
-  "why": "a request's trailers do not reach the handler (survives: http2::client sends no trailers, so no adapter test sends any; recorded in the README's Verification)",
-  "filter": ""
+  "why": "a request's trailers do not reach the handler",
+  "filter": "live in an arena from the composition's source"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "  if (!c.arena) {\n    ++stats_->no_arena;",
+  "to": "  if (false) {\n    ++stats_->no_arena;",
+  "test": "http2_adapter_test",
+  "why": "a request with no arena is not answered 503",
+  "filter": "no arena from the source"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {",
+  "to": "  if (!http::copy_fields(arena, ev.fields, fields)) {",
+  "test": "http2_adapter_test",
+  "why": "the request head is placed at a null allocation when the arena is full",
+  "filter": "too small for any part of a request"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {",
+  "to": "  if (at == nullptr) {",
+  "test": "http2_adapter_test",
+  "why": "a request whose fields the arena cannot hold reaches the handler without them",
+  "filter": "too small for any part of a request"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "  if (head->method.size() != ev.method.size() || head->target.size() != ev.path.size() ||",
+  "to": "  if (false || false ||",
+  "test": "http2_adapter_test",
+  "why": "a method or path the arena cannot hold reaches the handler empty",
+  "filter": "too small for any part of a request"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "      head->host.size() != ev.authority.size()) {",
+  "to": "      false) {",
+  "test": "http2_adapter_test",
+  "why": "an authority the arena cannot hold reaches the handler empty",
+  "filter": "too small for any part of a request"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "      !http::copy_fields(c->arena, ev.fields, trailers)) {",
+  "to": "      (http::copy_fields(c->arena, ev.fields, trailers) && false)) {",
+  "test": "http2_adapter_test",
+  "why": "trailers the arena cannot hold are dropped instead of answered 431",
+  "filter": "too small for any part of a request"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "  c->head = nullptr;\n  c->arena.release();\n}",
+  "to": "  c->head = nullptr;\n}",
+  "test": "http2_adapter_test",
+  "why": "the arena is kept while the response's body is sent, not given back once its HEADERS are written",
+  "filter": "given back while its response's body"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/client.hpp",
+  "from": "    if (!put_fields(*r, ev)) {",
+  "to": "    if (!put_fields(*r, ev) && false) {",
+  "test": "http2_adapter_test",
+  "why": "a response whose fields or trailers the arena cannot hold completes without them",
+  "filter": "h2 client: an arena too small"
+ },
+ {
+  "file": "libraries/net/http/src/parser.cpp",
+  "from": "  if (bytes != 0 && (text = static_cast<char*>(arena.allocate(bytes, 1))) == nullptr)\n    return false;",
+  "to": "  if (bytes != 0)\n    text = static_cast<char*>(arena.allocate(bytes, 1));",
+  "test": "http2_adapter_test",
+  "why": "copy_fields copies into a failed allocation of the fields' text",
+  "filter": "h2 client: an arena too small"
+ },
+ {
+  "file": "libraries/net/http/src/parser.cpp",
+  "from": "  if (run == nullptr)\n    return false;",
+  "to": "  if (false)\n    return false;",
+  "test": "http2_adapter_test",
+  "why": "copy_fields places entries in a failed allocation",
+  "filter": "h2 client: an arena too small"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/client.hpp",

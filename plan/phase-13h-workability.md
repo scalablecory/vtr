@@ -214,7 +214,7 @@ Each wave's workers branch from main after the previous wave's merges.
                         reads a response head into its first 2 KiB: accepted by the lead
                         without a config (2026-12-13), both documented limits answered
                         with an error, never truncated.
-                        - [ ] Caller-specified arenas, the owner's direction
+                        - [x] Caller-specified arenas, the owner's direction
                               (2026-12-13): "every request or response should have an
                               Arena associated with it for any allocations that need to be
                               made. the Arena is specified by the caller, so the caller can
@@ -255,6 +255,27 @@ Each wave's workers branch from main after the previous wave's merges.
                                 or lower. 12d's `web` builds its routing and binding on
                                 the same per-request arena (research/web-minimal-api.md,
                                 once it lands).
+                              Done 2026-12-13: `vtr/allocators/arena.hpp` has
+                              `arena_allocator`, `arena_ref`, `arena_source`, `owned_arena`
+                              and `block_arenas`. The source is an argument of `serve`,
+                              `serve_connection` and `connection` (a template argument
+                              defaulted to `default_arenas`), not a config field: a
+                              pointer in `server_config` would compile the default in when
+                              a source is given. Server, both clients, the http2 adapter
+                              and its client take arenas; `request::arena()`,
+                              `take_arena()`, `body_reader::arena()`; no arena is 503,
+                              a full one 431 or a failed receive. `head_entries.hpp` and
+                              its reserves are gone. Tests: `http_entries_test` and
+                              `http2_adapter_test`'s arena cases; mutations in http's,
+                              http2's and allocators' `tests/mutations.json`. Left:
+                              - [ ] Parse cost before and after not measured: the load
+                                    was 13 to 21 throughout (`tools/perf/lock.py status`).
+                              - [ ] A streaming handler cannot take the request's arena
+                                    (its trailers arrive after the handler started);
+                                    `body.arena()` allocates from it.
+                              - [ ] A pipelined drain of an abandoned response parses its
+                                    head into a scratch pool buffer: with none free, the
+                                    connection is retired.
                   - [ ] Other buffers in frames move to the connection's pool lease or
                         to a plain (non-coroutine) callee. Done for the response and the
                         error reply (`respond`, `error_response`, the chunk decode step:

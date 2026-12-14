@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Every request and response has an arena its caller supplies (`alloc::arena_ref`; the
+  parsers take one in place of `alloc::span_arena&`). The server takes each request's
+  from an `alloc::arena_source` given to `serve`, `serve_connection` or `connection`
+  (a new last template argument and argument; `default_arenas`, sized from the limits,
+  when none is given), copies the head and trailers into it, and gives it back when the
+  request ends; `request::arena()`, `request::take_arena()` and `body_reader::arena()`
+  give the handler the arena; no arena to lend is a 503 (`server_stats::no_arena`).
+  `client::receive(arena)`, the pipelined `receive(arena)` and `wait_continue(arena)`
+  copy the response head and trailers into the caller's arena. An arena too full is the
+  same 431 (or failed receive) as a head over its budget. `detail/head_entries.hpp`, its
+  head and trailer reserves and the 12 KiB limit on a buffered chunked body are gone:
+  reads fill the buffer. `copy_into` and `copy_fields` (`parser.hpp`) copy bytes and
+  fields into an arena. `testing::entries<>` is an arena of `max_head + max_trailer + 64`
+  bytes by default.
 - Field entries come from a span arena, not a 64-entry table in each head: the parsers
   (`head_parser::feed`, `response_parser::feed`, `feed_unfolding` and the trailer
   parsers) take an `alloc::span_arena&`, and `request_head` and `response_head` hold

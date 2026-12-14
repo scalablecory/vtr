@@ -3,6 +3,7 @@
 // behaviours (100 Continue accepted, refused, late, twice, never; early, malformed and
 // closing responses); exhaustion and cancellation; and a simulated twin against the vtr
 // server.
+#include <memory>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -10,6 +11,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/pipeline.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/http/testing/entries.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/io/testing/scripted_stream.hpp>
 #include <vtr/sim/devices.hpp>
@@ -66,6 +68,9 @@ struct env {
   void advance(duration d) { w.wait(w.now() + d); }
 };
 
+// A final response that arrives in wait_continue() goes here (it outlives every request).
+http::testing::entries<> continue_arena;
+
 std::string text(std::span<const std::byte> b) {
   return {reinterpret_cast<const char*>(b.data()), b.size()};
 }
@@ -81,7 +86,8 @@ struct outcome {
 // Reads a response to its end into `o`.
 template <class R>
 task<void> collect(R& r, outcome* o) {
-  auto h = co_await r.receive();
+  auto arena = std::make_unique<http::testing::entries<>>(); // this response's own
+  auto h = co_await r.receive(*arena);
   if (!h) {
     o->err = h.error();
     o->retry_safe = r.retry_safe();
@@ -1006,7 +1012,7 @@ task<void> expect_put(C& c, bool chunked, expect_run* x) {
   REQUIRE(r.has_value());
   if (!chunked)
     REQUIRE(r->set_content_length(3));
-  auto w = co_await r->wait_continue();
+  auto w = co_await r->wait_continue(continue_arena);
   x->cr_ok = w.has_value();
   if (w)
     x->cr = *w;
@@ -1056,7 +1062,7 @@ task<void> expect_empty(C& c, bool zero_length, expect_run* x) {
   REQUIRE(r.has_value());
   if (zero_length) {
     REQUIRE(r->set_content_length(0));
-    auto w = co_await r->wait_continue();
+    auto w = co_await r->wait_continue(continue_arena);
     x->cr_ok = w.has_value();
     if (w)
       x->cr = *w;

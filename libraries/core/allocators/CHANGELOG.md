@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Arenas lent per request (`arena.hpp`): the `arena_allocator` concept, `arena_ref`
+  (any arena by reference, type-erased; a default one allocates nothing), the
+  `arena_source` concept (acquire, release), `owned_arena` (a lent arena given back when
+  destroyed or released) and `block_arenas<A>` (a source of span arenas, a block of
+  allocator `A` each).
 - The allocator family (decision 0040): the `allocator` concept with sized and
   aligned deallocation (`natural` alignment by default: a power of two from 16 to 64)
   and compile-time `allocate<Size, Align>()`, `create`/`destroy`; `page_heap`, `pages`

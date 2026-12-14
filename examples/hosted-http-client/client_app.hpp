@@ -27,7 +27,10 @@ vtr::task<bool> fetch(Client& c, std::string_view method, std::string_view path,
     co_return false;
   if (!co_await c.finish())
     co_return false;
-  auto head = co_await c.receive();
+  // The response's head and trailers: an arena of its own, given back once it is read.
+  vtr::alloc::block_arenas<vtr::alloc::default_pool> arenas(16 * 1024);
+  vtr::alloc::owned_arena arena(arenas, arenas.acquire());
+  auto head = co_await c.receive(arena);
   if (!head)
     co_return false;
   *status = (*head)->status;

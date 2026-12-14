@@ -12,18 +12,25 @@ the allocator it picks.
 - backing-memory providers over caller-given spans, with a shared contract suite;
 - independent heaps (a first-fit free list);
 - lock-free page runs, the first level of the family;
-- arenas: bump allocation, freed wholesale;
+- arenas: bump allocation, freed wholesale; arena sources that lend one per request;
 - bucketed pools with per-CPU state, the default for coroutine frames;
 - a single-instance pool for a coroutine called in a loop;
 - adapters to and from standard and pmr allocators.
 
 Coroutine frames take any of these (`coro`), the allocator's type a template argument,
 the default pool by default. Allocators are passed by type, never erased: the family's
-only type erasure is the pmr adapter. `held_allocator<A>` keeps one in a class (a pointer,
+only type erasures are the pmr adapter and the arena handles below. `held_allocator<A>` keeps one in a class (a pointer,
 or nothing for a stateless A), and `single_instance_over<A>` is a single-instance pool
 over a stateless A held as itself or a stateful one by reference (`allocator_ref`). The
 standard and pmr adapters store their A by value: pass a stateful allocator to them as
 `allocator_ref<A>`.
+
+Arenas for a request or a response, which its caller supplies and whose lifetime the
+caller controls (`http` and `http2` take them): any type with `allocate(n, align)` is an
+`arena_allocator`; `arena_ref` refers to one, type-erased, for code that is not a
+template; an `arena_source` lends arenas (`acquire`, `release`), and `owned_arena` holds
+one lent arena and gives it back when destroyed or released; `block_arenas<A>` is a
+source whose arenas are span arenas over blocks of allocator `A`.
 
 Examples: `examples/allocators_example.cpp`. Hosted provider: `allocators-hosted`
 (`mmap_provider`). Native provider: the UEFI platforms. Simulated provider with fault
@@ -44,8 +51,9 @@ Each header opens with its contract; these lines say only what lives where.
   `allocator_ref`, the `concurrent` and `local` sync policies.
 - `include/vtr/allocators/pages.hpp`: `page_heap<Sync>` and the `pages` and
   `untracked_pages` singletons.
-- `include/vtr/allocators/arena.hpp`: `span_arena` (one span, mark and rewind) and
-  `arena<Source, Sync>` (chunks from a source).
+- `include/vtr/allocators/arena.hpp`: `span_arena` (one span, mark and rewind),
+  `arena<Source, Sync>` (chunks from a source), and the arenas lent per request:
+  `arena_allocator`, `arena_ref`, `arena_source`, `owned_arena`, `block_arenas<A>`.
 - `include/vtr/allocators/pool.hpp`: `buckets`, `bucket_pool<Source>`, `default_pool`
   and `cpu_arena`.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
@@ -131,8 +139,9 @@ undefined (the page heap asserts its range).
 ## Verification
 - `allocators_test`: the span provider against the provider contract
   (`vtr/allocators/testing/provider_contract.hpp`, also run by `allocators-hosted` and
-  the simulated faulty provider), span arenas, a randomized heap workload, over-aligned
-  requests refused.
+  the simulated faulty provider), span arenas, the arena handles and block arenas (an
+  arena given back once, on destroy, release or assignment), a randomized heap workload,
+  over-aligned requests refused. Mutations: `tests/mutations.json`.
 - `allocator_family_test` (also under linux-asan and linux-tsan): every member of the
   family, its buckets, exhaustion and failure, four-thread runs (no block handed out
   twice), cross-thread frees and thread exit, the adapters, and every allocator against
