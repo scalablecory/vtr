@@ -745,6 +745,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the 13h tool batch 3 self-review (2026-12-14): `ci.sh deps --profile`
+        prints each step's seconds (whole-stage times swing about 10 s with load);
+        `registry.py --diff REV` prints the components whose namespace regex changed;
+        `tests.md` says a parser's mutation entries are written with its tests, one per
+        condition.
   - [ ] From the 12d web-app router self-review (2026-12-14): `tools/footprint/sizes.py
         --against REF` (before and after sizes in one table); a per-namespace text-bytes
         attribution tool; a test that `compliance.py` and `cmake_tests.py` read the same
