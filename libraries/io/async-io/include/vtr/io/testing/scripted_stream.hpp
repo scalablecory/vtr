@@ -223,6 +223,13 @@ public:
     return {};
   }
   void close() noexcept { closed_ = true; }
+  // io::abortable_stream: closes, and records that the peer would have seen a reset.
+  void abort() noexcept {
+    closed_ = true;
+    aborted_ = true;
+  }
+  [[nodiscard]] bool closed() const noexcept { return closed_; }
+  [[nodiscard]] bool aborted() const noexcept { return aborted_; }
 
 private:
   struct op {
@@ -290,7 +297,7 @@ private:
   std::size_t in_size_ = 0, in_at_ = 0;
   std::byte out_[Capacity]{};
   std::size_t out_size_ = 0;
-  bool eof_ = false, shut_ = false, closed_ = false;
+  bool eof_ = false, shut_ = false, closed_ = false, aborted_ = false;
   error read_error_{};
 };
 

@@ -144,6 +144,10 @@ public:
   // Shuts writes down, drops unread data and fails this end's pending reads with closed;
   // the peer's later writes fail with connection_reset.
   void close();
+  // io::abortable_stream: closes as close() does, but the peer gets a reset instead of
+  // EOF: after the data already written (the latency later), its reads fail with
+  // connection_reset.
+  void abort() noexcept;
   // The options of the writes accepted so far, for tests to assert on.
   struct option_counts {
     std::uint32_t none = 0, flush = 0, flush_and_shutdown_write = 0;
@@ -377,6 +381,7 @@ struct packet_port::recv_ops {
 
 static_assert(io::owned_write_stream<stream>);
 static_assert(io::gather_write_stream<stream>);
+static_assert(io::abortable_stream<stream>);
 static_assert(io::datagram_socket<datagram_socket>);
 static_assert(io::packet_device<packet_port>);
 static_assert(io::blocking_event_source<world>);

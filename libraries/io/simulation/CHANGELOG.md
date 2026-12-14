@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `stream::abort()` (`io::abortable_stream`): the peer reads the data written before it,
+  then `connection_reset`, never EOF.
+
 - `devices.hpp` no longer includes `<memory>`: `io_backend` keeps what `make()` created
   as `detail::owned_object`s (an object and its deleter) instead of `shared_ptr<void>`s
   (breaking only for a file that used `<memory>` through it).

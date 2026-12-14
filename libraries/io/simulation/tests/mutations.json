@@ -1,0 +1,26 @@
+[
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "    p->reset = true;\n    detail::serve_readers(*p);",
+  "to": "    detail::serve_readers(*p);",
+  "test": "simulation_contracts_test",
+  "filter": "an abort gives the peer a reset",
+  "why": "abort delivers a reset to the peer"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "    if (e.rx.empty() && e.reset) {\n      e.b->complete_now(id, encode(io::error::connection_reset));",
+  "to": "    if (e.rx.empty() && e.reset && false) {\n      e.b->complete_now(id, encode(io::error::connection_reset));",
+  "test": "simulation_contracts_test",
+  "filter": "an abort gives the peer a reset",
+  "why": "a pending read fails with the reset"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "    if (e->rx.empty() && e->reset) {",
+  "to": "    if (e->rx.empty() && e->reset && false) {",
+  "test": "simulation_contracts_test",
+  "filter": "an abort gives the peer a reset",
+  "why": "a read started after the reset fails with it"
+ }
+]

@@ -1,0 +1,10 @@
+[
+ {
+  "file": "hal/linux/uring/src/net.cpp",
+  "from": "  (void)set_option(h_.fd(), SOL_SOCKET, SO_LINGER, reset);",
+  "to": "  (void)reset;",
+  "test": "uring_test",
+  "filter": "an abort gives the peer a reset",
+  "why": "abort sets a zero linger, so the close is a reset and not a FIN"
+ }
+]

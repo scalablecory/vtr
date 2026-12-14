@@ -209,6 +209,10 @@ TEST_CASE("netstack: TCP stream contract: gathers through a stream without write
   CHECK(tcp_case("gather_sends_plain"));
   CHECK(tcp_case("gather_shutdown_plain"));
 }
+TEST_CASE("netstack: TCP stream contract: an abort gives the peer a reset, not EOF") {
+  CHECK(tcp_case("abort_resets_peer"));
+  CHECK(tcp_case("abort_before_read"));
+}
 
 namespace {
 // Host 1 sends 100 bytes then shuts down, either with the option on the write or with a

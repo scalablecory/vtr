@@ -75,8 +75,8 @@ abstraction (`vtr/io/testing/*_contract.hpp`); a fuzz target with seeds for ever
 of network, device or file input; a benchmark for hot paths, with first numbers and the
 machine in the README. Errors (decision 0096): a test for each kind and code each public
 operation documents, and for the state after it that the README's `### Errors` promises
-(strong, basic or broken; the lease back in its pool); until 13j's E8, the same for each
-failure value.
+(strong, basic or broken; the lease back in its pool), each throw path reached through a
+`volatile` function pointer (`.claude/rules/errors.md`).
 
 ## 4. Gates before the PLAN item is ticked
 The gates are necessary, not sufficient. First write down, per mechanism: the peer or

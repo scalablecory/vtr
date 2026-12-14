@@ -46,6 +46,16 @@ io::result<void> tcp_stream::shutdown_write() noexcept {
   return {};
 }
 
+void tcp_stream::abort() noexcept {
+  if (!h_.valid())
+    return;
+  // Linger on with a zero timeout: close() then resets the connection (tcp(7)). If the
+  // option cannot be set the close is orderly, which is the most a closed socket can do.
+  const ::linger reset{.l_onoff = 1, .l_linger = 0};
+  (void)set_option(h_.fd(), SOL_SOCKET, SO_LINGER, reset);
+  h_.close();
+}
+
 io::ipv4_endpoint tcp_stream::peer_endpoint() const noexcept {
   ::sockaddr_in a{};
   ::socklen_t n = sizeof a;

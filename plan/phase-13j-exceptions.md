@@ -425,8 +425,20 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - [ ] `http`'s handler boundary (decision 0096 item 19: the 500, the aborted
             stream, `handler_failures`, `on_failure`) and the arena order of item 21,
             tested both sides, before 12d's `web` starts.
-      - [ ] Whether `io::byte_stream` gains an abort operation (TCP RST) for item 19's
-            aborted stream; today it has none.
+      - [x] Whether `io::byte_stream` gains an abort operation (TCP RST) for item 19's
+            aborted stream. Decided: a refinement, `io::abortable_stream` (`abort()
+            noexcept`: queues the reset, never awaits; the peer reads `connection_reset`,
+            never end of stream), not a requirement of `byte_stream`, so a stream with
+            no reset (the PL011 serial stream, test doubles) still satisfies it and is
+            closed instead (decision 0096 item 19's text). Implemented on native TCP
+            (`tcp_stream`, `tcp6_stream`), io_uring's `tcp_stream` (`SO_LINGER` 0) and
+            `sim::stream`; `scripted_stream` records it. Evidence: the stream contract's
+            `abort_resets_peer` and `abort_before_read` in `simulation_contracts_test`,
+            `netstack_test` and `uring_test`, and a simulator case for a read after the
+            reset arrived; mutations killed in the three components' specs.
+            - [ ] `tls_stream` forwards no `abort()` to its transport, so an HTTPS
+                  response aborted after its head closes with `close()` (E9's security
+                  sub-item, or the web-app's HTTPS twin).
       - [ ] A new .claude/rules/errors.md, loaded with `.hpp` and `.cpp` files: the how of
             decision 0096 items 11 to 17, citing 0096 for the why. It replaces the
             error sentences spread over `code.md`, the `new-library` conventions and

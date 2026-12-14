@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `tcp_stream::abort()` (`io::abortable_stream`): `SO_LINGER` with a zero timeout, then
+  close, so the peer gets a reset; the stream contract's abort cases in `uring_test`
+  (mutation: `tests/mutations.json`).
+
 - `block_file`: an `io::block_device` over a file or a block device (decision 0051),
   passing the block contract in `uring_block_test`. A short write (the file size limit
   reached mid-write) is tested to fail with `io_failure` (review P12S-34).

@@ -183,9 +183,9 @@ milestones, open findings go into the next phase, hardware is last.
   13j, whose E1 to E8 come before 12d's `web` (`PLAN.md`), done before any hardware
   work; its design choices are Claude's. The conventions are decision 0096: what throws
   and what stays a value (item 4), the kinds, `Throws:` lines and the README's `###
-  Errors`. Every build has exceptions and RTTI (E6), but until 13j's E8 lands the kinds
-  and `vtr::raise`, nothing throws in the tree; code written before then returns failures
-  as values, classified by item 4, so that E9 converts it mechanically (item 22).
+  Errors`. Every build has exceptions and RTTI (E6), and the kinds and `vtr::raise` are in
+  `vtr/core/failure.hpp` (E8): new code throws. Code written before them returns
+  failures as values, classified by item 4, until 13j's E9 converts it (item 22).
 - **The heap on no-OS** (the owner, 2026-12-13): no-OS code may use 13i's heap where a heap
   fits; pools and arenas stay preferred where performance calls for them.
 - **M5, M6 and M7** (the owner, 2026-12-13):

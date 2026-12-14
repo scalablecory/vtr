@@ -39,6 +39,7 @@ struct stream_end {
   std::deque<std::byte> rx;
   std::deque<io::op_id> readers;
   bool eof = false;        // peer's FIN delivered
+  bool reset = false;      // peer's reset delivered (stream::abort): reads after the data fail
   bool closed = false;     // closed locally
   bool write_shut = false; // shutdown_write called
   instant last_delivery{}; // keeps deliveries to the peer in order
@@ -64,7 +65,7 @@ struct stream_end {
 
 void serve_readers(stream_end& e) {
   auto& table = e.b->table();
-  while (!e.readers.empty() && (!e.rx.empty() || e.eof || e.closed)) {
+  while (!e.readers.empty() && (!e.rx.empty() || e.eof || e.reset || e.closed)) {
     io::op_id id = e.readers.front();
     e.readers.pop_front();
     auto* s = table.lookup(id);
@@ -72,6 +73,10 @@ void serve_readers(stream_end& e) {
       continue;
     if (e.closed) {
       e.b->complete_now(id, encode(io::error::closed));
+      continue;
+    }
+    if (e.rx.empty() && e.reset) {
+      e.b->complete_now(id, encode(io::error::connection_reset));
       continue;
     }
     auto spare = s->buffer.spare();
@@ -116,9 +121,13 @@ io::result<bool> stream::read_ops::submit(io_backend& b, table_type::slot& s,
                                           detail::stream_end* const& e) {
   if (!e)
     return std::unexpected(io::error::closed);
-  if (e->readers.empty() && (!e->rx.empty() || e->eof || e->closed)) {
+  if (e->readers.empty() && (!e->rx.empty() || e->eof || e->reset || e->closed)) {
     if (e->closed) {
       s.result = encode(io::error::closed);
+      return true;
+    }
+    if (e->rx.empty() && e->reset) {
+      s.result = encode(io::error::connection_reset);
       return true;
     }
     auto spare = s.buffer.spare();
@@ -247,6 +256,19 @@ io::result<void> stream::shutdown_write() {
     return {};
   e_->shut_write();
   return {};
+}
+
+void stream::abort() noexcept {
+  if (!e_)
+    return;
+  // The reset follows what was already written. The EOF close() schedules comes after it
+  // and is never seen: a reset end's reads fail once its data is read.
+  detail::stream_end* p = e_->peer;
+  b_->w().at(e_->delivery_time(), [p] {
+    p->reset = true;
+    detail::serve_readers(*p);
+  });
+  close();
 }
 
 void stream::close() {

@@ -1,5 +1,21 @@
 [
  {
+  "file": "libraries/net/netstack/src/stack_tcp.cpp",
+  "from": "if ((abortive || c->c.readable_bytes() > 0) && !c->c.finished())",
+  "to": "if (((void)abortive, c->c.readable_bytes() > 0) && !c->c.finished())",
+  "test": "netstack_test",
+  "filter": "an abort gives the peer a reset",
+  "why": "tcp_stream::abort resets the connection, read or not"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_streams.cpp",
+  "from": "    s_->detach_conn(id_, true);",
+  "to": "    s_->detach_conn(id_, false);",
+  "test": "netstack_test",
+  "filter": "an abort gives the peer a reset",
+  "why": "abort asks for the abortive detach"
+ },
+ {
   "file": "libraries/net/netstack/src/stack_udp6.cpp",
   "from": "info.truncated = src.size() > room;",
   "to": "info.truncated = false;",

@@ -8,6 +8,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   same values; decision 0096 item 9, R1), and `io::to_string` is core's. `errc` has more
   values than `io::error` had, so a `switch` over `io::error` without a `default` now
   names them.
+- `concepts.hpp`: `abortable_stream`, a byte stream with `abort() noexcept` (a reset, not
+  EOF, at the peer); `testing/stream_contract.hpp` gains `abort_resets_peer` and
+  `abort_before_read`; `testing/scripted_stream.hpp` gains `abort()`, `aborted()` and
+  `closed()`.
 
 - `op_queue.hpp`: `op_queue<Payload, Depth>`, the submission queue the BCM2835 and
   DesignWare bus drivers had each copied, with `size()` and `any_canceled()`.

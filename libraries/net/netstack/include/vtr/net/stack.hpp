@@ -275,14 +275,7 @@ public:
   tcp_stream() noexcept = default;
   tcp_stream(tcp_stream&& o) noexcept
       : s_(std::exchange(o.s_, nullptr)), id_(std::exchange(o.id_, {})) {}
-  tcp_stream& operator=(tcp_stream&& o) noexcept {
-    if (this != &o) {
-      close();
-      s_ = std::exchange(o.s_, nullptr);
-      id_ = std::exchange(o.id_, {});
-    }
-    return *this;
-  }
+  tcp_stream& operator=(tcp_stream&& o) noexcept; // closes this one first
   ~tcp_stream() { close(); }
 
   class read_awaiter;
@@ -305,9 +298,11 @@ public:
   write_awaiter write_gather(vtr::lease l, io::cancel_token t = {},
                              io::write_option o = io::write_option::none) noexcept;
   io::result<void> shutdown_write() noexcept;
-  // Orderly close if all received data was read, otherwise abortive (RST). The connection
-  // finishes in the background.
+  // close(): orderly if all received data was read, otherwise abortive (RST); it finishes
+  // in the background. abort() (io::abortable_stream): a reset whatever was read (RFC 9293
+  // 3.10.5), unsent data dropped; counted in stack_stats::tcp_aborted.
   void close() noexcept;
+  void abort() noexcept;
   [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
   [[nodiscard]] endpoint_type local_endpoint() const noexcept;
   [[nodiscard]] bool valid() const noexcept { return s_ != nullptr; }
@@ -394,7 +389,7 @@ inline tcp_stream::write_awaiter tcp_stream::write_gather(vtr::lease l, io::canc
   return {s_, id_, std::move(l), t, false, o, true};
 }
 static_assert(io::owned_write_stream<tcp_stream>);
-static_assert(io::gather_write_stream<tcp_stream>);
+static_assert(io::gather_write_stream<tcp_stream> && io::abortable_stream<tcp_stream>);
 
 // --- TCP listener -----------------------------------------------------------------------------
 class tcp_listener {
@@ -592,6 +587,7 @@ public:
   }
   io::result<void> shutdown_write() noexcept { return s_.shutdown_write(); }
   void close() noexcept { s_.close(); }
+  void abort() noexcept { s_.abort(); } // as tcp_stream::abort
   [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
   [[nodiscard]] endpoint_type local_endpoint() const noexcept;
   [[nodiscard]] bool valid() const noexcept { return s_.valid(); }
@@ -614,7 +610,7 @@ private:
   tcp_stream s_;
 };
 static_assert(io::owned_write_stream<tcp6_stream>);
-static_assert(io::gather_write_stream<tcp6_stream>);
+static_assert(io::gather_write_stream<tcp6_stream> && io::abortable_stream<tcp6_stream>);
 
 // A dual-stack listener (`stack::tcp6_listen`): IPv6 connections and IPv4 ones on its port
 // (the latter seen with mapped addresses). The port is taken from both families.
@@ -1309,7 +1305,7 @@ private:
   // Queues connections of listener `li` that completed their handshake while its backlog
   // was full (called when accept() makes room).
   void refill_backlog(std::size_t li) noexcept;
-  void detach_conn(detail::handle_id id) noexcept;
+  void detach_conn(detail::handle_id id, bool abortive = false) noexcept;
   tcp::seq make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
   std::uint32_t make_ts_offset(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
   // RFC 6056 algorithm 3: a keyed hash of the destination picks where the search starts, a

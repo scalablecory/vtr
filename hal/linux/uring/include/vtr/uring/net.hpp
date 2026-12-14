@@ -86,6 +86,9 @@ public:
   // shutdown(SHUT_WR) now, synchronously; later writes fail with invalid_argument.
   io::result<void> shutdown_write() noexcept;
   void close() noexcept { h_.close(); }
+  // io::abortable_stream: SO_LINGER with a zero timeout, then close: the kernel sends a
+  // reset and drops what it still holds. Synchronous; a no-op once closed.
+  void abort() noexcept;
   [[nodiscard]] int fd() const noexcept { return h_.fd(); }
   [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
 
@@ -101,6 +104,7 @@ private:
 };
 static_assert(io::owned_write_stream<tcp_stream>);
 static_assert(io::gather_write_stream<tcp_stream>);
+static_assert(io::abortable_stream<tcp_stream>);
 
 // The slot_awaiter policies of tcp_listener::accept (IORING_OP_ACCEPT) and connect
 // (IORING_OP_CONNECT).
