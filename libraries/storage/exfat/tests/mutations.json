@@ -112,16 +112,16 @@
   "why": "the checker counts lost clusters"
  },
  {
-  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
-  "from": "        s.benign_left = type & entry_type::benign ? std::to_integer<std::uint8_t>(d[1]) : 0;",
-  "to": "        s.benign_left = 0;",
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "s.benign_left = type & entry_type::benign ? std::to_integer<std::uint8_t>(entry[1]) : 0;",
+  "to": "s.benign_left = 0;",
   "test": "exfat_check_test",
   "why": "a benign primary's SecondaryCount secondaries are its set, not orphans (the fuzz input's shape)"
  },
  {
-  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
-  "from": "        s.benign_left = type & entry_type::benign ? std::to_integer<std::uint8_t>(d[1]) : 0;",
-  "to": "        s.benign_left = std::to_integer<std::uint8_t>(d[1]);",
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "s.benign_left = type & entry_type::benign ? std::to_integer<std::uint8_t>(entry[1]) : 0;",
+  "to": "s.benign_left = std::to_integer<std::uint8_t>(entry[1]);",
   "test": "exfat_check_test",
   "why": "a critical primary other than a file (a label: byte 1 is its character count) has no secondaries"
  },
@@ -140,16 +140,16 @@
   "why": "check() counts the orphans repair() deletes"
  },
  {
-  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
-  "from": "        s.benign_left = 0;\n        if (s.count != 0 && drop())",
-  "to": "        if (s.count != 0 && drop())",
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "      s.benign_left = 0;\n      if (s.count != 0 && drop())",
+  "to": "      if (s.count != 0 && drop())",
   "test": "exfat_check_test",
   "why": "an unused entry ends a benign primary's set"
  },
  {
-  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
-  "from": "        if (s.orphan() && s.stop_on_broken) { // a secondary of no set",
-  "to": "        if (s.orphan() && false) { // a secondary of no set",
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "if (s.orphan() && s.stop_on_broken) { // a secondary of no set",
+  "to": "if (s.orphan() && false) { // a secondary of no set",
   "test": "exfat_check_test",
   "why": "repair() deletes the orphans check() counts"
  }
