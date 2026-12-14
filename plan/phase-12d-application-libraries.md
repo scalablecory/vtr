@@ -21,8 +21,15 @@ are the first application that uses phase 12's storage.
       answers, to show what a realistic request looks like. It fetches the current time
       from a web server through the `http` client (the owner, 2026-12-13): an HTTP GET to
       a configured upstream, whose answer (its body, or its `Date` header) the handler
-      returns. In ctest the upstream is a server the test provides; on a real network it
-      can be any web server.
+      returns. The upstream is configured by name and resolved through DNS (the owner,
+      2026-12-13), with `dns`'s resolver asking the server the host learned: DHCP's
+      option 6 on the native hosts, the system's resolver configuration on the Linux
+      host. The host wires the resolver into what the handler sees, so the
+      application file names a host and never an address. In ctest the upstream is a
+      server the test provides, under a name the test's DNS answers (dnsmasq in the
+      QEMU lab, a simulated DNS server in the simulated host); on a real network it can
+      be any web server. A name that does not resolve answers 502, and a resolver
+      timeout 504, both as values and both tested.
       Its timeout and the upstream's failure are handled and shown (a 502 or 504 as a
       value). The QEMU test and the simulated host both exercise it, the failure
       included. In order:
@@ -65,8 +72,15 @@ are the first application that uses phase 12's storage.
     the same file runs on every host;
   - the host compositions and `vtr_app` (L):
     - a linux-host composition on io_uring;
-    - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP
-      and the console, absorbing the setup the web app's UEFI file writes by hand;
+    - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP,
+      the DNS resolver (from the lease's DNS server) and the console, absorbing the setup
+      the web app's UEFI file writes by hand;
+    - an `http` client that connects by name: it resolves through the host's resolver,
+      tries the addresses it gets in turn, and reports a resolution failure distinctly
+      from a connection failure. Check first whether the client already has this;
+      `examples/sntp-tool` shows the resolver composed by hand;
+    - the Linux host's DNS server comes from the system's resolver configuration, parsed
+      in `hal/` (it names an OS file), not from DHCP;
     - a simulated host running the same application file in ctest, with fixed seeds and
       link faults;
     - a `vtr_app(NAME SOURCES DEPS)` CMake function;
