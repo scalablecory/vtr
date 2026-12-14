@@ -231,7 +231,7 @@ task<void> ttl_scenario(sim_network& n, sim::packet_port& sniffer, std::vector<s
   }
   auto l = b.tcp_listen(80);
   net::tcp_stream client, server;
-  co_await when_all(accept_into(l,&server), connect_into(a, {addr(2), 80}, &client));
+  co_await when_all(accept_into(l, &server), connect_into(a, {addr(2), 80}, &client));
   client.set_ttl(9);
   std::size_t got = 0;
   co_await when_all(write_bytes(client, 3000), read_bytes(server, 3000, &got));

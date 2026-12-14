@@ -652,6 +652,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       `vtr/uring/legacy.hpp` keeps the callers (http's and http2's
                       examples, the web-app, https, hosted-http-client, multicore-http and
                       reverse-proxy Linux builds, `http_failure_test`) on the old form.
+                    - [ ] A send that a requested cancel cuts short is `canceled`
+                          (`op_payload::cancel_asked`), but no test makes the kernel cut
+                          it short every time: `uring_test`'s zero-copy cancel case hits
+                          it only under load, and its mutation survives on a quiet
+                          machine (`tests/mutations.json`). Needs a case that forces a
+                          partial send before the cancel.
                 - [x] The PL011 stream throws (`hal/arm` README, Errors); `arm_test`'s
                       fixture declares `throws_failures`; `pl011_fuzz` catches the kinds
                       its sequences cause; `uart_demo` counts a thrown failure as bad

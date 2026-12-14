@@ -158,7 +158,7 @@ TEST_CASE("netstack-ipv6: an IPv6 connection's black hole lowers its own estimat
   fixed_buffer_pool<2048, 16> pool;
   auto l = t.h.net.tcp6_listen(90);
   net::tcp6_stream keep;
-  auto seg = open_unacked(t, l,pool, 4000, &keep); // the peer never acknowledges data
+  auto seg = open_unacked(t, l, pool, 4000, &keep); // the peer never acknowledges data
   REQUIRE(seg.size() > 1400u);
   REQUIRE(t.h.net.path_mtu(io::ipv4_address{}) == 1500);
   const std::size_t mark = t.peer.captured.size();
@@ -182,7 +182,7 @@ TEST_CASE("netstack-ipv6: losing the IPv4 address to a conflict leaves IPv6 conn
   fixed_buffer_pool<2048, 16> pool;
   auto l = t.h.net.tcp6_listen(90);
   net::tcp6_stream keep;
-  auto seg = open_unacked(t, l,pool, 4000, &keep);
+  auto seg = open_unacked(t, l, pool, 4000, &keep);
   REQUIRE(!seg.empty());
   const auto own4 = io::ipv4_address::from_octets(10, 0, 0, 2);
   auto claim = [&] { // another host claims our IPv4 address (RFC 5227 2.4)
@@ -217,7 +217,7 @@ TEST_CASE("netstack-ipv6: a connection on a removed address ends; nothing is sen
   fixed_buffer_pool<2048, 16> pool;
   auto l = t.h.net.tcp6_listen(90);
   net::tcp6_stream keep;
-  t.n.ex.spawn(accept_and_send(l,pool, 6000, &keep));
+  t.n.ex.spawn(accept_and_send(l, pool, 6000, &keep));
   auto frame_to = [&](const tcp::segment& s) {
     std::vector<std::byte> seg(tcp::header_length(s));
     tcp::write(seg, s, {}, {}, true);

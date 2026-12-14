@@ -96,7 +96,9 @@ cancel is reported as `closed`, not `canceled`: `op_payload::fd_closed`), one st
 after it, or a write after the shutdown, `invalid_argument` for a read into a lease with
 no spare room (the kernel would complete it with 0, end of stream), and `io_failure` for
 another errno; `canceled`, `no_buffer_space` (no slot or SQE) and end of stream stay
-values. The lease goes back to its pool before the throw. `listen` throws
+values; a whole-region send that a requested cancel cut short is `canceled` too
+(`op_payload::cancel_asked`), not `io_failure`. The lease goes back to its pool before
+the throw. `listen` throws
 `state_conflict` (`address_in_use`), `invalid_argument` (`address_unavailable`) or
 `io_failure`; `connect` throws `connection_failure` for a refusal, timeout or no route;
 accept's values are `io::is_accept_outcome`'s (a descriptor limit throws `io_failure`).

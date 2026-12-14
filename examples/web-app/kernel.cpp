@@ -249,14 +249,14 @@ int vtr::platform::app_main() noexcept {
   static native_stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, nic);
   st.enable_reassembly(reasm_pool);
-  auto listener = net::legacy::tcp_listen(st,80);
+  auto listener = net::legacy::tcp_listen(st, 80);
   auto mdns_sock = st.udp_bind(mdns::port);
   auto dhcp_sock = st.udp_bind(dhcp::client_port);
   if (!listener || !mdns_sock || !dhcp_sock)
     return 1;
 #ifdef VTR_WEB_APP_TEST_SERVICES
-  auto discard = net::legacy::tcp_listen(st,9);
-  auto chargen = net::legacy::tcp_listen(st,19);
+  auto discard = net::legacy::tcp_listen(st, 9);
+  auto chargen = net::legacy::tcp_listen(st, 19);
   if (!discard || !chargen)
     return 1;
 #endif

@@ -171,7 +171,7 @@ TEST_CASE("netstack-ipv6: an IPv4 client reaches a tcp6 listener and is seen map
   CHECK(taken);
   io::result<net::tcp6_stream> server = std::unexpected(io::error::closed);
   io::result<net::tcp_stream> client = std::unexpected(io::error::closed);
-  REQUIRE(f.run(both(accept_one(l,&server),
+  REQUIRE(f.run(both(accept_one(l, &server),
                      connect4(f.n.hosts[0]->net, {net::testing::addr(2), 80}, &client))));
   REQUIRE(server.has_value());
   REQUIRE(client.has_value());
@@ -183,7 +183,7 @@ TEST_CASE("netstack-ipv6: an IPv4 client reaches a tcp6 listener and is seen map
   io::result<net::tcp6_stream> server2 = std::unexpected(io::error::closed);
   io::result<net::tcp6_stream> client2 = std::unexpected(io::error::closed);
   const io::ipv6_endpoint mapped(io::ipv4_endpoint{net::testing::addr(2), 80});
-  REQUIRE(f.run(both(accept_one(l,&server2), connect6(f.n.hosts[0]->net, mapped, &client2))));
+  REQUIRE(f.run(both(accept_one(l, &server2), connect6(f.n.hosts[0]->net, mapped, &client2))));
   REQUIRE(client2.has_value());
   CHECK(client2->peer_endpoint() == mapped);
   CHECK(client2->v4().peer_endpoint() == io::ipv4_endpoint{net::testing::addr(2), 80});
@@ -440,7 +440,7 @@ TEST_CASE("netstack-ipv6: with SYN cookies a flood over IPv6 evicts nothing, and
   CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 1u);
   CHECK_EQ(t.h.net.stats().tcp_resets_sent, 0u);
   io::result<net::tcp6_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(t.n.run(accept_one(l,&r), seconds(1)));
+  REQUIRE(t.n.run(accept_one(l, &r), seconds(1)));
   REQUIRE(r.has_value());
   CHECK(r->peer_endpoint() == io::ipv6_endpoint(peer_ll, 41000));
   fixed_buffer_pool<2048, 4> pool;
@@ -507,7 +507,7 @@ TEST_CASE("netstack-ipv6: connections from SYN cookies wait for room in the acce
   CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 8u); // the backlog holds eight
   CHECK_EQ(t.h.net.stats().tcp_resets_sent, 0u);          // the ninth is dropped, not reset
   io::result<net::tcp6_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(t.n.run(accept_one(l,&r), seconds(1)));
+  REQUIRE(t.n.run(accept_one(l, &r), seconds(1)));
   REQUIRE(r.has_value());
   send_tcp6(t, ack6(42008, tcp::seq{7001}, cookies[8] + 1)); // its retransmission: room now
   CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 9u);

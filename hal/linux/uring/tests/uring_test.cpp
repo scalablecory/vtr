@@ -959,11 +959,17 @@ struct zc_send_state {
   bool done = false;
   io::result<std::size_t> status = std::unexpected(io::error::io_failure);
   bool lease_back = false;
+  bool threw = false;
 };
 task<void> owned_send_until(uring::tcp_stream& s, lease l, io::cancel_token t, zc_send_state* st) {
-  auto c = co_await s.write_owned(std::move(l), t);
-  st->status = c.status;
-  st->lease_back = !c.buffer.empty();
+  try {
+    auto c = co_await s.write_owned(std::move(l), t);
+    st->status = c.status;
+    st->lease_back = !c.buffer.empty();
+  } catch (const vtr::failure& e) { // a canceled send must not throw, even when cut short
+    st->status = std::unexpected(e.code());
+    st->threw = true;
+  }
   st->done = true;
 }
 task<void> read_into(uring::tcp_stream& s, stream_fixture& f, bool* eof) {
@@ -1008,9 +1014,11 @@ TEST_CASE("uring: a zero-copy send canceled while the peer does not read complet
   const auto until = uring::monotonic_clock{}.now() + time::seconds(2);
   while (!st.done && uring::monotonic_clock{}.now() < until)
     f.r.wait(until);
-  CHECK(st.done);                // resumed without the peer reading
-  CHECK(!st.status.has_value()); // canceled (or cut short): an error
-  CHECK(!st.lease_back);         // the kernel may still read it: the ring keeps it
+  CHECK(st.done); // resumed without the peer reading
+  CHECK(!st.threw);
+  REQUIRE(!st.status.has_value()); // canceled, whether cut short or not: a value
+  CHECK(st.status.error() == io::error::canceled);
+  CHECK(!st.lease_back); // the kernel may still read it: the ring keeps it
   CHECK(f.r.table().in_use() > 0u);
   CHECK(f.pool.available() < 512u);
   // The peer reads; the data is acknowledged; every notification comes and every lease

@@ -196,6 +196,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/host_adapters.hpp`: `dhcp_host_adapter`, `dhcp6_host_adapter`, the
   socket sources and the interface-address callbacks that attach the protocol clients to
   a stack.
+- `include/vtr/net/legacy.hpp`: `net::legacy`, the TCP streams, listeners, connects and
+  sources in the old form (failures as codes) for callers not yet converted.
 - `include/vtr/net/detail/ipv6_tables.hpp`: the IPv6 state (addresses, neighbor cache,
   routers, prefixes, pending frames, MLD groups, path MTUs), held only by a stack whose
   limits ask for IPv6.

@@ -5,10 +5,10 @@
 // at EOF, or with an error. A converted stream (decision 0096): an error that is not a value
 // (canceled, no_buffer_space) is thrown from the operation as concepts.hpp's byte_stream
 // says, a write after shutdown_write() and an operation after close() as state_conflict
-// (closed); a caller not yet converted wraps it in io::legacy_stream. Completions are delivered by poll(), never from inside the
-// call that started the operation, the test's call that completed it, or a cancellation,
-// as the stream contract requires (concepts.hpp). With `auto_writes`, writes complete in
-// full at the next poll().
+// (closed); a caller not yet converted wraps it in io::legacy_stream. Completions are delivered by
+// poll(), never from inside the call that started the operation, the test's call that completed it,
+// or a cancellation, as the stream contract requires (concepts.hpp). With `auto_writes`, writes
+// complete in full at the next poll().
 //
 // A test-only double: fixed capacity (max_ops operations in flight, `capacity` bytes of
 // fed input and of accepted output), panics when exceeded.

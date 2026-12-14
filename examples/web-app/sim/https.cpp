@@ -263,7 +263,8 @@ namespace {
 // Reads what the server sends a few bytes at a time (its host's receive buffer is tiny, so
 // the window it advertises is too), once a second, acknowledging as it reads: a slow but
 // live reader. Ends at the server's FIN or reset.
-task<void> read_slowly(network& n, net::legacy::tcp_stream s, buffer_pool& pool, io::cancel_token stop) {
+task<void> read_slowly(network& n, net::legacy::tcp_stream s, buffer_pool& pool,
+                       io::cancel_token stop) {
   for (;;) {
     if (!co_await n.ex.sleep_for(seconds(1), stop))
       break;
@@ -280,7 +281,7 @@ task<void> slow_tls_peer(network& n, net::stack& st, buffer_pool& pool, client_s
                          const tls_client_config& cfg, io::ipv4_address server, unsigned* opened,
                          io::cancel_token stop, io::cancel_token stop_reading) {
   while (!stop.requested()) {
-    if (auto s = co_await net::legacy::tcp_connect(st,{server, 443}, stop)) {
+    if (auto s = co_await net::legacy::tcp_connect(st, {server, 443}, stop)) {
       tls::client<web_app::tls_provider> conn(cfg, sl.storage);
       const auto hello = conn.start(sl.out);
       lease l = pool.try_acquire();
@@ -393,7 +394,7 @@ task<void> probe_reject(network& n, net::stack& st, buffer_pool& pool, io::ipv4_
                         int* result, std::string* got) {
   io::cancel_source src;
   exec::executor::deadline dl(n.ex, src, n.ex.now() + seconds(10));
-  auto s = co_await net::legacy::tcp_connect(st,{server, 80}, src.token());
+  auto s = co_await net::legacy::tcp_connect(st, {server, 80}, src.token());
   if (!s) {
     *result = 3;
     co_return;
@@ -509,7 +510,7 @@ namespace {
 task<void> key_update_flooder(network& n, net::stack& st, client_slot& sl,
                               const tls_client_config& cfg, io::ipv4_address server,
                               unsigned* connected, unsigned* sent, io::cancel_token stop) {
-  auto s = co_await net::legacy::tcp_connect(st,{server, 443}, stop);
+  auto s = co_await net::legacy::tcp_connect(st, {server, 443}, stop);
   if (!s)
     co_return;
   using conn_t = tls::client<web_app::tls_provider>;

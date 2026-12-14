@@ -39,6 +39,9 @@ struct op_payload {
   // Set by cancel_fd, cleared by prep: the operation was canceled because its descriptor
   // is being closed, so a policy may report closed rather than canceled.
   bool fd_closed = false;
+  // Set by ring::cancel, cleared by prep: a cancel was asked for, so a send it cut short
+  // reports canceled rather than io_failure (cancellation is a value, decision 0096).
+  bool cancel_asked = false;
   // What the kernel reads or writes until the terminal completion: the message header,
   // one iovec, the peer address and its length, and ancillary data.
   ::msghdr msg{};
@@ -225,6 +228,7 @@ struct ops_base {
     e->user_data = r.table().id_of(s).pack();
     s.payload.fd = fd;
     s.payload.fd_closed = false;
+    s.payload.cancel_asked = false;
     return e;
   }
 };

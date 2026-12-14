@@ -185,14 +185,14 @@ int main(int argc, char** argv) {
   native_stack st(cfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, *tap);
   st.enable_reassembly(reasm_pool);
-  auto listener = net::legacy::tcp_listen(st,opt.port);
+  auto listener = net::legacy::tcp_listen(st, opt.port);
   auto mdns_sock = st.udp_bind(mdns::port);
   auto dhcp_sock = st.udp_bind(dhcp::client_port);
   if (!listener || !mdns_sock || !dhcp_sock)
     return 1;
 #ifdef VTR_WEB_APP_TEST_SERVICES
-  auto discard = net::legacy::tcp_listen(st,opt.discard_port);
-  auto chargen = net::legacy::tcp_listen(st,opt.chargen_port);
+  auto discard = net::legacy::tcp_listen(st, opt.discard_port);
+  auto chargen = net::legacy::tcp_listen(st, opt.chargen_port);
   if (!discard || !chargen)
     return 1;
 #endif
@@ -206,7 +206,7 @@ int main(int argc, char** argv) {
   net::report_address_loss(st, dhcp);
 #ifdef VTR_WEB_APP_TLS
   static web_app::https_server<net::legacy::tcp_listener> tls(lh::tls_config(material));
-  auto secure = net::legacy::tcp_listen(st,topt.port);
+  auto secure = net::legacy::tcp_listen(st, topt.port);
   if (!secure)
     return 1;
   env e{ex, st, *listener, *mdns_sock, dhcp, opt.hostname, ring, *tap, tls, *secure};

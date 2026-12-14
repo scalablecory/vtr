@@ -62,8 +62,8 @@ task<void> raw_origin(net::legacy::tcp_listener& l, buffer_pool& pool, std::stri
 
 // An origin that answers one request with `reply` and keeps its side open until the
 // proxy closes the connection; *closed then says it did.
-task<void> raw_origin_until_closed(net::legacy::tcp_listener& l, buffer_pool& pool, std::string reply,
-                                   bool* closed) {
+task<void> raw_origin_until_closed(net::legacy::tcp_listener& l, buffer_pool& pool,
+                                   std::string reply, bool* closed) {
   auto s = co_await l.accept();
   if (!s)
     co_return;

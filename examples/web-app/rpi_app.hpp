@@ -179,7 +179,7 @@ public:
     st.emplace(scfg, clock, tx_pool, tcp_memory);
     net::attach_device(*st, nic);
     st->enable_reassembly(reasm_pool);
-    auto l = net::legacy::tcp_listen(*st,80);
+    auto l = net::legacy::tcp_listen(*st, 80);
     auto m = st->udp_bind(mdns::port);
     auto d = st->udp_bind(dhcp::client_port);
     if (!l || !m || !d)
@@ -188,8 +188,8 @@ public:
     mdns_sock.emplace(std::move(*m));
     dhcp_sock.emplace(std::move(*d));
 #ifdef VTR_WEB_APP_TEST_SERVICES
-    auto ds = net::legacy::tcp_listen(*st,9);
-    auto cg = net::legacy::tcp_listen(*st,19);
+    auto ds = net::legacy::tcp_listen(*st, 9);
+    auto cg = net::legacy::tcp_listen(*st, 19);
     if (!ds || !cg)
       return false;
     discard.emplace(std::move(*ds));

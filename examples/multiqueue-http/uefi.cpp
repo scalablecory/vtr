@@ -111,7 +111,8 @@ task<void> watch_stop(exec::interrupt_source& irq, io::cancel_source& stop) {
 }
 
 task<void> serve(exec::executor& ex, exec::interrupt_source& irq, nic_type::net_queue& q,
-                 per_core& c, core_stack& st, net::legacy::tcp_listener& l, net::udp_socket& stop_sock) {
+                 per_core& c, core_stack& st, net::legacy::tcp_listener& l,
+                 net::udp_socket& stop_sock) {
   io::cancel_source stop;
   mq_http::hello h{&c.state.served, c.state.index};
   const http::server_config hcfg = mq_http::server_config();

@@ -199,7 +199,7 @@ task<outcome> session(network& n, net::stack& st, buffer_pool& pool, io::ipv4_ad
                       std::uint32_t id) {
   io::cancel_source src;
   exec::executor::deadline dl(n.ex, src, n.ex.now() + seconds(60));
-  auto s = co_await net::legacy::tcp_connect(st,{server, 80}, src.token());
+  auto s = co_await net::legacy::tcp_connect(st, {server, 80}, src.token());
   if (!s)
     co_return s.error() == io::error::no_buffer_space ? outcome::local_busy : outcome::failed;
   char req[96];
@@ -237,7 +237,7 @@ task<void> fetch(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address
                  std::string_view path, std::string& out) {
   io::cancel_source src;
   exec::executor::deadline dl(n.ex, src, n.ex.now() + seconds(30));
-  auto s = co_await net::legacy::tcp_connect(st,{server, 80}, src.token());
+  auto s = co_await net::legacy::tcp_connect(st, {server, 80}, src.token());
   if (!s)
     co_return;
   char req[128];
@@ -303,7 +303,7 @@ task<outcome> tls_session(network& n, net::stack& st, buffer_pool& pool, client_
                           const tls_client_config& cfg, io::ipv4_address server, std::uint32_t id) {
   io::cancel_source src;
   exec::executor::deadline dl(n.ex, src, n.ex.now() + seconds(60));
-  auto s = co_await net::legacy::tcp_connect(st,{server, 443}, src.token());
+  auto s = co_await net::legacy::tcp_connect(st, {server, 443}, src.token());
   if (!s)
     co_return s.error() == io::error::no_buffer_space ? outcome::local_busy : outcome::failed;
   using conn_t = tls::client<web_app::tls_provider>;
@@ -381,7 +381,7 @@ task<void> tls_client(network& n, net::stack& st, buffer_pool& pool, client_slot
 task<void> hog(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
                std::uint16_t port, std::uint64_t* opened, io::cancel_token stop) {
   while (!stop.requested()) {
-    auto s = co_await net::legacy::tcp_connect(st,{server, port}, stop);
+    auto s = co_await net::legacy::tcp_connect(st, {server, port}, stop);
     if (s) {
       ++*opened;
       for (;;) {
@@ -403,7 +403,7 @@ task<void> slowloris(network& n, net::stack& st, buffer_pool& pool, io::ipv4_add
                      attack_stats& as, io::cancel_token stop) {
   static constexpr std::string_view head = "GET / HTTP/1.1\r\nHost: vtr.local\r\nX-Slow: ";
   while (!stop.requested()) {
-    auto s = co_await net::legacy::tcp_connect(st,{server, 80}, stop);
+    auto s = co_await net::legacy::tcp_connect(st, {server, 80}, stop);
     if (!s) {
       ++as.slow_failed;
       if (!co_await n.ex.sleep_for(milliseconds(500), stop))

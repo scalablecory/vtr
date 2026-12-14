@@ -325,8 +325,7 @@ TEST_CASE("netstack: TCP counters add up over released and live connections") {
   // Segments reaching a released slot are not a connection's input, so `<=`: at most two per
   // contract case (a closing end's last ACK and FIN).
   CHECK(s1.tcp_segments_in <= s0.tcp_segments_out);
-  CHECK(s1.tcp_segments_in + 2 * std::size(io::testing::stream_case_names) >
-        s0.tcp_segments_out);
+  CHECK(s1.tcp_segments_in + 2 * std::size(io::testing::stream_case_names) > s0.tcp_segments_out);
   // Readers that were waiting took data straight from the segments, not through the ring.
   CHECK(s0.tcp_direct_bytes + s1.tcp_direct_bytes > 0u);
 }
@@ -517,7 +516,7 @@ task<void> zero_window(sim_network& n, bool* ok) {
   auto& b = n.hosts[1]->net;
   auto l = b.tcp_listen(80);
   net::tcp_stream client, server;
-  co_await when_all(stream_fixture::do_accept(l,&server),
+  co_await when_all(stream_fixture::do_accept(l, &server),
                     stream_fixture::do_connect(a, {addr(2), 80}, &client));
   // Fill the peer's receive buffer and more; nobody reads for 10 s.
   fixed_buffer_pool<2048, 64> pool;
@@ -568,7 +567,7 @@ task<void> transfer(sim_network& n, std::size_t total, bool hold_frames, instant
   auto& b = n.hosts[1]->net;
   auto l = b.tcp_listen(80);
   net::tcp_stream client, server;
-  co_await when_all(stream_fixture::do_accept(l,&server),
+  co_await when_all(stream_fixture::do_accept(l, &server),
                     stream_fixture::do_connect(a, {addr(2), 80}, &client));
   std::vector<lease> held;
   if (hold_frames)
@@ -676,7 +675,7 @@ task<void> many_connections(sim_network& n, int count, int* done) {
   g_b = &n.hosts[1]->net;
   for (int i = 0; i < count; ++i) {
     net::tcp_stream a, b;
-    co_await when_all(stream_fixture::do_accept(l,&b),
+    co_await when_all(stream_fixture::do_accept(l, &b),
                       stream_fixture::do_connect(n.hosts[0]->net, {addr(2), 90}, &a));
     a.close();
     b.close();
@@ -691,7 +690,7 @@ namespace {
 task<void> close_with_unread(sim_network& n, io::error* seen) {
   auto l = n.hosts[1]->net.tcp_listen(91);
   net::tcp_stream client, server;
-  co_await when_all(stream_fixture::do_accept(l,&server),
+  co_await when_all(stream_fixture::do_accept(l, &server),
                     stream_fixture::do_connect(n.hosts[0]->net, {addr(2), 91}, &client));
   fixed_buffer_pool<2048, 4> pool;
   auto buf = pool.try_acquire();

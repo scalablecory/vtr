@@ -258,6 +258,7 @@ bool ring::submit_cancel(table_type::slot& s) noexcept {
 }
 
 void ring::cancel(table_type::slot& s) noexcept {
+  s.payload.cancel_asked = true;
   if (submit_cancel(s))
     return;
   // An operation that would never complete on its own (a receive on an idle socket) must
@@ -474,8 +475,14 @@ io::result<bool> submit_send(ring& r, ring::table_type::slot& s, const send_para
   return false;
 }
 
+// What a send cut short reports: canceled when the caller asked for a cancel (a value),
+// io_failure otherwise.
+io::error short_send(const ring::table_type::slot& s) noexcept {
+  return s.payload.cancel_asked ? io::error::canceled : io::error::io_failure;
+}
+
 // The send's result, then for a linked pair the shutdown's: the first failure wins, and a
-// short send (the shutdown canceled after it) is io_failure, as for send_all_ops.
+// short send (the shutdown canceled after it) is short_send's, as for send_all_ops.
 // A zero-copy send completed before its notification keeps its buffer in the slot (the
 // kernel may still read it): the caller gets an empty lease, on error too, and the slot
 // releases the buffer at the notification (the stream is not resumable after an error
@@ -491,7 +498,7 @@ transfer_ops::result_type finish_send(ring::table_type::slot& s) noexcept {
   if (sent < 0)
     return {std::unexpected(from_errno(static_cast<int>(-sent))), std::move(s.buffer)};
   if (static_cast<std::size_t>(sent) != s.buffer.size())
-    return {std::unexpected(io::error::io_failure), std::move(s.buffer)};
+    return {std::unexpected(short_send(s)), std::move(s.buffer)};
   if (s.result < 0)
     return {std::unexpected(from_errno(static_cast<int>(-s.result))), std::move(s.buffer)};
   return {static_cast<std::size_t>(sent), std::move(s.buffer)};
@@ -508,7 +515,7 @@ send_all_ops::result_type send_all_ops::finish(ring&, table_type::slot& s) noexc
   if (!c.status)
     return c;
   if (*c.status != want)
-    return {std::unexpected(io::error::io_failure), std::move(c.buffer)};
+    return {std::unexpected(short_send(s)), std::move(c.buffer)};
   c.buffer.reset();
   return c;
 }
@@ -582,7 +589,7 @@ gather_send_ops::result_type gather_send_ops::finish(ring&, table_type::slot& s)
   if (sent < 0)
     return {std::unexpected(from_errno(static_cast<int>(-sent))), std::move(s.buffer)};
   if (static_cast<std::size_t>(sent) != io::gather::remaining(s.buffer))
-    return {std::unexpected(io::error::io_failure), std::move(s.buffer)};
+    return {std::unexpected(short_send(s)), std::move(s.buffer)};
   if (s.result < 0)
     return {std::unexpected(from_errno(static_cast<int>(-s.result))), std::move(s.buffer)};
   return {static_cast<std::size_t>(sent), std::move(s.buffer)};

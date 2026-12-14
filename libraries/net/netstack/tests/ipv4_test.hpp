@@ -340,7 +340,7 @@ inline task<void> read_bytes(net::tcp_stream& s, std::size_t total, std::size_t*
 // Connects host 0 to host 1 port 80 through the router.
 inline task<void> open_pair(sim_network& n, net::tcp_stream* client, net::tcp_stream* server) {
   auto l = n.hosts[1]->net.tcp_listen(80);
-  co_await when_all(accept_into(l, server),connect_into(n.hosts[0]->net, {far(2), 80}, client));
+  co_await when_all(accept_into(l, server), connect_into(n.hosts[0]->net, {far(2), 80}, client));
 }
 // Sends `total` bytes from client to server; `got` counts what arrived.
 inline task<void> push(net::tcp_stream& client, net::tcp_stream& server, std::size_t total,

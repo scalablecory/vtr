@@ -46,5 +46,13 @@
   "test": "uring_test",
   "filter": "listeners with reuse_port share a port",
   "why": "listen on a taken port throws state_conflict (address_in_use)"
+ },
+ {
+  "file": "hal/linux/uring/src/ring.cpp",
+  "from": "  return s.payload.cancel_asked ? io::error::canceled : io::error::io_failure;",
+  "to": "  return s.payload.cancel_asked && false ? io::error::canceled : io::error::io_failure;",
+  "test": "uring_test",
+  "filter": "zero-copy send canceled",
+  "why": "SURVIVES on a quiet machine: a send a requested cancel cut short is canceled, not io_failure; the kernel cuts the stalled send short only under load (1 run in 18 with six at once), so no test reaches it every time"
  }
 ]

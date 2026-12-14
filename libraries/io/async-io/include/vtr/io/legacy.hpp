@@ -153,8 +153,7 @@ public:
   auto read(vtr::lease buffer, cancel_token token = {}) {
     return make_legacy_op([&] { return S::read(std::move(buffer), token); });
   }
-  auto write(vtr::lease buffer, cancel_token token = {},
-             write_option option = write_option::none) {
+  auto write(vtr::lease buffer, cancel_token token = {}, write_option option = write_option::none) {
     return make_legacy_op([&] { return S::write(std::move(buffer), token, option); });
   }
   auto write_owned(vtr::lease buffer, cancel_token token = {},

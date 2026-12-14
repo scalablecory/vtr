@@ -173,8 +173,8 @@ task<void> write_bytes(net::legacy::tcp_stream& s, fixed_buffer_pool<8192, 4>& p
   (void)co_await io::write_all(s, std::move(l), {}, io::write_option::flush);
 }
 // Reads until the client ends the connection (its FIN or reset).
-task<void> wait_for_end(net::legacy::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool, server_script& sc,
-                        io::cancel_token stop) {
+task<void> wait_for_end(net::legacy::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool,
+                        server_script& sc, io::cancel_token stop) {
   for (;;) {
     auto c = co_await s.read(pool.try_acquire(), stop);
     if (!c.status || *c.status == 0) {
@@ -274,11 +274,9 @@ constexpr net::stack_limits v6_limits = [] {
 template <std::size_t Slots = 8, bool V6 = false, bool Tcp = false>
 struct lab {
   using source_type = std::conditional_t<V6, net::udp6_socket_source, net::udp_socket_source>;
-  using streams_type =
-      std::conditional_t<Tcp,
-                         std::conditional_t<V6, net::legacy::tcp6_stream_source,
-                                            net::legacy::tcp_stream_source>,
-                         dns::no_streams>;
+  using streams_type = std::conditional_t<
+      Tcp, std::conditional_t<V6, net::legacy::tcp6_stream_source, net::legacy::tcp_stream_source>,
+      dns::no_streams>;
   using resolver_type =
       dns::resolver<source_type, exec::executor, Slots, vtr::alloc::default_pool, streams_type>;
   using endpoint = typename resolver_type::endpoint;
