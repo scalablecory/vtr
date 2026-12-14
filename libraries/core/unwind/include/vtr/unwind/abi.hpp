@@ -15,9 +15,9 @@
 // exceptions (src/ehabi_abi.cpp, cxxabi's ABI layer) then keeps its saves, so the frames
 // an unwind walks through give back their callers' registers. Every other entry is
 // `noexcept`. `_Unwind_Resume` does not return: when the cleanup phase cannot go on it
-// calls `std::terminate`, the platform's panic. The register numbers of `_Unwind_GetGR` and `_Unwind_SetGR` are DWARF numbers
-// (on Arm, r0 to r15); a register the architecture's descriptor does not track reads as
-// 0 and is not written.
+// calls `std::terminate`, the platform's panic. The register numbers of `_Unwind_GetGR` and
+// `_Unwind_SetGR` are DWARF numbers (on Arm, r0 to r15); a register the architecture's descriptor
+// does not track reads as 0 and is not written.
 #pragma once
 
 #include <cstdint>

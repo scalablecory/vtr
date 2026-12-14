@@ -419,7 +419,7 @@
   "test": "unwind_ehabi_raise_test", "filter": "stop function sees",
   "why": "the last stop call carries end_of_stack"},
  {"file": "libraries/core/unwind/include/vtr/unwind/ehabi_raise.hpp",
-  "from": "&frame, argument) != reason::no_reason) {", "to": "&frame, argument) == reason::continue_unwind) {",
+  "from": "               &frame, argument) != reason::no_reason) {", "to": "               &frame, argument) == reason::continue_unwind) {",
   "test": "unwind_ehabi_raise_test", "filter": "stop function that answers",
   "why": "a stop function's answer stops the walk"},
  {"file": "libraries/core/unwind/include/vtr/unwind/ehabi_raise.hpp",

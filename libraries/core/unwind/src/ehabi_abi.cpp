@@ -111,8 +111,7 @@ extern "C" {
 }
 
 [[gnu::noinline]] reason _Unwind_ForcedUnwind(exception_header* exception,
-                                              vtr::unwind::stop_function stop,
-                                              void* argument) {
+                                              vtr::unwind::stop_function stop, void* argument) {
   registers<arm> own;
   vtr_unwind_capture(&own);
   const auto tables = vtr::unwind::image_tables();
@@ -197,9 +196,8 @@ _Unwind_VRS_Result _Unwind_VRS_Pop(context* frame, _Unwind_VRS_RegClass regclass
     }
     bool pc_set = false;
     const direct_memory<word> memory;
-    return ehabi::pop_core(frame->regs, discriminator, memory, pc_set)
-               ? _Unwind_VRS_Result::ok
-               : _Unwind_VRS_Result::failed;
+    return ehabi::pop_core(frame->regs, discriminator, memory, pc_set) ? _Unwind_VRS_Result::ok
+                                                                       : _Unwind_VRS_Result::failed;
   }
   if (regclass != _Unwind_VRS_RegClass::vfp) {
     return _Unwind_VRS_Result::not_implemented;
@@ -219,10 +217,9 @@ _Unwind_VRS_Result _Unwind_VRS_Pop(context* frame, _Unwind_VRS_RegClass regclass
 
 _Unwind_Word _Unwind_GetGR(context* frame, int index) noexcept {
   word value = 0;
-  if (index < 0 || _Unwind_VRS_Get(frame, _Unwind_VRS_RegClass::core,
-                                   static_cast<std::uint32_t>(index),
-                                   _Unwind_VRS_DataRepresentation::uint32,
-                                   &value) != _Unwind_VRS_Result::ok) {
+  if (index < 0 ||
+      _Unwind_VRS_Get(frame, _Unwind_VRS_RegClass::core, static_cast<std::uint32_t>(index),
+                      _Unwind_VRS_DataRepresentation::uint32, &value) != _Unwind_VRS_Result::ok) {
     return 0;
   }
   return value;

@@ -74,8 +74,7 @@ extern "C" {
 }
 
 [[gnu::noinline]] reason _Unwind_ForcedUnwind(exception_header* exception,
-                                              vtr::unwind::stop_function stop,
-                                              void* argument) {
+                                              vtr::unwind::stop_function stop, void* argument) {
   registers<native_arch> own;
   vtr_unwind_capture(&own);
   exception->private_1 = reinterpret_cast<std::uintptr_t>(stop);     // NOLINT

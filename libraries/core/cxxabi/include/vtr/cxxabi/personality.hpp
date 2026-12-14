@@ -135,9 +135,10 @@ decide(unwind::section<Word> table, Word lsda, Word region_start, Word ip, bool 
 // What the Arm EHABI asks of the C++ personality routine, in the Itanium ABI's actions,
 // so that one decision serves both ABIs (src/personality.cpp).
 struct ehabi_request {
+  // What the routine does with the frame.
   enum class kind : std::uint8_t {
     decide, // decide the frame with `actions` (unwind::action bits)
-    unwind, // only leave the frame: a forced unwind's phase 1 (a backtrace), or a resume
+    unwind, // only leave the frame: a forced search (a backtrace), or a resume
     invalid // a request the ABI does not define
   };
   kind what = kind::invalid;
@@ -145,10 +146,10 @@ struct ehabi_request {
 };
 
 // The request `st` (unwind::ehabi::state) for a frame whose stack pointer is `frame_sp`,
-// with the handler frame's (`barrier_cache.sp`, which phase 1 set) `barrier_sp`:
-// phase 1 searches; phase 2 cleans up, the frame being the handler frame when the stack
-// pointers agree and the unwind is not forced; a resume after the frame's cleanup only
-// leaves it (the frame's one landing pad has run).
+// with the handler frame's (`barrier_cache.sp`, which the search set) `barrier_sp`: the
+// search phase searches; the cleanup phase cleans up, the frame being the handler frame when the
+// stack pointers agree and the unwind is not forced; a resume after the frame's cleanup only leaves
+// it (the frame's one landing pad has run).
 constexpr ehabi_request ehabi_actions(int st, std::uintptr_t barrier_sp,
                                       std::uintptr_t frame_sp) noexcept {
   namespace state = unwind::ehabi::state;
