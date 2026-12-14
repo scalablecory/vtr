@@ -176,12 +176,23 @@ TEST_CASE("lsda: type-table entries count back from the end; 0 is catch (...)") 
   // pc-relative entries, as a position-independent image has them.
   lsda_spec pcrel = three_sites();
   pcrel.type_encoding = pe::pcrel | pe::sdata4;
-  pcrel.types = {table_at - 0x100, table_at + 0x1000};
+  pcrel.types = {table_at - 0x100, table_at + 0x1000, 0};
   const placed q(pcrel);
   const auto hq = parse_header(q.view(), placed::lsda(), fn, no_memory);
   REQUIRE(hq.has_value());
   CHECK_EQ(type_at(q.view(), *hq, 1, no_memory).value_or(1), table_at - 0x100);
   CHECK_EQ(type_at(q.view(), *hq, 2, no_memory).value_or(1), table_at + 0x1000);
+  // catch (...): a zero entry is no address, pc-relative or not.
+  CHECK_EQ(type_at(q.view(), *hq, 3, no_memory).value_or(1), 0U);
+  // Indirect: the entry is the address of a cell holding the type-info's address, read
+  // through the memory policy (here, a window that refuses it).
+  lsda_spec indirect = pcrel;
+  indirect.type_encoding = pe::pcrel | pe::indirect | pe::sdata4;
+  const placed ind(indirect);
+  const auto hi = parse_header(ind.view(), placed::lsda(), fn, no_memory);
+  REQUIRE(hi.has_value());
+  CHECK_EQ(type_at(ind.view(), *hi, 3, no_memory).value_or(1), 0U);
+  CHECK(type_at(ind.view(), *hi, 1, no_memory).error_or(no_error) == error::memory);
 
   // No type table, or one in a variable-length encoding.
   lsda_spec none = three_sites();

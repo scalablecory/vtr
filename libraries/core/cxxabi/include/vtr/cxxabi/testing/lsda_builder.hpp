@@ -100,7 +100,7 @@ std::vector<std::byte> build_lsda(const lsda_spec& spec, Word address) {
     out.append(tail);
     for (std::size_t i = spec.types.size(); i > 0; --i) {
       std::uint64_t raw = spec.types[i - 1];
-      if ((spec.type_encoding & 0x70U) == unwind::pe::pcrel) {
+      if (raw != 0 && (spec.type_encoding & 0x70U) == unwind::pe::pcrel) { // 0 stays 0
         raw -= static_cast<std::uint64_t>(address) + out.size();
       }
       out.fixed(raw, type_size);

@@ -116,6 +116,10 @@ struct core_state {
   exception_pool pool;
   caught_stack caught;
   unsigned uncaught = 0; // thrown and not yet caught (std::uncaught_exceptions)
+  // The foreign exception on top of `caught` that its handler rethrew: the handler's
+  // end takes it off the stack without deleting it (set by prepare_rethrow, cleared by
+  // end_catch).
+  unwind::exception_header* rethrown_foreign = nullptr;
 };
 
 // ---- The operations (the ABI layer's bodies). Each runs on the core `state` is for.

@@ -1,26 +1,32 @@
-// The unwinder on real frames in a no-OS image (decision 0096 item 2; 13j's E3): the
-// image's own .eh_frame_hdr and .eh_frame, compiler-emitted unwind tables and LSDAs,
-// and the architecture's register capture and restore, booted under QEMU on x86-64,
-// AArch64 (UEFI and kernel) and RV32.
-//
-// Built with -fexceptions (this file only), so the compiler emits landing pads for the
-// guards' destructors and the catch(...), and names `__gxx_personality_v0`. Until 13j's
-// E4 brings the real personality routine and `__cxa_*` layer, this file defines a test
-// personality that reads the LSDA's call-site table of the functions it is told about,
-// and the two catch calls a catch(...) needs. No `throw`: the cases raise through the
-// level I ABI directly.
+// The unwinder and the C++ runtime on real frames in a no-OS image (decision 0096 item
+// 2): the image's own .eh_frame_hdr, .eh_frame and .gcc_except_table, compiler-emitted
+// landing pads, the architecture's register capture and restore, the personality routine
+// and the __cxa_* layer (libraries/core/cxxabi), booted under QEMU on x86-64, AArch64
+// (UEFI and kernel) and RV32. Built with -fexceptions -frtti (this file only).
 //
 // Cases, each printing a line the QEMU test expects:
 // - backtrace: _Unwind_Backtrace from three nested calls reports each return address
 //   the compiler gives, and ends at the end of the stack;
-// - raise: a two-phase raise from inside two guarded frames reaches a catch(...) two
-//   frames up; both guards run (their landing pads resume with _Unwind_Resume), and the
+// - raise: a two-phase raise of a foreign exception through the level I ABI, from inside
+//   two guarded frames, reaches a catch (...) two frames up; both guards run, and the
 //   catching frame's callee-saved values survive;
-// - forced: a forced unwind runs the same guards, and its stop function resumes the
-//   frame it was told to stop at;
-// - end of stack: a raise nothing handles returns `end_of_stack` with no cleanup run.
+// - forced: a forced unwind runs the same guards and a catch (...) that rethrows it, and
+//   its stop function resumes the frame it was told to stop at;
+// - end of stack: a raise nothing handles returns `end_of_stack` with no cleanup run;
+// - C++: catch by type (the class, a base, std::exception for std::bad_alloc), a typed
+//   clause passed over for a later one and for catch (...), rethrow, nested try blocks,
+//   a cleanup-only frame's destructor, std::uncaught_exceptions inside it, and
+//   std::exception_ptr captured, carried out of its handler and rethrown; the pool ends
+//   empty.
+//
+// With VTR_UNWIND_FRAMES_FATAL defined the image runs, after those, one case that must
+// panic, printing its first line: 1, a destructor throwing during unwinding
+// (std::terminate); 2, a fifth exception while four are held (the pool's exhaustion).
 #include <cstdint>
+#include <exception>
+#include <new>
 
+#include <vtr/cxxabi/abi.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/unwind/abi.hpp>
 #include <vtr/unwind/encoding.hpp>
@@ -42,114 +48,6 @@ int guards_run = 0;
 // drops the landing pads the cases need.
 reason (*volatile raise_fn)(exception_header*) = &_Unwind_RaiseException;
 reason (*volatile forced_fn)(exception_header*, stop_function, void*) = &_Unwind_ForcedUnwind;
-
-// The functions whose LSDA the test personality reads; any other frame is passed over.
-constexpr int known_count = 4;
-word known[known_count]{};
-
-bool is_known(word region_start) {
-  for (const word k : known) {
-    if (k == region_start) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// A call-site table entry of the LSDA (Itanium C++ ABI exception tables, as GCC and
-// Clang write them): the landing pad (0 for none) and the first action's filter (0 for
-// a cleanup, positive for a catch clause).
-struct call_site {
-  word landing_pad = 0;
-  std::int64_t filter = 0;
-  bool found = false;
-};
-
-call_site find_call_site(word lsda, word region_start, word ip) {
-  // The LSDA is read through the image's own memory; its length is not recorded, so the
-  // reader is bounded by a window larger than any table here.
-  constexpr std::size_t window = 4096;
-  const section<word> sec{
-      std::span<const std::byte>(reinterpret_cast<const std::byte*>(lsda), window), lsda};
-  const direct_memory<word> memory;
-  reader<word> in(sec, 0, window);
-  const std::uint8_t lpstart_encoding = in.u8();
-  word lpstart = region_start;
-  if (lpstart_encoding != pe::omit) {
-    lpstart = in.pointer(lpstart_encoding, memory);
-  }
-  const std::uint8_t ttype_encoding = in.u8();
-  if (ttype_encoding != pe::omit) {
-    (void)in.uleb();
-  }
-  const std::uint8_t cs_encoding = in.u8();
-  const std::uint64_t cs_length = in.uleb();
-  const std::size_t cs_end = in.offset() + static_cast<std::size_t>(cs_length);
-  const std::size_t actions = cs_end;
-  call_site out;
-  while (!in.failed() && in.offset() < cs_end) {
-    const word start = in.pointer(cs_encoding, memory);
-    const word length = in.pointer(cs_encoding, memory);
-    const word pad = in.pointer(cs_encoding, memory);
-    const std::uint64_t action = in.uleb();
-    if (ip >= region_start + start && ip < region_start + start + length) {
-      out.found = true;
-      out.landing_pad = pad == 0 ? 0 : lpstart + pad;
-      if (action != 0) {
-        reader<word> record(sec, actions + static_cast<std::size_t>(action - 1), window);
-        out.filter = record.sleb();
-      }
-      return out;
-    }
-  }
-  return out;
-}
-
-} // namespace
-
-extern "C" {
-
-// The test personality (see the header comment).
-reason __gxx_personality_v0(int version, int actions, std::uint64_t exception_class,
-                            exception_header* exception, context* frame) noexcept {
-  if (version != 1 || exception_class != test_class) {
-    return reason::fatal_phase1_error;
-  }
-  const word start = _Unwind_GetRegionStart(frame);
-  if (!is_known(start)) {
-    return reason::continue_unwind;
-  }
-  int before = 0;
-  word ip = _Unwind_GetIPInfo(frame, &before);
-  if (before == 0) {
-    --ip;
-  }
-  const call_site site = find_call_site(_Unwind_GetLanguageSpecificData(frame), start, ip);
-  if (!site.found || site.landing_pad == 0) {
-    return reason::continue_unwind;
-  }
-  const bool handler = site.filter > 0;
-  if ((actions & action::search_phase) != 0) {
-    return handler ? reason::handler_found : reason::continue_unwind;
-  }
-  const bool forced = (actions & action::force_unwind) != 0;
-  if (handler && (forced || (actions & action::handler_frame) == 0)) {
-    return reason::continue_unwind;
-  }
-  _Unwind_SetGR(frame, static_cast<int>(native_arch::exception_data[0]),
-                reinterpret_cast<std::uintptr_t>(exception));
-  _Unwind_SetGR(frame, static_cast<int>(native_arch::exception_data[1]),
-                static_cast<_Unwind_Word>(site.filter));
-  _Unwind_SetIP(frame, site.landing_pad);
-  return reason::install_context;
-}
-
-// What a catch(...) calls; E4's __cxa layer replaces them.
-void* __cxa_begin_catch(void* exception) noexcept { return exception; }
-void __cxa_end_catch() {} // GCC declares it without noexcept
-}
-
-namespace {
 
 struct guard {
   guard() = default;
@@ -242,9 +140,16 @@ bool backtrace_case() {
   return ok;
 }
 
-// ---- raise
+// ---- raise (a foreign exception: no __cxa_throw)
 
-exception_header raised{.exception_class = test_class};
+int foreign_deleted = 0;
+void delete_foreign(reason why, exception_header* /*header*/) noexcept {
+  if (why == reason::foreign_exception_caught) {
+    ++foreign_deleted;
+  }
+}
+
+exception_header raised{.exception_class = test_class, .cleanup = &delete_foreign};
 int raise_failure = 0;
 
 [[gnu::noinline]] void raise_now() {
@@ -285,18 +190,17 @@ int raise_failure = 0;
 }
 
 bool raise_case() {
-  known[0] = reinterpret_cast<word>(&raise_inner);
-  known[1] = reinterpret_cast<word>(&raise_middle);
-  known[2] = reinterpret_cast<word>(&raise_outer);
   guards_run = 0;
   word live[4]{};
   const int result = raise_outer(live);
   const word p = 1000;
   const bool live_ok = live[0] == p && live[1] == p * 5 && live[2] == ((p * 5) ^ 0xabcdef) &&
                        live[3] == ((p * 5) ^ 0xabcdef) + p * 3;
-  const bool ok = result == 0 && guards_run == 2 && raise_failure == 0 && live_ok;
-  vtr::platform::print("unwind raise %s: caught %d, guards %d, callee-saved %s\n",
-                       ok ? "ok" : "FAILED", result == 0 ? 1 : 0, guards_run,
+  // The handler's end deletes the foreign exception through its cleanup.
+  const bool ok =
+      result == 0 && guards_run == 2 && raise_failure == 0 && live_ok && foreign_deleted == 1;
+  vtr::platform::print("unwind raise %s: caught %d, guards %d, deleted %d, callee-saved %s\n",
+                       ok ? "ok" : "FAILED", result == 0 ? 1 : 0, guards_run, foreign_deleted,
                        live_ok ? "intact" : "LOST");
   return ok;
 }
@@ -336,9 +240,18 @@ exception_header forced_exception{.exception_class = test_class};
   return r;
 }
 
+// A catch (...) a forced unwind enters, which rethrows it (as code must for thread
+// cancellation); the guard outside it runs after.
+int forced_catches = 0;
 [[gnu::noinline]] word forced_middle() {
   const guard g;
-  const word r = forced_inner();
+  word r = 0;
+  try {
+    r = forced_inner();
+  } catch (...) {
+    ++forced_catches;
+    throw;
+  }
   sink = sink + 1;
   return r;
 }
@@ -350,18 +263,17 @@ exception_header forced_exception{.exception_class = test_class};
 }
 
 bool forced_case() {
-  known[0] = reinterpret_cast<word>(&forced_inner);
-  known[1] = reinterpret_cast<word>(&forced_middle);
-  known[2] = 0;
   forced_target = reinterpret_cast<word>(&forced_outer);
   guards_run = 0;
   stops = 0;
+  forced_catches = 0;
   const word r = forced_outer();
   // The stop function runs for forced_now, forced_inner and, after each guard's
-  // _Unwind_Resume, the frames from there up to forced_outer.
-  const bool ok = r == forced_marker && guards_run == 2 && stops >= 3;
-  vtr::platform::print("unwind forced %s: guards %d, stop calls %d\n", ok ? "ok" : "FAILED",
-                       guards_run, stops);
+  // _Unwind_Resume and the rethrow, the frames from there up to forced_outer.
+  const bool ok = r == forced_marker && guards_run == 2 && forced_catches == 1 && stops >= 3 &&
+                  vtr::cxxabi::this_core_state().caught.size() == 0;
+  vtr::platform::print("unwind forced %s: guards %d, catch (...) entered %d, stop calls %d\n",
+                       ok ? "ok" : "FAILED", guards_run, forced_catches, stops);
   return ok;
 }
 
@@ -376,8 +288,6 @@ int unhandled_reason = 0;
 }
 
 bool end_of_stack_case() {
-  known[0] = reinterpret_cast<word>(&unhandled_inner);
-  known[1] = 0;
   guards_run = 0;
   unhandled_inner();
   // The guard ran on the normal return; the search phase installed nothing.
@@ -387,13 +297,238 @@ bool end_of_stack_case() {
   return ok;
 }
 
-} // namespace
+// ---- C++ throw and catch
 
-int vtr::platform::app_main() noexcept {
+int live_errors = 0; // error objects constructed and not yet destroyed
+
+// A class with no base (a __class_type_info) and one derived from it at offset 0 (a
+// __si_class_type_info).
+struct base_error {
+  explicit base_error(int c) : code(c) { ++live_errors; }
+  base_error(const base_error& other) : code(other.code) { ++live_errors; }
+  base_error& operator=(const base_error&) = delete;
+  virtual ~base_error() { --live_errors; }
+  int code;
+};
+struct derived_error : base_error {
+  explicit derived_error(int c) : base_error(c) {}
+};
+struct other_error {
+  int code = 0;
+};
+
+// Throws through a pointer, so the compiler keeps the callers' landing pads.
+[[gnu::noinline]] void throw_derived(int code) { throw derived_error(code); }
+void (*volatile throw_fn)(int) = &throw_derived;
+
+[[gnu::noinline]] void throw_bad_alloc() { throw std::bad_alloc(); }
+void (*volatile bad_alloc_fn)() = &throw_bad_alloc;
+
+int seen_uncaught = -1;
+struct watcher {
+  watcher() = default;
+  watcher(const watcher&) = delete;
+  watcher& operator=(const watcher&) = delete;
+  ~watcher() {
+    ++guards_run;
+    seen_uncaught = std::uncaught_exceptions();
+  }
+};
+
+// A frame with a cleanup and no handler.
+[[gnu::noinline]] void cleanup_only(int code) {
+  const watcher w;
+  throw_fn(code);
+  sink = sink + 1;
+}
+
+int by_type() {
+  try {
+    throw_fn(7);
+  } catch (const derived_error& e) {
+    return e.code;
+  }
+  return -1;
+}
+
+int by_base() {
+  try {
+    throw_fn(8);
+  } catch (const other_error&) {
+    return -2;
+  } catch (const base_error& e) {
+    return e.code;
+  }
+  return -1;
+}
+
+int by_std_base() {
+  try {
+    bad_alloc_fn();
+  } catch (const std::exception& e) {
+    return e.what()[5] == 'b' ? 1 : -3; // "std::bad_alloc"
+  }
+  return -1;
+}
+
+int catch_all_after_typed() {
+  try {
+    throw_fn(9);
+  } catch (const other_error&) {
+    return -2;
+  } catch (...) {
+    return 9;
+  }
+  return -1;
+}
+
+int nested() {
+  int inner = 0;
+  try {
+    try {
+      throw_fn(10);
+    } catch (const other_error&) {
+      inner = -2;
+    }
+    inner = -4;
+  } catch (const base_error& e) {
+    return inner == 0 ? e.code : inner;
+  }
+  return -1;
+}
+
+const void* first_address = nullptr;
+int rethrow() {
+  try {
+    try {
+      throw_fn(11);
+    } catch (base_error& e) {
+      first_address = &e;
+      throw;
+    }
+  } catch (const derived_error& e) {
+    return &e == first_address ? e.code : -5;
+  }
+  return -1;
+}
+
+int cleanup_runs() {
+  guards_run = 0;
+  seen_uncaught = -1;
+  try {
+    cleanup_only(12);
+  } catch (const base_error& e) {
+    return guards_run == 1 && seen_uncaught == 1 ? e.code : -6;
+  }
+  return -1;
+}
+
+int exception_ptr_rethrow() {
+  std::exception_ptr held;
+  const void* captured = nullptr;
+  try {
+    throw_fn(13);
+  } catch (const base_error& e) {
+    held = std::current_exception();
+    captured = &e;
+  }
+  if (!held || live_errors != 1 || std::uncaught_exceptions() != 0) {
+    return -7; // the pointer keeps the object after its handler ends
+  }
+  int code = -1;
+  try {
+    std::rethrow_exception(held);
+  } catch (const derived_error& e) {
+    code = &e == captured ? e.code : -8;
+  }
+  held = nullptr;
+  return live_errors == 0 ? code : -9;
+}
+
+bool cxx_case() {
+  const int results[] = {by_type(), by_base(),  by_std_base(),   catch_all_after_typed(),
+                         nested(),  rethrow(),  cleanup_runs(),  exception_ptr_rethrow()};
+  const int expected[] = {7, 8, 1, 9, 10, 11, 12, 13};
+  bool ok = live_errors == 0 && vtr::cxxabi::this_core_state().pool.in_use() == 0 &&
+            vtr::cxxabi::this_core_state().caught.size() == 0;
+  for (int i = 0; i < 8; ++i) {
+    if (results[i] != expected[i]) {
+      vtr::platform::print("  C++ case %d: %d, expected %d\n", i, results[i], expected[i]);
+      ok = false;
+    }
+  }
+  vtr::platform::print("unwind c++ %s: live objects %d, pool slots in use %d\n",
+                       ok ? "ok" : "FAILED", live_errors,
+                       static_cast<int>(vtr::cxxabi::this_core_state().pool.in_use()));
+  return ok;
+}
+
+// ---- fatal cases
+
+#if defined(VTR_UNWIND_FRAMES_FATAL)
+constexpr int fatal = VTR_UNWIND_FRAMES_FATAL;
+#else
+constexpr int fatal = 0;
+#endif
+
+struct throws_on_destruction {
+  throws_on_destruction() = default;
+  throws_on_destruction(const throws_on_destruction&) = delete;
+  throws_on_destruction& operator=(const throws_on_destruction&) = delete;
+  ~throws_on_destruction() noexcept(false) { throw_fn(2); }
+};
+
+[[gnu::noinline]] void throw_past_thrower() {
+  const throws_on_destruction t;
+  throw_fn(1);
+}
+
+int fatal_case(int which) {
+  if (which == 1) {
+    vtr::platform::print("unwind fatal: a destructor throws during unwinding\n");
+    try {
+      throw_past_thrower();
+    } catch (...) {
+    }
+  } else {
+    vtr::platform::print("unwind fatal: a fifth exception while four are held\n");
+    std::exception_ptr held[4];
+    for (auto& h : held) {
+      try {
+        throw_fn(3);
+      } catch (...) {
+        h = std::current_exception();
+      }
+    }
+    try {
+      throw_fn(4);
+    } catch (...) {
+    }
+  }
+  vtr::platform::print("unwind fatal FAILED: no panic\n");
+  return 1;
+}
+
+int run_cases() {
   bool ok = backtrace_case();
   ok = raise_case() && ok;
   ok = forced_case() && ok;
   ok = end_of_stack_case() && ok;
+  ok = cxx_case() && ok;
+  if (fatal != 0) {
+    return fatal_case(fatal); // after the rest: the state they leave is clean
+  }
   vtr::platform::print("unwind frames %s\n", ok ? "ok" : "FAILED");
   return ok ? 0 : 1;
+}
+
+} // namespace
+
+// The end-of-stack case needs a stack with no handler above it, and a `noexcept`
+// function that calls code which may throw has one (the compiler's terminate pad). So
+// app_main calls the cases through a pointer typed `noexcept`: it holds no landing pad,
+// and the image's frames above run_cases have no LSDA.
+int vtr::platform::app_main() noexcept {
+  auto* const cases = reinterpret_cast<int (*)() noexcept>(&run_cases);
+  return cases();
 }

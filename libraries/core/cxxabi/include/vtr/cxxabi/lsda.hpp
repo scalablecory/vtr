@@ -156,7 +156,9 @@ walk_actions(unwind::section<Word> table, const lsda_header<Word>& header, std::
 }
 
 // The type-info address of type-table entry `index` (1-based, counted back from the
-// table's end); 0 is a catch(...).
+// table's end); 0 is a catch(...). A zero entry stays 0 whatever the encoding's
+// application (pc-relative, indirect), as compilers write catch (...) in a
+// position-independent image.
 template <class Word, class Memory>
 constexpr std::expected<Word, unwind::error> type_at(unwind::section<Word> table,
                                                     const lsda_header<Word>& header,
@@ -173,6 +175,10 @@ constexpr std::expected<Word, unwind::error> type_at(unwind::section<Word> table
     return std::unexpected(unwind::error::truncated);
   }
   const std::size_t at = header.types_end - static_cast<std::size_t>(index) * size;
+  unwind::reader<Word> raw(table, at, header.types_end);
+  if (raw.pointer(header.type_encoding & 0x0fU, memory) == 0 && !raw.failed()) {
+    return Word{0};
+  }
   unwind::reader<Word> in(table, at, header.types_end);
   const Word type = in.pointer(header.type_encoding, memory);
   if (in.failed()) {

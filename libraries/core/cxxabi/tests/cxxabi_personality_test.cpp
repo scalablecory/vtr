@@ -162,14 +162,17 @@ TEST_CASE("personality: an exception specification takes what it does not list")
   CHECK(f.at(0x70, any).what == found::handler); // throw(): nothing passes
 }
 
-TEST_CASE("personality: a forced unwind runs cleanups and no handler") {
+TEST_CASE("personality: a forced unwind runs cleanups and catch (...), no typed handler") {
   const fixture f;
   scripted m({type_a, type_b});
   CHECK(f.at(0x10, m, false).what == found::nothing);
-  CHECK(f.at(0x30, m, false).what == found::nothing); // not even catch (...)
   CHECK(f.at(0x20, m, false).what == found::cleanup);
+  CHECK(f.at(0x60, m, false).what == found::cleanup); // the specification passed over
   CHECK(f.at(0x70, m, false).what == found::nothing);
   CHECK(m.asked.empty());
+  const auto all = f.at(0x30, m, false); // catch (...) takes it, to rethrow
+  CHECK(all.what == found::handler);
+  CHECK_EQ(all.switch_value, 3);
 }
 
 TEST_CASE("personality: a table failure is an error, not a decision") {
@@ -182,8 +185,9 @@ TEST_CASE("personality: a table failure is an error, not a decision") {
   scripted m;
   CHECK(decide(sec, table_at, fn, fn + 0x10, true, m, no_memory).error_or(no_error) ==
         error::truncated);
-  // A forced unwind reads no type, so the same table decides.
-  CHECK(decide(sec, table_at, fn, fn + 0x10, false, m, no_memory).has_value());
+  // A forced unwind reads the type too (is it catch (...)?).
+  CHECK(decide(sec, table_at, fn, fn + 0x10, false, m, no_memory).error_or(no_error) ==
+        error::truncated);
   // An LSDA outside the section.
   CHECK(decide(sec, table_at - 4, fn, fn + 0x10, true, m, no_memory).error_or(no_error) ==
         error::truncated);

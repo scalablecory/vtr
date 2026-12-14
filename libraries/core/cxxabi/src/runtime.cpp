@@ -173,6 +173,10 @@ void end_catch(core_state& state) noexcept {
   }
   if (!is_native(header)) {
     state.caught.pop();
+    if (header == state.rethrown_foreign) {
+      state.rethrown_foreign = nullptr; // in flight again: not deleted
+      return;
+    }
     if (header->cleanup != nullptr) {
       header->cleanup(unwind::reason::foreign_exception_caught, header);
     }
@@ -209,7 +213,8 @@ unwind::exception_header* prepare_rethrow(core_state& state) noexcept {
     r->handlers = -r->handlers;
     ++state.uncaught;
   } else {
-    state.caught.pop(); // a foreign exception is not counted: it leaves the stack now
+    // A foreign exception is not counted; it leaves the stack at its handler's end.
+    state.rethrown_foreign = header;
   }
   return header;
 }

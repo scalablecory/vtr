@@ -168,8 +168,10 @@ function(vtr_qemu_test)
   endif()
   # A kernel image boots on the board the test names (ARGS --machine M --dtb D); without
   # one, on the platform's default board (VTR_KERNEL_DEFAULT_ARGS).
+  set(default_board OFF)
   if(VTR_UEFI_ARCH STREQUAL "aarch64-kernel" AND NOT "--machine" IN_LIST A_ARGS)
     list(PREPEND A_ARGS ${VTR_KERNEL_DEFAULT_ARGS})
+    set(default_board ON)
   endif()
   # The runner stops the guest a little before ctest would kill the runner.
   math(EXPR guest_timeout "${A_TIMEOUT} - 5")
@@ -187,6 +189,13 @@ function(vtr_qemu_test)
   # (tools/check.py builds the build-target, not the whole tree).
   if(VTR_UEFI_ARCH STREQUAL "aarch64-kernel" AND NOT "--dtb" IN_LIST A_ARGS)
     list(APPEND labels build-target:${A_IMAGE})
+  endif()
+  # On the default board, its device tree too (VTR_KERNEL_DEFAULT_TARGETS).
+  if(default_board)
+    list(APPEND labels build-target:${A_IMAGE})
+    foreach(t IN LISTS VTR_KERNEL_DEFAULT_TARGETS)
+      list(APPEND labels build-target:${t})
+    endforeach()
   endif()
   set_tests_properties(${A_NAME} PROPERTIES TIMEOUT ${A_TIMEOUT} LABELS "${labels}")
 endfunction()

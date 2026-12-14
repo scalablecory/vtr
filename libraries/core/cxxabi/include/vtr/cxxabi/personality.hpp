@@ -16,7 +16,9 @@
 //   types catch, and any foreign exception (its landing pad calls
 //   `__cxa_call_unexpected`);
 // - a cleanup (filter 0) is remembered, and is the result when nothing catches.
-// In a forced unwind (`catches` false) only cleanups count: no handler stops it.
+// In a forced unwind (`catches` false) typed clauses and specifications are passed over;
+// catch (...) still takes it (its handler must rethrow, as for thread cancellation), and
+// cleanups run.
 #pragma once
 
 #include <concepts>
@@ -87,9 +89,6 @@ decide(unwind::section<Word> table, Word lsda, Word region_start, Word ip, bool 
       cleanup = true;
       return true;
     }
-    if (!catches) {
-      return true;
-    }
     bool taken = false;
     if (filter > 0) {
       const auto type = type_at(table, *header, static_cast<std::uint64_t>(filter), memory);
@@ -97,7 +96,9 @@ decide(unwind::section<Word> table, Word lsda, Word region_start, Word ip, bool 
         failure = type.error();
         return false;
       }
-      taken = *type == 0 || (matcher.native() && matcher.catches(*type));
+      taken = *type == 0 || (catches && matcher.native() && matcher.catches(*type));
+    } else if (!catches) {
+      taken = false;
     } else if (!matcher.native()) {
       taken = true;
     } else {
