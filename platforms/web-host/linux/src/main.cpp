@@ -11,6 +11,7 @@
 #include <vtr/dns/resolv_conf.hpp>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/web/app.hpp>
+#include <vtr/web_host/linux_options.hpp>
 
 namespace vtr::web::linux_host {
 namespace {
@@ -27,22 +28,6 @@ int signal_fd = -1;
 
 // The signalfd read's buffer: owned by the operation while it is in flight.
 fixed_buffer_pool<sizeof(::signalfd_siginfo), 1> signal_pool;
-
-// A port option's value: decimal digits alone, 1 to 65535; anything else exits.
-std::uint16_t parse_port(std::string_view text) {
-  unsigned value = 0;
-  bool ok = !text.empty() && text.size() <= 5;
-  for (char c : text) {
-    ok = ok && c >= '0' && c <= '9';
-    value = value * 10 + static_cast<unsigned>(c - '0');
-  }
-  if (!ok || value == 0 || value > 65535) {
-    std::fprintf(stderr, "--port: not a port number (1 to 65535): %.*s\n",
-                 static_cast<int>(text.size()), text.data());
-    std::exit(2);
-  }
-  return static_cast<std::uint16_t>(value);
-}
 
 } // namespace
 
@@ -95,14 +80,17 @@ std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept {
 
 } // namespace vtr::web::linux_host
 
-// Usage: APP [--port N]
+// Usage: APP [--port N] [--https-port N] (the second for an application that asks for HTTPS)
 int main(int argc, char** argv) {
+  namespace host = vtr::web::linux_host;
   for (int i = 1; i < argc; ++i) {
     const std::string_view option = argv[i];
     if (option == "--port" && i + 1 < argc) {
-      vtr::web::linux_host::settings.port = vtr::web::linux_host::parse_port(argv[++i]);
+      host::settings.port = host::parse_port(option, argv[++i]);
+    } else if (option == "--https-port" && i + 1 < argc) {
+      host::settings.https_port = host::parse_port(option, argv[++i]);
     } else {
-      std::fprintf(stderr, "usage: %s [--port N]\n", argv[0]);
+      std::fprintf(stderr, "usage: %s [--port N] [--https-port N]\n", argv[0]);
       return 2;
     }
   }

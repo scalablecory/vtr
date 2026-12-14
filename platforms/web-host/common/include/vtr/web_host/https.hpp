@@ -1,0 +1,273 @@
+// HTTPS on every web host (decision 0103): what an application asks for (`web::https`, its
+// `web::tls_credentials`), and the server each host runs for it (`https_server`), which a
+// composition that serves more than a route table (examples/web-app) uses as well. The
+// server serves one handler on two listeners at once, plain HTTP and HTTP/1.1 over TLS 1.3
+// (http over tls::stream over the listener's stream), under one connection budget.
+// Applications include <vtr/web/https.hpp>, which adds the host's `run` for it; nothing of
+// this is instantiated in one that does not.
+//
+// The budget (connection_budget): `max_connections` are served at once over both
+// listeners, and each is guaranteed `listener_reserve` of them: a listener takes a
+// connection only if the other could still reach its reserve afterwards. So a flood on one
+// port (handshakes that never finish, slow requests) holds at most max_https_connections,
+// and the other port is never starved. A plain connection over the budget gets a 503 and is
+// closed (gracefully, as http::serve's); a TLS one is closed (nothing can be said before a
+// handshake).
+//
+// Per TLS connection: a slot of TLS memory (tls_slot: received records, records to send,
+// plaintext held while the transport is busy, the handshake's reassembly storage, the
+// tls::server and the stream state), from a fixed set of max_https_connections in the
+// server; no heap. The handshake runs under a deadline, then http's connection over the TLS
+// stream; the slot is freed once the stream's last send has completed (quiesce()). No ALPN
+// is offered: every connection is HTTP/1.1.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <span>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/crypto/ecdsa.hpp>
+#include <vtr/crypto/hmac_drbg.hpp>
+#include <vtr/http/server.hpp>
+#include <vtr/io/legacy.hpp>
+#include <vtr/random/entropy.hpp>
+#include <vtr/telemetry/counters.hpp>
+#include <vtr/tls/server.hpp>
+#include <vtr/tls_stream/stream.hpp>
+#include <vtr/web_host/limits.hpp>
+#include <vtr/x509/certificate.hpp>
+
+namespace vtr::web {
+
+// The server's certificate chain (DER, leaf first, then its intermediates) and the leaf's
+// P-256 private key, a 32-byte big-endian scalar. No default constructor: a request for
+// HTTPS without credentials does not compile. Both views must outlive the server (an
+// image's constants, or what a host loaded).
+struct tls_credentials {
+  tls_credentials(tls::certificate_chain certificates,
+                  std::span<const std::byte, 32> private_key) noexcept
+      : chain(certificates), key(private_key) {}
+  tls::certificate_chain chain;
+  std::span<const std::byte, 32> key;
+};
+
+// An application's request for HTTPS: `web::run<Api>(web::https{...}, state...)` serves the
+// table on the host's HTTP port and on `port` (decision 0103).
+struct https {
+  tls_credentials credentials; // no default
+  std::uint16_t port = 443;    // the Linux host's --https-port replaces it
+};
+
+} // namespace vtr::web
+
+namespace vtr::web_host {
+
+using tls_provider = tls::default_provider;
+using tls_signer = crypto::ecdsa_p256_sha256::signer;
+
+// The share of max_connections each listener is guaranteed.
+inline constexpr unsigned listener_reserve = 8;
+static_assert(2 * listener_reserve <= max_connections);
+// The most TLS connections at once, so the number of TLS slots.
+inline constexpr unsigned max_https_connections = max_connections - listener_reserve;
+
+// The connection budget shared by the plain (0) and TLS (1) listeners (the header comment).
+struct connection_budget {
+  static constexpr unsigned plain = 0, secure = 1;
+  unsigned total = max_connections;
+  unsigned reserve = listener_reserve;
+  std::array<unsigned, 2> active{}, peak{};
+  std::array<std::uint64_t, 2> refused{};
+
+  // Takes a connection for `listener` (plain or secure) if, afterwards, the other listener
+  // can still reach its reserve: active[listener] + 1 + max(active[other], reserve) <= total.
+  bool admit(unsigned listener) noexcept {
+    const unsigned other = active[1 - listener];
+    if (active[listener] + 1 + std::max(other, reserve) > total) {
+      ++refused[listener];
+      return false;
+    }
+    peak[listener] = std::max(peak[listener], ++active[listener]);
+    return true;
+  }
+  void release(unsigned listener) noexcept { --active[listener]; }
+};
+
+// True when `key` is the private half of the key in the leaf's (chain[0]) certificate. A
+// mismatch would start cleanly and fail every handshake at the client, so https_server
+// refuses it at construction and the Linux file loader (linux_tls.hpp) at startup.
+inline bool key_matches_leaf(tls::certificate_chain chain, const tls_signer& key) noexcept {
+  if (chain.empty())
+    return false;
+  const auto cert = x509::parse(chain[0]);
+  if (!cert || cert->key.algorithm != x509::key_algorithm::ec_p256)
+    return false;
+  return std::ranges::equal(cert->key.key, std::span<const std::byte>(key.public_key()));
+}
+
+// The largest server flight is its first (the chain plus about 400 bytes; tls README), and
+// `out` holds it whole; a record of application data is at most `plain` plus its overhead.
+inline constexpr std::size_t tls_out_size = 8192;
+inline constexpr std::size_t tls_plain_size = 4096;
+// A ClientHello split across records is reassembled here (curl's is under 1 KiB; one with
+// a post-quantum key share about 2 KiB).
+inline constexpr std::size_t tls_storage_size = 8192;
+inline constexpr std::size_t max_chain_bytes = tls_out_size - 1024;
+
+// The listeners give streams in the form from before decision 0096 (io::legacy_stream,
+// every failure a value) because http takes that form; tls::stream_state takes the
+// converted stream under it, and http gets the TLS stream's handle in the old form.
+// Mirrored in examples/https/https_app.hpp: change both.
+//
+// converted_of: the stream type under `T` (T itself unless it is an io::legacy_stream).
+template <class T>
+struct converted_of {
+  using type = T;
+};
+// An io::legacy_stream's: the stream it wraps.
+template <class S>
+struct converted_of<io::legacy_stream<S>> {
+  using type = S;
+};
+
+// One TLS connection's memory; its frames from `Frames`.
+template <class Stream, class Frames>
+struct tls_slot {
+  using conn_type = tls::server<tls_provider, tls_signer>;
+  using state_type = tls::stream_state<conn_type, typename converted_of<Stream>::type, Frames>;
+  std::array<std::byte, tls::max_record> in{};
+  std::array<std::byte, tls_out_size> out{};
+  std::array<std::byte, tls_plain_size> plain{};
+  std::array<std::byte, tls_storage_size> storage{};
+  std::optional<conn_type> conn;
+  std::optional<state_type> state;
+  bool busy = false; // taken by the accept loop, given back by the connection's task
+};
+
+// The time since `timers` started, in milliseconds, standing in for a wall clock where a
+// host has none (UEFI, the twin): the server issues no tickets, so it reads its clock for
+// nothing a client sees. `timers` must outlive the clock.
+template <class Timers>
+struct uptime_clock {
+  Timers* timers;
+  std::uint64_t unix_ms() const noexcept {
+    return static_cast<std::uint64_t>(timers->now().ns / 1'000'000);
+  }
+};
+
+// The server's handshake counters.
+struct https_stats {
+  std::uint64_t handshakes = 0, handshake_failures = 0;
+};
+
+// The DRBG instantiated from `entropy`, or a panic (the host cannot serve HTTPS without it).
+crypto::hmac_drbg drbg_or_panic(random::entropy_ref entropy) noexcept;
+// The signer of `key`, checked against the chain's leaf, or a panic.
+tls_signer signer_or_panic(const web::tls_credentials& credentials) noexcept;
+
+// Serves a handler on a plain and a TLS listener (the header comment). `Frames` is the
+// frame source its connections' coroutines take (the composition's, or the platform
+// default). Built once and never moved: the TLS memory is inside it, so a host makes it
+// static (an image's .bss) or owns it.
+template <io::stream_listener Listener, class Frames = alloc::default_pool>
+class https_server {
+public:
+  using stream_type = typename Listener::stream_type;
+  using slot_type = tls_slot<stream_type, Frames>;
+  // The memory a TLS connection holds while it is served.
+  static constexpr std::size_t slot_bytes = sizeof(slot_type);
+
+  // Instantiates the DRBG from `entropy` and builds the signer from `credentials`, which
+  // must outlive the server, as must the source behind `entropy` (the DRBG reseeds from
+  // it). Panics when the DRBG cannot be instantiated, the chain is empty or over
+  // max_chain_bytes, or the key is not the leaf's (a P-256 leaf). `clock` is read for
+  // tickets alone, which are off.
+  https_server(const web::tls_credentials& credentials, random::entropy_ref entropy,
+               tls::clock_ref clock, time::duration handshake_timeout = time::seconds(10)) noexcept;
+  https_server(const https_server&) = delete;
+  https_server& operator=(const https_server&) = delete;
+
+  [[nodiscard]] const connection_budget& budget() const noexcept { return budget_; }
+  [[nodiscard]] const https_stats& stats() const noexcept { return stats_; }
+  [[nodiscard]] unsigned slots_in_use() const noexcept {
+    unsigned n = 0;
+    for (const auto& s : slots_)
+      n += s.busy ? 1u : 0u;
+    return n;
+  }
+
+  // Both accept loops until `stop`; every connection's coroutine frames from `frames`.
+  template <io::stream_listener Plain, io::timer_service Timers, http::spawner Spawner,
+            class Handler>
+  vtr::task<void> serve(Plain& plain, Listener& secure, Timers& timers, Spawner& sp,
+                        buffer_pool& cp, buffer_pool& rp, Handler& handler,
+                        const http::server_config& cfg, http::server_stats& st,
+                        io::cancel_token stop, Frames& frames) {
+    co_await when_all(accept_plain(plain, timers, sp, cp, rp, handler, cfg, st, stop, frames),
+                      accept_tls(secure, timers, sp, cp, rp, handler, cfg, st, stop, frames));
+  }
+
+  // The counters, as `https.*` (examples/web-app/report.hpp's emit).
+  template <class Emit>
+  void report(Emit&& emit) const {
+    const telemetry::counter c[] = {{"handshakes", stats_.handshakes},
+                                    {"handshake_failures", stats_.handshake_failures},
+                                    telemetry::gauge("plain_active", budget_.active[0]),
+                                    telemetry::gauge("tls_active", budget_.active[1]),
+                                    telemetry::peak("plain_peak", budget_.peak[0]),
+                                    telemetry::peak("tls_peak", budget_.peak[1]),
+                                    {"plain_refused", budget_.refused[0]},
+                                    {"tls_refused", budget_.refused[1]},
+                                    telemetry::gauge("slots_in_use", slots_in_use())};
+    emit("https", std::span<const telemetry::counter>(c));
+  }
+
+private:
+  slot_type* take_slot() noexcept {
+    for (auto& s : slots_)
+      if (!s.busy) {
+        s.busy = true;
+        return &s;
+      }
+    return nullptr;
+  }
+
+  template <io::stream_listener Plain, class Timers, class Spawner, class Handler>
+  vtr::task<void> accept_plain(Plain& listener, Timers& t, Spawner& sp, buffer_pool& cp,
+                               buffer_pool& rp, Handler& h, const http::server_config& cfg,
+                               http::server_stats& st, io::cancel_token stop, Frames& frames);
+  template <class Stream, class Timers>
+  static vtr::task<void> reject_plain(std::allocator_arg_t, Frames&, Stream s, Timers& t,
+                                      vtr::lease reply, const http::server_config& cfg,
+                                      http::server_stats& st, io::cancel_token stop);
+  template <class Stream, class Timers, class Handler>
+  static vtr::task<void> run_plain(std::allocator_arg_t, Frames& f, Stream s, Timers& t,
+                                   buffer_pool& cp, buffer_pool& rp, Handler& h,
+                                   const http::server_config& cfg, http::server_stats& st,
+                                   connection_budget& b, io::cancel_token stop);
+  template <class Timers, class Spawner, class Handler>
+  vtr::task<void> accept_tls(Listener& listener, Timers& t, Spawner& sp, buffer_pool& cp,
+                             buffer_pool& rp, Handler& h, const http::server_config& cfg,
+                             http::server_stats& st, io::cancel_token stop, Frames& frames);
+  template <class Timers, class Handler>
+  static vtr::task<void> run_tls(std::allocator_arg_t, Frames& f, stream_type s, slot_type& sl,
+                                 https_server& self, Timers& t, buffer_pool& cp, buffer_pool& rp,
+                                 Handler& h, const http::server_config& cfg, http::server_stats& st,
+                                 io::cancel_token stop);
+
+  crypto::hmac_drbg drbg_;  // the handshakes' randomness, reseeded from the entropy source
+  const tls_signer signer_; // the leaf's key
+  tls::server_config<tls_provider, tls_signer> tls_cfg_;
+  time::duration timeout_;
+  connection_budget budget_{};
+  https_stats stats_{};
+  std::array<slot_type, max_https_connections> slots_{};
+};
+
+} // namespace vtr::web_host
+
+#include <vtr/web_host/detail/https_server.hpp>

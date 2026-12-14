@@ -49,7 +49,8 @@ struct slot {
 // The transports arrive in the form from before decision 0096 (io::legacy_stream, every
 // failure a value) because http and http2 take that form; tls::stream_state takes the
 // converted stream under it, and gives http and http2 its own handle in the old form
-// (legacy_handle). Mirrored in examples/web-app/https.hpp: change both.
+// (legacy_handle). Mirrored in platforms/web-host/common/include/vtr/web_host/https.hpp:
+// change both.
 template <class T>
 struct converted_of {
   using type = T;
