@@ -661,6 +661,17 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the web minimal-API research self-review (2026-12-13):
+        - `qemu_run.py` stops as soon as `--expect` matches: a 13 s boot took 32 s of
+          wall time;
+        - `check.py lint --format-only` formats C++ under research/ too, so probes can be
+          formatted without `clang-format -i`. Then format research/web-minimal-api/;
+        - `research/FORMAT.md` says how a `file:line` that a sub-agent read is checked
+          before it is cited (the planned `cite_check.py`, or re-reading);
+        - split research/web-minimal-api.md before 12d's routing item starts: the
+          design (about 600 lines), prior art, and measurements;
+        - a symbol-size tool that demangles GCC's names, and a compiler-by-flags matrix
+          mode for `tools/probe.py`.
   - [ ] From the http frames self-review (2026-12-13):
         - `frames.py check` warns when one callee's frame is nested more than once in
           a caller's frame (HALO per call site; the DWARF has the nested frames);
