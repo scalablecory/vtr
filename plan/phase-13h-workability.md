@@ -216,6 +216,47 @@ Each wave's workers branch from main after the previous wave's merges.
                         reads a response head into its first 2 KiB: accepted by the lead
                         without a config (2026-12-13), both documented limits answered
                         with an error, never truncated.
+                        - [ ] Caller-specified arenas, the owner's direction
+                              (2026-12-13): "every request or response should have an
+                              Arena associated with it for any allocations that need to be
+                              made. the Arena is specified by the caller, so the caller can
+                              control the ultimate lifetime of things." This supersedes the
+                              buffer-carved arena above. Decided by Claude under the
+                              delegation:
+                              - The arena is an allocator concept (`vtr/allocators/`),
+                                not one type. A span arena over caller memory, a pool
+                                block and, after 13i, a heap-backed arena all fit it.
+                              - **Server:** the composition supplies an arena source in
+                                the server's config. Each request takes an arena from it
+                                before its head is parsed. The field entries, trailers and
+                                anything the handler allocates for that request (decoded
+                                parameters, later 12d's JSON) come from it. Its lifetime is
+                                the request's unless the handler takes ownership, for
+                                example to keep a request past its response.
+                              - **Client:** each request call takes the caller's arena
+                                for its response. The response's fields and trailers live
+                                there, valid for as long as the caller keeps the arena
+                                (today a client's head fields die with its read buffer).
+                              - **http2:** the adapter's requests and its client's
+                                responses take arenas the same way. The rebuild of a body
+                                request's fields into the request buffer goes away.
+                              - **Budget:** `max_head` stays the head's byte budget (keys,
+                                values and overhead). Running out of arena is the same
+                                431 (server) or error (client), never a truncation.
+                              - **Pay-for-use:** a composition that gives no arena source
+                                gets a default one sized from `max_head`, so the
+                                hello-world needs none. Nothing about the default adds
+                                code when a source is given.
+                              - The head reserve, the trailer reserve and the 12 KiB
+                                chunked-body limit go with the buffer-carved arena. The
+                                read buffer holds bytes only.
+                              - Tests: an arena that outlives its connection (the fields
+                                stay valid); one released early (a test shows the request
+                                no longer uses it); an exhausted arena at each allocation
+                                site; the frame budgets in `tests/frames.json` unchanged
+                                or lower. 12d's `web` builds its routing and binding on
+                                the same per-request arena (research/web-minimal-api.md,
+                                once it lands).
                   - [ ] Other buffers in frames move to the connection's pool lease or
                         to a plain (non-coroutine) callee. Done for the response and the
                         error reply (`respond`, `error_response`, the chunk decode step:
