@@ -206,6 +206,40 @@ TEST_CASE("web: a from_text capture converts, and its refusal is 400") {
   CHECK_EQ(f.send(a.handler, "GET", "/country/no").body, "north"sv);
   CHECK_EQ(f.send(a.handler, "GET", "/country/se").body, "south"sv);
   CHECK_EQ(f.send(a.handler, "GET", "/country/nor").status, 400);
+  // The default refusals of decoded text come first: "n\0" would convert.
+  CHECK_EQ(f.send(a.handler, "GET", "/country/n%00").status, 400);
+  CHECK_EQ(f.send(a.handler, "GET", "/country/n%2F").status, 400);
+}
+
+TEST_CASE("web: a query value holding a decoded control byte does not convert") {
+  fixture f;
+  app a;
+  CHECK_EQ(f.send(a.handler, "GET", "/page?page=2&sort=a%00b").body, "name"sv); // the default
+  CHECK_EQ(f.send(a.handler, "GET", "/page?page=2&sort=a%0D%0A").body, "name"sv);
+  CHECK_EQ(f.send(a.handler, "GET", "/search?q=%7F").status, 400);
+  CHECK_EQ(f.send(a.handler, "GET", "/search?q=a%2F..%2Fb").body, "a/../b"sv); // data
+}
+
+namespace {
+// A from_text type that takes any bytes (bind.hpp's opt-out): it sees what text refuses.
+struct any_text {
+  static constexpr bool any_bytes = true;
+  std::string_view text;
+  static std::optional<any_text> from_text(std::string_view t) noexcept { return any_text{t}; }
+};
+static_assert(web::takes_any_bytes<any_text> && !web::takes_any_bytes<code>);
+std::string_view echo_any(any_text t) { return t.text; }
+std::string_view echo_any_query(web::required_query<"v", any_text> v) { return v.value.text; }
+using any_api = web::routes<web::get<"/any/{t}", echo_any>, web::get<"/anyq", echo_any_query>>;
+} // namespace
+
+TEST_CASE("web: a from_text type that takes any bytes binds what text refuses") {
+  fixture f;
+  web::router<any_api> r;
+  CHECK_EQ(f.send(r, "GET", "/any/a%00b").body, "a\0b"sv);
+  CHECK_EQ(f.send(r, "GET", "/any/..%2Fx").body, "../x"sv);
+  CHECK_EQ(f.send(r, "GET", "/any/..").body, ".."sv);
+  CHECK_EQ(f.send(r, "GET", "/anyq?v=%0A").body, "\n"sv);
 }
 
 TEST_CASE("web: a status result answers that status with its reason as the body") {

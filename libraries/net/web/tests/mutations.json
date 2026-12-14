@@ -17,11 +17,11 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
-  "from": "    return s.escaped && uri::decodes_to(seg, lit);",
+  "from": "    return s.escaped && uri::decodes_to(seg, lit, uri::plus::literal, uri::escapes::unreserved);",
   "to": "    return s.escaped && false;",
   "test": "web_test",
   "filter": "a literal matches its percent-encoded form",
-  "why": "an escaped segment compared raw: \"/caf%C3%A9\" misses \"/café\""
+  "why": "an escaped segment compared raw: \"/%75sers/m%65\" misses \"/users/me\""
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
@@ -304,5 +304,125 @@
   "test": "web_serve_test",
   "filter": "fetches from an upstream",
   "why": "a 502 for a failed upstream goes out without its reason"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    return has_dot_segment(raw) ? bad_input : bound;",
+  "to": "    return bound;",
+  "test": "web_test",
+  "filter": "a catch-all never binds a dot segment",
+  "why": "a catch-all without an escape binds \"../secret\""
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "  return has_dot_segment(out) || has_control(out) ? bad_input : bound;",
+  "to": "  return has_control(out) ? bad_input : bound;",
+  "test": "web_test",
+  "filter": "a catch-all never binds a dot segment",
+  "why": "a catch-all binds \"%2e%2e\" decoded to \"..\""
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "  return has_dot_segment(out) || has_control(out) ? bad_input : bound;",
+  "to": "  return has_dot_segment(out) ? bad_input : bound;",
+  "test": "web_test",
+  "filter": "a capture never binds a NUL or another control byte",
+  "why": "a catch-all binds a decoded NUL"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "inline bool is_dot_segment(std::string_view seg) noexcept { return seg == \".\" || seg == \"..\"; }",
+  "to": "inline bool is_dot_segment(std::string_view seg) noexcept { return seg == \"..\"; }",
+  "test": "web_test",
+  "filter": "a catch-all never binds a dot segment",
+  "why": "\".\" is not a dot segment"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "inline bool is_dot_segment(std::string_view seg) noexcept { return seg == \".\" || seg == \"..\"; }",
+  "to": "inline bool is_dot_segment(std::string_view seg) noexcept { return seg == \".\"; }",
+  "test": "web_test",
+  "filter": "a catch-all never binds a dot segment",
+  "why": "\"..\" is not a dot segment"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    path.remove_prefix(slash + 1);",
+  "to": "    return false;",
+  "test": "web_test",
+  "filter": "a catch-all never binds a dot segment",
+  "why": "only a catch-all's first segment is checked: \"a/..\" binds"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "      if (is_dot_segment(text) ||",
+  "to": "      if (false ||",
+  "test": "web_test",
+  "filter": "a text capture never binds a '/' or a dot segment",
+  "why": "a text capture binds \"..\", raw or from \"%2e%2e\""
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "(escaped && (text.find('/') != std::string_view::npos || has_control(text))))",
+  "to": "(escaped && (has_control(text))))",
+  "test": "web_test",
+  "filter": "a text capture never binds a '/' or a dot segment",
+  "why": "a text capture binds \"%2F\" decoded to '/'"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "(escaped && (text.find('/') != std::string_view::npos || has_control(text))))",
+  "to": "(escaped && (text.find('/') != std::string_view::npos)))",
+  "test": "web_test",
+  "filter": "a capture never binds a NUL or another control byte",
+  "why": "a text capture binds a decoded NUL"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f)",
+  "to": "    if (static_cast<unsigned char>(c) < 0x20)",
+  "test": "web_test",
+  "filter": "a capture never binds a NUL or another control byte",
+  "why": "DEL (0x7F) is not a control byte"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f)",
+  "to": "    if (static_cast<unsigned char>(c) < 0x1f || c == 0x7f)",
+  "test": "web_test",
+  "filter": "a capture never binds a NUL or another control byte",
+  "why": "0x1F is not a control byte"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    refused = has_control(text); // does not convert (bind.hpp)",
+  "to": "    refused = false;",
+  "test": "web_bind_test",
+  "filter": "a query value holding a decoded control byte does not convert",
+  "why": "a query value binds a decoded NUL"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "inline constexpr bool checks_text = !takes_any_bytes<U>;",
+  "to": "inline constexpr bool checks_text = true;",
+  "test": "web_bind_test",
+  "filter": "a from_text type that takes any bytes",
+  "why": "any_bytes does not opt a type out of the refusals"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "inline constexpr bool checks_text = !takes_any_bytes<U>;",
+  "to": "inline constexpr bool checks_text = std::same_as<U, std::string_view>;",
+  "test": "web_bind_test",
+  "filter": "a from_text capture converts",
+  "why": "a from_text type without any_bytes is not checked: \"n%00\" converts"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "uri::decodes_to(seg, lit, uri::plus::literal, uri::escapes::unreserved);",
+  "to": "uri::decodes_to(seg, lit, uri::plus::literal, uri::escapes::all);",
+  "test": "web_test",
+  "filter": "a literal's reserved character does not match its percent-encoding",
+  "why": "\"/v%3B1\" takes the route \"/v;1\""
  }
 ]

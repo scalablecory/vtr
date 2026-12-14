@@ -57,8 +57,8 @@
  },
  {
   "file": "libraries/net/uri/src/uri.cpp",
-  "from": "    if (!a || a->has_userinfo || !a->has_port)",
-  "to": "    if (!a || a->has_userinfo)",
+  "from": "    if (!a || a->has_userinfo || a->host.empty() || a->port.empty())",
+  "to": "    if (!a || a->has_userinfo || a->host.empty())",
   "test": "uri_test",
   "filter": "request targets take the form",
   "why": "CONNECT's authority-form accepted without a port"
@@ -222,5 +222,102 @@
   "test": "uri_resolve_test",
   "filter": "normalization keeps a relative path's dot segments",
   "why": "a relative path's \"..\" removed, changing its meaning"
+ },
+ {
+  "file": "libraries/net/uri/src/percent.cpp",
+  "from": "      if (v < 0)\n        return false;",
+  "to": "      if (false)\n        return false;",
+  "test": "uri_test",
+  "filter": "an invalid escape is refused",
+  "why": "decodes_to compares an invalid escape as the byte it would read as: \"%zz\" decodes to \"\\xff\""
+ },
+ {
+  "file": "libraries/net/uri/src/percent.cpp",
+  "from": "      if (v < 0)\n        return std::nullopt;",
+  "to": "      if (false)\n        return std::nullopt;",
+  "test": "uri_test",
+  "filter": "an invalid escape is refused",
+  "why": "decode_into writes an invalid escape as a byte instead of std::nullopt"
+ },
+ {
+  "file": "libraries/net/uri/src/percent.cpp",
+  "from": "      if (which == escapes::unreserved && !detail::in(c, detail::unreserved))",
+  "to": "      if (false && which == escapes::unreserved && !detail::in(c, detail::unreserved))",
+  "test": "uri_test",
+  "filter": "decodes_to compares as it decodes",
+  "why": "escapes::unreserved decodes every escape: \"%3B\" matches ';'"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "a->has_userinfo || a->host.empty() || a->port.empty())",
+  "to": "a->has_userinfo || a->port.empty())",
+  "test": "uri_test",
+  "filter": "CONNECT's authority-form needs a host and a port",
+  "why": "CONNECT \":443\" (no host) accepted"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "a->has_userinfo || a->host.empty() || a->port.empty())",
+  "to": "a->has_userinfo || a->host.empty() || !a->has_port)",
+  "test": "uri_test",
+  "filter": "CONNECT's authority-form needs a host and a port",
+  "why": "CONNECT \"example.com:\" (an empty port) accepted"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "!a || a->host.empty())",
+  "to": "!a)",
+  "test": "uri_test",
+  "filter": "an http target with an empty host is refused",
+  "why": "\"http:///x\", \"http://:80/\" and \"http:/x\" accepted"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "!a || a->host.empty())",
+  "to": "a->host.empty())",
+  "test": "uri_test",
+  "filter": "an http target with an empty host is refused",
+  "why": "defensive: parse() already checked the authority (an absent one is empty text, which parses), so parse_authority never fails here",
+  "expect": "survives"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "      detail::equals_lower(absolute->scheme, \"https\"))",
+  "to": "      absolute->scheme == \"https\")",
+  "test": "uri_test",
+  "filter": "an http target with an empty host is refused",
+  "why": "the scheme compared with case: \"HTTPS://@:1/\" accepted"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "  return form == target_form::authority  ? ref.authority.size()",
+  "to": "  return form == target_form::origin  ? ref.authority.size()",
+  "test": "uri_test",
+  "filter": "an authority-form target recomposes to the target",
+  "why": "request_target::size gives authority-form the reference's size (\"//\" and the target)"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "  if (form != target_form::authority)\n    return ref.write(out);",
+  "to": "  if (true)\n    return ref.write(out);",
+  "test": "uri_test",
+  "filter": "an authority-form target recomposes to the target",
+  "why": "request_target::write recomposes authority-form as \"//host:port\""
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "    out[0] = '*';\n    return 1;",
+  "to": "    return ref.write(out);",
+  "test": "uri_test",
+  "filter": "an authority-form target recomposes to the target",
+  "why": "asterisk-form recomposes as nothing"
+ },
+ {
+  "file": "libraries/net/uri/include/vtr/uri/detail/chars.hpp",
+  "from": "    if (to_lower(text[i]) != lower[i])",
+  "to": "    if (text[i] != lower[i])",
+  "test": "uri_test",
+  "filter": "an http target with an empty host is refused",
+  "why": "equals_lower compares with case: \"HTTPS\" is not https"
  }
 ]

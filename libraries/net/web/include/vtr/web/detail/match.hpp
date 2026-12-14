@@ -3,7 +3,8 @@
 //
 // A node splits the next segment off the path and tries, in order: its literal edges
 // (compared by length and bytes against constants; a segment holding an escape also as it
-// decodes, without a copy), then each capture kind it has (its syntax checked on the raw
+// decodes, without a copy, where only an escape of an unreserved character matches its
+// character: RFC 3986 2.2, 6.2.2.2), then each capture kind it has (its syntax checked on the raw
 // segment, which is kept for binding), then the catch-all routes hung on it. At the end of
 // the path it tries the routes that end there. A branch whose routes take nothing (a
 // deeper path, another method, a predicate that refuses) falls through to the next, and
@@ -128,7 +129,7 @@ private:
     static constexpr std::string_view lit = tree.edges[E].text;
     if (seg.size() == lit.size() && std::memcmp(seg.data(), lit.data(), lit.size()) == 0)
       return true;
-    return s.escaped && uri::decodes_to(seg, lit);
+    return s.escaped && uri::decodes_to(seg, lit, uri::plus::literal, uri::escapes::unreserved);
   }
 
   template <std::size_t N, std::size_t K, class Sink>

@@ -70,6 +70,37 @@ the arena, and its tests' failing arena source was written twice.
   `test_arenas`) is the one arena source that counts loans and fails the k-th allocation,
   for every test of a per-request arena.
 
+## Amendment (2026-12-14): what decoded text may hold, and request-target refusals
+After the adversarial review of `uri` (`plan/reviews/2026-12-14-uri.md`).
+- **10. Refused by default in what `web` binds**: a catch-all with a "." or ".." segment,
+  raw or decoded from "%2E" (400): a catch-all is where a static-file handler takes its
+  path, and an intermediary applying RFC 3986 5.2.4 to the raw path leaves "%2E%2E"
+  alone, so it would see another path than the handler. A text capture that is "." or
+  "..", or decodes to hold '/' (400), as the catch-all already refuses "%2F" (item 2
+  keeps an encoded delimiter as data inside `uri`; `web` binds it only to a type that
+  asks). A decoded control byte (0x00 to 0x1F, 0x7F) in a text capture, a catch-all
+  (400) or a text query value (does not convert: the default, or 400 when required):
+  handlers pass captures to C APIs, file systems and fields. Refused rather than removed
+  or normalized: one pass over text already in hand, the arena untouched, and no second
+  meaning of a path. Opt-in: a `from_text` type declaring `static constexpr bool
+  any_bytes = true` (`web::takes_any_bytes`) receives the decoded bytes unchecked; a
+  catch-all binds only `std::string_view`, so it has no opt-in (a handler that needs
+  such a path reads the target from `const http::request&`). Other bytes, non-ASCII
+  included, stay data.
+- **11. Literals and escapes**: a literal matches a segment byte for byte, or through
+  escapes of unreserved characters only (`uri::decodes_to` with `escapes::unreserved`);
+  "%3B" never matches ';' (RFC 3986 2.2, 6.2.2.2: not equivalent). Query names keep
+  form-decoding (`escapes::all`).
+- **12. Request targets**: `uri::parse_target` refuses what RFC 9110 refuses of the
+  target's syntax: CONNECT with an empty host or port (9.3.6), and an http or https
+  absolute-form without a host (4.2.1, 4.2.2). A port's range and userinfo in an http
+  URI stay the caller's. `request_target` recomposes itself (`size`, `write`), since
+  authority-form's `ref` is not a reference to recompose.
+- **13. The router's input**: the router checks no origin-form target's characters
+  again; it states that its caller refused bytes outside visible ASCII (`http` and
+  `http2` do), and item 10's control-byte check of a capture or catch-all runs only when
+  the path holds an escape.
+
 ## Consequences
 - A router decodes into the request's arena and rewinds a rejected route's decoding; a
   handler keeps typed objects there without casts, and a streaming handler can keep its

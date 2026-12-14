@@ -1,15 +1,22 @@
 // Fuzzes every uri entry point with one input, checking properties rather than crashes
 // alone:
 //   - parse(): a reference recomposes to exactly the text parsed;
-//   - parse_target(): agrees with parse() on absolute-form, and its parts recompose;
-//   - decode(): agrees with decoded_size(), decode_into() and decodes_to();
+//   - parse_authority() and authority::port_number(): on every authority parsed, the port's
+//     number is its digits' value when there are digits and it is at most 65535;
+//   - parse_target(): agrees with parse() on absolute-form, every form recomposes to the
+//     target, and an http or https target has a host;
+//   - decode(): agrees with decoded_size(), decode_into() and decodes_to() (all escapes,
+//     and only unreserved ones);
 //   - path_segments: the segments and their '/' rebuild the path;
+//   - query_params: the parameters rebuild the query without its '&', and find() of a
+//     parameter's decoded name returns that parameter or an earlier one of that name;
 //   - normalize(): the result parses, and normalizing it again changes nothing;
 //   - resolve(): against a fixed base, and against the input's first half as the base, the
 //     result parses as a URI;
 //   - remove_dot_segments(): an absolute path comes out absolute, with no "." or ".."
 //     segment left.
 // Nothing here throws: every outcome of the library is a value.
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -28,25 +35,83 @@ void check(bool ok) {
     __builtin_trap();
 }
 
+// port_number() against the port's digits, read here without a cap but a saturating one.
+void check_port(const uri::authority& a) {
+  std::uint32_t value = 0;
+  for (const char c : a.port)
+    value = std::min<std::uint32_t>(value * 10 + static_cast<std::uint32_t>(c - '0'), 1u << 20);
+  const auto p = a.port_number();
+  check(p.has_value() == (a.has_port && !a.port.empty() && value <= 65535));
+  check(!p || *p == value);
+}
+
+bool is_http(std::string_view scheme) {
+  std::string lower(scheme);
+  for (char& c : lower)
+    c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+  return lower == "http" || lower == "https";
+}
+
 void fuzz_parse(std::string_view s) {
   const auto r = uri::parse(s);
   if (r) {
     std::string out(r->size(), '\0');
     check(r->write(out) == s.size() && out == s);
-    if (r->has_authority)
-      check(uri::parse_authority(r->authority).has_value());
+    if (r->has_authority) {
+      const auto a = uri::parse_authority(r->authority);
+      check(a.has_value());
+      check_port(*a);
+    }
   }
+  if (const auto a = uri::parse_authority(s))
+    check_port(*a);
   for (const std::string_view method : {"GET", "CONNECT", "OPTIONS"}) {
     const auto t = uri::parse_target(s, method);
     if (!t)
       continue;
-    if (t->form == uri::target_form::absolute)
+    std::string out(t->size(), '\0');
+    check(t->write(out) == s.size() && out == s);
+    if (t->form == uri::target_form::absolute) {
       check(r && r->is_absolute());
+      if (is_http(t->ref.scheme))
+        check(t->ref.has_authority && !uri::parse_authority(t->ref.authority)->host.empty());
+    }
+    if (t->form == uri::target_form::authority)
+      check(t->ref.authority == s && !uri::parse_authority(s)->host.empty());
     if (t->form == uri::target_form::origin) {
       check(t->ref.size() == s.size());
       check(!t->ref.has_authority && t->ref.path.starts_with('/'));
     }
   }
+}
+
+void fuzz_query(std::string_view s) {
+  const std::size_t mark = s.find('?');
+  const std::string_view query = mark == std::string_view::npos ? s : s.substr(mark + 1);
+  std::string without_amp, rebuilt;
+  for (const char c : query)
+    if (c != '&')
+      without_amp += c;
+  std::vector<std::byte> room(query.size());
+  alloc::span_arena arena(room);
+  const uri::query_params params(query);
+  for (const uri::query_param p : params) {
+    check(p.name.find_first_of("&=") == std::string_view::npos);
+    check(p.value.find('&') == std::string_view::npos && (p.has_value || p.value.empty()));
+    rebuilt += p.name;
+    if (p.has_value) {
+      rebuilt += '=';
+      rebuilt += p.value;
+    }
+    arena.reset();
+    const auto name = uri::decode(p.name, arena, uri::plus::space);
+    if (!name)
+      continue;
+    const auto found = params.find(*name);
+    check(found && found->name.data() <= p.name.data() &&
+          uri::decodes_to(found->name, *name, uri::plus::space));
+  }
+  check(rebuilt == without_amp);
 }
 
 void fuzz_decode(std::string_view s) {
@@ -63,6 +128,18 @@ void fuzz_decode(std::string_view s) {
     }
     check(d->size() == *size && d->size() <= s.size());
     check(uri::decodes_to(s, *d, p));
+    // Only unreserved escapes: equal exactly when every escape stands for an unreserved byte.
+    bool unreserved_only = true;
+    for (std::size_t i = 0, j = 0; i < s.size(); ++i, ++j) {
+      if (s[i] != '%')
+        continue;
+      const auto c = static_cast<unsigned char>((*d)[j]); // what the escape decoded to
+      unreserved_only = unreserved_only &&
+                        ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                         (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~');
+      i += 2;
+    }
+    check(uri::decodes_to(s, *d, p, uri::escapes::unreserved) == unreserved_only);
     std::string copy(s);
     const auto n = uri::decode_into(copy, copy, p);
     check(n && *n == d->size() && std::string_view(copy).substr(0, *n) == *d);
@@ -134,6 +211,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   fuzz_parse(s);
   fuzz_decode(s);
   fuzz_segments(s);
+  fuzz_query(s);
   fuzz_normalize(s);
   fuzz_resolve(s);
   fuzz_dots(s);

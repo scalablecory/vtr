@@ -49,10 +49,17 @@ enum class plus : std::uint8_t { literal, space };
 [[nodiscard]] std::expected<std::string_view, outcome>
 decode(std::string_view text, alloc::arena_ref arena, plus mode = plus::literal) noexcept;
 
+// Which escapes decodes_to compares as the byte they stand for. `all`: every one (a query
+// name, which form-encoding decodes whole). `unreserved`: only an escape of an unreserved
+// character (RFC 3986 2.3); an escape of any other byte matches nothing, as a reserved
+// character and its escape are not equivalent (2.2, 6.2.2.2): "%3B" is not ';'.
+enum class escapes : std::uint8_t { all, unreserved };
+
 // Whether `raw` decodes to exactly `text`, compared as it decodes, with no copy (false
-// when `raw` holds an invalid escape). For matching a literal against a segment or name.
+// when `raw` holds an invalid escape, or, under escapes::unreserved, an escape of a byte
+// that is not unreserved). For matching a literal against a segment or name.
 [[nodiscard]] bool decodes_to(std::string_view raw, std::string_view text,
-                              plus mode = plus::literal) noexcept;
+                              plus mode = plus::literal, escapes which = escapes::all) noexcept;
 
 // The segments of a path (RFC 3986 3.3), each raw (escapes kept): "/a/b/" gives "a", "b"
 // and "" (the empty segment after the last '/'); "/" gives one empty segment; a rootless

@@ -283,8 +283,9 @@ std::optional<request_target> parse_target(std::string_view target,
   request_target out;
   if (method == "CONNECT") {
     // authority-form = uri-host ":" port (RFC 9112 3.2.3)
+    // RFC 9110 9.3.6: CONNECT names the host and the port (it has no default).
     const auto a = parse_authority(target);
-    if (!a || a->has_userinfo || !a->has_port)
+    if (!a || a->has_userinfo || a->host.empty() || a->port.empty())
       return std::nullopt;
     out.form = target_form::authority;
     out.ref.authority = target;
@@ -317,9 +318,34 @@ std::optional<request_target> parse_target(std::string_view target,
   const auto absolute = parse(target);
   if (!absolute || !absolute->is_absolute())
     return std::nullopt;
+  // RFC 9110 4.2.1, 4.2.2: an http or https URI has an authority with a host; a recipient
+  // rejects one whose host is empty. An absent authority is empty text, so its host is
+  // empty too; parse() checked a present one, so the parse below cannot fail.
+  if (detail::equals_lower(absolute->scheme, "http") ||
+      detail::equals_lower(absolute->scheme, "https"))
+    if (const auto a = parse_authority(absolute->authority); !a || a->host.empty())
+      return std::nullopt;
   out.form = target_form::absolute;
   out.ref = *absolute;
   return out;
+}
+
+std::size_t request_target::size() const noexcept {
+  return form == target_form::authority  ? ref.authority.size()
+         : form == target_form::asterisk ? 1
+                                         : ref.size();
+}
+
+std::size_t request_target::write(std::span<char> out) const noexcept {
+  if (form == target_form::asterisk) {
+    out[0] = '*';
+    return 1;
+  }
+  if (form != target_form::authority)
+    return ref.write(out);
+  if (!ref.authority.empty())
+    std::memcpy(out.data(), ref.authority.data(), ref.authority.size());
+  return ref.authority.size();
 }
 
 } // namespace vtr::uri

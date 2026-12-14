@@ -59,7 +59,7 @@ std::expected<std::string_view, outcome> decode(std::string_view text, alloc::ar
   return std::string_view(out, *size);
 }
 
-bool decodes_to(std::string_view raw, std::string_view text, plus mode) noexcept {
+bool decodes_to(std::string_view raw, std::string_view text, plus mode, escapes which) noexcept {
   std::size_t j = 0;
   for (std::size_t i = 0; i < raw.size(); ++i, ++j) {
     char c = raw[i];
@@ -68,6 +68,8 @@ bool decodes_to(std::string_view raw, std::string_view text, plus mode) noexcept
       if (v < 0)
         return false;
       c = static_cast<char>(v);
+      if (which == escapes::unreserved && !detail::in(c, detail::unreserved))
+        return false;
       i += 2;
     } else if (c == '+' && mode == plus::space) {
       c = ' ';

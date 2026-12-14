@@ -18,6 +18,14 @@
 // matched with other methods (HEAD with every GET), else 404. A target that is not a request-target
 // is 400. Each rejection has a short text body.
 //
+// What it relies on: an origin-form target is split on its first '?' and routed without
+// uri::parse_target, so its caller has refused a target holding a byte outside visible
+// ASCII (0x21 to 0x7E: no control byte, space or non-ASCII). `http`'s request parser and
+// `http2`'s pseudo-field checks both do; a server or test that calls the router directly
+// does the same. The rest of RFC 9112 3.2.1's grammar is not checked: a '#' or '"' in the
+// path is routed as data. Binding's refusals of decoded text (bind.hpp) count on it: in a
+// capture or catch-all they look for control bytes only where an escape was decoded.
+//
 // Errors (decision 0096): the router throws nothing of its own and has no try. Its
 // rejections are values (a client chooses how often it sends one). What a handler throws
 // passes through to the server's handler boundary, which calls on_failure (below) and

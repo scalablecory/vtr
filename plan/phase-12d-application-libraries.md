@@ -54,26 +54,41 @@ are the first application that uses phase 12's storage.
       and the dependency recorded in `rules.json` and `libraries/net/README.md`.
     - [x] An adversarial review of `uri`: `plan/reviews/2026-12-14-uri.md`, repros in
       `plan/reviews/2026-12-14-uri.patch` (each a test that fails today).
-    - [ ] URI-1 (review 2026-12-14-uri): a catch-all binds dot segments, raw and decoded
-      from "%2E%2E" (`/files/%2e%2e/secret` binds `../secret`); refuse them in
-      `bind_rest` or remove them, and say so in `bind.hpp` and web's README.
-    - [ ] URI-2: a one-segment text capture binds a decoded '/' and "." or ".."
-      (`/users/..%2F..%2Fetc` binds `../../etc`); refuse them or document them.
-    - [ ] URI-3: "%00" and other control bytes decode into captures, catch-alls and
-      query values; web's `bind.hpp` and README do not carry uri's hazard.
-    - [ ] URI-4: a literal matches its percent-encoded reserved characters (`/v%3B1` takes
-      `/v;1`), against RFC 3986 2.2 and 6.2.2.2.
-    - [ ] URI-5: `parse_target` accepts CONNECT with an empty port or host and http URIs
-      with an empty host (RFC 9110 9.3.6, 4.2.1); `http`'s `check_target` refuses them, so
-      the switch item above must keep the refusals.
-    - [ ] URI-6: an authority-form target's `ref` recomposes as "//host:port".
-    - [ ] URI-7: no test kills the invalid-escape checks of `decodes_to` and `decode_into`
-      (two surviving mutants).
-    - [ ] URI-8: `uri_fuzz`'s seeds never reach authority-form, asterisk-form, 5.2.4's
-      rules A and D, or `finish_path`'s "/."; the target never calls `query_params`,
-      `find` or `port_number`.
-    - [ ] URI-9: the router routes an origin-form target without checking it, relying
-      on the server's parser; state the contract in `router.hpp` or check it.
+    - [x] URI-1 (review 2026-12-14-uri): a catch-all binds dot segments, raw and decoded
+      from "%2E%2E". `bind_rest` refuses (400) a rest with a "." or ".." segment, raw or
+      decoded (decision 0100 item 10). Test: `web_test` "a catch-all never binds a dot
+      segment".
+    - [x] URI-2: a one-segment text capture binds a decoded '/' and "." or "..". A text
+      capture that is "." or ".." or decodes to hold '/' is 400 unless its `from_text`
+      type declares `any_bytes` (`web::takes_any_bytes`). Tests: `web_test` "a text
+      capture never binds a '/' or a dot segment", `web_bind_test` "a from_text type
+      that takes any bytes".
+    - [x] URI-3: decoded control bytes (0x00 to 0x1F, 0x7F) are refused in text
+      captures and catch-alls (400) and text query values (do not convert), with the
+      same opt-out; `bind.hpp` and web's README say so. Tests: `web_test` "a capture
+      never binds a NUL", `web_bind_test` "a query value holding a decoded control byte".
+    - [x] URI-4: a literal matches an escaped segment only through escapes of unreserved
+      characters (`uri::escapes::unreserved`, decision 0100 item 11). Tests: `web_test`
+      "a literal's reserved character", `uri_test` "decodes_to compares as it decodes".
+    - [x] URI-5: `parse_target` refuses CONNECT with an empty host or port and an http or
+      https target without a host (decision 0100 item 12); the port's range and userinfo
+      stay the caller's, so the switch item above must still keep `check_target`'s port
+      range (1 to 65535) and userinfo refusals. Tests: `uri_test` "CONNECT's
+      authority-form needs a host and a port", "an http target with an empty host".
+    - [x] URI-6: `request_target::size` and `write` recompose every form; `uri.hpp` says
+      authority-form's `ref` is not a reference to recompose. Test: `uri_test` "an
+      authority-form target recomposes to the target".
+    - [x] URI-7: `uri_test` checks `decodes_to("%zz", "\xff")` and `decode_into` on every
+      invalid escape; both mutations in `tests/mutations.json`, killed.
+    - [x] URI-8: eleven seeds (every target form, rootless dot rules, https's default
+      port, malformed IP literals, a port over range, a bad origin query, query
+      parameters, an empty http host); `uri_fuzz` calls `query_params`, `find`,
+      `port_number`, `request_target::write` and both `decodes_to` modes.
+      - [ ] A gcov replay to confirm the listed lines are now reached (not rerun) and a
+        `ci.sh fuzz` run of `uri_fuzz` with the new properties.
+    - [x] URI-9: `router.hpp`'s header states what it relies on: its caller refused an
+      origin-form target holding bytes outside visible ASCII (`http`, `http2` do);
+      decision 0100 item 13.
   - [x] the per-request arena's gaps, before the routing core (S to M; from the arenas
     self-review, 2026-12-13). Decision 0100 items 4 to 9.
     - [x] room for handler allocations: `limits::handler_room` (1024 bytes), added to

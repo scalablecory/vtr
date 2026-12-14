@@ -13,3 +13,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   rules), each writing into the caller's arena. Every outcome is a value
   (`uri::outcome`). Tested against every example of RFC 3986 5.4 and Go's
   `net/url` resolution table; fuzzed by `uri_fuzz`; benchmarked by `uri_bench`.
+- `parse_target` refuses CONNECT with an empty host or port (RFC 9110 9.3.6) and an
+  http or https target without a host (RFC 9110 4.2.1, 4.2.2). `request_target::size`
+  and `write` recompose every form (authority-form's `ref` would give "//" and the
+  target). `decodes_to` takes `escapes::unreserved`, under which an escape of any byte
+  but an unreserved character matches nothing (RFC 3986 2.2, 6.2.2.2). `uri_fuzz` calls
+  `query_params`, `find` and `port_number`, and has seeds for every target form.
