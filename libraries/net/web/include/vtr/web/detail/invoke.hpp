@@ -132,8 +132,37 @@ bind_status convert(std::string_view text, U& out) noexcept {
   }
 }
 
+// Whether decoded text holds a control byte (0x00 to 0x1F, 0x7F): bind.hpp's default
+// refusal, which only an escape can produce in a target the server checked (router.hpp).
+inline bool has_control(std::string_view text) noexcept {
+  for (const char c : text)
+    if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f)
+      return true;
+  return false;
+}
+
+inline bool is_dot_segment(std::string_view seg) noexcept { return seg == "." || seg == ".."; }
+
+// Whether a segment of `path` (split on '/') is "." or "..".
+inline bool has_dot_segment(std::string_view path) noexcept {
+  for (;;) {
+    const std::size_t slash = path.find('/');
+    if (is_dot_segment(path.substr(0, slash)))
+      return true;
+    if (slash == std::string_view::npos)
+      return false;
+    path.remove_prefix(slash + 1);
+  }
+}
+
+// Whether a bound type of text gets bind.hpp's default refusals (every one but a from_text
+// that takes any bytes).
+template <class U>
+inline constexpr bool checks_text = !takes_any_bytes<U>;
+
 // A capture's value from its raw segment: integers and booleans convert as they are (their
-// syntax holds no escape); text decodes first, unless the path holds no '%' (`escaped`).
+// syntax holds no escape); text decodes first, unless the path holds no '%' (`escaped`),
+// and is refused (400) when it is "." or "..", or decoded to hold a '/' or a control byte.
 template <class U>
 bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref arena,
                          U& out) noexcept {
@@ -144,22 +173,29 @@ bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref ar
     if (escaped)
       if (const bind_status st = decode_text(raw, arena, uri::plus::literal, text); st != bound)
         return st;
+    if constexpr (checks_text<U>)
+      if (is_dot_segment(text) ||
+          (escaped && (text.find('/') != std::string_view::npos || has_control(text))))
+        return bad_input;
     return convert(text, out);
   }
 }
 
-// A catch-all's value: its raw text decoded (unless the path holds no '%'). An encoded '/'
-// is refused (400), so that the '/' in the decoded text are exactly the path's separators.
+// A catch-all's value: its raw text decoded (unless the path holds no '%'). Refused (400):
+// an encoded '/', so that the '/' in the decoded text are exactly the path's separators; a
+// segment that is "." or ".." (raw, or decoded from "%2E"); a decoded control byte.
 inline bind_status bind_rest(std::string_view raw, bool escaped, alloc::arena_ref arena,
                              std::string_view& out) noexcept {
   if (!escaped) {
     out = raw;
-    return bound;
+    return has_dot_segment(raw) ? bad_input : bound;
   }
   for (std::size_t i = 0; i + 2 < raw.size(); ++i)
     if (raw[i] == '%' && raw[i + 1] == '2' && (raw[i + 2] == 'F' || raw[i + 2] == 'f'))
       return bad_input;
-  return decode_text(raw, arena, uri::plus::literal, out);
+  if (const bind_status st = decode_text(raw, arena, uri::plus::literal, out); st != bound)
+    return st;
+  return has_dot_segment(out) || has_control(out) ? bad_input : bound;
 }
 
 // A web::query or web::required_query from the query string.
@@ -173,7 +209,10 @@ bind_status bind_query(std::string_view query, alloc::arena_ref arena, Q& out) n
   if (const bind_status st = decode_text(found->value, arena, uri::plus::space, text); st != bound)
     return st == no_room || Q::required ? st : bound;
   U value{};
-  if (convert(text, value) != bound)
+  bool refused = false;
+  if constexpr (!std::is_integral_v<U> && checks_text<U>)
+    refused = has_control(text); // does not convert (bind.hpp)
+  if (refused || convert(text, value) != bound)
     return Q::required ? bad_input : bound;
   out.value = value;
   if constexpr (!Q::required)

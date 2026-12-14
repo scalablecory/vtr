@@ -18,6 +18,18 @@
 // 500. A `std::string_view` is percent-decoded (RFC 3986 2.1): borrowed from the request
 // when it has no escape, else decoded into the request's arena. Either way it is valid
 // for the request's life; a handler that keeps a value longer copies it.
+//
+// What decoded text may hold (decision 0100 item 10). By default a text capture, a
+// catch-all and a text query value never hold a control byte (0x00 to 0x1F, 0x7F, from
+// "%00" and the like); a text capture never holds a '/' (from "%2F") and is never "." or
+// ".." (raw, or from "%2E"); a catch-all's segments are never "." or "..", and its '/' are
+// exactly the path's (it refuses "%2F"). A capture or catch-all that would is 400; a
+// query value that would does not convert (the default, or 400 when required). So a
+// handler may join a capture or catch-all onto a directory without climbing out of it.
+// "Text" here is a `std::string_view` or a `from_text` type; a `from_text` type that
+// declares `static constexpr bool any_bytes = true` (`takes_any_bytes`) is handed the
+// decoded bytes whatever they are, and its from_text decides. A catch-all binds only a
+// `std::string_view`, so it is always checked.
 #pragma once
 
 #include <concepts>
@@ -41,6 +53,11 @@ template <class T>
 concept from_text = requires(std::string_view text) {
   { T::from_text(text) } noexcept -> std::same_as<std::optional<T>>;
 };
+
+// A from_text type that opts out of the default refusals of decoded text (the header
+// comment): its from_text sees control bytes, a capture's '/' and "." or "..".
+template <class T>
+concept takes_any_bytes = from_text<T> && requires { requires T::any_bytes; };
 
 // A query parameter's default as a template argument: a number, `true` or `false`, or a
 // string literal of at most max_text characters.

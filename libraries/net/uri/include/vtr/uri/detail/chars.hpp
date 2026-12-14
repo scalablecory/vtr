@@ -3,7 +3,9 @@
 // test characters only through these functions.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace vtr::uri::detail {
 
@@ -64,6 +66,16 @@ constexpr int hex_value(char c) noexcept {
 
 constexpr char to_lower(char c) noexcept {
   return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+// Whether `text` is `lower` (a constant in lower case) without case: a scheme's comparison.
+constexpr bool equals_lower(std::string_view text, std::string_view lower) noexcept {
+  if (text.size() != lower.size())
+    return false;
+  for (std::size_t i = 0; i < text.size(); ++i)
+    if (to_lower(text[i]) != lower[i])
+      return false;
+  return true;
 }
 
 } // namespace vtr::uri::detail

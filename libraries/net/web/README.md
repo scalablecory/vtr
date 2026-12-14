@@ -38,7 +38,7 @@ API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`
 `vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`),
 `vtr/web/fetch.hpp` (`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`),
 `vtr/web/bind.hpp`
-(`arena`, `query`, `required_query`, `from_text`), `vtr/web/predicates.hpp`,
+(`arena`, `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
 `vtr/web/results.hpp` (`status`, `status_of`, `result`, `not_found`, ...),
 `vtr/web/negotiate.hpp` (`match_accept`, `accept_weight`, `media_type_of`),
 `vtr/web/handler_task.hpp` (`handler_task`, `awaited_response`).
@@ -153,8 +153,9 @@ written as the response (decision 0096 item 4: a client chooses how often it sen
 request), and counted in `router_stats`. What a handler throws passes through unchanged,
 the response as the handler left it; `http`'s handler boundary catches it and calls
 `router::on_failure(head, thrown)`, which counts it and records the route that was
-running (`last_failure`). A binding that fails (400 for a bad escape, an overflow or a
-required query; 500 when the arena cannot hold a decoded value) rewinds the arena to its
+running (`last_failure`). A binding that fails (400 for a bad escape, an overflow, a
+required query, or decoded text "Known hazards" lists as refused; 500 when the arena
+cannot hold a decoded value) rewinds the arena to its
 mark before the route's bindings. A coroutine handler whose frame or arena handle the
 arena cannot hold is not run: 500, a value, the arena rewound likewise. What a coroutine
 handler lets escape is kept in its promise until the server's await rethrows it (with
@@ -196,6 +197,17 @@ is no conversion boundary in this component.
   web::routes<...> {};`).
 - A header predicate compares the field's first value only; a client that repeats the
   field is judged by its first.
+- Decoded text (decision 0100 item 10, `bind.hpp`): a text capture, a catch-all and a
+  text query value never hold a control byte (0x00 to 0x1F, 0x7F); a text capture never
+  holds '/' and is never "." or ".."; no segment of a catch-all is "." or ".." (raw or
+  from "%2E"). A capture or catch-all that would is 400; a query value that would does
+  not convert. Any other byte, non-ASCII included, reaches the handler as data. A
+  `from_text` type with `any_bytes` (`web::takes_any_bytes`) opts out and sees them all.
+- The router routes an origin-form target as its caller checked it (`router.hpp`): its
+  bytes are visible ASCII, which `http` and `http2` check; the rest of RFC 9112's
+  grammar is not checked again ('#' in a path is data).
+- A literal matches an escaped segment only through escapes of unreserved characters
+  ("/%7Eme" takes "/~me"; "/v%3B1" does not take "/v;1": RFC 3986 2.2, 6.2.2.2).
 
 ## Not supported
 
@@ -213,14 +225,16 @@ is no conversion boundary in this component.
 ## Verification
 
 - `web_test`: matching, precedence and fall-through, capture syntax and conversion,
-  escapes (borrowed, decoded, invalid, no room), the catch-all, 404, 405 and `Allow`,
-  HEAD, method case, target forms (22 cases).
-- `web_bind_test`: each binding, query defaults and refusals, the arena's rewind,
-  results, response overflow, lambdas, controllers, nested groups, derived tables, a
-  handler's throw and `on_failure`, integer conversion, `binds_state` (18 cases).
+  escapes (borrowed, decoded, invalid, no room, reserved ones against a literal), the
+  catch-all, dot segments, '/' and control bytes refused, 404, 405 and `Allow`, HEAD,
+  method case, target forms (26 cases).
+- `web_bind_test`: each binding, query defaults and refusals (control bytes included),
+  `takes_any_bytes`, the arena's rewind, results, response overflow, lambdas,
+  controllers, nested groups, derived tables, a handler's throw and `on_failure`,
+  integer conversion, `binds_state` (20 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream, a
-  stop, no arena room (9 cases).
+  stop, no arena room (11 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, split Accept, no field loop without field predicates (15 cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,

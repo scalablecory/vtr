@@ -110,8 +110,10 @@ constexpr bool is_lower_token(std::string_view s) noexcept {
   return true;
 }
 
-// A literal segment's characters: RFC 3986 pchar without '%' (a pattern holds text as it
-// reads once decoded, never an escape) and without the braces of a capture.
+// A literal segment's characters: RFC 3986 pchar without '%' (a pattern holds no escape)
+// and without the braces of a capture. A request's segment matches a literal byte for
+// byte, or with escapes of unreserved characters decoded; an escape of a reserved
+// character never matches that character (RFC 3986 2.2, 6.2.2.2: "%3B" is not ';').
 constexpr bool is_literal_char(char c) noexcept {
   if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || is_digit(c))
     return true;

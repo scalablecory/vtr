@@ -22,6 +22,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   coroutine route makes the router `http`'s awaited kind, returning an
   `awaited_response`. Captures and queries bind by value for them; `io::cancel_token`
   binds the connection's stop. Tests: `web_coro_test`, `web_serve_test`.
+- What binds changed (decision 0100 item 10): a catch-all with a "." or ".." segment
+  (raw or from "%2E") is 400, as is a text capture that is "." or "..", or decodes to
+  hold '/'; a text capture, a catch-all and a text query value that decode to hold a
+  control byte (0x00 to 0x1F, 0x7F) are refused (400; an optional query takes its
+  default). A `from_text` type declaring `any_bytes` (`web::takes_any_bytes`) opts out.
+  A literal no longer matches an escape of a reserved character ("/v%3B1" is not
+  "/v;1"; RFC 3986 2.2, 6.2.2.2): only escapes of unreserved characters match.
+  `router.hpp` states what it relies on in an origin-form target.
 - `basic_fetcher` (`vtr/web/fetch.hpp`): a GET by name for a coroutine handler over
   `dns::connector` and a fresh `http::client`, its outcomes `fetch_status` values, the
   caller's stop closing the connection; web now depends on `dns`. `binds_state<Table, T>`

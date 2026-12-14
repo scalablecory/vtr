@@ -84,18 +84,29 @@ struct authority {
 enum class target_form : std::uint8_t { origin, absolute, authority, asterisk };
 
 // A request-target split by form. Origin-form fills `ref.path` and the query; absolute-form
-// all of `ref` but the fragment; authority-form only `ref.authority`; asterisk-form none.
+// all of `ref` but the fragment; authority-form `ref.authority` (with `has_authority` set)
+// and nothing else; asterisk-form none. For authority-form `ref` is not a reference to
+// recompose (its write() gives "//" and the target, a network-path reference):
+// recompose the target with this type's own size() and write().
 struct request_target {
   target_form form = target_form::origin;
   reference ref;
+
+  // The length of the target recomposed.
+  [[nodiscard]] std::size_t size() const noexcept;
+  // Writes the target recomposed to the front of `out`, which holds at least size() bytes,
+  // and returns its length. For a target parse_target() returned, it is the text parsed.
+  std::size_t write(std::span<char> out) const noexcept;
 };
 
 // Parses a request-target for `method` (RFC 9112 3.2): CONNECT takes authority-form only
-// (uri-host ":" port, no userinfo); "*" is asterisk-form, for OPTIONS only; a target
-// starting with '/' is origin-form (absolute-path [ "?" query ], so "//a" is a path, not an
-// authority); anything else must be absolute-form (an absolute-URI: no fragment).
-// std::nullopt when the target does not match its form. Whether a port is in range, or a
-// scheme is http, is the caller's question.
+// (uri-host ":" port, no userinfo, the host and the port non-empty: RFC 9110 9.3.6); "*" is
+// asterisk-form, for OPTIONS only; a target starting with '/' is origin-form (absolute-path
+// [ "?" query ], so "//a" is a path, not an authority); anything else must be absolute-form
+// (an absolute-URI: no fragment), and one whose scheme is http or https (any case) needs an
+// authority with a non-empty host (RFC 9110 4.2.1, 4.2.2). std::nullopt when the target does
+// not match its form. Whether a port is in range (CONNECT's above 0), and whether userinfo
+// in an http URI is an error (RFC 9110 4.2.4), are the caller's questions.
 [[nodiscard]] std::optional<request_target> parse_target(std::string_view target,
                                                          std::string_view method) noexcept;
 

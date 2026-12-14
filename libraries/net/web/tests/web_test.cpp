@@ -242,3 +242,62 @@ TEST_CASE("web: the query does not take part in path matching") {
   CHECK_EQ(f.send(r, "GET", "/users/me?name=x").body, "me"sv);
   CHECK_EQ(f.send(r, "GET", "/?").body, "root"sv);
 }
+
+// A catch-all is where a static-file handler takes its path: a "." or ".." segment, raw or
+// decoded from "%2E", would climb out of its root, so it is 400 (bind.hpp).
+TEST_CASE("web: a catch-all never binds a dot segment") {
+  fixture f;
+  web::router<api> r;
+  for (const std::string_view target :
+       {"/files/../secret"sv, "/files/%2e%2e/secret"sv, "/files/a/%2E%2E/%2e%2e/secret"sv,
+        "/files/./x"sv, "/files/%2e/x"sv, "/files/a/.."sv, "/files/a/.%2E"sv, "/files/.."sv}) {
+    const auto a = f.send(r, "GET", target);
+    CHECK_EQ(a.status, 400);
+  }
+  CHECK_EQ(r.stats().bad_request, 8u);
+  // A segment that only begins or ends with dots is a name.
+  CHECK_EQ(f.send(r, "GET", "/files/.a/b../...").body, ".a/b../..."sv);
+  CHECK_EQ(f.send(r, "GET", "/files/%2Ea/x").body, ".a/x"sv);
+}
+
+// The catch-all refuses "%2F"; a one-segment text capture refuses it too, and "." and "..".
+TEST_CASE("web: a text capture never binds a '/' or a dot segment") {
+  fixture f;
+  web::router<api> r;
+  CHECK_EQ(f.send(r, "GET", "/users/..%2F..%2Fetc").status, 400);
+  CHECK_EQ(f.send(r, "GET", "/users/a%2fb").status, 400);
+  CHECK_EQ(f.send(r, "GET", "/users/%2e%2e").status, 400);
+  CHECK_EQ(f.send(r, "GET", "/users/..").status, 400);
+  CHECK_EQ(f.send(r, "GET", "/users/.").status, 400);
+  CHECK_EQ(f.send(r, "GET", "/users/%2E").status, 400);
+  CHECK_EQ(f.send(r, "GET", "/users/...").body, "..."sv);
+  CHECK_EQ(f.send(r, "GET", "/users/%7Eada").body, "~ada"sv);
+}
+
+TEST_CASE("web: a capture never binds a NUL or another control byte") {
+  fixture f;
+  web::router<api> r;
+  for (const std::string_view target : {"/users/a%00b"sv, "/users/a%0D%0Ab"sv, "/users/%1F"sv,
+                                        "/files/a%00.txt"sv, "/files/x%7F"sv, "/files/a/%0a"sv})
+    CHECK_EQ(f.send(r, "GET", target).status, 400);
+  CHECK_EQ(f.send(r, "GET", "/users/a%20b").body, "a b"sv); // a space is not a control byte
+  CHECK_EQ(f.send(r, "GET", "/files/%7E%C3%A9").body, "~\xc3\xa9"sv);
+}
+
+// RFC 3986 2.2 and 6.2.2.2: a reserved character and its percent-encoding are not
+// equivalent; an unreserved one and its encoding are.
+namespace {
+std::string_view matrix() { return "matrix"; }
+using reserved_api =
+    web::routes<web::get<"/v;1", matrix>, web::get<"/a:b", matrix>, web::get<"/~me", matrix>>;
+} // namespace
+
+TEST_CASE("web: a literal's reserved character does not match its percent-encoding") {
+  fixture f;
+  web::router<reserved_api> r;
+  CHECK_EQ(f.send(r, "GET", "/v;1").status, 200);
+  CHECK_EQ(f.send(r, "GET", "/v%3B1").status, 404);
+  CHECK_EQ(f.send(r, "GET", "/a%3Ab").status, 404);
+  CHECK_EQ(f.send(r, "GET", "/%7Eme").status, 200);
+  CHECK_EQ(f.send(r, "GET", "/%7e%6De").status, 200);
+}

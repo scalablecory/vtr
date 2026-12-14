@@ -70,20 +70,11 @@ void put_normalized(writer& w, std::string_view s, bool lower) noexcept {
   }
 }
 
-bool iequals(std::string_view a, std::string_view b) noexcept {
-  if (a.size() != b.size())
-    return false;
-  for (std::size_t i = 0; i < a.size(); ++i)
-    if (detail::to_lower(a[i]) != b[i])
-      return false;
-  return true;
-}
-
 // The default port of http and https (RFC 9110 4.2.1, 4.2.2), or 0 for another scheme.
 unsigned default_port(std::string_view scheme) noexcept {
-  if (iequals(scheme, "http"))
+  if (detail::equals_lower(scheme, "http"))
     return 80;
-  if (iequals(scheme, "https"))
+  if (detail::equals_lower(scheme, "https"))
     return 443;
   return 0;
 }

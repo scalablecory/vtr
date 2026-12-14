@@ -2,6 +2,7 @@
 // segments and query parameters (percent.hpp).
 #include <array>
 #include <string>
+#include <utility>
 #include <vector>
 #include <vtr/allocators/arena.hpp>
 #include <vtr/testing/testing.hpp>
@@ -238,8 +239,12 @@ TEST_CASE("uri: an invalid escape is refused, never passed through, and allocate
     CHECK(r.error() == uri::outcome::invalid_escape);
     CHECK(!uri::decoded_size(s).has_value());
     CHECK(!uri::decodes_to(s, "A"));
+    std::array<char, 8> out{};
+    CHECK(!uri::decode_into(s, out).has_value());
   }
   CHECK_EQ(arena.used(), 0u);
+  // An invalid escape never compares as a byte, not even the one it would read as.
+  CHECK(!uri::decodes_to("%zz", "\xff"));
 }
 
 TEST_CASE("uri: decoding into a full arena is no_room, not truncated") {
@@ -272,6 +277,15 @@ TEST_CASE("uri: decodes_to compares as it decodes") {
   CHECK(uri::decodes_to("a+b", "a+b"));
   CHECK(!uri::decodes_to("a+b", "a b"));
   CHECK(uri::decodes_to("a+b", "a b", uri::plus::space));
+  // escapes::unreserved: an escape of a reserved character is not that character (RFC 3986
+  // 2.2, 6.2.2.2); one of an unreserved character is.
+  constexpr auto only = uri::escapes::unreserved;
+  CHECK(uri::decodes_to("v%3B1", "v;1"));
+  CHECK(!uri::decodes_to("v%3B1", "v;1", uri::plus::literal, only));
+  CHECK(!uri::decodes_to("a%3Ab", "a:b", uri::plus::literal, only));
+  CHECK(!uri::decodes_to("a%20b", "a b", uri::plus::literal, only));
+  CHECK(uri::decodes_to("%7Euser%2D1", "~user-1", uri::plus::literal, only));
+  CHECK(uri::decodes_to("v;1", "v;1", uri::plus::literal, only));
 }
 
 TEST_CASE("uri: a path's segments are split on the raw '/', before decoding") {
@@ -310,4 +324,35 @@ TEST_CASE("uri: a query's parameters split on '&' and the first '='") {
   CHECK_EQ(found->value, "Ada"sv); // the first occurrence
   CHECK(!q.find("missing").has_value());
   CHECK(!q.find("x=1").has_value());
+}
+
+// RFC 9110 9.3.6: CONNECT names the host and the port; there is no default port.
+TEST_CASE("uri: CONNECT's authority-form needs a host and a port") {
+  CHECK(!uri::parse_target("example.com:", "CONNECT").has_value()); // empty port
+  CHECK(!uri::parse_target(":443", "CONNECT").has_value());         // empty host
+  CHECK(uri::parse_target("example.com:443", "CONNECT").has_value());
+}
+
+// RFC 9110 4.2.1, 4.2.2: a recipient rejects an http or https URI with an empty host; the
+// scheme compares without case, and other schemes keep RFC 3986's empty reg-name.
+TEST_CASE("uri: an http target with an empty host is refused") {
+  CHECK(!uri::parse_target("http:///x", "GET").has_value());
+  CHECK(!uri::parse_target("http://:80/", "GET").has_value());
+  CHECK(!uri::parse_target("HTTPS://@:1/", "GET").has_value());
+  CHECK(!uri::parse_target("http:/x", "GET").has_value()); // no authority at all
+  CHECK(uri::parse_target("HTTP://a/", "GET").has_value());
+  CHECK(uri::parse_target("file:///etc", "GET").has_value());
+}
+
+// request_target's own write: authority-form's `ref` would recompose as "//host:port".
+TEST_CASE("uri: an authority-form target recomposes to the target") {
+  for (const auto& [target, method] :
+       {std::pair{"example.com:443"sv, "CONNECT"sv}, std::pair{"*"sv, "OPTIONS"sv},
+        std::pair{"/a?b"sv, "GET"sv}, std::pair{"http://h/p?q"sv, "GET"sv}}) {
+    const auto t = uri::parse_target(target, method);
+    REQUIRE(t.has_value());
+    std::string s(t->size(), '\0');
+    s.resize(t->write(s));
+    CHECK_EQ(s, target);
+  }
 }

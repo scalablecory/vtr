@@ -22,7 +22,7 @@ browser parsing) and does no I/O.
   (case, percent-encoding, dot segments; http's and https's empty path and default port).
 
 API: `vtr/uri/uri.hpp` (`parse`, `parse_authority`, `parse_target`, `reference`),
-`vtr/uri/percent.hpp` (`decode`, `decodes_to`, `path_segments`, `query_params`),
+`vtr/uri/percent.hpp` (`decode`, `decodes_to`, `escapes`, `path_segments`, `query_params`),
 `vtr/uri/normalize.hpp` (`remove_dot_segments`, `resolve`, `normalize`).
 
 ```cpp
@@ -79,7 +79,13 @@ No fixed limit: the sizes are the input's. No coroutines.
 
 - A decoded segment or value may hold any byte, NUL and '/' included (`%00`, `%2F`):
   split before decoding, as `path_segments` and `query_params` do, and treat what comes
-  out as data.
+  out as data (`web` refuses such bytes in what it binds, decision 0100 item 10).
+- `decodes_to` compares every escape as its byte unless `escapes::unreserved` is asked
+  for: a literal matched against a path segment takes that mode, as "%3B" and ';' are
+  not equivalent (RFC 3986 2.2, 6.2.2.2).
+- `parse_target` leaves a port's range and userinfo in an http URI to the caller; for
+  authority-form, `ref` recomposes as "//" and the target: recompose with
+  `request_target::write`.
 - `normalize` decodes `%2E` before removing dot segments (RFC 3986 6.2.2's order), so
   "/a/%2E%2E/b" normalizes to "/b". A router that matches the raw path instead sees the
   segment "%2E%2E".
@@ -96,13 +102,18 @@ No fixed limit: the sizes are the input's. No coroutines.
 ## Verification
 
 - `uri_test`: the grammar's classes at their edges and refusals, every host kind and IPv6
-  alternative, the request-target forms, decoding (borrowed, exact allocation, invalid
-  escape, no room, in place), segments and query parameters.
+  alternative, the request-target forms (CONNECT's and http's empty hosts and ports
+  refused, every form recomposed), decoding (borrowed, exact allocation, invalid escape,
+  no room, in place, `escapes::unreserved`), segments and query parameters.
 - `uri_resolve_test`: every example of RFC 3986 5.4.1 (23) and 5.4.2 (19), the 53 other
   entries of Go's `net/url` `resolveReferenceTests` (all pass, no deviation), 5.2.4's
   dot-segment examples, 6.2.2's normalization example and 6.2.3's http rules.
-- `uri_fuzz`: properties over every entry point (recomposition is the input; normalize
-  is idempotent and its result parses; a resolution parses; no dot segment survives).
+- `uri_fuzz`: properties over every entry point, `query_params`, `find` and
+  `port_number` included (recomposition of a reference and of each target form is the
+  input; an http target has a host; both `decodes_to` modes agree with `decode`; the
+  parameters rebuild the query; normalize is idempotent and its result parses; a
+  resolution parses; no dot segment survives). Seeds reach every target form, 5.2.4's
+  rootless rules, malformed IP literals and an out-of-range port.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks
