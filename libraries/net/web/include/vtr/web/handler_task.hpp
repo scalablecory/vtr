@@ -152,8 +152,8 @@ struct frame_arena {
   }
 
 private:
-  const http::request* from_; // where the arena came from and goes back to
-  alloc::owned_arena real_;   // the request's arena, from `from_`
+  const http::request* from_;              // where the arena came from and goes back to
+  alloc::owned_arena real_;                // the request's arena, from `from_`
   alloc::owned_arena lent_{*this, &real_}; // `inner`'s, until the handler takes it
 
   bool running_ = true;     // frame_ended() not yet called

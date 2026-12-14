@@ -69,7 +69,7 @@ phase 13h by backlog item).
 | [2026-12-12-p13b-usb-rpi.md](2026-12-12-p13b-usb-rpi.md) | Phase 13b: the USB host stack, DWC2 and the Raspberry Pi compositions | 2026-12-12 | 16 (P13BU-) | 2: P13BU-13 (phase 13f); P13BU-11 (phase 15) |
 | [2026-12-13-agent-workability/](2026-12-13-agent-workability/README.md) | What keeps the code base workable for agents and what is degrading: organization, comments, separation of concerns, anti-patterns, documents, past sessions, rules and skills; its findings are placed in phase 13h by backlog item, not by id | 2026-12-13 | 44 (AW-) | not counted |
 | [2026-12-14-uri.md](2026-12-14-uri.md) | Phase 12d: `libraries/net/uri` and the router's decoding through it | 2026-12-14 | 9 (URI-) | 0 |
-| [2026-12-14-web.md](2026-12-14-web.md) | Phase 12d: `libraries/net/web` (router, coroutine handlers, fetch) and its seams with `http` and `uri` | 2026-12-14 | 8 (WEB-) | 8: WEB-1 to 8 (phase 12d) |
+| [2026-12-14-web.md](2026-12-14-web.md) | Phase 12d: `libraries/net/web` (router, coroutine handlers, fetch) and its seams with `http` and `uri` | 2026-12-14 | 8 (WEB-) | 1: WEB-6 (phase 12d) |
 <!-- end generated -->
 
 ## How the open findings are counted
