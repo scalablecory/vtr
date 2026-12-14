@@ -659,6 +659,16 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the load-failures self-review (2026-12-13):
+        - a reproduction stop rule in `.claude/agents/vtr-worker.md`: about 30 runs under
+          the condition that failed (named in the brief), plus one harsher condition;
+          then record the non-reproduction and add diagnostics so the next failure
+          explains itself;
+        - a new tools/repro.py: a loop runner that keeps every run's log and records the
+          load;
+        - `qemu_run.Guest` dumps the QEMU monitor state before killing a guest on
+          timeout (opt-in by an environment variable);
+        - `qemu_run.output_file()` listed in `.claude/rules/tests.md`'s shared helpers.
   - [ ] From the web minimal-API research self-review (2026-12-13):
         - `qemu_run.py` stops as soon as `--expect` matches: a 13 s boot took 32 s of
           wall time;
