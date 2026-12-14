@@ -443,6 +443,46 @@ class ValueCall(unittest.TestCase):
         self.assertEqual(len(self.check('  return 0;\n', ratchet=ratchet)), 1)
 
 
+class NoreturnNothrow(unittest.TestCase):
+    """No function of the exception runtime is both noreturn and nothrow: GCC's Arm backend
+    then saves no callee-saved register, and an exception leaving it restores garbage."""
+
+    RUNTIME = 'libraries/core/cxxabi/src/abi.cpp'
+
+    def check(self, text, path=RUNTIME):
+        return fails(path, text, ('noreturn-nothrow',))
+
+    def test_both_fail_with_their_line(self):
+        self.assertEqual(self.check('int a;\n[[noreturn]] void f() noexcept;\n'),
+                         [(2, 'noreturn-nothrow', 'a noreturn function declared noexcept')])
+        self.assertEqual(len(self.check('[[noreturn, gnu::used]] void f(int x)\n'
+                                        '    noexcept {\n  g();\n}\n')), 1)
+        self.assertEqual(len(self.check('__attribute__((noreturn)) void f() noexcept;\n')), 1)
+        self.assertEqual(len(self.check('[[noreturn]] void f() noexcept;\n',
+                                        'libraries/core/unwind/include/vtr/unwind/abi.hpp')), 1)
+
+    def test_one_without_the_other_passes(self):
+        self.assertEqual(self.check('[[noreturn]] void f();\nvoid g() noexcept;\n'
+                                    '[[noreturn]] void h() noexcept(false);\n'), [])
+        # The noexcept of the next declaration, past this one's end, is not its own.
+        self.assertEqual(self.check('[[noreturn]] void f();\nvoid g() noexcept;\n'
+                                    '[[noreturn]] void h() { k(); }\nvoid i() noexcept {}\n'), [])
+
+    def test_a_marked_function_passes(self):
+        self.assertEqual(self.check('[[noreturn]] void t() noexcept; // NOLINT(noreturn-nothrow)\n'
+                                    '// NOLINTNEXTLINE(noreturn-nothrow)\n'
+                                    '[[noreturn]] void u() noexcept;\n'), [])
+        self.assertEqual(len(self.check('// NOLINT(noreturn-nothrow)\n'
+                                        '[[noreturn]] void u() noexcept;\n')), 1)
+        self.assertEqual(len(self.check('[[noreturn]] void u() noexcept; '
+                                        '// NOLINTNEXTLINE(noreturn-nothrow)\n')), 1)
+
+    def test_only_the_runtime_is_checked(self):
+        for path in (SOURCE, HEADER, 'hal/cortex_m/src/machine.cpp',
+                     'libraries/core/cxxabi/tests/cxxabi_runtime_test.cpp'):
+            self.assertEqual(self.check('[[noreturn]] void f() noexcept;\n', path), [], path)
+
+
 class Whole(unittest.TestCase):
     def test_an_entry_for_a_file_that_is_gone_fails(self):
         ratchet = {'history': {'gone.cpp': ['comment: CA-4'], SOURCE: ['comment: CA-3']}}

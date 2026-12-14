@@ -24,6 +24,7 @@ Single objects and small static programs only; nothing builds the tree but
 | `type-info-sizes.md` | The M1 images' type-info bytes with RTTI on (phase 13j's E4b) |
 | `map_sizes.py` | A GNU ld link map's bytes per object of the archives named, by section |
 | `ehabi-runtime-size.md` | The EHABI exception runtime's bytes in a Cortex-M image (phase 13j's E5) |
+| `e6-image-sizes.md` | Every M1 image's and the link probes' size before and after phase 13j's E6 turned exceptions and RTTI on, and where the growth is |
 
 Commands, from the checkout root, with the presets configured in the main checkout's
 `build/` (any configured `build/` works: `B=... run_tus.sh`):

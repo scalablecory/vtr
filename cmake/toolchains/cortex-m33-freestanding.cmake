@@ -24,7 +24,7 @@ set(CMAKE_CXX_MODULE_STD OFF)
 set(VTR_FREESTANDING ON CACHE BOOL "" FORCE)
 # -funwind-tables: every function has an EHABI entry in .ARM.exidx, which the in-tree
 # unwinder reads (decision 0096 items 1 and 2).
-set(_f "-mcpu=cortex-m33 -mthumb -mfloat-abi=soft -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -funwind-tables")
+set(_f "-mcpu=cortex-m33 -mthumb -mfloat-abi=soft -ffreestanding -fno-stack-protector -fno-threadsafe-statics -funwind-tables")
 # The constrained profile (decision 0040): one CPU (the default), and 16 KiB per-CPU arena
 # chunks, so the default pool's buckets end at 7 KiB and larger frames take pages.
 string(APPEND _f " -DVTR_ALLOC_CPU_CHUNK_BYTES=16384")
@@ -40,3 +40,8 @@ set(CMAKE_CXX_STANDARD_LIBRARIES "${VTR_LIBGCC}")
 # check (tools/footprint/unwind_check.py) tells a function with no entry from one whose
 # entry the linker folded into its neighbour's.
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-nostdlib -nostartfiles -static -Wl,--no-merge-exidx-entries")
+# The libraries in one group: GNU ld reads an archive once, in order, and the C++ runtime
+# every image links (libraries/core/unwind and cxxabi) and the platform call each other
+# (a landing pad names the personality routine; the runtime calls the platform's panic
+# and the hal's register save). The DWARF profiles link with lld, which needs no group.
+set(CMAKE_CXX_LINK_EXECUTABLE "<CMAKE_CXX_COMPILER> <FLAGS> <CMAKE_CXX_LINK_FLAGS> <LINK_FLAGS> <OBJECTS> -o <TARGET> -Wl,--start-group <LINK_LIBRARIES> -Wl,--end-group")

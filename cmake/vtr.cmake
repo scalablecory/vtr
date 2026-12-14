@@ -67,10 +67,10 @@ if(NOT TARGET vtr_warnings)
     -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion
     -Wnon-virtual-dtor -Wimplicit-fallthrough
     $<$<BOOL:${VTR_WERROR}>:-Werror>)
-  # Exceptions and RTTI are off while the in-tree runtime does not yet work on every
-  # no-OS target (decision 0096 items 1 and 22).
+  # Exceptions and RTTI are on, the compilers' default, in every build (decision 0096 item
+  # 1): a hosted program uses the toolchain's runtime, and a no-OS image links the in-tree
+  # one (libraries/core/unwind and cxxabi, which cmake/vtr-native.cmake's image helpers add).
   add_library(vtr_profile INTERFACE)
-  target_compile_options(vtr_profile INTERFACE -fno-exceptions -fno-rtti)
   # A no-OS image is one statically linked program, whose linker merges each type's
   # type-info name: <typeinfo> compares type-infos by those addresses (no strcmp, which
   # the platforms' runtimes do not define). libraries/core/cxxabi's matching compares the

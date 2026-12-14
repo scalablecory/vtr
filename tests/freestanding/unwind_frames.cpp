@@ -3,7 +3,7 @@
 // .ARM.exidx and .ARM.extab), compiler-emitted landing pads, the architecture's register
 // capture and restore, the personality routine and the __cxa_* layer
 // (libraries/core/cxxabi), booted under QEMU on x86-64, AArch64 (UEFI and kernel), RV32
-// and Cortex-M (the EHABI). Built with -fexceptions -frtti (this file only).
+// and Cortex-M (the EHABI). Every file is built with exceptions and RTTI but no_table.cpp.
 //
 // Cases, each printing a line the QEMU test expects:
 // - backtrace: _Unwind_Backtrace from three nested calls reports each return address
@@ -13,27 +13,36 @@
 //   catching frame's callee-saved values survive;
 // - forced: a forced unwind runs the same guards and a catch (...) that rethrows it, and
 //   its stop function resumes the frame it was told to stop at;
-// - end of stack: a raise nothing handles returns `end_of_stack` with no cleanup run;
+// - end of stack: a raise nothing handles below the frame with no table (no_table.cpp)
+//   returns `end_of_stack` with no cleanup run;
 // - C++: catch by type (the class, a base, std::exception for std::bad_alloc), a typed
 //   clause passed over for a later one and for catch (...), rethrow, nested try blocks,
 //   a cleanup-only frame's destructor, std::uncaught_exceptions inside it, and
 //   std::exception_ptr captured, carried out of its handler and rethrown, an int caught
-//   past a `long` clause; the pool ends empty;
+//   past a `long` clause, nested throws (a second exception thrown and caught inside a
+//   handler, and inside a destructor the first one's unwinding runs), and a thrown
+//   type-info whose name is an unmerged copy of the clause's; the pool ends empty;
 // - RTTI: every case of vtr/cxxabi/testing/rtti_cases.hpp (dynamic_cast, typeid, catch by
 //   class through multiple, virtual, private and ambiguous bases, by pointer with its
-//   conversions) gives the hosted ABI's answer, checked in as rtti_expected.hpp.
+//   conversions) gives the hosted ABI's answer, checked in as rtti_expected.hpp;
+// - LSDA bounds: three offsets that wrap a 32-bit size_t into the table are refused;
+// - no table: a backtrace from below a frame with no unwind entry (no_table.cpp) ends
+//   there.
 //
 // With VTR_UNWIND_FRAMES_FATAL defined the image runs, after those, one case that must
 // panic, printing its first line: 1, a destructor throwing during unwinding
 // (std::terminate); 2, a fifth exception while four are held (the pool's exhaustion);
 // 3 to 6, a walk over hand-built malformed type-infos (a class its own base, a walk past
 // its visit bound, too many bases, a null base); 7, a dynamic_cast of an object whose
-// vtable pointer is null.
+// vtable pointer is null; 8, a throw through the frame with no table (std::terminate).
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <new>
+#include <typeinfo>
 
 #include <vtr/cxxabi/abi.hpp>
+#include <vtr/cxxabi/lsda.hpp>
 #include <vtr/cxxabi/testing/rtti_cases.hpp>
 #include <vtr/cxxabi/testing/rtti_expected.hpp>
 #include <vtr/cxxabi/type_info.hpp>
@@ -317,6 +326,11 @@ bool forced_case() {
 
 // ---- end of stack
 
+// In no_table.cpp, built without exceptions or unwind tables: calls `callee` and returns.
+// The search ends at it, as at the stack's end: every frame above has a table, and a
+// `noexcept` one (the platform's start, app_main) would answer "terminate".
+extern "C" void vtr_unwind_frames_no_table(void (*callee)()) noexcept;
+
 int unhandled_reason = 0;
 
 [[gnu::noinline]] void unhandled_inner() {
@@ -327,7 +341,7 @@ int unhandled_reason = 0;
 
 bool end_of_stack_case() {
   guards_run = 0;
-  unhandled_inner();
+  vtr_unwind_frames_no_table(&unhandled_inner);
   // The guard ran on the normal return; the search phase installed nothing.
   const bool ok = unhandled_reason == static_cast<int>(reason::end_of_stack) && guards_run == 1;
   vtr::platform::print("unwind end of stack %s: reason %d\n", ok ? "ok" : "FAILED",
@@ -497,14 +511,104 @@ int by_fundamental() {
   return -1;
 }
 
+// A second exception thrown and caught inside the handler of the first: two records in
+// the pool and on the caught stack, the inner one the top.
+int throw_in_handler() {
+  const auto& state = vtr::cxxabi::this_core_state();
+  try {
+    throw_fn(15);
+  } catch (const base_error& outer) {
+    try {
+      throw_fn(16);
+    } catch (const base_error& inner) {
+      if (state.pool.in_use() != 2 || state.caught.size() != 2 || std::uncaught_exceptions() != 0) {
+        return -10;
+      }
+      return outer.code + inner.code; // 31
+    }
+  }
+  return -1;
+}
+
+// A destructor run by the unwinding of one exception throws and catches another: the
+// first is still uncaught there, and it reaches its own handler afterwards.
+int inner_code = 0;
+int uncaught_in_destructor = -1;
+struct catches_in_destructor {
+  catches_in_destructor() = default;
+  catches_in_destructor(const catches_in_destructor&) = delete;
+  catches_in_destructor& operator=(const catches_in_destructor&) = delete;
+  ~catches_in_destructor() {
+    try {
+      throw_fn(17);
+    } catch (const base_error& e) {
+      inner_code = e.code;
+      uncaught_in_destructor = std::uncaught_exceptions();
+    }
+  }
+};
+
+[[gnu::noinline]] void throw_past_catcher() {
+  const catches_in_destructor c;
+  throw_fn(18);
+}
+
+int throw_in_cleanup() {
+  inner_code = 0;
+  uncaught_in_destructor = -1;
+  try {
+    throw_past_catcher();
+  } catch (const derived_error& e) {
+    return inner_code == 17 && uncaught_in_destructor == 1 ? e.code : -11;
+  }
+  return -1;
+}
+
+} // namespace
+
+// A class at namespace scope, so its type-info name is not compared by address alone
+// ('*', internal linkage).
+struct unwind_frames_named_error {
+  int code;
+};
+
+namespace {
+
+// A thrown type-info that is a second copy of another's, with its name in a buffer of
+// its own: catch matching compares the two names character by character, which no
+// type the linker merged reaches.
+char copied_name[64];
+int by_unmerged_name() {
+  const char* name = typeid(unwind_frames_named_error).name();
+  std::size_t n = 0;
+  for (; name[n] != '\0' && n + 1 < sizeof(copied_name); ++n) {
+    copied_name[n] = name[n];
+  }
+  copied_name[n] = '\0';
+  __cxxabiv1::__class_type_info twin(copied_name);
+  if (twin.name() == name) {
+    return -12;
+  }
+  try {
+    void* object = __cxxabiv1::__cxa_allocate_exception(sizeof(unwind_frames_named_error));
+    ::new (object) unwind_frames_named_error{19};
+    __cxxabiv1::__cxa_throw(object, &twin, nullptr);
+  } catch (const unwind_frames_named_error& e) {
+    return e.code;
+  }
+  return -1;
+}
+
 bool cxx_case() {
-  const int results[] = {by_type(),       by_base(), by_std_base(),  catch_all_after_typed(),
-                         nested(),        rethrow(), cleanup_runs(), exception_ptr_rethrow(),
-                         by_fundamental()};
-  const int expected[] = {7, 8, 1, 9, 10, 11, 12, 13, 14};
+  const int results[] = {
+      by_type(),        by_base(),          by_std_base(),      catch_all_after_typed(),
+      nested(),         rethrow(),          cleanup_runs(),     exception_ptr_rethrow(),
+      by_fundamental(), throw_in_handler(), throw_in_cleanup(), by_unmerged_name()};
+  const int expected[] = {7, 8, 1, 9, 10, 11, 12, 13, 14, 31, 18, 19};
+  static_assert(sizeof(results) == sizeof(expected));
   bool ok = live_errors == 0 && vtr::cxxabi::this_core_state().pool.in_use() == 0 &&
             vtr::cxxabi::this_core_state().caught.size() == 0;
-  for (int i = 0; i < 9; ++i) {
+  for (int i = 0; i < static_cast<int>(sizeof(expected) / sizeof(expected[0])); ++i) {
     if (results[i] != expected[i]) {
       vtr::platform::print("  C++ case %d: %d, expected %d\n", i, results[i], expected[i]);
       ok = false;
@@ -513,6 +617,98 @@ bool cxx_case() {
   vtr::platform::print("unwind c++ %s: live objects %d, pool slots in use %d\n",
                        ok ? "ok" : "FAILED", live_errors,
                        static_cast<int>(vtr::cxxabi::this_core_state().pool.in_use()));
+  return ok;
+}
+
+// ---- LSDA bounds at the width of the image's size_t
+//
+// Offsets an LSDA's fields give that pass the section only by wrapping: on a 32-bit
+// size_t (RV32, Cortex-M) each one wraps to an offset inside the table, which the
+// parser's explicit check must refuse; on 64-bit the reader refuses it as well. Each
+// expects `truncated`.
+
+constexpr word lsda_at = 0x10000;
+
+// A chain whose next displacement (2^32 - 1) lands, wrapped, on its own first record.
+bool action_wrap_refused() {
+  static constexpr std::byte bytes[] = {std::byte{0x01}, std::byte{0xff}, std::byte{0xff},
+                                        std::byte{0xff}, std::byte{0xff}, std::byte{0x0f}};
+  const section<word> table{bytes, lsda_at};
+  const vtr::cxxabi::lsda_header<word> header{};
+  const auto walked =
+      vtr::cxxabi::walk_actions(table, header, 1, [](std::int64_t) noexcept { return true; });
+  return !walked && walked.error() == error::truncated;
+}
+
+// A type-table index of 2^32 + 1, which wraps to entry 1.
+bool type_index_wrap_refused() {
+  static constexpr std::byte bytes[] = {std::byte{0x34}, std::byte{0x12}, std::byte{0},
+                                        std::byte{0},    std::byte{0x78}, std::byte{0x56},
+                                        std::byte{0},    std::byte{0}};
+  const section<word> table{bytes, lsda_at};
+  vtr::cxxabi::lsda_header<word> header{};
+  header.type_encoding = pe::udata4;
+  header.types_end = sizeof(bytes);
+  const bounded_memory<word> memory{table};
+  const auto type = vtr::cxxabi::type_at(table, header, (std::uint64_t{1} << 32) + 1, memory);
+  return !type && type.error() == error::truncated;
+}
+
+// An exception specification 2^32 bytes past the type table's end, which wraps to its
+// start: a list naming entry 1.
+bool spec_offset_wrap_refused() {
+  static constexpr std::byte bytes[] = {std::byte{0x34}, std::byte{0x12}, std::byte{0},
+                                        std::byte{0},    std::byte{0x01}, std::byte{0}};
+  const section<word> table{bytes, lsda_at};
+  vtr::cxxabi::lsda_header<word> header{};
+  header.type_encoding = pe::udata4;
+  header.types_end = 4;
+  const bounded_memory<word> memory{table};
+  const auto filter = ~static_cast<std::int64_t>(std::int64_t{1} << 32); // offset 2^32
+  const auto walked =
+      vtr::cxxabi::walk_spec(table, header, filter, memory, [](word) noexcept { return true; });
+  return !walked && walked.error() == error::truncated;
+}
+
+bool lsda_bounds_case() {
+  const bool actions = action_wrap_refused();
+  const bool index = type_index_wrap_refused();
+  const bool spec = spec_offset_wrap_refused();
+  const bool ok = actions && index && spec;
+  vtr::platform::print("unwind lsda bounds %s: %u-bit size_t, action %s, type index %s, "
+                       "specification %s\n",
+                       ok ? "ok" : "FAILED", static_cast<unsigned>(sizeof(std::size_t) * 8),
+                       actions ? "refused" : "ACCEPTED", index ? "refused" : "ACCEPTED",
+                       spec ? "refused" : "ACCEPTED");
+  return ok;
+}
+
+// ---- a frame with no unwind table
+
+trace_log no_table_log;
+reason no_table_reason = reason::no_reason;
+word no_table_inner_return = 0;
+
+void trace_below_no_table() {
+  no_table_inner_return = ip_of(__builtin_return_address(0));
+  no_table_reason = _Unwind_Backtrace(&record_frame, &no_table_log);
+  sink = sink + 1;
+}
+
+// A backtrace from below the frame stops there: the frame above it is never reached.
+bool no_table_case() {
+  no_table_log = {};
+  vtr_unwind_frames_no_table(&trace_below_no_table);
+  // pcs[0] is in trace_below_no_table; pcs[1], the return address into the frame with
+  // no table, is where the walk ends: it has no entry, so nothing above it is reported.
+  const bool ok = no_table_reason == reason::end_of_stack && no_table_log.count >= 1 &&
+                  no_table_log.count <= 2 &&
+                  (no_table_log.count < 2 || no_table_log.pcs[1] == no_table_inner_return);
+  vtr::platform::print("unwind no table %s: %d frames, reason %d\n", ok ? "ok" : "FAILED",
+                       no_table_log.count, static_cast<int>(no_table_reason));
+  if (!ok) {
+    print_walk();
+  }
   return ok;
 }
 
@@ -612,8 +808,26 @@ void malformed_rtti_case(int which) {
   sink = bad.info.__do_upcast(target, &object) ? 1 : 0;
 }
 
+void throw_below_no_table() { throw_fn(8); }
+
+// A `noexcept` frame, as an interrupt handler or completion callback is (decision 0096
+// item 6): its LSDA lists no call site for the throwing call, so the search ends in
+// std::terminate, though a catch waits above it.
+[[gnu::noinline]] void throw_through_noexcept() noexcept { throw_fn(9); }
+// Called through a pointer that may throw, so the compiler keeps the catch below.
+void (*volatile through_noexcept_fn)() = &throw_through_noexcept;
+
 int fatal_case(int which) {
-  if (which >= 3) {
+  if (which == 9) {
+    vtr::platform::print("unwind fatal: a throw out of a noexcept function\n");
+    try {
+      through_noexcept_fn();
+    } catch (...) {
+    }
+  } else if (which == 8) {
+    vtr::platform::print("unwind fatal: a throw through a frame with no table\n");
+    vtr_unwind_frames_no_table(&throw_below_no_table);
+  } else if (which >= 3) {
     malformed_rtti_case(which);
   } else if (which == 1) {
     vtr::platform::print("unwind fatal: a destructor throws during unwinding\n");
@@ -647,6 +861,8 @@ int run_cases() {
   ok = end_of_stack_case() && ok;
   ok = cxx_case() && ok;
   ok = rtti_case() && ok;
+  ok = lsda_bounds_case() && ok;
+  ok = no_table_case() && ok;
   if (fatal != 0) {
     return fatal_case(fatal); // after the rest: the state they leave is clean
   }
@@ -656,11 +872,4 @@ int run_cases() {
 
 } // namespace
 
-// The end-of-stack case needs a stack with no handler above it, and a `noexcept`
-// function that calls code which may throw has one (the compiler's terminate pad). So
-// app_main calls the cases through a pointer typed `noexcept`: it holds no landing pad,
-// and the image's frames above run_cases have no LSDA.
-int vtr::platform::app_main() noexcept {
-  auto* const cases = reinterpret_cast<int (*)() noexcept>(&run_cases);
-  return cases();
-}
+int vtr::platform::app_main() noexcept { return run_cases(); }

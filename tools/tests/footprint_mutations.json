@@ -1,0 +1,23 @@
+[
+  {"file": "tools/footprint/footprint.py", "why": "a symbol over its limit fails",
+   "from": "        elif total > int(budget):", "to": "        elif False:",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "the limit is inclusive",
+   "from": "        elif total > int(budget):", "to": "        elif total >= int(budget):",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "the matching symbols' sizes are summed",
+   "from": "        total = sum(s for _, s in hits)", "to": "        total = max((s for _, s in hits), default=0)",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "a limit no symbol matches is vacuous",
+   "from": "        if not hits:\n            out.append(", "to": "        if False:\n            out.append(",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "the regex is split at the last '='",
+   "from": "        pattern, _, budget = limit.rpartition('=')", "to": "        pattern, _, budget = limit.partition('=')",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "nm's size is hexadecimal",
+   "from": "            syms.append((parts[3], int(parts[1], 16)))", "to": "            syms.append((parts[3], int(parts[1], 10)))",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "a name with spaces is kept whole",
+   "from": "        parts = line.split(' ', 3)\n        if len(parts) == 4:", "to": "        parts = line.split(' ')\n        if len(parts) == 4:",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"}
+]

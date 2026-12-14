@@ -9,7 +9,8 @@
 # Stages:
 #   build-test <preset>   configure, build, ctest for one preset
 #   deps                  dependency rules, includes of other components' private
-#                         directories, the documents' rows, links, paths and ticks, the
+#                         directories, __GXX_MERGED_TYPEINFO_NAMES on every no-OS
+#                         compile command, the documents' rows, links, paths and ticks, the
 #                         generated indexes, every tool's unit tests (configures
 #                         build/linux-gcc when its manifest is older than a CMake file)
 #   compliance            every compliance-matrix claim cites a test that exists; every
@@ -81,6 +82,8 @@ stage_deps() {
     python3 -m unittest discover -q -s tools/tests -p 'test_*.py' &&
     python3 tools/check-deps/check_deps.py --self-test &&
     python3 tools/check-deps/check_deps.py build/linux-gcc &&
+    # Every compile command of each configured no-OS tree merges type-info names.
+    python3 tools/check-deps/typeinfo_names.py &&
     # check.py list's test names without a configure, against ctest's in every configured
     # tree; and the soft size rule's scanner.
     python3 tools/cmake_tests.py --self-test &&

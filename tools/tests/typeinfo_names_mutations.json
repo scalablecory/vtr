@@ -1,0 +1,20 @@
+[
+  {"file": "tools/check-deps/typeinfo_names.py", "why": "a hosted tree is not read",
+   "from": "return any(line.strip() == 'VTR_FREESTANDING:BOOL=ON' for line in f)", "to": "return True",
+   "cmd": "python3 -m unittest -q tools/tests/test_typeinfo_names.py"},
+  {"file": "tools/check-deps/typeinfo_names.py", "why": "a command without the define fails the check",
+   "from": "    if bad:\n        return 1", "to": "    if False:\n        return 1",
+   "cmd": "python3 -m unittest -q tools/tests/test_typeinfo_names.py"},
+  {"file": "tools/check-deps/typeinfo_names.py", "why": "the define is matched whole, not as a substring",
+   "from": "if DEFINE not in defines(arguments(e))]", "to": "if DEFINE not in ' '.join(arguments(e))]",
+   "cmd": "python3 -m unittest -q tools/tests/test_typeinfo_names.py"},
+  {"file": "tools/check-deps/typeinfo_names.py", "why": "the separate -D X spelling is read",
+   "from": "        if a == '-D' and i + 1 < len(args):", "to": "        if False:",
+   "cmd": "python3 -m unittest -q tools/tests/test_typeinfo_names.py"},
+  {"file": "tools/check-deps/typeinfo_names.py", "why": "a database's arguments list is read",
+   "from": "    if 'arguments' in entry:", "to": "    if False:",
+   "cmd": "python3 -m unittest -q tools/tests/test_typeinfo_names.py"},
+  {"file": "tools/check-deps/typeinfo_names.py", "why": "a tree never built is skipped, not a failure",
+   "from": "    if not os.path.isfile(path):\n        return None", "to": "    if not os.path.isfile(path):\n        return [path], 1",
+   "cmd": "python3 -m unittest -q tools/tests/test_typeinfo_names.py"}
+]

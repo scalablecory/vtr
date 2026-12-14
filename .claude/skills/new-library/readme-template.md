@@ -57,7 +57,7 @@ free again; what allocates, from where.>
 returns instead; its guarantee after a throw (strong, basic, or broken: then only
 `close()`); what is already done outside the object (bytes sent, blocks written); that
 leases go back to their pools. The inputs that stay values, and why ("a peer chooses how
-often"); the conversion boundaries. Until 13j's E6: the failure values, each with its
+often"); the conversion boundaries. Until 13j's E8: the failure values, each with its
 item 4 class.>
 
 ## Limits and frames

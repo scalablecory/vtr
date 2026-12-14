@@ -26,15 +26,9 @@ namespace {
 // The toolchain's core count: one state per core an image may run.
 constexpr std::size_t max_cores = VTR_ALLOC_MAX_CPUS;
 
-constexpr std::array<core_state, max_cores> make_states() noexcept {
-  std::array<core_state, max_cores> out{};
-  for (std::size_t i = 0; i < max_cores; ++i) {
-    out[i].core = static_cast<unsigned>(i);
-  }
-  return out;
-}
-
-constinit std::array<core_state, max_cores> states = make_states();
+// All zero, so the array costs no image bytes (.bss): each state's `core` is set by its
+// own core when it first asks for it, below.
+constinit std::array<core_state, max_cores> states{};
 
 } // namespace
 
@@ -42,6 +36,7 @@ core_state& this_core_state() noexcept {
 #if VTR_ALLOC_MAX_CPUS > 1
   const unsigned core = vtr_cpu_index();
   VTR_ASSERT(core < max_cores);
+  states[core].core = core; // only this core writes its state
   return states[core];
 #else
   return states[0];

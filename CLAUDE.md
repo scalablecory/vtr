@@ -74,10 +74,10 @@ Each says what checks it; "not checked" means only review does.
   hosted and the in-tree one in an image. A failure throws a `vtr/core/failure.hpp`
   kind; outcomes, input a peer sends at line rate, exhaustion the caller can wait out and
   cancellation stay values; contract violations panic; interrupt handlers, completion
-  callbacks and the executor loop are `noexcept`. Until 13j's E6 lands, `vtr_profile`
-  keeps `-fno-exceptions -fno-rtti`: nothing throws yet, and failures are returned as
-  values, classified by the decision's item 4. Checked: those flags, and
-  `freestanding_link_probe`.
+  callbacks and the executor loop are `noexcept`. Until 13j's E8 lands
+  `vtr/core/failure.hpp`, nothing throws: failures are returned as values, classified by
+  the decision's item 4. Checked: `freestanding_link_probe` and `unwind_frames_qemu`
+  throw and catch on the five no-OS presets.
 - **Single core first:** multicore is additive; the single-core profile has no cross-core
   queues or atomics beyond the interrupt handoff. Checked: the `kvm-x86_64-1core` preset.
 - **No hardware dependency:** everything outside the cloud-host and physical-hardware

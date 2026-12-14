@@ -75,7 +75,7 @@ abstraction (`vtr/io/testing/*_contract.hpp`); a fuzz target with seeds for ever
 of network, device or file input; a benchmark for hot paths, with first numbers and the
 machine in the README. Errors (decision 0096): a test for each kind and code each public
 operation documents, and for the state after it that the README's `### Errors` promises
-(strong, basic or broken; the lease back in its pool); until 13j's E6, the same for each
+(strong, basic or broken; the lease back in its pool); until 13j's E8, the same for each
 failure value.
 
 ## 4. Gates before the PLAN item is ticked
@@ -102,9 +102,9 @@ tools/ci.sh standalone                            # builds the library on its ow
 tools/check-release/check_release.py build/linux-gcc --only <name>   # what ci.sh release checks
 ```
 A composition that selects the library gets a footprint gate (`.claude/rules/compositions.md`).
-The freestanding link probe builds without exceptions until 13j's E6; from then it links
-the in-tree runtime on the five no-OS presets and throws and catches through the
-library's entry (decision 0096 item 7). A fuzz target catches only the kinds its entry
+Every image, the freestanding link probe included, links the in-tree runtime
+(`libraries/core/unwind` and `cxxabi`) with exceptions and RTTI on; the probe throws and
+catches through it on each no-OS preset (decision 0096 item 7). A fuzz target catches only the kinds its entry
 documents (anything else, `std::terminate` or a panic is a crash), and once the library
 throws, its README records executions per second before and after (item 8).
 

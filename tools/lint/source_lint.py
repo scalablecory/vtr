@@ -77,10 +77,10 @@ SOURCE_DIRS = size_check.SOURCE_DIRS
 CXX_SUFFIXES = ('.cpp', '.hpp', '.h', '.c')
 CHECKS = ('size', 'history', 'header-comment', 'type-comment', 'header-bodies',
           'stranded-comment', 'short-name', 'out-name', 'heavy-include', 'find-python',
-          'value-call')
+          'value-call', 'noreturn-nothrow')
 # The checks an edit hook runs on one file (B13): fast and local to the file.
 EDIT_CHECKS = ('size', 'history', 'header-bodies', 'stranded-comment', 'heavy-include',
-               'find-python', 'value-call')
+               'find-python', 'value-call', 'noreturn-nothrow')
 
 HEADER_LINES, HEADER_BODY_SHARE = 400, 0.5
 LOCAL_REACH = 30
@@ -124,6 +124,13 @@ REMEDY = {
                   '`value()` accessor (not std::optional or std::expected) is marked '
                   '`// NOLINT(value-call)` on its line. Example: `if (!r) { return ...; } '
                   'use(*r);` in place of `use(r.value());`',
+    'noreturn-nothrow': 'drop the noexcept: GCC on Arm saves no callee-saved register in a '
+                        'noreturn nothrow function, so an exception leaving through it '
+                        'restores garbage (.claude/rules/toolchain.md). A function no '
+                        'exception leaves through (it terminates) is marked '
+                        '`// NOLINT(noreturn-nothrow)` on its line. Example: `[[noreturn]] '
+                        'void __cxa_rethrow();` in libraries/core/cxxabi/include/vtr/cxxabi/'
+                        'abi.hpp',
 }
 
 # ---- B4 ----------------------------------------------------------------------------------
@@ -467,12 +474,45 @@ def check_value_call(path, src, decls):
     return out
 
 
+# ---- noreturn-nothrow --------------------------------------------------------------------
+
+# The exception runtime, whose noreturn functions an exception may leave through. GCC's
+# Arm backend saves no callee-saved register in a function that is both noreturn and
+# nothrow, so an unwind through it restores garbage (.claude/rules/toolchain.md).
+RUNTIME_DIRS = ('libraries/core/unwind/', 'libraries/core/cxxabi/')
+_NORETURN = re.compile(r'\[\[[^\]]*\bnoreturn\b[^\]]*\]\]|__attribute__\s*\(\(\s*noreturn\b')
+_NOEXCEPT = re.compile(r'\bnoexcept\b(?!\s*\(\s*false\s*\))')
+_NOLINT_NORETURN = re.compile(r'\bNOLINT(?P<next>NEXTLINE)?\([^)]*\bnoreturn-nothrow\b')
+
+
+def check_noreturn_nothrow(path, src, decls):
+    if not path.startswith(RUNTIME_DIRS) or any(d in path for d in NOT_LIBRARY):
+        return []
+    out = []
+    for m in _NORETURN.finditer(src.code):
+        end = len(src.code)
+        for stop in ('{', ';'):
+            k = src.code.find(stop, m.end())
+            if k >= 0:
+                end = min(end, k)
+        if not _NOEXCEPT.search(src.code, m.end(), end):
+            continue
+        line = src.line_of(m.start())
+        on_line = _NOLINT_NORETURN.search(src.lines[line - 1])
+        before = _NOLINT_NORETURN.search(src.lines[line - 2]) if line >= 2 else None
+        marked = (on_line and not on_line.group('next')) or (before and before.group('next'))
+        if not marked:
+            out.append((line, 'noreturn and noexcept', 'a noreturn function declared noexcept'))
+    return out
+
+
 # ---- running -----------------------------------------------------------------------------
 
 DECL_CHECKS = {'header-comment': check_header_comment, 'type-comment': check_type_comment,
                'stranded-comment': check_stranded, 'short-name': check_short_name,
                'out-name': check_out_name, 'heavy-include': check_heavy_include,
-               'value-call': check_value_call}
+               'value-call': check_value_call,
+               'noreturn-nothrow': check_noreturn_nothrow}
 PUBLIC_HEADER_ONLY = ('header-comment', 'type-comment')
 INCLUDE_HEADER_ONLY = ('heavy-include',)
 

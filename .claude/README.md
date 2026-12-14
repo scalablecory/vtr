@@ -58,7 +58,7 @@ two places names the second as a pointer.
 | Three implementations per I/O abstraction, one contract suite | advice | |
 | Strict pay-for-use | enforced where a footprint gate exists, else advice | `footprint.py` gates; `check_release.py` (the named gate exists) |
 | Ownership and lifetime (buffers, cancellation, generations, nothing held across `co_await`, named coroutines) | advice | |
-| Errors: exceptions and RTTI per decision 0096 (until 13j's E6, none: values only) | enforced until E6; then advice, with E9's lints | `vtr_profile` (`-fno-exceptions -fno-rtti`, until E6) |
+| Errors: exceptions and RTTI per decision 0096 (on in every build; nothing throws until 13j's E8) | advice, with E9's lints | `freestanding_link_probe` (throws and catches through the in-tree runtime); `unwind_frames_qemu` |
 | Freestanding: no heap, OS threads, hosted static init | enforced for portable and driver kinds | `freestanding_link_probe` |
 | Single core first | enforced for what the profile builds | `kvm-x86_64-1core` preset (`VTR_MAX_CORES=1`) |
 | No hardware dependency outside the cloud-host and physical-hardware phases | advice | |
@@ -190,6 +190,7 @@ two places names the second as a pointer.
 | No `<memory>`, `<chrono>`, `<thread>` or stream header in a header under `include/` (`rules/headers.md`) | ratcheted | `check.py lint`: `heavy-include` |
 | Python is found once, in `cmake/vtr.cmake` (`rules/cmake.md`) | checked | `check.py lint`: `find-python` |
 | No `.value()` on `std::optional` or `std::expected` in library code (`rules/code.md`; decision 0096 item 11) | ratcheted | `check.py lint`: `value-call` |
+| No function of the exception runtime both `[[noreturn]]` and `noexcept` (`rules/toolchain.md`, Cortex-M) | checked | `check.py lint`: `noreturn-nothrow`; `cortex_m_propagating_saves` on qemu-cortex-m |
 
 ### `agents/vtr-worker.md`
 
