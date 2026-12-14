@@ -441,6 +441,22 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `http_frames` budgets re-measured, with test handlers excluded
             (`frames.py`'s new `exclude`). dhcp, dhcp6, ntp and http tests that counted
             frames from their allocator expect none under Clang -O2.
+      - [x] Not the elision attribute, nor `task`'s awaiter: the `https_h2_sim` upload
+            case that failed under GCC 14 with `if (co_await handshake_ended(ts) &&
+            conn.alpn() == "h2")` (E8) is a GCC 13 and 14 miscompile. A `&&`, `||`, `?:`
+            or comma operand after a `co_await` has its class-type objects built before
+            the await, even when short-circuited, and a loop condition awaits every
+            operand (GCC's PR 101027). Repro without vtr headers, the scan of the tree
+            and the sites: `research/gcc-coawait-operands.md`; the rule:
+            `.claude/rules/code.md`. The sim keeps the await in a local.
+        - [ ] A check for the rule: a `tools/check.py lint` scan (`source_lint.py`)
+              flagging an operand of `&&`, `||`, `?:` or a comma operator after a
+              `co_await` in one full-expression, and a `co_await` under `&&` or `||` in a
+              loop condition, with its sites as a ratchet backlog.
+        - [ ] `libraries/net/http2/tests/http2_adapter_test.cpp`'s two loops `while
+              (!ended && co_await flush(p) && co_await read_some(p, stop))` and `while
+              (co_await flush(p) && co_await read_some(p, stop))` flush and read after
+              the condition is false under GCC: rewrite each with the awaits in the body.
       - [ ] Rerun the elision A/B (`coro_bench`, `http_pipeline_bench`) on a quiet
             machine: the coro README's numbers were taken at load 1.14 to 1.59, the lock
             at `--max-load 1.3`. The binaries are rebuilt from `9ceffe29` (before) and

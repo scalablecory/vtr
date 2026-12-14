@@ -43,6 +43,13 @@ and since).
   response in plain functions. A frame holds no byte buffer or large table (the owner);
   `tools/frames/frames.py check` holds a component to its budgets (`http`'s
   `tests/frames.json`).
+- No `&&`, `||`, `?:` or comma operand after a `co_await` in one full-expression, and no
+  `co_await` beside `&&` or `||` in a loop condition: GCC 13 and 14 build the later
+  operand's class-type objects (a `string_view`, a by-value argument) before the await,
+  even when it short-circuits, and a loop condition awaits every operand. Await into a
+  local first: `const bool shaken = co_await handshake_ended(ts); if (shaken &&
+  conn.alpn() == "h2")`. An `if` whose last operand is the await is correct. Repro and
+  the sites: `research/gcc-coawait-operands.md`.
 - Sequence, window and counter arithmetic is checked at the limit of its type (clamp
   cwnd; wrap sequence numbers through the comparison helpers).
 
