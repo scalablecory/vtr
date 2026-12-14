@@ -255,7 +255,7 @@ are the first application that uses phase 12's storage.
         refusal bodies are the router's reason phrases ("Not Found"); the UEFI images'
         platform heap is the host's 4 MiB, not 2 MiB; a socket the services cannot bind
         panics instead of returning 1. Image text on kvm-x86_64: `web_app_uefi` 376,787 to
-        390,655 bytes (the router, about 9.4 KB of it, as on `web_app_uefi_e1000e`).
+        390,899 bytes (the router, about 9.7 KB of it, as on `web_app_uefi_e1000e`).
         - [ ] The router has no 501 for an unrecognized method (RFC 9110 15.6.2: it
           answers 405 where a path matched) and no wall-clock hook: `front` in `app.hpp`
           stands in for both until `web` has them.
