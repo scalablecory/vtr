@@ -680,6 +680,20 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the 13j E4 self-review (2026-12-13):
+        - `mutate.py` gets a compile-only pre-pass, so a mutant that doesn't build shows
+          up in seconds;
+        - tools/footprint/by_library.py, a library's share of an image from the link
+          map;
+        - `check.py lint` routes tidy for a source missing from linux-clang's compile
+          database to a preset that has it, replacing the `TIDY_CROSS` entries;
+        - the new-library skill: boot a one-throw (or one-call) smoke image before
+          writing host tests around a hand-built input format;
+        - a tests rule: a check that only matters on 32-bit gets a 32-bit oracle where
+          one exists, rather than a recorded survivor;
+        - an upkeep pass renames the project accessors named `value()` (gpio, bcm2835,
+          rp1, the gpio sim, buffer, sync) and empties the `value-call` backlog in
+          `tools/lint/ratchet.json`.
   - [ ] From the RP1 GPIO self-review (2026-12-13): the two GPIO asm-check scripts
         (`hal/bcm2835/tests/gpio_asm_check.py`, `hal/rp1/tests/rp1_gpio_asm_check.py`)
         become one parameterized tool; `check_release.py` gains a names-only mode that

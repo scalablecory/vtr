@@ -239,6 +239,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             exceptions on).
 - [ ] E5. The EHABI unwinder and `__aeabi_unwind_cpp_pr0/1/2` for Cortex-M.
 - [ ] E6. Runtime tests on all five no-OS presets:
+      - [ ] a riscv32 case in `unwind_frames` that feeds `lsda.hpp` the tables whose
+            offsets wrap a 32-bit `size_t` and expects `truncated` (it kills E4's three
+            surviving bound mutants), and a case that reaches the type-name comparison
+            with two unmerged copies of a name;
+      - [ ] the per-core cxxabi state (about 800 B, times `VTR_MAX_CORES`) in a
+            footprint gate once exceptions are on;
       - [ ] both sides, nested throws, pool exhaustion, an ISR frame, a frame with no
             table;
       - [ ] fuzz targets for the CFI and LSDA parsers;
