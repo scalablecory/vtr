@@ -103,6 +103,7 @@ def ctrl_c(args):
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
+        kill_guests(port)
 
 
 def killed(args):
@@ -116,12 +117,31 @@ def killed(args):
         proc.kill()  # qemu_run alone: its guest is in a process group of its own
         proc.wait()
         if not wait_until(lambda: not accepts(port), 5):
-            return 'the guest outlived its killed qemu_run (port %d open)' % port, output(out)
+            orphans = kill_guests(port)
+            return 'the guest outlived its killed qemu_run (port %d open; killed %s)' % (
+                port, orphans), output(out)
         return None, output(out)
     finally:
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
+        kill_guests(port)
+
+
+def kill_guests(port):
+    """Kills any QEMU still forwarding `port` (an orphan a failure left), so a failing run
+    leaves no guest behind; returns their process ids."""
+    mark = b'hostfwd=tcp:127.0.0.1:%d-' % port
+    found = []
+    for pid in filter(str.isdigit, os.listdir('/proc')):
+        try:
+            with open('/proc/%s/cmdline' % pid, 'rb') as f:
+                if mark in f.read():
+                    os.kill(int(pid), signal.SIGKILL)
+                    found.append(int(pid))
+        except OSError:
+            pass
+    return found
 
 
 def main():

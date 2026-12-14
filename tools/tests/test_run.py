@@ -3,6 +3,7 @@ qemu_run.py's serve mode (--forward, the user-mode netdev, the serve loop). The 
 itself is the ctest run_serve_uefi (tools/tests/run_serve.py)."""
 from pathlib import Path
 import contextlib
+import importlib.util
 import io
 import re
 import socket
@@ -12,10 +13,14 @@ import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'tools' / 'test-runner'))
 import qemu_run  # noqa: E402
-import run  # noqa: E402
+
+# By path, under a name of its own: in one discover run another test imports
+# tools/ci/run.py as `run`.
+_spec = importlib.util.spec_from_file_location('vtr_run_tool', ROOT / 'tools' / 'run.py')
+run = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(run)
 
 APPS = {
     'demo': {'guest_port': 8000, 'hosts': {
