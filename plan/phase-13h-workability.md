@@ -745,6 +745,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the 12d URI fixes' self-review (2026-12-14): `check_release.py` checks each
+        README "(N cases)" against the test binary (a stale `web_fetch_test` count went
+        unnoticed); `tools/tests/test_wait.py` is flaky under load (it failed a gate's deps
+        step once and passed on rerun); the decision-record rule says an amendment's items
+        sit under a `## Decision` heading for `decisions.py` to number them.
   - [ ] From the 12d hello-web self-review (2026-12-14): the virtio transport, virtio-net
         and PCI device constructors say their arguments must outlive them (`headers.md`;
         it cost three UEFI boots); `tests.md`'s "Shared helpers" names where a fake goes
