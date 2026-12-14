@@ -45,6 +45,10 @@ its DNS server is slirp's 10.0.2.3; `/now` there is untried (the tests use the n
   stopped, 504 with dnsmasq stopped; it prints the ready time since power-on (kvm-x86_64:
   about 12 s, most of it OVMF and the DHCP address probe).
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
+- `hello_web_linux` and `hello_web_https_linux` (`tests/hello_linux_test.py`, label
+  netns): the Linux process in an unprivileged network namespace; the routes, each with a
+  Date field, over HTTP and (the second) over HTTPS from the same table; SIGTERM's exit 0.
+  `/now` is not asked: the namespace has no name server.
 - `hello_web_https_twin` (`sim/https_twin_test.cpp`): `hello_web_https` on the simulated
   host; the same routes over HTTP and over HTTPS (the chain verified to the test root for
   vtr.local), the router's and the server's counters shared by both schemes, `/now` over
