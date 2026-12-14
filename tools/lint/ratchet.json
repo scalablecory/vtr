@@ -1384,6 +1384,8 @@
  },
  "value-call": {
   "hal/bcm2835/include/vtr/bcm2835/gpio.hpp": ["value() on `i`", "value() on `i`", "value() on `index()`", "value() on `index()`", "value() on `index()`", "value() on `index()`"],
+  "hal/rp1/include/vtr/rp1/detail/gpio.hpp": ["value() on `index()`", "value() on `index`", "value() on `index`", "value() on `index`"],
+  "hal/rp1/include/vtr/rp1/gpio.hpp": ["value() on `index()`", "value() on `index()`", "value() on `index()`", "value() on `index()`", "value() on `index()`"],
   "hal/rp2350/include/vtr/rp2350/clocks.hpp": ["value() on `pll_output_hz()`"],
   "libraries/core/buffer/include/vtr/buffer/shared.hpp": ["value() on `count`"],
   "libraries/core/sync/include/vtr/sync/rings.hpp": ["value() on `c`"],
