@@ -1,0 +1,16 @@
+{
+  "web-app": {
+    "about": "the M1 web app (examples/web-app): a greeting and its uptime on HTTP",
+    "guest_port": 80,
+    "hosts": {
+      "linux": {
+        "target": "web_app_linux",
+        "file": "web_app_linux",
+        "args": ["--interface", "{interface}", "--port", "{port}",
+                 "--discard-port", "{free_port}", "--chargen-port", "{free_port}"]
+      },
+      "uefi-x86_64": {"target": "web_app_uefi", "file": "web_app_uefi.img"},
+      "uefi-aarch64": {"target": "web_app_uefi", "file": "web_app_uefi.img"}
+    }
+  }
+}

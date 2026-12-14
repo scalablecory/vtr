@@ -11,10 +11,21 @@
 #include <vtr/web/bind.hpp>
 #include <vtr/web/detail/pattern.hpp>
 
+namespace vtr::web {
+template <class T>
+class handler_task; // handler_task.hpp
+} // namespace vtr::web
+
 namespace vtr::web::detail {
 
 template <class... T>
 struct type_list {};
+
+// Whether a handler's result is a handler_task (a coroutine handler).
+template <class R>
+struct is_handler_task : std::false_type {};
+template <class T>
+struct is_handler_task<handler_task<T>> : std::true_type {};
 
 // R(A...) as a function pointer, a member-function pointer (`object` its class) or a
 // closure's call operator (`object` void: the closure is called directly).

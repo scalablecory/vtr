@@ -138,7 +138,23 @@ are the first application that uses phase 12's storage.
       or explain it. Compile time at 10, 50 and 200 routes goes in the README (the
       probe took 18.6 s on gcc and 31.4 s on clang at 200: reduce it). A test for
       every rejection, and a compile-failure test for each ambiguity kind.
-  - coroutine handlers (M): a buffered-coroutine handler kind in `http`, with its frame
+  - [x] coroutine handlers (M), decision 0102. The buffered-coroutine kind lives in `http`
+    (decided by Claude, 2026-12-14): a buffered handler whose call returns an awaitable
+    is awaited from one site (`respond_awaited`), reusing the buffered path's body,
+    response buffer, forwarding and pipelining; built on the streaming kind in `web` it
+    would have duplicated all of that. The router is not a coroutine: with a coroutine
+    route it returns a `web::awaited_response` owning the handler's frame, which the
+    server awaits, so it adds no frame. `web::handler_task<T>` takes its frame from the
+    arena of its `web::arena&` or `const http::request&` parameter (one is required),
+    500 when it does not fit; captures and queries by value; `io::cancel_token` binds
+    `http::request::stop()`. Evidence: `web_coro_test`, `web_serve_test` (the
+    connection's frames equal with a 4 KB and an empty handler on GCC and Clang, the 4 KB
+    in the arena; a throw's 500 before the head; a stop; a dropped peer; a fetch through
+    the `http` client in the state), `http_awaited_test`, `http_frames_awaited`
+    (`libraries/net/http/tests/frames_awaited.json`), `web_footprint_unused` (none of it
+    in a plain table), `tests/mutations.json` of both. The awaited kind's frame budgets
+    are in their own spec, `frames_awaited.json`, since `frames.py check` reads one
+    binary. The spec as given: a buffered-coroutine handler kind in `http`, with its frame
     budget in `libraries/net/http/tests/frames.json`. The router awaits it from one call
     site, and its frames come from the request arena. Under Clang an awaited `vtr::task`
     is elided into its caller, so the handler would live in the connection's frame for
@@ -156,6 +172,13 @@ are the first application that uses phase 12's storage.
     which needs it for its async handler. The handler reaches the composition's I/O
     (the `http` client, a socket factory or a clock) through the application state, so
     the same file runs on every host;
+    - [ ] Compile-failure tests for the coroutine handler's rules (no arena parameter, a
+      capture or query by reference): they are `static_assert`s, untested; a test like
+      `web_refused_*` needs `http`'s include closure.
+    - [ ] A coroutine handler's awaited `vtr::task` callees take coro's default pool
+      under GCC (elided into the handler's arena frame under Clang); a way to give them
+      the request's arena without an allocator argument on each is open.
+    - [ ] An adversarial review of the coroutine path (part of `web`'s review above).
   - the host compositions and `vtr_app` (L):
     - a linux-host composition on io_uring;
     - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP,
@@ -173,8 +196,38 @@ are the first application that uses phase 12's storage.
     - the example in examples/hello-web with a QEMU test that sends a request and
       records the boot time. The web app is then rewritten on the router, as a check
       that nothing is lost;
-  - a run command, tools/run.py, and a serve mode in `qemu_run.py` that boots an image
-    with a host port forwarded and no timeout (S; independent, may land first);
+    - from the coroutine handlers' self-review (2026-12-14): `http::client` takes a
+      connected stream, serves one request at a time and is spent after a failure, so
+      the application state holds a per-fetch upstream (`fetch(path, arena, stop)`:
+      resolve, connect, a fresh client each time), built on a small generic
+      connect-by-name type over (resolver, stream source, timers) that reports
+      name-not-found, resolver timeout, connect failure and response failure as
+      distinct values; the 502/504 mapping is the application handler's, on its one
+      screen; the host picks only the resolver's server and the sockets; the handler
+      passes its `io::cancel_token` (without it, shutdown waits out the client's 30 s
+      head timeout). On UEFI the resolver reads the lease's DNS server at each lookup and
+      answers with an outcome before the first lease. Arenas are sized for the largest
+      handler frame measured on Clang, where the client's coroutines are elided into the
+      handler's arena frame (16 KB in `web_serve_test`; the default `handler_room` is
+      too small), with `router_stats::no_room == 0` asserted; the client gets its own
+      buffer pool. The twin's DNS server answers from the DHCP-given address (or the
+      resolver drops it) and is tested with NXDOMAIN, no answer and a truncated answer.
+      Before the twin copies them a third time, the simulated run loop and stream
+      exchange (`web_serve_test`, `http_fixture.hpp`) and the sntp-tool's DNS server move
+      into testing headers. Check whether `alloc::arena_ref` is a
+      `frame_allocator_source`: it decides whether the client's frames come from the
+      request arena under GCC;
+  - [x] a run command, tools/run.py, and a serve mode in `qemu_run.py` that boots an image
+    with a host port forwarded and no timeout (S; independent, may land first).
+    `tools/run.py APP --host linux|uefi-x86_64|uefi-aarch64 --port N` builds the target,
+    then runs the Linux process or `qemu_run.py --serve --forward N:80` (QEMU's
+    user-mode network; the native DHCP client takes 10.0.2.15 from slirp's server), prints
+    the URL, stops on Ctrl-C. Applications are entries of `tools/run_apps.json`.
+    Evidence: `tools/tests/test_run.py`, `run_serve_uefi` (boots, GET /, Ctrl-C, a killed
+    runner takes its guest), `tools/tests/run_mutations.json`.
+    - [ ] `--host uefi-aarch64` is not booted by a test (its command line is unit-tested):
+      add `run_serve_uefi` to the `qemu-aarch64` preset once a TCG boot fits its minute.
+    - [ ] The hello-web example's entry in `tools/run_apps.json`, when it lands.
   - JSON binding (M), after `json`: field descriptions, a `web::json<T>` parameter (415,
     400, 413, 422), and JSON results;
   - filters on routes and groups, as a compile-time chain (S to M);

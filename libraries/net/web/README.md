@@ -8,8 +8,9 @@ A typed router over `http`'s plain handler: the route table is a type, matched b
 generated at compile time from a trie of its patterns, and each route's captures, query
 parameters, state and request are bound to its handler's parameters. Overlapping routes
 are compile errors; refusals (400, 404, 405 with `Allow`, 406, 415) are values. It is
-freestanding, allocates only from the request's arena, and does no I/O: `http` serves
-it. Coroutine handlers and the host compositions are not here yet.
+freestanding, allocates only from the request's arena, and does no I/O of its own: `http`
+serves it, and a coroutine handler awaits what the application's state gives it. The
+host compositions are not here yet.
 
 - Tables of `get`, `post`, `put`, `patch`, `delete_`, `head`, `options` routes, nested in
   groups and controllers; handlers are functions, member functions or captureless
@@ -18,8 +19,13 @@ it. Coroutine handlers and the host compositions are not here yet.
   trailing catch-all (`{path...}`); literals take precedence over captures.
 - Predicates: `header`, `content_type`, `accepts` (negotiated per RFC 9110 12.5.1),
   `host`, `query_is`; their fields read once, none read when no route has one.
-- Bindings: state objects by type, `web::arena`, the request and the response, captures,
-  `web::query` with a default and `web::required_query`.
+- Bindings: state objects by type, `web::arena`, the request and the response, the
+  connection's stop (`io::cancel_token`), captures, `web::query` with a default and
+  `web::required_query`.
+- Coroutine handlers: a handler returning `web::handler_task<T>` awaits I/O before it
+  answers; its frame lives in the request's arena (500 when it does not fit), and the
+  response is buffered until it finishes. The router is then `http`'s awaited handler
+  kind.
 - Results: text, `web::status`, the named statuses, and `web::result<T, Errors...>`
   whose declared statuses are the only ones it can hold.
 - HEAD served by GET routes; `Allow` built from the routes the path matched.
@@ -28,7 +34,8 @@ API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`
 `vtr/web/router.hpp` (`router`, `router_stats`, `route_name`), `vtr/web/bind.hpp`
 (`arena`, `query`, `required_query`, `from_text`), `vtr/web/predicates.hpp`,
 `vtr/web/results.hpp` (`status`, `status_of`, `result`, `not_found`, ...),
-`vtr/web/negotiate.hpp` (`match_accept`, `accept_weight`, `media_type_of`).
+`vtr/web/negotiate.hpp` (`match_accept`, `accept_weight`, `media_type_of`),
+`vtr/web/handler_task.hpp` (`handler_task`, `awaited_response`).
 
 ```cpp
 web::result<todo_view, web::not_found_t> find(store& db, std::uint32_t id);
@@ -38,6 +45,20 @@ struct api : web::routes<web::get<"/", hello>,
                          web::post<"/todos", add, web::content_type<"application/json">>,
                          web::get<"/ping", [] { return "pong\n"; }>> {};
 web::router<api, store> app(db); // an http::handler: http::serve(..., app, ...)
+```
+
+A coroutine handler (decision 0102) takes `web::arena&` or `const http::request&`, whose
+arena holds its frame, and its captures and queries by value:
+
+```cpp
+web::handler_task<web::result<std::string_view, web::status_of<502>>>
+now(clock_app& app, web::arena& arena, vtr::io::cancel_token stop) {
+  auto time = co_await app.upstream.fetch("/time", arena, stop); // the app's own I/O
+  if (!time)
+    co_return web::status_of<502>{};
+  co_return *time; // text in the arena: it outlives the frame's locals
+}
+struct clock_api : web::routes<web::get<"/now", now>, web::get<"/ping", ping>> {};
 ```
 
 Example: `examples/web_example.cpp` (a REST table with a query parameter, a result
@@ -61,6 +82,8 @@ Footprint gate: `web_footprint`.
   `query_is`.
 - `include/vtr/web/results.hpp`: `status`, `status_of`, the named statuses, `result`.
 - `include/vtr/web/negotiate.hpp`: Accept ranges and weights, media types.
+- `include/vtr/web/handler_task.hpp`: `handler_task`, its promise (the frame from the
+  request's arena), `awaited_response`.
 - `include/vtr/web/detail/pattern.hpp`: `fixed_string`, the pattern parser, capture
   kinds and their syntax, the limits.
 - `include/vtr/web/detail/handler.hpp`: a handler's parameters and the capture kinds
@@ -69,8 +92,8 @@ Footprint gate: `web_footprint`.
   diagnostics, the trie built by constant evaluation.
 - `include/vtr/web/detail/match.hpp`: the generated matcher: node functions, method,
   predicates, negotiation.
-- `include/vtr/web/detail/invoke.hpp`: binding a chosen route's parameters and writing
-  its result.
+- `include/vtr/web/detail/invoke.hpp`: binding a chosen route's parameters, then calling
+  its handler and writing its result, or building a coroutine handler's task.
 - `include/vtr/web/detail/respond.hpp`: status bodies, text, `Allow`.
 - `src/negotiate.cpp`: Accept parsing and media-type comparison.
 - `src/respond.cpp`: status reasons, the response writers, `Allow`.
@@ -84,7 +107,21 @@ an escape is bound as a view into the request; one with an escape is decoded int
 request's arena (`uri::decode`), once, after its route is chosen. The `Allow` field of a
 405 is built in the same arena. Every such view lives as long as the request; a handler
 that keeps one copies it. The router allocates nothing else, holds no buffer, and has no
-coroutine: nothing to cancel.
+coroutine of its own.
+
+A coroutine handler's frame is allocated from the request's arena after its parameters
+are bound (and a `web::arena&` handle beside it, in the arena too, so that it outlives the
+router's call); the arena frees both when the request ends, after the server's await.
+Its captures and queries are copied into the frame (taking them by reference is a compile
+error); state objects, the request and the response are referenced and outlive it. The
+`awaited_response` the router returns owns the frame: the server awaits it once, and
+destroying it (a connection torn down while the handler waits) destroys the frame, the
+handler's locals with it, abandoning what it awaited as a `vtr::task` does. Text a handler
+returns must outlive its frame (state, the request or the arena); a handler that takes the
+arena (`take_arena()`) keeps it until the handler finishes. Cancellation: the server's
+stop reaches the handler through an `io::cancel_token` parameter, which it passes to what
+it awaits; a peer that drops while the handler waits is seen only when the response is
+written, after the handler finishes.
 
 ### Errors
 
@@ -95,8 +132,13 @@ the response as the handler left it; `http`'s handler boundary catches it and ca
 `router::on_failure(head, thrown)`, which counts it and records the route that was
 running (`last_failure`). A binding that fails (400 for a bad escape, an overflow or a
 required query; 500 when the arena cannot hold a decoded value) rewinds the arena to its
-mark before the route's bindings. A body larger than the response buffer is 500. There
-is no conversion boundary in this component.
+mark before the route's bindings. A coroutine handler whose frame or arena handle the
+arena cannot hold is not run: 500, a value, the arena rewound likewise. What a coroutine
+handler lets escape is kept in its promise until the server's await rethrows it (with
+no suspension between), after the router records its route, so `on_failure` names it
+though other requests ran meanwhile; the server answers 500 before the head. A body
+larger than the response buffer is 500. There is no conversion boundary in this
+component.
 
 ## Limits and frames
 
@@ -107,7 +149,14 @@ is no conversion boundary in this component.
   references and its counters (`router_stats`, the last route).
 - Per request, on the stack: one view per trie level, the fields and query parameters
   the predicates read, and a few words of bookkeeping.
-- No coroutine frames: plain handlers only.
+- Coroutine frames: one per coroutine handler call, in the request's arena (with a
+  `web::arena&` handle beside it), none of the router's own; size the arena source for
+  the largest handler's frame. The connection's frames do not grow with the handlers:
+  `web_serve_test` measures the same frames with a handler holding 4 KB as with one
+  holding nothing (GCC 14 `-Og`: 12 frames, 5,224 B in all, the largest 1,032 B; Clang 20
+  `-O2`: 1 frame of 6,656 B, every connection coroutine elided into it), the 4 KB in the
+  arena. A `vtr::task` a handler awaits at once is elided into the handler's frame under
+  Clang and comes from coro's default pool under GCC.
 - Compile time grows with the table: 11 to 14 s for 200 routes ("Benchmarks").
 
 ## Known hazards
@@ -121,8 +170,8 @@ is no conversion boundary in this component.
 
 ## Not supported
 
-- Coroutine handlers (an awaited handler kind): a handler returning a task does not
-  compile; the matcher's sink is the seam for one.
+- A coroutine handler that streams its response: the response is buffered until it
+  finishes. An `http2` server takes plain tables only (it does not await the router).
 - Capture type annotations in the pattern (`{id:u32}`): refused as an invalid capture
   name; the type is the handler's parameter.
 - Group filters (before and after a group's handlers).
@@ -142,12 +191,20 @@ is no conversion boundary in this component.
   handler's throw and `on_failure` (16 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, split Accept, no field loop without field predicates (15 cases).
+- `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
+  plain routes and refusals ready at once, an arena without room for the frame or the
+  handle, bindings by value, a throw naming its route, a destroyed answer, the stop
+  (9 cases).
+- `web_serve_test`: coroutine handlers through `http`'s connection: the connection's
+  frames with a 4 KB and an empty handler on both compilers, a throw's 500, a server stop,
+  a dropped peer, an upstream fetch through the `http` client in the state (5 cases).
 - `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
 - `web_match_fuzz`: the router against a reference matcher on 17 routes; 300 s, 13.1
   million runs, clean.
 - `web_footprint`, `web_footprint_unused`, `web_footprint_absent`: the example links
-  nothing outside web's closure, no predicate code when the table has none, and no static
+  nothing outside web's closure, no predicate code when the table has none, none of the
+  awaited path when it has no coroutine route, and no static
   initializer of its own; `http`'s example holds nothing of web.
 - `web_bench_smoke` checks the generated and hand-written dispatchers agree on every
   request.

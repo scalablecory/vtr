@@ -1,5 +1,8 @@
 // The router: a route table (routes.hpp) and the application's state objects as one
-// buffered `http::handler`, the type given to `http::serve`.
+// buffered `http::handler`, the type given to `http::serve`. A table with a coroutine
+// route (a handler returning a handler_task, handler_task.hpp) makes it http's awaited
+// kind: its call returns an awaited_response, and the chosen coroutine handler runs when
+// the server awaits that; a table without one instantiates none of it.
 //
 //   store db;
 //   web::router<api, store> app(db);   // api: a web::routes<...> table
@@ -9,17 +12,18 @@
 // (origin-form, or absolute-form through uri::parse_target), the fields some predicate
 // reads (one pass; none when no predicate reads one) and the query parameters some
 // query_is reads (one pass), then walks the table's trie (detail/match.hpp). The route
-// that takes the request is recorded, then its parameters bound and its handler called
-// (detail/invoke.hpp). When none takes it the answer is, in order: the first status a
-// refusing predicate gave (415, 406, or its own), 405 with Allow when the path matched with
-// other methods (HEAD with every GET), else 404. A target that is not a request-target is
-// 400. Each rejection has a short text body.
+// that takes the request is recorded, then its parameters bound and its handler called, or
+// a coroutine handler's task built (detail/invoke.hpp). When none takes it the answer is, in order:
+// the first status a refusing predicate gave (415, 406, or its own), 405 with Allow when the path
+// matched with other methods (HEAD with every GET), else 404. A target that is not a request-target
+// is 400. Each rejection has a short text body.
 //
 // Errors (decision 0096): the router throws nothing of its own and has no try. Its
 // rejections are values (a client chooses how often it sends one). What a handler throws
 // passes through to the server's handler boundary, which calls on_failure (below) and
 // answers 500 or aborts the stream; whatever the handler set on the response is
-// discarded there.
+// discarded there. A coroutine handler's throw comes out of the awaited_response's await,
+// its route recorded first, so on_failure names it though other requests ran meanwhile.
 #pragma once
 
 #include <cstdint>
@@ -34,6 +38,7 @@
 #include <vtr/web/detail/invoke.hpp>
 #include <vtr/web/detail/match.hpp>
 #include <vtr/web/detail/respond.hpp>
+#include <vtr/web/handler_task.hpp>
 #include <vtr/web/predicates.hpp>
 #include <vtr/web/results.hpp>
 #include <vtr/web/routes.hpp>
@@ -71,34 +76,21 @@ class router {
 public:
   explicit router(State&... states) noexcept : states_(states...) {}
 
-  // Answers one request (http::handler). Throws what the chosen handler throws.
-  void operator()(const http::request& rq, http::response& rs) {
-    typename matcher::state s{};
-    s.head = &rq.head;
-    std::string_view path, query;
-    const std::string_view target = rq.target();
-    if (!target.empty() && target.front() == '/') {
-      const std::size_t mark = target.find('?');
-      path = target.substr(0, mark);
-      query = mark == std::string_view::npos ? std::string_view{} : target.substr(mark + 1);
-    } else if (!split_other(rq, path, query)) {
-      return refuse(rq, rs, 400);
+  // Answers one request (http::handler). Without a coroutine route it returns nothing, the
+  // response written. With one (a handler returning a handler_task) it returns an
+  // awaited_response, which the server awaits (http's awaited kind): ready when a plain
+  // route or a refusal answered; else the chosen handler runs when it is awaited and the
+  // response is written when it finishes. Throws what a plain handler throws; what a
+  // coroutine handler throws comes from the await.
+  decltype(auto) operator()(const http::request& rq, http::response& rs) {
+    if constexpr (table::coroutines) {
+      awaited_response out;
+      dispatch(rq, rs, out);
+      return out;
+    } else {
+      detail::no_pending out;
+      dispatch(rq, rs, out);
     }
-    s.escaped = path.find('%') != std::string_view::npos;
-    s.method = matcher::method_id(rq.method());
-    if constexpr (table::fields.size > 0)
-      if (rq.head.field_count != 0)
-        matcher::read_fields(s, rq.head);
-    if constexpr (table::queries.size > 0)
-      matcher::read_query(s, query);
-    sink k{*this, rq, rs, query};
-    if (matcher::match(s, k, path))
-      return;
-    if (s.miss != 0)
-      return refuse(rq, rs, s.miss);
-    if (s.allow != 0)
-      return refuse_method(rq, rs, s.allow);
-    return refuse(rq, rs, 404);
   }
 
   // Called by the server's handler boundary when a handler threw (decision 0096 item 19):
@@ -124,23 +116,61 @@ public:
   }
 
 private:
+  // Matches the request and binds and calls (or, for a coroutine route, builds into `out`)
+  // the chosen route's handler, or answers the refusal.
+  template <class Out>
+  void dispatch(const http::request& rq, http::response& rs, Out& out) {
+    typename matcher::state s{};
+    s.head = &rq.head;
+    std::string_view path, query;
+    const std::string_view target = rq.target();
+    if (!target.empty() && target.front() == '/') {
+      const std::size_t mark = target.find('?');
+      path = target.substr(0, mark);
+      query = mark == std::string_view::npos ? std::string_view{} : target.substr(mark + 1);
+    } else if (!split_other(rq, path, query)) {
+      return refuse(rq, rs, 400);
+    }
+    s.escaped = path.find('%') != std::string_view::npos;
+    s.method = matcher::method_id(rq.method());
+    if constexpr (table::fields.size > 0)
+      if (rq.head.field_count != 0)
+        matcher::read_fields(s, rq.head);
+    if constexpr (table::queries.size > 0)
+      matcher::read_query(s, query);
+    sink<Out> k{*this, rq, rs, query, out};
+    if (matcher::match(s, k, path))
+      return;
+    if (s.miss != 0)
+      return refuse(rq, rs, s.miss);
+    if (s.allow != 0)
+      return refuse_method(rq, rs, s.allow);
+    return refuse(rq, rs, 404);
+  }
+
   // The sink the matcher gives the chosen route: it records the route, then binds and
-  // calls its handler, or answers the binding's 400 or 500.
+  // calls its handler (a coroutine's task is built into `out`, with the route to record
+  // if it throws), or answers the binding's 400 or 500.
+  template <class Out>
   struct sink {
     router& self;
     const http::request& rq;
     http::response& rs;
     std::string_view query;
+    Out& out;
     template <std::size_t I>
     void take(const typename matcher::state& s) {
       self.current_ = static_cast<std::uint16_t>(I);
       const detail::bind_status st = std::apply(
           [&](State&... states) {
-            return detail::invoke<typename table::template at<I>>(s, rq, rs, query, states...);
+            return detail::invoke<typename table::template at<I>>(out, s, rq, rs, query, states...);
           },
           self.states_);
       if (st != detail::bound)
         self.refuse(rq, rs, st);
+      else if constexpr (detail::is_handler_task<
+                             typename table::template at<I>::traits::result>::value)
+        out.record_route(self.current_, static_cast<std::uint16_t>(I));
     }
   };
 

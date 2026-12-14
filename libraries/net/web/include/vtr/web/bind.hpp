@@ -4,6 +4,8 @@
 //   - `S&` or `const S&`: a state object the router was built with (one per type);
 //   - `web::arena&`: the request's arena, for what the handler allocates for the request;
 //   - `const http::request&`, `http::response&`: the request and the response themselves;
+//   - `io::cancel_token` (by value): the server's stop for the connection
+//     (`http::request::stop()`), for what a coroutine handler awaits;
 //   - path captures, in the pattern's order: an unsigned or signed integer, `bool`,
 //     `std::string_view`, or a type with `from_text` (below). A catch-all `{name...}` binds
 //     a `std::string_view`;

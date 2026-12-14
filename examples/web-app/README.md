@@ -337,6 +337,10 @@ devices, firmware or KVM.
   compositions polls: the address reaches the console and the mDNS responder from the DHCP
   host's hook (`notifying_dhcp_host`, `address_events`), readiness from the responder's
   observer (`on_mdns_state`), and Linux signals from a signalfd read on the ring.
+- `run_serve_uefi` (`kvm-x86_64`; `tools/tests/run_serve.py`): `tools/run.py web-app
+  --host uefi-x86_64` boots the shipped image on QEMU's user-mode network, where the
+  image takes its address from QEMU's own DHCP server (10.0.2.15), answers GET / through
+  the forwarded host port, and stops on Ctrl-C; a killed runner takes its guest with it.
 - `m1_sim` and `m1_sim_<row>` (every preset): the link fault matrix, one virtual hour per
   row with five-minute leases, one test per row: clean (`m1_sim`), 2% loss, 2%
   duplication, 1% corruption, 1% corruption that the device vouches for (garbage

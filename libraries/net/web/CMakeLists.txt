@@ -7,16 +7,20 @@ vtr_library(NAME web KIND portable DEPS core allocators uri http
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
+vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
+vtr_test(NAME web_serve_test SOURCES tests/web_serve_test.cpp DEPS web executor simulation)
 vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web RUN FOOTPRINT web)
-# Pay-for-use: the example's table has no predicate, so none of their code (negotiation,
-# media types, case-blind compares) is in it, and none of web's files has a static
+# Pay-for-use: the example's table has no predicate and no coroutine route, so none of
+# their code (negotiation, media types, case-blind compares; the awaited response, the
+# handler promise) is in it, and none of web's files has a static
 # initializer (a sanitizer's runtime has its own, so the name is the file's). A composition
 # without web (http's example) holds none of it.
 if(TARGET web_example AND VTR_BUILD_TESTS)
   add_test(NAME web_footprint_unused COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_example>
     --forbid "match_accept" --forbid "media_type_of" --forbid "equal_without_case"
-    --forbid "read_fields" --forbid "read_query"
+    --forbid "read_fields" --forbid "read_query" --forbid "awaited_response"
+    --forbid "handler_promise" --forbid "finish_route"
     --forbid "_GLOBAL__sub_I_(web_example|negotiate|respond)")
   set_tests_properties(web_footprint_unused PROPERTIES LABELS "footprint;build-target:web_example"
     TIMEOUT 60)

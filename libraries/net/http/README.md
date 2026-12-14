@@ -97,7 +97,7 @@ concepts: no executor, TCP, `uring`, TLS or platform code.
   held response cannot be left behind. Requirement-level status:
   `research/protocols/compliance/rfc9110.md` and `rfc9112.md`.
 
-Two handler kinds, chosen at compile time (only the chosen one is instantiated; the
+Three handler kinds, chosen at compile time (only the chosen one is instantiated; the
 bootable web app's footprint gate forbids the streaming code):
 - **Buffered**, `void operator()(const request&, response&)`: the whole body in the
   connection buffer, trailers in `request::trailers()`, the response built in one buffer.
@@ -105,6 +105,13 @@ bootable web app's footprint gate forbids the streaming code):
   copy, charged its capacity to a budget the composition owns; `response::forward()` sends
   a detached buffer as the body without a copy, in one send with its head when the head
   fits in front of it (the room its request head left) or the body behind the head.
+- **Buffered and awaited**, `operator()(const request&, response&)` returning an
+  awaitable (`awaited_result`): the request as the buffered kind has it, the awaitable
+  awaited from one call site (`respond_awaited`), the response held in its buffer until
+  then and sent as the buffered kind's (decision 0102). `request::stop()` is the
+  connection's stop, for what the handler awaits. `web::router` with a coroutine route is
+  one; its handler frames live in the request's arena. A `vtr::task` returned here would
+  be elided into the connection's frame under Clang, for the connection's life.
 - **Streaming**, `task<void> stream(const request_head&, auto& body, auto& out)`:
   `co_await body.read()` returns the next piece of the decoded body (borrowed until the
   next read; empty at the end, then `body.trailers()`), so bodies need not fit the buffer
@@ -223,7 +230,7 @@ trailers and their entries.
 
 ### Handler failures
 A handler may throw anything (decision 0096 item 19). The server catches where it calls
-a buffered handler or awaits a streaming one, counts the failure
+a buffered handler or awaits an awaited or streaming one, counts the failure
 (`server_stats::handler_failures`), calls the handler's `void on_failure(const
 request_head&, const std::exception*) noexcept` inside the catch when it has one
 (`nullptr` for a type not derived from `std::exception`; a handler without one pays
@@ -232,7 +239,7 @@ alive:
 
 | Thrown | Response | Connection |
 |---|---|---|
-| By a buffered handler, or a streaming one before its head went out | what it wrote and set is discarded: `500 Internal Server Error`, `Content-Length: 0`, the server's own fields; `what()` never reaches the client | kept by the usual rules: a streamed body is drained first, and a client still waiting for `100 Continue` gets `Connection: close` |
+| By a buffered or awaited handler, or a streaming one before its head went out | what it wrote and set is discarded: `500 Internal Server Error`, `Content-Length: 0`, the server's own fields; `what()` never reaches the client | kept by the usual rules: a streamed body is drained first, and a client still waiting for `100 Continue` gets `Connection: close` |
 | By a streaming handler after its head went out | none: no last chunk | reset when the stream is an `io::abortable_stream` (native TCP, io_uring TCP, the simulator), closed otherwise; pipelined requests behind it are not served |
 
 The request's arena goes back after the catch has ended (item 21): `on_failure` may read
@@ -323,7 +330,11 @@ pooling or name resolution (the composition connects the stream).
   handler, zero-copy lease writes, and pipelined responses held and sent together (not
   when the next request is incomplete).
 - `http_frames`: each server coroutine's frame against its budget in `tests/frames.json`
-  (`tools/frames/frames.py check` on `http_test`'s DWARF; linux-gcc and linux-clang).
+  (`tools/frames/frames.py check` on `http_test`'s DWARF; linux-gcc and linux-clang);
+  `http_frames_awaited` the same for the awaited kind (`tests/frames_awaited.json`).
+- `tests/http_awaited_test.cpp` (`http_awaited_test`): the awaited kind: the response sent
+  only when the awaitable completes, its throw a 500 before the head, pipelining, no
+  response buffer (503), frames from the allocator given.
 - `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
   their entries, and the arenas: lent and given back per request, taken past the
   connection, given back early, exhausted at each allocation site (server, client and

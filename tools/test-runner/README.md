@@ -52,6 +52,8 @@ architectures use the system QEMU on `PATH`.
 | `--screendump-after RE`, `--pixel X,Y,RRGGBB` | save the display once RE matches, then check pixels |
 | `--no-semihosting` | the guest ends the run by reset or power-off |
 | `--halts` | `riscv32` without semihosting: pass when every `--expect` appears and the output then stops |
+| `--serve` | serve mode (`tools/run.py`): no timeout, no expected status and no checks; prints the first `--forward`'s URL once GET / answers there with any status, and runs until the guest stops (0 if with status 33) or Ctrl-C (0). QEMU runs in its own process group, so Ctrl-C reaches only `qemu_run.py`, which kills it; it gets SIGTERM if `qemu_run.py` dies first |
+| `--forward HOST:GUEST` | QEMU's user-mode network (slirp) as `n0`, host loopback TCP port HOST forwarded to guest port GUEST (repeatable; not with `--netdev`). Slirp's DHCP server leases the guest 10.0.2.15; mDNS does not cross it |
 
 **As a module.** The Python drivers of the network tests (`examples/web-app/tests/m1_test.py`,
 `interop_test.py`, the multiqueue and storage tests, `tools/netns/m1_lab.py`) import it:
