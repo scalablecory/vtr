@@ -11,7 +11,9 @@
 // (block_models.hpp): SYSINFO, PCIE_CFG, CLOCKS_MAIN and the PLLs are built in; a later
 // block's model attaches with attach(). An access to a block with no model reads 0 and is
 // counted in `unmodelled` (a test asserts it stays 0), as are accesses past BAR1's end and
-// widths other than 32 bits (`faults`). BAR2 is the 64 KiB SRAM, any width.
+// widths other than 32 bits (`faults`). BAR2 is the 64 KiB SRAM, any width. RP1's own bus
+// masters (a DMA engine's model) reach the SRAM and the blocks by system address through
+// device_access().
 //
 // MSIs: a vector the PCIE_CFG logic fires is sent as the MSI-X table entry's message when
 // the function has MSI-X enabled, the function and the entry are unmasked and bus mastering
@@ -150,6 +152,30 @@ public:
   [[nodiscard]] clocks_model& clocks() noexcept { return clocks_; }
   [[nodiscard]] sysinfo_model& sysinfo() noexcept { return sysinfo_; }
   [[nodiscard]] std::uint8_t* sram() noexcept { return sram_.data(); }
+  // An access by one of RP1's own bus masters (its DMA engine) at a 40-bit system address
+  // (Table 1): the SRAM at system_sram_base, any width; a block at system_peripheral_base
+  // plus its offset, as BAR1 dispatches it but in any width (the value as the low bytes of
+  // a 32-bit write; an atomic alias as on BAR1). Neither the link nor decoding applies: it
+  // stays inside the chip. False (and `out` 0) outside both, counted in `device_faults`.
+  bool device_access(std::uint64_t system_address, unsigned size, bool write,
+                     std::uint32_t& out) noexcept {
+    const std::uint64_t p = system_address - system_peripheral_base;
+    const std::uint64_t s = system_address - system_sram_base;
+    if (system_address >= system_sram_base && s + size <= sram_.size()) {
+      out =
+          static_cast<std::uint32_t>(sram_access(static_cast<std::uint32_t>(s), size, write, out));
+      return true;
+    }
+    const std::uint64_t limit = o_.firmware_ran ? bar1_bytes : bar1_uninitialised_max;
+    if (system_address >= system_peripheral_base && p + size <= limit) {
+      const std::uint32_t r = peripheral_access(static_cast<std::uint32_t>(p), write, out);
+      out = write ? 0 : r & (size == 4 ? ~0u : (1u << (8 * size)) - 1);
+      return true;
+    }
+    ++device_faults;
+    out = 0;
+    return false;
+  }
   // The MSI-X table entry's dwords, and its PBA bit.
   [[nodiscard]] std::uint32_t table(unsigned entry, unsigned dword) const noexcept {
     return table_[entry * 4 + dword];
@@ -172,6 +198,7 @@ public:
   unsigned msis_lost = 0;     // fired with MSI-X disabled or bus mastering off
   unsigned decode_off = 0;    // accesses with memory decoding off
   unsigned gone_accesses = 0; // accesses while the link is down
+  unsigned device_faults = 0; // device_access outside the SRAM and the peripherals
 
 private:
   static void fire_thunk(void* ctx, unsigned v) noexcept { static_cast<rp1_model*>(ctx)->fire(v); }
@@ -297,7 +324,7 @@ private:
   std::array<block_device*, block_count> blocks_{};
   std::array<std::uint32_t, 64 * 4> table_{};
   std::uint64_t pba_ = 0;
-  std::array<std::uint8_t, sram_bytes> sram_{};
+  alignas(4096) std::array<std::uint8_t, sram_bytes> sram_{}; // aligned as a mapped BAR
   std::array<msi_record, 64> log_{};
   unsigned log_count_ = 0;
 };
