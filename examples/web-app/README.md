@@ -142,6 +142,11 @@ in the file of its "Defined in" column) unless the row says otherwise.
   (`native_limits`: 32 connections, 4 listeners, 4 UDP sockets) and the TCP buffers
   (receive 128 KiB, so connections advertise a window scale, here a shift of 2; send
   16 KiB). That is 4.5 MiB of TCP memory.
+- `linux_common.hpp`: what the two Linux entry files share: argument parsing, the
+  signal-driven stop and the stderr telemetry.
+- `report.hpp`: the counters of the libraries every composition links, as telemetry
+  groups for the periodic or exit dumps and `/stats`; `report_net.hpp` adds the native
+  stack's and the DHCP client's, for the compositions that own addressing.
 
 ## HTTPS (M4)
 
