@@ -1,14 +1,15 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-designware VERSION 0.1.0 LANGUAGES CXX)
+project(vtr-designware VERSION 0.2.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # Synopsys DesignWare APB peripherals any SoC may carry (decision 0098): DW_apb_i2c's register
 # map and timing (shared with hal/rp2350's synchronous master) and its decision 0088 I²C
-# controller; DW_apb_ssi's SPI controller. Header-only, over any regs::bus; the register
-# models in include/vtr/designware/testing/ are what RP1's tests attach.
-vtr_library(NAME designware KIND driver HEADER_ONLY DEPS regs i2c spi time async-io buffer)
+# controller; DW_apb_ssi's SPI controller; DW_apb_i2s's I²S controller. Header-only, over any
+# regs::bus; the register models in include/vtr/designware/testing/ are what RP1's tests attach.
+vtr_library(NAME designware KIND driver HEADER_ONLY DEPS regs i2c spi i2s time async-io buffer)
 vtr_test(NAME designware_i2c_test SOURCES tests/designware_i2c_test.cpp DEPS designware coro pools)
 vtr_test(NAME designware_ssi_test SOURCES tests/designware_ssi_test.cpp DEPS designware coro pools)
+vtr_test(NAME designware_i2s_test SOURCES tests/designware_i2s_test.cpp DEPS designware coro pools)
 vtr_fuzz(NAME designware_fuzz SOURCES fuzz/designware_fuzz.cpp DEPS designware coro pools
          CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
 vtr_benchmark(NAME designware_bench SOURCES benchmarks/designware_bench.cpp

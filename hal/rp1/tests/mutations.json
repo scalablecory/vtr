@@ -833,5 +833,19 @@
   "from": ": cycles(std::uint64_t{op.div} + 256) * (adc_fifo_depth / 2);",
   "to": ": cycles(std::uint64_t{op.div} + 256) * (adc_fifo_depth + 2);",
   "test": "rp1_adc_test", "filter": "its own next_due",
-  "why": "polled captures looked at too seldom: the FIFO overflows"}
+  "why": "polled captures looked at too seldom: the FIFO overflows"},
+ {"file": "hal/rp1/include/vtr/rp1/i2s.hpp", "from": "    if (!is_i2s(p_.id()))", "to": "    if (false)",
+  "test": "rp1_i2s_test", "filter": "not I2S", "why": "another block driven as I2S"},
+ {"file": "hal/rp1/include/vtr/rp1/i2s.hpp", "from": "    if (hz == 0)", "to": "    if (hz == 1)",
+  "test": "rp1_i2s_test", "filter": "clk_i2s unknown", "why": "an unknown clk_i2s taken as a rate"},
+ {"file": "hal/rp1/include/vtr/rp1/i2s.hpp", "from": "    return c_.set_clock_hz(hz);", "to": "    return {};",
+  "test": "rp1_i2s_test", "filter": "contract, polled", "why": "clk_i2s never handed to the controller"},
+ {"file": "hal/rp1/include/vtr/rp1/i2s.hpp", "from": "    if (auto r = take_clock(); !r)\n      return std::unexpected(r.error());\n    return c_.open(cfg);", "to": "    return c_.open(cfg);",
+  "test": "rp1_i2s_test", "filter": "clk_i2s unknown", "why": "a new clk_i2s not read at open"},
+ {"file": "hal/rp1/include/vtr/rp1/i2s.hpp", "from": "    p_.acknowledge(0);", "to": "    (void)0;",
+  "test": "rp1_i2s_test", "filter": "driven by its MSI", "why": "the level source never re-armed: no MSI after the first"},
+ {"file": "hal/rp1/include/vtr/rp1/i2s.hpp", "from": "  return instance == 0 ? gpio_function::a2 : gpio_function::a4;", "to": "  return instance == 0 ? gpio_function::a2 : gpio_function::a2;",
+  "test": "rp1_i2s_test", "filter": "Table 4", "why": "I2S1 given I2S0's cell"},
+ {"file": "hal/rp1/include/vtr/rp1/i2s.hpp", "from": "  if (pin < 18 || pin > 27 || instance > 1)", "to": "  if (pin < 18 || pin > 28 || instance > 2)",
+  "test": "rp1_i2s_test", "filter": "Table 4", "why": "a pin past the I2S cells, or I2S2, given a function"}
 ]

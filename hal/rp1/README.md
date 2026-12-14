@@ -10,7 +10,7 @@ its BARs, hands each block out once with its registers, clock and interrupt sour
 routes those sources' MSI-X vectors to platform lines with RP1's acknowledge scheme,
 recovers the chip after a reset, and programs its PLLs and clock generators. It also drives
 GPIO bank 0 (the 40-pin header's 28 pins), the PWM blocks, the clock outputs and the ADC,
-and attaches the I²C and SPI blocks to `hal/designware`'s controllers. I²S, DMA, USB and
+and attaches the I²C, SPI and I²S blocks to `hal/designware`'s controllers. DMA, USB and
 Ethernet are their own drivers, and it ships the simulated RP1 those drivers' tests run on.
 
 - Identification: vendor, device, revision C0, CHIP_ID, and RP1's firmware having run.
@@ -44,6 +44,9 @@ Ethernet are their own drivers, and it ships the simulated RP1 those drivers' te
   by DIV, every sample taken from the FIFO by its interrupt or a bounded poll (never by
   polling CS), lost samples reported, a conversion in flight kept out of the next
   operation; the temperature sensor as input 4 with RP2040 4.9.5's formula.
+- I2S0 to I2S2 (3.7) as decision 0088's I²S controller with clk_i2s as the bit clock: I2S0
+  in the controller role, I2S1 and I2S2 in the target role; Table 4's pins for I2S0 and
+  I2S1 (GPIO 18 to 27).
 
 API: `vtr/rp1/rp1.hpp` (`identify`, `map_bars`, `chip<W>`, `peripheral<W>`,
 `firmware_wait`, `wait_for_firmware`), `vtr/rp1/blocks.hpp` (`block_id`, `info`,
@@ -55,7 +58,8 @@ API: `vtr/rp1/rp1.hpp` (`identify`, `map_bars`, `chip<W>`, `peripheral<W>`,
 `vtr/rp1/pwm.hpp` (`pwm_block`, `pwm_config`, `pwm_pin_function`),
 `vtr/rp1/gpclk.hpp` (`clock_output`, `gpclk_source`, `gpclk_divider`,
 `gpclk_pin_function`), `vtr/rp1/adc.hpp` (`adc_block`, `adc_config`,
-`adc_temperature_millicelsius`), `vtr/rp1/testing/rp1_model.hpp` (`testing::rp1_model`).
+`adc_temperature_millicelsius`), `vtr/rp1/i2s.hpp` (`i2s_block`, `i2s_pin_function`,
+`is_i2s`), `vtr/rp1/testing/rp1_model.hpp` (`testing::rp1_model`).
 
 ```cpp
 const auto info = rp1::identify(dev);                       // after pci::assign
@@ -104,20 +108,29 @@ rp1::adc_block<rp1::mmio_window<>, Clock> adc(std::move(*chip.claim(rp1::block_i
 adc.route(platform::interrupt_lines{}, line);                // vector 52
 adc.start();
 auto sensor = adc.attach(rp1::adc_temperature_input);       // co_await sensor->read()
+
+chip.set_clock_hz(rp1::clock_id::i2s, 1'536'000);            // clk_i2s, programmed: 48 kHz x 32
+for (std::uint32_t pin = 18; pin <= 21; ++pin)               // SCLK, WS, SDI0, SDO0
+  bank.select(pin, *rp1::i2s_pin_function(pin, 0));          // I2S0, Table 4 a2
+rp1::i2s_block<rp1::mmio_window<>, Clock> i2s0(std::move(*chip.claim(rp1::block_id::i2s0)),
+                                               clock, {.interrupts = true});
+i2s0.route(platform::interrupt_lines{}, line);               // vector 14
+i2s0.start();
+auto port = i2s0.open({});                                   // co_await port->write(lease)
 ```
 
 Example: `examples/rp1_example.cpp` (bring-up on the simulated bus, a claim, one
 interrupt handled).
 
 Standards: Raspberry Pi, *RP1 Peripherals*, build 2023-11-07 (b9b6f74), release 1.1:
-2.2 (Table 1), 2.3.1 (Table 2), 2.4, 2.5, 3.1 (Tables 4 to 21), 3.3, 3.5, 3.6, 6, 6.1
+2.2 (Table 1), 2.3.1 (Table 2), 2.4, 2.5, 3.1 (Tables 4 to 21), 3.3, 3.5, 3.6, 3.7, 6, 6.1
 (Tables 86 to 91), 6.2. RP2040 datasheet 2.17 and 2.18 for the clock generator and PLL design the
 RP1's follows. PCI Express Base 6.0 7.7.2 (MSI-X).
 
 Untrusted input: RP1's configuration space and BAR registers (IDs, BAR sizes, the MSI-X
 capability, CHIP_ID, INTSTAT, a PLL's status), fuzzed by `rp1_fuzz`; the GPIO registers
-(PCIE_INTS, STATUS, the pads, CTRL, RIO_IN), fuzzed by `rp1_gpio_fuzz`; the I²C and SPI
-blocks' status registers, fuzzed by `designware_fuzz` (their parser is designware's); the
+(PCIE_INTS, STATUS, the pads, CTRL, RIO_IN), fuzzed by `rp1_gpio_fuzz`; the I²C, SPI and
+I²S blocks' status registers, fuzzed by `designware_fuzz` (their parser is designware's); the
 ADC's CS, FCS and FIFO entries, fuzzed by `rp1_adc_fuzz`.
 Footprint gate: `rp1_footprint`
 
@@ -150,6 +163,8 @@ Footprint gate: `rp1_footprint`
 - `include/vtr/rp1/adc.hpp`: the ADC's registers (the RP2040's layout), the temperature
   conversion, `adc_config` and `adc_block` with its channels.
 - `include/vtr/rp1/detail/adc.hpp`: `adc_block`'s template bodies.
+- `include/vtr/rp1/i2s.hpp`: `i2s_block` (a claimed I²S block on designware's controller,
+  clocked by clk_i2s) and Table 4's I²S cells.
 - `tests/fixture.hpp`: a root port with the model below it, assigned from bus address 0.
 - `tests/designware_rig.hpp`: a designware register model as an RP1 block, and the drive
   loop's views that poll on MSIs.
@@ -166,7 +181,7 @@ Footprint gate: `rp1_footprint`
 - `fuzz/rp1_gpio_seeds.py`: writes `fuzz/rp1_gpio_corpus/`.
 - `fuzz/rp1_adc_seeds.py`: writes `fuzz/rp1_adc_corpus/`.
 - `tests/mutations.json`: the mutations `rp1_test`, `rp1_gpio_test`, `rp1_i2c_test`,
-  `rp1_spi_test`, `rp1_pwm_test` and `rp1_adc_test` kill.
+  `rp1_spi_test`, `rp1_pwm_test`, `rp1_adc_test` and `rp1_i2s_test` kill.
 
 ### For the RP1 block drivers
 A block driver is written against 0088's concept for its bus and constructed from a
@@ -203,7 +218,10 @@ destroying a channel leaves its output as it is. A `clock_output` holds CLOCKS_M
 windows (the peripheral it was built from must outlive it) and leaves the output running
 when destroyed. An `adc_block` keeps its block claimed and is neither copied nor moved;
 a capture owns its lease until its terminal completion (decision 0099), and poll()
-appends the FIFO's entries to it.
+appends the FIFO's entries to it. An `i2s_block` keeps its block claimed and holds
+designware's I²S controller; it is neither copied nor moved (its port points at it), and
+the chip and the clock must outlive it; streams own their leases as designware's README
+says.
 
 ### Errors
 Every operation returns `rp1::result` (decision 0096 item 4 until 13j's E6). Outcomes
@@ -232,7 +250,9 @@ bad config) and `unsupported` (clk_adc unknown or below 96 kHz) before any acces
 for CS reading all ones; a capture rate is `unsupported` faster than one conversion or
 slower than DIV reaches; an operation fails with `conversion` (an entry's ERR),
 `timeout` past its bound and `fault` for a register reading all ones, START_MANY cleared
-in each case.
+in each case. The I²S blocks answer with `i2s::error` (designware's README, "Errors");
+`start` is `invalid_argument` for a block that is not I²S, and `start` and `open` are
+`unsupported` while clk_i2s is unknown, before any access.
 
 ## Limits and frames
 - 88 blocks in BAR1 plus the SRAM; 61 sources; 64 MSIX_CFG registers. A platform line is
@@ -253,6 +273,8 @@ in each case.
 - ADC: 5 inputs, one operation at a time, 4 queued; captures at clk_adc / 96 (500 kS/s at
   48 MHz) down to clk_adc / 65537; a read bounded by 1 ms, a capture by twice its
   periods plus 1 ms; a polled capture looks at the FIFO every two periods.
+- I²S: designware's limits; the bit clock is clk_i2s, so one rate of clk_i2s serves one
+  frame rate and slot width (1.536 MHz: 48 kHz of 16-bit slots).
 - No coroutines of its own: the GPIO waits and PWM applies are awaiters in the caller's
   frame.
 
@@ -316,6 +338,10 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   the sensor's 0.706 V at 27 degrees and -1.721 mV a degree (RP2040 4.9.5's typical
   values); that clearing START_MANY lets only the conversion in progress land; that
   INTR.FIFO is LEVEL >= THRESH and source 52 its interrupt.
+- I²S: the readings designware lists for DW_apb_i2s; that I2S0 is a master build and I2S1
+  and I2S2 slave builds with 16-entry FIFOs of 32-bit words, as COMP_PARAM_1 would say
+  (3.7); that clk_i2s is the block's i2s_sclk with no divider between; that I2S0 to I2S2
+  are sources 14 to 16; Table 4's a2 and a4 cells on GPIO 18 to 27.
 
 ## Not supported
 - RP1's RESETS block (0x4001_4000): it has no public register description, so blocks are
@@ -336,6 +362,8 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
 - GPCLK as an input (Table 4 lists the function as input and output).
 - The ADC's round-robin (RROBIN), SHIFT, DREQ and DMA captures, and the sensor's
   calibration (its constants are typical values).
+- I²S: what designware's controller does not offer (other formats, data lines 1 to 3, DMA),
+  and I2S2's pins (none in bank 0).
 
 ## Verification
 - `rp1_test` (54 cases): identification and its refusals (vendor, device, revision, BAR1
@@ -373,6 +401,10 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   MSI and the acknowledge; clk_sys's rate; the bus clear through the pads (pulses seen on
   the GPIO model's wire); a GPIO select's pin; 3.6.1's counts and the slave refusals; a
   dropped link. Every case ends with nothing unmodelled reached.
+- `rp1_i2s_test`: decision 0088's I²S contract over designware's DW_apb_i2s model as I2S0,
+  polled and by MSI; clk_i2s unknown refused and a new rate taken at the next open; another
+  block refused; I2S1 in the target role without and with the far end's clock; Table 4's
+  pins; a dropped link. Every case ends with nothing unmodelled reached.
 - `rp1_fuzz`: a hostile configuration space and BARs; every wait ends within its bound.
   `rp1_gpio_fuzz`: hostile GPIO registers; a dropped link is never pins pending.
   `rp1_adc_fuzz`: hostile ADC registers; a capture appends only its own samples and every

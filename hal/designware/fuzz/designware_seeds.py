@@ -3,11 +3,12 @@
 
 Usage: designware_seeds.py [OUT_DIR]
 
-A seed is byte 0 (bit 0: SPI, else I2C; bits 1 to 2: the message, I2C write, read,
-write_read, probe or SPI write, read, write_read, exchange; bit 3: by interrupt), then one
-little-endian dword per hostile register read, in the order designware_fuzz.cpp's
-controllers make them (the I2C status registers and recovery lines, the SPI status
-registers and DR).
+A seed is byte 0 (bit 4: I2S, else bit 0: SPI, else I2C; bits 1 to 2: the message, I2C
+write, read, write_read, probe, SPI write, read, write_read, exchange, or I2S write, read,
+both, target-role write; bit 3: by interrupt), then one little-endian dword per hostile
+register read, in the order designware_fuzz.cpp's controllers make them (the I2C status
+registers and recovery lines, the SPI status registers and DR, the I2S ISR, overflow
+registers and receive buffers).
 """
 import os
 import struct
@@ -18,6 +19,8 @@ TX_ABRT, STOP_DET = 1 << 6, 1 << 9
 ADDR_NOACK, TXDATA_NOACK, ARB_LOST = 1 << 0, 1 << 3, 1 << 12
 # DW_apb_ssi (RP2040 datasheet 4.10.13).
 SR_BUSY = 1 << 0
+# DW_apb_i2s ISR (unverified: Linux sound/soc/dwc/local.h).
+RXDA, RXFO, TXFE, TXFO = 1 << 0, 1 << 1, 1 << 4, 1 << 5
 ALL_ONES = 0xffffffff
 
 
@@ -31,6 +34,10 @@ def i2c(message, irqs=False):
 
 def spi(message, irqs=False):
     return 1 | (message << 1) | (8 if irqs else 0)
+
+
+def i2s(message, irqs=False):
+    return 16 | (message << 1) | (8 if irqs else 0)
 
 
 # I2C, per poll while running: IC_RAW_INTR_STAT, then RXFLR and TXFLR (or, on TX_ABRT,
@@ -51,6 +58,15 @@ SEEDS = {
     'spi-gone': seed(spi(3), ALL_ONES),
     'spi-busy-forever': seed(spi(2), *([0, 0] * 8), *([SR_BUSY] * 64)),
     'spi-level-past-depth': seed(spi(0, True), 0, 1000),
+    # I2S, per poll while a direction runs: ISR (and ROR or TOR on an overflow), then LRBR
+    # and RRBR per frame read; a read starts with ROR and ISR.
+    'i2s-write-done': seed(i2s(0), *([TXFE] * 8)),
+    'i2s-read-rxda': seed(i2s(1), 0, RXDA, *range(16), RXDA, *range(16, 32)),
+    'i2s-txfo': seed(i2s(0), TXFO, 1),
+    'i2s-rxfo': seed(i2s(1), 0, RXFO, 1, RXFO, 1),
+    'i2s-gone': seed(i2s(2), ALL_ONES),
+    'i2s-target-silent': seed(i2s(3, True), *([0] * 8)),
+    'i2s-both-irq': seed(i2s(2, True), *(([TXFE | RXDA] + list(range(16))) * 4)),
 }
 
 

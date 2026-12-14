@@ -11,8 +11,12 @@ and `gpclk_pin_function`; the PWM register model, `rp1_pwm_test`, GPCLK's cases 
 `rp1_test`, and CLOCKS_MAIN's model counting pad-output glitches. The ADC (decision
 0099): `adc_block` (one conversion or a DIV-paced capture from the FIFO, lost samples
 reported, the temperature sensor as input 4) and `adc_temperature_millicelsius`; the ADC
-register model, `rp1_adc_test` and `rp1_adc_fuzz`. `vtr::rp1` now depends on `pwm`, `adc`
-and `buffer`.
+register model, `rp1_adc_test` and `rp1_adc_fuzz`. The I²S blocks (decision 0088):
+`i2s_block` attaches I2S0 to I2S2 to `hal/designware`'s DW_apb_i2s controller with clk_i2s
+as its bit clock (refused while unknown, read again at each open), routed and acknowledged
+through the endpoint; `i2s_pin_function` (Table 4: I2S0 on a2, I2S1 on a4, GPIO 18 to 27);
+`rp1_i2s_test` over designware's model. `vtr::rp1` now depends on `pwm`, `adc`, `i2s` and
+`buffer`.
 
 ## 0.3.0
 
