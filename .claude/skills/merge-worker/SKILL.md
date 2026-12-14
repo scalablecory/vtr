@@ -36,7 +36,15 @@ and what the repository does not hold:
   `tools/lint/ratchet.json` `header-bodies`): say "split first, as a move" (2026-12-13:
   the lan95xx deadline hit the size ratchet mid-task);
 - the cases a later plan item supersedes, so the worker doesn't build them;
-- for research, whether estimates are acceptable or each figure must be measured;
+- for research, whether estimates are acceptable or each figure must be measured. Also
+  name the local source trees to read before the web: QEMU 11.1.4's source in
+  `~/.local/src/qemu-11.1.4` (its `docs/` and `hw/`), and the kernel headers in
+  `/usr/include/linux`. Name the vtr headers and decision records the topic touches,
+  to read before the survey, and the host-state questions to check first (modules,
+  device nodes, installed peers). Ask for narrow web fetches, and no REST API reference
+  pages. Ask for each item's section to be written as soon as its research is done, so
+  a context compaction cannot hold the only copy, and point at `research/FORMAT.md` as
+  a whole rather than quoting one rule from it;
 - for a rule change, grep `tools/` for the literal text first: checked data (a tool's
   vocabulary, `HEADINGS`) wins over prose;
 - the session's commit trailers.

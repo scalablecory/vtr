@@ -54,6 +54,74 @@ Boards on emulation ([phase 13b](phase-13b-emulated-devices.md) and
    `tools/ci.sh status last-line` shows everything passed. That run also stands for
    M4's (the owner, 2026-12-13).
 
+## M5b definition
+
+Everything but hardware and clouds (the owner, 2026-12-13): every phase except 14 and 15,
+so that hardware bring-up (M6) and the clouds (M7) are milestones of their own and start
+from a finished library. M5b is reached when all of these hold:
+
+1. **M5 is declared.**
+2. **Every phase but 14 and 15 is done.** That covers:
+   - 10 and 11 to 11c;
+   - 12 to 12e;
+   - 13, 13c to 13e, and 13g to 13k.
+
+   Each is done under [rules.md](rules.md#what-implemented-means) and has had its
+   `adversarial-review`.
+3. **The code is as done as it can be without hardware.** Every driver, composition,
+   bring-up image and test that phases 14 and 15 will run already exists and passes on
+   QEMU or against a model (13g and 13k). Each model's unconfirmed assumptions are listed
+   in its component's README under "To verify on hardware".
+
+   Only the part of an item that cannot be done here moves out, and the code stays:
+   - to phase 15 if it needs a board, a unit, a calibrated capture or other physical
+     equipment. Examples: running the drivers on boards, 13d's ZO-fidelity
+     measurements, and ordering and populating 13e's HAT.
+   - to phase 14 if it needs a cloud instance.
+
+   An item that needs the owner but neither of those stays in M5b and is asked for.
+   Examples: 11c's Windows VM and 13d's listening.
+4. **The tree is exception-first** (phase 13j) and the no-OS heap is in (13i), so phases
+   14 and 15 write no code in a style about to change.
+5. **Declared by Claude**, after `tools/ci.sh status last-line` shows everything passed
+   on the tree that closes the last phase.
+
+## M6 definition
+
+Hardware bring-up ([phase 15](phase-15-hardware.md)). The owner's definition
+(2026-12-13): "the code is as done as it can possibly be. Now we're turning subsystems on
+one by one on real hardware until they're all tested." M6 writes no new drivers or
+features. Each board's bring-up image turns its subsystems on in order; the contract
+suites run on the board as the third backend; and each README's "To verify on hardware"
+list is walked. What the hardware shows is fixed (the model first, then the driver) with
+a test that fails without the fix.
+
+It covers:
+- Hyper-V, on the owner's Windows machine. Its Linux counterpart, KVM, already runs in
+  CI.
+- x86-64 bare metal.
+- The microcontrollers.
+- The Raspberry Pi boards.
+- The GPSDO HAT.
+
+M6 is reached when every item in phase 15 is checked. Phase 15 starts only after M5b is
+declared, and does not wait for M7.
+
+## M7 definition
+
+Cloud bring-up ([phase 14](phase-14-clouds.md)), with the owner's cloud accounts. It
+follows M6's rule: the code is written and tested in 13g, and M7 turns it on and tests it
+on real instances. M7 is reached when:
+- the application runs on AWS (ENA, NVMe) and Azure (VMBus, MANA), each with its image
+  format, metadata and network configuration;
+- the multiple-interface support is verified on a two-NIC instance;
+- the measurements that need a cloud host's NIC are taken, and what they show is
+  adopted where it pays: `uring` busy polling, zero-copy sends and the `multicore-http`
+  profile.
+
+Phase 14 starts after M5b is declared, independently of M6. Like M6, M7 is reached item
+by item.
+
 ## M4 definition
 
 HTTPS ([phase 10](phase-10-tls-m4.md)). M4 is reached when all of these hold:

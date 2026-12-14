@@ -580,14 +580,66 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       load 13 to 16.
 - [ ] F8 (S): after each merge, the lead prebuilds main at low priority so the cache
       holds main's state for the next worker.
-- [ ] F9 (S): `max_size=60G` in the user's `ccache.conf` (the default 5 GiB applies to
+- [x] F9 (S): `max_size=60G` in the user's `ccache.conf` (the default 5 GiB applies to
       any call without the launcher's settings); reconfigure main's trees that have no
       launcher (linux-fuzz, qemu-cortex-m, qemu-riscv32, linux-coverage).
   - [x] Main's four trees reconfigured from their presets (configure only): each has the
         launcher now.
   - [x] `README.md` ("Building") says what the user's `ccache.conf` should hold.
-  - [ ] `max_size = 60G` in `~/.config/ccache/ccache.conf` (the file `ccache -sv` names;
-        it does not exist): the user's file, outside the repository, for the owner.
+  - [x] `max_size = 60G` in `~/.config/ccache/ccache.conf`, written with the owner's
+        approval on 2026-12-13; `ccache -k max_size` reports 60.0 GB.
+- [ ] F13 (S), from the F work's self-review:
+      - [ ] the configure step refuses an `ld.lld` that is not LLVM 20 (llvm-mos's LLD 24
+            is first on PATH);
+      - [ ] a lint refuses an unanchored `-L`/`-LE` label selection in scripts and
+            workflows: every test now has a `build-target:` label, and an unanchored
+            pattern silently drops tests;
+      - [ ] F3 decides whether the binary tests' labels stay, now that `check.py` reads
+            `CTestTestfile.cmake`.
+- [ ] Q1 (M): one QEMU for every test, the pinned build (`tools/qemu/build-qemu.sh`,
+      11.1.4, decision 0049), so every test has the newest machines and devices. Today
+      only the kernel-image machines use it (`tools/test-runner/qemu_run.py`), while the
+      x86-64 UEFI tests (`examples/web-app/tests/m1_test.py`, `interop_test.py`) and the
+      other presets run Ubuntu noble's 8.2.2. apt has nothing newer, and the owner wants
+      the latest features available.
+      - [ ] Every QEMU call resolves its binary through one helper (`VTR_QEMU_PREFIX`,
+            or the pinned prefix), and a check refuses a bare `qemu-system-*` in tests
+            and tools.
+      - [ ] Every QEMU test passes on 11.1.4. Differences from 8.2 are fixed, or
+            recorded with the reason.
+      - [ ] Moving to 11.2 once it is released is decided by decision 0049's process:
+            the signature checked and the checksum recorded.
+  - [x] Every QEMU call goes through `qemu_run.qemu_binary()`, which defaults to the pinned
+        build, and `tools/tests/test_qemu_binary.py` refuses a bare `qemu-system-*`. Its
+        two mutations in `tools/tests/qemu_binary_mutations.json` are killed.
+  - [x] The five QEMU presets' `ci.sh build-test` on 11.1.4 (2026-12-13, load about 14):
+        - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
+        - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
+          networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
+        - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
+          a manifest of what was fetched;
+        - tools/research/pdf_text.py (new): text from a PDF, with its columns kept
+          apart, because `pdftotext` interleaved a paper's two columns into a wrong
+          section number;
+        - tools/lab/host_caps.py (new): which kernel modules, device nodes and test
+          peers (hostapd, btvirt, `mac80211_hwsim`, `/dev/vhci`) this machine has;
+        - docs_check checks that `research/README.md`'s table stays sorted by path;
+        - tools/research/cite_check.py (new): each `file:line` cited from another project
+          checked against a local checkout at its pinned commit. Two research documents
+          had citations written from notes, and both had them wrong;
+        - an inspect mode for `qemu_run.py` that runs `info qtree`, `info mtree` and
+          `info registers` on a machine.
+  - [ ] tools/qemu/qemu_caps.py (new), over QMP: a device's options and a CPU model's
+        properties for the pinned build. `-cpu host,help` prints no `hv-*` properties,
+        so the research worker had to grep QEMU's source for them.
+  - [ ] Two network tests fail under load, independent of the QEMU version:
+        - `m1_uefi_e1000e_shipped` (kvm-x86_64, 21 s);
+        - `mq_http_uefi_more_pairs` (qemu-aarch64, 9 s, "mq_http_test: a fetch failed").
+
+        Reproduce each under `ci.sh build-test` with the machine loaded, keep the log, and
+        fix the cause. A test that fails only under load is a defect, not a timeout to
+        raise.
 - [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja

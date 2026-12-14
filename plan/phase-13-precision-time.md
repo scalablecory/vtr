@@ -132,9 +132,9 @@ HAL (phase 7) and are verified on real boards in phase 15.
       `build/ci-logs/chrony-asan-fail-2026-12-12.log`.
 - [ ] PTP (IEEE 1588-2019 and the gPTP profile, 802.1AS): an ordinary clock (slave
       first) over UDP and over Ethernet (ethertype 0x88F7), with software timestamps on
-      QEMU and in the twin. Hardware timestamps behind the timestamp-source HAL come in
-      phase 15. This gives the PTP timestamps that 13b's GEM and 15's RP1 items mention a
-      consumer (GAP-2).
+      QEMU and in the twin. Hardware timestamps behind the timestamp-source HAL are written
+      against register models in 13k (item 6) and verified in phase 15. This gives the
+      PTP timestamps of 13b's GEM and RP1's GEM a consumer (GAP-2).
 - [ ] External test evidence (`plan/rules.md`): chrony (already used) and ntpd as peers in
       both roles, an NTS peer, and a survey of the tests of chrony (with its simulator),
       ntpd and ntpd-rs.

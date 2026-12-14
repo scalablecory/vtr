@@ -102,8 +102,8 @@ Each says what checks it; "not checked" means only review does.
 
 ## Toolchain
 
-`clang`, `clang++`, `clang-tidy`, `clang-format` and `clangd` on PATH are **llvm-mos** (a
-6502 fork): never use the unversioned names. Use `/usr/bin/g++-14`, `/usr/bin/clang++-20`,
+`clang`, `clang++`, `clang-tidy`, `clang-format`, `clangd` and `ld.lld` on PATH are
+**llvm-mos** (a 6502 fork): never use the unversioned names. Use `/usr/bin/g++-14`, `/usr/bin/clang++-20`,
 `clang-tidy-20`, `clang-format-20`, `clangd-20`, `lldb-20`; plain `g++` is GCC 13, and
 clang-18 cannot compile libstdc++ 14's `<expected>`. Cross targets, UEFI and QEMU:
 `.claude/rules/toolchain.md`.

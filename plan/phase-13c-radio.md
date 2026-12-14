@@ -45,11 +45,13 @@ checking them against the specification or the source.
   - the device comes up on Ethernet with DHCP and mDNS;
   - the BLE link is unpaired and unencrypted.
 
-  The test peer is a virtual controller on Linux (vhci) with BlueZ, and the browser
-  harness is phase 12d's.
-- [ ] Thread (GAP-23). It needs more than one interface, so phase 14's
-      multiple-interface item is done first, ahead of the rest of phase 14. Phase 14's
-      items are independent, and that one needs no external host. Thread's pieces:
+  The test peer is a virtual controller on Linux with BlueZ, and the browser harness is
+  phase 12d's. `/dev/vhci` is root-only (0600) on this machine, so the controller is
+  BlueZ's `btvirt -s` over a Unix socket, which needs no root
+  (`research/hardware-ready-13k-wireless.md`), unless the owner opens vhci.
+- [ ] Thread (GAP-23). It needs more than one interface, so phase 12c's
+      multiple-interface item is done first. That item moved from phase 14 on
+      2026-12-13. Thread's pieces:
   - 6LoWPAN (RFC 6282, 4944, 6775);
   - the 802.15.4 MAC frames;
   - MLE and an end device;

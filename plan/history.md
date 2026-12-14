@@ -8,6 +8,40 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## M5b and M7 added; M6 is hardware bring-up (2026-12-13)
+
+- The owner: hardware bring-up is a milestone of its own, and all non-hardware work
+  belongs to M5b.
+- Cloud accounts are M7 (phase 14: AWS, Azure, and the measurements that need a cloud
+  host).
+- Hyper-V moved from phase 14 to phase 15, so it is now in M6.
+- The multiple-interface implementation moved from phase 14 to 12c, because 13c's
+  Thread item needs it inside M5b.
+- M5b is every phase but 14 and 15. M6 and M7 both start after M5b, and independently
+  of each other.
+- The owner: M6 is bring-up only ("the code is as done as it can possibly be; now we're
+  turning subsystems on one by one on real hardware"). So:
+  - every piece of code phase 15 was to write moved to a new phase, 13k (M5b), against
+    QEMU or models with their unconfirmed points listed. That covers the board bring-up
+    images, PL011 DMA, hardware timestamps, NUMA, the firmware record, entry paths,
+    A72/A76, BCM2711, the 4B's PCIe and GENET, BCM2712 and RP1's services, the rpi-4b
+    and rpi-5 compositions, Wi-Fi, Bluetooth, multimedia and ESP32;
+  - the cloud code went to 13g: ENA, MANA, images, metadata clients and the `uring`
+    NIC features;
+  - phases 14 and 15 now only turn things on and verify them.
+- Hyper-V's pre-work went to phase 13g (M5b): the enlightenments and VMBus on QEMU/KVM,
+  NetVSC and StorVSC against a simulated host, a VHDX image and a `hyperv-x86_64`
+  composition with its twin. Phase 15 keeps only the run on a real Hyper-V host.
+
+## Phase 12e added (2026-12-13)
+
+- A transactional store (files, ordered collections, embedding collections, optimistic
+  concurrency; `txstore`, with the generic reductions in `reduce`), from a discussion
+  with the owner. The owner wants it done before hardware work, as one component, with
+  the Pi Zero 2 W as its smallest RAM target, read-only searches on every core and
+  threading as a configuration; the remaining design choices were delegated to Claude
+  (recorded in the phase file). Not part of M5; it runs after 13j.
+
 ## Phase 13i: the heap is available to no-OS code (2026-12-13)
 
 - The owner: no-OS images have the general-purpose heap and may use it where
