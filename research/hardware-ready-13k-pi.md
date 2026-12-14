@@ -164,8 +164,11 @@ EEPROM"); the repositories' licence files (below); Linux
 | Bluetooth patch `BCM4345C0.hcd` | 4B, 5 | RPi-Distro/bluez-firmware `debian/firmware/broadcom/` | `debian/copyright`: CYPRESS WIRELESS CONNECTIVITY DEVICES DRIVER END USER LICENSE AGREEMENT | the composition's storage (item 20) |
 | TF-A bl31 for the Pi 5 | 5 | in the bootloader (a lead); the open source is ARM-software/arm-trusted-firmware `plat/rpi/rpi5/` | BSD-3-Clause | in the EEPROM; vtr never builds it |
 
-Which file names the Pi 4's 43455 uses at run time, and whether the Pi 5 uses the
-`5-model-b` variant or `cyfmac43455-sdio-standard.bin`, is item 19's question.
+The Wi-Fi and Bluetooth rows are detailed in
+[hardware-ready-13k-wireless.md](hardware-ready-13k-wireless.md) section 1.4 (written in
+parallel with this note): the board-named files are symlinks to `cypress/cyfmac43455-sdio.bin`,
+the NVRAM text files are GPL-2 while the images and CLM blobs are under Cypress's
+licence, and the Pi 3B takes a Synaptics image. That document governs those rows.
 
 **What the record must settle.**
 

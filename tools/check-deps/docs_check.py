@@ -37,10 +37,12 @@ PREFIX = 'docs-check: '
 
 
 def tracked(root, pattern):
-    """Tracked files matching a git pathspec; every file below root if root is no checkout
+    """Tracked files matching a git pathspec, and untracked ones git does not ignore, so a new
+    document is checked before `git add`; every file below root if root is no checkout
     (the unit tests' temporary trees)."""
     try:
-        out = subprocess.run(['git', 'ls-files', '-z', pattern], cwd=root, check=True,
+        out = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others',
+                              '--exclude-standard', pattern], cwd=root, check=True,
                              capture_output=True, text=True).stdout
         return sorted({p for p in out.split('\0') if p})  # a conflicted file is listed 3x
     except (subprocess.CalledProcessError, FileNotFoundError):
