@@ -181,9 +181,11 @@ streaming handler's `stream()` frames are its own. Measured (`http_test` "a conn
 coroutine frames come from the allocator it is given"), with GCC 14: a connection's
 first buffered request takes 10 frames (the largest 528 B) and each further one 2; the
 first streaming request 14 (the largest 1104 B) and each further one 8. Clang 20 at -O2
-places callee frames inside their callers' (HALO): a buffered connection takes 5 frames
-(the largest 3552 B) and none per further request; streaming 7, then 3 (the largest
-5856 B, most of it the test handler's own `stream()` frame). No frame holds a byte buffer
+places every coroutine awaited at once inside its caller's frame (HALO, coro's
+`VTR_CORO_AWAIT_ELIDABLE`), the handler's `stream()` included: the connection's
+coroutines all live in its outermost frame, and a request takes no frame from the
+allocator (0 in that test; the outermost frame's size is `run`'s in `tests/frames.json`
+plus the handler's). No frame holds a byte buffer
 or a field table: the request head's bytes and field entries are in its arena (below).
 Frames are freed as each coroutine ends,
 so a connection holds at most its call depth at once. `serve()` allocates the connection's

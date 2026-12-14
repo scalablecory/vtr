@@ -62,7 +62,7 @@ when_all_child when_all_run(task<T> t) {
 }
 
 template <std::size_t N>
-struct when_all_awaiter {
+struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
   std::array<when_all_child, N> children;
   // One extra count is held while starting children, so a child that finishes during
   // start-up can never resume the parent while this loop still touches the awaiter.
@@ -107,7 +107,7 @@ struct when_all_awaiter {
 // child still runs (asserted); never awaited, it frees the children unstarted.
 // Throws: the first exception a child let escape, once all have finished.
 template <class... T>
-detail::when_all_awaiter<sizeof...(T)> when_all(task<T>... tasks) {
+detail::when_all_awaiter<sizeof...(T)> when_all(VTR_CORO_AWAIT_ELIDABLE_ARGUMENT task<T>... tasks) {
   return {{detail::when_all_run(std::move(tasks))...}};
 }
 

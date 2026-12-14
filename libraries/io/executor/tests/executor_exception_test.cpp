@@ -1,9 +1,12 @@
 // Exceptions and the executor (decision 0096 items 5, 6 and 16): a task_scope keeps its
-// first child's exception, cancels the others, joins them all and rethrows it; when_any
-// ends the race on a throw; a spawned or run task's escaping exception panics with its
-// name; cancellation stays a value through a chain of awaits.
+// first child's exception, cancels the others, joins them all and rethrows it, as
+// exec::when_all does through its source; when_any ends the race on a throw; a spawned or run
+// task's escaping exception panics with its name; cancellation stays a value through a chain of
+// awaits.
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
+#include <vtr/exec/when_all.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
@@ -97,6 +100,52 @@ task<void> race_main(exec::executor& ex, child_log* logs, int* caught, std::size
   } catch (const boom& e) {
     *caught = e.code;
   }
+}
+
+struct join_result {
+  int caught = 0;
+  instant joined{};
+  bool requested = false; // the source's state after the join
+};
+
+task<int> returns_after(exec::executor& ex, duration d, io::cancel_token token, child_log* log) {
+  co_await sleeps_on(ex, d, token, 0, log);
+  co_return 7;
+}
+
+task<void> join_fails_fast(exec::executor& ex, child_log* logs, join_result* out) {
+  io::cancel_source src;
+  try {
+    co_await exec::when_all(src, throws_after(ex, milliseconds(10), 1, &logs[0]),
+                            sleeps_on(ex, seconds(1), src.token(), 2, &logs[1]), // canceled
+                            sleeps_on(ex, milliseconds(30), {}, 0, &logs[2]));   // runs on
+  } catch (const boom& e) {
+    out->caught = e.code;
+  }
+  out->joined = ex.now();
+  out->requested = src.requested();
+}
+
+task<void> join_returns(exec::executor& ex, child_log* logs, join_result* out) {
+  io::cancel_source src;
+  co_await exec::when_all(src, returns_after(ex, milliseconds(5), src.token(), &logs[0]),
+                          sleeps_on(ex, milliseconds(10), src.token(), 0, &logs[1]));
+  out->joined = ex.now();
+  out->requested = src.requested();
+}
+
+// Children whose frames come from a counting allocator, joined and raced at once: their
+// frames are elided into the parent's under optimizing Clang.
+task<void> counted_child(std::allocator_arg_t, testing::counting_frames&) { co_return; }
+
+task<void> joins_and_races(std::allocator_arg_t, testing::counting_frames& frames,
+                           std::size_t* out_winner) {
+  io::cancel_source src;
+  co_await exec::when_all(src, counted_child(std::allocator_arg, frames),
+                          counted_child(std::allocator_arg, frames));
+  io::cancel_source race;
+  *out_winner = co_await exec::when_any(race, counted_child(std::allocator_arg, frames),
+                                        counted_child(std::allocator_arg, frames));
 }
 
 // Three frames over a sleep a deadline cancels: the result comes back as a value.
@@ -194,6 +243,47 @@ TEST_CASE("executor: when_any ends the race on a throw and rethrows it after all
   CHECK(logs[0].canceled);
   CHECK(logs[0].ended == instant{milliseconds(5).ns});
   CHECK_EQ(boom::live, 0);
+}
+
+TEST_CASE("executor: when_all with a cancel source cancels the others on the first throw, joins "
+          "all, rethrows it") {
+  env e;
+  child_log logs[3];
+  join_result r;
+  exec::run(e.ex, join_fails_fast(e.ex, logs, &r), e.world);
+  CHECK_EQ(r.caught, 1);
+  CHECK(r.requested);
+  CHECK(logs[0].ended == instant{milliseconds(10).ns});
+  CHECK(logs[1].canceled); // its token was requested by the first throw
+  CHECK(logs[1].ended == instant{milliseconds(10).ns});
+  CHECK(!logs[2].canceled);
+  CHECK(logs[2].ended == instant{milliseconds(30).ns});
+  CHECK(r.joined == instant{milliseconds(30).ns}); // after every task ended
+  CHECK_EQ(boom::live, 0);                         // the second exception was released
+}
+
+TEST_CASE("executor: when_all with a cancel source requests nothing when every task returns") {
+  env e;
+  child_log logs[2];
+  join_result r;
+  exec::run(e.ex, join_returns(e.ex, logs, &r), e.world);
+  CHECK(!r.requested);
+  CHECK(!logs[0].canceled);
+  CHECK(!logs[1].canceled);
+  CHECK(logs[0].ended == instant{milliseconds(5).ns});
+  CHECK(r.joined == instant{milliseconds(10).ns});
+}
+
+TEST_CASE("executor: when_all's and when_any's children awaited at once take no frames of their "
+          "own under optimizing Clang") {
+  testing::counting_frames frames;
+  std::size_t winner = 99;
+  vtr::start_detached(joins_and_races(std::allocator_arg, frames, &winner));
+  CHECK_EQ(winner, 0u);
+  // The parent's frame, plus the four children's where they are not elided; the join's
+  // and the race's own frames come from the default pool and are not counted.
+  CHECK_EQ(frames.allocations, (testing::elides_awaited_frames ? 1u : 5u));
+  CHECK_EQ(frames.frees, frames.allocations);
 }
 
 TEST_CASE("executor: cancellation stays a value through a chain of awaits") {

@@ -26,6 +26,8 @@ Footprint gate: `coro_footprint`
   carries none of it.
 - `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`,
   and the panic for an exception that leaves a detached task.
+- `include/vtr/coro/testing/counting_frames.hpp`: a frame allocator for tests that
+  counts its calls, and whether the build elides awaited frames.
 
 API (decisions 0013, 0040): `vtr/coro/task.hpp` (`task<T>`: awaited once, as an rvalue;
 what destroying it does in each state), `vtr/coro/frame.hpp` (where a frame comes from,
@@ -36,9 +38,17 @@ reference.
 
 - A coroutine passes its allocator on to its children by type, or a single-instance pool
   over it (`alloc::single_instance_over<A>`) to a child called in a loop.
-- Frame sizes are the compiler's: Clang at -O2 elides callee frames into the caller's
-  (HALO), so a chain of awaited coroutines can be one large frame where GCC makes several
-  small ones; size a `frame_pool_set` for both.
+- Frame sizes are the compiler's: an optimizing Clang elides callee frames into the
+  caller's (HALO), so a chain of awaited coroutines can be one large frame where GCC
+  makes several small ones; size a `frame_pool_set` for both. `task` is
+  `VTR_CORO_AWAIT_ELIDABLE` (`[[clang::coro_await_elidable]]`): a call awaited at once,
+  `co_await f(...)` or `co_await when_all(f(), g())`, is elided whatever the promise's
+  `unhandled_exception` does; a task stored and awaited later is elided only where
+  Clang's own analysis proves it safe. The attribute's contract, that such a frame
+  cannot outlive the await, holds by construction: the temporary task owns the frame
+  until the end of the full-expression. A function that passes an awaited call's task
+  on to a coroutine that finishes it within the await may mark that parameter
+  `VTR_CORO_AWAIT_ELIDABLE_ARGUMENT` (`when_all`, `exec::when_all`, `exec::when_any`).
 
 ## Ownership and lifetime
 A task owns its frame until awaited to completion or destroyed. Destroying a task that is
@@ -84,8 +94,10 @@ frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cp
   of one word (two for a stateful allocator that frees).
 - Allocation: frames only, from the allocator given, else the default pool (hosted and
   freestanding alike; freestanding, its pages are the region the platform installs).
-- Frames: a task is one frame; `when_all` adds one wrapper frame per child. Each promise
-  holds one `exception_ptr` (a pointer).
+- Frames: a task is one frame; `when_all` adds one wrapper frame per child. Under an
+  optimizing Clang a task awaited at once, and `when_all`'s children, take no frame of
+  their own: they live in the awaiting frame (`coro_elide_test` counts them). Each
+  promise holds one `exception_ptr` (a pointer).
 - Exceptions: in a no-OS image each one lives in a slot of the core's pool (`cxxabi`'s
   `slots_per_core`, four). One stored in a promise, a `when_all` or a `task_scope`, or
   held in an `exception_ptr` across a suspension, keeps its slot; a rethrow through an
@@ -97,10 +109,20 @@ frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cp
 ## Known hazards
 - **Frame sizes depend on the compiler.** Clang at -O2 merges callee frames into their
   caller (HALO), giving fewer and larger frames than GCC: a size class measured with one
-  compiler can be too small with the other. Since tasks propagate exceptions Clang
-  elides far less (not into a caller whose `unhandled_exception` returns, which is every
-  `task`; Benchmarks), so a Clang build makes more, smaller frames than before. Size classes from `largest()` under the
+  compiler can be too small with the other. Size classes from `largest()` under the
   compiler that ships, and check `fallbacks()` is 0 (the M1 twin does).
+- **Elision depends on the attribute.** Clang's own analysis does not elide into a
+  caller whose `unhandled_exception` returns, which is every `task`
+  (`research/cxx-exceptions-rtti-noos/halo_probe.cpp`); `[[clang::coro_await_elidable]]`
+  does. A task type without it, or an await that is not of a prvalue call
+  (`co_await std::move(t)`, a conditional), may cost a frame allocation per await.
+  `coro_elide_test` fails if `task` loses it.
+- **An elided callee is part of its caller's frame for the caller's whole life.** Every
+  call site awaited at once adds its callee's frame to the caller's (code.md: one call
+  site per callee), and a large callee, a handler with a buffer, makes every caller frame
+  large even while it runs something else: an `http` connection's `run` holds its
+  handler's frame between requests. Keep buffers out of frames, and check a
+  component's frames with `tools/frames/frames.py` (`http`'s `tests/frames.json`).
 - **Fallback hides exhaustion.** A set's fallback is the default pool, which panics only
   when the pages run out. Watch `fallbacks()`: a composition
   sized right sees none.
@@ -126,6 +148,11 @@ frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cp
   exception, `when_all` waiting for every child and rethrowing the first, a detached
   task's exception given to its hook before `on_done`, and the panic naming the task
   and the type.
+- `tests/coro_elide_test.cpp`: frames counted through a counting allocator: under an
+  optimizing Clang 20 a child awaited at once, a child that throws and `when_all`'s
+  children take none of their own, and destroying a caller suspended in an elided child
+  destroys it once; under GCC and unoptimized Clang, one per call. Its mutations run on
+  linux-clang (their `preset`).
 - `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor)
   runs the same on the in-tree runtime on all five no-OS presets, with the pool's slot
   counts; two more images end in the detached-task panic and the pool's exhaustion.
@@ -186,3 +213,27 @@ with libgcc's unwinder, about 2.5 us a frame, one rethrow each. Frame bytes
 `http_pipeline_bench` slows 7 to 10% (sequential 479 to 513 ns, pipelined one coroutine
 718 to 792, eight coroutines 649 to 712), and `http::connection::one_request`'s Clang
 frame shrinks from its budgeted 5.9 KB to 4.2 KB as callees leave it.
+
+2026-12-14, same machine, clang 20 (linux-clang), with `task` and `when_all`
+`[[clang::coro_await_elidable]]` against the commit before (`9ceffe29`): the saved
+binaries of both alternated three times under `tools/perf/lock.py run --max-load 1.3`,
+each run the median of five, the fastest run per benchmark kept. Provisional: the load
+average was 1.14 at the start and 1.59 at the end (another worker had just stopped
+building); a quiet-machine rerun is open in the plan.
+
+| Benchmark | before, ns/op | after, ns/op |
+|---|---|---|
+| chain of 8 awaits, the leaf returns | 223 | 221 |
+| chain of 8 awaits, the leaf throws, caught at the top | 23,037 | 23,058 |
+| create+await+destroy child task (default pool frame) | 10.3 | 7.2 |
+| create+await+destroy child task (fixed pool) | 9.9 | 7.2 |
+| create+await+destroy child task (single-instance pool) | 7.5 | 7.2 |
+| `http_pipeline_bench`: sequential | 516 | 495 |
+| `http_pipeline_bench`: pipelined, one coroutine | 801 | 751 |
+| `http_pipeline_bench`: pipelined, eight coroutines | 718 | 684 |
+
+The child is elided again (`loop`'s frame grows from 80 to 120 bytes with `leaf` in it),
+so the allocator no longer matters: 7.2 ns whatever it is. What remains over the 5.8 ns
+before exceptions crossed `co_await` is the propagation itself (the handler's landing
+pad, the check before the result is taken). The recursive chain cannot be elided and
+does not change. `http_pipeline_bench` gets back 4 to 6%, about half of what E7 cost.

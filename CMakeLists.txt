@@ -160,14 +160,15 @@ if(VTR_FREESTANDING)
     endif()
 
     # Exceptions across co_await on the in-tree runtime (decision 0096 items 5, 6 and 16):
-    # a chain of awaits, when_all, a task_scope with a throwing child, exception_ptrs held
+    # a chain of awaits, when_all, a task_scope with a throwing child, exec::when_all with a
+    # cancel source, exception_ptrs held
     # across a suspension, cancellation as a value; two more images end in their panics
     # (a spawned task's escaping exception, and the exception pool's exhaustion).
     set(coro_ex_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/coro_exceptions.cpp)
     vtr_image(NAME coro_exceptions SOURCES ${coro_ex_source}
       DEPS ${VTR_PLATFORM} unwind cxxabi coro executor)
     vtr_qemu_test(NAME coro_exceptions_qemu IMAGE coro_exceptions TIMEOUT 60
-      EXPECT "coro chain ok" "coro when_all ok" "coro scope ok" "coro held ok"
+      EXPECT "coro chain ok" "coro when_all ok" "coro scope ok" "coro join ok" "coro held ok"
              "coro cancel ok" "coro exceptions ok")
     set_property(TEST coro_exceptions_qemu APPEND PROPERTY LABELS "build-target:coro_exceptions")
     foreach(fatal IN ITEMS

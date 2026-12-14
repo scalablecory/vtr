@@ -78,5 +78,39 @@
   "to": "start_detached(std::move(t), &hook);",
   "test": "executor_exception_test",
   "why": "the panic for run's task names exec::run"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/when_all.hpp",
+  "from": "    if (!returned)",
+  "to": "    if (!returned && false)",
+  "test": "executor_exception_test",
+  "filter": "cancels the others on the first throw",
+  "why": "exec::when_all requests cancellation when a task throws"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/when_all.hpp",
+  "from": "  guard.returned = true;",
+  "to": "",
+  "test": "executor_exception_test",
+  "filter": "requests nothing when every task returns",
+  "why": "a task that returns requests no cancellation"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/when_all.hpp",
+  "from": "when_all(io::cancel_source& src, VTR_CORO_AWAIT_ELIDABLE_ARGUMENT task<T>... tasks)",
+  "to": "when_all(io::cancel_source& src, task<T>... tasks)",
+  "test": "executor_exception_test",
+  "filter": "awaited at once take no frames",
+  "preset": "linux-clang",
+  "why": "exec::when_all passes its children's elision on (Clang)"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/when_any.hpp",
+  "from": "when_any(io::cancel_source& src, VTR_CORO_AWAIT_ELIDABLE_ARGUMENT T... tasks)",
+  "to": "when_any(io::cancel_source& src, T... tasks)",
+  "test": "executor_exception_test",
+  "filter": "awaited at once take no frames",
+  "preset": "linux-clang",
+  "why": "when_any passes its entries' elision on (Clang)"
  }
 ]

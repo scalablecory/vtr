@@ -11,6 +11,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http/testing/entries.hpp>
@@ -1598,14 +1599,13 @@ TEST_CASE("http: a connection's coroutine frames come from the allocator it is g
         frames_for(f, set, 5, "POST /p HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhi");
     std::printf("buffered: %zu frames for 1 request, %zu per further request, largest %zu B\n", one,
                 (five - one) / 4, set.largest());
-    CHECK(one > 0);
-    CHECK_EQ((five - one) % 4, 0u); // the same number for each request
+    CHECK(one > 0 || vtr::testing::elides_awaited_frames); // Clang elides them into the test's
+    CHECK_EQ((five - one) % 4, 0u);                        // the same number for each request
     CHECK(five - one <= 4 * 8);
     CHECK_EQ(set.fallbacks(), 0u);
     CHECK_EQ(set.in_use(), 0u);
-    // Each connection's requests share one block (CA-8): two connections, two blocks,
-    // whether they served one request or five.
-    CHECK_EQ(set.aligned_requests, 2u);
+    // A connection's requests share one block (CA-8); under an elided frame, none at all.
+    CHECK_EQ(set.aligned_requests, (vtr::testing::elides_awaited_frames ? 0u : 2u));
   }
   {
     sfixture f;

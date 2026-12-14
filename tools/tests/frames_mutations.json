@@ -17,5 +17,15 @@
   {"file": "tools/frames/frames.py", "why": "a function template's return type is kept in its name",
    "from": "    name = re.sub(r'\\(.*', '', demangled).strip().rsplit(' ', 1)[-1]",
    "to": "    name = re.sub(r'\\(.*', '', demangled).strip()",
-   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"}
+   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
+  {"file": "tools/frames/frames.py", "why": "an excluded elided frame is not left out",
+   "from": "            total += end - m['offset']", "to": "            total += 0",
+   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
+  {"file": "tools/frames/frames.py", "why": "an excluded frame inside a kept elided frame is counted",
+   "from": "            total += excluded_bytes(by_name[m['type']], by_name, demangled, exclude, depth + 1)",
+   "to": "            pass",
+   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
+  {"file": "tools/frames/frames.py", "why": "the spec's exclude is ignored",
+   "from": "spec['pattern'], spec.get('exclude'))", "to": "spec['pattern'])",
+   "test": "http_frames", "preset": "linux-clang"}
 ]

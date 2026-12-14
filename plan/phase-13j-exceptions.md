@@ -415,7 +415,7 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             images before, with the `noexcept` loop, and after: +20 to +26 KB over E6,
             +40 KB on `web_app_kernel`) and the coro README's benchmarks (frame bytes,
             the chain with and without a throw, before and after).
-      - [ ] Clang no longer elides an awaited task's frame into a caller whose
+      - [x] Clang no longer elides an awaited task's frame into a caller whose
             `unhandled_exception` returns (`research/cxx-exceptions-rtti-noos/halo_probe.cpp`):
             a child await went from 5.8 to 10.6 ns and `http_pipeline_bench` is 7 to 10%
             slower. Find a promise shape that keeps CoroElide, or flatten the hot paths
@@ -424,11 +424,51 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             with storing promises on both sides (2 `operator new` calls, not 3). Check that
             every `co_await` of a task is immediate (`when_all`'s by-value children are the
             case to check), then re-measure `coro_bench`, `http_pipeline_bench` and
-            `http_frames`.
-      - [ ] `when_all(io::cancel_source&, tasks...)` in the executor (beside `when_any`),
+            `http_frames`. Landed: `task` and `when_all`'s awaiter are
+            `VTR_CORO_AWAIT_ELIDABLE`, and `when_all`'s, `exec::when_all`'s and
+            `when_any`'s children `VTR_CORO_AWAIT_ELIDABLE_ARGUMENT`. The precondition
+            holds by the type: the attribute acts only on `co_await` of a prvalue call,
+            whose temporary task owns the frame to the end of the full-expression; a
+            stored task (`co_await std::move(t)`, `when_all_run`, `race_entry`) is not
+            marked, and the argument attribute is only on functions whose callee frames
+            end within the await. GCC ignores both (it never elides). Evidence:
+            `coro_elide_test` and an `executor_exception_test` case count frames through
+            `vtr/coro/testing/counting_frames.hpp` (0 per awaited child under Clang -O2,
+            1 under GCC and -O0); five mutations killed on linux-clang (their spec
+            entries carry `preset`, new in `mutate.py`). Images 2.4 to 6.3% smaller
+            (`e7-image-sizes.md`, last section); the child await 10.3 to 7.2 ns and
+            `http_pipeline_bench` 4 to 6% faster (coro README, provisional);
+            `http_frames` budgets re-measured, with test handlers excluded
+            (`frames.py`'s new `exclude`). dhcp, dhcp6, ntp and http tests that counted
+            frames from their allocator expect none under Clang -O2.
+      - [ ] Rerun the elision A/B (`coro_bench`, `http_pipeline_bench`) on a quiet
+            machine: the coro README's numbers were taken at load 1.14 to 1.59, the lock
+            at `--max-load 1.3`. The binaries are rebuilt from `9ceffe29` (before) and
+            this item's merge (after).
+      - [ ] With every awaited call elided, Clang places a handler's frame (and a test
+            handler's buffer) inside the http connection's outermost frame for the
+            connection's life, and a component's `run` awaited at once takes no frame
+            from its `Frames` allocator: the per-component frame budgets of decision 0040
+            now hold only under GCC. Decide whether frame pools should be sized from the
+            composition's outermost frames (the M1 twins' `fallbacks()` still read 0),
+            and whether a test that checks frame routing should start the component
+            spawned so Clang has a frame to route. The elision self-review's answer
+            (2026-12-14), to carry out: pools are sized from each spawned root's frame
+            (a connection, a client's `run`), with per-root `frames.py` budgets for the
+            compositions (`serve_connection`, `app::run`) on both compilers; decision
+            0040 gains a sentence that under Clang an awaited coroutine's frame is its
+            caller's, so a composition's allocator governs only the roots it spawns;
+            `when_all_child` gets an allocator route (its frames always come from the
+            default pool); the dhcp, dhcp6, ntp and http routing tests start their
+            component spawned when each is next opened.
+      - [x] `when_all(io::cancel_source&, tasks...)` in the executor (beside `when_any`),
             canceling the other children on the first throw; `coro`'s `when_all` keeps
             them running because it can't see a cancel source. Before 12d's handlers fan
-            out.
+            out. Landed: `vtr/exec/when_all.hpp`; `executor_exception_test` (a throw
+            cancels the sibling on the token, the one without it runs on, the join
+            rethrows after the last; all returning requests nothing) on linux-gcc and
+            linux-clang; `coro_exceptions_qemu`'s "coro join" case on the no-OS presets;
+            mutations in the executor's `tests/mutations.json`.
       - [ ] The benchmarks are provisional (load 1.6 to 2.0, the lock at `--max-load
             2.0`), and `tools/perf/ab.py`'s end-to-end web-app comparison was not run:
             both need a quiet machine.
@@ -436,6 +476,15 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             an await holds two of the four slots: three exceptions held across
             suspensions make the next propagation panic. Rethrowing the primary record
             when the promise holds its only reference would halve that (`cxxabi`).
+            Looked at with the elision work, not done: in `std_exceptions.cpp`'s
+            `rethrow_exception`, `primary->references == 1` alone shows the
+            `exception_ptr` is the only holder (a throw in flight, a handler or a
+            dependent each hold one), so the primary could be raised itself after an
+            `add_ref` (the throw's reference, as `prepare_throw` gives) and
+            `++state.uncaught`, with its unwind header's cleanup reset. It changes the
+            slot counts `coro_exceptions_qemu` asserts (the chain's peak 2 to 1, held
+            four to three) and the exhaustion image's case (it needs a fourth holder),
+            and the pool sizing text in decision 0096 and the coro README.
       - [ ] `web_app_uefi_tls` links the unwinder without propagation:
             `tls::server`'s `answer` and `finish` and `tls::detail::core::set_write_key`
             throw `std::bad_variant_access` (a `std::get` or `std::visit`), a
