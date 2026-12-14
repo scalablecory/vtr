@@ -346,6 +346,21 @@ TEST_CASE("dma: an odd-sized copy moves bytes") {
   CHECK_EQ(r.model.items_moved, 37u);
 }
 
+TEST_CASE("dma: a queue config valid() refuses makes every transfer invalid_argument") {
+  using designware::dma_queue_config;
+  CHECK(dma_queue_config{}.valid());
+  CHECK(!dma_queue_config{.min_bytes_per_second = 0}.valid());
+  CHECK(!dma_queue_config{.slack = time::milliseconds(-1)}.valid());
+  CHECK(!dma_queue_config{.poll_every = time::duration::zero()}.valid());
+  CHECK(!dma_queue_config{.priority = 8}.valid());
+  rig r;
+  auto q = r.queue(0, {.min_bytes_per_second = 0});
+  designware::dma_completion c;
+  CHECK(r.run(q, copy_into(q, r.buf(0, 64), r.buf(512, 64), c)));
+  CHECK_EQ(err(c.status), dma_error::invalid_argument);
+  CHECK_EQ(r.model.enables[0], 0u);
+}
+
 TEST_CASE("dma: refusals: empty, sizes that differ, widths, bursts, too many items, busy") {
   rig r({.max_block_items = 16});
   auto q = r.queue(0);

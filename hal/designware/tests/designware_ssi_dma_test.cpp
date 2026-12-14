@@ -306,6 +306,27 @@ TEST_CASE("designware ssi dma: a slow TX channel: the FIFO filled first keeps a 
   CHECK_EQ(f.violations(), 0u);
 }
 
+TEST_CASE("designware ssi dma: a path config valid() refuses leaves the path not ready") {
+  alignas(4) std::array<std::byte, 12> scratch{};
+  const designware::ssi_dma_config good{
+      .tx_handshake = tx_hs, .rx_handshake = rx_hs, .scratch = scratch};
+  CHECK(good.valid());
+  auto short_scratch = good;
+  short_scratch.scratch = std::span(scratch).first(4);
+  CHECK(!short_scratch.valid());
+  auto misaligned = good;
+  misaligned.scratch = std::span(scratch).subspan(2, 8);
+  CHECK(!misaligned.valid());
+  auto same = good;
+  same.rx_handshake = tx_hs;
+  CHECK(!same.valid());
+  auto prio = good;
+  prio.priority = 8;
+  CHECK(!prio.valid());
+  path_t none(dmac_t::channel{}, dmac_t::channel{}, good);
+  CHECK(!none.ready()); // no channels
+}
+
 TEST_CASE("designware ssi dma: the handshake levels follow the FIFO depth") {
   for (const std::uint32_t depth : {8u, 16u, 32u}) {
     fixture<native_t> f(false, {.tx_depth = depth, .rx_depth = depth});

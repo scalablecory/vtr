@@ -28,9 +28,10 @@ What each test covers; the README's Verification summarises it.
   reported, a fresh stream after); the target role timing out at its bound without a clock
   and running with one; TXFO with a read going on; a dropped link; the interrupt mask while
   streaming, idle and closed; a full queue.
-- `designware_dma_test` (24 cases), over `axi_dmac_model` with memory and a FIFO peripheral
+- `designware_dma_test` (25 cases), over `axi_dmac_model` with memory and a FIFO peripheral
   behind its port, in lockstep: start (reset, DMAC_EN, INT_EN only for interrupts) and its
-  refusals (a bad config, all ones, a reset that never ends, busy while claimed); claims
+  refusals (a bad config, all ones, a reset that never ends, busy while claimed); a queue
+  config `valid()` refuses (every transfer `invalid_argument`); claims
   (once, past the channels, misaligned, unreachable); copies polled and by interrupt (the
   line low after); a block split into chained items, each written back; odd sizes in
   bytes; begin's refusals (widths, bursts, priority, handshake, alignment, too many items,
@@ -42,8 +43,8 @@ What each test covers; the README's Verification summarises it.
   before reporting done); the barrier before the enable and no register written while a
   channel runs; the decoders; release of a running channel. The domain's maps and unmaps
   balance in each.
-- `designware_ssi_dma_test` (15 cases), `ssi_controller` with `ssi_axi_dma` over
-  `ssi_model` and `axi_dmac_model` in lockstep: the SPI contract on native and GPIO selects,
+- `designware_ssi_dma_test` (16 cases), `ssi_controller` with `ssi_axi_dma` over
+  `ssi_model` and `axi_dmac_model` in lockstep: `ssi_dma_config::valid()`; the SPI contract on native and GPIO selects,
   polled and by interrupt (RXOI included); a native select carrying 300 bytes in one select
   (byte accesses to DR, write segments' bytes kept, the fill word out during reads, DMACR
   cleared, the RX FIFO within its depth, few wakes by interrupt); a slow TX channel (the

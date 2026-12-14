@@ -43,6 +43,12 @@ struct ssi_dma_config {
   std::uint8_t tx_handshake = 0, rx_handshake = 0;
   std::span<std::byte> scratch{};
   std::uint8_t priority = 0; // TX's; RX runs one above (at most 7)
+  // Refuses a scratch under 8 bytes or not 4-byte aligned, one handshake for both
+  // directions, a priority past 7.
+  [[nodiscard]] bool valid() const noexcept {
+    return scratch.size() >= 8 && (reinterpret_cast<std::uintptr_t>(scratch.data()) & 3u) == 0 &&
+           tx_handshake != rx_handshake && priority <= 7;
+  }
 };
 
 // Two channels of a DW_axi_dmac as an ssi_dma (see the header comment). Move-only; the
@@ -58,8 +64,7 @@ public:
   // scratch is short, misaligned or unreachable.
   ssi_axi_dma(channel_type tx, channel_type rx, const ssi_dma_config& cfg) noexcept
       : tx_(std::move(tx)), rx_(std::move(rx)), cfg_(cfg) {
-    ready_ = tx_ && rx_ && cfg.scratch.size() >= 8 &&
-             (reinterpret_cast<std::uintptr_t>(cfg.scratch.data()) & 3u) == 0;
+    ready_ = tx_ && rx_ && cfg.valid();
   }
   // Only before a transfer runs (ssi_controller takes it at construction).
   ssi_axi_dma(ssi_axi_dma&& other) noexcept
@@ -69,7 +74,7 @@ public:
   ssi_axi_dma(const ssi_axi_dma&) = delete;
   ssi_axi_dma& operator=(const ssi_axi_dma&) = delete;
 
-  // False when built without two channels or with a scratch short or misaligned.
+  // False when built without two channels or with a config valid() refuses.
   [[nodiscard]] bool ready() const noexcept { return ready_; }
 
   // Maps `buffer` and starts both chains (RX first). refused: not ready, the domain refused

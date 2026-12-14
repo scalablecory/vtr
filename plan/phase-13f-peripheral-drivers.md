@@ -433,8 +433,8 @@ RP1's peripheral specification is public, so its blocks get models.
       `lockstep`. `hal/rp1` 0.5.0: `dma.hpp` (`dma_block`, `sram_domain` over BAR2 at the
       SRAM's system address, the DREQ table, `ssi_dma_for`), `spi_block`'s DMA path, the
       model's `device_access`. DMA runs within RP1's SRAM: the translating `pci_dma`
-      domain is not built. Tests: `designware_dma_test` (24), `designware_ssi_dma_test`
-      (15), `rp1_dma_test` (6); DMA inputs in `designware_fuzz` with seeds; mutations in
+      domain is not built. Tests: `designware_dma_test` (25), `designware_ssi_dma_test`
+      (16), `rp1_dma_test` (6); DMA inputs in `designware_fuzz` with seeds; mutations in
       both components' `tests/mutations.json`, all killed.
       - [ ] I²S DMA: designware's I²S controller uses TFCR as its probe of what has left
             the FIFO, and DMA's handshake reads the same threshold; it needs per-block

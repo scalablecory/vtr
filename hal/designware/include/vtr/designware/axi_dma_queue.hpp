@@ -57,10 +57,16 @@ struct dma_completion {
 
 // A queue's choices; copied in.
 struct dma_queue_config {
-  std::uint32_t min_bytes_per_second = 1'000'000; // the bound's rate: slower is timeout
-  time::duration slack = time::milliseconds(10);   // added to each transfer's bound
+  std::uint32_t min_bytes_per_second = 1'000'000;      // the bound's rate: slower is timeout
+  time::duration slack = time::milliseconds(10);       // added to each transfer's bound
   time::duration poll_every = time::microseconds(100); // polled: how often poll() is due
   std::uint8_t priority = 0;                           // the channel's priority, 0 to 7
+  // Refuses a rate of 0, a negative slack, a poll interval of 0 or less, a priority past 7;
+  // the queue refuses every transfer (invalid_argument) while its config is not valid.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return min_bytes_per_second != 0 && slack >= time::duration::zero() &&
+           poll_every > time::duration::zero() && priority <= 7;
+  }
 };
 
 // What a queue counted since it was built.
@@ -119,7 +125,9 @@ public:
                               : why == io::error::canceled      ? dma_error::canceled
                               : why == io::error::unsupported   ? dma_error::unsupported
                                                                 : dma_error::invalid_argument),
-              0, std::move(buffer), {}};
+              0,
+              std::move(buffer),
+              {}};
     }
   };
   using awaiter = io::slot_awaiter<transfer_ops>;
@@ -165,8 +173,7 @@ public:
   copy_awaiter copy(vtr::lease src, vtr::lease dst, io::cancel_token cancel = {}) noexcept {
     return {*this, std::move(src), std::move(dst), cancel};
   }
-  awaiter to_peripheral(vtr::lease src, dma_peripheral end,
-                        io::cancel_token cancel = {}) noexcept {
+  awaiter to_peripheral(vtr::lease src, dma_peripheral end, io::cancel_token cancel = {}) noexcept {
     return {*this, std::move(src), detail::dma_params{detail::dma_kind::to_peripheral, end},
             cancel};
   }
@@ -223,7 +230,7 @@ private:
     if (copying && params.second == nullptr)
       return std::unexpected(io::error::invalid_argument);
     const std::uint32_t n = op.buffer.size();
-    if (n == 0 || (copying && params.second->size() != n))
+    if (n == 0 || (copying && params.second->size() != n) || !cfg_.valid())
       return std::unexpected(io::error::invalid_argument);
     if (!copying) {
       const dma_peripheral& end = params.peripheral;
@@ -308,8 +315,8 @@ private:
     }
     ticket_ = *t;
     const time::instant now = clock_->now();
-    const std::uint64_t ns = std::uint64_t{op->buffer.size()} * 1'000'000'000ull /
-                             (cfg_.min_bytes_per_second ? cfg_.min_bytes_per_second : 1);
+    const std::uint64_t ns =
+        std::uint64_t{op->buffer.size()} * 1'000'000'000ull / cfg_.min_bytes_per_second;
     deadline_ = now + time::nanoseconds(static_cast<std::int64_t>(ns)) + cfg_.slack;
     poll_due_ = now + cfg_.poll_every;
     return false;
@@ -352,8 +359,7 @@ private:
     unmap_all();
     if (st.state != dma_state::stopped)
       ++stats_.faults;
-    return complete(st.transferred,
-                    st.state == dma_state::stopped ? st.error : dma_error::fault);
+    return complete(st.transferred, st.state == dma_state::stopped ? st.error : dma_error::fault);
   }
 
   bool complete(std::uint32_t transferred, dma_error e) noexcept {
@@ -370,7 +376,8 @@ private:
     slot* s = std::exchange(active_, nullptr);
     s->payload.transferred = transferred;
     mapped_first_ = mapped_second_ = false;
-    if (auto h = q_.table().complete_retained(active_id_, -static_cast<std::int64_t>(dma_error::fault)))
+    if (auto h =
+            q_.table().complete_retained(active_id_, -static_cast<std::int64_t>(dma_error::fault)))
       h.resume();
     return true;
   }

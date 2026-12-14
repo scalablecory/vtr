@@ -183,7 +183,8 @@ end). `claim`: `not_started`, `in_use`, `invalid_argument` (no items, misaligned
 block), `unsupported` (a width, burst, priority, handshake or alignment the engine does not
 take, more items than claimed), `unaddressable`. A transfer ends `done`, `failed` with
 `fault` (an engine error bit, a dropped link, a channel that would not stop), or `stopped`.
-The queue adds `timeout` (the bound: the size at `min_bytes_per_second` plus `slack`) and
+The queue refuses every transfer as `invalid_argument` while its config is not `valid()`,
+and adds `timeout` (the bound: the size at `min_bytes_per_second` plus `slack`) and
 `canceled`. SPI over DMA: a chain's error is `fault`; a transaction the path refuses runs
 through the FIFO where it fits, and is `unsupported` on a native select past the FIFO
 (`fault` once a channel is wedged).
@@ -283,11 +284,11 @@ Per-test detail is in `tests/README.md`.
 - `designware_i2s_test` (21 cases): the I²S contract polled and by interrupt; the build and
   refusals; widths; streams past the FIFO, also polled only at next_due(); gaps reported and
   counted; cancels; stop; the target role; TXFO; a dropped link; the interrupt mask.
-- `designware_dma_test` (24 cases): start, claims, copies polled and by interrupt,
+- `designware_dma_test` (25 cases): start, the queue's config, claims, copies polled and by interrupt,
   chains, peripheral pacing, refusals, errors, bounds, cancels, the abort fallback, a
   wedged channel, an end with the enable held, stale tickets, a dropped link, the barrier,
   the decoders.
-- `designware_ssi_dma_test` (15 cases): the SPI contract over DMA on native and GPIO
+- `designware_ssi_dma_test` (16 cases): the path's config; the SPI contract over DMA on native and GPIO
   selects, polled and by interrupt; a native select past the FIFO, also with a slow TX
   channel; a slow RX channel; handshake levels; chain errors before and after the select,
   a wedged channel, a refused lease, the bound, a dropped link.

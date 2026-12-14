@@ -73,8 +73,8 @@ void axi_dmac<B, Domain, Channels>::release(unsigned index) noexcept {
 
 template <regs::bus B, machine::dma_domain Domain, std::size_t Channels>
 dma_error axi_dmac<B, Domain, Channels>::check_plan(const channel_state& c, const dma_plan& plan,
-                                                     std::uint32_t& out_items,
-                                                     std::uint32_t& out_total) const noexcept {
+                                                    std::uint32_t& out_items,
+                                                    std::uint32_t& out_total) const noexcept {
   if (plan.blocks.empty())
     return dma_error::invalid_argument;
   const std::uint32_t w = plan.width_bytes;
@@ -120,8 +120,8 @@ void axi_dmac<B, Domain, Channels>::write_items(channel_state& c, const dma_plan
       it.dar = b.destination + (b.destination_fixed ? 0u : off);
       it.block_ts = len / w - 1;
       it.llp = k + 1 < c.used ? c.items_bus + (k + 1) * sizeof(axi_lli) : 0;
-      it.ctl_lo = base | (b.source_fixed ? ctl_src_fixed : 0u) |
-                  (b.destination_fixed ? ctl_dst_fixed : 0u);
+      it.ctl_lo =
+          base | (b.source_fixed ? ctl_src_fixed : 0u) | (b.destination_fixed ? ctl_dst_fixed : 0u);
       it.ctl_hi = ctl_h_lli_valid | (k + 1 == c.used ? ctl_h_lli_last : 0u);
     }
   }
@@ -169,8 +169,8 @@ void axi_dmac<B, Domain, Channels>::program(unsigned index, const dma_plan& plan
   using namespace axi_regs;
   const std::uint64_t first = ch_[index].items_bus;
   const std::uint32_t per = plan.handshake & cfg_per_mask;
-  std::uint32_t cl = (cfg_multblk_ll << cfg_src_multblk_shift) |
-                     (cfg_multblk_ll << cfg_dst_multblk_shift);
+  std::uint32_t cl =
+      (cfg_multblk_ll << cfg_src_multblk_shift) | (cfg_multblk_ll << cfg_dst_multblk_shift);
   if (plan.flow == dma_flow::peripheral_to_mem)
     cl |= per << cfg_src_per_shift;
   else if (plan.flow == dma_flow::mem_to_peripheral)
@@ -178,8 +178,8 @@ void axi_dmac<B, Domain, Channels>::program(unsigned index, const dma_plan& plan
   const std::uint32_t ch_cfg = (static_cast<std::uint32_t>(plan.flow) & cfg_h_tt_fc_mask) |
                                (std::uint32_t{plan.priority} << cfg_h_prior_shift);
   wr(ch(index, intclear), 0xffff'ffffu);
-  wr(ch(index, intstatus_ena), int_dma_tfr | int_errors | int_suspended | int_disabled |
-                                   int_aborted);
+  wr(ch(index, intstatus_ena),
+     int_dma_tfr | int_errors | int_suspended | int_disabled | int_aborted);
   wr(ch(index, intsignal_ena), cfg_.interrupts ? int_dma_tfr | int_errors : 0u);
   wr(ch(index, cfg_l), cl);
   wr(ch(index, cfg_h), ch_cfg);

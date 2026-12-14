@@ -79,10 +79,10 @@ inline constexpr unsigned chen_we_shift = 8;
 // Channel n's registers are at channel_base + channel_stride * n plus these (each 64-bit
 // register as two words, low first).
 inline constexpr std::uint32_t channel_base = 0x100, channel_stride = 0x100;
-inline constexpr std::uint32_t sar = 0x00, dar = 0x08, block_ts = 0x10, ctl_l = 0x18,
-                               ctl_h = 0x1c, cfg_l = 0x20, cfg_h = 0x24, llp_l = 0x28,
-                               llp_h = 0x2c, status = 0x30, intstatus_ena = 0x80,
-                               ch_intstatus = 0x88, intsignal_ena = 0x90, intclear = 0x98;
+inline constexpr std::uint32_t sar = 0x00, dar = 0x08, block_ts = 0x10, ctl_l = 0x18, ctl_h = 0x1c,
+                               cfg_l = 0x20, cfg_h = 0x24, llp_l = 0x28, llp_h = 0x2c,
+                               status = 0x30, intstatus_ena = 0x80, ch_intstatus = 0x88,
+                               intsignal_ena = 0x90, intclear = 0x98;
 // CTL's low word: SRC_INC 4 and DST_INC 6 (1: no change), SRC_TR_WIDTH 10:8, DST_TR_WIDTH
 // 13:11 (log2 bytes), SRC_MSIZE 17:14, DST_MSIZE 21:18 (0: 1 item, n: 2^(n+1)).
 inline constexpr std::uint32_t ctl_src_fixed = 1u << 4, ctl_dst_fixed = 1u << 6;
@@ -182,7 +182,7 @@ enum class dma_state : std::uint8_t { running, done, failed, stopped, stale };
 // What check() and stop() report.
 struct dma_status {
   dma_state state = dma_state::running;
-  dma_error error{};            // failed: why (fault)
+  dma_error error{};             // failed: why (fault)
   std::uint32_t transferred = 0; // bytes the engine reports moved (all of them when done)
 };
 
@@ -194,11 +194,11 @@ struct dma_ticket {
 
 // What the controller counted since it was built.
 struct axi_dmac_stats {
-  std::uint64_t faults = 0;  // transfers the engine ended with an error bit
-  std::uint64_t gone = 0;    // register reads of all ones
-  std::uint64_t wedged = 0;  // stops neither the disable nor the abort ended
-  std::uint64_t stale = 0;   // check() or stop() with an older ticket
-  std::uint64_t aborts = 0;  // stops that needed the abort
+  std::uint64_t faults = 0; // transfers the engine ended with an error bit
+  std::uint64_t gone = 0;   // register reads of all ones
+  std::uint64_t wedged = 0; // stops neither the disable nor the abort ended
+  std::uint64_t stale = 0;  // check() or stop() with an older ticket
+  std::uint64_t aborts = 0; // stops that needed the abort
 };
 
 // The fuzzed decoders of what the engine writes and reports (dma_fuzz).
@@ -234,7 +234,8 @@ struct channel_event {
   }
   if (i < chain.size() && moved < total) {
     const std::uint64_t cap = (std::uint64_t{chain[i].block_ts} + 1) * width_bytes;
-    const std::uint64_t part = std::uint64_t{status & axi_regs::status_done_items_mask} * width_bytes;
+    const std::uint64_t part =
+        std::uint64_t{status & axi_regs::status_done_items_mask} * width_bytes;
     moved += part < cap ? part : cap;
   }
   return moved < total ? static_cast<std::uint32_t>(moved) : total;
@@ -362,7 +363,8 @@ private:
     return axi_regs::channel_base + axi_regs::channel_stride * index + reg;
   }
   [[nodiscard]] dma_error check_plan(const channel_state& c, const dma_plan& plan,
-                                     std::uint32_t& out_items, std::uint32_t& out_total) const noexcept;
+                                     std::uint32_t& out_items,
+                                     std::uint32_t& out_total) const noexcept;
   void write_items(channel_state& c, const dma_plan& plan) noexcept;
   dma_result<dma_ticket> begin(unsigned index, const dma_plan& plan) noexcept;
   void program(unsigned index, const dma_plan& plan) noexcept;
