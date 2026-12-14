@@ -53,5 +53,46 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(self.run_ci('--keep-gong', 'fake-a').returncode, 2)
 
 
+class Deps(unittest.TestCase):
+    """tools/ci.sh deps runs the compliance citation scan, and fails when it fails. A fake
+    `python3` and `cmake` first on PATH record their arguments and run nothing."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        bin_dir = Path(self.dir.name, 'bin')
+        bin_dir.mkdir()
+        self.calls = Path(self.dir.name, 'calls')
+        for tool in ('python3', 'cmake'):
+            fake = bin_dir / tool
+            fake.write_text('#!/bin/sh\necho "$*" >>"%s"\n'
+                            'case "$*" in *"$VTR_FAKE_FAIL"*) exit 1 ;; esac\n' % self.calls)
+            fake.chmod(0o755)
+        self.env = dict(os.environ, PATH='%s:%s' % (bin_dir, os.environ['PATH']),
+                        VTR_CI_LOGS=os.path.join(self.dir.name, 'logs'),
+                        VTR_FAKE_FAIL='no such call')
+        for k in ('VTR_CI_VERBOSE', 'GITHUB_ACTIONS'):
+            self.env.pop(k, None)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def run_deps(self):
+        p = subprocess.run(['sh', str(CI), 'deps'], env=self.env, capture_output=True,
+                           text=True, timeout=60)
+        return p, self.calls.read_text().splitlines() if self.calls.exists() else []
+
+    def test_deps_runs_the_compliance_citation_scan(self):
+        p, calls = self.run_deps()
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('tools/compliance/compliance.py cases', calls)
+
+    def test_a_failing_citation_scan_fails_deps(self):
+        self.env['VTR_FAKE_FAIL'] = 'compliance.py cases'
+        p, calls = self.run_deps()
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn('ci: [FAIL] deps', p.stdout)
+        self.assertEqual(calls[-1], 'tools/compliance/compliance.py cases')
+
+
 if __name__ == '__main__':
     unittest.main()

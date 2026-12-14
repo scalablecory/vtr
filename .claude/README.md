@@ -40,7 +40,8 @@ order in `CLAUDE.md` ("When documents disagree") decides.
 
 Where each check runs: hooks on every Bash call (`.claude/settings.json`);
 `tools/check.py lint` per changed file; `tools/check.py gate NAME` per component (lint,
-tests on three presets, the link probe, deps, standalone, release); `tools/ci.sh deps`,
+deps, which stops it on failure, then tests on three presets, the link probe, standalone,
+release); `tools/ci.sh deps`,
 `compliance`, `release`, `standalone`, `format` and `tidy` over the tree (the outer and
 last-line tiers).
 
@@ -191,6 +192,7 @@ two places names the second as a pointer.
 | No `<memory>`, `<chrono>`, `<thread>` or stream header in a header under `include/` (`rules/headers.md`) | ratcheted | `check.py lint`: `heavy-include` |
 | Python is found once, in `cmake/vtr.cmake` (`rules/cmake.md`) | checked | `check.py lint`: `find-python` |
 | No `.value()` on `std::optional` or `std::expected` in library code (`rules/code.md`; decision 0096 item 11) | ratcheted | `check.py lint`: `value-call` |
+| No `&&`, `\|\|`, `?:` or comma operand after a `co_await`, and no `co_await` beside `&&` or `\|\|` in a loop condition (`rules/code.md`; GCC 13 and 14 miscompile both) | ratcheted | `check.py lint`: `await-operand` |
 | No function of the exception runtime both `[[noreturn]]` and `noexcept` (`rules/toolchain.md`, Cortex-M) | checked | `check.py lint`: `noreturn-nothrow`; `cortex_m_propagating_saves` on qemu-cortex-m |
 
 ### `rules/errors.md`

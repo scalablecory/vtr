@@ -11,7 +11,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_require(aarch64-kernel)
   set(app ${VTR_ROOT}/examples/web-app)
   # The SD card (sdhci, sd) is read at boot (examples/web-app/rpi_sd.hpp).
-  set(deps aarch64-kernel http mdns dhcp netstack dwc2 usb telemetry executor pools sdhci sd)
+  set(deps aarch64-kernel http mdns web dhcp netstack dwc2 usb telemetry executor pools sdhci
+    sd)
   vtr_kernel_image(NAME web_app_rpi_3b SOURCES ${app}/rpi.cpp DEPS ${deps})
   vtr_kernel_image(NAME web_app_rpi_3b_test SOURCES ${app}/rpi.cpp DEPS ${deps})
   target_compile_definitions(web_app_rpi_3b PRIVATE VTR_WEB_APP_BOARD_RPI_3B)

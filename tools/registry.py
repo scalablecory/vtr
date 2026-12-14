@@ -35,19 +35,51 @@ def freestanding(processor):
 _NS_RX = re.compile(r'^namespace vtr::(\w+)\b', re.M)
 
 
-def namespace_of(directory):
-    """The symbol regex of a component: the namespaces under vtr:: its headers and sources
-    open (`namespace vtr::x`), as `vtr::x::` or `vtr::(x|y)::`; None if it opens none.
-    A `testing/` header's namespaces count only when the component opens none elsewhere:
-    simulation's `vtr/net/testing/sim_network.hpp` opens `vtr::net::testing`, which is
-    netstack's namespace, not simulation's (`vtr::sim`)."""
-    d = pathlib.Path(directory)
+def _opened(d):
+    """(namespaces under vtr:: the component at d opens outside testing/ directories, those
+    its testing/ headers open)."""
     names, in_testing = set(), set()
     for f in list(d.glob('include/**/*.hpp')) + list(d.glob('src/**/*.cpp')) + \
             list(d.glob('src/**/*.hpp')):
         found = _NS_RX.findall(f.read_text(errors='replace'))
         (in_testing if 'testing' in f.relative_to(d).parts else names).update(found)
-    names = names or in_testing
+    return names, in_testing
+
+
+_OWNERS = None
+
+
+def owners(root=ROOT):
+    """{namespace: {component directory, resolved}} for the namespaces each component of
+    the tree (a directory under libraries/, hal/, platforms/ or examples/ with a
+    CMakeLists.txt; its include/ and src/) opens outside its testing/ headers. Computed
+    once per process for ROOT."""
+    global _OWNERS
+    if root == ROOT and _OWNERS is not None:
+        return _OWNERS
+    root = pathlib.Path(root)
+    out = {}
+    for top in ('libraries', 'hal', 'platforms', 'examples'):
+        for cm in sorted((root / top).glob('**/CMakeLists.txt')):
+            d = cm.parent
+            for n in _opened(d)[0]:
+                out.setdefault(n, set()).add(d.resolve())
+    if root == ROOT:
+        _OWNERS = out
+    return out
+
+
+def namespace_of(directory, owned=None):
+    """The symbol regex of a component: the namespaces under vtr:: its headers and sources
+    open (`namespace vtr::x`), as `vtr::x::` or `vtr::(x|y)::`; None if it opens none.
+    A `testing/` header's namespace counts unless another component opens it outside its
+    own testing/ headers: simulation's `vtr/net/testing/sim_network.hpp` opens
+    `vtr::net::testing`, which is netstack's namespace, not simulation's (`vtr::sim`).
+    `owned` is owners()'s map; by default the tree's."""
+    names, in_testing = _opened(pathlib.Path(directory))
+    owned = owners() if owned is None else owned
+    # A namespace this component owns is in `names` already.
+    names |= {n for n in in_testing if n not in owned}
     # Implementation-detail namespaces of the root (printf_detail) do not name a component.
     names = sorted(n for n in names if not n.endswith('_detail'))
     if not names:

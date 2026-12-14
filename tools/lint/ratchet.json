@@ -25,7 +25,6 @@
   "examples/reverse-proxy/sim.cpp": ["comment: C-I1", "comment: C-I2", "comment: M3 review", "comment: M3N-3", "comment: M3N-5", "comment: M3N-8", "comment: M3N-8", "comment: M3N-9"],
   "examples/sntp-tool/CMakeLists.txt": ["comment: 2026-12-13", "comment: 2026-12-13", "comment: C-I1", "comment: phase 13", "comment: phase 7"],
   "examples/sntp-tool/sim.cpp": ["comment: 2026-12-09", "comment: C-I1", "comment: C-I2", "comment: M3 review", "comment: M3N-9", "comment: P9R-13"],
-  "examples/web-app/CMakeLists.txt": ["comment: 2026-12-13", "comment: CA-10", "comment: CA-4", "comment: M4R-1", "comment: M4R-2", "comment: M4R-5", "comment: M4R-6", "comment: M4R-7", "comment: M4R-7", "comment: M4R-7", "comment: M4R-7", "comment: M4R-8", "comment: M4R-9", "comment: M4RR-1", "comment: M4RR-4", "comment: M4RR-4", "comment: M4RR-4", "comment: M4RR-5", "comment: P9R-12"],
   "examples/web-app/app.hpp": ["comment: M4RR-6"],
   "examples/web-app/credentials.cmake": ["comment: M4RR-4"],
   "examples/web-app/credentials_check.hpp": ["comment: M4R-7", "comment: M4RR-4"],
@@ -44,7 +43,6 @@
   "examples/web-app/sim/scenarios.cpp": ["comment: M4R-6", "comment: P9R-5"],
   "examples/web-app/test_credentials.hpp": ["comment: 2026-01-01"],
   "examples/web-app/tests/credentials_refused.cpp": ["comment: M4R-7", "comment: M4RR-4"],
-  "examples/web-app/uefi.cpp": ["comment: M4R-3", "comment: M4R-8"],
   "hal/aarch64/include/vtr/aarch64/aarch64.hpp": ["comment: M3 review", "comment: M3 review", "comment: M3A-6", "comment: M3A-9"],
   "hal/aarch64/src/console.cpp": ["comment: 2026-12-13"],
   "hal/aarch64/src/core_setup.hpp": ["comment: M3 review", "comment: M3A-8"],
@@ -678,7 +676,7 @@
   "examples/web-app/sim/host.hpp": ["name `l` in `empty`"],
   "examples/web-app/sim/https.cpp": ["local `b` in `TEST_CASE(\"m1-sim https: a flood on either port does not starve the other\")`", "local `c` in `TEST_CASE(\"m1-sim https: clients that request KeyUpdates and never read do not hold the \")`", "name `l` in `probe_reject`", "name `l` in `slow_tls_peer`"],
   "examples/web-app/sim/long_runs.cpp": ["name `l` in `TEST_CASE(\"m1-sim: a failing bulk accept backs off instead of spinning\")`", "name `l` in `bulk_session_times_out`"],
-  "examples/web-app/sim/peers.cpp": ["local `o` in `tls_session`", "name `l` in `browse`", "name `l` in `fetch`", "name `l` in `flood`", "name `l` in `resolver`", "name `l` in `session`", "name `l` in `slowloris`", "name `l` in `tls_session`"],
+  "examples/web-app/sim/peers.cpp": ["local `o` in `tls_session`", "name `l` in `browse`", "name `l` in `flood`", "name `l` in `resolver`", "name `l` in `session`", "name `l` in `slowloris`", "name `l` in `tls_session`"],
   "examples/web-app/sim/scenarios.cpp": ["local `a` in `exhaust`", "local `r` in `fault_matrix`", "name `l` in `m1_sim::fault_matrix_row`"],
   "examples/web-app/sim/twin.hpp": ["local `s` in `quiet_snapshot`", "member `n` of `sim_world`", "member `w` of `sim_world::counter_dump`"],
   "examples/web-app/uefi.cpp": ["member `a` of `dump`"],
@@ -1379,5 +1377,16 @@
   "libraries/core/sync/include/vtr/sync/rings.hpp": ["value() on `c`"],
   "libraries/platform/gpio/include/vtr/gpio/gpio.hpp": ["value() on `i`", "value() on `i`", "value() on `i`"],
   "libraries/platform/gpio/include/vtr/gpio/sim.hpp": ["value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i`", "value() on `i`"]
+ },
+ "await-operand": {
+  "examples/hosted-http-client/client_app.hpp": ["co_await fetch() then &&"],
+  "examples/reverse-proxy/proxy_app.hpp": ["co_await request() then &&", "co_await request() then &&", "co_await request() then &&", "co_await request() then &&"],
+  "examples/web-app/sim/https.cpp": ["co_await browse() then ?:"],
+  "hal/lan95xx/examples/lan95xx_example.cpp": ["co_await enumerate() then ||"],
+  "hal/lan95xx/fuzz/rx_fuzz.cpp": ["co_await enumerate() then ||"],
+  "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp": ["co_await refresh() then ||", "co_await refresh() then ||"],
+  "libraries/net/http/tests/http_test.cpp": ["co_await finish() then ?:", "co_await finish() then ?:", "co_await write() then ||"],
+  "libraries/platform/usb/tests/hid_test.cpp": ["co_await enumerate() then ||"],
+  "libraries/platform/usb/tests/recovery_test.cpp": ["co_await until_down() then &&"]
  }
 }

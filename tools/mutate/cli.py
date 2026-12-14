@@ -161,6 +161,16 @@ def main(doc, argv=None, root=ROOT):
         print('%d file(s) restored' % apply.restore_all(tree))
         return 0
     sel = load_selection(ap, a, tree.root)
+    # A run of some entries checks the whole spec first, without building: an entry it left
+    # out may have gone stale (`ci.sh deps` once failed on an entry next to the ones a
+    # `--match` run had just passed). The selected entries still run; the exit status says.
+    whole = 0
+    if a.spec and (a.only or a.match or a.since) and not a.check:
+        whole = specs.check_specs([os.path.relpath(os.path.abspath(a.spec), tree.root)],
+                                  tree.root, specs.ctest_tables(tree.root))
+        if whole:
+            print('mutate: the whole spec has problems (above); the selected entries run, '
+                  'and the exit status is 1')
     if apply.restore_all(tree):
         print('(originals left by an interrupted run were restored first)')
     # A signal ends the run through the finally clauses, which restore the file.
@@ -191,4 +201,4 @@ def main(doc, argv=None, root=ROOT):
             print('mutate: %s already holds this entry' % a.append_to)
     elif a.append_to:
         print('mutate: not appended to %s: the mutation was not killed' % a.append_to)
-    return oracle.summarize(results)
+    return oracle.summarize(results) or whole

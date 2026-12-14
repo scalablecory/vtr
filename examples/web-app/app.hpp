@@ -1,6 +1,7 @@
 // The M1 web application, written once against capabilities the composition root
 // supplies (decision 0009: static composition). It answers mDNS for its host name and serves
-// HTTP/1.1 with a greeting and its uptime. Network configuration is itself a capability:
+// HTTP/1.1 with a greeting and its uptime, its routes a web::routes table (greeting_api,
+// stats_api). Network configuration is itself a capability:
 // a composition that owns addressing (native stack) provides configure_network() and the
 // app runs it alongside; one where the OS owns addressing (Linux sockets) provides none,
 // and no DHCP code is instantiated.
@@ -30,10 +31,13 @@
 #include "bulk.hpp"
 #include "report.hpp"
 
+#include <exception>
+#include <string_view>
 #include <type_traits>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/mdns/responder.hpp>
+#include <vtr/web/router.hpp>
 
 namespace web_app {
 
@@ -113,53 +117,17 @@ template <class Env>
 using mdns_observer = std::conditional_t<requires(Env& e) { e.on_mdns_state(mdns::state{}, ""); },
                                          env_observer<Env>, mdns::no_observer>;
 
-template <class Timers, class Env>
+// The greeting at "/": the host label, the composition, the uptime and the requests
+// served (every request the server handed over, refused ones included).
+template <class Timers>
 struct greeting {
   Timers* timers;
   time::instant started;
   const char* composition;
   const char* const* hostname; // the responder's current label (it may be renamed)
-  std::uint64_t served = 0;
-  Env* env = nullptr;
-  app<Env>* owner = nullptr;
+  std::uint64_t served = 0;    // incremented by front, before routing
 
-  // Only where the composition has a wall clock; the server then sends Date.
-  std::int64_t unix_time() const noexcept
-    requires requires(Env& e) { e.unix_time(); }
-  {
-    return env->unix_time();
-  }
-
-  void operator()(const http::request& rq, http::response& rs) {
-    ++served;
-    // GET and HEAD only (RFC 9110 9.1): 405 with Allow for the other standard methods,
-    // 501 for the rest.
-    if (const std::string_view m = rq.method(); m != "GET" && m != "HEAD") {
-      constexpr std::string_view known[] = {"POST",  "PUT",     "DELETE", "CONNECT",
-                                            "TRACE", "OPTIONS", "PATCH"};
-      bool is_known = false;
-      for (std::string_view k : known)
-        is_known |= k == m;
-      rs.status = is_known ? 405 : 501;
-      if (is_known)
-        rs.add_field("Allow", "GET, HEAD");
-      rs.write(is_known ? "method not allowed\n" : "not implemented\n");
-      return;
-    }
-    if constexpr (has_stats_route<Env>) {
-      if (rq.path() == "/stats") {
-        report::to_response out{&rs};
-        owner->counters(out);
-        if (!out.ok) // the response buffer is full: say so rather than end mid-line
-          rs.write("\ntruncated\n");
-        return;
-      }
-    }
-    if (rq.path() != "/") {
-      rs.status = 404;
-      rs.write("not found\n");
-      return;
-    }
+  void hello(http::response& rs) {
     const time::duration up = timers->now() - started;
     const std::uint64_t ms = static_cast<std::uint64_t>(up.ns / 1'000'000);
     rs.write("Hello from vtr!\nhost: ");
@@ -171,6 +139,80 @@ struct greeting {
     rs.write("\nrequests: ");
     rs.write_number(served);
     rs.write("\n");
+  }
+};
+
+// The counters at "/stats" (has_stats_route): the app's, then the composition's.
+template <class Env>
+struct stats_page {
+  app<Env>* owner;
+
+  void show(http::response& rs) {
+    report::to_response out{&rs};
+    owner->counters(out);
+    if (!out.ok) // the response buffer is full: say so rather than end mid-line
+      rs.write("\ntruncated\n");
+  }
+};
+
+// Stands in for stats_page where the build has no /stats route: no field, no code.
+struct no_stats_page {
+  template <class Owner>
+  constexpr explicit no_stats_page(Owner*) noexcept {}
+};
+
+// The routes (web::routes, decision 0101): "/" and, in a build with has_stats_route,
+// "/stats". The router answers HEAD from the GET routes, 405 with "Allow: GET, HEAD" for
+// another method on a routed path, and 404 for any other path.
+template <class Timers>
+using greeting_api = web::routes<web::get<"/", &greeting<Timers>::hello>>;
+template <class Timers, class Env>
+using stats_api = web::routes<web::get<"/", &greeting<Timers>::hello>,
+                              web::get<"/stats", &stats_page<Env>::show>>;
+template <class Timers, class Env>
+using router_for =
+    std::conditional_t<has_stats_route<Env>,
+                       web::router<stats_api<Timers, Env>, greeting<Timers>, stats_page<Env>>,
+                       web::router<greeting_api<Timers>, greeting<Timers>>>;
+
+// Whether RFC 9110 9.3 or RFC 5789 (PATCH) defines `method`: front answers 501 for the
+// rest, which the server recognizes for no resource (RFC 9110 15.6.2).
+inline bool standard_method(std::string_view method) noexcept {
+  constexpr std::string_view known[] = {"GET",     "HEAD",  "POST",    "PUT",  "DELETE",
+                                        "CONNECT", "TRACE", "OPTIONS", "PATCH"};
+  for (std::string_view k : known)
+    if (k == method)
+      return true;
+  return false;
+}
+
+// The handler the server is given: counts the request, answers 501 for a method no
+// standard defines, and hands the rest to the router; it gives the server the env's wall
+// clock where it has one (then responses carry Date).
+template <class Router, class Env>
+struct front {
+  Router router;
+  std::uint64_t* served; // the greeting's count
+  Env* env;
+
+  void operator()(const http::request& rq, http::response& rs) {
+    ++*served;
+    if (!standard_method(rq.method())) {
+      rs.status = 501;
+      rs.write("not implemented\n");
+      return;
+    }
+    router(rq, rs);
+  }
+  // Counted by the router (router_stats::failures); never suspends or throws.
+  void on_failure(const http::request_head& head, const std::exception* thrown) noexcept {
+    router.on_failure(head, thrown);
+  }
+  // Only where the composition has a wall clock; the server then sends Date.
+  std::int64_t unix_time() const noexcept
+    requires requires(Env& e) { e.unix_time(); }
+  {
+    return env->unix_time();
   }
 };
 
@@ -187,11 +229,13 @@ template <class Env>
 struct app {
   using timers_type = std::remove_reference_t<decltype(std::declval<Env&>().timers())>;
   using socket_type = std::remove_reference_t<decltype(std::declval<Env&>().mdns_socket())>;
+  using router_type = router_for<timers_type, Env>;
 
   explicit app(Env& e) noexcept
       : env(&e), responder(e.mdns_socket(), e.timers(), e.mdns_pool(), &address_of<Env>, &e,
                            mdns_config(e), make_observer(e), frame_storage),
-        handler{&e.timers(), e.timers().now(), e.name(), &label, 0, &e, this} {
+        hello{&e.timers(), e.timers().now(), e.name(), &label},
+        handler{make_router(), &hello.served, &e} {
     label = responder.hostname();
     http_cfg.lingering_rejections = lingering_rejections;
   }
@@ -211,6 +255,13 @@ struct app {
       return {};
     else
       return {&e};
+  }
+  // The router over hello (and stats): both are members, so it lives as the app.
+  router_type make_router() noexcept {
+    if constexpr (has_stats_route<Env>)
+      return router_type(hello, stats);
+    else
+      return router_type(hello);
   }
 
   // The env calls this whenever the interface address may have changed (has_address_events).
@@ -323,7 +374,11 @@ struct app {
   mdns::responder<socket_type, timers_type, mdns_observer<Env>, frame_pools, service_count>
       responder;
   const char* label = nullptr;
-  greeting<timers_type, Env> handler;
+  greeting<timers_type> hello; // "/" and the request count
+  // "/stats" in a build with has_stats_route; nothing otherwise.
+  [[no_unique_address]] std::conditional_t<has_stats_route<Env>, stats_page<Env>, no_stats_page>
+      stats{this};
+  front<router_type, Env> handler; // after hello and stats, which its router refers to
   http::server_config http_cfg{};
   http::server_stats http_stats{};
   bulk_stats discard_stats{}, chargen_stats{};

@@ -67,7 +67,8 @@ composition class over the simulator, with the driver against its register model
 
 - `examples/<app>/sim/board_<x>.{hpp,cpp}`: the board's host (its device model and
   bring-up), beside `board_rpi`, `board_gem` and `board_nic`;
-- in `examples/web-app/CMakeLists.txt`: a `vtr_test` named `m1_sim_<board>`, then
+- in the board's file under `examples/web-app/cmake/` (as `kernel.cmake` for the GEM),
+  included by its `CMakeLists.txt`: a `vtr_test` named `m1_sim_<board>`, then
   `m1_sim_fault_rows` (the link fault matrix) and `m1_sim_board` with the shortages of
   the resources its driver touches (each a `TEST_CASE` "m1-sim exhausted: <what>"), plus
   the board's own scenarios (the Pis' USB bring-up and USB loss);

@@ -202,5 +202,14 @@
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"},
  {"file": "tools/mutate/cli.py", "why": "--check-spec ignores --stats",
   "from": "specs.ctest_tables(root), a.stats)\n    if a.check and not a.spec:", "to": "specs.ctest_tables(root), False)\n    if a.check and not a.spec:",
-  "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"}
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"},
+ {"file": "tools/mutate/cli.py", "why": "a selection does not check the whole spec first",
+  "from": "    if a.spec and (a.only or a.match or a.since) and not a.check:", "to": "    if False:",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py"},
+ {"file": "tools/mutate/cli.py", "why": "only --match checks the whole spec, not --only or --since",
+  "from": "    if a.spec and (a.only or a.match or a.since) and not a.check:", "to": "    if a.spec and a.match and not a.check:",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py"},
+ {"file": "tools/mutate/cli.py", "why": "a whole-spec problem leaves the exit status 0",
+  "from": "    return oracle.summarize(results) or whole", "to": "    return oracle.summarize(results)",
+  "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py"}
 ]

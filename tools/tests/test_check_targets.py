@@ -109,5 +109,46 @@ class TidyBuildsNothing(unittest.TestCase):
         build.assert_called_once_with('linux-clang', ['build.ninja'])
 
 
+class GateRunsDepsFirst(unittest.TestCase):
+    """`check.py gate` runs `ci.sh deps` before any configure or build and stops when it
+    fails (a stale check once failed five gates at their end, after every build)."""
+
+    def run_gate(self, deps_ok):
+        args = argparse.Namespace(component='core', presets='linux-gcc', base='main',
+                                  no_fix=True)
+        labels = []
+
+        def script(label, cmd, timeout=3600):
+            labels.append(label)
+            return deps_ok if label == 'deps' else True
+        out = io.StringIO()
+        with patch.object(check, 'cmd_lint', return_value=0), \
+                patch.object(check, 'component_dir', return_value='libraries/core/core'), \
+                patch.object(check, 'gate_script', side_effect=script), \
+                patch.object(check, 'ensure_configured', return_value=False) as configure, \
+                patch.object(check, 'hosted_components', return_value=set()), \
+                patch.object(check, 'drop_foreign_cache'), \
+                patch.object(check, 'build', return_value=True) as build, \
+                contextlib.redirect_stdout(out):
+            result = check.cmd_gate(args)
+        return result, labels, configure, build, out.getvalue()
+
+    def test_a_failing_deps_stops_the_gate_before_any_build(self):
+        result, labels, configure, build, out = self.run_gate(False)
+        self.assertEqual(result, 1)
+        self.assertEqual(labels, ['deps'])
+        configure.assert_not_called()
+        build.assert_not_called()
+        self.assertIn('FAILED at deps', out)
+
+    def test_a_passing_deps_runs_first_and_the_gate_goes_on(self):
+        result, labels, configure, build, _ = self.run_gate(True)
+        self.assertEqual(labels[0], 'deps')
+        self.assertEqual(labels.count('deps'), 1)
+        configure.assert_called()
+        build.assert_called()
+        self.assertEqual(result, 1)  # the preset could not be configured here
+
+
 if __name__ == '__main__':
     unittest.main()

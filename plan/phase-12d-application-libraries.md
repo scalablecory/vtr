@@ -231,16 +231,62 @@ are the first application that uses phase 12's storage.
     `platforms/`, not in `hal/`; the twin runs on `sim_network` with static addresses
     (no DHCP), so the run loop of `web_serve_test`/`http_fixture.hpp` was not extracted.
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
-      `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services): not
-      started; `platforms/web-host/uefi/src/host.cpp` mirrors its virtio path. The split
+      `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services). The split
       (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images
       and gates), in order:
-      - [ ] the routes on `web::routes` and `platforms/web-host/uefi` as the UEFI entry,
+      - [x] the routes on `web::routes` and `platforms/web-host/uefi` as the UEFI entry,
         with a hook for extra services; web-app's duplicate virtio setup deleted (M,
         first); `examples/web-app/CMakeLists.txt` split per service before the next three
-        start, as it is their one shared conflict point;
-      - [ ] the Intel NICs as a template parameter or a probe, with a footprint gate per
-        NIC (M);
+        start, as it is their one shared conflict point. Landed: `app.hpp`'s routes are a
+        `web::routes` table (`/`, and `/stats` in the test builds) behind `front`, which
+        counts every request, answers 501 for a method no standard defines and passes the
+        env's wall clock (`Date`); `<vtr/web_host/uefi.hpp>`: the machine,
+        `uefi_host::run_services<S>` (a service set with optional `stack_limits`,
+        `address_changed`, `link_changed`, `reports_ready`), `listen_or_panic`, and
+        `web::run<Api>` as one set (`route_services`); the virtio-net images
+        (`web_app_uefi`, `_test`, `_tls`, `_tls_test`) are `uefi.cpp`'s service set on
+        that host (`vtr_app_uefi`); the Intel images keep their bring-up in
+        `uefi_intel.cpp`; the CMake in `examples/web-app/cmake/` (`common`, `uefi`,
+        `intel`, `tls`, `kernel`, `linux`, `twins`). Tests: `m1_sim_routes` (each method's
+        and path's answer, the count), `m1_test.py`'s UEFI checks of one ready line and of
+        mDNS probing again after a link flap; `examples/web-app/tests/mutations.json`.
+        Behaviour changed against the hand-written handler, no test expectation changed:
+        a standard method other than GET or HEAD on a path no route has is 404, not 405;
+        refusal bodies are the router's reason phrases ("Not Found"); the UEFI images'
+        platform heap is the host's 4 MiB, not 2 MiB; a socket the services cannot bind
+        panics instead of returning 1. Image text on kvm-x86_64: `web_app_uefi` 376,787 to
+        390,899 bytes (the router, about 9.7 KB of it, as on `web_app_uefi_e1000e`).
+        - [ ] The router has no 501 for an unrecognized method (RFC 9110 15.6.2: it
+          answers 405 where a path matched) and no wall-clock hook: `front` in `app.hpp`
+          stands in for both until `web` has them.
+        - [x] `uefi_intel.cpp` mirrors the host's bring-up (pools, stack, DHCP, the dump)
+          for the Intel driver until the next item makes the NIC the host's parameter.
+          Landed with the next item: `uefi_intel.cpp` is deleted.
+      - [x] the Intel NICs as a template parameter or a probe, with a footprint gate per
+        NIC (M). Chosen: a template parameter (one image per NIC at compile time, decision
+        0060), since a probe would link every driver into every image and no gate could
+        hold. `uefi_host::run_services<S, Nic>` and `start<Nic, Limits>`; a NIC type names
+        its `device` and `start(const nic_wiring&)` (`<vtr/web_host/uefi.hpp>`'s
+        contract): `virtio_nic` (`virtio_nic.hpp`, `src/virtio_nic.cpp`), `e1000e_nic` and
+        `igb_nic` (`intel_nic.hpp`, one template bring-up). The machine is NIC-free
+        (`machine`) with the NIC added in `nic_machine<Nic>`; the run loop and link watch
+        are templates in the header, so `src/host.cpp` names no driver; the route table's
+        service set and fetcher moved to `uefi_routes.hpp` so `host.cpp` needs no NIC
+        header; `vtr_app_uefi` takes `NIC virtio|e1000e|igb` and links that driver only.
+        `uefi.cpp` picks the NIC from `VTR_WEB_APP_NIC_E1000E`/`_IGB` (virtio-net
+        otherwise) and reports its counters; the Intel images are its service set
+        (`intel.cmake`). Gates: `m1_footprint_uefi_e1000e`, `_igb` now also require
+        `uefi_host::`, and new `m1_footprint_uefi_e1000e_test`, `_igb_test` forbid
+        virtio-net, the other chip and the segmentation pool; `m1_footprint_uefi_test`
+        requires that pool and forbids `vtr::e1000::`. Tests unchanged: `m1_uefi_e1000e`,
+        `m1_uefi_igb` (`_shipped`). Behaviour changed for the Intel images, no expectation
+        changed: the host's 4 MiB heap (was 2 MiB), and a socket the services cannot bind
+        panics instead of returning 1. `.text` on kvm-x86_64 (`footprint.py report`, the
+        same tree before and after): `web_app_uefi` 315,750
+        to 314,998 bytes; `web_app_uefi_e1000e` 304,918 to 307,014; `web_app_uefi_igb`
+        305,446 to 307,542 (the host's console DHCP host and hooks).
+        - [ ] `web::run<Api>` (a route-table application) builds on virtio-net only: it has
+          no way to name an Intel NIC, nor does `vtr_app`.
       - [ ] TLS (M to L): how an application asks for HTTPS (a config field or a second
         route table), proposed in a decision record by the worker;
       - [ ] mDNS and the discard, chargen and bulk services as optional host services with
@@ -255,6 +301,24 @@ are the first application that uses phase 12's storage.
     - [ ] Whether `alloc::arena_ref` is a `frame_allocator_source` (the client's frames
       from the request's arena under GCC): not checked.
     - [ ] The Linux host sends no `Date` field (the router has no wall clock hook).
+    - [ ] From the web-app router self-review (2026-12-14), one `web` item (S to M):
+      - [ ] `OPTIONS *` answers 200 with `Allow` listing the table's methods and an
+        empty body, with a counter; `*` with any other method stays 400 (today the
+        router's `split_other` answers 400, against RFC 9110 9.3.7); a `web_test` case,
+        a fuzz seed and a mutation;
+      - [ ] a method no standard defines answers 501 (a nine-entry table of standard
+        methods; a method the table routes wins), with `router_stats::not_implemented`;
+      - [ ] the wall clock: a `State` with `std::int64_t unix_time() const` gives the
+        router a `unix_time()` member so `http` sends `Date` (a table without one pays
+        nothing); the Linux host binds its realtime clock, closing the gap above;
+        web-app's `front` then shrinks to its request count;
+      - [ ] a light absolute-form splitter in `uri` for the router's `split_other`, with
+        a footprint gate forbidding `uri::parse_authority` (about 5.9 KB of the router's
+        9.7 KB per image is `uri`'s full parse).
+    - [ ] `m1_uefi_idle` under a minute (67 s; two 30 s counter dumps): a 20 s
+      `dump_period` in one place, `check_idle` taking its window from two dumps'
+      `vtr.uptime_ms` (about 45 s, the claim unchanged); the GEM image's PHY-poll bound
+      follows the same period.
     - a linux-host composition on io_uring;
     - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP,
       the DNS resolver (from the lease's DNS server) and the console, absorbing the setup

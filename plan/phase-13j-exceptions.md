@@ -441,6 +441,24 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `http_frames` budgets re-measured, with test handlers excluded
             (`frames.py`'s new `exclude`). dhcp, dhcp6, ntp and http tests that counted
             frames from their allocator expect none under Clang -O2.
+      - [x] Not the elision attribute, nor `task`'s awaiter: the `https_h2_sim` upload
+            case that failed under GCC 14 with `if (co_await handshake_ended(ts) &&
+            conn.alpn() == "h2")` (E8) is a GCC 13 and 14 miscompile. A `&&`, `||`, `?:`
+            or comma operand after a `co_await` has its class-type objects built before
+            the await, even when short-circuited, and a loop condition awaits every
+            operand (GCC's PR 101027). Repro without vtr headers, the scan of the tree
+            and the sites: `research/gcc-coawait-operands.md`; the rule:
+            `.claude/rules/code.md`. The sim keeps the await in a local.
+        - [x] A check for the rule: `await-operand` in `tools/lint/source_lint.py`
+              (`tools/check.py lint`, the edit hook, `ci.sh deps`), flagging an operand
+              of `&&`, `||`, `?:` or a comma operator after a `co_await` in one
+              full-expression, and a `co_await` beside `&&` or `||` in a loop condition.
+              Its 15 sites in 9 files are a ratchet backlog, each with its reason in
+              `research/gcc-coawait-operands.md`. Tests in `test_source_lint.py`
+              (`AwaitOperand`); 16 mutations in `source_lint_mutations.json`, all killed.
+        - [x] `libraries/net/http2/tests/http2_adapter_test.cpp`'s two loops awaited
+              `flush` and `read_some` in their conditions, so under GCC they flushed and
+              read after the condition was false. Both now await in the loop body.
       - [ ] Rerun the elision A/B (`coro_bench`, `http_pipeline_bench`) on a quiet
             machine: the coro README's numbers were taken at load 1.14 to 1.59, the lock
             at `--max-load 1.3`. The binaries are rebuilt from `9ceffe29` (before) and
@@ -517,6 +535,11 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             - [ ] Item 19's third row (the body reader or response writer itself throwing
                   `connection_failure` or `io_failure`): they return values until E9
                   converts http, so there is no throw to classify yet.
+            - [ ] `converted_of`, mirrored in `examples/https/https_app.hpp` and
+                  `examples/web-app/https.hpp`, moves into async-io's `legacy.hpp` as
+                  `io::converted_t` (the inverse of `legacy_stream`; it goes when
+                  `legacy.hpp` goes), at the start of E9's http item (the tls_stream
+                  self-review, 2026-12-14).
             - [ ] HTTP/2's per-stream table (500 before HEADERS, `RST_STREAM` after):
                   `http2::server` calls the buffered handler with no catch (E9's http
                   sub-item, its first part): a throwing route escapes into a detached task

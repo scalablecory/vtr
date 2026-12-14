@@ -4,6 +4,7 @@
   compliance.py show SPEC [PATTERN] [--status WORD]   rows of one matrix, one line each
   compliance.py summary                               status counts per matrix
   compliance.py check [SPEC ...] [--limit N]          do the rows' claims hold up?
+  compliance.py cases                                 does every cited test case exist?
 
 SPEC is a file stem or its number (`rfc9293`, `9293`, `virtio`). PATTERN is a
 case-insensitive regex matched against the whole row (`show 9293 'zero|probe'`,
@@ -15,7 +16,11 @@ case-insensitive regex matched against the whole row (`show 9293 'zero|probe'`,
   missing-name  a backticked test, target or symbol that names nothing in the tree
   bad-status    a status outside the vocabulary
 It cannot tell whether a cited test exercises the requirement; that is the reviewer's job.
-The exit status is 1 if anything is reported.
+
+`cases` is check's missing-test alone, over the matrices and the behaviour surveys
+(surveys/*.md, whose test column is "Our test"): a text scan taking about a second, run by
+`ci.sh deps` so a renamed test case fails before a merge rather than in `ci.sh compliance`
+after it. The exit status is 1 if anything is reported.
 """
 import argparse
 import glob
@@ -48,10 +53,15 @@ def matrices(specs=None):
     return picked
 
 
+def read(path):
+    with open(path, errors='replace') as f:
+        return f.read()
+
+
 def rows(path):
     """Yields (line number, {column: cell}) for each table row; columns from the header."""
     cols = None
-    for n, line in enumerate(open(path, errors='replace'), 1):
+    for n, line in enumerate(read(path).splitlines(), 1):
         if not line.startswith('|'):
             cols = None if not line.strip() else cols
             continue
@@ -74,10 +84,60 @@ def status_word(status):
     return None
 
 
+def surveys():
+    """The behaviour surveys (surveys/*.md): rows of other projects' tests, each with the
+    test of ours that covers it."""
+    return sorted(glob.glob(os.path.join(DIR, 'surveys', '*.md')))
+
+
 def evidence(row):
-    """(test cell text, code cell text) across the column layouts in use."""
-    test = row.get('test', row.get('test or code', ''))
+    """(test cell text, code cell text) across the column layouts in use (a survey's test
+    column is "Our test")."""
+    test = row.get('test', row.get('test or code', row.get('our test', '')))
     return test, row.get('code', '')
+
+
+def cited_cases(row):
+    """The test-case names a row cites: the quoted strings of its test column."""
+    return re.findall(r'"([^"]+)"', evidence(row)[0])
+
+
+def cited(cite, lowered):
+    """Whether a cited name is a TEST_CASE name, or a part of one (a row may quote the
+    distinctive part), case ignored; `lowered` holds the names in lower case."""
+    return any(cite.lower() in c for c in lowered)
+
+
+def test_cases(root=ROOT):
+    """Every TEST_CASE name in the tracked C++ sources, and every check name of a
+    component's test script (`check('name', ...)` in a tests/*.py outside tools/, such as
+    tls's interop_test.py, whose names a survey cites with their `%s` left in)."""
+    def tracked(*patterns):
+        return subprocess.run(['git', 'ls-files', *patterns], cwd=root, capture_output=True,
+                              text=True, check=True).stdout.split()
+    cases = []
+    for f in tracked('*.cpp', '*.hpp'):
+        text = read(os.path.join(root, f))
+        if 'TEST_CASE' in text:
+            cases += case_names(text)
+    for f in tracked('*tests/*.py'):
+        if not f.startswith('tools/'):
+            cases += check_names(read(os.path.join(root, f)))
+    return cases
+
+
+def check_names(text):
+    """The first argument of each `check('...', ...)` call of a test script whose name is
+    one string literal, its escapes undone."""
+    return [re.sub(r'\\(.)', r'\1', m.group(2)) for m in
+            re.finditer(r'\bcheck\(\s*([\'"])((?:(?!\1)[^\\\n]|\\.)*)\1', text)]
+
+
+def case_names(text):
+    """The TEST_CASE names in one source's text. clang-format moves a long name to the next
+    line or splits it into adjacent literals; they are joined as the compiler joins them."""
+    return [''.join(re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))) for m in
+            re.finditer(r'TEST_CASE\(\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)', text)]
 
 
 def brief(row, width):
@@ -126,16 +186,13 @@ def cmd_summary(_):
 def tree_names():
     """(test-case names, every identifier and file stem in the sources, ctest test names)."""
     files = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp', '*.py', '*.c', '*.sh',
-                            '*CMakeLists.txt'], cwd=ROOT, capture_output=True,
+                            '*CMakeLists.txt', '*.cmake'], cwd=ROOT, capture_output=True,
                            text=True).stdout.split()
     cases, idents = [], set()
     for f in files:
         idents.add(os.path.splitext(os.path.basename(f))[0])
-        text = open(os.path.join(ROOT, f), errors='replace').read()
-        # clang-format moves a long name to the next line or splits it into adjacent
-        # literals; join them as the compiler does.
-        for m in re.finditer(r'TEST_CASE\(\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)', text):
-            cases.append(''.join(re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))))
+        text = read(os.path.join(ROOT, f))
+        cases += case_names(text)
         idents.update(re.findall(r'[A-Za-z_]\w*', text))
     tests = set()
     if os.path.exists(os.path.join(ROOT, 'build', 'linux-gcc', 'build.ninja')):
@@ -157,9 +214,9 @@ def cmd_check(a):
             test, code = evidence(row)
             if word is None:
                 problems.append((n, row, 'bad-status', row['status'][:60]))
-            quoted = re.findall(r'"([^"]+)"', test)
+            quoted = cited_cases(row)
             for q in quoted:
-                if not any(q.lower() in c for c in lowered):
+                if not cited(q, lowered):
                     problems.append((n, row, 'missing-test', '"%s"' % q[:80]))
             for cell in (test, code):
                 for tick in re.findall(r'`([^`]+)`', cell):
@@ -189,6 +246,27 @@ def cmd_check(a):
     return 1 if found else 0
 
 
+def missing_cases(paths, cases):
+    """(path, line, cited name) for each quoted test-case name of the files' rows that
+    names no TEST_CASE in `cases`."""
+    lowered = [c.lower() for c in cases]
+    return [(path, n, q) for path in paths for n, row in rows(path)
+            for q in cited_cases(row) if not cited(q, lowered)]
+
+
+def cmd_cases(_):
+    """`check`'s missing-test alone, over every matrix and survey: a text scan of the
+    sources for `ci.sh deps` (a renamed test once broke three rows that only `ci.sh
+    compliance` saw, after the merge)."""
+    paths = matrices() + surveys()
+    bad = missing_cases(paths, test_cases())
+    for path, n, q in bad:
+        print('%s:%d: "%s" is no TEST_CASE' % (os.path.relpath(path, ROOT), n, q[:100]))
+    print('compliance cases: %d file(s), %s' % (
+        len(paths), '%d cited test case(s) missing' % len(bad) if bad else 'ok'))
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -203,8 +281,10 @@ def main():
     c = sub.add_parser('check')
     c.add_argument('specs', nargs='*')
     c.add_argument('--limit', type=int, default=8)
+    sub.add_parser('cases')
     a = ap.parse_args()
-    return {'show': cmd_show, 'summary': cmd_summary, 'check': cmd_check}[a.cmd](a)
+    return {'show': cmd_show, 'summary': cmd_summary, 'check': cmd_check,
+            'cases': cmd_cases}[a.cmd](a)
 
 
 if __name__ == '__main__':
