@@ -17,6 +17,7 @@ kept where the code and plan can cite it. How a document here states its sources
 | [`build-and-test-time.md`](build-and-test-time.md) | Where build and test time goes (ccache misses, whole-tree builds, header costs, `-O0` tests, configure) and the proposed fixes, measured with their load | read the section; each number gives its command |
 | [`coverage.md`](coverage.md) | Code coverage of the M1-path libraries, and the reason for each uncovered error path | `tools/coverage/coverage.py` reproduces it |
 | [`drivers-13f.md`](drivers-13f.md) | Phase 13f's open driver items: sources, register subsets, ordering and coherency, what QEMU models, the register model and test plan of each, and the order to run them in | read the item's section before starting it |
+| [`hardware-ready-13k-wireless.md`](hardware-ready-13k-wireless.md) | Phase 13k items 19, 20 and 22: the CYW43xx SDIO backplane, FullMAC protocol and its model, WPA2/WPA3 per firmware image and the crypto gaps, hostapd over `mac80211_hwsim`, Bluetooth H4 bring-up and peers, Espressif's QEMU fork and the ESP32-C3 first | read the item's section before starting it; section 6 lists what changes the plan |
 | [`register.md`](register.md) | Leads from the architecture proposal that nobody has verified; none may justify a decision | by id (`R-0004`) |
 
 Nothing is relied on until it is checked against its primary source. Other projects are
