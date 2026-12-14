@@ -171,6 +171,26 @@ inline bool check_piece(const std::byte* f, const shape& s, const std::byte* got
   return std::memcmp(tcp + s.tcp_header, ftcp + s.tcp_header + off, len) == 0;
 }
 
+// Hands `frame` to try_transmit_segmented: true if the device refused it with
+// invalid_argument (thrown by a converted device, decision 0096 R10; the code returned by
+// one not yet converted), else false with what it returned in `out`. Any other failure a
+// converted device throws passes through.
+template <class F>
+bool refuses(F& fixture, vtr::lease frame, std::uint32_t segment, outcome<void>& out) {
+  if constexpr (converted_fixture<F>) {
+    bool refused = false;
+    try {
+      out = fixture.device().try_transmit_segmented(std::move(frame), segment);
+    } catch (const vtr::invalid_argument& e) {
+      refused = e.code() == error::invalid_argument;
+    }
+    return refused;
+  } else {
+    out = fixture.device().try_transmit_segmented(std::move(frame), segment);
+    return !out && out.error() == error::invalid_argument;
+  }
+}
+
 // Sends one frame of shape `s` and checks every piece that reaches the link.
 template <class F>
 vtr::task<void> send_and_check(F& f, report& r, shape s) {
@@ -183,11 +203,12 @@ vtr::task<void> send_and_check(F& f, report& r, shape s) {
   l.commit(static_cast<std::uint32_t>(n));
   std::array<std::byte, 4096> frame{};
   std::memcpy(frame.data(), l.bytes().data(), n);
-  const auto sent = d.try_transmit_segmented(std::move(l), s.segment);
+  outcome<void> sent{};
+  const bool refused = refuses(f, std::move(l), s.segment, sent);
   // A frame carrying CWR may be refused (virtio-net without HOST_ECN, and the TAP with it).
-  if (!sent && (s.flags & 0x80) && sent.error() == error::invalid_argument)
+  if (refused && (s.flags & 0x80))
     co_return;
-  VTR_CONTRACT(r, sent.has_value());
+  VTR_CONTRACT(r, !refused && sent.has_value());
   std::size_t off = 0;
   for (std::size_t k = 0; off < s.payload && r.ok(); ++k) {
     const std::size_t len = s.payload - off < s.segment ? s.payload - off : s.segment;
@@ -228,12 +249,26 @@ template <class F>
 vtr::task<void> segmented_cwr(F& f, report& r) {
   co_await send_and_check(f, r, {.payload = 2100, .segment = 1000, .flags = 0xd8});
 }
+// A frame the device cannot segment (a UDP datagram in place of the TCP segment) is
+// refused with invalid_argument, and the device then segments the next one.
+template <class F>
+vtr::task<void> segmented_refuses(F& fixture, report& rep) {
+  const shape s{.payload = 2500, .segment = 1000};
+  auto frame = fixture.large_buffer();
+  VTR_CONTRACT(rep, frame.capacity() >= headers(s) + s.payload);
+  frame.commit(
+      static_cast<std::uint32_t>(make_tcp_frame(frame.spare(), fixture.device().mac(), s)));
+  frame.bytes()[eth + 9] = std::byte{17}; // IPv4 protocol: UDP
+  outcome<void> sent{};
+  VTR_CONTRACT(rep, refuses(fixture, std::move(frame), s.segment, sent));
+  co_await send_and_check(fixture, rep, s);
+}
 
 } // namespace segmentation_cases
 
 inline constexpr const char* segmentation_case_names[] = {
-    "tso_capabilities",  "segmented_ipv4",      "segmented_ipv6",
-    "segmented_options", "segmented_one_piece", "segmented_cwr"};
+    "tso_capabilities",    "segmented_ipv4", "segmented_ipv6",   "segmented_options",
+    "segmented_one_piece", "segmented_cwr",  "segmented_refuses"};
 
 template <class F>
 report run_segmentation_case(F& f, std::string_view name) {
@@ -250,6 +285,7 @@ report run_segmentation_case(F& f, std::string_view name) {
       {"segmented_options", &segmented_options<F>},
       {"segmented_one_piece", &segmented_one_piece<F>},
       {"segmented_cwr", &segmented_cwr<F>},
+      {"segmented_refuses", &segmented_refuses<F>},
   };
   static_assert(std::size(cases) == std::size(segmentation_case_names));
   report r;
@@ -257,7 +293,7 @@ report run_segmentation_case(F& f, std::string_view name) {
     if (name != c.name)
       continue;
     r.suite_case = c.name;
-    if (!f.run(c.fn(f, r)))
+    if (!f.run(guarded(c.fn, f, r)))
       r.expr = "did not complete (stall or timeout)";
     return r;
   }
