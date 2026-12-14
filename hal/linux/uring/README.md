@@ -223,7 +223,9 @@ bytes, a skip where the file system refuses it; writes at the right offset; a fi
 shrunk under it giving a short read, and `RLIMIT_FSIZE` half-way through a write giving
 a short write, both `io_failure`; refusals: a file under one block, block sizes that
 are not a power of two or under 512, a character device, a missing file, the partial
-last block, writes when read-only). Mutations: `tests/mutations.json`, each killed.
+last block, writes when read-only). Mutations: `tests/mutations.json`, each killed but
+two whose `why` says why they survive (a cancel the kernel cuts short only under load;
+set_ttl's closed check, equivalent because the closed handle's EBADF maps to `closed`).
 
 ## Benchmarks
 

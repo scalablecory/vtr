@@ -57,8 +57,8 @@
  },
  {
   "file": "libraries/io/simulation/include/vtr/sim/devices.hpp",
-  "from": "      if (end == nullptr)\n        vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
-  "to": "      if (end == nullptr && false)\n        vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
+  "from": "    if (end == nullptr)\n      vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
+  "to": "    if (end == nullptr && false)\n      vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
   "test": "simulation_contracts_test",
   "filter": "binding a bound endpoint",
   "why": "binding a taken endpoint throws state_conflict (address_in_use)"

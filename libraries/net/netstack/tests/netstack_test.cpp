@@ -259,8 +259,9 @@ task<void> receive_code(net::udp_socket& s, buffer_pool& pool, io::cancel_token 
   *out = r.status ? io::error{} : r.status.error();
   *done = true;
 }
-// A connected socket's receive is pending when its peer refuses the datagram it sends.
-task<void> refusal_while_receiving(sim_network& n, io::error* out) {
+// A connected socket's receive is pending when its peer refuses the datagram it sends;
+// `woken` says whether the receive ended before the cancel 200 ms later.
+task<void> refusal_while_receiving(sim_network& n, io::error* out, bool* woken) {
   fixed_buffer_pool<2048, 4> pool;
   auto conn = n.hosts[0]->net.udp_connect({addr(2), 9000});
   io::cancel_source stop;
@@ -271,7 +272,8 @@ task<void> refusal_while_receiving(sim_network& n, io::error* out) {
   datagram.append(1);
   (void)co_await conn.send_to(std::move(datagram), {addr(2), 9000});
   co_await n.ex.sleep_for(milliseconds(200));
-  stop.request_cancel(); // a receive the refusal did not wake ends canceled
+  *woken = done;
+  stop.request_cancel(); // a receive the refusal did not wake ends here
   while (!done)
     co_await n.ex.sleep_for(milliseconds(1));
 }
@@ -283,7 +285,9 @@ TEST_CASE("netstack: a receive pending on a connected UDP socket is woken by its
   n.add_host(1);
   n.add_host(2);
   io::error seen{};
-  REQUIRE(n.run(refusal_while_receiving(n, &seen), seconds(10)));
+  bool woken = false;
+  REQUIRE(n.run(refusal_while_receiving(n, &seen, &woken), seconds(10)));
+  CHECK(woken);
   CHECK(seen == io::error::connection_refused);
 }
 

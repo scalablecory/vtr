@@ -217,8 +217,8 @@
  },
  {
   "file": "libraries/io/async-io/include/vtr/io/testing/failing.hpp",
-  "from": "  ready_raising<completion<datagram_info<>>, is_datagram_outcome>\n  receive_from(",
-  "to": "  ready_raising<completion<datagram_info<>>>\n  receive_from(",
+  "from": "  ready_raising<completion<datagram_info<>>, is_datagram_outcome> receive_from(",
+  "to": "  ready_raising<completion<datagram_info<>>> receive_from(",
   "test": "async_io_test",
   "filter": "a failing datagram socket throws io_failure",
   "why": "the failing socket's receive keeps an ICMP-derived code a value"
