@@ -527,6 +527,25 @@ TEST_CASE("uring: a transmit the kernel refuses is counted as an error, its buff
   CHECK_EQ(d->stats().tx_frames, 2u);
 }
 
+TEST_CASE("uring: a write that finds the interface deleted fails the device") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 64> pool;
+  {
+    auto d = uring::tap_device::open(r, "vtrtap0", test_mac);
+    REQUIRE(d.has_value());
+    REQUIRE(std::system("ip link del vtrtap0") == 0);
+    CHECK(d->try_transmit(frame(pool, *d, 60)).has_value()); // queued: the write fails later
+    CHECK(settle(r, pool));
+    CHECK_EQ(d->stats().tx_errors, 1u);
+    const auto failed =
+        io::testing::caught_from([&] { (void)d->try_transmit(frame(pool, *d, 60)); });
+    CHECK(failed == io::testing::caught{io::testing::thrown::io_failure, io::error::io_failure});
+    CHECK_EQ(pool.available(), pool.count());
+  }
+  restore_tap();
+}
+
 TEST_CASE("uring: destroying a TAP device waits for its transmits in flight") {
   uring::sized_ring<> r;
   REQUIRE(r.init().has_value());

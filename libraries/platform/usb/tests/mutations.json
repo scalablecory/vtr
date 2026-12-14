@@ -289,8 +289,8 @@
  },
  {
   "file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp",
-  "from": "result_ = std::unexpected(d_->lost_ ? io::error::not_connected : io::error::closed);",
-  "to": "result_ = std::unexpected(io::error::closed);",
+  "from": "std::unexpected(d_->lost_ || d_->gone_ ? io::error::not_connected : io::error::closed);",
+  "to": "std::unexpected(io::error::closed);",
   "test": "usb_test",
   "filter": "detach cancels",
   "why": "a receive on a detached function answers not_connected, not closed"
@@ -366,5 +366,9 @@
   "test": "usb_test",
   "filter": "run on their periods",
   "why": "the supervisor waits its period between checks and after failures"
- }
+ },
+ {"file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp", "from": "      if (!result_ && result_.error() == io::error::unsupported)\n        vtr::raise<vtr::io_failure>(io::error::unsupported);", "to": "      if (false)\n        vtr::raise<vtr::io_failure>(io::error::unsupported);", "test": "usb_test", "filter": "ECM receive throws io_failure with the transfer's error", "why": "a second STALL is the device's io_failure (unsupported), not raise_packet_failure's invalid_argument"},
+ {"file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp", "from": "      io::raise_packet_failure(lost_ || gone_ ? io::error::not_connected : io::error::closed);", "to": "      io::raise_packet_failure(io::error::closed);", "test": "usb_test", "why": "a send to a lost function throws io_failure (not_connected), not state_conflict"},
+ {"file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp", "from": "    if (l.size() == 0 || l.size() > f_.max_segment)", "to": "    if (l.size() > f_.max_segment)", "test": "usb_test", "filter": "ECM passes the packet contract", "why": "an empty frame throws invalid_argument"},
+ {"file": "libraries/platform/usb/include/vtr/usb/cdc_ecm.hpp", "from": "      if (!d_->ready_ || d_->gone_) { // lost", "to": "      if (!d_->ready_) { // lost", "test": "usb_test", "filter": "ECM passes the packet contract", "why": "a receive on a function a transfer found gone throws at once (the contract's failed_device_throws)"}
 ]

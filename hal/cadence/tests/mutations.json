@@ -148,8 +148,8 @@
  },
  {
   "file": "hal/cadence/include/vtr/cadence/gem.hpp",
-  "from": "if (!stopped)\n      ++stats_.tx_stop_timeouts;",
-  "to": "if (false)\n      ++stats_.tx_stop_timeouts;",
+  "from": "stats_.tx_stop_timeouts += stopped ? 0 : 1;",
+  "to": "stats_.tx_stop_timeouts += 0;",
   "test": "cadence_gem_test",
   "why": "gem: a transmitter that never stops is counted"
  },
@@ -231,14 +231,14 @@
   "why": "gem: a pclk past the table has no divider"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/gem_regs.hpp",
   "from": "isr_rx_used | isr_tx_used |",
   "to": "isr_rx_used |",
   "test": "cadence_gem_test",
   "why": "gem: init enables the transmit-used interrupt"
  },
  {
-  "file": "hal/cadence/include/vtr/cadence/gem.hpp",
+  "file": "hal/cadence/include/vtr/cadence/gem_regs.hpp",
   "from": "isr_tx_complete | isr_rx_overrun | isr_resp_not_ok;",
   "to": "isr_rx_overrun | isr_resp_not_ok;",
   "test": "cadence_gem_test",
@@ -278,5 +278,9 @@
   "to": "    detail::store32(d + 4, static_cast<std::uint32_t>(l.size()) | gem_bits::tx_last |\n                               (s + 1 == txn_ ? gem_bits::tx_wrap : 0));\n    tx_lease_[s] = std::move(l);\n    tx_tail_ = next(s, txn_);\n",
   "test": "cadence_gem_test",
   "why": "transmit descriptor ordered before ownership and start"
- }
+ },
+ {"file": "hal/cadence/include/vtr/cadence/gem.hpp", "from": "    if (!wait_tx_stopped()) {\n      failed_ = true;", "to": "    if (!wait_tx_stopped()) {\n      (void)0;", "test": "cadence_gem_test", "filter": "a transmitter that does not stop after an error fails the device until init", "why": "a transmitter that does not stop fails the device: io_failure"},
+ {"file": "hal/cadence/include/vtr/cadence/gem.hpp", "from": "    return failed_ ? io::error::io_failure : io::error::closed;", "to": "    return io::error::closed;", "test": "cadence_gem_test", "filter": "contract: a transmitter that does not stop fails receive and transmit", "why": "a failed device's operations carry io_failure, not closed"},
+ {"file": "hal/cadence/include/vtr/cadence/gem.hpp", "from": "    failed_ = false;", "to": "    (void)0;", "test": "cadence_gem_test", "filter": "a transmitter that does not stop after an error fails the device until init", "why": "init clears the failure"},
+ {"file": "hal/cadence/include/vtr/cadence/gem.hpp", "from": "    if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "    if (l.size() == 0 || l.size() > capabilities().mtu + 14u)", "test": "cadence_gem_test", "filter": "contract: an 802.1Q-tagged frame of the MTU is sent whole", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"}
 ]
