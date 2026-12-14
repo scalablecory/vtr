@@ -4,6 +4,13 @@
 // buffers live in backend slots, completions arrive as world events, and abandoned
 // operations keep their buffers until terminal completion.
 //
+// Errors follow decision 0096 as concepts.hpp states it for each concept: `stream`,
+// `datagram_socket` and `packet_port` throw their failures (the vtr/core/failure.hpp kinds)
+// and keep only their values in a completion. `legacy::stream` and
+// `legacy::datagram_socket` are the same devices in the form from before decision 0096,
+// every code a value, for callers not yet converted (the README's `### Errors` names
+// them); they go when the last of those converts.
+//
 // Every device belongs to one io_backend, which belongs to one world; the backend must
 // outlive its devices and keeps each device's shared state alive until it is destroyed,
 // since scheduled events still point at it. Hosted only, like world.hpp.
@@ -13,191 +20,17 @@
 #include <deque>
 #include <map>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/gather.hpp>
 #include <vtr/io/slot_awaiter.hpp>
+#include <vtr/sim/backend.hpp>
+#include <vtr/sim/stream.hpp>
 #include <vtr/sim/world.hpp>
 
 namespace vtr::sim {
-
-// What a simulated operation keeps in its slot.
-struct op_payload {
-  void* object = nullptr;   // the device endpoint a pending receive waits on (cancel finds it)
-  io::ipv4_endpoint peer{}; // a received datagram's source
-};
-
-namespace detail {
-// One object io_backend::make() created, deleted with its own type when this is destroyed.
-// Moves (the vector of them grows), never copies. Not std::unique_ptr: <memory> costs every
-// includer about 2 s of compile (it pulls <ostream> and <format>).
-class owned_object {
-public:
-  template <class T>
-  explicit owned_object(T* object) noexcept
-      : object_(object), destroy_([](void* p) { delete static_cast<T*>(p); }) {}
-  owned_object(owned_object&& other) noexcept
-      : object_(std::exchange(other.object_, nullptr)), destroy_(other.destroy_) {}
-  owned_object(const owned_object&) = delete;
-  owned_object& operator=(const owned_object&) = delete;
-  owned_object& operator=(owned_object&&) = delete;
-  ~owned_object() {
-    if (object_ != nullptr)
-      destroy_(object_);
-  }
-
-private:
-  void* object_;           // the object, or null once moved from
-  void (*destroy_)(void*); // deletes object_ as its own type
-};
-} // namespace detail
-
-// The op table (1024 slots) shared by every simulated device of one world, and the owner
-// of their state. Single-threaded, as the world.
-class io_backend {
-public:
-  using table_type = io::op_table<op_payload, 1024>;
-  explicit io_backend(world& w) noexcept : w_(&w) {}
-  world& w() noexcept { return *w_; }
-  table_type& table() noexcept { return table_; }
-
-  // Delivers a terminal completion as an event at the current time.
-  void complete_later(io::op_id id, std::int64_t result, std::uint32_t flags = 0);
-  // Delivers a terminal completion now (inside an event); resumes the waiter.
-  void complete_now(io::op_id id, std::int64_t result, std::uint32_t flags = 0);
-
-  // Objects whose lifetime must cover scheduled events are kept here.
-  template <class T, class... A>
-  T* make(A&&... a) {
-    T* raw = new T(std::forward<A>(a)...);
-    owned_.emplace_back(raw);
-    return raw;
-  }
-
-  // A trace tag for a new device endpoint: per backend, so a world's trace depends only on
-  // its own history (and its seed), never on what else ran in the process.
-  std::uint64_t next_tag() noexcept { return ++tags_; }
-
-private:
-  world* w_;
-  table_type table_;
-  std::vector<detail::owned_object> owned_; // what make() created, freed with the backend
-  std::uint64_t tags_ = 0;                  // the last tag next_tag() handed out
-};
-
-// Raw result encoding in slots: >= 0 success value, < 0 is -(io::error).
-inline std::int64_t encode(io::error e) noexcept { return -static_cast<std::int64_t>(e); }
-inline io::error decode(std::int64_t r) noexcept { return static_cast<io::error>(-r); }
-
-// ---------------------------------------------------------------------------------------
-// Byte streams
-
-// Both ends of a stream pair share it.
-struct stream_config {
-  vtr::time::duration latency = vtr::time::microseconds(50); // from a write to the peer's read
-  std::uint32_t max_chunk = 0; // split writes into chunks of at most this size (0: no)
-  double partial_write = 0.0;  // probability that a write accepts only part
-};
-
-namespace detail {
-struct stream_end;
-}
-
-// One end of a simulated byte stream (make_stream_pair): io::owned_write_stream and
-// io::gather_write_stream. Writes complete at once (copied to the peer, arriving after the
-// latency); reads wait for data, EOF or close.
-class stream {
-public:
-  stream() noexcept = default;
-  stream(io_backend& b, detail::stream_end* e) noexcept : b_(&b), e_(e) {}
-  stream(stream&& o) noexcept : b_(o.b_), e_(std::exchange(o.e_, nullptr)) {}
-  stream& operator=(stream&& o) noexcept {
-    if (this != &o) {
-      close();
-      b_ = o.b_;
-      e_ = std::exchange(o.e_, nullptr);
-    }
-    return *this;
-  }
-  ~stream() { close(); }
-
-  struct read_ops;
-  struct write_ops;
-  struct owned_write_ops;
-  io::slot_awaiter<read_ops> read(vtr::lease l, io::cancel_token t = {});
-  // The option (decision 0027) applies when the whole region is accepted: the stream does
-  // not buffer, so flush is none; flush_and_shutdown_write delivers EOF after the data.
-  // Writes after a shutdown (either form) fail with invalid_argument.
-  io::slot_awaiter<write_ops> write(vtr::lease l, io::cancel_token t = {},
-                                    io::write_option o = io::write_option::none);
-  // io::owned_write_stream: the whole region is sent (never partly) and the lease released.
-  io::slot_awaiter<owned_write_ops> write_owned(vtr::lease l, io::cancel_token t = {},
-                                                io::write_option o = io::write_option::none);
-  // io::gather_write_stream: the table's unsent ranges, flattened and sent as one write
-  // (partial writes as for write()).
-  struct gather_write_ops;
-  io::slot_awaiter<gather_write_ops> write_gather(vtr::lease l, io::cancel_token t = {},
-                                                  io::write_option o = io::write_option::none);
-  // Sends EOF after the data written so far; closed after close(). Repeating it is a no-op.
-  io::result<void> shutdown_write();
-  // Shuts writes down, drops unread data and fails this end's pending reads with closed;
-  // the peer's later writes fail with connection_reset.
-  void close();
-  // io::abortable_stream: closes as close() does, but the peer gets a reset instead of
-  // EOF: after the data already written (the latency later), its reads fail with
-  // connection_reset.
-  void abort() noexcept;
-  // The options of the writes accepted so far, for tests to assert on.
-  struct option_counts {
-    std::uint32_t none = 0, flush = 0, flush_and_shutdown_write = 0;
-  };
-  [[nodiscard]] option_counts write_options() const noexcept;
-  // The other end's, for a test that handed that end to the code under test.
-  [[nodiscard]] option_counts peer_write_options() const noexcept;
-
-private:
-  io_backend* b_ = nullptr;
-  detail::stream_end* e_ = nullptr; // this end's state, owned by the backend; null once closed
-};
-
-// Two connected stream ends on `b`.
-std::pair<stream, stream> make_stream_pair(io_backend& b, stream_config cfg = {});
-
-// The slot_awaiter policies of stream's operations.
-
-struct stream::read_ops {
-  using backend_type = io_backend;
-  using table_type = io_backend::table_type;
-  using params_type = detail::stream_end*;
-  using result_type = io::completion<std::size_t>;
-  static table_type& table(io_backend& b) noexcept { return b.table(); }
-  static io::result<bool> submit(io_backend& b, table_type::slot& s, detail::stream_end* const& e);
-  static void cancel(io_backend& b, table_type::slot& s);
-  static result_type finish(io_backend& b, table_type::slot& s);
-  static result_type fail(io::error e, vtr::lease&& l) {
-    return {std::unexpected(e), std::move(l)};
-  }
-};
-struct stream::write_ops : stream::read_ops {
-  struct params_type {
-    detail::stream_end* e;
-    io::write_option o;
-  };
-  static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
-  static void cancel(io_backend&, table_type::slot&) {} // writes complete inline
-  static io::result<bool> send(io_backend& b, table_type::slot& s, const params_type& p,
-                               bool allow_partial);
-  static io::result<bool> send(io_backend& b, table_type::slot& s, const params_type& p,
-                               bool allow_partial, std::span<const std::byte> data);
-};
-struct stream::gather_write_ops : stream::write_ops {
-  static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
-};
-struct stream::owned_write_ops : stream::write_ops {
-  static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
-  static result_type finish(io_backend& b, table_type::slot& s);
-};
 
 // ---------------------------------------------------------------------------------------
 // Datagram sockets
@@ -228,60 +61,26 @@ private:
   detail::datagram_net* n_;
 };
 
-// A simulated UDP socket: io::datagram_socket. Sends complete at once; received datagrams
-// queue without a bound until read.
-class datagram_socket {
-public:
-  using endpoint_type = io::ipv4_endpoint;
-  datagram_socket() noexcept = default;
-  datagram_socket(datagram_socket&& o) noexcept : b_(o.b_), e_(std::exchange(o.e_, nullptr)) {}
-  datagram_socket& operator=(datagram_socket&& o) noexcept {
-    if (this != &o) {
-      close();
-      b_ = o.b_;
-      e_ = std::exchange(o.e_, nullptr);
-    }
-    return *this;
-  }
-  ~datagram_socket() { close(); }
-
-  // Binds to `ep`; port 0 takes the next unbound port, counting up from the dynamic range
-  // (RFC 6335). address_in_use when the endpoint is taken.
-  static io::result<datagram_socket> bind(datagram_network& n, io::ipv4_endpoint ep);
-
-  struct recv_ops;
-  struct send_ops;
-  io::slot_awaiter<recv_ops> receive_from(vtr::lease l, io::cancel_token t = {});
-  io::slot_awaiter<send_ops> send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t = {});
-  [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
-  // Unbinds and fails pending receives with closed; datagrams in flight to it are dropped.
-  void close();
-
-private:
-  io_backend* b_ = nullptr;
-  detail::datagram_end* e_ = nullptr; // owned by the backend; null once closed
-};
-
-// The slot_awaiter policies of datagram_socket's operations.
-
-struct datagram_socket::recv_ops {
+namespace detail {
+// The slot_awaiter policies of a datagram socket's operations (the form from before
+// decision 0096: every code a value).
+struct datagram_recv_ops {
   using backend_type = io_backend;
   using table_type = io_backend::table_type;
-  using params_type = detail::datagram_end*;
+  using params_type = datagram_end*;
   using result_type = io::completion<io::datagram_info<>>;
   static table_type& table(io_backend& b) noexcept { return b.table(); }
-  static io::result<bool> submit(io_backend& b, table_type::slot& s,
-                                 detail::datagram_end* const& e);
+  static io::result<bool> submit(io_backend& b, table_type::slot& s, datagram_end* const& e);
   static void cancel(io_backend& b, table_type::slot& s);
   static result_type finish(io_backend& b, table_type::slot& s);
-  static result_type fail(io::error e, vtr::lease&& l) {
-    return {std::unexpected(e), std::move(l)};
+  static result_type fail(io::error e, vtr::lease&& buffer) {
+    return {std::unexpected(e), std::move(buffer)};
   }
 };
-struct datagram_socket::send_ops {
+struct datagram_send_ops {
   using backend_type = io_backend;
   using table_type = io_backend::table_type;
-  using params_type = std::pair<detail::datagram_end*, io::ipv4_endpoint>;
+  using params_type = std::pair<datagram_end*, io::ipv4_endpoint>;
   using result_type = io::completion<std::size_t>;
   static table_type& table(io_backend& b) noexcept { return b.table(); }
   static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
@@ -291,10 +90,88 @@ struct datagram_socket::send_ops {
       return {std::unexpected(decode(s.result)), std::move(s.buffer)};
     return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
   }
-  static result_type fail(io::error e, vtr::lease&& l) {
-    return {std::unexpected(e), std::move(l)};
+  static result_type fail(io::error e, vtr::lease&& buffer) {
+    return {std::unexpected(e), std::move(buffer)};
   }
 };
+// What the datagram operations keep as values besides is_outcome's (concepts.hpp).
+constexpr bool datagram_values(io::error code) noexcept { return io::is_datagram_outcome(code); }
+
+// The socket bound at `ep` (port 0: the next unbound port, counting up from the dynamic
+// range, RFC 6335), or null when the endpoint is taken.
+datagram_end* bind_datagram(datagram_network& n, io::ipv4_endpoint ep);
+io::ipv4_endpoint datagram_local(const datagram_end* e) noexcept;
+// Unbinds `e` and ends its pending receives with closed; null afterwards.
+void close_datagram(io_backend* b, datagram_end*& e) noexcept;
+} // namespace detail
+
+// A simulated UDP socket: io::datagram_socket. Sends complete at once; received datagrams
+// queue without a bound until read. `Throws` selects the form (see the header comment).
+template <bool Throws>
+class basic_datagram_socket {
+public:
+  using endpoint_type = io::ipv4_endpoint;
+  using recv_ops =
+      std::conditional_t<Throws, raising_ops<detail::datagram_recv_ops, &detail::datagram_values>,
+                         detail::datagram_recv_ops>;
+  using send_ops =
+      std::conditional_t<Throws, raising_ops<detail::datagram_send_ops, &detail::datagram_values>,
+                         detail::datagram_send_ops>;
+  basic_datagram_socket() noexcept = default;
+  basic_datagram_socket(basic_datagram_socket&& other) noexcept
+      : b_(other.b_), e_(std::exchange(other.e_, nullptr)) {}
+  basic_datagram_socket& operator=(basic_datagram_socket&& other) noexcept {
+    if (this != &other) {
+      close();
+      b_ = other.b_;
+      e_ = std::exchange(other.e_, nullptr);
+    }
+    return *this;
+  }
+  ~basic_datagram_socket() { close(); }
+
+  // Binds to `ep` on `network`; port 0 takes the next unbound port, counting up from the
+  // dynamic range (RFC 6335).
+  // Throws (Throws only): state_conflict (address_in_use) when the endpoint is taken. The
+  // legacy form returns address_in_use instead.
+  static auto bind(datagram_network& network, io::ipv4_endpoint ep)
+      -> std::conditional_t<Throws, basic_datagram_socket, io::result<basic_datagram_socket>> {
+    detail::datagram_end* end = detail::bind_datagram(network, ep);
+    if constexpr (Throws) {
+      if (end == nullptr)
+        vtr::raise<vtr::state_conflict>(io::error::address_in_use);
+    } else {
+      if (end == nullptr)
+        return std::unexpected(io::error::address_in_use);
+    }
+    basic_datagram_socket socket;
+    socket.b_ = &network.backend();
+    socket.e_ = end;
+    return socket;
+  }
+
+  // Values and throws as concepts.hpp's datagram_socket; a receive or send pending at
+  // close() or started after it throws state_conflict (closed) (the legacy form: closed).
+  io::slot_awaiter<recv_ops> receive_from(vtr::lease buffer, io::cancel_token token = {}) {
+    return {*b_, std::move(buffer), e_, token};
+  }
+  io::slot_awaiter<send_ops> send_to(vtr::lease buffer, io::ipv4_endpoint to,
+                                     io::cancel_token token = {}) {
+    return {*b_, std::move(buffer), {e_, to}, token};
+  }
+  [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept {
+    return detail::datagram_local(e_);
+  }
+  // Unbinds and ends pending receives (state_conflict, or closed in the legacy form);
+  // datagrams in flight to it are dropped.
+  void close() noexcept { detail::close_datagram(b_, e_); }
+
+private:
+  io_backend* b_ = nullptr;
+  detail::datagram_end* e_ = nullptr; // owned by the backend; null once closed
+};
+
+using datagram_socket = basic_datagram_socket<true>;
 
 // ---------------------------------------------------------------------------------------
 // Ethernet segment and packet devices
@@ -329,10 +206,10 @@ private:
   detail::segment_impl* s_;
 };
 
-// A NIC on a segment: io::packet_device. It stays attached to the segment for the
-// backend's life (its state is the backend's); no offloads. A port's queue of received
-// frames is bounded (port_impl::rx_limit in devices.cpp); frames past it are dropped and
-// counted in rx_queue_drops.
+// A NIC on a segment: io::packet_device, its failures thrown (decision 0096). It stays
+// attached to the segment for the backend's life (its state is the backend's); no
+// offloads. A port's queue of received frames is bounded (port_impl::rx_limit in
+// devices.cpp); frames past it are dropped and counted in rx_queue_drops.
 class packet_port {
 public:
   packet_port(ethernet_segment& seg, io::mac_address mac);
@@ -340,12 +217,20 @@ public:
   packet_port& operator=(const packet_port&) = delete;
 
   struct recv_ops;
+  // One frame. Values: its size, canceled, no_buffer_space.
+  // Throws: io_failure (io_failure) once the port has failed (fail()), pending or not.
   io::slot_awaiter<recv_ops> receive(vtr::lease l, io::cancel_token t = {});
   // Copies the frame and frees the lease at once, delivering to every other port after the
   // latency. no_buffer_space (counted in tx_dropped) with tx_queue frames in flight.
-  io::result<void> try_transmit(vtr::lease l);
+  // Throws: invalid_argument (invalid_argument) for an empty frame or one longer than the
+  // MTU and the Ethernet header; io_failure (io_failure) once the port has failed. The
+  // lease is released either way.
+  io::outcome<void> try_transmit(vtr::lease l);
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {}; }
+  // The port fails as a NIC that went away does: pending receives end with io_failure, and
+  // every later receive and transmit throws it. For tests; there is no recovery.
+  void fail() noexcept;
 
   // Frames sent and queued for receive, and those refused at try_transmit or dropped at a
   // full receive queue.
@@ -363,8 +248,8 @@ private:
   io::mac_address mac_;
 };
 
-// The slot_awaiter policy of packet_port::receive.
-
+// The slot_awaiter policy of packet_port::receive: converted (decision 0096), so only
+// is_outcome's codes are values.
 struct packet_port::recv_ops {
   using backend_type = io_backend;
   using table_type = io_backend::table_type;
@@ -374,15 +259,19 @@ struct packet_port::recv_ops {
   static io::result<bool> submit(io_backend& b, table_type::slot& s, detail::port_impl* const& p);
   static void cancel(io_backend& b, table_type::slot& s);
   static result_type finish(io_backend& b, table_type::slot& s);
-  static result_type fail(io::error e, vtr::lease&& l) {
-    return {std::unexpected(e), std::move(l)};
+  static result_type fail(io::error e, vtr::lease&& buffer) {
+    return {std::unexpected(e), std::move(buffer)};
   }
+  static constexpr bool outcome(io::error) noexcept { return false; }
 };
 
-static_assert(io::owned_write_stream<stream>);
-static_assert(io::gather_write_stream<stream>);
-static_assert(io::abortable_stream<stream>);
+namespace legacy {
+// The datagram socket in the form from before decision 0096 (the header comment).
+using datagram_socket = basic_datagram_socket<false>;
+} // namespace legacy
+
 static_assert(io::datagram_socket<datagram_socket>);
+static_assert(io::datagram_socket<legacy::datagram_socket>);
 static_assert(io::packet_device<packet_port>);
 static_assert(io::blocking_event_source<world>);
 

@@ -28,6 +28,7 @@ void print(const io::testing::report& r) {
 
 struct stream_fixture {
   using stream_type = sim::stream;
+  static constexpr bool throws_failures = true;
   explicit stream_fixture(std::uint64_t seed, sim::stream_config c) : w(seed), b(w), cfg(c) {}
   sim::world w;
   sim::io_backend b;
@@ -39,11 +40,13 @@ struct stream_fixture {
     VTR_ASSERT(!l.empty());
     return l;
   }
+  std::size_t buffers_free() const noexcept { return pool.available(); }
   bool run(task<void> t) { return w.run(std::move(t)); }
 };
 
 struct datagram_fixture {
   using socket_type = sim::datagram_socket;
+  static constexpr bool throws_failures = true;
   datagram_fixture() : w(3), b(w), net(b) {}
   sim::world w;
   sim::io_backend b;
@@ -52,9 +55,13 @@ struct datagram_fixture {
   task<std::pair<sim::datagram_socket, sim::datagram_socket>> open_pair() {
     auto a = sim::datagram_socket::bind(net, {io::ipv4_address::from_octets(10, 0, 0, 1), 0});
     auto c = sim::datagram_socket::bind(net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
-    co_return std::pair{std::move(*a), std::move(*c)};
+    co_return std::pair{std::move(a), std::move(c)};
+  }
+  sim::datagram_socket bind_same(const sim::datagram_socket& s) {
+    return sim::datagram_socket::bind(net, s.local_endpoint());
   }
   lease buffer() { return pool.try_acquire(); }
+  std::size_t buffers_free() const noexcept { return pool.available(); }
   bool run(task<void> t) { return w.run(std::move(t)); }
 };
 
@@ -132,22 +139,27 @@ struct mapped_socket {
   [[nodiscard]] mapped_endpoint local_endpoint() const {
     return mapped_endpoint(s.local_endpoint());
   }
+  void close() noexcept { s.close(); }
 };
 static_assert(io::datagram_socket<mapped_socket>);
 
 struct mapped_datagram_fixture {
   using socket_type = mapped_socket;
+  static constexpr bool throws_failures = true;
   datagram_fixture inner;
   task<std::pair<mapped_socket, mapped_socket>> open_pair() {
     auto [a, b] = co_await inner.open_pair();
     co_return std::pair{mapped_socket{std::move(a)}, mapped_socket{std::move(b)}};
   }
+  mapped_socket bind_same(const mapped_socket& s) { return mapped_socket{inner.bind_same(s.s)}; }
   lease buffer() { return inner.buffer(); }
+  std::size_t buffers_free() const noexcept { return inner.buffers_free(); }
   bool run(task<void> t) { return inner.run(std::move(t)); }
 };
 
 struct packet_fixture {
   using device_type = sim::packet_port;
+  static constexpr bool throws_failures = true;
   packet_fixture()
       : w(4), b(w), seg(b), dev(seg, {{0x02, 0, 0, 0, 0, 1}}), peer(seg, {{0x02, 0, 0, 0, 0, 2}}) {}
   sim::world w;
@@ -171,6 +183,8 @@ struct packet_fixture {
     co_return n;
   }
   lease buffer() { return pool.try_acquire(); }
+  std::size_t buffers_free() const noexcept { return pool.available(); }
+  void fail_device() noexcept { dev.fail(); }
   bool run(task<void> t) { return w.run(std::move(t)); }
 };
 
@@ -253,13 +267,22 @@ TEST_CASE("sim: stream contract: an abort gives the peer a reset, not EOF") {
   CHECK(stream_case("abort_resets_peer"));
   CHECK(stream_case("abort_before_read"));
 }
+TEST_CASE("sim: stream contract: a closed end's reads, writes and shutdown throw state_conflict") {
+  CHECK(stream_case("closed_end_throws"));
+}
 
 namespace {
-// Reads `s` until EOF or an error: the bytes, and how it ended.
+// Reads `s` until EOF or a thrown failure: the bytes, and how it ended.
 task<void> read_to_end(sim::stream& s, buffer_pool& pool, std::size_t* bytes, bool* eof,
                        io::error* err) {
   for (;;) {
-    auto c = co_await s.read(pool.try_acquire());
+    io::completion<std::size_t> c{std::unexpected(io::error::io_failure), {}};
+    try {
+      c = co_await s.read(pool.try_acquire());
+    } catch (const vtr::connection_failure& e) {
+      *err = e.code();
+      co_return;
+    }
     if (!c.status) {
       *err = c.status.error();
       co_return;
@@ -277,7 +300,8 @@ task<void> write_one(sim::stream& s, lease data) {
 } // namespace
 
 // The abort case the contract cannot order: the reset has arrived before the peer reads,
-// so the peer's reads start after it (the inline path), and still get the data first.
+// so the peer's reads start after it (the inline path), and still get the data first; the
+// reset is thrown (connection_failure), never a value.
 TEST_CASE("sim: an abort gives the peer a reset, not EOF, read after it arrived") {
   sim::world w;
   sim::io_backend b(w);
@@ -345,6 +369,12 @@ TEST_CASE("sim: datagram contract: a datagram larger than the buffer is truncate
 TEST_CASE("sim: datagram contract: a canceled receive returns its buffer") {
   CHECK(datagram_case("cancel_receive"));
 }
+TEST_CASE("sim: datagram contract: binding a bound endpoint throws state_conflict") {
+  CHECK(datagram_case("bind_in_use"));
+}
+TEST_CASE("sim: datagram contract: a closed socket's receives and sends throw state_conflict") {
+  CHECK(datagram_case("closed_socket_throws"));
+}
 TEST_CASE("sim: datagram contract: an unknown case name is reported, not passed") {
   datagram_fixture f;
   CHECK(!io::testing::run_datagram_case(f, "no such case").ok());
@@ -372,6 +402,18 @@ TEST_CASE("sim: packet contract: frames from the link are received unchanged") {
 TEST_CASE("sim: packet contract: a canceled receive returns its buffer; receiving goes on") {
   packet_fixture f;
   auto r = io::testing::run_packet_case(f, "cancel_receive");
+  print(r);
+  CHECK(r.ok());
+}
+TEST_CASE("sim: packet contract: a frame the port cannot carry throws invalid_argument") {
+  packet_fixture f;
+  auto r = io::testing::run_packet_case(f, "transmit_refuses");
+  print(r);
+  CHECK(r.ok());
+}
+TEST_CASE("sim: packet contract: a failed port's receives and transmits throw io_failure") {
+  packet_fixture f;
+  auto r = io::testing::run_packet_case(f, "failed_device_throws");
   print(r);
   CHECK(r.ok());
 }

@@ -6,6 +6,15 @@
 //                                                               // reach each other
 //   vtr::lease buffer();       // fresh, capacity >= 2048
 //   bool run(vtr::task<void>);
+// and, for a converted implementation (report.hpp's converted_fixture: its failures throw,
+// as concepts.hpp's datagram_socket says):
+//   static constexpr bool throws_failures = true;
+//   std::size_t buffers_free();                   // leases buffer() can still hand out
+//   socket_type bind_same(const socket_type& s);  // binds s's local endpoint again
+// The cases a converted socket alone runs check bind's state_conflict (address_in_use) and
+// the state_conflict (closed) of a closed socket's operations, with the lease back in its
+// pool. That an ICMP-derived error stays a value is not checked: it needs a fixture that
+// can make one, and none can.
 #pragma once
 
 #include <cstring>
@@ -103,12 +112,65 @@ vtr::task<void> cancel_receive(F& f, report& r) {
   co_await expect_canceled(f, b, pre.token(), r);
 }
 
+// Binding an endpoint already bound throws state_conflict (address_in_use); the first
+// socket still works.
+template <class F>
+vtr::task<void> bind_in_use(F& fixture, report& rep) {
+  if constexpr (converted_fixture<F>) {
+    auto [a, b] = co_await fixture.open_pair();
+    VTR_CONTRACT_THROWS(rep, fixture.bind_same(a), vtr::state_conflict, error::address_in_use);
+    auto out = fixture.buffer();
+    out.append(1);
+    auto sent = co_await b.send_to(std::move(out), a.local_endpoint());
+    VTR_CONTRACT(rep, sent.status.has_value());
+    auto got = co_await a.receive_from(fixture.buffer());
+    VTR_CONTRACT(rep, got.status && got.status->size == 1);
+  }
+  co_return;
+}
+
+template <class F, class D>
+vtr::task<void> receive_expect_closed(F& fixture, D& socket, report& rep) {
+  VTR_CONTRACT_THROWS(rep, co_await socket.receive_from(fixture.buffer()), vtr::state_conflict,
+                      error::closed);
+}
+template <class D>
+vtr::task<void> close_now(D& socket) {
+  socket.close();
+  co_return;
+}
+
+// A receive pending at close() throws state_conflict (closed), its lease back in the pool;
+// a receive and a send started after it throw the same.
+template <class F>
+vtr::task<void> closed_socket_throws(F& fixture, report& rep) {
+  if constexpr (converted_fixture<F>) {
+    static_assert(noexcept(std::declval<typename F::socket_type&>().close()));
+    auto [a, b] = co_await fixture.open_pair();
+    const std::size_t free_before = fixture.buffers_free();
+    co_await vtr::when_all(receive_expect_closed(fixture, b, rep), close_now(b));
+    if (!rep.ok())
+      co_return;
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+    co_await receive_expect_closed(fixture, b, rep);
+    if (!rep.ok())
+      co_return;
+    auto out = fixture.buffer();
+    out.append(1);
+    VTR_CONTRACT_THROWS(rep, co_await b.send_to(std::move(out), a.local_endpoint()),
+                        vtr::state_conflict, error::closed);
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+  }
+  co_return;
+}
+
 } // namespace datagram_cases
 
 // The cases by name, for a test file that gives each its own test case
 // (run_datagram_case) or runs them all in order (run_datagram_contract).
-inline constexpr const char* datagram_case_names[] = {"roundtrip", "boundaries", "truncation",
-                                                      "cancel_receive"};
+inline constexpr const char* datagram_case_names[] = {"roundtrip",   "boundaries",
+                                                      "truncation",  "cancel_receive",
+                                                      "bind_in_use", "closed_socket_throws"};
 
 template <class F>
 report run_datagram_case(F& f, std::string_view name) {
@@ -118,10 +180,9 @@ report run_datagram_case(F& f, std::string_view name) {
     vtr::task<void> (*fn)(F&, report&);
   };
   const entry cases[] = {
-      {"roundtrip", &roundtrip<F>},
-      {"boundaries", &boundaries<F>},
-      {"truncation", &truncation<F>},
-      {"cancel_receive", &cancel_receive<F>},
+      {"roundtrip", &roundtrip<F>},     {"boundaries", &boundaries<F>},
+      {"truncation", &truncation<F>},   {"cancel_receive", &cancel_receive<F>},
+      {"bind_in_use", &bind_in_use<F>}, {"closed_socket_throws", &closed_socket_throws<F>},
   };
   static_assert(std::size(cases) == std::size(datagram_case_names));
   report r;

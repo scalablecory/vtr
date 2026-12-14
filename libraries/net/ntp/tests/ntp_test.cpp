@@ -382,8 +382,8 @@ struct skewed_clock {
   ntp::server_status status() const { return st; }
 };
 
-using client_t = ntp::client<sim::datagram_socket, exec::executor, skewed_clock>;
-using server_t = ntp::server<sim::datagram_socket, exec::executor, skewed_clock>;
+using client_t = ntp::client<sim::legacy::datagram_socket, exec::executor, skewed_clock>;
+using server_t = ntp::server<sim::legacy::datagram_socket, exec::executor, skewed_clock>;
 
 struct sim_fixture {
   explicit sim_fixture(sim::datagram_config dc = {}, std::uint64_t seed = 7)
@@ -435,13 +435,14 @@ struct sim_fixture {
   }
 };
 
-task<void> serve(sim_fixture& f, sim::datagram_socket& s) {
+task<void> serve(sim_fixture& f, sim::legacy::datagram_socket& s) {
   server_t srv(s, f.ex, f.server_clock, leaps, f.pool, f.scfg, f.sstats);
   co_await srv.run(f.stop.token());
 }
 
 task<void> one_query(sim_fixture& f, std::expected<ntp::sample, ntp::query_error>* out) {
-  auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  auto cs =
+      sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
   VTR_ASSERT(cs.has_value());
   client_t c(*cs, f.ex, f.client_clock, leaps, f.pool, f.ccfg, f.cstats);
   *out = co_await c.query(f.server_ep);
@@ -451,7 +452,7 @@ task<void> one_query(sim_fixture& f, std::expected<ntp::sample, ntp::query_error
 
 TEST_CASE("ntp: a client measures a server 1.5 s ahead over a symmetric path") {
   sim_fixture f; // 100 us each way
-  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
   REQUIRE(ss.has_value());
   f.ex.spawn(serve(f, *ss));
   std::expected<ntp::sample, ntp::query_error> r = std::unexpected(ntp::query_error::io);
@@ -467,7 +468,7 @@ TEST_CASE("ntp: a client measures a server 1.5 s ahead over a symmetric path") {
 TEST_CASE("ntp: with jitter the offset error stays within half the delay") {
   for (std::uint64_t seed = 1; seed <= 5; ++seed) {
     sim_fixture f({time::microseconds(100), time::microseconds(900), 0.0, 0.0}, seed);
-    auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+    auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
     REQUIRE(ss.has_value());
     f.ex.spawn(serve(f, *ss));
     std::expected<ntp::sample, ntp::query_error> r = std::unexpected(ntp::query_error::io);
@@ -512,8 +513,9 @@ struct fake_server {
   std::vector<ntp::packet> (*make)(const ntp::packet& rq, const skewed_clock& c);
   io::ipv4_endpoint from_override{}; // a different source for the first reply when set
 };
-task<void> fake_serve(sim_fixture& f, sim::datagram_socket& s, fake_server fs) {
-  auto spoof = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 9), 123});
+task<void> fake_serve(sim_fixture& f, sim::legacy::datagram_socket& s, fake_server fs) {
+  auto spoof =
+      sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 9), 123});
   for (;;) {
     auto c = co_await s.receive_from(f.pool.try_acquire(), f.stop.token());
     if (!c.status)
@@ -555,7 +557,7 @@ task<void> spoof_then_real(sim_fixture& f, std::expected<ntp::sample, ntp::query
 
 TEST_CASE("ntp: forged replies (wrong nonce, wrong source) are ignored; the real one counts") {
   sim_fixture f;
-  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
   REQUIRE(ss.has_value());
   fake_server fs{[](const ntp::packet& rq, const skewed_clock& c) {
                    auto wrong_nonce = good_reply(rq, c);
@@ -575,7 +577,7 @@ TEST_CASE("ntp: forged replies (wrong nonce, wrong source) are ignored; the real
 TEST_CASE("ntp: a RATE kiss ends the query; DENY ends run(), RATE backs it off") {
   {
     sim_fixture f;
-    auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+    auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
     REQUIRE(ss.has_value());
     f.ex.spawn(fake_serve(f, *ss, {&kiss_reply<ntp::rate_code>, {}}));
     std::expected<ntp::sample, ntp::query_error> r;
@@ -597,7 +599,8 @@ task<void> cancel_after(sim_fixture& f, io::cancel_source& s, time::duration d) 
     s.request_cancel();
 }
 task<void> run_client(sim_fixture& f, run_result* out, time::duration for_how_long) {
-  auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  auto cs =
+      sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
   VTR_ASSERT(cs.has_value());
   client_t c(*cs, f.ex, f.client_clock, leaps, f.pool, f.ccfg, f.cstats);
   io::cancel_source local;
@@ -619,7 +622,7 @@ TEST_CASE("ntp: run() polls no faster than every 15 s, and DENY ends it") {
   {
     sim_fixture f;
     f.ccfg.poll_interval = time::seconds(1); // raised to 15 s
-    auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+    auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
     REQUIRE(ss.has_value());
     f.ex.spawn(serve(f, *ss));
     run_result r;
@@ -632,7 +635,7 @@ TEST_CASE("ntp: run() polls no faster than every 15 s, and DENY ends it") {
   }
   {
     sim_fixture f;
-    auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+    auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
     REQUIRE(ss.has_value());
     f.ex.spawn(fake_serve(f, *ss, {&kiss_reply<ntp::deny_code>, {}}));
     run_result r;
@@ -643,7 +646,7 @@ TEST_CASE("ntp: run() polls no faster than every 15 s, and DENY ends it") {
   {
     sim_fixture f;
     f.ccfg.poll_interval = time::seconds(16);
-    auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+    auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
     REQUIRE(ss.has_value());
     f.ex.spawn(fake_serve(f, *ss, {&kiss_reply<ntp::rate_code>, {}}));
     run_result r;
@@ -677,13 +680,14 @@ struct scripted_name {
     co_return located{{*a.address, ntp::port}, f->ex.now() + a.ttl};
   }
 };
-task<void> serve_counted(sim_fixture& f, sim::datagram_socket& s, ntp::server_stats& st) {
+task<void> serve_counted(sim_fixture& f, sim::legacy::datagram_socket& s, ntp::server_stats& st) {
   server_t srv(s, f.ex, f.server_clock, leaps, f.pool, f.scfg, st);
   co_await srv.run(f.stop.token());
 }
 task<void> run_named_client(sim_fixture& f, scripted_name& name, std::size_t* samples,
                             time::duration for_how_long) {
-  auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  auto cs =
+      sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
   VTR_ASSERT(cs.has_value());
   client_t c(*cs, f.ex, f.client_clock, leaps, f.pool, f.ccfg, f.cstats);
   io::cancel_source local;
@@ -699,8 +703,8 @@ TEST_CASE("ntp: run_named() resolves the server's name again only when its TTL e
   sim_fixture f;
   f.ccfg.poll_interval = time::seconds(16);
   const auto second = io::ipv4_address::from_octets(10, 0, 0, 3);
-  auto s1 = sim::datagram_socket::bind(f.net, f.server_ep);
-  auto s2 = sim::datagram_socket::bind(f.net, {second, ntp::port});
+  auto s1 = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
+  auto s2 = sim::legacy::datagram_socket::bind(f.net, {second, ntp::port});
   REQUIRE(s1.has_value());
   REQUIRE(s2.has_value());
   ntp::server_stats st1, st2;
@@ -724,7 +728,7 @@ TEST_CASE("ntp: run_named() retries a failed lookup with backoff, and keeps the 
           "when a later lookup fails") {
   sim_fixture f;
   f.ccfg.poll_interval = time::seconds(16);
-  auto s1 = sim::datagram_socket::bind(f.net, f.server_ep);
+  auto s1 = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
   REQUIRE(s1.has_value());
   ntp::server_stats st1;
   f.ex.spawn(serve_counted(f, *s1, st1));
@@ -762,10 +766,11 @@ struct counting_frames {
   }
 };
 using counted_client_t =
-    ntp::client<sim::datagram_socket, exec::executor, skewed_clock, counting_frames>;
+    ntp::client<sim::legacy::datagram_socket, exec::executor, skewed_clock, counting_frames>;
 
 task<void> run_counted(sim_fixture& f, counting_frames& frames, std::size_t* samples) {
-  auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  auto cs =
+      sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
   VTR_ASSERT(cs.has_value());
   counted_client_t c(*cs, f.ex, f.client_clock, leaps, f.pool, f.ccfg, f.cstats, frames);
   io::cancel_source local;
@@ -781,7 +786,7 @@ TEST_CASE("ntp: run()'s polls share one frame block") {
   // the reuse each of the six polls would take a block.
   sim_fixture f;
   f.ccfg.poll_interval = time::seconds(15);
-  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
   REQUIRE(ss.has_value());
   f.ex.spawn(serve(f, *ss));
   counting_frames frames;
@@ -806,7 +811,7 @@ TEST_CASE("ntp: run() backs off while the server is silent or kisses, and recove
   {
     sim_fixture f;
     f.ccfg.poll_interval = time::seconds(16); // queries of 3 attempts of 5 s when silent
-    auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+    auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
     REQUIRE(ss.has_value());
     f.ex.spawn(fake_serve(f, *ss, {&late_reply, {}}));
     run_result r;
@@ -822,7 +827,7 @@ TEST_CASE("ntp: run() backs off while the server is silent or kisses, and recove
   {
     sim_fixture f; // a kiss other than RATE, DENY or RSTR backs off too (RFC 4330 8)
     f.ccfg.poll_interval = time::seconds(16);
-    auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+    auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
     REQUIRE(ss.has_value());
     f.ex.spawn(fake_serve(f, *ss, {&kiss_reply<ntp::code("INIT")>, {}}));
     run_result r;
@@ -833,7 +838,8 @@ TEST_CASE("ntp: run() backs off while the server is silent or kisses, and recove
 
 namespace {
 task<void> canceled_query(sim_fixture& f, std::expected<ntp::sample, ntp::query_error>* out) {
-  auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  auto cs =
+      sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
   VTR_ASSERT(cs.has_value());
   client_t c(*cs, f.ex, f.client_clock, leaps, f.pool, f.ccfg, f.cstats);
   io::cancel_source local;
@@ -856,7 +862,7 @@ TEST_CASE("ntp: a query canceled while it waits is canceled, not timed out") {
 TEST_CASE("ntp: an unsynchronized server's time is not used") {
   sim_fixture f;
   f.server_clock.st.synchronized = false;
-  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
   REQUIRE(ss.has_value());
   f.ex.spawn(serve(f, *ss));
   std::expected<ntp::sample, ntp::query_error> r;
@@ -877,7 +883,7 @@ task<void> hog(sim_fixture& f) {
 TEST_CASE("ntp: with many other timers armed, run() polls on its interval") {
   sim_fixture f;
   f.ccfg.poll_interval = time::seconds(16);
-  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
   REQUIRE(ss.has_value());
   f.ex.spawn(serve(f, *ss));
   for (int i = 0; i < 1000; ++i) // more than any bound the executor once had

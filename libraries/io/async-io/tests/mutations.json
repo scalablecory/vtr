@@ -30,5 +30,133 @@
   "test": "async_io_test",
   "filter": "an op queue keeps submission order",
   "why": "push appends after the ring's head, wrapping at its end"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/error.hpp",
+  "from": "    vtr::raise<vtr::connection_failure>(code);",
+  "to": "    break;",
+  "test": "async_io_test",
+  "filter": "raise_failure throws each code",
+  "why": "a connection's codes throw connection_failure"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/error.hpp",
+  "from": "    vtr::raise<vtr::state_conflict>(code);",
+  "to": "    break;",
+  "test": "async_io_test",
+  "filter": "raise_failure throws each code",
+  "why": "a state's codes throw state_conflict"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/error.hpp",
+  "from": "    vtr::raise<vtr::invalid_argument>(code);",
+  "to": "    break;",
+  "test": "async_io_test",
+  "filter": "raise_failure throws each code",
+  "why": "an argument's codes throw invalid_argument"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/error.hpp",
+  "from": "    vtr::raise<vtr::out_of_space>(code);",
+  "to": "    break;",
+  "test": "async_io_test",
+  "filter": "raise_failure throws each code",
+  "why": "exhaustion that raise_failure gets throws out_of_space"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/error.hpp",
+  "from": "    vtr::raise<vtr::malformed_data>(code);",
+  "to": "    break;",
+  "test": "async_io_test",
+  "filter": "raise_failure throws each code",
+  "why": "malformed throws malformed_data"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/error.hpp",
+  "from": "    vtr::raise<vtr::protocol_failure>(code);",
+  "to": "    break;",
+  "test": "async_io_test",
+  "filter": "raise_failure throws each code",
+  "why": "protocol_violation throws protocol_failure"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/error.hpp",
+  "from": "    vtr::raise<vtr::authentication_failure>(code);",
+  "to": "    break;",
+  "test": "async_io_test",
+  "filter": "raise_failure throws each code",
+  "why": "authentication throws authentication_failure"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/error.hpp",
+  "from": "  return code == error::canceled || code == error::no_buffer_space;",
+  "to": "  return code == error::canceled;",
+  "test": "async_io_test",
+  "filter": "the value codes of every operation",
+  "why": "exhaustion the caller waits out stays a value (item 4.4)"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/error.hpp",
+  "from": "code == error::host_unreachable ||",
+  "to": "false ||",
+  "test": "async_io_test",
+  "filter": "the value codes of every operation",
+  "why": "a datagram's ICMP-reported failure stays a value (item 4.3)"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/error.hpp",
+  "from": "  return is_outcome(code) || code == error::closed ||",
+  "to": "  return is_outcome(code) || false ||",
+  "test": "async_io_test",
+  "filter": "the value codes of every operation",
+  "why": "the listener's end stays a value of accept (item 4.2)"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/completion.hpp",
+  "from": "    done.buffer.reset();\n",
+  "to": "",
+  "test": "async_io_test",
+  "filter": "raise_failures returns values",
+  "why": "the lease goes back to its pool before the failure is thrown"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/completion.hpp",
+  "from": "  if (!done.status && !is_value(done.status.error())) {",
+  "to": "  if (!done.status && !is_value(done.status.error()) && false) {",
+  "test": "async_io_test",
+  "filter": "raise_failures returns values",
+  "why": "a completion's failure code is thrown"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/completion.hpp",
+  "from": "  if (!done && !is_value(done.error()))",
+  "to": "  if (!done && !is_value(done.error()) && false)",
+  "test": "async_io_test",
+  "filter": "raise_failures returns values",
+  "why": "an outcome's failure code is thrown"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/slot_awaiter.hpp",
+  "from": "      return raise_failures(take(), &is_value);",
+  "to": "      return take();",
+  "test": "async_io_test",
+  "filter": "a converted slot awaiter",
+  "why": "a raising policy's awaiter throws the failures"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/slot_awaiter.hpp",
+  "from": "return is_outcome(e) || Ops::outcome(e);",
+  "to": "return is_outcome(e) || (Ops::outcome(e) && false);",
+  "test": "async_io_test",
+  "filter": "a converted slot awaiter",
+  "why": "the policy's own values are returned, not thrown"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/slot_awaiter.hpp",
+  "from": "return is_outcome(e) || Ops::outcome(e);",
+  "to": "return Ops::outcome(e);",
+  "test": "async_io_test",
+  "filter": "a converted slot awaiter",
+  "why": "cancellation and waitable exhaustion are values of every converted operation"
  }
 ]

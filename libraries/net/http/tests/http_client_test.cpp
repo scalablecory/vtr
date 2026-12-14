@@ -14,7 +14,7 @@
 
 using namespace vtr;
 using namespace vtr::time;
-using client_t = http::client<sim::stream, exec::executor>;
+using client_t = http::client<sim::legacy::stream, exec::executor>;
 
 namespace {
 http::testing::entries<> entries; // each parse's field entries (it starts empty for each)
@@ -81,8 +81,8 @@ struct basic_fixture {
     return true;
   }
   // A client end connected to the server.
-  sim::stream serve() {
-    auto [client, server] = sim::make_stream_pair(b);
+  sim::legacy::stream serve() {
+    auto [client, server] = sim::legacy::make_stream_pair(b);
     ex.spawn(http::serve_connection(std::move(server), ex, conn_pool, resp_pool, h, scfg, sstats,
                                     stop.token()));
     return std::move(client);
@@ -199,7 +199,7 @@ TEST_CASE("http client: request bodies copied, chunked, owned and borrowed reach
 
 namespace {
 // Reads everything the client sent until `n` bytes have arrived.
-task<std::string> read_n(fixture& f, sim::stream& ss, std::size_t n) {
+task<std::string> read_n(fixture& f, sim::legacy::stream& ss, std::size_t n) {
   std::string out;
   while (out.size() < n) {
     auto r = co_await ss.read(f.conn_pool.try_acquire());
@@ -212,8 +212,8 @@ task<std::string> read_n(fixture& f, sim::stream& ss, std::size_t n) {
 // A borrowed body larger than a request buffer: the buffered prefix (head and copied
 // bytes), the chunk-size line, the caller's bytes and CR LF leave in one gather write.
 task<void> borrowed_gather(fixture& f, bool chunked, std::string* wire,
-                           sim::stream::option_counts* writes) {
-  auto [cs, ss] = sim::make_stream_pair(f.b);
+                           sim::legacy::stream::option_counts* writes) {
+  auto [cs, ss] = sim::legacy::make_stream_pair(f.b);
   client_t c(cs, f.ex, f.client_pool, f.ccfg, f.cstats);
   static const std::string big(9000, 'z');
   REQUIRE(c.begin("PUT", "/g", "h"));
@@ -238,7 +238,7 @@ TEST_CASE("http client: a borrowed body leaves with the buffered head and its fr
   for (bool chunked : {true, false}) {
     fixture f;
     std::string wire;
-    sim::stream::option_counts w;
+    sim::legacy::stream::option_counts w;
     REQUIRE(f.run(borrowed_gather(f, chunked, &wire, &w)));
     // One write for head, "abc", the chunk line, 9000 borrowed bytes and CR LF (it was
     // four before gather writes: the buffered prefix, the line, the bytes, CR LF).
@@ -278,7 +278,7 @@ TEST_CASE("http client: a prepared request with per-request fields") {
   fixed_buffer_pool<4096, 2> pool;
   sim::world w;
   sim::io_backend be(w);
-  auto [x, y] = sim::make_stream_pair(be);
+  auto [x, y] = sim::legacy::make_stream_pair(be);
   http::client_stats st;
   client_t c(x, f.ex, pool, f.ccfg, st);
   constexpr auto resp_set = http::prepare([] { return std::array{http::field{"A", "1"}}; });
@@ -307,7 +307,7 @@ struct scripted {
 // `close` is set), in writes of `piece_size` bytes, and records what the client made of it.
 task<void> script(fixture& f, std::string method, std::string reply, bool close, scripted* out,
                   std::size_t piece_size) {
-  auto [cs, ss] = sim::make_stream_pair(f.b);
+  auto [cs, ss] = sim::legacy::make_stream_pair(f.b);
   client_t c(cs, f.ex, f.client_pool, f.ccfg, f.cstats);
   REQUIRE(c.begin(method, "/", "h"));
   REQUIRE(co_await c.finish());
@@ -425,7 +425,7 @@ TEST_CASE("http client: a body cut short is an error; extra bytes end reuse") {
 
 namespace {
 task<void> unanswered(fixture& fx, bool* out) {
-  auto [cs, ss] = sim::make_stream_pair(fx.b);
+  auto [cs, ss] = sim::legacy::make_stream_pair(fx.b);
   client_t c(cs, fx.ex, fx.client_pool, fx.ccfg, fx.cstats);
   REQUIRE(c.begin("GET", "/", "h"));
   REQUIRE(co_await c.finish());
@@ -447,7 +447,7 @@ TEST_CASE("http client: a server that never answers times out") {
 
 namespace {
 task<void> starved(fixture& fx, bool* finish_ok, bool* broken) {
-  auto [cs, ss] = sim::make_stream_pair(fx.b);
+  auto [cs, ss] = sim::legacy::make_stream_pair(fx.b);
   client_t c(cs, fx.ex, fx.client_pool, fx.ccfg, fx.cstats);
   std::vector<lease> held;
   for (lease l = fx.client_pool.try_acquire(); !l.empty(); l = fx.client_pool.try_acquire())
@@ -552,7 +552,7 @@ struct adder {
 
 task<void> tail_short(basic_fixture<sizer>& f, bool* finish_ok, std::string* got) {
   auto s = f.serve();
-  http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  http::client<sim::legacy::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   REQUIRE(c.begin("POST", "/t", "h"));
   REQUIRE(co_await c.flush()); // the head goes alone: the body is chunked
   // The next buffer has 18 bytes of headroom, 4078 of room with 2 kept for the chunk's
@@ -571,7 +571,7 @@ task<void> tail_short(basic_fixture<sizer>& f, bool* finish_ok, std::string* got
 // Bytes beyond a declared Content-Length would reach the server as a second request.
 task<void> over_declared(basic_fixture<sizer>& f, bool* write_ok, bool* broken) {
   auto s = f.serve();
-  http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  http::client<sim::legacy::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   REQUIRE(c.begin("POST", "/a", "h"));
   REQUIRE(c.set_content_length(3));
   *write_ok = co_await c.write("abcGET /smuggled HTTP/1.1\r\nHost: h\r\n\r\n");
@@ -584,7 +584,7 @@ task<void> over_declared(basic_fixture<sizer>& f, bool* write_ok, bool* broken) 
 task<void> long_head(basic_fixture<sizer>& f, bool* short_ok, bool* long_ok, bool* field_ok,
                      bool* sent) {
   auto s = f.serve();
-  http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  http::client<sim::legacy::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   static const std::string fits = "/" + std::string(600, 'q');
   static const std::string too_long = "/" + std::string(1100, 'q');
   *long_ok = c.begin("GET", too_long, "h"); // refused: nothing started
@@ -599,7 +599,7 @@ task<void> long_head(basic_fixture<sizer>& f, bool* short_ok, bool* long_ok, boo
 
 task<void> over_response(basic_fixture<streamer>& f, std::string* first, bool* reusable) {
   auto s = f.serve();
-  http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  http::client<sim::legacy::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   REQUIRE(c.begin("GET", "/over", "h"));
   REQUIRE(co_await c.finish());
   auto h = co_await c.receive(entries);
@@ -611,7 +611,7 @@ task<void> over_response(basic_fixture<streamer>& f, std::string* first, bool* r
 
 task<void> cut(basic_fixture<streamer>& f, std::string* body) {
   auto s = f.serve();
-  http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  http::client<sim::legacy::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   REQUIRE(c.begin("GET", "/cut", "h"));
   REQUIRE(co_await c.finish());
   auto h = co_await c.receive(entries);
@@ -622,7 +622,7 @@ task<void> cut(basic_fixture<streamer>& f, std::string* body) {
 
 struct dripper {
   // Owns the server end: it outlives the client's task.
-  static task<void> run(fixture& f, sim::stream ss, std::string_view reply) {
+  static task<void> run(fixture& f, sim::legacy::stream ss, std::string_view reply) {
     for (char ch : reply) {
       co_await io::pause_until(f.ex, f.ex.now() + seconds(20), f.stop.token());
       if (f.stop.token().requested())
@@ -637,7 +637,7 @@ struct dripper {
 
 // A server sending a byte every 20 s keeps within a 30 s read_timeout.
 task<void> drip(fixture& f, bool head, bool* failed, instant* at) {
-  auto [cs, ss] = sim::make_stream_pair(f.b);
+  auto [cs, ss] = sim::legacy::make_stream_pair(f.b);
   client_t c(cs, f.ex, f.client_pool, f.ccfg, f.cstats);
   REQUIRE(c.begin("GET", "/", "h"));
   REQUIRE(co_await c.finish());
@@ -913,10 +913,10 @@ TEST_CASE("http server_config: valid refuses empty limits, timeouts that are not
 namespace {
 // Counts accepts; has nothing to hand out (which ends serve()).
 struct counting_listener {
-  using stream_type = sim::stream;
+  using stream_type = sim::legacy::stream;
   using endpoint_type = io::ipv4_endpoint;
   unsigned accepts = 0;
-  io::testing::ready<io::result<sim::stream>> accept(io::cancel_token = {}) {
+  io::testing::ready<io::result<sim::legacy::stream>> accept(io::cancel_token = {}) {
     ++accepts;
     return {std::unexpected(io::error::closed)};
   }
@@ -926,7 +926,7 @@ task<void> serve_loop(fixture& f, counting_listener& listener) {
   co_await http::serve(listener, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats, 4,
                        f.stop.token());
 }
-task<void> read_to_end(sim::stream& s, std::size_t* got) {
+task<void> read_to_end(sim::legacy::stream& s, std::size_t* got) {
   static std::byte in[512];
   lease r = lease::borrow(in);
   r.clear();

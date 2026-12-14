@@ -295,6 +295,217 @@ TEST_CASE("async-io: slot awaiter inline, deferred, canceled and abandoned") {
   CHECK_EQ(b.cancels, 2); // nothing to cancel
 }
 
+namespace {
+// The kind a failure was thrown as, by name, or "none" when nothing was thrown.
+const char* kind_of_throw(void (*fn)(error), error e) {
+  void (*volatile call)(error) = fn; // the compiler cannot see the throw, nor drop a handler
+  try {
+    call(e);
+  } catch (const vtr::connection_failure&) {
+    return "connection_failure";
+  } catch (const vtr::state_conflict&) {
+    return "state_conflict";
+  } catch (const vtr::invalid_argument&) {
+    return "invalid_argument";
+  } catch (const vtr::out_of_space&) {
+    return "out_of_space";
+  } catch (const vtr::malformed_data&) {
+    return "malformed_data";
+  } catch (const vtr::protocol_failure&) {
+    return "protocol_failure";
+  } catch (const vtr::authentication_failure&) {
+    return "authentication_failure";
+  } catch (const vtr::io_failure& f) {
+    return f.code() == e ? "io_failure" : "io_failure with another code";
+  }
+  return "none";
+}
+void raise_it(error e) { raise_failure(e); }
+} // namespace
+
+TEST_CASE("async-io: raise_failure throws each code as the kind decision 0096 item 10 gives it") {
+  struct row {
+    error code;
+    std::string_view kind;
+  };
+  const row rows[] = {
+      {error::canceled, "state_conflict"},
+      {error::connection_reset, "connection_failure"},
+      {error::connection_refused, "connection_failure"},
+      {error::connection_aborted, "connection_failure"},
+      {error::timed_out, "connection_failure"},
+      {error::not_connected, "state_conflict"},
+      {error::already_connected, "state_conflict"},
+      {error::address_in_use, "state_conflict"},
+      {error::address_unavailable, "invalid_argument"},
+      {error::network_unreachable, "connection_failure"},
+      {error::host_unreachable, "connection_failure"},
+      {error::no_buffer_space, "out_of_space"},
+      {error::message_too_long, "invalid_argument"},
+      {error::invalid_argument, "invalid_argument"},
+      {error::closed, "state_conflict"},
+      {error::unsupported, "invalid_argument"},
+      {error::io_failure, "io_failure"},
+      {error::malformed, "malformed_data"},
+      {error::protocol_violation, "protocol_failure"},
+      {error::authentication, "authentication_failure"},
+      {error::not_found, "state_conflict"},
+      {error::exists, "state_conflict"},
+      {error::not_empty, "state_conflict"},
+      {error::read_only, "state_conflict"},
+      {error::no_space, "out_of_space"},
+      {error::out_of_range, "invalid_argument"},
+  };
+  CHECK_EQ(std::size(rows), static_cast<std::size_t>(error::out_of_range)); // every code
+  for (const auto& r : rows) {
+    CHECK_EQ(std::string_view(kind_of_throw(&raise_it, r.code)), r.kind);
+    // The code travels with the kind.
+    try {
+      raise_it(r.code);
+    } catch (const vtr::failure& f) {
+      CHECK(f.code() == r.code);
+      CHECK(f.domain() == nullptr);
+    }
+  }
+  // A value outside the enum is an io_failure carrying it.
+  CHECK_EQ(std::string_view(kind_of_throw(&raise_it, static_cast<error>(200))),
+           std::string_view("io_failure"));
+}
+
+TEST_CASE("async-io: the value codes of every operation, a datagram socket and an accept") {
+  for (int v = 1; v <= static_cast<int>(error::out_of_range); ++v) {
+    const auto e = static_cast<error>(v);
+    const bool common = e == error::canceled || e == error::no_buffer_space;
+    CHECK_EQ(is_outcome(e), common);
+    CHECK_EQ(is_datagram_outcome(e), common || e == error::connection_refused ||
+                                         e == error::host_unreachable ||
+                                         e == error::network_unreachable);
+    CHECK_EQ(is_accept_outcome(e), common || e == error::closed || e == error::connection_aborted ||
+                                       e == error::connection_reset);
+  }
+}
+
+TEST_CASE("async-io: raise_failures returns values and throws failures, the lease released") {
+  vtr::fixed_buffer_pool<64, 1> pool;
+  auto value =
+      raise_failures(completion<std::size_t>{std::unexpected(error::canceled), pool.try_acquire()});
+  CHECK(!value.status && value.status.error() == error::canceled);
+  CHECK(!value.buffer.empty());
+  value.buffer.reset();
+  bool thrown = false;
+  // Named and outside the try, so only raise_failures can have released its lease.
+  completion<std::size_t> failed{std::unexpected(error::connection_reset), pool.try_acquire()};
+  try {
+    (void)raise_failures(std::move(failed));
+  } catch (const vtr::connection_failure& f) {
+    thrown = f.code() == error::connection_reset;
+    CHECK_EQ(pool.available(), 1u); // released before the throw
+  }
+  CHECK(thrown);
+  CHECK(raise_failures(outcome<int>{7}).value_or(0) == 7);
+  CHECK(raise_failures(outcome<int>{std::unexpected(error::host_unreachable)}, &is_datagram_outcome)
+            .error() == error::host_unreachable);
+  thrown = false;
+  try {
+    (void)raise_failures(outcome<int>{std::unexpected(error::closed)});
+  } catch (const vtr::state_conflict& f) {
+    thrown = f.code() == error::closed;
+  }
+  CHECK(thrown);
+}
+
+namespace {
+// toy_ops converted (decision 0096): a negative parameter completes inline with that code,
+// 1000 is refused by submit with closed; host_unreachable is its one extra value.
+struct raising_toy_ops : toy_ops {
+  static result<bool> submit(toy_backend& b, table_type::slot& s, const int& p) {
+    if (p == 1000)
+      return std::unexpected(error::closed);
+    if (p < 0) {
+      s.result = p;
+      return true;
+    }
+    return toy_ops::submit(b, s, p);
+  }
+  static result_type finish(toy_backend&, table_type::slot& s) {
+    if (s.result < 0)
+      return {std::unexpected(static_cast<error>(-s.result)), std::move(s.buffer)};
+    return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
+  }
+  static constexpr bool outcome(error e) noexcept { return e == error::host_unreachable; }
+};
+static_assert(raising_policy<raising_toy_ops> && !raising_policy<toy_ops>);
+static_assert(noexcept(std::declval<slot_awaiter<toy_ops>&>().await_resume()));
+static_assert(!noexcept(std::declval<slot_awaiter<raising_toy_ops>&>().await_resume()));
+
+struct op_seen {
+  completion<std::size_t> c{std::unexpected(error::io_failure), {}};
+  const char* kind = "none";
+  error code{};
+};
+vtr::task<void> do_raising(toy_backend& b, vtr::lease buffer, int param, cancel_token t,
+                           op_seen* out) {
+  try {
+    out->c = co_await slot_awaiter<raising_toy_ops>(b, std::move(buffer), param, t);
+  } catch (const vtr::connection_failure& f) {
+    out->kind = "connection_failure";
+    out->code = f.code();
+  } catch (const vtr::state_conflict& f) {
+    out->kind = "state_conflict";
+    out->code = f.code();
+  }
+}
+} // namespace
+
+TEST_CASE("async-io: a converted slot awaiter throws failures and returns values, the slot and "
+          "lease released") {
+  vtr::fixed_buffer_pool<64, 2> pool;
+  toy_backend backend;
+  {
+    op_seen s;
+    vtr::start_detached(do_raising(backend, pool.try_acquire(),
+                                   -static_cast<int>(error::connection_reset), {}, &s));
+    CHECK_EQ(std::string_view(s.kind), std::string_view("connection_failure"));
+    CHECK(s.code == error::connection_reset);
+    CHECK_EQ(pool.available(), 2u);
+    CHECK_EQ(backend.table.in_use(), 0u);
+  }
+  {
+    op_seen s; // refused at submit: thrown, the lease back
+    vtr::start_detached(do_raising(backend, pool.try_acquire(), 1000, {}, &s));
+    CHECK_EQ(std::string_view(s.kind), std::string_view("state_conflict"));
+    CHECK(s.code == error::closed);
+    CHECK_EQ(pool.available(), 2u);
+    CHECK_EQ(backend.table.in_use(), 0u);
+  }
+  {
+    op_seen s; // the operation's own value
+    vtr::start_detached(do_raising(backend, pool.try_acquire(),
+                                   -static_cast<int>(error::host_unreachable), {}, &s));
+    CHECK_EQ(std::string_view(s.kind), std::string_view("none"));
+    CHECK(!s.c.status && s.c.status.error() == error::host_unreachable);
+    CHECK(!s.c.buffer.empty());
+  }
+  {
+    op_seen s; // cancellation, while pending: a value, the lease back in the completion
+    cancel_source src;
+    vtr::start_detached(do_raising(backend, pool.try_acquire(), 0, src.token(), &s));
+    src.request_cancel();
+    backend.poll();
+    CHECK_EQ(std::string_view(s.kind), std::string_view("none"));
+    CHECK(!s.c.status && s.c.status.error() == error::canceled);
+    CHECK(!s.c.buffer.empty());
+  }
+  CHECK_EQ(pool.available(), 2u);
+  {
+    op_seen s; // exhaustion the caller waits out: a value
+    vtr::start_detached(
+        do_raising(backend, vtr::lease{}, -static_cast<int>(error::no_buffer_space), {}, &s));
+    CHECK_EQ(std::string_view(s.kind), std::string_view("none"));
+    CHECK(!s.c.status && s.c.status.error() == error::no_buffer_space);
+  }
+}
+
 TEST_CASE("async-io: addresses") {
   auto a = ipv4_address::from_octets(224, 0, 0, 251);
   CHECK(a.is_multicast());

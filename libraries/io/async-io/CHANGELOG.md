@@ -4,6 +4,25 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Decision 0096 item 4 in the concepts: each concept's comment in `concepts.hpp` (and
+  `timer.hpp`) states which codes of its operations stay values and which kinds they
+  throw; the README's `### Errors` sums it up.
+- `error.hpp`: `outcome<T>` (the value form; `result<T>` stays as its old name, the same
+  type, for code not yet converted), `is_outcome`, `is_datagram_outcome`,
+  `is_accept_outcome`, and `raise_failure(error)`, which throws a code as its kind.
+- `completion.hpp`: the status is an `outcome<T>`; `raise_failures` releases a
+  completion's lease and throws a code that is not a value.
+- `slot_awaiter.hpp`: a policy that declares `outcome(error)` (`raising_policy`) makes
+  `await_resume` throw every other code, after the slot and the lease are released; its
+  `noexcept` follows.
+- `concepts.hpp`: `byte_stream` takes `shutdown_write()` returning `void` (converted) or
+  `result<void>`; `converted_stream` tells them apart.
+- `testing/`: `VTR_CONTRACT_THROWS` and `converted_fixture`; the stream, datagram and
+  packet suites expect the thrown kinds from a fixture with `throws_failures` and gain
+  `closed_end_throws`, `bind_in_use`, `closed_socket_throws`, `transmit_refuses` and
+  `failed_device_throws` (no-ops for an unconverted fixture); `clock_contract` requires
+  a `noexcept` `now()`.
+
 - `error.hpp`: `io::error` is now `vtr::errc` from core's `vtr/core/failure.hpp` (an alias,
   same values; decision 0096 item 9, R1), and `io::to_string` is core's. `errc` has more
   values than `io::error` had, so a `switch` over `io::error` without a `default` now

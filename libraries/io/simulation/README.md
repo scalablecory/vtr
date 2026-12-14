@@ -19,8 +19,11 @@ the same op-table ownership machinery as the io_uring backend.
 - `include/vtr/sim/world.hpp`: `world`, `rng`, `virtual_clock`.
 - `src/world.cpp`: scheduling and running due events, waiting (the blocking source),
   `run(task, limit)` and the trace hash.
-- `include/vtr/sim/devices.hpp`: `io_backend` (the op table), stream pairs, datagram
-  networks and sockets, Ethernet segments and packet ports.
+- `include/vtr/sim/backend.hpp`: `io_backend` (the op table), the slot result encoding,
+  and `raising_ops` (a device policy in the form whose failures throw).
+- `include/vtr/sim/stream.hpp`: stream pairs, `stream` and `legacy::stream`.
+- `include/vtr/sim/devices.hpp`: datagram networks and sockets (`datagram_socket`,
+  `legacy::datagram_socket`), Ethernet segments and packet ports; includes the two above.
 - `src/devices.cpp`: the simulated devices' operations, delivery and faults.
 - `include/vtr/sim/memory.hpp`: `faulty_provider`.
 
@@ -48,6 +51,31 @@ backends, so an operation owns its lease until terminal completion, an abandoned
 keeps its buffer, and a late completion for a reused slot is ignored, exactly as with
 io_uring and virtio (the lifetime suite checks it). Everything is single-threaded and
 deterministic: no wall clock, no OS randomness, no threads.
+
+### Errors
+
+The devices follow decision 0096 as async-io's `concepts.hpp` states it per concept
+(its README's `### Errors` has the table): a failure is thrown from the operation's
+`await_resume` after its lease went back to the pool, and only `canceled`,
+`no_buffer_space` and a datagram socket's ICMP codes (none of which the simulator makes)
+stay values.
+
+| Operation | Throws |
+|---|---|
+| `stream` read | `connection_failure` (`connection_reset`) after the peer's `abort()`; `state_conflict` (`closed`) pending at `close()` or after it |
+| `stream` write, `write_owned`, `write_gather` | `connection_failure` (`connection_reset`) once the peer closed; `state_conflict` (`closed`) on a closed end or after the write side shut down |
+| `stream::shutdown_write()` | `state_conflict` (`closed`) on a closed end |
+| `datagram_socket::bind` | `state_conflict` (`address_in_use`) |
+| `datagram_socket` receive, send | `state_conflict` (`closed`) pending at `close()` or after it |
+| `packet_port` receive, `try_transmit` | `io_failure` after `fail()`; `try_transmit`: `invalid_argument` for an empty frame or one over the MTU and header |
+
+The guarantee is basic: a stream or socket stays closeable, and `close()`, `abort()` and
+destruction are `noexcept`. `legacy::stream`, `legacy::make_stream_pair` and
+`legacy::datagram_socket` are the same devices in the form from before the decision
+(every code a value, `bind` and `shutdown_write()` returning `io::result`, a write after
+the shutdown `invalid_argument`): the callers' tests that use them (http, http2,
+tls-stream, ntp, quic) move to the converted form as phase 13j's E8 and E9 items convert
+those libraries, and the legacy form goes with the last.
 
 ## Not supported
 
@@ -84,9 +112,10 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
 ## Verification
 
 - `tests/contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with
-  chunked deliveries and partial writes), datagram, packet, clock, memory-provider and
-  entropy contracts; `stream::abort()` read by the peer before and after the reset
-  arrived. Mutations: `tests/mutations.json`, each killed.
+  chunked deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints),
+  packet, clock, memory-provider and entropy contracts, every fixture converted (the
+  thrown kinds and the leases back in the pool); `stream::abort()` read by the peer
+  before and after the reset arrived. Mutations: `tests/mutations.json`, each killed.
 - `tests/lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on

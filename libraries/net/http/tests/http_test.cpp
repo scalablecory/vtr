@@ -414,7 +414,7 @@ TEST_CASE("http: slow heads time out with 408 at an absolute deadline") {
 
 namespace {
 task<void> continue_flow(fixture& f, std::string* interim, std::string* reply) {
-  auto [client, server] = sim::make_stream_pair(f.b);
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
   f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
                                     f.stats, f.stop.token()));
   co_await send_text(
@@ -791,7 +791,7 @@ namespace {
 // A server end whose peer never reads: reads come from the sim stream, every write waits
 // until it is canceled (the peer's window stays shut).
 struct unread_stream {
-  sim::stream s;
+  sim::legacy::stream s;
   exec::executor* ex = nullptr;
   unsigned* blocked = nullptr;
   struct stalled_write : io::cancel_registration {
@@ -827,8 +827,8 @@ struct unread_stream {
 static_assert(io::byte_stream<unread_stream>);
 
 // A client asks for /big, which the server cannot send; then the server is stopped.
-task<void> unread_big(sfixture& f, sim::stream* client, unsigned* blocked, instant* ended) {
-  auto [c, s] = sim::make_stream_pair(f.b);
+task<void> unread_big(sfixture& f, sim::legacy::stream* client, unsigned* blocked, instant* ended) {
+  auto [c, s] = sim::legacy::make_stream_pair(f.b);
   *client = std::move(c);
   f.ex.spawn(http::serve_connection(unread_stream{std::move(s), &f.ex, blocked}, f.ex, f.conn_pool,
                                     f.resp_pool, f.h, f.cfg, f.stats, f.stop.token()));
@@ -845,7 +845,7 @@ TEST_CASE("http: a send blocked by a peer that does not read ends at stop") {
   // The send was bounded by write_timeout (30 s) only, not by the server's stop: shutdown
   // waited that long, and a composition tearing down sooner resumed it afterwards.
   sfixture f;
-  sim::stream client;
+  sim::legacy::stream client;
   unsigned blocked = 0;
   instant ended{};
   const instant start = f.ex.now();
@@ -1077,8 +1077,8 @@ namespace {
 // As exchange(), also reporting the writes the server made on its end, by option.
 template <class F>
 task<void> exchange_counting(F& f, std::string text, std::string* reply,
-                             sim::stream::option_counts* writes) {
-  auto [client, server] = sim::make_stream_pair(f.b);
+                             sim::legacy::stream::option_counts* writes) {
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
   f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
                                     f.stats, f.stop.token()));
   for (std::size_t at = 0; at < text.size(); at += 4000) // a client buffer holds 4096
@@ -1088,7 +1088,7 @@ task<void> exchange_counting(F& f, std::string text, std::string* reply,
   co_await read_all(f, client, reply);
   *writes = client.peer_write_options();
 }
-std::uint32_t total(const sim::stream::option_counts& w) {
+std::uint32_t total(const sim::legacy::stream::option_counts& w) {
   return w.none + w.flush + w.flush_and_shutdown_write;
 }
 } // namespace
@@ -1096,7 +1096,7 @@ std::uint32_t total(const sim::stream::option_counts& w) {
 TEST_CASE("http: a response that closes the connection is one send, shutting down with it") {
   fixture f;
   std::string close, keep;
-  sim::stream::option_counts wc{}, wk{};
+  sim::legacy::stream::option_counts wc{}, wk{};
   REQUIRE(f.run(exchange_counting(f, "GET /close HTTP/1.1\r\nHost: a\r\n\r\n", &close, &wc)));
   CHECK(close.find("Connection: close\r\n") != std::string::npos);
   CHECK_EQ(wc.flush_and_shutdown_write, 1u); // the FIN can ride with the response
@@ -1107,7 +1107,7 @@ TEST_CASE("http: a response that closes the connection is one send, shutting dow
   CHECK_EQ(total(wk), 1u);
   // An error response closes too.
   std::string bad;
-  sim::stream::option_counts wb{};
+  sim::legacy::stream::option_counts wb{};
   REQUIRE(f.run(exchange_counting(f, "GET / HTTP/9.9\r\nHost: a\r\n\r\n", &bad, &wb)));
   CHECK(bad.starts_with("HTTP/1.1 505"));
   CHECK_EQ(wb.flush_and_shutdown_write, 1u);
@@ -1118,7 +1118,7 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
   { // three requests in one read: three responses in one send
     fixture f;
     std::string reply;
-    sim::stream::option_counts w{};
+    sim::legacy::stream::option_counts w{};
     REQUIRE(f.run(exchange_counting(f,
                                     "GET /a HTTP/1.1\r\nHost: a\r\n\r\n"
                                     "POST /b HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\nhi"
@@ -1135,7 +1135,7 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
     const std::string query(1000, 'q');
     const std::string get = "GET /e?" + query + " HTTP/1.1\r\nHost: a\r\n\r\n";
     std::string reply;
-    sim::stream::option_counts w{};
+    sim::legacy::stream::option_counts w{};
     REQUIRE(
         f.run(exchange_counting(f, get + get + "GET /z HTTP/1.1\r\nHost: a\r\n\r\n", &reply, &w)));
     CHECK_EQ(count(reply, "HTTP/1.1 200 OK\r\n"), 3u);
@@ -1153,7 +1153,7 @@ TEST_CASE("http: pipelined responses leave together when the next request is alr
         "POST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"}) {
     fixture f;
     std::string reply;
-    sim::stream::option_counts w{};
+    sim::legacy::stream::option_counts w{};
     REQUIRE(f.run(exchange_counting(f, std::string("GET /a HTTP/1.1\r\nHost: a\r\n\r\n") + rest,
                                     &reply, &w)));
     CHECK(reply.find("GET /a 0 ") != std::string::npos);
@@ -1182,7 +1182,7 @@ TEST_CASE("http: a forwarded body leaves with its head in one send when they fit
            run_case{"POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 5000\r\n\r\n" + big, 2},
        }) {
     std::string reply;
-    sim::stream::option_counts w{};
+    sim::legacy::stream::option_counts w{};
     REQUIRE(f.run(exchange_counting(f, c.request, &reply, &w)));
     const std::string body = c.request.substr(c.request.find("\r\n\r\n") + 4);
     CHECK(reply.ends_with("\r\n\r\n" + body)); // the head, then the body, intact
@@ -1196,7 +1196,7 @@ TEST_CASE("http: a streamed owned buffer with headroom carries the head in its s
   sfixture f;
   f.h.resp = &f.resp_pool;
   std::string reply, trailers;
-  sim::stream::option_counts w{};
+  sim::legacy::stream::option_counts w{};
   REQUIRE(f.run(exchange_counting(
       f, "GET /headroom HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", &reply, &w)));
   CHECK_EQ(dechunk(reply, &trailers), std::string(1000, 'h'));
@@ -1208,7 +1208,7 @@ TEST_CASE("http: a streamed owned buffer with headroom carries the head in its s
 TEST_CASE("http: a handler's flush reaches the stream as a flush; full buffers do not") {
   sfixture f;
   std::string reply;
-  sim::stream::option_counts w{};
+  sim::legacy::stream::option_counts w{};
   REQUIRE(f.run(exchange_counting(f, "GET /trailers HTTP/1.1\r\nHost: a\r\n\r\n", &reply, &w)));
   CHECK_EQ(w.flush, 1u); // the handler's one flush(), after "s"
   CHECK(w.none >= 1u);   // the rest
@@ -1230,7 +1230,7 @@ TEST_CASE("http: borrowed content is sent from the handler's memory, chunked or 
   // The chunk around the borrowed bytes is one gather write: the head with "<", the
   // size line, bytes and CRLF together, then ">" with the last chunk.
   std::string again;
-  sim::stream::option_counts w{};
+  sim::legacy::stream::option_counts w{};
   REQUIRE(f.run(exchange_counting(f, "GET /borrowed HTTP/1.1\r\nHost: a\r\n\r\n", &again, &w)));
   CHECK_EQ(again, chunked);
   CHECK_EQ(w.none + w.flush + w.flush_and_shutdown_write, 3u);
@@ -1349,13 +1349,13 @@ TEST_CASE("http: 204 and 304 responses carry no content or framing fields") {
 namespace {
 // Hands out queued server ends, then reports the listener closed (which ends serve()).
 struct queue_listener {
-  using stream_type = sim::stream;
+  using stream_type = sim::legacy::stream;
   using endpoint_type = io::ipv4_endpoint;
-  std::vector<sim::stream> queued;
-  io::testing::ready<io::result<sim::stream>> accept(io::cancel_token = {}) {
+  std::vector<sim::legacy::stream> queued;
+  io::testing::ready<io::result<sim::legacy::stream>> accept(io::cancel_token = {}) {
     if (queued.empty())
       return {std::unexpected(io::error::closed)};
-    sim::stream s = std::move(queued.front());
+    sim::legacy::stream s = std::move(queued.front());
     queued.erase(queued.begin());
     return {std::move(s)};
   }
@@ -1364,8 +1364,8 @@ struct queue_listener {
 static_assert(io::stream_listener<queue_listener>);
 
 task<void> over_capacity(fixture& f, std::string* first, std::string* second) {
-  auto [c1, s1] = sim::make_stream_pair(f.b);
-  auto [c2, s2] = sim::make_stream_pair(f.b);
+  auto [c1, s1] = sim::legacy::make_stream_pair(f.b);
+  auto [c2, s2] = sim::legacy::make_stream_pair(f.b);
   queue_listener l;
   l.queued.push_back(std::move(s1));
   l.queued.push_back(std::move(s2));
@@ -1400,10 +1400,10 @@ struct close_watch {
   bool shut = false, closed = false;
 };
 struct watched_stream {
-  sim::stream s;
+  sim::legacy::stream s;
   close_watch* w = nullptr;
   struct counting_read {
-    io::slot_awaiter<sim::stream::read_ops> a;
+    io::slot_awaiter<sim::legacy::stream::read_ops> a;
     close_watch* w;
     bool await_ready() { return a.await_ready(); }
     template <class H>
@@ -1454,8 +1454,8 @@ constexpr std::string_view busy_request = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
 // Two connections with a limit of one; the second has sent its request before it is
 // accepted, then waits for the answer.
 task<void> rejected_after_request(fixture& f, close_watch* w, std::string* second) {
-  auto [c1, s1] = sim::make_stream_pair(f.b);
-  auto [c2, s2] = sim::make_stream_pair(f.b);
+  auto [c1, s1] = sim::legacy::make_stream_pair(f.b);
+  auto [c2, s2] = sim::legacy::make_stream_pair(f.b);
   co_await send_text(c2, f.client_pool.try_acquire(), busy_request);
   (void)c2.shutdown_write();
   watched_listener l;
@@ -1500,7 +1500,7 @@ namespace {
 // Reads the response to a closing request, then reports the connection buffers in use
 // while the server lingers (the client has not closed its side yet).
 task<void> linger_buffers(fixture& f, std::string* reply, std::uint32_t* in_use) {
-  auto [client, server] = sim::make_stream_pair(f.b);
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
   f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
                                     f.stats, f.stop.token()));
   co_await send_text(client, f.client_pool.try_acquire(), "GET /close HTTP/1.1\r\nHost: a\r\n\r\n");

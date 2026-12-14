@@ -12,8 +12,8 @@ using namespace vtr;
 
 namespace {
 
-using client_side = rig::side<rig::client_t, sim::stream>;
-using server_side = rig::side<rig::server_t, sim::stream>;
+using client_side = rig::side<rig::client_t, sim::legacy::stream>;
+using server_side = rig::side<rig::server_t, sim::legacy::stream>;
 
 template <class State>
 task<void> shake(State& s, bool* ok) {
@@ -58,7 +58,7 @@ BENCHMARK("tls-stream: 16 KiB written with flush and read, over a simulated stre
   sim::world w(1);
   sim::io_backend b(w);
   rig::credentials keys;
-  auto [x, y] = sim::make_stream_pair(b);
+  auto [x, y] = sim::legacy::make_stream_pair(b);
   client_side c(keys.client_config(), std::move(x));
   server_side s(keys.server_config(), std::move(y));
   bool ok = false;
