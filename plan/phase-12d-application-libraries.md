@@ -16,7 +16,14 @@ are the first application that uses phase 12's storage.
       these is a separate target (GAP-10). The design is `research/web-minimal-api.md`.
       The acceptance example is the owner's (2026-12-13): a one-screen REST hello world
       (about 30 lines, its section 5) that builds as a Linux process and as a bootable
-      image, boots on QEMU in ctest, and answers a request. In order:
+      image, boots on QEMU in ctest, and answers a request. It includes an async handler
+      (the owner, 2026-12-13): a named coroutine handler that awaits real I/O before it
+      answers, to show what a realistic request looks like. The I/O is an outbound call
+      every host can make, such as a fetch through the `http` client from an upstream the
+      test provides, or an SNTP query (decided by the example's worker, and recorded).
+      Its timeout and the upstream's failure are handled and shown (a 502 or 504 as a
+      value). The QEMU test and the simulated host both exercise it, the failure
+      included. In order:
   - URI parsing and normalization as a public API (RFC 3986), fuzzed. Routing uses it,
     never its own decoder (S to M);
   - the routing core (L), after 13h's caller-specified arenas:
@@ -50,7 +57,10 @@ are the first application that uses phase 12's storage.
       every rejection, and a compile-failure test for each ambiguity kind.
   - coroutine handlers (M): a buffered-coroutine handler kind in `http`, with its frame
     budget in `libraries/net/http/tests/frames.json`. The router awaits it from one call
-    site, and its frames come from the request arena;
+    site, and its frames come from the request arena. It lands before the example,
+    which needs it for its async handler. The handler reaches the composition's I/O
+    (the `http` client, a socket factory or a clock) through the application state, so
+    the same file runs on every host;
   - the host compositions and `vtr_app` (L):
     - a linux-host composition on io_uring;
     - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP
