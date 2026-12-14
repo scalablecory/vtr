@@ -721,6 +721,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
               trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 12d web coroutine handlers self-review (2026-12-14): `frames.py budget`
+        writing budgets, and specs covering several binaries; a standalone build of one
+        component in `check.py` (GCC's `-Wmismatched-new-delete` showed only there and cost
+        two six-minute gates; `build/standalone/<name>` takes about 40 s). The brief's
+        lint-every-new-file line is done.
   - [ ] From the 13j E8 Streams self-review (2026-12-14): `hal/arm/tests/mutations.json`'s
         three failing entries: the `pl011.hpp` "transmit interrupt masked" mutant does not
         build (it drops `more`'s only read; write `(void)more;`), and the two

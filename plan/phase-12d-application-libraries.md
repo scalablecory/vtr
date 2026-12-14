@@ -196,6 +196,27 @@ are the first application that uses phase 12's storage.
     - the example in examples/hello-web with a QEMU test that sends a request and
       records the boot time. The web app is then rewritten on the router, as a check
       that nothing is lost;
+    - from the coroutine handlers' self-review (2026-12-14): `http::client` takes a
+      connected stream, serves one request at a time and is spent after a failure, so
+      the application state holds a per-fetch upstream (`fetch(path, arena, stop)`:
+      resolve, connect, a fresh client each time), built on a small generic
+      connect-by-name type over (resolver, stream source, timers) that reports
+      name-not-found, resolver timeout, connect failure and response failure as
+      distinct values; the 502/504 mapping is the application handler's, on its one
+      screen; the host picks only the resolver's server and the sockets; the handler
+      passes its `io::cancel_token` (without it, shutdown waits out the client's 30 s
+      head timeout). On UEFI the resolver reads the lease's DNS server at each lookup and
+      answers with an outcome before the first lease. Arenas are sized for the largest
+      handler frame measured on Clang, where the client's coroutines are elided into the
+      handler's arena frame (16 KB in `web_serve_test`; the default `handler_room` is
+      too small), with `router_stats::no_room == 0` asserted; the client gets its own
+      buffer pool. The twin's DNS server answers from the DHCP-given address (or the
+      resolver drops it) and is tested with NXDOMAIN, no answer and a truncated answer.
+      Before the twin copies them a third time, the simulated run loop and stream
+      exchange (`web_serve_test`, `http_fixture.hpp`) and the sntp-tool's DNS server move
+      into testing headers. Check whether `alloc::arena_ref` is a
+      `frame_allocator_source`: it decides whether the client's frames come from the
+      request arena under GCC;
   - a run command, tools/run.py, and a serve mode in `qemu_run.py` that boots an image
     with a host port forwarded and no timeout (S; independent, may land first);
   - JSON binding (M), after `json`: field descriptions, a `web::json<T>` parameter (415,
