@@ -1,0 +1,324 @@
+// rp1 GPIO interrupts end to end on the simulated RP1: a pin's edge or level becomes
+// IO_BANK0's source, the endpoint's MSI-X vector 0 (IACK_EN), the bank's poll delivers it and
+// acknowledges, and the acknowledge re-arms the vector. Also: IRQRESET per pin, an event
+// during the handler, a level wait's one interrupt, cancel and give-back, spurious and stray
+// interrupts, a dropped link, and polled operation.
+#include "gpio_rig.hpp"
+
+#include <vtr/coro/when_all.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace rp1_tests;
+using gpio::edge;
+
+namespace {
+
+constexpr auto no_gpio_error = static_cast<gpio::error>(0xff);
+
+// A rig with source 0 routed to line 5, an input on 4 and one on 9 (pulled down).
+struct irq_rig : rig<> {
+  bool routed = bank.route(msi_lines{}, 5).has_value();
+  decltype(bank.take_input(0)) a = bank.take_input(4, gpio::pull::down);
+  decltype(bank.take_input(0)) b = bank.take_input(9, gpio::pull::down);
+  [[nodiscard]] unsigned msis() const { return fx.rp1.msis_for(0); }
+  [[nodiscard]] bool ready() const { return started && routed && a && b; }
+};
+
+task<void> wait_edge_into(bank_t::pin<gpio::dynamic_index>& p, gpio::result<gpio::edge_event>& out,
+                          io::cancel_token t = {}) {
+  out = co_await p.wait_edge(t);
+}
+task<void> wait_level_into(bank_t::pin<gpio::dynamic_index>& p, bool high, gpio::result<void>& out,
+                           io::cancel_token t = {}) {
+  out = co_await p.wait_level(high, t);
+}
+
+} // namespace
+
+TEST_CASE("rp1 gpio irq: an edge is an MSI on vector 0, and the acknowledge re-arms it") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  CHECK_EQ(r.gm.pcie_inte(), 1u << 4);
+  r.gm.drive(4, true);
+  CHECK_EQ(r.msis(), 1u);
+  CHECK_EQ(r.fx.rp1.msis()[0].data, 0x60u + 5); // line 5's message
+  CHECK(r.fx.rp1.pcie().iack_masked(0));        // IACK_EN: masked until acknowledged
+  gpio::result<gpio::edge_event> ev{std::unexpected(gpio::error::fault)};
+  REQUIRE(drive(r.bank, wait_edge_into(*r.a, ev)));
+  REQUIRE(ev.has_value());
+  CHECK(ev->seen == edge::rising);
+  CHECK_EQ(ev->count, 1u);
+  CHECK(!r.fx.rp1.pcie().iack_masked(0)); // poll acknowledged
+  CHECK(!r.gm.state(4).edge_high);        // IRQRESET cleared the latch
+  CHECK(!r.fx.rp1.pcie().source(0));      // so the source dropped
+  CHECK_EQ(r.msis(), 1u);                 // and no MSI came from the acknowledge
+  r.gm.drive(4, false);                   // falling: not armed, no MSI
+  CHECK_EQ(r.msis(), 1u);
+  r.gm.drive(4, true);
+  CHECK_EQ(r.msis(), 2u); // re-armed: the next edge is a new MSI
+  REQUIRE(drive(r.bank, wait_edge_into(*r.a, ev)));
+  CHECK(ev.has_value() && ev->seen == edge::rising);
+  CHECK_EQ(r.bank.stray(), 0u);
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: STATUS's two edge bits report both kinds; a burst is one observation") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::both).has_value());
+  for (int i = 0; i < 3; ++i) {
+    r.gm.drive(4, true);
+    r.gm.drive(4, false);
+  }
+  CHECK_EQ(r.msis(), 1u); // masked after the first
+  gpio::result<gpio::edge_event> ev{std::unexpected(gpio::error::fault)};
+  REQUIRE(drive(r.bank, wait_edge_into(*r.a, ev)));
+  REQUIRE(ev.has_value());
+  CHECK(ev->seen == edge::both);
+  CHECK_EQ(ev->count, 1u);
+  REQUIRE(r.a->arm(edge::falling).has_value());
+  r.gm.drive(4, true); // rising: latched in STATUS, but not enabled
+  CHECK(!r.fx.rp1.pcie().source(0));
+  r.gm.drive(4, false);
+  REQUIRE(drive(r.bank, wait_edge_into(*r.a, ev)));
+  CHECK(ev.has_value() && ev->seen == edge::falling); // the rising bit was filtered
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: IRQRESET clears only the pin it handles") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  r.gm.drive(9, true); // pin 9 latches an edge but is not armed
+  r.gm.drive(4, true);
+  (void)r.bank.poll();
+  CHECK(!r.gm.state(4).edge_high);
+  CHECK(r.gm.state(9).edge_high);
+  // Arming discards what was latched before (IRQRESET first).
+  REQUIRE(r.b->arm(edge::rising).has_value());
+  CHECK(!r.gm.state(9).edge_high);
+  CHECK(r.clean());
+}
+
+namespace {
+// The hook's state: pin 9 rises once, at the first PCIE_INTS read.
+struct during {
+  irq_rig* owner;
+  bool fired = false;
+};
+void raise_pin9(void* ctx) {
+  auto* d = static_cast<during*>(ctx);
+  if (d->fired)
+    return;
+  d->fired = true;
+  d->owner->gm.drive(9, true);
+}
+} // namespace
+
+TEST_CASE("rp1 gpio irq: an edge during the handler sends a new MSI at the acknowledge") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  REQUIRE(r.b->arm(edge::rising).has_value());
+  during d{&r};
+  r.gm.on_ints_read = &raise_pin9;
+  r.gm.hook_ctx = &d;
+  r.gm.drive(4, true);
+  CHECK_EQ(r.msis(), 1u);
+  (void)r.bank.poll(); // handles pin 4; pin 9 rose after PCIE_INTS was read
+  CHECK(d.fired);
+  CHECK(r.fx.rp1.pcie().source(0));
+  CHECK_EQ(r.msis(), 2u); // the acknowledge found the source high
+  r.gm.on_ints_read = nullptr;
+  gpio::result<gpio::edge_event> ev{std::unexpected(gpio::error::fault)};
+  REQUIRE(drive(r.bank, wait_edge_into(*r.b, ev)));
+  CHECK(ev.has_value() && ev->seen == edge::rising);
+  CHECK(!r.fx.rp1.pcie().source(0));
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: a level wait interrupts once and turns its interrupt off") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  gpio::result<void> got{std::unexpected(gpio::error::fault)};
+  bool done = false;
+  struct hook_t : detached_hook {
+    bool* done;
+  } hook;
+  hook.done = &done;
+  hook.on_done = [](detached_hook* h) noexcept { *static_cast<hook_t*>(h)->done = true; };
+  start_detached(wait_level_into(*r.a, true, got), &hook);
+  CHECK(!done);
+  CHECK_EQ(r.gm.state(4).ctrl & rp1::gpio_regs::ctrl_irq_level_high,
+           rp1::gpio_regs::ctrl_irq_level_high);
+  CHECK_EQ(r.gm.pcie_inte(), 1u << 4);
+  (void)r.bank.poll();
+  CHECK(!done); // the pin is low
+  r.gm.drive(4, true);
+  CHECK_EQ(r.msis(), 1u);
+  (void)r.bank.poll();
+  CHECK(done);
+  CHECK(got.has_value());
+  CHECK_EQ(r.gm.state(4).ctrl & 0x0ff0'0000u, 0u); // no interrupt enabled
+  CHECK_EQ(r.gm.pcie_inte(), 0u);
+  CHECK(!r.fx.rp1.pcie().source(0));
+  CHECK_EQ(r.msis(), 1u); // the level stays, but sends nothing more
+  (void)r.bank.poll();
+  CHECK_EQ(r.msis(), 1u);
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: a level already there completes the wait without an interrupt") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  gpio::result<void> got{std::unexpected(gpio::error::fault)};
+  REQUIRE(drive(r.bank, wait_level_into(*r.a, false, got), 1));
+  CHECK(got.has_value());
+  CHECK_EQ(r.gm.state(4).ctrl & 0x0ff0'0000u, 0u);
+  CHECK_EQ(r.msis(), 0u);
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: a level wait is canceled, refused while busy, and ended by give-back") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  io::cancel_source src;
+  gpio::result<void> first{std::unexpected(gpio::error::fault)};
+  gpio::result<void> second{std::unexpected(gpio::error::fault)};
+  start_detached(wait_level_into(*r.a, true, first, src.token()));
+  start_detached(wait_level_into(*r.a, true, second));
+  CHECK_EQ(second.error_or(no_gpio_error), gpio::error::busy);
+  src.request_cancel();
+  (void)r.bank.poll();
+  CHECK_EQ(first.error_or(no_gpio_error), gpio::error::canceled);
+  CHECK_EQ(r.gm.state(4).ctrl & 0x0ff0'0000u, 0u);
+  CHECK_EQ(r.gm.pcie_inte(), 0u);
+  // A token canceled before the wait completes it at once.
+  gpio::result<void> early{std::unexpected(gpio::error::fault)};
+  start_detached(wait_level_into(*r.a, true, early, src.token()));
+  CHECK_EQ(early.error_or(no_gpio_error), gpio::error::canceled);
+  // Giving the pin back ends a wait with disarmed.
+  gpio::result<void> last{std::unexpected(gpio::error::fault)};
+  start_detached(wait_level_into(*r.b, true, last));
+  {
+    auto drop = std::move(*r.b);
+  }
+  (void)r.bank.poll();
+  CHECK_EQ(last.error_or(no_gpio_error), gpio::error::disarmed);
+  CHECK_EQ(r.gm.state(9).ctrl & 0x0ff0'0000u, 0u);
+  CHECK_EQ(r.gm.pcie_inte(), 0u);
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: a destroyed level waiter turns its interrupt off") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  {
+    auto w = r.a->wait_level(true);
+    REQUIRE(!w.await_ready());
+    w.await_suspend(std::noop_coroutine()); // as a coroutine destroyed while suspended
+    CHECK_EQ(r.gm.pcie_inte(), 1u << 4);
+  }
+  CHECK_EQ(r.gm.pcie_inte(), 0u);
+  CHECK_EQ(r.gm.state(4).ctrl & 0x0ff0'0000u, 0u);
+  r.gm.drive(4, true);
+  CHECK_EQ(r.msis(), 0u);
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: a spurious MSI finds nothing and is acknowledged") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  r.fx.rp1.set_source(0, true); // the vector fires with no pin pending (6.2's overtaking IACK)
+  r.fx.rp1.set_source(0, false);
+  CHECK_EQ(r.msis(), 1u);
+  CHECK(r.fx.rp1.pcie().iack_masked(0));
+  CHECK(!r.bank.poll());
+  CHECK(!r.fx.rp1.pcie().iack_masked(0));
+  CHECK_EQ(r.bank.stray(), 0u);
+  r.gm.drive(4, true);
+  CHECK_EQ(r.msis(), 2u);
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: disarming with an MSI unhandled still acknowledges it") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  r.gm.drive(4, true);
+  CHECK_EQ(r.msis(), 1u);
+  r.a->disarm(); // before any poll: the vector is still masked
+  (void)r.bank.poll();
+  CHECK(!r.fx.rp1.pcie().iack_masked(0));
+  r.gm.drive(4, false);
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  r.gm.drive(4, true);
+  CHECK_EQ(r.msis(), 2u);
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: a forced interrupt on an idle pin is stray, not an edge") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  r.gm.set_pcie_intf(1u << 4); // INTS set with STATUS holding no edge
+  (void)r.bank.poll();
+  CHECK_EQ(r.bank.stray(), 1u);
+  CHECK(!r.a->wait_edge().await_ready()); // nothing latched
+  r.gm.set_pcie_intf(0);
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: a dropped link delivers nothing and is counted") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  r.fx.rp1.link_down();
+  CHECK(!r.bank.poll());
+  CHECK_EQ(r.bank.gone(), 1u);
+  CHECK(!r.a->wait_edge().await_ready());
+  gpio::result<void> got{std::unexpected(gpio::error::canceled)};
+  start_detached(wait_level_into(*r.a, true, got));
+  CHECK_EQ(got.error_or(no_gpio_error), gpio::error::fault);
+}
+
+TEST_CASE("rp1 gpio irq: a STATUS reading reserved bits is gone, not an edge") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  REQUIRE(r.a->arm(edge::rising).has_value());
+  r.gm.drive(4, true);
+  r.gm.on_ints_read = [](void* ctx) { static_cast<irq_rig*>(ctx)->fx.rp1.link_down(); };
+  r.gm.hook_ctx = &r;
+  (void)r.bank.poll(); // PCIE_INTS read fine, then the link dropped: STATUS is all ones
+  CHECK_EQ(r.bank.gone(), 1u);
+  CHECK(!r.a->wait_edge().await_ready());
+}
+
+TEST_CASE("rp1 gpio irq: unrouted, poll alone finds every event") {
+  rig<> r;
+  REQUIRE(r.started);
+  auto a = r.bank.take_input(4, gpio::pull::down);
+  REQUIRE(a.has_value());
+  REQUIRE(a->arm(edge::rising).has_value());
+  r.gm.drive(4, true);
+  CHECK_EQ(r.fx.rp1.msi_count(), 0u);
+  gpio::result<gpio::edge_event> ev{std::unexpected(gpio::error::fault)};
+  REQUIRE(drive(r.bank, wait_edge_into(*a, ev)));
+  CHECK(ev.has_value() && ev->seen == edge::rising);
+  CHECK_EQ(r.bank.route(msi_lines{.empty = true}, 3).error_or(no_error), rp1::error::no_msi);
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 gpio irq: an idle bank's poll touches no register") {
+  rig<> r;
+  REQUIRE(r.started);
+  const unsigned before = r.gm.ctrl_writes;
+  r.fx.rp1.link_down(); // any access would count
+  const unsigned gone = r.fx.rp1.gone_accesses;
+  CHECK(!r.bank.poll());
+  CHECK_EQ(r.fx.rp1.gone_accesses, gone);
+  CHECK_EQ(r.gm.ctrl_writes, before);
+}
