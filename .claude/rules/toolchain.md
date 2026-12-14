@@ -33,10 +33,18 @@ headers. Firmware entry points and calls need `__attribute__((ms_abi))`. Native 
 no compiler-rt: avoid 128-bit division (`__udivti3`). Clang rejects libstdc++ headers
 under `-mgeneral-regs-only`, so the ISR file includes none.
 
+## QEMU
+
+Every QEMU run uses the build in `~/.local/opt/qemu-11.1.4` (decision 0049, built by
+`tools/qemu/build-qemu.sh`), never the distribution's 8.2 on PATH (the owner,
+2026-12-13). In code, take the binary from `qemu_run.qemu_binary('qemu-system-<arch>')`.
+`VTR_QEMU_PREFIX` names another build. `tools/tests/test_qemu_binary.py` refuses a bare
+`qemu-system-*` command. By hand, type the full path.
+
 Boot by hand (`tools/check.py test -p kvm-x86_64 ...` and `qemu_run.py` do this for tests):
 
 ```sh
-qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 256 -display none -serial stdio \
+~/.local/opt/qemu-11.1.4/bin/qemu-system-x86_64 -machine q35,accel=kvm -cpu host -m 256 -display none -serial stdio \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
   -drive if=pflash,format=raw,file=<copy of OVMF_VARS_4M.fd> -drive format=raw,file=esp.img \
   -device isa-debug-exit,iobase=0xf4,iosize=0x04

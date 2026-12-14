@@ -59,6 +59,16 @@ Scope and model:
    to whole collections (more conflicts, never a wrong commit). `nearest` and `within`
    are not validated: any nearby insert would conflict with them, and their results are
    approximate. A read-only snapshot is never validated.
+
+   So `nearest` and `within` are not serializable, and the README says so.
+   "Insert unless a near-duplicate exists" can write-skew under them
+   (`research/txstore-12e.md` section 3). For that pattern, a per-call option records
+   the leaf partitions the search scanned, as Silo records node sets, so that an insert
+   into one of them conflicts. It is off by default.
+
+   `run` bounds its retries (a configured count; `conflict` is returned at the bound),
+   so contention cannot starve a caller forever. The default count is set by the
+   starvation measurement in the research's risk 8 (item 14).
 2. **A transaction reads its own writes**, `nearest` included (its private entries are
    scanned exactly and merged).
 3. **Durability is per commit.** `commit()` returns when the commit is durable.
@@ -101,17 +111,30 @@ Embeddings:
 14. **The index is a per-prefix k-means tree with quantized codes and an exact rerank**
     ("The embedding index" below).
 15. **Metrics are L2 and cosine; elements are `f32` and `i8`.** A non-finite vector is
-    refused, and a zero vector under cosine.
+    refused, and a zero vector under cosine. 1 − cos is not a metric, so the index
+    computes cosine as the chord distance between normalized vectors. Only there is
+    "centroid distance minus radius" a true lower bound. The exactness test runs under
+    both metrics.
 16. **The stored key is the caller's vector, exactly as given**, with its norm kept
     beside it for cosine. A vector key matches by its bits.
 17. **Two code policies:** one bit per dimension (RaBitQ), the default from 128
     dimensions up; one `i8` per dimension below that, where one-bit codes lose accuracy.
-    The collection's declaration can override the default.
+    The collection's declaration can override the default. Extended RaBitQ at 4 to 7
+    bits per dimension is the candidate to replace the `i8` policy. It keeps an error
+    bound, which the rerank and the exactness test rely on, and `i8` has none. Its
+    paper tested nothing below 300 dimensions, so the choice is settled by measurement
+    (item 11).
 18. **RaBitQ's rotation is a seeded Hadamard-based one** (random signs and a fast
-    Walsh-Hadamard transform, three rounds). It is accepted if its distance-estimate
-    error on the test sets is within a tenth of a dense random rotation's; otherwise the
-    dense matrix (about 590 KiB at 384 dimensions) takes its place behind the same
-    interface.
+    Walsh-Hadamard transform, three rounds), and it must be orthogonal, as RaBitQ's
+    bound requires. The Hadamard transform needs a power-of-two length, so a dimension
+    that is not one (384) is padded to the next (512), and all 512 outputs are kept: a
+    384-dimension code is 64 bytes, not 48. Padding and then truncating the output back
+    to 384, as one published implementation does, is a projection rather than a
+    rotation, and it voids the bound (`research/txstore-12e.md` section 5).
+
+    The rotation is accepted if its distance-estimate error on the test sets is within
+    a tenth of a dense random rotation's. Otherwise the dense matrix (about 590 KiB at
+    384 dimensions) takes its place behind the same interface.
 19. **Partitions hold at most 128 entries and merge below 32** by default (configured).
 20. **After a split, reassignment looks both ways** among the eight nearest sibling
     partitions: members of the split partition that are closer to a sibling's centroid,
@@ -165,6 +188,11 @@ Errors:
     (likewise), `no_space`, `too_large`, and "not found" as an empty optional. A device
     failure and a corrupt structure are failures and throw. If work starts before 13j
     lands, those two are `error` values and move with 13j's migration.
+31. **A failed flush is fatal to the mount.** Decision 0051 does not say what a device's
+    cache holds after a failed flush, and a retried flush can falsely succeed
+    (`research/txstore-12e.md`, the ATC '20 study). So a failed log flush fails every
+    commit in its group, and the store refuses further commits until it is remounted,
+    when recovery reads what actually landed. A test injects the failure at each flush.
 
 ## API
 
@@ -458,7 +486,16 @@ jobs (the `measure` skill), not ctest.
 - [ ] 10. `check`, and crash testing on `block::memory_device`: a power cut after every
       persistence event of short operation sequences, and seeded cuts in long ones. Each
       image remounts to exactly one committed prefix, with no extent owned twice and
-      none referenced that is free.
+      none referenced that is free. Item 15's technique table
+      (`research/txstore-12e.md` section 1.5) is the checklist. Most crash bugs need
+      three or fewer operations after a flush, so the exhaustive sequences go that deep.
+  - [ ] First, in libraries/storage/block (`exfat` can use it too): `memory_device` takes
+        an explicit outcome for each unflushed write (kept, lost or torn), not only a
+        seeded one, so the crash states can be enumerated exhaustively.
+  - [ ] The log-tail cases: garbage after the last record, a record from an earlier lap
+        of the circular log, and records landed out of order.
+  - [ ] A serializability oracle for the concurrency tests: brute force for small
+        histories, and an Elle-style list-append check for large ones.
 - [ ] 11. The embedding view: the partition tree, both code policies, the rotation and
       its acceptance test (Claude's decision 18), insert, search, split, merge,
       reassignment, exact erase, read-your-writes. Recall tests against exact search on
@@ -502,6 +539,12 @@ Each has a default now and a number that changes it:
 - Cache lookups: locked buckets unless four-core scaling of cached searches shows the
   locks (item 14).
 - The arena defaults of Claude's decision 28 (item 14).
+- The search's default effort (16 now), against the recall target on the test sets. The
+  index has no boundary duplication (unlike SPANN), and CockroachDB's C-SPANN searches
+  32 partitions per level by default (item 11).
+- The code below 128 dimensions: extended RaBitQ at 4 to 7 bits, or `i8` (decision 17,
+  item 11).
+- `run`'s retry bound, from the starvation measurement (decision 1, item 14).
 - Which accelerated reductions stay (item 13).
 
 ## Known limits
