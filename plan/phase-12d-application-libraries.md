@@ -286,7 +286,18 @@ are the first application that uses phase 12's storage.
         to 314,998 bytes; `web_app_uefi_e1000e` 304,918 to 307,014; `web_app_uefi_igb`
         305,446 to 307,542 (the host's console DHCP host and hooks).
         - [ ] `web::run<Api>` (a route-table application) builds on virtio-net only: it has
-          no way to name an Intel NIC, nor does `vtr_app`.
+          no way to name an Intel NIC, nor does `vtr_app`. The design (the Intel NICs
+          self-review, 2026-12-14; S): the build chooses, not the application file;
+          `vtr_app(NAME SOURCES NIC e1000e)` passes `NIC` to `vtr_app_uefi`, which adds an
+          include directory holding `vtr/web_host/board_nic.hpp` for that NIC (`using
+          board_nic = uefi_host::e1000e_nic;`); `web::run` calls
+          `run_services<route_services<...>, uefi_host::board_nic>`; an Intel
+          `hello_web` image with a footprint gate. Choosing a type by include path is
+          allowed when the header is per build (no shared constant changes); say so in
+          `.claude/rules/compositions.md`.
+        - [ ] The size lines in this item use two measures: the first sub-item's is
+          `llvm-size`'s Berkeley text (`.text`, `.rodata`, `.eh_frame`), the Intel
+          sub-item's `.text` from `footprint.py report`; a size claim names its measure.
       - [ ] TLS (M to L): how an application asks for HTTPS (a config field or a second
         route table), proposed in a decision record by the worker;
       - [ ] mDNS and the discard, chargen and bulk services as optional host services with

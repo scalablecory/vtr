@@ -745,6 +745,14 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the 12d Intel NICs self-review (2026-12-14): tools/footprint/sizes.py
+        gives one line per image with `.text`, Berkeley text, data, bss and `.efi` size
+        (with the web-app router self-review's `--against REF`); `tools/cmake_tests.py
+        --diff REV` lists the ctest names a CMake change added or removed; the decisions
+        rule says a citation from outside a record's Governs line extends the line in the
+        same commit; `platforms/web-host/uefi`'s `uefi.hpp` templates move into
+        `uefi_run.hpp` when the next item adds to it; a brief asking for sizes names the
+        measure.
   - [ ] From the 13h tool batch 3 self-review (2026-12-14): `ci.sh deps --profile`
         prints each step's seconds (whole-stage times swing about 10 s with load);
         `registry.py --diff REV` prints the components whose namespace regex changed;
