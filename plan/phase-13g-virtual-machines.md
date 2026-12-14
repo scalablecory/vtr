@@ -32,5 +32,51 @@ virtual machines. Everything here runs on QEMU on the development machine.
       to give the host an address (GAP-15). It would also let the lab stop borrowing
       dnsmasq.
 
+## Hyper-V, ahead of the real host (moved from phase 15, 2026-12-13)
+
+Everything about Hyper-V that a development machine can build and test is here, in
+M5b, so phase 15 only verifies it on the owner's Windows machine. QEMU 8.2 with KVM
+provides:
+- Hyper-V's enlightenments, through the `hv-*` CPU properties: the hypercall page, VP
+  index, the reference TSC page, SynIC and synthetic timers;
+- a VMBus (`vmbus-bridge`) whose one device is `hv-balloon`.
+
+QEMU has no NetVSC or StorVSC, so those are tested against a simulated VMBus host, the
+way the Raspberry Pi devices QEMU lacks are tested against register models.
+
+- [ ] Decision record: the shape (a new hal/hyperv, x86-64 first, Arm64 Hyper-V a known
+      limit until a host exists) and the sources. Microsoft's Hypervisor Top-Level
+      Functional Specification is public. The record says which of VMBus, NetVSC, RNDIS
+      and StorVSC have a public specification, and how the rest is established. Other
+      projects' drivers are research references, never copied.
+- [ ] Enlightenments on QEMU/KVM:
+  - CPUID detection that refuses to run without the needed features;
+  - the hypercall page;
+  - the reference TSC page as a `time::clock`;
+  - SynIC (message and event pages, SINT interrupts);
+  - synthetic timers as the executor's timer source on Hyper-V.
+
+  Each is tested under `-cpu host,hv-...` and without the property, where it must fail
+  loudly.
+- [ ] VMBus: version negotiation, channel offers, GPADLs, ring buffers and channel
+      interrupts. Tested against QEMU's `vmbus-bridge` with `hv-balloon` as the channel,
+      and against the simulated host for what QEMU does not exercise. The host's
+      messages are untrusted input: a fuzz target and seeds.
+- [ ] NetVSC with RNDIS, as a packet device, passing the packet-device contract suite
+      against the simulated host (link faults included). The host's packets are fuzzed.
+- [ ] StorVSC as a `block_device`, passing the block contract suite against the
+      simulated host. Fuzzed likewise.
+- [ ] The image: a Generation 2 (UEFI) VM boots the existing x86-64 UEFI image from a
+      VHDX disk. A VHDX writer goes in the image tooling, checked by `qemu-img check`
+      and by booting the converted image on QEMU. Fixed-size VHD is added if Azure's
+      item in phase 14 needs it.
+- [ ] A `hyperv-x86_64` composition of the M1 application:
+  - on QEMU/KVM with the enlightenments and VMBus, as far as QEMU models them (its
+    network on virtio-net until a real host exists);
+  - its simulated twin, with NetVSC over the simulated host, in ctest with fixed seeds
+    and link faults;
+  - its footprint gate.
+
 Exit criteria: the application runs on `virt` with GICv3 and ACPI and on `microvm` in
-ctest, with an out-of-band channel on each.
+ctest, with an out-of-band channel on each. The `hyperv-x86_64` composition runs on
+QEMU/KVM with the enlightenments, and its twin passes over NetVSC.

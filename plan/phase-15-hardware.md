@@ -14,9 +14,15 @@ independent and done as hardware becomes available.
 This phase is M6, hardware bring-up (the owner, 2026-12-13). It starts after M5b and does
 not wait for phase 14's clouds (M7). Hyper-V is here, moved from phase 14.
 
-- [ ] Hyper-V, on the owner's Windows machine: hypercalls, SynIC, `vmbus`, NetVSC, and
-      StorVSC as needed. The KVM counterpart already runs: the x86-64 image boots under
-      `q35,accel=kvm` and reads KVM's paravirtual clock.
+- [ ] Hyper-V, on the owner's Windows machine: the `hyperv-x86_64` composition, built
+      and tested in phase 13g, runs on a Generation 2 VM. On the real host, verify:
+      - the enlightenments, VMBus, NetVSC and StorVSC that 13g tested against QEMU and
+        its simulated host;
+      - the out-of-band channel.
+
+      Fix what differs, and correct the simulated host where it was wrong. The KVM
+      counterpart already runs: the x86-64 image boots under `q35,accel=kvm` and reads
+      KVM's paravirtual clock.
 
 Decisions to close: device firmware.
 

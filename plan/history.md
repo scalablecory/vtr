@@ -19,6 +19,9 @@ fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
   Thread item needs it inside M5b.
 - M5b is every phase but 14 and 15. M6 and M7 both start after M5b, and independently
   of each other.
+- Hyper-V's pre-work went to phase 13g (M5b): the enlightenments and VMBus on QEMU/KVM,
+  NetVSC and StorVSC against a simulated host, a VHDX image and a `hyperv-x86_64`
+  composition with its twin. Phase 15 keeps only the run on a real Hyper-V host.
 
 ## Phase 12e added (2026-12-13)
 
