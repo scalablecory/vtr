@@ -19,7 +19,7 @@ and `hal/rp2350`, the composition `platforms/rp2350-gpsdo-hat` with its twin, an
 generated KiCad project in `hardware/gpsdo-hat/` (schematic done; placement done;
 routing not done).
 
-This phase is not part of M5. Nothing in it needs a built board. Ordering, building and
+This phase is part of M5. Nothing in it needs a built board. Ordering, building and
 measuring a board are phase 15, and sending fabrication files out needs the owner's
 go-ahead. It overlaps phase 13 (precision time): the gpsdo, servo and clocksim work
 here serves both.

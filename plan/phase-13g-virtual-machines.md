@@ -27,6 +27,10 @@ virtual machines. Everything here runs on QEMU on the development machine.
       kernel boot (PVH on x86-64; the arm64 Image path already exists), and vsock as the
       channel to the host. Together these are what a Firecracker or Cloud Hypervisor
       guest needs (GAP-20).
+      - [ ] Measure the x86-64 image's boot to its first HTTP response with PVH direct
+            boot against OVMF. OVMF took 4 to 6 s of the 10 to 12 s measured at load 15
+            to 18 (`research/web-minimal-api.md`, section 2). If PVH wins, it becomes
+            the default for 12d's run command and the hello-world image.
 - [ ] A minimal DHCPv4 server in `dhcp` (one pool, no relay, its own target), together
       with the optional gadget mode of 13b's DWC2 item, since a USB Ethernet gadget has
       to give the host an address (GAP-15). It would also let the lab stop borrowing
@@ -35,7 +39,7 @@ virtual machines. Everything here runs on QEMU on the development machine.
 ## Hyper-V, ahead of the real host (moved from phase 15, 2026-12-13)
 
 Everything about Hyper-V that a development machine can build and test is here, in
-M5b, so phase 15 only verifies it on the owner's Windows machine. The pinned QEMU
+M5, so phase 15 only verifies it on the owner's Windows machine. The pinned QEMU
 (11.1.4, decision 0049; 13h's Q1 makes it the one every test uses) with KVM provides:
 - Hyper-V's enlightenments, through the `hv-*` CPU properties: the hypercall page, VP
   index, the reference TSC page, SynIC and synthetic timers;

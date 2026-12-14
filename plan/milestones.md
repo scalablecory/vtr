@@ -35,36 +35,21 @@ compositions need.
 
 ## M5 definition
 
-Boards on emulation ([phase 13b](phase-13b-emulated-devices.md) and
-[phase 13f](phase-13f-peripheral-drivers.md)). M5 is reached when all of these hold:
+Everything but hardware and clouds: every phase except 14 and 15, so that hardware
+bring-up (M6) and the clouds (M7) are milestones of their own and start from a finished
+library. The owner folded M5b into M5 on 2026-12-13; before that, M5 was boards on
+emulation (13b and 13f) alone. M5 is reached when all of these hold:
 
 1. **The M1 application on the boards QEMU models.** It runs in CI on QEMU `raspi3b` (as
    the Raspberry Pi 3B and Zero 2 W compositions), on `xlnx-zcu102` over GIC-400 and
    Cadence GEM, and on `q35` over `e1000e` and `igb`, each composition with its
-   simulated twin and its footprint gate.
-2. **Every driver passes its contract suite.** Every driver in phases 13b and 13f passes
-   it against QEMU or, for a Raspberry Pi device QEMU does not model, against a register
-   model.
-3. **Phase 15 holds only what needs a board.** What is left for physical hardware is
-   only work that cannot be done on QEMU or a model.
-4. **Implemented means [rules.md](rules.md#what-implemented-means)**, and the
-   `adversarial-review` skill has been run in fresh sessions over what the two phases
-   added; its findings are fixed with failing-first tests or carried to the next phase.
-5. **Declared by Claude** (the owner's direction of 2026-12-08), after
-   `tools/ci.sh status last-line` shows everything passed. That run also stands for
-   M4's (the owner, 2026-12-13).
-
-## M5b definition
-
-Everything but hardware and clouds (the owner, 2026-12-13): every phase except 14 and 15,
-so that hardware bring-up (M6) and the clouds (M7) are milestones of their own and start
-from a finished library. M5b is reached when all of these hold:
-
-1. **M5 is declared.**
+   simulated twin and its footprint gate. Every driver in phases 13b and 13f passes its
+   contract suite against QEMU or, for a Raspberry Pi device QEMU does not model,
+   against a register model.
 2. **Every phase but 14 and 15 is done.** That covers:
    - 10 and 11 to 11c;
    - 12 to 12e;
-   - 13, 13c to 13e, and 13g to 13k.
+   - 13 and 13b to 13k.
 
    Each is done under [rules.md](rules.md#what-implemented-means) and has had its
    `adversarial-review`.
@@ -79,12 +64,14 @@ from a finished library. M5b is reached when all of these hold:
      measurements, and ordering and populating 13e's HAT.
    - to phase 14 if it needs a cloud instance.
 
-   An item that needs the owner but neither of those stays in M5b and is asked for.
-   Examples: 11c's Windows VM and 13d's listening.
+   - to phase 15 (M6, "The owner's items") if it needs the owner (the owner,
+     2026-12-13). Examples: the runs in 11c's Windows VM, 13d's listening, loading
+     `mac80211_hwsim`, and 13h's approvals.
 4. **The tree is exception-first** (phase 13j) and the no-OS heap is in (13i), so phases
    14 and 15 write no code in a style about to change.
-5. **Declared by Claude**, after `tools/ci.sh status last-line` shows everything passed
-   on the tree that closes the last phase.
+5. **Declared by Claude** (the owner's direction of 2026-12-08), after
+   `tools/ci.sh status last-line` shows everything passed on the tree that closes the
+   last phase. That run also stands for M4's (the owner, 2026-12-13).
 
 ## M6 definition
 
@@ -103,8 +90,10 @@ It covers:
 - The microcontrollers.
 - The Raspberry Pi boards.
 - The GPSDO HAT.
+- The items that need the owner (the owner, 2026-12-13): approvals, the Windows VM runs,
+  listening, and root on the development machine.
 
-M6 is reached when every item in phase 15 is checked. Phase 15 starts only after M5b is
+M6 is reached when every item in phase 15 is checked. Phase 15 starts only after M5 is
 declared, and does not wait for M7.
 
 ## M7 definition
@@ -119,7 +108,7 @@ on real instances. M7 is reached when:
   adopted where it pays: `uring` busy polling, zero-copy sends and the `multicore-http`
   profile.
 
-Phase 14 starts after M5b is declared, independently of M6. Like M6, M7 is reached item
+Phase 14 starts after M5 is declared, independently of M6. Like M6, M7 is reached item
 by item.
 
 ## M4 definition

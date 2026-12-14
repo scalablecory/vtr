@@ -8,6 +8,29 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## The minimal API gets priority (2026-12-13)
+
+- The owner: the minimal API is given priority, after the foundations it builds on.
+  Two lanes, one per build slot. The priority lane runs 13h's caller-specified arenas
+  and code items, then 13j's E1 to E8, then 12d `web` through coroutine handlers
+  (URI parsing, routing, host compositions with `vtr_app` and the hello world, the run
+  command). The other lane runs 13f's remaining drivers and the rest of 13h.
+
+## The owner's items moved to M6 (2026-12-13)
+
+- The owner: items that need the owner move into M6. Phase 15 gained "The owner's
+  items": 13h's approvals (A4, E4, C10), the runs in 11c's Windows VM, 13d's listening
+  and sound choices, and loading `mac80211_hwsim`. The software around each stays in
+  its phase. hostapd 2.11 and its libnl and OpenSSL headers were set up without root,
+  under `~/.local/opt`.
+
+## M5b folded into M5 (2026-12-13)
+
+- The owner: everything in M5b is part of M5. M5 is now every phase but 14 (clouds,
+  M7) and 15 (hardware, M6): the boards on emulation (13b, 13f) first, then the order
+  in `PLAN.md`. Its one last-line run, which also stands for M4's, moves to the tree
+  that closes the last of those phases. M6 and M7 start after M5.
+
 ## M5b and M7 added; M6 is hardware bring-up (2026-12-13)
 
 - The owner: hardware bring-up is a milestone of its own, and all non-hardware work

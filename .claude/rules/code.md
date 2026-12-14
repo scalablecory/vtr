@@ -17,8 +17,16 @@ theirs (`drivers.md`), protocols theirs (`protocols.md`).
 
 Advice: no check finds these; fresh reviews did (2026-12-09 and since).
 
-- No allocation, exceptions, RTTI or hosted static initialization in portable code.
-  Errors are `io::result` / `std::expected`.
+- No allocation or hosted static initialization in portable code.
+- Errors follow decision 0096: a failure throws a `vtr` kind through `vtr::raise`; an
+  outcome, input a peer sends at line rate, exhaustion the caller can wait out and
+  cancellation stay values (item 4); a line-rate parser, a predicate and a data-plane
+  `process` return values and are `noexcept`. A public function that throws ends its
+  comment with `Throws:` (item 13). Nothing throws across a `noexcept` boundary (item 6):
+  ISRs, completion and timer callbacks, the executor loop. No `co_await` in a handler:
+  record the failure, leave the `catch`, then suspend. Until 13j's E6, `vtr_profile`
+  builds `-fno-exceptions -fno-rtti`, so code returns its failures as values
+  (`io::result`, `std::expected`), classified by item 4.
 - Generic over the I/O concepts (`io::datagram_socket`, `io::byte_stream`,
   `io::timer_service`), not over concrete backends.
 - Anything that holds a buffer across `co_await` owns it (a lease); it does not borrow it.
@@ -29,6 +37,12 @@ Advice: no check finds these; fresh reviews did (2026-12-09 and since).
 - Coroutines on a per-request or per-packet path take a frame resource
   (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
   frames per operation and where they come from.
+- A coroutine awaits each callee coroutine from one call site. Clang elides a callee's
+  frame into its caller once per call site, so eight `co_await send_error(...)` calls
+  cost eight copies of that frame. Funnel the cases into one await, and build the
+  response in plain functions. A frame holds no byte buffer or large table (the owner);
+  `tools/frames/frames.py check` holds a component to its budgets (`http`'s
+  `tests/frames.json`).
 - Sequence, window and counter arithmetic is checked at the limit of its type (clamp
   cwnd; wrap sequence numbers through the comparison helpers).
 
@@ -89,7 +103,9 @@ one thing. Do not use `l`.
 Ratcheted in part (`out-name`): a public function's non-const reference or pointer to a
 scalar is named `out` or `out_<what>`. The rest is advice.
 
-Return results by value (`io::result<T>`, `std::optional`). Where an
+Return results by value (`T`, `std::optional`, an outcome enum, `io::completion`);
+failures are thrown, not returned (decision 0096 item 12; until 13j's E6,
+`io::result<T>`). Where an
 out-parameter is needed, name it `out` or `out_<what>`; a buffer to fill is `out`. A
 parameter that is not written is `const` (a pointer or reference to it, `const` too).
 No `/* out */` marker at the declaration: the name says it.

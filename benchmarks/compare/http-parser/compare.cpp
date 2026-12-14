@@ -10,6 +10,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <vtr/allocators/arena.hpp>
 #include <vtr/http/parser.hpp>
 
 extern "C" {
@@ -68,12 +69,15 @@ int main(int argc, char** argv) {
   for (const auto& rq : corpus()) {
     // vtr
     vtr::http::limits lim;
+    alignas(vtr::http::field) static std::byte room[8192];
     int vtr_fields = 0;
     const double v = ns_per(
         [&] {
           vtr::http::head_parser p;
           vtr::http::request_head h;
-          if (p.feed({rq.text.data(), rq.text.size()}, lim, h) != vtr::http::head_state::complete)
+          vtr::alloc::span_arena entries(room); // the field entries, as a connection does
+          if (p.feed({rq.text.data(), rq.text.size()}, lim, h, entries) !=
+              vtr::http::head_state::complete)
             std::abort();
           vtr_fields = h.field_count;
           sink = sink + h.field_count;

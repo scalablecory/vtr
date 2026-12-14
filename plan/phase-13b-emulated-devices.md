@@ -2,8 +2,8 @@
 
 The boot path, the devices the board compositions use, the compositions and their
 reviews, all on QEMU or register models. The drivers no composition needs are
-[phase 13f](phase-13f-peripheral-drivers.md), which completes M5; the virtual-machine
-items are [phase 13g](phase-13g-virtual-machines.md), which is not part of M5.
+[phase 13f](phase-13f-peripheral-drivers.md), which completes M5's boards; the
+virtual-machine items are [phase 13g](phase-13g-virtual-machines.md).
 
 Every item of this phase is ticked. The body (its inputs, its testing policy, each item
 with its evidence, and the three reviews' fixes) moved to

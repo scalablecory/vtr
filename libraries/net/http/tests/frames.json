@@ -1,0 +1,50 @@
+{
+ "why": "Per-coroutine frame budgets of the server's connection (http_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. A frame over its budget fails: a buffer, table or extra call site of a coroutine that HALO places inline (Clang) grew it. Raise a budget only with the reason in the commit; keys are the compiler and build type of linux-gcc and linux-clang.",
+ "pattern": "^vtr::http::connection<.*frame_set>::",
+ "budgets": {
+  "GNU-Debug": {
+   "vtr::http::connection<>::stream_request": 1152,
+   "vtr::http::connection<>::read_body": 576,
+   "vtr::http::connection<>::one_request": 576,
+   "vtr::http::connection<>::buffered_request": 512,
+   "vtr::http::connection<>::send_borrowed": 448,
+   "vtr::http::connection<>::read_more": 448,
+   "vtr::http::connection<>::send": 448,
+   "vtr::http::connection<>::send_gather": 448,
+   "vtr::http::connection<>::response_stream::send_from": 384,
+   "vtr::http::connection<>::response_stream::write_lease": 384,
+   "vtr::http::connection<>::body_reader::read": 384,
+   "vtr::http::connection<>::finish": 320,
+   "vtr::http::connection<>::response_stream::finish": 320,
+   "vtr::http::connection<>::run": 320,
+   "vtr::http::connection<>::send_raw": 256,
+   "vtr::http::connection<>::send_error": 256,
+   "vtr::http::connection<>::response_stream::send_pending": 256,
+   "vtr::http::connection<>::response_stream::write": 256,
+   "vtr::http::connection<>::response_stream::copy_in": 192,
+   "vtr::http::connection<>::response_stream::write_borrowed": 192
+  },
+  "Clang-RelWithDebInfo": {
+   "vtr::http::connection<>::one_request": 5952,
+   "vtr::http::connection<>::stream_request": 4928,
+   "vtr::http::connection<>::buffered_request": 2624,
+   "vtr::http::connection<>::read_body": 1216,
+   "vtr::http::connection<>::response_stream::write": 1152,
+   "vtr::http::connection<>::run": 1152,
+   "vtr::http::connection<>::response_stream::write_borrowed": 1152,
+   "vtr::http::connection<>::send_gather": 1088,
+   "vtr::http::connection<>::response_stream::write_lease": 1088,
+   "vtr::http::connection<>::response_stream::send_from": 1088,
+   "vtr::http::connection<>::body_reader::read": 896,
+   "vtr::http::connection<>::send_raw": 768,
+   "vtr::http::connection<>::send_error": 768,
+   "vtr::http::connection<>::response_stream::send_pending": 768,
+   "vtr::http::connection<>::send_borrowed": 704,
+   "vtr::http::connection<>::send": 640,
+   "vtr::http::connection<>::read_more": 384,
+   "vtr::http::connection<>::finish": 320,
+   "vtr::http::connection<>::response_stream::finish": 320,
+   "vtr::http::connection<>::response_stream::copy_in": 192
+  }
+ }
+}

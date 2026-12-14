@@ -54,6 +54,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     add_test(NAME http2_prepared_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
       -I${CMAKE_CURRENT_SOURCE_DIR}/../http/include
+      -I${VTR_ROOT}/libraries/core/allocators/include -I${VTR_ROOT}/libraries/core/core/include
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/http2_prepared_refused.cpp)
     if(NOT n EQUAL 0)
       set_tests_properties(http2_prepared_refused_${n} PROPERTIES

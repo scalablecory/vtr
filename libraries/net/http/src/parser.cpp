@@ -1,4 +1,7 @@
+#include <cstdint>
 #include <cstring>
+#include <new>
+#include <vtr/allocators/arena.hpp>
 #include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
 
@@ -43,6 +46,26 @@ bool parse_decimal(std::string_view v, std::uint64_t& out) noexcept {
   return true;
 }
 
+// Appends field `f` to the run of entries that starts at `first` (null: the run starts
+// with this one) and holds `count`. False, and nothing counted, when the message's
+// `text_bytes` plus the entries would pass `budget`, the count its type, or the arena is
+// full (an entry that does not follow the run, which a caller allocating from the arena
+// meanwhile would cause, counts as full).
+bool add_entry(alloc::span_arena& entries, const field*& first, std::uint16_t& count, field f,
+               std::size_t text_bytes, std::size_t budget) noexcept {
+  if (count == UINT16_MAX || text_bytes > budget ||
+      (std::size_t{count} + 1) * field_entry_bytes > budget - text_bytes)
+    return false;
+  void* p = entries.allocate(sizeof(field), alignof(field));
+  if (p == nullptr || (first != nullptr && static_cast<const field*>(p) != first + count))
+    return false;
+  const field* e = ::new (p) field{f};
+  if (first == nullptr)
+    first = e;
+  ++count;
+  return true;
+}
+
 } // namespace
 
 std::string_view request_head::find(std::string_view name) const noexcept {
@@ -52,8 +75,18 @@ std::string_view request_head::find(std::string_view name) const noexcept {
   return {};
 }
 
-head_state head_parser::feed(std::span<const char> data, const limits& lim,
-                             request_head& out) noexcept {
+head_state head_parser::feed(std::span<const char> data, const limits& lim, request_head& out,
+                             alloc::span_arena& entries) noexcept {
+  const head_state s = locate(data, lim);
+  return s == head_state::complete ? parse(data, lim, out, entries) : s;
+}
+
+head_state head_parser::parse(std::span<const char> data, const limits& lim, request_head& out,
+                              alloc::span_arena& entries) noexcept {
+  return parse_head({data.data() + start_, end_ - start_}, lim, out, entries);
+}
+
+head_state head_parser::locate(std::span<const char> data, const limits& lim) noexcept {
   // RFC 9112 2.2: ignore at least one empty line before the request line.
   while (start_ < data.size() && start_ == scanned_) {
     if (data.size() - start_ >= 2 && data[start_] == '\r' && data[start_ + 1] == '\n') {
@@ -74,7 +107,7 @@ head_state head_parser::feed(std::span<const char> data, const limits& lim,
     end_ = i + 4;
     if (end_ - start_ > lim.max_head)
       return too_large({data.data() + start_, end_ - start_}, lim);
-    return parse({data.data() + start_, end_ - start_}, lim, out);
+    return head_state::complete;
   }
   scanned_ = data.size();
   if (scanned_ - start_ > lim.max_head)
@@ -113,13 +146,8 @@ bool valid_host(std::string_view h) noexcept {
 }
 } // namespace
 
-head_state head_parser::parse(std::string_view head, const limits& lim,
-                              request_head& out) noexcept {
-  out.clear();
-  // Every line must end in CR LF; a CR or LF anywhere else is an error.
-  const auto line_end = detail::find_crlf(head, 0);
-  std::string_view line = head.substr(0, line_end);
-  // request-line = method SP request-target SP HTTP-version
+// request-line = method SP request-target SP HTTP-version
+head_state head_parser::request_line(std::string_view line, request_head& out) noexcept {
   const auto sp1 = line.find(' ');
   if (sp1 == std::string_view::npos || sp1 == 0)
     return fail(400, "malformed request line");
@@ -145,7 +173,43 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
     return fail(505, "unsupported HTTP version");
   out.version_minor = static_cast<std::uint8_t>(version[7] - '0');
   out.keep_alive = out.version_minor >= 1;
+  return head_state::complete;
+}
 
+// The target against the method, once the Host field is known.
+head_state head_parser::check_target(request_head& out) noexcept {
+  // CONNECT takes authority-form, host and a port (RFC 9110 9.3.6: 400 for an empty or
+  // invalid port).
+  if (out.method == "CONNECT") {
+    const auto colon = out.target.rfind(':');
+    const std::string_view port =
+        colon == std::string_view::npos ? std::string_view{} : out.target.substr(colon + 1);
+    std::uint64_t p = 0;
+    if (colon == 0 || port.empty() || port.size() > 5 || !parse_decimal(port, p) || p == 0 ||
+        p > 65535 || !valid_host(out.target))
+      return fail(400, "invalid CONNECT target");
+  }
+  // Absolute-form: the target's authority is the host; the Host field is ignored (RFC 9112
+  // 3.2.2). Userinfo in it is an error (RFC 9110 4.2.4).
+  if (const auto scheme = out.target.find("://");
+      scheme != std::string_view::npos && out.target[0] != '/') {
+    std::string_view authority = out.target.substr(scheme + 3);
+    authority = authority.substr(0, authority.find_first_of("/?#"));
+    if (authority.empty() || authority.find('@') != std::string_view::npos ||
+        !valid_host(authority))
+      return fail(400, "invalid request target");
+    out.host = authority;
+  }
+  return head_state::complete;
+}
+
+head_state head_parser::parse_head(std::string_view head, const limits& lim, request_head& out,
+                                   alloc::span_arena& entries) noexcept {
+  out.clear();
+  // Every line must end in CR LF; a CR or LF anywhere else is an error.
+  const auto line_end = detail::find_crlf(head, 0);
+  if (const head_state s = request_line(head.substr(0, line_end), out); s != head_state::complete)
+    return s;
   bool have_length = false, have_te = false, chunked = false, after_chunked = false,
        te_other = false;
   unsigned hosts = 0;
@@ -174,9 +238,8 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
     if (detail::invalid_value_char(raw, head.data() + head.size()) != raw.size())
       return fail(400, "invalid field value");
     const std::string_view value = trim_ows(raw);
-    if (out.field_count >= lim.max_fields || out.field_count >= max_fields_storage)
-      return fail(431, "too many fields");
-    out.fields[out.field_count++] = {name, value};
+    if (!add_entry(entries, out.fields, out.field_count, {name, value}, head.size(), lim.max_head))
+      return fail(431, "request header fields too large");
 
     // Only names of the right length are compared.
     const std::size_t nl = name.size();
@@ -222,28 +285,8 @@ head_state head_parser::parse(std::string_view head, const limits& lim,
     return fail(400, "multiple host fields");
   if (!valid_host(out.host))
     return fail(400, "invalid host");
-  // CONNECT takes authority-form, host and a port (RFC 9110 9.3.6: 400 for an empty or
-  // invalid port).
-  if (out.method == "CONNECT") {
-    const auto colon = out.target.rfind(':');
-    const std::string_view port =
-        colon == std::string_view::npos ? std::string_view{} : out.target.substr(colon + 1);
-    std::uint64_t p = 0;
-    if (colon == 0 || port.empty() || port.size() > 5 || !parse_decimal(port, p) || p == 0 ||
-        p > 65535 || !valid_host(out.target))
-      return fail(400, "invalid CONNECT target");
-  }
-  // Absolute-form: the target's authority is the host; the Host field is ignored (RFC 9112
-  // 3.2.2). Userinfo in it is an error (RFC 9110 4.2.4).
-  if (const auto scheme = out.target.find("://");
-      scheme != std::string_view::npos && out.target[0] != '/') {
-    std::string_view authority = out.target.substr(scheme + 3);
-    authority = authority.substr(0, authority.find_first_of("/?#"));
-    if (authority.empty() || authority.find('@') != std::string_view::npos ||
-        !valid_host(authority))
-      return fail(400, "invalid request target");
-    out.host = authority;
-  }
+  if (const head_state s = check_target(out); s != head_state::complete)
+    return s;
   if (have_te) {
     if (out.version_minor == 0)
       return fail(400, "transfer-encoding in HTTP/1.0");
@@ -404,8 +447,9 @@ chunked_decoder::result chunked_decoder::feed(std::span<char> buf, const limits&
 }
 
 bool parse_trailers(std::string_view text, const limits& lim, request_head& head,
-                    parse_error& err) noexcept {
+                    alloc::span_arena& entries, parse_error& err) noexcept {
   head.trailer_count = 0;
+  head.trailer_fields = nullptr;
   std::size_t pos = 0;
   while (pos < text.size()) {
     const auto e = text.find("\r\n", pos);
@@ -434,13 +478,11 @@ bool parse_trailers(std::string_view text, const limits& lim, request_head& head
         err = {400, "invalid trailer value"};
         return false;
       }
-    const std::size_t n = std::size_t{head.field_count} + head.trailer_count;
-    if (n >= lim.max_fields || n >= max_fields_storage) {
-      err = {431, "too many trailer fields"};
+    if (!add_entry(entries, head.trailer_fields, head.trailer_count, {name, trim_ows(raw)},
+                   text.size(), lim.max_trailer)) {
+      err = {431, "trailer section too large"};
       return false;
     }
-    head.fields[n] = {name, trim_ows(raw)};
-    ++head.trailer_count;
   }
   return true;
 }
@@ -484,10 +526,10 @@ head_state response_parser::locate(std::span<const char> data, const limits& lim
 }
 
 head_state response_parser::feed(std::span<const char> data, const limits& lim, bool head_request,
-                                 response_head& out) noexcept {
+                                 response_head& out, alloc::span_arena& entries) noexcept {
   if (const head_state s = locate(data, lim); s != head_state::complete)
     return s;
-  return parse({data.data(), end_}, lim, head_request, out);
+  return parse({data.data(), end_}, lim, head_request, out, entries);
 }
 
 namespace {
@@ -522,15 +564,22 @@ void unfold(std::span<char> head) noexcept {
 } // namespace
 
 head_state response_parser::feed_unfolding(std::span<char> data, const limits& lim,
-                                           bool head_request, response_head& out) noexcept {
+                                           bool head_request, response_head& out,
+                                           alloc::span_arena& entries) noexcept {
   if (const head_state s = locate(data, lim); s != head_state::complete)
     return s;
+  return parse_unfolding(data, lim, head_request, out, entries);
+}
+
+head_state response_parser::parse_unfolding(std::span<char> data, const limits& lim,
+                                            bool head_request, response_head& out,
+                                            alloc::span_arena& entries) noexcept {
   unfold(data.first(end_));
-  return parse({data.data(), end_}, lim, head_request, out);
+  return parse({data.data(), end_}, lim, head_request, out, entries);
 }
 
 head_state response_parser::parse(std::string_view head, const limits& lim, bool head_request,
-                                  response_head& out) noexcept {
+                                  response_head& out, alloc::span_arena& entries) noexcept {
   out.clear();
   const auto line_end = detail::find_crlf(head, 0);
   const std::string_view line = head.substr(0, line_end);
@@ -580,9 +629,8 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
     if (detail::invalid_value_char(raw, head.data() + head.size()) != raw.size())
       return fail("invalid field value");
     const std::string_view value = trim_ows(raw);
-    if (out.field_count >= lim.max_fields || out.field_count >= max_fields_storage)
-      return fail("too many fields");
-    out.fields[out.field_count++] = {name, value};
+    if (!add_entry(entries, out.fields, out.field_count, {name, value}, head.size(), lim.max_head))
+      return fail("response header fields too large");
     if (iequal(name, "content-length")) {
       std::uint64_t n = 0;
       if (!parse_decimal(value, n))
@@ -634,8 +682,9 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
 }
 
 bool parse_response_trailers(std::string_view text, const limits& lim, response_head& head,
-                             parse_error& err) noexcept {
+                             alloc::span_arena& entries, parse_error& err) noexcept {
   head.trailer_count = 0;
+  head.trailer_fields = nullptr;
   std::size_t pos = 0;
   while (pos < text.size()) {
     const auto e = text.find("\r\n", pos);
@@ -664,21 +713,19 @@ bool parse_response_trailers(std::string_view text, const limits& lim, response_
         err = {502, "invalid trailer value"};
         return false;
       }
-    const std::size_t n = std::size_t{head.field_count} + head.trailer_count;
-    if (n >= lim.max_fields || n >= max_fields_storage) {
-      err = {502, "too many trailer fields"};
+    if (!add_entry(entries, head.trailer_fields, head.trailer_count, {name, trim_ows(raw)},
+                   text.size(), lim.max_trailer)) {
+      err = {502, "trailer section too large"};
       return false;
     }
-    head.fields[n] = {name, trim_ows(raw)};
-    ++head.trailer_count;
   }
   return true;
 }
 
 bool parse_response_trailers_unfolding(std::span<char> text, const limits& lim, response_head& head,
-                                       parse_error& err) noexcept {
+                                       alloc::span_arena& entries, parse_error& err) noexcept {
   unfold_from(text, 0);
-  return parse_response_trailers({text.data(), text.size()}, lim, head, err);
+  return parse_response_trailers({text.data(), text.size()}, lim, head, entries, err);
 }
 
 } // namespace vtr::http

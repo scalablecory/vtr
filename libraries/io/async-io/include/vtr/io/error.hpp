@@ -1,4 +1,4 @@
-// I/O error codes and result types (decision 0004).
+// I/O error codes and result types (decision 0096: which codes stay values is its item 4).
 #pragma once
 
 #include <cstdint>

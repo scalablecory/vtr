@@ -83,7 +83,11 @@ built in every shape: its builds are the table in
 
 - No component outside `hal/`, `platforms/` and `tools/` includes an OS or hardware
   header or uses inline assembly.
-- No exceptions or RTTI in library code, in any profile. Errors are `std::expected`.
+- No error mechanism of a library's own choosing. Exceptions and RTTI are on in every
+  build (decision 0096): a failure throws one of `vtr/core/failure.hpp`'s kinds, while
+  outcomes, input a peer sends at line rate, exhaustion the caller can wait out and
+  cancellation stay values. Until phase 13j's E6 lands, libraries still build
+  `-fno-exceptions -fno-rtti` and return failures as `std::expected`.
 - No general-purpose heap in a freestanding image. Frames, buffers and tables come from
   pools and allocators that the composition sizes. A general-purpose heap (`gheap`,
   planned) is an opt-in library that no profile requires.

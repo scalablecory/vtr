@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string>
 #include <vtr/http/parser.hpp>
+#include <vtr/http/testing/entries.hpp>
 
 using namespace vtr::http;
 
@@ -72,7 +73,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (whole.done) {
     request_head h;
     parse_error e;
-    (void)parse_trailers(whole.trailer, lim, h, e);
+    static vtr::http::testing::entries<> entries;
+    if (parse_trailers(whole.trailer, lim, h, entries, e) &&
+        whole.trailer.size() + std::size_t{h.trailer_count} * field_entry_bytes > lim.max_trailer)
+      __builtin_trap(); // the budget counts the section's bytes and an entry per field
   }
   return 0;
 }

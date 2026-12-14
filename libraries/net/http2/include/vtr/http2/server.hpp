@@ -20,7 +20,10 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <cstring>
+#include <new>
+#include <vtr/allocators/arena.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http2/connection.hpp>
@@ -33,8 +36,10 @@
 namespace vtr::http2 {
 
 struct server_config {
-  config protocol{};     // its side is taken as server
-  http::limits limits{}; // max_body; at most 64 fields per request (http::request_head)
+  config protocol{}; // its side is taken as server
+  // max_body. A request's fields are bounded by the protocol's max_header_list_size and
+  // the decoder's field table, not by max_head.
+  http::limits limits{};
   time::duration idle_timeout = time::seconds(30);  // no stream open and nothing received
   time::duration read_timeout = time::seconds(30);  // streams open and nothing received
   time::duration write_timeout = time::seconds(30); // one write
@@ -46,17 +51,15 @@ struct server_config {
   // take the pool from the others by opening streams it never finishes.
   std::uint32_t max_request_buffers = 4;
 
-  // Refuses a protocol config that is not valid, a field limit over the request head's
-  // storage (http::max_fields_storage), a timeout or accept backoff that is not positive
-  // (a backoff of 0 would spin on a failing accept), a negative linger, and no request
-  // buffers (every request with a body would be refused). serve() returns at once and a
-  // server_connection closes its stream at once (counted in invalid_config) when the
+  // Refuses a protocol config that is not valid, a timeout or accept backoff that is not
+  // positive (a backoff of 0 would spin on a failing accept), a negative linger, and no
+  // request buffers (every request with a body would be refused). serve() returns at once
+  // and a server_connection closes its stream at once (counted in invalid_config) when the
   // config is not valid.
   [[nodiscard]] constexpr bool valid() const noexcept {
     const time::duration zero{};
-    return protocol.valid() && limits.max_fields <= http::max_fields_storage &&
-           idle_timeout > zero && read_timeout > zero && write_timeout > zero && linger >= zero &&
-           accept_backoff > zero && max_request_buffers > 0;
+    return protocol.valid() && idle_timeout > zero && read_timeout > zero && write_timeout > zero &&
+           linger >= zero && accept_backoff > zero && max_request_buffers > 0;
   }
 };
 
@@ -292,20 +295,20 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     return;
   }
   c->request_done = ev.end_stream;
-  if (ev.too_large || ev.fields.size() > http::max_fields_storage) {
+  if (ev.too_large || ev.fields.size() > UINT16_MAX) {
     ++stats_->too_large;
     answer(ev.stream, 431, c);
     return;
   }
   if (ev.end_stream) {
-    // No body: the head is used where it is (borrowed until the next receive()).
+    // No body: the head and its fields are used where they are (borrowed until the next
+    // receive()).
     http::request_head head;
     head.method = ev.method;
     head.target = ev.path;
     head.host = ev.authority;
     head.field_count = static_cast<std::uint16_t>(ev.fields.size());
-    for (std::size_t i = 0; i < ev.fields.size(); ++i)
-      head.fields[i] = ev.fields[i];
+    head.fields = ev.fields.data();
     call_handler(ev.stream, head, {}, c);
     return;
   }
@@ -345,8 +348,9 @@ bool server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx&
   };
   if (!put(ev.method) || !put(ev.path) || !put(ev.authority))
     return false;
-  const char count[1] = {static_cast<char>(ev.fields.size())};
-  if (!put({count, 1}))
+  const char count[2] = {static_cast<char>(ev.fields.size() >> 8),
+                         static_cast<char>(ev.fields.size())}; // at most UINT16_MAX: on_request
+  if (!put({count, 2}))
     return false;
   for (const auto& f : ev.fields)
     if (!put(f.name) || !put(f.value))
@@ -413,20 +417,27 @@ void server_connection<Stream, Timers, Handler, Storage>::complete(
   head.method = get();
   head.target = get();
   head.host = get();
-  const auto count = static_cast<std::uint8_t>(get()[0]);
-  for (std::size_t i = 0; i < count; ++i) {
-    head.fields[i].name = get();
-    head.fields[i].value = get();
-  }
-  head.field_count = count;
-  if (count + trailers.size() > http::max_fields_storage) {
+  const std::string_view n = get();
+  const auto count = static_cast<std::size_t>(static_cast<unsigned char>(n[0]) << 8 |
+                                              static_cast<unsigned char>(n[1]));
+  // The field entries go into the request buffer's spare room, behind the body: nothing
+  // is added to it once the request is complete.
+  alloc::span_arena entries(c->req.spare());
+  auto* fields = static_cast<http::field*>(
+      count ? entries.allocate(count * sizeof(http::field), alignof(http::field)) : nullptr);
+  if (count && fields == nullptr) {
     ++stats_->too_large;
     c->req.reset();
     answer(id, 431, c);
     return;
   }
-  for (std::size_t i = 0; i < trailers.size(); ++i)
-    head.fields[count + i] = trailers[i];
+  for (std::size_t i = 0; i < count; ++i) {
+    const std::string_view name = get();
+    ::new (fields + i) http::field{name, get()};
+  }
+  head.fields = fields;
+  head.field_count = static_cast<std::uint16_t>(count);
+  head.trailer_fields = trailers.data(); // borrowed from the event, for the handler call
   head.trailer_count = static_cast<std::uint16_t>(trailers.size());
   const auto body = c->req.bytes().subspan(c->head_size);
   head.body = http::framing::length;

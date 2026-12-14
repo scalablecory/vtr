@@ -8,7 +8,7 @@ it on and tests it on real instances.
 - Azure's VMBus and NetVSC are 13g's Hyper-V work.
 - Fixes for what the instances show come with a test that fails without them.
 
-Starts after M5b, independently of M6. Items are independent and are done as access
+Starts after M5, independently of M6. Items are independent and are done as access
 allows.
 
 Secure Boot (Azure's Trusted Launch) and x86 instance types' legacy-BIOS default are

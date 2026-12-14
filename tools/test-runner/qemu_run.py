@@ -10,6 +10,7 @@ QEMU exits with status (v << 1) | 1. vtr images write 0x10 for success (status 3
 the same statuses. Any other status, a timeout, or a missing --expect pattern fails the run.
 """
 import argparse
+import fcntl
 import os
 import re
 import shutil
@@ -24,6 +25,18 @@ OVMF_VARS = '/usr/share/OVMF/OVMF_VARS_4M.fd'
 AAVMF_CODE = '/usr/share/AAVMF/AAVMF_CODE.fd'
 AAVMF_VARS = '/usr/share/AAVMF/AAVMF_VARS.fd'
 SUCCESS = 33
+
+
+def output_file():
+    """A file for a child's stdout that the test reads (seek(0), read()) while the child
+    still writes it. The child shares this file description and its offset: without
+    O_APPEND, a write that lands between the test's seek and its read goes to wherever
+    the test left the offset (offset 0), and the test never sees that byte at the end
+    ("link p" for "link up" under load). With O_APPEND every write goes to the end."""
+    out = tempfile.TemporaryFile(mode='w+')
+    flags = fcntl.fcntl(out.fileno(), fcntl.F_GETFL)
+    fcntl.fcntl(out.fileno(), fcntl.F_SETFL, flags | os.O_APPEND)
+    return out
 
 
 def vars_template(arch):

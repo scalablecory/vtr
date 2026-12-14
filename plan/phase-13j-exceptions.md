@@ -5,7 +5,8 @@ RTTI, in every build: hosted, freestanding and simulated. Exceptions are not an 
 designed around them, and error values remain only where this phase's taxonomy says an
 error value is the right design. The owner's direction (2026-12-13): the whole library
 uses exceptions, appropriately, and the phase is done before any hardware work (phase
-15). It does not gate M5; it is the first phase after M5, so that 13i, 12d and later work
+15). It is part of M5; E1 to E8 run in the priority lane right after 13h, before 12d's
+`web` (`PLAN.md`, the owner's priority for the minimal API), so that 13i, 12d and later work
 is written exception-first rather than converted.
 
 Background:
@@ -78,9 +79,10 @@ What the measurements say, and so what the design must respect:
    concepts that accept them (13h's D23). An exception escaping a detached task is a
    panic with the task's name.
 7. **The freestanding rule changes** from "no exceptions, RTTI" to "exceptions and RTTI
-   through the in-tree runtime" (13i retires the heap part). It changes in `CLAUDE.md`, `plan/rules.md`,
-   `.claude/rules/code.md`, the `new-library` gates and `freestanding_link_probe`, all in
-   E1's commit.
+   through the in-tree runtime" (13i retires the heap part). The rule text in `CLAUDE.md`,
+   `plan/rules.md`, `.claude/rules/code.md` and the `new-library` gates changed in E1's
+   commit, each beside today's rule; `freestanding_link_probe` and the flags change in
+   E6 (decision 0096 item 7).
 8. **Fuzz targets** treat an exception escaping the target's documented entry, or of a
    type the entry does not document, as a crash. Executions per second before and after are
    recorded for every parser.
@@ -104,11 +106,18 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
 - **R1.** The error code moves to `core` as `vtr::errc`, and `io::error` becomes an alias.
 
 ## Items
-- [ ] E1. Decision record: decisions 1 to 8, superseding decision 0004 (the next free
+- [x] E1. Decision record: decisions 1 to 8, superseding decision 0004 (the next free
       number; `- Governs:` the new directories). It includes the API conventions: how a
       throwing function is named and documented, which types it throws, and what a
       README's "Ownership" section says about exception safety (basic or strong, per
-      operation). The rule edits of decision 7 land in the same commit.
+      operation). The rule edits of decision 7 land in the same commit. It also decides
+      the handler exception boundary for 12d's `web`: what the router does with a
+      thrown exception, and whether a `web::http_error` exists
+      (`research/web-minimal-api.md`, section 4). Evidence: decision 0096 (items 1 to 8
+      the phase's decisions, 9 to 18 the conventions, 19 to 21 the handler boundary and
+      the arena, 22 the transition); the rule edits in `CLAUDE.md`, `plan/rules.md`,
+      `.claude/rules/code.md`, `.claude/README.md`, the `new-library` skill,
+      `design/requirements.md` REQ-S5 and `ARCHITECTURE.md`.
 - [ ] E2. Build: presets and linker scripts that keep `.eh_frame`/`.ARM.exidx`, and a
       post-link check that every function in a no-OS image has an unwind entry.
 - [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
@@ -125,6 +134,11 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       library code terminate only at run time if one is wrong). E7 re-sizes the frame
       pools for `task`'s `exception_ptr` (R7). `http3` is in E9 only once it exists
       (R16).
+      - [ ] a lint rule refusing `catch (...)` outside decision 0096 item 17's places
+            (R13);
+      - [ ] a `source_lint.py` ratchet: a public function that reaches `vtr::raise`
+            has a `Throws:` line (item 13); `check_release.py` requires `### Errors`
+            in a library that throws (item 14).
 - [ ] E4b. RTTI in the no-OS runtime:
       - [ ] the `__cxxabiv1` type-info classes, `__dynamic_cast` (including virtual and
             ambiguous bases) and `std::type_info`;
@@ -145,6 +159,21 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
 - [ ] E8. The I/O concepts and contract suites (stream, datagram, packet, block, clock,
       memory provider) redesigned around decision 4. All three implementations of each
       (Linux, no-OS, simulated) pass the new suites.
+      - [ ] `vtr/core/failure.hpp` in `core`: `vtr::errc` (with `io::error` its
+            alias), `error_domain`, `failure` and its eight kinds, `vtr::raise`
+            (decision 0096 items 9 to 11, R1).
+      - [ ] `http`'s handler boundary (decision 0096 item 19: the 500, the aborted
+            stream, `handler_failures`, `on_failure`) and the arena order of item 21,
+            tested both sides, before 12d's `web` starts.
+      - [ ] Whether `io::byte_stream` gains an abort operation (TCP RST) for item 19's
+            aborted stream; today it has none.
+      - [ ] A new .claude/rules/errors.md, loaded with `.hpp` and `.cpp` files: the how of
+            decision 0096 items 11 to 17, citing 0096 for the why. It replaces the
+            error sentences spread over `code.md`, the `new-library` conventions and
+            SKILL.md, and gives one example of an item-4 classification comment.
+- [ ] Before E6: the interim "until E6" sentences carry one fixed marker phrase, and a
+      script lists every sentence that has it, so E6 removes them all (seven files and
+      three spellings today).
 - [ ] E9. Library conversion, by layer, each with its gates, CHANGELOG and benchmarks
       before and after:
       - [ ] core and io

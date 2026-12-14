@@ -8,19 +8,17 @@ there names its findings and its size; the details are there, not repeated here.
 
 Added on 2026-12-13 at the owner's request ("update the plan to address all of its
 findings as the next items"). This phase runs next, ahead of 13f's remaining items. It
-does not gate M5, except item A5, whose correctness questions touch M5's drivers.
+is part of M5 (every phase but 14 and 15); item A5's correctness questions come before the
+boards work, because they touch its drivers.
 
 ## Approvals
 
 The owner's request schedules every item, including the instruction restructure
 (C1, C2) and the header changes to preview libraries (D3 to D9), which the review left
-for the owner to approve. Three things stay the owner's own:
-
-- [ ] A4: settle the `proposed` decision records: accept them in bulk, or name the ones
-      in doubt.
-- [ ] E4: delete the merged branches and stale worktrees (deletion needs the owner's
-      go-ahead).
-- [ ] C10's part on the owner's machine: memory files outside the repository.
+for the owner to approve. Three things stay the owner's own (A4, settling the proposed
+decision records; E4, deleting merged branches and stale worktrees; C10's part on the
+owner's machine). They moved to phase 15's "The owner's items" (M6) at the owner's
+direction, 2026-12-13.
 
 ## How it fans out
 
@@ -143,12 +141,22 @@ Each wave's workers branch from main after the previous wave's merges.
                   The owner (2026-12-13): a frame should not carry byte buffers or large
                   tables; they come from the buffer pool, and large frames are not
                   encouraged. The work:
-                  - [ ] Measure each http coroutine's frame on gcc and clang, and name
+                  - [x] Measure each http coroutine's frame on gcc and clang, and name
                         what makes up the largest. Candidates: `request_head`'s 2 KiB
                         field table held across a suspension; the 512-byte head arrays
                         and other locals clang keeps in the frame because their address
                         escapes.
-                  - [ ] The header collection comes from an arena (the owner,
+                        Done 2026-12-13 (DWARF frame types, `<fn>.Frame` for gcc and
+                        `<fn>.coro_frame_ty` for clang). The clang 16552 B was HALO
+                        placing an elided callee frame once per call site: eight
+                        `send_error` sites (1064 B each) in `buffered_request`, three in
+                        `one_request`, plus `request_head`'s 2128 B. 62fd1d8b did not
+                        cause it: built at 62fd1d8b~1 and at 62fd1d8b, both fail at 16552
+                        B (its diff is comments). With one `send_error` site per
+                        coroutine and the response built in plain functions, the largest
+                        fell to 5592 B, and with the arena below to 3552 B (buffered) and
+                        5856 B (streamed); gcc 528 B and 1104 B.
+                  - [x] The header collection comes from an arena (the owner,
                         2026-12-13), not a fixed table. `request_head` and
                         `response_head` drop their `fields[max_fields_storage]` (64
                         entries, 2 KiB). The parser writes fields into storage its caller
@@ -169,13 +177,125 @@ Each wave's workers branch from main after the previous wave's merges.
                         (which uses `max_fields_storage`) and the fuzz targets. Measure
                         the per-request cost against today's uninitialized table, since
                         that table was chosen for parse speed (http README, Benchmarks).
+                        Done 2026-12-13. `max_head` became the budget (README, "Limits
+                        and frames"): the head's bytes plus `field_entry_bytes` per field.
+                        What landed differs from the text above (the lead accepted it,
+                        2026-12-13): not a per-connection arena rewound per request, but a
+                        span arena per head over the read buffer's room behind it (the
+                        bytes read after the head move up for the parse and back behind
+                        the entries), so the entries live in the connection's pool block
+                        and a detached buffer takes them with it. The budget is
+                        `max_head`, not the arena's size; the head reserve below makes
+                        the room for it. Reads leave a head
+                        reserve (`max_head`, at most half the buffer) free; a buffered
+                        chunked body may pass it by what it decoded, up to a trailer
+                        reserve. http2's adapter points a bodiless request's head at the
+                        decoded list and rebuilds a body request's fields in its buffer.
+                        Tests `http_entries_test` (budgets, a full arena, entries behind
+                        the head, pipelined reads to the buffer's end, a chunked body past
+                        the reserve, the pipelined client) and a client case; mutations in
+                        `libraries/net/http/tests/mutations.json` and http2's, killed.
+                        - [ ] The parse cost before and after is not measured: the
+                              machine's load stayed at 9 to 10 (another session's builds)
+                              and `tools/perf/lock.py` did not get a quiet machine in 15
+                              minutes. Compare `http_bench --filter "parse a"` on
+                              linux-clang at the commit before the arena and after it,
+                              and record both in the http README's Benchmarks.
+                        - [ ] The adapter's trailer path (`head.trailer_fields`) has no
+                              test: `http2::client` sends no trailers. Its mutation is
+                              kept in http2's `tests/mutations.json` and survives.
+                        - [ ] `research/cxx-exceptions-hot-paths/` builds the parser
+                              against the live tree and no longer compiles (its copies
+                              use `max_fields` and the old `feed`); left as the record of
+                              its measurement.
+                        A buffered chunked body is now at most the connection buffer less
+                        its head and the trailer reserve (12 KiB of 16 KiB with the
+                        defaults; it was the whole buffer), and a client's 4 KiB buffer
+                        reads a response head into its first 2 KiB: accepted by the lead
+                        without a config (2026-12-13), both documented limits answered
+                        with an error, never truncated.
+                        - [ ] Caller-specified arenas, the owner's direction
+                              (2026-12-13): "every request or response should have an
+                              Arena associated with it for any allocations that need to be
+                              made. the Arena is specified by the caller, so the caller can
+                              control the ultimate lifetime of things." This supersedes the
+                              buffer-carved arena above. Decided by Claude under the
+                              delegation:
+                              - The arena is an allocator concept (`vtr/allocators/`),
+                                not one type. A span arena over caller memory, a pool
+                                block and, after 13i, a heap-backed arena all fit it.
+                              - **Server:** the composition supplies an arena source in
+                                the server's config. Each request takes an arena from it
+                                before its head is parsed. The field entries, trailers and
+                                anything the handler allocates for that request (decoded
+                                parameters, later 12d's JSON) come from it. Its lifetime is
+                                the request's unless the handler takes ownership, for
+                                example to keep a request past its response.
+                              - **Client:** each request call takes the caller's arena
+                                for its response. The response's fields and trailers live
+                                there, valid for as long as the caller keeps the arena
+                                (today a client's head fields die with its read buffer).
+                              - **http2:** the adapter's requests and its client's
+                                responses take arenas the same way. The rebuild of a body
+                                request's fields into the request buffer goes away.
+                              - **Budget:** `max_head` stays the head's byte budget (keys,
+                                values and overhead). Running out of arena is the same
+                                431 (server) or error (client), never a truncation.
+                              - **Pay-for-use:** a composition that gives no arena source
+                                gets a default one sized from `max_head`, so the
+                                hello-world needs none. Nothing about the default adds
+                                code when a source is given.
+                              - The head reserve, the trailer reserve and the 12 KiB
+                                chunked-body limit go with the buffer-carved arena. The
+                                read buffer holds bytes only.
+                              - Tests: an arena that outlives its connection (the fields
+                                stay valid); one released early (a test shows the request
+                                no longer uses it); an exhausted arena at each allocation
+                                site; the frame budgets in `tests/frames.json` unchanged
+                                or lower. 12d's `web` builds its routing and binding on
+                                the same per-request arena (research/web-minimal-api.md,
+                                once it lands).
                   - [ ] Other buffers in frames move to the connection's pool lease or
-                        to a plain (non-coroutine) callee.
-                  - [ ] Replace the test's "fits the 16 KiB class" with a per-coroutine
+                        to a plain (non-coroutine) callee. Done for the response and the
+                        error reply (`respond`, `error_response`, the chunk decode step:
+                        plain functions) and the field table (the arena). Left:
+                        - [ ] `stream_request` holds a `response_stream` (544 B: the
+                              `extra_[8]` field table, 256 B, and `trailers_[4]`, 128 B)
+                              and a `body_reader` (312 B) in its frame (gcc 1088 B,
+                              clang 4816 B of which 2984 B is the test handler's own
+                              `stream()` frame placed inline). Moving the two tables into
+                              the response lease changes `response_fields`.
+                  - [x] Replace the test's "fits the 16 KiB class" with a per-coroutine
                         budget that fails on growth (a few hundred bytes over the
                         coroutine's own state), on both compilers.
-                  - [ ] The same scan over the other protocol servers (http2, tls,
-                        netstack), with findings recorded.
+                        Done 2026-12-13: `http_frames` runs `tools/frames/frames.py
+                        check` on `http_test`'s DWARF against
+                        `libraries/net/http/tests/frames.json` (each server coroutine's
+                        measured frame plus 64 B, rounded to 64; a coroutine with no
+                        budget, or a budget with no coroutine, fails too), on linux-gcc
+                        (GNU-Debug) and linux-clang (Clang-RelWithDebInfo). A 256-byte
+                        buffer added to `one_request` fails it on both (http's
+                        `tests/mutations.json`); the tool's own tests and mutations are
+                        in `tools/tests/`. The allocator test keeps its no-fallback check.
+                        - [ ] Budgets cover the server's coroutines only: `client`,
+                              `pipelined_client` and http2's are measured below but not
+                              held to a budget.
+                  - [x] The same scan over the other protocol servers (http2, tls,
+                        netstack), with findings recorded. Done 2026-12-13
+                        (`tools/frames/frames.py list`, both compilers):
+                        - [ ] http2 `server_connection::run` is the largest frame there:
+                              gcc 1184 B, clang 1808 B; 864 B of it is the sans-I/O
+                              `http2::connection` held as a local (its stream table), the
+                              rest the receive result and, on clang, an inline `flush`.
+                              No byte buffer; the connection object could live beside the
+                              stream instead of in the frame.
+                        - [ ] netstack: `io::write_all_gather` keeps an `io::gather::table`
+                              (272 B) in its frame (gcc 912 B, clang 1072 B with
+                              `write_all` placed inline); `net::receive_loop` 520 B
+                              (gcc) / 352 B (clang), awaiters only. The table is in
+                              `io/stream_util.hpp`.
+                        tls has no coroutines of its own (sans-I/O; its streams are the
+                        compositions'): nothing to measure there.
       - [x] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
             Done 2026-12-13: R-9's six points (Read-before-Edit first, bounded reading,
             mutations in `tests/mutations.json`, the four report fields, the busy list in
@@ -539,6 +659,41 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the 13j E1 self-review (2026-12-13): a `decisions.py governs --diff` mode,
+        so a rewrap is told apart from a real change; the merge-worker skill's brief
+        asks for existing paths only in a Governs line, with planned ones in the text.
+  - [ ] From the load-failures self-review (2026-12-13):
+        - a reproduction stop rule in `.claude/agents/vtr-worker.md`: about 30 runs under
+          the condition that failed (named in the brief), plus one harsher condition;
+          then record the non-reproduction and add diagnostics so the next failure
+          explains itself;
+        - a new tools/repro.py: a loop runner that keeps every run's log and records the
+          load;
+        - `qemu_run.Guest` dumps the QEMU monitor state before killing a guest on
+          timeout (opt-in by an environment variable);
+        - `qemu_run.output_file()` listed in `.claude/rules/tests.md`'s shared helpers.
+  - [ ] From the web minimal-API research self-review (2026-12-13):
+        - `qemu_run.py` stops as soon as `--expect` matches: a 13 s boot took 32 s of
+          wall time;
+        - `check.py lint --format-only` formats C++ under research/ too, so probes can be
+          formatted without `clang-format -i`. Then format research/web-minimal-api/;
+        - `research/FORMAT.md` says how a `file:line` that a sub-agent read is checked
+          before it is cited (the planned `cite_check.py`, or re-reading);
+        - split research/web-minimal-api.md before 12d's routing item starts: the
+          design (about 600 lines), prior art, and measurements;
+        - a symbol-size tool that demangles GCC's names, and a compiler-by-flags matrix
+          mode for `tools/probe.py`.
+  - [ ] From the http frames self-review (2026-12-13):
+        - `frames.py check` warns when one callee's frame is nested more than once in
+          a caller's frame (HALO per call site; the DWARF has the nested frames);
+        - `tools/perf/lock.py` refuses, or gives an estimate, when the load stays high.
+          The `measure` skill sets a cut-off, after which the measurement is recorded
+          as a gap instead of waited on (15 minutes were lost at a load of 9 to 17);
+        - `check.py lister TEST`: compares the deps lister with ctest for one test,
+          without running a gate. `.claude/rules/cmake.md` lists the CMake variables
+          the lister understands;
+        - a registry query listing the namespaces a component owns and the header that
+          opened each (a forward declaration of `vtr::alloc` once made `http` own it).
   - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
         - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
           a manifest of what was fetched;
@@ -556,13 +711,41 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [ ] tools/qemu/qemu_caps.py (new), over QMP: a device's options and a CPU model's
         properties for the pinned build. `-cpu host,help` prints no `hv-*` properties,
         so the research worker had to grep QEMU's source for them.
-  - [ ] Two network tests fail under load, independent of the QEMU version:
+  - [x] Two network tests fail under load, independent of the QEMU version:
         - `m1_uefi_e1000e_shipped` (kvm-x86_64, 21 s);
         - `mq_http_uefi_more_pairs` (qemu-aarch64, 9 s, "mq_http_test: a fetch failed").
 
         Reproduce each under `ci.sh build-test` with the machine loaded, keep the log, and
         fix the cause. A test that fails only under load is a defect, not a timeout to
         raise.
+        - [x] `m1_uefi_e1000e_shipped`: reproduced 1 run in 10 at load 14 to 18 ("no
+              \"link up\" from the image"; the serial log read "link p" and began with a
+              stray "u"). The cause was in `m1_test.py`: QEMU shared the output file's
+              offset with the test, so a write between `count_output`'s `seek(0)` and
+              `read()` went to offset 0. `qemu_run.output_file()` opens the file
+              `O_APPEND`; `tools/tests/test_output_file.py` shows the write lands at the
+              end (mutation in `tools/tests/output_file_mutations.json`, killed). It then
+              passed 40 runs in a row at load 9 to 23.
+        - [ ] `mq_http_uefi_more_pairs` "a fetch failed" did not reproduce: 0 of 123 runs
+              at load 7 to 24, with QEMU pinned to one busy CPU and with 64 fetches at
+              once, and 0 in 9 runs of the preset's whole ctest. The test now prints what
+              a failed fetch received (an empty, cut-off or 503 answer), so the next
+              failure says which.
+        - [ ] qemu-aarch64 UEFI boots stall under load: AAVMF stops after its
+              clear-screen, before "BdsDxe: loading", until something wakes QEMU's main
+              loop. A monitor command sent after 180 s let the boot go on at once, and the
+              image then served normally. It hit 4 of 123 `mq_http_uefi_more_pairs` runs
+              and, in 1 of 8 runs of the preset's ctest, both `a64_null_deref_qemu` (one
+              vCPU, no MTTCG) and `m1_uefi_https_shipped`. It looks like a timer wakeup
+              that QEMU 11.1.4's main loop missed, not vtr code: find it in QEMU's main
+              loop and timer code, then report it upstream or work around it.
+        - [ ] `examples/web-app/tests/interop_test.py`, `examples/https/tlsfuzzer_test.py`
+              and `examples/https/testssl_test.py` read a child's output file with
+              `seek(0)` while the child writes to it: the same race. They move to
+              `qemu_run.output_file()`.
+        - [ ] `ci.sh build-test` keeps each run's log (a timestamped name, or the
+              previous one rotated) instead of overwriting it: the two failures this
+              item started from were lost when the next run overwrote their logs.
 - [x] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
       `fat_crash_test`; on linux-gcc at `-Og` 15.7 s, `fat_test` 3.4 s (load 8 to 14).

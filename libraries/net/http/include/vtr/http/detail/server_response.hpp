@@ -570,9 +570,13 @@ bool connection<Stream, Timers, Handler, Frames>::next_request_complete(
     std::span<const char> rest) const noexcept {
   if (rest.empty())
     return false;
+  // Room for the entries of a typical head on this (plain) function's stack; a head with
+  // more fields is not looked into, and its response is not held.
+  alignas(field) std::byte scratch[16 * field_entry_bytes];
+  alloc::span_arena entries(scratch);
   head_parser p;
   request_head h;
-  if (p.feed(rest, cfg_->limits, h) != head_state::complete)
+  if (p.feed(rest, cfg_->limits, h, entries) != head_state::complete)
     return false;
   if (h.body == framing::none)
     return true;
@@ -610,19 +614,31 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_error(std::uint16_t status,
                                                                         const char* why,
                                                                         vtr::lease* fallback) {
+  vtr::lease out = error_response(status, why, fallback);
+  if (!out.empty())
+    (void)co_await send(std::move(out), last_write(false)); // the connection closes next
+}
+
+// The error response, head and body, ready to send; empty when no buffer was to be had.
+// Built here, not in send_error, so the `response` stays out of the coroutine frame.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+vtr::lease
+connection<Stream, Timers, Handler, Frames>::error_response(std::uint16_t status, const char* why,
+                                                            vtr::lease* fallback) noexcept {
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
   if (out.empty() && fallback != nullptr && fallback->capacity() > response::header_room) {
     out = std::move(*fallback);
     out.clear(response::header_room);
   }
   if (out.empty())
-    co_return;
+    return out;
   response rs(out);
   rs.status = status;
   rs.write(why);
   rs.write("\n");
-  if (write_head(out, rs, body_kind::length, out.size(), false))
-    (void)co_await send(std::move(out), last_write(false)); // the connection closes next
+  if (!write_head(out, rs, body_kind::length, out.size(), false))
+    out = {};
+  return out;
 }
 
 // Graceful close: FIN, then discard input until EOF or the linger time, so unread input
@@ -649,7 +665,7 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::finish(vtr::lease& 
   read_phase linger = phase(until, stop);
   while (!scratch.empty() && t_->now() < until && !stop.requested()) {
     scratch.clear();
-    const auto r = co_await read_more(scratch, linger, stop);
+    const auto r = co_await read_more(scratch, linger, stop, scratch.capacity());
     if (r != read_result::data)
       break;
   }

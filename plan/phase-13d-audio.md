@@ -13,11 +13,13 @@ artifact tooling in `tools/audio-artifacts/`. None is called implemented: quiet-
 performance baselines, the extreme-modulation alias gap, and listening validation are
 open (rows below).
 
-This phase is not part of M5. Nothing in it needs a board; items that need a DigiZoid
+This phase is part of M5. Nothing in it needs a board; items that need a DigiZoid
 ZO unit or calibrated captures say so, and obtaining hardware is not a prerequisite for
 the software work (phase 15 holds physical hardware). Items that need the owner's
 listening say so: listening selects a sound, measurements bound the artifacts, and
-neither stands in for the other.
+neither stands in for the other. The owner's listening and sound choices are in phase 15
+(M6, "The owner's items"; the owner, 2026-12-13): each item here is done when its
+measurements and a candidate are ready for that listening.
 
 The order is the close-out's ("Limitations and recommended order of further work"):
 
@@ -29,9 +31,9 @@ The order is the close-out's ("Limitations and recommended order of further work
       significant aliasing is established only in a stress corner (4.9 kHz band at
       10 kHz, microsecond controls, 24 dB); for the ordinary preset an audible problem is
       not established, and the low-bass product-bin measurements do not bound aliasing.
-- [ ] Evaluate the feedforward dynamic band and onset relief by comparative listening
-      against static cuts and sustain reduction without onset relief (needs the owner).
-      Objective sweeps cover 732 primary and 594 supplemental cases; positive attack
+- [ ] Prepare the comparative listening of the feedforward dynamic band and onset relief
+      against static cuts and sustain reduction without onset relief: matched-level
+      renders and the comparison set (the listening is phase 15's). Objective sweeps cover 732 primary and 594 supplemental cases; positive attack
       boost and lookahead stay separate experiments. Keep the defaults and exact bypass.
 - [ ] Bass dynamics (decision 0085) to implemented: the software landed (envelope,
       gain-curve, linked dynamic band, binary64 wet frames, WAV integration; evidence

@@ -1,12 +1,96 @@
-// The body side of http::pipelined_client: next_piece(), one piece of the head slot's
-// response body per call, for each framing (length, until close, chunked with its
-// trailers). Part of pipeline.hpp, which includes it after the class; included first, it
-// includes pipeline.hpp, which then finishes this file's definitions.
+// The receive side of http::pipelined_client: read_head(), the head slot's response head,
+// and next_piece(), one piece of its body per call, for each framing (length, until
+// close, chunked with its trailers). Part of pipeline.hpp, which includes it after the
+// class; included first, it includes pipeline.hpp, which then finishes this file's
+// definitions.
 #pragma once
 
 #include <vtr/http/pipeline.hpp> // IWYU pragma: keep
 
 namespace vtr::http {
+
+template <io::byte_stream Stream, io::timer_service Timers, wait_queue Waits,
+          std::size_t MaxOutstanding, class Clock, class Frames>
+auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::read_head(
+    bool until_continue, time::instant cap) -> vtr::task<head_result> {
+  slot& s = slots_[first_];
+  if (next_from_) {
+    drop_front(next_from_);
+    next_from_ = 0;
+  }
+  trailers_ = {};
+  if (in_.empty()) {
+    in_ = pool_->try_acquire();
+    if (in_.empty()) {
+      retire(io::error::no_buffer_space);
+      co_return head_result::failed;
+    }
+  }
+  response_started_ = t_->now();
+  for (;;) {
+    parser_.reset();
+    head_.clear();
+    std::size_t hs = 0; // the head's bytes in in_, its field entries included
+    for (;;) {
+      if (in_.size() > 0)
+        stamp_one(s, &request_timing::first_response_byte);
+      auto st =
+          parser_.locate({reinterpret_cast<char*>(in_.bytes().data()), in_.size()}, cfg_->lim);
+      if (st == head_state::complete && (hs = place_head(s.head_request)) == 0)
+        st = head_state::failed;
+      if (st == head_state::complete)
+        break;
+      if (st == head_state::failed) {
+        ++stats_->bad_responses;
+        retire(io::error::io_failure);
+        co_return head_result::failed;
+      }
+      auto more = co_await read_more(cap);
+      if (!more && more.error() == io::error::canceled && cap != time::instant::max() &&
+          t_->now() >= cap && !broken_)
+        co_return head_result::timed_out; // the continue wait ran out (bytes kept)
+      if (!more || *more == 0) {
+        if (more)
+          ++stats_->bad_responses;
+        retire(more ? io::error::connection_reset : more.error());
+        co_return head_result::failed;
+      }
+    }
+    if (head_.interim() && head_.status != 101) {
+      ++stats_->interim;
+      drop_front(hs);
+      if (until_continue && head_.status == 100)
+        co_return head_result::continued;
+      continue;
+    }
+    body_from_ = hs;
+    break;
+  }
+  ++stats_->responses;
+  if (head_.status == 101)
+    head_.keep_alive = false; // the connection is no longer HTTP/1.1
+  if (!head_.keep_alive)
+    closing_ = true;
+  if (!s.final_seen) {
+    s.final_seen = true;
+    if (!s.idempotent) {
+      --unsafe_;
+      notify(); // a writer waiting for this status may start
+    }
+  }
+  if (s.stage == writing) {
+    s.early = true;
+    ++stats_->early_responses;
+  }
+  remaining_ = head_.content_length;
+  dec_ = {};
+  returned_ = chunk_consumed_ = 0;
+  rstate_ = head_.body == response_framing::none ? rstate::done : rstate::body;
+  if (rstate_ == rstate::done)
+    next_from_ = body_from_;
+  body_started_ = t_->now();
+  co_return head_result::final;
+}
 
 template <io::byte_stream Stream, io::timer_service Timers, wait_queue Waits,
           std::size_t MaxOutstanding, class Clock, class Frames>
@@ -64,9 +148,11 @@ pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::next_pie
         }
         if (res.done) {
           parse_error err;
+          // Their entries go behind them, in the same buffer.
           const std::span<char> tr(reinterpret_cast<char*>(trailers_.bytes().data()),
                                    trailers_.empty() ? 0 : trailers_.size());
-          if (!parse_response_trailers_unfolding(tr, cfg_->lim, head_, err)) {
+          alloc::span_arena entries(trailers_.spare());
+          if (!parse_response_trailers_unfolding(tr, cfg_->lim, head_, entries, err)) {
             ++stats_->bad_responses;
             retire(io::error::io_failure);
             co_return std::unexpected(io::error::io_failure);

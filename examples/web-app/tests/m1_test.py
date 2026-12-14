@@ -363,14 +363,14 @@ def main():
     try:
         if kind == 'linux-sockets':
             netns.setup_dummy('eth0', HOST_ADDR + '/24')
-            out = tempfile.TemporaryFile(mode='w+')
+            out = qemu_run.output_file()  # read while the app writes: appended to
             app = subprocess.Popen([target, '--interface', 'eth0', '--port', '80', '--hostname', NAME]
                                    + tls_args, stdout=out, stderr=subprocess.STDOUT)
             procs.append(('app', app, out))
         else:
             netns.setup_tap('tap0', HOST_ADDR + '/24')
             dns = netns.Dnsmasq('tap0')
-            out = tempfile.TemporaryFile(mode='w+')
+            out = qemu_run.output_file()
             if kind == 'linux-tap':
                 cmd = [target, '--interface', 'tap0', '--port', '80', '--hostname', NAME] + tls_args
             elif kind == 'kernel':

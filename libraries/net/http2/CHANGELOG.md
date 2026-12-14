@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The adapter follows http's field entries (no `max_fields`): a request without a body
+  points its head at the decoded field list; one with a body rebuilds its fields in the
+  request buffer's spare room when it completes (431 when they do not fit), its field
+  count stored in 16 bits. `server_config::valid` no longer checks a field limit.
 - A `valid()` on `config`, `server_config` and `client_config`, refused where it is
   used: a `connection` with an invalid config starts failed and writes nothing (not even
   SETTINGS outside RFC 9113 6.5.2's ranges), `serve()` returns at once, a server

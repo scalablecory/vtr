@@ -1,0 +1,21 @@
+[
+  {"file": "tools/frames/frames.py", "why": "a frame over its budget passes",
+   "from": "        elif size > budgets[name]:", "to": "        elif size > budgets[name] + 1:",
+   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
+  {"file": "tools/frames/frames.py", "why": "a coroutine without a budget passes",
+   "from": "            errors.append(f'{name}: {size} B, no budget')", "to": "            pass",
+   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
+  {"file": "tools/frames/frames.py", "why": "a budget whose coroutine is gone passes",
+   "from": "    for name in sorted(set(budgets) - set(found)):", "to": "    for name in []:",
+   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
+  {"file": "tools/frames/frames.py", "why": "a smaller instantiation replaces the largest",
+   "from": "        if key not in out or s['size'] > out[key]['size']:", "to": "        if True:",
+   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
+  {"file": "tools/frames/frames.py", "why": "a nested structure ends its frame",
+   "from": "            if cur is not None and indent <= depth:", "to": "            if cur is not None:",
+   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
+  {"file": "tools/frames/frames.py", "why": "a function template's return type is kept in its name",
+   "from": "    name = re.sub(r'\\(.*', '', demangled).strip().rsplit(' ', 1)[-1]",
+   "to": "    name = re.sub(r'\\(.*', '', demangled).strip()",
+   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"}
+]

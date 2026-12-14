@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include <vtr/http/parser.hpp>
+#include <vtr/http/testing/entries.hpp>
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t in_size) {
   static char buf[1 << 17];
@@ -28,10 +29,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t in_s
   lim.max_head = 4096;
   vtr::http::response_parser p;
   vtr::http::response_head h;
+  static vtr::http::testing::entries<> head_entries, trailer_entries;
   const bool unfolding = (data[1] & 4) != 0;
   const auto feed = [&](std::size_t n) {
-    return unfolding ? p.feed_unfolding({buf, n}, lim, head_request, h)
-                     : p.feed(std::span<const char>{buf, n}, lim, head_request, h);
+    return unfolding ? p.feed_unfolding({buf, n}, lim, head_request, h, head_entries)
+                     : p.feed(std::span<const char>{buf, n}, lim, head_request, h, head_entries);
   };
   const std::size_t split = data[0] % size;
   auto st = feed(split);
@@ -39,10 +41,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t in_s
     st = feed(size);
   if (st != vtr::http::head_state::complete)
     return 0;
-  if (p.head_size() > size || h.status < 100 || h.status > 999)
+  if (p.head_size() > size || h.status < 100 || h.status > 999 ||
+      p.head_size() + std::size_t{h.field_count} * vtr::http::field_entry_bytes > lim.max_head)
     __builtin_trap();
-  for (std::uint16_t i = 0; i < h.field_count; ++i) // unfolded or refused: no CR or LF left
-    for (const char c : h.fields[i].value)
+  for (const auto& f : h.all_fields()) // unfolded or refused: no CR or LF left
+    for (const char c : f.value)
       if (c == '\r' || c == '\n')
         __builtin_trap();
   if (head_request && h.body != vtr::http::response_framing::none)
@@ -77,14 +80,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t in_s
     if (done) {
       vtr::http::parse_error err;
       // The client unfolds them in place when it unfolds the head.
-      const bool ok = unfolding
-                          ? vtr::http::parse_response_trailers_unfolding(trailers, lim, h, err)
-                          : vtr::http::parse_response_trailers(trailers, lim, h, err);
+      const bool ok =
+          unfolding
+              ? vtr::http::parse_response_trailers_unfolding(trailers, lim, h, trailer_entries, err)
+              : vtr::http::parse_response_trailers(trailers, lim, h, trailer_entries, err);
       if (ok) {
-        if (h.field_count + h.trailer_count > vtr::http::max_fields_storage)
+        if (trailers.size() + std::size_t{h.trailer_count} * vtr::http::field_entry_bytes >
+            lim.max_trailer)
           __builtin_trap();
-        for (std::uint16_t i = h.field_count; i < h.field_count + h.trailer_count; ++i)
-          if (h.fields[i].value.find_first_of("\r\n") != std::string_view::npos)
+        for (const auto& f : h.trailers())
+          if (f.value.find_first_of("\r\n") != std::string_view::npos)
             __builtin_trap(); // unfolded or refused: no CR or LF left
         (void)h.find_trailer("x");
       }

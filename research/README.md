@@ -22,6 +22,7 @@ kept where the code and plan can cite it. How a document here states its sources
 | [`register.md`](register.md) | Leads from the architecture proposal that nobody has verified; none may justify a decision | by id (`R-0004`) |
 | [`txstore-12e.md`](txstore-12e.md) | Phase 12e's groundwork: what SQLite's, LMDB's and littlefs's suites and the crash-consistency papers check, mapped to items 10 and 14; the embedding-index and RaBitQ evidence and datasets; optimistic validation's pitfalls; the design's risks, ranked | read the section before starting the item it names; section 5 lists what bears on a decision |
 | [`vm-and-cloud-13g.md`](vm-and-cloud-13g.md) | Phase 13g's Hyper-V and cloud items: the TLFS, VMBus and its references, QEMU 11.1.4's `hv-*` and VMBus, the simulated VMBus host, VHDX and VHD, ENA, MANA, IMDS, the Azure WireServer, the `uring` NIC features; host lists, risks, order | read the item's section before starting it |
+| [`web-minimal-api.md`](web-minimal-api.md) | A minimal API for 12d's `web`: ASP.NET Core minimal APIs and controllers and nine C++, Rust and Go routers compared; what a vtr server and image take today (lines, sizes, boot to first response); the design (a constexpr-generated route trie with header predicates, compile-time ambiguity errors, typed binding on the per-request arena), the hello world twice, the one-command image, and the plan items (probes in `web-minimal-api/`) | read the section; the probes' headers give their commands |
 
 The table is sorted by path, so that workers' new rows merge cleanly.
 
