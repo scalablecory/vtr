@@ -144,6 +144,16 @@ TEST_CASE("web: a host predicate compares the host without case and without its 
   CHECK_EQ(f.send(r, "GET", "/site", {}, "").status, 404);
 }
 
+// An IP literal's port follows its ']': the ':' inside it are the address's.
+TEST_CASE("web: a host predicate on an IP literal takes the port off after its bracket") {
+  fixture f;
+  using v6_api = web::routes<web::get<"/v6", site_a, web::host<"[::1]">>>;
+  web::router<v6_api> r;
+  CHECK_EQ(f.send(r, "GET", "/v6", {}, "[::1]").body, "a"sv);
+  CHECK_EQ(f.send(r, "GET", "/v6", {}, "[::1]:8080").body, "a"sv);
+  CHECK_EQ(f.send(r, "GET", "/v6", {}, "[::2]:8080").status, 404);
+}
+
 TEST_CASE("web: a query predicate compares the first parameter as it decodes") {
   fixture f;
   web::router<api> r;
@@ -197,6 +207,15 @@ TEST_CASE("web: match_accept ignores elements that do not parse") {
   CHECK_EQ(web::match_accept("texthtml, text/html;q=0.5", "text/html").value, 500);
   CHECK_EQ(web::match_accept(",,, text/html ,", "text/html").value, 1000);
   CHECK_EQ(web::match_accept("text/html;x=\"a,b;q=0\", text/html;q=0.2", "text/html").value, 200);
+}
+
+// RFC 9110 5.6.4: a quoted-pair ("\"") inside a quoted string does not end it, so the ','
+// after it is the string's, not the list's: one element, text/* at 0.2, not a second
+// element text/html at 0.9.
+TEST_CASE("web: match_accept keeps a quoted-pair's quote inside its quoted string") {
+  const auto r = web::match_accept("text/*;q=0.2;x=\"\\\", text/html;q=0.9, x\"", "text/html");
+  CHECK_EQ(r.value, 200);
+  CHECK_EQ(r.specificity, 2);
 }
 
 TEST_CASE("web: media_type_of drops the parameters and surrounding space") {

@@ -124,30 +124,49 @@ are the first application that uses phase 12's storage.
     - [x] An adversarial review of `web`: `plan/reviews/2026-12-14-web.md`, repros in
       `plan/reviews/2026-12-14-web.patch` (four tests that fail today, an ASan probe, a
       gcov replay and a mutation probe spec), at main `9e9e1dfa`.
-    - [ ] WEB-1 (review 2026-12-14-web): a coroutine handler that calls `take_arena()`
+    - [x] WEB-1 (review 2026-12-14-web): a coroutine handler that calls `take_arena()`
       into a local gives the arena back when its body ends, while its frame is still in
       it (heap-use-after-free under ASan); `handler_task.hpp` and the README call that
-      use safe.
-    - [ ] WEB-2: a catch-all binds a path beginning with '/' (`/files//etc/passwd` binds
+      use safe. Fixed: the router lends a coroutine handler the arena through a holder
+      in the arena (`detail::frame_arena`), which keeps it until the frame ends
+      (decision 0102 item 7, proposed); `web_coro_test`, `web_arena_test` (ASan on
+      linux-asan).
+    - [x] WEB-2: a catch-all binds a path beginning with '/' (`/files//etc/passwd` binds
       `/etc/passwd`), against `bind.hpp`'s "join onto a directory without climbing out";
-      '\' is data too.
-    - [ ] WEB-3: `basic_fetcher` reports a get's failure as `timed_out` when another get
-      of the fetcher timed out meanwhile (the summed `client_stats::timeouts`).
-    - [ ] WEB-4: a peer that drops does not stop the coroutine handler it started; each
+      '\' is data too. Fixed: a catch-all refuses an empty segment, and a catch-all or
+      text capture refuses '\' (decision 0100 item 14, proposed); `web_test`.
+    - [x] WEB-3: `basic_fetcher` reports a get's failure as `timed_out` when another get
+      of the fetcher timed out meanwhile (the summed `client_stats::timeouts`). Fixed:
+      each get counts into its own `client_stats`, summed when it ends; `web_fetch_test`.
+    - [x] WEB-4: a peer that drops does not stop the coroutine handler it started; each
       such request holds a connection slot, its arena and a response buffer for the
-      route's whole time. Stop the handler on the peer's EOF or reset, or state the
-      cost in the README's hazards.
-    - [ ] WEB-5: `web_match_fuzz`'s seeds never reach `negotiate.cpp`'s Accept parser
+      route's whole time. Fixed: http's awaited kind reads the connection while a
+      bodiless request's handler waits, and end of stream or a failed read requests
+      `request::stop()` (decision 0102 item 8, proposed); `http_awaited_test`,
+      `web_serve_test`. Text size of `web_app_linux` unchanged (253,079 B).
+      - [ ] A request with a body is not watched (a failed read gives the buffer that
+            holds the body back to its pool); its handler still runs to its own end.
+    - [x] WEB-5: `web_match_fuzz`'s seeds never reach `negotiate.cpp`'s Accept parser
       (no `accepts` route in its table), a 404, a predicate's refusal, the catch-all and
       capture refusals (the escaped catch-all seed fails its first allocation), the
-      query refusals or the coroutine path.
+      query refusals or the coroutine path. Fixed: the table gains an `accepts` group, a
+      HEAD route and a `from_text` capture; 25 seeds more. gcov over the seeds:
+      negotiate.cpp 13% to 93%, router.hpp 66% to 76%, match.hpp 73% to 81%,
+      invoke.hpp 76% to 86%, respond.cpp 65% to 75%.
+      - [ ] The fuzz table has no coroutine route: the coroutine path is reached by
+            `web_coro_test`, `web_arena_test` and `web_serve_test` only.
     - [ ] WEB-6: `http2`'s `call_handler` is `noexcept` with no handler boundary, so a
       plain table's throw terminates there, though `router.hpp` promises a 500 or an
       aborted stream; a coroutine table given to `http2` drops its `awaited_response`.
-    - [ ] WEB-7: a target or host the `http` client refuses is `fetch_status::
-      no_resources`, which the enum documents as "no buffer".
-    - [ ] WEB-8: no test kills `find_unquoted`'s quoted-pair skip or
-      `host_without_port`'s IP-literal branch (`web_predicates_test`).
+      Belongs to http2: `plan/phase-13j-exceptions.md`, the item "HTTP/2's per-stream
+      table" under E9.
+    - [x] WEB-7: a target or host the `http` client refuses is `fetch_status::
+      no_resources`, which the enum documents as "no buffer". Fixed: such a get, and an
+      invalid config, is the new `fetch_status::invalid_request`; an empty pool stays
+      `no_resources`; `web_fetch_test`.
+    - [x] WEB-8: no test kills `find_unquoted`'s quoted-pair skip or
+      `host_without_port`'s IP-literal branch (`web_predicates_test`). Fixed: a case
+      for each, with their mutations in `tests/mutations.json`.
     - [ ] The benchmark on a quiet machine: the lock refused every attempt (load 8 to
       12), so the README's times are provisional.
     - [ ] The generated dispatcher is not yet equivalent to the hand-written one in

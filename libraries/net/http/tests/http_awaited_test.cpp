@@ -13,24 +13,30 @@
 
 namespace {
 
-// Resumes after a sleep on the executor, then throws when `fail` says so.
+struct awaited_echo;
+
+// Resumes after a sleep on the executor, then throws when `fail` says so. With `owner`, it
+// tells the handler whether the sleep was stopped, and detaches `rq` when set.
 struct later {
   exec::executor::sleep_awaiter sleep;
   bool fail = false;
+  awaited_echo* owner = nullptr;
+  const http::request* rq = nullptr;
   bool await_ready() noexcept { return sleep.await_ready(); }
   void await_suspend(std::coroutine_handle<> h) noexcept { sleep.await_suspend(h); }
-  void await_resume() {
-    (void)sleep.await_resume();
-    if (fail)
-      throw std::runtime_error("late failure");
-  }
+  inline void await_resume();
 };
 
 // Writes "waited <path>" at once, then returns an awaitable: /slow waits 500 ms, /throw
-// fails from its await after setting a status and a field, anything else waits 1 ms.
+// fails from its await after setting a status and a field, /watch waits a minute unless
+// its request's stop comes first, /detach waits 1 ms then detaches the request, anything
+// else waits 1 ms.
 struct awaited_echo {
   exec::executor* ex = nullptr;
   int calls = 0, failures = 0;
+  bool stopped = false;  // whether the last /watch sleep was stopped
+  bool detached = false; // whether the last /detach got the buffer
+  http::retention_budget budget{1 << 20};
   later operator()(const http::request& rq, http::response& rs) {
     ++calls;
     (void)rs.write("waited ");
@@ -40,10 +46,26 @@ struct awaited_echo {
       rs.status = 201;
       (void)rs.add_field("X-Leak", "1");
     }
+    if (rq.path() == "/watch")
+      return later{ex->sleep_for(seconds(60), rq.stop()), false, this};
+    if (rq.path() == "/detach")
+      return later{ex->sleep_for(milliseconds(1)), false, this, &rq};
     return later{ex->sleep_for(milliseconds(rq.path() == "/slow" ? 500 : 1)), fail};
   }
   void on_failure(const http::request_head&, const std::exception*) noexcept { ++failures; }
 };
+
+void later::await_resume() {
+  const bool slept = sleep.await_resume().has_value();
+  if (owner != nullptr)
+    owner->stopped = !slept;
+  if (owner != nullptr && rq != nullptr) {
+    http::retained kept = rq->detach(owner->budget);
+    owner->detached = static_cast<bool>(kept);
+  }
+  if (fail)
+    throw std::runtime_error("late failure");
+}
 
 struct afixture : fixture_t<awaited_echo> {
   afixture() { h.ex = &ex; }
@@ -126,6 +148,57 @@ TEST_CASE("http: an awaited handler's connection takes its frames from the alloc
   CHECK(five - one <= 4 * 8);
   CHECK_EQ(set.fallbacks(), 0u);
   CHECK_EQ(set.in_use(), 0u);
+}
+
+TEST_CASE("http: an awaited handler's stop is requested when its peer half-closes while it waits") {
+  afixture f;
+  std::string reply;
+  const instant start = f.w.now();
+  REQUIRE(f.run(exchange(f, "GET /watch HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - start < seconds(1));           // not the minute it would have slept
+  CHECK(reply.ends_with("\r\n\r\nwaited /watch")); // and its answer still goes out
+}
+
+TEST_CASE("http: an awaited handler's stop is requested when its peer resets while it waits") {
+  afixture f;
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  f.ex.spawn(
+      send_text(client, f.client_pool.try_acquire(), "GET /watch HTTP/1.1\r\nHost: a\r\n\r\n"));
+  REQUIRE(f.run_until([&] { return f.h.calls == 1; }, seconds(1)));
+  CHECK(!f.h.stopped);
+  const instant reset_at = f.w.now();
+  client.abort();
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - reset_at < seconds(1));
+}
+
+TEST_CASE("http: an awaited handler's request with a body is not watched for the peer's drop") {
+  // A failed read would give the connection buffer, and the body the handler sees there,
+  // back to the pool: so the handler runs to its end.
+  afixture f;
+  std::string reply;
+  const instant start = f.w.now();
+  REQUIRE(
+      f.run(exchange(f, "POST /watch HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nx", &reply)));
+  CHECK(!f.h.stopped);
+  CHECK(f.w.now() - start >= seconds(60));
+}
+
+TEST_CASE("http: an awaited handler cannot detach its request while the peer is watched") {
+  afixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "GET /detach HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /x HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply, 0, {}, false))); // open: the server's idle timeout ends it
+  CHECK(!f.h.detached);
+  CHECK_EQ(f.h.budget.refused, 1u);
+  CHECK(reply.find("waited /detach") != std::string::npos);
+  CHECK(reply.find("waited /x") != std::string::npos); // the connection served on
 }
 
 TEST_CASE("http: the statuses a handler answers for a failed upstream have their reasons") {

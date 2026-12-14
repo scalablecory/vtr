@@ -230,10 +230,11 @@ vtr::task<void> read_all(fixture& f, stream_t& s, std::string* out, duration lim
 }
 
 // Sends `text` to a connection serving `r` (its frames from `frames` when given),
-// half-closes, and collects the reply until EOF.
+// half-closes unless `keep_open` (an awaited handler's peer watch takes the half-close
+// for a drop), and collects the reply until EOF.
 template <class Router>
 vtr::task<void> exchange(fixture& f, Router& r, std::string text, std::string* reply,
-                         sized_frames* frames = nullptr) {
+                         sized_frames* frames = nullptr, bool keep_open = false) {
   auto [client, server] = vtr::sim::legacy::make_stream_pair(f.backend);
   if (frames != nullptr)
     f.ex.spawn(serve_counted(std::allocator_arg, *frames, std::move(server), f, r));
@@ -244,7 +245,8 @@ vtr::task<void> exchange(fixture& f, Router& r, std::string text, std::string* r
   std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
               text.size());
   (void)co_await vtr::io::write_all(client, std::move(buffer));
-  (void)client.shutdown_write();
+  if (!keep_open)
+    (void)client.shutdown_write();
   co_await read_all(f, client, reply);
 }
 
@@ -260,6 +262,31 @@ vtr::task<void> drop_after(fixture& f, Router& r, std::string text, duration aft
   (void)co_await vtr::io::write_all(client, std::move(buffer));
   (void)co_await f.ex.sleep_for(after);
   client.abort();
+}
+
+// Sends `first`, then `second` `after` later (while the first's handler waits), reads
+// until both are answered, then half-closes and reads to EOF.
+template <class Router>
+vtr::task<void> send_later(fixture& f, Router& r, std::string_view first, std::string_view second,
+                           duration after, std::string* reply) {
+  auto [client, server] = vtr::sim::legacy::make_stream_pair(f.backend);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, r, f.cfg,
+                                    f.stats, f.stop.token(), vtr::default_frames, *f.arenas));
+  for (const std::string_view text : {first, second}) {
+    vtr::lease buffer = f.client_pool.try_acquire();
+    std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
+                text.size());
+    (void)co_await vtr::io::write_all(client, std::move(buffer));
+    (void)co_await f.ex.sleep_for(after);
+  }
+  while (reply->find("plain\n") == std::string::npos) { // the second's answer
+    auto c = co_await client.read(f.client_pool.try_acquire(), {});
+    if (!c.status || *c.status == 0)
+      co_return;
+    reply->append(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.size());
+  }
+  (void)client.shutdown_write();
+  co_await read_all(f, client, reply);
 }
 
 constexpr std::string_view get_r = "GET /r HTTP/1.1\r\nHost: a\r\n\r\n";
@@ -324,8 +351,9 @@ TEST_CASE("web: a server stop reaches what a coroutine handler awaits through it
   fixture f;
   web::router<api, app> r(f.state);
   std::string reply;
-  f.ex.spawn(exchange(f, r, "GET /waits HTTP/1.1\r\nHost: a\r\n\r\n", &reply));
+  f.ex.spawn(exchange(f, r, "GET /waits HTTP/1.1\r\nHost: a\r\n\r\n", &reply, nullptr, true));
   REQUIRE(f.run_until([&] { return f.state.runs == 1; }, seconds(1)));
+  CHECK(!f.state.canceled);
   const instant stopped_at = f.world.now();
   f.stop.request_cancel();
   REQUIRE(f.run_until([&] { return f.state.destroyed == 1; }, seconds(5)));
@@ -344,6 +372,55 @@ TEST_CASE("web: a peer that drops while a coroutine handler waits leaves nothing
   CHECK_EQ(f.state.destroyed, 1u); // the handler finished; its frame ended with the request
   CHECK_EQ(f.arenas->lent, f.arenas->returned);
   CHECK_EQ(f.arenas->stray, 0u);
+}
+
+// A peer that sends a request to a slow coroutine route and drops would otherwise leave the
+// handler running to its own end (here the minute it sleeps), holding the connection's
+// slot, its arena and its response buffer: a client could hold max_connections handlers
+// for as long as the slowest route takes, at the cost of one request each.
+TEST_CASE("web: a peer that drops while a coroutine handler waits stops what the handler awaits") {
+  fixture f;
+  web::router<api, app> r(f.state);
+  f.ex.spawn(drop_after(f, r, "GET /waits HTTP/1.1\r\nHost: a\r\n\r\n", milliseconds(2)));
+  REQUIRE(f.run_until([&] { return f.state.runs == 1; }, seconds(1)));
+  const instant dropped_by = f.world.now() + milliseconds(2);
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.state.canceled);
+  CHECK(f.world.now() - dropped_by < seconds(1));
+  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+}
+
+// A client that half-closes after its request is taken for gone, as a reset is: what the
+// handler awaits stops, and the answer it gives then still goes out.
+TEST_CASE(
+    "web: a peer that half-closes while a coroutine handler waits stops it, and is answered") {
+  fixture f;
+  web::router<api, app> r(f.state);
+  std::string reply;
+  const instant start = f.world.now();
+  REQUIRE(f.run(exchange(f, r, "GET /waits HTTP/1.1\r\nHost: a\r\n\r\n", &reply), seconds(5)));
+  CHECK(f.state.canceled);
+  CHECK(f.world.now() - start < seconds(1));
+  CHECK(reply.ends_with("\r\n\r\nstopped\n"));
+  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+}
+
+// A request pipelined behind one whose handler waits is read by the peer watch (not a drop)
+// and served after it.
+TEST_CASE("web: a request pipelined while a coroutine handler waits is answered after it") {
+  fixture f;
+  web::router<api, app> r(f.state);
+  std::string reply;
+  REQUIRE(f.run(send_later(f, r, "GET /small HTTP/1.1\r\nHost: a\r\n\r\n",
+                           "GET /plain HTTP/1.1\r\nHost: a\r\n\r\n", milliseconds(2), &reply),
+                seconds(5)));
+  CHECK(!f.state.canceled);
+  const auto small_at = reply.find("\r\n\r\nsmall\n"), plain_at = reply.find("\r\n\r\nplain\n");
+  CHECK(small_at != std::string::npos);
+  CHECK(plain_at != std::string::npos);
+  CHECK(small_at < plain_at);
+  CHECK_EQ(f.stats.pipelined, 1u);
+  CHECK_EQ(f.arenas->lent, f.arenas->returned);
 }
 
 TEST_CASE("web: a coroutine handler fetches from an upstream through the client in its state") {
