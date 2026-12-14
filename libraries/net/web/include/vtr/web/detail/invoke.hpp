@@ -326,6 +326,8 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
     // that it outlives this call.
     std::conditional_t<binds_arena && !coroutine, alloc::arena_handle, no_arena> handle(arena);
     alloc::arena_handle* kept = nullptr;
+    // The request the handler binds: `rq`, or a coroutine's over the arena kept for it.
+    const http::request* handler_rq = &rq;
     // The converted captures and queries; the other parameters bind by reference.
     std::tuple<std::conditional_t<kinds[J] == param_kind::capture || kinds[J] == param_kind::query,
                                   std::remove_cvref_t<std::tuple_element_t<J, arg_t>>, char>...>
@@ -371,7 +373,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
       else if constexpr (kinds[K] == param_kind::stop)
         return rq.stop();
       else if constexpr (kinds[K] == param_kind::request)
-        return static_cast<const http::request&>(rq);
+        return static_cast<const http::request&>(*handler_rq);
       else if constexpr (kinds[K] == param_kind::response)
         return static_cast<http::response&>(rs);
       else
@@ -387,22 +389,37 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
       }
     };
     if constexpr (coroutine) {
-      // Bound: now the arena handle (when bound) and the frame, after the decoded values.
-      if constexpr (binds_arena) {
-        void* at = arena.allocate(sizeof(alloc::arena_handle), alignof(alloc::arena_handle));
-        if (at == nullptr) {
-          (void)arena.rewind(before);
-          return no_room;
-        }
-        kept = ::new (at) alloc::arena_handle(arena); // trivially destroyed: the arena frees it
-      }
-      R task = call();
-      if (!task.valid()) { // the arena could not hold the frame: the handler never ran
+      // Bound: now the kept arena (when the request is bound: the handler may take the
+      // arena its frame is in), the arena handle (when bound) and the frame, after the
+      // decoded values. A failure gives the arena back to `rq` and rewinds.
+      static constexpr bool binds_request = ((kinds[J] == param_kind::request) || ...);
+      frame_arena* keep = nullptr;
+      alloc::arena_ref live = arena;
+      const auto undo = [&]() noexcept {
+        if (keep != nullptr)
+          keep->frame_ended();
         (void)arena.rewind(before);
         return no_room;
+      };
+      if constexpr (binds_request) {
+        void* at = arena.allocate(sizeof(frame_arena), alignof(frame_arena));
+        if (at == nullptr)
+          return undo();
+        keep = ::new (at) frame_arena(rq); // never destroyed: the arena frees it
+        handler_rq = &keep->inner;
+        live = handler_rq->arena();
       }
+      if constexpr (binds_arena) {
+        void* at = live.allocate(sizeof(alloc::arena_handle), alignof(alloc::arena_handle));
+        if (at == nullptr)
+          return undo();
+        kept = ::new (at) alloc::arena_handle(live); // trivially destroyed: the arena frees it
+      }
+      R task = call();
+      if (!task.valid()) // the arena could not hold the frame: the handler never ran
+        return undo();
       auto frame = task.release();
-      started.hold(frame, frame.promise(), &finish_route<typename R::value_type>, rs);
+      started.hold(frame, frame.promise(), &finish_route<typename R::value_type>, rs, keep);
     } else if constexpr (std::is_void_v<R>) {
       call();
     } else {

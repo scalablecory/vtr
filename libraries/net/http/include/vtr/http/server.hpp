@@ -201,6 +201,21 @@ public:
   [[nodiscard]] alloc::owned_arena take_arena() const noexcept {
     return arena_ ? std::move(*arena_) : alloc::owned_arena();
   }
+  // For a router that runs its handler after its call returns, from a frame in the arena
+  // (web's coroutine routes, decision 0102): this request with its arena held by `holder`
+  // instead, which must outlive the returned request. Its take_arena() takes from `holder`.
+  [[nodiscard]] request with_arena(alloc::owned_arena& holder) const noexcept {
+    return request(head, body, d_, &holder, stop_);
+  }
+  // Puts back an arena taken from this request (take_arena()), which then goes back to its
+  // source when the request ends, as if never taken. The request holds none when this is
+  // called (asserted); a request without an arena (nullptr) drops `taken`.
+  void return_arena(alloc::owned_arena&& taken) const noexcept {
+    if (arena_ == nullptr)
+      return;
+    VTR_ASSERT(!*arena_);
+    *arena_ = std::move(taken);
+  }
   // The server's stop for this connection: requested when the server stops. An awaited
   // handler passes it to what it awaits, so a stop does not wait out the handler's own
   // deadlines (a buffered handler, which never suspends, has no use for it).

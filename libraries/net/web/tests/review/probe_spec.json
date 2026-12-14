@@ -1,0 +1,48 @@
+[
+ {
+  "file": "libraries/net/web/src/negotiate.cpp",
+  "from": "      if (c == '\\\\')\n        ++i; // the quoted-pair's second octet",
+  "to": "      if (c == '\\\\' && false)\n        ++i; // the quoted-pair's second octet",
+  "test": "web_predicates_test",
+  "filter": "match_accept ignores elements that do not parse",
+  "why": "review probe WEB-8: a quoted-pair's escaped quote ends the quoted-string (survives)"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "    return close == std::string_view::npos ? host : host.substr(0, close + 1);",
+  "to": "    return close == std::string_view::npos ? host : host.substr(0, host.find(':'));",
+  "test": "web_predicates_test",
+  "filter": "a host predicate compares the host without case and without its port",
+  "why": "review probe WEB-8: an IP literal's port is not taken off at its ']' (survives)"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "(ok = false, s.miss = s.miss ? s.miss : T::infos[I].preds[P].fail, false)",
+  "to": "(ok = false, s.miss = T::infos[I].preds[P].fail, false)",
+  "test": "web_predicates_test",
+  "why": "review probe: the last refusing predicate's status wins instead of the first (killed)"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    return st == no_room || Q::required ? st : bound;",
+  "to": "    return st;",
+  "test": "web_bind_test",
+  "why": "review probe: an invalid escape in an optional query is 400, not the default (killed)"
+ },
+ {
+  "file": "libraries/net/web/src/negotiate.cpp",
+  "from": "  if (!is_token(rtype) || !is_token(rsub) || (rtype == \"*\" && rsub != \"*\"))",
+  "to": "  if (!is_token(rtype) || !is_token(rsub))",
+  "test": "web_predicates_test",
+  "filter": "match_accept ignores elements that do not parse",
+  "why": "review probe: */html accepted (killed)"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/router.hpp",
+  "from": "    out_path = t->path.empty() ? std::string_view(\"/\") : t->path;",
+  "to": "    out_path = t->path;",
+  "test": "web_test",
+  "filter": "an absolute-form target routes by its path and query",
+  "why": "review probe: absolute-form without a path (survives: equivalent, node<0> takes an empty path as the root)"
+ }
+]

@@ -346,6 +346,23 @@ TEST_CASE("web: a peer that drops while a coroutine handler waits leaves nothing
   CHECK_EQ(f.arenas->stray, 0u);
 }
 
+// Review repro WEB-4: request::stop() is the server's stop only. A peer that sends a request
+// to a slow coroutine route and drops at once leaves the handler running to its own end
+// (here the minute it sleeps), holding the connection's slot, its arena and its response
+// buffer: a client can hold max_connections handlers for as long as the slowest route
+// takes, at the cost of one request each.
+TEST_CASE("web: a peer that drops while a coroutine handler waits stops what the handler awaits") {
+  fixture f;
+  web::router<api, app> r(f.state);
+  f.ex.spawn(drop_after(f, r, "GET /waits HTTP/1.1\r\nHost: a\r\n\r\n", milliseconds(2)));
+  REQUIRE(f.run_until([&] { return f.state.runs == 1; }, seconds(1)));
+  const instant dropped_by = f.world.now() + milliseconds(2);
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.state.canceled);                        // fails: the sleep ran out
+  CHECK(f.world.now() - dropped_by < seconds(1)); // fails: about 60 s
+  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+}
+
 TEST_CASE("web: a coroutine handler fetches from an upstream through the client in its state") {
   fixture f;
   // The upstream server, on its own stream pair; the application's client on the other end.

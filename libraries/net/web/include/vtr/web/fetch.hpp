@@ -44,8 +44,12 @@ enum class fetch_status : std::uint8_t {
   bad_response,     // not HTTP, closed or reset early, or a head the arena cannot hold
   too_large,        // a body over fetch_config::max_body, or no arena room for it
   timed_out,        // the request or response took longer than the client's timeouts
-  no_resources,     // no buffer for the request or the response
+  no_resources,     // no buffer in the pool for the request or the response
   canceled,         // the caller's stop
+  // A request the client cannot send: a target or host it refuses (a byte a request line
+  // or field cannot carry, a head over client.max_request_head), or a fetch_config that is
+  // not valid. Nothing was sent (the name may have been resolved and connected to).
+  invalid_request,
 };
 
 // What a get gave. `date` and `body` are in the caller's arena (empty unless ok).
@@ -74,7 +78,7 @@ struct fetch_config {
 // Counters across gets.
 struct fetch_stats {
   std::uint64_t gets = 0, ok = 0, failed = 0;
-  http::client_stats client{}; // every get's client, summed
+  http::client_stats client{}; // every get's client, summed as each get ends
 };
 
 // Gets over `Connector` (dns::connector over a host's resolver and stream source) with
@@ -155,19 +159,38 @@ private:
     return {text, name.size() + 1 + n};
   }
 
-  // What a failed client step means: the caller's stop, a deadline, or the response.
-  fetch_status failed(io::cancel_token stop, std::uint64_t timeouts_before) const noexcept {
+  // What a failed client step of one get means: the caller's stop, a deadline of that
+  // get's client (`mine`: its own counters, not the fetcher's sum, which other gets
+  // change meanwhile), no buffer, or the response.
+  static fetch_status failed(io::cancel_token stop, const http::client_stats& mine,
+                             bool no_buffer = false) noexcept {
     if (stop.requested())
       return fetch_status::canceled;
-    return stats_.client.timeouts > timeouts_before ? fetch_status::timed_out
-                                                    : fetch_status::bad_response;
+    if (mine.timeouts != 0)
+      return fetch_status::timed_out;
+    return no_buffer ? fetch_status::no_resources : fetch_status::bad_response;
   }
+
+  // One get's client counters, added to the fetcher's when the get ends, however it ends.
+  struct get_stats {
+    http::client_stats mine{};
+    http::client_stats* sum;
+    explicit get_stats(http::client_stats& total) noexcept : sum(&total) {}
+    get_stats(const get_stats&) = delete;
+    ~get_stats() {
+      sum->requests += mine.requests;
+      sum->responses += mine.responses;
+      sum->interim += mine.interim;
+      sum->bad_responses += mine.bad_responses;
+      sum->timeouts += mine.timeouts;
+    }
+  };
 
   vtr::task<fetched> exchange(const char* host, std::uint16_t port, std::string_view target,
                               alloc::arena_ref arena, io::cancel_token stop) {
     fetched out;
     if (!cfg_.valid()) {
-      out.status = fetch_status::no_resources;
+      out.status = fetch_status::invalid_request;
       co_return out;
     }
     auto conn = co_await connector_->connect(host, port, stop);
@@ -192,21 +215,24 @@ private:
                              std::string_view target, alloc::arena_ref arena,
                              io::cancel_token stop) {
     fetched out;
-    const std::uint64_t timeouts_before = stats_.client.timeouts;
+    get_stats counted(stats_.client);
     const std::string_view host_name = host_field(host, port, arena);
-    http::client<stream_type, Timers> c(stream, *timers_, *pool_, cfg_.client, stats_.client);
+    http::client<stream_type, Timers> c(stream, *timers_, *pool_, cfg_.client, counted.mine);
     if (host_name.empty() || !c.begin("GET", target, host_name)) {
-      // A target or name the client refuses, or no buffer for the request.
-      out.status = host_name.empty() ? fetch_status::too_large : fetch_status::no_resources;
+      // No arena room for the Host field, or a target or name the client refuses.
+      out.status = host_name.empty() ? fetch_status::too_large : fetch_status::invalid_request;
       co_return out;
     }
+    // finish() takes the request's buffer before it first suspends, so a pool empty now
+    // is the reason it fails.
+    const bool request_buffer = pool_->available() != 0;
     if (!co_await c.finish()) {
-      out.status = failed(stop, timeouts_before);
+      out.status = failed(stop, counted.mine, !request_buffer);
       co_return out;
     }
     const auto head = co_await c.receive(arena);
     if (!head) {
-      out.status = failed(stop, timeouts_before);
+      out.status = failed(stop, counted.mine, head.error() == io::error::no_buffer_space);
       co_return out;
     }
     const http::response_head& h = **head;
@@ -223,7 +249,7 @@ private:
     for (;;) {
       const auto piece = co_await c.read();
       if (!piece) {
-        out.status = failed(stop, timeouts_before);
+        out.status = failed(stop, counted.mine);
         co_return out;
       }
       if (piece->empty())

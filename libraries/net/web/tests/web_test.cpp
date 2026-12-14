@@ -367,6 +367,19 @@ TEST_CASE("web: a catch-all never binds a dot segment") {
   CHECK_EQ(f.send(r, "GET", "/files/%2Ea/x").body, ".a/x"sv);
 }
 
+// Review repro WEB-2: bind.hpp says a handler may join a catch-all onto a directory without
+// climbing out of it. An empty first segment ("//") makes the catch-all an absolute path,
+// which a join (std::filesystem's operator/, or a "root" + "/" + path that a later step
+// resolves) takes instead of the root.
+TEST_CASE("web: a catch-all never binds a path that begins with '/'") {
+  fixture f;
+  web::router<api> r;
+  const auto a = f.send(r, "GET", "/files//etc/passwd");
+  CHECK(a.status != 200 || !a.body.starts_with('/'));
+  const auto b = f.send(r, "GET", "/files/%2Fetc/passwd"); // the encoded form is refused
+  CHECK_EQ(b.status, 400);
+}
+
 // The catch-all refuses "%2F"; a one-segment text capture refuses it too, and "." and "..".
 TEST_CASE("web: a text capture never binds a '/' or a dot segment") {
   fixture f;

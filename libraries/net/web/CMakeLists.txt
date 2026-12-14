@@ -8,6 +8,9 @@ vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
 vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
+# Coroutine handlers over heap-block arenas: under linux-asan, a frame used after its arena
+# went back is reported.
+vtr_test(NAME web_arena_test SOURCES tests/web_arena_test.cpp DEPS web)
 vtr_test(NAME web_serve_test SOURCES tests/web_serve_test.cpp DEPS web executor simulation)
 vtr_test(NAME web_fetch_test SOURCES tests/web_fetch_test.cpp
   DEPS web dns netstack executor simulation)
