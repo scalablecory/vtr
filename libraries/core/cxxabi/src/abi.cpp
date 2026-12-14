@@ -112,6 +112,9 @@ void* __cxa_get_exception_ptr(void* header) noexcept {
 }
 
 void* __cxa_begin_catch(void* header) noexcept {
+#if defined(VTR_UNWIND_EHABI)
+  _Unwind_Complete(static_cast<exception_header*>(header)); // the propagation ended (7.3)
+#endif
   const std::optional<void*> object =
       vtr::cxxabi::begin_catch(this_core_state(), static_cast<exception_header*>(header));
   if (!object.has_value()) {

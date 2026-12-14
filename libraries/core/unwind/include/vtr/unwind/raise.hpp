@@ -34,7 +34,8 @@ enum class reason : int {
   end_of_stack = 5,
   handler_found = 6,
   install_context = 7,
-  continue_unwind = 8
+  continue_unwind = 8,
+  failure = 9 // the Arm EHABI's _URC_FAILURE (IHI 0038, 7.2), in place of the fatal codes
 };
 
 // _Unwind_Action bits, as the ABI numbers them.
@@ -46,20 +47,23 @@ inline constexpr int force_unwind = 8;
 inline constexpr int end_of_stack = 16;
 } // namespace action
 
+#if !defined(VTR_UNWIND_EHABI)
 struct exception_header;
 using exception_cleanup = void (*)(reason, exception_header*) noexcept;
 
 // _Unwind_Exception: the header the language runtime puts before its exception object.
 // `private_1` is 0 for a raise and the stop function for a forced unwind; `private_2` is
-// the handler frame's CFA, or the stop function's argument.
+// the handler frame's CFA, or the stop function's argument. (An EHABI image's header is
+// the control block of ehabi_raise.hpp.)
 struct alignas(16) exception_header {
   std::uint64_t exception_class = 0;
   exception_cleanup cleanup = nullptr;
   std::uintptr_t private_1 = 0;
   std::uintptr_t private_2 = 0;
 };
+#endif
 
-#if defined(__x86_64__) || defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 32)
+#if defined(VTR_UNWIND_DWARF)
 // _Unwind_Context: the frame a personality or stop function is called for.
 using context = basic_context<native_arch>;
 
@@ -281,3 +285,7 @@ private:
 #endif
 
 } // namespace vtr::unwind
+
+#if defined(VTR_UNWIND_EHABI)
+#include <vtr/unwind/ehabi_raise.hpp> // the image's header, context and engine
+#endif

@@ -74,6 +74,25 @@ struct riscv32 {
   }
 };
 
+// The 32-bit Arm core registers an EHABI unwinder keeps (IHI 0038, 7.5, the virtual
+// register set's core class): r0 to r14 in columns 0 to 14; r15, the pc, is
+// `registers::pc`. Its numbers are the AAPCS's (and DWARF's for Arm). r13 is sp, r14 the
+// link register; r0 and r1 carry the exception and the selector into a landing pad. The
+// tables are EHABI's (ehabi.hpp), not DWARF CFI. Every pc a Thumb-only core (Cortex-M)
+// holds has bit 0 set, as a return address in lr does.
+struct arm {
+  using word = std::uint32_t;
+  static constexpr std::size_t columns = 15;
+  static constexpr std::size_t stack_pointer = 13;
+  static constexpr std::size_t return_address = 14;
+  static constexpr std::size_t program_counter = 15; // the register number of `pc`
+  static constexpr std::array<std::size_t, 2> exception_data{0, 1};
+  static constexpr bool return_address_signing = false;
+  static constexpr std::size_t column(std::uint64_t number) noexcept {
+    return number < columns ? static_cast<std::size_t>(number) : columns;
+  }
+};
+
 // One frame's registers: a value per column, then the frame's program counter (the
 // address it resumes at, which for every frame but a signal frame is a return address).
 // The save and restore pair in `hal/` reads and writes this layout: `value[i]` at
@@ -85,27 +104,39 @@ struct registers {
   word pc = 0;
 };
 
+// VTR_UNWIND_DWARF: the image unwinds by DWARF CFI (x86-64, AArch64, RV32);
+// VTR_UNWIND_EHABI: by the Arm EHABI's index tables (32-bit Arm: Cortex-M). Neither on
+// any other target, where only the portable templates are built.
+#if defined(__x86_64__) || defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 32)
+#define VTR_UNWIND_DWARF 1
+#elif defined(__arm__) && defined(__ARM_EABI__)
+#define VTR_UNWIND_EHABI 1
+#endif
+
 #if defined(__x86_64__)
 using native_arch = x86_64;
 #elif defined(__aarch64__)
 using native_arch = aarch64;
 #elif defined(__riscv) && __riscv_xlen == 32
 using native_arch = riscv32;
+#elif defined(VTR_UNWIND_EHABI)
+using native_arch = arm;
 #endif
 
 } // namespace vtr::unwind
 
-#if defined(__x86_64__) || defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 32)
+#if defined(VTR_UNWIND_DWARF) || defined(VTR_UNWIND_EHABI)
 // The register save and restore pair, assembly in the architecture's `hal/` component
-// (hal/x86_64, hal/aarch64, hal/riscv: src/unwind_registers.cpp).
+// (hal/x86_64, hal/aarch64, hal/riscv, hal/cortex_m: src/unwind_registers.cpp).
 extern "C" {
 // Stores the caller's callee-saved registers, its stack pointer as it is after this call
 // returns, and the return address as `pc`: the registers of the calling frame at its
 // call site. The other columns hold the values they had at the call.
 void vtr_unwind_capture(vtr::unwind::registers<vtr::unwind::native_arch>* out) noexcept;
 // Loads every column, sets the stack pointer and jumps to `pc`; never returns. The frame
-// that called it is abandoned.
+// that called it is abandoned. Not `noexcept`: control leaves its callers as a throw
+// does, and a caller built with exceptions must keep its frame unwindable (abi.hpp).
 [[noreturn]] void
-vtr_unwind_restore(const vtr::unwind::registers<vtr::unwind::native_arch>* from) noexcept;
+vtr_unwind_restore(const vtr::unwind::registers<vtr::unwind::native_arch>* from);
 }
 #endif

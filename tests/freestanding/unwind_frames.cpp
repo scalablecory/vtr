@@ -65,6 +65,23 @@ struct guard {
   ~guard() { ++guards_run; }
 };
 
+#if defined(VTR_UNWIND_EHABI)
+// On a failure: the walk from here, frame by frame, with the unwinder's error.
+reason print_frame(context* frame, void* argument) noexcept {
+  int& i = *static_cast<int*>(argument);
+  vtr::platform::print("  frame %d: pc %lx sp %lx in %lx %s\n", i,
+                       static_cast<unsigned long>(frame->regs.pc),
+                       static_cast<unsigned long>(frame->regs.value[native_arch::stack_pointer]),
+                       static_cast<unsigned long>(frame->frame.fnstart),
+                       frame->located ? "" : "(end)");
+  return ++i < 16 ? reason::no_reason : reason::failure;
+}
+[[gnu::noinline]] void print_walk() {
+  int i = 0;
+  const reason r = _Unwind_Backtrace(&print_frame, &i);
+  vtr::platform::print("  walk ended: reason %d\n", static_cast<int>(r));
+}
+#else
 // On a failure: the walk from here, frame by frame, with the unwinder's error.
 [[gnu::noinline]] void print_walk() {
   registers<native_arch> regs;
@@ -94,6 +111,7 @@ struct guard {
     }
   }
 }
+#endif
 
 // ---- backtrace
 
@@ -102,7 +120,7 @@ struct trace_log {
   int count = 0;
 };
 
-reason record_frame(context* frame, void* argument) {
+reason record_frame(context* frame, void* argument) noexcept {
   auto* log = static_cast<trace_log*>(argument);
   if (log->count < 16) {
     log->pcs[log->count] = _Unwind_GetIP(frame);
@@ -113,22 +131,32 @@ reason record_frame(context* frame, void* argument) {
 
 word expected_returns[3]{};
 
+// A return address as _Unwind_GetIP reports it: on Arm without the Thumb bit.
+word ip_of(void* return_address) {
+  const auto address = reinterpret_cast<word>(return_address);
+#if defined(VTR_UNWIND_EHABI)
+  return address & ~word{1};
+#else
+  return address;
+#endif
+}
+
 [[gnu::noinline]] reason trace_inner(trace_log* log) {
-  expected_returns[0] = reinterpret_cast<word>(__builtin_return_address(0));
+  expected_returns[0] = ip_of(__builtin_return_address(0));
   const reason r = _Unwind_Backtrace(&record_frame, log);
   sink = sink + 1; // not a tail call
   return r;
 }
 
 [[gnu::noinline]] reason trace_middle(trace_log* log) {
-  expected_returns[1] = reinterpret_cast<word>(__builtin_return_address(0));
+  expected_returns[1] = ip_of(__builtin_return_address(0));
   const reason r = trace_inner(log);
   sink = sink + 1;
   return r;
 }
 
 [[gnu::noinline]] reason trace_outer(trace_log* log) {
-  expected_returns[2] = reinterpret_cast<word>(__builtin_return_address(0));
+  expected_returns[2] = ip_of(__builtin_return_address(0));
   const reason r = trace_middle(log);
   sink = sink + 1;
   return r;
@@ -221,7 +249,8 @@ int stops = 0;
 constexpr word forced_marker = 0x5eed;
 
 reason stop_at_target(int /*version*/, int actions, std::uint64_t /*exception_class*/,
-                      exception_header* /*exception*/, context* frame, void* /*argument*/) {
+                      exception_header* /*exception*/, context* frame,
+                      void* /*argument*/) noexcept {
   ++stops;
   if ((actions & action::end_of_stack) != 0) {
     return reason::fatal_phase2_error;
@@ -272,7 +301,7 @@ int forced_catches = 0;
 }
 
 bool forced_case() {
-  forced_target = reinterpret_cast<word>(&forced_outer);
+  forced_target = ip_of(reinterpret_cast<void*>(&forced_outer)); // Arm: no Thumb bit
   guards_run = 0;
   stops = 0;
   forced_catches = 0;
