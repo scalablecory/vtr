@@ -378,7 +378,13 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] `rp2350`'s synchronous `i2c_master` ported onto `designware::i2c_controller`
             (its poll-count bounds stay until then).
       - [ ] `designware/detail/op_queue.hpp` and `bcm2835/op_queue.hpp` are copies: extract
-            to a shared component.
+            to a shared component (assigned to the PWM, I²S and ADC worker's first commit).
+      - [ ] The SSI driver clears CTRLR0's SSTE (bit 24) explicitly, and the model gains an
+            SSTE-at-reset option with a test: a DW_apb_ssi 4.x with SSTE set pulses SS_n
+            between words in modes 0 and 2, so a native-select burst would not hold its
+            select. SSTE goes on the "To verify on hardware" list (the self-review).
+      - [ ] `rp1::spi_block` refuses a `native_selects` count above the instance's rather
+            than capping it.
       - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
 - [ ] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.
