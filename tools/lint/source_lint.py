@@ -51,6 +51,13 @@ Checks (the name is the key in ratchet.json and in --checks):
                     so a project type's own `value()` accessor matches too: such a line says
                     so with `// NOLINT(value-call)` (or `NOLINTNEXTLINE(value-call)` above).
                     The item is the receiver (`value() on `i_``).
+  await-operand     A `co_await` followed, in one full-expression, by a `&&`, `||`, `?:`
+                    or comma-operator operand, or a `co_await` beside `&&` or `||` in a
+                    loop condition (`while`, `for`, `do`): GCC 13 and 14 build the later
+                    operand's class-type objects before the await, and await every operand
+                    of a loop condition (research/gcc-coawait-operands.md). An `if` whose
+                    last operand is the await passes. The item names the awaited call and
+                    the operator (`co_await f() then &&`, `loop: co_await f() beside ||`).
 
 ratchet.json holds the findings of the day each check landed (2026-12-13), per check and
 file, as items without line numbers (a multiset: an item found twice is listed twice). A
@@ -77,10 +84,10 @@ SOURCE_DIRS = size_check.SOURCE_DIRS
 CXX_SUFFIXES = ('.cpp', '.hpp', '.h', '.c')
 CHECKS = ('size', 'history', 'header-comment', 'type-comment', 'header-bodies',
           'stranded-comment', 'short-name', 'out-name', 'heavy-include', 'find-python',
-          'value-call', 'noreturn-nothrow')
+          'value-call', 'noreturn-nothrow', 'await-operand')
 # The checks an edit hook runs on one file (B13): fast and local to the file.
 EDIT_CHECKS = ('size', 'history', 'header-bodies', 'stranded-comment', 'heavy-include',
-               'find-python', 'value-call', 'noreturn-nothrow')
+               'find-python', 'value-call', 'noreturn-nothrow', 'await-operand')
 
 HEADER_LINES, HEADER_BODY_SHARE = 400, 0.5
 LOCAL_REACH = 30
@@ -131,6 +138,10 @@ REMEDY = {
                         '`// NOLINT(noreturn-nothrow)` on its line. Example: `[[noreturn]] '
                         'void __cxa_rethrow();` in libraries/core/cxxabi/include/vtr/cxxabi/'
                         'abi.hpp',
+    'await-operand': 'await into a local first, then combine it (.claude/rules/code.md); in a '
+                     'loop, await in the body. Example: `const bool shaken = co_await '
+                     'handshake_ended(ts); if (shaken && conn.alpn() == "h2")` in '
+                     'examples/https/sim.cpp',
 }
 
 # ---- B4 ----------------------------------------------------------------------------------
@@ -506,13 +517,250 @@ def check_noreturn_nothrow(path, src, decls):
     return out
 
 
+# ---- await-operand -----------------------------------------------------------------------
+
+# GCC 13 and 14 build a class-type object of an operand sequenced after a co_await before
+# the await, and await every operand of a loop condition (research/gcc-coawait-operands.md).
+_AWAIT = re.compile(r'(?<![\w.>])(?<!operator )(?<!operator)\bco_await\b')
+_HEAD_WORDS = ('if', 'while', 'for', 'switch', 'catch', 'constexpr')
+_BLOCK_WORDS = ('else', 'do', 'try', 'const', 'noexcept', 'override', 'final', 'mutable',
+                'return', 'co_return', 'co_yield')
+_WORD = re.compile(r'(?:template\s+)?~?\w+')
+_NAME = re.compile(r'(?:::)?\w+')
+_GROUP_END = {'(': ')', '[': ']', '{': '}'}
+
+
+def _skip_space(code, k):
+    while k < len(code) and code[k].isspace():
+        k += 1
+    return k
+
+
+def _group_end(code, k):
+    """The offset after the bracket group that opens at code[k]."""
+    depth = 0
+    for i in range(k, len(code)):
+        if code[i] in '([{':
+            depth += 1
+        elif code[i] in ')]}':
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return len(code)
+
+
+def _template_end(code, k):
+    """The offset after template arguments opening at code[k] (`<`), or None when the `<`
+    is a comparison: the arguments must close before `;`, `{`, `}`, `&&` or `||`, and be
+    followed by `(`, `{` or `::`."""
+    depth = 0
+    i = k
+    while i < len(code):
+        c = code[i]
+        if c in ';{}' or code.startswith(('&&', '||'), i):
+            return None
+        if c in '([':
+            i = _group_end(code, i)
+            continue
+        depth += c == '<'
+        depth -= c == '>'
+        i += 1
+        if depth == 0:
+            j = _skip_space(code, i)
+            return i if code.startswith(('(', '{', '::'), j) else None
+    return None
+
+
+def _operand_end(code, k):
+    """The offset after the operand of a `co_await` that ends at `k`: prefix `*` and `&`, a
+    name or a bracket group, then calls, subscripts, braces, template arguments and
+    member accesses."""
+    i = _skip_space(code, k)
+    while i < len(code) and code[i] in '*&' and not code.startswith('&&', i):
+        i = _skip_space(code, i + 1)
+    if code.startswith('co_await', i):
+        return _operand_end(code, i + len('co_await'))
+    if i < len(code) and code[i] in '([':
+        i = _group_end(code, i)
+    else:
+        m = _NAME.match(code, i)
+        i = m.end() if m else i
+    while True:
+        j = _skip_space(code, i)
+        if j < len(code) and code[j] in '([{':
+            i = _group_end(code, j)
+        elif code.startswith(('::', '->'), j) or code.startswith('.', j):
+            j = _skip_space(code, j + (1 if code[j] == '.' else 2))
+            m = _WORD.match(code, j)
+            i = m.end() if m else j
+        elif code.startswith('<', j) and _template_end(code, j):
+            i = _template_end(code, j)
+        else:
+            return i
+
+
+def _awaited_name(text):
+    """`handshake_ended()` for `https_app::handshake_ended(ts)`: the last name of the
+    operand, with its groups emptied."""
+    out, depth = [], 0
+    for c in text:
+        if c in '([{':
+            if depth == 0:
+                out.append(c)
+            depth += 1
+        elif c in ')]}':
+            depth -= 1
+            if depth == 0:
+                out.append(c)
+        elif depth == 0:
+            out.append(c)
+    text = ''.join(out)
+    while re.search(r'<[^<>]*>', text):  # template arguments
+        text = re.sub(r'<[^<>]*>', '', text)
+    names = re.findall(r'\w+(?:\(\)|\[\]|\{\})*', text)
+    return names[-1] if names else '?'
+
+
+def _opener(code, k):
+    """The offset of the innermost bracket left open before `k`, or -1."""
+    depth = 0
+    for i in range(k - 1, -1, -1):
+        c = code[i]
+        if c in ')]}':
+            depth += 1
+        elif c in '([{':
+            if depth == 0:
+                return i
+            depth -= 1
+    return -1
+
+
+def _word_before(code, k):
+    m = re.search(r'(\w+)\s*$', code[max(0, k - 40):k])
+    return m.group(1) if m else ''
+
+
+def _kind(code, k):
+    """What the bracket at `k` opens: 'head' (an if, while, for, switch or catch
+    condition), 'block' (a statement block or lambda body), 'list' (call arguments, a
+    braced initializer, a subscript) or 'group' (a parenthesized expression)."""
+    j = k - 1
+    while j >= 0 and code[j].isspace():
+        j -= 1
+    last = code[j] if j >= 0 else ''
+    word = _word_before(code, k)
+    if code[k] == '(':
+        if word in _HEAD_WORDS:
+            return 'head'
+        return 'list' if (last.isalnum() or last in '_)]>') and word not in _BLOCK_WORDS \
+            else 'group'
+    if code[k] == '[':
+        return 'list'
+    if word in _BLOCK_WORDS[:7] or last in '){};:]' or last == '':
+        return 'block'
+    return 'list'
+
+
+def _after_await(code, q):
+    """The operator (`&&`, `||`, `?:`, `comma`) of an operand that follows, in the same
+    full-expression, the await whose operand ends at `q`; None when there is none."""
+    group = _opener(code, q)
+    kind = _kind(code, group) if group >= 0 else 'block'
+    in_args = False  # past an argument comma: the rest of this list is unsequenced
+    i = q
+    while i < len(code):
+        c = code[i]
+        if c in '([' or (c == '{' and kind != 'block' and _kind(code, i) == 'list'):
+            i = _group_end(code, i)
+            continue
+        if c in ';{}' and kind in ('block', 'head') or c == '{':
+            return None
+        if c in ')]}':
+            if kind == 'head':
+                return None
+            group = _opener(code, group)  # the group around the one this closes
+            kind = _kind(code, group) if group >= 0 else 'block'
+            in_args = False
+        elif c == ';':
+            return None
+        elif not in_args:
+            for op in ('&&', '||', '?'):
+                if code.startswith(op, i):
+                    return '?:' if op == '?' else op
+            if c == ',':
+                if kind == 'list':
+                    in_args = True
+                else:
+                    return 'comma'
+        i += 1
+    return None
+
+
+def _loop_condition(code, p):
+    """(start, end) of the loop condition holding the await at `p` (a `while` or `do`
+    condition, or a `for` loop's second clause), or None."""
+    k = p
+    while True:
+        k = _opener(code, k)
+        if k < 0 or code[k] == '{' and _kind(code, k) == 'block':
+            return None
+        if code[k] == '(' and _kind(code, k) == 'head':
+            break
+    word = _word_before(code, k)
+    end = _group_end(code, k) - 1
+    if word == 'while':
+        return k + 1, end
+    if word != 'for':
+        return None
+    cuts, i = [], k + 1
+    while i < end:
+        if code[i] in '([{':
+            i = _group_end(code, i)
+            continue
+        if code[i] == ';':
+            cuts.append(i)
+        i += 1
+    if len(cuts) == 2 and cuts[0] < p < cuts[1]:
+        return cuts[0] + 1, cuts[1]
+    return None
+
+
+def check_await_operand(path, src, decls):
+    code = src.code
+    out, loops = [], set()
+    for m in _AWAIT.finditer(code):
+        q = _operand_end(code, m.end())
+        name = _awaited_name(code[m.end():q])
+        line = src.line_of(m.start())
+        cond = _loop_condition(code, m.start())
+        if cond is not None:
+            rest = code[cond[0]:cond[1]]
+            for a in reversed(list(_AWAIT.finditer(rest))):
+                rest = rest[:a.start()] + ' ' * (_operand_end(rest, a.end()) - a.start()) + \
+                    rest[_operand_end(rest, a.end()):]
+            op = '&&' if '&&' in rest else '||' if '||' in rest else None
+            if op and cond not in loops:
+                loops.add(cond)
+                out.append((line, 'loop: co_await %s beside %s' % (name, op),
+                            'a loop condition awaits `%s` beside `%s`: GCC awaits every '
+                            'operand' % (name, op)))
+            continue
+        op = _after_await(code, q)
+        if op:
+            out.append((line, 'co_await %s then %s' % (name, op),
+                        'an operand after `co_await %s` joined by %s: GCC builds its objects '
+                        'before the await' % (name, op)))
+    return out
+
+
 # ---- running -----------------------------------------------------------------------------
 
 DECL_CHECKS = {'header-comment': check_header_comment, 'type-comment': check_type_comment,
                'stranded-comment': check_stranded, 'short-name': check_short_name,
                'out-name': check_out_name, 'heavy-include': check_heavy_include,
                'value-call': check_value_call,
-               'noreturn-nothrow': check_noreturn_nothrow}
+               'noreturn-nothrow': check_noreturn_nothrow,
+               'await-operand': check_await_operand}
 PUBLIC_HEADER_ONLY = ('header-comment', 'type-comment')
 INCLUDE_HEADER_ONLY = ('heavy-include',)
 

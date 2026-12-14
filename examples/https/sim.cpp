@@ -79,8 +79,9 @@ task<void> uploader(net::stack& st, network& n, https_app::slot& sl,
   using conn_t = tls::client<https_app::provider>;
   conn_t conn(cfg, sl.storage);
   tls::stream_state<conn_t, net::tcp_stream> ts(conn, std::move(*s), sl.spans());
-  // Awaited into a local: with the task's co_await inside the `&&` condition, a GCC 14
-  // build never took this branch (the upload test failed every run; not diagnosed).
+  // Awaited into a local: in `co_await ... && conn.alpn() == "h2"`, GCC 13 and 14 build
+  // the right operand's string_views before the await, so the ALPN read was the one from
+  // before the handshake (research/gcc-coawait-operands.md).
   const bool shaken = co_await https_app::handshake_ended(ts);
   if (shaken && conn.alpn() == "h2") {
     std::vector<std::byte> out;

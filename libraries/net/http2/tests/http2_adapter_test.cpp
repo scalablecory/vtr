@@ -636,7 +636,12 @@ task<void> post_with_trailer(raw_peer& p, io::cancel_token stop, std::uint16_t* 
     co_return;
   p.used += *t;
   bool ended = false;
-  while (!ended && co_await flush(p) && co_await read_some(p, stop)) {
+  // The awaits are in the body, not the loop condition (.claude/rules/code.md).
+  while (!ended) {
+    if (!co_await flush(p))
+      break;
+    if (!co_await read_some(p, stop))
+      break;
     for (;;) {
       const http2::receive_result r = p.c.receive(std::span(p.in.data(), p.have));
       if (r.ev.kind == http2::event_kind::none) {
@@ -664,7 +669,11 @@ task<void> answer_with_trailer(raw_peer& p, io::cancel_token stop) {
   const http::field fields[] = {{"x-a", "1"}};
   const http::field trailers[] = {{"x-t", "2"}};
   bool answered = false;
-  while (co_await flush(p) && co_await read_some(p, stop)) {
+  for (;;) {
+    if (!co_await flush(p))
+      break;
+    if (!co_await read_some(p, stop))
+      break;
     for (;;) {
       const http2::receive_result r = p.c.receive(std::span(p.in.data(), p.have));
       if (r.ev.kind == http2::event_kind::none) {
