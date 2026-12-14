@@ -14,3 +14,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   of those three targets; the register save and restore are in `hal/x86_64`,
   `hal/aarch64` and `hal/riscv`.
 - `unwind_cfi_fuzz` with compiler-emitted and hand-written seeds (`fuzz/seeds.py`).
+- The cleanup phase and the forced walk refuse to install a landing pad above a frame
+  that saved a register the descriptor does not track (`fatal_phase2_error`); the
+  register restore switches the stack pointer last and then jumps, reading nothing after
+  the switch and writing nothing below the target stack.

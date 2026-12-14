@@ -44,6 +44,13 @@ Checks (the name is the key in ratchet.json and in --checks):
                     every object that reaches it (research/build-and-test-time.md, 4).
   find-python       F5: a CMake file other than cmake/vtr.cmake calls
                     find_package(Python3); vtr.cmake finds it once for every directory.
+  value-call        R8: a `.value()` call (no arguments) in library code (`libraries/` and
+                    `hal/`, not their tests/, fuzz/, benchmarks/, examples/ or testing/):
+                    on `std::optional` or `std::expected` it throws a standard exception
+                    where a vtr kind belongs (decision 0096 item 11). The scan has no types,
+                    so a project type's own `value()` accessor matches too: such a line says
+                    so with `// NOLINT(value-call)` (or `NOLINTNEXTLINE(value-call)` above).
+                    The item is the receiver (`value() on `i_``).
 
 ratchet.json holds the findings of the day each check landed (2026-12-13), per check and
 file, as items without line numbers (a multiset: an item found twice is listed twice). A
@@ -69,10 +76,11 @@ RATCHET = os.path.join(HERE, 'ratchet.json')
 SOURCE_DIRS = size_check.SOURCE_DIRS
 CXX_SUFFIXES = ('.cpp', '.hpp', '.h', '.c')
 CHECKS = ('size', 'history', 'header-comment', 'type-comment', 'header-bodies',
-          'stranded-comment', 'short-name', 'out-name', 'heavy-include', 'find-python')
+          'stranded-comment', 'short-name', 'out-name', 'heavy-include', 'find-python',
+          'value-call')
 # The checks an edit hook runs on one file (B13): fast and local to the file.
 EDIT_CHECKS = ('size', 'history', 'header-bodies', 'stranded-comment', 'heavy-include',
-               'find-python')
+               'find-python', 'value-call')
 
 HEADER_LINES, HEADER_BODY_SHARE = 400, 0.5
 LOCAL_REACH = 30
@@ -111,6 +119,11 @@ REMEDY = {
     'find-python': 'delete the call and use ${Python3_EXECUTABLE} or Python3::Interpreter, '
                    'which cmake/vtr.cmake defines for every directory (each call reruns the '
                    'interpreter checks). Example: libraries/net/http/CMakeLists.txt',
+    'value-call': 'use `*` after checking has_value() (decision 0096 item 11): a standard '
+                  'exception must not stand in for a vtr kind. A project type\'s own '
+                  '`value()` accessor (not std::optional or std::expected) is marked '
+                  '`// NOLINT(value-call)` on its line. Example: `if (!r) { return ...; } '
+                  'use(*r);` in place of `use(r.value());`',
 }
 
 # ---- B4 ----------------------------------------------------------------------------------
@@ -401,11 +414,65 @@ def check_find_python(path, text):
             for n, line in enumerate(text.split('\n'), 1) if _FIND_PYTHON.match(line)]
 
 
+# ---- R8 ----------------------------------------------------------------------------------
+
+LIBRARY_DIRS = ('libraries/', 'hal/')
+NOT_LIBRARY = ('/tests/', '/fuzz/', '/benchmarks/', '/examples/', '/testing/')
+_VALUE_CALL = re.compile(r'\.\s*value\s*\(\s*\)')
+_NOLINT_VALUE = re.compile(r'\bNOLINT(?P<next>NEXTLINE)?\([^)]*\bvalue-call\b')
+
+
+def is_library_code(path):
+    return path.startswith(LIBRARY_DIRS) and not any(d in path for d in NOT_LIBRARY)
+
+
+def receiver(code, dot):
+    """The name before the `.` at `dot`: `i_`, or `index()` for `x.index().value()` (a
+    balanced call or subscript is skipped and marked), `?` when there is none."""
+    k = dot - 1
+    while k >= 0 and code[k].isspace():
+        k -= 1
+    mark = ''
+    if k >= 0 and code[k] in ')]':
+        close = code[k]
+        mark = '()' if close == ')' else '[]'
+        opener, depth = '(' if close == ')' else '[', 0
+        while k >= 0:
+            depth += code[k] == close
+            depth -= code[k] == opener
+            k -= 1
+            if depth == 0:
+                break
+        while k >= 0 and code[k].isspace():
+            k -= 1
+    end = k + 1
+    while k >= 0 and (code[k].isalnum() or code[k] in '_:'):
+        k -= 1
+    return (code[k + 1:end] or '?') + mark
+
+
+def check_value_call(path, src, decls):
+    if not is_library_code(path):
+        return []
+    out = []
+    for m in _VALUE_CALL.finditer(src.code):
+        n = src.line_of(m.start())
+        here = _NOLINT_VALUE.search(src.lines[n - 1])
+        above = _NOLINT_VALUE.search(src.lines[n - 2]) if n >= 2 else None
+        if (here and not here.group('next')) or (above and above.group('next')):
+            continue
+        name = receiver(src.code, m.start())
+        out.append((n, 'value() on `%s`' % name, '`%s.value()` may throw a standard exception'
+                    % name))
+    return out
+
+
 # ---- running -----------------------------------------------------------------------------
 
 DECL_CHECKS = {'header-comment': check_header_comment, 'type-comment': check_type_comment,
                'stranded-comment': check_stranded, 'short-name': check_short_name,
-               'out-name': check_out_name, 'heavy-include': check_heavy_include}
+               'out-name': check_out_name, 'heavy-include': check_heavy_include,
+               'value-call': check_value_call}
 PUBLIC_HEADER_ONLY = ('header-comment', 'type-comment')
 INCLUDE_HEADER_ONLY = ('heavy-include',)
 

@@ -7,8 +7,12 @@
 // return address (x30), sp is unchanged (a call pushes nothing). A leaf: nothing is
 // clobbered but x1, which is stored first.
 //
-// restore: loads every column, sets sp, and branches to the pc through x16 (IP0, which
-// no landing pad expects to hold a value). Built in the freestanding AArch64 library.
+// restore: loads every column but x16 and x17 (IP0 and IP1, which no landing pad expects
+// to hold a value), the sp value into x17 and the pc into x16, sets sp last and branches
+// through x16. No instruction after the sp switch reads the record, so an interrupt
+// taken on the target stack in that window cannot change what is installed
+// (tools/tests/test_unwind_restore.py checks the order). Built in the freestanding
+// AArch64 library.
 // NOLINTBEGIN(hicpp-no-assembler)
 asm(R"(
   .text
@@ -58,17 +62,16 @@ vtr_unwind_restore:
   ldp x10, x11, [x0, #80]
   ldp x12, x13, [x0, #96]
   ldp x14, x15, [x0, #112]
-  ldp x16, x17, [x0, #128]
   ldp x18, x19, [x0, #144]
   ldp x20, x21, [x0, #160]
   ldp x22, x23, [x0, #176]
   ldp x24, x25, [x0, #192]
   ldp x26, x27, [x0, #208]
   ldp x28, x29, [x0, #224]
-  ldp x30, x1, [x0, #240]
-  mov sp, x1
+  ldp x30, x17, [x0, #240]
   ldr x16, [x0, #320]
   ldp x0, x1, [x0, #0]
+  mov sp, x17
   br x16
   .cfi_endproc
   .size vtr_unwind_restore, . - vtr_unwind_restore

@@ -94,11 +94,14 @@ entry keeps a `registers` record and a cursor (about a row of rules) on its stac
 ## Known hazards
 - An image linked with another linker script must define the four table symbols
   `image.hpp` names, or the ABI layer does not link.
-- `vtr_unwind_restore` writes the word below the target stack pointer on x86-64 (the
-  pushed pc), which belongs to the frames being abandoned.
-- A rule for a register the descriptor does not track is passed over: on x86-64 an
-  `ms_abi` function's saves of xmm6 to xmm15 are not restored, so a landing pad must not
-  sit above one (none does: the UEFI entry is the outermost frame).
+- A rule for a register the descriptor does not track is passed over by the search phase
+  and the backtrace (on x86-64 an `ms_abi` function's saves of xmm6 to xmm15; on RV32
+  fs0 to fs11 if a build enables F or D). The cleanup phase and the forced walk refuse to
+  install a landing pad above such a frame (`fatal_phase2_error`, so `std::terminate`),
+  since the pad would resume without those registers; a pad in the saving frame itself
+  is installed. No image has one today: the UEFI entry is the outermost frame.
+- `vtr_unwind_restore` leaves out the scratch registers it jumps through (x86-64 rdi and
+  r11, AArch64 x16 and x17, RV32 t5 and t6), none of them an exception-data register.
 
 ## Not supported
 - ARM EHABI (`.ARM.exidx`): Cortex-M images carry those tables, unread until 13j's E5.
@@ -116,7 +119,9 @@ the search table and the scan, walks on x86-64, AArch64 and RV32 stacks (trap fr
 expression rules, loops and broken loads), and the two-phase engine with a scripted
 personality (raise, resume, forced unwind, backtrace, every fatal path).
 `hal/x86_64`'s `x86_64_unwind_frames_test` walks the host test binary's own
-compiler-emitted tables and resumes a caller with its callee-saved values intact.
+compiler-emitted tables and resumes a caller with its callee-saved values intact and the
+word below its stack pointer unwritten; `tools/tests/test_unwind_restore.py` checks that
+every architecture's restore switches the stack pointer last and then only jumps.
 `unwind_frames_qemu` (`tests/freestanding/unwind_frames.cpp`) boots on kvm-x86_64,
 qemu-aarch64, qemu-aarch64-kernel and qemu-riscv32: a backtrace, a two-phase raise
 through compiler-emitted landing pads to a catch(...), a forced unwind and an unhandled

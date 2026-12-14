@@ -7,9 +7,11 @@
 // DW_CFA_AARCH64_negate_ra_state (the same opcode is SPARC's window save, `unsupported`
 // elsewhere). A rule for a register the descriptor does not track is passed over: the
 // descriptors track every register their psABI makes callee-saved, so such a register is
-// dead across a call in the code the unwinder lands in. (An x86-64 `ms_abi` function,
-// the UEFI entry, saves xmm6 to xmm15; no landing pad sits above it.) A register the
-// CFA or another register's rule reads must be tracked: else `bad_register`.
+// dead across a call in the code the unwinder lands in. One that saves the register is
+// recorded in the row (`untracked_saved`): an x86-64 `ms_abi` function (the UEFI entry)
+// saves xmm6 to xmm15, so a landing pad above it would resume without them, and the
+// engine refuses that install (raise.hpp). A register the CFA or another register's rule
+// reads must be tracked: else `bad_register`.
 //
 // Bounded: `remember_depth` nested DW_CFA_remember_state (past it, `limit`); a factored
 // offset must fit 32 bits (`limit`); a restore with nothing remembered, a DW_CFA_restore
@@ -68,7 +70,10 @@ struct row {
   std::array<rule, Arch::columns> rules{};
   std::uint64_t args_size = 0;        // DW_CFA_GNU_args_size: bytes of pushed arguments
   bool return_address_signed = false; // AArch64: the return address carries a PAC
-  word location = 0;                  // the first address the row holds at
+  // A register the descriptor does not track has a rule that saves it (not same_value or
+  // undefined): stepping through this row leaves that register unrestored.
+  bool untracked_saved = false;
+  word location = 0; // the first address the row holds at
 };
 
 namespace detail {
@@ -78,6 +83,7 @@ struct saved_rules {
   cfa_rule cfa;
   std::array<rule, Arch::columns> rules{};
   bool return_address_signed = false;
+  bool untracked_saved = false;
 };
 
 // One run of a CFA program over `current`, stopping before an advance past `pc`.
@@ -168,7 +174,12 @@ private:
   constexpr void set(std::uint64_t dwarf, rule_kind kind, std::int64_t value) noexcept {
     const std::size_t column = Arch::column(dwarf);
     if (column >= Arch::columns) {
-      return; // an untracked register's rule: passed over (the header comment)
+      // An untracked register's rule: passed over (the header comment), but recorded
+      // when it saves the register, for the cleanup phase to refuse.
+      if (kind != rule_kind::same_value && kind != rule_kind::undefined) {
+        current_.untracked_saved = true;
+      }
+      return;
     }
     if (value < std::numeric_limits<std::int32_t>::min() ||
         value > std::numeric_limits<std::int32_t>::max()) {
@@ -265,7 +276,8 @@ private:
         fail(error::limit);
         return false;
       }
-      stack_[depth_++] = {current_.cfa, current_.rules, current_.return_address_signed};
+      stack_[depth_++] = {current_.cfa, current_.rules, current_.return_address_signed,
+                          current_.untracked_saved};
       return false;
     case 0x0b: // restore_state
       if (depth_ == 0) {
@@ -276,6 +288,7 @@ private:
       current_.cfa = stack_[depth_].cfa;
       current_.rules = stack_[depth_].rules;
       current_.return_address_signed = stack_[depth_].return_address_signed;
+      current_.untracked_saved = stack_[depth_].untracked_saved;
       return false;
     case 0x0c: { // def_cfa
       const auto reg = in.uleb();

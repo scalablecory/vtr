@@ -76,7 +76,15 @@ struct four_frames {
   stack_image<word> stack{stack_base, 32};
   registers<native_arch> start;
 
-  four_frames() {
+  // `untracked_in`: the frame whose FDE saves a register the descriptor does not track
+  // (DWARF 100, which no architecture here tracks), or none.
+  explicit four_frames(std::size_t untracked_in = 4) {
+    const auto extra = [&](std::size_t i, bytes program) {
+      if (i == untracked_in) {
+        program.u8(0x05).uleb(100).uleb(3); // offset_extended: saved at CFA + 3 * data_align
+      }
+      return program;
+    };
     bytes program;
     program.u8(0x0c).uleb(native_arch::stack_pointer).uleb(2 * w);
     program.u8(0x80 | native_arch::return_address).uleb(1);
@@ -90,9 +98,9 @@ struct four_frames {
     without.lsda = false;
     const auto p = frame.cie(with);
     const auto n = frame.cie(without);
-    frame.fde(p, functions[0], 0x100, bytes{}, 0x9000);
-    frame.fde(p, functions[1], 0x100, bytes().u8(0x2e).uleb(args_size), 0x9100);
-    frame.fde(p, functions[2], 0x100, bytes{}, 0x9200);
+    frame.fde(p, functions[0], 0x100, extra(0, bytes{}), 0x9000);
+    frame.fde(p, functions[1], 0x100, extra(1, bytes().u8(0x2e).uleb(args_size)), 0x9100);
+    frame.fde(p, functions[2], 0x100, extra(2, bytes{}), 0x9200);
     frame.fde(n, functions[3], 0x100, bytes().u8(0x07).uleb(native_arch::return_address));
     frame.terminate();
     // Frame i stands at sp = base + 2 words * i; its return address is into frame i+1.
@@ -160,6 +168,51 @@ TEST_CASE("raise: resume from a landing pad goes on to the handler frame") {
   CHECK_EQ(calls[1].frame, 2U);
   CHECK_EQ(calls[1].actions, action::cleanup_phase | action::handler_frame);
   CHECK_EQ(out.install.pc, functions[2] + landing);
+}
+
+TEST_CASE("raise: installing past a frame that saved an untracked register is fatal") {
+  script s;
+  s.search[2] = reason::handler_found;
+  s.cleanup[2] = reason::install_context;
+  reset(s);
+  const four_frames f(1);
+  const auto tabs = f.tabs();
+  const auto memory = f.stack.memory();
+  const engine e(tabs, memory);
+  exception_header ex{};
+  // The search phase passes over the rule; the cleanup phase steps through frame 1 and
+  // refuses to install frame 2, whose register would not be restored.
+  CHECK(e.raise(&ex, f.start).code == reason::fatal_phase2_error);
+  REQUIRE(calls.size() == 6U);
+  CHECK_EQ(calls[2].actions, action::search_phase);
+  CHECK_EQ(calls[5].frame, 2U);
+  CHECK_EQ(calls[5].actions, action::cleanup_phase | action::handler_frame);
+}
+
+TEST_CASE("raise: an untracked register saved by the installed frame itself is no hazard") {
+  script s;
+  s.search[2] = reason::handler_found;
+  s.cleanup[2] = reason::install_context;
+  reset(s);
+  const four_frames f(2);
+  const auto tabs = f.tabs();
+  const auto memory = f.stack.memory();
+  const engine e(tabs, memory);
+  exception_header ex{};
+  const outcome out = e.raise(&ex, f.start);
+  REQUIRE(out.code == reason::install_context);
+  CHECK_EQ(out.install.pc, functions[2] + landing);
+  // A backtrace passes over it too.
+  int frames = 0;
+  const auto count = [](context*, void* argument) {
+    ++*static_cast<int*>(argument);
+    return reason::no_reason;
+  };
+  const four_frames g(0);
+  const auto g_tabs = g.tabs();
+  const auto g_memory = g.stack.memory();
+  CHECK(engine(g_tabs, g_memory).backtrace(count, &frames, g.start) == reason::end_of_stack);
+  CHECK_EQ(frames, 5);
 }
 
 TEST_CASE("raise: no handler is the end of the stack, and nothing is cleaned up") {
@@ -284,6 +337,21 @@ TEST_CASE("forced unwind: a cleanup installs, and resume continues the forced wa
   CHECK(e.resume(&ex, pad).code == reason::end_of_stack);
   CHECK_EQ(log.actions.size(), 3U);
   CHECK(e.resume_or_rethrow(&ex, pad).code == reason::end_of_stack);
+}
+
+TEST_CASE("forced unwind: installing past a frame that saved an untracked register is fatal") {
+  script s;
+  s.cleanup[2] = reason::install_context;
+  reset(s);
+  const four_frames f(0);
+  const auto tabs = f.tabs();
+  const auto memory = f.stack.memory();
+  const engine e(tabs, memory);
+  stop_log log;
+  exception_header ex{.private_1 = reinterpret_cast<std::uintptr_t>(&stop),
+                      .private_2 = reinterpret_cast<std::uintptr_t>(&log)};
+  CHECK(e.forced(&ex, f.start).code == reason::fatal_phase2_error);
+  CHECK_EQ(calls.size(), 3U);
 }
 
 TEST_CASE("resume_or_rethrow: a raise is raised again from the given frame") {

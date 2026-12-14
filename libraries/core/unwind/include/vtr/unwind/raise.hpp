@@ -162,7 +162,7 @@ public:
         const reason r =
             personality_of(frame)(1, actions, exception->exception_class, exception, &frame);
         if (r == reason::install_context) {
-          return installed(frame);
+          return installed(c);
         }
         if (r != reason::continue_unwind) {
           return {.code = reason::fatal_phase2_error};
@@ -202,7 +202,7 @@ public:
         const reason r =
             personality_of(frame)(1, actions, exception->exception_class, exception, &frame);
         if (r == reason::install_context) {
-          return installed(frame);
+          return installed(c);
         }
         if (r != reason::continue_unwind) {
           return {.code = reason::fatal_phase2_error};
@@ -261,7 +261,14 @@ private:
     return reinterpret_cast<personality_routine>(frame.personality); // NOLINT
   }
 
-  static outcome installed(const context& frame) noexcept {
+  // The landing pad's registers, or `fatal_phase2_error` when the walk to it stepped
+  // through a frame that saved a register the descriptor does not track: the pad would
+  // resume with that register not restored (rows.hpp).
+  static outcome installed(const cursor<native_arch, Memory>& c) noexcept {
+    if (c.crossed_untracked()) {
+      return {.code = reason::fatal_phase2_error};
+    }
+    const context& frame = c.context();
     outcome out{.code = reason::install_context, .install = frame.regs};
     out.install.value[native_arch::stack_pointer] =
         static_cast<word>(out.install.value[native_arch::stack_pointer] + frame.args_size);

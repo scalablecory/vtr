@@ -6,9 +6,12 @@
 // capture: the registers as they will be when it returns to its caller: pc is the
 // return address (ra), sp is unchanged. A leaf: nothing is clobbered.
 //
-// restore: loads every column but t6 (x31), sets sp, and jumps to the pc through t6, a
-// temporary no landing pad expects to hold a value. Built in the freestanding RV32
-// library.
+// restore: loads every column but t5 and t6 (x30, x31: temporaries no landing pad expects
+// to hold a value), the sp value into t5 and the pc into t6, a0 (the record's pointer)
+// last of the record, then sets sp and jumps through t6. No instruction after the sp
+// switch reads the record, so an interrupt taken on the target stack in that window
+// cannot change what is installed (tools/tests/test_unwind_restore.py checks the order).
+// Built in the freestanding RV32 library.
 // NOLINTBEGIN(hicpp-no-assembler)
 asm(R"(
   .text
@@ -58,7 +61,6 @@ vtr_unwind_capture:
 vtr_unwind_restore:
   .cfi_startproc
   lw x1, 4(a0)
-  lw x2, 8(a0)
   lw x3, 12(a0)
   lw x4, 16(a0)
   lw x5, 20(a0)
@@ -85,9 +87,10 @@ vtr_unwind_restore:
   lw x27, 108(a0)
   lw x28, 112(a0)
   lw x29, 116(a0)
-  lw x30, 120(a0)
+  lw x30, 8(a0)
   lw x31, 128(a0)
   lw x10, 40(a0)
+  mv sp, x30
   jr x31
   .cfi_endproc
   .size vtr_unwind_restore, . - vtr_unwind_restore

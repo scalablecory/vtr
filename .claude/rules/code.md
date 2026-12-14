@@ -15,7 +15,8 @@ theirs (`drivers.md`), protocols theirs (`protocols.md`).
 
 ## Correctness rules reviews keep catching
 
-Advice: no check finds these; fresh reviews did (2026-12-09 and since).
+Advice, but for the bullet that names its check: fresh reviews found these (2026-12-09
+and since).
 
 - No allocation or hosted static initialization in portable code.
 - Errors follow decision 0096: a failure throws a `vtr` kind through `vtr::raise`; an
@@ -27,6 +28,11 @@ Advice: no check finds these; fresh reviews did (2026-12-09 and since).
   record the failure, leave the `catch`, then suspend. Until 13j's E6, `vtr_profile`
   builds `-fno-exceptions -fno-rtti`, so code returns its failures as values
   (`io::result`, `std::expected`), classified by item 4.
+- No `.value()` on `std::optional` or `std::expected` in library code: use `*` after
+  checking `has_value()`, so a standard exception never stands in for a vtr kind
+  (decision 0096 item 11). Ratcheted by `tools/check.py lint` (`value-call`); the scan
+  has no types, so a project type's own `value()` accessor carries
+  `// NOLINT(value-call)` on its line.
 - Generic over the I/O concepts (`io::datagram_socket`, `io::byte_stream`,
   `io::timer_service`), not over concrete backends.
 - Anything that holds a buffer across `co_await` owns it (a lease); it does not borrow it.

@@ -148,16 +148,22 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores (R6);
       - libstdc++'s `std::__throw_*` helpers (R8);
       - a lint rule against `.value()` in library code (R8).
-      - [ ] From the E2/E3 self-review: the resume reads its context block after
+      - [x] From the E2/E3 self-review: the resume reads its context block after
             switching sp to the target, so an interrupt on the same stack in that window
             can overwrite it (2 reads on x86 and AArch64, about 30 on RV32). Load every
             register and the pc first, set sp last, then jump: x86 `jmp *%r11` (which also
             removes the write below the target sp), AArch64 `x16`/`x17`, RV32 `x30`/`x31`.
-            A test that fails without the fix.
-      - [ ] Phase 2 refuses to install a context that crosses an untracked register's
+            A test that fails without the fix. Evidence: the three
+            `hal/*/src/unwind_registers.cpp`; `x86_64_unwind_frames_test` ("restore
+            writes nothing below the target stack pointer") and
+            `tools/tests/test_unwind_restore.py` (the order on all three), mutations in
+            `libraries/core/unwind/tests/mutations.json`.
+      - [x] Phase 2 refuses to install a context that crosses an untracked register's
             saved rule (ms_abi's xmm6 to xmm15 today; RV32's fs0 to fs11 if F or D is
             ever enabled) with `fatal_phase2_error`; search and backtrace still pass
-            over it.
+            over it. Evidence: `row::untracked_saved`, `cursor::crossed_untracked`;
+            `unwind_raise_test` ("installing past a frame that saved an untracked
+            register is fatal", raise and forced) and `unwind_rows_test`.
       - [ ] The test personality and `__cxa_*` stubs in
             `tests/freestanding/unwind_frames.cpp` are deleted (they collide with the
             real ones).
