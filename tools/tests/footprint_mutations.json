@@ -19,5 +19,17 @@
    "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
   {"file": "tools/footprint/footprint.py", "why": "a name with spaces is kept whole",
    "from": "        parts = line.split(' ', 3)\n        if len(parts) == 4:", "to": "        parts = line.split(' ')\n        if len(parts) == 4:",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "an alias with code of its own fails",
+   "from": "        elif addresses[name] != addresses[target]:", "to": "        elif False:",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "an alias check naming a missing symbol is vacuous",
+   "from": "        if name not in addresses or target not in addresses:", "to": "        if name not in addresses:",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "an undefined symbol has no address",
+   "from": "        if len(parts) == 3 and parts[0]:", "to": "        if len(parts) == 3:",
+   "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
+  {"file": "tools/footprint/footprint.py", "why": "nm's address is hexadecimal",
+   "from": "            found[parts[2]] = int(parts[0], 16)", "to": "            found[parts[2]] = int(parts[0])",
    "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"}
 ]

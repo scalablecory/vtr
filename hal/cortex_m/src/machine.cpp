@@ -247,6 +247,12 @@ extern "C" void vtr_cm_unexpected() noexcept {
   vtr_panic_handler("unexpected exception", __FILE__, __LINE__);
 }
 
+// What the board's vector table names: the handlers above, unless the image defines its
+// own routes (interrupt_hook.hpp), which run the image's hook and then the handler. Weak
+// aliases, so an image without a hook has the same table and code.
+extern "C" [[gnu::weak, gnu::alias("vtr_cm_unexpected")]] void vtr_cm_route_system() noexcept;
+extern "C" [[gnu::weak, gnu::alias("vtr_cm_irq")]] void vtr_cm_route_irq() noexcept;
+
 [[noreturn]] void halt() noexcept {
   cpu::irq_disable();
   for (;;)

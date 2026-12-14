@@ -347,6 +347,7 @@ namespace {
 struct trace_record {
   std::vector<word> pcs;
   std::vector<bool> located;
+  std::vector<bool> interrupted;
   std::size_t stop_after = ~std::size_t{0};
 };
 
@@ -354,8 +355,24 @@ reason trace(context* frame, void* argument) noexcept {
   auto* record = static_cast<trace_record*>(argument);
   record->pcs.push_back(frame->regs.pc);
   record->located.push_back(frame->located);
+  record->interrupted.push_back(frame->interrupted);
   return record->pcs.size() >= record->stop_after ? reason::end_of_stack : reason::no_reason;
 }
+
+// An exception frames policy for the engine's tests: counts its calls, and crosses into
+// `to` (when `crosses`).
+struct scripted_exceptions {
+  registers<arm> to{};
+  bool crosses = true;
+  int* asked = nullptr;
+  bool operator()(registers<arm>& regs) const {
+    ++*asked;
+    if (crosses) {
+      regs = to;
+    }
+    return crosses;
+  }
+};
 
 } // namespace
 
@@ -371,6 +388,84 @@ TEST_CASE("ehabi backtrace: every frame is traced, the end of the stack included
   CHECK(!record.located.back());
   CHECK(f.calls ==
         expect({{0, only_unwind}, {1, only_unwind}, {2, only_unwind}, {3, only_unwind}}));
+}
+
+TEST_CASE("ehabi backtrace: an EXC_RETURN is crossed into the interrupted frame, found at its pc") {
+  // Frame 1 was entered by an exception that interrupted function 2 at its first
+  // instruction: looked up at pc - 1, that pc would be function 1's.
+  four_frames f(none, none, 1);
+  const scripted routines{&f};
+  const engine e(f.tabs, routines);
+  int asked = 0;
+  scripted_exceptions exceptions{.asked = &asked};
+  exceptions.to.pc = functions[2] | 1;
+  exceptions.to.value[arm::stack_pointer] = four_frames::sp(2);
+  trace_record record;
+  CHECK(e.backtrace(&trace, &record, f.start, exceptions) == reason::end_of_stack);
+  CHECK_EQ(asked, 1);
+  const std::vector<word> pcs{functions[0] + 0x21, functions[1] + 0x11, functions[2] | 1,
+                              functions[3] + 0x11, 0};
+  CHECK(record.pcs == pcs);
+  CHECK(record.interrupted == std::vector<bool>({false, false, true, false, false}));
+  CHECK(f.calls ==
+        expect({{0, only_unwind}, {1, only_unwind}, {2, only_unwind}, {3, only_unwind}}));
+}
+
+TEST_CASE("ehabi backtrace: an EXC_RETURN the policy refuses is the last frame") {
+  four_frames f(none, none, 1);
+  const scripted routines{&f};
+  const engine e(f.tabs, routines);
+  int asked = 0;
+  const scripted_exceptions refuses{.crosses = false, .asked = &asked};
+  trace_record record;
+  CHECK(e.backtrace(&trace, &record, f.start, refuses) == reason::end_of_stack);
+  CHECK_EQ(asked, 1);
+  const std::vector<word> pcs{functions[0] + 0x21, functions[1] + 0x11, 0xfffffffdU};
+  CHECK(record.pcs == pcs);
+  CHECK(!record.located.back());
+  // With no policy, the walk ends there too.
+  trace_record plain;
+  CHECK(e.backtrace(&trace, &plain, f.start) == reason::end_of_stack);
+  CHECK(plain.pcs == pcs);
+}
+
+TEST_CASE("ehabi backtrace: a FNC_RETURN ends the walk without asking the policy") {
+  four_frames f(none, none, 1);
+  f.stack.store(four_frames::sp(1) + 12, 0xfefffffeU);
+  const scripted routines{&f};
+  const engine e(f.tabs, routines);
+  int asked = 0;
+  scripted_exceptions exceptions{.asked = &asked};
+  exceptions.to = f.start;
+  trace_record record;
+  CHECK(e.backtrace(&trace, &record, f.start, exceptions) == reason::end_of_stack);
+  CHECK_EQ(asked, 0);
+  CHECK_EQ(record.pcs.back(), word{0xfefffffeU});
+}
+
+TEST_CASE("ehabi backtrace: exception frames that cross into each other fail at the bound") {
+  four_frames f(none, none, 1);
+  const scripted routines{&f};
+  const engine e(f.tabs, routines);
+  int asked = 0;
+  scripted_exceptions exceptions{.asked = &asked};
+  exceptions.to.pc = 0xfffffff9U; // the interrupted pc is an EXC_RETURN again
+  trace_record record;
+  CHECK(e.backtrace(&trace, &record, f.start, exceptions) == reason::failure);
+  CHECK_EQ(static_cast<std::size_t>(asked), max_frames - 1);
+}
+
+TEST_CASE("ehabi raise: a raise and a forced unwind end at an EXC_RETURN a backtrace crosses") {
+  four_frames f(none, none, 1);
+  const scripted routines{&f};
+  const engine e(f.tabs, routines);
+  control_block ucb{};
+  CHECK(e.raise(ucb, f.start).code == reason::end_of_stack);
+  stop_record record;
+  control_block forced{};
+  CHECK(e.forced(forced, &stop, &record, f.start).code == reason::end_of_stack);
+  CHECK_EQ(record.states.size(), std::size_t{3});
+  CHECK((record.states.back() & state::end_of_stack) != 0);
 }
 
 TEST_CASE("ehabi backtrace: a trace function that answers stops the walk with a failure") {
@@ -479,4 +574,91 @@ TEST_CASE("ehabi compact routines: descriptors fail every request but a backtrac
   CHECK(at(0x2000, 0) == reason::continue_unwind);
   CHECK(at(0x3000, only_unwind) == reason::failure); // not a compact entry
   CHECK(at(0x4000, only_unwind) == reason::failure); // its instructions refuse
+}
+
+namespace {
+
+// A stacked exception frame (r0 to r3, r12, lr, pc, xPSR) at `at`, with words before it
+// and room after it for an extended frame.
+constexpr word main_stack = 0x20001000;
+constexpr word process_stack = 0x20002000;
+constexpr word interrupted_pc = 0x3000;
+
+struct stacked_frame {
+  stack_image<word> stack{0x20000000, 0x1000};
+  explicit stacked_frame(word at, word xpsr = 0x01000000) {
+    for (word i = 0; i < 4; ++i) {
+      stack.store(at + 4 * i, 0x10 + i);
+    }
+    stack.store(at + 16, 0x1c);
+    stack.store(at + 20, 0x2001);
+    stack.store(at + 24, interrupted_pc);
+    stack.store(at + 28, xpsr);
+  }
+};
+
+// A handler's registers at its return: pc `exc_return`, sp the main stack's frame, r4 and
+// r11 restored by the handler's unwinding.
+registers<arm> at_return(word exc_return) {
+  registers<arm> regs;
+  regs.pc = exc_return;
+  regs.value[arm::stack_pointer] = main_stack;
+  regs.value[4] = 0x44;
+  regs.value[11] = 0xbb;
+  return regs;
+}
+
+} // namespace
+
+TEST_CASE("ehabi exception frame: a basic frame on the main stack gives the interrupted code") {
+  const stacked_frame s(main_stack);
+  registers<arm> regs = at_return(0xfffffff9U); // Thread mode, MSP, basic frame
+  CHECK(interrupted_frame(regs, process_stack, s.stack.memory()));
+  CHECK_EQ(regs.pc, interrupted_pc | 1);
+  CHECK_EQ(regs.value[arm::stack_pointer], main_stack + 32);
+  CHECK_EQ(regs.value[arm::return_address], word{0x2001});
+  CHECK_EQ(regs.value[12], word{0x1c});
+  CHECK_EQ(regs.value[0], word{0x10});
+  CHECK_EQ(regs.value[3], word{0x13});
+  CHECK_EQ(regs.value[4], word{0x44}); // the callee-saved registers are the handler's
+  CHECK_EQ(regs.value[11], word{0xbb});
+}
+
+TEST_CASE("ehabi exception frame: xPSR bit 9 adds the alignment word above the frame") {
+  const stacked_frame s(main_stack, 0x01000200);
+  registers<arm> regs = at_return(0xfffffff9U);
+  CHECK(interrupted_frame(regs, process_stack, s.stack.memory()));
+  CHECK_EQ(regs.value[arm::stack_pointer], main_stack + 36);
+}
+
+TEST_CASE("ehabi exception frame: an extended frame (bit 4 clear) is 26 words") {
+  const stacked_frame s(main_stack);
+  registers<arm> regs = at_return(0xffffffe9U);
+  CHECK(interrupted_frame(regs, process_stack, s.stack.memory()));
+  CHECK_EQ(regs.value[arm::stack_pointer], main_stack + 104);
+  CHECK_EQ(regs.pc, interrupted_pc | 1);
+}
+
+TEST_CASE("ehabi exception frame: bit 2 reads the frame from the process stack") {
+  const stacked_frame s(process_stack);
+  registers<arm> regs = at_return(0xfffffffdU);
+  CHECK(interrupted_frame(regs, process_stack, s.stack.memory()));
+  CHECK_EQ(regs.pc, interrupted_pc | 1);
+  CHECK_EQ(regs.value[arm::stack_pointer], process_stack + 32);
+}
+
+TEST_CASE("ehabi exception frame: values it does not cross leave the registers unchanged") {
+  const stacked_frame s(main_stack);
+  // FNC_RETURN, the reserved bit 1 (a reset's lr), DCRS clear, S clear, below 0xff000000.
+  for (const word value : {0xfefffffeU, 0xffffffffU, 0xffffffd9U, 0xffffffb9U, 0x7ffffff9U}) {
+    registers<arm> regs = at_return(value);
+    CHECK(!interrupted_frame(regs, process_stack, s.stack.memory()));
+    CHECK_EQ(regs.pc, value);
+    CHECK_EQ(regs.value[arm::stack_pointer], main_stack);
+  }
+  registers<arm> outside = at_return(0xfffffff9U);
+  outside.value[arm::stack_pointer] = 0x20004000U - 16; // the frame runs past the stack's end
+  CHECK(!interrupted_frame(outside, process_stack, s.stack.memory()));
+  CHECK_EQ(outside.pc, word{0xfffffff9U});
+  CHECK_EQ(outside.value[0], word{0});
 }

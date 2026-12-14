@@ -55,8 +55,10 @@ Components:
   `tools/tests/test_unwind_check.py`, mutations `tools/tests/unwind_check_mutations.json`
   (14, all killed). `footprint.py check --max-size REGEX=BYTES` bounds the summed size
   of the symbols a pattern matches (`freestanding_link_probe_cxxabi_state`: the C++
-  runtime's per-core state; tests `tools/tests/test_footprint.py`, mutations
-  `tools/tests/footprint_mutations.json`, 7, all killed). `propagating_saves.py IMAGE
+  runtime's per-core state), and `--alias NAME=TARGET` that a weak alias is still at its
+  target's address (`interrupt_hook_unused_footprint`: an image without an interrupt hook
+  keeps the HAL's route); tests `tools/tests/test_footprint.py`, mutations
+  `tools/tests/footprint_mutations.json`, 11, all killed. `propagating_saves.py IMAGE
   [SYMBOL...]` disassembles a Cortex-M image's propagating exception entries and fails
   one that writes a callee-saved register it does not push (`cortex_m_propagating_saves`;
   tests `tools/tests/test_propagating_saves.py`, mutations

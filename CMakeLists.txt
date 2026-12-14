@@ -118,6 +118,38 @@ if(VTR_FREESTANDING)
       set_property(TEST unwind_frames_${name}_qemu APPEND PROPERTY LABELS
         "build-target:unwind_frames_${name}")
     endforeach()
+    # An image's own code in an interrupt handler (each HAL's interrupt_hook.hpp): the hook
+    # runs on its timer interrupt and backtraces from there; the second image throws from
+    # the hook, which is noexcept, into std::terminate.
+    set(hook_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/interrupt_hook.cpp)
+    vtr_image(NAME interrupt_hook SOURCES ${hook_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
+    vtr_qemu_test(NAME interrupt_hook_qemu IMAGE interrupt_hook TIMEOUT 60
+      EXPECT "interrupt hook ok" "interrupt hook backtrace ok" "interrupt hook other line ok"
+             "interrupt hook done")
+    set_property(TEST interrupt_hook_qemu APPEND PROPERTY LABELS "build-target:interrupt_hook")
+    vtr_image(NAME interrupt_hook_throw SOURCES ${hook_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
+    target_compile_definitions(interrupt_hook_throw PRIVATE VTR_INTERRUPT_HOOK_THROW=1)
+    vtr_qemu_test(NAME interrupt_hook_throw_qemu IMAGE interrupt_hook_throw TIMEOUT 60
+      ARGS --expect-status 35 EXPECT "interrupt hook fatal: " "vtr panic: std::terminate")
+    set_property(TEST interrupt_hook_throw_qemu APPEND PROPERTY LABELS
+      "build-target:interrupt_hook_throw")
+    # Pay for use: in an image without a hook (unwind_frames) the HAL's routes are still
+    # aliases of its handlers, with no code of their own, and RV32's stack switch is gone.
+    if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+      set(hook_aliases --alias vtr_isr_route=vtr_isr_dispatch)
+    elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+      set(hook_aliases --alias vtr_a64_route=vtr_a64_exception)
+    elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
+      set(hook_aliases --alias vtr_rv_route=vtr_rv_trap
+        --forbid "^vtr_rv_call_on_interrupted_stack$")
+    else()
+      set(hook_aliases --alias vtr_cm_route_system=vtr_cm_unexpected
+        --alias vtr_cm_route_irq=vtr_cm_irq)
+    endif()
+    add_test(NAME interrupt_hook_unused_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:unwind_frames> ${hook_aliases})
+    set_tests_properties(interrupt_hook_unused_footprint PROPERTIES
+      LABELS "footprint;build-target:unwind_frames" TIMEOUT 60)
     if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       # GCC's Arm backend saves no callee-saved register in a noreturn nothrow function:
       # each entry an exception leaves through must save what it writes.

@@ -4,10 +4,12 @@
   footprint.py report BINARY...                  section sizes per binary
   footprint.py check BINARY [--forbid REGEX]... [--require REGEX]... [--no-init-array]
                      [--atomics-only-in REGEX]... [--max-size REGEX=BYTES]...
+                     [--alias NAME=TARGET]...
                                                  symbol checks, atomic instructions only in
-                                                 the named functions, and the summed size of
-                                                 the symbols a REGEX matches at most BYTES;
-                                                 exits 1 on violation
+                                                 the named functions, the summed size of
+                                                 the symbols a REGEX matches at most BYTES,
+                                                 and NAME at TARGET's address (a weak alias
+                                                 nothing replaced); exits 1 on violation
   footprint.py diff A B                          symbols present in one binary only
   footprint.py consumer BINARY --component C --manifest M
                                                  a library's minimal consumer (its example)
@@ -115,9 +117,41 @@ def size_violations(syms, limits):
     return out
 
 
-def check(binary, forbid, require, no_init_array, atomics_only_in=(), max_size=()):
+def parse_addresses(listing):
+    """{name: address} of `nm` output (address, type, name); an undefined symbol (no
+    address) is left out."""
+    found = {}
+    for line in listing.splitlines():
+        parts = line.split(' ', 2)
+        if len(parts) == 3 and parts[0]:
+            found[parts[2]] = int(parts[0], 16)
+    return found
+
+
+def alias_violations(addresses, aliases):
+    """Messages for each `NAME=TARGET` whose NAME is not defined at TARGET's address (a
+    weak alias some code may replace: an image that does not replace it has no code of its
+    own for it), or where either is missing (a vacuous check)."""
+    out = []
+    for alias in aliases:
+        name, _, target = alias.partition('=')
+        if name not in addresses or target not in addresses:
+            out.append('no symbol %r or %r (check is vacuous)' % (name, target))
+        elif addresses[name] != addresses[target]:
+            out.append('%s is not an alias of %s: code of its own at %#x' %
+                       (name, target, addresses[name]))
+    return out
+
+
+def check(binary, forbid, require, no_init_array, atomics_only_in=(), max_size=(), alias=()):
     syms = symbols(binary)
     bad = 0
+    if alias:
+        listing = subprocess.run([NM, '--defined-only', binary], capture_output=True, text=True,
+                                 check=True).stdout
+        for message in alias_violations(parse_addresses(listing), alias):
+            bad += 1
+            print('footprint: %s: %s' % (binary, message))
     if max_size:
         for message in size_violations(sized_symbols(binary), max_size):
             bad += 1
@@ -225,6 +259,8 @@ def main():
                    help='every function with an atomic instruction matches one of these')
     c.add_argument('--max-size', action='append', default=[], metavar='REGEX=BYTES',
                    help='the symbols matching REGEX take at most BYTES in all')
+    c.add_argument('--alias', action='append', default=[], metavar='NAME=TARGET',
+                   help='NAME is defined at the address of TARGET (an unreplaced weak alias)')
     d = sub.add_parser('diff')
     d.add_argument('a')
     d.add_argument('b')
@@ -242,7 +278,7 @@ def main():
         return 0
     if args.cmd == 'check':
         return check(args.binary, args.forbid, args.require, args.no_init_array,
-                     args.atomics_only_in, args.max_size)
+                     args.atomics_only_in, args.max_size, args.alias)
     diff(args.a, args.b)
     return 0
 

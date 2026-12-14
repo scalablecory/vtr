@@ -1,5 +1,6 @@
 """tools/footprint/footprint.py: the `--max-size REGEX=BYTES` limit of `check` (the
-per-core C++ runtime state gate). Mutations: tools/tests/footprint_mutations.json."""
+per-core C++ runtime state gate) and `--alias NAME=TARGET` (an image without an interrupt
+hook keeps the HAL's route an alias). Mutations: tools/tests/footprint_mutations.json."""
 from pathlib import Path
 import sys
 import unittest
@@ -42,6 +43,40 @@ class MaxSize(unittest.TestCase):
         syms = [('a=b', 8)]
         self.assertEqual(footprint.size_violations(syms, ['a=b=8']), [])
         self.assertEqual(len(footprint.size_violations(syms, ['a=b=7'])), 1)
+
+
+NM_ADDRESSES = """0000000000011fd4 T vtr_a64_exception
+0000000000011fd4 W vtr_a64_route
+0000000000012000 T vtr_isr_dispatch
+0000000000012100 T vtr_isr_route
+                 U vtr_undefined
+"""
+
+
+class Alias(unittest.TestCase):
+    def test_nm_lines_with_an_address(self):
+        found = footprint.parse_addresses(NM_ADDRESSES)
+        self.assertEqual(found['vtr_a64_route'], 0x11fd4)
+        self.assertEqual(found['vtr_isr_route'], 0x12100)
+        self.assertNotIn('vtr_undefined', found)
+
+    def test_an_alias_at_its_target(self):
+        found = footprint.parse_addresses(NM_ADDRESSES)
+        self.assertEqual(footprint.alias_violations(found, ['vtr_a64_route=vtr_a64_exception']),
+                         [])
+
+    def test_a_replaced_alias_fails(self):
+        found = footprint.parse_addresses(NM_ADDRESSES)
+        out = footprint.alias_violations(found, ['vtr_isr_route=vtr_isr_dispatch'])
+        self.assertEqual(len(out), 1)
+        self.assertIn('not an alias of vtr_isr_dispatch', out[0])
+
+    def test_a_missing_symbol_is_vacuous(self):
+        found = footprint.parse_addresses(NM_ADDRESSES)
+        for alias in ('vtr_nothing=vtr_a64_exception', 'vtr_a64_route=vtr_nothing'):
+            out = footprint.alias_violations(found, [alias])
+            self.assertEqual(len(out), 1)
+            self.assertIn('vacuous', out[0])
 
 
 if __name__ == '__main__':

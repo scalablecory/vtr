@@ -124,8 +124,12 @@ static_assert(io::blocking_event_source<idle_source>);
 [[noreturn]] void halt() noexcept;
 
 // --- exception entry, for the board's vector table ------------------------------------------
-extern "C" void vtr_cm_fault() noexcept;      // HardFault, MemManage, BusFault, UsageFault
-extern "C" void vtr_cm_irq() noexcept;        // every external interrupt
-extern "C" void vtr_cm_unexpected() noexcept; // NMI, SVCall, PendSV, SysTick, DebugMon
+// The table names the routes: weak aliases of the irq and unexpected handlers, which an
+// image's interrupt hook replaces (interrupt_hook.hpp).
+extern "C" void vtr_cm_fault() noexcept;        // HardFault, MemManage, BusFault, UsageFault
+extern "C" void vtr_cm_route_irq() noexcept;    // every external interrupt
+extern "C" void vtr_cm_route_system() noexcept; // NMI, SVCall, PendSV, SysTick, DebugMon
+extern "C" void vtr_cm_irq() noexcept;          // the HAL's handlers behind the routes
+extern "C" void vtr_cm_unexpected() noexcept;
 
 } // namespace vtr::cortex_m

@@ -52,7 +52,11 @@ break code by editing, running and editing back.
 
 A test of a `noexcept`, terminate or other can't-happen path calls the throwing code
 through a `volatile` function pointer: otherwise the compiler proves the `catch`
-unreachable, deletes it, and the test passes for the wrong reason (13j E6).
+unreachable, deletes it, and the test passes for the wrong reason (13j E6). A mutation
+that deletes a parameter's only use writes `(void)name;` in its `to`, or `-Werror` makes
+it INVALID rather than killed. To disable a condition, write `&& false` (or `& 0` for a
+mask) rather than deleting what it reads, which trips unused-variable and
+tautological-compare warnings.
 
 ## Shared helpers
 

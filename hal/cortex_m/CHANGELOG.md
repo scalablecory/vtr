@@ -10,3 +10,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   exit. Boots the constrained demo on QEMU `mps2-an505`.
 - `vtr_unwind_capture` and `vtr_unwind_restore` for `vtr::unwind`'s EHABI unwinder
   (13j's E5): the restore sets the pc's Thumb bit and switches the stack pointer last.
+- `interrupt_hook.hpp`: `VTR_CORTEX_M_INTERRUPT_HOOK`, an image's own code on one
+  exception, SysTick included. The board's vector table names `vtr_cm_route_system` and
+  `vtr_cm_route_irq`, weak aliases of `vtr_cm_unexpected` and `vtr_cm_irq`.
+  `vtr_unwind_process_stack` for the EHABI backtrace across an exception frame.

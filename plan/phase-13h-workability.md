@@ -683,12 +683,47 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [ ] From the RP1 SPI and I²C self-review (2026-12-13): `tools/wait.py` honours
         `--timeout` (it returns after 100 s whatever is given) or documents its cap;
         `mutate.py` counts a mutant stopped by a `static_assert` as killed.
-  - [ ] An image runs its own code inside an interrupt handler, on every no-OS HAL
+  - [x] An image runs its own code inside an interrupt handler, on every no-OS HAL
         (x86_64 `vtr_isr_dispatch`, AArch64 `vtr_a64_exception`, RV32 `vtr_rv_trap`,
         Cortex-M `vtr_cm_irq`, and SysTick, which goes to `vtr_cm_unexpected` today): a
         hook an image registers, `noexcept`, with an image per preset that raises its
         timer interrupt and runs it. Device tests and latency measurement use it; 13j
         E6's two ISR sub-items depend on it (from the E6 self-review, 2026-12-14).
+        Evidence: each HAL's `interrupt_hook.hpp` (`VTR_X86_64_INTERRUPT_HOOK`,
+        `VTR_AARCH64_INTERRUPT_HOOK`, `VTR_RISCV_INTERRUPT_HOOK`,
+        `VTR_CORTEX_M_INTERRUPT_HOOK`) defines a strong route over the HAL's weak alias
+        (`vtr_isr_route`, `vtr_a64_route`, `vtr_rv_route`, `vtr_cm_route_system` and
+        `vtr_cm_route_irq`); x86-64 saves the SSE state around the hook, RV32 runs it on
+        the interrupted stack. `interrupt_hook_qemu` (`tests/freestanding/interrupt_hook.cpp`)
+        on the five no-OS presets: the hook runs in the handler on the timer (SysTick on
+        Cortex-M), another line is the HAL's alone, x86-64's SSE state survives it, and
+        RV32's trap stack stays under half used. Pay for use: an image without a hook keeps
+        each route an alias of the handler (`interrupt_hook_unused_footprint`,
+        `footprint.py --alias`; `unwind_frames` byte-identical on kvm-x86_64, the same
+        size on AArch64 and RV32). Mutations in `hal/x86_64`, `hal/aarch64` and
+        `hal/riscv`'s `tests/mutations.json`, and Cortex-M's in `hal/cortex_m`'s.
+        - [ ] One hook per image and per HAL: a second needs its own dispatch (a table
+              of lines) in the image's hook.
+        - [ ] AArch64's hook is per vector kind: an IRQ hook runs on every interrupt
+              (the image tells the lines apart through the GIC itself). When a first user
+              needs one line: a filter in the image's route reading the controller's
+              highest-pending register without acknowledging (`ICC_HPPIR1_EL1` or
+              `GICC_HPPIR`; the BCM2836/2835 pending registers on raspi3b), no HAL change.
+        - [ ] x86-64 saves the SSE state only (`fxsave64`): a hook built with AVX
+              clobbers the upper halves of the interrupted code's registers.
+        - [ ] A Cortex-M IRQ the HAL does not own still counts as spurious after the
+              hook, and the system route's IPSR check survives its mutation (no second
+              system exception is taken in the image); RV32's `mscratch` handoff for a
+              fault inside the hook survives its mutation (no hook faults). The tests
+              that reach them (the self-review): a third Cortex-M image hooks SysTick and
+              pends PendSV (`ICSR.PENDSVSET`), expecting PendSV's unexpected-panic; the
+              RV32 fault report prints the sp the trap was taken on, and an
+              `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
+              trap stack.
+        - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 13j E7 self-review (2026-12-14): `tools/bench/collect.py --filter` (the
+        measure skill says it passes one through; it has none) and `--compare`;
+        tools/tree_at.py; a `frames.py elided` report of which callee frames were elided.
   - [ ] From the 13j E6 self-review (2026-12-14): tools/size/image_sizes.py with
         `--compare`; tools/footprint/runtime_bytes.py; `ci.sh build-test --fresh P...`;
         each toolchain file sets a `VTR_ALLOC_MAX_CPUS` CMake variable so the
@@ -744,7 +779,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         differs.
   - [ ] From the 13j E2/E3 self-review (2026-12-13): `mutate.py --only N`; `mutate.py`
         sets `PYTHONDONTWRITEBYTECODE` for its oracles (a stale `.pyc` let a mutant keep
-        running after its restore); `tools/bench/collect.py --wait`; `check.py gate`
+        running after its restore) and deletes the restored file's `.pyc` on restore, for
+        a `--cmd` oracle that resets its environment (the interrupt-hook self-review: a
+        same-size mutant of `footprint.py` failed five gates); `tools/bench/collect.py --wait`; `check.py gate`
         stops at its first failed build; a tests rule that a bound's test states the
         number, not the constant.
   - [ ] From the exfat benign-sets self-review (2026-12-13):

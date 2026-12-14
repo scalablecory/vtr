@@ -254,12 +254,13 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       RTTI table) with its seven fatal images; host tests `unwind_ehabi_table_test` and
       `unwind_ehabi_raise_test`; `unwind_ehabi_fuzz` with seeds; mutations in both specs;
       the runtime's size in `research/cxx-exceptions-rtti-noos/ehabi-runtime-size.md`
-      (10.2 KB of code, 13.0 KB of flash in all, 1.2 KB of RAM). Unwinding stops at an
-      EXC_RETURN or FNC_RETURN (the unwind README's Known hazards).
-      - [ ] A backtrace from a real Cortex-M interrupt handler, ending at its EXC_RETURN,
-            on qemu-cortex-m: the host test covers the stop (`unwind_ehabi_raise_test`,
-            "exception return"), but no image raises an interrupt that walks; E6's "an
-            ISR frame" item.
+      (10.2 KB of code, 13.0 KB of flash in all, 1.2 KB of RAM). A raise stops at an
+      EXC_RETURN or FNC_RETURN; since E6 a backtrace crosses an EXC_RETURN (the unwind
+      README's Known hazards).
+      - [x] A backtrace from a real Cortex-M interrupt handler, ending at its EXC_RETURN,
+            on qemu-cortex-m: superseded by E6's crossing. Evidence:
+            `interrupt_hook_qemu` on qemu-cortex-m backtraces from a SysTick handler
+            across the EXC_RETURN into the interrupted function and up to `app_main`.
       - [ ] pr1 and pr2 entries with descriptors (Arm's compilers' cleanups, catch
             clauses and specifications) fail every request but a backtrace's; GCC and
             Clang never emit them.
@@ -283,12 +284,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `tools/tests/test_propagating_saves.py`, 9 of 9 mutations killed. The lint
             is `noreturn-nothrow` (`NOLINT(noreturn-nothrow)` on `__cxa_call_terminate`
             and `unhandled`); `tools/tests/test_source_lint.py`, `NoreturnNothrow`.
-      - [ ] (Needs 13h's image-handler hook first, for SysTick.) A Cortex-M backtrace
+      - [x] (Needs 13h's image-handler hook first, for SysTick.) A Cortex-M backtrace
             continues past an EXC_RETURN frame through a
             `hal/cortex_m` hook (MSP or PSP from bit 2, basic or extended frame from bit 4,
             the xPSR bit 9 pad), tested with a SysTick or forced-UsageFault image; a throw
-            still stops there, and FNC_RETURN stays a hard stop. Not started (E6 kept
-            to the flag flip). Design: `engine::locate` returns a third answer for an
+            still stops there, and FNC_RETURN stays a hard stop. Design: `engine::locate`
+            returns a third answer for an
             EXC_RETURN, and `backtrace` alone asks a `Dispatch`-like policy
             (`hal/cortex_m`'s `vtr_cm_exception_frame(regs, exc_return)`) for the
             interrupted frame: the stacked r0 to r3, r12, lr, pc and xPSR read from the
@@ -297,6 +298,24 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             address, so its entry lookup uses pc, not pc - 1. `raise`, `cleanup` and
             `forced_walk` keep the stop. The image: `unwind_frames` routes SysTick to a
             handler that backtraces, and expects a frame of `app_main` past it.
+            Evidence: `locate` answers a `position` (`entry`, `end`,
+            `exception_return`); `backtrace` takes an `exception_frames` policy, and the
+            decoder is portable (`unwind`'s `ehabi_exception.hpp`, `interrupted_frame`),
+            with only the PSP read in `hal/cortex_m` (`vtr_unwind_process_stack`): the
+            frame is plain memory, so no HAL hook is needed. It refuses DCRS or S clear
+            and the reserved bit. `_Unwind_GetIPInfo` reports the interrupted pc as not a
+            return address. The image is `interrupt_hook` (its own image, not
+            `unwind_frames`): SysTick interrupts `wait_for_hook`, and the walk reaches it,
+            found at the pc, then its caller. Host cases in `unwind_ehabi_raise_test`
+            (crossing, refusal, FNC_RETURN, the bound, a raise and a forced unwind still
+            stopping; the decoder's frame forms and refusals); 16 mutations in
+            `libraries/core/unwind/tests/mutations.json`, all killed. Cost: +324 B on
+            Cortex-M's `unwind_frames` (the backtrace's crossing), none elsewhere.
+            - [ ] The PSP, extended-frame and alignment-word paths are tested on the host
+                  only: no image runs on the process stack or with the FPU stacking.
+            - [ ] An interrupt that lands in a prologue or epilogue unwinds by the
+                  function's body instructions, so its callers may be wrong (Known
+                  hazards).
       - [x] a riscv32 case in `unwind_frames` that feeds `lsda.hpp` the tables whose
             offsets wrap a 32-bit `size_t` and expects `truncated` (it kills E4's three
             surviving bound mutants), and a case that reaches the type-name comparison
@@ -337,16 +356,17 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             - [ ] "Both sides": the item does not say which two; read as the throw and
                   the catch, each case throws and catches in the same image. If it
                   means a throw from hosted and no-OS code into one test, it is open.
-            - [ ] (Needs 13h's image-handler hook first.) An ISR frame on every
+            - [x] (Needs 13h's image-handler hook first.) An ISR frame on every
                   preset (a throw inside an interrupt handler
-                  panics; a backtrace from one stops cleanly): not started. No HAL lets
-                  an image run its own code in a handler (x86_64 `vtr_isr_dispatch`,
-                  AArch64 `vtr_a64_exception`, RV32 `vtr_rv_trap`, Cortex-M
-                  `vtr_cm_irq`); each needs a test hook, then an image that raises its
-                  timer interrupt. The handlers are `noexcept`, so a throw there should
-                  end in `std::terminate` through the handler's own LSDA (untested; no
-                  image throws through a `noexcept` frame on purpose yet); the x86_64 and RV32 entry stubs have no table (`unwind_exempt.json`), so
-                  a backtrace ends at them as at `no_table.cpp`'s frame.
+                  panics; a backtrace from one stops cleanly). Evidence:
+                  `interrupt_hook_throw_qemu` on the five no-OS presets (the hook throws
+                  through a `volatile` pointer; the `noexcept` hook's LSDA ends it in
+                  `std::terminate`, status 35); `interrupt_hook_qemu` backtraces from the
+                  hook: on x86-64 and AArch64 it ends cleanly at the entry stub (four
+                  frames), on RV32 at the stack switch (three), on Cortex-M it crosses
+                  the EXC_RETURN (the item above).
+                  - [ ] On DWARF targets the walk does not reach the interrupted code:
+                        the entry stubs have no CFI (`unwind_exempt.json`).
       - [x] fuzz targets for the CFI and LSDA parsers: `unwind_cfi_fuzz`,
             `cxxabi_lsda_fuzz` and `unwind_ehabi_fuzz` (E3, E4 and E5), each with seeds,
             replayed in ordinary builds.
@@ -399,7 +419,16 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `unhandled_exception` returns (`research/cxx-exceptions-rtti-noos/halo_probe.cpp`):
             a child await went from 5.8 to 10.6 ns and `http_pipeline_bench` is 7 to 10%
             slower. Find a promise shape that keeps CoroElide, or flatten the hot paths
-            (decision 0096 item 5).
+            (decision 0096 item 5). First try (the E7 self-review, probe only): Clang 20's
+            `[[clang::coro_await_elidable]]` on `vtr::task` restored elision in the probe
+            with storing promises on both sides (2 `operator new` calls, not 3). Check that
+            every `co_await` of a task is immediate (`when_all`'s by-value children are the
+            case to check), then re-measure `coro_bench`, `http_pipeline_bench` and
+            `http_frames`.
+      - [ ] `when_all(io::cancel_source&, tasks...)` in the executor (beside `when_any`),
+            canceling the other children on the first throw; `coro`'s `when_all` keeps
+            them running because it can't see a cancel source. Before 12d's handlers fan
+            out.
       - [ ] The benchmarks are provisional (load 1.6 to 2.0, the lock at `--max-load
             2.0`), and `tools/perf/ab.py`'s end-to-end web-app comparison was not run:
             both need a quiet machine.

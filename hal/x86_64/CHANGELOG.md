@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `interrupt_hook.hpp`: `VTR_X86_64_INTERRUPT_HOOK`, an image's own code on one IDT
+  vector. The stubs call `vtr_isr_route`, a weak alias of `vtr_isr_dispatch`.
+
 - `vtr_unwind_capture` and `vtr_unwind_restore` for the `unwind` library (decision 0096
   item 2), in the no-OS build and on the host (`x86_64_unwind_frames_test`).
 

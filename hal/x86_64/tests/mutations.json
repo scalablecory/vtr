@@ -5,5 +5,9 @@
   "to": "      cores[i].index = 1;",
   "cmd": "tools/check.py test -p kvm-x86_64 smp_qemu",
   "why": "each started core gets its own index"
- }
+ },
+ {"file": "hal/x86_64/src/isr.cpp", "from": "  call vtr_isr_route", "to": "  call vtr_isr_dispatch", "cmd": "tools/check.py test -p kvm-x86_64 interrupt_hook_qemu", "why": "the entry stub calls the route an image's hook replaces"},
+ {"file": "hal/x86_64/include/vtr/x86_64/interrupt_hook.hpp", "from": "if (frame->vector == Vector) {", "to": "if (true) {", "cmd": "tools/check.py test -p kvm-x86_64 interrupt_hook_qemu", "why": "the hook runs on its own vector only"},
+ {"file": "hal/x86_64/include/vtr/x86_64/interrupt_hook.hpp", "from": "asm volatile(\"fxrstor64 %0\" ::\"m\"(fpu));", "to": "", "cmd": "tools/check.py test -p kvm-x86_64 interrupt_hook_qemu", "why": "the interrupted code's SSE registers and MXCSR are restored after the hook"},
+ {"file": "hal/x86_64/include/vtr/x86_64/interrupt_hook.hpp", "from": "\"fxsave64 %0\\n\\tfninit\\n\\tldmxcsr %1\"", "to": "\"fxsave64 %0\\n\\tfninit\"", "cmd": "tools/check.py test -p kvm-x86_64 interrupt_hook_qemu", "why": "the hook runs with the default MXCSR, not the interrupted code's"}
 ]

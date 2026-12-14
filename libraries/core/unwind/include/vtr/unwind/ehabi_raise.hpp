@@ -16,10 +16,12 @@
 // function), an EXIDX_CANTUNWIND entry, or an exception return value: an EXC_RETURN or
 // FNC_RETURN in lr (pc 0xfe000000 and up, which the M profile reserves for them) means
 // the frame below was entered by the hardware's exception or Secure-call entry, whose
-// stacked frame no table describes. Unwinding never crosses one: a backtrace from an
-// interrupt handler ends at it, and an exception that reaches it is unhandled. Every walk
-// is bounded by `max_frames` frames; a frame whose routine leaves the stack pointer and
-// the pc unchanged is `malformed` (the walk fails rather than loops).
+// stacked frame no table describes. A raise, a cleanup, a resume and a forced unwind
+// never cross one: an exception that reaches it is unhandled. A backtrace crosses an
+// EXC_RETURN through its `exception_frames` policy (ehabi_exception.hpp) into the
+// interrupted code, and ends at a FNC_RETURN and at an EXC_RETURN the policy refuses.
+// Every walk is bounded by `max_frames` frames; a frame whose routine leaves the stack
+// pointer and the pc unchanged is `malformed` (the walk fails rather than loops).
 //
 // The engine's use of the control block: `unwinder_cache` words 0 and 1 hold a forced
 // unwind's stop function and its argument (0: a raise), word 2 the stack pointer of the
@@ -39,6 +41,7 @@
 
 #include <vtr/unwind/arch.hpp>
 #include <vtr/unwind/ehabi.hpp>
+#include <vtr/unwind/ehabi_exception.hpp>
 #include <vtr/unwind/ehabi_instructions.hpp>
 #include <vtr/unwind/frame.hpp>
 #include <vtr/unwind/raise.hpp>
@@ -105,7 +108,14 @@ struct context {
   entry frame; // the frame's index entry; valid when `located`
   bool located = false;
   bool untracked_saved = false; // unwinding it skipped floating-point registers
+  // The pc is where an exception interrupted the frame (a backtrace crossed its stacked
+  // frame), not a return address: its entry is looked up at the pc, not the pc - 1.
+  bool interrupted = false;
 };
+
+// Where `locate` found a frame: at its index entry, at the end of the stack, or at an
+// EXC_RETURN in its pc (the frame below was interrupted; only a backtrace goes on).
+enum class position : std::uint8_t { entry, end, exception_return };
 
 // The callbacks are `noexcept`, as the routines are: the engine is built with exceptions
 // in an image (abi.hpp) and calls them from `noexcept` code, where a call that may throw
@@ -169,24 +179,27 @@ public:
   constexpr engine(const tables& image, const Dispatch& routines) noexcept
       : tables_(image), dispatch_(routines) {}
 
-  // Finds the entry of the frame `frame` stands in: false at the end of the stack.
-  constexpr std::expected<bool, error> locate(context& frame) const noexcept {
+  // Finds the entry of the frame `frame` stands in (`position::entry`, and `located`).
+  constexpr std::expected<position, error> locate(context& frame) const noexcept {
     frame.located = false;
     frame.untracked_saved = false;
     const word pc = frame.regs.pc & ~word{1};
-    if (pc == 0 || exception_return(frame.regs.pc)) {
-      return false;
+    if (exception_return(frame.regs.pc)) {
+      return frame.regs.pc >= 0xff000000U ? position::exception_return : position::end;
     }
-    const auto found = find_entry(tables_, static_cast<word>(pc - 1));
+    if (pc == 0) {
+      return position::end;
+    }
+    const auto found = find_entry(tables_, frame.interrupted ? pc : static_cast<word>(pc - 1));
     if (!found) {
       return std::unexpected(found.error());
     }
     if (!*found || (*found)->kind == model::cant_unwind) {
-      return false;
+      return position::end;
     }
     frame.frame = **found;
     frame.located = true;
-    return true;
+    return position::entry;
   }
 
   // The registers of the caller of the frame `own` describes: an ABI entry point
@@ -198,7 +211,7 @@ public:
     if (!located) {
       return std::unexpected(located.error());
     }
-    if (!*located) {
+    if (*located != position::entry) {
       return std::unexpected(error::no_entry);
     }
     control_block scratch{};
@@ -227,7 +240,7 @@ public:
       if (!located) {
         return reason::failure;
       }
-      if (!*located) {
+      if (*located != position::entry) {
         return reason::end_of_stack;
       }
       const registers<arm> before = frame.regs;
@@ -251,7 +264,7 @@ public:
     bool crossed = false;
     for (std::size_t frames = 0; frames <= max_frames; ++frames) {
       const auto located = locate(frame);
-      if (!located || !*located) {
+      if (!located || *located != position::entry) {
         return {.code = reason::failure};
       }
       const registers<arm> before = frame.regs;
@@ -290,7 +303,7 @@ public:
     context frame = standing_at(start);
     for (std::size_t frames = 0;; ++frames) {
       const auto located = locate(frame);
-      if (frames > max_frames || !located || !*located ||
+      if (frames > max_frames || !located || *located != position::entry ||
           frame.regs.value[arm::stack_pointer] > target_sp) {
         return {.code = reason::failure};
       }
@@ -320,16 +333,31 @@ public:
 
   // _Unwind_Backtrace from `start`: `trace` for each frame, the last one (with no entry)
   // included; `end_of_stack`, or `failure` when `trace` stops the walk or a frame fails.
-  constexpr reason backtrace(trace_function trace, void* argument,
-                             const registers<arm>& start) const noexcept {
+  // An EXC_RETURN is crossed when `exceptions` gives the interrupted code's registers
+  // (that frame is traced with `interrupted` set, the EXC_RETURN itself is not); one it
+  // refuses is the last frame. Each crossing counts as a frame toward `max_frames`.
+  template <exception_frames Exceptions = no_exception_frames>
+  constexpr reason backtrace(trace_function trace, void* argument, const registers<arm>& start,
+                             const Exceptions& exceptions = {}) const noexcept {
     context frame = standing_at(start);
     control_block scratch{};
     for (std::size_t frames = 0; frames <= max_frames; ++frames) {
       const auto located = locate(frame);
-      if (!located || trace(&frame, argument) != reason::no_reason) {
+      if (!located) {
         return reason::failure;
       }
-      if (!*located) {
+      if (*located == position::exception_return) {
+        registers<arm> interrupted = frame.regs;
+        if (exceptions(interrupted)) {
+          frame = standing_at(interrupted);
+          frame.interrupted = true;
+          continue;
+        }
+      }
+      if (trace(&frame, argument) != reason::no_reason) {
+        return reason::failure;
+      }
+      if (*located != position::entry) {
         return reason::end_of_stack;
       }
       if (!advance(frame, scratch)) {
@@ -351,9 +379,6 @@ private:
     frame.regs = regs;
     return frame;
   }
-
-  // An EXC_RETURN or FNC_RETURN value (ARMv8-M: 0xff in the top byte, or 0xfeffffff).
-  static constexpr bool exception_return(word pc) noexcept { return pc >= 0xfe000000U; }
 
   constexpr reason call(int st, control_block& exception, context& frame) const noexcept {
     exception.pr_cache.fnstart = frame.frame.fnstart;
@@ -379,6 +404,7 @@ private:
     if (!moved(before, frame.regs)) {
       return std::unexpected(error::malformed);
     }
+    frame.interrupted = false; // its caller's pc is a return address
     return {};
   }
 
@@ -398,11 +424,12 @@ private:
       const int st = (resuming ? state::unwind_frame_resume : state::unwind_frame_starting) |
                      state::force_unwind;
       resuming = false;
-      if (stop(1, st | (*located ? 0 : state::end_of_stack), exception.exception_class, &exception,
+      const bool at_entry = *located == position::entry;
+      if (stop(1, st | (at_entry ? 0 : state::end_of_stack), exception.exception_class, &exception,
                &frame, argument) != reason::no_reason) {
         return {.code = reason::failure};
       }
-      if (!*located) {
+      if (!at_entry) {
         return {.code = reason::end_of_stack};
       }
       const registers<arm> before = frame.regs;

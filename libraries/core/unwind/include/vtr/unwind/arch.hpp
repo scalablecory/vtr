@@ -139,5 +139,10 @@ void vtr_unwind_capture(vtr::unwind::registers<vtr::unwind::native_arch>* out) n
 // that called it is abandoned. Not `noexcept`: control leaves its callers as a throw
 // does, and a caller built with exceptions must keep its frame unwindable (abi.hpp).
 [[noreturn]] void vtr_unwind_restore(const vtr::unwind::registers<vtr::unwind::native_arch>* from);
+#if defined(VTR_UNWIND_EHABI)
+// The process stack pointer (PSP), for a backtrace crossing an exception frame stacked on
+// it (ehabi_exception.hpp); read live, so valid only inside the handler that is walking.
+std::uint32_t vtr_unwind_process_stack() noexcept;
+#endif
 }
 #endif

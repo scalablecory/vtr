@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `interrupt_hook.hpp`: `VTR_RISCV_INTERRUPT_HOOK`, an image's own code on one interrupt
+  cause, run on the interrupted stack. The trap entry calls `vtr_rv_route`, a weak alias
+  of `vtr_rv_trap`.
+
 - `vtr_unwind_capture` and `vtr_unwind_restore` for the `unwind` library (decision 0096
   item 2).
 

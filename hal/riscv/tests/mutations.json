@@ -127,5 +127,13 @@
   "to": "",
   "cmd": "tools/check.py test -p qemu-riscv32 rv_smp2_qemu",
   "why": "every hart but hart 0 parks before it touches a stack"
- }
+ },
+ {"file": "hal/riscv/src/machine.cpp", "from": "  call vtr_rv_route", "to": "  call vtr_rv_trap", "cmd": "tools/check.py test -p qemu-riscv32 interrupt_hook_qemu", "why": "the trap entry calls the route an image's hook replaces"},
+ {"file": "hal/riscv/include/vtr/riscv/interrupt_hook.hpp", "from": "  if (cause == Cause) {", "to": "  if (true) {", "cmd": "tools/check.py test -p qemu-riscv32 interrupt_hook_qemu", "why": "the hook runs on its own cause only"},
+ {"file": "hal/riscv/include/vtr/riscv/interrupt_hook.hpp", "from": "    vtr_rv_call_on_interrupted_stack(Hook);", "to": "    Hook();", "cmd": "tools/check.py test -p qemu-riscv32 interrupt_hook_qemu", "why": "the hook runs on the interrupted stack, not the 2 KiB trap stack"},
+ {"file": "hal/riscv/src/machine.cpp", "from": "  andi sp, t0, -16", "to": "  andi sp, sp, -16", "cmd": "tools/check.py test -p qemu-riscv32 interrupt_hook_qemu", "why": "the stack switch moves to the interrupted stack, aligned"},
+ {"file": "hal/riscv/src/machine.cpp", "from": "  csrw mscratch, s0\n", "to": "", "cmd": "tools/check.py test -p qemu-riscv32 interrupt_hook_qemu", "why": "a fault inside the hook stacks its trap below the current trap's frame (survives: no hook in a test faults)"},
+ {"file": "hal/riscv/include/vtr/riscv/interrupt_hook.hpp", "from": "    if constexpr (!handled_by_machine(Cause))", "to": "    if constexpr (true)", "cmd": "tools/check.py test -p qemu-riscv32 interrupt_hook_qemu", "why": "the HAL goes on to handle an interrupt it owns after the hook"},
+ {"file": "hal/riscv/include/vtr/riscv/interrupt_hook.hpp", "from": "return code == 3 || code == 7 || code == 11;", "to": "return code == 7 || code == 11;", "test": "riscv_drivers_test", "filter": "interrupt hook", "why": "the machine software interrupt is the HAL's"},
+ {"file": "hal/riscv/include/vtr/riscv/interrupt_hook.hpp", "from": "const std::uint32_t code = cause & 0x7fffffffu;", "to": "const std::uint32_t code = cause & 0xfu;", "test": "riscv_drivers_test", "filter": "interrupt hook", "why": "the whole exception code is compared, not its low bits"}
 ]

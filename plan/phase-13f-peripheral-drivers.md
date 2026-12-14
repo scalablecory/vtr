@@ -439,13 +439,19 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] I²S DMA: designware's I²S controller uses TFCR as its probe of what has left
             the FIFO, and DMA's handshake reads the same threshold; it needs per-block
             progress from the channel (written-back items while running) and a completion
-            rule for DMA writes. The DREQ numbers are in `rp1/dma.hpp`.
+            rule for DMA writes. The DREQ numbers are in `rp1/dma.hpp`. The design (from the
+            self-review): a parallel DMA path with a fixed TFCR watermark while the chain
+            runs, progress read from the chain, then a bounded wait at TFCR 0 for the last
+            frames; about the size of the SSI DMA part.
       - [ ] Host memory: `platform::pci_dma`'s translating, non-coherent domain (13k item
             15), then `dma_block` over it as well as the SRAM.
       - [ ] The README's "To verify on hardware" entries for DW_axi_dmac, DW_apb_ssi's DMA
             handshake and RP1's DREQ table, checked on a Pi 5 (phase 15).
       - [ ] One DMA engine concept shared by `bcm2835::dma` and `designware::axi_dmac` (the
-            queues are mirrored in shape), with a contract suite.
+            queues are mirrored in shape), with a contract suite: a `dma_engine` concept in
+            `libraries/platform` beside `machine::dma_domain`, and a `dma_queue<Engine,
+            Clock, Depth>` holding the lease queue, time bound, completion and quarantine;
+            `bcm2835::dma` gains the quarantine it lacks.
       - [ ] Benchmark numbers (a copy and an SPI transfer over DMA) on a quiet machine.
       - [ ] The adversarial review.
 

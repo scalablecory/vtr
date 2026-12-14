@@ -35,6 +35,12 @@ generic over a `regs` bus, so the host tests run them against simulated register
 - `include/vtr/riscv/riscv.hpp`: the machine's API (`board`, `setup`, the clock, idle,
   software lines, console, semihosting exit, the trap entry) and the inline CSR and
   interrupt-enable wrappers.
+- `include/vtr/riscv/interrupt_hook.hpp`: `VTR_RISCV_INTERRUPT_HOOK(cause, fn)`, an
+  image's own `noexcept` code run on one interrupt cause before the HAL's handling, for
+  device tests and latency measurement. The trap entry calls `vtr_rv_route`, a weak
+  alias of the handler that the macro replaces, so an image without a hook is
+  unchanged; the hook runs on the interrupted stack (`vtr_rv_call_on_interrupted_stack`
+  in `src/machine.cpp`, dropped from an image without a hook).
 - `include/vtr/riscv/mtimer.hpp`: the machine timer (`mtime`, `mtimecmp`) over a `regs`
   bus, as two 32-bit halves.
 - `include/vtr/riscv/ns16550.hpp`: the NS16550A UART's transmit side over a `regs` bus.
@@ -59,6 +65,10 @@ generic over a `regs` bus, so the host tests run them against simulated register
     rule: RV32 has no lock-free 64-bit atomics).
   - No handler touches the executor. Traps do not nest: `mstatus.MIE` stays clear in
     every handler.
+  - An image's interrupt hook (`interrupt_hook.hpp`) runs before the HAL's handling, on
+    the interrupted thread's stack (the 2 KiB trap stack is too small for a backtrace);
+    meanwhile `mscratch` points into the trap stack, so a fault in the hook is taken
+    and reported there.
 - The idle wait clears `mstatus.MIE`, checks the sink and the pending word, arms
   `mtimecmp`, then executes WFI. WFI wakes on an interrupt that is pending and enabled
   in `mie` whatever `mstatus.MIE` says, and the interrupt is taken when the mask is
@@ -135,9 +145,15 @@ on the chip in phase 15:
   lines (`rv_constrained_qemu`), the PMP guard's faults (`rv_overflow_qemu`,
   `rv_guard_top_qemu`, `rv_guard_load_qemu`), frame exhaustion (`rv_frames_qemu`),
   halting without semihosting (`rv_*halt_qemu`), a second hart parked
-  (`rv_smp2_qemu`) and PLIC device lines (`rv_plic_qemu`).
+  (`rv_smp2_qemu`) and PLIC device lines (`rv_plic_qemu`). The interrupt hook on the
+  machine timer, a backtrace from it ending at the stack switch with the trap stack
+  under half used, and a throw from it into std::terminate: `interrupt_hook_qemu`,
+  `interrupt_hook_throw_qemu` (`tests/freestanding/interrupt_hook.cpp`); without a
+  hook, `vtr_rv_route` stays an alias and the stack switch is not linked
+  (`interrupt_hook_unused_footprint`).
 - Per-test evidence is in `tests/README.md`; the mutation specs, most of them QEMU runs,
-  are in `tests/mutations.json`.
+  are in `tests/mutations.json`. The stack switch's `mscratch` handoff survives its
+  mutation: it matters only to a fault inside a hook, which no image takes.
 
 ## Benchmarks
 
