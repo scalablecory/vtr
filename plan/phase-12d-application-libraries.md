@@ -47,7 +47,11 @@ are the first application that uses phase 12's storage.
     - [ ] `http`'s own request-target checks (`check_target` and `valid_host` in
       `libraries/net/http/src/parser.cpp`) duplicate `uri::parse_target`; switching
       them adds an `http` to `uri` dependency and moves a hot path, so it waits for a
-      measured comparison.
+      measured comparison (the URI self-review, 2026-12-14): `http_bench`'s request parse
+      and `benchmarks/compare/http-parser` with each, quiet machine, both compilers;
+      switch if within about 2%, every target refused today still refused over the
+      `http_parser_fuzz` corpus, `http_footprint` growing by no more than uri's size,
+      and the dependency recorded in `rules.json` and `libraries/net/README.md`.
     - [ ] An adversarial review of `uri`.
   - [x] the per-request arena's gaps, before the routing core (S to M; from the arenas
     self-review, 2026-12-13). Decision 0100 items 4 to 9.

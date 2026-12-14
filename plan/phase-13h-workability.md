@@ -721,6 +721,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
               trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 12d URI and arenas self-review (2026-12-14; the source_lint brief line
+        is done): `mutate.py
+        --check-spec` (entries whose `from` text is gone) and `--since REV`; `check.py
+        test` warns when the selected tests build the whole tree; one `vtr::alloc::detail`
+        namespace only (a second clashed with `pool.hpp`'s inline one); the new-library
+        skill builds `-k` after a change to a widely included core header, before the gate.
   - [ ] From the 13j E7 elision self-review (2026-12-14): `frames.py list --instances`,
         `list --nested` and `check --propose` (measured plus 64, rounded); a scan listing
         every test that reads an allocator's counters, run before changes to `coro` or the
