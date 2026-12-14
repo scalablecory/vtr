@@ -1,0 +1,102 @@
+// URI references (RFC 3986): parsing into components, the authority's parts, HTTP's
+// request-target forms (RFC 9112 3.2), and recomposition (RFC 3986 5.3).
+//
+// parse() checks a whole URI-reference against the grammar of RFC 3986 (Appendix A),
+// percent-encodings included, and splits it into scheme, authority, path, query and
+// fragment as Appendix B does. Every view it returns borrows from the parsed text: nothing
+// is copied and nothing allocates. Input that does not match the grammar is std::nullopt,
+// never an exception: a URI comes from a peer, who chooses how often it is malformed
+// (decision 0096 item 4.3).
+//
+// Decoding, path segments and query parameters are in percent.hpp; dot-segment removal,
+// normalization and reference resolution, which write into a caller's arena, in
+// normalize.hpp. `outcome` is shared by those that produce text.
+//
+// Sources: RFC 3986 (STD 66), January 2005; RFC 9112 3.2 for request targets.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace vtr::uri {
+
+// Why an operation that writes text produced none. Each is a value (decision 0096 item 4):
+// `malformed` and `invalid_escape` are input a peer sends at line rate; `no_room` is an
+// arena the caller sized, which the caller answers (a server's 500).
+enum class outcome : std::uint8_t {
+  malformed,      // not a URI reference (or not the kind the operation needs)
+  invalid_escape, // a '%' not followed by two hex digits (decoding only: parse refuses it)
+  no_room,        // the arena could not hold the result
+};
+
+// A URI reference split into its five components (RFC 3986 3, 4.1), each borrowed from the
+// text parsed and without its delimiter. A component that is absent differs from one that
+// is empty ("a:" has no authority, "a://" an empty one): the has_ flags say which; the path
+// is always defined, possibly empty.
+struct reference {
+  std::string_view scheme, authority, path, query, fragment;
+  bool has_scheme = false, has_authority = false, has_query = false, has_fragment = false;
+
+  // A URI (scheme present) rather than a relative reference (4.1, 4.2).
+  [[nodiscard]] constexpr bool is_uri() const noexcept { return has_scheme; }
+  // An absolute-URI: a scheme and no fragment (4.3).
+  [[nodiscard]] constexpr bool is_absolute() const noexcept { return has_scheme && !has_fragment; }
+  // The length of the recomposed reference (5.3).
+  [[nodiscard]] std::size_t size() const noexcept;
+  // Writes the recomposed reference (5.3) to the front of `out`, which holds at least
+  // size() bytes, and returns its length. For a reference parse() returned, it is the text
+  // parsed, byte for byte.
+  std::size_t write(std::span<char> out) const noexcept;
+};
+
+// Parses a URI-reference (RFC 3986 4.1): a URI, or a relative reference. std::nullopt when
+// `text` does not match the grammar, a malformed or truncated percent-encoding included.
+[[nodiscard]] std::optional<reference> parse(std::string_view text) noexcept;
+
+// The kinds of host (3.2.2).
+enum class host_kind : std::uint8_t { reg_name, ipv4, ipv6, ipv_future };
+
+// An authority's parts (3.2), borrowed from the text parsed. `host` is as written: an IP
+// literal keeps its brackets (host_kind ipv6 or ipv_future), and a reg-name its case and
+// percent-encodings.
+struct authority {
+  std::string_view userinfo, host, port;
+  bool has_userinfo = false, has_port = false;
+  host_kind kind = host_kind::reg_name;
+
+  // The port as a number: std::nullopt when absent, empty or over 65535.
+  [[nodiscard]] std::optional<std::uint16_t> port_number() const noexcept;
+};
+
+// Parses an authority (3.2): [ userinfo "@" ] host [ ":" port ]. std::nullopt when it does
+// not match the grammar. An empty host is a valid reg-name (as in "file:///etc").
+[[nodiscard]] std::optional<authority> parse_authority(std::string_view text) noexcept;
+
+// Whether `text` is an IPv4address (3.2.2: four decimal octets, no leading zeros) or an
+// IPv6address (3.2.2's ABNF, without brackets; zone identifiers are not part of it).
+[[nodiscard]] bool is_ipv4(std::string_view text) noexcept;
+[[nodiscard]] bool is_ipv6(std::string_view text) noexcept;
+
+// The four forms of an HTTP request-target (RFC 9112 3.2).
+enum class target_form : std::uint8_t { origin, absolute, authority, asterisk };
+
+// A request-target split by form. Origin-form fills `ref.path` and the query; absolute-form
+// all of `ref` but the fragment; authority-form only `ref.authority`; asterisk-form none.
+struct request_target {
+  target_form form = target_form::origin;
+  reference ref;
+};
+
+// Parses a request-target for `method` (RFC 9112 3.2): CONNECT takes authority-form only
+// (uri-host ":" port, no userinfo); "*" is asterisk-form, for OPTIONS only; a target
+// starting with '/' is origin-form (absolute-path [ "?" query ], so "//a" is a path, not an
+// authority); anything else must be absolute-form (an absolute-URI: no fragment).
+// std::nullopt when the target does not match its form. Whether a port is in range, or a
+// scheme is http, is the caller's question.
+[[nodiscard]] std::optional<request_target> parse_target(std::string_view target,
+                                                         std::string_view method) noexcept;
+
+} // namespace vtr::uri

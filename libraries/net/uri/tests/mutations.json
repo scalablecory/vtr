@@ -1,0 +1,226 @@
+[
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "    if (c != '%' || text.size() - i < 3 || !in(text[i + 1], detail::hex) ||\n        !in(text[i + 2], detail::hex))",
+  "to": "    if (c != '%' || text.size() - i < 3 || !in(text[i + 1], detail::hex))",
+  "test": "uri_test",
+  "filter": "malformed escapes are refused",
+  "why": "an escape's second digit unchecked: \"%4g\" accepted"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "  if (s.empty() || !in(s[0], detail::alpha))\n    return false;\n  for (const char c : s)\n    if (!in(c, detail::scheme_char))",
+  "to": "  if (s.empty())\n    return false;\n  for (const char c : s)\n    if (!in(c, detail::scheme_char))",
+  "test": "uri_test",
+  "filter": "a colon in a first segment",
+  "why": "a scheme may begin with a digit"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "  return before >= 0 && after >= 0 && before + after <= 7;",
+  "to": "  return before >= 0 && after >= 0 && before + after <= 8;",
+  "test": "uri_test",
+  "filter": "IPv6 addresses follow every alternative",
+  "why": "\"::\" may stand for no group: nine groups accepted"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "      if (tail && group.find('.') != std::string_view::npos)",
+  "to": "      (void)tail;\n      if (group.find('.') != std::string_view::npos)",
+  "test": "uri_test",
+  "filter": "IPv6 addresses follow every alternative",
+  "why": "an IPv4 address accepted before \"::\""
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "    if (n == 0 || n > 3 || value > 255 || (n > 1 && text[0] == '0'))",
+  "to": "    if (n == 0 || n > 3 || value > 255)",
+  "test": "uri_test",
+  "filter": "IPv4 addresses follow dec-octet exactly",
+  "why": "a leading zero accepted in an octet"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "  if (i == 1 || i + 1 >= s.size() || s[i] != '.')",
+  "to": "  if (i + 1 >= s.size() || s[i] != '.')",
+  "test": "uri_test",
+  "filter": "hosts are IPv4 addresses, IP literals",
+  "why": "IPvFuture without a version digit accepted"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "    if (value > 65535)\n      return std::nullopt;",
+  "to": "    if (value > 65536)\n      return std::nullopt;",
+  "test": "uri_test",
+  "filter": "an authority splits into userinfo",
+  "why": "port 65536 taken as a port number"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "    if (!a || a->has_userinfo || !a->has_port)",
+  "to": "    if (!a || a->has_userinfo)",
+  "test": "uri_test",
+  "filter": "request targets take the form",
+  "why": "CONNECT's authority-form accepted without a port"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "    if (method != \"OPTIONS\")\n      return std::nullopt;",
+  "to": "    if (false)\n      return std::nullopt;",
+  "test": "uri_test",
+  "filter": "request targets take the form",
+  "why": "asterisk-form accepted for a method other than OPTIONS"
+ },
+ {
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "  if (has_query) {\n    put(\"?\");",
+  "to": "  if (false) {\n    put(\"?\");",
+  "test": "uri_test",
+  "filter": "an absent component differs from an empty one",
+  "why": "recomposition drops an empty query"
+ },
+ {
+  "file": "libraries/net/uri/src/percent.cpp",
+  "from": "  if (text.find('%') == std::string_view::npos && !plus_decodes)\n    return text;",
+  "to": "  if (text.find('%') == std::string_view::npos && !plus_decodes && false)\n    return text;",
+  "test": "uri_test",
+  "filter": "decoding borrows text without escapes",
+  "why": "text without an escape copied into the arena"
+ },
+ {
+  "file": "libraries/net/uri/src/percent.cpp",
+  "from": "    if (escape_at(text, i) < 0)\n      return std::nullopt;\n    i += 2;",
+  "to": "    if (escape_at(text, i) < 0)\n      return std::nullopt;",
+  "test": "uri_test",
+  "filter": "decoding borrows text without escapes",
+  "why": "decoded_size counts an escape as three bytes: the allocation is not exact"
+ },
+ {
+  "file": "libraries/net/uri/src/percent.cpp",
+  "from": "  return j == text.size();",
+  "to": "  return true;",
+  "test": "uri_test",
+  "filter": "decodes_to compares as it decodes",
+  "why": "a raw text that decodes to a prefix matches"
+ },
+ {
+  "file": "libraries/net/uri/src/percent.cpp",
+  "from": "  auto* out = static_cast<char*>(arena.allocate(*size, 1));\n  if (out == nullptr)\n    return std::unexpected(outcome::no_room);",
+  "to": "  auto* out = static_cast<char*>(arena.allocate(*size, 1));",
+  "test": "uri_test",
+  "filter": "decoding into a full arena is no_room",
+  "why": "a full arena's nullptr written through"
+ },
+ {
+  "file": "libraries/net/uri/include/vtr/uri/percent.hpp",
+  "from": "    const char* from = path_.data() + (path_.front() == '/' ? 1 : 0);",
+  "to": "    const char* from = path_.data();",
+  "test": "uri_test",
+  "filter": "a path's segments are split on the raw",
+  "why": "an absolute path's leading '/' gives an empty first segment"
+ },
+ {
+  "file": "libraries/net/uri/include/vtr/uri/percent.hpp",
+  "from": "      while (!rest_.empty() && rest_.front() == '&')\n        rest_.remove_prefix(1);",
+  "to": "      if (!rest_.empty() && rest_.front() == '&')\n        rest_.remove_prefix(1);",
+  "test": "uri_test",
+  "filter": "a query's parameters split",
+  "why": "\"&&\" gives an empty parameter"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "    while (written > 0 && out[written - 1] != '/')\n      --written;\n    if (written > 0)\n      --written;",
+  "to": "    while (written > 0 && out[written - 1] != '/')\n      --written;",
+  "test": "uri_resolve_test",
+  "filter": "dot segments are removed as RFC 3986 5.2.4",
+  "why": "\"..\" leaves the '/' before the segment it removes"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "    } else if (in == \"/.\") { // B\n      in = in.substr(0, 1);",
+  "to": "    } else if (in == \"/.\") { // B\n      in = {};",
+  "test": "uri_resolve_test",
+  "filter": "dot segments are removed as RFC 3986 5.2.4",
+  "why": "a trailing \"/.\" loses its '/'"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "    query = rel.has_query ? rel.query : base_uri.query;",
+  "to": "    query = base_uri.query;",
+  "test": "uri_resolve_test",
+  "filter": "every normal example of RFC 3986 5.4.1",
+  "why": "\"?y\" keeps the base's query"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "  if (base.has_authority && base.path.empty()) {",
+  "to": "  if (base.has_authority && base.path.empty() && false) {",
+  "test": "uri_resolve_test",
+  "filter": "Go net/url",
+  "why": "merging with an empty base path under an authority loses the '/'"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "  if (!has_authority && len >= 2 && w.out[from] == '/' && w.out[from + 1] == '/') {",
+  "to": "  if (!has_authority && false && len >= 2 && w.out[from] == '/' && w.out[from + 1] == '/') {",
+  "test": "uri_resolve_test",
+  "filter": "resolution refuses a base without a scheme",
+  "why": "a path beginning \"//\" without an authority reads back as one"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "  if (!base_parts || !ref_parts || !base_parts->has_scheme)",
+  "to": "  if (!base_parts || !ref_parts)",
+  "test": "uri_resolve_test",
+  "filter": "resolution refuses a base without a scheme",
+  "why": "a relative base accepted"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "        default_port_number != 0 && (auth->port.empty() || (port && *port == default_port_number));",
+  "to": "        default_port_number != 0 && (auth->port.empty() || (port && false));",
+  "test": "uri_resolve_test",
+  "filter": "http and https normalize their empty path",
+  "why": "the default port kept"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "  if (default_port_number != 0 && ref.has_authority && result.size == path_from)\n    result.put('/');",
+  "to": "  if (default_port_number != 0 && ref.has_authority && result.size == path_from)\n    (void)0;",
+  "test": "uri_resolve_test",
+  "filter": "http and https normalize their empty path",
+  "why": "an http URI's empty path not made \"/\""
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "      if (!detail::in(c, detail::unreserved)) {",
+  "to": "      if (true) {",
+  "test": "uri_resolve_test",
+  "filter": "normalization makes RFC 3986 6.2.2",
+  "why": "an unreserved character's encoding kept"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "    put_normalized(result, auth->host, true);",
+  "to": "    put_normalized(result, auth->host, false);",
+  "test": "uri_resolve_test",
+  "filter": "normalization makes RFC 3986 6.2.2",
+  "why": "the host keeps its case"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "  if (ref.has_scheme || ref.has_authority || ref.path.starts_with('/'))\n    finish_path(result, path_from, ref.has_authority);",
+  "to": "  if (ref.has_scheme || ref.has_authority)\n    finish_path(result, path_from, ref.has_authority);",
+  "test": "uri_resolve_test",
+  "filter": "normalization keeps a relative path's dot segments",
+  "why": "an absolute path's dot segments kept"
+ },
+ {
+  "file": "libraries/net/uri/src/normalize.cpp",
+  "from": "  if (ref.has_scheme || ref.has_authority || ref.path.starts_with('/'))\n    finish_path(result, path_from, ref.has_authority);",
+  "to": "  finish_path(result, path_from, ref.has_authority);",
+  "test": "uri_resolve_test",
+  "filter": "normalization keeps a relative path's dot segments",
+  "why": "a relative path's \"..\" removed, changing its meaning"
+ }
+]
