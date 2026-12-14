@@ -49,15 +49,19 @@ parser (the footprint gates below).
   buffered HTTP/1.1 handler type, `void operator()(const http::request&, http::response&)`,
   on each request's END_STREAM: the same handler object serves both protocols. The
   handler's response is an `http2::response`, which also takes an HPACK prepared set.
-  Requests are answered 413 (body over `limits.max_body`), 431 (fields over
-  `max_header_list_size`, or a request with a body whose field entries do not fit its
-  buffer beside the head and body), 500 (an invalid status, or response fields
-  over 4096 octets) or 503 (no response buffer) without ending the connection.
+  Each request's head (method, path, authority, fields) and trailers are copied into an
+  arena from the composition's `alloc::arena_source` (as `http`'s server: a
+  `default_arenas` per connection when none is given), which the handler allocates from
+  and may take. Requests are answered 413 (body over `limits.max_body`), 431 (fields over
+  `max_header_list_size`, or an arena too full for the head or the trailers), 500 (an
+  invalid status, or response fields over 4096 octets) or 503 (no response buffer, or no
+  arena) without ending the connection.
 - `vtr/http2/client.hpp`: `http2::client`, one connection, `exchange()` sending a batch of
   requests multiplexed (as many at once as the server's SETTINGS_MAX_CONCURRENT_STREAMS
-  allows) and collecting the responses into caller storage; a request the server refused
-  or did not process (REFUSED_STREAM, above its GOAWAY) is reported `refused`, so the
-  caller may retry it.
+  allows) and collecting the responses into caller storage: each body into its storage,
+  its fields and trailers into its arena (`client_response::arena`); a request the server
+  refused or did not process (REFUSED_STREAM, above its GOAWAY) is reported `refused`, so
+  the caller may retry it.
 
 Untrusted input: frames, field blocks and bodies from peers in either role, fuzzed by its own targets (`http2_connection_fuzz`, `http2_hpack_fuzz`)
 Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint`
@@ -90,13 +94,22 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `src/hpack.cpp`: HPACK decoding, the dynamic table and the encoder.
 
 ## Ownership, cancellation, allocation
-Nothing allocates. The connection core works in its `connection_storage` (in the
+The connection core allocates nothing. It works in its `connection_storage` (in the
 connection object: in the server's per-connection coroutine frame, in the client object)
 and on the caller's buffers: DATA payloads and decoded fields in an event are borrowed
-from the input and the decode buffer until the next `receive()`. The server takes two
+from the input and the decode buffer until the next `receive()`. The server copies each
+request's head out of the event into an arena from its arena source when its HEADERS
+arrive (with a body or without), and the trailers when they arrive; the arena goes back
+once the response's HEADERS are written, unless the handler took it
+(`http::request::take_arena()`). Given no source, each connection holds a
+`default_arenas`: one block of twice `max_header_list_size` plus 256 octets from the
+default pool per request (a list is counted with 32 octets per field, an entry's size).
+The client copies each response's fields and trailers into the caller's arena
+(`client_response::arena`); one too full fails the response as `too_large` and resets
+the stream, never truncating. The server takes two
 `conn_pool` buffers per connection (input and output; each must hold a frame of
 SETTINGS_MAX_FRAME_SIZE and its header, else the connection is closed and counted in
-`no_buffer`), one more per request with a body until its handler returns (at most
+`no_buffer`), one more per request with a body, for the body, until its handler returns (at most
 `max_request_buffers` per connection, 4 by default; more are refused with REFUSED_STREAM
 and counted in `refused_no_buffer`), and one `resp_pool` buffer per response until its
 last DATA frame is written. A handler's `forward()`ed body is sent from the retained
@@ -165,17 +178,20 @@ Every limit is a template argument or a config value; the defaults:
   with chunked delivery, partial writes and three seeds; concurrent streams, bodies past the
   windows, 413, 431, 500, 503, refused streams retried, graceful stop, idle timeout, an
   HTTP/1.1 request answered with GOAWAY(PROTOCOL_ERROR); the server and client configs'
-  `valid()` and their refusals (the accept loop, a connection, `exchange`).
+  `valid()` and their refusals (the accept loop, a connection, `exchange`); the arenas
+  (lent and given back, taken past the connection, none to lend, exhausted at each
+  allocation site of a request and of a response), with request and response trailers
+  sent by a peer driven frame by frame.
 - `http2_interop`: h2spec 2.6.0 (pinned by SHA-256, decision 0048) against `http2_hello`
   on io_uring sockets, 146 tests, 146 passed; curl 8.5.0 with nghttp2 1.59.0
   (`--http2-prior-knowledge`: GET, a body, three requests on one connection, a 413). Each
   tool that is not installed is skipped, never passed.
 - Fuzz targets `http2_connection_fuzz` (either role, with an adapter's actions between
   pieces) and `http2_hpack_fuzz` (blocks sharing a table, round trip through the encoder).
-- Mutations (`tools/mutate.py --spec tests/mutations.json`, 34, each killed but one: a
-  request's trailers reaching the handler survives, as `http2::client` sends no trailers
-  and no adapter test sends any): the fields of a request with a body, the
-  configs' `valid()` and where each is refused, the rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
+- Mutations (`tools/mutate.py --spec tests/mutations.json`, 44, each killed): a
+  request's fields and trailers reaching the handler, each arena check (none to lend, a
+  full one at each site of a request and a response, given back once the HEADERS are
+  written), the configs' `valid()` and where each is refused, the rapid-reset budget, the CONTINUATION bound, the block storage bound, block contiguity,
   the connection and stream window overflow checks, the stream receive window, the
   SETTINGS flood bound, DATA padding at its boundary, the SETTINGS_MAX_FRAME_SIZE range,
   streams above our GOAWAY, a later GOAWAY's last stream, the RFC 9218 alternation,

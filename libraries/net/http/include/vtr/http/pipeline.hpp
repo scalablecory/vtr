@@ -4,7 +4,7 @@
 //   http::pipelined_client<Stream, Timers, sync::wait_list> c(stream, timers, ex, pool, cfg, st);
 //   auto r = co_await c.begin("GET", "/a", "example.com");  // waits for send ownership
 //   co_await r->finish();                                   // batched or sent
-//   auto head = co_await r->receive();                      // in request order
+//   auto head = co_await r->receive(arena);                 // in request order
 //   for (;;) { auto piece = co_await r->read(); ... empty at the end }
 //
 // Sending. A request holds send ownership from begin() until finish() (or its
@@ -37,9 +37,11 @@
 // Receiving: responses are read in request order; a request's receive() waits until its
 // response is next. A request destroyed before its response was read has it drained by
 // the next receiver (within max_drain bytes and drain_timeout, else the connection is
-// retired). Responses are parsed as by http::client (1xx skipped, bodies borrowed from
-// the connection buffer until the next read). The head (with its trailers) stays valid
-// until the empty read that ends the body and the caller's next suspension.
+// retired). Responses are parsed as by http::client (1xx skipped, the head and trailers
+// copied into the arena given to receive(), bodies borrowed from the connection buffer
+// until the next read). The response_head stays valid until the empty read that ends the
+// body and the caller's next suspension; the fields it points to, while the arena lives.
+// A drained response's head goes into a pool buffer for the drain.
 //
 // Eligibility: at most MaxOutstanding requests in flight; no request starts after a
 // non-idempotent one (RFC 9110 9.2.2) until its final status has arrived. Nothing is
@@ -284,8 +286,14 @@ public:
     }
     vtr::task<bool> finish() { return c_->finish(*this); }
     vtr::task<bool> wait_for_sent() { return c_->wait_for_sent(*this); }
-    vtr::task<io::result<continue_result>> wait_continue() { return c_->wait_continue(*this); }
-    vtr::task<io::result<const response_head*>> receive() { return c_->receive(*this); }
+    // A final response that arrives here is parsed into `arena`; give receive() the same.
+    vtr::task<io::result<continue_result>> wait_continue(alloc::arena_ref arena) {
+      return c_->wait_continue(*this, arena);
+    }
+    // The head and its trailers go into `arena` (the caller's), as http::client::receive.
+    vtr::task<io::result<const response_head*>> receive(alloc::arena_ref arena) {
+      return c_->receive(*this, arena);
+    }
     vtr::task<io::result<std::span<const std::byte>>> read() { return c_->read(*this); }
 
     [[nodiscard]] bool upload_stopped() const noexcept {
@@ -1022,7 +1030,7 @@ private:
 
   enum class head_result : std::uint8_t { final, continued, timed_out, failed };
 
-  vtr::task<io::result<const response_head*>> receive(request& r) {
+  vtr::task<io::result<const response_head*>> receive(request& r, alloc::arena_ref arena) {
     if (!live(r) || slots_[r.idx_].taken)
       co_return std::unexpected(io::error::invalid_argument);
     {
@@ -1057,7 +1065,7 @@ private:
     if (head_ready_) {
       head_ready_ = false;
     } else if (rstate_ == rstate::none) {
-      const auto h = co_await read_head(false, time::instant::max());
+      const auto h = co_await read_head(false, time::instant::max(), arena);
       if (h != head_result::final) {
         receiving_ = false;
         co_return std::unexpected(broken_ ? err_ : io::error::io_failure);
@@ -1082,10 +1090,10 @@ private:
     co_return co_await next_piece(time::instant::max());
   }
 
-  // Reads the head slot's response head into head_. `until_continue`: return at a 100
-  // (wait_continue). `cap`: an earlier deadline for each read (the continue wait's).
-  // Defined in detail/pipeline_read.hpp.
-  vtr::task<head_result> read_head(bool until_continue, time::instant cap);
+  // Reads the head slot's response head into head_, its bytes and entries (and later its
+  // trailers) in `arena`. `until_continue`: return at a 100 (wait_continue). `cap`: an
+  // earlier deadline for each read (the continue wait's). In detail/pipeline_read.hpp.
+  vtr::task<head_result> read_head(bool until_continue, time::instant cap, alloc::arena_ref arena);
 
   // The next piece of the head slot's body; empty at its end, which releases the receive
   // order to the next request.
@@ -1118,8 +1126,13 @@ private:
       co_return; // someone else took it meanwhile
     receiving_ = true;
     const time::instant until = t_->now() + cfg_->drain_timeout;
+    // Its owner's arena may be gone: the head and trailers go into a pool buffer (an
+    // empty one fails the parse: the connection is retired).
+    vtr::lease scratch = pool_->try_acquire();
+    alloc::span_arena arena(scratch.spare());
+    arena_ = arena;
     if (rstate_ == rstate::none && !head_ready_) {
-      if (co_await read_head(false, until) != head_result::final) {
+      if (co_await read_head(false, until, arena) != head_result::final) {
         if (!broken_)
           retire(io::error::timed_out);
         co_return;
@@ -1145,7 +1158,7 @@ private:
     ++stats_->drained;
   }
 
-  vtr::task<io::result<continue_result>> wait_continue(request& r) {
+  vtr::task<io::result<continue_result>> wait_continue(request& r, alloc::arena_ref arena) {
     if (!owner(r) || !expect_)
       co_return std::unexpected(io::error::invalid_argument);
     if (!co_await emit_head(false))
@@ -1177,7 +1190,7 @@ private:
     if (head_ready_ || rstate_ != rstate::none)
       co_return continue_result::final_response; // already answered
     receiving_ = true;
-    const head_result h = co_await read_head(true, until);
+    const head_result h = co_await read_head(true, until, arena);
     receiving_ = false;
     notify();
     switch (h) {
@@ -1204,37 +1217,19 @@ private:
     time::instant d = whole < each ? whole : each;
     return cap < d ? cap : d;
   }
-  // Every read leaves the head reserve (detail/head_entries.hpp): the buffer may hold the
-  // next responses read ahead, and a head that completes needs room for its entries.
-  vtr::task<io::result<std::size_t>> read_more(time::instant cap) {
-    const std::uint32_t room = detail::read_room(in_, cfg_->lim.max_head);
-    if (in_.offset() + in_.size() >= room) {
-      ++stats_->bad_responses;
-      co_return std::unexpected(io::error::message_too_long);
-    }
-    io::cancel_source src;
-    typename Timers::deadline dl(*t_, src, read_deadline(cap));
-    const std::uint32_t whole = in_.capacity();
-    auto c = co_await s_->read(detail::with_capacity(std::move(in_), room), src.token());
-    in_ = detail::with_capacity(std::move(c.buffer), whole);
-    if (!c.status) {
-      if (c.status.error() == io::error::canceled && t_->now() < cap)
-        ++stats_->timeouts;
-      co_return std::unexpected(c.status.error());
-    }
-    co_return *c.status;
-  }
+  // Reads more into in_, up to its capacity (it may hold the next responses read ahead).
+  // In detail/pipeline_read.hpp.
+  vtr::task<io::result<std::size_t>> read_more(time::instant cap);
   std::span<const std::byte> body_bytes(std::size_t n) const noexcept {
     return in_.bytes().subspan(body_from_, n);
   }
-  // Parses the located head in in_ (obs-folds unfolded in place, RFC 9112 5.2), its field
-  // entries right behind it. The bytes of in_ the head takes; 0 when it failed.
-  std::size_t place_head(bool head_request) noexcept {
-    return detail::place_entries(in_, parser_.head_size(), [&](alloc::span_arena& entries) {
-      return parser_.parse_unfolding({reinterpret_cast<char*>(in_.bytes().data()), in_.size()},
-                                     cfg_->lim, head_request, head_,
-                                     entries) == head_state::complete;
-    });
+  // Parses the located head in in_ into arena_ (a copy, obs-folds unfolded in it: RFC
+  // 9112 5.2); false when it failed (a full arena counts as a head over its budget).
+  bool parse_head(bool head_request) noexcept {
+    const std::span<char> copy =
+        copy_into(arena_, {reinterpret_cast<const char*>(in_.bytes().data()), parser_.head_size()});
+    return !copy.empty() && parser_.parse_unfolding(copy, cfg_->lim, head_request, head_, arena_) ==
+                                head_state::complete;
   }
   void drop_front(std::size_t n) noexcept {
     const std::size_t rest = in_.size() - n;
@@ -1284,6 +1279,7 @@ private:
   // The response being read (the head slot's).
   rstate rstate_ = rstate::none;
   vtr::lease in_, trailers_;
+  alloc::arena_ref arena_; // the response's head and trailers (read_head's arena)
   response_parser parser_;
   response_head head_;
   chunked_decoder dec_;

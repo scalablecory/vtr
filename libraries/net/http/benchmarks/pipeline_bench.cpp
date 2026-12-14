@@ -13,6 +13,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/http/pipeline.hpp>
+#include <vtr/http/testing/entries.hpp>
 #include <vtr/sync/sync.hpp>
 
 using namespace vtr;
@@ -101,13 +102,14 @@ using seq_client = http::client<mem_stream, exec::executor>;
 using pipe_client = http::pipelined_client<mem_stream, exec::executor, sync::wait_list>;
 
 task<void> seq_worker(seq_client& c, std::uint64_t n, std::uint64_t* done) {
+  http::testing::entries<> arena; // each response's head, emptied for the next
   for (std::uint64_t i = 0; i < n; ++i) {
     if (!c.begin("GET", "/", "vtr.local"))
       __builtin_trap();
     const bool finished = co_await c.finish();
     if (!finished)
       __builtin_trap();
-    auto h = co_await c.receive();
+    auto h = co_await c.receive(arena);
     if (!h)
       __builtin_trap();
     for (;;) {
@@ -122,6 +124,7 @@ task<void> seq_worker(seq_client& c, std::uint64_t n, std::uint64_t* done) {
 }
 
 task<void> pipe_worker(pipe_client& c, std::uint64_t n, std::uint64_t* done) {
+  http::testing::entries<> arena; // each response's head, emptied for the next
   for (std::uint64_t i = 0; i < n; ++i) {
     auto r = co_await c.begin("GET", "/", "vtr.local");
     if (!r)
@@ -129,7 +132,7 @@ task<void> pipe_worker(pipe_client& c, std::uint64_t n, std::uint64_t* done) {
     const bool finished = co_await r->finish();
     if (!finished)
       __builtin_trap();
-    auto h = co_await r->receive();
+    auto h = co_await r->receive(arena);
     if (!h)
       __builtin_trap();
     for (;;) {

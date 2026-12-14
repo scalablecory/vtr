@@ -6,12 +6,15 @@
 // connection stays open between batches until close() or a failure.
 //
 // Memory: the connection storage (`Storage`, in the client), two buffers from `pool` (input
-// and output, each at least max_frame_size + 9 octets), the caller's response storage.
+// and output, each at least max_frame_size + 9 octets), the caller's response storage
+// (each response's body storage, and its arena for the fields and trailers).
 // Frames: exchange() and close(), one write_all per flush, from the default pool.
 #pragma once
 
 #include <cstring>
+#include <vtr/allocators/arena.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/http/parser.hpp>
 #include <vtr/http2/connection.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/stream_util.hpp>
@@ -50,7 +53,8 @@ enum class outcome : std::uint8_t {
   complete,  // the whole response arrived
   reset,     // the server reset the stream (`code`), or it was malformed (PROTOCOL_ERROR)
   refused,   // not processed: REFUSED_STREAM, above a GOAWAY, or no stream could be opened
-  too_large, // the response's fields were over max_header_list_size (the stream was reset)
+  too_large, // the response's fields were over max_header_list_size, or the response's
+             // arena could not hold them (the stream was reset)
   failed,    // the connection failed
 };
 
@@ -58,9 +62,13 @@ struct client_response {
   std::uint16_t status = 0;
   std::span<std::byte> body_storage; // the caller's; a longer body sets `truncated`
   std::size_t body_size = 0;
-  std::span<char> field_storage; // "name: value\n" per field, trailers too
-  std::size_t field_size = 0;
-  bool truncated = false;
+  // The caller's arena (any alloc::arena_allocator, which must outlive the exchange): the
+  // response's fields and trailers are copied there, names, values and entries, and stay
+  // valid for as long as the caller keeps it. One that cannot hold them fails the response
+  // (too_large, the stream reset): nothing is truncated.
+  alloc::arena_ref arena;
+  std::span<const http::field> fields, trailers;
+  bool truncated = false; // the body was longer than body_storage
   outcome result = outcome::pending;
   error_code code = error_code::no_error;
   std::uint32_t stream = 0;
@@ -92,7 +100,9 @@ private:
   }
   bool start(const client_request& r, client_response& out) noexcept;
   void on_event(const event& ev, std::span<client_response> rs) noexcept;
-  void put_fields(client_response& r, std::span<const http::field> f) noexcept;
+  // Copies a field section's fields (or trailers) into the response's arena; false when
+  // it is full.
+  bool put_fields(client_response& r, const event& ev) noexcept;
   vtr::task<bool> flush();
 
   Stream* s_;
@@ -156,24 +166,8 @@ bool client<Stream, Timers, Storage>::start(const client_request& r,
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Storage>
-void client<Stream, Timers, Storage>::put_fields(client_response& r,
-                                                 std::span<const http::field> f) noexcept {
-  for (const auto& x : f) {
-    const std::size_t need = x.name.size() + 2 + x.value.size() + 1;
-    if (r.field_storage.size() - r.field_size < need) {
-      r.truncated = true;
-      return;
-    }
-    char* p = r.field_storage.data() + r.field_size;
-    std::memcpy(p, x.name.data(), x.name.size());
-    p += x.name.size();
-    *p++ = ':';
-    *p++ = ' ';
-    if (!x.value.empty())
-      std::memcpy(p, x.value.data(), x.value.size());
-    p[x.value.size()] = '\n';
-    r.field_size += need;
-  }
+bool client<Stream, Timers, Storage>::put_fields(client_response& r, const event& ev) noexcept {
+  return http::copy_fields(r.arena, ev.fields, ev.trailers ? r.trailers : r.fields);
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Storage>
@@ -198,7 +192,11 @@ void client<Stream, Timers, Storage>::on_event(const event& ev,
     }
     if (!ev.trailers)
       r->status = ev.status;
-    put_fields(*r, ev.fields);
+    if (!put_fields(*r, ev)) {
+      r->result = outcome::too_large;
+      c_.reset(ev.stream, error_code::cancel);
+      return;
+    }
     if (ev.end_stream) {
       r->result = outcome::complete;
       ++stats_->responses;

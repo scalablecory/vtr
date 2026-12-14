@@ -16,9 +16,40 @@ are the first application that uses phase 12's storage.
       these is a separate target (GAP-10). The design is `research/web-minimal-api.md`.
       The acceptance example is the owner's (2026-12-13): a one-screen REST hello world
       (about 30 lines, its section 5) that builds as a Linux process and as a bootable
-      image, boots on QEMU in ctest, and answers a request. In order:
+      image, boots on QEMU in ctest, and answers a request. It includes an async handler
+      (the owner, 2026-12-13): a named coroutine handler that awaits real I/O before it
+      answers, to show what a realistic request looks like. It fetches the current time
+      from a web server through the `http` client (the owner, 2026-12-13): an HTTP GET to
+      a configured upstream, whose answer (its body, or its `Date` header) the handler
+      returns. The upstream is configured by name and resolved through DNS (the owner,
+      2026-12-13), with `dns`'s resolver asking the server the host learned: DHCP's
+      option 6 on the native hosts, the system's resolver configuration on the Linux
+      host. The host wires the resolver into what the handler sees, so the
+      application file names a host and never an address. In ctest the upstream is a
+      server the test provides, under a name the test's DNS answers (dnsmasq in the
+      QEMU lab, a simulated DNS server in the simulated host); on a real network it can
+      be any web server. A name that does not resolve answers 502, and a resolver
+      timeout 504, both as values and both tested.
+      Its timeout and the upstream's failure are handled and shown (a 502 or 504 as a
+      value). The QEMU test and the simulated host both exercise it, the failure
+      included. In order:
   - URI parsing and normalization as a public API (RFC 3986), fuzzed. Routing uses it,
     never its own decoder (S to M);
+  - the per-request arena's gaps, before the routing core (S to M; from the arenas
+    self-review, 2026-12-13):
+    - room for handler allocations: `default_arenas` is the head and trailer budgets
+      plus 64 bytes, so a large head leaves a handler almost nothing. A `handler_room`
+      setting;
+    - typed allocation (`make<T>()`, `copy(string_view)`) in place of casts from
+      `void*`;
+    - a stable `web::arena` object a handler binds by reference (`arena_ref` is a
+      value);
+    - mark and rewind, so a rejected route's decoding is not kept;
+    - a streaming handler's `take_arena()`, effective at the body's end, with the
+      trailers parsed into the taken arena;
+    - the failing-at-the-k-th-allocation test source, written twice today (http and
+      http2 tests), moved to `vtr/allocators/testing/` before `web` becomes the third
+      user;
   - the routing core (L), after 13h's caller-specified arenas:
     - Route tables are types. Dispatch is generated at compile time (constexpr) into
       code equivalent to a hand-written router: a trie over path segments built once as
@@ -50,11 +81,21 @@ are the first application that uses phase 12's storage.
       every rejection, and a compile-failure test for each ambiguity kind.
   - coroutine handlers (M): a buffered-coroutine handler kind in `http`, with its frame
     budget in `libraries/net/http/tests/frames.json`. The router awaits it from one call
-    site, and its frames come from the request arena;
+    site, and its frames come from the request arena. It lands before the example,
+    which needs it for its async handler. The handler reaches the composition's I/O
+    (the `http` client, a socket factory or a clock) through the application state, so
+    the same file runs on every host;
   - the host compositions and `vtr_app` (L):
     - a linux-host composition on io_uring;
-    - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP
-      and the console, absorbing the setup the web app's UEFI file writes by hand;
+    - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP,
+      the DNS resolver (from the lease's DNS server) and the console, absorbing the setup
+      the web app's UEFI file writes by hand;
+    - an `http` client that connects by name: it resolves through the host's resolver,
+      tries the addresses it gets in turn, and reports a resolution failure distinctly
+      from a connection failure. Check first whether the client already has this;
+      `examples/sntp-tool` shows the resolver composed by hand;
+    - the Linux host's DNS server comes from the system's resolver configuration, parsed
+      in `hal/` (it names an OS file), not from DHCP;
     - a simulated host running the same application file in ctest, with fixed seeds and
       link faults;
     - a `vtr_app(NAME SOURCES DEPS)` CMake function;

@@ -156,11 +156,9 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
 - `include/vtr/http/detail/pipeline_read.hpp`: `pipelined_client::read_head` and
   `next_piece`, the head slot's response head, then its body piece by piece (part of
   `pipeline.hpp`).
-- `include/vtr/http/detail/head_entries.hpp`: the field entries placed in the read buffer
-  behind each head, and the read rooms that keep space for them (the server and both
-  clients).
-- `include/vtr/http/testing/entries.hpp`: storage and an arena for the field entries of a
-  head parsed outside a connection (tests, fuzz targets, benchmarks).
+- `include/vtr/http/testing/entries.hpp`: an arena with storage of its own, for a head
+  parsed outside a connection or a response received by a test (tests, fuzz targets,
+  benchmarks).
 - `include/vtr/http/detail/request_head.hpp`: the request head and chunk framing both
   clients write, so their output is the same.
 - `include/vtr/http/detail/scan.hpp`: the head parser's byte scans, portable, SSE2 and
@@ -186,11 +184,35 @@ first streaming request 14 (the largest 1104 B) and each further one 8. Clang 20
 places callee frames inside their callers' (HALO): a buffered connection takes 5 frames
 (the largest 3552 B) and none per further request; streaming 7, then 3 (the largest
 5856 B, most of it the test handler's own `stream()` frame). No frame holds a byte buffer
-or a field table: the request head's field entries are in the connection buffer, behind
-the head. Frames are freed as each coroutine ends,
+or a field table: the request head's bytes and field entries are in its arena (below).
+Frames are freed as each coroutine ends,
 so a connection holds at most its call depth at once. `serve()` allocates the connection's
 outermost frame (which holds its state) from the resource too; `serve_connection()` uses
 the default for that one.
+
+### Arenas
+Every request and response has an arena, any `alloc::arena_allocator` (`vtr/allocators`),
+which the caller supplies and whose lifetime the caller controls. What a head needs
+beyond the read buffer goes there: a copy of the head's bytes, its field entries, the
+trailers and their entries.
+- **Server.** The composition gives `serve`, `serve_connection` or `connection` an
+  `alloc::arena_source` (after the frame allocator), which must outlive every
+  connection. Each request takes an arena from it once its head has arrived, before the
+  parse, and gives it back when the request ends. A handler allocates from
+  `request::arena()` (a streaming one from `body.arena()`), and keeps the arena, with the
+  head in it, past the call with `request::take_arena()` (an `alloc::owned_arena`, which
+  gives it back when destroyed; the body stays in the connection buffer, see `detach`).
+  Given no source, each connection holds a `default_arenas`: one block of `max_head +
+  max_trailer + 64` bytes from the default pool per request. A connection given a source
+  instantiates none of it. A source with no arena to lend gets the request a 503
+  (`server_stats::no_arena`) and the connection closes.
+- **Clients.** `client::receive(arena)` and the pipelined `request::receive(arena)` copy
+  the response head and later its trailers into the caller's arena, valid for as long as
+  the caller keeps it (the `response_head` itself until the next `begin()`). Interim
+  (1xx) heads take room in it too. A pipelined `wait_continue(arena)` that meets the final
+  response parses it into its arena: give `receive` the same one. A drained (abandoned)
+  response's head goes into a scratch buffer from the pool: with none free, the
+  connection is retired.
 
 ## Limits and frames
 `http::limits` (per server, defaults): a head budget of 8192 bytes, a decoded body of 64
@@ -202,16 +224,13 @@ plus one field entry (`field_entry_bytes`, the size of `http::field`) per field.
 no field count; many small fields reach the budget sooner than few long ones. A head over
 it gets 431 (a response over it fails the client's receive, 502), never truncated.
 `max_trailer` is the same budget for a trailer section. The entries are not in a table of
-the head's own: the parser takes a `vtr/allocators` span arena, and the server and both
-clients give it the room behind the head in the read buffer
-(`detail/head_entries.hpp`), the bytes read after the head moved up for the parse and
-back behind the entries. For that room to exist, reads stop short of the buffer's end by
-the head reserve (`max_head`, at most half the buffer) while a head may be incomplete: a
-body of declared length still reads to its end, and a buffered chunked body may grow
-past the reserve by what it has decoded, up to the trailer reserve (`max_trailer`, at
-most half the buffer). So a buffered chunked body is at most the connection buffer less
-its head and the trailer reserve (12 KiB of a 16 KiB buffer with the defaults), and a
-client's 4 KiB buffer reads a response head into its first 2 KiB.
+the head's own: the parser takes the message's arena (an `alloc::arena_ref`) and puts
+them there in one run, counted before it allocates. An arena too full for the copy of
+the head or its entries counts the same as a head over its budget (431; the client's
+receive fails), and one too full for the trailers the same as a trailer section over
+`max_trailer` (431; the client fails): never a truncation. The read buffer holds bytes
+only, so reads fill it to its end: a head may take the whole connection buffer (and
+`max_head` bounds it), and a buffered chunked body may fill what its head leaves.
 
 A response head is built in the
 first 512 bytes of a response buffer (`response::header_room`: a longer one gets 500 and
@@ -276,8 +295,10 @@ pooling or name resolution (the composition connects the stream).
 - `http_frames`: each server coroutine's frame against its budget in `tests/frames.json`
   (`tools/frames/frames.py check` on `http_test`'s DWARF; linux-gcc and linux-clang).
 - `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
-  their entries, a full arena refused, and the server's entries behind each head with
-  pipelined reads to the buffer's end and a chunked body past the head reserve.
+  their entries, and the arenas: lent and given back per request, taken past the
+  connection, given back early, exhausted at each allocation site (server, client and
+  pipelined client), none to lend (503); reads to the buffer's end and a chunked body
+  that fills it.
 - `tests/http_client_test.cpp` (`http_client_test`): the sequential client against the
   server and scripted responses, and each config's `valid()` with its refusal where the
   config is used (the accept loop, a connection, `begin`).
@@ -291,7 +312,7 @@ pooling or name resolution (the composition connects the stream).
   early 413 stopping a chunked upload, no buffer, failing streams and sends, excess body
   bytes, an invalid config refused, and a simulated twin against the vtr server.
   Mutations: `tests/pipeline_mutations.json` and `tests/mutations.json` (the configs'
-  `valid()`; `tools/mutate.py --spec`).
+  `valid()`, the head budget, the arenas' checks; `tools/mutate.py --spec`).
 - `http_pipeline_fuzz`: the pipelined receive side over fuzzed response streams in fuzzed
   segments (no request left suspended, no spin, pools returned).
 - `tests/pipeline_interop_test.py` (`http_pipeline_interop`):

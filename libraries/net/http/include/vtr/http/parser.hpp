@@ -7,13 +7,16 @@
 // same for a response, on the client side (the "responses" section below). The file also
 // holds the shared helpers: is_tchar, iequal, reason_phrase and format_http_date.
 //
-// Field entries: the parsers keep no table of their own. Each field's entry (a `field`)
-// is taken from a span arena the caller gives (vtr/allocators/arena.hpp), one behind the
-// other, so a head's fields are one contiguous run there; the caller owns the storage and
-// rewinds it. A head is bounded by one byte budget, limits::max_head, which counts its
-// bytes and its entries together (field_entry_bytes each); trailers likewise under
-// max_trailer. Over the budget, or with the arena full, the message is refused (431 for a
-// request, a 502 error for a response): nothing is truncated.
+// Field entries: the parsers keep no table of their own. A head's entries (one `field`
+// each) are one run taken from the arena the caller gives (any arena_allocator, through
+// alloc::arena_ref: vtr/allocators/arena.hpp), in one allocation sized by counting the
+// field lines first; the caller owns the arena and decides how long the entries live. The
+// strings borrow from the bytes parsed, so a caller that wants the whole head to live as
+// long as the arena copies the head into it first (copy_into) and parses the copy, as the
+// server and clients do. A head is bounded by one byte budget, limits::max_head, which
+// counts its bytes and its entries together (field_entry_bytes each); trailers likewise
+// under max_trailer. Over the budget, or with the arena full, the message is refused (431
+// for a request, a 502 error for a response): nothing is truncated.
 //
 // Framing is strict, to leave no room for request smuggling: CR LF line endings only, no
 // obs-fold, no whitespace between field name and colon, one Content-Length value (repeats
@@ -52,11 +55,30 @@ struct field {
 // its entry in the arena.
 inline constexpr std::size_t field_entry_bytes = sizeof(field);
 
+// Copies `bytes` into `arena`, so that what is parsed from the copy lives as long as the
+// arena rather than the buffer the bytes arrived in. Empty when `bytes` is empty or the
+// arena is full.
+inline std::span<char> copy_into(alloc::arena_ref arena, std::span<const char> bytes) noexcept {
+  if (bytes.empty())
+    return {};
+  auto* p = static_cast<char*>(arena.allocate(bytes.size(), 1));
+  if (p == nullptr)
+    return {};
+  std::memcpy(p, bytes.data(), bytes.size());
+  return {p, bytes.size()};
+}
+
+// Copies `fields` into `arena`, their names and values in one run and their entries in
+// another, into `out`: for fields that arrived some other way than a parse of their bytes
+// (HTTP/2's decoded lists). False, and `out` empty, when the arena is full.
+bool copy_fields(alloc::arena_ref arena, std::span<const field> fields,
+                 std::span<const field>& out) noexcept;
+
 enum class framing : std::uint8_t { none, length, chunked };
 
 // A parsed request head. Strings borrow from the bytes given to the parser; `fields` and
-// `trailer_fields` point into the arena it was given (or wherever the code that filled
-// the head keeps them: HTTP/2's adapter).
+// `trailer_fields` point into the arena it was given (HTTP/2's adapter fills one the same
+// way, in the request's arena).
 struct request_head {
   std::string_view method, target;
   std::uint8_t version_minor = 1; // HTTP/1.x
@@ -100,13 +122,13 @@ public:
   // must start at the same place). Returns complete once the head ended; head_size() is
   // then its length in bytes and `out` is filled, its field entries taken from `entries`.
   head_state feed(std::span<const char> data, const limits& lim, request_head& out,
-                  alloc::span_arena& entries) noexcept;
+                  alloc::arena_ref entries) noexcept;
   // feed() in two steps, for a caller that places the entries once it knows where the head
   // ends: locate() as feed() without parsing; once it returned complete, parse() with the
   // same `data` (still holding the head).
   head_state locate(std::span<const char> data, const limits& lim) noexcept;
   head_state parse(std::span<const char> data, const limits& lim, request_head& out,
-                   alloc::span_arena& entries) noexcept;
+                   alloc::arena_ref entries) noexcept;
   [[nodiscard]] std::size_t head_size() const noexcept { return end_; }
   [[nodiscard]] const parse_error& error() const noexcept { return err_; }
   void reset() noexcept { *this = {}; }
@@ -117,7 +139,7 @@ private:
     return head_state::failed;
   }
   head_state parse_head(std::string_view head, const limits& lim, request_head& out,
-                        alloc::span_arena& entries) noexcept;
+                        alloc::arena_ref entries) noexcept;
   head_state request_line(std::string_view line, request_head& out) noexcept;
   head_state check_target(request_head& out) noexcept;
   head_state too_large(std::string_view head, const limits& lim) noexcept;
@@ -203,18 +225,18 @@ public:
   // As head_parser::feed. `head_request`: the request was HEAD (no body, whatever the
   // fields say). `lim.max_body` bounds a declared length.
   head_state feed(std::span<const char> data, const limits& lim, bool head_request,
-                  response_head& out, alloc::span_arena& entries) noexcept;
+                  response_head& out, alloc::arena_ref entries) noexcept;
   // The same for a user agent that owns the bytes: each obs-fold in a field value (CR LF
   // followed by SP or HTAB) is replaced in place with SP before the value is interpreted
   // (RFC 9112 5.2, MUST), rather than refused as the overload above does (which a gateway
   // may do instead: it answers 502). A fold right after the status line is still refused
   // (RFC 9112 2.2: whitespace before the first field).
   head_state feed_unfolding(std::span<char> data, const limits& lim, bool head_request,
-                            response_head& out, alloc::span_arena& entries) noexcept;
+                            response_head& out, alloc::arena_ref entries) noexcept;
   // feed_unfolding() in two steps, as head_parser::locate and parse.
   head_state locate(std::span<const char> data, const limits& lim) noexcept;
   head_state parse_unfolding(std::span<char> data, const limits& lim, bool head_request,
-                             response_head& out, alloc::span_arena& entries) noexcept;
+                             response_head& out, alloc::arena_ref entries) noexcept;
   [[nodiscard]] std::size_t head_size() const noexcept { return end_; }
   [[nodiscard]] const parse_error& error() const noexcept { return err_; }
   void reset() noexcept { *this = {}; }
@@ -225,7 +247,7 @@ private:
     return head_state::failed;
   }
   head_state parse(std::string_view head, const limits& lim, bool head_request, response_head& out,
-                   alloc::span_arena& entries) noexcept;
+                   alloc::arena_ref entries) noexcept;
   std::size_t scanned_ = 0;
   std::size_t end_ = 0;
   parse_error err_{};
@@ -233,12 +255,12 @@ private:
 
 // A response's trailer section, as parse_trailers (errors carry 502).
 bool parse_response_trailers(std::string_view text, const limits& lim, response_head& head,
-                             alloc::span_arena& entries, parse_error& err) noexcept;
+                             alloc::arena_ref entries, parse_error& err) noexcept;
 // The same for a user agent that owns the buffer: each obs-fold after a field line is
 // replaced in place with SP first (RFC 9112 5.2, MUST, as response_parser::feed_unfolding
 // does for the head); a fold before the first field is still refused.
 bool parse_response_trailers_unfolding(std::span<char> text, const limits& lim, response_head& head,
-                                       alloc::span_arena& entries, parse_error& err) noexcept;
+                                       alloc::arena_ref entries, parse_error& err) noexcept;
 
 // Parses a trailer section (field lines each ending in CR LF, optionally the final empty
 // line) into `head`'s trailer_fields, taken from `entries`, setting trailer_count. The
@@ -246,7 +268,7 @@ bool parse_response_trailers_unfolding(std::span<char> text, const limits& lim, 
 // max_trailer or the arena is full, and 400 for a malformed line. Trailer fields never
 // change framing or routing; the server only exposes them (RFC 9110 6.5).
 bool parse_trailers(std::string_view text, const limits& lim, request_head& head,
-                    alloc::span_arena& entries, parse_error& err) noexcept;
+                    alloc::arena_ref entries, parse_error& err) noexcept;
 
 namespace detail {
 // RFC 9110 token character, the definition.

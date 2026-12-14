@@ -1,6 +1,6 @@
 {
  "why": "Per-coroutine frame budgets of the server's connection (http_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. A frame over its budget fails: a buffer, table or extra call site of a coroutine that HALO places inline (Clang) grew it. Raise a budget only with the reason in the commit; keys are the compiler and build type of linux-gcc and linux-clang.",
- "pattern": "^vtr::http::connection<.*frame_set>::",
+ "pattern": "^vtr::http::connection<.*frame_set, vtr::http::default_arenas>::",
  "budgets": {
   "GNU-Debug": {
    "vtr::http::connection<>::stream_request": 1152,
@@ -8,12 +8,12 @@
    "vtr::http::connection<>::one_request": 576,
    "vtr::http::connection<>::buffered_request": 512,
    "vtr::http::connection<>::send_borrowed": 448,
-   "vtr::http::connection<>::read_more": 448,
+   "vtr::http::connection<>::read_more": 384,
    "vtr::http::connection<>::send": 448,
    "vtr::http::connection<>::send_gather": 448,
    "vtr::http::connection<>::response_stream::send_from": 384,
    "vtr::http::connection<>::response_stream::write_lease": 384,
-   "vtr::http::connection<>::body_reader::read": 384,
+   "vtr::http::connection<>::body_reader::read": 320,
    "vtr::http::connection<>::finish": 320,
    "vtr::http::connection<>::response_stream::finish": 320,
    "vtr::http::connection<>::run": 320,

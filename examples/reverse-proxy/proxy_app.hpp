@@ -138,7 +138,10 @@ struct proxy_handler {
       co_await bad_gateway(out, "upstream failed\n");
       co_return;
     }
-    auto head = co_await c.receive();
+    // The upstream response's head and trailers: an arena of its own, alive until we return.
+    vtr::alloc::block_arenas<vtr::alloc::default_pool> arenas(16 * 1024);
+    vtr::alloc::owned_arena arena(arenas, arenas.acquire());
+    auto head = co_await c.receive(arena);
     if (!head) {
       co_await bad_gateway(out, "bad upstream response\n");
       co_return;
@@ -151,13 +154,13 @@ struct proxy_handler {
       co_return;
     }
     out.status = (*head)->status;
-    // Borrowed from the client's buffer, alive until we return; dropped like any field
+    // In the response's arena, alive until we return; dropped like any field
     // the upstream's Connection names (M3N-8).
     if (const auto ct = (*head)->find("Content-Type");
         !ct.empty() && !listed_in_connection((*head)->all_fields(), "Content-Type"))
       out.content_type = ct;
     // The end-to-end fields go on (RFC 9110 7.6.1: only hop-by-hop ones are dropped),
-    // borrowed from the client's buffer like the Content-Type. Past the response's field
+    // in the response's arena like the Content-Type. Past the response's field
     // room, the response is refused rather than forwarded without some (Set-Cookie, say).
     for (const vtr::http::field& f : (*head)->all_fields()) {
       if (hop_by_hop(f.name) || written_by_server(f.name) ||
@@ -255,7 +258,9 @@ vtr::task<bool> request(Connector connect, Timers& ex, vtr::buffer_pool& pool,
     co_return false;
   if (!co_await c.finish())
     co_return false;
-  auto head = co_await c.receive();
+  vtr::alloc::block_arenas<vtr::alloc::default_pool> arenas(16 * 1024);
+  vtr::alloc::owned_arena arena(arenas, arenas.acquire()); // the response's head
+  auto head = co_await c.receive(arena);
   if (!head)
     co_return false;
   *status = (*head)->status;
