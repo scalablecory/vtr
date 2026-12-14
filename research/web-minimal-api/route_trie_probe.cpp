@@ -7,8 +7,10 @@
 //
 //   tools/probe.py research/web-minimal-api/route_trie_probe.cpp --cxx clang
 //   tools/probe.py research/web-minimal-api/route_trie_probe.cpp --no-run \
-//       --flags=-DAMBIGUOUS_LITERAL     (and AMBIGUOUS_CAPTURE, AMBIGUOUS_HEADER: each
-//                                        must fail to compile, naming ambiguous_routes)
+//       --flags=-DAMBIGUOUS_CAPTURE     (and AMBIGUOUS_HEADER: each must fail to
+//                                        compile, naming ambiguous_routes)
+//   tools/probe.py research/web-minimal-api/route_trie_probe.cpp \
+//       --flags=-DLITERAL_BESIDE_CAPTURE (compiles; prints where /users/me goes)
 #include "route_gen.hpp"
 
 #include <chrono>
@@ -45,8 +47,8 @@ using generated = gen::router<
     gen::route<"GET /items", items_json, gen::header<"accept", "application/json", 406>>,
     gen::route<"GET /items", items_text, gen::header<"accept", "text/plain", 406>>,
     gen::route<"GET /v2/todos/{id:u32}", get_v2, gen::header<"x-api-version", "2">>
-#ifdef AMBIGUOUS_LITERAL
-    , gen::route<"GET /todos/42", stats> // {id:u32} parses "42": both match GET /todos/42
+#ifdef LITERAL_BESIDE_CAPTURE
+    , gen::route<"GET /users/me", create> // compiles: the literal takes precedence
 #endif
 #ifdef AMBIGUOUS_CAPTURE
     , gen::route<"GET /users/{id:u32}", get> // digits are also a {name:str}
@@ -250,6 +252,19 @@ double ns_per_request(F f, int rounds) {
 } // namespace
 
 int main() {
+#ifdef LITERAL_BESIDE_CAPTURE
+  // GET /users/me takes the literal route (create: 201); PUT falls through the literal
+  // and the capture, both GET only (405); GET /users/ada takes the capture (200).
+  for (const gen::request& r : {gen::request{"GET", "/users/me", plain},
+                                gen::request{"PUT", "/users/me", plain},
+                                gen::request{"GET", "/users/ada", plain}}) {
+    const auto a = run_generated(r);
+    std::printf("%.*s %.*s -> %d allow %u\n", static_cast<int>(r.method.size()),
+                r.method.data(), static_cast<int>(r.target.size()), r.target.data(), a.status,
+                static_cast<unsigned>(a.allow));
+  }
+  return 0;
+#endif
   int mismatches = 0;
   for (const gen::request& r : requests) {
     const auto a = run_generated(r);

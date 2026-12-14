@@ -62,8 +62,8 @@ bootable VM image. Written for phase 12d's `web` item
     [web-minimal-api/route_gen.hpp](web-minimal-api/route_gen.hpp). Its comparison
     with a hand-written dispatcher for the same twelve routes is
     [web-minimal-api/route_trie_probe.cpp](web-minimal-api/route_trie_probe.cpp), run
-    the same way, with `-DAMBIGUOUS_LITERAL`, `-DAMBIGUOUS_CAPTURE` and
-    `-DAMBIGUOUS_HEADER` for the compile errors.
+    the same way. `-DAMBIGUOUS_CAPTURE` and `-DAMBIGUOUS_HEADER` give the compile
+    errors, and `-DLITERAL_BESIDE_CAPTURE` shows literal precedence.
     [web-minimal-api/dispatch_size.py](web-minimal-api/dispatch_size.py) sums each
     side's code. [web-minimal-api/scale.py](web-minimal-api/scale.py) measures the
     compile cost at 10, 50 and 200 routes. The timings ran at load 17 to 23 and are
@@ -92,8 +92,10 @@ The design proposed here, in four parts:
      header predicates. Header predicates cover Host, Content-Type, Accept and custom
      headers; the names are known at compile time and the request's fields are read
      once.
-   - **Ambiguity is a compile error:** two routes that can match one request do not
-     build.
+   - **Ambiguity is a compile error,** with two exceptions decided by the owner: a
+     literal segment takes precedence over a capture, and routes that differ only by
+     Accept form a negotiated group. Otherwise two routes that can match one request
+     do not build: two captures in one position, or overlapping header predicates.
    - **Handlers and binding.** A handler is a plain function or a named coroutine
      function. Its parameter types say where each argument comes from: path captures
      in order, `web::query<"name", T>`, the application's state by reference, the
@@ -438,41 +440,46 @@ not requests that fail:
 
 - a malformed pattern;
 - a capture count or type that does not match the handler's parameters;
-- **any two routes that can match the same request.**
+- **two routes that can match the same request,** apart from the two rules below.
 
-Two routes are ambiguous when all of these hold:
+**Literals take precedence over captures** (the owner, 2026-12-13). This is what
+ASP.NET, matchit and any hand-written router do. `GET /users/me` beside `GET
+/users/{name}` needs no annotation: the trie tries the literal first. A request that
+the literal's routes do not take falls through to the capture's routes. For example, a
+deeper path, another method, or a failed header predicate falls through. This is
+ASP.NET's behaviour, where the method is a policy over all candidates. matchit's
+path-only lookup differs: there the literal's path wins and a wrong method is a 405.
+
+The probe, built with `-DLITERAL_BESIDE_CAPTURE`, shows this:
+
+| Request | Outcome |
+|---|---|
+| `GET /users/me` | the literal route |
+| `PUT /users/me` | 405 (both routes are GET) |
+| `GET /users/ada` | the capture |
+
+**Routes that differ only by Accept** form a negotiated group (the owner, 2026-12-13).
+This is the one overlap allowed between routes; "Matching on headers and query" below
+has the rule.
+
+Every other overlap is an error. Two routes are ambiguous when all of these hold:
 
 - they have the same method and the same number of segments;
-- every segment pair overlaps:
-  - two literals that are equal;
-  - a literal and a capture whose type can parse that literal, as `{id:u32}` can
-    parse `42` but not `stats`;
-  - two captures;
+- every segment pair overlaps: two equal literals, or two captures of any types (u32
+  and str both take digits);
 - no header predicate tells them apart (the same header required with different
-  values).
+  values; Accept aside, as above).
 
 The probe checks this. `route_gen.hpp`'s `ambiguous` runs over every pair, and the
 error names the two route indices:
 
 | Added route | Conflicts with | Error |
 |---|---|---|
-| `GET /todos/42` | `GET /todos/{id:u32}` | `4UL == 12UL` |
 | `GET /users/{id:u32}` | `GET /users/{name:str}` (digits are a string too) | `8UL == 12UL` |
 | `GET /items` with `x-api-version: 2` | `GET /items` with `accept: application/json` (a request can carry both headers) | `9UL == 12UL` |
 
-`GET /todos/stats` beside `GET /todos/{id:u32}` builds, because `stats` is not a u32.
-
-This is stricter than every framework surveyed:
-
-- Go panics at registration only for patterns with no "more specific" order;
-- ASP.NET throws at match time on equal scores;
-- both otherwise resolve overlaps by precedence (a literal beats a capture).
-
-The cost of being strict: `GET /users/me` beside `GET /users/{name:str}` does not
-build. The user must give the capture a type that excludes `me`, or move one of them.
-Whether to allow an explicit, declared shadowing (`web::shadows<...>`) is a question
-for the owner. With no precedence there is nothing to order: the order of declaration
-does not matter, and neither does the order the trie tries branches in.
+The order of declaration does not matter. Precedence (literal, then each capture type)
+is fixed by the trie, and the check leaves no other choice to make.
 
 ### Binding
 
@@ -556,7 +563,7 @@ header with different required values.
 Accept is the exception. `Accept: */*` satisfies every media type, so two routes that
 differ only by Accept are not exclusive. They are what RFC 9110 calls proactive
 negotiation, and RFC 9110 12.5.1 defines how to choose: the highest q-value, then the
-more specific media range. The proposal:
+more specific media range. The owner decided (2026-12-13):
 
 - a route set that differs only by `accepts<...>` is allowed, as one negotiated group;
 - the generator emits one negotiation over the group's media types;
@@ -1072,8 +1079,9 @@ week or more; estimates) and dependencies:
    - patterns and the generated trie, built once as a constexpr node array;
    - the ambiguity check;
    - a trailing catch-all capture (`{path...}`, as Go's), which static files need and
-     the probe lacks. It overlaps every deeper route of its prefix in the ambiguity
-     check;
+     the probe lacks. It is tried after literals and single captures, as in Go and
+     ASP.NET. A catch-all beside a capture at the same position is an ambiguity, or
+     gets its own rank: this is to be decided with the item;
    - binding of state, arena, request, captures and query;
    - header and query predicates, with Accept as a negotiated group;
    - results (text, status, `web::result`), with 400, 404, 405 and `Allow`, 406, 415,
@@ -1156,11 +1164,8 @@ These are for the lead and the owner. No plan file is changed here.
 - `http`: the buffered-coroutine handler kind (item 6's first half). Its own sub-item
   under 12d or 13h, wherever `http`'s next change is planned.
 
-Questions for the owner:
+The two questions this note raised were decided by the owner on 2026-12-13 (section
+4, "Routes are types"):
 
-- **Shadowing.** Strict ambiguity refuses `GET /users/me` beside `GET
-  /users/{name:str}`. Should a route be able to declare that it shadows another, or
-  must the user always restructure?
-- **Accept groups.** Routes that differ only by Accept can match the same request
-  (`Accept: */*`). The proposal is to treat them as one negotiated group, chosen by RFC
-  9110 12.5.1, as the one allowed exception to "ambiguity is a compile error".
+- a literal segment takes precedence over a capture;
+- routes that differ only by Accept form a negotiated group.

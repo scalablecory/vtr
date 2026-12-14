@@ -5,10 +5,13 @@
 // A route is "METHOD /literal/{name:u32}/{name:str}" plus header predicates
 // (header<"accept", "application/json", 406>). The router:
 //   - parses every pattern at compile time (a malformed one does not compile);
-//   - refuses, at compile time, two routes that can match the same request: same method,
-//     same depth, every segment pair overlapping (equal literals; a capture whose type
-//     can parse the literal beside it; two captures) and no header predicate that tells
-//     them apart (the same header required with different values);
+//   - gives a literal segment precedence over a capture in the same position: a request
+//     the literal's routes do not take (path below, method, headers) falls through to
+//     the capture's;
+//   - refuses, at compile time, two routes that can match the same request otherwise:
+//     same method, same depth, every segment pair overlapping (equal literals, or two
+//     captures) and no header predicate that tells them apart (the same header required
+//     with different values);
 //   - generates a trie over path segments as nested template instantiations: at each
 //     depth, the distinct literals among the routes still possible (compared by length,
 //     then bytes, against constants), then each capture type (parsed in place); at the
@@ -152,18 +155,16 @@ constexpr bool is_u32(std::string_view s) noexcept {
   return true;
 }
 
-constexpr bool accepts(kind k, std::string_view literal) noexcept {
-  return k == kind::str ? !literal.empty() : is_u32(literal);
-}
-
+// Whether one segment can match the same text under both routes without either taking
+// precedence. A literal takes precedence over a capture (the trie tries literals first),
+// so that pair never overlaps; two literals overlap when equal, two captures always (u32
+// and str both take any digits).
 constexpr bool overlap(const segment& a, const segment& b) noexcept {
   if (a.type == kind::literal && b.type == kind::literal)
     return a.text == b.text;
-  if (a.type == kind::literal)
-    return accepts(b.type, a.text);
-  if (b.type == kind::literal)
-    return accepts(a.type, b.text);
-  return true; // u32 and str both take any digits
+  if (a.type == kind::literal || b.type == kind::literal)
+    return false;
+  return true;
 }
 
 constexpr bool exclusive(const route_info& a, const route_info& b) noexcept {
