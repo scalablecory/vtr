@@ -68,6 +68,17 @@ Research: `research/drivers-13f.md`, "RP1 (Pi 5) against register models".
   `pci::testing::sim_config`: every RP1 block driver's tests attach their block's
   `block_device` to it and get the dispatcher, the atomic aliases, the MSI path and the
   link-down switch.
+- **8. GPIO level waits beyond decision 0088**: a bank-0 pin with edges has
+  `wait_level(level)`, which 0088's `edge_input` (edge-only) lacks. IO_BANK0's level events
+  are not latched and IO_BANK0 is a level source with IACK_EN, so a pin held at an enabled
+  level re-sends its MSI at every acknowledge: a level interrupt left on would hold the
+  single core in a poll loop. The wait therefore enables its pin's level bit only while a
+  task waits, completes at once (without enabling anything) when RIO_IN already shows the
+  level, and is disabled in `poll` before the acknowledge that would re-send. One waiter
+  per pin (`busy` for a second); destroying or giving back the pin ends it with `disarmed`.
+  Whether 0088 grows a shared `level_input` concept is left to the next GPIO driver with
+  level detection (BCM2835's GPHEN/GPLEN, unused today; the RP2350's IO_BANK0, the same
+  design as RP1's): phase 13f's open sub-item under "RP1 GPIO, pin mux and pads".
 
 ## Consequences
 - An RP1 block driver takes a `peripheral<W>` (or its `registers()` window and clock) and
