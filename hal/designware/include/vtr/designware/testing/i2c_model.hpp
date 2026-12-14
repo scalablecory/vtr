@@ -38,16 +38,11 @@
 #include <array>
 #include <cstdint>
 #include <vtr/designware/i2c_bus.hpp>
+#include <vtr/designware/testing/vclock.hpp>
 #include <vtr/i2c/sim.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::designware::testing {
-
-// The models' virtual time.
-struct vclock {
-  time::instant t{};
-  [[nodiscard]] time::instant now() const noexcept { return t; }
-};
 
 class i2c_model {
 public:

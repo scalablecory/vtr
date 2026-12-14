@@ -408,24 +408,24 @@ bool i2c_controller<B, Clock, Lines, Depth, Devices>::step_running(time::instant
   if ((raw & intr_tx_abrt) != 0)
     return on_abort(rd(tx_abrt_source), now);
   bool moved = false;
-  const std::uint32_t rxflr = rd(i2c_regs::rxflr);
-  const std::uint32_t txflr = rd(i2c_regs::txflr);
-  if (rxflr > rx_depth_ || txflr > tx_depth_) { // a FIFO level past its depth: the link
+  const std::uint32_t rx_level = rd(i2c_regs::rxflr);
+  const std::uint32_t tx_level = rd(i2c_regs::txflr);
+  if (rx_level > rx_depth_ || tx_level > tx_depth_) { // a FIFO level past its depth: the link
     ++stats_.gone;
     force_disable();
     return complete(got_, i2c::error::fault);
   }
-  if (rxflr != 0) {
+  if (rx_level != 0) {
     const std::uint32_t before = got_;
-    drain(rxflr);
+    drain(rx_level);
     moved = got_ != before;
   }
-  const std::uint32_t taken = issued_ - (txflr < issued_ ? txflr : issued_);
+  const std::uint32_t taken = issued_ - (tx_level < issued_ ? tx_level : issued_);
   if (taken != taken_) {
     taken_ = taken;
     moved = true;
   }
-  feed(txflr);
+  feed(tx_level);
   if (moved)
     progress_at_ = now;
   if (issued_ == commands() && got_ == reads_total_ && (raw & intr_stop_det) != 0) {
