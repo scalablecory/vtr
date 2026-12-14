@@ -62,32 +62,7 @@ std::array<std::uint8_t, 2> read_temp(master& i2c, std::uint8_t addr, bool& ok) 
 }
 } // namespace
 
-// --- timing (12.2.14) -------------------------------------------------------------------------
-
-TEST_CASE("rp2350 i2c: the SCL counts meet the mode's low and high times and the rate") {
-  for (std::uint32_t c : {150'000'000u, 125'000'000u, 48'000'000u, 24'000'000u, 12'000'000u,
-                          6'000'000u, 2'000'000u}) {
-    for (std::uint32_t baud : {100'000u, 400'000u, 1'000'000u}) {
-      const i2c_timing t = i2c_timing_for(c, baud);
-      REQUIRE(t.ok);
-      const double ns = 1e9 / c;
-      const double low = (t.lcnt + 1) * ns, high = (t.hcnt + t.spklen + 7) * ns;
-      CHECK(low >= (baud <= 100'000 ? 4'700 : baud <= 400'000 ? 1'300 : 500));
-      CHECK(high >= (baud <= 100'000 ? 4'000 : baud <= 400'000 ? 600 : 260));
-      CHECK(1e9 / (low + high) <= baud * 1.0001);
-      CHECK(t.hz <= baud);
-      CHECK(t.lcnt > t.spklen + 7u);
-      CHECK(t.hcnt > t.spklen + 5u);
-      CHECK(t.spklen * ns >= 50.0);
-      CHECK(t.sda_hold <= t.lcnt - 2u);
-      CHECK_EQ(t.fast, baud > 100'000);
-    }
-  }
-  CHECK(i2c_timing_for(150'000'000, 400'000).hz > 390'000); // and not much below
-  CHECK(!i2c_timing_for(150'000'000, 0).ok);
-  CHECK(!i2c_timing_for(150'000'000, 3'400'000).ok); // high speed is not supported
-  CHECK(!i2c_timing_for(150'000'000, 1'000).ok);     // LCNT past 16 bits
-}
+// --- timing (12.2.14; the counts themselves: designware_i2c_test) ------------------------------
 
 TEST_CASE("rp2350 i2c: open programs the fast-mode counts with the block disabled") {
   rig r;

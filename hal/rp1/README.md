@@ -1,6 +1,6 @@
 # rp1
 
-Status: experimental (0.2.0). Decisions 0097 and 0088.
+Status: experimental (0.3.0). Decisions 0097, 0088 and 0098.
 
 Names: target `vtr::rp1`, include `<vtr/rp1/...>`, namespace `vtr::rp1`.
 
@@ -9,8 +9,9 @@ layer every RP1 block driver takes its resources from. It identifies the functio
 its BARs, hands each block out once with its registers, clock and interrupt sources,
 routes those sources' MSI-X vectors to platform lines with RP1's acknowledge scheme,
 recovers the chip after a reset, and programs its PLLs and clock generators. It also drives
-GPIO bank 0 (the 40-pin header's 28 pins). SPI, I²C, PWM, I²S, ADC, DMA, USB and Ethernet
-are their own drivers, and it ships the simulated RP1 those drivers' tests run on.
+GPIO bank 0 (the 40-pin header's 28 pins), and attaches the I²C and SPI blocks to
+`hal/designware`'s controllers. PWM, I²S, ADC, DMA, USB and Ethernet are their own drivers,
+and it ships the simulated RP1 those drivers' tests run on.
 
 - Identification: vendor, device, revision C0, CHIP_ID, and RP1's firmware having run.
 - BAR1 (the blocks), BAR2 (the shared SRAM) and the MSI-X table mapped through the host
@@ -27,13 +28,20 @@ are their own drivers, and it ships the simulated RP1 those drivers' tests run o
   toggled in one store, inputs; Table 4's functions per pin with the empty cells refused;
   every pad field and the overrides; edge and level interrupts per pin through IO_BANK0's
   MSI-X vector with IACK, or polled.
+- I²C0 to I²C6 (3.5) as decision 0088's I²C controller at clk_sys: standard and fast mode,
+  NAKs, arbitration, a bounded stretch, and the bus clear through bank 0's pad overrides.
+- SPI0 to SPI3, SPI5, SPI6 and SPI8 (3.6) as its SPI controller: modes 0 to 3, the
+  instance's own chip selects for one FIFO burst, GPIO chip selects for anything longer;
+  the slave-only SPI4 and SPI7 refused.
 
 API: `vtr/rp1/rp1.hpp` (`identify`, `map_bars`, `chip<W>`, `peripheral<W>`,
 `firmware_wait`, `wait_for_firmware`), `vtr/rp1/blocks.hpp` (`block_id`, `info`,
 `clock_id`, the identity constants), `vtr/rp1/clocks.hpp` (`pll_lock`, `read_pll`,
 `set_divider`, `set_generator`, `read_generator`), `vtr/rp1/gpio.hpp` (`claim_gpio`,
 `gpio_bank<W, Edges>`, `gpio_function`, `has_function`, `pad_settings`, `pin_overrides`,
-`bank_voltage`), `vtr/rp1/testing/rp1_model.hpp` (`testing::rp1_model`).
+`bank_voltage`), `vtr/rp1/i2c.hpp` (`i2c_block`, `i2c_gpio_lines`, `is_i2c`),
+`vtr/rp1/spi.hpp` (`spi_block`, `spi_gpio_selects`, `native_selects`),
+`vtr/rp1/testing/rp1_model.hpp` (`testing::rp1_model`).
 
 ```cpp
 const auto info = rp1::identify(dev);                       // after pci::assign
@@ -55,17 +63,28 @@ auto button = bank.take_input(4, gpio::pull::up);
 button->arm(gpio::edge::falling);                            // co_await button->wait_edge()
 ```
 
+```cpp
+bank.select(2, i2c1_sda_fn); bank.select(3, i2c1_scl_fn);  // Table 4; pads pulled up
+auto lines = rp1::i2c_gpio_lines<rp1::mmio_window<>, true>::take(bank, 3, 2);
+rp1::i2c_block<rp1::mmio_window<>, Clock, decltype(lines)::value_type> i2c1(
+    std::move(*chip.claim(rp1::block_id::i2c1)), clock, {.max_hz = 400'000}, std::move(*lines));
+i2c1.route(platform::interrupt_lines{}, line);               // vector 8; poll() acknowledges
+i2c1.start();
+auto sensor = i2c1.attach({i2c::address::seven(0x48), 400'000});
+```
+
 Example: `examples/rp1_example.cpp` (bring-up on the simulated bus, a claim, one
 interrupt handled).
 
 Standards: Raspberry Pi, *RP1 Peripherals*, build 2023-11-07 (b9b6f74), release 1.1:
-2.2 (Table 1), 2.3.1 (Table 2), 2.4, 2.5, 3.1 (Tables 4 to 21), 3.3, 6, 6.1 (Tables 86
-to 91), 6.2. RP2040 datasheet 2.17 and 2.18 for the clock generator and PLL design the
+2.2 (Table 1), 2.3.1 (Table 2), 2.4, 2.5, 3.1 (Tables 4 to 21), 3.3, 3.5, 3.6, 6, 6.1
+(Tables 86 to 91), 6.2. RP2040 datasheet 2.17 and 2.18 for the clock generator and PLL design the
 RP1's follows. PCI Express Base 6.0 7.7.2 (MSI-X).
 
 Untrusted input: RP1's configuration space and BAR registers (IDs, BAR sizes, the MSI-X
 capability, CHIP_ID, INTSTAT, a PLL's status), fuzzed by `rp1_fuzz`; the GPIO registers
-(PCIE_INTS, STATUS, the pads, CTRL, RIO_IN), fuzzed by `rp1_gpio_fuzz`.
+(PCIE_INTS, STATUS, the pads, CTRL, RIO_IN), fuzzed by `rp1_gpio_fuzz`; the I²C and SPI
+blocks' status registers, fuzzed by `designware_fuzz` (their parser is designware's).
 Footprint gate: `rp1_footprint`
 
 ## Files
@@ -85,14 +104,21 @@ Footprint gate: `rp1_footprint`
 - `include/vtr/rp1/gpio.hpp`: GPIO bank 0's registers, Table 4, the pad and override
   types, `gpio_blocks`, `gpio_bank` and its pins and level waits.
 - `include/vtr/rp1/detail/gpio.hpp`: their template bodies.
+- `include/vtr/rp1/i2c.hpp`: `i2c_block` (a claimed I²C block on designware's controller)
+  and `i2c_gpio_lines` (the bus clear through bank 0's overrides).
+- `include/vtr/rp1/spi.hpp`: `spi_block`, `spi_gpio_selects` and 3.6.1's chip-select
+  counts.
 - `tests/fixture.hpp`: a root port with the model below it, assigned from bus address 0.
+- `tests/designware_rig.hpp`: a designware register model as an RP1 block, and the drive
+  loop's views that poll on MSIs.
 - `tests/gpio_model.hpp`: IO_BANK0, SYS_RIO0 and PADS_BANK0's register model (its header
   says which parts rest on the datasheet and which on Linux's behaviour).
 - `tests/gpio_rig.hpp`: the fixture brought up, the GPIO model attached, a bank built.
 - `tests/rp1_gpio_asm_check.py`, `tests/rp1_gpio_asm_probe.cpp`: the AArch64 code of a
   static pin's accesses (one store each).
 - `fuzz/rp1_gpio_seeds.py`: writes `fuzz/rp1_gpio_corpus/`.
-- `tests/mutations.json`: the mutations `rp1_test` and `rp1_gpio_test` kill.
+- `tests/mutations.json`: the mutations `rp1_test`, `rp1_gpio_test`, `rp1_i2c_test` and
+  `rp1_spi_test` kill.
 
 ### For the RP1 block drivers
 A block driver is written against 0088's concept for its bus and constructed from a
@@ -116,6 +142,12 @@ ends a level wait on it with `disarmed`, and stops RIO driving it; its function 
 stay. The bank's `poll()` (an `io::event_source`) delivers edges and level waits and then
 acknowledges IO_BANK0's vector; completions come from it, never from the handler.
 
+An `i2c_block` or `spi_block` keeps its block claimed and holds designware's controller
+over its registers; it is neither copied nor moved (its devices point at it), and the chip
+and the clock must outlive it. Its `poll()` steps the controller and then acknowledges the
+block's vector. Transfers own their leases as designware's README says. `i2c_gpio_lines`
+and `spi_gpio_selects` keep their pins claimed; the bank must outlive them.
+
 ### Errors
 Every operation returns `rp1::result` (decision 0096 item 4 until 13j's E6). Outcomes
 (class 2): `not_rp1` from `identify` (another function), `no_msi` and `no_vector` from
@@ -127,7 +159,10 @@ setting programmed. The GPIO bank answers with `gpio::error` (decision 0088):
 `invalid_argument` (a pin past 27, a value that is no FUNCSEL), `unsupported` (an empty
 cell of Table 4, a drive strength the pads lack), `in_use`, `busy` (a second level waiter),
 `canceled`, `disarmed`, `not_armed`, and `fault` when a pad, CTRL or RIO_IN reads all ones;
-a refused request writes nothing.
+a refused request writes nothing. The I²C and SPI blocks answer with `i2c::error` and
+`spi::error` (designware's README, "Errors"); `start` is `invalid_argument` for a block
+that is not I²C, `unsupported` for SPI4, SPI7 or a block that is not SPI, both before any
+access.
 
 ## Limits and frames
 - 88 blocks in BAR1 plus the SRAM; 61 sources; 64 MSIX_CFG registers. A platform line is
@@ -182,6 +217,11 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
 - That PCIE_INTS and PCIE_INTE (Tables 16 and 18) drive IO_BANK0's source 0, and that a
   level interrupt held there re-sends its MSI at IACK (3.1.2's note).
 - Which pads reset with a pull-up ("varies", Table 21): the driver never relies on it.
+- I²C and SPI: the readings designware lists ("To verify on hardware" in
+  `hal/designware/README.md`), on RP1's DW_apb_i2c v2.02 and DW_apb_ssi v4.02a; that
+  IC_COMP_PARAM_1 reads 3.5.1's 32-entry FIFOs; that OEOVER and OUTOVER take an I²C pin
+  from the block whatever its function (Table 8), so the bus clear needs no FUNCSEL change;
+  the I²C and SPI source numbers (`blocks.hpp`, from the Linux bindings).
 
 ## Not supported
 - RP1's RESETS block (0x4001_4000): it has no public register description, so blocks are
@@ -216,6 +256,11 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   by the acknowledge; IRQRESET per pin; an edge during the handler; a level wait's one
   interrupt, cancel, busy, give-back and destruction; spurious, stray and dropped-link
   interrupts; polled operation; an idle poll touching nothing.
+- `rp1_i2c_test` and `rp1_spi_test`: decision 0088's I²C and SPI contracts over designware's
+  models attached as I2C1 and SPI0, polled and by MSI (native and GPIO selects); a poll per
+  MSI and the acknowledge; clk_sys's rate; the bus clear through the pads (pulses seen on
+  the GPIO model's wire); a GPIO select's pin; 3.6.1's counts and the slave refusals; a
+  dropped link. Every case ends with nothing unmodelled reached.
 - `rp1_fuzz`: a hostile configuration space and BARs; every wait ends within its bound.
   `rp1_gpio_fuzz`: hostile GPIO registers; a dropped link is never pins pending.
 - Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by `rp1_test`

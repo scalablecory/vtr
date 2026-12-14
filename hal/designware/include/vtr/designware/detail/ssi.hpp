@@ -278,7 +278,8 @@ void ssi_controller<B, Clock, Cs, Depth>::drain(std::uint32_t n) noexcept {
 }
 
 // IMR and RXFTLR for what the transaction waits on (the header comment's "Interrupts");
-// written only when they change.
+// written only when they change. Every word sent brings one back, so RXFI alone paces the
+// refill: while words remain, some are in flight (feed leaves none waiting with room).
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs, std::size_t Depth>
 void ssi_controller<B, Clock, Cs, Depth>::update_mask() noexcept {
   using namespace ssi_regs;
@@ -286,8 +287,6 @@ void ssi_controller<B, Clock, Cs, Depth>::update_mask() noexcept {
     return;
   std::uint32_t m = int_rxo;
   const std::uint32_t inflight = sent_ - got_;
-  if (sent_ < words_ && inflight < rx_depth_)
-    m |= int_txe;
   if (inflight != 0) {
     m |= int_rxf;
     const std::uint32_t half = rx_depth_ / 2;

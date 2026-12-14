@@ -41,7 +41,6 @@ static_assert(spi::controller<native_t>);
 static_assert(spi::controller<gpio_t>);
 static_assert(designware::ssi_chip_selects<selects_t>);
 
-static_assert(rp1::native_selects(rp1::block_id::spi0) == 4);
 static_assert(rp1::native_selects(rp1::block_id::spi1) == 3);
 static_assert(rp1::native_selects(rp1::block_id::spi6) == 3);
 static_assert(rp1::native_selects(rp1::block_id::spi2) == 2);
@@ -65,14 +64,15 @@ inline rp1::peripheral<window> claim(chip& c, rp1::block_id id) {
   return std::move(*r);
 }
 
-// The Pi 5 rig: the chip, the GPIO model and bank, the bus model as SPI0, and the block, on
-// native selects (B = native_t) or on two GPIO selects (gpio_t, no native ones).
+// The Pi 5 rig: the chip, the GPIO model and bank, the bus model as block `id` (SPI0 unless
+// given; its interrupt is SPI0's vector), and the block, on four native selects (B =
+// native_t) or on two GPIO selects (gpio_t, no native ones).
 template <class B>
 struct rig {
   static constexpr bool gpio = !std::is_same_v<B, native_t>;
   explicit rig(bool irqs = false, rp1::block_id id = rp1::block_id::spi0)
       : started(fx.bring_up(ch).has_value()), gm(fx.rp1),
-        bank(blocks_of(ch), rp1::bank_voltage::v3_3), dev(m, fx.rp1, rp1::block_id::spi0),
+        bank(blocks_of(ch), rp1::bank_voltage::v3_3), dev(m, fx.rp1, id),
         interrupts(irqs), blk(make(ch, id, m, bank, irqs)) {
     m.hook_ctx = this;
     m.on_irq = [](void* ctx, bool level) {
@@ -209,6 +209,15 @@ TEST_CASE("rp1 spi: the rate comes from clk_sys and the FIFO depth is probed") {
   CHECK_EQ(r.blk.controller().tx_depth(), 32u);
   CHECK_EQ(r.blk.attach({.chip_select = 4, .max_hz = 1'000'000}).error_or(no_spi_error),
            spi::error::invalid_argument); // SPI0 has four
+}
+
+TEST_CASE("rp1 spi: native selects are capped at the instance's SS_n lines") {
+  rig<native_t> r(false, rp1::block_id::spi2); // four asked for, SPI2 has two
+  REQUIRE(r.ready());
+  CHECK(r.blk.attach({.chip_select = 1, .max_hz = 1'000'000}).has_value());
+  CHECK_EQ(r.blk.attach({.chip_select = 2, .max_hz = 1'000'000}).error_or(no_spi_error),
+           spi::error::invalid_argument);
+  CHECK(r.clean());
 }
 
 TEST_CASE("rp1 spi: the slave-only instances and other blocks are refused") {

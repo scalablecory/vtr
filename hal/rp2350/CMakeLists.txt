@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-rp2350 VERSION 0.1.0 LANGUAGES CXX)
+project(vtr-rp2350 VERSION 0.1.1 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # RP2350 peripheral drivers over regs buses (GPSDO HAT plan item F2): portable register
 # logic, tested on any host against register models written from the datasheet. QEMU has
 # no RP2350, so nothing here boots yet; the composition root is platforms/rp2350-gpsdo-hat
 # (item F3).
-vtr_library(NAME rp2350 KIND driver HEADER_ONLY DEPS regs serial-bus arm)
+vtr_library(NAME rp2350 KIND driver HEADER_ONLY DEPS regs serial-bus arm designware)
 vtr_test(NAME rp2350_clocks_test SOURCES tests/clocks_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_timer_gpio_test SOURCES tests/timer_gpio_test.cpp DEPS rp2350 regs)
 vtr_test(NAME rp2350_pio_test SOURCES tests/pio_test.cpp DEPS rp2350 regs)

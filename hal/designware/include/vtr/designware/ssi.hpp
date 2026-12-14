@@ -39,10 +39,10 @@
 // link) is fault; a transaction past its bound (twice its bus time plus the select times and
 // `slack`) is timeout. Each releases the select and disables the block.
 //
-// Interrupts (`interrupts`): IMR enables RXOI always while a transaction runs, TXEI while
-// words wait for FIFO room (TXFTLR half the FIFO), RXFI while words are in flight (RXFTLR one
-// below them, at most half the FIFO); the block's line wakes poll(). Without them the caller
-// polls (next_due() says when).
+// Interrupts (`interrupts`): IMR enables RXOI always while a transaction runs and RXFI while
+// words are in flight (RXFTLR one below them, at most half the FIFO); each word sent brings
+// one back, so RXFI also says when the TX FIFO has room. The block's line wakes poll().
+// Without them the caller polls (next_due() says when).
 //
 // Not offered: LSB first, half duplex (no 3-wire mode in this frame format), words below 4
 // bits, dual and quad I/O, TI SSP and Microwire, target mode (RP1's SPI4 and SPI7), DMA, the

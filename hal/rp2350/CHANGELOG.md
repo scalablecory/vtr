@@ -2,6 +2,12 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## 0.1.1
+
+- The DW_apb_i2c register map, `i2c_timing_for` and the `i2c_lines` concept come from
+  `hal/designware` (decision 0098; the same names in `rp2350::`); `vtr::rp2350` depends on
+  `designware`. The SCL-count test moved to `designware_i2c_test`.
+
 ## 0.1.0
 
 - First version (GPSDO HAT ad-hoc plan, item F2): clocks and PLLs with limits checked at

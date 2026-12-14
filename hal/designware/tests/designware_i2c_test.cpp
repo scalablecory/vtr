@@ -241,6 +241,9 @@ TEST_CASE("designware i2c: start checks the block; attach waits for it") {
   gone.gone = true;
   ctl_t b(model_bus(gone), gone.clock, board, model_lines{&gone});
   CHECK_EQ(b.start().error_or(no_error), error::fault);
+  i2c_model shallow(i2c_model::options{.depth = 1}); // IC_COMP_PARAM_1 says no usable FIFO
+  ctl_t s(model_bus(shallow), shallow.clock, board, model_lines{&shallow});
+  CHECK_EQ(s.start().error_or(no_error), error::fault);
   i2c_model m;
   designware::i2c_config bad = board;
   bad.max_hz = 1'000'001;

@@ -9,3 +9,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 vtr_library(NAME designware KIND driver HEADER_ONLY DEPS regs i2c spi time async-io buffer)
 vtr_test(NAME designware_i2c_test SOURCES tests/designware_i2c_test.cpp DEPS designware coro pools)
 vtr_test(NAME designware_ssi_test SOURCES tests/designware_ssi_test.cpp DEPS designware coro pools)
+vtr_fuzz(NAME designware_fuzz SOURCES fuzz/designware_fuzz.cpp DEPS designware coro pools
+         CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
+vtr_benchmark(NAME designware_bench SOURCES benchmarks/designware_bench.cpp
+              DEPS designware coro pools)
+vtr_example(NAME designware_example SOURCES examples/designware_example.cpp
+            DEPS designware coro pools RUN FOOTPRINT designware)

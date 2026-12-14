@@ -179,7 +179,7 @@ TEST_CASE("designware ssi: start finds the FIFO depths and the word-size field")
 
 TEST_CASE("designware ssi: the divider is the smallest even one at or below the device's rate") {
   static_assert(designware::ssi_divider(200'000'000, 1'000'000) == 200);
-  static_assert(designware::ssi_divider(200'000'000, 3'000'000) == 68); // 67 is odd: up
+  CHECK_EQ(designware::ssi_divider(200'000'000, 3'000'000), 68u); // 67 is odd: up
   static_assert(designware::ssi_divider(200'000'000, 200'000'000) == 2);
   static_assert(designware::ssi_divider(200'000'000, 3'052) == 65532);
   static_assert(designware::ssi_divider(65534, 1) == 65534);
@@ -298,6 +298,25 @@ TEST_CASE("designware ssi: a GPIO select carries a transfer longer than the FIFO
       CHECK(f.last.irq_polls < 40u); // half a FIFO a wake, not a word
       CHECK_EQ(f.last.idle_irqs, 0u);
     }
+  }
+}
+
+TEST_CASE("designware ssi: FIFOs of different depths: TX room and RX room both bound the feed") {
+  for (const auto& o : {ssi_model::options{.tx_depth = 16, .rx_depth = 64},
+                        ssi_model::options{.tx_depth = 64, .rx_depth = 16}}) {
+    fixture<gpio_t> f(false, o);
+    REQUIRE(f.started);
+    echo_target t;
+    f.m.connect_gpio(0, t);
+    auto d = f.ctl.attach({.chip_select = 0, .max_hz = 20'000'000});
+    REQUIRE(d.has_value());
+    spi::completion c;
+    CHECK(f.run(send(*d, filled(f, 300), message::exchange(300), c)));
+    CHECK(c.status.has_value());
+    CHECK_EQ(t.n, 300u);
+    CHECK(f.m.max_tx_level <= o.tx_depth);
+    CHECK(f.m.max_rx_level <= o.rx_depth);
+    CHECK_EQ(f.m.violations(), 0u);
   }
 }
 
