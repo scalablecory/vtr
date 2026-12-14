@@ -22,6 +22,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `error.hpp`: `io::error`, `result<T>`, and what an accept loop does after a failure.
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `op_table.hpp`: operation slots with generation IDs for completion-based backends.
+- `op_queue.hpp`: an `op_table` with its operations in submission order, for a driver
+  that serializes them on one bus (the BCM2835 and DesignWare bus drivers).
 - `slot_awaiter.hpp`: the awaiter over an `op_table` slot (ownership, cancellation,
   abandonment).
 - `stream_util.hpp`: `write_all`, `send_owned` and `write_all_gather` over any stream.

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `op_queue.hpp`: `op_queue<Payload, Depth>`, the submission queue the BCM2835 and
+  DesignWare bus drivers had each copied, with `size()` and `any_canceled()`.
 - `stream_util.hpp` includes `<tuple>` and `<utility>` in place of `<memory>`, which
   pulled `<ostream>` and `<format>` into each includer (breaking only for a file that used
   `<memory>` through it).

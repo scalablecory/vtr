@@ -377,8 +377,10 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] DMA for SSI and I²C (out of scope here; with the RP1 DMA item).
       - [ ] `rp2350`'s synchronous `i2c_master` ported onto `designware::i2c_controller`
             (its poll-count bounds stay until then).
-      - [ ] `designware/detail/op_queue.hpp` and `bcm2835/op_queue.hpp` are copies: extract
-            to a shared component.
+      - [x] The two copies of the submission queue extracted to async-io's
+            `vtr/io/op_queue.hpp` (`io::op_queue`), which both already used through
+            `op_table`; tested by `async_io_test` ("an op queue keeps submission order"),
+            three mutations in its `tests/mutations.json`.
       - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
 - [ ] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.

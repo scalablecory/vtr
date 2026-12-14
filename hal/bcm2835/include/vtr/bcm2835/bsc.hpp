@@ -52,8 +52,8 @@
 #include <cstdint>
 #include <span>
 #include <utility>
-#include <vtr/bcm2835/op_queue.hpp>
 #include <vtr/i2c/i2c.hpp>
+#include <vtr/io/op_queue.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/time/time.hpp>
@@ -108,7 +108,7 @@ struct bsc_payload {
 
 template <regs::bus B, time::clock Clock, std::size_t Depth = 8, std::size_t Devices = 8>
 class bsc {
-  using queue_type = op_queue<detail::bsc_payload, Depth>;
+  using queue_type = io::op_queue<detail::bsc_payload, Depth>;
   using slot = typename queue_type::slot;
 
 public:

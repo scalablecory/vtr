@@ -57,7 +57,7 @@
 #include <cstdint>
 #include <span>
 #include <utility>
-#include <vtr/designware/detail/op_queue.hpp>
+#include <vtr/io/op_queue.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/spi/spi.hpp>
@@ -150,7 +150,7 @@ inline constexpr std::uint32_t ssi_max_selects = 32; // native and GPIO together
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs = no_gpio_selects,
           std::size_t Depth = 8>
 class ssi_controller {
-  using queue_type = detail::op_queue<detail::ssi_payload, Depth>;
+  using queue_type = io::op_queue<detail::ssi_payload, Depth>;
   using slot = typename queue_type::slot;
 
 public:

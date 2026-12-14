@@ -2,6 +2,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
+#include <vtr/io/op_queue.hpp>
 #include <vtr/io/op_table.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/io/stream_util.hpp>
@@ -11,6 +12,7 @@
 #include <vtr/testing/testing.hpp>
 
 #include <algorithm>
+#include <array>
 #include <coroutine>
 #include <deque>
 #include <string>
@@ -63,6 +65,51 @@ TEST_CASE("async-io: op table generations reject stale completions") {
   CHECK_EQ(t.stats().exhausted, 1u);
   t.release(*s2);
   t.release(*s3);
+}
+
+namespace {
+struct queued_op {
+  int tag = 0;
+  bool cancel = false;
+};
+} // namespace
+
+TEST_CASE("async-io: an op queue keeps submission order and takes a canceled op from the middle") {
+  op_queue<queued_op, 3> queue;
+  std::array<op_table<queued_op, 3>::slot*, 3> ops{};
+  for (int i = 0; i < 3; ++i) {
+    ops[i] = queue.table().allocate();
+    REQUIRE(ops[i]);
+    ops[i]->payload.tag = i;
+    queue.push(*ops[i]);
+  }
+  CHECK_EQ(queue.size(), 3u);
+  CHECK(!queue.any_canceled());
+  CHECK(!queue.complete_canceled(-1));
+  ops[1]->payload.cancel = true;
+  CHECK(queue.any_canceled());
+  CHECK(queue.complete_canceled(-1)); // the middle one, out of the queue
+  CHECK(ops[1]->state == slot_state::completed);
+  CHECK_EQ(ops[1]->result, -1);
+  CHECK(!queue.any_canceled());
+  CHECK_EQ(queue.size(), 2u);
+  op_id id{};
+  CHECK_EQ(queue.front(id)->payload.tag, 0);
+  queue.pop();
+  CHECK_EQ(queue.front(id)->payload.tag, 2); // the order around the canceled one is kept
+  queue.table().release(*ops[1]);
+  auto* again = queue.table().allocate(); // the ring wraps past its end
+  REQUIRE(again);
+  again->payload.tag = 3;
+  queue.push(*again);
+  queue.complete(id, 5);
+  queue.pop();
+  CHECK_EQ(queue.front(id)->payload.tag, 3);
+  queue.pop();
+  CHECK(queue.empty());
+  CHECK(queue.front(id) == nullptr);
+  queue.pop(); // popping an empty queue changes nothing
+  CHECK_EQ(queue.size(), 0u);
 }
 
 TEST_CASE("async-io: abandoned slot keeps its buffer until terminal completion") {

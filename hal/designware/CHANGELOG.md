@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The controllers' submission queue is `vtr::io::op_queue` (async-io's `op_queue.hpp`);
+  `detail/op_queue.hpp` is gone.
+
 ## 0.1.0
 
 First release, experimental (decisions 0088 and 0098): the DW_apb_i2c controller (7-bit

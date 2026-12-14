@@ -2,6 +2,11 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- The bus drivers' submission queue is `vtr::io::op_queue` (`vtr/io/op_queue.hpp`, async-io);
+  `vtr/bcm2835/op_queue.hpp` is gone (breaking for a file that included it).
+
 ## 0.1.0
 
 - Phase 13f (decision 0094, proposed): the buses as no-OS implementations of decision

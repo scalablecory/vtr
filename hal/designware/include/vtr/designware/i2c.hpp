@@ -62,9 +62,9 @@
 #include <span>
 #include <type_traits>
 #include <utility>
-#include <vtr/designware/detail/op_queue.hpp>
 #include <vtr/designware/i2c_bus.hpp>
 #include <vtr/i2c/i2c.hpp>
+#include <vtr/io/op_queue.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/time/time.hpp>
@@ -155,7 +155,7 @@ struct i2c_payload {
 template <regs::bus B, time::clock Clock, i2c_lines Lines = no_lines, std::size_t Depth = 8,
           std::size_t Devices = 8>
 class i2c_controller {
-  using queue_type = detail::op_queue<detail::i2c_payload, Depth>;
+  using queue_type = io::op_queue<detail::i2c_payload, Depth>;
   using slot = typename queue_type::slot;
 
 public:

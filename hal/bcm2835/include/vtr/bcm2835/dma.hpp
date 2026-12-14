@@ -45,8 +45,8 @@
 #include <expected>
 #include <span>
 #include <utility>
-#include <vtr/bcm2835/op_queue.hpp>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/io/op_queue.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/regs/regs.hpp>
@@ -143,7 +143,7 @@ struct dma_payload {
 
 template <regs::bus B, machine::dma_domain Domain, time::clock Clock, std::size_t Depth = 4>
 class dma_channel {
-  using queue_type = op_queue<detail::dma_payload, Depth>;
+  using queue_type = io::op_queue<detail::dma_payload, Depth>;
   using slot = typename queue_type::slot;
   using dir = machine::dma_direction;
 

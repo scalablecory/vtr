@@ -6,5 +6,29 @@
   "test": "async_io_test",
   "filter": "pause_until is the service's sleep",
   "why": "pause_until passes the caller's token to the service's sleep"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/op_queue.hpp",
+  "from": "        ids_[(head_ + k) % Depth] = ids_[(head_ + k + 1) % Depth];",
+  "to": "        (void)k;",
+  "test": "async_io_test",
+  "filter": "an op queue keeps submission order",
+  "why": "a canceled op taken from the middle closes the gap, keeping the others' order"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/op_queue.hpp",
+  "from": "          s != nullptr && s->payload.cancel)\n        return true;",
+  "to": "          s != nullptr && !s->payload.cancel)\n        return true;",
+  "test": "async_io_test",
+  "filter": "an op queue keeps submission order",
+  "why": "any_canceled answers for canceled ops only"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/op_queue.hpp",
+  "from": "    ids_[(head_ + count_) % Depth] = table_.id_of(op);",
+  "to": "    ids_[count_ % Depth] = table_.id_of(op);",
+  "test": "async_io_test",
+  "filter": "an op queue keeps submission order",
+  "why": "push appends after the ring's head, wrapping at its end"
  }
 ]

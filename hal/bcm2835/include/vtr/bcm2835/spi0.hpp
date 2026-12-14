@@ -36,7 +36,7 @@
 #include <cstdint>
 #include <span>
 #include <utility>
-#include <vtr/bcm2835/op_queue.hpp>
+#include <vtr/io/op_queue.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/spi/spi.hpp>
@@ -89,7 +89,7 @@ struct spi0_payload {
 
 template <regs::bus B, time::clock Clock, std::size_t Depth = 8>
 class spi0 {
-  using queue_type = op_queue<detail::spi0_payload, Depth>;
+  using queue_type = io::op_queue<detail::spi0_payload, Depth>;
   using slot = typename queue_type::slot;
 
 public:

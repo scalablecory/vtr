@@ -57,7 +57,6 @@ Footprint gate: `designware_footprint`
 - `include/vtr/designware/ssi.hpp`: DW_apb_ssi's register map, the divider, the chip-select
   concept, the SPI controller, its config and stats.
 - `include/vtr/designware/detail/ssi.hpp`: its template bodies.
-- `include/vtr/designware/detail/op_queue.hpp`: the controllers' submission queue.
 - `include/vtr/designware/testing/i2c_model.hpp`: DW_apb_i2c's register model with the bus
   and its targets in virtual time (its header says what is modelled; fault switches).
 - `include/vtr/designware/testing/ssi_model.hpp`: DW_apb_ssi's register model, native and

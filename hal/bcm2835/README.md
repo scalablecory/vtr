@@ -46,8 +46,6 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `bsc.hpp`: the BSC I2C masters BSC0 to BSC2 (decision 0088's I2C controller).
 - `gpio.hpp`: the GPIO block's 54 pins (decision 0088's GPIO concepts).
 - `pins.hpp`: the pins each bus block reaches and their alternative functions.
-- `op_queue.hpp`: the submission queue the bus drivers (BSC, SPI0, the AUX SPIs, DMA)
-  share.
 - `dma.hpp`: the DMA engine's legacy channels 0 to 14.
 - `intc.hpp`: the BCM2835 interrupt controller and the BCM2836 per-core local one.
 - `system_timer.hpp`: the 1 MHz system timer and its four compare channels.
