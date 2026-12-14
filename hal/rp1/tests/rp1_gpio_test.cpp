@@ -134,6 +134,19 @@ TEST_CASE("rp1 gpio: an output's level and enable come before its pad and functi
   low->write(true);
   CHECK(rg.gm.wire(7));
   CHECK(!rg.gm.wire(6));
+  // Given back driving high, then taken low: RIO_OUT still holds the old high, so the
+  // level must be written before the enable or the line pulses high.
+  high->write(true);
+  {
+    auto drop = std::move(*high);
+  }
+  CHECK(!rg.gm.wire(6)); // undriven: the pad's pull-down
+  CHECK_EQ(rg.gm.rio_out() & (1u << 6), 1u << 6);
+  const unsigned before = rg.gm.state(6).wire_changes;
+  auto again = rg.bank.take_output(6, false);
+  REQUIRE(again.has_value());
+  CHECK(!rg.gm.wire(6));
+  CHECK_EQ(rg.gm.state(6).wire_changes, before);
   CHECK(rg.clean());
 }
 

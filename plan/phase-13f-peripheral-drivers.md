@@ -330,7 +330,25 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] The README's "To verify on hardware" list checked on a Pi 5 (phase 15).
       - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
-- [ ] RP1 GPIO, pin mux and pads.
+- [x] RP1 GPIO, pin mux and pads.
+
+      `hal/rp1`'s `gpio.hpp` (decision 0088's concepts over decision 0097's blocks):
+      `claim_gpio` takes IO_BANK0, SYS_RIO0 and PADS_BANK0 together; `gpio_bank` gives
+      bank 0's 28 pins once (static and run-time), RIO outputs set, cleared and toggled
+      through 2.4's aliases in one store (`rp1_gpio_asm_check`), Table 4's functions per
+      pin with its empty cells refused, every pad field and the overrides, VOLTAGE_SELECT
+      from the composition; edge and level interrupts per pin through IO_BANK0's MSI-X
+      vector with IACK (or polled), a level wait's interrupt on only while it waits. The
+      register model (`tests/gpio_model.hpp`) marks what rests on Linux's behaviour.
+      `rp1_gpio_test` (27 cases: the GPIO contract with static pins polled and run-time
+      pins over MSI-X, and 25 more), `rp1_gpio_asm_check`, `rp1_gpio_fuzz`, two cases in
+      `rp1_bench`, 36 mutations in `tests/mutations.json`.
+      - [ ] GPIO banks 1 and 2: "reserved for internal use" (3.1), not driven.
+      - [ ] Filtered and debounced interrupts (F_M counts IO_BANK0 ticks: needs the TICKS
+            block, 3.8).
+      - [ ] The README's GPIO "To verify on hardware" items checked on a Pi 5 (phase 15).
+      - [ ] Benchmark numbers on a quiet machine.
+      - [ ] The adversarial review.
 - [ ] RP1 DesignWare SSI (SPI) and DesignWare I²C.
 - [ ] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.
 - [ ] RP1 DMA controller.
