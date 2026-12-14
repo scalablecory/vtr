@@ -33,7 +33,7 @@ def run_oracle(m, preset, path, timeout, root):
     return p.stdout + p.stderr, p.returncode
 
 
-def mutate(m, preset, tree, timeout=300, index=None):
+def mutate(m, preset, tree, timeout=300, index=None, quiet=False):
     label = apply.label_of(m, tree.root, index)
     got, why = apply.with_mutant(m, tree, lambda path: run_oracle(
         m, m.get('preset') or preset, path, m.get('timeout') or timeout, tree.root))
@@ -41,13 +41,13 @@ def mutate(m, preset, tree, timeout=300, index=None):
         print('[INVALID] %s: %s' % (label, why))
         return 'invalid'
     verdict, why = classify(*got)
-    return report(verdict, why, label, m)
+    return report(verdict, why, label, m, quiet)
 
 
-def report(verdict, why, label, m):
+def report(verdict, why, label, m, quiet=False):
     """Prints the mutation's line and returns its verdict: 'killed', 'survived',
     'invalid', or, for an entry marked "expect": "survives", 'expected' (it survived) or
-    'unexpected' (it was killed)."""
+    'unexpected' (it was killed). `quiet` leaves out the `[killed]` line."""
     oracle = m.get('cmd') or m.get('test')
     expected = m.get('expect') == 'survives'
     if verdict == 'invalid':
@@ -60,7 +60,7 @@ def report(verdict, why, label, m):
     elif expected:
         print('[KILLED, expected to survive] %s: %s fails now; drop "expect"' % (label, oracle))
         return 'unexpected'
-    else:
+    elif not quiet:
         print('[killed] %s' % label)
     return verdict
 
@@ -129,15 +129,25 @@ INVALID_MARKERS = (('no ctest test named', 'no such test'),
 BUILD_FAILED = re.compile(r'\[FAIL\] (build|configure)(?![-\w])')
 UNITTEST_RAN = re.compile(r'^Ran (\d+) tests? in ', re.M)
 UNITTEST_SKIPPED = re.compile(r'\bskipped=(\d+)')
+# A unittest run's failure reports: from a `====` separator to the `----` line before its
+# `Ran N tests` line. Their messages may quote a marker (a test of this tool asserting on
+# a timeout line), which is the test's text, not the oracle's.
+UNITTEST_REPORTS = re.compile(r'^={70}\n.*?(?=^-{70}\nRan \d+ tests? in )', re.M | re.S)
+
+
+def oracle_text(out):
+    """`out` without the failure reports of the unittest runs in it."""
+    return UNITTEST_REPORTS.sub('', out)
 
 
 def classify(out, returncode):
     """('killed' | 'survived' | 'invalid', why) for check.py's (or a --cmd command's)
-    output and exit status."""
-    if BUILD_FAILED.search(out):
+    output and exit status. The markers are not read inside a unittest failure report."""
+    own = oracle_text(out)
+    if BUILD_FAILED.search(own):
         return 'invalid', 'the mutant did not build'
     for marker, why in INVALID_MARKERS:
-        if marker in out:
+        if marker in own:
             return 'invalid', why
     ran = UNITTEST_RAN.search(out)
     if ran:
@@ -175,6 +185,13 @@ def self_test():
         ('s.\n---\nRan 2 tests in 0.00s\n\nOK (skipped=1)\n', 0, 'survived'),
         ('mutate: [FAIL] build: the mutant does not compile: x\n', 1, 'invalid'),
         ('check.py: timed out after 300 s\n', 124, 'invalid'),
+        # A unittest failure report quoting the timeout line: the test failed.
+        ('F.\n' + '=' * 70 + '\nFAIL: test_t (m.T.test_t)\n' + '-' * 70 + '\nTraceback:\n'
+         "AssertionError: 'x' not found in 'check.py: timed out after 1 s'\n\n" + '-' * 70
+         + '\nRan 2 tests in 1.0s\n\nFAILED (failures=1)\n', 1, 'killed'),
+        # The same line outside the report is the oracle's.
+        ('check.py: timed out after 1 s\n' + '-' * 70 + '\nRan 2 tests in 1.0s\n\nOK\n', 124,
+         'invalid'),
     ]
     bad = 0
     for out, rc, want in cases:

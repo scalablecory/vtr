@@ -48,6 +48,7 @@ class CommandLine(unittest.TestCase):
         Path(self.file).write_text('keep alpha here\n')
         self.spec = os.path.join(self.dir.name, 'spec.json')
         self.env = dict(os.environ, VTR_MUTATE_SAVE=os.path.join(self.dir.name, 'save'))
+        # A mutation run of these tests sets it for them: the tool must set it itself.
         self.env.pop('PYTHONDONTWRITEBYTECODE', None)
 
     def tearDown(self):
@@ -202,6 +203,30 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn('1 of 2 killed', p.stdout)
         self.assertIn('1 invalid', p.stdout)
+
+    def test_quiet_prints_what_was_not_killed_and_the_summary(self):
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='a kill'),
+                     entry(file=self.file, cmd='true', why='a survivor'))
+        p = self.run_tool('--spec', self.spec, '--quiet')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertNotIn('[killed]', p.stdout)
+        self.assertIn('[SURVIVED] #1 ', p.stdout)
+        self.assertIn('1 of 2 killed', p.stdout)
+        p = self.run_tool('--spec', self.spec, '-q', '--only', '0')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertNotIn('[killed]', p.stdout)
+
+    def test_stats_goes_with_a_spec_check(self):
+        self.spec_of(entry(file=self.file, cmd='true'))
+        p = self.run_tool('--check-spec', self.spec, '--stats')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('entries per oracle: cmd 1\n', p.stdout)
+        self.assertIn('tests 0 checked, 0 unchecked; filters 0 checked, 0 skipped', p.stdout)
+        p = self.run_tool('--spec', self.spec, '--check', '--stats')
+        self.assertIn('entries per oracle: cmd 1\n', p.stdout)
+        p = self.run_tool('--check-spec', self.spec)
+        self.assertNotIn('entries per oracle', p.stdout)
+        self.assertEqual(self.run_tool('--spec', self.spec, '--stats').returncode, 2)
 
     def test_union_merges_a_conflict_and_other_specs(self):
         a, b, c = entry(why='a'), entry(why='b'), entry(why='c')

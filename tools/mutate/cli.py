@@ -60,6 +60,11 @@ def parse_args(doc, argv=None):
                     help='merge the other specs (and conflict sides) into the first')
     ap.add_argument('--cmd', help='a shell command as the oracle, in place of TEST')
     ap.add_argument('--timeout', type=int, default=300, help='seconds, for --cmd')
+    ap.add_argument('--quiet', '-q', action='store_true',
+                    help='print only the lines that are not [killed], and the summary')
+    ap.add_argument('--stats', action='store_true',
+                    help='with --check-spec or --check: entries per oracle, and the tests '
+                    'and filters checked or not')
     ap.add_argument('--restore', action='store_true')
     ap.add_argument('--self-test', action='store_true')
     ap.add_argument('-p', '--preset', default='linux-gcc')
@@ -126,15 +131,17 @@ def main(doc, argv=None, root=ROOT):
         print('mutate: union: %d entr%s added to %s' % (n, 'y' if n == 1 else 'ies',
                                                          a.union[0]))
         return 0
+    if a.stats and a.check_spec is None and not a.check:
+        ap.error('--stats goes with --check-spec or --check')
     if a.check_spec is not None:
         return specs.check_specs(a.check_spec or specs.tracked_specs(root), root,
-                                 specs.ctest_tables(root))
+                                 specs.ctest_tables(root), a.stats)
     if a.check and not a.spec:
         ap.error('--check needs --spec')
     checked = 0
     if a.check:
         checked = specs.check_specs([os.path.relpath(os.path.abspath(a.spec), root)], root,
-                                    specs.ctest_tables(root))
+                                    specs.ctest_tables(root), a.stats)
         if not a.compile:
             return checked
     if a.append_to and (a.spec or not a.why):
@@ -172,7 +179,7 @@ def main(doc, argv=None, root=ROOT):
         return 1
     results = ['invalid'] * early
     for i, m in sel:
-        results.append(oracle.mutate(m, a.preset, tree, a.timeout, i))
+        results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet))
         sys.stdout.flush()
     if a.append_to and results == ['killed']:
         m = sel[0][1]

@@ -4,8 +4,8 @@
     tools/mutate.py FILE --from OLD --to NEW TEST [FILTER] [-p PRESET]
     tools/mutate.py FILE --from OLD --to NEW --cmd 'COMMAND' [--timeout S]
     tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,..] [--match RX] [-p P]
-    tools/mutate.py ... [--compile] [--no-baseline] [--at REV]
-    tools/mutate.py --check-spec [SPEC...]   (or --spec F --check [--compile]): no oracle
+    tools/mutate.py ... [--compile] [--no-baseline] [--at REV] [--quiet]
+    tools/mutate.py --check-spec [SPEC...] [--stats]   (or --spec F --check [--compile])
     tools/mutate.py FILE --from OLD --to NEW TEST|--cmd C --append-to SPEC --why TEXT
     tools/mutate.py --union SPEC [OTHER...]
     tools/mutate.py --restore [--at REV]
@@ -39,7 +39,10 @@ is a ctest name its preset registers, and its "filter" is part of a TEST_CASE na
 that test's sources (both read from the CMake files by tools/cmake_tests.py; a preset it
 cannot read is noted, not failed). One `[STALE]` line per problem, exit 1 on any. With
 no SPEC it checks every tracked `*mutations.json` outside `plan/` (review records there
-are snapshots of the code they reviewed); `ci.sh deps` runs it.
+are snapshots of the code they reviewed); `ci.sh deps` runs it. `--stats` adds two
+lines: the entries per oracle (`cmd`, or the test's preset), and how many tests and
+filters were checked, and how many not (a preset it cannot read; a filter after a test
+problem, or on a test whose sources hold no TEST_CASE name).
 
 Selection, for --spec: `--since REV` runs only the entries that are not in the spec's
 copy at REV (all of them when the spec did not exist then); `--only N[,N...]` the
@@ -71,7 +74,10 @@ One line per mutation:
 The exit status is 0 only if every mutation was killed (or, marked "expect": "survives",
 survived). A failure that is not the test
 failing (no such test, a filter matching nothing, a skip, a timeout) is [INVALID], not
-[killed]. Text that starts with `-` is given as `--from=-x`.
+[killed]; these markers are not read inside a unittest run's failure reports, whose
+messages may quote them (a test of this tool). `--quiet` (`-q`) leaves out the
+`[killed]` lines, so a run prints only what needs a look, and the summary. Text that
+starts with `-` is given as `--from=-x`.
 
 The original of a file being mutated is kept in build/mutate/ until it is restored;
 `--restore` puts back any left by a killed process. This replaces editing the source by

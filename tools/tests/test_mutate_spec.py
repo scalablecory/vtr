@@ -227,6 +227,33 @@ class TestRegistration(unittest.TestCase):
         p = spec.spec_problems('s.json', [entry(test='gone')], self.root, self.tables.get)
         self.assertEqual(p, [])
 
+    def test_stats_count_oracles_and_what_was_checked(self):
+        Path(self.root, 'macro.cpp').write_text('VTR_CASES(x)\n')
+        self.tables['linux-gcc']['m'] = [os.path.join(self.root, 'macro.cpp')]
+        es = [entry(),                                     # a command
+              entry(cmd=None, test='t', filter='elided'),  # checked
+              entry(cmd=None, test='t', filter='kept'),    # checked, a problem
+              entry(cmd=None, test='gone', filter='x'),    # test problem: filter skipped
+              entry(cmd=None, test='m', filter='x'),       # no TEST_CASE: skipped
+              entry(cmd=None, test='t,u', filter='x'),     # checked, a problem
+              entry(cmd=None, test='script', filter='x'),  # checked, a problem
+              entry(cmd=None, test='c', preset='linux-clang'),
+              entry(cmd=None, test='t', preset='odd', filter='x')]  # unreadable preset
+        counts = spec.collections.Counter()
+        spec.spec_problems('s.json', es, self.root, self.tables.get, counts)
+        self.assertEqual(dict(counts), {
+            'oracle cmd': 1, 'oracle linux-gcc': 6, 'oracle linux-clang': 1, 'oracle odd': 1,
+            'test checked': 7, 'test unchecked': 1, 'filter checked': 4,
+            'filter skipped': 3})
+        self.assertEqual(spec.stats_lines(counts).splitlines(), [
+            'mutate: check-spec: entries per oracle: cmd 1, linux-clang 1, linux-gcc 6, '
+            'odd 1',
+            'mutate: check-spec: tests 7 checked, 1 unchecked; filters 4 checked, 3 skipped'])
+        counts = spec.collections.Counter()
+        spec.spec_problems('s.json', es[1:2], self.root, None, counts)  # no tables
+        self.assertEqual(counts['test unchecked'], 1)
+        self.assertEqual(counts['filter skipped'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()
