@@ -111,8 +111,10 @@ Phases are not strictly sequential:
     the order).
   - 13g comes before phase 14, whose Arm hosts need its GICv3 and ACPI items.
   - 13c's Thread item needs phase 12c's multiple-interface item.
-  - 13d's listening items need the owner, and its ZO-fidelity items need a unit or
-    calibrated captures (phase 15's); neither blocks its software items.
+  - 13d's listening and its ZO-fidelity items (a unit or calibrated captures) are phase
+    15's; neither blocks its software items.
+  - Every item that needs the owner (approvals, the Windows VM runs, listening, root on
+    this machine) is in phase 15 (M6), "The owner's items" (the owner, 2026-12-13).
   - 13e ends at a board ready to order; ordering and bring-up are phase 15's.
   - 13i's `pmr` resource lands before 12d's `json` and `web`.
   - 13j is the first phase after 13b and 13f, so that 13i, 12d and later work is

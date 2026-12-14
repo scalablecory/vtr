@@ -15,13 +15,10 @@ boards work, because they touch its drivers.
 
 The owner's request schedules every item, including the instruction restructure
 (C1, C2) and the header changes to preview libraries (D3 to D9), which the review left
-for the owner to approve. Three things stay the owner's own:
-
-- [ ] A4: settle the `proposed` decision records: accept them in bulk, or name the ones
-      in doubt.
-- [ ] E4: delete the merged branches and stale worktrees (deletion needs the owner's
-      go-ahead).
-- [ ] C10's part on the owner's machine: memory files outside the repository.
+for the owner to approve. Three things stay the owner's own (A4, settling the proposed
+decision records; E4, deleting merged branches and stale worktrees; C10's part on the
+owner's machine). They moved to phase 15's "The owner's items" (M6) at the owner's
+direction, 2026-12-13.
 
 ## How it fans out
 
