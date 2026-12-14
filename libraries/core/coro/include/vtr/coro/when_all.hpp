@@ -2,11 +2,19 @@
 // scheduler: children run inline until they suspend, and whoever resumes the last child
 // to finish resumes the parent. Results are discarded; children report through their own
 // outputs. Separate header so code that does not use it carries none of it.
+//
+// A child that throws (decision 0096 item 16): when_all keeps the first exception, still
+// waits for every child to finish, then rethrows it from the await; later exceptions are
+// released unseen, so it holds at most one of the core's exception slots. It owns no
+// cancellation source, so the other children run on: give them a token from a source
+// the caller cancels, or use exec::task_scope, which cancels them.
 #pragma once
 
 #include <array>
 #include <coroutine>
 #include <cstddef>
+#include <exception>
+#include <utility>
 #include <vtr/coro/task.hpp>
 
 namespace vtr {
@@ -16,6 +24,7 @@ namespace detail {
 struct when_all_state {
   std::size_t remaining;          // children not finished, plus one while starting them
   std::coroutine_handle<> parent; // resumed by the child that brings remaining to zero
+  std::exception_ptr failure{};   // the first child's exception, rethrown by the awaiter
 };
 
 struct when_all_child {
@@ -38,7 +47,11 @@ struct when_all_child {
     };
     final_awaiter final_suspend() noexcept { return {}; }
     void return_void() noexcept {}
-    [[noreturn]] void unhandled_exception() noexcept { vtr::panic("exception escaped a task"); }
+    // Keeps the first child's exception; a later one is released at the handler's end.
+    void unhandled_exception() noexcept {
+      if (!state->failure)
+        keep_current_exception(state->failure);
+    }
   };
   std::coroutine_handle<promise_type> h;
 };
@@ -82,13 +95,17 @@ struct when_all_awaiter {
     // to finish resumes the parent.
     return --state.remaining != 0;
   }
-  void await_resume() noexcept {}
+  void await_resume() {
+    if (state.failure) [[unlikely]]
+      rethrow_kept(state.failure);
+  }
 };
 } // namespace detail
 
 // An awaitable that runs every task and resumes the awaiter when all have finished; await
 // it at once (`co_await when_all(f(), g())`). The awaiter must not be destroyed while a
 // child still runs (asserted); never awaited, it frees the children unstarted.
+// Throws: the first exception a child let escape, once all have finished.
 template <class... T>
 detail::when_all_awaiter<sizeof...(T)> when_all(task<T>... tasks) {
   return {{detail::when_all_run(std::move(tasks))...}};

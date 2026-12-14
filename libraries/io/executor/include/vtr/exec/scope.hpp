@@ -4,8 +4,17 @@
 // counted in the executor's stats().live_tasks, so exec::drain() does not wait for them;
 // a scope is joined, not drained (drain covers them only through a spawned owner, which
 // joins before it ends).
+//
+// A child that throws (decision 0096 item 16): the first exception is kept and the scope
+// requests cancellation, so its other children see the token requested and end early;
+// join still waits until every child has ended (cancellation is not reclamation), then
+// rethrows that first exception. Each later exception is counted in failures_dropped()
+// and released at once, so a scope holds at most one exception slot of the core's pool.
+// The token stays requested after a failure: a child spawned later sees it.
 #pragma once
 
+#include <exception>
+#include <utility>
 #include <vtr/exec/executor.hpp>
 
 namespace vtr::exec {
@@ -23,6 +32,8 @@ public:
   [[nodiscard]] io::cancel_token token() noexcept { return cancel_.token(); }
   void cancel() noexcept { cancel_.request_cancel(); }
   [[nodiscard]] std::size_t live() const noexcept { return live_; }
+  // Exceptions from children after the first, released unseen (the header comment).
+  [[nodiscard]] std::size_t failures_dropped() const noexcept { return failures_dropped_; }
 
   // Starts a child now (runs until its first suspension).
   void spawn(task<void> t) noexcept {
@@ -53,12 +64,16 @@ public:
       s->joiner_.handle = h;
       suspended = true;
     }
-    void await_resume() noexcept {
+    // Throws: the first exception a child let escape since the last join, rethrown.
+    void await_resume() {
       VTR_ASSERT(s->live_ == 0);
       s->joiner_.handle = {};
       suspended = false;
+      if (s->failure_)
+        std::rethrow_exception(std::exchange(s->failure_, nullptr));
     }
   };
+  // Waits until no child is live. Throws: the first exception a child let escape.
   join_awaiter join() noexcept { return {this}; }
 
 private:
@@ -70,11 +85,22 @@ private:
     if (--s->live_ == 0 && s->joiner_.handle && !s->joiner_.queued())
       s->ex_->post(s->joiner_); // resumed by the executor, not inside the child's frame
   }
+  static void child_failed(detached_hook* h, std::exception_ptr failure) noexcept {
+    task_scope* s = static_cast<hook_t*>(h)->s;
+    if (s->failure_) {
+      ++s->failures_dropped_; // `failure` is released on return
+      return;
+    }
+    s->failure_ = std::move(failure);
+    s->cancel_.request_cancel(); // callbacks post their waiters; none resumes inline
+  }
   executor* ex_;
   io::cancel_source cancel_;
   std::size_t live_ = 0;
+  std::exception_ptr failure_;       // the first child's exception, until join rethrows it
+  std::size_t failures_dropped_ = 0; // later children's exceptions, counted and released
   schedule_node joiner_{};
-  hook_t hook_{{&child_done}, this};
+  hook_t hook_{{&child_done, &child_failed}, this};
 };
 
 } // namespace vtr::exec

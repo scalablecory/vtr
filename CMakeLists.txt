@@ -126,6 +126,35 @@ if(VTR_FREESTANDING)
       set_tests_properties(cortex_m_propagating_saves PROPERTIES
         LABELS "footprint;build-target:unwind_frames" TIMEOUT 60)
     endif()
+
+    # Exceptions across co_await on the in-tree runtime (decision 0096 items 5, 6 and 16):
+    # a chain of awaits, when_all, a task_scope with a throwing child, exception_ptrs held
+    # across a suspension, cancellation as a value; two more images end in their panics
+    # (a spawned task's escaping exception, and the exception pool's exhaustion).
+    set(coro_ex_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/coro_exceptions.cpp)
+    vtr_image(NAME coro_exceptions SOURCES ${coro_ex_source}
+      DEPS ${VTR_PLATFORM} unwind cxxabi coro executor)
+    vtr_qemu_test(NAME coro_exceptions_qemu IMAGE coro_exceptions TIMEOUT 60
+      EXPECT "coro chain ok" "coro when_all ok" "coro scope ok" "coro held ok"
+             "coro cancel ok" "coro exceptions ok")
+    set_property(TEST coro_exceptions_qemu APPEND PROPERTY LABELS "build-target:coro_exceptions")
+    foreach(fatal IN ITEMS
+        "detached|1|exception escaped the detached task image_worker \\("
+        "exhaust|2|exception pool exhausted")
+      string(REPLACE "|" ";" parts "${fatal}")
+      list(GET parts 0 name)
+      list(GET parts 1 number)
+      list(GET parts 2 message)
+      vtr_image(NAME coro_exceptions_${name} SOURCES ${coro_ex_source}
+        DEPS ${VTR_PLATFORM} unwind cxxabi coro executor)
+      target_compile_definitions(coro_exceptions_${name} PRIVATE
+        VTR_CORO_EXCEPTIONS_FATAL=${number})
+      vtr_qemu_test(NAME coro_exceptions_${name}_qemu IMAGE coro_exceptions_${name} TIMEOUT 60
+        ARGS --expect-status 35 EXPECT "coro chain ok" "coro scope ok" "coro held ok"
+             "coro fatal: " "vtr panic: ${message}")
+      set_property(TEST coro_exceptions_${name}_qemu APPEND PROPERTY LABELS
+        "build-target:coro_exceptions_${name}")
+    endforeach()
   endif()
 endif()
 
