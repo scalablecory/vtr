@@ -83,9 +83,25 @@ stack::connect_awaiter stack::tcp_connect(io::ipv4_endpoint to, io::cancel_token
 // --- tcp_stream
 // ------------------------------------------------------------------------------------------
 
+tcp_stream& tcp_stream::operator=(tcp_stream&& o) noexcept {
+  if (this != &o) {
+    close();
+    s_ = std::exchange(o.s_, nullptr);
+    id_ = std::exchange(o.id_, {});
+  }
+  return *this;
+}
+
 void tcp_stream::close() noexcept {
   if (s_) {
     s_->detach_conn(id_);
+    s_ = nullptr;
+  }
+}
+
+void tcp_stream::abort() noexcept {
+  if (s_) {
+    s_->detach_conn(id_, true);
     s_ = nullptr;
   }
 }

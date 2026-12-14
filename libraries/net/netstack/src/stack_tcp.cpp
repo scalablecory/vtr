@@ -564,13 +564,15 @@ void stack::heap_down(std::size_t i) noexcept {
   }
 }
 
-void stack::detach_conn(handle_id id) noexcept {
+void stack::detach_conn(handle_id id, bool abortive) noexcept {
   conn_slot* c = conn(id);
   if (!c)
     return;
   c->attached = false;
-  if (c->c.readable_bytes() > 0 && !c->c.finished())
-    c->c.abort(); // unread data: RFC 9293 3.10.4 / RFC 2525 2.17
+  // The application's ABORT (RFC 9293 3.10.5), or a close with unread data (3.10.4, RFC
+  // 2525 2.17): a reset.
+  if ((abortive || c->c.readable_bytes() > 0) && !c->c.finished())
+    c->c.abort();
   else {
     c->c.shutdown_write();
     c->c.orphan(clock_.now()); // a peer that never sends its FIN cannot hold the slot

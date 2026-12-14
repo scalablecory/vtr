@@ -49,7 +49,7 @@ def main():
     incs = sorted(glob.glob(os.path.join(root, 'libraries', '*', '*', 'include')))
     incs.append(os.path.join(root, 'hal', 'rp1', 'include'))
     cmd = [clang, '--target=aarch64-linux-gnu', '-std=c++23', '-O2', '-S', '-o', '-',
-           '-ffreestanding', '-fno-exceptions', '-fno-rtti', '-fno-asynchronous-unwind-tables',
+           '-ffreestanding', '-fno-asynchronous-unwind-tables',
            '-ffp-contract=off', '-mstrict-align']
     for i in incs:
         cmd += ['-I', i]

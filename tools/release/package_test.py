@@ -75,7 +75,6 @@ def check(name, src, version):
             f.write('cmake_minimum_required(VERSION 3.28)\nproject(consumer LANGUAGES CXX)\n'
                     'find_package(vtr-%s %s REQUIRED)\nadd_executable(consumer main.cpp)\n'
                     'target_link_libraries(consumer PRIVATE vtr::%s)\n'
-                    'target_compile_options(consumer PRIVATE -fno-exceptions -fno-rtti)\n'
                     % (name, want, name))
         with open(os.path.join(consumer, 'main.cpp'), 'w') as f:
             for h in headers(src):

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `tcp_stream::abort()` and `tcp6_stream::abort()` (`io::abortable_stream`): the
+  application's ABORT (RFC 9293 3.10.5), a reset whatever was read; the stream contract's
+  abort cases in `netstack_test`. `tcp_stream`'s move assignment moved to
+  `src/stack_streams.cpp`.
+
 - `netstack_ipv6_test` runs the datagram contract over `udp6_socket`, one test case per
   contract case, between two IPv6 hosts (phase 13h A5).
 

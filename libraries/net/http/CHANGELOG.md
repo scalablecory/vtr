@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The handler boundary (decision 0096 items 19 and 21): a handler's exception is caught
+  where the server calls or awaits it, counted in `server_stats::handler_failures`, and
+  given to the handler's optional `on_failure(const request_head&, const std::exception*)
+  noexcept`; before the response head it becomes a 500 with an empty body, after it the
+  stream is aborted (`io::abortable_stream`) or closed. The request's arena goes back
+  after the catch. Tests: `http_failure_test`, an arena-order case in
+  `http_entries_test`.
+
 - Every request and response has an arena its caller supplies (`alloc::arena_ref`; the
   parsers take one in place of `alloc::span_arena&`). The server takes each request's
   from an `alloc::arena_source` given to `serve`, `serve_connection` or `connection`

@@ -291,9 +291,23 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond(vtr::lease& in
   const bool keep_alive = head.keep_alive && !last_;
   response rs(out);
   detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
-  {
+  bool threw = false;
+  try {
     const request rq{head, in.bytes().subspan(head_size, b.body_size), &ds, &arena_};
     (*h_)(rq, rs);
+  } catch (const std::exception& e) {
+    threw = true;
+    handler_failed(head, &e);
+  } catch (...) {
+    threw = true;
+    handler_failed(head, nullptr);
+  }
+  if (threw) {
+    // Decision 0096 item 19: what the handler wrote and set is discarded; 500, no body.
+    static_cast<response_fields&>(rs) = response_fields{};
+    rs.status = 500;
+    rs.forwarded_ = {};
+    out.clear(out.headroom());
   }
   r.keep = keep_alive && !rs.close;
   r.detached = ds.detached;
@@ -345,16 +359,35 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::stream_requ
   // request ends.
   response_stream out(this, head.method == "HEAD", head.version_minor == 0);
   out.keep_ = head.keep_alive && !last_;
-  co_await h_->stream(head, body, out);
+  // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
+  // catch only records: the 500 or the reset comes after it.
+  bool threw = false;
+  try {
+    co_await h_->stream(head, body, out);
+  } catch (const std::exception& e) {
+    threw = true;
+    handler_failed(head, &e);
+  } catch (...) {
+    threw = true;
+    handler_failed(head, nullptr);
+  }
+  if (threw) {
+    if (out.head_sent_) { // its status cannot change: reset the stream (finish())
+      abort_ = true;
+      co_return false;
+    }
+    out.replace_with_error(); // then drained and kept by the usual rules, as below
+  }
   failure error{};
   bool keep = !out.failed_;
   if (out.invalid_status_ || out.head_failed_) {
     ++(out.invalid_status_ ? stats_->invalid_status : stats_->oversized_heads);
     error = {500, out.invalid_status_ ? "invalid response status" : "response head too large"};
   } else if (body.error_) {
-    // A failed body is answered here if the response has not started.
+    // A failed body is answered here if the response has not started (by its own status,
+    // unless the handler threw: then the 500 stands).
     keep = false;
-    if (body.status_ && !out.started()) {
+    if (body.status_ && !out.started() && !threw) {
       ++stats_->bad_requests;
       error = {body.status_, body.why_};
     }
@@ -395,6 +428,18 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::stream_requ
     std::memmove(in.bytes().data(), in.bytes().data() + used, rest);
   in.trim_back(static_cast<std::uint32_t>(used));
   co_return true;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
+          alloc::arena_source Arenas>
+void connection<Stream, Timers, Handler, Frames, Arenas>::handler_failed(
+    const request_head& head, const std::exception* what) noexcept {
+  ++stats_->handler_failures;
+  if constexpr (requires { h_->on_failure(head, what); }) {
+    static_assert(noexcept(h_->on_failure(head, what)),
+                  "a handler's on_failure is noexcept (decision 0096 item 19)");
+    h_->on_failure(head, what);
+  }
 }
 
 } // namespace vtr::http

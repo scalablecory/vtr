@@ -88,7 +88,8 @@ built in every shape: its builds are the table in
   outcomes, input a peer sends at line rate, exhaustion the caller can wait out and
   cancellation stay values. A no-OS image links the in-tree runtime
   (`libraries/core/unwind`, `libraries/core/cxxabi`); a hosted program the toolchain's.
-  Until 13j's E8 lands those kinds, libraries return failures as `std::expected`.
+  A library written before the kinds landed returns its failures as `std::expected`
+  until 13j's E9 converts it.
 - No general-purpose heap in a freestanding image. Frames, buffers and tables come from
   pools and allocators that the composition sizes. A general-purpose heap (`gheap`,
   planned) is an opt-in library that no profile requires.

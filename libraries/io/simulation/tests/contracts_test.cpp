@@ -249,6 +249,53 @@ TEST_CASE("sim: stream contract: gathers through a stream without write_gather")
   CHECK(stream_case("gather_sends_plain"));
   CHECK(stream_case("gather_shutdown_plain"));
 }
+TEST_CASE("sim: stream contract: an abort gives the peer a reset, not EOF") {
+  CHECK(stream_case("abort_resets_peer"));
+  CHECK(stream_case("abort_before_read"));
+}
+
+namespace {
+// Reads `s` until EOF or an error: the bytes, and how it ended.
+task<void> read_to_end(sim::stream& s, buffer_pool& pool, std::size_t* bytes, bool* eof,
+                       io::error* err) {
+  for (;;) {
+    auto c = co_await s.read(pool.try_acquire());
+    if (!c.status) {
+      *err = c.status.error();
+      co_return;
+    }
+    if (*c.status == 0) {
+      *eof = true;
+      co_return;
+    }
+    *bytes += *c.status;
+  }
+}
+task<void> write_one(sim::stream& s, lease data) {
+  (void)co_await io::write_all(s, std::move(data));
+}
+} // namespace
+
+// The abort case the contract cannot order: the reset has arrived before the peer reads,
+// so the peer's reads start after it (the inline path), and still get the data first.
+TEST_CASE("sim: an abort gives the peer a reset, not EOF, read after it arrived") {
+  sim::world w;
+  sim::io_backend b(w);
+  fixed_buffer_pool<2048, 8> pool;
+  auto [a, peer] = sim::make_stream_pair(b);
+  auto out = pool.try_acquire();
+  std::memcpy(out.append(4).data(), "data", 4);
+  REQUIRE(w.run(write_one(a, std::move(out))));
+  a.abort();
+  w.wait(w.now() + time::milliseconds(10)); // the data and the reset arrive
+  std::size_t bytes = 0;
+  bool eof = false;
+  io::error err{};
+  REQUIRE(w.run(read_to_end(peer, pool, &bytes, &eof, &err)));
+  CHECK_EQ(bytes, 4u);
+  CHECK(!eof);
+  CHECK(err == io::error::connection_reset);
+}
 namespace {
 task<void> three_options(stream_fixture& f, sim::stream& s, bool& done) {
   auto l = f.buffer();

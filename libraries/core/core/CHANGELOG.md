@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/core/failure.hpp` (decision 0096 items 9 to 11): `vtr::errc` (the I/O codes,
+  moved from async-io, which keeps `io::error` as its alias, plus `malformed`,
+  `protocol_violation`, `authentication`, `not_found`, `exists`, `not_empty`,
+  `read_only`, `no_space`, `out_of_range`), `error_domain`, `failure` and its eight
+  kinds, and `raise`. The first thing in the tree written to be thrown.
+
 - `vtr/core/memory.hpp`: shared non-dereferencing byte-range overlap comparison,
   including empty/adjacent/top-address boundaries, reused by media workspaces.
 - `vtr/core/address.hpp` (decision 0039): `phys_addr`, `bus_addr` and `dma_addr`, one type

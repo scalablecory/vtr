@@ -278,6 +278,10 @@ TEST_CASE("uring: TCP stream contract: gathers through a stream without write_ga
   CHECK(tcp_case("gather_sends_plain"));
   CHECK(tcp_case("gather_shutdown_plain"));
 }
+TEST_CASE("uring: TCP stream contract: an abort gives the peer a reset, not EOF") {
+  CHECK(tcp_case("abort_resets_peer"));
+  CHECK(tcp_case("abort_before_read"));
+}
 
 // The datagram contract over UDP, one test case per contract case.
 TEST_CASE("uring: UDP datagram contract: a datagram and its reply to the reported source") {

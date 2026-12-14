@@ -85,7 +85,8 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
 
 - `tests/contracts_test.cpp` (`simulation_contracts_test`): the stream (ideal and with
   chunked deliveries and partial writes), datagram, packet, clock, memory-provider and
-  entropy contracts.
+  entropy contracts; `stream::abort()` read by the peer before and after the reset
+  arrived. Mutations: `tests/mutations.json`, each killed.
 - `tests/lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on

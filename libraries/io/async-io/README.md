@@ -19,7 +19,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `block.hpp`: the block-device geometry, write option and shared argument checks.
 - `cancel.hpp`: `cancel_source`, `cancel_token`, `cancel_registration`.
 - `completion.hpp`: `completion<T>`, an operation's status with its buffer.
-- `error.hpp`: `io::error`, `result<T>`, and what an accept loop does after a failure.
+- `error.hpp`: `io::error` (an alias of core's `vtr::errc`), `result<T>`, and what an
+  accept loop does after a failure.
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `op_table.hpp`: operation slots with generation IDs for completion-based backends.
 - `op_queue.hpp`: an `op_table` with its operations in submission order, for a driver
@@ -47,6 +48,11 @@ the write options of decision 0027) and `vtr/io/error.hpp` (`io::error`, `result
 - Listeners and datagram sockets name their endpoints as `endpoint_type` (decision
   0026), so the concepts and the contract suites hold for any address family.
 - The block device's durability model (decision 0051) is in the concept's comment.
+- `abortable_stream` refines `byte_stream` with `abort() noexcept`: the peer's reads fail
+  with `connection_reset`, never end of stream (TCP's reset; decision 0096 item 19, for
+  the HTTP server's response whose handler threw after its head). Native TCP, io_uring's
+  TCP socket and the simulated stream have it; the contract's `abort_resets_peer` and
+  `abort_before_read` cases are no-ops for a stream without it.
 - The contract suites in `vtr/io/testing/` are run by every implementation's tests
   (the table under "Implementations"); the segmentation suite by virtio-net,
   `uring::segmenting_tap_device` and netstack's test `offload_port`; the socket and

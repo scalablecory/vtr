@@ -23,6 +23,19 @@
 // clock) gets a Date field on every response (RFC 9110 6.6.1); without one, Date is
 // omitted, as the RFC requires of a server without a clock.
 //
+// A handler may throw anything (decision 0096 item 19, the server's conversion boundary).
+// The server catches it where it calls or awaits the handler, counts it
+// (server_stats::handler_failures), calls the handler's
+// `void on_failure(const request_head&, const std::exception*) noexcept` if it has one
+// (nullptr for a type not derived from std::exception), and after the catch: before the
+// response head went out, discards the response and answers `500` with an empty body
+// (what() never reaches the client), the connection kept by the usual rules; after it,
+// aborts the stream (io::abortable_stream; closed otherwise), so the client never takes
+// the truncated body for a whole one. The request's arena is given back only after the
+// catch (item 21). A request the parser refuses is a value, not a throw (item 4.3: a
+// client sends one per request, so a throw would let it choose how often the server pays
+// for one).
+//
 // The connection's parts are defined in detail headers included at the end: the request
 // head and the buffered and streamed requests (detail/server_head.hpp), the streaming
 // request body (detail/server_body.hpp), and the response, its sends and the graceful
@@ -31,6 +44,7 @@
 
 #include <concepts>
 #include <cstring>
+#include <exception>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -352,8 +366,10 @@ struct server_stats {
       invalid_status = 0, // handler statuses outside 200 to 599: answered with 500, closed
       batched = 0;        // responses held to leave with the next one (decision 0052)
   std::uint64_t invalid_config = 0; // connections closed at once: server_config::valid() false
-  std::uint64_t active = 0;         // connections being served now
-  std::uint64_t rejecting = 0;      // rejected connections closing gracefully now
+  // Handlers that threw: answered 500 when no head had gone out, else the stream aborted.
+  std::uint64_t handler_failures = 0;
+  std::uint64_t active = 0;    // connections being served now
+  std::uint64_t rejecting = 0; // rejected connections closing gracefully now
 };
 
 // The arena source of a server whose composition gives none: each request's arena a block
@@ -547,6 +563,10 @@ private:
                 io::cancel_token stop) noexcept;
   vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                  io::cancel_token stop);
+  // The handler threw (decision 0096 item 19); called inside the catch, so it never
+  // suspends: counts it and calls the handler's on_failure, when it has one, with the
+  // exception (nullptr for one not derived from std::exception).
+  void handler_failed(const request_head& head, const std::exception* what) noexcept;
 
   // The response (detail/server_response.hpp).
   bool write_head(vtr::lease& out, const response_fields& rs, body_kind kind, std::uint64_t length,
@@ -589,6 +609,7 @@ private:
   // given back when the request ends (empty between requests, or once the handler took it).
   alloc::owned_arena arena_;
   bool last_ = false;       // the request being served is the connection's last
+  bool abort_ = false;      // a streaming handler threw after its head: finish() resets
   io::cancel_token stop_{}; // run()'s, for the sends
   vtr::lease held_;         // responses waiting to leave with the next one
 };

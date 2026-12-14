@@ -1,5 +1,125 @@
 [
  {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "  if (threw) {\n    // Decision 0096 item 19: what the handler wrote and set is discarded; 500, no body.",
+  "to": "  if (threw && false) {\n    // Decision 0096 item 19: what the handler wrote and set is discarded; 500, no body.",
+  "test": "http_failure_test",
+  "filter": "http boundary: a buffered",
+  "why": "a buffered handler's throw sends what it had written, not a 500"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    static_cast<response_fields&>(rs) = response_fields{};",
+  "to": "    (void)0;",
+  "test": "http_failure_test",
+  "filter": "http boundary: a buffered handler's throw is a 500",
+  "why": "the fields a buffered handler set before throwing go out with the 500"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    rs.forwarded_ = {};\n    out.clear(out.headroom());",
+  "to": "    rs.forwarded_ = {};",
+  "test": "http_failure_test",
+  "filter": "http boundary: a buffered handler's throw is a 500",
+  "why": "the body a buffered handler wrote before throwing goes out with the 500"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = true;\n    handler_failed(head, &e);",
+  "to": "    (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = true;\n    handler_failed(head, nullptr);\n    (void)e;",
+  "test": "http_failure_test",
+  "filter": "http boundary: a buffered handler's throw is a 500",
+  "why": "on_failure is not given the std::exception a buffered handler threw"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    if (out.head_sent_) { // its status cannot change: reset the stream (finish())",
+  "to": "    if (false) { // its status cannot change: reset the stream (finish())",
+  "test": "http_failure_test",
+  "filter": "http boundary: a streaming handler's throw after its head",
+  "why": "a throw after the head is treated as one before it"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "      abort_ = true;\n      co_return false;",
+  "to": "      co_return false;",
+  "test": "http_failure_test",
+  "filter": "http boundary: a streaming handler's throw after its head",
+  "why": "a throw after the head ends in a graceful close (end of stream), not a reset"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    out.replace_with_error(); // then drained and kept by the usual rules, as below",
+  "to": "    (void)0;",
+  "test": "http_failure_test",
+  "filter": "http boundary: a streaming handler's throw before its head is a 500",
+  "why": "a streaming handler's throw before its head sends what it buffered"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    if (body.status_ && !out.started() && !threw) {",
+  "to": "    if (body.status_ && !out.started()) {",
+  "test": "http_failure_test",
+  "filter": "http boundary: a streaming handler that throws after its body failed",
+  "why": "a handler that threw after its body failed is answered with the body's status"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "  ++stats_->handler_failures;\n  if constexpr",
+  "to": "  if constexpr",
+  "test": "http_failure_test",
+  "filter": "http boundary",
+  "why": "handler_failures does not count"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    h_->on_failure(head, what);\n  }",
+  "to": "    (void)what;\n  }",
+  "test": "http_failure_test",
+  "filter": "http boundary: a buffered handler throwing a type",
+  "why": "on_failure is not called"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "  ++stats_->handler_failures;\n  if constexpr",
+  "to": "  ++stats_->handler_failures;\n  arena_.release();\n  if constexpr",
+  "test": "http_entries_test",
+  "filter": "http: a request's arena goes back only after the catch",
+  "why": "the arena is given back inside the catch, before on_failure and the exception's end"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
+  "from": "    static_cast<response_fields&>(*this) = response_fields{};\n    status = 500;",
+  "to": "    status = 500;",
+  "test": "http_failure_test",
+  "filter": "http boundary: a streaming handler's throw before its head is a 500",
+  "why": "a streaming handler's fields go out with the 500"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
+  "from": "    content_length = 0;\n    pending_ = {};",
+  "to": "    content_length = 0;",
+  "test": "http_failure_test",
+  "filter": "http boundary: a streaming handler's throw before its head is a 500",
+  "why": "what a streaming handler buffered goes out with the 500"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
+  "from": "    if constexpr (io::abortable_stream<Stream>)\n      s_->abort();",
+  "to": "    if constexpr (io::abortable_stream<Stream>)\n      s_->close();",
+  "test": "http_failure_test",
+  "filter": "http boundary: a streaming handler's throw after its head",
+  "why": "the server closes an abortable stream instead of resetting it"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_response.hpp",
+  "from": "    else\n      s_->close();\n    co_return;",
+  "to": "    else\n      (void)0;\n    co_return;",
+  "test": "http_failure_test",
+  "filter": "http boundary: a stream without abort()",
+  "why": "a stream without abort() is left open after a throw past the head (survives: serve_connection's stream is destroyed, and closed, as soon as finish() returns, so no test can tell the explicit close from it)"
+ },
+ {
   "file": "libraries/net/http/include/vtr/http/client.hpp",
   "from": "    return lim.max_head > 0 && write_timeout > zero &&",
   "to": "    return write_timeout > zero &&",

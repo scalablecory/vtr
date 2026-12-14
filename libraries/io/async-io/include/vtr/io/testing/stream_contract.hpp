@@ -447,6 +447,68 @@ vtr::task<void> peer_close_gives_eof(F& f, report& r) {
   b.close();
 }
 
+// abort() (io::abortable_stream): data the peer already read stays read, and the peer's
+// next read fails with connection_reset, never end of stream; a read pending at the abort
+// fails too. A no-op on a stream without abort().
+template <class F, class S>
+vtr::task<void> read_expect_reset(F& fixture, S& stream, report& rep) {
+  auto c = co_await stream.read(fixture.buffer());
+  VTR_CONTRACT(rep, !c.status.has_value()); // not end of stream, not data
+  VTR_CONTRACT(rep, !c.status && c.status.error() == error::connection_reset);
+}
+template <class S>
+vtr::task<void> abort_now(S& stream) {
+  stream.abort();
+  co_return;
+}
+template <class F>
+vtr::task<void> abort_resets_peer(F& fixture, report& rep) {
+  if constexpr (abortable_stream<typename F::stream_type>) {
+    auto [a, b] = co_await fixture.connect();
+    auto out = fixture.buffer();
+    std::memcpy(out.append(4).data(), "data", 4);
+    auto w = co_await write_all(a, std::move(out));
+    VTR_CONTRACT(rep, w.status && *w.status == 4);
+    auto in = fixture.buffer();
+    co_await read_exact(b, in, 4, rep);
+    if (!rep.ok())
+      co_return;
+    // b's read suspends first; then a aborts.
+    co_await vtr::when_all(read_expect_reset(fixture, b, rep), abort_now(a));
+    a.abort(); // a second abort, on a closed stream, does nothing
+    b.close();
+  }
+}
+
+// An abort the peer has not read up to yet: the peer may still read what was written
+// before it (TCP need not deliver it), then its reads fail with connection_reset, never end
+// of stream.
+template <class F>
+vtr::task<void> abort_before_read(F& fixture, report& rep) {
+  if constexpr (abortable_stream<typename F::stream_type>) {
+    auto [a, b] = co_await fixture.connect();
+    auto out = fixture.buffer();
+    std::memcpy(out.append(4).data(), "data", 4);
+    auto w = co_await write_all(a, std::move(out));
+    VTR_CONTRACT(rep, w.status && *w.status == 4);
+    a.abort();
+    std::size_t got = 0;
+    for (;;) {
+      auto c = co_await b.read(fixture.buffer());
+      if (!c.status) {
+        VTR_CONTRACT(rep, c.status.error() == error::connection_reset);
+        break;
+      }
+      VTR_CONTRACT(rep, *c.status != 0); // never end of stream
+      got += *c.status;
+      VTR_CONTRACT(rep, got <= 4);
+      if (*c.status == 0 || got > 4)
+        break;
+    }
+    b.close();
+  }
+}
+
 } // namespace stream_cases
 
 // The cases by name, for a test file that gives each its own test case (run_stream_case)
@@ -458,7 +520,8 @@ inline constexpr const char* stream_case_names[] = {"transfer",           "bulk"
                                                     "write_options",      "shutdown_alone",
                                                     "owned_shutdown",     "gather_sends",
                                                     "gather_shutdown",    "gather_shutdown_empty",
-                                                    "gather_sends_plain", "gather_shutdown_plain"};
+                                                    "gather_sends_plain", "gather_shutdown_plain",
+                                                    "abort_resets_peer",  "abort_before_read"};
 
 template <class F>
 report run_stream_case(F& f, std::string_view name) {
@@ -484,6 +547,8 @@ report run_stream_case(F& f, std::string_view name) {
       {"gather_shutdown_empty", &gather_shutdown_empty<F>},
       {"gather_sends_plain", &gather_sends_plain<F>},
       {"gather_shutdown_plain", &gather_shutdown_plain<F>},
+      {"abort_resets_peer", &abort_resets_peer<F>},
+      {"abort_before_read", &abort_before_read<F>},
   };
   static_assert(std::size(cases) == std::size(stream_case_names));
   report r;

@@ -721,6 +721,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
               trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 13j E8 boundary self-review (2026-12-14): `ci.sh deps` fails on
+        `-fno-exceptions` or `-fno-rtti` set outside `cmake/` (it would have caught the
+        asm-check and package_test conflicts before a build); `frames.py diff BEFORE
+        AFTER`; `check.py lint` runs check_release's test-file naming rule;
+        `mutate.py --append-to SPEC`.
   - [ ] From the 13j E7 self-review (2026-12-14): `tools/bench/collect.py --filter` (the
         measure skill says it passes one through; it has none) and `--compare`;
         tools/tree_at.py; a `frames.py elided` report of which callee frames were elided.

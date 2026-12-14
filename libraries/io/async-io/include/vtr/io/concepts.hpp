@@ -65,6 +65,20 @@ concept byte_stream =
       { s.close() } -> std::same_as<void>;
     };
 
+// A byte stream that can end abortively: the peer learns the stream failed, rather than
+// reading an end of stream that would make what it got look complete (decision 0096 item
+// 19: the HTTP server aborts a response whose handler threw after its head went out).
+//  abort(): releases the stream as close() does, but tells the peer it failed (TCP: a
+//    reset, RFC 9293 3.10.5's ABORT): unsent data is dropped; the peer's reads return
+//    what had arrived before the reset, then fail with error::connection_reset, never
+//    end of stream. Queues the reset and returns without awaiting; `noexcept`, so a
+//    caller may use it right after a `catch`. A no-op on a closed stream.
+// Not part of byte_stream: a stream with no way to signal failure (a serial line) closes.
+template <class S>
+concept abortable_stream = byte_stream<S> && requires(S& s) {
+  { s.abort() } noexcept -> std::same_as<void>;
+};
+
 // A byte stream that can take ownership of what it sends, avoiding a copy into its own
 // buffer (M1b: TCP send without the ring copy).
 //  write_owned(lease): hands the lease over; the stream sends the whole active region and

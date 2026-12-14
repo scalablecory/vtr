@@ -188,6 +188,19 @@ if(VTR_FREESTANDING)
       set_property(TEST coro_exceptions_${name}_qemu APPEND PROPERTY LABELS
         "build-target:coro_exceptions_${name}")
     endforeach()
+
+    # http's handler boundary on the in-tree runtime (decision 0096 items 19 and 21):
+    # throws across the handler's co_await answered 500 or aborted, on several
+    # connections at once within the exception pool. Not on the constrained profiles,
+    # which have no network (and no memchr for http's parser).
+    if(NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt)$")
+      vtr_image(NAME http_exceptions SOURCES tests/freestanding/http_exceptions.cpp
+        DEPS ${VTR_PLATFORM} unwind cxxabi coro executor http pools async-io)
+      vtr_qemu_test(NAME http_exceptions_qemu IMAGE http_exceptions TIMEOUT 60
+        EXPECT "http early ok" "http late ok" "http buffered ok" "http exceptions ok")
+      set_property(TEST http_exceptions_qemu APPEND PROPERTY LABELS
+        "build-target:http_exceptions")
+    endif()
   endif()
 endif()
 
@@ -232,4 +245,11 @@ if(TARGET tcp_differential_test)
     --addr6 fd00::1/64 -- ${CMAKE_CROSSCOMPILING_EMULATOR}
     $<TARGET_FILE:tcp_differential_test>)
   set_tests_properties(tcp_differential_netns PROPERTIES LABELS netns TIMEOUT 300)
+endif()
+# http's handler boundary (decision 0096 item 19) on the native stack over the simulator
+# and on io_uring sockets: a 500 before the head, a TCP reset after it.
+vtr_test(NAME http_failure_integration_test SOURCES tests/integration/http_failure_test.cpp
+  DEPS http netstack executor simulation uring)
+if(TARGET http_failure_integration_test)
+  target_include_directories(http_failure_integration_test PRIVATE libraries/net/netstack/tests)
 endif()

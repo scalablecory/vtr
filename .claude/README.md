@@ -11,6 +11,7 @@ not loaded; it is the inventory (phase 13h's C1).
 |---|---|---|
 | `CLAUDE.md` | always | the map, the invariants, the build commands and tiers, the working rules |
 | `rules/code.md` | `*.hpp`, `*.cpp`, `*.h`, `*.c` | correctness rules reviews keep catching; comments, names, outputs, constants |
+| `rules/errors.md` | `*.hpp`, `*.cpp` | decision 0096's how: classify, `raise`, signatures, `Throws:`, `noexcept`, handlers in coroutines, conversion boundaries, the exception pool |
 | `rules/headers.md` | `**/include/**` | what goes in a public header, `detail/`, what is public |
 | `rules/tests.md` | `tests/`, `fuzz/`, `benchmarks/`, `tools/testing/` | the harness, cases, mutation, shared helpers, fuzz and bench |
 | `rules/drivers.md` | `hal/**` | registers, waits and DMA, register models |
@@ -58,7 +59,7 @@ two places names the second as a pointer.
 | Three implementations per I/O abstraction, one contract suite | advice | |
 | Strict pay-for-use | enforced where a footprint gate exists, else advice | `footprint.py` gates; `check_release.py` (the named gate exists) |
 | Ownership and lifetime (buffers, cancellation, generations, nothing held across `co_await`, named coroutines) | advice | |
-| Errors: exceptions and RTTI per decision 0096 (on in every build; nothing throws until 13j's E8) | advice, with E9's lints | `freestanding_link_probe` (throws and catches through the in-tree runtime); `unwind_frames_qemu` |
+| Errors: exceptions and RTTI per decision 0096 (on in every build; failures throw `vtr/core/failure.hpp`'s kinds; home `rules/errors.md`) | advice, with E9's lints | `freestanding_link_probe` (throws and catches through the in-tree runtime); `unwind_frames_qemu` |
 | Freestanding: no heap, OS threads, hosted static init | enforced for portable and driver kinds | `freestanding_link_probe` |
 | Single core first | enforced for what the profile builds | `kvm-x86_64-1core` preset (`VTR_MAX_CORES=1`) |
 | No hardware dependency outside the cloud-host and physical-hardware phases | advice | |
@@ -191,6 +192,17 @@ two places names the second as a pointer.
 | Python is found once, in `cmake/vtr.cmake` (`rules/cmake.md`) | checked | `check.py lint`: `find-python` |
 | No `.value()` on `std::optional` or `std::expected` in library code (`rules/code.md`; decision 0096 item 11) | ratcheted | `check.py lint`: `value-call` |
 | No function of the exception runtime both `[[noreturn]]` and `noexcept` (`rules/toolchain.md`, Cortex-M) | checked | `check.py lint`: `noreturn-nothrow`; `cortex_m_propagating_saves` on qemu-cortex-m |
+
+### `rules/errors.md`
+
+| Rule | State | Check or note |
+|---|---|---|
+| Classify by decision 0096 item 4; failures through `vtr::raise`; a library's domain, `domain_of` and `to_errc` beside its enum | advice | `failure_kind` holds a kind's shape at compile time |
+| One signature per operation; `Throws:` lines; README `### Errors` | advice | E9's gates |
+| `noexcept` required, expected and forbidden | advice | E9's gates: `bugprone-exception-escape`; 13h's D23 for the callback concepts |
+| No `co_await` in a handler; a retry suspends after a failure | enforced for `co_await` (the compiler); advice for the retry | |
+| `catch (...)` only at the named conversion boundaries | advice | E9's lint (R13) |
+| No `exception_ptr` held across a suspension in library code (the four-slot pool) | advice | the pool panics when exhausted |
 
 ### `agents/vtr-worker.md`
 

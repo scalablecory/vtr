@@ -1,0 +1,66 @@
+[
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "return domain_ == &domain_of(code) && detail_ == static_cast<std::uint16_t>(code);",
+  "to": "return detail_ == static_cast<std::uint16_t>(code);",
+  "test": "core_failure_test",
+  "filter": "failure: is() tells two libraries",
+  "why": "is() with a library's code compares the domain, not only the value"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "return domain_ == &domain_of(code) && detail_ == static_cast<std::uint16_t>(code);",
+  "to": "return domain_ == &domain_of(code);",
+  "test": "core_failure_test",
+  "filter": "failure: is() tells two libraries",
+  "why": "is() with a library's code compares the detail"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "[[nodiscard]] bool is(errc code) const noexcept { return code_ == code; }",
+  "to": "[[nodiscard]] bool is(errc code) const noexcept { return code_ != errc{} && code != errc{}; }",
+  "test": "core_failure_test",
+  "filter": "failure: a code without a domain",
+  "why": "is() with an errc compares the code"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "return domain_ != nullptr ? domain_->describe(detail_) : errc_name(code_);",
+  "to": "return errc_name(code_);",
+  "test": "core_failure_test",
+  "filter": "failure: a library's code carries",
+  "why": "what() describes a library's code through its domain"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "throw Kind(to_errc(code), &domain_of(code), static_cast<std::uint16_t>(code));",
+  "to": "throw Kind(to_errc(code), &domain_of(code), static_cast<std::uint8_t>(code));",
+  "test": "core_failure_test",
+  "filter": "failure: a library's code carries",
+  "why": "the detail keeps all 16 bits of a library's code"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "throw Kind(to_errc(code), &domain_of(code), static_cast<std::uint16_t>(code));",
+  "to": "throw Kind(errc::io_failure, &domain_of(code), static_cast<std::uint16_t>(code));",
+  "test": "core_failure_test",
+  "filter": "failure: a library's code carries",
+  "why": "raise maps a library's code to its errc"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "  throw Kind(code, nullptr, 0);",
+  "to": "  throw io_failure(code, nullptr, 0);",
+  "test": "core_failure_test",
+  "filter": "failure: raise throws the kind it names",
+  "why": "raise throws the kind it is given"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "return \"out of range\";",
+  "to": "return \"unknown\";",
+  "test": "core_failure_test",
+  "filter": "failure: every code has a name",
+  "why": "every code has a name"
+ }
+]

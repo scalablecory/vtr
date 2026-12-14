@@ -354,6 +354,18 @@ private:
   [[nodiscard]] bool keep() const noexcept {
     return keep_ && !close && kind_ != body_kind::until_close;
   }
+  // The handler threw before the head went out (decision 0096 item 19): what it set and
+  // buffered is discarded, and the response becomes 500 with an empty body and the
+  // server's own fields. Nothing of it had been sent.
+  void replace_with_error() noexcept {
+    static_cast<response_fields&>(*this) = response_fields{};
+    status = 500;
+    content_length = 0;
+    pending_ = {};
+    trailer_count_ = 0;
+    written_ = accepted_ = 0;
+    started_ = finished_ = failed_ = false;
+  }
 
 public:
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept {
@@ -669,6 +681,16 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames, Arenas>::finish(vtr:
   // from here would add a send frame to the connection's merged frame under Clang,
   // beyond the 16 KiB class the M1 composition provides.)
   held_ = {};
+  if (abort_) {
+    // A streaming handler threw after its head went out (decision 0096 item 19): a reset,
+    // so the client never takes the truncated body for a whole one; a stream that cannot
+    // send one closes.
+    if constexpr (io::abortable_stream<Stream>)
+      s_->abort();
+    else
+      s_->close();
+    co_return;
+  }
   (void)s_->shutdown_write();
   const time::instant until = t_->now() + cfg_->linger;
   if (scratch.empty())

@@ -19,15 +19,9 @@ Advice, but for the bullet that names its check: fresh reviews found these (2026
 and since).
 
 - No allocation or hosted static initialization in portable code.
-- Errors follow decision 0096: a failure throws a `vtr` kind through `vtr::raise`; an
-  outcome, input a peer sends at line rate, exhaustion the caller can wait out and
-  cancellation stay values (item 4); a line-rate parser, a predicate and a data-plane
-  `process` return values and are `noexcept`. A public function that throws ends its
-  comment with `Throws:` (item 13). Nothing throws across a `noexcept` boundary (item 6):
-  ISRs, completion and timer callbacks, the executor loop. No `co_await` in a handler:
-  record the failure, leave the `catch`, then suspend. Every build has exceptions and
-  RTTI, but `vtr/core/failure.hpp` and `vtr::raise` do not exist until 13j's E8: code
-  returns its failures as values (`io::result`, `std::expected`), classified by item 4.
+- Errors follow decision 0096, as `errors.md` in this directory says: a failure throws a
+  `vtr/core/failure.hpp` kind through `vtr::raise`; outcomes, line-rate input, waitable
+  exhaustion and cancellation stay values; no `co_await` in a handler.
 - No `.value()` on `std::optional` or `std::expected` in library code: use `*` after
   checking `has_value()`, so a standard exception never stands in for a vtr kind
   (decision 0096 item 11). Ratcheted by `tools/check.py lint` (`value-call`); the scan
@@ -110,8 +104,7 @@ Ratcheted in part (`out-name`): a public function's non-const reference or point
 scalar is named `out` or `out_<what>`. The rest is advice.
 
 Return results by value (`T`, `std::optional`, an outcome enum, `io::completion`);
-failures are thrown, not returned (decision 0096 item 12; until 13j's E8,
-`io::result<T>`). Where an
+failures are thrown, not returned (decision 0096 item 12; `errors.md`). Where an
 out-parameter is needed, name it `out` or `out_<what>`; a buffer to fill is `out`. A
 parameter that is not written is `const` (a pointer or reference to it, `const` too).
 No `/* out */` marker at the declaration: the name says it.
