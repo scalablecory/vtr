@@ -233,6 +233,11 @@ task<outcome> session(network& n, net::stack& st, buffer_pool& pool, io::ipv4_ad
 
 task<void> fetch(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
                  std::string_view path, std::string& out) {
+  co_await request(n, st, pool, server, "GET", path, out);
+}
+
+task<void> request(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
+                   std::string_view method, std::string_view path, std::string& out) {
   io::cancel_source src;
   exec::executor::deadline dl(n.ex, src, n.ex.now() + seconds(30));
   auto s = co_await net::legacy::tcp_connect(st, {server, 80}, src.token());
@@ -240,12 +245,14 @@ task<void> fetch(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address
     co_return;
   char req[128];
   const int len = std::snprintf(req, sizeof req,
-                                "GET %.*s HTTP/1.1\r\nHost: vtr.local\r\n"
+                                "%.*s %.*s HTTP/1.1\r\nHost: vtr.local\r\n"
                                 "Connection: close\r\n\r\n",
+                                static_cast<int>(method.size()), method.data(),
                                 static_cast<int>(path.size()), path.data());
-  lease l = pool.try_acquire();
-  std::memcpy(l.append(static_cast<std::uint32_t>(len)).data(), req, static_cast<std::size_t>(len));
-  if (!(co_await io::write_all(*s, std::move(l), src.token())).status)
+  lease out_buffer = pool.try_acquire();
+  std::memcpy(out_buffer.append(static_cast<std::uint32_t>(len)).data(), req,
+              static_cast<std::size_t>(len));
+  if (!(co_await io::write_all(*s, std::move(out_buffer), src.token())).status)
     co_return;
   for (;;) {
     auto c = co_await s->read(pool.try_acquire(), src.token());

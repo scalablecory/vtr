@@ -257,7 +257,9 @@ loss, reordering and corruption.
 Ring capacity, measured 2026-12-11 (`tools/perf/ab.py run NAME --only uefi --repeat 3`,
 best of 3 x 10 s, the uefi composition under KVM with QEMU's TAP backend, Intel Core
 i7-4810MQ, 1-minute load 2.9 to 3.7 from other sessions; the off runs set both
-`net_config` flags false in `examples/web-app/uefi.cpp` for the run only):
+`net_config` flags false in the composition's virtio bring-up, then in
+`examples/web-app/uefi.cpp`, now `platforms/web-host/uefi/src/host.cpp`, for the run
+only):
 
 | Measure | both off (128 + 128 frames) | MRG_RXBUF only | INDIRECT_DESC only | both on (256 + 256) |
 |---|---|---|---|---|

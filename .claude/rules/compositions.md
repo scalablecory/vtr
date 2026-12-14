@@ -22,7 +22,8 @@ config field for one has no default).
 
 - The goal: `platforms/<board>/CMakeLists.txt` defines every image, test and footprint
   gate for that board, and the application's source stays under `examples/<app>/`. Today
-  the UEFI and GEM images are still defined in `examples/web-app/CMakeLists.txt`, and the
+  the UEFI and GEM images are still defined in `examples/web-app/cmake/` (one file per
+  service or board, which `examples/web-app/CMakeLists.txt` includes), and the
   `rp2350-gpsdo-hat` application lives in `platforms/` (phase 13h's D8 moves them).
 - The web app's builds are the table in `examples/web-app/README.md` ("Builds": target,
   entry file, where it is defined, preset, macros, network, twin, tests). A new build is
@@ -39,6 +40,6 @@ config field for one has no default).
 
 A composition that selects a library gets a footprint gate
 (`tools/footprint/footprint.py check --forbid/--require`, as in
-`examples/web-app/CMakeLists.txt`), so the compositions that don't select it stay free of
+`examples/web-app/cmake/uefi.cmake`), so the compositions that don't select it stay free of
 it. Checked: the gates are ctest tests, and `check_release.py` checks that a README's
 `Footprint gate:` names a registered one.

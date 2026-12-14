@@ -95,6 +95,9 @@ enum class outcome : std::uint8_t { ok, failed, refused, local_busy };
 // One GET of `path` on a new connection; the whole response (head and body) into `out`.
 task<void> fetch(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
                  std::string_view path, std::string& out);
+// As fetch, with `method` (no body) instead of GET.
+task<void> request(network& n, net::stack& st, buffer_pool& pool, io::ipv4_address server,
+                   std::string_view method, std::string_view path, std::string& out);
 
 struct client_cfg {
   duration think_min, think_max; // between sessions

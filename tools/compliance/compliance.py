@@ -186,7 +186,7 @@ def cmd_summary(_):
 def tree_names():
     """(test-case names, every identifier and file stem in the sources, ctest test names)."""
     files = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp', '*.py', '*.c', '*.sh',
-                            '*CMakeLists.txt'], cwd=ROOT, capture_output=True,
+                            '*CMakeLists.txt', '*.cmake'], cwd=ROOT, capture_output=True,
                            text=True).stdout.split()
     cases, idents = [], set()
     for f in files:

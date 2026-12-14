@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `libraries/net/web/`
+- Governs: `libraries/net/web/`, `examples/web-app/`
 
 ## Context
 Phase 12d's `web` puts a typed router over `http`'s plain handler. The owner set its

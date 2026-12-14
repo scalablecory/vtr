@@ -745,6 +745,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the 12d web-app router self-review (2026-12-14): `tools/footprint/sizes.py
+        --against REF` (before and after sizes in one table); a per-namespace text-bytes
+        attribution tool; a test that `compliance.py` and `cmake_tests.py` read the same
+        set of ctest names (compliance missed tests in `.cmake` files); the vtr-worker
+        file says to take a size baseline before editing anything.
   - [ ] From the GCC co_await self-review (2026-12-14):
         - [x] `mutate.py --match` checks the whole spec first (done 2026-12-14: any
               selection, `--match`, `--only` or `--since`, runs `--check-spec` on its whole
