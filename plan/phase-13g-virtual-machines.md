@@ -35,8 +35,8 @@ virtual machines. Everything here runs on QEMU on the development machine.
 ## Hyper-V, ahead of the real host (moved from phase 15, 2026-12-13)
 
 Everything about Hyper-V that a development machine can build and test is here, in
-M5b, so phase 15 only verifies it on the owner's Windows machine. QEMU 8.2 with KVM
-provides:
+M5b, so phase 15 only verifies it on the owner's Windows machine. The pinned QEMU
+(11.1.4, decision 0049; 13h's Q1 makes it the one every test uses) with KVM provides:
 - Hyper-V's enlightenments, through the `hv-*` CPU properties: the hypercall page, VP
   index, the reference TSC page, SynIC and synthetic timers;
 - a VMBus (`vmbus-bridge`) whose one device is `hv-balloon`.

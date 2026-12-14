@@ -519,6 +519,19 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
             pattern silently drops tests;
       - [ ] F3 decides whether the binary tests' labels stay, now that `check.py` reads
             `CTestTestfile.cmake`.
+- [ ] Q1 (M): one QEMU for every test, the pinned build (`tools/qemu/build-qemu.sh`,
+      11.1.4, decision 0049), so every test has the newest machines and devices. Today
+      only the kernel-image machines use it (`tools/test-runner/qemu_run.py`), while the
+      x86-64 UEFI tests (`examples/web-app/tests/m1_test.py`, `interop_test.py`) and the
+      other presets run Ubuntu noble's 8.2.2. apt has nothing newer, and the owner wants
+      the latest features available.
+      - [ ] Every QEMU call resolves its binary through one helper (`VTR_QEMU_PREFIX`,
+            or the pinned prefix), and a check refuses a bare `qemu-system-*` in tests
+            and tools.
+      - [ ] Every QEMU test passes on 11.1.4. Differences from 8.2 are fixed, or
+            recorded with the reason.
+      - [ ] Moving to 11.2 once it is released is decided by decision 0049's process:
+            the signature checked and the checksum recorded.
 - [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja

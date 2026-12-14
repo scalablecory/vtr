@@ -84,8 +84,8 @@ Phase 15 then walks those lists. Item 1 records this as a decision.
       - the RNG200 and the thermal sensor;
       - the GPIO pull registers.
 
-      Each is tested on QEMU 9+'s `raspi4b` where it models the block (installed under
-      `~/.local/opt`), and on a register model otherwise.
+      Each is tested on the pinned QEMU's `raspi4b` (11.1.4, decision 0049) where it
+      models the block, and on a register model otherwise.
 - [ ] 12. **4B, PCIe:** the Broadcom STB root complex (link, windows, configuration
       access through `libraries/platform/pci`, its MSI controller) against a model. Then
       the firmware call that reloads VL805's firmware after a PCIe reset, against the
