@@ -374,7 +374,8 @@ RP1's peripheral specification is public, so its blocks get models.
       mutations in `hal/designware/tests/mutations.json` and `hal/rp1/tests/mutations.json`.
       - [ ] The README's "To verify on hardware" lists (designware, rp1) checked on a Pi 5
             (phase 15).
-      - [ ] DMA for SSI and I²C (out of scope here; with the RP1 DMA item).
+      - [x] DMA for SSI: landed with the RP1 DMA item (`ssi_dma.hpp`).
+      - [ ] DMA for I²C (IC_DMA_CR, IC_DMA_TDLR, IC_DMA_RDLR and the model's handshakes).
       - [ ] `rp2350`'s synchronous `i2c_master` ported onto `designware::i2c_controller`
             (its poll-count bounds stay until then).
       - [x] The two copies of the submission queue extracted to async-io's
@@ -418,7 +419,35 @@ RP1's peripheral specification is public, so its blocks get models.
             (TDM over more data lines); WLEN 12 and 20; SCLKG clock gating.
       - [ ] Benchmark numbers on a quiet machine (rp1, adc, designware).
       - [ ] The adversarial review.
-- [ ] RP1 DMA controller.
+- [x] RP1 DMA controller.
+
+      `hal/designware` 0.3.0: DW_axi_dmac (`axi_dmac.hpp`: channels claimed with their
+      linked-list items, memory to memory and handshake-paced peripheral transfers, chains
+      split at `max_block_items`, completion by interrupt or poll, errors and a dropped
+      link as `fault`, a bounded stop with the abort fallback, a wedged channel kept out of
+      use, generation-checked tickets, decision 0095's barriers), `axi_dma_queue.hpp` (a
+      lease queue on one channel with a bound and cancel, a wedged channel's leases kept),
+      and the SPI controller's DMA path (`ssi_dma` concept, `ssi_axi_dma`: DMACR, DMATDLR,
+      DMARDLR, the FIFO filled before SER, a native select carrying any length); the
+      register model `axi_dmac_model`, the SSI model's DMA registers and handshakes,
+      `lockstep`. `hal/rp1` 0.5.0: `dma.hpp` (`dma_block`, `sram_domain` over BAR2 at the
+      SRAM's system address, the DREQ table, `ssi_dma_for`), `spi_block`'s DMA path, the
+      model's `device_access`. DMA runs within RP1's SRAM: the translating `pci_dma`
+      domain is not built. Tests: `designware_dma_test` (24), `designware_ssi_dma_test`
+      (15), `rp1_dma_test` (6); DMA inputs in `designware_fuzz` with seeds; mutations in
+      both components' `tests/mutations.json`, all killed.
+      - [ ] I²S DMA: designware's I²S controller uses TFCR as its probe of what has left
+            the FIFO, and DMA's handshake reads the same threshold; it needs per-block
+            progress from the channel (written-back items while running) and a completion
+            rule for DMA writes. The DREQ numbers are in `rp1/dma.hpp`.
+      - [ ] Host memory: `platform::pci_dma`'s translating, non-coherent domain (13k item
+            15), then `dma_block` over it as well as the SRAM.
+      - [ ] The README's "To verify on hardware" entries for DW_axi_dmac, DW_apb_ssi's DMA
+            handshake and RP1's DREQ table, checked on a Pi 5 (phase 15).
+      - [ ] One DMA engine concept shared by `bcm2835::dma` and `designware::axi_dmac` (the
+            queues are mirrored in shape), with a contract suite.
+      - [ ] Benchmark numbers (a copy and an SPI transfer over DMA) on a quiet machine.
+      - [ ] The adversarial review.
 
 ## RP2350
 

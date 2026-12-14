@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-designware VERSION 0.2.0 LANGUAGES CXX)
+project(vtr-designware VERSION 0.3.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # Synopsys DesignWare APB peripherals any SoC may carry (decision 0098): DW_apb_i2c's register
