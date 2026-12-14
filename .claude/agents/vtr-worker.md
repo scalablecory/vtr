@@ -118,7 +118,10 @@ after it) is the `merge-worker` skill.
 - Waiting: run a long build or test with `run_in_background` and act on its completion
   notice. Foreground `sleep` is refused, and a foreground loop is moved to the background
   after about 3 minutes, so don't build waiters and monitors around jobs. One background
-  job per command, and no polling of its output.
+  job per command, and no polling of its output. Never wait on `pgrep -f PATTERN`: other
+  workers run the same commands, so such a loop waits on their jobs and may never end
+  (2026-12-13: two loops on `mutate.py --spec` and `ci.sh deps` held finished workers
+  open for over an hour).
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`,
   not a full gate; a changed or added behaviour needs the gate. To remove an overload,
   delete it first and let `check.py build -k` list its callers.
