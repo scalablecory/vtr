@@ -1,0 +1,88 @@
+// A request sent straight to a router's call operator, as the HTTP server would call it,
+// and the response it made: no connection, no parser. The head is built by hand (method,
+// target, fields, host) and the request's arena comes from a test_arenas source, so a
+// test can fail the k-th allocation and see what the router kept there.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <initializer_list>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/http/server.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+
+namespace web_test {
+
+// What the router answered.
+struct answer {
+  std::uint16_t status = 0;
+  std::string body;
+  std::string allow; // the Allow field's value, if any
+  bool has_allow = false;
+  std::string content_type;
+};
+
+struct fixture {
+  static constexpr std::uint32_t buffer_size = 2048;
+  using arenas_t = vtr::alloc::testing::test_arenas<2, 2048>;
+
+  fixture()
+      : memory(vtr::buffer_pool::memory_required(buffer_size, 2)), pool(memory, buffer_size, 2),
+        source(std::make_unique<arenas_t>()) {}
+
+  // Sends `method target` with `fields` (and a Host of `host`) to `r`.
+  template <class Router>
+  answer send(Router& r, std::string_view method, std::string_view target,
+              std::initializer_list<vtr::http::field> fields = {},
+              std::string_view host = "example.com") {
+    std::vector<vtr::http::field> f(fields);
+    vtr::http::request_head head{};
+    head.method = method;
+    head.target = target;
+    head.host = host;
+    head.fields = f.data();
+    head.field_count = static_cast<std::uint16_t>(f.size());
+    vtr::alloc::owned_arena arena(*source, source->acquire());
+    vtr::http::request rq(head, {}, nullptr, &arena);
+    vtr::lease out = pool.try_acquire(vtr::http::response::header_room);
+    answer a;
+    {
+      vtr::http::response rs(out);
+      r(rq, rs);
+      a.status = rs.status;
+      a.content_type = std::string(rs.content_type);
+      const auto bytes = out.bytes();
+      a.body.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+      for (const vtr::http::field& x : extra_fields(rs))
+        if (x.name == "Allow") {
+          a.allow = std::string(x.value);
+          a.has_allow = true;
+        }
+      used = arena.mark().position;
+    }
+    return a;
+  }
+
+  std::vector<std::byte> memory;
+  vtr::buffer_pool pool;
+  std::unique_ptr<arenas_t> source;
+  std::size_t used = 0; // bytes the last request left allocated in its arena
+
+private:
+  // The fields a handler added: response_fields keeps them for the connection, so they
+  // are read here through a member pointer named from a derived class.
+  struct peek : vtr::http::response {
+    static std::span<const vtr::http::field> of(const vtr::http::response& r) {
+      return {r.*(&peek::extra_), r.*(&peek::extra_count_)};
+    }
+  };
+  static std::span<const vtr::http::field> extra_fields(const vtr::http::response& r) {
+    return peek::of(r);
+  }
+};
+
+} // namespace web_test

@@ -64,7 +64,9 @@ are the first application that uses phase 12's storage.
     - [x] a stable object a handler binds by reference: `alloc::arena_handle` (neither
       copied nor moved), in `vtr/allocators/arena_ref.hpp`. Test: "arena_handle is a
       stable object" in `allocators_arena_test`;
-      - [ ] `web::arena` aliases it when `web` exists.
+      - [x] `web::arena` aliases it when `web` exists (`vtr/web/bind.hpp`). Test: "a
+        handler allocates from the request's arena through web::arena" in
+        `web_bind_test`.
     - [x] mark and rewind through `arena_ref`, `owned_arena` and `arena_handle`;
       destructors are forbidden (item 4), and an arena that cannot rewind answers
       false. Tests: `allocators_arena_test`;
@@ -76,7 +78,30 @@ are the first application that uses phase 12's storage.
       `vtr/allocators/testing/arenas.hpp` (`failing_arena`, `test_arenas`), used by
       `http_entries_test` and `http2_adapter_test`; the k-th failure at each allocation
       site of the head and trailers in "a full arena at each allocation site";
-  - the routing core (L), after 13h's caller-specified arenas:
+  - [x] the routing core (L), after 13h's caller-specified arenas. `libraries/net/web`
+    (decision 0101): tables as types, a constexpr trie, the conflict rules, predicates,
+    negotiation, bindings, results and refusals. Evidence: `web_test`, `web_bind_test`,
+    `web_predicates_test`, `web_refused_0` to `_15` (one per conflict kind and pattern
+    error), `web_match_fuzz` (against a reference matcher), `web_footprint`,
+    `web_footprint_unused`, `web_footprint_absent`, `web_bench`, `tests/mutations.json`;
+    compile time at 10, 50 and 200 routes in the README. As specified below:
+    - [ ] An adversarial review of `web`.
+    - [ ] The benchmark on a quiet machine: the lock refused every attempt (load 8 to
+      12), so the README's times are provisional.
+    - [ ] The generated dispatcher is not yet equivalent to the hand-written one in
+      `web_bench`: 1.25 times its time on both compilers (provisional, load 9), 1.16
+      times its instructions, and 1.9 (Clang) to 2.8 (GCC) times its code. The README
+      says where it goes: the generic field pass with repeat tracking, split-Accept
+      reading, the '%' scan, `Allow` built in the arena (a quarter of the gap), the
+      counters, one function per node. Next, in this order (the router self-review):
+      `Allow` strings for each trie leaf's method set as constants (about a quarter of
+      the instruction gap, and no arena on a 405), a `switch` on field-name length with
+      repeats tracked only for Accept, then one `take` per handler signature (the most
+      bytes, but it may add an indirect call: measure it last); or give the twin the
+      same duties and compare again. Instruction counts by callgrind give ratios a busy
+      machine cannot spoil.
+    - [ ] A second fuzz table covering Accept negotiation.
+    - [ ] A `created` result with a `Location` field (results cover the statuses only).
     - Route tables are types. Dispatch is generated at compile time (constexpr) into
       code equivalent to a hand-written router: a trie over path segments built once as
       a constexpr node array, literals compared by length then bytes, captures parsed
@@ -120,7 +145,14 @@ are the first application that uses phase 12's storage.
     the connection's life, sized for the largest route; the arena is kept (decided by
     Claude, 2026-12-14, from 13j E7's elision self-review): the handler is a task type
     without the elision attribute (`web::handler_task`), whose promise allocates from
-    the request arena, with frame counts tested on both compilers. It lands before the example,
+    the request arena, with frame counts tested on both compilers. The router's shape
+    for it (the router self-review, 2026-12-14): the matcher stays synchronous; on the
+    awaited path the sink binds the parameters first (so a binding failure rewinds the
+    arena before any frame exists; `invoke` splits into bind and call), builds the task,
+    and the router awaits it from one call site after `match` returns, writing the
+    result as the plain path does; the response stays buffered in `http::response`
+    until the task completes; a table with no coroutine route instantiates none of it.
+    It lands before the example,
     which needs it for its async handler. The handler reaches the composition's I/O
     (the `http` client, a socket factory or a clock) through the application state, so
     the same file runs on every host;

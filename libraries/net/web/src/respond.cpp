@@ -1,0 +1,76 @@
+// The router's responses that are not a handler's: statuses with their reason phrase, text
+// bodies, and the Allow field of a 405 (detail/respond.hpp).
+#include <cstring>
+#include <vtr/web/detail/respond.hpp>
+
+namespace vtr::web::detail {
+
+std::string_view reason_of(std::uint16_t code) noexcept {
+  switch (code) {
+  case 400:
+    return "Bad Request\n";
+  case 401:
+    return "Unauthorized\n";
+  case 403:
+    return "Forbidden\n";
+  case 404:
+    return "Not Found\n";
+  case 405:
+    return "Method Not Allowed\n";
+  case 406:
+    return "Not Acceptable\n";
+  case 409:
+    return "Conflict\n";
+  case 410:
+    return "Gone\n";
+  case 415:
+    return "Unsupported Media Type\n";
+  case 422:
+    return "Unprocessable Content\n";
+  case 500:
+    return "Internal Server Error\n";
+  case 503:
+    return "Service Unavailable\n";
+  default:
+    return code >= 500 ? "Server Error\n" : "Client Error\n";
+  }
+}
+
+void write_status(http::response& rs, std::uint16_t code) noexcept {
+  rs.status = code;
+  if (code >= 400)
+    (void)rs.write(reason_of(code)); // a reason that does not fit leaves the body empty
+}
+
+void write_text(http::response& rs, std::string_view text) noexcept {
+  if (!rs.write(text))
+    rs.status = 500; // nothing was appended: the body is empty
+}
+
+bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::string_view> methods,
+                 alloc::arena_ref arena) noexcept {
+  std::size_t size = 0;
+  for (std::size_t i = 0; i < methods.size(); ++i)
+    if (bits & (std::uint32_t{1} << i))
+      size += methods[i].size() + 2;
+  if (size == 0)
+    return false;
+  size -= 2; // no ", " after the last
+  char* out = static_cast<char*>(arena.allocate(size, 1));
+  if (out == nullptr)
+    return false;
+  std::size_t at = 0;
+  for (std::size_t i = 0; i < methods.size(); ++i) {
+    if (!(bits & (std::uint32_t{1} << i)))
+      continue;
+    if (at != 0) {
+      std::memcpy(out + at, ", ", 2);
+      at += 2;
+    }
+    std::memcpy(out + at, methods[i].data(), methods[i].size());
+    at += methods[i].size();
+  }
+  return rs.add_field("Allow", {out, size});
+}
+
+} // namespace vtr::web::detail

@@ -721,6 +721,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
               trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 12d web router self-review (2026-12-14): a callgrind script counting
+        instructions per operation, so a busy machine still gives usable ratios;
+        `tools/cmake_tests.py` keeps empty list items as CMake's `list(LENGTH)` does;
+        `check.py lint --component` covering committed files; the short-name lint
+        reading a lambda in a struct's base list as a one-letter member; a note in the
+        footprint rule that sanitizer builds link their own `operator new` and static
+        initializers, so a hosted gate forbids only the component's own symbols.
   - [ ] From the 13j E8 redesign-core self-review (2026-12-14): `check.py tidy FILE...`
         (tidy on the translation units that include a header, before the gate); `mutate.py
         --spec F --check` (every `from` validated without building) and an `"expect":

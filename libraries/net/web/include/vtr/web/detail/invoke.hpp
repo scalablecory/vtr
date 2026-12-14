@@ -1,0 +1,290 @@
+// Binding a chosen route's parameters and calling its handler (bind.hpp says what binds to
+// what), then writing what it returned (results.hpp). Plain code: the handler is called
+// once, from here, with no try; what it throws goes to the server's handler boundary.
+#pragma once
+
+#include <charconv>
+#include <concepts>
+#include <cstdint>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vtr/allocators/arena_ref.hpp>
+#include <vtr/http/server.hpp>
+#include <vtr/uri/percent.hpp>
+#include <vtr/web/bind.hpp>
+#include <vtr/web/detail/handler.hpp>
+#include <vtr/web/detail/respond.hpp>
+#include <vtr/web/results.hpp>
+
+namespace vtr::web::detail {
+
+enum class param_kind : std::uint8_t { state, arena, request, response, capture, query };
+
+template <class A, class... State>
+consteval param_kind classify() noexcept {
+  using U = std::remove_cvref_t<A>;
+  constexpr bool mutable_ref =
+      std::is_lvalue_reference_v<A> && !std::is_const_v<std::remove_reference_t<A>>;
+  if constexpr (is_capture_param<A>)
+    return param_kind::capture;
+  else if constexpr (web_query<U> && !mutable_ref)
+    return param_kind::query;
+  else if constexpr (std::same_as<U, alloc::arena_handle> && mutable_ref)
+    return param_kind::arena;
+  else if constexpr (std::same_as<A, const http::request&>)
+    return param_kind::request;
+  else if constexpr (std::same_as<A, http::response&>)
+    return param_kind::response;
+  else if constexpr ((std::same_as<U, State> || ...) && std::is_lvalue_reference_v<A>) {
+    static_assert(((std::same_as<U, State> ? 1 : 0) + ...) == 1,
+                  "web::router: two state objects of one type");
+    return param_kind::state;
+  } else {
+    static_assert(sizeof(A) == 0, "web: a handler parameter binds a state (S&), web::arena&, const "
+                                  "http::request&, http::response&, a capture or a web::query");
+    return param_kind::state;
+  }
+}
+
+// The index of the state object of type U among S....
+template <class U, class... S>
+consteval std::size_t state_index() noexcept {
+  static_assert(((std::same_as<U, S> ? 1 : 0) + ... + 0) == 1,
+                "web::router: a member-function handler needs one state object of its class");
+  constexpr bool same[] = {std::same_as<U, S>..., false};
+  std::size_t i = 0;
+  while (!same[i])
+    ++i;
+  return i;
+}
+
+// What a failed binding answers: 0 when it bound.
+using bind_status = std::uint16_t;
+inline constexpr bind_status bound = 0, bad_input = 400, no_room = 500;
+
+// The decoded text of `raw`: borrowed when it has no escape, else in the arena.
+inline bind_status decode_text(std::string_view raw, alloc::arena_ref arena, uri::plus mode,
+                               std::string_view& out) noexcept {
+  const auto d = uri::decode(raw, arena, mode);
+  if (d.has_value()) {
+    out = *d;
+    return bound;
+  }
+  return d.error() == uri::outcome::no_room ? no_room : bad_input;
+}
+
+// Converts decoded text to U: 400 when it does not convert. Captures of an integer or bool
+// kind reach this only with their syntax checked (digits, "true", "false").
+template <class U>
+bind_status convert(std::string_view text, U& out) noexcept {
+  if constexpr (std::same_as<U, std::string_view>) {
+    out = text;
+    return bound;
+  } else if constexpr (std::same_as<U, bool>) {
+    if (text != "true" && text != "false")
+      return bad_input;
+    out = text == "true";
+    return bound;
+  } else if constexpr (std::is_integral_v<U>) {
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
+    return ec == std::errc{} && end == text.data() + text.size() ? bound : bad_input;
+  } else {
+    std::optional<U> v = U::from_text(text);
+    if (!v.has_value())
+      return bad_input;
+    out = *v;
+    return bound;
+  }
+}
+
+// A capture's value from its raw segment: integers and booleans convert as they are (their
+// syntax holds no escape); text decodes first, unless the path holds no '%' (`escaped`).
+template <class U>
+bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref arena,
+                         U& out) noexcept {
+  if constexpr (std::is_integral_v<U>) {
+    return convert(raw, out);
+  } else {
+    std::string_view text = raw;
+    if (escaped)
+      if (const bind_status st = decode_text(raw, arena, uri::plus::literal, text); st != bound)
+        return st;
+    return convert(text, out);
+  }
+}
+
+// A catch-all's value: its raw text decoded (unless the path holds no '%'). An encoded '/'
+// is refused (400), so that the '/' in the decoded text are exactly the path's separators.
+inline bind_status bind_rest(std::string_view raw, bool escaped, alloc::arena_ref arena,
+                             std::string_view& out) noexcept {
+  if (!escaped) {
+    out = raw;
+    return bound;
+  }
+  for (std::size_t i = 0; i + 2 < raw.size(); ++i)
+    if (raw[i] == '%' && raw[i + 1] == '2' && (raw[i + 2] == 'F' || raw[i + 2] == 'f'))
+      return bad_input;
+  return decode_text(raw, arena, uri::plus::literal, out);
+}
+
+// A web::query or web::required_query from the query string.
+template <class Q>
+bind_status bind_query(std::string_view query, alloc::arena_ref arena, Q& out) noexcept {
+  using U = typename Q::value_type;
+  const auto found = uri::query_params(query).find(Q::name);
+  if (!found.has_value() || !found->has_value)
+    return Q::required ? bad_input : bound;
+  std::string_view text;
+  if (const bind_status st = decode_text(found->value, arena, uri::plus::space, text); st != bound)
+    return st == no_room || Q::required ? st : bound;
+  U value{};
+  if (convert(text, value) != bound)
+    return Q::required ? bad_input : bound;
+  out.value = value;
+  if constexpr (!Q::required)
+    out.present = true;
+  return bound;
+}
+
+template <class T>
+struct is_result : std::false_type {};
+template <class T, class... E>
+struct is_result<result<T, E...>> : std::true_type {};
+
+template <class R>
+void write_value(http::response& rs, const R& value) noexcept {
+  if constexpr (std::is_convertible_v<const R&, std::string_view>) {
+    write_text(rs, std::string_view(value));
+  } else {
+    static_assert(sizeof(R) == 0, "web: a handler returns text, a web::status or a web::result "
+                                  "(JSON results come with the json library)");
+  }
+}
+
+// Writes what a handler returned.
+template <class R>
+void write_result(http::response& rs, const R& r) noexcept {
+  if constexpr (std::same_as<R, status>) {
+    write_status(rs, r.code);
+  } else if constexpr (is_status_of<R>::value) {
+    write_status(rs, R::code);
+  } else if constexpr (is_result<R>::value) {
+    if (r.has_value())
+      write_value(rs, *r);
+    else
+      write_status(rs, r.code());
+  } else {
+    write_value(rs, r);
+  }
+}
+
+// An arena_handle where the handler binds one, nothing otherwise.
+struct no_arena {
+  explicit no_arena(alloc::arena_ref) noexcept {}
+};
+
+// Binds route `Placed`'s parameters from the matched segments and calls its handler on
+// `states`; the response is written from what it returns. Returns the binding's status:
+// 0 when the handler was called, else 400 or 500 (the handler not called, the arena
+// rewound to before the binding).
+template <class Placed, class State, class... S>
+bind_status invoke(const State& m, const http::request& rq, http::response& rs,
+                   std::string_view query, S&... states) {
+  using traits = typename Placed::traits;
+  using args = typename traits::args;
+  static constexpr auto& pat = Placed::info.pat;
+  // The pattern position of each capture, in order.
+  static constexpr auto depth_of = [] {
+    struct out_t {
+      std::uint8_t at[pat.captures == 0 ? 1 : pat.captures]{};
+    } out{};
+    std::size_t k = 0;
+    for (std::uint8_t d = 0; d < pat.count; ++d)
+      if (pat.segs[d].kind != seg_kind::literal)
+        out.at[k++] = d;
+    return out;
+  }();
+  return [&]<std::size_t... J>(std::index_sequence<J...>) -> bind_status {
+    using arg_t = std::tuple<std::tuple_element_t<J, args>...>;
+    static constexpr param_kind kinds[] = {classify<std::tuple_element_t<J, args>, S...>()...,
+                                           param_kind::state};
+    static constexpr bool binds_arena = ((kinds[J] == param_kind::arena) || ...);
+    static constexpr bool decodes_query = ((kinds[J] == param_kind::query) || ...);
+    static constexpr bool decodes_path =
+        ((kinds[J] == param_kind::capture &&
+          !std::is_integral_v<std::remove_cvref_t<std::tuple_element_t<J, arg_t>>>) ||
+         ...);
+    static constexpr bool decodes = decodes_query || decodes_path;
+    // Whether this request may decode into the arena: a path capture only with an escape.
+    const bool marks = decodes_query || (decodes_path && m.escaped);
+    const alloc::arena_ref arena = rq.arena();
+    std::conditional_t<binds_arena, alloc::arena_handle, no_arena> handle(arena);
+    // The converted captures and queries; the other parameters bind by reference.
+    std::tuple<std::conditional_t<kinds[J] == param_kind::capture || kinds[J] == param_kind::query,
+                                  std::remove_cvref_t<std::tuple_element_t<J, arg_t>>, char>...>
+        values{};
+    const alloc::arena_mark before = decodes && marks ? arena.mark() : alloc::arena_mark{};
+    bind_status st = bound;
+    (void)((
+               [&] {
+                 if constexpr (kinds[J] == param_kind::capture) {
+                   constexpr std::size_t k = [] {
+                     std::size_t n = 0;
+                     for (std::size_t i = 0; i < J; ++i)
+                       n += kinds[i] == param_kind::capture ? 1 : 0;
+                     return n;
+                   }();
+                   if constexpr (pat.segs[depth_of.at[k]].kind == seg_kind::rest)
+                     st = bind_rest(m.rest, m.escaped, arena, std::get<J>(values));
+                   else
+                     st = bind_capture(m.caps[depth_of.at[k]], m.escaped, arena,
+                                       std::get<J>(values));
+                 } else if constexpr (kinds[J] == param_kind::query) {
+                   st = bind_query(query, arena, std::get<J>(values));
+                 }
+               }(),
+               st == bound) &&
+           ...);
+    if (st != bound) {
+      if constexpr (decodes)
+        if (marks)
+          (void)arena.rewind(before); // false on an arena that cannot rewind: nothing freed
+      return st;
+    }
+    auto arg = [&]<std::size_t K>() -> decltype(auto) {
+      using A = std::tuple_element_t<K, arg_t>;
+      using U = std::remove_cvref_t<A>;
+      if constexpr (kinds[K] == param_kind::capture || kinds[K] == param_kind::query)
+        return static_cast<const U&>(std::get<K>(values));
+      else if constexpr (kinds[K] == param_kind::arena)
+        return (handle); // an arena_handle here: only a handler that binds it reaches this
+      else if constexpr (kinds[K] == param_kind::request)
+        return static_cast<const http::request&>(rq);
+      else if constexpr (kinds[K] == param_kind::response)
+        return static_cast<http::response&>(rs);
+      else
+        return static_cast<A>(std::get<state_index<U, S...>()>(std::tie(states...)));
+    };
+    using R = typename traits::result;
+    auto call = [&]() -> decltype(auto) {
+      using O = typename traits::object;
+      if constexpr (std::is_void_v<O>) {
+        return Placed::handler(arg.template operator()<J>()...);
+      } else {
+        auto& object = std::get<state_index<std::remove_const_t<O>, S...>()>(std::tie(states...));
+        return (object.*Placed::handler)(arg.template operator()<J>()...);
+      }
+    };
+    if constexpr (std::is_void_v<R>) {
+      call();
+    } else {
+      const R r = call();
+      write_result(rs, r);
+    }
+    return bound;
+  }(std::make_index_sequence<std::tuple_size_v<args>>{});
+}
+
+} // namespace vtr::web::detail

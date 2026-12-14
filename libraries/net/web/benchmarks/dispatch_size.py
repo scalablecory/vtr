@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Code size of web_bench's two dispatchers, everything but the handlers they share.
+
+    libraries/net/web/benchmarks/dispatch_size.py BINARY
+
+Sums `nm -C -S` sizes of the text symbols of each side: the generated router (the
+router's, matcher's and binding functions of vtr::web) and the hand-written dispatcher
+(namespace `hand`). The helpers both call (write_text, write_status, accept_weight,
+media_type_of, equal_without_case) and the handlers count for neither. Prints one line per
+side and their ratio.
+"""
+import re
+import subprocess
+import sys
+
+GENERATED = re.compile(r'vtr::web::(router<|detail::(matcher<|invoke<|bind_|decode_text|'
+                       r'convert<|write_result<|write_value<|match_state<|name_is|'
+                       r'host_without_port))')
+HAND = re.compile(r'^hand::')
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    out = subprocess.run(['nm', '-C', '-S', '--size-sort', sys.argv[1]], capture_output=True,
+                         text=True, check=True).stdout
+    sizes = {'generated': [0, 0], 'hand-written': [0, 0]}
+    for line in out.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 4 or parts[2] not in 'tTwW':
+            continue
+        size, name = int(parts[1], 16), parts[3]
+        side = 'generated' if GENERATED.search(name) else 'hand-written' if HAND.search(name) else None
+        if side:
+            sizes[side][0] += size
+            sizes[side][1] += 1
+    for side, (size, count) in sizes.items():
+        print('%-12s %7d B in %d functions' % (side, size, count))
+    if sizes['hand-written'][0]:
+        print('ratio        %.2f' % (sizes['generated'][0] / sizes['hand-written'][0]))
+
+
+if __name__ == '__main__':
+    main()
