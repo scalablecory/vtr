@@ -77,8 +77,9 @@ def main(argv):
     for p in problems:
         print(p)
     if problems:
-        print('exception_flags: %d use(s) of -fno-exceptions or -fno-rtti outside cmake/ '
-              'with no "exceptions-off: <reason>" comment (decision 0096)' % len(problems))
+        print('exception_flags: %d use(s) of the flags turning exceptions or RTTI off '
+              'outside cmake/ with no "exceptions-off: <reason>" comment (decision 0096)'
+              % len(problems))
         return 1
     print('exception_flags: ok (%d files)' % len(files))
     return 0
