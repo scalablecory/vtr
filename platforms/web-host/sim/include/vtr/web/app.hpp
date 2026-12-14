@@ -8,7 +8,10 @@
 // environment owns what `run` built (the application, its pools and the fetcher's) and
 // destroys it: the test runs the stop to its end, and destroys the environment after the
 // simulated stacks, which may hold the pools' buffers until they are gone. Hosted only (the
-// application is on the heap): a test's composition, not an image's.
+// application is on the heap): a test's composition, not an image's. An application that
+// also asks for HTTPS passes a `web::https` first, declared with that overload by
+// <vtr/web/https.hpp> (decision 0103); its server's DRBG is seeded from the environment's
+// seed, so a twin's handshakes are the same in every run.
 #pragma once
 
 #include <cstdint>
@@ -26,6 +29,11 @@ namespace vtr::platform {
 // vtr/platform/platform.hpp).
 int app_main() noexcept;
 } // namespace vtr::platform
+
+namespace vtr::web_host {
+struct https_stats;       // <vtr/web_host/https.hpp>
+struct connection_budget; // likewise
+} // namespace vtr::web_host
 
 namespace vtr::web {
 
@@ -45,12 +53,15 @@ struct environment {
   net::stack* stack = nullptr;                // the simulated host's; outlives the environment
   exec::executor* ex = nullptr;               // the network's; likewise
   io::ipv4_address dns_server{};              // the resolver's server; unspecified: none
-  random::key seed;                           // the resolver's (the constructor's)
+  random::key seed;                           // the resolver's and the TLS DRBG's
   std::uint16_t port = 80;                    // the HTTP listener's
   io::cancel_token stop;                      // ends the server and every request
   const http::server_stats* server = nullptr; // set by run
   const router_stats* router = nullptr;       // set by run
   const fetch_stats* fetches = nullptr;       // set by run when the table takes a fetcher
+  // Set by run when the application asks for HTTPS: the TLS server's counters and budget.
+  const web_host::https_stats* https = nullptr;
+  const web_host::connection_budget* https_budget = nullptr;
 
   explicit environment(random::key resolver_seed) noexcept : seed(resolver_seed) {}
   environment(const environment&) = delete;
@@ -136,9 +147,12 @@ vtr::task<void> serve(net::legacy::tcp_listener listener, exec::executor& ex,
 
 } // namespace sim_host
 
+struct https; // <vtr/web/https.hpp>
+
 // Builds the application from `state` on sim_host::current and starts serving it (see
 // the header comment): 0, or 1 when the port cannot be listened on.
 template <class Api, class... State>
+  requires(!(std::is_same_v<std::remove_cvref_t<State>, https> || ...))
 int run(State&&... state) {
   sim_host::environment* env = sim_host::current;
   VTR_ASSERT(env != nullptr && env->stack != nullptr && env->ex != nullptr);

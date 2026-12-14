@@ -72,9 +72,13 @@ elseif(NOT VTR_FREESTANDING)
   set(tap_tls_deps ${web_app_deps} dhcp netstack uring random-linux tls tls-stream)
   vtr_example(NAME web_app_tap_tls SOURCES linux_tap.cpp DEPS ${tap_tls_deps})
   vtr_example(NAME web_app_tap_tls_test SOURCES linux_tap.cpp DEPS ${tap_tls_deps})
+  # The HTTPS server is the web host's, and so are the credentials read from files
+  # (<vtr/web_host/linux_tls.hpp>; decision 0103).
   foreach(t web_app_linux_tls web_app_tap_tls web_app_tap_tls_test)
     if(TARGET ${t})
       target_compile_definitions(${t} PRIVATE VTR_WEB_APP_TLS)
+      target_include_directories(${t} PRIVATE ${VTR_ROOT}/platforms/web-host/linux/include
+        ${VTR_ROOT}/platforms/web-host/common/include)
     endif()
   endforeach()
   if(TARGET web_app_tap_tls_test)

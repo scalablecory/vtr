@@ -9,14 +9,6 @@ crypto::hmac_drbg make_drbg(random::seeded_source& s) {
   VTR_ASSERT(d.has_value());
   return std::move(*d);
 }
-web_app::tls_signer test_key() {
-  std::array<std::byte, 32> d{};
-  for (std::size_t i = 0; i < d.size(); ++i)
-    d[i] = static_cast<std::byte>(web_app::credentials::key[i]);
-  auto k = web_app::tls_signer::from_private(d);
-  VTR_ASSERT(k.has_value());
-  return std::move(*k);
-}
 
 web_app::https_server<net::legacy::tcp_listener>& env::https() { return h->tls->server; }
 net::legacy::tcp_listener& env::https_listener() { return *h->secure; }

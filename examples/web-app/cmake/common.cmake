@@ -19,7 +19,7 @@ set(m1_forbid_tls --forbid "vtr::tls::" --forbid "vtr::x509::" --forbid "vtr::cr
 # The TLS builds' positive control: the server side of TLS over the stream adapter, the
 # certificate chain, the DRBG and the HTTPS composition; no TLS client.
 set(m1_require_tls --require "vtr::tls::server<" --require "vtr::tls::stream_state<"
-  --require "hmac_drbg" --require "web_app::https_server<" --require "vtr::http::"
+  --require "hmac_drbg" --require "web_host::https_server<" --require "vtr::http::"
   --forbid "vtr::tls::client<")
 
 if(NOT VTR_FREESTANDING)

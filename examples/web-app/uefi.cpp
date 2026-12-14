@@ -29,6 +29,8 @@
 #include VTR_WEB_APP_TLS_CREDENTIALS
 
 #include "credentials_check.hpp"
+
+#include <vtr/web_host/uefi_https.hpp>
 #endif
 
 #include <vtr/core/panic.hpp>
@@ -108,42 +110,20 @@ void use_segmentation(net::stack& st) noexcept {
 #endif
 
 #ifdef VTR_WEB_APP_TLS
-// The image has no wall clock. The TLS server issues no tickets, so it reads this for
-// nothing a client sees; milliseconds since power-on stand in.
-struct uptime_clock {
-  exec::executor* ex;
-  std::uint64_t unix_ms() const noexcept {
-    return static_cast<std::uint64_t>(ex->now().ns / 1'000'000);
-  }
-};
 using https_type = web_app::https_server<net::legacy::tcp_listener>;
 
-// The HTTPS server over the compiled credentials, its DRBG from the platform's entropy;
-// panics when there is no DRBG or the key is bad (the image cannot serve HTTPS).
-https_type& make_https(exec::executor& ex) noexcept {
-  // The DRBG refers to the entropy source for its reseeds: both live as long as the image.
-  static platform::entropy tls_entropy;
-  auto drbg = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(tls_entropy)});
-  std::array<std::byte, 32> d{};
-  for (std::size_t i = 0; i < d.size(); ++i)
-    d[i] = static_cast<std::byte>(web_app::credentials::key[i]);
-  auto key = web_app::tls_signer::from_private(d);
-  crypto::wipe(d); // the key's copy on this stack
-  if (!drbg || !key)
-    vtr::panic("tls: no DRBG (entropy) or a bad key");
+// The host's HTTPS server over the compiled credentials (<vtr/web_host/uefi_https.hpp>:
+// the DRBG from the platform's entropy, the clock since power-on); it panics when the
+// entropy fails or the key is not the leaf's.
+https_type& make_https(host::machine& running) noexcept {
 #ifdef VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS
   platform::print("tls: THROWAWAY credentials made for this build: no client trusts them "
                   "(VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS; CI and development only)\n");
 #endif
-  static crypto::hmac_drbg tls_drbg = std::move(*drbg);
-  static const web_app::tls_signer tls_key = std::move(*key);
-  // The leaf and its intermediates; https_server checks the key against the leaf.
+  // The leaf and its intermediates, as the image lives.
   static const auto chain = web_app::compiled_chain();
-  static uptime_clock tls_clock{&ex};
-  static https_type https_srv({.random = tls_drbg,
-                               .clock = tls::clock_ref(tls_clock),
-                               .credentials = web_app::tls_credentials(chain, tls_key)});
-  return https_srv;
+  return host::https_server_for<web_app::frame_pools>(
+      running, web::tls_credentials(chain, web_app::compiled_key()));
 }
 #endif
 
@@ -277,7 +257,7 @@ struct services {
 
   env make_env(host::nic_machine<nic>& running) noexcept {
 #if defined(VTR_WEB_APP_TLS)
-    return env{running, listener, mdns_socket, make_https(running.ex), secure};
+    return env{running, listener, mdns_socket, make_https(running), secure};
 #elif defined(VTR_WEB_APP_TEST_SERVICES)
     return env{running, listener, mdns_socket, discard, chargen};
 #else

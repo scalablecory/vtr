@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""hello-web as a Linux process on the Linux web host (ctest hello_web_linux and
+hello_web_https_linux), in an unprivileged network namespace so its ports are its own:
+
+1. the process prints its serving line(s) on --port 8080 (and --https-port 8443);
+2. GET / is the greeting, GET /items/1 an item, GET /items/9 404, over HTTP;
+3. with --https CA: the same three over HTTPS on 8443 (TLS 1.3, the chain verified to the
+   root in CA for vtr.local), from the same table;
+4. SIGTERM: the process exits 0.
+
+/now is not asked: the namespace has no name server.
+
+usage: hello_linux_test.py BINARY [--https CA]
+"""
+import http.client
+import os
+import signal
+import socket
+import ssl
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
+import netns  # noqa: E402
+
+CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'), ('/items/9', 404, None)]
+
+
+def get(port, path, tls=None):
+    """(status, body) of GET path on 127.0.0.1, over HTTPS when `tls` is an ssl context, or
+    (None, error)."""
+    if tls is None:
+        c = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+    else:
+        c = http.client.HTTPSConnection('127.0.0.1', port, timeout=10, context=tls)
+    try:
+        if tls is not None:
+            # The certificate is for vtr.local: connect to the address, verify that name.
+            raw = socket.create_connection(('127.0.0.1', port), timeout=10)
+            c.sock = tls.wrap_socket(raw, server_hostname='vtr.local')
+        c.request('GET', path, headers={'Host': 'vtr.local'})
+        r = c.getresponse()
+        return r.status, r.read().decode('utf-8', 'replace')
+    except (OSError, http.client.HTTPException) as e:
+        return None, str(e)
+    finally:
+        c.close()
+
+
+def main():
+    binary = sys.argv[1]
+    tls = None
+    if '--https' in sys.argv:
+        tls = ssl.create_default_context(cafile=sys.argv[sys.argv.index('--https') + 1])
+        tls.minimum_version = ssl.TLSVersion.TLSv1_3
+    netns.reexec_in_netns()
+    netns.sh('ip', 'link', 'set', 'lo', 'up')
+    args = [binary, '--port', '8080']
+    if tls is not None:
+        args += ['--https-port', '8443']
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    problem = None
+    try:
+        wanted = ['serving on http://127.0.0.1:8080/']
+        if tls is not None:
+            wanted.append('serving on https://127.0.0.1:8443/')
+        seen = []
+        while any(w not in seen for w in wanted) and len(seen) < 8:
+            line = proc.stdout.readline()
+            if not line:
+                break
+            seen.append(line.strip())
+        if any(w not in seen for w in wanted):
+            raise RuntimeError('output %r, wanted the lines %r' % (seen, wanted))
+        ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])
+        for port, scheme in ports:
+            name = 'https' if scheme else 'http'
+            for path, status, body in CHECKS:
+                got = get(port, path, scheme)
+                if got[0] != status or (body is not None and got[1] != body):
+                    raise RuntimeError('GET %s (%s): %r, wanted %r %r' %
+                                       (path, name, got, status, body))
+                print('hello_linux: GET %s %d (%s)' % (path, status, name))
+        proc.send_signal(signal.SIGTERM)
+        code = proc.wait(timeout=10)
+        if code != 0:
+            raise RuntimeError('exit status %d after SIGTERM, wanted 0' % code)
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        problem = str(e)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    if problem:
+        sys.stdout.write(proc.stdout.read()[-2000:])
+        sys.exit('hello_linux FAILED: ' + problem)
+    print('hello_linux ok')
+
+
+if __name__ == '__main__':
+    main()

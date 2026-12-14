@@ -37,5 +37,9 @@ inline std::array<std::span<const std::byte>, compiled_chain_length> compiled_ch
     c[i] = std::as_bytes(credentials::chain[i]);
   return c;
 }
+// The compiled-in key as the host's server takes it (web::tls_credentials).
+inline std::span<const std::byte, 32> compiled_key() noexcept {
+  return std::as_bytes(std::span<const std::uint8_t, 32>(credentials::key));
+}
 
 } // namespace web_app
