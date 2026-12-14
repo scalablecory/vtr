@@ -111,7 +111,8 @@ conversion boundary until their callers convert (13j's E9): `legacy_stream<S>`,
 catch each thrown `vtr::failure` at `await_resume`, returning its code; a failed
 operation's lease comes back empty (the converted operation released it while throwing),
 and a write after the shutdown reports `closed`. `legacy_open` and `legacy_connect` do the
-same for opening (`legacy_open` of a socket gives its legacy form).
+same for opening (`legacy_open` of a socket gives its legacy form). A legacy socket's
+`set_ttl`, where `S` has one, returns a refusal's code rather than throwing it.
 
 ## Cancellation
 A `cancel_token` request makes the operation finish early with `error::canceled`; callbacks
