@@ -30,6 +30,22 @@ struct aligned_pool {
 
 using card_t = sd::card<sim_host, exec::executor>;
 
+// The card throws its failures (decision 0096): the helpers below return a thrown
+// failure's code as the status, with an empty buffer, and record its kind here
+// (thrown::none: nothing thrown).
+using io::testing::thrown;
+thrown last_thrown = thrown::none;
+template <class Op>
+task<void> settle(Op op, io::completion<std::size_t>& out) {
+  last_thrown = thrown::none;
+  try {
+    out = co_await std::move(op);
+  } catch (const vtr::failure& e) {
+    out = {std::unexpected(e.code()), {}};
+    last_thrown = io::testing::kind_of(e);
+  }
+}
+
 struct fixture {
   explicit fixture(sd::testing::card_options o = {}, bool start = true)
       : sc(o), host(sc), card(host, ex) {
@@ -55,9 +71,12 @@ struct fixture {
   bool expect_violations = false;
 
   using device_type = card_t;
+  static constexpr bool throws_failures = true;
   card_t& device() { return card; }
   lease buffer() { return buffers.pool.try_acquire(); }
+  std::size_t buffers_free() { return buffers.pool.available(); }
   void lose_unflushed() {} // nothing is volatile: what completed is on the card
+  void fail_device() { host.present = false; } // every request: not_connected
 
   bool run(task<void> t, time::duration limit = time::seconds(60)) {
     struct hook_t : detached_hook {
@@ -90,7 +109,7 @@ struct fixture {
   }
   static task<void> read_into(card_t& c, std::uint64_t lba, std::uint32_t n, lease l,
                               io::cancel_token t, io::completion<std::size_t>& out) {
-    out = co_await c.read_blocks(lba, n, std::move(l), t);
+    co_await settle(c.read_blocks(lba, n, std::move(l), t), out);
   }
   io::completion<std::size_t> read(std::uint64_t lba, std::uint32_t n = 1) {
     io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
@@ -99,7 +118,7 @@ struct fixture {
   }
   static task<void> write_into(card_t& c, std::uint64_t lba, lease l,
                                io::completion<std::size_t>& out) {
-    out = co_await c.write_blocks(lba, std::move(l));
+    co_await settle(c.write_blocks(lba, std::move(l)), out);
   }
   io::completion<std::size_t> write(std::uint64_t lba, std::uint32_t n, std::uint8_t v) {
     lease l = buffer();
@@ -312,12 +331,13 @@ TEST_CASE("sd: a response CRC error during init fails it with io_failure") {
   CHECK(f.card.stats().transfer_errors >= 1u);
 }
 
-TEST_CASE("sd: requests before init are refused with closed") {
+TEST_CASE("sd: requests before init throw state_conflict (closed), the lease back in its pool") {
   fixture f({}, false);
   auto c = f.read(0);
   REQUIRE(!c.status.has_value());
   CHECK(c.status.error() == io::error::closed);
-  CHECK(!c.buffer.empty());
+  CHECK(last_thrown == thrown::state_conflict);
+  CHECK_EQ(f.buffers_free(), buf_count);
   CHECK_EQ(f.sc.commands, 0u);
 }
 
@@ -373,7 +393,7 @@ TEST_CASE("sd: a write is done only when the card has left the programming state
   CHECK_EQ(f.card.stats().blocks_written, 4u);
 }
 
-TEST_CASE("sd: a card that stays busy after a write fails it with timed_out") {
+TEST_CASE("sd: a card that stays busy after a write throws io_failure (timed_out)") {
   fixture f;
   REQUIRE(f.up);
   f.sc.busy_status_reads = 1'000'000;
@@ -381,9 +401,10 @@ TEST_CASE("sd: a card that stays busy after a write fails it with timed_out") {
   auto c = f.write(40, 1, 1);
   REQUIRE(!c.status.has_value());
   CHECK(c.status.error() == io::error::timed_out);
+  CHECK(last_thrown == thrown::io_failure);
   CHECK(f.w.now() - start >= sd::write_limit);
   CHECK_EQ(f.card.stats().busy_timeouts, 1u);
-  CHECK(!c.buffer.empty());
+  CHECK_EQ(f.buffers_free(), buf_count);
 }
 
 TEST_CASE("sd: a data CRC error fails the read with io_failure; the card is stopped and reused") {
@@ -446,14 +467,15 @@ TEST_CASE("sd: a response CRC error on a read fails it with io_failure") {
   CHECK(f.read(5).status.has_value());
 }
 
-TEST_CASE("sd: a card removed after init fails requests with not_connected") {
+TEST_CASE("sd: a card removed after init fails requests with io_failure (not_connected)") {
   fixture f;
   REQUIRE(f.up);
   f.host.present = false;
   auto c = f.read(1);
   REQUIRE(!c.status.has_value());
   CHECK(c.status.error() == io::error::not_connected);
-  CHECK(!c.buffer.empty());
+  CHECK(last_thrown == thrown::io_failure);
+  CHECK_EQ(f.buffers_free(), buf_count);
   CHECK(f.card.stats().removed >= 1u);
 }
 
@@ -485,8 +507,9 @@ TEST_CASE("sd: a controller that never completes fails the request at command_li
   auto c = f.read(1);
   REQUIRE(!c.status.has_value());
   CHECK(c.status.error() == io::error::timed_out);
+  CHECK(last_thrown == thrown::io_failure);
   CHECK(f.w.now() - start >= sd::command_limit);
-  CHECK(!c.buffer.empty());
+  CHECK_EQ(f.buffers_free(), buf_count);
   f.host.hang = false;
   CHECK(f.read(1).status.has_value());
 }
@@ -507,7 +530,7 @@ TEST_CASE("sd: a second request while one runs is refused with no_buffer_space")
   CHECK(a.status.has_value());
   REQUIRE(!b.status.has_value());
   CHECK(b.status.error() == io::error::no_buffer_space);
-  CHECK(!b.buffer.empty());
+  CHECK(!b.buffer.empty()); // a value: the lease comes back with it
   CHECK_EQ(f.card.stats().refused_busy, 1u);
 }
 
@@ -532,6 +555,7 @@ TEST_CASE("sd: a canceled multi-block read leaves the card in the transfer state
   REQUIRE(!out.status.has_value());
   CHECK(out.status.error() == io::error::canceled);
   CHECK(!out.buffer.empty());
+  CHECK_EQ(out.buffer.size(), 0u); // the blocks that came before the cancel trimmed off
   CHECK(f.sc.state() == sd::card_state::tran);
   CHECK(f.read(3).status.has_value());
 }
@@ -613,7 +637,7 @@ task<void> init_task(C& c, io::result<void>& out) {
 }
 template <class C>
 task<void> write_task(C& c, std::uint64_t lba, lease l, io::completion<std::size_t>& out) {
-  out = co_await c.write_blocks(lba, std::move(l));
+  co_await settle(c.write_blocks(lba, std::move(l)), out);
 }
 } // namespace
 
@@ -717,15 +741,15 @@ TEST_CASE("sd: error bits in CMD3's R6 fail init with io_failure") {
   CHECK_EQ(f.count(9), 0u); // stopped at CMD3
 }
 
-TEST_CASE("sd: a failed read returns the lease without the blocks that came") {
+TEST_CASE("sd: a failed read throws io_failure with the lease back in its pool") {
   fixture f;
   REQUIRE(f.up);
   f.sc.data_crc_errors = 1; // the first block arrives, with a bad CRC
   auto c = f.read(8, 4);
   REQUIRE(!c.status.has_value());
   CHECK(c.status.error() == io::error::io_failure);
-  CHECK_EQ(c.buffer.size(), 0u);
-  CHECK(c.buffer.tailroom() >= 4u * 512);
+  CHECK(last_thrown == thrown::io_failure);
+  CHECK_EQ(f.buffers_free(), buf_count);
 }
 
 TEST_CASE("sd: a card pulled and put back where there is no card detect is identified again") {

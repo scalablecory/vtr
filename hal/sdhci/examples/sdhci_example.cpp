@@ -14,11 +14,19 @@ using drv_t = sdhci::host<sdhci::testing::sim_sdhci::space::bus_type>;
 using card_t = sd::card<drv_t, exec::executor>;
 
 namespace {
-task<void> demo(card_t& c, buffer_pool& pool, bool& ok) {
+task<void> read_boot_block(card_t& c, buffer_pool& pool, bool& ok) {
   if (!co_await c.init({}))
     co_return;
   auto r = co_await c.read_blocks(0, 1, pool.try_acquire());
   ok = r.status && r.buffer.bytes()[0] == std::byte{0xeb};
+}
+// A failed read throws (decision 0096): io_failure from the card or the controller.
+task<void> demo(card_t& c, buffer_pool& pool, bool& ok) {
+  try {
+    co_await read_boot_block(c, pool, ok);
+  } catch (const vtr::failure&) {
+    ok = false;
+  }
 }
 } // namespace
 

@@ -13,7 +13,7 @@ using namespace vtr;
 using card_t = sd::card<sd::testing::sim_host, exec::executor>;
 
 namespace {
-task<void> demo(card_t& c, buffer_pool& pool, bool& ok) {
+task<void> round_trip(card_t& c, buffer_pool& pool, bool& ok) {
   if (!co_await c.init({}))
     co_return;
   lease w = pool.try_acquire();
@@ -22,6 +22,15 @@ task<void> demo(card_t& c, buffer_pool& pool, bool& ok) {
     co_return;
   auto r = co_await c.read_blocks(7, 1, pool.try_acquire());
   ok = r.status && std::memcmp(r.buffer.bytes().data(), "hello, card", 12) == 0;
+}
+// A failed request throws (decision 0096): io_failure from the card, state_conflict
+// before init; canceled stays a value.
+task<void> demo(card_t& c, buffer_pool& pool, bool& ok) {
+  try {
+    co_await round_trip(c, pool, ok);
+  } catch (const vtr::failure&) {
+    ok = false;
+  }
 }
 } // namespace
 
