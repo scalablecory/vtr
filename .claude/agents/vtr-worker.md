@@ -129,6 +129,9 @@ after it) is the `merge-worker` skill.
   open for over an hour). When a turn ends while a job runs, say which job and that the
   report is still to come; never end on the job's output alone (2026-12-13: a worker
   ended on "waiting" and the lead had to ask for its report).
+- Pass `--quiet` to a `mutate.py --spec` run whose output you read (only what was not
+  killed, and the summary). A refactor that turns globals into parameters changes the
+  call text that spec entries quote: their `from` needs rewriting, not just their `file`.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`,
   not a full gate; a changed or added behaviour needs the gate. To remove an overload,
   delete it first and let `check.py build -k` list its callers.

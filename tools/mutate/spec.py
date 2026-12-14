@@ -1,0 +1,254 @@
+"""Mutation specs: checking them without a build, selecting entries (`--since`,
+`--only`, `--match`), appending an entry, and merging specs (`--union`)."""
+import collections
+import json
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import cmake_tests  # noqa: E402  test names and sources without a configure
+
+
+def spec_problems(spec, entries, root, tests=None, stats=None):
+    """One line per problem in `entries` (a spec's parsed list), found without building.
+    `tests(preset)` gives {ctest name: sources or None} for a preset (None: unreadable,
+    the test and filter go unchecked); without it they are not checked. `stats` (a
+    collections.Counter), when given, counts the entries per oracle ('oracle cmd',
+    'oracle PRESET') and the tests and filters checked or not ('test checked', 'test
+    unchecked', 'filter checked', 'filter skipped')."""
+    stats = stats if stats is not None else collections.Counter()
+    if not isinstance(entries, list):
+        return ['[STALE] %s: not a JSON list' % spec]
+    out = []
+    for i, m in enumerate(entries):
+        where = '%s#%d' % (spec, i)
+
+        def bad(why):
+            out.append('[STALE] %s (%s): %s' % (where, m.get('file') if isinstance(m, dict)
+                                                 else '?', why))
+        if not isinstance(m, dict):
+            bad('not an object')
+            continue
+        missing = [k for k in ('file', 'from', 'to') if not isinstance(m.get(k), str)]
+        if missing:
+            bad('no %s' % ', '.join('"%s"' % k for k in missing))
+            continue
+        if not m.get('test') and not m.get('cmd'):
+            bad('neither "test" nor "cmd"')
+        if 'expect' in m and m['expect'] != 'survives':
+            bad('"expect" is %r; the only value is "survives"' % (m['expect'],))
+        if m['from'] == m['to']:
+            bad('"from" and "to" are the same')
+        if m.get('cmd'):
+            stats['oracle cmd'] += 1
+        elif m.get('test'):
+            stats['oracle ' + (m.get('preset') or 'linux-gcc')] += 1
+        if m.get('test') and not m.get('cmd') and tests:
+            for why in test_problems(m, tests, root, stats):
+                bad(why)
+        elif m.get('test') and not m.get('cmd'):
+            stats['test unchecked'] += 1
+            stats['filter skipped'] += bool(m.get('filter'))
+        try:
+            text = read_text(os.path.join(root, m['file']))
+        except (OSError, UnicodeDecodeError) as e:
+            bad('cannot read the file: %s' % e.__class__.__name__)
+            continue
+        n = text.count(m['from'])
+        if n != 1:
+            bad('"from" occurs %d times (must be once): %r' % (n, m['from'][:60]))
+    return out
+
+
+def test_problems(m, tests, root, stats=None):
+    """The problems of an entry's "test" and "filter" against the preset's ctest names;
+    `stats` counts as spec_problems says."""
+    stats = stats if stats is not None else collections.Counter()
+    preset = m.get('preset') or 'linux-gcc'
+    known = tests(preset)
+    flt = m.get('filter')
+    if known is None:
+        stats['test unchecked'] += 1
+        stats['filter skipped'] += bool(flt)
+        return []
+    stats['test checked'] += 1
+    names = [n for n in m['test'].split(',') if n]
+    out = ['"test" %r is not a ctest name in %s' % (n, preset) for n in names
+           if n not in known]
+    if not flt or out:
+        stats['filter skipped'] += bool(flt)
+        return out
+    if len(names) != 1:
+        stats['filter checked'] += 1
+        return ['a "filter" applies to one test, not %d' % len(names)]
+    sources = known[names[0]]
+    if sources is None:
+        stats['filter checked'] += 1
+        return ['a "filter" on %s, which is not a harness test binary' % names[0]]
+    cases = []
+    for f in sources:
+        try:
+            cases += [c for _, c in cmake_tests.case_names(read_text(os.path.join(root, f)))]
+        except (OSError, UnicodeDecodeError):
+            pass
+    # No TEST_CASE found in the sources (a name built by a macro): nothing to check against.
+    stats['filter checked' if cases else 'filter skipped'] += 1
+    if cases and not any(flt in c for c in cases):
+        out.append('"filter" %r is in no TEST_CASE name of %s' % (flt[:60], names[0]))
+    return out
+
+
+def ctest_tables(root):
+    """tests(preset) for spec_problems: tools/cmake_tests.py's reading, once per preset."""
+    cache = {}
+
+    def tests(preset):
+        if preset not in cache:
+            try:
+                cache[preset] = cmake_tests.test_sources(preset, root)
+            except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
+                print('mutate: check-spec: tests of %s unchecked (tools/cmake_tests.py: %s)'
+                      % (preset, str(e)[:120]))
+                cache[preset] = None
+        return cache[preset]
+    return tests
+
+
+def read_text(path):
+    with open(path, encoding='utf-8') as f:
+        return f.read()
+
+
+def tracked_specs(root):
+    """Every tracked `*mutations.json` outside plan/."""
+    p = subprocess.run(['git', 'ls-files', '*mutations.json'], cwd=root,
+                       capture_output=True, text=True, check=True)
+    return [f for f in p.stdout.split() if not f.startswith('plan/')]
+
+
+def check_specs(specs, root, tests=None, stats=False):
+    """Validates each spec; prints its problems and one summary line (with `stats`, two
+    more: the entries per oracle, and the tests and filters checked). 0 if none."""
+    problems, count, counts = [], 0, collections.Counter()
+    for spec in specs:
+        try:
+            entries = json.loads(read_text(os.path.join(root, spec)))
+        except (OSError, ValueError) as e:
+            problems.append('[STALE] %s: cannot be read as JSON: %s' % (spec, e))
+            continue
+        count += len(entries) if isinstance(entries, list) else 0
+        problems += spec_problems(spec, entries, root, tests, counts)
+    for p in problems:
+        print(p)
+    if stats:
+        print(stats_lines(counts))
+    print('mutate: check-spec: %d spec(s), %d entries, %d problem(s)'
+          % (len(specs), count, len(problems)))
+    return 1 if problems else 0
+
+
+def stats_lines(counts):
+    """--stats's two lines for spec_problems' counts."""
+    oracles = sorted((k.split(' ', 1)[1], n) for k, n in counts.items()
+                     if k.startswith('oracle '))
+    return ('mutate: check-spec: entries per oracle: %s\n'
+            'mutate: check-spec: tests %d checked, %d unchecked; filters %d checked, '
+            '%d skipped' % (', '.join('%s %d' % o for o in oracles) or 'none',
+                            counts['test checked'], counts['test unchecked'],
+                            counts['filter checked'], counts['filter skipped']))
+
+
+def entries_since(spec, entries, rev, root):
+    """The entries of `spec` not in its copy at `rev` (every one if it had none)."""
+    rel = os.path.relpath(os.path.abspath(spec), root)
+    p = subprocess.run(['git', 'show', '%s:%s' % (rev, rel)], cwd=root, capture_output=True,
+                       text=True)
+    return new_entries(entries, p.stdout if p.returncode == 0 else None)
+
+
+def new_entries(entries, old_text):
+    """The entries not in `old_text` (a spec's earlier JSON, or None when it had none)."""
+    try:
+        old = json.loads(old_text) if old_text is not None else []
+    except ValueError:
+        old = []
+    return [m for m in entries if m not in old]
+
+
+def select(entries, only=None, match=None, keep=None):
+    """(index, entry) of the entries at the indices `only` (or all), that `match` (a
+    compiled regex) finds in a field of, and that are in `keep` (or all)."""
+    fields = ('file', 'why', 'test', 'filter', 'cmd', 'from')
+    out = []
+    for i, m in enumerate(entries):
+        if only is not None and i not in only:
+            continue
+        if match and not any(match.search(str(m.get(k, ''))) for k in fields):
+            continue
+        if keep is not None and m not in keep:
+            continue
+        out.append((i, m))
+    return out
+
+
+def appended(text, entry):
+    """`text` (a spec's JSON list) with `entry` as its last element on one line, the rest
+    of the text untouched; None if the entry is already there."""
+    if entry in json.loads(text):
+        return None
+    end = text.rindex(']')
+    head = text[:end].rstrip()
+    sep = '' if head.endswith('[') else ','
+    return head + sep + '\n ' + json.dumps(entry, ensure_ascii=False) + '\n' + text[end:]
+
+
+def append_entry(spec, entry):
+    """Writes `entry` as the last element of the JSON list in `spec` (one line, the rest of
+    the file untouched), or creates `spec` holding it. False if it is already there."""
+    text = read_text(spec) if os.path.exists(spec) else '[\n]\n'
+    new = appended(text, entry)
+    if new is None:
+        return False
+    with open(spec, 'w', encoding='utf-8') as f:
+        f.write(new)
+    return True
+
+
+CONFLICT = re.compile(r'^(<{7}|\|{7}|={7}|>{7})(?: .*)?$')
+
+
+def conflict_sides(text):
+    """The whole texts of each side of a file holding git conflict markers (a diff3 base
+    section dropped), or [text] when it holds none."""
+    sides, state = ['', ''], None  # state: None common, 0 ours, 'base', 1 theirs
+    found = False
+    for line in text.splitlines(keepends=True):
+        m = CONFLICT.match(line.rstrip('\n'))
+        if m:
+            found = True
+            state = {'<': 0, '|': 'base', '=': 1, '>': None}[m.group(1)[0]]
+            continue
+        if state is None:
+            sides = [s + line for s in sides]
+        elif state != 'base':
+            sides[state] += line
+    return sides if found else [text]
+
+
+def union(spec, others):
+    """Merges into `spec` the entries of its conflict's later sides and of `others` that its
+    first side lacks; returns the number added."""
+    sides = conflict_sides(read_text(spec))
+    texts = sides[1:] + [read_text(o) for o in others]
+    result, added = sides[0], 0
+    json.loads(result)  # the first side must parse
+    for t in texts:
+        for e in json.loads(t):
+            new = appended(result, e)
+            if new is not None:
+                result, added = new, added + 1
+    with open(spec, 'w', encoding='utf-8') as f:
+        f.write(result)
+    return added

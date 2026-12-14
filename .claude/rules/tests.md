@@ -67,7 +67,16 @@ both sides' entries.
 Every run first runs each oracle on the unmodified tree and refuses to go on if one
 fails: a failing oracle would count every mutant as killed. Write a spec's C++ entries,
 then run `--spec F --check --compile` (each mutant compiled, no test run) before the
-full run; `--only N` or `--match REGEX` reruns the entries you fixed.
+full run; `--only N` or `--match REGEX` reruns the entries you fixed. `--quiet` prints
+only the lines that are not `[killed]`, and the summary: use it for a run whose output
+an agent reads.
+
+A tool's own mutation spec runs its tests under that tool (`tools/mutate.py`'s spec runs
+`mutate.py` inside `mutate.py`): keep its environment and its verdict markers out of the
+tests' failure messages. Clear in the test any variable the outer run sets (the outer
+oracle's `PYTHONDONTWRITEBYTECODE` hid a mutant that stopped the tool from setting it).
+The verdict ignores a marker quoted in a unittest failure report, but not one a test
+prints outside it.
 
 A test of a `noexcept`, terminate or other can't-happen path calls the throwing code
 through a `volatile` function pointer: otherwise the compiler proves the `catch`

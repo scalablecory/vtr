@@ -1,0 +1,287 @@
+"""tools/mutate/cli.py: the tool run as a command. The runs use `--cmd` oracles (grep, true)
+on files of the test's own and a private save directory (VTR_MUTATE_SAVE), so they never
+touch a real run's originals; `--at` runs in a repository of the test's own."""
+import importlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+TOOLS = Path(__file__).resolve().parents[1]
+TOOL = TOOLS / 'mutate.py'
+ROOT = TOOLS.parent
+
+
+def load(name):
+    """tools/mutate/NAME, imported by path under the package name vtr_mutate (a plain
+    `mutate` could be another tool's module in one discover run)."""
+    if 'vtr_mutate' not in sys.modules:
+        s = importlib.util.spec_from_file_location(
+            'vtr_mutate', TOOLS / 'mutate' / '__init__.py',
+            submodule_search_locations=[str(TOOLS / 'mutate')])
+        pkg = importlib.util.module_from_spec(s)
+        sys.modules['vtr_mutate'] = pkg
+        s.loader.exec_module(pkg)
+    return importlib.import_module('vtr_mutate.' + name)
+
+
+spec = load('spec')
+
+
+def entry(**kw):
+    m = {'file': 'a.txt', 'from': 'alpha', 'to': 'omega', 'cmd': 'true', 'why': 'w'}
+    m.update(kw)
+    return m
+
+
+class CommandLine(unittest.TestCase):
+    """The tool run as a command, with grep as the oracle on a file of the test's own."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.file = os.path.join(self.dir.name, 'target.txt')
+        Path(self.file).write_text('keep alpha here\n')
+        self.spec = os.path.join(self.dir.name, 'spec.json')
+        self.env = dict(os.environ, VTR_MUTATE_SAVE=os.path.join(self.dir.name, 'save'))
+        # A mutation run of these tests sets it for them: the tool must set it itself.
+        self.env.pop('PYTHONDONTWRITEBYTECODE', None)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def run_tool(self, *args):
+        return subprocess.run([sys.executable, str(TOOL)] + list(args), cwd=ROOT,
+                              env=self.env, capture_output=True, text=True, timeout=60)
+
+    def test_append_to_records_a_killed_mutation(self):
+        p = self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd',
+                          'grep -q alpha %s' % self.file, '--append-to', self.spec,
+                          '--why', 'alpha is there')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('[killed]', p.stdout)
+        got = json.loads(Path(self.spec).read_text())
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]['why'], 'alpha is there')
+        self.assertEqual(got[0]['from'], 'alpha')
+        self.assertEqual(os.path.realpath(os.path.join(str(ROOT), got[0]['file'])),
+                         os.path.realpath(self.file))
+        self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')
+
+    def test_append_to_leaves_out_a_survivor(self):
+        p = self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd', 'true',
+                          '--append-to', self.spec, '--why', 'w')
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('not appended', p.stdout)
+        self.assertFalse(os.path.exists(self.spec))
+
+    def test_append_to_needs_a_why(self):
+        p = self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd', 'true',
+                          '--append-to', self.spec)
+        self.assertEqual(p.returncode, 2)
+
+    def test_a_spec_with_an_expected_survivor_passes(self):
+        Path(self.spec).write_text(json.dumps([
+            {'file': self.file, 'from': 'alpha', 'to': 'omega', 'cmd': 'true',
+             'expect': 'survives', 'why': 'nothing reads it'},
+            {'file': self.file, 'from': 'alpha', 'to': 'omega',
+             'cmd': 'grep -q alpha %s' % self.file, 'why': 'grep reads it'}]))
+        p = self.run_tool('--spec', self.spec)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('[survives]', p.stdout)
+        self.assertIn('1 of 2 killed, 1 expected survivor(s)', p.stdout)
+
+    def test_an_entry_timeout_bounds_its_command(self):
+        Path(self.spec).write_text(json.dumps([
+            {'file': self.file, 'from': 'alpha', 'to': 'omega', 'cmd': 'sleep 3',
+             'timeout': 1}]))
+        p = self.run_tool('--spec', self.spec, '--no-baseline')
+        # Not assertIn: its message would quote the timeout line, which a mutation run of
+        # these tests reads as its own oracle timing out (INVALID, not killed).
+        self.assertTrue('baseline' not in p.stdout, 'the baseline ran')
+        self.assertIn('[INVALID]', p.stdout)
+        self.assertIn('timed out', p.stdout)
+
+    def test_check_flags_a_stale_spec_without_running_it(self):
+        Path(self.spec).write_text(json.dumps([
+            {'file': self.file, 'from': 'gone', 'to': 'x', 'cmd': 'false'}]))
+        p = self.run_tool('--spec', self.spec, '--check')
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('[STALE]', p.stdout)
+        p = self.run_tool('--check-spec', self.spec)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('[STALE]', p.stdout)
+
+    def test_since_runs_only_new_entries(self):
+        Path(self.spec).write_text(json.dumps([
+            {'file': self.file, 'from': 'alpha', 'to': 'omega', 'cmd': 'true'}]))
+        # The spec is outside the repository, so HEAD has no copy: every entry is new.
+        p = self.run_tool('--spec', self.spec, '--since', 'HEAD')
+        self.assertIn('1 entry added since HEAD', p.stdout)
+        p = self.run_tool('--spec', self.spec, '--since', 'no-such-rev-xyz')
+        self.assertEqual(p.returncode, 2)
+
+    def test_since_leaves_out_entries_already_committed(self):
+        path = 'tools/tests/wait_mutations.json'
+        entries = json.loads((ROOT / path).read_text())
+        if spec.entries_since(str(ROOT / path), entries, 'HEAD', str(ROOT)):
+            self.skipTest('%s differs from HEAD in this checkout' % path)
+        p = self.run_tool('--spec', path, '--since', 'HEAD')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('0 entries added since HEAD', p.stdout)
+        self.assertIn('0 of 0 killed', p.stdout)
+
+    def spec_of(self, *entries):
+        Path(self.spec).write_text(json.dumps(list(entries)))
+
+    def test_only_runs_the_entries_at_those_indices(self):
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='zero'),
+                     entry(file=self.file, cmd='true', why='one'),
+                     entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='two'))
+        p = self.run_tool('--spec', self.spec, '--only', '0,2')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('2 of 3 entries selected', p.stdout)
+        self.assertIn('#0 ', p.stdout)
+        self.assertIn('#2 ', p.stdout)
+        self.assertNotIn('#1 ', p.stdout)
+        self.assertEqual(self.run_tool('--spec', self.spec, '--only', '3').returncode, 2)
+        self.assertEqual(self.run_tool('--spec', self.spec, '--only', 'x').returncode, 2)
+
+    def test_match_runs_the_entries_it_finds(self):
+        self.spec_of(entry(file=self.file, cmd='true', why='a survivor'),
+                     entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='a kill'))
+        p = self.run_tool('--spec', self.spec, '--match', 'k[i]ll')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('1 of 2 entries selected', p.stdout)
+        self.assertIn('1 of 1 killed', p.stdout)
+        self.assertEqual(self.run_tool('--spec', self.spec, '--match', '(').returncode, 2)
+        self.assertEqual(self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd',
+                                       'true', '--match', 'x').returncode, 2)
+
+    def test_a_failing_baseline_refuses_the_run(self):
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s && false' % self.file),
+                     entry(file=self.file, cmd='grep -q alpha %s && false' % self.file,
+                           why='same oracle'))
+        p = self.run_tool('--spec', self.spec)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('[BASELINE FAILS]', p.stdout)
+        self.assertIn('1 oracle(s), 1 fail', p.stdout)
+        self.assertNotIn('[killed]', p.stdout)
+        p = self.run_tool('--spec', self.spec, '--no-baseline')
+        self.assertIn('2 of 2 killed', p.stdout)
+        self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')
+
+    def test_a_passing_baseline_lets_the_run_go(self):
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file))
+        p = self.run_tool('--spec', self.spec)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('1 oracle(s), 0 fail', p.stdout)
+
+    def test_compile_with_check_reports_a_mutant_that_does_not_build(self):
+        mod = Path(self.dir.name, 'm.py')
+        mod.write_text('x = (1)\n')
+        self.spec_of(entry(file=str(mod), **{'from': '(1)', 'to': '(1'}, cmd='false'),
+                     entry(file=str(mod), **{'from': '(1)', 'to': '(2)'}, cmd='false'))
+        p = self.run_tool('--spec', self.spec, '--check', '--compile')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertEqual(p.stdout.count('[INVALID]'), 1)
+        self.assertIn('2 mutant(s), 1 built, 1 did not', p.stdout)
+        self.assertNotIn('baseline', p.stdout)  # no oracle ran
+
+    def test_compile_drops_the_broken_mutant_before_the_run(self):
+        mod = Path(self.dir.name, 'm.py')
+        mod.write_text('x = (1)\n')
+        self.spec_of(entry(file=str(mod), **{'from': '(1)', 'to': '(1'},
+                           cmd='grep -q "(1)" %s' % mod),
+                     entry(file=str(mod), **{'from': '(1)', 'to': '(2)'},
+                           cmd='grep -q "(1)" %s' % mod))
+        p = self.run_tool('--spec', self.spec, '--compile')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn('1 of 2 killed', p.stdout)
+        self.assertIn('1 invalid', p.stdout)
+
+    def test_quiet_prints_what_was_not_killed_and_the_summary(self):
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='a kill'),
+                     entry(file=self.file, cmd='true', why='a survivor'))
+        p = self.run_tool('--spec', self.spec, '--quiet')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertNotIn('[killed]', p.stdout)
+        self.assertIn('[SURVIVED] #1 ', p.stdout)
+        self.assertIn('1 of 2 killed', p.stdout)
+        p = self.run_tool('--spec', self.spec, '-q', '--only', '0')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertNotIn('[killed]', p.stdout)
+
+    def test_stats_goes_with_a_spec_check(self):
+        self.spec_of(entry(file=self.file, cmd='true'))
+        p = self.run_tool('--check-spec', self.spec, '--stats')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('entries per oracle: cmd 1\n', p.stdout)
+        self.assertIn('tests 0 checked, 0 unchecked; filters 0 checked, 0 skipped', p.stdout)
+        p = self.run_tool('--spec', self.spec, '--check', '--stats')
+        self.assertIn('entries per oracle: cmd 1\n', p.stdout)
+        p = self.run_tool('--check-spec', self.spec)
+        self.assertNotIn('entries per oracle', p.stdout)
+        self.assertEqual(self.run_tool('--spec', self.spec, '--stats').returncode, 2)
+
+    def test_union_merges_a_conflict_and_other_specs(self):
+        a, b, c = entry(why='a'), entry(why='b'), entry(why='c')
+        common = '[\n ' + json.dumps(a)
+        Path(self.spec).write_text(
+            common + ',\n<<<<<<< HEAD\n ' + json.dumps(b) + '\n||||||| base\n=======\n '
+            + json.dumps(c) + '\n>>>>>>> other\n]\n')
+        other = os.path.join(self.dir.name, 'other.json')
+        Path(other).write_text(json.dumps([a, entry(why='d')]))
+        p = self.run_tool('--union', self.spec, other)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('2 entries added', p.stdout)
+        self.assertEqual(json.loads(Path(self.spec).read_text()),
+                         [a, b, c, entry(why='d')])
+        self.assertTrue(Path(self.spec).read_text().startswith(common + ',\n ' + json.dumps(b)))
+
+
+class At(unittest.TestCase):
+    """--at REV, with the tool copied into a repository of the test's own."""
+
+    def test_a_mutation_runs_against_the_older_tree(self):
+        with tempfile.TemporaryDirectory() as d:
+            def git(*args):
+                return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t',
+                                       *args], cwd=d, capture_output=True, text=True,
+                                      check=True).stdout.strip()
+            git('init', '-q')
+            Path(d, 'tools').mkdir()
+            for f in ('mutate.py', 'cmake_tests.py'):
+                Path(d, 'tools', f).write_text((TOOLS / f).read_text())
+            shutil.copytree(TOOLS / 'mutate', Path(d, 'tools', 'mutate'),
+                            ignore=shutil.ignore_patterns('__pycache__'))
+            Path(d, 'f.txt').write_text('alpha\n')
+            git('add', '-A')
+            git('commit', '-q', '-m', 'old')
+            old = git('rev-parse', 'HEAD')
+            Path(d, 'f.txt').write_text('beta\n')
+            git('commit', '-q', '-am', 'new')
+            tool = os.path.join(d, 'tools', 'mutate.py')
+            env = dict(os.environ, VTR_MUTATE_SAVE=os.path.join(d, 'save'))
+            args = [sys.executable, tool, 'f.txt', '--from', 'alpha', '--to', 'omega',
+                    '--cmd', 'grep -q alpha f.txt']
+            p = subprocess.run(args, cwd=d, env=env, capture_output=True, text=True)
+            self.assertIn('occurs 0 times', p.stdout)  # not in the current tree
+            p = subprocess.run(args + ['--at', old], cwd=d, env=env, capture_output=True,
+                               text=True)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn('[killed]', p.stdout)
+            at = Path(d, 'build', 'mutate-at', old[:12])
+            self.assertEqual((at / 'f.txt').read_text(), 'alpha\n')
+            self.assertEqual(Path(d, 'f.txt').read_text(), 'beta\n')
+            p = subprocess.run(args + ['--at', 'no-such-rev'], cwd=d, env=env,
+                               capture_output=True, text=True)
+            self.assertEqual(p.returncode, 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

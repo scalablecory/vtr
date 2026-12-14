@@ -716,10 +716,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                 - [ ] io_uring's unconnected socket hears of ICMP errors only with
                       `IP_RECVERR`, which `udp_options` does not offer; a caller sets it
                       through `fd()` (as the test does).
-                - [ ] mdns's responder calls `set_ttl` on its socket: on io_uring that now
-                      throws `io_failure` if the kernel refuses (it returned a code the
-                      responder ignored); harmless until mdns converts (E9), when the
-                      responder catches it.
+                - [x] mdns's responder calls `set_ttl` on its socket from a `noexcept`
+                      constructor: on io_uring a refusal now throws, which there
+                      terminates. Done: `legacy_datagram_socket::set_ttl` returns the
+                      code, as the old member did.
             - [ ] Packet devices: virtio-net (`hal/virtio`), e1000e and igb
                   (`hal/e1000`), Cadence GEM (`hal/cadence`, `gem_demo`), LAN95xx and the
                   USB ECM device (`hal/lan95xx`, `libraries/platform/usb`, `hal/dwc2`,
@@ -752,7 +752,16 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   after Streams; Clock and memory provider last, removing the suites'
                   unconverted branches, `converted_fixture` and `byte_stream`'s
                   `io::result<void>` form in one sweep. Each `sim::legacy` adapter goes
-                  with its own family, never in a late sweep.
+                  with its own family, never in a late sweep. For Packet and Block devices
+                  (the Datagrams self-review, 2026-12-14): write the contract's outcome case
+                  and each fixture's hook first and run it red against every fixture; one
+                  `is_<family>_outcome` predicate in async-io, applied through
+                  `raise_failures` in the awaiter's `await_resume`, never in a completion
+                  callback; a `legacy.hpp` of aliases per library; no adapter that silently
+                  inherits a throwing member; mutation specs after the last format and lint
+                  pass; converting `close()` audits every detached task awaiting the object
+                  (fuzzers, benchmarks, compositions included); `kvm-x86_64-1core` in the
+                  build-tests, as these families link into images.
             - [ ] An adversarial review of the per-concept choices once Streams lands,
                   testing at least: a read pending at a stream's own `close()` throwing
                   `state_conflict` (one exception per orderly shutdown with a separate
@@ -776,7 +785,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - [ ] storage (`fat`, `exfat`, block devices, partitions) and the devicetree
       - [ ] security (TLS handshake, x509)
       - [ ] net (transport and application protocols; line-rate input stays values per
-            decision 4)
+            decision 4). Order by legacy datagram uses (the Datagrams self-review,
+            2026-12-14): dns (1), dhcp6 (2), dhcp's client (3; its server is converted),
+            then ntp and quic (which retires `sim::legacy::datagram_socket`), mdns (35)
+            last; the web app follows; multiqueue-http and sntp-tool only swap aliases.
       - [ ] http, http2, http3 and HPACK
       - [ ] time, media and platform
       - [ ] hal drivers (completion paths stay `noexcept`)

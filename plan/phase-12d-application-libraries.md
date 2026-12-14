@@ -52,7 +52,28 @@ are the first application that uses phase 12's storage.
       switch if within about 2%, every target refused today still refused over the
       `http_parser_fuzz` corpus, `http_footprint` growing by no more than uri's size,
       and the dependency recorded in `rules.json` and `libraries/net/README.md`.
-    - [ ] An adversarial review of `uri`.
+    - [x] An adversarial review of `uri`: `plan/reviews/2026-12-14-uri.md`, repros in
+      `plan/reviews/2026-12-14-uri.patch` (each a test that fails today).
+    - [ ] URI-1 (review 2026-12-14-uri): a catch-all binds dot segments, raw and decoded
+      from "%2E%2E" (`/files/%2e%2e/secret` binds `../secret`); refuse them in
+      `bind_rest` or remove them, and say so in `bind.hpp` and web's README.
+    - [ ] URI-2: a one-segment text capture binds a decoded '/' and "." or ".."
+      (`/users/..%2F..%2Fetc` binds `../../etc`); refuse them or document them.
+    - [ ] URI-3: "%00" and other control bytes decode into captures, catch-alls and
+      query values; web's `bind.hpp` and README do not carry uri's hazard.
+    - [ ] URI-4: a literal matches its percent-encoded reserved characters (`/v%3B1` takes
+      `/v;1`), against RFC 3986 2.2 and 6.2.2.2.
+    - [ ] URI-5: `parse_target` accepts CONNECT with an empty port or host and http URIs
+      with an empty host (RFC 9110 9.3.6, 4.2.1); `http`'s `check_target` refuses them, so
+      the switch item above must keep the refusals.
+    - [ ] URI-6: an authority-form target's `ref` recomposes as "//host:port".
+    - [ ] URI-7: no test kills the invalid-escape checks of `decodes_to` and `decode_into`
+      (two surviving mutants).
+    - [ ] URI-8: `uri_fuzz`'s seeds never reach authority-form, asterisk-form, 5.2.4's
+      rules A and D, or `finish_path`'s "/."; the target never calls `query_params`,
+      `find` or `port_number`.
+    - [ ] URI-9: the router routes an origin-form target without checking it, relying
+      on the server's parser; state the contract in `router.hpp` or check it.
   - [x] the per-request arena's gaps, before the routing core (S to M; from the arenas
     self-review, 2026-12-13). Decision 0100 items 4 to 9.
     - [x] room for handler allocations: `limits::handler_room` (1024 bytes), added to
