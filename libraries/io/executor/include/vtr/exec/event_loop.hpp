@@ -38,9 +38,14 @@ void min_deadline(time::instant& d, S& s) noexcept {
 
 // Runs until `done()` returns true. `Blocking` provides wait(); `Polled` are additional
 // non-blocking sources (protocol stacks, secondary devices).
+//
+// The loop, run and drain are `noexcept` (decision 0096 item 6): nothing a task throws
+// reaches them (an exception that leaves a spawned or run task panics, naming it), and a
+// source's poll or wait, a timer callback or `done` that throws ends in std::terminate,
+// the platform's panic. So the loop needs no landing pad.
 template <class Done, io::blocking_event_source Blocking, io::event_source... Polled>
 void event_loop(executor& ex, const loop_config& cfg, Done&& done, Blocking& blocking,
-                Polled&... polled) {
+                Polled&... polled) noexcept {
   VTR_ASSERT(cfg.ready_budget > 0); // 0 would never run a task: a spin
   for (;;) {
     if (done())
@@ -63,23 +68,25 @@ void event_loop(executor& ex, const loop_config& cfg, Done&& done, Blocking& blo
 
 template <class Done, io::blocking_event_source Blocking, io::event_source... Polled>
   requires(!std::same_as<std::remove_cvref_t<Done>, loop_config>)
-void event_loop(executor& ex, Done&& done, Blocking& blocking, Polled&... polled) {
+void event_loop(executor& ex, Done&& done, Blocking& blocking, Polled&... polled) noexcept {
   event_loop(ex, loop_config{}, std::forward<Done>(done), blocking, polled...);
 }
 
-// Spawns `t` and runs the loop until it finishes.
+// Starts `t` and runs the loop until it finishes. An exception that leaves `t` panics
+// ("exception escaped the detached task exec::run (TYPE)"): run has no caller to give
+// it to, as the loop is `noexcept`.
 template <io::blocking_event_source Blocking, io::event_source... Polled>
 void run(executor& ex, const loop_config& cfg, task<void> t, Blocking& blocking,
-         Polled&... polled) {
+         Polled&... polled) noexcept {
   struct hook_t : detached_hook {
     bool done = false;
   } hook;
   hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-  start_detached(std::move(t), &hook);
+  start_detached(std::move(t), &hook, "exec::run");
   event_loop(ex, cfg, [&] { return hook.done; }, blocking, polled...);
 }
 template <io::blocking_event_source Blocking, io::event_source... Polled>
-void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) {
+void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) noexcept {
   run(ex, loop_config{}, std::move(t), blocking, polled...);
 }
 
@@ -94,7 +101,7 @@ void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) {
 // run()'s task, which must join it before returning, or by a caller's object) is joined,
 // not drained.
 template <io::blocking_event_source Blocking, io::event_source... Polled>
-void drain(executor& ex, Blocking& blocking, Polled&... polled) {
+void drain(executor& ex, Blocking& blocking, Polled&... polled) noexcept {
   event_loop(ex, loop_config{}, [&] { return ex.stats().live_tasks == 0; }, blocking, polled...);
 }
 

@@ -25,6 +25,8 @@ Single objects and small static programs only; nothing builds the tree but
 | `map_sizes.py` | A GNU ld link map's bytes per object of the archives named, by section |
 | `ehabi-runtime-size.md` | The EHABI exception runtime's bytes in a Cortex-M image (phase 13j's E5) |
 | `e6-image-sizes.md` | Every M1 image's and the link probes' size before and after phase 13j's E6 turned exceptions and RTTI on, and where the growth is |
+| `e7_sizes.py` | Section groups and the unwinder's and runtime's bytes of images, and a comparison of two or three results as Markdown rows |
+| `e7-image-sizes.md` | The M1 images' size before and after phase 13j's E7 made the executor loop `noexcept` and exceptions cross `co_await` |
 
 Commands, from the checkout root, with the presets configured in the main checkout's
 `build/` (any configured `build/` works: `B=... run_tus.sh`):

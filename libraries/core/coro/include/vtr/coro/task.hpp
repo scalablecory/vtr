@@ -11,11 +11,20 @@
 //  - Destroying a task frees its frame whatever its state. Destroying one suspended inside
 //    an operation abandons that operation; the operation, not the frame, owns its buffer
 //    until terminal completion (async-io).
-//  - An exception escaping the coroutine body panics.
+//  - An exception that leaves the body is stored in the promise and rethrown by the await
+//    (`co_await` rethrows it; decision 0096 item 5): it crosses any chain of awaits with
+//    the standard semantics, one rethrow per frame. Until the await, or the task's
+//    destruction, the stored `std::exception_ptr` holds the exception, which in a no-OS
+//    image is one of the core's exception slots (`cxxabi`'s `slots_per_core`). Cancellation
+//    is never thrown: it is the value the awaited operation returns.
+//  - A task, its stored exception and its await stay on one core: the executors resume a
+//    task only on their own core, and a no-OS runtime panics on an `exception_ptr` used
+//    on another core.
 // Frames come from the allocation chosen in `vtr/coro/frame.hpp`.
 #pragma once
 
 #include <coroutine>
+#include <exception>
 #include <new>
 #include <type_traits>
 #include <utility>
@@ -27,6 +36,17 @@ template <class T = void>
 class task;
 
 namespace detail {
+
+// Out of line and shared by every coroutine, so each handler and each await site carries
+// a call, not the exception_ptr code: `slot` takes the exception being handled.
+[[gnu::noinline]] inline void keep_current_exception(std::exception_ptr& slot) noexcept {
+  slot = std::current_exception();
+}
+// Rethrows what `slot` holds, leaving it null. Not `noexcept`: an exception leaves through
+// it (on Arm a `noreturn noexcept` function would not save its callee-saved registers).
+[[noreturn, gnu::noinline, gnu::cold]] inline void rethrow_kept(std::exception_ptr& slot) {
+  std::rethrow_exception(std::exchange(slot, nullptr));
+}
 
 // The promise part shared by every task: lazy start, and symmetric transfer back to the
 // awaiter at the end.
@@ -45,7 +65,16 @@ struct task_promise_base : frame_allocation {
     void await_resume() noexcept {}
   };
   final_awaiter final_suspend() noexcept { return {}; }
-  [[noreturn]] void unhandled_exception() noexcept { vtr::panic("exception escaped a task"); }
+  // Called inside the body's implicit handler: keeps the exception for the awaiter.
+  void unhandled_exception() noexcept { keep_current_exception(failure); }
+  // Throws the stored exception, if any, giving up the promise's reference to it.
+  void rethrow_failure() {
+    if (failure) [[unlikely]]
+      rethrow_kept(failure);
+  }
+
+  // The exception that ended the body, until the awaiter rethrows it (null otherwise).
+  std::exception_ptr failure;
 };
 
 // Holds the co_return value of a task<T> until the awaiter takes it.
@@ -63,7 +92,8 @@ struct task_promise : task_promise_base {
     ::new (static_cast<void*>(&value)) T(std::forward<U>(v));
     has_value = true;
   }
-  // Moves the result out; the body must have returned a value (asserted).
+  // Moves the result out; the body must have returned a value (asserted): the awaiter
+  // calls it only after rethrow_failure found none.
   T take() noexcept {
     VTR_ASSERT(has_value);
     return std::move(value);
@@ -108,6 +138,7 @@ public:
 
   // Starts (or resumes) the task by symmetric transfer and returns its result when it
   // finishes; the awaiting coroutine is resumed from the task's final suspend.
+  // Throws: what the task's body let escape, rethrown.
   struct awaiter {
     handle_type h;
     bool await_ready() noexcept { return false; }
@@ -115,7 +146,10 @@ public:
       h.promise().continuation = caller;
       return h;
     }
-    T await_resume() noexcept { return h.promise().take(); }
+    T await_resume() {
+      h.promise().rethrow_failure();
+      return h.promise().take();
+    }
   };
   // Rvalue only, once: the task must hold an unfinished frame (asserted). The task keeps
   // owning the frame after the await.

@@ -713,6 +713,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               system exception is taken in the image); RV32's `mscratch` handoff for a
               fault inside the hook survives its mutation (no hook faults).
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 13j E7 self-review (2026-12-14): `tools/bench/collect.py --filter` (the
+        measure skill says it passes one through; it has none) and `--compare`;
+        tools/tree_at.py; a `frames.py elided` report of which callee frames were elided.
   - [ ] From the 13j E6 self-review (2026-12-14): tools/size/image_sizes.py with
         `--compare`; tools/footprint/runtime_bytes.py; `ci.sh build-test --fresh P...`;
         each toolchain file sets a `VTR_ALLOC_MAX_CPUS` CMake variable so the

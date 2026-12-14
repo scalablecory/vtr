@@ -29,7 +29,9 @@ Footprint gate: `executor_footprint`
 - `include/vtr/exec/interrupt.hpp`: `interrupt_source`, the one place the single-core
   profile uses atomics.
 - `tests/executor_test.cpp`: the executor's tests; `tests/timer_owner_test.cpp`: the
-  timer ownership checks, built with `VTR_DEBUG_CHECKS`.
+  timer ownership checks, built with `VTR_DEBUG_CHECKS`;
+  `tests/executor_exception_test.cpp`: exceptions through scopes, races and spawned
+  tasks.
 
 ## Targets and profiles
 Header-only, portable: hosted, freestanding (compiled in the native probe) and simulated.
@@ -49,6 +51,26 @@ executor holds only the heap's root. Destroying a sleeping task disarms
 its timer. Destroying a task that was woken but has not yet run takes its node back out of
 the ready queue (`executor::unpost`). A schedule node destroyed while queued, or posted
 twice, panics. Spawned tasks own themselves; scopes must be joined before they are destroyed.
+
+### Errors
+The executor throws nothing of its own (decision 0096 items 6 and 16):
+
+- `run`, `event_loop`, `drain`, `spawn`, the timer callbacks and the cancellation
+  callbacks are `noexcept`: a source's `poll` or `wait` that throws ends in
+  `std::terminate`, the platform's panic.
+- An exception that leaves a task given to `spawn` or `run` panics: "exception escaped
+  the detached task NAME (TYPE)", NAME being `spawn`'s optional name or `exec::run`. A
+  service loop catches its failures itself, counts them and suspends before retrying.
+- `task_scope`: the first child exception is kept and the scope requests cancellation
+  through its token; `join` waits until every child has ended (cancellation is not
+  reclamation), then rethrows it. Later ones are counted in `failures_dropped()` and
+  released at once, so a scope holds at most one exception slot. The token stays
+  requested. Guarantee: basic (the scope is joined and reusable).
+- `when_any`: an entry that throws ends the race as a return would (it requests
+  cancellation); once every entry has finished, the first exception is rethrown and no
+  index is returned.
+- Sleeps, interrupt waits and cancellation return values; nothing here is thrown across
+  cores: an executor resumes its tasks only on its own core.
 
 ## Cancellation
 Sleeps, interrupt waits and scope members take `io::cancel_token`s and return
@@ -102,6 +124,12 @@ under TSan), benchmark smoke test. Arming never fails: "arming never fails: 5000
 sleeps and deadlines at once all fire on time" (more than the 256 the bounded heap
 held), and "pause_until waits out every period, and cancellation ends it at once".
 "drain waits for a scope's children through the spawned task that owns it".
+`tests/executor_exception_test.cpp`: a scope whose child throws cancels the sibling on
+its token, joins the one without it, rethrows the first and counts the second; a join
+after a rethrow returns; `when_any` ends on a throw; cancellation stays a value through
+three frames; the panics of a spawned and a run task, with their names; `static_assert`s
+that the loop's entries are `noexcept`. `coro_exceptions_qemu` (the `coro` README) runs
+the scope on the in-tree runtime.
 `tests/timer_owner_test.cpp` (built with `VTR_DEBUG_CHECKS`, its own binary): disarming
 another executor's timer panics, root or not; arming a timer another executor holds
 panics; the owner's own disarm of the same shapes passes.
@@ -119,3 +147,8 @@ machine is shared). Reproduce with `tools/bench/collect.py executor_bench`.
 | Benchmark | ns/op |
 |---|---|
 | yield round trip through the ready queue | 10.6 |
+
+2026-12-14, same machine and preset, median of five runs at a load of 1.6 to 2.0
+(provisional: the lock taken at `--max-load 2.0`): before (E6) and after the loop became
+`noexcept` and exceptions cross `co_await`, the yield round trip is 11.7 and 11.1 ns,
+unchanged within the noise.

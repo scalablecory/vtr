@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Exceptions cross `co_await` (decision 0096 item 5; breaking: an exception that left a
+  task panicked): a `task`'s promise keeps what its body lets escape and the await
+  rethrows it; `when_all` waits for every child and rethrows the first child's
+  exception; a detached task's goes to the new `detached_hook::on_failure`, or panics
+  with the task's name and type. `start_detached` and `make_detached` take an optional
+  name and are `noexcept`. Each promise holds an `exception_ptr` (one pointer). New
+  known hazard: "Held exceptions fill a small pool" (four slots per core on no-OS).
 - `frame.hpp` no longer includes `<memory>` (it pulled `<ostream>` and `<format>` into
   every coroutine user, about a second of compile each); a file that used `<memory>`
   through it includes it itself (breaking for such files only).

@@ -1,0 +1,58 @@
+[
+ {
+  "file": "libraries/core/coro/include/vtr/coro/task.hpp",
+  "from": "void unhandled_exception() noexcept { keep_current_exception(failure); }",
+  "to": "void unhandled_exception() noexcept {}",
+  "test": "coro_exception_test",
+  "why": "a task's promise keeps what its body lets escape"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/task.hpp",
+  "from": "    if (failure) [[unlikely]]",
+  "to": "    if (false)",
+  "test": "coro_exception_test",
+  "why": "the await rethrows the stored exception"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/when_all.hpp",
+  "from": "      if (!state->failure)",
+  "to": "      if (true)",
+  "test": "coro_exception_test",
+  "why": "when_all keeps the first child's exception, not the last"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/when_all.hpp",
+  "from": "    if (state.failure) [[unlikely]]",
+  "to": "    if (false)",
+  "test": "coro_exception_test",
+  "why": "when_all's await rethrows a child's exception"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/detached.hpp",
+  "from": "if (hook == nullptr || hook->on_failure == nullptr)",
+  "to": "if (hook == nullptr)",
+  "test": "coro_exception_test",
+  "why": "a hook with no on_failure panics with the message, not through a null call"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/detached.hpp",
+  "from": "    hook->on_failure(hook, std::move(failure));",
+  "to": "",
+  "test": "coro_exception_test",
+  "why": "a detached task's exception is given to its hook's on_failure"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/detached.hpp",
+  "from": "append(name != nullptr ? name : \"(unnamed)\");",
+  "to": "(void)name; append(\"(unnamed)\");",
+  "test": "coro_exception_test",
+  "why": "the panic names the task"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/detached.hpp",
+  "from": "    append(type->name());",
+  "to": "    (void)type;",
+  "test": "coro_exception_test",
+  "why": "the panic names the exception's type"
+ }
+]

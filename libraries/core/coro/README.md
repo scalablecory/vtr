@@ -8,6 +8,7 @@ the type works with the project's executor, another one, or none. Frames come fr
 allocator the caller chooses, never a general-purpose heap by surprise.
 
 - `task<T>`: lazy, move-only, one pointer in size, with symmetric transfer;
+- exceptions cross `co_await` with the standard semantics (decision 0096 item 5);
 - frame allocation from any allocator of the `allocators` family, passed by type;
 - fixed frame pools and size-class sets for bounded storage;
 - `when_all` and detached starts, without a scheduler.
@@ -23,7 +24,8 @@ Footprint gate: `coro_footprint`
   frame trailer.
 - `include/vtr/coro/when_all.hpp`: `when_all`, separate so code that does not use it
   carries none of it.
-- `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`.
+- `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`,
+  and the panic for an exception that leaves a detached task.
 
 API (decisions 0013, 0040): `vtr/coro/task.hpp` (`task<T>`: awaited once, as an rvalue;
 what destroying it does in each state), `vtr/coro/frame.hpp` (where a frame comes from,
@@ -43,9 +45,27 @@ A task owns its frame until awaited to completion or destroyed. Destroying a tas
 suspended inside an I/O operation abandons that operation; the operation keeps its buffer
 until terminal completion (see `async-io`). Coroutine lambdas with captures are not used.
 
+### Errors
+coro throws nothing of its own; it carries what a task's body lets escape (decision 0096
+items 5, 6 and 16):
+
+- `co_await` of a `task` rethrows the exception that ended its body, after the body's
+  frames have unwound; the task keeps it in its promise (an `exception_ptr`) from the
+  end of the body until the await or its destruction. Guarantee: the awaiting frame is
+  as it was before the await; the task's frame is finished and still owned by the task.
+- `when_all` keeps the first child's exception, waits for every child, then rethrows it;
+  later ones are released unseen. It owns no cancellation source, so the other
+  children run on; `exec::task_scope` cancels them.
+- A detached task's exception goes to its hook's `on_failure`; with none it panics:
+  "exception escaped the detached task NAME (TYPE)". The starters, `final_suspend` and
+  the hooks are `noexcept`, so nothing reaches the executor loop.
+- Cancellation is never thrown: an awaited operation returns `canceled` as a value.
+- A task's exception stays on one core: the executors resume a task only on their own
+  core, and in a no-OS image the runtime panics on an `exception_ptr` used on another.
+
 ## Cancellation
 Not built into the task: cancellation is passed explicitly as a `vtr::io::cancel_token` to
-the operations that support it.
+the operations that support it, and comes back as a value, never as an exception.
 
 ## Pay-for-use
 Header-only. Its own code has no global state and no atomics; the default pool it takes
@@ -55,8 +75,7 @@ frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cp
 
 - Generators and async generators (no `co_yield`).
 - Cancellation built into tasks (passed explicitly, above).
-- Exceptions in coroutines (freestanding profiles build without them; an unhandled
-  exception path is a panic).
+- Moving a suspended task, or its stored exception, to another core.
 
 ## Limits and frames
 - Fixed limits: a `fixed_frame_pool<Size, Count>` holds Count blocks of Size bytes; a
@@ -65,18 +84,31 @@ frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cp
   of one word (two for a stateful allocator that frees).
 - Allocation: frames only, from the allocator given, else the default pool (hosted and
   freestanding alike; freestanding, its pages are the region the platform installs).
-- Frames: a task is one frame; `when_all` adds one wrapper frame per child.
+- Frames: a task is one frame; `when_all` adds one wrapper frame per child. Each promise
+  holds one `exception_ptr` (a pointer).
+- Exceptions: in a no-OS image each one lives in a slot of the core's pool (`cxxabi`'s
+  `slots_per_core`, four). One stored in a promise, a `when_all` or a `task_scope`, or
+  held in an `exception_ptr` across a suspension, keeps its slot; a rethrow through an
+  await takes a second one until the next frame's handler ends, however deep the chain.
+  So two exceptions held across suspensions while a third propagates fill the pool; one
+  more panics ("exception pool exhausted"). Hosted builds use the toolchain's runtime,
+  which allocates.
 
 ## Known hazards
 - **Frame sizes depend on the compiler.** Clang at -O2 merges callee frames into their
   caller (HALO), giving fewer and larger frames than GCC: a size class measured with one
-  compiler can be too small with the other. Size classes from `largest()` under the
+  compiler can be too small with the other. Since tasks propagate exceptions Clang
+  elides far less (not into a caller whose `unhandled_exception` returns, which is every
+  `task`; Benchmarks), so a Clang build makes more, smaller frames than before. Size classes from `largest()` under the
   compiler that ships, and check `fallbacks()` is 0 (the M1 twin does).
 - **Fallback hides exhaustion.** A set's fallback is the default pool, which panics only
   when the pages run out. Watch `fallbacks()`: a composition
   sized right sees none.
 - **A stateful allocator must outlive its frames**: the frame's trailer holds its
   address, as does a class that keeps it (`held_allocator`).
+- **Held exceptions fill a small pool.** On no-OS, a task that catches a failure and
+  keeps the `exception_ptr` across a suspension holds one of four slots for that long
+  (Limits and frames): record the code, not the exception.
 
 ## Verification
 
@@ -89,6 +121,15 @@ frames from has per-CPU state (`allocators`). Example: `examples/coro_example.cp
   default pool; an allocator passed by type through nested calls and a single-instance
   pool serving ten calls with one block; frames 64-byte aligned from every source; a
   kept stateless allocator costs no space.
+- `tests/coro_exception_test.cpp`: a throw crossing eight awaits to the caller's catch
+  (every frame unwound, the exception released), a destroyed task releasing its stored
+  exception, `when_all` waiting for every child and rethrowing the first, a detached
+  task's exception given to its hook before `on_done`, and the panic naming the task
+  and the type.
+- `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor)
+  runs the same on the in-tree runtime on all five no-OS presets, with the pool's slot
+  counts; two more images end in the detached-task panic and the pool's exhaustion.
+  Mutations: `tests/mutations.json`.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.
 
 ## Benchmarks
@@ -117,3 +158,31 @@ coroutine itself (creating, resuming and destroying the child). The default pool
 fast as a fixed pool. Before the free became a no-op the single-instance case was 11.0
 (a two-word trailer and an indirect call to a deallocate that cleared an in-use flag),
 and 11.4 through the type-erased handle before that.
+
+2026-12-14, same machine, clang 20 (linux-clang), median of five runs at a 1-minute load
+average of 1.6 to 2.0 (provisional: the machine was shared and the lock was taken at
+`--max-load 2.0`), before (E6) and after exceptions cross `co_await`. Reproduce with
+`tools/perf/lock.py run -- build/linux-clang/vtr/coro/coro_bench --filter chain` and the
+same at the earlier commit.
+
+| Benchmark | before, ns/op | after, ns/op |
+|---|---|---|
+| chain of 8 awaits, the leaf returns | 152 | 228 |
+| chain of 8 awaits, the leaf throws, caught at the top | (panics) | 23,135 |
+| create+await+destroy child task (default pool frame) | 5.8 | 10.6 |
+| create+await+destroy child task (fixed pool) | 5.8 | 9.9 |
+| create+await+destroy child task (single-instance pool) | 5.8 | 7.5 |
+
+Two causes. Clang no longer elides an awaited task's frame into a caller whose
+`unhandled_exception` returns, which every `task` now does
+(`research/cxx-exceptions-rtti-noos/halo_probe.cpp`): the child loops' before numbers,
+5.8 ns whatever the allocator, are an elided frame (`loop`'s frame shrank from 104 to
+80 bytes when the child moved out of it); after, each await allocates and frees a frame
+again. The chain, recursive and so never elided, pays the rest: about 8 ns a frame for
+the handler's landing pad, the check before the result is taken, and the release of
+the promise's `exception_ptr` on destruction. A throw through eight frames costs 23 us
+with libgcc's unwinder, about 2.5 us a frame, one rethrow each. Frame bytes
+(`tools/frames/frames.py list`): `chain` 56 to 64 (the `exception_ptr`).
+`http_pipeline_bench` slows 7 to 10% (sequential 479 to 513 ns, pipelined one coroutine
+718 to 792, eight coroutines 649 to 712), and `http::connection::one_request`'s Clang
+frame shrinks from its budgeted 5.9 KB to 4.2 KB as callees leave it.

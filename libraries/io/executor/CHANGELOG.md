@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `run`, `event_loop` and `drain` are `noexcept` (decision 0096 item 6): the loop has no
+  landing pad, and the unwinder it linked into every image goes (19 to 21 KB).
+- Exceptions (decision 0096 items 6 and 16): a `task_scope` keeps its first child's
+  exception, requests cancellation through its token, and `join` rethrows it once every
+  child has ended; later ones are counted (`failures_dropped()`) and released. A
+  `when_any` entry that throws ends the race; the exception is rethrown after all
+  entries finish. An exception that leaves a task given to `spawn` (which takes an
+  optional name) or `run` panics, naming the task and the type.
 - Removed `executor::schedule()`, a second name for `yield()` with no callers.
 
 - `drain`'s and `task_scope`'s comments say that `live_tasks` counts `executor::spawn`

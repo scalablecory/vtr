@@ -2,7 +2,7 @@
  {
   "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
   "from": "ex.arm(*this, at);",
-  "to": "",
+  "to": "(void)at;",
   "test": "executor_test",
   "why": "a deadline arms its timer"
  },
@@ -28,5 +28,55 @@
   "test": "executor_test",
   "filter": "scope's children",
   "why": "drain waits for the spawned owner of a scope"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/scope.hpp",
+  "from": "    s->cancel_.request_cancel(); // callbacks post their waiters; none resumes inline",
+  "to": "",
+  "test": "executor_exception_test",
+  "why": "a scope's first child failure cancels the other children"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/scope.hpp",
+  "from": "      ++s->failures_dropped_; // `failure` is released on return",
+  "to": "",
+  "test": "executor_exception_test",
+  "why": "a scope counts the exceptions after the first"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/scope.hpp",
+  "from": "      if (s->failure_)\n",
+  "to": "      if (false)\n",
+  "test": "executor_exception_test",
+  "why": "join rethrows the first child's exception"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/scope.hpp",
+  "from": "std::rethrow_exception(std::exchange(s->failure_, nullptr));",
+  "to": "std::rethrow_exception(s->failure_);",
+  "test": "executor_exception_test",
+  "why": "a join rethrows a failure once: the next join returns"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/when_any.hpp",
+  "from": "      st->src->request_cancel();",
+  "to": "",
+  "test": "executor_exception_test",
+  "filter": "when_any",
+  "why": "a when_any entry that throws ends the race"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
+  "from": "start_detached(std::move(t), &spawn_hook_, name);",
+  "to": "(void)name; start_detached(std::move(t), &spawn_hook_, nullptr);",
+  "test": "executor_exception_test",
+  "why": "the panic for a spawned task names it"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/event_loop.hpp",
+  "from": "start_detached(std::move(t), &hook, \"exec::run\");",
+  "to": "start_detached(std::move(t), &hook);",
+  "test": "executor_exception_test",
+  "why": "the panic for run's task names exec::run"
  }
 ]

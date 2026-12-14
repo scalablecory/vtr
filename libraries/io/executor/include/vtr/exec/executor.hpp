@@ -213,10 +213,12 @@ public:
 
   // --- tasks -----------------------------------------------------------------------
   // Starts a detached task now (it runs until its first suspension). The frame of the
-  // starter comes from the default frame allocator.
-  void spawn(task<void> t) noexcept {
+  // starter comes from the default frame allocator. An exception that leaves the task
+  // panics, naming it by `name` (a string that outlives the task, or null) and the
+  // exception's type (decision 0096 item 6): a service loop catches its failures itself.
+  void spawn(task<void> t, const char* name = nullptr) noexcept {
     ++stats_.live_tasks;
-    start_detached(std::move(t), &spawn_hook_);
+    start_detached(std::move(t), &spawn_hook_, name);
   }
 
   // --- diagnostics -----------------------------------------------------------------
