@@ -51,9 +51,11 @@ Each header opens with its contract; these lines say only what lives where.
   `allocator_ref`, the `concurrent` and `local` sync policies.
 - `include/vtr/allocators/pages.hpp`: `page_heap<Sync>` and the `pages` and
   `untracked_pages` singletons.
-- `include/vtr/allocators/arena.hpp`: `span_arena` (one span, mark and rewind),
-  `arena<Source, Sync>` (chunks from a source), and the arenas lent per request:
-  `arena_allocator`, `arena_ref`, `arena_source`, `owned_arena`, `block_arenas<A>`.
+- `include/vtr/allocators/arena.hpp`: `span_arena` (one span, mark and rewind) and
+  `arena<Source, Sync>` (chunks from a source).
+- `include/vtr/allocators/arena_ref.hpp` (included by arena.hpp): the arenas lent per
+  request: `arena_allocator`, `arena_ref`, `arena_source`, `owned_arena`,
+  `block_arenas<A>`.
 - `include/vtr/allocators/pool.hpp`: `buckets`, `bucket_pool<Source>`, `default_pool`
   and `cpu_arena`.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
