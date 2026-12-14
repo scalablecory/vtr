@@ -34,8 +34,10 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/http/detail/head_entries.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
 #include <vtr/io/concepts.hpp>
@@ -70,16 +72,15 @@ struct server_config {
   // timer heap for max_connections + this.
   unsigned lingering_rejections = 0;
 
-  // Refuses limits with no head size or more fields than a head stores
-  // (max_fields_storage); a timeout, the accept backoff (0 would spin on a failing accept)
-  // or the reject timeout that is not positive; a negative linger; no requests per
-  // connection; a server name that is not a valid field value (CR, LF or NUL would inject
-  // a field). serve() returns at once, and a connection closes its stream at once
-  // (counted in invalid_config), when the config is not valid.
+  // Refuses limits with no head budget; a timeout, the accept backoff (0 would spin on a
+  // failing accept) or the reject timeout that is not positive; a negative linger; no
+  // requests per connection; a server name that is not a valid field value (CR, LF or NUL
+  // would inject a field). serve() returns at once, and a connection closes its stream at
+  // once (counted in invalid_config), when the config is not valid.
   [[nodiscard]] constexpr bool valid() const noexcept {
     const time::duration zero{};
-    return limits.max_head > 0 && limits.max_fields <= max_fields_storage && idle_timeout > zero &&
-           head_timeout > zero && body_timeout > zero && write_timeout > zero && linger >= zero &&
+    return limits.max_head > 0 && idle_timeout > zero && head_timeout > zero &&
+           body_timeout > zero && write_timeout > zero && linger >= zero &&
            max_requests_per_connection > 0 && detail::prepared_value_ok(server_name) &&
            accept_backoff > zero && reject_timeout > zero;
   }
@@ -442,7 +443,31 @@ private:
     std::size_t trailer = 0; // trailer bytes kept after the decoded body
   };
   enum class chunk_step : std::uint8_t { more, done, failed };
-  auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
+  // Reads more input into `in` (appending), filling it at most to `room` bytes from the
+  // start of its storage.
+  auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop, std::uint32_t room)
+      -> vtr::task<read_result>;
+  // Where reads into the connection buffer stop (detail/head_entries.hpp): the head
+  // reserve is kept free, so a head that completes always finds room for its field
+  // entries behind it, however much was read ahead. A buffered body of declared length
+  // may use it (its reads stop at the body's end, so nothing is read ahead then).
+  [[nodiscard]] std::uint32_t read_room(const vtr::lease& in) const noexcept {
+    return detail::read_room(in, cfg_->limits.max_head);
+  }
+  // Where reads of a buffered chunked body stop, `decoded` bytes (head and body so far)
+  // into `in`: the trailer reserve is kept free for the trailer entries, and what is read
+  // past the body's end stays within read_room once the request is dropped from the front.
+  [[nodiscard]] std::uint32_t chunked_room(const vtr::lease& in,
+                                           std::size_t decoded) const noexcept {
+    return detail::chunked_room(in, decoded, cfg_->limits.max_head, cfg_->limits.max_trailer);
+  }
+  // Parses the located head in `in`, its field entries right behind it
+  // (detail::place_entries). Returns the bytes of `in` the head takes; 0 when it failed.
+  std::size_t place_head(vtr::lease& in, head_parser& parser, request_head& head) const noexcept {
+    return detail::place_entries(in, parser.head_size(), [&](alloc::span_arena& entries) {
+      return parser.parse(chars(in), cfg_->limits, head, entries) == head_state::complete;
+    });
+  }
   using request_frames = vtr::alloc::single_instance_over<Frames>;
   vtr::task<bool> one_request(std::allocator_arg_t, request_frames&, vtr::lease& in,
                               io::cancel_token stop);

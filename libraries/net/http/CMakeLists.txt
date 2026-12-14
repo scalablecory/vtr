@@ -4,6 +4,17 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME http KIND portable DEPS core allocators coro time async-io pools buffer SOURCES src/parser.cpp)
 vtr_test(NAME http_test SOURCES tests/http_test.cpp DEPS http executor simulation)
+# Each server coroutine's frame against its budget (tests/frames.json), read from
+# http_test's DWARF, for the compiler and build type of linux-gcc and linux-clang only:
+# other flags (sanitizers, optimization) give other frames.
+set(http_frames_key "${CMAKE_CXX_COMPILER_ID}-${CMAKE_BUILD_TYPE}")
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND http_frames_key MATCHES "^(GNU-Debug|Clang-RelWithDebInfo)$")
+  add_test(NAME http_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py check
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:http_test> ${http_frames_key})
+  set_tests_properties(http_frames PROPERTIES LABELS "build-target:http_test" TIMEOUT 60
+    SKIP_RETURN_CODE 77)
+endif()
+vtr_test(NAME http_entries_test SOURCES tests/http_entries_test.cpp DEPS http executor simulation sync)
 vtr_test(NAME http_prepared_test SOURCES tests/http_prepared_test.cpp DEPS http)
 vtr_test(NAME http_client_test SOURCES tests/http_client_test.cpp DEPS http executor simulation)
 vtr_test(NAME http_pipeline_test SOURCES tests/http_pipeline_test.cpp DEPS http executor simulation sync)

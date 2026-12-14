@@ -1204,15 +1204,19 @@ private:
     time::instant d = whole < each ? whole : each;
     return cap < d ? cap : d;
   }
+  // Every read leaves the head reserve (detail/head_entries.hpp): the buffer may hold the
+  // next responses read ahead, and a head that completes needs room for its entries.
   vtr::task<io::result<std::size_t>> read_more(time::instant cap) {
-    if (in_.tailroom() == 0) {
+    const std::uint32_t room = detail::read_room(in_, cfg_->lim.max_head);
+    if (in_.offset() + in_.size() >= room) {
       ++stats_->bad_responses;
       co_return std::unexpected(io::error::message_too_long);
     }
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, read_deadline(cap));
-    auto c = co_await s_->read(std::move(in_), src.token());
-    in_ = std::move(c.buffer);
+    const std::uint32_t whole = in_.capacity();
+    auto c = co_await s_->read(detail::with_capacity(std::move(in_), room), src.token());
+    in_ = detail::with_capacity(std::move(c.buffer), whole);
     if (!c.status) {
       if (c.status.error() == io::error::canceled && t_->now() < cap)
         ++stats_->timeouts;
@@ -1222,6 +1226,15 @@ private:
   }
   std::span<const std::byte> body_bytes(std::size_t n) const noexcept {
     return in_.bytes().subspan(body_from_, n);
+  }
+  // Parses the located head in in_ (obs-folds unfolded in place, RFC 9112 5.2), its field
+  // entries right behind it. The bytes of in_ the head takes; 0 when it failed.
+  std::size_t place_head(bool head_request) noexcept {
+    return detail::place_entries(in_, parser_.head_size(), [&](alloc::span_arena& entries) {
+      return parser_.parse_unfolding({reinterpret_cast<char*>(in_.bytes().data()), in_.size()},
+                                     cfg_->lim, head_request, head_,
+                                     entries) == head_state::complete;
+    });
   }
   void drop_front(std::size_t n) noexcept {
     const std::size_t rest = in_.size() - n;

@@ -30,12 +30,14 @@ auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::rea
   for (;;) {
     parser_.reset();
     head_.clear();
+    std::size_t hs = 0; // the head's bytes in in_, its field entries included
     for (;;) {
       if (in_.size() > 0)
         stamp_one(s, &request_timing::first_response_byte);
-      const auto st =
-          parser_.feed_unfolding({reinterpret_cast<char*>(in_.bytes().data()), in_.size()},
-                                 cfg_->lim, s.head_request, head_);
+      auto st =
+          parser_.locate({reinterpret_cast<char*>(in_.bytes().data()), in_.size()}, cfg_->lim);
+      if (st == head_state::complete && (hs = place_head(s.head_request)) == 0)
+        st = head_state::failed;
       if (st == head_state::complete)
         break;
       if (st == head_state::failed) {
@@ -54,7 +56,6 @@ auto pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::rea
         co_return head_result::failed;
       }
     }
-    const std::size_t hs = parser_.head_size();
     if (head_.interim() && head_.status != 101) {
       ++stats_->interim;
       drop_front(hs);
@@ -147,9 +148,11 @@ pipelined_client<Stream, Timers, Waits, MaxOutstanding, Clock, Frames>::next_pie
         }
         if (res.done) {
           parse_error err;
+          // Their entries go behind them, in the same buffer.
           const std::span<char> tr(reinterpret_cast<char*>(trailers_.bytes().data()),
                                    trailers_.empty() ? 0 : trailers_.size());
-          if (!parse_response_trailers_unfolding(tr, cfg_->lim, head_, err)) {
+          alloc::span_arena entries(trailers_.spare());
+          if (!parse_response_trailers_unfolding(tr, cfg_->lim, head_, entries, err)) {
             ++stats_->bad_responses;
             retire(io::error::io_failure);
             co_return std::unexpected(io::error::io_failure);

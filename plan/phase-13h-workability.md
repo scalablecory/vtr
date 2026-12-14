@@ -143,12 +143,22 @@ Each wave's workers branch from main after the previous wave's merges.
                   The owner (2026-12-13): a frame should not carry byte buffers or large
                   tables; they come from the buffer pool, and large frames are not
                   encouraged. The work:
-                  - [ ] Measure each http coroutine's frame on gcc and clang, and name
+                  - [x] Measure each http coroutine's frame on gcc and clang, and name
                         what makes up the largest. Candidates: `request_head`'s 2 KiB
                         field table held across a suspension; the 512-byte head arrays
                         and other locals clang keeps in the frame because their address
                         escapes.
-                  - [ ] The header collection comes from an arena (the owner,
+                        Done 2026-12-13 (DWARF frame types, `<fn>.Frame` for gcc and
+                        `<fn>.coro_frame_ty` for clang). The clang 16552 B was HALO
+                        placing an elided callee frame once per call site: eight
+                        `send_error` sites (1064 B each) in `buffered_request`, three in
+                        `one_request`, plus `request_head`'s 2128 B. 62fd1d8b did not
+                        cause it: built at 62fd1d8b~1 and at 62fd1d8b, both fail at 16552
+                        B (its diff is comments). With one `send_error` site per
+                        coroutine and the response built in plain functions, the largest
+                        fell to 5592 B, and with the arena below to 3552 B (buffered) and
+                        5856 B (streamed); gcc 528 B and 1104 B.
+                  - [x] The header collection comes from an arena (the owner,
                         2026-12-13), not a fixed table. `request_head` and
                         `response_head` drop their `fields[max_fields_storage]` (64
                         entries, 2 KiB). The parser writes fields into storage its caller
@@ -169,13 +179,80 @@ Each wave's workers branch from main after the previous wave's merges.
                         (which uses `max_fields_storage`) and the fuzz targets. Measure
                         the per-request cost against today's uninitialized table, since
                         that table was chosen for parse speed (http README, Benchmarks).
+                        Done 2026-12-13. `max_head` became the budget (README, "Limits
+                        and frames"): the head's bytes plus `field_entry_bytes` per field.
+                        The arena is not a per-connection one rewound per request: each
+                        head gets a span arena over the read buffer's room behind it (the
+                        bytes read after the head move up for the parse and back behind
+                        the entries), so the entries live in the connection's pool block
+                        and a detached buffer takes them with it. Reads leave a head
+                        reserve (`max_head`, at most half the buffer) free; a buffered
+                        chunked body may pass it by what it decoded, up to a trailer
+                        reserve. http2's adapter points a bodiless request's head at the
+                        decoded list and rebuilds a body request's fields in its buffer.
+                        Tests `http_entries_test` (budgets, a full arena, entries behind
+                        the head, pipelined reads to the buffer's end, a chunked body past
+                        the reserve, the pipelined client) and a client case; mutations in
+                        `libraries/net/http/tests/mutations.json` and http2's, killed.
+                        - [ ] The parse cost before and after is not measured: the
+                              machine's load stayed at 9 to 10 (another session's builds)
+                              and `tools/perf/lock.py` did not get a quiet machine in 15
+                              minutes. Compare `http_bench --filter "parse a"` on
+                              linux-clang at the commit before the arena and after it,
+                              and record both in the http README's Benchmarks.
+                        - [ ] The adapter's trailer path (`head.trailer_fields`) has no
+                              test: `http2::client` sends no trailers. Its mutation is
+                              kept in http2's `tests/mutations.json` and survives.
+                        - [ ] `research/cxx-exceptions-hot-paths/` builds the parser
+                              against the live tree and no longer compiles (its copies
+                              use `max_fields` and the old `feed`); left as the record of
+                              its measurement.
+                        - [ ] A buffered chunked body is now at most the connection
+                              buffer less its head and the trailer reserve (12 KiB of
+                              16 KiB with the defaults; it was the whole buffer); a
+                              client's 4 KiB buffer reads a response head into its first
+                              2 KiB. Owner's call whether either needs a config.
                   - [ ] Other buffers in frames move to the connection's pool lease or
-                        to a plain (non-coroutine) callee.
-                  - [ ] Replace the test's "fits the 16 KiB class" with a per-coroutine
+                        to a plain (non-coroutine) callee. Done for the response and the
+                        error reply (`respond`, `error_response`, the chunk decode step:
+                        plain functions) and the field table (the arena). Left:
+                        - [ ] `stream_request` holds a `response_stream` (544 B: the
+                              `extra_[8]` field table, 256 B, and `trailers_[4]`, 128 B)
+                              and a `body_reader` (312 B) in its frame (gcc 1088 B,
+                              clang 4816 B of which 2984 B is the test handler's own
+                              `stream()` frame placed inline). Moving the two tables into
+                              the response lease changes `response_fields`.
+                  - [x] Replace the test's "fits the 16 KiB class" with a per-coroutine
                         budget that fails on growth (a few hundred bytes over the
                         coroutine's own state), on both compilers.
-                  - [ ] The same scan over the other protocol servers (http2, tls,
-                        netstack), with findings recorded.
+                        Done 2026-12-13: `http_frames` runs `tools/frames/frames.py
+                        check` on `http_test`'s DWARF against
+                        `libraries/net/http/tests/frames.json` (each server coroutine's
+                        measured frame plus 64 B, rounded to 64; a coroutine with no
+                        budget, or a budget with no coroutine, fails too), on linux-gcc
+                        (GNU-Debug) and linux-clang (Clang-RelWithDebInfo). A 256-byte
+                        buffer added to `one_request` fails it on both (http's
+                        `tests/mutations.json`); the tool's own tests and mutations are
+                        in `tools/tests/`. The allocator test keeps its no-fallback check.
+                        - [ ] Budgets cover the server's coroutines only: `client`,
+                              `pipelined_client` and http2's are measured below but not
+                              held to a budget.
+                  - [x] The same scan over the other protocol servers (http2, tls,
+                        netstack), with findings recorded. Done 2026-12-13
+                        (`tools/frames/frames.py list`, both compilers):
+                        - [ ] http2 `server_connection::run` is the largest frame there:
+                              gcc 1184 B, clang 1808 B; 864 B of it is the sans-I/O
+                              `http2::connection` held as a local (its stream table), the
+                              rest the receive result and, on clang, an inline `flush`.
+                              No byte buffer; the connection object could live beside the
+                              stream instead of in the frame.
+                        - [ ] netstack: `io::write_all_gather` keeps an `io::gather::table`
+                              (272 B) in its frame (gcc 912 B, clang 1072 B with
+                              `write_all` placed inline); `net::receive_loop` 520 B
+                              (gcc) / 352 B (clang), awaiters only. The table is in
+                              `io/stream_util.hpp`.
+                        tls has no coroutines of its own (sans-I/O; its streams are the
+                        compositions'): nothing to measure there.
       - [x] C5: `vtr-worker.md`. Keep the self-review step added on 2026-12-13.
             Done 2026-12-13: R-9's six points (Read-before-Edit first, bounded reading,
             mutations in `tests/mutations.json`, the four report fields, the busy list in

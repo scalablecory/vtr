@@ -1,0 +1,113 @@
+"""tools/frames/frames.py: DWARF structure parsing, frame selection and budget checks, on
+dwarfdump text written here (no compiler or binary needed)."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'frames'))
+import frames
+
+# Two coroutine frames (one with a nested structure that must not end it, one member an
+# elided callee frame) and a plain structure.
+DUMP = """\
+0x00000010:   DW_TAG_structure_type
+                DW_AT_name	("_Z3fooi.Frame")
+                DW_AT_byte_size	(0x40)
+
+0x00000020:     DW_TAG_member
+                  DW_AT_name	("a")
+                  DW_AT_type	(0x1 "int")
+                  DW_AT_data_member_location	(0x00)
+
+0x00000030:     DW_TAG_structure_type
+                  DW_AT_name	("inner")
+                  DW_AT_byte_size	(0x08)
+
+0x00000038:       DW_TAG_member
+                    DW_AT_name	("x")
+                    DW_AT_data_member_location	(0x00)
+
+0x00000040:     DW_TAG_member
+                  DW_AT_name	("big")
+                  DW_AT_type	(0x2 "char[48]")
+                  DW_AT_data_member_location	(0x10)
+
+0x00000050:   DW_TAG_structure_type
+                DW_AT_name	("_Z3bari.coro_frame_ty")
+                DW_AT_byte_size	(0x100)
+
+0x00000060:     DW_TAG_member
+                  DW_AT_name	("__coro_frame")
+                  DW_AT_type	(0x3 "_Z3fooi.Frame")
+                  DW_AT_data_member_location	(0x20)
+
+0x00000070:   DW_TAG_structure_type
+                DW_AT_name	("plain")
+                DW_AT_byte_size	(0x10)
+"""
+
+NAMES = {'_Z3fooi': 'ns::conn<int, x<y>>::foo(int)', '_Z3bari': 'ns::conn<long>::bar(int)'}
+
+
+def fake_demangle(names):
+    return [NAMES[n] for n in names]
+
+
+class Parse(unittest.TestCase):
+    def test_top_level_structures_with_their_members(self):
+        structs = frames.parse_structs(DUMP.splitlines())
+        self.assertEqual([s['name'] for s in structs],
+                         ['_Z3fooi.Frame', '_Z3bari.coro_frame_ty', 'plain'])
+        foo = structs[0]
+        self.assertEqual(foo['size'], 0x40)
+        self.assertEqual([(m['name'], m['offset']) for m in foo['members']],
+                         [('a', 0), ('big', 0x10)])
+
+    def test_largest_members_are_spans_to_the_next_member(self):
+        foo = frames.parse_structs(DUMP.splitlines())[0]
+        self.assertEqual(frames.largest_members(foo, 1), [(0x30, 'big', 'char[48]')])
+
+
+class Select(unittest.TestCase):
+    def test_only_coroutine_frames_matching_the_pattern_by_short_name(self):
+        found = frames.frames(frames.parse_structs(DUMP.splitlines()), fake_demangle, r'::bar')
+        self.assertEqual(list(found), ['ns::conn<>::bar'])
+        self.assertEqual(found['ns::conn<>::bar']['size'], 0x100)
+
+    def test_the_largest_instantiation_is_kept(self):
+        structs = frames.parse_structs(DUMP.splitlines())
+        structs.append({'name': '_Z3fooi.Frame', 'size': 0x80, 'members': []})
+        structs.append({'name': '_Z3fooi.Frame', 'size': 0x20, 'members': []})
+        found = frames.frames(structs, fake_demangle)
+        self.assertEqual(found['ns::conn<>::foo']['size'], 0x80)
+
+    def test_short_name_drops_nested_arguments_and_parameters(self):
+        self.assertEqual(frames.short_name('a::b<c<d>, e>::f(g<h>) const'), 'a::b<>::f')
+
+    def test_short_name_drops_a_return_type_and_keeps_anonymous_namespaces(self):
+        self.assertEqual(
+            frames.short_name('vtr::task<void> (anonymous namespace)::h::s<x<y>>(int)'),
+            '(anonymous namespace)::h::s<>')
+
+
+class Check(unittest.TestCase):
+    def found(self, **sizes):
+        return {k: {'size': v} for k, v in sizes.items()}
+
+    def test_within_budget_passes(self):
+        self.assertEqual(frames.check(self.found(f=100), {'f': 100}), [])
+
+    def test_over_budget_fails(self):
+        self.assertEqual(frames.check(self.found(f=101), {'f': 100}),
+                         ['f: 101 B, over its budget of 100 B'])
+
+    def test_a_coroutine_without_a_budget_fails(self):
+        self.assertEqual(frames.check(self.found(f=1, g=2), {'f': 10}), ['g: 2 B, no budget'])
+
+    def test_a_budget_for_a_missing_coroutine_fails(self):
+        self.assertEqual(frames.check(self.found(f=1), {'f': 10, 'h': 5}),
+                         ['h: budgeted (5 B) but not in the binary'])
+
+
+if __name__ == '__main__':
+    unittest.main()

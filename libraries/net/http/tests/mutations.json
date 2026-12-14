@@ -1,16 +1,16 @@
 [
  {
   "file": "libraries/net/http/include/vtr/http/client.hpp",
-  "from": "    return lim.max_head > 0 && lim.max_fields <= max_fields_storage && write_timeout > zero &&",
-  "to": "    return lim.max_head > 0 && write_timeout > zero &&",
+  "from": "    return lim.max_head > 0 && write_timeout > zero &&",
+  "to": "    return write_timeout > zero &&",
   "test": "http_client_test",
   "filter": "client_config: valid",
-  "why": "more fields than a head stores are accepted"
+  "why": "a head budget of 0 is accepted"
  },
  {
   "file": "libraries/net/http/include/vtr/http/client.hpp",
-  "from": "           max_request_head > detail::max_framing_field;",
-  "to": "           true;",
+  "from": "           body_timeout > zero && max_request_head > detail::max_framing_field;",
+  "to": "           body_timeout > zero;",
   "test": "http_client_test",
   "filter": "client_config: valid",
   "why": "a request head with no room beyond the framing field is accepted"
@@ -78,5 +78,61 @@
   "test": "http_pipeline_test",
   "filter": "invalid config begin fails",
   "why": "begin starts a request with an invalid config"
+ },
+ {
+  "file": "libraries/net/http/src/parser.cpp",
+  "from": "      (std::size_t{count} + 1) * field_entry_bytes > budget - text_bytes)",
+  "to": "      false)",
+  "test": "http_entries_test",
+  "filter": "head budget counts",
+  "why": "the field entries are not counted against max_head"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/head_entries.hpp",
+  "from": "  return cap - std::min<std::uint32_t>(max_head, cap / 2);",
+  "to": "  return cap - std::min<std::uint32_t>(max_head, 0u);",
+  "test": "http_entries_test",
+  "filter": "pipelined requests read",
+  "why": "reads fill the buffer, leaving a completed head no room for its entries"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/head_entries.hpp",
+  "from": "  return past < trailer_room ? static_cast<std::uint32_t>(past) : trailer_room;",
+  "to": "  return past < trailer_room ? read_room(in, max_head) : read_room(in, max_head);",
+  "test": "http_entries_test",
+  "filter": "chunked body larger",
+  "why": "a buffered chunked body stops at the head reserve: 413 for one over half the buffer"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/head_entries.hpp",
+  "from": "    std::memmove(base + head_size + used, base + head_size + spare, rest);",
+  "to": "    (void)used;",
+  "test": "http_entries_test",
+  "filter": "behind the head",
+  "why": "the body and the requests after the head are not moved back behind the entries"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/client_read.hpp",
+  "from": "      auto more = co_await read_more(detail::read_room(in_, cfg_->lim.max_head));",
+  "to": "      auto more = co_await read_more(in_.capacity());",
+  "test": "http_client_test",
+  "filter": "read ahead to the buffer",
+  "why": "the client reads a head to the buffer's end, leaving no room for its entries"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "    const std::uint32_t room = detail::read_room(in_, cfg_->lim.max_head);",
+  "to": "    const std::uint32_t room = in_.capacity();",
+  "test": "http_entries_test",
+  "filter": "http pipeline: a response read ahead",
+  "why": "the pipelined client reads to the buffer's end, leaving a completed head no room for its entries"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    const auto r = co_await read_more(in, head_phase, stop, read_room(in));",
+  "to": "    char grown[256];\n    grown[in.size() % 256] = 1;\n    const auto r = co_await read_more(in, head_phase, stop, read_room(in));\n    stats_->pipelined += static_cast<unsigned char>(grown[in.size() % 256]);",
+  "test": "http_frames",
+  "filter": "",
+  "why": "one_request's frame grows by a 256-byte buffer held across a suspension (killed on linux-gcc and linux-clang)"
  }
 ]

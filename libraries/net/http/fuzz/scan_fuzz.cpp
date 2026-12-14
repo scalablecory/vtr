@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
+#include <vtr/http/testing/entries.hpp>
 
 using namespace vtr::http;
 
@@ -36,10 +37,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   limits lim;
   head_parser a, b;
   request_head ha, hb;
-  const head_state sa = a.feed({s.data(), s.size()}, lim, ha);
+  vtr::http::testing::entries<> ea, eb;
+  const head_state sa = a.feed({s.data(), s.size()}, lim, ha, ea);
   head_state sb = head_state::incomplete;
   for (std::size_t n = 1; n <= size && sb == head_state::incomplete; ++n)
-    sb = b.feed({s.data(), n}, lim, hb);
+    sb = b.feed({s.data(), n}, lim, hb, eb);
   if (sa != sb)
     __builtin_trap();
   if (sa == head_state::complete &&

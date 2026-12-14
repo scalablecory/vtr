@@ -57,7 +57,9 @@ def main():
     subprocess.run([CXX, '-std=c++23', '-O2', '-march=native', '-fno-exceptions', '-fno-rtti',
                     os.path.join(HERE, 'compare.cpp'),
                     os.path.join(ROOT, 'libraries', 'net', 'http', 'src', 'parser.cpp'),
-                    '-I', vtr_inc, '-I', pico, '-I', os.path.join(ll, 'include')] + objs +
+                    '-I', vtr_inc,
+                    '-I', os.path.join(ROOT, 'libraries', 'core', 'allocators', 'include'),
+                    '-I', os.path.join(ROOT, 'libraries', 'core', 'core', 'include'), '-I', pico, '-I', os.path.join(ll, 'include')] + objs +
                    ['-o', exe], check=True)
     with open(os.path.join(OUT, 'http-parser.txt'), 'w') as log:
         for name, (url, rev) in PINS.items():

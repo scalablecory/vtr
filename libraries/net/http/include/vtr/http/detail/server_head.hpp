@@ -11,16 +11,18 @@
 
 namespace vtr::http {
 
-// Reads more input into `in` (appending) until the phase's deadline.
+// Reads more input into `in` (appending, up to `room`) until the phase's deadline.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 auto connection<Stream, Timers, Handler, Frames>::read_more(vtr::lease& in, read_phase& ph,
-                                                            io::cancel_token stop)
+                                                            io::cancel_token stop,
+                                                            std::uint32_t room)
     -> vtr::task<read_result> {
-  if (in.tailroom() == 0)
+  if (in.offset() + in.size() >= room)
     co_return read_result::failed;
   ph.arm();
-  auto c = co_await s_->read(std::move(in), ph.token());
-  in = std::move(c.buffer);
+  const std::uint32_t whole = in.capacity();
+  auto c = co_await s_->read(detail::with_capacity(std::move(in), room), ph.token());
+  in = detail::with_capacity(std::move(c.buffer), whole);
   if (!c.status) {
     if (c.status.error() == io::error::canceled && !stop.requested())
       co_return read_result::timeout;
@@ -49,14 +51,15 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
     head_phase.restart(t_->now() + cfg_->head_timeout);
   }
   head_state hs = head_state::incomplete;
+  std::size_t head_size = 0; // the head's bytes in `in`, its field entries included
   for (;;) {
-    if (!waiting && (hs = parser.feed(chars(in), cfg_->limits, head)) != head_state::incomplete)
+    if (!waiting && (hs = parser.locate(chars(in), cfg_->limits)) != head_state::incomplete)
       break;
-    if (!waiting && in.tailroom() == 0) {
+    if (!waiting && in.offset() + in.size() >= read_room(in)) {
       error = {431, "request head too large"};
       break;
     }
-    const auto r = co_await read_more(in, head_phase, stop);
+    const auto r = co_await read_more(in, head_phase, stop, read_room(in));
     if (r == read_result::timeout && !waiting) {
       ++stats_->timeouts;
       error = {408, "request head timeout"};
@@ -68,6 +71,8 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
       head_phase.restart(t_->now() + cfg_->head_timeout);
     waiting = false;
   }
+  if (hs == head_state::complete && (head_size = place_head(in, parser, head)) == 0)
+    hs = head_state::failed;
   if (hs == head_state::failed) {
     ++stats_->bad_requests;
     error = {parser.error().status, parser.error().reason};
@@ -77,9 +82,9 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
     co_return false;
   }
   if constexpr (streaming)
-    co_return co_await stream_request(in, parser.head_size(), head, stop);
+    co_return co_await stream_request(in, head_size, head, stop);
   else
-    co_return co_await buffered_request(in, parser.head_size(), head, stop);
+    co_return co_await buffered_request(in, head_size, head, stop);
 }
 
 // Reads a buffered request's body behind its head in `in` (Content-Length, or chunked
@@ -119,13 +124,19 @@ auto connection<Stream, Timers, Handler, Frames>::read_body(vtr::lease& in, std:
       }
       if (step == chunk_step::done)
         break;
-      if (in.tailroom() == 0) {
+      if (in.offset() + in.size() >= chunked_room(in, head_size + b.body_size)) {
         ++stats_->bad_requests;
         b.error = {413, "content too large"};
         co_return b;
       }
     }
-    const auto r = co_await read_more(in, body_phase, stop);
+    // A declared length reads to its end, into the head reserve if it needs it.
+    const std::uint32_t room =
+        head.body == framing::length
+            ? std::max(read_room(in),
+                       static_cast<std::uint32_t>(in.offset() + head_size + head.content_length))
+            : chunked_room(in, head_size + b.body_size);
+    const auto r = co_await read_more(in, body_phase, stop, room);
     if (r == read_result::timeout) {
       ++stats_->timeouts;
       b.error = {408, "request body timeout"};
@@ -138,10 +149,13 @@ auto connection<Stream, Timers, Handler, Frames>::read_body(vtr::lease& in, std:
     b.body_size = static_cast<std::size_t>(head.content_length);
     b.consumed = head_size + b.body_size;
   } else if (head.body == framing::chunked) {
+    // The trailer entries go into the spare room: nothing is read into `in` again before
+    // the handler has run (a detached buffer takes them with it).
     parse_error e;
+    alloc::span_arena entries(in.spare());
     if (!parse_trailers({reinterpret_cast<const char*>(in.bytes().data()) + head_size + b.body_size,
                          ck.trailer},
-                        lim, head, e)) {
+                        lim, head, entries, e)) {
       ++stats_->bad_requests;
       b.error = {e.status, e.reason};
       co_return b;

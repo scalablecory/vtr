@@ -1,12 +1,63 @@
-// The body side of http::client: read(), one piece of a response body per call, for each
-// framing (length, until close, chunked with its trailers). Part of client.hpp, which
-// includes it after the class; included first, it includes client.hpp, which then
-// finishes this file's definitions.
+// The response side of http::client: receive(), the response head with its field entries
+// placed behind it, and read(), one piece of a response body per call, for each framing
+// (length, until close, chunked with its trailers). Part of client.hpp, which includes it
+// after the class; included first, it includes client.hpp, which then finishes this
+// file's definitions.
 #pragma once
 
 #include <vtr/http/client.hpp> // IWYU pragma: keep
 
 namespace vtr::http {
+
+template <io::byte_stream Stream, io::timer_service Timers, class Frames>
+vtr::task<io::result<const response_head*>> client<Stream, Timers, Frames>::receive() {
+  if (phase_ != phase::response)
+    co_return std::unexpected(io::error::invalid_argument);
+  in_ = pool_->try_acquire();
+  if (in_.empty()) {
+    fail();
+    co_return std::unexpected(io::error::no_buffer_space);
+  }
+  for (;;) {
+    parser_.reset();
+    std::size_t hs = 0; // the head's bytes in in_, its field entries included
+    for (;;) {
+      auto st = parser_.locate(chars(), cfg_->lim);
+      if (st == head_state::complete && (hs = place_head()) == 0)
+        st = head_state::failed;
+      if (st == head_state::complete)
+        break;
+      if (st == head_state::failed) {
+        ++stats_->bad_responses;
+        fail();
+        co_return std::unexpected(io::error::io_failure);
+      }
+      auto more = co_await read_more(detail::read_room(in_, cfg_->lim.max_head));
+      if (!more || *more == 0) { // an error, or the stream ended inside the head
+        if (more)
+          ++stats_->bad_responses;
+        fail();
+        co_return std::unexpected(more ? io::error::connection_reset : more.error());
+      }
+    }
+    if (head_.interim() && head_.status != 101) {
+      ++stats_->interim;
+      drop_front(hs); // nothing refers to an interim head
+      continue;
+    }
+    body_from_ = hs;
+    break;
+  }
+  ++stats_->responses;
+  if (head_.status == 101)
+    head_.keep_alive = false; // the connection is no longer HTTP/1.1
+  remaining_ = head_.content_length;
+  dec_ = {};
+  returned_ = 0;
+  phase_ = head_.body == response_framing::none ? phase::done : phase::body;
+  body_started_ = t_->now();
+  co_return &head_;
+}
 
 template <io::byte_stream Stream, io::timer_service Timers, class Frames>
 vtr::task<io::result<std::span<const std::byte>>> client<Stream, Timers, Frames>::read() {
@@ -58,9 +109,11 @@ vtr::task<io::result<std::span<const std::byte>>> client<Stream, Timers, Frames>
         if (fed.done) {
           parse_error err;
           // The trailer buffer is ours too: obs-folds are unfolded in place (RFC 9112 5.2).
+          // Their entries go behind them, in the same buffer.
           const std::span<char> tr(reinterpret_cast<char*>(trailers_.bytes().data()),
                                    trailers_.empty() ? 0 : trailers_.size());
-          if (!parse_response_trailers_unfolding(tr, cfg_->lim, head_, err)) {
+          alloc::span_arena entries(trailers_.spare());
+          if (!parse_response_trailers_unfolding(tr, cfg_->lim, head_, entries, err)) {
             ++stats_->bad_responses;
             fail();
             co_return std::unexpected(io::error::io_failure);
@@ -82,7 +135,7 @@ vtr::task<io::result<std::span<const std::byte>>> client<Stream, Timers, Frames>
       phase_ = phase::done;
       co_return std::span<const std::byte>{};
     }
-    auto more = co_await read_more();
+    auto more = co_await read_more(in_.capacity()); // one response per buffer: no reserve
     if (!more) {
       fail();
       co_return std::unexpected(more.error());

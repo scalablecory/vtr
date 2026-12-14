@@ -83,10 +83,13 @@ public:
           co_return std::span<const std::byte>(base + s, n);
         }
       } else if (ended_) {
-        // The last chunk and the trailer section are in (compacted behind the head).
+        // The last chunk and the trailer section are in (compacted behind the head). Their
+        // entries go into the spare room: the body is done, nothing is read into it again
+        // for this request.
         parse_error e;
+        alloc::span_arena entries(in_->spare());
         if (!parse_trailers({reinterpret_cast<const char*>(base) + h_, kept_}, c_->cfg_->limits,
-                            *head_, e))
+                            *head_, entries, e))
           co_return fail(io::error::invalid_argument, e.status, e.reason);
         finished_ = true;
         co_return std::span<const std::byte>{};
@@ -108,9 +111,10 @@ public:
         compact();
         continue; // ended, or the input was a partial line: decide again
       }
-      if (in_->tailroom() == 0)
+      const std::uint32_t room = c_->read_room(*in_);
+      if (in_->offset() + in_->size() >= room)
         co_return fail(io::error::invalid_argument, 431, "chunk line or trailers too large");
-      const auto r = co_await c_->read_more(*in_, phase_, stop_);
+      const auto r = co_await c_->read_more(*in_, phase_, stop_, room);
       base = in_->bytes().data();
       if (r == read_result::timeout) {
         ++c_->stats_->timeouts;

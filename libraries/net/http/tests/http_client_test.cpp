@@ -6,6 +6,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/http/testing/entries.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -16,6 +17,7 @@ using namespace vtr::time;
 using client_t = http::client<sim::stream, exec::executor>;
 
 namespace {
+http::testing::entries<> entries; // each parse's field entries (it starts empty for each)
 
 // Answers "METHOD target length body" and, for /close, closes.
 struct echo {
@@ -302,8 +304,9 @@ struct scripted {
   bool ok = false, reusable = false, receive_failed = false, read_failed = false;
 };
 // Sends a request for `method`, then has the "server" end answer `reply` (and close when
-// `close` is set) and records what the client made of it.
-task<void> script(fixture& f, std::string method, std::string reply, bool close, scripted* out) {
+// `close` is set), in writes of `piece_size` bytes, and records what the client made of it.
+task<void> script(fixture& f, std::string method, std::string reply, bool close, scripted* out,
+                  std::size_t piece_size) {
   auto [cs, ss] = sim::make_stream_pair(f.b);
   client_t c(cs, f.ex, f.client_pool, f.ccfg, f.cstats);
   REQUIRE(c.begin(method, "/", "h"));
@@ -311,9 +314,9 @@ task<void> script(fixture& f, std::string method, std::string reply, bool close,
   auto rq = co_await ss.read(f.conn_pool.try_acquire());
   REQUIRE(rq.status.has_value());
   out->request.assign(reinterpret_cast<const char*>(rq.buffer.bytes().data()), rq.buffer.size());
-  for (std::size_t at = 0; at < reply.size(); at += 7) { // in small pieces
+  for (std::size_t at = 0; at < reply.size(); at += piece_size) {
     lease l = f.conn_pool.try_acquire();
-    const auto piece = std::string_view(reply).substr(at, 7);
+    const auto piece = std::string_view(reply).substr(at, piece_size);
     std::memcpy(l.append(static_cast<std::uint32_t>(piece.size())).data(), piece.data(),
                 piece.size());
     (void)co_await io::write_all(ss, std::move(l));
@@ -332,11 +335,14 @@ task<void> script(fixture& f, std::string method, std::string reply, bool close,
   out->reusable = c.reusable();
   out->ok = true;
 }
-scripted run_script(std::string method, std::string reply, bool close = false) {
+// The reply goes in small pieces unless `piece_size` says otherwise.
+scripted run_script(std::string method, std::string reply, bool close = false,
+                    std::size_t piece_size = 7) {
   fixture f;
   f.ccfg.read_timeout = seconds(5);
   scripted s;
-  VTR_ASSERT(f.run(script(f, std::move(method), std::move(reply), close, &s), seconds(60)));
+  VTR_ASSERT(
+      f.run(script(f, std::move(method), std::move(reply), close, &s, piece_size), seconds(60)));
   return s;
 }
 } // namespace
@@ -487,7 +493,7 @@ TEST_CASE("http client: a response head over the limit or the buffer is refused"
   f.ccfg.lim.max_head = 64;
   scripted s;
   REQUIRE(f.run(script(f, "GET", "HTTP/1.1 200 OK\r\nX-Long: " + std::string(100, 'a') + "\r\n\r\n",
-                       true, &s),
+                       true, &s, 7),
                 seconds(60)));
   CHECK(s.receive_failed);
   CHECK_EQ(f.cstats.bad_responses, 1u);
@@ -742,13 +748,14 @@ TEST_CASE("http response parser: a status line ending right after the code") {
     http::response_head h;
     // Exactly the line's bytes, so a read past it is outside the buffer (ASan).
     std::vector<char> exact(line.begin(), line.end());
-    REQUIRE(p.feed({exact.data(), exact.size()}, lim, false, h) == http::head_state::complete);
+    REQUIRE(p.feed({exact.data(), exact.size()}, lim, false, h, entries) ==
+            http::head_state::complete);
     CHECK_EQ(h.status, 204);
     CHECK(h.reason.empty());
   }
   http::response_parser p;
   http::response_head h;
-  CHECK(p.feed("HTTP/1.1 204x\r\n\r\n", lim, false, h) == http::head_state::failed);
+  CHECK(p.feed("HTTP/1.1 204x\r\n\r\n", lim, false, h, entries) == http::head_state::failed);
 }
 
 // RFC 9112 5.2 (rfc9112.md row 36): a user agent replaces each obs-fold with SP before it
@@ -760,7 +767,8 @@ TEST_CASE("http response parser: a user agent unfolds obs-fold before interpreti
   std::vector<char> buf(text.begin(), text.end());
   http::response_parser p;
   http::response_head h;
-  REQUIRE(p.feed_unfolding({buf.data(), buf.size()}, lim, false, h) == http::head_state::complete);
+  REQUIRE(p.feed_unfolding({buf.data(), buf.size()}, lim, false, h, entries) ==
+          http::head_state::complete);
   CHECK_EQ(h.field_count, 3u);
   CHECK_EQ(h.find("X-Long"), std::string_view("a    b  \tc"));
   CHECK_EQ(h.content_length, 2u);
@@ -771,15 +779,27 @@ TEST_CASE("http response parser: a user agent unfolds obs-fold before interpreti
   std::string_view first = "HTTP/1.1 200 OK\r\n X: a\r\n\r\n";
   std::vector<char> buf2(first.begin(), first.end());
   http::response_parser p2;
-  CHECK(p2.feed_unfolding({buf2.data(), buf2.size()}, lim, false, h) == http::head_state::failed);
+  CHECK(p2.feed_unfolding({buf2.data(), buf2.size()}, lim, false, h, entries) ==
+        http::head_state::failed);
   http::response_parser p3;
-  CHECK(p3.feed(text, lim, false, h) == http::head_state::failed);
+  CHECK(p3.feed(text, lim, false, h, entries) == http::head_state::failed);
 }
 
 TEST_CASE("http client: a folded field in a response is unfolded, not refused") {
   auto s = run_script("GET", "HTTP/1.1 200 OK\r\nContent-Length:\r\n 2\r\n\r\nok");
   CHECK(!s.receive_failed);
   CHECK_EQ(s.body, std::string("ok"));
+}
+
+TEST_CASE("http client: a response read ahead to the buffer's end still has room for its field "
+          "entries") {
+  std::string reply = "HTTP/1.1 200 OK\r\nContent-Length: 3800\r\n";
+  for (int i = 0; i < 30; ++i)
+    reply += "X-F" + std::to_string(i) + ": v\r\n";
+  auto s = run_script("GET", reply + "\r\n" + std::string(3800, 'b'), false, 16384); // one write
+  CHECK(!s.receive_failed);
+  CHECK_EQ(s.status, 200);
+  CHECK_EQ(s.body, std::string(3800, 'b'));
 }
 
 TEST_CASE("http client: a folded trailer field in a response is unfolded, not refused (RFC 9112 "
@@ -799,14 +819,14 @@ TEST_CASE("http response parser: unfolding trailers joins a continuation to its 
   http::response_head h;
   http::parse_error err;
   std::string folded = "X-T: a\r\n b\r\nY: c\r\n\r\n";
-  REQUIRE(http::parse_response_trailers_unfolding(folded, lim, h, err));
+  REQUIRE(http::parse_response_trailers_unfolding(folded, lim, h, entries, err));
   REQUIRE(h.trailer_count == 2u);
-  CHECK(h.fields[0].name == "X-T");
-  CHECK(h.fields[0].value == "a   b");
-  CHECK(h.fields[1].value == "c");
+  CHECK(h.trailers()[0].name == "X-T");
+  CHECK(h.trailers()[0].value == "a   b");
+  CHECK(h.trailers()[1].value == "c");
   std::string leading = " X: a\r\n\r\n";
   http::response_head h2;
-  CHECK(!http::parse_response_trailers_unfolding(leading, lim, h2, err));
+  CHECK(!http::parse_response_trailers_unfolding(leading, lim, h2, entries, err));
 }
 
 TEST_CASE("http response parser: a status above 599 is read as a 5xx (RFC 9110 15)") {
@@ -816,12 +836,12 @@ TEST_CASE("http response parser: a status above 599 is read as a 5xx (RFC 9110 1
   for (std::string_view line : {"HTTP/1.1 600 X\r\n\r\n", "HTTP/1.1 999 X\r\n\r\n"}) {
     http::response_parser p;
     http::response_head h;
-    REQUIRE(p.feed(line, lim, false, h) == http::head_state::complete);
+    REQUIRE(p.feed(line, lim, false, h, entries) == http::head_state::complete);
     CHECK_EQ(h.status, 500);
   }
   http::response_parser p;
   http::response_head h;
-  REQUIRE(p.feed("HTTP/1.1 599 X\r\n\r\n", lim, false, h) == http::head_state::complete);
+  REQUIRE(p.feed("HTTP/1.1 599 X\r\n\r\n", lim, false, h, entries) == http::head_state::complete);
   CHECK_EQ(h.status, 599);
 }
 
@@ -848,7 +868,6 @@ TEST_CASE("http client_config: valid refuses empty limits, timeouts that are not
     return c.valid();
   };
   CHECK(!with([](auto& c) { c.lim.max_head = 0; }));
-  CHECK(!with([](auto& c) { c.lim.max_fields = http::max_fields_storage + 1; }));
   CHECK(!with([](auto& c) { c.write_timeout = duration{}; }));
   CHECK(!with([](auto& c) { c.read_timeout = seconds(-1); }));
   CHECK(!with([](auto& c) { c.head_timeout = duration{}; }));
@@ -878,7 +897,6 @@ TEST_CASE("http server_config: valid refuses empty limits, timeouts that are not
     return c.valid();
   };
   CHECK(!with([](auto& c) { c.limits.max_head = 0; }));
-  CHECK(!with([](auto& c) { c.limits.max_fields = http::max_fields_storage + 1; }));
   CHECK(!with([](auto& c) { c.idle_timeout = duration{}; }));
   CHECK(!with([](auto& c) { c.head_timeout = duration{}; }));
   CHECK(!with([](auto& c) { c.body_timeout = duration{}; }));
