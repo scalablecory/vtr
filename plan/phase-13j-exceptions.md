@@ -805,7 +805,21 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   `segmentation_contract.hpp`'s refusal throwing `invalid_argument`.
                   `try_transmit`'s type is already `io::outcome<void>`: no adapter.
                   `try_transmit`'s refusal of a frame over MTU+14 refuses an 802.1Q-tagged
-                  frame (MTU+18): allow the tag, with a test.
+                  frame (MTU+18): allow the tag, with a test. From the Block devices
+                  self-review (2026-12-14): a per-family `raise_packet_failure` as the
+                  slot_awaiter policy's `raise` (link down and a removed USB function
+                  `io_failure` with the code kept, a refused frame `invalid_argument`, a
+                  full transmit ring a `no_buffer_space` value); the contract's `guarded`
+                  wrapper; a failing packet device and fixture in async-io's own tests
+                  (`segmentation_contract`'s refusal check too); error detail in the
+                  READMEs from the start (the driver headers are near their
+                  `header-bodies` limits); don't trust a simulated model's partial-data or
+                  cancel timing without a case that waits for it.
+            - [ ] The bodies of `hal/nvme`'s `nvme.hpp`, `hal/virtio`'s `blk.hpp` and
+                  `libraries/storage/sd`'s `card.hpp` move into `detail/` as a pure move
+                  (upkeep), so each header gets back a short summary of its errors (the
+                  Block devices self-review: three headers at their `header-bodies`
+                  limits pushed it into the READMEs).
             - [x] Block devices: NVMe (`hal/nvme`), virtio-blk (`hal/virtio`), SD
                   (`hal/sdhci`, `libraries/storage/sd`), io_uring's `block_file`,
                   `block`'s `memory_device`, and `block.hpp`'s `check_block_*` helpers

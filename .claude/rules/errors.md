@@ -85,6 +85,9 @@ returns `std::optional`; one that acts on its target throws `state_conflict`
 - Forbidden on anything else that calls code that may throw: a throw through it
   terminates. In a template over a concept whose implementations differ, use a
   conditional `noexcept`.
+- A helper called inside a `noexcept` `await_suspend` or completion path returns the
+  code, and the awaiter raises it in `await_resume` (`raise_failures`), as `block.hpp`'s
+  `check_block_*` do (13j E8 Block devices, 2026-12-14).
 
 ## Coroutines (item 16)
 
