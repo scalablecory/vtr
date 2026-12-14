@@ -389,7 +389,35 @@ RP1's peripheral specification is public, so its blocks get models.
             than capping it.
       - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
-- [ ] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.
+- [x] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.
+
+      `hal/rp1`: `pwm.hpp` (the PWM blocks as decision 0088's PWM controller, trailing-edge
+      mode, polarity and enables), `gpclk.hpp` (`clock_output`: the GPCLK outputs on the
+      clock tree's 16.16 dividers, Table 4's pins), `adc.hpp` (the ADC and its temperature
+      sensor as decision 0099's ADC controller: one-shot reads, paced captures through the
+      FIFO with lost samples reported, the sensor's reading in millicelsius) and `i2s.hpp`
+      (`i2s_block`: I2S0 in the controller role, I2S1 and I2S2 as targets, clk_i2s from the
+      clock tree; `i2s_pin_function`). A new `libraries/platform/adc` (decision 0099): the
+      ADC concept, a simulated converter and the contract suite. `hal/designware` 0.2.0:
+      DW_apb_i2s as decision 0088's I²S controller (I²S format, stereo, 16, 24 and 32-bit
+      samples, both roles, by interrupt or poll, underrun and overrun reported as
+      `discontinuity` and counted, every wait bounded) with its register model in
+      `testing/`. async-io's `io::op_queue` replaces designware's and bcm2835's copies.
+      Tests: `rp1_pwm_test` (17), `rp1_adc_test` (14), `rp1_i2s_test` (7), `adc_test` (8),
+      `designware_i2s_test` (21), GPCLK in `rp1_test`; `rp1_adc_fuzz` and `designware_fuzz`
+      with seeds; mutations in the `tests/mutations.json` of rp1, designware, adc and
+      async-io, all killed.
+      - [ ] The README's "To verify on hardware" lists (rp1, designware's DW_apb_i2s, adc)
+            checked on a Pi 5 (phase 15).
+      - [ ] PWM's other modes (leading edge, phase-correct, PDM, PPM, the serialisers), the
+            duty FIFO and its DMA, BIND and COMMON_RANGE, the sigma-delta modulator, PHASE
+            offsets between channels.
+      - [ ] GPCLK as an input (frequency counting).
+      - [ ] The ADC's RROBIN and DMA, and the temperature sensor's calibration.
+      - [ ] I²S DMA; the left-justified, right-justified and DSP formats; channels 1 to 3
+            (TDM over more data lines); WLEN 12 and 20; SCLKG clock gating.
+      - [ ] Benchmark numbers on a quiet machine (rp1, adc, designware).
+      - [ ] The adversarial review.
 - [ ] RP1 DMA controller.
 
 ## RP2350
