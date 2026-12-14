@@ -13,7 +13,7 @@ records cite them (`R-xxxx`); none do yet because no lead has been verified (see
 | REQ-S2 | `http` does not require `executor`, `uring`, `tcp` or `tls`. | `tools/check-deps` rule |
 | REQ-S3 | `uring` and `executor` are each usable without the other. | `tools/check-deps` rule; standalone examples |
 | REQ-S4 | Each library configures, builds and tests standalone (`cmake -S libraries/<area>/<name>`). | `tools/ci.sh standalone` |
-| REQ-S5 | Freestanding-capable libraries build with `-ffreestanding -fno-exceptions -fno-rtti` and no heap. | `kvm-x86_64` preset in CI |
+| REQ-S5 | Freestanding-capable libraries build with `-ffreestanding` and no heap, with exceptions and RTTI through the in-tree runtime (decision 0096); until phase 13j's E6, with `-fno-exceptions -fno-rtti`. | `kvm-x86_64` preset in CI; from E6, `freestanding_link_probe` on the five no-OS presets |
 
 ## I/O and lifetime
 

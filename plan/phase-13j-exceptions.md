@@ -105,14 +105,18 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
 - **R1.** The error code moves to `core` as `vtr::errc`, and `io::error` becomes an alias.
 
 ## Items
-- [ ] E1. Decision record: decisions 1 to 8, superseding decision 0004 (the next free
+- [x] E1. Decision record: decisions 1 to 8, superseding decision 0004 (the next free
       number; `- Governs:` the new directories). It includes the API conventions: how a
       throwing function is named and documented, which types it throws, and what a
       README's "Ownership" section says about exception safety (basic or strong, per
       operation). The rule edits of decision 7 land in the same commit. It also decides
       the handler exception boundary for 12d's `web`: what the router does with a
       thrown exception, and whether a `web::http_error` exists
-      (`research/web-minimal-api.md`, section 4).
+      (`research/web-minimal-api.md`, section 4). Evidence: decision 0096 (items 1 to 8
+      the phase's decisions, 9 to 18 the conventions, 19 to 21 the handler boundary and
+      the arena, 22 the transition); the rule edits in `CLAUDE.md`, `plan/rules.md`,
+      `.claude/rules/code.md`, `.claude/README.md`, the `new-library` skill,
+      `design/requirements.md` REQ-S5 and `ARCHITECTURE.md`.
 - [ ] E2. Build: presets and linker scripts that keep `.eh_frame`/`.ARM.exidx`, and a
       post-link check that every function in a no-OS image has an unwind entry.
 - [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
@@ -129,6 +133,11 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       library code terminate only at run time if one is wrong). E7 re-sizes the frame
       pools for `task`'s `exception_ptr` (R7). `http3` is in E9 only once it exists
       (R16).
+      - [ ] a lint rule refusing `catch (...)` outside decision 0096 item 17's places
+            (R13);
+      - [ ] a `source_lint.py` ratchet: a public function that reaches `vtr::raise`
+            has a `Throws:` line (item 13); `check_release.py` requires `### Errors`
+            in a library that throws (item 14).
 - [ ] E4b. RTTI in the no-OS runtime:
       - [ ] the `__cxxabiv1` type-info classes, `__dynamic_cast` (including virtual and
             ambiguous bases) and `std::type_info`;
@@ -149,6 +158,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
 - [ ] E8. The I/O concepts and contract suites (stream, datagram, packet, block, clock,
       memory provider) redesigned around decision 4. All three implementations of each
       (Linux, no-OS, simulated) pass the new suites.
+      - [ ] `vtr/core/failure.hpp` in `core`: `vtr::errc` (with `io::error` its
+            alias), `error_domain`, `failure` and its eight kinds, `vtr::raise`
+            (decision 0096 items 9 to 11, R1).
+      - [ ] `http`'s handler boundary (decision 0096 item 19: the 500, the aborted
+            stream, `handler_failures`, `on_failure`) and the arena order of item 21,
+            tested both sides, before 12d's `web` starts.
 - [ ] E9. Library conversion, by layer, each with its gates, CHANGELOG and benchmarks
       before and after:
       - [ ] core and io

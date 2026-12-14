@@ -7,9 +7,9 @@ variant from a neighbour because it is nearby.
 
 | Job | Convention |
 |---|---|
-| Errors | An `enum class error` and an alias `template <class T> using result = std::expected<T, error>;` per library, in the library's namespace. Not `bool` plus an out-parameter, not a `bool failed` field. |
+| Errors | Decision 0096. An `enum class error` per library, in its namespace, with its `error_domain` and a tested mapping from each value to one `vtr::errc` and one kind. Failures throw that kind through `vtr::raise` with the library's value as the detail; outcomes are `std::optional`, an outcome enum or `std::expected` over outcomes only (item 12); line-rate input stays a value. Each public function that throws ends its comment with `Throws:` (item 13); the README has `### Errors` (item 14). Until 13j's E6 nothing can throw: a failure is returned through `template <class T> using result = std::expected<T, error>;`, its comment saying which values are failures under item 4. Never `bool` plus an out-parameter or a `bool failed` field. |
 | Configuration | A `<thing>_config` struct, copied into the object. A constructor that borrows instead says "must outlive" in its comment. |
-| Configuration validation | `[[nodiscard]] bool valid() const noexcept` (or a free `valid(const X&)`) beside every public `*config` struct, saying which values it refuses, and tested; the constructor or `start()` refuses an invalid one. No silent clamping. Checked by `check_release.py` (`config-valid`). |
+| Configuration validation | `[[nodiscard]] bool valid() const noexcept` (or a free `valid(const X&)`) beside every public `*config` struct, saying which values it refuses, and tested; the constructor or `start()` refuses an invalid one (it throws `invalid_argument` once 13j's E6 lands; decision 0096). No silent clamping. Checked by `check_release.py` (`config-valid`). |
 | Statistics | Owned by the object, a `<thing>_stats` struct read by `stats() const`. Each counter's comment says what increments it. |
 | Exhaustion and "a timer could not be armed" | Policy, not style: `plan/rules.md`. Arming a timer cannot fail (decision 0093). |
 | Register access in drivers | Typed registers and fields (`.claude/rules/drivers.md`); a register with mixed access lists its fields. |

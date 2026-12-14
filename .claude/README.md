@@ -58,7 +58,7 @@ two places names the second as a pointer.
 | Three implementations per I/O abstraction, one contract suite | advice | |
 | Strict pay-for-use | enforced where a footprint gate exists, else advice | `footprint.py` gates; `check_release.py` (the named gate exists) |
 | Ownership and lifetime (buffers, cancellation, generations, nothing held across `co_await`, named coroutines) | advice | |
-| Freestanding: no exceptions, RTTI | enforced | `vtr_profile` (`-fno-exceptions -fno-rtti`) |
+| Errors: exceptions and RTTI per decision 0096 (until 13j's E6, none: values only) | enforced until E6; then advice, with E9's lints | `vtr_profile` (`-fno-exceptions -fno-rtti`, until E6) |
 | Freestanding: no heap, OS threads, hosted static init | enforced for portable and driver kinds | `freestanding_link_probe` |
 | Single core first | enforced for what the profile builds | `kvm-x86_64-1core` preset (`VTR_MAX_CORES=1`) |
 | No hardware dependency outside the cloud-host and physical-hardware phases | advice | |

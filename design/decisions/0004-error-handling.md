@@ -1,6 +1,6 @@
 # 0004: Error handling and exception policy
 
-- Status: accepted
+- Status: superseded by [0096](0096-exceptions-and-rtti.md)
 - Date: 2026-12-06
 - Phase: 0
 - Governs: `cmake/vtr.cmake`, `libraries/core/core/`, `libraries/io/async-io/`

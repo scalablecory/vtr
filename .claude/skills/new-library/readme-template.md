@@ -52,6 +52,14 @@ Compliance matrices (`research/protocols/compliance/`): `<spec>.md`, `<spec>.md`
 <Who owns each buffer and for how long; what cancellation does and when the buffer is
 free again; what allocates, from where.>
 
+### Errors
+<Decision 0096 item 14. Per public operation: the kinds it throws and the values it
+returns instead; its guarantee after a throw (strong, basic, or broken: then only
+`close()`); what is already done outside the object (bytes sent, blocks written); that
+leases go back to their pools. The inputs that stay values, and why ("a peer chooses how
+often"); the conversion boundaries. Until 13j's E6: the failure values, each with its
+item 4 class.>
+
 ## Limits and frames
 <Every fixed limit and who shares it; coroutine frames per operation, with the test that
 counts them.>

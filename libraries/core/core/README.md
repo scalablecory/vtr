@@ -5,7 +5,7 @@ Status: preview (0.4.0).
 The few facilities every other library needs, and nothing else. Header-only,
 freestanding, no allocation, no global state.
 
-- `VTR_ASSERT` and `vtr::panic` for broken invariants (decision 0004);
+- `VTR_ASSERT` and `vtr::panic` for broken invariants (decision 0096 item 4);
 - intrusive list and queue hooks;
 - big- and little-endian loads and stores on unaligned bytes;
 - a printf subset for consoles without a C library;

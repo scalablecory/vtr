@@ -68,10 +68,16 @@ Each says what checks it; "not checked" means only review does.
   frame; cancellation is not reclamation (reuse only after terminal completion); guard
   stale completions with generation IDs; no mutex, interrupt guard or borrowed view held
   across `co_await`; named coroutine functions, not capturing lambdas. Not checked.
-- **Freestanding profiles:** no exceptions, RTTI, general-purpose heap, OS threads or
-  hosted static init; coroutine frames support caller-provided or bounded storage; errors
-  use `std::expected` (`io::result<T>` for I/O). Checked: `vtr_profile`'s
-  `-fno-exceptions -fno-rtti`, and `freestanding_link_probe`.
+- **Freestanding profiles:** no general-purpose heap, OS threads or hosted static init;
+  coroutine frames support caller-provided or bounded storage. **Errors** (decision
+  0096): exceptions and RTTI are on in every build, through the toolchain's runtime when
+  hosted and the in-tree one in an image. A failure throws a `vtr/core/failure.hpp`
+  kind; outcomes, input a peer sends at line rate, exhaustion the caller can wait out and
+  cancellation stay values; contract violations panic; interrupt handlers, completion
+  callbacks and the executor loop are `noexcept`. Until 13j's E6 lands, `vtr_profile`
+  keeps `-fno-exceptions -fno-rtti`: nothing throws yet, and failures are returned as
+  values, classified by the decision's item 4. Checked: those flags, and
+  `freestanding_link_probe`.
 - **Single core first:** multicore is additive; the single-core profile has no cross-core
   queues or atomics beyond the interrupt handoff. Checked: the `kvm-x86_64-1core` preset.
 - **No hardware dependency:** everything outside the cloud-host and physical-hardware
