@@ -4,6 +4,7 @@
 
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/io/testing/packet_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
@@ -107,9 +108,15 @@ struct ecm_fixture {
   bool ok = false;
   io::error err{};
 
-  // packet contract
+  // packet contract: converted (decision 0096), failures throw and leases go back; the
+  // function's wMaxSegmentSize (1514, find_ecm's limit) has no room for a VLAN tag.
   using device_type = ecm;
+  static constexpr bool throws_failures = true;
+  static constexpr bool refuses_vlan_tag = true;
   ecm& device() { return e; }
+  std::size_t buffers_free() const noexcept { return b.pool.available(); }
+  // The function is unplugged: its transfers fail with not_connected from now on.
+  void fail_device() { b.hc.detach(); }
   task<void> inject(std::span<const std::byte> f) {
     b.fn.to_host.emplace_back(f.begin(), f.end());
     co_return;
@@ -127,16 +134,21 @@ struct ecm_fixture {
   lease buffer() { return b.pool.try_acquire(); }
   bool run(task<void> t) { return b.run(std::move(t)); }
 
+  // One receive within `limit`: its completion, or (status empty) what it threw in `thrown`.
   io::completion<std::size_t> receive_now(time::duration limit = time::milliseconds(50)) {
     io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
-    REQUIRE(b.run(receive_for(b.ex, e, b.pool.try_acquire(), limit, out)));
+    thrown = {};
+    REQUIRE(b.run(receive_for(b.ex, e, b.pool.try_acquire(), limit, out, thrown)));
     return out;
   }
-  static task<void> receive_for(exec::executor& ex, ecm& dev, lease l, time::duration limit,
-                                io::completion<std::size_t>& out) {
+  io::testing::caught thrown; // what the last receive_now threw
+  static task<void> receive_for(exec::executor& ex, ecm& dev, lease buffer, time::duration limit,
+                                io::completion<std::size_t>& out, io::testing::caught& out_caught) {
     io::cancel_source src;
     exec::executor::deadline dl(ex, src, ex.now() + limit);
-    out = co_await dev.receive(std::move(l), src.token());
+    co_await io::testing::receive_caught(dev, std::move(buffer), &out, &out_caught, src.token());
+    if (out_caught.kind != io::testing::thrown::none)
+      out = {std::unexpected(out_caught.code), {}};
   }
   static task<void> idle(exec::executor& ex) { co_await ex.sleep_for(time::milliseconds(20)); }
   testing_bytes frame(std::size_t n, std::uint8_t k) {

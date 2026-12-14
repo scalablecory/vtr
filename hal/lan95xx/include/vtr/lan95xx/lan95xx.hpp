@@ -37,9 +37,8 @@
 // first and last segment bits, then the frame length) in front of the frame, in the
 // lease's headroom or by moving the frame up; the transfer is exactly those bytes. When it
 // is a whole number of packets, a zero-length packet follows to end it (USB 2.0 5.8.3; no
-// pad byte: decision 0081 says why). It fails with message_too_long without room for the
-// command words, and with no_buffer_space when the slots it needs (two with the
-// zero-length packet) are not free (counted). Each send has a deadline, `tx_limit` from
+// pad byte: decision 0081 says why). no_buffer_space when the slots it needs (two with
+// the zero-length packet) are not free (counted). Each send has a deadline, `tx_limit` from
 // try_transmit, as cdc::ecm_device's (decision 0070): a device that NAKs its bulk OUT for
 // good (the controller retries NAKs) does not keep the slots. At the deadline the transfer
 // is canceled; it completes (counted in tx_timeouts) when the controller has let go of the
@@ -52,21 +51,19 @@
 // (once; a second STALL fails it), for bulk OUT after the send that stalled (that frame
 // is lost, counted), for the interrupt endpoint by run() before its next read.
 //
-// Stop and disconnect: stop() refuses new sends and receives with closed and cancels the
+// Stop and disconnect: stop() refuses new sends and receives (closed) and cancels the
 // device's own transfers (sends, halt clears); receives in flight complete when their
 // callers cancel them, and run() ends with its token. idle() says when nothing of the
 // device's is left with the host: then the leases are back, and start() may run again. A
-// transfer that fails with not_connected (the device is gone) stops the device the same
-// way, and gone() says so: later receives fail with not_connected (a receive loop backs
-// off and retries), sends with closed.
+// transfer that fails with not_connected stops the device the same way, and gone() says
+// so; later sends and receives fail with not_connected. What throws: README, Errors.
 //
 // Recovery after a USB loss (as cdc::ecm_device's, so usb::cdc::ecm_supervisor can keep
-// either up): detach() tears the function down (the link goes down, receives fail with
-// not_connected from then until the next start, every transfer is canceled) and returns
+// either up): detach() tears the function down (the link goes down, sends and receives
+// fail with not_connected until the next start, every transfer is canceled) and returns
 // once each has completed, or timed_out if not within its limit (call it again). start()
-// again brings the function back with the address it had (unless one is passed): the
-// stack keeps its own. run() goes on across a loss: while the device is down it reads
-// nothing and waits for the next start, one notify_period at a time.
+// brings it back with the address it had (unless one is passed). run() goes on across a
+// loss, reading nothing while the device is down, one notify_period at a time.
 //
 // Link (run()): the interrupt endpoint reports INT_STS; on PHY_INT the PHY's interrupt
 // source is read (which clears it), then BMSR's link bit, the duplex the link partner and
@@ -88,6 +85,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/packet.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/lan95xx/function.hpp>
 #include <vtr/lan95xx/registers.hpp>
@@ -490,8 +488,10 @@ public:
       d_->stop_src_.token().register_callback(stop_reg_, &on_stop);
       d_->h_->submit(t_);
     }
-    io::completion<std::size_t> await_resume() noexcept {
-      return {std::move(result_), std::move(t_.buffer)};
+    io::completion<std::size_t> await_resume() { // a second STALL: the device's io_failure
+      if (!result_ && result_.error() == io::error::unsupported)
+        vtr::raise<vtr::io_failure>(io::error::unsupported);
+      return io::packet_received({std::move(result_), std::move(t_.buffer)});
     }
 
   private:
@@ -574,17 +574,17 @@ public:
     return {this, std::move(l), t};
   }
 
-  io::result<void> try_transmit(vtr::lease l) noexcept {
+  io::outcome<void> try_transmit(vtr::lease l) { // throws: README, Errors
     if (!ready_)
-      return std::unexpected(io::error::closed);
+      io::raise_packet_failure(down() ? io::error::not_connected : io::error::closed);
     const std::uint32_t n = l.size();
-    if (n == 0 || n > max_frame)
-      return std::unexpected(io::error::message_too_long);
+    if (!io::frame_fits(capabilities().mtu, l.bytes()))
+      io::raise_packet_failure(io::error::invalid_argument);
     const std::uint32_t total = n + tx_command_bytes;
     const bool zlp = total % out_.max_packet == 0;
     if (l.headroom() < tx_command_bytes) {
-      if (l.capacity() < total)
-        return std::unexpected(io::error::message_too_long);
+      if (l.capacity() < total) // no room for the command words
+        io::raise_packet_failure(io::error::invalid_argument);
       std::byte* base = l.storage();
       std::memmove(base + tx_command_bytes, l.bytes().data(), n);
       l.set_region(tx_command_bytes, n);

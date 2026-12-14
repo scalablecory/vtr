@@ -158,19 +158,26 @@ struct ecm_fixture : fixture {
       b[i] = static_cast<std::byte>(k + i);
     return b;
   }
+  // A send; a thrown failure (decision 0096) is a refusal here.
   bool send(std::size_t n, std::uint8_t k, std::uint32_t headroom = 0) {
-    lease l = pool.try_acquire(headroom);
+    lease out = pool.try_acquire(headroom);
     auto b = frame(n, k);
-    std::memcpy(l.append(static_cast<std::uint32_t>(n)).data(), b.data(), n);
-    return e.try_transmit(std::move(l)).has_value();
+    std::memcpy(out.append(static_cast<std::uint32_t>(n)).data(), b.data(), n);
+    bool sent = false;
+    (void)io::testing::caught_from([&] { sent = e.try_transmit(std::move(out)).has_value(); });
+    return sent;
   }
   void settle(time::duration span = time::milliseconds(30)) {
     REQUIRE(fixture::run(sleep(ex, span)));
   }
   static task<void> sleep(exec::executor& ex, time::duration span) { co_await ex.sleep_for(span); }
-  static task<void> receive_into(ecm& e, lease l, io::cancel_token t,
+  // One receive; a thrown failure (decision 0096) comes back as its code, its lease released.
+  static task<void> receive_into(ecm& e, lease buffer, io::cancel_token t,
                                  io::completion<std::size_t>& out) {
-    out = co_await e.receive(std::move(l), t);
+    io::testing::caught thrown;
+    co_await io::testing::receive_caught(e, std::move(buffer), &out, &thrown, t);
+    if (thrown.kind != io::testing::thrown::none)
+      out = {std::unexpected(thrown.code), {}};
   }
   io::completion<std::size_t> receive_now(time::duration limit = time::milliseconds(50),
                                           std::uint32_t headroom = 0) {
