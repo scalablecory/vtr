@@ -1,8 +1,9 @@
 // The unwinder and the C++ runtime on real frames in a no-OS image (decision 0096 item
-// 2): the image's own .eh_frame_hdr, .eh_frame and .gcc_except_table, compiler-emitted
-// landing pads, the architecture's register capture and restore, the personality routine
-// and the __cxa_* layer (libraries/core/cxxabi), booted under QEMU on x86-64, AArch64
-// (UEFI and kernel) and RV32. Built with -fexceptions -frtti (this file only).
+// 2): the image's own .eh_frame_hdr, .eh_frame and .gcc_except_table (on Cortex-M its
+// .ARM.exidx and .ARM.extab), compiler-emitted landing pads, the architecture's register
+// capture and restore, the personality routine and the __cxa_* layer
+// (libraries/core/cxxabi), booted under QEMU on x86-64, AArch64 (UEFI and kernel), RV32
+// and Cortex-M (the EHABI). Built with -fexceptions -frtti (this file only).
 //
 // Cases, each printing a line the QEMU test expects:
 // - backtrace: _Unwind_Backtrace from three nested calls reports each return address
@@ -69,11 +70,10 @@ struct guard {
 // On a failure: the walk from here, frame by frame, with the unwinder's error.
 reason print_frame(context* frame, void* argument) noexcept {
   int& i = *static_cast<int*>(argument);
-  vtr::platform::print("  frame %d: pc %lx sp %lx in %lx %s\n", i,
-                       static_cast<unsigned long>(frame->regs.pc),
-                       static_cast<unsigned long>(frame->regs.value[native_arch::stack_pointer]),
-                       static_cast<unsigned long>(frame->frame.fnstart),
-                       frame->located ? "" : "(end)");
+  vtr::platform::print(
+      "  frame %d: pc %lx sp %lx in %lx %s\n", i, static_cast<unsigned long>(frame->regs.pc),
+      static_cast<unsigned long>(frame->regs.value[native_arch::stack_pointer]),
+      static_cast<unsigned long>(frame->frame.fnstart), frame->located ? "" : "(end)");
   return ++i < 16 ? reason::no_reason : reason::failure;
 }
 [[gnu::noinline]] void print_walk() {

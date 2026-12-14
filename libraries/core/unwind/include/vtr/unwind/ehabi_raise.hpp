@@ -6,8 +6,8 @@
 // The ABI's split differs from the Itanium one (raise.hpp): the personality routine of
 // each frame unwinds the frame itself (it runs the frame's unwinding instructions on the
 // virtual register set) and returns `continue_unwind`, or stops at the frame with
-// `handler_found` (phase 1) or `install_context` (phase 2). The engine finds each frame's
-// entry, fills the control block's `pr_cache`, calls the routine through a `Dispatch`
+// `handler_found` (the search phase) or `install_context` (the cleanup phase). The engine finds
+// each frame's entry, fills the control block's `pr_cache`, calls the routine through a `Dispatch`
 // policy (the image calls the routines the tables name; a test scripts them), and checks
 // that each frame moved the walk. It never jumps: an installed context is returned, and
 // the ABI layer (src/ehabi_abi.cpp) hands it to `vtr_unwind_restore`.
@@ -26,9 +26,9 @@
 // frame whose cleanup was last installed, which `resume` walks back to (a stack pointer
 // names one frame of a walk: each frame below a caller lowers it, saving at least lr; the
 // function start does not, as a cleanup may run in the function's cold part);
-// `barrier_cache.sp` is the handler frame's stack pointer, which the
-// personality routine sets in phase 1 and compares in phase 2 (the ABI's protocol),
-// and which the engine checks a phase-2 frame did not pass.
+// `barrier_cache.sp` is the handler frame's stack pointer, which the personality routine
+// sets in the search phase and compares in the cleanup phase (the ABI's protocol), and
+// which the engine checks a cleanup-phase frame did not pass.
 #pragma once
 
 #include <array>
@@ -39,6 +39,7 @@
 
 #include <vtr/unwind/arch.hpp>
 #include <vtr/unwind/ehabi.hpp>
+#include <vtr/unwind/ehabi_instructions.hpp>
 #include <vtr/unwind/frame.hpp>
 #include <vtr/unwind/raise.hpp>
 
@@ -56,8 +57,8 @@ struct alignas(8) control_block {
   struct unwinder_words {
     std::array<std::uintptr_t, 5> reserved{};
   };
-  // What phase 1's personality routine leaves for phase 2: the handler frame's sp, and
-  // five words of its own.
+  // What the search phase's personality routine leaves for the cleanup phase: the
+  // handler frame's sp, and five words of its own.
   struct barrier_words {
     std::uintptr_t sp = 0;
     std::array<std::uintptr_t, 5> bitpattern{};
@@ -88,11 +89,11 @@ static_assert(sizeof(control_block) == 88, "the ABI's _Unwind_Control_Block");
 // _Unwind_State (7.3): what the unwinder asks of a personality routine. The low two bits
 // are the request; the rest are flags.
 namespace state {
-inline constexpr int virtual_unwind_frame = 0;  // phase 1: does the frame handle it?
-inline constexpr int unwind_frame_starting = 1; // phase 2: run the frame's cleanup or handler
-inline constexpr int unwind_frame_resume = 2;   // phase 2, after the frame's cleanup ran
+inline constexpr int virtual_unwind_frame = 0;  // search: does the frame handle it?
+inline constexpr int unwind_frame_starting = 1; // cleanup: run the frame's cleanup or handler
+inline constexpr int unwind_frame_resume = 2;   // cleanup, after the frame's cleanup ran
 inline constexpr int action_mask = 3;
-inline constexpr int force_unwind = 8; // a forced unwind (or, with phase 1, just unwind it)
+inline constexpr int force_unwind = 8;  // a forced unwind (or, with a search: just unwind it)
 inline constexpr int end_of_stack = 16; // to a stop function: the walk reached the end
 } // namespace state
 
@@ -101,7 +102,7 @@ inline constexpr int end_of_stack = 16; // to a stop function: the walk reached 
 // then) or by setting a landing pad's.
 struct context {
   registers<arm> regs;
-  entry frame;               // the frame's index entry; valid when `located`
+  entry frame; // the frame's index entry; valid when `located`
   bool located = false;
   bool untracked_saved = false; // unwinding it skipped floating-point registers
 };
@@ -110,8 +111,7 @@ struct context {
 // in an image (abi.hpp) and calls them from `noexcept` code, where a call that may throw
 // would need a terminate handler, and with it the C++ personality routine.
 using stop_function = reason (*)(int version, int states, std::uint64_t exception_class,
-                                 control_block* exception, context* frame,
-                                 void* argument) noexcept;
+                                 control_block* exception, context* frame, void* argument) noexcept;
 using trace_function = reason (*)(context* frame, void* argument) noexcept;
 
 // What a phase ended with; `install` holds the landing pad's registers when `code` is
@@ -132,8 +132,8 @@ concept dispatch = requires(const D& d, int st, control_block* ucb, context* fra
 // routine that keeps GCC's layout, do to leave a frame): `continue_unwind`, or `failure`
 // when the instructions are corrupt, refuse, or pop from memory the policy refuses.
 template <class Memory>
-constexpr reason unwind_frame(const tables& t, context& frame, const Memory& memory) noexcept {
-  const auto done = execute(t, frame.frame, frame.regs, memory);
+constexpr reason unwind_frame(const tables& tabs, context& frame, const Memory& memory) noexcept {
+  const auto done = execute(tabs, frame.frame, frame.regs, memory);
   if (!done || done->refused) {
     return reason::failure;
   }
@@ -146,20 +146,20 @@ constexpr reason unwind_frame(const tables& t, context& frame, const Memory& mem
 // GCC and Clang never emit; Arm's own compilers did) fails, but for a request only to
 // unwind (`virtual_unwind_frame` with `force_unwind`: a backtrace), which passes them.
 template <class Memory>
-constexpr reason compact_personality(int st, const tables& t, context& frame,
+constexpr reason compact_personality(int st, const tables& tabs, context& frame,
                                      const Memory& memory) noexcept {
   if (frame.frame.kind != model::compact) {
     return reason::failure;
   }
-  const bool only_unwind = (st & state::action_mask) == state::virtual_unwind_frame &&
-                           (st & state::force_unwind) != 0;
+  const bool only_unwind =
+      (st & state::action_mask) == state::virtual_unwind_frame && (st & state::force_unwind) != 0;
   if (frame.frame.personality_index != 0 && !only_unwind) {
-    const auto first = word_at(t.extab, frame.frame.data);
+    const auto first = word_at(tabs.extab, frame.frame.data);
     if (!first || *first != 0) {
       return reason::failure; // descriptors (or a list cut short)
     }
   }
-  return unwind_frame(t, frame, memory);
+  return unwind_frame(tabs, frame, memory);
 }
 
 // The engine over one image's tables. `image` and `routines` must outlive it.
@@ -191,7 +191,8 @@ public:
 
   // The registers of the caller of the frame `own` describes: an ABI entry point
   // captures its own registers and starts from its caller.
-  constexpr std::expected<registers<arm>, error> caller_of(const registers<arm>& own) const noexcept {
+  constexpr std::expected<registers<arm>, error>
+  caller_of(const registers<arm>& own) const noexcept {
     context frame = standing_at(own);
     const auto located = locate(frame);
     if (!located) {
@@ -274,7 +275,7 @@ public:
   constexpr outcome forced(control_block& exception, stop_function stop, void* argument,
                            const registers<arm>& start) const noexcept {
     exception.unwinder_cache = {};
-    exception.unwinder_cache.reserved[0] = reinterpret_cast<std::uintptr_t>(stop); // NOLINT
+    exception.unwinder_cache.reserved[0] = reinterpret_cast<std::uintptr_t>(stop);     // NOLINT
     exception.unwinder_cache.reserved[1] = reinterpret_cast<std::uintptr_t>(argument); // NOLINT
     return forced_walk(exception, start, false);
   }
@@ -282,13 +283,10 @@ public:
   // _Unwind_Resume from `start`, the frame that called it (or a frame below the one whose
   // cleanup ran: `__cxa_end_cleanup`'s): frames are unwound, without their handlers, up to
   // the frame of the installed cleanup, which is asked to resume; then the cleanup phase
-  // or the forced walk goes on. `failure` when no cleanup was installed or the walk
-  // passes its frame.
+  // or the forced walk goes on. `failure` when the walk passes the frame, or when no
+  // cleanup was installed (word 2 is 0: the first frame is above it).
   constexpr outcome resume(control_block& exception, const registers<arm>& start) const noexcept {
     const std::uintptr_t target_sp = exception.unwinder_cache.reserved[2];
-    if (target_sp == 0) {
-      return {.code = reason::failure};
-    }
     context frame = standing_at(start);
     for (std::size_t frames = 0;; ++frames) {
       const auto located = locate(frame);
@@ -304,7 +302,6 @@ public:
         return {.code = reason::failure};
       }
     }
-    exception.unwinder_cache.reserved[2] = 0;
     if (exception.unwinder_cache.reserved[0] != 0) {
       return forced_walk(exception, frame.regs, true);
     }
@@ -388,7 +385,8 @@ private:
   // The forced walk from `start`: each frame's stop function call, then its routine's.
   constexpr outcome forced_walk(control_block& exception, const registers<arm>& start,
                                 bool resuming) const noexcept {
-    const auto stop = reinterpret_cast<stop_function>(exception.unwinder_cache.reserved[0]); // NOLINT
+    const auto stop =
+        reinterpret_cast<stop_function>(exception.unwinder_cache.reserved[0]);      // NOLINT
     auto* argument = reinterpret_cast<void*>(exception.unwinder_cache.reserved[1]); // NOLINT
     context frame = standing_at(start);
     bool crossed = false;
@@ -400,8 +398,8 @@ private:
       const int st = (resuming ? state::unwind_frame_resume : state::unwind_frame_starting) |
                      state::force_unwind;
       resuming = false;
-      if (stop(1, st | (*located ? 0 : state::end_of_stack), exception.exception_class,
-               &exception, &frame, argument) != reason::no_reason) {
+      if (stop(1, st | (*located ? 0 : state::end_of_stack), exception.exception_class, &exception,
+               &frame, argument) != reason::no_reason) {
         return {.code = reason::failure};
       }
       if (!*located) {

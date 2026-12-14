@@ -35,6 +35,8 @@ simulated registers.
 - `include/vtr/cortex_m/cmsdk_timer.hpp`: the CMSDK APB timer over a `regs` bus.
 - `src/machine.cpp`: the machine: NVIC, the clock and idle deadline, fault handlers
   (CFSR and HFSR), the console and exit.
+- `src/unwind_registers.cpp`: `vtr_unwind_capture` and `vtr_unwind_restore`, the
+  register save and restore `vtr::unwind`'s EHABI unwinder runs on (Thumb-2, soft-float).
 
 ## Ownership, interrupts, allocation
 
@@ -89,6 +91,9 @@ simulated registers.
     all returned.
   - `cm_overflow_qemu`: a runaway recursion stops at MSPLIM and is reported.
   - `cm_frames_qemu`: a frame the pools cannot hold panics.
+  - `unwind_frames_qemu`: the register save and restore under C++ throws, a raise, a
+    forced unwind and a backtrace (`vtr::unwind`'s README);
+    `tools/tests/test_unwind_restore.py` checks the restore switches sp last.
 
 ## Benchmarks
 

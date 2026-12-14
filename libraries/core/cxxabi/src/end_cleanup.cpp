@@ -5,8 +5,9 @@
 // cleanups push and pop above it.
 //
 // `_Unwind_Resume` starts from its caller, here `__cxa_end_cleanup`, and walks up to the
-// frame whose cleanup was installed (the unwinder kept its stack pointer and function in
-// the control block: ehabi_raise.hpp), so this frame needs nothing of its caller.
+// frame whose cleanup was installed (the unwinder kept its stack pointer in the control
+// block: ehabi_raise.hpp), so this frame needs nothing of its caller. A full stack
+// (`begin_cleanup` false) fails the install, and with it the unwind.
 #include <array>
 #include <cstddef>
 

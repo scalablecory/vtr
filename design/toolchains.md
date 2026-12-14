@@ -49,8 +49,9 @@ freestanding libstdc++ headers and libgcc from the `thumb/v6-m/nofp` multilib. T
 - 64-bit atomics are not lock-free (they fail to link).
 
 Every object built with `-funwind-tables` names `__aeabi_unwind_cpp_pr0` in its index
-entries; the platform runtimes define the three EHABI personality routines, so libgcc's
-unwinder (which needs `abort`) is never linked. Images link with
+entries. `vtr::unwind` defines the three EHABI personality routines (its Arm
+`src/ehabi_abi.cpp`); the platform runtimes keep weak, panicking ones for an image that
+does not link it, so libgcc's unwinder (which needs `abort`) is never linked. Images link with
 `--no-merge-exidx-entries`, so the post-link check sees each function's own entry.
 
 ## RV32 (the RP2350's Hazard3 cores)

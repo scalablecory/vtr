@@ -25,8 +25,12 @@ vtr_test(NAME unwind_rows_test SOURCES tests/unwind_rows_test.cpp DEPS unwind)
 vtr_test(NAME unwind_expression_test SOURCES tests/unwind_expression_test.cpp DEPS unwind)
 vtr_test(NAME unwind_walk_test SOURCES tests/unwind_walk_test.cpp DEPS unwind)
 vtr_test(NAME unwind_raise_test SOURCES tests/unwind_raise_test.cpp DEPS unwind)
+vtr_test(NAME unwind_ehabi_table_test SOURCES tests/unwind_ehabi_table_test.cpp DEPS unwind)
+vtr_test(NAME unwind_ehabi_raise_test SOURCES tests/unwind_ehabi_raise_test.cpp DEPS unwind)
 vtr_fuzz(NAME unwind_cfi_fuzz SOURCES fuzz/cfi_fuzz.cpp DEPS unwind
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_fuzz(NAME unwind_ehabi_fuzz SOURCES fuzz/ehabi_fuzz.cpp DEPS unwind
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/ehabi_corpus)
 vtr_benchmark(NAME unwind_bench SOURCES benchmarks/unwind_bench.cpp DEPS unwind)
 vtr_example(NAME unwind_example SOURCES examples/unwind_example.cpp DEPS unwind RUN
   FOOTPRINT unwind)

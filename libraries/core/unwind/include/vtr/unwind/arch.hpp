@@ -1,5 +1,6 @@
-// The register files the DWARF unwinder restores, one descriptor per architecture, and
-// the register context it works on (decision 0096 item 2).
+// The register files the unwinders restore, one descriptor per architecture, and the
+// register context they work on (decision 0096 item 2). `VTR_UNWIND_DWARF` or
+// `VTR_UNWIND_EHABI` names the unwinder an image's target uses.
 //
 // A descriptor names the machine word, the DWARF register numbers the unwinder tracks
 // (each maps to one column of `registers<Arch>`), the stack pointer's number and the two
@@ -8,7 +9,8 @@
 // AArch64 DWARF ABI (aadwarf64, section 4.1) and AAPCS64 (6.1.1: x19-x28, x29, x30 and
 // the low 64 bits of v8-v15 are preserved), the RISC-V ELF psABI (DWARF register
 // numbers; the ilp32 calling convention preserves s0-s11 and has no floating-point
-// registers in its frames).
+// registers in its frames), the AAPCS for 32-bit Arm (IHI 0042, 6.1.1: r4-r11 are
+// preserved; the EHABI's core register numbers, IHI 0038 7.5, are the r numbers).
 //
 // The descriptors are plain data, so the CFI parser and the row interpreter are tested on
 // any host for every architecture (hand-written CFI); `native_arch` is the one an image
@@ -136,7 +138,6 @@ void vtr_unwind_capture(vtr::unwind::registers<vtr::unwind::native_arch>* out) n
 // Loads every column, sets the stack pointer and jumps to `pc`; never returns. The frame
 // that called it is abandoned. Not `noexcept`: control leaves its callers as a throw
 // does, and a caller built with exceptions must keep its frame unwindable (abi.hpp).
-[[noreturn]] void
-vtr_unwind_restore(const vtr::unwind::registers<vtr::unwind::native_arch>* from);
+[[noreturn]] void vtr_unwind_restore(const vtr::unwind::registers<vtr::unwind::native_arch>* from);
 }
 #endif

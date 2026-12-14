@@ -18,3 +18,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   that saved a register the descriptor does not track (`fatal_phase2_error`); the
   register restore switches the stack pointer last and then jumps, reading nothing after
   the switch and writing nothing below the target stack.
+- The Arm EHABI unwinder (13j's E5) for the no-OS Cortex-M builds: the `.ARM.exidx`
+  search, every compact and generic entry form, the unwinding instruction interpreter,
+  the engine of a raise, resume, forced unwind and backtrace, `__aeabi_unwind_cpp_pr0`,
+  `pr1` and `pr2`, and the `_Unwind_VRS_*` calls; the register save and restore are in
+  `hal/cortex_m`. Unwinding ends at an EXC_RETURN or FNC_RETURN. `unwind_ehabi_fuzz`
+  with compiler-emitted and hand-written seeds (`fuzz/ehabi_seeds.py`).
+- The propagating entry points (`_Unwind_RaiseException`, `_Unwind_Resume`,
+  `_Unwind_Resume_or_Rethrow`, `_Unwind_ForcedUnwind`) and `vtr_unwind_restore` are no
+  longer `noexcept`, so GCC's Arm backend keeps their callee-saved saves.

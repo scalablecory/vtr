@@ -21,3 +21,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   it, which `cxxabi_rtti_test` regenerates and the no-OS images check.
 - No-OS builds define `__GXX_MERGED_TYPEINFO_NAMES=1` (`vtr_profile`), so
   `std::type_info` comparison needs no `strcmp`.
+- The Arm EHABI (13j's E5) for the no-OS Cortex-M builds: `__gxx_personality_v0` takes
+  the EHABI's state and control block and maps it onto the same decision
+  (`ehabi_actions`); `__cxa_end_cleanup` and its per-core stack of running cleanups; the
+  LSDA's TARGET2 type entries; `std::type_info::__equal` and `before` out of line where
+  the toolchain sets `__GXX_TYPEINFO_EQUALITY_INLINE` to 0.

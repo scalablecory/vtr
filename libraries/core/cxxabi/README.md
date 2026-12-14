@@ -8,15 +8,17 @@ ABI's `__cxxabiv1` and `std` names in the no-OS builds).
 The C++ language runtime the no-OS images throw and catch with (decision 0096 item 2):
 the personality routine compiled code names, the LSDA parser it reads a function's
 exception table with, the `__cxa_*` layer, and the per-core exception pool and caught
-stack. It sits on `unwind`, the level I unwinder. A hosted build keeps the toolchain's
-runtime (libsupc++), whose names these are: there the portable parts alone are built and
-tested. It is not ARM's EHABI (E5).
+stack. It sits on `unwind`: the Itanium level I unwinder on x86-64, AArch64 and RV32, the
+Arm EHABI's on Cortex-M. A hosted build keeps the toolchain's runtime (libsupc++), whose
+names these are: there the portable parts alone are built and tested.
 
 - The LSDA: header, call-site table (any encoding), action chains, type table (absolute,
   pc-relative, indirect), exception specifications; bounded throughout.
 - The personality's decision: typed clauses, catch (...), specifications, cleanups,
   terminate for a pc in no call site, foreign exceptions, forced unwinds.
-- `__gxx_personality_v0`, two-phase, caching the handler in the exception's record.
+- `__gxx_personality_v0`, two-phase, caching the handler in the exception's record; on
+  Arm the EHABI's entry (its state and control block mapped onto the same decision by
+  `ehabi_actions`), which unwinds its own frame, with `__cxa_end_cleanup`.
 - `__cxa_allocate_exception`, `__cxa_throw`, `__cxa_begin_catch`, `__cxa_end_catch`,
   `__cxa_rethrow`, `__cxa_current_exception_type`, `__cxa_call_terminate` and the rest.
 - `std::exception_ptr`, `std::current_exception`, `std::rethrow_exception` (dependent
@@ -30,7 +32,8 @@ tested. It is not ARM's EHABI (E5).
   no heap, no atomics, no thread-local storage.
 
 API: `vtr/cxxabi/lsda.hpp` (`parse_header`, `find_call_site`, `walk_actions`, `type_at`,
-`walk_spec`), `vtr/cxxabi/personality.hpp` (`decide`, `found`, `decision`),
+`walk_spec`), `vtr/cxxabi/personality.hpp` (`decide`, `found`, `decision`,
+`ehabi_actions`),
 `vtr/cxxabi/runtime.hpp` (`core_state`, `exception_pool`, `caught_stack`, `record` and
 the operations), `vtr/cxxabi/abi.hpp` (the entry points, `this_core_state`,
 `except_table`), `vtr/cxxabi/type_info.hpp` (the `__cxxabiv1` type-info classes,
@@ -52,8 +55,11 @@ function with a try block, a cleanup and a catch-all).
 Standards: Itanium C++ ABI, exception handling (1.6.3 and 1.6.4, the personality
 routine; 2.2 to 2.5, the C++ ABI; 2.4.3, dependent exceptions), RTTI layout (2.9.5) and
 `__dynamic_cast` (2.9.7); C++23 [except.handle], [expr.dynamic.cast], [conv.qual];
-the LSDA as GCC and Clang emit it (`.gcc_except_table`); Linux Standard Base Core 5.0
-(10.5, DW_EH_PE pointer encodings).
+the LSDA as GCC and Clang emit it (`.gcc_except_table`, and in `.ARM.extab` on Arm,
+with R_ARM_TARGET2 type entries); Linux Standard Base Core 5.0 (10.5, DW_EH_PE pointer
+encodings); Exception Handling ABI for the Arm Architecture (IHI 0038: 7.3, the
+personality routine's protocol; 8, the C++ runtime's additions, `__cxa_end_cleanup`
+among them).
 
 Untrusted input: the exception tables an image carries, which a corrupted image makes
 arbitrary; fuzzed by `cxxabi_lsda_fuzz`.
@@ -83,11 +89,15 @@ Footprint gate: `cxxabi_footprint`.
   `cxxabi_rtti_test`).
 - `src/runtime.cpp`: the pool, the caught stack and the operations (portable).
 - `src/abi.cpp`: the per-core states and the `__cxa_*` entry points.
-- `src/personality.cpp`: `__gxx_personality_v0`.
-- `src/except_table.cpp`: `.gcc_except_table` through the linker script's symbols.
+- `src/personality.cpp`: `__gxx_personality_v0`, for either ABI.
+- `src/end_cleanup.cpp`: `__cxa_end_cleanup` and the per-core stack of running cleanups
+  (no-OS Arm).
+- `src/except_table.cpp`: `.gcc_except_table` (on Arm `.ARM.extab`) through the linker
+  script's symbols.
 - `src/std_exceptions.cpp`: the standard exception classes' members, `exception_ptr`,
   `current_exception`, `rethrow_exception`, `uncaught_exceptions`.
-- `src/type_info.cpp`: `std::type_info`'s virtual members, the type-info comparisons, the
+- `src/type_info.cpp`: `std::type_info`'s virtual members (and `__equal` and `before`
+  where the toolchain does not inline them), the type-info comparisons, the
   type-info classes' plain members, and (through `__fundamental_type_info`'s key
   function) the fundamental type-info objects.
 - `src/class_walk.cpp`: the bounded class-hierarchy walk, catch by base class and
@@ -141,9 +151,12 @@ once per level, on the caller's stack. A state is about 800 bytes per core on th
   follows the standard: `rtti_divergences` in `testing/rtti_cases.hpp` lists them.
 - An `exception_ptr` that crosses cores panics at its next copy, release or rethrow; it is
   not detected when it is only moved.
+- On Arm, the files whose `noreturn` functions an exception leaves through build with
+  `-fexceptions`, or GCC drops their callee-saved saves (`unwind`'s README, Known
+  hazards). Each core holds at most `caught_depth` cleanups running at once; one more
+  fails the install, and the unwind ends in `std::terminate`.
 
 ## Not supported
-- ARM EHABI personality routines (E5); RTTI on Cortex-M with them.
 - A pointer to an incomplete class caught as a pointer to its base: the type-info of an
   incomplete class has no bases, so only the same type catches.
 - Nested exceptions, and replacing the terminate or unexpected handler:
@@ -158,7 +171,8 @@ specifications at their bound, every truncation; the decision for each clause ki
 order, foreign exceptions, forced unwinds and table failures; the pool, caught stack,
 reference counts, dependent exceptions, rethrow, foreign exceptions and the core check.
 `unwind_frames_qemu` (`tests/freestanding/unwind_frames.cpp`) throws and catches real C++
-exceptions on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel and qemu-riscv32 (by type
+exceptions on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and
+qemu-cortex-m (by type
 and base, catch-all, nested, rethrow, cleanups, `exception_ptr`, forced unwinds), and
 runs the RTTI case table (`testing/rtti_cases.hpp`, 91 casts, `typeid`s and catches
 over 11 hierarchies) against the hosted ABI's answers, which `cxxabi_rtti_test` takes

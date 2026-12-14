@@ -167,6 +167,23 @@ TEST_CASE("lsda: a chain that loops is cut at max_actions records") {
         error::truncated);
 }
 
+TEST_CASE("lsda: Arm's TARGET2 entries are pc-relative words of the image's pointer size") {
+  // GCC and Clang on 32-bit Arm: encoding pcrel | absptr, each entry R_ARM_TARGET2, which
+  // a bare-metal link resolves pc-relative (GNU ld's --target2=rel).
+  using arm_word = std::uint32_t;
+  constexpr arm_word at = 0x50000;
+  lsda_spec arm = three_sites();
+  arm.type_encoding = pe::pcrel | pe::absptr;
+  arm.types = {at - 0x200, 0};
+  const auto bytes = build_lsda<arm_word>(arm, at);
+  const section<arm_word> sec{bytes, at};
+  const bounded_memory<arm_word> none{};
+  const auto h = parse_header(sec, at, arm_word{0x1000}, none);
+  REQUIRE(h.has_value());
+  CHECK_EQ(type_at(sec, *h, 1, none).value_or(1), at - 0x200);
+  CHECK_EQ(type_at(sec, *h, 2, none).value_or(1), 0U);
+}
+
 TEST_CASE("lsda: type-table entries count back from the end; 0 is catch (...)") {
   const placed p(three_sites());
   const auto h = parse_header(p.view(), placed::lsda(), fn, no_memory);
