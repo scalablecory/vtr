@@ -43,5 +43,15 @@
   "from": "  crypto::wipe(material.key);",
   "to": "  (void)material;",
   "test": "hello_web_https_linux", "expect": "survives",
-  "why": "the scalar's wipe once the server holds the key: no test can read the process's memory after it, so nothing observable changes"}
+  "why": "the scalar's wipe once the server holds the key: no test can read the process's memory after it, so nothing observable changes"},
+ {"file": "platforms/web-host/linux/src/main.cpp",
+  "from": "  ::clock_gettime(CLOCK_REALTIME, &now);",
+  "to": "  ::clock_gettime(CLOCK_MONOTONIC, &now);",
+  "test": "hello_web_linux",
+  "why": "the Linux host's Date is the realtime clock's time, not the time since boot"},
+ {"file": "platforms/web-host/linux/src/main.cpp",
+  "from": "  ::clock_gettime(CLOCK_REALTIME, &now);",
+  "to": "  ::clock_gettime(CLOCK_MONOTONIC, &now);",
+  "test": "hello_web_https_linux",
+  "why": "HTTPS responses carry the same Date as plain ones: the secure server answers through run_with's router and its realtime clock"}
 ]

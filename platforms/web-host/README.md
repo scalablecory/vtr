@@ -9,14 +9,17 @@ on the include path of the targets `vtr_app` makes, and `libraries/` never names
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
-| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); SIGINT and SIGTERM stop it; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2) |
+| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); SIGINT and SIGTERM stop it; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
 | uefi | `uefi/include`, `uefi/src/host.cpp`, `uefi/src/virtio_nic.cpp` | kvm-x86_64, qemu-aarch64 | entropy (RDSEED/RDRAND, RNDR), the NIC on PCI with MSI-X (virtio-net for `run`; a service set may name an Intel NIC), the native stack, DHCP, port 80, the console's boot timing and ready line; the resolver follows the lease's DNS server. An image with more services than a route table runs them on the same machine (`run_services`, below) |
 | sim | `sim/include` | hosted presets (the `NAME_sim` library) | the native stack of a simulated host a twin test gives through `sim_host::environment`; `run` starts serving and returns |
 
 `common/include/vtr/web_host/application.hpp` is what they share: the state objects kept
 for the server's life, the router over them with `web::fetcher` bound after them only
 when a route takes one (`web::binds_state`), and the server's settings. Each host names
-`web::fetcher` as `web::basic_fetcher` over its own resolver, connector and timers.
+`web::fetcher` as `web::basic_fetcher` over its own resolver, connector and timers. A
+host with a wall clock passes it as the last state object (the Linux host's
+`linux_host::realtime_clock`, a `web::wall_clock`), so responses carry Date; the UEFI
+and simulated hosts have none and send no Date.
 
 ### HTTPS
 
@@ -73,14 +76,14 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,
   `https_server`, `connection_budget`, `key_matches_leaf`, `uptime_clock`;
   `detail/https_server.hpp` holds the server's bodies.
-- `linux/include/vtr/web/app.hpp`: the Linux host's `run`, `run_with`, its fetch parts and
-  pools.
+- `linux/include/vtr/web/app.hpp`: the Linux host's `run`, `run_with`, its fetch parts,
+  pools and `realtime_clock`.
 - `linux/include/vtr/web_host/run_https.hpp`: the Linux host's HTTPS `run`.
 - `linux/include/vtr/web_host/linux_tls.hpp`: credentials from files (`--tls-chain`,
   `--tls-key`, `--https-port`), checked at startup, and `https_server_for`.
 - `linux/include/vtr/web_host/linux_options.hpp`: `parse_port`.
-- `linux/src/main.cpp`: `main` (`--port`, `--https-port`), the signals, getrandom(2),
-  `/etc/resolv.conf`.
+- `linux/src/main.cpp`: `main` (`--port`, `--https-port`), the signals, getrandom(2), the
+  realtime clock, `/etc/resolv.conf`.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on virtio-net.
 - `uefi/include/vtr/web_host/run_https.hpp`: the UEFI host's HTTPS `run`.
 - `uefi/include/vtr/web_host/uefi_https.hpp`: `https_server_for` (the image's server, its
@@ -120,7 +123,6 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   virtio-net only (a route-table application cannot name an Intel NIC yet), and the GEM
   kernel image is not on a host.
 - The Linux host reads `/etc/resolv.conf` once at start; a change later is not seen.
-- No `Date` field on the Linux host's responses (the router has no wall clock yet).
 
 ## Not supported
 
@@ -149,8 +151,10 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - The NIC parameter's pay-for-use: `m1_footprint_uefi` forbids the Intel driver, and
   `m1_footprint_uefi_e1000e`, `_igb` (and their `_test`) forbid virtio-net and the other
   chip, and require the host's `uefi_host::` code.
-- The Linux host: `hello_web` run by hand on this machine (GET /, /items/2, /now through
-  the system's resolver); no ctest yet.
+- The Linux host: `hello_web_linux` and `hello_web_https_linux` run the processes in a
+  network namespace, and check every response's Date (within a minute of now) on both
+  schemes; `run_with`, behind both `run`s, asserts at compile time that the router has
+  the realtime clock. `/now` through the system's resolver is run by hand only.
 - HTTPS (`examples/hello-web`): `hello_web_https_twin` (one table on both schemes, the
   chain verified, a refused name, link faults); `hello_web_footprint_no_tls` forbids TLS
   in `hello_web`, `hello_web_https_footprint` requires the server side in

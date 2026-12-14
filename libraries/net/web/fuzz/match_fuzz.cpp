@@ -10,6 +10,8 @@
 //     catch-all), the first declared among equals; its handler answers "r<index>";
 //   - when the reference takes a route the router answers its body or a binding's 400 or
 //     500; when it takes none, the router answers 400, 404, 405, 415 or 500, never 200;
+//   - a method no standard defines is 501 and nothing else is (every route's method is
+//     standard); OPTIONS * is 200 with no content (or 500 when the arena fails);
 //   - nothing throws: every rejection is a value.
 #include <array>
 #include <cstdint>
@@ -211,6 +213,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const auto bytes = out.bytes();
   const sv body(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 
+  // Every route's method is a standard one, so a method no standard defines is 501 alone.
+  const bool standard = web::detail::standard_method(rq.method);
+  check(standard == (rs.status != 501));
+  if (!standard)
+    return 0;
+  // OPTIONS * is the server's own answer: Allow with the table's methods, no content.
+  if (rq.target == "*" && rq.method == "OPTIONS") {
+    check((rs.status == 200 && body.empty()) || rs.status == 500);
+    return 0;
+  }
   // The reference sees origin-form targets only; others are checked for their status.
   if (rq.target.empty() || rq.target.front() != '/') {
     check(rs.status != 200 || body.starts_with('r'));

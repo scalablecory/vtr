@@ -230,10 +230,14 @@ TEST_CASE("m1-sim: the routes and their refusals") {
   CHECK(post.starts_with("HTTP/1.1 405 "));
   CHECK(post.find("\r\nAllow: GET, HEAD\r\n") != post.npos);
   CHECK(ask("BREW", "/").starts_with("HTTP/1.1 501 "));
+  const std::string options = ask("OPTIONS", "*"); // the server's own methods
+  CHECK(options.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(options.find("\r\nAllow: GET, HEAD\r\n") != options.npos);
+  CHECK(options.find("\r\nContent-Length: 0\r\n") != options.npos);
   CHECK(ask("GET", "/nope").starts_with("HTTP/1.1 404 "));
   CHECK(ask("GET", "/stats").starts_with("HTTP/1.1 200 OK\r\n")); // a test build's route
-  // HEAD, POST, BREW, /nope and /stats were counted between the two greetings.
-  CHECK_EQ(requests_in(ask("GET", "/")), requests_in(first) + 6);
+  // HEAD, POST, BREW, OPTIONS, /nope and /stats were counted between the two greetings.
+  CHECK_EQ(requests_in(ask("GET", "/")), requests_in(first) + 7);
   CHECK(w.app->device_clean());
 }
 

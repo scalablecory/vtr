@@ -62,6 +62,11 @@ add_test(NAME m1_footprint_uefi COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/
   --forbid "vtr::exfat::" --forbid "blk_device" --forbid "vtr::nvme::"
   # The Intel NIC drivers are other images' (decision 0060).
   --forbid "vtr::e1000::"
+  # The router splits an absolute-form target without uri's full parse (decision 0101
+  # item 10): no authority or reference parse (the IPv6 grammar it keeps, to refuse a
+  # malformed IP literal).
+  --forbid "uri::parse_authority" --forbid "uri::parse[(]"
+  --require "uri::split_absolute_target"
   --require "vtr::virtio::" --require "vtr::net::stack" --require "vtr::platform::"
   --require "stack::on_tcp" ${m1_forbid_ipv6} ${m1_forbid_tls})
 add_test(NAME m1_footprint_uefi_test COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/footprint/footprint.py check

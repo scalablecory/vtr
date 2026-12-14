@@ -344,6 +344,73 @@ TEST_CASE("uri: an http target with an empty host is refused") {
   CHECK(uri::parse_target("file:///etc", "GET").has_value());
 }
 
+TEST_CASE("uri: split_absolute_target gives the path and query parse_target gives") {
+  for (const std::string_view target :
+       {"http://example.com"sv, "http://example.com/"sv, "http://a/b/c?x=1&y"sv, "HTTP://a?"sv,
+        "https://u:p@h:8080/p%20q"sv, "foo://h/p"sv, "foo:///p"sv, "http://[::1]:80/x"sv,
+        "http://[v1.a:b]/"sv, "http://1.2.3.4:/x?q/?"sv, "http://h/a:b@c!$&'()*+,;=~"sv}) {
+    const auto full = uri::parse_target(target, "GET");
+    const auto light = uri::split_absolute_target(target);
+    REQUIRE(full.has_value());
+    REQUIRE(light.has_value());
+    CHECK_EQ(light->path, full->ref.path);
+    CHECK_EQ(light->query, full->ref.query);
+    CHECK_EQ(light->has_query, full->ref.has_query);
+  }
+}
+
+TEST_CASE("uri: split_absolute_target refuses what parse_target refuses") {
+  for (const std::string_view target : {""sv,
+                                        "/a"sv,
+                                        "*"sv,
+                                        "example.com:80"sv,
+                                        "urn:isbn:1"sv,
+                                        "http:/x"sv,
+                                        "http:x"sv,
+                                        "1http://h/"sv,
+                                        "ht~tp://h/"sv,
+                                        "http://h/#f"sv,
+                                        "http://h#"sv,
+                                        "http:///x"sv,
+                                        "http://:80/"sv,
+                                        "HTTPS://@:1/"sv,
+                                        "http://h:8x/"sv,
+                                        "http://h:80:80/"sv,
+                                        "http://u^@h/"sv,
+                                        "http://a@b@c/"sv,
+                                        "http://h^/"sv,
+                                        "http://h%2/"sv,
+                                        "http://[::1/"sv,
+                                        "http://[::1]x/"sv,
+                                        "http://h/a b"sv,
+                                        "http://h/a^"sv,
+                                        "http://h/?a^"sv,
+                                        "http://h/?%zz"sv}) {
+    CHECK(!uri::parse_target(target, "GET").has_value() ||
+          !uri::parse_target(target, "GET")->ref.has_authority);
+    CHECK(!uri::split_absolute_target(target).has_value());
+  }
+}
+
+// An IP literal is checked against its grammar, as parse_target checks it.
+TEST_CASE("uri: split_absolute_target checks an IP literal's grammar") {
+  for (const std::string_view target :
+       {"http://[1::2::3]/"sv, "http://[1:2:3:4:5:6:7]/"sv, "http://[1:2:3:4:5:6:7:8:9]/"sv,
+        "http://[1::2:3:4:5:6:7:8]/"sv, "http://[1::3:4:5:6:7:1.2.3.4]/"sv, "http://[1:]/"sv,
+        "http://[1:2:3:4:5:6:1.2.3.4::]/"sv, "http://[12345::]/"sv, "http://[::1.2.3]/"sv,
+        "http://[]/"sv, "http://[v1]/"sv, "http://[fe80::1%25eth0]/"sv, "http://[::1/]/"sv,
+        "http://[a@b]/"sv}) {
+    CHECK(!uri::parse_target(target, "GET").has_value());
+    CHECK(!uri::split_absolute_target(target).has_value());
+  }
+  for (const std::string_view target :
+       {"http://[1:2:3:4:5:6:7:8]/"sv, "http://[::]/"sv, "http://[1::]/"sv,
+        "http://[::ffff:1.2.3.4]/"sv, "http://[1:2:3:4:5:6:1.2.3.4]/"sv, "http://[V7.x:y]/"sv}) {
+    CHECK(uri::parse_target(target, "GET").has_value());
+    CHECK(uri::split_absolute_target(target).has_value());
+  }
+}
+
 // request_target's own write: authority-form's `ref` would recompose as "//host:port".
 TEST_CASE("uri: an authority-form target recomposes to the target") {
   for (const auto& [target, method] :
