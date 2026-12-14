@@ -94,7 +94,12 @@ def fetch(_):
         rejections.append(1)
         time.sleep(1)
     m = re.search(rb'\r\n\r\nhello from core (\d+)\n$', data)
-    return int(m.group(1)) if m and data.startswith(b'HTTP/1.1 200') else None
+    if not m or not data.startswith(b'HTTP/1.1 200'):
+        # What the failed fetch got (a 503 on every try, an empty or cut-off answer), so
+        # a failure under load says which it was.
+        print('fetch: unexpected answer of %d bytes: %r' % (len(data), data[:120]))
+        return None
+    return int(m.group(1))
 
 
 def main():

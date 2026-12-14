@@ -633,13 +633,38 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [ ] tools/qemu/qemu_caps.py (new), over QMP: a device's options and a CPU model's
         properties for the pinned build. `-cpu host,help` prints no `hv-*` properties,
         so the research worker had to grep QEMU's source for them.
-  - [ ] Two network tests fail under load, independent of the QEMU version:
+  - [x] Two network tests fail under load, independent of the QEMU version:
         - `m1_uefi_e1000e_shipped` (kvm-x86_64, 21 s);
         - `mq_http_uefi_more_pairs` (qemu-aarch64, 9 s, "mq_http_test: a fetch failed").
 
         Reproduce each under `ci.sh build-test` with the machine loaded, keep the log, and
         fix the cause. A test that fails only under load is a defect, not a timeout to
         raise.
+        - [x] `m1_uefi_e1000e_shipped`: reproduced 1 run in 10 at load 14 to 18 ("no
+              \"link up\" from the image"; the serial log read "link p" and began with a
+              stray "u"). The cause was in `m1_test.py`: QEMU shared the output file's
+              offset with the test, so a write between `count_output`'s `seek(0)` and
+              `read()` went to offset 0. `qemu_run.output_file()` opens the file
+              `O_APPEND`; `tools/tests/test_output_file.py` shows the write lands at the
+              end (mutation in `tools/tests/output_file_mutations.json`, killed). It then
+              passed 40 runs in a row at load 9 to 23.
+        - [ ] `mq_http_uefi_more_pairs` "a fetch failed" did not reproduce: 0 of 123 runs
+              at load 7 to 24, with QEMU pinned to one busy CPU and with 64 fetches at
+              once, and 0 in 9 runs of the preset's whole ctest. The test now prints what
+              a failed fetch received (an empty, cut-off or 503 answer), so the next
+              failure says which.
+        - [ ] qemu-aarch64 UEFI boots stall under load: AAVMF stops after its
+              clear-screen, before "BdsDxe: loading", until something wakes QEMU's main
+              loop. A monitor command sent after 180 s let the boot go on at once, and the
+              image then served normally. It hit 4 of 123 `mq_http_uefi_more_pairs` runs
+              and, in 1 of 8 runs of the preset's ctest, both `a64_null_deref_qemu` (one
+              vCPU, no MTTCG) and `m1_uefi_https_shipped`. It looks like a timer wakeup
+              that QEMU 11.1.4's main loop missed, not vtr code: find it in QEMU's main
+              loop and timer code, then report it upstream or work around it.
+        - [ ] `examples/web-app/tests/interop_test.py`, `examples/https/tlsfuzzer_test.py`
+              and `examples/https/testssl_test.py` read a child's output file with
+              `seek(0)` while the child writes to it: the same race. They move to
+              `qemu_run.output_file()`.
 - [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja
