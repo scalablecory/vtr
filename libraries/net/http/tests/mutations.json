@@ -90,7 +90,7 @@
  {
   "file": "libraries/net/http/src/parser.cpp",
   "from": "  return empty_last ? n - 1 : n;",
-  "to": "  return n;",
+  "to": "  return empty_last ? n : n;",
   "test": "http_entries_test",
   "filter": "head budget counts",
   "why": "the blank line ending a head is counted as a field: a head at its budget is refused"
@@ -124,7 +124,7 @@
   "from": "  arena_.release(); // the request ended",
   "to": "  // the request ended",
   "test": "http_entries_test",
-  "filter": "lent and given back",
+  "filter": "goes back before the next request",
   "why": "a request's arena is kept after the request ends"
  },
  {

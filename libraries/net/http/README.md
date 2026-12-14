@@ -312,7 +312,7 @@ pooling or name resolution (the composition connects the stream).
   early 413 stopping a chunked upload, no buffer, failing streams and sends, excess body
   bytes, an invalid config refused, and a simulated twin against the vtr server.
   Mutations: `tests/pipeline_mutations.json` and `tests/mutations.json` (the configs'
-  `valid()`; `tools/mutate.py --spec`).
+  `valid()`, the head budget, the arenas' checks; `tools/mutate.py --spec`).
 - `http_pipeline_fuzz`: the pipelined receive side over fuzzed response streams in fuzzed
   segments (no request left suspended, no spin, pools returned).
 - `tests/pipeline_interop_test.py` (`http_pipeline_interop`):

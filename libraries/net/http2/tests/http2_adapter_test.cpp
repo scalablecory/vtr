@@ -543,10 +543,11 @@ struct test_arenas {
   std::array<arena_type, slots> arenas{};
   std::array<bool, slots> used{};
   unsigned fail_at = 0, allocations = 0, lent = 0, returned = 0;
+  unsigned at_once = slots; // arenas out at once, at most
   bool none = false;
 
   arena_type* acquire() noexcept {
-    for (std::size_t i = 0; i < slots && !none; ++i)
+    for (std::size_t i = 0; i < slots && !none && lent - returned < at_once; ++i)
       if (!used[i]) {
         used[i] = true;
         arenas[i] = {alloc::span_arena(room[i]), this};
@@ -593,6 +594,11 @@ struct arena_probe {
     if (rq.path() == "/take") {
       kept = rq.take_arena();
       kept_head = rq.head;
+    }
+    if (rq.path() == "/big") {
+      static const std::string big(60000, 'z');
+      rs.write(big);
+      return;
     }
     rs.write("ok");
   }
@@ -792,6 +798,28 @@ TEST_CASE("h2 twin: a handler that takes the request's arena keeps its fields af
   CHECK_EQ(h.kept_head.target, std::string_view("/take"));
   h.kept.release();
   CHECK_EQ(src.returned, 1u);
+}
+
+TEST_CASE("h2 twin: a request's arena is given back while its response's body is still "
+          "being sent") {
+  fixture f;
+  f.ccfg.protocol.initial_window_size = 8192; // the /big body waits for WINDOW_UPDATEs
+  test_arenas src;
+  src.at_once = 1;
+  arena_probe h{&src};
+  auto s = serve_with(f, h, src);
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const http2::client_request rq[] = {{.authority = "h", .path = "/big"},
+                                      {.authority = "h", .path = "/after"}};
+  slot a, b;
+  http2::client_response rs[] = {a.r, b.r};
+  bool ok = false;
+  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+  CHECK_EQ(rs[0].status, 200);
+  CHECK_EQ(rs[0].body_size, 60000u);
+  CHECK_EQ(rs[1].status, 200); // the one arena was free again
+  CHECK_EQ(f.sstats.no_arena, 0u);
+  REQUIRE(f.run(close(c)));
 }
 
 TEST_CASE("h2 twin: with no arena from the source a request is answered 503 unhandled") {

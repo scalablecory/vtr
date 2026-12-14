@@ -208,8 +208,8 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "           accept_backoff > zero && max_request_buffers > 0;",
-  "to": "           max_request_buffers > 0;",
+  "from": "accept_backoff > zero && max_request_buffers > 0;",
+  "to": "max_request_buffers > 0;",
   "test": "http2_adapter_test",
   "why": "an accept backoff of 0 (a spin) is accepted",
   "filter": "valid refuses what the loops"
@@ -291,8 +291,8 @@
   "from": "  c->head = nullptr;\n  c->arena.release();\n}",
   "to": "  c->head = nullptr;\n}",
   "test": "http2_adapter_test",
-  "why": "the arena is kept until the stream's context is released, not given back once the response's HEADERS are written (survives: every test's response ends with its HEADERS or soon after, when the context goes and gives it back; only the memory held while a long body is sent differs)",
-  "filter": "arena"
+  "why": "the arena is kept while the response's body is sent, not given back once its HEADERS are written",
+  "filter": "given back while its response's body"
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/client.hpp",

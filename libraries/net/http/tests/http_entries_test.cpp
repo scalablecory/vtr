@@ -120,9 +120,10 @@ struct test_arenas {
   using arena_type = test_arena;
   test_arena arenas[4];
   int acquired = 0, released = 0, stray = 0, fail_at = 0;
+  int at_once = 4;   // arenas out at once, at most
   bool none = false; // lend nothing
   test_arena* acquire() noexcept {
-    if (none)
+    if (none || acquired - released >= at_once)
       return nullptr;
     for (test_arena& a : arenas)
       if (!a.lent) {
@@ -209,6 +210,19 @@ TEST_CASE("http: each request's head and trailers are in the arena its source le
   CHECK_EQ(source->acquired, 2);
   CHECK_EQ(source->released, 2);
   CHECK_EQ(source->stray, 0);
+}
+
+TEST_CASE("http: a request's arena goes back before the next request on the connection takes "
+          "one") {
+  fixture_t<arena_handler> f;
+  auto source = std::make_unique<test_arenas>();
+  source->at_once = 1;
+  f.h.source = source.get();
+  std::string reply;
+  REQUIRE(f.run(exchange_with(f, *source, std::string(next_request) + std::string(next_request),
+                              &reply)));
+  CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 2u);
+  CHECK_EQ(f.stats.no_arena, 0u);
 }
 
 TEST_CASE("http: an arena the handler takes outlives its connection, and the head in it stays "
@@ -518,25 +532,32 @@ namespace {
 using pipeline_t = http::pipelined_client<io::testing::scripted_stream<false, 32768>,
                                           exec::executor, sync::wait_list>;
 
-task<void> pipelined_get(pipeline_t& c, alloc::arena_ref arena, int* out_status,
-                         std::string* out_body, std::string* out_trailer) {
+// What run_pipelined saw.
+struct pipelined_run {
+  int status = 0;
+  bool read = false; // the body read to its end
+  std::string body, trailer;
+};
+
+task<void> pipelined_get(pipeline_t& c, alloc::arena_ref arena, pipelined_run* out) {
   auto r = co_await c.begin("GET", "/", "h");
   if (!r || !co_await r->finish())
     co_return;
   auto h = co_await r->receive(arena);
   if (!h)
     co_return;
-  *out_status = (*h)->status;
-  for (auto p = co_await r->read(); p && !p->empty(); p = co_await r->read())
-    out_body->append(reinterpret_cast<const char*>(p->data()), p->size());
-  *out_trailer = std::string((*h)->find_trailer("x-sum"));
+  out->status = (*h)->status;
+  for (;;) {
+    auto p = co_await r->read();
+    if (!p)
+      co_return;
+    if (p->empty())
+      break;
+    out->body.append(reinterpret_cast<const char*>(p->data()), p->size());
+  }
+  out->read = true;
+  out->trailer = std::string((*h)->find_trailer("x-sum"));
 }
-
-// What run_pipelined saw.
-struct pipelined_run {
-  int status = 0;
-  std::string body, trailer;
-};
 // Runs one pipelined GET answered by `reply`, all of it there at once.
 pipelined_run run_pipelined(std::string reply, alloc::arena_ref arena) {
   sim::world w;
@@ -548,7 +569,7 @@ pipelined_run run_pipelined(std::string reply, alloc::arena_ref arena) {
   io::testing::scripted_stream<false, 32768> s;
   pipeline_t c(s, ex, ex, pool, cfg, stats);
   pipelined_run out;
-  ex.spawn(pipelined_get(c, arena, &out.status, &out.body, &out.trailer));
+  ex.spawn(pipelined_get(c, arena, &out));
   s.feed(reply);
   for (int i = 0; i < 1000; ++i) {
     if (s.pending_writes())
@@ -567,6 +588,7 @@ TEST_CASE("http pipeline: a response read ahead to the buffer's end is read whol
     reply += "X-F" + std::to_string(i) + ": v\r\n";
   const pipelined_run r = run_pipelined(reply + "\r\n" + std::string(3500, 'b'), entries);
   CHECK_EQ(r.status, 200);
+  CHECK(r.read);
   CHECK_EQ(r.body.size(), 3500u);
 }
 
@@ -576,6 +598,7 @@ TEST_CASE("http pipeline: a full arena at each allocation site fails the respons
     source->fail_at = site;
     const pipelined_run r = run_pipelined(std::string(chunked_reply), *source->acquire());
     CHECK_EQ(r.status, site > 2 ? 200 : 0);
+    CHECK_EQ(r.read, site > 4);
     CHECK_EQ(r.trailer, std::string(site > 4 ? "9" : ""));
   }
 }
