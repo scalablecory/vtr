@@ -13,8 +13,8 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using designware::testing::i2c_model;
 using designware::testing::drive;
+using designware::testing::i2c_model;
 using i2c::address;
 using i2c::error;
 using i2c::message;
@@ -26,7 +26,7 @@ constexpr auto no_error = static_cast<error>(0xff);
 
 // The recovery lines over the model: open drain, a pulse is SCL released after a pull.
 struct model_lines {
-  i2c_model* m = nullptr;
+  i2c_model* model = nullptr;
   bool taken = false, scl_pulled = false, sda_pulled = false;
   unsigned takes = 0;
   void to_gpio() noexcept {
@@ -36,16 +36,16 @@ struct model_lines {
   void to_i2c() noexcept { taken = false; }
   void pull_scl(bool on) noexcept {
     if (scl_pulled && !on)
-      m->scl_pulse();
+      model->scl_pulse();
     scl_pulled = on;
   }
   void pull_sda(bool on) noexcept {
     if (sda_pulled && !on && !scl_pulled)
-      m->external_stop();
+      model->external_stop();
     sda_pulled = on;
   }
-  [[nodiscard]] bool scl() noexcept { return !scl_pulled && !m->scl_low(); }
-  [[nodiscard]] bool sda() noexcept { return !sda_pulled && !m->sda_low(); }
+  [[nodiscard]] bool scl() noexcept { return !scl_pulled && !model->scl_low(); }
+  [[nodiscard]] bool sda() noexcept { return !sda_pulled && !model->sda_low(); }
 };
 static_assert(designware::i2c_lines<model_lines>);
 
@@ -58,13 +58,13 @@ constexpr designware::i2c_config board{.clock_hz = 200'000'000, .max_hz = 400'00
 template <class C>
 struct basic_fixture {
   explicit basic_fixture(bool irqs = false) : interrupts(irqs) {
-    m.connect(0x50, t50);
-    m.connect(0x51, t51);
+    model.connect(0x50, t50);
+    model.connect(0x51, t51);
     started = ctl.start().has_value();
   }
   fixed_buffer_pool<128, 16> pool;
   recorder t50, t51;
-  i2c_model m;
+  i2c_model model;
   bool interrupts;
   C ctl = make();
   bool started = false;
@@ -74,33 +74,33 @@ struct basic_fixture {
     designware::i2c_config c = board;
     c.interrupts = interrupts;
     if constexpr (C::has_lines)
-      return C(model_bus(m), m.clock, c, model_lines{&m});
+      return C(model_bus(model), model.clock, c, model_lines{&model});
     else
-      return C(model_bus(m), m.clock, c);
+      return C(model_bus(model), model.clock, c);
   }
   using controller_type = C;
   C& controller() { return ctl; }
   recorder& target() { return t50; }
   recorder& second() { return t51; }
   lease buffer() { return pool.try_acquire(); }
-  bool run(task<void> t) { return drive(ctl, m, std::move(t), interrupts, &last); }
+  bool run(task<void> t) { return drive(ctl, model, std::move(t), interrupts, &last); }
   void inject(error e) {
     if (e == error::timeout)
-      m.stall_next = true;
+      model.stall_next = true;
     else
-      m.fail_next = true;
+      model.fail_next = true;
   }
 };
 
 struct fixture : basic_fixture<ctl_t> {
   using basic_fixture::basic_fixture;
-  void lose_arbitration(std::uint32_t after) { m.lose_at = static_cast<int>(after); }
+  void lose_arbitration(std::uint32_t after) { model.lose_at = static_cast<int>(after); }
   void stretch_past_bound(std::uint32_t at) {
-    m.stretch_at = static_cast<int>(at);
-    m.stretch = time::milliseconds(30);
+    model.stretch_at = static_cast<int>(at);
+    model.stretch = time::milliseconds(30);
   }
-  void stick_bus(bool recoverable) { m.set_sda_hold(recoverable ? 3 : -1); }
-  void unstick_bus() { m.set_sda_hold(0); }
+  void stick_bus(bool recoverable) { model.set_sda_hold(recoverable ? 3 : -1); }
+  void unstick_bus() { model.set_sda_hold(0); }
 };
 using bare_fixture = basic_fixture<bare_t>;
 
@@ -108,19 +108,19 @@ static_assert(i2c::controller<ctl_t>);
 static_assert(i2c::device<ctl_t::device>);
 
 lease filled(fixture& f, std::uint32_t n, std::uint8_t first = 1) {
-  lease l = f.buffer();
-  auto s = l.append(n);
+  lease buf = f.buffer();
+  auto s = buf.append(n);
   for (std::uint32_t i = 0; i < n; ++i)
     s[i] = static_cast<std::byte>(first + i);
-  return l;
+  return buf;
 }
 
 template <class D>
-task<void> send(D& d, lease l, message m, i2c::completion& out) {
-  out = co_await d.transfer(std::move(l), m);
+task<void> send(D& d, lease buf, message m, i2c::completion& out) {
+  out = co_await d.transfer(std::move(buf), m);
 }
 
-bool clean(const i2c_model& m) { return m.violations() == 0; }
+bool clean(const i2c_model& model) { return model.violations() == 0; }
 
 // A target that answers reads with its index and takes any write.
 class counting_target final : public i2c::sim::target {
@@ -158,8 +158,8 @@ void run_contract(bool interrupts) {
       std::fprintf(stderr, "  i2c contract case %s failed at line %d: %s\n", r.suite_case, r.line,
                    r.expr);
     CHECK(r.ok());
-    CHECK(clean(f.m));
-    CHECK_EQ(f.m.widths, 0u);
+    CHECK(clean(f.model));
+    CHECK_EQ(f.model.widths, 0u);
   }
 }
 
@@ -180,7 +180,7 @@ TEST_CASE("designware i2c: without recovery lines it passes what the contract as
       std::fprintf(stderr, "  i2c contract case %s failed at line %d: %s\n", r.suite_case, r.line,
                    r.expr);
     CHECK(r.ok());
-    CHECK(clean(f.m));
+    CHECK(clean(f.model));
   }
 }
 
@@ -244,22 +244,23 @@ TEST_CASE("designware i2c: start checks the block; attach waits for it") {
   i2c_model shallow(i2c_model::options{.depth = 1}); // IC_COMP_PARAM_1 says no usable FIFO
   ctl_t s(model_bus(shallow), shallow.clock, board, model_lines{&shallow});
   CHECK_EQ(s.start().error_or(no_error), error::fault);
-  i2c_model m;
+  i2c_model model;
   designware::i2c_config bad = board;
   bad.max_hz = 1'000'001;
   CHECK(!bad.valid());
-  ctl_t c(model_bus(m), m.clock, bad, model_lines{&m});
+  ctl_t c(model_bus(model), model.clock, bad, model_lines{&model});
   CHECK_EQ(c.start().error_or(no_error), error::invalid_argument);
-  ctl_t d(model_bus(m), m.clock, board, model_lines{&m});
+  ctl_t d(model_bus(model), model.clock, board, model_lines{&model});
   REQUIRE(d.start().has_value());
   CHECK_EQ(d.fifo_depths().tx, 32u);
   CHECK_EQ(d.fifo_depths().rx, 32u);
-  CHECK_EQ(m.intr_mask, 0u);
-  CHECK(!m.enabled());
-  CHECK(clean(m));
+  CHECK_EQ(model.intr_mask, 0u);
+  CHECK(!model.enabled());
+  CHECK(clean(model));
 }
 
-TEST_CASE("designware i2c: attach refuses 10-bit, a rate the counts cannot reach, and a full table") {
+TEST_CASE(
+    "designware i2c: attach refuses 10-bit, a rate the counts cannot reach, and a full table") {
   fixture f;
   CHECK_EQ(f.ctl.attach({address::ten(0x123), 100'000}).error_or(no_error), error::unsupported);
   CHECK_EQ(f.ctl.attach({address::seven(0x50), 1'000}).error_or(no_error), error::unsupported);
@@ -287,22 +288,22 @@ TEST_CASE("designware i2c: IC_CON and the counts are written disabled, once for 
   CHECK(f.run(send(*slow, filled(f, 1), message::write(1), c)));
   CHECK(c.status.has_value());
   const designware::i2c_timing ts = designware::i2c_timing_for(200'000'000, 100'000);
-  CHECK_EQ(f.m.con, 0x363u); // master, standard, RESTART_EN, slave off, TX_EMPTY_CTRL, hold
-  CHECK_EQ(f.m.ss_hcnt, std::uint32_t{ts.hcnt});
-  CHECK_EQ(f.m.ss_lcnt, std::uint32_t{ts.lcnt});
-  CHECK_EQ(f.m.spklen, std::uint32_t{ts.spklen});
-  CHECK_EQ(f.m.tar, 0x50u);
-  const auto writes = f.m.config_writes;
+  CHECK_EQ(f.model.con, 0x363u); // master, standard, RESTART_EN, slave off, TX_EMPTY_CTRL, hold
+  CHECK_EQ(f.model.ss_hcnt, std::uint32_t{ts.hcnt});
+  CHECK_EQ(f.model.ss_lcnt, std::uint32_t{ts.lcnt});
+  CHECK_EQ(f.model.spklen, std::uint32_t{ts.spklen});
+  CHECK_EQ(f.model.tar, 0x50u);
+  const auto writes = f.model.config_writes;
   CHECK(f.run(send(*slow, filled(f, 1), message::write(1), c)));
-  CHECK_EQ(f.m.config_writes, writes + 1); // IC_TAR alone
+  CHECK_EQ(f.model.config_writes, writes + 1); // IC_TAR alone
   CHECK(f.run(send(*fast, filled(f, 1), message::write(1), c)));
-  CHECK_EQ(f.m.con, 0x365u); // fast
-  CHECK_EQ(f.m.tar, 0x51u);
+  CHECK_EQ(f.model.con, 0x365u); // fast
+  CHECK_EQ(f.model.tar, 0x51u);
   const designware::i2c_timing tf = designware::i2c_timing_for(200'000'000, 400'000);
-  CHECK_EQ(f.m.fs_hcnt, std::uint32_t{tf.hcnt});
-  CHECK_EQ(f.m.fs_lcnt, std::uint32_t{tf.lcnt});
-  CHECK(f.m.hz() <= 400'000u);
-  CHECK_EQ(f.m.config_live, 0u);
+  CHECK_EQ(f.model.fs_hcnt, std::uint32_t{tf.hcnt});
+  CHECK_EQ(f.model.fs_lcnt, std::uint32_t{tf.lcnt});
+  CHECK(f.model.hz() <= 400'000u);
+  CHECK_EQ(f.model.config_live, 0u);
 }
 
 // --- transfers ------------------------------------------------------------------------------
@@ -311,7 +312,7 @@ TEST_CASE("designware i2c: a write and a read longer than the FIFOs, polled and 
   for (const bool irqs : {false, true}) {
     fixture f(irqs);
     counting_target big;
-    f.m.connect(0x40, big);
+    f.model.connect(0x40, big);
     auto d = f.ctl.attach({address::seven(0x40), 400'000});
     REQUIRE(d.has_value());
     i2c::completion c;
@@ -320,18 +321,18 @@ TEST_CASE("designware i2c: a write and a read longer than the FIFOs, polled and 
     CHECK_EQ(c.transferred, 100u);
     CHECK_EQ(big.written, 100u);
     CHECK_EQ(big.got[99], std::uint8_t{100});
-    lease l = f.buffer();
-    (void)l.append(120);
-    CHECK(f.run(send(*d, std::move(l), message::read(120), c)));
+    lease buf = f.buffer();
+    (void)buf.append(120);
+    CHECK(f.run(send(*d, std::move(buf), message::read(120), c)));
     CHECK(c.status.has_value());
     CHECK_EQ(c.transferred, 120u);
     CHECK_EQ(c.buffer.bytes()[0], std::byte{0});
     CHECK_EQ(c.buffer.bytes()[119], std::byte{119});
-    CHECK_EQ(big.lasts, 1u);           // only the last read byte not acknowledged
-    CHECK(f.m.max_rx_level <= 32u);    // never more reads outstanding than the FIFO holds
-    CHECK(clean(f.m));
-    CHECK_EQ(f.m.intr_mask, 0u); // idle: nothing can interrupt
-    CHECK(!f.m.irq());
+    CHECK_EQ(big.lasts, 1u);            // only the last read byte not acknowledged
+    CHECK(f.model.max_rx_level <= 32u); // never more reads outstanding than the FIFO holds
+    CHECK(clean(f.model));
+    CHECK_EQ(f.model.intr_mask, 0u); // idle: nothing can interrupt
+    CHECK(!f.model.irq());
     if (irqs) {
       CHECK(f.last.irq_polls > 0u);
       CHECK(f.last.irq_polls < 40u); // a FIFO's worth a wake, not a byte's
@@ -343,7 +344,7 @@ TEST_CASE("designware i2c: a write and a read longer than the FIFOs, polled and 
 TEST_CASE("designware i2c: a probe is one read with STOP whose byte is dropped") {
   fixture f;
   counting_target t;
-  f.m.connect(0x40, t);
+  f.model.connect(0x40, t);
   auto d = f.ctl.attach({address::seven(0x40), 100'000});
   REQUIRE(d.has_value());
   i2c::completion c;
@@ -368,14 +369,14 @@ public:
 TEST_CASE("designware i2c: an address refused after a repeated START counts the bytes before") {
   fixture f;
   no_read_target t;
-  f.m.connect(0x40, t);
+  f.model.connect(0x40, t);
   auto d = f.ctl.attach({address::seven(0x40), 100'000});
   REQUIRE(d.has_value());
   i2c::completion c;
   CHECK(f.run(send(*d, filled(f, 3), message::write_read(1, 2), c)));
   CHECK_EQ(c.status.error_or(no_error), error::nack_address);
   CHECK_EQ(c.transferred, 1u);
-  CHECK(clean(f.m));
+  CHECK(clean(f.model));
 }
 
 TEST_CASE("designware i2c: TX_FLUSH_CNT places a refused byte past the first FIFO's worth") {
@@ -387,20 +388,20 @@ TEST_CASE("designware i2c: TX_FLUSH_CNT places a refused byte past the first FIF
   CHECK(f.run(send(*d, filled(f, 60), message::write(60), c)));
   CHECK_EQ(c.status.error_or(no_error), error::nack_data);
   CHECK_EQ(c.transferred, 40u);
-  CHECK(clean(f.m));
+  CHECK(clean(f.model));
 }
 
 TEST_CASE("designware i2c: a target stretching within the bound only adds time") {
   fixture f;
   slow_target t;
-  f.m.connect(0x40, t);
+  f.model.connect(0x40, t);
   auto d = f.ctl.attach({address::seven(0x40), 400'000});
   REQUIRE(d.has_value());
   i2c::completion c;
-  const time::instant t0 = f.m.clock.t;
+  const time::instant t0 = f.model.clock.at;
   CHECK(f.run(send(*d, filled(f, 4), message::write(4), c)));
   CHECK(c.status.has_value());
-  CHECK(f.m.clock.t - t0 >= time::milliseconds(8));
+  CHECK(f.model.clock.at - t0 >= time::milliseconds(8));
   CHECK_EQ(f.ctl.stats().stretch_timeouts, 0u);
 }
 
@@ -410,31 +411,31 @@ TEST_CASE("designware i2c: SDA held for good: nine pulses, bus_stuck, nothing se
   fixture f;
   auto d = f.ctl.attach({address::seven(0x50), 100'000});
   REQUIRE(d.has_value());
-  f.m.set_sda_hold(-1);
+  f.model.set_sda_hold(-1);
   i2c::completion c;
   CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
   CHECK_EQ(c.status.error_or(no_error), error::bus_stuck);
   CHECK_EQ(c.transferred, 0u);
-  CHECK_EQ(f.m.scl_pulses, 9u); // and no STOP: SDA never came up
+  CHECK_EQ(f.model.scl_pulses, 9u); // and no STOP: SDA never came up
   CHECK_EQ(f.t50.starts, 0u);
   CHECK_EQ(f.ctl.stats().stuck, 1u);
   CHECK(!f.ctl.lines().taken); // given back to the block
-  f.m.set_sda_hold(0);
+  f.model.set_sda_hold(0);
   CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
   CHECK(c.status.has_value());
-  CHECK(clean(f.m));
+  CHECK(clean(f.model));
 }
 
 TEST_CASE("designware i2c: SDA held for three pulses: freed with a STOP, the transaction again") {
   fixture f;
   auto d = f.ctl.attach({address::seven(0x50), 100'000});
   REQUIRE(d.has_value());
-  f.m.set_sda_hold(3);
+  f.model.set_sda_hold(3);
   i2c::completion c;
   CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
   CHECK(c.status.has_value());
-  CHECK_EQ(f.m.scl_pulses, 4u); // three to free SDA, the STOP's
-  CHECK_EQ(f.m.external_stops, 1u);
+  CHECK_EQ(f.model.scl_pulses, 4u); // three to free SDA, the STOP's
+  CHECK_EQ(f.model.external_stops, 1u);
   CHECK_EQ(f.ctl.stats().retries, 1u);
   CHECK_EQ(f.ctl.stats().recoveries, 1u);
   CHECK(f.t50.got({1, 2}));
@@ -444,12 +445,12 @@ TEST_CASE("designware i2c: an arbitration loss on an idle bus clocks nothing") {
   fixture f;
   auto d = f.ctl.attach({address::seven(0x50), 100'000});
   REQUIRE(d.has_value());
-  f.m.lose_at = 0;
+  f.model.lose_at = 0;
   i2c::completion c;
   CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
   CHECK_EQ(c.status.error_or(no_error), error::arbitration_lost);
   CHECK_EQ(c.transferred, 0u);
-  CHECK_EQ(f.m.scl_pulses, 0u);
+  CHECK_EQ(f.model.scl_pulses, 0u);
   CHECK_EQ(f.ctl.stats().recoveries, 0u);
   CHECK_EQ(f.ctl.lines().takes, 1u);
 }
@@ -458,36 +459,36 @@ TEST_CASE("designware i2c: SCL held past the ABORT's bound: disabled by force, t
   fixture f;
   auto d = f.ctl.attach({address::seven(0x50), 100'000});
   REQUIRE(d.has_value());
-  f.m.stretch_at = 1;
-  f.m.stretch = time::seconds(10);
+  f.model.stretch_at = 1;
+  f.model.stretch = time::seconds(10);
   i2c::completion c;
   CHECK(f.run(send(*d, filled(f, 3), message::write(3), c)));
   CHECK_EQ(c.status.error_or(no_error), error::clock_stretch_timeout);
   CHECK_EQ(f.ctl.stats().forced_disables, 1u);
-  CHECK(f.m.clock.t < time::instant{} + time::milliseconds(100)); // bounded, not 10 s
+  CHECK(f.model.clock.at < time::instant{} + time::milliseconds(100)); // bounded, not 10 s
   // The block cannot disable while the target holds SCL: the lines cannot free it.
   CHECK(f.run(send(*d, filled(f, 1), message::write(1), c)));
   CHECK_EQ(c.status.error_or(no_error), error::bus_stuck);
   CHECK_EQ(c.transferred, 0u);
-  CHECK(f.m.clock.t < time::instant{} + time::seconds(1));
+  CHECK(f.model.clock.at < time::instant{} + time::seconds(1));
   // The target lets go: the next transaction works.
-  f.m.advance_to(time::instant{} + time::seconds(11));
+  f.model.advance_to(time::instant{} + time::seconds(11));
   CHECK(f.run(send(*d, filled(f, 1), message::write(1), c)));
   CHECK(c.status.has_value());
-  CHECK(clean(f.m));
+  CHECK(clean(f.model));
 }
 
 TEST_CASE("designware i2c: without lines a stuck SDA is arbitration_lost and a stall timeout") {
   bare_fixture f;
   auto d = f.ctl.attach({address::seven(0x50), 100'000});
   REQUIRE(d.has_value());
-  f.m.set_sda_hold(-1);
+  f.model.set_sda_hold(-1);
   i2c::completion c;
   CHECK(f.run(send(*d, f.buffer(), message::probe(), c)));
   CHECK_EQ(c.status.error_or(no_error), error::arbitration_lost);
-  f.m.set_sda_hold(0);
-  f.m.stretch_at = 0;
-  f.m.stretch = time::milliseconds(30);
+  f.model.set_sda_hold(0);
+  f.model.stretch_at = 0;
+  f.model.stretch = time::milliseconds(30);
   CHECK(f.run(send(*d, f.buffer(), message::probe(), c)));
   CHECK_EQ(c.status.error_or(no_error), error::timeout); // SCL cannot be read
   CHECK(f.run(send(*d, f.buffer(), message::probe(), c)));
@@ -498,7 +499,7 @@ TEST_CASE("designware i2c: a dropped link is fault, bounded, and counted") {
   fixture f;
   auto d = f.ctl.attach({address::seven(0x50), 100'000});
   REQUIRE(d.has_value());
-  f.m.gone = true;
+  f.model.gone = true;
   i2c::completion c;
   CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
   CHECK_EQ(c.status.error_or(no_error), error::fault);

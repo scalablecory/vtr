@@ -64,9 +64,9 @@ struct i2c_timing {
 // Not ok for a zero clock or rate, a rate past fast-mode plus (1 MHz), or counts past their
 // fields at this clock.
 constexpr i2c_timing i2c_timing_for(std::uint32_t clk_hz, std::uint32_t baud) noexcept {
-  i2c_timing t;
+  i2c_timing timing;
   if (clk_hz == 0 || baud == 0 || baud > 1'000'000)
-    return t;
+    return timing;
   auto cycles_ns = [&](std::uint64_t ns) {
     return (std::uint64_t{clk_hz} * ns + 999'999'999) / 1'000'000'000;
   };
@@ -91,24 +91,25 @@ constexpr i2c_timing i2c_timing_for(std::uint32_t clk_hz, std::uint32_t baud) no
     high = 2 * spk + 13;
   const std::uint64_t lcnt = low - 1, hcnt = high - spk - 7;
   if (spk > 255 || lcnt > 0xffff || hcnt > 0xffff)
-    return t;
+    return timing;
   // IC_SDA_TX_HOLD may not pass LCNT - 2 (Table 1137): 300 ns is under the low period
   // less two cycles at every rate up to 1 MHz (the tests check it across clocks).
   const std::uint64_t hold = cycles_ns(300);
-  t.ok = true;
-  t.fast = fast;
-  t.hcnt = static_cast<std::uint16_t>(hcnt);
-  t.lcnt = static_cast<std::uint16_t>(lcnt);
-  t.spklen = static_cast<std::uint8_t>(spk);
-  t.sda_hold = static_cast<std::uint16_t>(hold);
-  t.hz = static_cast<std::uint32_t>(clk_hz / (low + high));
-  return t;
+  timing.ok = true;
+  timing.fast = fast;
+  timing.hcnt = static_cast<std::uint16_t>(hcnt);
+  timing.lcnt = static_cast<std::uint16_t>(lcnt);
+  timing.spklen = static_cast<std::uint8_t>(spk);
+  timing.sda_hold = static_cast<std::uint16_t>(hold);
+  timing.hz = static_cast<std::uint32_t>(clk_hz / (low + high));
+  return timing;
 }
 
 // Why the block aborted a transfer, from IC_TX_ABRT_SOURCE. Several causes may be set; the
 // first in this order wins: the address refused, a data byte refused, arbitration lost,
 // the driver's ABORT. Any other source (or none) is `other`: a fault.
 enum class abort_cause : std::uint8_t { address_nack, data_nack, arbitration_lost, user, other };
+// An abort's cause and how many commands it flushed (decode_abort's result).
 struct abort_info {
   abort_cause cause = abort_cause::other;
   std::uint32_t flushed = 0; // TX_FLUSH_CNT: commands discarded from the TX FIFO
@@ -134,10 +135,10 @@ constexpr abort_info decode_abort(std::uint32_t source) noexcept {
 struct i2c_fifo_depths {
   std::uint32_t tx = 0, rx = 0;
 };
-constexpr i2c_fifo_depths decode_comp_param_1(std::uint32_t v) noexcept {
-  if (v == 0xffff'ffffu)
+constexpr i2c_fifo_depths decode_comp_param_1(std::uint32_t param) noexcept {
+  if (param == 0xffff'ffffu)
     return {};
-  const std::uint32_t rx = ((v >> 8) & 0xffu) + 1, tx = ((v >> 16) & 0xffu) + 1;
+  const std::uint32_t rx = ((param >> 8) & 0xffu) + 1, tx = ((param >> 16) & 0xffu) + 1;
   if (rx < 2 || tx < 2)
     return {};
   return {tx, rx};

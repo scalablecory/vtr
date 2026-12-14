@@ -56,13 +56,13 @@ private:
 
 // The recovery lines, read from the input.
 struct hostile_lines {
-  source* s;
+  source* input;
   void to_gpio() noexcept {}
   void to_i2c() noexcept {}
   void pull_scl(bool) noexcept {}
   void pull_sda(bool) noexcept {}
-  [[nodiscard]] bool scl() noexcept { return (s->next() & 1u) != 0; }
-  [[nodiscard]] bool sda() noexcept { return (s->next() & 1u) != 0; }
+  [[nodiscard]] bool scl() noexcept { return (input->next() & 1u) != 0; }
+  [[nodiscard]] bool sda() noexcept { return (input->next() & 1u) != 0; }
 };
 
 // CTRLR0, TXFTLR and RXFTLR keep what was written (below a 32-entry FIFO for the
@@ -100,8 +100,8 @@ private:
 };
 
 template <class D, class M, class C>
-vtr::task<void> send(D& d, vtr::lease l, M msg, C& out, bool& done) {
-  out = co_await d.transfer(std::move(l), msg);
+vtr::task<void> send(D& d, vtr::lease buf, M msg, C& out, bool& done) {
+  out = co_await d.transfer(std::move(buf), msg);
   done = true;
 }
 
@@ -113,7 +113,7 @@ void run(Ctl& ctl, vclock& clock, vtr::task<void> t, const bool& done) {
   vtr::start_detached(std::move(t), &hook);
   for (int i = 0; i < 20'000 && !hook.done; ++i) {
     (void)ctl.poll();
-    clock.t = clock.t + vtr::time::microseconds(50);
+    clock.at = clock.at + vtr::time::microseconds(50);
   }
   if (!hook.done || !done)
     std::abort(); // a bound did not hold
@@ -130,17 +130,17 @@ void fuzz_i2c(source& s, unsigned pick, bool irqs) {
   if (!d)
     std::abort();
   vtr::fixed_buffer_pool<64, 1> pool;
-  vtr::lease l = pool.try_acquire();
-  (void)l.append(40);
+  vtr::lease buf = pool.try_acquire();
+  (void)buf.append(40);
   const vtr::i2c::message msgs[] = {vtr::i2c::message::write(40), vtr::i2c::message::read(40),
                                     vtr::i2c::message::write_read(2, 38),
                                     vtr::i2c::message::probe()};
   const vtr::i2c::message msg = msgs[pick];
   if (pick == 3)
-    l = pool.try_acquire(); // a probe moves no bytes
+    buf = pool.try_acquire(); // a probe moves no bytes
   vtr::i2c::completion c;
   bool done = false;
-  run(ctl, clock, send(*d, std::move(l), msg, c, done), done);
+  run(ctl, clock, send(*d, std::move(buf), msg, c, done), done);
   if (c.transferred > 40 || ctl.in_flight())
     std::abort();
 }
@@ -151,19 +151,20 @@ void fuzz_ssi(source& s, unsigned pick, bool irqs) {
       ssi_bus(&s), clock, {.clock_hz = 200'000'000, .native_selects = 2, .interrupts = irqs});
   if (!ctl.start())
     std::abort();
-  auto d = ctl.attach({.chip_select = 0, .word_bits = static_cast<std::uint8_t>(pick == 3 ? 16 : 8),
+  auto d = ctl.attach({.chip_select = 0,
+                       .word_bits = static_cast<std::uint8_t>(pick == 3 ? 16 : 8),
                        .max_hz = 10'000'000});
   if (!d)
     std::abort();
   vtr::fixed_buffer_pool<64, 1> pool;
-  vtr::lease l = pool.try_acquire();
-  (void)l.append(32);
+  vtr::lease buf = pool.try_acquire();
+  (void)buf.append(32);
   const vtr::spi::message msgs[] = {vtr::spi::message::write(32), vtr::spi::message::read(32),
                                     vtr::spi::message::write_read(4, 28),
                                     vtr::spi::message::exchange(32)};
   vtr::spi::completion c;
   bool done = false;
-  run(ctl, clock, send(*d, std::move(l), msgs[pick], c, done), done);
+  run(ctl, clock, send(*d, std::move(buf), msgs[pick], c, done), done);
   if (c.transferred > 32)
     std::abort();
 }

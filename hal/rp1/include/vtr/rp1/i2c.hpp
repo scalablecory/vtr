@@ -81,16 +81,16 @@ private:
                  std::uint32_t sda_n) noexcept
       : bank_(&bank), scl_(std::move(scl)), sda_(std::move(sda)), scl_n_(scl_n), sda_n_(sda_n) {}
   void release(std::uint32_t n) noexcept {
-    (void)bank_->set_overrides(n, {.output = override_mode::low,
-                                   .output_enable = override_mode::low});
+    (void)bank_->set_overrides(n,
+                               {.output = override_mode::low, .output_enable = override_mode::low});
   }
   void pull(std::uint32_t n) noexcept {
-    (void)bank_->set_overrides(n, {.output = override_mode::low,
-                                   .output_enable = override_mode::high});
+    (void)bank_->set_overrides(
+        n, {.output = override_mode::low, .output_enable = override_mode::high});
   }
 
   bank_type* bank_ = nullptr;
-  pin_type scl_, sda_;                   // the claims, and RIO_IN for each line
+  pin_type scl_, sda_;                  // the claims, and RIO_IN for each line
   std::uint32_t scl_n_ = 0, sda_n_ = 0; // their numbers in bank 0
 };
 
@@ -105,8 +105,8 @@ public:
   // `config`'s clock_hz is replaced by the block's (peripheral::clock_hz()).
   i2c_block(peripheral<W>&& block, Clock& clock, const designware::i2c_config& config,
             Lines lines = Lines{}) noexcept
-      : p_(std::move(block)), c_(p_.registers(), clock, with_clock(config, p_.clock_hz()),
-                                 std::move(lines)) {}
+      : p_(std::move(block)),
+        c_(p_.registers(), clock, with_clock(config, p_.clock_hz()), std::move(lines)) {}
   i2c_block(const i2c_block&) = delete;
   i2c_block& operator=(const i2c_block&) = delete;
 
@@ -117,9 +117,7 @@ public:
       return std::unexpected(i2c::error::invalid_argument);
     return c_.start();
   }
-  i2c::result<device_type> attach(const i2c::device_config& cfg) noexcept {
-    return c_.attach(cfg);
-  }
+  i2c::result<device_type> attach(const i2c::device_config& cfg) noexcept { return c_.attach(cfg); }
   // The controller's poll, then the source's acknowledge. True if it completed a transfer.
   bool poll() noexcept {
     const bool any = c_.poll();

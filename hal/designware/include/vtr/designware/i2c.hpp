@@ -106,6 +106,7 @@ struct i2c_stats {
 template <i2c_lines Lines>
 class bus_recovery {
 public:
+  // What step() found: still running, both lines already high, SDA freed, SDA still held.
   enum class outcome : std::uint8_t { running, idle, freed, stuck };
   // `half`: half an SCL period at the bus's rate (at least 5 us).
   void begin(time::instant now, time::duration half) noexcept {
@@ -119,7 +120,15 @@ public:
   [[nodiscard]] unsigned pulses() const noexcept { return pulses_; }
 
 private:
-  enum class state : std::uint8_t { take, wait_scl, pulse, stop_scl, stop_sda, stop_rise, stop_end };
+  enum class state : std::uint8_t {
+    take,
+    wait_scl,
+    pulse,
+    stop_scl,
+    stop_sda,
+    stop_rise,
+    stop_end
+  };
   outcome finish(Lines& lines, outcome o) noexcept;
   state pc_ = state::take;
   time::instant due_{};
@@ -128,18 +137,21 @@ private:
 };
 
 namespace detail {
+// One transfer's request: the device, its rate's counts and the message.
 struct i2c_params {
   i2c::device_config config{};
   i2c_timing timing{};
   i2c::message msg{};
 };
+// A queued transfer's state: set by submit, `transferred` by the running transfer.
 struct i2c_payload {
-  i2c_params p{};
+  i2c_params params{};
   bool cancel = false;
   std::uint32_t transferred = 0;
 };
 } // namespace detail
 
+// A DW_apb_i2c block as an i2c::controller (see the header comment).
 template <regs::bus B, time::clock Clock, i2c_lines Lines = no_lines, std::size_t Depth = 8,
           std::size_t Devices = 8>
 class i2c_controller {
@@ -156,22 +168,23 @@ public:
     using table_type = typename queue_type::table_type;
     using params_type = detail::i2c_params;
     using result_type = i2c::completion;
-    static table_type& table(i2c_controller& c) noexcept { return c.q_.table(); }
-    static io::result<bool> submit(i2c_controller& c, slot& s, const params_type& p) noexcept {
-      return c.submit(s, p);
+    static table_type& table(i2c_controller& ctl) noexcept { return ctl.q_.table(); }
+    static io::result<bool> submit(i2c_controller& ctl, slot& op,
+                                   const params_type& params) noexcept {
+      return ctl.submit(op, params);
     }
-    static void cancel(i2c_controller&, slot& s) noexcept { s.payload.cancel = true; }
-    static result_type finish(i2c_controller&, slot& s) noexcept {
+    static void cancel(i2c_controller&, slot& op) noexcept { op.payload.cancel = true; }
+    static result_type finish(i2c_controller&, slot& op) noexcept {
       i2c::result<void> st{};
-      if (0 > s.result)
-        st = std::unexpected(static_cast<i2c::error>(-s.result));
-      return {st, s.payload.transferred, std::move(s.buffer)};
+      if (0 > op.result)
+        st = std::unexpected(static_cast<i2c::error>(-op.result));
+      return {st, op.payload.transferred, std::move(op.buffer)};
     }
-    static result_type fail(io::error e, vtr::lease&& l) noexcept {
-      return {std::unexpected(e == io::error::no_buffer_space ? i2c::error::no_buffer_space
-                              : e == io::error::canceled      ? i2c::error::canceled
-                                                              : i2c::error::invalid_argument),
-              0, std::move(l)};
+    static result_type fail(io::error why, vtr::lease&& buffer) noexcept {
+      return {std::unexpected(why == io::error::no_buffer_space ? i2c::error::no_buffer_space
+                              : why == io::error::canceled      ? i2c::error::canceled
+                                                                : i2c::error::invalid_argument),
+              0, std::move(buffer)};
     }
   };
 
@@ -179,13 +192,14 @@ public:
   class device {
   public:
     device() noexcept = default;
-    device(device&& o) noexcept : c_(std::exchange(o.c_, nullptr)), cfg_(o.cfg_), t_(o.t_) {}
-    device& operator=(device&& o) noexcept {
-      if (this != &o) {
+    device(device&& other) noexcept
+        : c_(std::exchange(other.c_, nullptr)), cfg_(other.cfg_), t_(other.t_) {}
+    device& operator=(device&& other) noexcept {
+      if (this != &other) {
         reset();
-        c_ = std::exchange(o.c_, nullptr);
-        cfg_ = o.cfg_;
-        t_ = o.t_;
+        c_ = std::exchange(other.c_, nullptr);
+        cfg_ = other.cfg_;
+        t_ = other.t_;
       }
       return *this;
     }
@@ -193,9 +207,9 @@ public:
     device& operator=(const device&) = delete;
     ~device() { reset(); }
 
-    io::slot_awaiter<transfer_ops> transfer(vtr::lease l, const i2c::message& m,
-                                            io::cancel_token t = {}) noexcept {
-      return {*c_, std::move(l), detail::i2c_params{cfg_, t_, m}, t};
+    io::slot_awaiter<transfer_ops> transfer(vtr::lease buffer, const i2c::message& msg,
+                                            io::cancel_token cancel = {}) noexcept {
+      return {*c_, std::move(buffer), detail::i2c_params{cfg_, t_, msg}, cancel};
     }
     [[nodiscard]] const i2c::device_config& config() const noexcept { return cfg_; }
     [[nodiscard]] std::uint32_t clock_hz() const noexcept { return c_ == nullptr ? 0 : t_.hz; }
@@ -294,7 +308,7 @@ private:
   queue_type q_;
   std::array<binding, Devices> bound_{};
   std::uint32_t tx_depth_ = 0, rx_depth_ = 0; // from start(); 0: not started
-  i2c_timing programmed_{}; // the counts the block holds (not ok: unknown)
+  i2c_timing programmed_{};                   // the counts the block holds (not ok: unknown)
   // The active transaction: its slot, id and phase; the commands issued, the commands the
   // block has taken from the TX FIFO (from a recovery on: the bytes it had moved), the
   // reads issued, read (into the buffer) and expected; the RX_TL and mask last written;

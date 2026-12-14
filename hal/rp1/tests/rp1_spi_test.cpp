@@ -27,8 +27,8 @@ using spi::testing::recorder;
 namespace {
 
 constexpr auto no_spi_error = static_cast<spi::error>(0xff);
-constexpr unsigned spi0_vector = 19;                      // Table 2's SPI0 interrupt
-constexpr std::array<std::uint32_t, 2> cs_pins{8, 7};     // the header's CE0 and CE1
+constexpr unsigned spi0_vector = 19;                  // Table 2's SPI0 interrupt
+constexpr std::array<std::uint32_t, 2> cs_pins{8, 7}; // the header's CE0 and CE1
 constexpr unsigned msi_line = 11;
 
 using gmodel = gpio_model<model>;
@@ -72,41 +72,41 @@ struct rig {
   static constexpr bool gpio = !std::is_same_v<B, native_t>;
   explicit rig(bool irqs = false, rp1::block_id id = rp1::block_id::spi0)
       : started(fx.bring_up(ch).has_value()), gm(fx.rp1),
-        bank(blocks_of(ch), rp1::bank_voltage::v3_3), dev(m, fx.rp1, id),
-        interrupts(irqs), blk(make(ch, id, m, bank, irqs)) {
-    m.hook_ctx = this;
-    m.on_irq = [](void* ctx, bool level) {
+        bank(blocks_of(ch), rp1::bank_voltage::v3_3), dev(bus_model, fx.rp1, id), interrupts(irqs),
+        blk(make(ch, id, bus_model, bank, irqs)) {
+    bus_model.hook_ctx = this;
+    bus_model.on_irq = [](void* ctx, bool level) {
       static_cast<rig*>(ctx)->fx.rp1.set_source(spi0_vector, level);
     };
     gm.hook_ctx = this;
     gm.on_pin = [](void* ctx, std::uint32_t n) { static_cast<rig*>(ctx)->follow_pin(n); };
     if constexpr (gpio) {
-      m.connect_gpio(0, t0);
-      m.connect_gpio(1, t1);
+      bus_model.connect_gpio(0, t0);
+      bus_model.connect_gpio(1, t1);
     } else {
-      m.connect_native(0, t0);
-      m.connect_native(1, t1);
+      bus_model.connect_native(0, t0);
+      bus_model.connect_native(1, t1);
     }
     if (irqs)
       routed = blk.route(msi_lines{}, msi_line).has_value();
     block_started = blk.start().has_value();
   }
-  static B make(chip& c, rp1::block_id id, ssi_model& m, bank_t& bank, bool irqs) {
+  static B make(chip& c, rp1::block_id id, ssi_model& bus_model, bank_t& bank, bool irqs) {
     designware::ssi_config cfg{.native_selects = gpio ? 0u : 4u, .interrupts = irqs};
     if constexpr (gpio) {
       auto s = selects_t::take(bank, cs_pins);
       if (!s)
         std::abort();
-      return B(claim(c, id), m.clock, cfg, std::move(*s));
+      return B(claim(c, id), bus_model.clock, cfg, std::move(*s));
     } else {
-      return B(claim(c, id), m.clock, cfg);
+      return B(claim(c, id), bus_model.clock, cfg);
     }
   }
   // A GPIO select's wire is the bus model's chip-select line.
   void follow_pin(std::uint32_t n) {
     for (std::uint32_t i = 0; i < cs_pins.size(); ++i)
       if (cs_pins[i] == n)
-        m.drive_cs(i, gm.wire(n));
+        bus_model.drive_cs(i, gm.wire(n));
   }
 
   fixture fx;
@@ -114,7 +114,7 @@ struct rig {
   bool started;
   gmodel gm;
   bank_t bank;
-  ssi_model m;
+  ssi_model bus_model;
   dw_block<ssi_model> dev;
   bool interrupts;
   B blk;
@@ -125,7 +125,7 @@ struct rig {
 
   [[nodiscard]] bool ready() const { return started && routed && block_started; }
   [[nodiscard]] bool clean() const {
-    return fx.rp1.unmodelled == 0 && fx.rp1.faults == 0 && m.violations() == 0 &&
+    return fx.rp1.unmodelled == 0 && fx.rp1.faults == 0 && bus_model.violations() == 0 &&
            gm.unknown == 0;
   }
 
@@ -134,18 +134,18 @@ struct rig {
   B& controller() { return blk; }
   recorder& target(std::uint32_t cs) { return cs == 0 ? t0 : t1; }
   lease buffer() { return pool.try_acquire(); }
-  bool run(task<void> t) { return run_on(blk, m, fx.rp1, std::move(t), interrupts, &last); }
+  bool run(task<void> t) { return run_on(blk, bus_model, fx.rp1, std::move(t), interrupts, &last); }
   void inject(spi::error e, std::uint32_t after) {
     if (e == spi::error::timeout)
-      m.stall_after = static_cast<int>(after);
+      bus_model.stall_after = static_cast<int>(after);
     else
-      m.overrun_after = static_cast<int>(after);
+      bus_model.overrun_after = static_cast<int>(after);
   }
 };
 
 template <class D>
-task<void> send(D& d, lease l, message msg, spi::completion& out) {
-  out = co_await d.transfer(std::move(l), msg);
+task<void> send(D& d, lease buf, message msg, spi::completion& out) {
+  out = co_await d.transfer(std::move(buf), msg);
 }
 
 template <class B>
@@ -182,10 +182,10 @@ TEST_CASE("rp1 spi: a GPIO select carries more than the FIFO, by MSI, the select
   REQUIRE(d.has_value());
   CHECK(r.gm.wire(cs_pins[0])); // active low: idle high
   const unsigned edges = r.gm.state(cs_pins[0]).wire_changes;
-  lease l = r.buffer();
-  (void)l.append(300);
+  lease buf = r.buffer();
+  (void)buf.append(300);
   spi::completion c;
-  CHECK(r.run(send(*d, std::move(l), message::write(300), c)));
+  CHECK(r.run(send(*d, std::move(buf), message::write(300), c)));
   CHECK(c.status.has_value());
   CHECK_EQ(c.transferred, 300u);
   CHECK_EQ(r.t0.words, 300u);
@@ -236,8 +236,8 @@ TEST_CASE("rp1 spi: a dropped link is fault") {
   REQUIRE(d.has_value());
   r.fx.rp1.link_down();
   spi::completion c;
-  lease l = r.buffer();
-  (void)l.append(4);
-  CHECK(r.run(send(*d, std::move(l), message::write(4), c)));
+  lease buf = r.buffer();
+  (void)buf.append(4);
+  CHECK(r.run(send(*d, std::move(buf), message::write(4), c)));
   CHECK_EQ(c.status.error_or(no_spi_error), spi::error::fault);
 }

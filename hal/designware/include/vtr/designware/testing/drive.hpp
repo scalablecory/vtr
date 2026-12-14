@@ -35,42 +35,42 @@ struct run_stats {
 // One step: a poll if it is due, else the model's clock moved to the next thing due. False
 // when nothing is left to happen, or on an interrupt storm (over 1000 idle steps).
 template <class Driver, class Model>
-bool settle_once(Driver& d, Model& m, bool interrupts, run_stats& out_stats) {
-  const bool irq = m.irq();
-  const bool due = m.clock.t >= d.next_due();
+bool settle_once(Driver& driver, Model& model, bool interrupts, run_stats& out_stats) {
+  const bool irq = model.irq();
+  const bool due = model.clock.at >= driver.next_due();
   if (!interrupts || irq || due) {
     ++out_stats.polls;
     if (irq && !due)
       ++out_stats.irq_polls;
-    if (d.poll())
+    if (driver.poll())
       return true;
   }
-  time::instant next = m.next_due();
-  if (const time::instant dd = d.next_due(); dd < next)
+  time::instant next = model.next_due();
+  if (const time::instant dd = driver.next_due(); dd < next)
     next = dd;
   if (next == time::instant::max())
     return false;
-  if (next <= m.clock.t) {
-    if (interrupts && m.irq()) {
+  if (next <= model.clock.at) {
+    if (interrupts && model.irq()) {
       ++out_stats.idle_irqs; // the line stays high with nothing for the driver: a storm
       if (out_stats.idle_irqs > 1000)
         return false;
     }
-    next = m.clock.t + time::nanoseconds(1);
+    next = model.clock.at + time::nanoseconds(1);
   }
-  m.advance_to(next);
+  model.advance_to(next);
   return true;
 }
 
-// Runs `t` to its end, at most `max_steps` steps; true if it ended.
+// Runs `work` to its end, at most `max_steps` steps; true if it ended.
 template <class Driver, class Model>
-bool drive(Driver& d, Model& m, vtr::task<void> t, bool interrupts = false,
+bool drive(Driver& driver, Model& model, vtr::task<void> work, bool interrupts = false,
            run_stats* out_stats = nullptr, int max_steps = 400000) {
   done_hook hook;
   run_stats s;
-  vtr::start_detached(std::move(t), &hook);
+  vtr::start_detached(std::move(work), &hook);
   for (int i = 0; i < max_steps && !hook.done; ++i)
-    if (!settle_once(d, m, interrupts, s))
+    if (!settle_once(driver, model, interrupts, s))
       break;
   if (out_stats != nullptr)
     *out_stats = s;

@@ -21,14 +21,14 @@ using dw::testing::ssi_model;
 using dw::testing::vclock;
 
 struct one_select {
-  ssi_model* m;
+  ssi_model* model;
   [[nodiscard]] std::uint32_t count() const noexcept { return 1; }
-  void drive(std::uint32_t i, bool level) noexcept { m->drive_cs(i, level); }
+  void drive(std::uint32_t i, bool level) noexcept { model->drive_cs(i, level); }
 };
 
 template <class D, class M, class C>
-vtr::task<void> send(D& d, vtr::lease l, M msg, C& out) {
-  out = co_await d.transfer(std::move(l), msg);
+vtr::task<void> send(D& d, vtr::lease buf, M msg, C& out) {
+  out = co_await d.transfer(std::move(buf), msg);
 }
 
 } // namespace
@@ -43,10 +43,10 @@ BENCHMARK("designware: a 32-byte I2C write, polled", n) {
   auto d = c.attach({vtr::i2c::address::seven(0x50), 400'000});
   vtr::fixed_buffer_pool<64, 2> pool;
   for (std::uint64_t i = 0; i < n; ++i) {
-    vtr::lease l = pool.try_acquire();
-    (void)l.append(32);
+    vtr::lease buf = pool.try_acquire();
+    (void)buf.append(32);
     vtr::i2c::completion out;
-    (void)dw::testing::drive(c, m, send(*d, std::move(l), vtr::i2c::message::write(32), out));
+    (void)dw::testing::drive(c, m, send(*d, std::move(buf), vtr::i2c::message::write(32), out));
   }
 }
 
@@ -60,10 +60,10 @@ BENCHMARK("designware: a 64-word SPI exchange on a GPIO select, polled", n) {
   auto d = c.attach({.chip_select = 0, .max_hz = 50'000'000});
   vtr::fixed_buffer_pool<64, 2> pool;
   for (std::uint64_t i = 0; i < n; ++i) {
-    vtr::lease l = pool.try_acquire();
-    (void)l.append(64);
+    vtr::lease buf = pool.try_acquire();
+    (void)buf.append(64);
     vtr::spi::completion out;
-    (void)dw::testing::drive(c, m, send(*d, std::move(l), vtr::spi::message::exchange(64), out));
+    (void)dw::testing::drive(c, m, send(*d, std::move(buf), vtr::spi::message::exchange(64), out));
   }
 }
 

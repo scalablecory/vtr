@@ -65,9 +65,8 @@ public:
   spi_gpio_selects() noexcept = default;
   // Takes each pin as an output at `idle_level` (attach then drives it to the device's
   // idle level). gpio_bank::take_output's errors; on one, none stays taken.
-  static gpio::result<spi_gpio_selects> take(bank_type& bank,
-                                             const std::array<std::uint32_t, N>& pins,
-                                             bool idle_level = true) noexcept {
+  static gpio::result<spi_gpio_selects>
+  take(bank_type& bank, const std::array<std::uint32_t, N>& pins, bool idle_level = true) noexcept {
     spi_gpio_selects s;
     for (std::size_t i = 0; i < N; ++i) {
       auto p = bank.take_output(pins[i], idle_level);
@@ -78,7 +77,7 @@ public:
     return s;
   }
   [[nodiscard]] std::uint32_t count() const noexcept { return N; }
-  void drive(std::uint32_t i, bool level) noexcept { pins_[i].write(level); }
+  void drive(std::uint32_t select, bool level) noexcept { pins_[select].write(level); }
 
 private:
   std::array<pin_type, N> pins_{};
@@ -111,9 +110,7 @@ public:
       return std::unexpected(spi::error::unsupported);
     return c_.start();
   }
-  spi::result<device_type> attach(const spi::device_config& cfg) noexcept {
-    return c_.attach(cfg);
-  }
+  spi::result<device_type> attach(const spi::device_config& cfg) noexcept { return c_.attach(cfg); }
   // The controller's poll, then the source's acknowledge. True if it completed a transfer.
   bool poll() noexcept {
     const bool any = c_.poll();

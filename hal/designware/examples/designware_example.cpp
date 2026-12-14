@@ -37,8 +37,8 @@ private:
 };
 
 template <class D>
-vtr::task<void> read_reg(D& d, vtr::lease l, vtr::i2c::completion& out) {
-  out = co_await d.transfer(std::move(l), vtr::i2c::message::write_read(1, 2));
+vtr::task<void> read_reg(D& d, vtr::lease buf, vtr::i2c::completion& out) {
+  out = co_await d.transfer(std::move(buf), vtr::i2c::message::write_read(1, 2));
 }
 
 } // namespace
@@ -57,15 +57,14 @@ int main() {
   if (!d)
     return 1;
   vtr::fixed_buffer_pool<16, 1> pool;
-  vtr::lease l = pool.try_acquire();
-  auto s = l.append(3);
+  vtr::lease buf = pool.try_acquire();
+  auto s = buf.append(3);
   s[0] = std::byte{0x10};
   vtr::i2c::completion c;
-  if (!vtr::designware::testing::drive(i2c, model, read_reg(*d, std::move(l), c)) ||
-      !c.status)
+  if (!vtr::designware::testing::drive(i2c, model, read_reg(*d, std::move(buf), c)) || !c.status)
     return 1;
   std::printf("register 0x10 of 0x50: %02x %02x at %u Hz\n",
-              static_cast<unsigned>(c.buffer.bytes()[1]), static_cast<unsigned>(c.buffer.bytes()[2]),
-              d->clock_hz());
+              static_cast<unsigned>(c.buffer.bytes()[1]),
+              static_cast<unsigned>(c.buffer.bytes()[2]), d->clock_hz());
   return c.buffer.bytes()[1] == std::byte{0x12} && c.buffer.bytes()[2] == std::byte{0x34} ? 0 : 1;
 }

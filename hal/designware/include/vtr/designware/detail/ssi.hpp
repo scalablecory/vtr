@@ -111,7 +111,7 @@ io::result<bool> ssi_controller<B, Clock, Cs, Depth>::submit(slot& s,
   const std::uint32_t words = s.buffer.size() / spi::word_bytes(p.config.word_bits);
   if (native(p.config.chip_select) && (words > tx_depth_ || words > rx_depth_))
     return std::unexpected(io::error::unsupported); // a native select needs the FIFO's burst
-  s.payload.p = p;
+  s.payload.params = p;
   s.payload.cancel = false;
   s.payload.transferred = 0;
   q_.push(s);
@@ -157,7 +157,7 @@ time::instant ssi_controller<B, Clock, Cs, Depth>::next_due() const noexcept {
 
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs, std::size_t Depth>
 time::duration ssi_controller<B, Clock, Cs, Depth>::word_time() const noexcept {
-  const detail::ssi_params& p = active_->payload.p;
+  const detail::ssi_params& p = active_->payload.params;
   const std::uint64_t ns =
       std::uint64_t{p.config.word_bits} * p.baudr * 1'000'000'000ull / cfg_.clock_hz;
   return time::nanoseconds(static_cast<std::int64_t>(ns == 0 ? 1 : ns));
@@ -170,34 +170,35 @@ bool ssi_controller<B, Clock, Cs, Depth>::start_next() noexcept {
   slot* s = q_.front(id);
   if (s == nullptr)
     return false;
-  const detail::ssi_params& p = s->payload.p;
-  const std::uint32_t cs = p.config.chip_select;
+  const spi::device_config& config = s->payload.params.config;
+  const std::uint32_t cs = config.chip_select;
   const time::instant now = clock_->now();
   idle_until_ = released_[cs] == time::instant::min()
                     ? time::instant::min()
-                    : released_[cs] + time::nanoseconds(p.config.cs_idle_ns);
+                    : released_[cs] + time::nanoseconds(config.cs_idle_ns);
   if (now < idle_until_)
     return false; // the select has not been idle long enough
   q_.pop();
   active_ = s;
   active_id_ = id;
-  words_ = static_cast<std::uint32_t>(s->buffer.size()) / spi::word_bytes(p.config.word_bits);
+  words_ = static_cast<std::uint32_t>(s->buffer.size()) / spi::word_bytes(config.word_bits);
   sent_ = got_ = 0;
-  const std::uint32_t frame = p.config.word_bits - 1u;
+  const std::uint32_t frame = config.word_bits - 1u;
   std::uint32_t c0 = dfs32_ ? frame << dfs32_shift : frame;
-  if (spi::cpha(p.config.mode))
+  if (spi::cpha(config.mode))
     c0 |= ctrlr0_scph;
-  if (spi::cpol(p.config.mode))
+  if (spi::cpol(config.mode))
     c0 |= ctrlr0_scpol;
+  const std::uint32_t divider = s->payload.params.baudr;
   wr(ssienr, 0);
   wr(ctrlr0, c0);
-  wr(baudr, p.baudr);
+  wr(baudr, divider);
   wr(txftlr, tx_depth_ / 2);
   rx_tl_ = mask_ = ~0u;
-  const std::uint64_t period = std::uint64_t{p.baudr} * 1'000'000'000ull / cfg_.clock_hz + 1;
-  const std::uint64_t bits = std::uint64_t{p.config.word_bits} * words_ + 2;
+  const std::uint64_t period = std::uint64_t{divider} * 1'000'000'000ull / cfg_.clock_hz + 1;
+  const std::uint64_t bits = std::uint64_t{config.word_bits} * words_ + 2;
   deadline_ = now + time::nanoseconds(static_cast<std::int64_t>(2 * bits * period)) +
-              time::nanoseconds(p.config.cs_setup_ns) + time::nanoseconds(p.config.cs_hold_ns) +
+              time::nanoseconds(config.cs_setup_ns) + time::nanoseconds(config.cs_hold_ns) +
               cfg_.slack;
   poll_due_ = now;
   // Every word in with SER clear, then SER selects the line (unverified: Linux spi-dw-core
@@ -211,9 +212,9 @@ bool ssi_controller<B, Clock, Cs, Depth>::start_next() noexcept {
   } else {
     wr(ser, 1);
     wr(ssienr, 1);
-    drive_select(p.config, true);
+    drive_select(config, true);
     phase_ = phase::setup;
-    phase_due_ = now + time::nanoseconds(p.config.cs_setup_ns);
+    phase_due_ = now + time::nanoseconds(config.cs_setup_ns);
   }
   return true;
 }
@@ -241,7 +242,7 @@ bool ssi_controller<B, Clock, Cs, Depth>::step() noexcept {
 
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs, std::size_t Depth>
 spi::segment_kind ssi_controller<B, Clock, Cs, Depth>::kind_of(std::uint32_t word) const noexcept {
-  const detail::ssi_params& p = active_->payload.p;
+  const detail::ssi_params& p = active_->payload.params;
   const std::uint32_t at = word * spi::word_bytes(p.config.word_bits);
   std::uint32_t end = 0;
   for (std::size_t k = 0; k < p.msg.count; ++k) {
@@ -255,7 +256,7 @@ spi::segment_kind ssi_controller<B, Clock, Cs, Depth>::kind_of(std::uint32_t wor
 // Words into DR while `room` lasts and the RX FIFO has room for every word in flight.
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs, std::size_t Depth>
 void ssi_controller<B, Clock, Cs, Depth>::feed(std::uint32_t room) noexcept {
-  const spi::device_config& c = active_->payload.p.config;
+  const spi::device_config& c = active_->payload.params.config;
   std::span<const std::byte> buf = active_->buffer.bytes();
   while (room > 0 && sent_ < words_ && sent_ - got_ < rx_depth_) {
     const std::uint32_t w = kind_of(sent_) == spi::segment_kind::read
@@ -269,7 +270,7 @@ void ssi_controller<B, Clock, Cs, Depth>::feed(std::uint32_t room) noexcept {
 
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs, std::size_t Depth>
 void ssi_controller<B, Clock, Cs, Depth>::drain(std::uint32_t n) noexcept {
-  const std::uint8_t bits = active_->payload.p.config.word_bits;
+  const std::uint8_t bits = active_->payload.params.config.word_bits;
   std::span<std::byte> buf = active_->buffer.bytes();
   for (; n > 0 && got_ < sent_; --n) {
     const std::uint32_t w = rd(ssi_regs::dr0);
@@ -307,7 +308,7 @@ void ssi_controller<B, Clock, Cs, Depth>::update_mask() noexcept {
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs, std::size_t Depth>
 bool ssi_controller<B, Clock, Cs, Depth>::step_running(time::instant now) noexcept {
   using namespace ssi_regs;
-  const std::uint32_t wb = spi::word_bytes(active_->payload.p.config.word_bits);
+  const std::uint32_t wb = spi::word_bytes(active_->payload.params.config.word_bits);
   const std::uint32_t raw = rd(risr);
   const std::uint32_t rx_level = raw == 0xffff'ffffu ? raw : rd(rxflr);
   if (raw == 0xffff'ffffu || rx_level > rx_depth_) { // a dropped link
@@ -322,7 +323,7 @@ bool ssi_controller<B, Clock, Cs, Depth>::step_running(time::instant now) noexce
     return complete(got_ * wb, spi::error::fault);
   }
   drain(rx_level);
-  if (!native(active_->payload.p.config.chip_select) && sent_ < words_) {
+  if (!native(active_->payload.params.config.chip_select) && sent_ < words_) {
     const std::uint32_t level = rd(txflr);
     if (level > tx_depth_) {
       ++stats_.gone;
@@ -334,12 +335,12 @@ bool ssi_controller<B, Clock, Cs, Depth>::step_running(time::instant now) noexce
   if (got_ == words_) {
     const std::uint32_t status = rd(sr);
     if (status != 0xffff'ffffu && (status & sr_busy) == 0) {
-      if (native(active_->payload.p.config.chip_select)) {
+      if (native(active_->payload.params.config.chip_select)) {
         release();
         return complete(static_cast<std::uint32_t>(active_->buffer.size()), spi::error{});
       }
       phase_ = phase::hold;
-      phase_due_ = now + time::nanoseconds(active_->payload.p.config.cs_hold_ns);
+      phase_due_ = now + time::nanoseconds(active_->payload.params.config.cs_hold_ns);
       return true;
     }
   }
@@ -358,7 +359,7 @@ bool ssi_controller<B, Clock, Cs, Depth>::step_running(time::instant now) noexce
 // (SER cleared, or the GPIO line to its idle level), and the interrupts masked.
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs, std::size_t Depth>
 void ssi_controller<B, Clock, Cs, Depth>::release() noexcept {
-  const spi::device_config& c = active_->payload.p.config;
+  const spi::device_config& c = active_->payload.params.config;
   wr(ssi_regs::ssienr, 0);
   if (native(c.chip_select))
     wr(ssi_regs::ser, 0);

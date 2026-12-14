@@ -130,10 +130,11 @@ i2c_controller<B, Clock, Lines, Depth, Devices>::attach(const i2c::device_config
 
 template <regs::bus B, time::clock Clock, i2c_lines Lines, std::size_t Depth, std::size_t Devices>
 io::result<bool>
-i2c_controller<B, Clock, Lines, Depth, Devices>::submit(slot& s, const detail::i2c_params& p) noexcept {
+i2c_controller<B, Clock, Lines, Depth, Devices>::submit(slot& s,
+                                                        const detail::i2c_params& p) noexcept {
   if (!i2c::check(s.buffer.size(), p.msg))
     return std::unexpected(io::error::invalid_argument);
-  s.payload.p = p;
+  s.payload.params = p;
   s.payload.cancel = false;
   s.payload.transferred = 0;
   q_.push(s);
@@ -192,7 +193,7 @@ std::uint32_t i2c_controller<B, Clock, Lines, Depth, Devices>::commands() const 
 
 template <regs::bus B, time::clock Clock, i2c_lines Lines, std::size_t Depth, std::size_t Devices>
 time::duration i2c_controller<B, Clock, Lines, Depth, Devices>::byte_time() const noexcept {
-  const std::uint32_t hz = active_ == nullptr ? 1 : active_->payload.p.timing.hz;
+  const std::uint32_t hz = active_ == nullptr ? 1 : active_->payload.params.timing.hz;
   return time::nanoseconds(static_cast<std::int64_t>(9'000'000'000ull / (hz == 0 ? 1 : hz)));
 }
 
@@ -213,7 +214,7 @@ bool i2c_controller<B, Clock, Lines, Depth, Devices>::start_next() noexcept {
 // Starts (or starts again) the active transaction: its counters, its bound, the disable.
 template <regs::bus B, time::clock Clock, i2c_lines Lines, std::size_t Depth, std::size_t Devices>
 void i2c_controller<B, Clock, Lines, Depth, Devices>::begin(time::instant now) noexcept {
-  const detail::i2c_params& p = active_->payload.p;
+  const detail::i2c_params& p = active_->payload.params;
   probe_ = p.msg.count == 1 && p.msg.segments[0].bytes == 0;
   issued_ = got_ = taken_ = reads_issued_ = 0;
   reads_total_ = probe_ ? 1u : 0u;
@@ -279,7 +280,7 @@ bool i2c_controller<B, Clock, Lines, Depth, Devices>::step_disabling(time::insta
 template <regs::bus B, time::clock Clock, i2c_lines Lines, std::size_t Depth, std::size_t Devices>
 void i2c_controller<B, Clock, Lines, Depth, Devices>::program() noexcept {
   using namespace i2c_regs;
-  const detail::i2c_params& p = active_->payload.p;
+  const detail::i2c_params& p = active_->payload.params;
   const i2c_timing& t = p.timing;
   if (!programmed_.ok || programmed_.hcnt != t.hcnt || programmed_.lcnt != t.lcnt ||
       programmed_.fast != t.fast || programmed_.spklen != t.spklen ||
@@ -301,11 +302,12 @@ void i2c_controller<B, Clock, Lines, Depth, Devices>::program() noexcept {
 
 // IC_DATA_CMD for data byte i (see the header comment).
 template <regs::bus B, time::clock Clock, i2c_lines Lines, std::size_t Depth, std::size_t Devices>
-std::uint32_t i2c_controller<B, Clock, Lines, Depth, Devices>::command(std::uint32_t i) const noexcept {
+std::uint32_t
+i2c_controller<B, Clock, Lines, Depth, Devices>::command(std::uint32_t i) const noexcept {
   using namespace i2c_regs;
   if (probe_)
     return cmd_read | cmd_stop;
-  const i2c::message& m = active_->payload.p.msg;
+  const i2c::message& m = active_->payload.params.msg;
   std::uint32_t at = 0, cmd = 0;
   for (std::size_t s = 0; s < m.count; ++s) {
     if (i < at + m.segments[s].bytes) {
@@ -326,8 +328,9 @@ std::uint32_t i2c_controller<B, Clock, Lines, Depth, Devices>::command(std::uint
 
 // The buffer index of the k-th read byte.
 template <regs::bus B, time::clock Clock, i2c_lines Lines, std::size_t Depth, std::size_t Devices>
-std::uint32_t i2c_controller<B, Clock, Lines, Depth, Devices>::read_index(std::uint32_t k) const noexcept {
-  const i2c::message& m = active_->payload.p.msg;
+std::uint32_t
+i2c_controller<B, Clock, Lines, Depth, Devices>::read_index(std::uint32_t k) const noexcept {
+  const i2c::message& m = active_->payload.params.msg;
   std::uint32_t at = 0;
   for (std::size_t s = 0; s < m.count; ++s) {
     if (m.segments[s].kind == i2c::segment_kind::read) {
@@ -377,8 +380,8 @@ void i2c_controller<B, Clock, Lines, Depth, Devices>::update_mask() noexcept {
     return;
   std::uint32_t m = intr_tx_abrt | intr_stop_det;
   const std::uint32_t outstanding = reads_issued_ - got_;
-  const bool blocked = issued_ < commands() && (command(issued_) & cmd_read) != 0 &&
-                       outstanding >= rx_depth_;
+  const bool blocked =
+      issued_ < commands() && (command(issued_) & cmd_read) != 0 && outstanding >= rx_depth_;
   if (issued_ < commands() && !blocked)
     m |= intr_tx_empty;
   if (outstanding != 0) {
@@ -519,7 +522,7 @@ template <regs::bus B, time::clock Clock, i2c_lines Lines, std::size_t Depth, st
 bool i2c_controller<B, Clock, Lines, Depth, Devices>::begin_recovery(i2c::error e,
                                                                      time::instant now) noexcept {
   pending_ = e;
-  const std::uint32_t hz = active_->payload.p.timing.hz;
+  const std::uint32_t hz = active_->payload.params.timing.hz;
   time::duration half = time::nanoseconds(static_cast<std::int64_t>(500'000'000u / hz));
   if (half < time::microseconds(5))
     half = time::microseconds(5);

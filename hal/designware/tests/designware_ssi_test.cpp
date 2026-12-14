@@ -13,8 +13,8 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using designware::testing::ssi_model;
 using designware::testing::drive;
+using designware::testing::ssi_model;
 using spi::error;
 using spi::message;
 using spi::testing::recorder;
@@ -25,10 +25,10 @@ constexpr auto no_error = static_cast<error>(0xff);
 
 // GPIO chip selects over the model.
 struct model_selects {
-  ssi_model* m = nullptr;
+  ssi_model* model = nullptr;
   std::uint32_t lines = 2;
   [[nodiscard]] std::uint32_t count() const noexcept { return lines; }
-  void drive(std::uint32_t i, bool level) noexcept { m->drive_cs(i, level); }
+  void drive(std::uint32_t i, bool level) noexcept { model->drive_cs(i, level); }
 };
 static_assert(designware::ssi_chip_selects<model_selects>);
 
@@ -43,20 +43,20 @@ static_assert(spi::controller<gpio_t>);
 template <class C>
 struct fixture {
   explicit fixture(bool irqs = false, const ssi_model::options& o = {})
-      : m(o), interrupts(irqs), ctl(make()) {
+      : model(o), interrupts(irqs), ctl(make()) {
     if constexpr (gpio) {
-      m.connect_gpio(0, t0);
-      m.connect_gpio(1, t1);
+      model.connect_gpio(0, t0);
+      model.connect_gpio(1, t1);
     } else {
-      m.connect_native(0, t0);
-      m.connect_native(1, t1);
+      model.connect_native(0, t0);
+      model.connect_native(1, t1);
     }
     started = ctl.start().has_value();
   }
   static constexpr bool gpio = !std::is_same_v<C, native_t>;
   fixed_buffer_pool<512, 16> pool;
   recorder t0, t1;
-  ssi_model m;
+  ssi_model model;
   bool interrupts;
   C ctl;
   bool started = false;
@@ -66,20 +66,20 @@ struct fixture {
     designware::ssi_config c{.clock_hz = 200'000'000, .native_selects = gpio ? 0u : 2u};
     c.interrupts = interrupts;
     if constexpr (gpio)
-      return C(model_bus(m), m.clock, c, model_selects{&m});
+      return C(model_bus(model), model.clock, c, model_selects{&model});
     else
-      return C(model_bus(m), m.clock, c);
+      return C(model_bus(model), model.clock, c);
   }
   using controller_type = C;
   C& controller() { return ctl; }
   recorder& target(std::uint32_t cs) { return cs == 0 ? t0 : t1; }
   lease buffer() { return pool.try_acquire(); }
-  bool run(task<void> t) { return drive(ctl, m, std::move(t), interrupts, &last); }
+  bool run(task<void> t) { return drive(ctl, model, std::move(t), interrupts, &last); }
   void inject(error e, std::uint32_t after) {
     if (e == error::timeout)
-      m.stall_after = static_cast<int>(after);
+      model.stall_after = static_cast<int>(after);
     else
-      m.overrun_after = static_cast<int>(after);
+      model.overrun_after = static_cast<int>(after);
   }
 };
 
@@ -93,22 +93,22 @@ void run_contract(bool interrupts) {
       std::fprintf(stderr, "  spi contract case %s failed at line %d: %s\n", r.suite_case, r.line,
                    r.expr);
     CHECK(r.ok());
-    CHECK_EQ(f.m.violations(), 0u);
+    CHECK_EQ(f.model.violations(), 0u);
   }
 }
 
 template <class C>
 lease filled(fixture<C>& f, std::uint32_t n) {
-  lease l = f.buffer();
-  auto s = l.append(n);
+  lease buf = f.buffer();
+  auto s = buf.append(n);
   for (std::uint32_t i = 0; i < n; ++i)
     s[i] = static_cast<std::byte>(i * 7 + 1);
-  return l;
+  return buf;
 }
 
 template <class D>
-task<void> send(D& d, lease l, message m, spi::completion& out) {
-  out = co_await d.transfer(std::move(l), m);
+task<void> send(D& d, lease buf, message m, spi::completion& out) {
+  out = co_await d.transfer(std::move(buf), m);
 }
 
 // Answers each word with its complement and keeps the count.
@@ -119,14 +119,14 @@ public:
     config = c;
   }
   std::uint32_t exchange(std::uint32_t mosi) noexcept override {
-    if (n < sizeof(got) / sizeof(got[0]))
-      got[n] = mosi;
-    ++n;
+    if (words < sizeof(got) / sizeof(got[0]))
+      got[words] = mosi;
+    ++words;
     return ~mosi;
   }
   void deselect() noexcept override { ++deselects; }
   std::uint32_t got[512]{};
-  unsigned n = 0, selects = 0, deselects = 0;
+  unsigned words = 0, selects = 0, deselects = 0;
   spi::device_config config{};
 };
 
@@ -154,8 +154,8 @@ TEST_CASE("designware ssi: start finds the FIFO depths and the word-size field")
     CHECK_EQ(f.ctl.tx_depth(), 64u);
     CHECK_EQ(f.ctl.rx_depth(), 16u);
     CHECK_EQ(f.ctl.max_word_bits(), 16u);
-    CHECK_EQ(f.m.txftlr, 0u);
-    CHECK_EQ(f.m.rxftlr, 0u);
+    CHECK_EQ(f.model.txftlr, 0u);
+    CHECK_EQ(f.model.rxftlr, 0u);
     spi::device_config c{.chip_select = 0, .word_bits = 17, .max_hz = 1'000'000};
     CHECK_EQ(f.ctl.attach(c).error_or(no_error), error::unsupported);
   }
@@ -171,8 +171,8 @@ TEST_CASE("designware ssi: start finds the FIFO depths and the word-size field")
   native_t g(model_bus(gone), gone.clock, {.clock_hz = 200'000'000, .native_selects = 2});
   CHECK_EQ(g.attach({.chip_select = 0, .max_hz = 1'000'000}).error_or(no_error), error::fault);
   CHECK_EQ(g.start().error_or(no_error), error::fault);
-  ssi_model m;
-  native_t bad(model_bus(m), m.clock, {.clock_hz = 0});
+  ssi_model model;
+  native_t bad(model_bus(model), model.clock, {.clock_hz = 0});
   CHECK_EQ(bad.start().error_or(no_error), error::invalid_argument);
   CHECK(!designware::ssi_config{.clock_hz = 1, .native_selects = 17}.valid());
 }
@@ -191,24 +191,25 @@ TEST_CASE("designware ssi: the divider is the smallest even one at or below the 
   CHECK_EQ(d->clock_hz(), 200'000'000u / 68);
   spi::completion c;
   CHECK(f.run(send(*d, filled(f, 1), message::write(1), c)));
-  CHECK_EQ(f.m.baudr, 68u);
+  CHECK_EQ(f.model.baudr, 68u);
   CHECK_EQ(f.ctl.attach({.chip_select = 1, .max_hz = 3'000}).error_or(no_error),
            error::unsupported);
 }
 
 TEST_CASE("designware ssi: CTRLR0 carries each mode and word size, written disabled") {
   fixture<native_t> f;
-  for (const spi::mode md : {spi::mode::mode0, spi::mode::mode1, spi::mode::mode2, spi::mode::mode3}) {
+  for (const spi::mode md :
+       {spi::mode::mode0, spi::mode::mode1, spi::mode::mode2, spi::mode::mode3}) {
     auto d = f.ctl.attach({.chip_select = 0, .mode = md, .word_bits = 12, .max_hz = 1'000'000});
     REQUIRE(d.has_value());
     spi::completion c;
     CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
     CHECK(c.status.has_value());
-    const std::uint32_t expect = 11u << 16 | (spi::cpha(md) ? 1u << 6 : 0u) |
-                                 (spi::cpol(md) ? 1u << 7 : 0u);
-    CHECK_EQ(f.m.ctrlr0, expect);
+    const std::uint32_t expect =
+        11u << 16 | (spi::cpha(md) ? 1u << 6 : 0u) | (spi::cpol(md) ? 1u << 7 : 0u);
+    CHECK_EQ(f.model.ctrlr0, expect);
   }
-  CHECK_EQ(f.m.config_live, 0u);
+  CHECK_EQ(f.model.config_live, 0u);
 }
 
 TEST_CASE("designware ssi: attach refuses what the block cannot do") {
@@ -224,21 +225,25 @@ TEST_CASE("designware ssi: attach refuses what the block cannot do") {
            error::unsupported);
   CHECK_EQ(f.ctl.attach({.chip_select = 0, .word_bits = 3, .max_hz = 1'000'000}).error_or(no_error),
            error::unsupported);
-  CHECK_EQ(f.ctl.attach({.chip_select = 0, .cs = spi::cs_polarity::active_high, .max_hz = 1'000'000})
-               .error_or(no_error),
-           error::unsupported);
+  CHECK_EQ(
+      f.ctl.attach({.chip_select = 0, .cs = spi::cs_polarity::active_high, .max_hz = 1'000'000})
+          .error_or(no_error),
+      error::unsupported);
   // Half a 1 MHz clock is 500 ns: more setup or hold needs a GPIO select.
-  CHECK_EQ(f.ctl.attach({.chip_select = 0, .max_hz = 1'000'000, .cs_setup_ns = 501})
-               .error_or(no_error),
-           error::unsupported);
-  CHECK_EQ(f.ctl.attach({.chip_select = 0, .max_hz = 1'000'000, .cs_hold_ns = 501})
-               .error_or(no_error),
-           error::unsupported);
+  CHECK_EQ(
+      f.ctl.attach({.chip_select = 0, .max_hz = 1'000'000, .cs_setup_ns = 501}).error_or(no_error),
+      error::unsupported);
+  CHECK_EQ(
+      f.ctl.attach({.chip_select = 0, .max_hz = 1'000'000, .cs_hold_ns = 501}).error_or(no_error),
+      error::unsupported);
   CHECK(f.ctl.attach({.chip_select = 0, .word_bits = 4, .max_hz = 1'000'000}).has_value());
   CHECK(f.ctl.attach({.chip_select = 0, .word_bits = 32, .max_hz = 1'000'000}).has_value());
   fixture<gpio_t> g;
-  CHECK(g.ctl.attach({.chip_select = 1, .cs = spi::cs_polarity::active_high, .max_hz = 1'000'000,
-                      .cs_setup_ns = 5'000})
+  CHECK(g.ctl
+            .attach({.chip_select = 1,
+                     .cs = spi::cs_polarity::active_high,
+                     .max_hz = 1'000'000,
+                     .cs_setup_ns = 5'000})
             .has_value());
   CHECK_EQ(g.ctl.attach({.chip_select = 2, .max_hz = 1'000'000}).error_or(no_error),
            error::invalid_argument);
@@ -250,7 +255,7 @@ TEST_CASE("designware ssi: a native select moves a FIFO's worth in one burst, mo
   for (const bool irqs : {false, true}) {
     fixture<native_t> f(irqs);
     echo_target t;
-    f.m.connect_native(0, t);
+    f.model.connect_native(0, t);
     auto d = f.ctl.attach({.chip_select = 0, .max_hz = 10'000'000});
     REQUIRE(d.has_value());
     spi::completion c;
@@ -258,15 +263,16 @@ TEST_CASE("designware ssi: a native select moves a FIFO's worth in one burst, mo
     CHECK(c.status.has_value());
     CHECK_EQ(t.selects, 1u); // SER set after the FIFO was full: no gap, one select
     CHECK_EQ(t.deselects, 1u);
-    CHECK_EQ(t.n, 32u);
-    CHECK_EQ(c.buffer.bytes()[31], static_cast<std::byte>(static_cast<std::uint8_t>(~(31u * 7 + 1))));
-    const auto words = f.m.words;
+    CHECK_EQ(t.words, 32u);
+    CHECK_EQ(c.buffer.bytes()[31],
+             static_cast<std::byte>(static_cast<std::uint8_t>(~(31u * 7 + 1))));
+    const auto words = f.model.words;
     CHECK(f.run(send(*d, filled(f, 33), message::write(33), c)));
     CHECK_EQ(c.status.error_or(no_error), error::unsupported);
     CHECK_EQ(c.transferred, 0u);
     CHECK_EQ(c.buffer.size(), 33u);
-    CHECK_EQ(f.m.words, words);
-    CHECK_EQ(f.m.violations(), 0u);
+    CHECK_EQ(f.model.words, words);
+    CHECK_EQ(f.model.violations(), 0u);
   }
 }
 
@@ -277,7 +283,7 @@ TEST_CASE("designware ssi: a GPIO select carries a transfer longer than the FIFO
   for (const bool irqs : {false, true}) {
     fixture<gpio_t> f(irqs);
     echo_target t;
-    f.m.connect_gpio(0, t);
+    f.model.connect_gpio(0, t);
     auto d = f.ctl.attach({.chip_select = 0, .word_bits = 16, .max_hz = 20'000'000});
     REQUIRE(d.has_value());
     spi::completion c;
@@ -285,14 +291,14 @@ TEST_CASE("designware ssi: a GPIO select carries a transfer longer than the FIFO
     CHECK(c.status.has_value());
     CHECK_EQ(c.transferred, 400u);
     CHECK_EQ(t.selects, 1u);
-    CHECK_EQ(t.n, 200u);
-    CHECK_EQ(t.got[0], 0x0801u);    // bytes 1 and 8, little-endian
-    CHECK_EQ(t.got[199], 0u);       // the fill word during the read
+    CHECK_EQ(t.words, 200u);
+    CHECK_EQ(t.got[0], 0x0801u);                      // bytes 1 and 8, little-endian
+    CHECK_EQ(t.got[199], 0u);                         // the fill word during the read
     CHECK_EQ(c.buffer.bytes()[100], std::byte{0xff}); // ~0 back, the low byte
-    CHECK(f.m.max_rx_level <= 32u);
-    CHECK_EQ(f.m.violations(), 0u);
-    CHECK_EQ(f.m.imr, 0u); // idle: masked
-    CHECK(!f.m.irq());
+    CHECK(f.model.max_rx_level <= 32u);
+    CHECK_EQ(f.model.violations(), 0u);
+    CHECK_EQ(f.model.imr, 0u); // idle: masked
+    CHECK(!f.model.irq());
     if (irqs) {
       CHECK(f.last.irq_polls > 0u);
       CHECK(f.last.irq_polls < 40u); // half a FIFO a wake, not a word
@@ -307,7 +313,7 @@ TEST_CASE("designware ssi: FIFOs of different depths: TX room and RX room both b
     fixture<gpio_t> f(false, o);
     REQUIRE(f.started);
     echo_target t;
-    f.m.connect_gpio(0, t);
+    f.model.connect_gpio(0, t);
     auto d = f.ctl.attach({.chip_select = 0, .max_hz = 20'000'000});
     REQUIRE(d.has_value());
     spi::completion c;
@@ -316,24 +322,24 @@ TEST_CASE("designware ssi: FIFOs of different depths: TX room and RX room both b
     // A late host: each poll comes after the FIFOs have long gone quiet.
     for (int i = 0; i < 100 && !hook.done; ++i) {
       f.ctl.poll();
-      f.m.advance_to(f.m.clock.t + time::microseconds(100));
+      f.model.advance_to(f.model.clock.at + time::microseconds(100));
     }
     CHECK(hook.done);
     CHECK(c.status.has_value());
     // A prompt host: polled at every word, so the TX FIFO is part full at each feed.
     CHECK(f.run(send(*d, filled(f, 300), message::exchange(300), c)));
     CHECK(c.status.has_value());
-    CHECK_EQ(t.n, 600u);
-    CHECK(f.m.max_tx_level <= o.tx_depth);
-    CHECK(f.m.max_rx_level <= o.rx_depth);
-    CHECK_EQ(f.m.violations(), 0u);
+    CHECK_EQ(t.words, 600u);
+    CHECK(f.model.max_tx_level <= o.tx_depth);
+    CHECK(f.model.max_rx_level <= o.rx_depth);
+    CHECK_EQ(f.model.violations(), 0u);
   }
 }
 
 TEST_CASE("designware ssi: a FIFO that runs dry keeps the GPIO select asserted") {
   fixture<gpio_t> f;
   echo_target t;
-  f.m.connect_gpio(0, t);
+  f.model.connect_gpio(0, t);
   auto d = f.ctl.attach({.chip_select = 0, .max_hz = 50'000'000});
   REQUIRE(d.has_value());
   spi::completion c;
@@ -342,13 +348,13 @@ TEST_CASE("designware ssi: a FIFO that runs dry keeps the GPIO select asserted")
   // A late host: each poll comes long after the FIFO emptied.
   for (int i = 0; i < 50 && !hook.done; ++i) {
     f.ctl.poll();
-    f.m.advance_to(f.m.clock.t + time::microseconds(100));
+    f.model.advance_to(f.model.clock.at + time::microseconds(100));
   }
   CHECK(hook.done);
   CHECK(c.status.has_value());
   CHECK_EQ(t.selects, 1u);
-  CHECK_EQ(t.n, 100u);
-  CHECK_EQ(f.m.violations(), 0u);
+  CHECK_EQ(t.words, 100u);
+  CHECK_EQ(f.model.violations(), 0u);
 }
 
 TEST_CASE("designware ssi: a GPIO select keeps its setup, hold and idle times") {
@@ -362,22 +368,23 @@ TEST_CASE("designware ssi: a GPIO select keeps its setup, hold and idle times") 
   spi::completion c;
   CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
   CHECK(c.status.has_value());
-  CHECK(f.m.first_word_at - f.m.selected_at >= time::nanoseconds(3'000));
-  CHECK(f.m.deselected_at - f.m.last_word_at >= time::nanoseconds(7'000));
-  const time::instant released = f.m.deselected_at;
+  CHECK(f.model.first_word_at - f.model.selected_at >= time::nanoseconds(3'000));
+  CHECK(f.model.deselected_at - f.model.last_word_at >= time::nanoseconds(7'000));
+  const time::instant released = f.model.deselected_at;
   CHECK(f.run(send(*d, filled(f, 1), message::write(1), c)));
-  CHECK(f.m.selected_at - released >= time::nanoseconds(20'000));
-  CHECK_EQ(f.m.violations(), 0u);
+  CHECK(f.model.selected_at - released >= time::nanoseconds(20'000));
+  CHECK_EQ(f.model.violations(), 0u);
 }
 
 TEST_CASE("designware ssi: an active-high GPIO select idles low from attach") {
   fixture<gpio_t> f;
   echo_target t;
-  f.m.connect_gpio(1, t, true);
-  const auto edges = f.m.cs_edges;
-  auto d = f.ctl.attach({.chip_select = 1, .cs = spi::cs_polarity::active_high, .max_hz = 1'000'000});
+  f.model.connect_gpio(1, t, true);
+  const auto edges = f.model.cs_edges;
+  auto d =
+      f.ctl.attach({.chip_select = 1, .cs = spi::cs_polarity::active_high, .max_hz = 1'000'000});
   REQUIRE(d.has_value());
-  CHECK_EQ(f.m.cs_edges, edges + 1); // driven to its idle level at once
+  CHECK_EQ(f.model.cs_edges, edges + 1); // driven to its idle level at once
   CHECK_EQ(t.selects, 0u);
   spi::completion c;
   CHECK(f.run(send(*d, filled(f, 3), message::write(3), c)));
@@ -389,15 +396,15 @@ TEST_CASE("designware ssi: an active-high GPIO select idles low from attach") {
 TEST_CASE("designware ssi: words of 4 and 32 bits") {
   fixture<gpio_t> f;
   echo_target t;
-  f.m.connect_gpio(0, t);
+  f.model.connect_gpio(0, t);
   auto narrow = f.ctl.attach({.chip_select = 0, .word_bits = 4, .max_hz = 1'000'000});
   REQUIRE(narrow.has_value());
   spi::completion c;
-  lease l = f.buffer();
-  auto s = l.append(2);
+  lease buf = f.buffer();
+  auto s = buf.append(2);
   s[0] = std::byte{0xa5};
   s[1] = std::byte{0x03};
-  CHECK(f.run(send(*narrow, std::move(l), message::exchange(2), c)));
+  CHECK(f.run(send(*narrow, std::move(buf), message::exchange(2), c)));
   CHECK(c.status.has_value());
   CHECK_EQ(t.got[0], 0x5u);
   CHECK_EQ(t.got[1], 0x3u);
@@ -416,16 +423,16 @@ TEST_CASE("designware ssi: words of 4 and 32 bits") {
   CHECK(c.status.has_value());
   CHECK_EQ(t.got[2], 0x1234'5678u);
   CHECK_EQ(c.buffer.bytes()[3], std::byte{0xed});
-  CHECK_EQ(f.m.violations(), 0u);
+  CHECK_EQ(f.model.violations(), 0u);
 }
 
 TEST_CASE("designware ssi: a dropped link is fault, the select released") {
   fixture<gpio_t> f;
   echo_target t;
-  f.m.connect_gpio(0, t);
+  f.model.connect_gpio(0, t);
   auto d = f.ctl.attach({.chip_select = 0, .max_hz = 1'000'000});
   REQUIRE(d.has_value());
-  f.m.gone = true;
+  f.model.gone = true;
   spi::completion c;
   CHECK(f.run(send(*d, filled(f, 4), message::write(4), c)));
   CHECK_EQ(c.status.error_or(no_error), error::fault);

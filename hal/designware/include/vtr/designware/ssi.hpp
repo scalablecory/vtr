@@ -69,8 +69,8 @@ namespace ssi_regs { // RP2040 datasheet 4.10.13
 inline constexpr std::uint32_t ctrlr0 = 0x00, ctrlr1 = 0x04, ssienr = 0x08, ser = 0x10,
                                baudr = 0x14, txftlr = 0x18, rxftlr = 0x1c, txflr = 0x20,
                                rxflr = 0x24, sr = 0x28, imr = 0x2c, isr = 0x30, risr = 0x34,
-                               txoicr = 0x38, rxoicr = 0x3c, rxuicr = 0x40, icr = 0x48,
-                               idr = 0x58, ssi_version_id = 0x5c, dr0 = 0x60;
+                               txoicr = 0x38, rxoicr = 0x3c, rxuicr = 0x40, icr = 0x48, idr = 0x58,
+                               ssi_version_id = 0x5c, dr0 = 0x60;
 // CTRLR0: DFS 3:0 (frame size - 1, when the block takes it there), FRF 5:4 (0 Motorola),
 // SCPH 6, SCPOL 7, TMOD 9:8 (0 transmit and receive), DFS_32 20:16.
 inline constexpr std::uint32_t ctrlr0_scph = 1u << 6, ctrlr0_scpol = 1u << 7, dfs_mask = 0xfu,
@@ -115,7 +115,7 @@ struct ssi_config {
   std::uint32_t clock_hz = 0;       // required: ssi_clk (RP1: clk_sys)
   std::uint32_t native_selects = 0; // the instance's SS_n lines, up to 16 (RP1 3.6.1's table)
   time::duration slack = time::milliseconds(2); // added to each transaction's bound
-  bool interrupts = false; // IMR set: the block's interrupt wakes poll()
+  bool interrupts = false;                      // IMR set: the block's interrupt wakes poll()
   // Refuses no clock, more than 16 native selects, and a negative slack.
   [[nodiscard]] constexpr bool valid() const noexcept {
     return clock_hz != 0 && native_selects <= 16 && slack >= time::duration::zero();
@@ -124,19 +124,21 @@ struct ssi_config {
 
 // What the controller counted since it was built.
 struct ssi_stats {
-  std::uint64_t timeouts = 0;  // transactions ended as timeout
-  std::uint64_t overruns = 0;  // ended as fault by RXOI
-  std::uint64_t gone = 0;      // register reads of all ones
+  std::uint64_t timeouts = 0; // transactions ended as timeout
+  std::uint64_t overruns = 0; // ended as fault by RXOI
+  std::uint64_t gone = 0;     // register reads of all ones
 };
 
 namespace detail {
+// One transfer's request: the device, its divider and the message.
 struct ssi_params {
   spi::device_config config{};
   std::uint32_t baudr = 0;
   spi::message msg{};
 };
+// A queued transfer's state: set by submit, `transferred` by the running transfer.
 struct ssi_payload {
-  ssi_params p{};
+  ssi_params params{};
   bool cancel = false;
   std::uint32_t transferred = 0;
 };
@@ -144,6 +146,7 @@ struct ssi_payload {
 
 inline constexpr std::uint32_t ssi_max_selects = 32; // native and GPIO together
 
+// A DW_apb_ssi block as an spi::controller (see the header comment).
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs = no_gpio_selects,
           std::size_t Depth = 8>
 class ssi_controller {
@@ -159,23 +162,24 @@ public:
     using table_type = typename queue_type::table_type;
     using params_type = detail::ssi_params;
     using result_type = spi::completion;
-    static table_type& table(ssi_controller& c) noexcept { return c.q_.table(); }
-    static io::result<bool> submit(ssi_controller& c, slot& s, const params_type& p) noexcept {
-      return c.submit(s, p);
+    static table_type& table(ssi_controller& ctl) noexcept { return ctl.q_.table(); }
+    static io::result<bool> submit(ssi_controller& ctl, slot& op,
+                                   const params_type& params) noexcept {
+      return ctl.submit(op, params);
     }
-    static void cancel(ssi_controller&, slot& s) noexcept { s.payload.cancel = true; }
-    static result_type finish(ssi_controller&, slot& s) noexcept {
+    static void cancel(ssi_controller&, slot& op) noexcept { op.payload.cancel = true; }
+    static result_type finish(ssi_controller&, slot& op) noexcept {
       spi::result<void> st{};
-      if (0 > s.result)
-        st = std::unexpected(static_cast<spi::error>(-s.result));
-      return {st, s.payload.transferred, std::move(s.buffer)};
+      if (0 > op.result)
+        st = std::unexpected(static_cast<spi::error>(-op.result));
+      return {st, op.payload.transferred, std::move(op.buffer)};
     }
-    static result_type fail(io::error e, vtr::lease&& l) noexcept {
-      return {std::unexpected(e == io::error::no_buffer_space ? spi::error::no_buffer_space
-                              : e == io::error::canceled      ? spi::error::canceled
-                              : e == io::error::unsupported   ? spi::error::unsupported
-                                                              : spi::error::invalid_argument),
-              0, std::move(l)};
+    static result_type fail(io::error why, vtr::lease&& buffer) noexcept {
+      return {std::unexpected(why == io::error::no_buffer_space ? spi::error::no_buffer_space
+                              : why == io::error::canceled      ? spi::error::canceled
+                              : why == io::error::unsupported   ? spi::error::unsupported
+                                                                : spi::error::invalid_argument),
+              0, std::move(buffer)};
     }
   };
 
@@ -183,14 +187,14 @@ public:
   class device {
   public:
     device() noexcept = default;
-    device(device&& o) noexcept
-        : c_(std::exchange(o.c_, nullptr)), cfg_(o.cfg_), baudr_(o.baudr_) {}
-    device& operator=(device&& o) noexcept {
-      if (this != &o) {
+    device(device&& other) noexcept
+        : c_(std::exchange(other.c_, nullptr)), cfg_(other.cfg_), baudr_(other.baudr_) {}
+    device& operator=(device&& other) noexcept {
+      if (this != &other) {
         reset();
-        c_ = std::exchange(o.c_, nullptr);
-        cfg_ = o.cfg_;
-        baudr_ = o.baudr_;
+        c_ = std::exchange(other.c_, nullptr);
+        cfg_ = other.cfg_;
+        baudr_ = other.baudr_;
       }
       return *this;
     }
@@ -198,9 +202,9 @@ public:
     device& operator=(const device&) = delete;
     ~device() { reset(); }
 
-    io::slot_awaiter<transfer_ops> transfer(vtr::lease l, const spi::message& m,
-                                            io::cancel_token t = {}) noexcept {
-      return {*c_, std::move(l), detail::ssi_params{cfg_, baudr_, m}, t};
+    io::slot_awaiter<transfer_ops> transfer(vtr::lease buffer, const spi::message& msg,
+                                            io::cancel_token cancel = {}) noexcept {
+      return {*c_, std::move(buffer), detail::ssi_params{cfg_, baudr_, msg}, cancel};
     }
     [[nodiscard]] const spi::device_config& config() const noexcept { return cfg_; }
     [[nodiscard]] std::uint32_t clock_hz() const noexcept {
@@ -292,8 +296,8 @@ private:
   queue_type q_;
   std::uint32_t tx_depth_ = 0, rx_depth_ = 0, max_bits_ = 0; // from start(); 0: not started
   bool dfs32_ = false;
-  std::uint32_t bound_ = 0;                                  // a bit per chip select
-  std::array<time::instant, ssi_max_selects> released_{};    // when each select was released
+  std::uint32_t bound_ = 0;                               // a bit per chip select
+  std::array<time::instant, ssi_max_selects> released_{}; // when each select was released
   // The active transaction: its slot, id and phase; its words, those written to DR and
   // those read back; the RXFTLR and IMR last written.
   slot* active_ = nullptr;

@@ -36,35 +36,35 @@ private:
 // the last poll (the rig routes only the block's source; msi_count() does not saturate).
 template <class M>
 struct msi_view {
-  M* m;
+  M* bus_model;
   model* rp1;
   vclock& clock;
   unsigned seen = 0;
   [[nodiscard]] bool irq() const { return rp1->msi_count() != seen; }
-  [[nodiscard]] vtr::time::instant next_due() const { return m->next_due(); }
-  void advance_to(vtr::time::instant t) { m->advance_to(t); }
+  [[nodiscard]] vtr::time::instant next_due() const { return bus_model->next_due(); }
+  void advance_to(vtr::time::instant t) { bus_model->advance_to(t); }
 };
 
 // drive()'s driver side: the block's poll, noting the MSIs it has seen.
 template <class B, class V>
 struct msi_driver {
-  B* b;
-  V* v;
+  B* block;
+  V* view;
   bool poll() {
-    v->seen = v->rp1->msi_count();
-    return b->poll();
+    view->seen = view->rp1->msi_count();
+    return block->poll();
   }
-  [[nodiscard]] vtr::time::instant next_due() const { return b->next_due(); }
+  [[nodiscard]] vtr::time::instant next_due() const { return block->next_due(); }
 };
 
-// Runs `t` against block `b` and bus model `m` (polled, or by MSI); true if it ended.
+// Runs `work` against `block` and its bus model (polled, or by MSI); true if it ended.
 template <class B, class M>
-bool run_on(B& b, M& m, model& rp1, vtr::task<void> t, bool interrupts,
+bool run_on(B& block, M& bus_model, model& rp1, vtr::task<void> work, bool interrupts,
             vtr::designware::testing::run_stats* out_stats = nullptr) {
-  msi_view<M> v{&m, &rp1, m.clock};
-  v.seen = rp1.msi_count();
-  msi_driver<B, msi_view<M>> d{&b, &v};
-  return vtr::designware::testing::drive(d, v, std::move(t), interrupts, out_stats);
+  msi_view<M> view{&bus_model, &rp1, bus_model.clock};
+  view.seen = rp1.msi_count();
+  msi_driver<B, msi_view<M>> driver{&block, &view};
+  return vtr::designware::testing::drive(driver, view, std::move(work), interrupts, out_stats);
 }
 
 } // namespace rp1_tests

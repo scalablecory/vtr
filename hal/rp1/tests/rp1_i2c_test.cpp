@@ -25,7 +25,7 @@ using i2c::testing::recorder;
 namespace {
 
 constexpr auto no_i2c_error = static_cast<i2c::error>(0xff);
-constexpr unsigned i2c1_vector = 8;                // Table 2's I2C1 interrupt
+constexpr unsigned i2c1_vector = 8;               // Table 2's I2C1 interrupt
 constexpr std::uint32_t sda_pin = 2, scl_pin = 3; // the header's I2C1 pair
 constexpr unsigned msi_line = 9;
 
@@ -63,16 +63,16 @@ inline lines_t lines_of(bank_t& b) {
 // SDA while SCL is up.
 struct rig {
   explicit rig(bool irqs = false, rp1::block_id id = rp1::block_id::i2c1)
-      : started(fx.bring_up(ch).has_value()), gm(fx.rp1), bank(blocks_of(ch), rp1::bank_voltage::v3_3),
-        dev(m, fx.rp1, rp1::block_id::i2c1), interrupts(irqs),
-        blk(claim(ch, id), m.clock, config(irqs), lines_of(bank)) {
+      : started(fx.bring_up(ch).has_value()), gm(fx.rp1),
+        bank(blocks_of(ch), rp1::bank_voltage::v3_3), dev(bus_model, fx.rp1, rp1::block_id::i2c1),
+        interrupts(irqs), blk(claim(ch, id), bus_model.clock, config(irqs), lines_of(bank)) {
     for (std::uint32_t n : {sda_pin, scl_pin})
       pads_ok = pads_ok && bank.set_pad(n, {.pull = rp1::pad_pull::up}).has_value();
-    m.connect(0x50, t50);
-    m.connect(0x51, t51);
-    m.hook_ctx = this;
-    m.on_lines = [](void* ctx) { static_cast<rig*>(ctx)->follow_bus(); };
-    m.on_irq = [](void* ctx, bool level) {
+    bus_model.connect(0x50, t50);
+    bus_model.connect(0x51, t51);
+    bus_model.hook_ctx = this;
+    bus_model.on_lines = [](void* ctx) { static_cast<rig*>(ctx)->follow_bus(); };
+    bus_model.on_irq = [](void* ctx, bool level) {
       static_cast<rig*>(ctx)->fx.rp1.set_source(i2c1_vector, level);
     };
     gm.hook_ctx = this;
@@ -85,8 +85,8 @@ struct rig {
     return {.max_hz = 400'000, .interrupts = irqs};
   }
   void follow_bus() {
-    m.scl_low() ? gm.drive(scl_pin, false) : gm.release(scl_pin);
-    m.sda_low() ? gm.drive(sda_pin, false) : gm.release(sda_pin);
+    bus_model.scl_low() ? gm.drive(scl_pin, false) : gm.release(scl_pin);
+    bus_model.sda_low() ? gm.drive(sda_pin, false) : gm.release(sda_pin);
   }
   void follow_pin(std::uint32_t n) {
     if (n != scl_pin && n != sda_pin)
@@ -96,9 +96,9 @@ struct rig {
     if (was && !pulls) {
       was = false;
       if (n == scl_pin)
-        m.scl_pulse();
+        bus_model.scl_pulse();
       else if (!scl_pulled)
-        m.external_stop();
+        bus_model.external_stop();
     }
     was = pulls;
   }
@@ -108,7 +108,7 @@ struct rig {
   bool started;
   gmodel gm;
   bank_t bank;
-  i2c_model m;
+  i2c_model bus_model;
   dw_block<i2c_model> dev;
   bool interrupts;
   block_t blk;
@@ -122,7 +122,7 @@ struct rig {
   // Nothing reached an unmodelled block, every access was 32 bits, the bus model saw no
   // misuse, and the host never drove against the bus.
   [[nodiscard]] bool clean() const {
-    return fx.rp1.unmodelled == 0 && fx.rp1.faults == 0 && m.violations() == 0 &&
+    return fx.rp1.unmodelled == 0 && fx.rp1.faults == 0 && bus_model.violations() == 0 &&
            gm.unknown == 0 && gm.state(sda_pin).contention == 0 &&
            gm.state(scl_pin).contention == 0;
   }
@@ -133,25 +133,25 @@ struct rig {
   recorder& target() { return t50; }
   recorder& second() { return t51; }
   lease buffer() { return pool.try_acquire(); }
-  bool run(task<void> t) { return run_on(blk, m, fx.rp1, std::move(t), interrupts, &last); }
+  bool run(task<void> t) { return run_on(blk, bus_model, fx.rp1, std::move(t), interrupts, &last); }
   void inject(i2c::error e) {
     if (e == i2c::error::timeout)
-      m.stall_next = true;
+      bus_model.stall_next = true;
     else
-      m.fail_next = true;
+      bus_model.fail_next = true;
   }
-  void lose_arbitration(std::uint32_t after) { m.lose_at = static_cast<int>(after); }
+  void lose_arbitration(std::uint32_t after) { bus_model.lose_at = static_cast<int>(after); }
   void stretch_past_bound(std::uint32_t at) {
-    m.stretch_at = static_cast<int>(at);
-    m.stretch = time::milliseconds(30);
+    bus_model.stretch_at = static_cast<int>(at);
+    bus_model.stretch = time::milliseconds(30);
   }
-  void stick_bus(bool recoverable) { m.set_sda_hold(recoverable ? 3 : -1); }
-  void unstick_bus() { m.set_sda_hold(0); }
+  void stick_bus(bool recoverable) { bus_model.set_sda_hold(recoverable ? 3 : -1); }
+  void unstick_bus() { bus_model.set_sda_hold(0); }
 };
 
 template <class D>
-task<void> send(D& d, lease l, message msg, i2c::completion& out) {
-  out = co_await d.transfer(std::move(l), msg);
+task<void> send(D& d, lease buf, message msg, i2c::completion& out) {
+  out = co_await d.transfer(std::move(buf), msg);
 }
 
 void run_contract(bool interrupts) {
@@ -179,17 +179,17 @@ TEST_CASE("rp1 i2c: a transfer by MSI polls only when one came, and acknowledges
   auto d = r.blk.attach({i2c::address::seven(0x50), 400'000});
   REQUIRE(d.has_value());
   i2c::completion c;
-  lease l = r.buffer();
-  (void)l.append(80);
-  CHECK(r.run(send(*d, std::move(l), message::write(80), c)));
+  lease buf = r.buffer();
+  (void)buf.append(80);
+  CHECK(r.run(send(*d, std::move(buf), message::write(80), c)));
   CHECK(c.status.has_value());
   CHECK_EQ(c.transferred, 80u);
   const unsigned msis = r.fx.rp1.msis_for(i2c1_vector);
   CHECK(msis > 0u);
-  CHECK_EQ(r.fx.rp1.msi_count(), msis);     // only I2C1's vector
+  CHECK_EQ(r.fx.rp1.msi_count(), msis); // only I2C1's vector
   CHECK_EQ(r.fx.rp1.msis()[0].data, 0x60u + msi_line);
   CHECK(r.last.irq_polls > 0u);
-  CHECK(r.last.irq_polls < 20u);            // a FIFO's worth a wake, not a byte's
+  CHECK(r.last.irq_polls < 20u);                    // a FIFO's worth a wake, not a byte's
   CHECK(!r.fx.rp1.pcie().iack_masked(i2c1_vector)); // the last poll acknowledged
   CHECK(!r.fx.rp1.pcie().source(i2c1_vector));      // idle: the block's line is down
   CHECK(r.clean());
@@ -216,18 +216,18 @@ TEST_CASE("rp1 i2c: a bus clear through the pads: nine pulses on SCL and a STOP 
   REQUIRE(r.ready());
   auto d = r.blk.attach({i2c::address::seven(0x50), 100'000});
   REQUIRE(d.has_value());
-  r.m.set_sda_hold(3);
+  r.bus_model.set_sda_hold(3);
   CHECK(!r.gm.wire(sda_pin)); // the target holds SDA, the pads see it
   const unsigned scl_changes = r.gm.state(scl_pin).wire_changes;
   i2c::completion c;
-  lease l = r.buffer();
-  auto s = l.append(2);
+  lease buf = r.buffer();
+  auto s = buf.append(2);
   s[0] = std::byte{1};
   s[1] = std::byte{2};
-  CHECK(r.run(send(*d, std::move(l), message::write(2), c)));
+  CHECK(r.run(send(*d, std::move(buf), message::write(2), c)));
   CHECK(c.status.has_value());
-  CHECK_EQ(r.m.scl_pulses, 4u); // three to free SDA, the STOP's
-  CHECK_EQ(r.m.external_stops, 1u);
+  CHECK_EQ(r.bus_model.scl_pulses, 4u); // three to free SDA, the STOP's
+  CHECK_EQ(r.bus_model.external_stops, 1u);
   CHECK_EQ(r.gm.state(scl_pin).wire_changes - scl_changes, 8u); // each pulse low and high
   CHECK(r.t50.got({1, 2}));
   CHECK_EQ(r.gm.state(scl_pin).ctrl & rp1::gpio_regs::ctrl_overrides_mask, 0u); // given back
@@ -240,11 +240,11 @@ TEST_CASE("rp1 i2c: SDA held for good through the pads is bus_stuck") {
   REQUIRE(r.ready());
   auto d = r.blk.attach({i2c::address::seven(0x50), 100'000});
   REQUIRE(d.has_value());
-  r.m.set_sda_hold(-1);
+  r.bus_model.set_sda_hold(-1);
   i2c::completion c;
   CHECK(r.run(send(*d, r.buffer(), message::probe(), c)));
   CHECK_EQ(c.status.error_or(no_i2c_error), i2c::error::bus_stuck);
-  CHECK_EQ(r.m.scl_pulses, 9u);
+  CHECK_EQ(r.bus_model.scl_pulses, 9u);
   CHECK(r.clean());
 }
 

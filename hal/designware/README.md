@@ -62,6 +62,8 @@ Footprint gate: `designware_footprint`
   and its targets in virtual time (its header says what is modelled; fault switches).
 - `include/vtr/designware/testing/ssi_model.hpp`: DW_apb_ssi's register model, native and
   GPIO chip selects, fault switches.
+- `include/vtr/designware/detail/i2c_model.hpp`: `i2c_model`'s register access and bus.
+- `include/vtr/designware/detail/ssi_model.hpp`: `ssi_model`'s register access and bus.
 - `include/vtr/designware/testing/vclock.hpp`: the models' virtual clock.
 - `include/vtr/designware/testing/drive.hpp`: runs a task against a controller and a model,
   polled or by interrupt, counting the polls.
@@ -141,10 +143,10 @@ headers; phase 15 on a Pi 5):
   good (nine pulses, `bus_stuck`) and for three (a STOP, the transfer again); an idle bus
   left alone; SCL held (ABORT, forced disable, `bus_stuck`, then working); no lines; a
   dropped link.
-- `designware_ssi_test` (15 cases): the SPI contract on native and GPIO selects, polled and
+- `designware_ssi_test` (16 cases): the SPI contract on native and GPIO selects, polled and
   by interrupt; the FIFO and word-size probes; the divider; CTRLR0 per mode; attach's
   refusals; a native select's one burst and its refusal past the FIFO; GPIO transfers past
-  the FIFO, a FIFO running dry, setup, hold and idle times, active high; 4 and 32-bit words;
+  the FIFO, TX and RX FIFOs of different depths, a FIFO running dry, setup, hold and idle times, active high; 4 and 32-bit words;
   a dropped link.
 - Through RP1's endpoint: `rp1_i2c_test` and `rp1_spi_test` (`hal/rp1`).
 - `designware_fuzz`: hostile status registers; every transfer ends within its bound.

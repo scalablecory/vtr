@@ -8,8 +8,8 @@ namespace vtr::designware::testing {
 
 // The models' virtual time.
 struct vclock {
-  time::instant t{};
-  [[nodiscard]] time::instant now() const noexcept { return t; }
+  time::instant at{}; // now; the model's advance_to() moves it
+  [[nodiscard]] time::instant now() const noexcept { return at; }
 };
 
 } // namespace vtr::designware::testing
