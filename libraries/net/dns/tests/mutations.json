@@ -212,7 +212,7 @@
  {
   "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
   "from": "      return stop.requested() ? connect_status::canceled : connect_status::resolver_timeout;",
-  "to": "      return connect_status::resolver_failure;",
+  "to": "      return (void)stop, connect_status::resolver_failure;",
   "test": "dns_connect_test",
   "filter": "never answers is resolver_timeout",
   "why": "a resolver timeout is told apart from its other failures"

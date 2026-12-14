@@ -23,33 +23,33 @@ using connection_type = dns::connection<connector_type::stream_type>;
 // 10.0.0.9 is no host at all.
 struct lab {
   lab() {
-    n.add_host(1);
-    n.add_host(2);
-    n.add_host(3);
-    n.add_host(4);
-    dns_socket.emplace(*n.hosts[0]->net.udp_bind(dns::server_port));
-    n.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
-    listener = n.hosts[2]->net.tcp_listen(80);
-    sockets.s = &n.hosts[1]->net;
-    streams = net::legacy::tcp_stream_source(net::tcp_stream_source{&n.hosts[1]->net});
+    sim.add_host(1);
+    sim.add_host(2);
+    sim.add_host(3);
+    sim.add_host(4);
+    dns_socket.emplace(*sim.hosts[0]->net.udp_bind(dns::server_port));
+    sim.ex.spawn(dns::testing::serve(*dns_socket, dns_pool, script, stop.token()));
+    listener = sim.hosts[2]->net.tcp_listen(80);
+    sockets.s = &sim.hosts[1]->net;
+    streams = net::legacy::tcp_stream_source(net::tcp_stream_source{&sim.hosts[1]->net});
     const io::ipv4_endpoint server{addr(1), dns::server_port};
     resolver.set_servers(std::span(&server, 1));
   }
   ~lab() {
     stop.request_cancel();
-    (void)n.run_until([&] { return n.ex.stats().live_tasks == 0; }, seconds(60));
+    (void)sim.run_until([&] { return sim.ex.stats().live_tasks == 0; }, seconds(60));
   }
   connection_type connect(const char* host, io::cancel_token token = {}) {
     connection_type out;
-    REQUIRE(n.run(run_connect(*this, host, token, &out), seconds(120)));
+    REQUIRE(sim.run(run_connect(*this, host, token, &out), seconds(120)));
     return out;
   }
-  static task<void> run_connect(lab& l, const char* host, io::cancel_token token,
+  static task<void> run_connect(lab& self, const char* host, io::cancel_token token,
                                 connection_type* out) {
-    *out = co_await l.connector.connect(host, 80, token);
+    *out = co_await self.connector.connect(host, 80, token);
   }
 
-  net::testing::sim_network n;
+  net::testing::sim_network sim;
   fixed_buffer_pool<2048, 4> dns_pool;
   fixed_buffer_pool<2048, 8> resolver_pool;
   std::optional<net::udp_socket> dns_socket;
@@ -58,8 +58,8 @@ struct lab {
   net::udp_socket_source sockets{nullptr};
   net::legacy::tcp_stream_source streams;
   io::cancel_source stop;
-  resolver_type resolver{sockets, n.ex, resolver_pool, dns::config{.seed = random::key{7, 7}}};
-  connector_type connector{resolver, streams, n.ex};
+  resolver_type resolver{sockets, sim.ex, resolver_pool, dns::config{.seed = random::key{7, 7}}};
+  connector_type connector{resolver, streams, sim.ex};
 };
 
 } // namespace
@@ -96,11 +96,11 @@ TEST_CASE("dns connect: a server that never answers is resolver_timeout") {
   lab t;
   t.script.hosts[0] = {"web.test", addr(3), 300};
   t.script.mode = dns::testing::server_script::reply::silent;
-  const instant start = t.n.ex.now();
+  const instant start = t.sim.ex.now();
   const auto c = t.connect("web.test");
   CHECK(c.status == dns::connect_status::resolver_timeout);
   CHECK_EQ(t.script.queries, 2u); // two rounds of one server: 2 s, then 4 s
-  CHECK(t.n.ex.now() - start >= seconds(6));
+  CHECK(t.sim.ex.now() - start >= seconds(6));
 }
 
 TEST_CASE("dns connect: SERVFAIL or a truncated answer is resolver_failure") {
@@ -149,12 +149,12 @@ TEST_CASE("dns connect: an address that never answers is given up at the attempt
   lab t;
   t.script.hosts[0] = {"web.test", io::ipv4_address::from_octets(10, 0, 0, 9), 300};
   t.script.hosts[1] = {"web.test", addr(3), 300};
-  const instant start = t.n.ex.now();
+  const instant start = t.sim.ex.now();
   const auto c = t.connect("web.test");
   CHECK(c.status == dns::connect_status::connected);
   CHECK_EQ(c.attempts, 2u);
   CHECK_EQ(t.connector.stats().attempt_failures, 1u);
-  const duration took = t.n.ex.now() - start;
+  const duration took = t.sim.ex.now() - start;
   CHECK(took <= dns::connect_config{}.attempt_timeout + seconds(1));
 }
 
@@ -162,14 +162,14 @@ TEST_CASE("dns connect: a bound that is not positive tries no address") {
   lab t;
   t.script.hosts[0] = {"web.test", addr(3), 300};
   dns::connector<resolver_type, net::legacy::tcp_stream_source, exec::executor> zero(
-      t.resolver, t.streams, t.n.ex, dns::connect_config{.attempt_timeout = {}});
+      t.resolver, t.streams, t.sim.ex, dns::connect_config{.attempt_timeout = {}});
   connection_type c;
   struct run {
     static task<void> go(decltype(zero)& z, connection_type* out) {
       *out = co_await z.connect("web.test", 80, {});
     }
   };
-  REQUIRE(t.n.run(run::go(zero, &c), seconds(60)));
+  REQUIRE(t.sim.run(run::go(zero, &c), seconds(60)));
   CHECK(c.status == dns::connect_status::connect_failed);
   CHECK_EQ(c.attempts, 0u);
 }
@@ -187,7 +187,7 @@ TEST_CASE("dns connect: a stop while an address is tried is canceled, the rest n
   t.script.hosts[0] = {"web.test", io::ipv4_address::from_octets(10, 0, 0, 9), 300};
   t.script.hosts[1] = {"web.test", addr(3), 300};
   io::cancel_source caller;
-  t.n.ex.spawn(stop_after(t.n.ex, caller, seconds(1)));
+  t.sim.ex.spawn(stop_after(t.sim.ex, caller, seconds(1)));
   const auto c = t.connect("web.test", caller.token());
   CHECK(c.status == dns::connect_status::canceled);
   CHECK_EQ(c.attempts, 1u);
@@ -199,9 +199,9 @@ TEST_CASE("dns connect: a stop while the name is resolved is canceled") {
   t.script.hosts[0] = {"web.test", addr(3), 300};
   t.script.mode = dns::testing::server_script::reply::silent;
   io::cancel_source caller;
-  t.n.ex.spawn(stop_after(t.n.ex, caller, milliseconds(500)));
-  const instant start = t.n.ex.now();
+  t.sim.ex.spawn(stop_after(t.sim.ex, caller, milliseconds(500)));
+  const instant start = t.sim.ex.now();
   const auto c = t.connect("web.test", caller.token());
   CHECK(c.status == dns::connect_status::canceled);
-  CHECK(t.n.ex.now() - start < seconds(1));
+  CHECK(t.sim.ex.now() - start < seconds(1));
 }
