@@ -122,12 +122,12 @@ public:
   using value_type = T;
 
   handler_task() noexcept = default;
-  explicit handler_task(handle_type h) noexcept : h_(h) {}
-  handler_task(handler_task&& o) noexcept : h_(std::exchange(o.h_, {})) {}
-  handler_task& operator=(handler_task&& o) noexcept {
-    if (this != &o) {
+  explicit handler_task(handle_type frame) noexcept : h_(frame) {}
+  handler_task(handler_task&& other) noexcept : h_(std::exchange(other.h_, {})) {}
+  handler_task& operator=(handler_task&& other) noexcept {
+    if (this != &other) {
       destroy();
-      h_ = std::exchange(o.h_, {});
+      h_ = std::exchange(other.h_, {});
     }
     return *this;
   }
@@ -197,9 +197,9 @@ public:
   using finish_fn = void (*)(awaited_response&);
 
   awaited_response() noexcept = default;
-  awaited_response(awaited_response&& o) noexcept
-      : frame_(std::exchange(o.frame_, {})), promise_(o.promise_), finish_(o.finish_), rs_(o.rs_),
-        current_(o.current_), route_(o.route_) {}
+  awaited_response(awaited_response&& other) noexcept
+      : frame_(std::exchange(other.frame_, {})), promise_(other.promise_), finish_(other.finish_),
+        rs_(other.rs_), current_(other.current_), route_(other.route_) {}
   awaited_response& operator=(awaited_response&&) = delete;
   awaited_response(const awaited_response&) = delete;
   awaited_response& operator=(const awaited_response&) = delete;
@@ -211,18 +211,18 @@ public:
   // Takes a handler's frame (unstarted: await_suspend starts it), its promise, and the
   // finish that reads it and writes to `rs`. Holds none before (asserted). For the router
   // only.
-  void hold(std::coroutine_handle<> frame, detail::handler_promise_base& promise,
-            finish_fn finish, http::response& rs) noexcept {
+  void hold(std::coroutine_handle<> frame, detail::handler_promise_base& promise, finish_fn finish,
+            http::response& rs) noexcept {
     VTR_ASSERT(!frame_);
     frame_ = frame;
     promise_ = &promise;
     finish_ = finish;
     rs_ = &rs;
   }
-  // Where the router records the running route, and this one's index: set on a throw so
-  // that on_failure names the route. For the router only.
-  void record_route(std::uint16_t& current, std::uint16_t route) noexcept {
-    current_ = &current;
+  // Where the router records the running route (`out_current`, written on a throw so that
+  // on_failure names the route), and this one's index. For the router only.
+  void record_route(std::uint16_t& out_current, std::uint16_t route) noexcept {
+    current_ = &out_current;
     route_ = route;
   }
 
@@ -246,7 +246,7 @@ public:
   }
 
 private:
-  std::coroutine_handle<> frame_{};               // the handler's, owned; null when ready
+  std::coroutine_handle<> frame_{};                 // the handler's, owned; null when ready
   detail::handler_promise_base* promise_ = nullptr; // its promise, for the continuation
   finish_fn finish_ = nullptr;
   http::response* rs_ = nullptr;

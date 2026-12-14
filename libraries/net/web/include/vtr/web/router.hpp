@@ -1,5 +1,8 @@
 // The router: a route table (routes.hpp) and the application's state objects as one
-// buffered `http::handler`, the type given to `http::serve`.
+// buffered `http::handler`, the type given to `http::serve`. A table with a coroutine
+// route (a handler returning a handler_task, handler_task.hpp) makes it http's awaited
+// kind: its call returns an awaited_response, and the chosen coroutine handler runs when
+// the server awaits that; a table without one instantiates none of it.
 //
 //   store db;
 //   web::router<api, store> app(db);   // api: a web::routes<...> table
@@ -9,17 +12,18 @@
 // (origin-form, or absolute-form through uri::parse_target), the fields some predicate
 // reads (one pass; none when no predicate reads one) and the query parameters some
 // query_is reads (one pass), then walks the table's trie (detail/match.hpp). The route
-// that takes the request is recorded, then its parameters bound and its handler called
-// (detail/invoke.hpp). When none takes it the answer is, in order: the first status a
-// refusing predicate gave (415, 406, or its own), 405 with Allow when the path matched with
-// other methods (HEAD with every GET), else 404. A target that is not a request-target is
-// 400. Each rejection has a short text body.
+// that takes the request is recorded, then its parameters bound and its handler called, or
+// a coroutine handler's task built (detail/invoke.hpp). When none takes it the answer is, in order:
+// the first status a refusing predicate gave (415, 406, or its own), 405 with Allow when the path
+// matched with other methods (HEAD with every GET), else 404. A target that is not a request-target
+// is 400. Each rejection has a short text body.
 //
 // Errors (decision 0096): the router throws nothing of its own and has no try. Its
 // rejections are values (a client chooses how often it sends one). What a handler throws
 // passes through to the server's handler boundary, which calls on_failure (below) and
 // answers 500 or aborts the stream; whatever the handler set on the response is
-// discarded there.
+// discarded there. A coroutine handler's throw comes out of the awaited_response's await,
+// its route recorded first, so on_failure names it though other requests ran meanwhile.
 #pragma once
 
 #include <cstdint>
@@ -159,8 +163,7 @@ private:
       self.current_ = static_cast<std::uint16_t>(I);
       const detail::bind_status st = std::apply(
           [&](State&... states) {
-            return detail::invoke<typename table::template at<I>>(out, s, rq, rs, query,
-                                                                  states...);
+            return detail::invoke<typename table::template at<I>>(out, s, rq, rs, query, states...);
           },
           self.states_);
       if (st != detail::bound)

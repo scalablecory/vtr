@@ -37,18 +37,18 @@ struct gate {
 // The application state the handlers see.
 struct app {
   gate wait;
-  unsigned runs = 0;      // handler bodies started
-  unsigned destroyed = 0; // witnesses destroyed (frames ended, finished or not)
+  unsigned runs = 0;           // handler bodies started
+  unsigned destroyed = 0;      // witnesses destroyed (frames ended, finished or not)
   const void* local = nullptr; // a local of the last handler that ran
   bool stopped = false;        // what the last stop-reading handler saw
 };
 
 // Counts its destruction: a handler's local, to see its frame end.
 struct witness {
-  app& a;
-  explicit witness(app& state) noexcept : a(state) {}
+  app& owner;
+  explicit witness(app& state) noexcept : owner(state) {}
   witness(const witness&) = delete;
-  ~witness() { ++a.destroyed; }
+  ~witness() { ++owner.destroyed; }
 };
 
 web::handler_task<std::string_view> slow(app& a, web::arena& arena) {
@@ -92,7 +92,8 @@ web::handler_task<std::string_view> item(app& a, web::arena& arena, std::uint32_
                                          web::query<"q", std::string_view, "none"> q) {
   ++a.runs;
   co_await a.wait;
-  const std::string text = std::to_string(id) + ":" + std::string(name) + ":" + std::string(q.value);
+  const std::string text =
+      std::to_string(id) + ":" + std::string(name) + ":" + std::string(q.value);
   char* out = static_cast<char*>(arena.allocate(text.size(), 1));
   if (out == nullptr)
     co_return "no room";
@@ -109,7 +110,8 @@ web::handler_task<void> writes(app& a, const http::request& rq, http::response& 
   (void)rs.write("written");
 }
 
-web::handler_task<std::string_view> watches(app& a, const http::request& rq, vtr::io::cancel_token stop) {
+web::handler_task<std::string_view> watches(app& a, const http::request& rq,
+                                            vtr::io::cancel_token stop) {
   (void)rq;
   co_await a.wait;
   a.stopped = stop.requested();
@@ -118,10 +120,10 @@ web::handler_task<std::string_view> watches(app& a, const http::request& rq, vtr
 
 std::string_view plain() { return "plain\n"; }
 
-struct api : web::routes<web::get<"/slow", slow>, web::get<"/big", big>,
-                         web::get<"/throw", thrower>, web::get<"/item/{id}/{name}", item>,
-                         web::get<"/void", writes>, web::get<"/watch", watches>,
-                         web::get<"/plain", plain>> {};
+struct api
+    : web::routes<web::get<"/slow", slow>, web::get<"/big", big>, web::get<"/throw", thrower>,
+                  web::get<"/item/{id}/{name}", item>, web::get<"/void", writes>,
+                  web::get<"/watch", watches>, web::get<"/plain", plain>> {};
 using router_t = web::router<api, app>;
 static_assert(std::same_as<decltype(std::declval<router_t&>()(std::declval<const http::request&>(),
                                                               std::declval<http::response&>())),
@@ -146,8 +148,7 @@ struct in_flight {
     return h;
   }
   // Awaits the answer as the server does; a throw is recorded.
-  static vtr::task<void> await_answer(web::awaited_response& answer, bool& threw,
-                                      bool& finished) {
+  static vtr::task<void> await_answer(web::awaited_response& answer, bool& threw, bool& finished) {
     try {
       co_await std::move(answer);
     } catch (const std::runtime_error&) {
@@ -179,15 +180,15 @@ struct fixture {
   static constexpr std::uint32_t buffer_size = 2048;
   fixture()
       : memory(vtr::buffer_pool::memory_required(buffer_size, 4)), pool(memory, buffer_size, 4),
-        source(std::make_unique<arenas_t>()), r(state) {}
+        source(std::make_unique<arenas_t>()), router(state) {}
   std::unique_ptr<in_flight> start(std::string_view target, vtr::io::cancel_token stop = {}) {
-    return std::make_unique<in_flight>(r, *source, pool, target, stop);
+    return std::make_unique<in_flight>(router, *source, pool, target, stop);
   }
   std::vector<std::byte> memory;
   vtr::buffer_pool pool;
   std::unique_ptr<arenas_t> source;
   app state;
-  router_t r;
+  router_t router;
 };
 
 } // namespace
@@ -230,7 +231,7 @@ TEST_CASE("web: an arena too small for a coroutine handler's frame answers 500 a
   auto x = f.start("/big"); // 4 KB of locals, a 2 KB arena
   CHECK(x->answer.await_ready());
   CHECK_EQ(x->rs.status, 500);
-  CHECK_EQ(f.r.stats().no_room, 1u);
+  CHECK_EQ(f.router.stats().no_room, 1u);
   CHECK_EQ(x->used(), 0u); // rewound
   x->drive();
   CHECK(x->finished);
@@ -251,7 +252,8 @@ TEST_CASE("web: a coroutine handler's frame or arena handle that does not fit an
   }
 }
 
-TEST_CASE("web: a coroutine handler binds captures and queries by value, decoded before its frame") {
+TEST_CASE(
+    "web: a coroutine handler binds captures and queries by value, decoded before its frame") {
   fixture f;
   auto x = f.start("/item/42/a%20b?q=x%2By");
   x->drive();
@@ -284,9 +286,9 @@ TEST_CASE("web: a coroutine handler's throw comes from the await, and on_failure
   f.state.wait.open();
   CHECK(x->threw);
   CHECK(x->body().empty());
-  f.r.on_failure(x->head, nullptr); // what the server's boundary does after the catch
-  CHECK_EQ(f.r.last_failure().path, "/throw"sv);
-  CHECK_EQ(f.r.stats().failures, 1u);
+  f.router.on_failure(x->head, nullptr); // what the server's boundary does after the catch
+  CHECK_EQ(f.router.last_failure().path, "/throw"sv);
+  CHECK_EQ(f.router.stats().failures, 1u);
 }
 
 TEST_CASE("web: destroying an answer while its coroutine handler waits destroys the frame once") {

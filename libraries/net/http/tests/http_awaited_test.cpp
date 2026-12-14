@@ -66,8 +66,8 @@ TEST_CASE("http: an awaited handler's response is sent only when its awaitable c
 TEST_CASE("http: an awaited handler that throws from its await is answered 500 before the head") {
   afixture f;
   std::string reply;
-  REQUIRE(f.run(exchange(f, "GET /throw HTTP/1.1\r\nHost: a\r\n\r\nGET /x HTTP/1.1\r\nHost: a\r\n\r\n",
-                         &reply)));
+  REQUIRE(f.run(exchange(
+      f, "GET /throw HTTP/1.1\r\nHost: a\r\n\r\nGET /x HTTP/1.1\r\nHost: a\r\n\r\n", &reply)));
   // What it wrote and set is discarded; the connection is kept and answers the next one.
   CHECK(reply.starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
   CHECK(reply.find("X-Leak") == std::string::npos);
@@ -85,7 +85,8 @@ TEST_CASE("http: pipelined requests to an awaited handler are answered in order"
                          "GET /slow HTTP/1.1\r\nHost: a\r\n\r\nGET /b HTTP/1.1\r\nHost: a\r\n\r\n"
                          "GET /c HTTP/1.1\r\nHost: a\r\n\r\n",
                          &reply)));
-  const auto a = reply.find("waited /slow"), b = reply.find("waited /b"), c = reply.find("waited /c");
+  const auto a = reply.find("waited /slow"), b = reply.find("waited /b"),
+             c = reply.find("waited /c");
   CHECK(a != std::string::npos && b != std::string::npos && c != std::string::npos);
   CHECK(a < b && b < c);
   CHECK_EQ(f.h.calls, 3);

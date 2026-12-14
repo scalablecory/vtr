@@ -1,0 +1,375 @@
+// Coroutine handlers served by http's connection (its awaited kind) over simulated
+// streams with a virtual clock: the connection's frames do not hold the handler's, a
+// throw is a 500 before the head, a server stop reaches what a handler awaits, a peer that
+// drops while a handler waits leaves nothing behind, and a handler fetches from an
+// upstream server through the http client its application state holds. Each frame's
+// size: web_frames (tests/frames.json). The run loop and exchanges are mirrored in
+// libraries/net/http/tests/http_fixture.hpp: change both.
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vtr/allocators/pool.hpp>
+#include <vtr/allocators/testing/arenas.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/http/client.hpp>
+#include <vtr/sim/devices.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/web/router.hpp>
+
+namespace web = vtr::web;
+namespace http = vtr::http;
+using namespace vtr::time;
+using std::string_view_literals::operator""sv;
+
+namespace {
+
+using stream_t = vtr::sim::legacy::stream;
+using client_t = http::client<stream_t, vtr::exec::executor>;
+using arenas_t = vtr::alloc::testing::test_arenas<4, 16 * 1024>;
+
+// Records every frame it hands out, by size: an allocator of coro's family.
+struct sized_frames {
+  std::size_t allocations = 0, frees = 0, bytes = 0, largest = 0;
+  void* allocate(std::size_t size, std::size_t align) noexcept {
+    ++allocations;
+    bytes += size;
+    largest = std::max(largest, size);
+    return vtr::alloc::default_pool::allocate(size, align);
+  }
+  void deallocate(void* frame, std::size_t size, std::size_t align) noexcept {
+    ++frees;
+    vtr::alloc::default_pool::deallocate(frame, size, align);
+  }
+};
+
+// The application state the handlers see: the executor's timers and the upstream client.
+struct app {
+  vtr::exec::executor* ex = nullptr;
+  client_t* upstream = nullptr;
+  unsigned runs = 0, destroyed = 0;
+  bool canceled = false;
+  std::size_t arena_used = 0;  // the arena's use, seen from inside the last handler
+  const void* local = nullptr; // a local of the last handler that ran
+};
+
+struct witness {
+  app& owner;
+  explicit witness(app& state) noexcept : owner(state) {}
+  witness(const witness&) = delete;
+  ~witness() { ++owner.destroyed; }
+};
+
+[[gnu::noinline]] void fill(char* at, std::size_t n) { std::memset(at, 'b', n); }
+[[gnu::noinline]] bool whole(const char* at, std::size_t n) {
+  for (std::size_t i = 0; i < n; ++i)
+    if (at[i] != 'b')
+      return false;
+  return true;
+}
+
+web::handler_task<std::string_view> small(app& a, web::arena& arena) {
+  witness w(a);
+  ++a.runs;
+  a.local = &w;
+  a.arena_used = arena.mark().position;
+  (void)co_await a.ex->sleep_for(milliseconds(10));
+  co_return "small\n";
+}
+
+// Holds 4 KB across its suspension.
+web::handler_task<std::string_view> big(app& a, web::arena& arena) {
+  char buffer[4096];
+  fill(buffer, sizeof buffer);
+  ++a.runs;
+  a.local = buffer;
+  a.arena_used = arena.mark().position;
+  (void)co_await a.ex->sleep_for(milliseconds(10));
+  co_return whole(buffer, sizeof buffer) ? "big\n" : "torn\n";
+}
+
+web::handler_task<web::status> fails(app& a, web::arena& arena) {
+  (void)arena;
+  ++a.runs;
+  (void)co_await a.ex->sleep_for(milliseconds(10));
+  throw std::runtime_error("handler failed");
+}
+
+// Sleeps a minute unless the server stops first.
+web::handler_task<std::string_view> waits(app& a, web::arena& arena, vtr::io::cancel_token stop) {
+  (void)arena;
+  witness w(a);
+  ++a.runs;
+  const auto slept = co_await a.ex->sleep_for(seconds(60), stop);
+  a.canceled = !slept.has_value();
+  co_return slept ? "slept\n" : "stopped\n";
+}
+
+// GET <path> from the upstream through the application's client: its body, copied into
+// the arena, or 502 when the upstream fails or answers other than 200.
+web::handler_task<web::result<std::string_view, web::status_of<502>>>
+fetch(app& a, web::arena& arena, std::string_view path) {
+  ++a.runs;
+  client_t& c = *a.upstream;
+  if (!c.begin("GET", path.starts_with('b') ? "/broken" : "/time", "time.test") ||
+      !co_await c.finish())
+    co_return web::status_of<502>{};
+  const auto head = co_await c.receive(arena.ref());
+  if (!head.has_value() || (*head)->status != 200)
+    co_return web::status_of<502>{};
+  std::string text;
+  for (;;) {
+    const auto piece = co_await c.read();
+    if (!piece.has_value())
+      co_return web::status_of<502>{};
+    if (piece->empty())
+      break;
+    text.append(reinterpret_cast<const char*>(piece->data()), piece->size());
+  }
+  char* out = static_cast<char*>(arena.allocate(text.size(), 1));
+  if (out == nullptr)
+    co_return web::status_of<502>{};
+  std::memcpy(out, text.data(), text.size());
+  co_return std::string_view(out, text.size());
+}
+
+std::string_view plain() { return "plain\n"; }
+
+struct small_api : web::routes<web::get<"/r", small>> {};
+struct big_api : web::routes<web::get<"/r", big>> {};
+struct api
+    : web::routes<web::get<"/small", small>, web::get<"/fails", fails>, web::get<"/waits", waits>,
+                  web::get<"/fetch/{what}", fetch>, web::get<"/plain", plain>> {};
+
+// The upstream: /time answers the time, anything else 500.
+struct upstream_handler {
+  void operator()(const http::request& rq, http::response& rs) {
+    if (rq.path() == "/time") {
+      (void)rs.write("12:00:00\n");
+      return;
+    }
+    rs.status = 500;
+  }
+};
+
+// One simulated world with an executor, the server's pools, config and arenas.
+struct fixture {
+  fixture()
+      : backend(world), clock(world), ex(clock_ref(clock)), arenas(std::make_unique<arenas_t>()) {
+    state.ex = &ex;
+  }
+  ~fixture() {
+    stop.request_cancel();
+    run_until([this] { return ex.stats().live_tasks == 0; }, seconds(60));
+  }
+  bool run(vtr::task<void> t, duration limit = seconds(600)) {
+    struct hook_t : vtr::detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](vtr::detached_hook* hk) noexcept { static_cast<hook_t*>(hk)->done = true; };
+    vtr::start_detached(std::move(t), &hook);
+    return run_until([&] { return hook.done; }, limit);
+  }
+  template <class Done>
+  bool run_until(Done&& done, duration limit) {
+    const instant end = world.now() + limit;
+    while (!done()) {
+      bool progress = ex.fire_timers() > 0;
+      progress |= ex.run_ready(64) > 0;
+      progress |= world.poll();
+      if (progress)
+        continue;
+      const instant d = std::min(ex.next_timer(), world.next_event());
+      if (d == instant::max() || d > end)
+        return false;
+      world.wait(d);
+    }
+    return true;
+  }
+
+  vtr::sim::world world;
+  vtr::sim::io_backend backend;
+  vtr::sim::virtual_clock clock;
+  vtr::exec::executor ex;
+  vtr::fixed_buffer_pool<16384, 8> conn_pool;
+  vtr::fixed_buffer_pool<4096, 8> resp_pool;
+  vtr::fixed_buffer_pool<4096, 32> client_pool;
+  std::unique_ptr<arenas_t> arenas;
+  http::server_config cfg;
+  http::server_stats stats;
+  vtr::io::cancel_source stop;
+  app state;
+};
+
+// Serves one connection as serve_connection does, its frame and the connection's from
+// `frames`: under Clang the connection's coroutines are elided into this frame.
+template <class Router>
+vtr::task<void> serve_counted(std::allocator_arg_t, sized_frames& frames, stream_t s, fixture& f,
+                              Router& r) {
+  http::connection<stream_t, vtr::exec::executor, Router, sized_frames, arenas_t> c(
+      s, f.ex, f.conn_pool, f.resp_pool, r, f.cfg, f.stats, frames, *f.arenas);
+  co_await c.run(f.stop.token());
+}
+
+// Reads until EOF (or the deadline).
+vtr::task<void> read_all(fixture& f, stream_t& s, std::string* out, duration limit = seconds(120)) {
+  vtr::io::cancel_source src;
+  vtr::exec::executor::deadline dl(f.ex, src, f.ex.now() + limit);
+  for (;;) {
+    auto c = co_await s.read(f.client_pool.try_acquire(), src.token());
+    if (!c.status || *c.status == 0)
+      co_return;
+    out->append(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.size());
+  }
+}
+
+// Sends `text` to a connection serving `r` (its frames from `frames` when given),
+// half-closes, and collects the reply until EOF.
+template <class Router>
+vtr::task<void> exchange(fixture& f, Router& r, std::string text, std::string* reply,
+                         sized_frames* frames = nullptr) {
+  auto [client, server] = vtr::sim::legacy::make_stream_pair(f.backend);
+  if (frames != nullptr)
+    f.ex.spawn(serve_counted(std::allocator_arg, *frames, std::move(server), f, r));
+  else
+    f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, r, f.cfg,
+                                      f.stats, f.stop.token(), vtr::default_frames, *f.arenas));
+  vtr::lease buffer = f.client_pool.try_acquire();
+  std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
+              text.size());
+  (void)co_await vtr::io::write_all(client, std::move(buffer));
+  (void)client.shutdown_write();
+  co_await read_all(f, client, reply);
+}
+
+// Sends one request, then resets the stream `after` later, while the handler waits.
+template <class Router>
+vtr::task<void> drop_after(fixture& f, Router& r, std::string text, duration after) {
+  auto [client, server] = vtr::sim::legacy::make_stream_pair(f.backend);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, r, f.cfg,
+                                    f.stats, f.stop.token(), vtr::default_frames, *f.arenas));
+  vtr::lease buffer = f.client_pool.try_acquire();
+  std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
+              text.size());
+  (void)co_await vtr::io::write_all(client, std::move(buffer));
+  (void)co_await f.ex.sleep_for(after);
+  client.abort();
+}
+
+constexpr std::string_view get_r = "GET /r HTTP/1.1\r\nHost: a\r\n\r\n";
+
+} // namespace
+
+TEST_CASE("web: a coroutine handler's frame is in the arena, not in the connection's frames") {
+  // Two routers, one whose handler holds 4 KB across its wait and one whose handler holds
+  // nothing: the connection takes the same frames for each, of the same sizes, on either
+  // compiler, and the 4 KB is in the request's arena.
+  struct measured {
+    sized_frames frames;
+    std::size_t arena_used = 0;
+    bool in_arena = false;
+    std::string reply;
+  };
+  auto serve = [](auto& router, fixture& f) {
+    measured m;
+    VTR_ASSERT(f.run(exchange(f, router, std::string(get_r), &m.reply, &m.frames)));
+    m.arena_used = f.state.arena_used;
+    m.in_arena = f.arenas->holds(f.state.local);
+    return m;
+  };
+  fixture fs, fb;
+  web::router<small_api, app> rs(fs.state);
+  web::router<big_api, app> rb(fb.state);
+  const measured s = serve(rs, fs), b = serve(rb, fb);
+  std::printf("connection frames: %zu (%zu B, largest %zu B) with either handler; arena %zu B "
+              "with the small one, %zu B with the 4 KB one\n",
+              s.frames.allocations, s.frames.bytes, s.frames.largest, s.arena_used, b.arena_used);
+  CHECK(s.reply.ends_with("\r\n\r\nsmall\n"));
+  CHECK(b.reply.ends_with("\r\n\r\nbig\n"));
+  CHECK(s.frames.allocations > 0);
+  CHECK_EQ(s.frames.allocations, b.frames.allocations);
+  CHECK_EQ(s.frames.bytes, b.frames.bytes);
+  CHECK_EQ(s.frames.largest, b.frames.largest);
+  CHECK_EQ(b.frames.frees, b.frames.allocations);
+  CHECK(s.in_arena);
+  CHECK(b.in_arena);
+  // The 4 KB, less the few words only the small handler's frame holds (its witness).
+  CHECK(b.arena_used >= s.arena_used + 4096 - 64);
+  CHECK_EQ(fb.arenas->lent, fb.arenas->returned);
+}
+
+TEST_CASE("web: a served coroutine handler's throw is a 500 before the head, its route recorded") {
+  fixture f;
+  web::router<api, app> r(f.state);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r,
+                         "GET /fails HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /plain HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
+  CHECK(reply.starts_with("HTTP/1.1 500 Internal Server Error\r\n"));
+  CHECK(reply.ends_with("\r\n\r\nplain\n")); // the connection is kept
+  CHECK_EQ(f.stats.handler_failures, 1u);
+  CHECK_EQ(r.stats().failures, 1u);
+  CHECK_EQ(r.last_failure().path, "/fails"sv);
+  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+}
+
+TEST_CASE("web: a server stop reaches what a coroutine handler awaits through its stop token") {
+  fixture f;
+  web::router<api, app> r(f.state);
+  std::string reply;
+  f.ex.spawn(exchange(f, r, "GET /waits HTTP/1.1\r\nHost: a\r\n\r\n", &reply));
+  REQUIRE(f.run_until([&] { return f.state.runs == 1; }, seconds(1)));
+  const instant stopped_at = f.world.now();
+  f.stop.request_cancel();
+  REQUIRE(f.run_until([&] { return f.state.destroyed == 1; }, seconds(5)));
+  CHECK(f.state.canceled);
+  CHECK(f.world.now() - stopped_at < seconds(1)); // not the minute it would have slept
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(5)));
+  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+}
+
+TEST_CASE("web: a peer that drops while a coroutine handler waits leaves nothing behind") {
+  fixture f;
+  web::router<api, app> r(f.state);
+  f.ex.spawn(drop_after(f, r, "GET /small HTTP/1.1\r\nHost: a\r\n\r\n", milliseconds(2)));
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(30)));
+  CHECK_EQ(f.state.runs, 1u);
+  CHECK_EQ(f.state.destroyed, 1u); // the handler finished; its frame ended with the request
+  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+  CHECK_EQ(f.arenas->stray, 0u);
+}
+
+TEST_CASE("web: a coroutine handler fetches from an upstream through the client in its state") {
+  fixture f;
+  // The upstream server, on its own stream pair; the application's client on the other end.
+  auto [near, far] = vtr::sim::legacy::make_stream_pair(f.backend);
+  upstream_handler up;
+  http::server_stats up_stats;
+  f.ex.spawn(http::serve_connection(std::move(far), f.ex, f.conn_pool, f.resp_pool, up, f.cfg,
+                                    up_stats, f.stop.token()));
+  http::client_config ccfg;
+  http::client_stats cstats;
+  client_t c(near, f.ex, f.client_pool, ccfg, cstats);
+  f.state.upstream = &c;
+  web::router<api, app> r(f.state);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r,
+                         "GET /fetch/time HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "GET /fetch/broken HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
+  const auto first = reply.find("HTTP/1.1 200 OK\r\n");
+  const auto second = reply.find("HTTP/1.1 502 Bad Gateway\r\n");
+  CHECK_EQ(first, 0u);
+  CHECK(second != std::string::npos);
+  CHECK(reply.substr(0, second).ends_with("\r\n\r\n12:00:00\n"));
+  CHECK_EQ(up_stats.requests, 2u);
+  CHECK_EQ(f.state.runs, 2u);
+  CHECK_EQ(f.arenas->lent, f.arenas->returned);
+}

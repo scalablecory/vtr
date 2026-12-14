@@ -309,9 +309,12 @@ auto connection<Stream, Timers, Handler, Frames, Arenas>::respond(vtr::lease& in
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames,
           alloc::arena_source Arenas>
-auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(
-    vtr::lease& in, std::size_t head_size, const request_head& head, const body_read& b,
-    io::cancel_token stop) -> vtr::task<reply> {
+auto connection<Stream, Timers, Handler, Frames, Arenas>::respond_awaited(vtr::lease& in,
+                                                                          std::size_t head_size,
+                                                                          const request_head& head,
+                                                                          const body_read& b,
+                                                                          io::cancel_token stop)
+    -> vtr::task<reply> {
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
   if (out.empty()) {
     reply r;
