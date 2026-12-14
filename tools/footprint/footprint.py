@@ -3,9 +3,11 @@
 
   footprint.py report BINARY...                  section sizes per binary
   footprint.py check BINARY [--forbid REGEX]... [--require REGEX]... [--no-init-array]
-                     [--atomics-only-in REGEX]...
-                                                 symbol checks, and atomic instructions only
-                                                 in the named functions; exits 1 on violation
+                     [--atomics-only-in REGEX]... [--max-size REGEX=BYTES]...
+                                                 symbol checks, atomic instructions only in
+                                                 the named functions, and the summed size of
+                                                 the symbols a REGEX matches at most BYTES;
+                                                 exits 1 on violation
   footprint.py diff A B                          symbols present in one binary only
   footprint.py consumer BINARY --component C --manifest M
                                                  a library's minimal consumer (its example)
@@ -79,9 +81,47 @@ def atomic_functions(binary):
     return found
 
 
-def check(binary, forbid, require, no_init_array, atomics_only_in=()):
+def sized_symbols(binary):
+    """[(name, size)] of the defined symbols nm gives a size."""
+    return parse_sized(subprocess.run([NM, '-C', '-S', '--defined-only', binary],
+                                      capture_output=True, text=True, check=True).stdout)
+
+
+def parse_sized(listing):
+    """[(name, size)] of `nm -C -S` output: address, size, type, name (which may hold
+    spaces); a line without a size is left out."""
+    syms = []
+    for line in listing.splitlines():
+        parts = line.split(' ', 3)
+        if len(parts) == 4:
+            syms.append((parts[3], int(parts[1], 16)))
+    return syms
+
+
+def size_violations(syms, limits):
+    """Messages for each `REGEX=BYTES` limit the matching symbols' summed size exceeds,
+    or that no symbol matches (a vacuous limit)."""
+    out = []
+    for limit in limits:
+        pattern, _, budget = limit.rpartition('=')
+        rx = re.compile(pattern)
+        hits = [(n, s) for n, s in syms if rx.search(n)]
+        total = sum(s for _, s in hits)
+        if not hits:
+            out.append('no symbol matching %r (check is vacuous)' % pattern)
+        elif total > int(budget):
+            out.append('symbols matching %r take %d bytes, over the %s-byte limit: %s' %
+                       (pattern, total, budget, ', '.join(n for n, _ in hits[:3])))
+    return out
+
+
+def check(binary, forbid, require, no_init_array, atomics_only_in=(), max_size=()):
     syms = symbols(binary)
     bad = 0
+    if max_size:
+        for message in size_violations(sized_symbols(binary), max_size):
+            bad += 1
+            print('footprint: %s: %s' % (binary, message))
     if atomics_only_in:
         allowed = [re.compile(p) for p in atomics_only_in]
         found = atomic_functions(binary)
@@ -183,6 +223,8 @@ def main():
     c.add_argument('--no-init-array', action='store_true')
     c.add_argument('--atomics-only-in', action='append', default=[], metavar='REGEX',
                    help='every function with an atomic instruction matches one of these')
+    c.add_argument('--max-size', action='append', default=[], metavar='REGEX=BYTES',
+                   help='the symbols matching REGEX take at most BYTES in all')
     d = sub.add_parser('diff')
     d.add_argument('a')
     d.add_argument('b')
@@ -200,7 +242,7 @@ def main():
         return 0
     if args.cmd == 'check':
         return check(args.binary, args.forbid, args.require, args.no_init_array,
-                     args.atomics_only_in)
+                     args.atomics_only_in, args.max_size)
     diff(args.a, args.b)
     return 0
 

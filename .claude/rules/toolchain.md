@@ -66,7 +66,9 @@ Each has a section of `design/toolchains.md`:
   Arm saves no callee-saved registers in a function that is `[[noreturn]]` and nothrow
   (`noexcept`, or a TU built without `-fexceptions`), which breaks unwinding through it.
   A function an exception propagates through is never declared both, and its TU gets
-  `-fexceptions`.
+  `-fexceptions`. Checked: `check.py lint`'s `noreturn-nothrow` (in `unwind` and
+  `cxxabi`; `// NOLINT(noreturn-nothrow)` marks one no exception leaves) and
+  `cortex_m_propagating_saves` (`tools/footprint/propagating_saves.py` on the image).
 - **RV32** (`qemu-riscv32`): xPack's `riscv-none-elf-g++` 15.2 in `~/.local/opt`, not on
   PATH; the Cortex-M rules; clang-tidy's `--target`.
 - **Network namespace lab**: `tools/netns/m1_lab.py` and the `debug-network` skill; the

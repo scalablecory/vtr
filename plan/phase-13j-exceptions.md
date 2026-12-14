@@ -171,9 +171,9 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - [ ] Adversarial review of `libraries/core/cxxabi` (the `adversarial-review`
             skill): not run.
       - [ ] `cxxabi_bench` numbers in the README: no quiet machine yet.
-      - [ ] Type-info comparison by name for two non-merged copies (a type-info emitted
-            in two objects that the linker did not merge): no test reaches it, since a
-            static image merges the names (a surviving mutation in the spec).
+      - [x] Type-info comparison by name for two non-merged copies (a type-info emitted
+            in two objects that the linker did not merge). Evidence: E6's unmerged-name
+            case in `unwind_frames_qemu` kills the mutation.
       - [x] From the E2/E3 self-review: the resume reads its context block after
             switching sp to the target, so an interrupt on the same stack in that window
             can overwrite it (2 reads on x86 and AArch64, about 30 on RV32). Load every
@@ -263,35 +263,79 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - [ ] pr1 and pr2 entries with descriptors (Arm's compilers' cleanups, catch
             clauses and specifications) fail every request but a backtrace's; GCC and
             Clang never emit them.
-      - [ ] GCC's Arm backend drops the callee-saved saves of a `noreturn` `nothrow`
+      - [x] GCC's Arm backend drops the callee-saved saves of a `noreturn` `nothrow`
             function (its "volatile" functions): the propagating entry points are no
-            longer `noexcept` and their files build with `-fexceptions` on Arm. Whether
-            the same holds of the other GCC targets, and a check that a new such function
-            on a throw path keeps its saves, are open.
+            longer `noexcept`, and since E6 every file builds with exceptions. The check
+            that a new such function on a throw path keeps its saves is E6's guard.
+            - [ ] Whether the same holds of GCC's other targets (x86_64, AArch64,
+                  RISC-V): not probed.
 - [ ] E6. Runtime tests on all five no-OS presets:
-      - [ ] The GCC Arm noreturn-nothrow guard (the E5 self-review): a qemu-cortex-m build
+      - [x] The GCC Arm noreturn-nothrow guard (the E5 self-review): a qemu-cortex-m build
             check that every propagating entry (`__cxa_throw`, `__cxa_rethrow`,
             `_Unwind_Resume`, `__cxa_end_cleanup`, `_Unwind_RaiseException`) that makes
             calls pushes some of r4 to r11 or lr, and a source_lint rule refusing
             `[[noreturn]]` with `noexcept` in `unwind` and `cxxabi` unless marked as not
-            propagating.
+            propagating. Evidence: `cortex_m_propagating_saves` runs
+            `tools/footprint/propagating_saves.py` on `unwind_frames` (the five entries
+            and `std::rethrow_exception`). Its criterion is stronger than the item's:
+            a probe showed GCC's dropped saves still push lr and only skip r4, so it
+            fails an entry that writes any of r4 to r11 without pushing it;
+            `tools/tests/test_propagating_saves.py`, 9 of 9 mutations killed. The lint
+            is `noreturn-nothrow` (`NOLINT(noreturn-nothrow)` on `__cxa_call_terminate`
+            and `unhandled`); `tools/tests/test_source_lint.py`, `NoreturnNothrow`.
       - [ ] A Cortex-M backtrace continues past an EXC_RETURN frame through a
             `hal/cortex_m` hook (MSP or PSP from bit 2, basic or extended frame from bit 4,
             the xPSR bit 9 pad), tested with a SysTick or forced-UsageFault image; a throw
-            still stops there, and FNC_RETURN stays a hard stop.
-      - [ ] a riscv32 case in `unwind_frames` that feeds `lsda.hpp` the tables whose
+            still stops there, and FNC_RETURN stays a hard stop. Not started (E6 kept
+            to the flag flip). Design: `engine::locate` returns a third answer for an
+            EXC_RETURN, and `backtrace` alone asks a `Dispatch`-like policy
+            (`hal/cortex_m`'s `vtr_cm_exception_frame(regs, exc_return)`) for the
+            interrupted frame: the stacked r0 to r3, r12, lr, pc and xPSR read from the
+            MSP (bit 2 clear) or PSP, sp past 8 words (bit 4 set) or 26 (an extended
+            frame), plus 4 when xPSR bit 9 is set. The interrupted pc is not a return
+            address, so its entry lookup uses pc, not pc - 1. `raise`, `cleanup` and
+            `forced_walk` keep the stop. The image: `unwind_frames` routes SysTick to a
+            handler that backtraces, and expects a frame of `app_main` past it.
+      - [x] a riscv32 case in `unwind_frames` that feeds `lsda.hpp` the tables whose
             offsets wrap a 32-bit `size_t` and expects `truncated` (it kills E4's three
             surviving bound mutants), and a case that reaches the type-name comparison
-            with two unmerged copies of a name;
-      - [ ] a `ci.sh deps` step that every no-OS compile command carries
+            with two unmerged copies of a name. Evidence: `lsda_bounds_case` (an action,
+            a type index and a specification offset that wrap; "unwind lsda bounds ok",
+            on riscv32 and cortex-m with a 32-bit `size_t`) and `by_unmerged_name` (a
+            `__class_type_info` over a copied name, thrown and caught) in
+            `tests/freestanding/unwind_frames.cpp`; the four mutations in
+            `libraries/core/cxxabi/tests/mutations.json` are killed.
+      - [x] a `ci.sh deps` step that every no-OS compile command carries
             `__GXX_MERGED_TYPEINFO_NAMES=1`: a translation unit outside `vtr_profile` would
             get a second inline `type_info::operator==` that agrees only while names are
-            merged (the E4b self-review);
+            merged (the E4b self-review). Evidence: `tools/check-deps/typeinfo_names.py`
+            (every built no-OS tree's `compile_commands.json`; 520 commands in five
+            trees), `tools/tests/test_typeinfo_names.py`, 6 of 6 mutations killed.
       - [ ] the per-core cxxabi state (about 800 B, times `VTR_MAX_CORES`) in a
             footprint gate once exceptions are on;
-      - [ ] both sides, nested throws, pool exhaustion, an ISR frame, a frame with no
-            table;
-      - [ ] fuzz targets for the CFI and LSDA parsers;
+      - [x] nested throws, pool exhaustion and a frame with no table, on all five
+            presets. Evidence in `tests/freestanding/unwind_frames.cpp`: nested try
+            blocks, a throw inside a handler (two exceptions held at once) and inside a
+            destructor that a cleanup runs, caught there (`unwind_frames_qemu`);
+            `unwind_frames_exhaust_qemu` (a fifth exception while four are held panics);
+            a backtrace from below a frame built with no unwind table
+            (`tests/freestanding/no_table.cpp`) ends at it, "unwind no table ok", and
+            `unwind_frames_no_table_qemu` throws through it into `std::terminate`.
+            - [ ] "Both sides": the item does not say which two; read as the throw and
+                  the catch, each case throws and catches in the same image. If it
+                  means a throw from hosted and no-OS code into one test, it is open.
+            - [ ] An ISR frame on every preset (a throw inside an interrupt handler
+                  panics; a backtrace from one stops cleanly): not started. No HAL lets
+                  an image run its own code in a handler (x86_64 `vtr_isr_dispatch`,
+                  AArch64 `vtr_a64_exception`, RV32 `vtr_rv_trap`, Cortex-M
+                  `vtr_cm_irq`); each needs a test hook, then an image that raises its
+                  timer interrupt. The handlers are `noexcept`, so a throw there should
+                  end in `std::terminate` through the handler's own LSDA (untested; no
+                  image throws through a `noexcept` frame on purpose yet); the x86_64 and RV32 entry stubs have no table (`unwind_exempt.json`), so
+                  a backtrace ends at them as at `no_table.cpp`'s frame.
+      - [x] fuzz targets for the CFI and LSDA parsers: `unwind_cfi_fuzz`,
+            `cxxabi_lsda_fuzz` and `unwind_ehabi_fuzz` (E3, E4 and E5), each with seeds,
+            replayed in ordinary builds.
       - [ ] `-fno-exceptions` and `-fno-rtti` removed from `vtr_profile`, every footprint gate
             re-baselined, and the M1 sizes recorded.
 - [ ] E7. `task`, `task_scope` and the executors: propagation across `co_await`, the

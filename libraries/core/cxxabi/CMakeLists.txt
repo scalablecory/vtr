@@ -14,24 +14,9 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32
   list(APPEND cxxabi_sources src/abi.cpp src/personality.cpp src/except_table.cpp
        src/std_exceptions.cpp src/type_info.cpp src/class_walk.cpp src/pointer_type_info.cpp
        src/bad_cast.cpp)
-  # The standard and type-info classes' vtables point at their type-infos, emitted only
-  # with RTTI (type_info.cpp also emits the fundamental type-infos); bad_cast.cpp throws.
-  set_source_files_properties(src/type_info.cpp src/class_walk.cpp src/pointer_type_info.cpp
-    PROPERTIES COMPILE_OPTIONS -frtti)
-  set_source_files_properties(src/bad_cast.cpp PROPERTIES
-    COMPILE_OPTIONS "-fexceptions;-frtti")
   if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
-    # 32-bit Arm (the EHABI) ends a cleanup through __cxa_end_cleanup. The files whose
-    # noreturn functions an exception leaves through (__cxa_throw, __cxa_rethrow,
-    # std::rethrow_exception, __cxa_end_cleanup) are built with exceptions, so GCC's Arm
-    # backend keeps their callee-saved saves (vtr/unwind/abi.hpp says why).
+    # 32-bit Arm (the EHABI) ends a cleanup through __cxa_end_cleanup.
     list(APPEND cxxabi_sources src/end_cleanup.cpp)
-    set_source_files_properties(src/abi.cpp src/end_cleanup.cpp PROPERTIES
-      COMPILE_OPTIONS -fexceptions)
-    set_source_files_properties(src/std_exceptions.cpp PROPERTIES
-      COMPILE_OPTIONS "-fexceptions;-frtti")
-  else()
-    set_source_files_properties(src/std_exceptions.cpp PROPERTIES COMPILE_OPTIONS -frtti)
   endif()
 endif()
 vtr_library(NAME cxxabi KIND portable DEPS core unwind SOURCES ${cxxabi_sources})
@@ -40,8 +25,6 @@ vtr_test(NAME cxxabi_lsda_test SOURCES tests/cxxabi_lsda_test.cpp DEPS cxxabi)
 vtr_test(NAME cxxabi_personality_test SOURCES tests/cxxabi_personality_test.cpp DEPS cxxabi)
 # The RTTI case table on the host's runtime: the source of rtti_expected.hpp's answers.
 vtr_test(NAME cxxabi_rtti_test SOURCES tests/cxxabi_rtti_test.cpp DEPS cxxabi)
-set_source_files_properties(tests/cxxabi_rtti_test.cpp PROPERTIES
-  COMPILE_OPTIONS "-fexceptions;-frtti")
 vtr_fuzz(NAME cxxabi_lsda_fuzz SOURCES fuzz/lsda_fuzz.cpp DEPS cxxabi
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME cxxabi_bench SOURCES benchmarks/cxxabi_bench.cpp DEPS cxxabi)

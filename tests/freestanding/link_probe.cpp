@@ -7,7 +7,11 @@
 //
 // Limit: header-only code is compiled here but only instantiated where an application uses
 // it, so templates can still pull in missing symbols later. Libraries with sources get the
-// full check.
+// full check. It also throws and catches once, through the in-tree C++ runtime.
+#include <exception>
+#include <new>
+#include <typeinfo>
+
 #include <vtr/acpi/acpi.hpp>
 #include <vtr/allocators/arena.hpp>
 #include <vtr/allocators/heap.hpp>
@@ -83,7 +87,26 @@
 #error "link probe must be compiled freestanding"
 #endif
 
+namespace {
+// Exceptions and RTTI through the in-tree runtime (libraries/core/unwind and cxxabi, which
+// every image links): a standard exception thrown through a pointer, so the compiler
+// keeps the landing pad, and caught by its base.
+[[gnu::noinline]] void throw_bad_alloc() { throw std::bad_alloc(); }
+void (*volatile throw_fn)() = &throw_bad_alloc;
+
+int throws_and_catches() {
+  try {
+    throw_fn();
+  } catch (const std::exception& e) {
+    return typeid(e) == typeid(std::bad_alloc) ? 0 : 21;
+  }
+  return 22;
+}
+} // namespace
+
 int vtr::platform::app_main() noexcept {
+  if (const int failed = throws_and_catches(); failed != 0)
+    return failed;
   // Exercise the header-only kernel at runtime too: inclusion alone cannot prove
   // its expected/error and floating arithmetic paths link on constrained targets.
   volatile double input = .25;

@@ -3,7 +3,7 @@
 // .ARM.exidx and .ARM.extab), compiler-emitted landing pads, the architecture's register
 // capture and restore, the personality routine and the __cxa_* layer
 // (libraries/core/cxxabi), booted under QEMU on x86-64, AArch64 (UEFI and kernel), RV32
-// and Cortex-M (the EHABI). Built with -fexceptions -frtti (this file only).
+// and Cortex-M (the EHABI). Every file is built with exceptions and RTTI but no_table.cpp.
 //
 // Cases, each printing a line the QEMU test expects:
 // - backtrace: _Unwind_Backtrace from three nested calls reports each return address
@@ -13,7 +13,8 @@
 //   catching frame's callee-saved values survive;
 // - forced: a forced unwind runs the same guards and a catch (...) that rethrows it, and
 //   its stop function resumes the frame it was told to stop at;
-// - end of stack: a raise nothing handles returns `end_of_stack` with no cleanup run;
+// - end of stack: a raise nothing handles below the frame with no table (no_table.cpp)
+//   returns `end_of_stack` with no cleanup run;
 // - C++: catch by type (the class, a base, std::exception for std::bad_alloc), a typed
 //   clause passed over for a later one and for catch (...), rethrow, nested try blocks,
 //   a cleanup-only frame's destructor, std::uncaught_exceptions inside it, and
@@ -325,6 +326,11 @@ bool forced_case() {
 
 // ---- end of stack
 
+// In no_table.cpp, built without exceptions or unwind tables: calls `callee` and returns.
+// The search ends at it, as at the stack's end: every frame above has a table, and a
+// `noexcept` one (the platform's start, app_main) would answer "terminate".
+extern "C" void vtr_unwind_frames_no_table(void (*callee)()) noexcept;
+
 int unhandled_reason = 0;
 
 [[gnu::noinline]] void unhandled_inner() {
@@ -335,7 +341,7 @@ int unhandled_reason = 0;
 
 bool end_of_stack_case() {
   guards_run = 0;
-  unhandled_inner();
+  vtr_unwind_frames_no_table(&unhandled_inner);
   // The guard ran on the normal return; the search phase installed nothing.
   const bool ok = unhandled_reason == static_cast<int>(reason::end_of_stack) && guards_run == 1;
   vtr::platform::print("unwind end of stack %s: reason %d\n", ok ? "ok" : "FAILED",
@@ -679,9 +685,6 @@ bool lsda_bounds_case() {
 
 // ---- a frame with no unwind table
 
-// In no_table.cpp, built without exceptions or unwind tables: calls `callee` and returns.
-extern "C" void vtr_unwind_frames_no_table(void (*callee)()) noexcept;
-
 trace_log no_table_log;
 reason no_table_reason = reason::no_reason;
 word no_table_inner_return = 0;
@@ -807,8 +810,21 @@ void malformed_rtti_case(int which) {
 
 void throw_below_no_table() { throw_fn(8); }
 
+// A `noexcept` frame, as an interrupt handler or completion callback is (decision 0096
+// item 6): its LSDA lists no call site for the throwing call, so the search ends in
+// std::terminate, though a catch waits above it.
+[[gnu::noinline]] void throw_through_noexcept() noexcept { throw_fn(9); }
+// Called through a pointer that may throw, so the compiler keeps the catch below.
+void (*volatile through_noexcept_fn)() = &throw_through_noexcept;
+
 int fatal_case(int which) {
-  if (which == 8) {
+  if (which == 9) {
+    vtr::platform::print("unwind fatal: a throw out of a noexcept function\n");
+    try {
+      through_noexcept_fn();
+    } catch (...) {
+    }
+  } else if (which == 8) {
     vtr::platform::print("unwind fatal: a throw through a frame with no table\n");
     vtr_unwind_frames_no_table(&throw_below_no_table);
   } else if (which >= 3) {
@@ -856,11 +872,4 @@ int run_cases() {
 
 } // namespace
 
-// The end-of-stack case needs a stack with no handler above it, and a `noexcept`
-// function that calls code which may throw has one (the compiler's terminate pad). So
-// app_main calls the cases through a pointer typed `noexcept`: it holds no landing pad,
-// and the image's frames above run_cases have no LSDA.
-int vtr::platform::app_main() noexcept {
-  auto* const cases = reinterpret_cast<int (*)() noexcept>(&run_cases);
-  return cases();
-}
+int vtr::platform::app_main() noexcept { return run_cases(); }

@@ -221,9 +221,12 @@ extern "C" {
 void* __dynamic_cast(const void* sub, const __class_type_info* src, const __class_type_info* dst,
                      std::ptrdiff_t src2dst);
 // What a failed `dynamic_cast` to a reference and `typeid` of a null pointer's object
-// call: they throw `std::bad_cast` and `std::bad_typeid` (src/bad_cast.cpp).
+// call: they throw `std::bad_cast` and `std::bad_typeid` (src/bad_cast.cpp). What a
+// `new[]` whose element count is negative or too large calls: it throws
+// `std::bad_array_new_length` ([expr.new]/8).
 [[noreturn]] void __cxa_bad_cast();
 [[noreturn]] void __cxa_bad_typeid();
+[[noreturn]] void __cxa_throw_bad_array_new_length();
 }
 
 } // namespace __cxxabiv1

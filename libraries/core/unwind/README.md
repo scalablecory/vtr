@@ -135,10 +135,11 @@ entry keeps a `registers` record and a cursor (about a row of rules) on its stac
   `noreturn` and `nothrow` (it calls them "volatile"), and under `-fno-exceptions` every
   function is `nothrow`. An exception leaves through `_Unwind_Resume` and
   `__cxa_end_cleanup`, whose callers' registers the unwind restores from their saves:
-  so the entry points that propagate are not `noexcept`, and the files defining them
-  (`src/ehabi_abi.cpp`, and `cxxabi`'s `abi.cpp`, `end_cleanup.cpp`,
-  `std_exceptions.cpp`) build with `-fexceptions` on Arm. A new `noreturn` function an
-  exception passes through needs the same.
+  so the entry points that propagate are not `noexcept` (every file builds with
+  exceptions). `check.py lint`'s `noreturn-nothrow` refuses a `noreturn` `noexcept`
+  function here and in `cxxabi`, and `cortex_m_propagating_saves` checks the image's
+  entry points save every callee-saved register they write
+  (`tools/footprint/propagating_saves.py`).
 - Unwinding never crosses a Cortex-M exception frame: an EXC_RETURN or FNC_RETURN value
   in lr (0xfe000000 and up) is the end of the stack. A backtrace from an interrupt or
   fault handler stops there cleanly; an exception thrown in one that no frame of the
@@ -174,8 +175,8 @@ word below its stack pointer unwritten; `tools/tests/test_unwind_restore.py` che
 every architecture's restore switches the stack pointer last and then only jumps.
 `unwind_frames_qemu` (`tests/freestanding/unwind_frames.cpp`) boots on kvm-x86_64,
 qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m: a backtrace, a
-two-phase raise through compiler-emitted landing pads to a catch(...), a forced unwind
-and an unhandled raise, on real frames, through `cxxabi`'s personality routine (which
+two-phase raise through compiler-emitted landing pads to a catch(...), a forced unwind,
+an unhandled raise and a backtrace ending at a frame with no table, on real frames, through `cxxabi`'s personality routine (which
 the image's C++ throw cases also exercise). `unwind_cfi_fuzz` and `unwind_ehabi_fuzz`
 replay their seeds in ctest. Mutations in `tests/mutations.json` (the `hal/` save and
 restore and the ABI layers with the QEMU test as oracle): all killed but two, the search

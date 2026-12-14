@@ -15,7 +15,7 @@ builds are in `toolchains/`.
 | Target | What it adds |
 |---|---|
 | `vtr_warnings` | `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` and more; `-Werror` with `VTR_WERROR=ON` (the `base` preset sets it, so every preset has it) |
-| `vtr_profile` | `-fno-exceptions -fno-rtti`, `-ffunction-sections -fdata-sections` with `--gc-sections`, `-ffp-contract=off` |
+| `vtr_profile` | `-ffunction-sections -fdata-sections` with `--gc-sections`, `-ffp-contract=off`; on a no-OS build `__GXX_MERGED_TYPEINFO_NAMES=1`. Exceptions and RTTI stay on (decision 0096); the image helpers in `vtr-native.cmake` link `unwind` and `cxxabi` into every image |
 
 Every executable and compiled library the helpers below make links both privately. A
 header-only library cannot: its headers are compiled with its consumer's flags.

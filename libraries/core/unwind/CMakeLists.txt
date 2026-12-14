@@ -14,9 +14,6 @@ elseif(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   # 32-bit Arm unwinds by the EHABI's index tables (ehabi.hpp); the save and restore are
   # hal/cortex_m's.
   vtr_library(NAME unwind KIND portable SOURCES src/ehabi_abi.cpp src/image_tables.cpp)
-  # With exceptions: GCC's Arm backend keeps the callee-saved saves of a noreturn
-  # function only when it may throw (_Unwind_Resume; abi.hpp says why).
-  set_source_files_properties(src/ehabi_abi.cpp PROPERTIES COMPILE_OPTIONS -fexceptions)
 else()
   vtr_library(NAME unwind KIND portable HEADER_ONLY)
 endif()

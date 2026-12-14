@@ -27,3 +27,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - The propagating entry points (`_Unwind_RaiseException`, `_Unwind_Resume`,
   `_Unwind_Resume_or_Rethrow`, `_Unwind_ForcedUnwind`) and `vtr_unwind_restore` are no
   longer `noexcept`, so GCC's Arm backend keeps their callee-saved saves.
+- Every image links the unwinder (13j's E6, through `cmake/vtr-native.cmake`'s image
+  helpers), and `src/ehabi_abi.cpp` no longer sets `-fexceptions` itself: every build
+  has exceptions.

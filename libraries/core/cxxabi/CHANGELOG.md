@@ -26,3 +26,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (`ehabi_actions`); `__cxa_end_cleanup` and its per-core stack of running cleanups; the
   LSDA's TARGET2 type entries; `std::type_info::__equal` and `before` out of line where
   the toolchain sets `__GXX_TYPEINFO_EQUALITY_INLINE` to 0.
+- Every image links the runtime (13j's E6): `vtr_profile` no longer builds
+  `-fno-exceptions -fno-rtti`, and no file of this library sets its own flags.
+  `__cxa_throw_bad_array_new_length` is defined (an array `new` refers to it).
+  `__cxa_call_terminate` and `unhandled` carry the `noreturn-nothrow` lint's marker.

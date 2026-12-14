@@ -14,7 +14,7 @@ synchronous `serial_bus` master with poll-count bounds. RP1 documents neither bl
 registers: the RP2350 datasheet documents DW_apb_i2c and the RP2040 datasheet DW_apb_ssi
 v4.01a (4.10), and RP1's are v2.02 and v4.02a. Decision 0088 gives the I²C and SPI
 controller concepts and their contract suites; decision 0096 item 4 keeps failures as
-values until 13j's E6. Three choices are open: where the drivers live, how their waits are
+values until 13j's E8. Three choices are open: where the drivers live, how their waits are
 bounded, and what a native SPI chip select may carry, since DW_apb_ssi releases SS_n when
 its TX FIFO runs dry.
 

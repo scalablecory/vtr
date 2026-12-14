@@ -30,7 +30,7 @@ set(VTR_RISCV_MARCH rv32imac_zicsr_zifencei_zba_zbb_zbs_zbkb_zcb_zcmp CACHE STRI
 # RP2350), outside medlow's +-2 GiB around zero for the upper half.
 # -funwind-tables, --eh-frame-hdr: every function has an unwind entry and the image a
 # sorted search table, which the in-tree unwinder reads (decision 0096 items 1 and 2).
-set(_f "-march=${VTR_RISCV_MARCH} -mabi=ilp32 -mcmodel=medany -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -funwind-tables")
+set(_f "-march=${VTR_RISCV_MARCH} -mabi=ilp32 -mcmodel=medany -ffreestanding -fno-stack-protector -fno-threadsafe-statics -funwind-tables")
 # The constrained profile (decision 0040): one CPU, 16 KiB per-CPU arena chunks.
 string(APPEND _f " -DVTR_ALLOC_CPU_CHUNK_BYTES=16384")
 set(CMAKE_CXX_FLAGS_INIT "${_f}")

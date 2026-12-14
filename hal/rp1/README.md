@@ -149,7 +149,7 @@ block's vector. Transfers own their leases as designware's README says. `i2c_gpi
 and `spi_gpio_selects` keep their pins claimed; the bank must outlive them.
 
 ### Errors
-Every operation returns `rp1::result` (decision 0096 item 4 until 13j's E6). Outcomes
+Every operation returns `rp1::result` (decision 0096 item 4 until 13j's E8). Outcomes
 (class 2): `not_rp1` from `identify` (another function), `no_msi` and `no_vector` from
 `route` (the caller polls instead). Failures (class 6): `unsupported`,
 `firmware_not_running`, `bar_unassigned`, `map_failed`, `device_gone` (a register read all

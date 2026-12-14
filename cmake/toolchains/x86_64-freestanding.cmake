@@ -15,7 +15,7 @@ set(VTR_FREESTANDING ON CACHE BOOL "" FORCE)
 set(VTR_LINKER /usr/bin/ld.lld-20 CACHE FILEPATH "")
 # -funwind-tables, --eh-frame-hdr: every function has an unwind entry and the image a
 # sorted search table, which the in-tree unwinder reads (decision 0096 items 1 and 2).
-set(_f "-ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -fPIE -fno-stack-protector -fno-threadsafe-statics -funwind-tables -mcmodel=small")
+set(_f "-ffreestanding -mno-red-zone -fPIE -fno-stack-protector -fno-threadsafe-statics -funwind-tables -mcmodel=small")
 # The cores the platform can start (x86_64-uefi max_cores) and the default pool's per-CPU
 # states (decision 0040), one per core; the same in every translation unit of a build.
 # -DVTR_MAX_CORES=1 (the kvm-x86_64-1core preset) builds a single-core profile whose

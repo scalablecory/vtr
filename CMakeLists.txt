@@ -65,17 +65,29 @@ if(VTR_FREESTANDING)
     EXPECT "freestanding link probe ok")
   set_property(TEST freestanding_link_probe_qemu APPEND PROPERTY LABELS
     "build-target:freestanding_link_probe")
+  # The C++ runtime's per-core state (cxxabi's exception pool and caught stack, and on
+  # Arm its stack of running cleanups) stays within cxxabi_core_state_bytes for each core
+  # the toolchain's VTR_ALLOC_MAX_CPUS allows.
+  set(cxxabi_core_state_bytes 896)
+  set(cxxabi_cores 1)
+  if(CMAKE_CXX_FLAGS MATCHES "-DVTR_ALLOC_MAX_CPUS=([0-9]+)")
+    set(cxxabi_cores ${CMAKE_MATCH_1})
+  endif()
+  math(EXPR cxxabi_state_limit "${cxxabi_core_state_bytes} * ${cxxabi_cores}")
+  add_test(NAME freestanding_link_probe_cxxabi_state COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:freestanding_link_probe>
+    --max-size "^vtr::cxxabi::\\(anonymous namespace\\)::(states|cleanups)$=${cxxabi_state_limit}")
+  set_tests_properties(freestanding_link_probe_cxxabi_state PROPERTIES
+    LABELS "footprint;build-target:freestanding_link_probe" TIMEOUT 60)
 
   # The DWARF unwinder and the C++ runtime on real frames (decision 0096 item 2): a
   # backtrace, a two-phase raise, a forced unwind and an unhandled raise on the image's
   # own tables, then C++ throw and catch and the RTTI case table; more images, built from
   # the same file, each end in a panic (std::terminate; the exception pool's exhaustion;
-  # each bound of the type-info walk; a cast of an object with no vtable). The one file built
-  # with -fexceptions -frtti: it holds the landing pads the cases unwind through.
+  # each bound of the type-info walk; a cast of an object with no vtable; a throw through
+  # a frame with no table; a throw out of a noexcept function).
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32|arm)$")
     set(frames_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/unwind_frames.cpp)
-    set_source_files_properties(${frames_source} PROPERTIES
-      COMPILE_OPTIONS "-fexceptions;-frtti")
     # The frame with no unwind entry (tools/footprint/unwind_exempt.json lists it).
     set(no_table_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/no_table.cpp)
     set_source_files_properties(${no_table_source} PROPERTIES COMPILE_OPTIONS
@@ -93,7 +105,7 @@ if(VTR_FREESTANDING)
         "rtti_bases|5|malformed type-info: more than max_direct_bases bases"
         "rtti_null_base|6|malformed type-info: a null base"
         "rtti_no_vtable|7|malformed type-info: an object with a null vtable"
-        "no_table|8|std::terminate")
+        "no_table|8|std::terminate" "noexcept|9|std::terminate")
       string(REPLACE "|" ";" parts "${fatal}")
       list(GET parts 0 name)
       list(GET parts 1 number)

@@ -391,5 +391,17 @@
  {"file": "libraries/core/cxxabi/src/personality.cpp",
   "from": "!verdict.cleanup || vtr::cxxabi::begin_cleanup(header) ? verdict.code", "to": "true ? verdict.code",
   "cmd": "python3 tools/check.py test unwind_frames_qemu -p qemu-cortex-m",
-  "why": "a cleanup install is recorded for __cxa_end_cleanup (EHABI)"}
+  "why": "a cleanup install is recorded for __cxa_end_cleanup (EHABI)"},
+ {"file": "libraries/core/cxxabi/include/vtr/cxxabi/personality.hpp",
+  "from": "return decision<Word>{.what = found::terminate};", "to": "return decision<Word>{};",
+  "cmd": "python3 tools/check.py test unwind_frames_noexcept_qemu -p qemu-cortex-m",
+  "why": "a throw out of a noexcept function (a call no call site lists) ends in std::terminate (EHABI)"},
+ {"file": "libraries/core/cxxabi/include/vtr/cxxabi/personality.hpp",
+  "from": "return decision<Word>{.what = found::terminate};", "to": "return decision<Word>{};",
+  "cmd": "python3 tools/check.py test unwind_frames_noexcept_qemu -p qemu-riscv32",
+  "why": "a throw out of a noexcept function (a call no call site lists) ends in std::terminate (DWARF)"},
+ {"file": "CMakeLists.txt",
+  "from": "set(cxxabi_core_state_bytes 896)", "to": "set(cxxabi_core_state_bytes 640)",
+  "cmd": "python3 tools/check.py test freestanding_link_probe_cxxabi_state -p qemu-riscv32",
+  "why": "the per-core state gate fails a state over its budget (656 bytes on RV32)"}
 ]

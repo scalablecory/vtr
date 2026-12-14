@@ -37,8 +37,9 @@ API: `vtr/cxxabi/lsda.hpp` (`parse_header`, `find_call_site`, `walk_actions`, `t
 `vtr/cxxabi/runtime.hpp` (`core_state`, `exception_pool`, `caught_stack`, `record` and
 the operations), `vtr/cxxabi/abi.hpp` (the entry points, `this_core_state`,
 `except_table`), `vtr/cxxabi/type_info.hpp` (the `__cxxabiv1` type-info classes,
-`__dynamic_cast`). An image uses the runtime by linking it and compiling with
-`-fexceptions -frtti`; nothing is called by name.
+`__dynamic_cast`). Every image links it (`cmake/vtr-native.cmake`'s image helpers add it
+and `unwind`), and every file is compiled with exceptions and RTTI; nothing is called by
+name.
 
 ```cpp
 const vtr::unwind::section<std::uint64_t> table{bytes, table_address};
@@ -145,15 +146,18 @@ once per level, on the caller's stack. A state is about 800 bytes per core on th
   `__gcc_except_table_end` around `.gcc_except_table`, or the runtime does not link.
 - `std::type_info` comparison in a no-OS image compares the merged names' addresses
   (`__GXX_MERGED_TYPEINFO_NAMES`, set by `vtr_profile`): code compiled without that
-  definition and linked into an image refers to `strcmp`, which no platform defines.
+  definition and linked into an image refers to `strcmp`, which no platform defines
+  (`ci.sh deps` checks every no-OS compile command has it:
+  `tools/check-deps/typeinfo_names.py`). The runtime's own matching compares the names
+  character by character, so a copy the linker did not merge still matches.
 - Where libsupc++ departs from the standard (a `noexcept` dropped below the first
   pointer level, a pointer to a class member caught as one to its base), this runtime
   follows the standard: `rtti_divergences` in `testing/rtti_cases.hpp` lists them.
 - An `exception_ptr` that crosses cores panics at its next copy, release or rethrow; it is
   not detected when it is only moved.
-- On Arm, the files whose `noreturn` functions an exception leaves through build with
-  `-fexceptions`, or GCC drops their callee-saved saves (`unwind`'s README, Known
-  hazards). Each core holds at most `caught_depth` cleanups running at once; one more
+- On Arm, a `noreturn` function an exception leaves through must not be `noexcept`, or
+  GCC drops its callee-saved saves (`unwind`'s README, Known hazards; checked by
+  `noreturn-nothrow` and `cortex_m_propagating_saves`). Each core holds at most `caught_depth` cleanups running at once; one more
   fails the install, and the unwind ends in `std::terminate`.
 
 ## Not supported
@@ -173,15 +177,18 @@ reference counts, dependent exceptions, rethrow, foreign exceptions and the core
 `unwind_frames_qemu` (`tests/freestanding/unwind_frames.cpp`) throws and catches real C++
 exceptions on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and
 qemu-cortex-m (by type
-and base, catch-all, nested, rethrow, cleanups, `exception_ptr`, forced unwinds), and
-runs the RTTI case table (`testing/rtti_cases.hpp`, 91 casts, `typeid`s and catches
-over 11 hierarchies) against the hosted ABI's answers, which `cxxabi_rtti_test` takes
-from libsupc++ and checks in as `rtti_expected.hpp`. Seven more images end in their
-panics: `std::terminate`, pool exhaustion, each bound of the type-info walk, a cast of
-an object with no vtable. `cxxabi_lsda_fuzz` replays its seeds. Mutations in
-`tests/mutations.json` (no-OS sources, QEMU oracles): all killed but seven, each with
-its reason (reader bounds a 64-bit host refuses equally, merged type-info names,
-defensive checks no well-formed image reaches).
+and base, catch-all, nested try blocks, a throw inside a handler and inside a destructor
+the unwinding runs, rethrow, cleanups, `exception_ptr`, forced unwinds, a thrown
+type-info whose name is an unmerged copy), checks three LSDA offsets that wrap a 32-bit
+`size_t` are refused, and runs the RTTI case table (`testing/rtti_cases.hpp`, 91 casts,
+`typeid`s and catches over 11 hierarchies) against the hosted ABI's answers, which
+`cxxabi_rtti_test` takes from libsupc++ and checks in as `rtti_expected.hpp`. Eight more
+images end in their panics: `std::terminate`, pool exhaustion, each bound of the
+type-info walk, a cast of an object with no vtable, a throw through a frame with no
+table. `freestanding_link_probe` throws and catches through it in every no-OS preset.
+`cxxabi_lsda_fuzz` replays its seeds. Mutations in `tests/mutations.json` (no-OS
+sources, QEMU oracles): all killed but three, defensive checks no well-formed image
+reaches, each with its reason.
 
 ## Benchmarks
 Not measured: `cxxabi_bench` (the decision at the last of 32 call sites; one exception's

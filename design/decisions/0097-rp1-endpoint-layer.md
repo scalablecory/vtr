@@ -54,7 +54,7 @@ Research: `research/drivers-13f.md`, "RP1 (Pi 5) against register models".
   with `lines.message_for(line)`; level sources run with IACK_EN (and IACK is written at
   routing), edge sources (the USB hosts') without. `acknowledge(k)` writes IACK after the
   sub-driver's poll; an unrouted source costs nothing and is polled with `pending(k)`.
-- **4. Failures are values** (decision 0096 item 4 until 13j's E6): routing refused
+- **4. Failures are values** (decision 0096 item 4 until 13j's E8): routing refused
   (`no_msi`, `no_vector`) and `not_rp1` are outcomes (class 2); the rest are class 6.
   INTSTATH and CHIP_ID read as all ones are `device_gone`, never data.
 - **5. Whole-chip reset**: `stop`, `pci::secondary_reset` on the root port,

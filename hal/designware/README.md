@@ -84,7 +84,7 @@ it waits on and masks everything when idle.
 
 ### Errors
 Every operation returns `i2c::result` or `spi::result` (decision 0096 item 4 until 13j's
-E6). `start`: `invalid_argument` for a config `valid()` refuses, `fault` for another
+E8). `start`: `invalid_argument` for a config `valid()` refuses, `fault` for another
 block or a dropped link. `attach`: `invalid_argument`, `unsupported` (10-bit addresses, a
 rate the counts cannot reach; LSB first, half duplex, words below 4 or past the block, an
 active-high or slow native select), `in_use`, `no_buffer_space`, `fault` before `start`.
