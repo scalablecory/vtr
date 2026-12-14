@@ -696,8 +696,8 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
           takes 8 s there);
         - the outer tier runs linux-asan (265 s of ctest wall time at `-O1`) when its
           prebuild keeps that tree built; otherwise record why not;
-        - `ci.sh build-test` passes `--no-tests=error`, so a selection that matches
-          nothing fails;
+        - done (2026-12-13, the F6 findings' fix): `ci.sh build-test` runs `run.py
+          ctest`, which fails on an empty selection and passes `--no-tests=error`;
         - a tools/perf/ctest_times.py that sums and compares ctest logs;
         - `.claude/agents/vtr-worker.md`: code moved to a new file must pass `source_lint`
           (ratchet entries don't move with it); build only the targets a measurement
