@@ -99,6 +99,8 @@ inline constexpr rtti_answer rtti_expected[] = {
     {"catch_plain_function_not_as_noexcept", 2001},
     {"catch_data_member_qualified", 2001},
     {"catch_data_member_not_as_other_type", 3000},
+    {"catch_data_member_not_as_pointer", 2001},
+    {"cast_z0_to_its_own_z", 1},
 };
 
 } // namespace vtr::cxxabi::testing::rtti

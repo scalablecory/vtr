@@ -58,7 +58,7 @@ const char* virtual_base_address(const char* derived, long vtable_offset) noexce
   const char* vtable = nullptr;
   std::memcpy(&vtable, derived, sizeof(vtable));
   if (vtable == nullptr) {
-    vtr::panic("malformed type-info");
+    vtr::panic("malformed type-info: an object with a null vtable");
   }
   std::ptrdiff_t delta = 0;
   std::memcpy(&delta, vtable + vtable_offset, sizeof(delta));
@@ -71,18 +71,21 @@ public:
   explicit walker(Visit& visit) noexcept : visit_(visit) {}
 
   void walk(const node& n, unsigned depth) {
-    if (depth > __cxxabiv1::max_class_depth || ++visits_ > __cxxabiv1::max_class_visits) {
-      vtr::panic("malformed type-info");
+    if (depth > __cxxabiv1::max_class_depth) {
+      vtr::panic("malformed type-info: bases nested past max_class_depth");
+    }
+    if (++visits_ > __cxxabiv1::max_class_visits) {
+      vtr::panic("malformed type-info: a walk past max_class_visits");
     }
     visit_(n);
     const unsigned count = n.type->__direct_base_count();
     if (count > __cxxabiv1::max_direct_bases) {
-      vtr::panic("malformed type-info");
+      vtr::panic("malformed type-info: more than max_direct_bases bases");
     }
     for (unsigned i = 0; i < count; ++i) {
       const __base_class_type_info base = n.type->__direct_base(i);
       if (base.__base_type == nullptr) {
-        vtr::panic("malformed type-info");
+        vtr::panic("malformed type-info: a null base");
       }
       const bool is_virtual = (base.__offset_flags & __base_class_type_info::__virtual_mask) != 0;
       const long offset = base.__offset_flags >> __base_class_type_info::__offset_shift;
@@ -196,13 +199,14 @@ vtable_prefix prefix_of(const void* object) noexcept {
   const char* vtable = nullptr;
   std::memcpy(&vtable, object, sizeof(vtable));
   if (vtable == nullptr) {
-    vtr::panic("malformed type-info");
+    vtr::panic("malformed type-info: an object with a null vtable");
   }
   vtable_prefix prefix{};
   std::memcpy(&prefix.whole_type, vtable - sizeof(void*), sizeof(prefix.whole_type));
   std::memcpy(&prefix.offset_to_top, vtable - 2 * sizeof(void*), sizeof(prefix.offset_to_top));
   if (prefix.whole_type == nullptr) {
-    vtr::panic("malformed type-info");
+    // A class compiled without RTTI has a null type-info in its vtable.
+    vtr::panic("dynamic_cast of an object whose vtable has no type-info");
   }
   return prefix;
 }

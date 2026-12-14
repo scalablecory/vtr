@@ -24,7 +24,10 @@
 //
 // With VTR_UNWIND_FRAMES_FATAL defined the image runs, after those, one case that must
 // panic, printing its first line: 1, a destructor throwing during unwinding
-// (std::terminate); 2, a fifth exception while four are held (the pool's exhaustion).
+// (std::terminate); 2, a fifth exception while four are held (the pool's exhaustion);
+// 3 to 6, a walk over hand-built malformed type-infos (a class its own base, a walk past
+// its visit bound, too many bases, a null base); 7, a dynamic_cast of an object whose
+// vtable pointer is null.
 #include <cstdint>
 #include <exception>
 #include <new>
@@ -32,6 +35,7 @@
 #include <vtr/cxxabi/abi.hpp>
 #include <vtr/cxxabi/testing/rtti_cases.hpp>
 #include <vtr/cxxabi/testing/rtti_expected.hpp>
+#include <vtr/cxxabi/type_info.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/unwind/abi.hpp>
 #include <vtr/unwind/encoding.hpp>
@@ -527,8 +531,63 @@ struct throws_on_destruction {
   throw_fn(1);
 }
 
+// Type-infos no compiler emits, which a walk must refuse: a class with two bases, its
+// second entry after the one `__vmi_class_type_info` declares.
+struct two_base_info {
+  __cxxabiv1::__vmi_class_type_info info{"9malformed", 0};
+  __cxxabiv1::__base_class_type_info second{};
+};
+static_assert(sizeof(two_base_info) ==
+                  sizeof(__cxxabiv1::__vmi_class_type_info) +
+                      sizeof(__cxxabiv1::__base_class_type_info),
+              "the second entry follows the first");
+
+// 3 to 7: a walk over malformed type-infos, or a cast of an object with no vtable.
+void malformed_rtti_case(int which) {
+  using __cxxabiv1::__base_class_type_info;
+  const auto* target =
+      static_cast<const __cxxabiv1::__class_type_info*>(&typeid(vtr::cxxabi::testing::rtti::S0));
+  void* object = nullptr;
+  // levels[i] has two public bases, both levels[i + 1]: a walk from levels[0] visits
+  // 2^i subobjects at depth i, past max_class_visits long before max_class_depth.
+  constexpr int depth = 14;
+  two_base_info levels[depth];
+  for (int i = 0; i + 1 < depth; ++i) {
+    levels[i].info.__base_count = 2;
+    levels[i].info.__base_info[0] = {.__base_type = &levels[i + 1].info,
+                                     .__offset_flags = __base_class_type_info::__public_mask};
+    levels[i].second = levels[i].info.__base_info[0];
+  }
+  two_base_info& bad = levels[0];
+  if (which == 3) {
+    vtr::platform::print("unwind fatal: a type-info that is its own base\n");
+    bad.info.__base_count = 1;
+    bad.info.__base_info[0].__base_type = &bad.info;
+  } else if (which == 4) {
+    vtr::platform::print("unwind fatal: a type-info whose walk doubles at each level\n");
+  } else if (which == 5) {
+    vtr::platform::print("unwind fatal: a type-info with too many bases\n");
+    bad.info.__base_count = __cxxabiv1::max_direct_bases + 1;
+  } else if (which == 6) {
+    vtr::platform::print("unwind fatal: a type-info with a null base\n");
+    bad.info.__base_info[0].__base_type = nullptr;
+  } else {
+    vtr::platform::print("unwind fatal: a dynamic_cast of an object with no vtable\n");
+    vtr::cxxabi::testing::rtti::S1 victim;
+    const void* none = nullptr;
+    __builtin_memcpy(static_cast<void*>(&victim), &none, sizeof(none));
+    sink = dynamic_cast<vtr::cxxabi::testing::rtti::S2*>(
+               vtr::cxxabi::testing::rtti::opaque<vtr::cxxabi::testing::rtti::S0>(&victim)) ==
+           nullptr;
+    return;
+  }
+  sink = bad.info.__do_upcast(target, &object) ? 1 : 0;
+}
+
 int fatal_case(int which) {
-  if (which == 1) {
+  if (which >= 3) {
+    malformed_rtti_case(which);
+  } else if (which == 1) {
     vtr::platform::print("unwind fatal: a destructor throws during unwinding\n");
     try {
       throw_past_thrower();

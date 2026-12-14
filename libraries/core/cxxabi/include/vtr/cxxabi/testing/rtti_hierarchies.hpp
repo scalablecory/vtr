@@ -35,9 +35,12 @@ struct LR : L, R {
   int tag_lr = 202;
 };
 
-// A base repeated along two non-virtual paths: ZZ holds two Z.
-struct Z {
-  virtual ~Z() = default;
+// A base repeated along two non-virtual paths: ZZ holds two Z, and so two Z0.
+struct Z0 {
+  virtual ~Z0() = default;
+  int tag_z0 = 299;
+};
+struct Z : Z0 {
   int tag_z = 300;
 };
 struct Z1 : Z {

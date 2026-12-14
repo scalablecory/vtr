@@ -208,6 +208,19 @@ inline int catch_data_member_not_as_other_type() {
   return 0;
 }
 
+inline int catch_data_member_not_as_pointer() {
+  try {
+    throw_value(&S0::tag_s0);
+  } catch (const int*) {
+    return 1000;
+  } catch (int S0::* e) {
+    return 2000 + (e == &S0::tag_s0 ? 1 : 2);
+  } catch (...) {
+    return 3000;
+  }
+  return 0;
+}
+
 #pragma GCC diagnostic pop
 
 // One case: a name and the function computing its outcome.
@@ -268,6 +281,7 @@ inline constexpr rtti_case rtti_cases[] = {
     VTR_RTTI_CASE(catch_plain_function_not_as_noexcept),
     VTR_RTTI_CASE(catch_data_member_qualified),
     VTR_RTTI_CASE(catch_data_member_not_as_other_type),
+    VTR_RTTI_CASE(catch_data_member_not_as_pointer), VTR_RTTI_CASE(cast_z0_to_its_own_z),
 };
 
 #undef VTR_RTTI_CASE

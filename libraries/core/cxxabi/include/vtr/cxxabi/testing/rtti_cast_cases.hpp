@@ -101,6 +101,13 @@ inline int cast_z1z_to_z1() {
   Z* base = static_cast<Z1*>(&object);
   return which(dynamic_cast<Z1*>(opaque(base)), {static_cast<Z1*>(&object)});
 }
+inline int cast_z0_to_its_own_z() {
+  // Z is ambiguous in ZZ, but only one Z derives from this Z0: the downcast reaches it.
+  ZZ object;
+  Z* own = static_cast<Z1*>(&object);
+  Z0* base = own;
+  return which(dynamic_cast<Z*>(opaque(base)), {own, static_cast<Z*>(static_cast<Z2*>(&object))});
+}
 inline int cast_z2_to_z1() {
   ZZ object;
   return which(dynamic_cast<Z1*>(opaque<Z2>(&object)), {static_cast<Z1*>(&object)});
