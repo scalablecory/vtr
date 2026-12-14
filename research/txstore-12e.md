@@ -21,8 +21,8 @@ here bears on one of them.
   - SQLite's `src/test6.c` from the GitHub mirror's master;
   - SQLite's `doc/begin_concurrent.md` on the begin-concurrent branch;
   - littlefs master: `README.md`, `DESIGN.md`, `bd/lfs_emubd.h`, `runners/test_runner.c`,
-    `tests/test_exhaustion.toml` (commit not recorded);
-  - LMDB `mdb.master`: `libraries/liblmdb/Makefile` and `mtest.c`;
+    littlefs's tests/test_exhaustion.toml (commit not recorded);
+  - LMDB `mdb.master`: its libraries/liblmdb/Makefile and `mtest.c`;
   - ann-benchmarks `main`: `README.md`, `ann_benchmarks/plotting/metrics.py`, `LICENSE`;
   - big-ann-benchmarks' NeurIPS'21 and NeurIPS'23 pages;
   - CockroachDB's vector-index documentation (v26.4) and its two C-SPANN blog posts;
