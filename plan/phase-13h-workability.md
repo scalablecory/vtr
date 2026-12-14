@@ -705,13 +705,21 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - [ ] One hook per image and per HAL: a second needs its own dispatch (a table
               of lines) in the image's hook.
         - [ ] AArch64's hook is per vector kind: an IRQ hook runs on every interrupt
-              (the image tells the lines apart through the GIC itself).
+              (the image tells the lines apart through the GIC itself). When a first user
+              needs one line: a filter in the image's route reading the controller's
+              highest-pending register without acknowledging (`ICC_HPPIR1_EL1` or
+              `GICC_HPPIR`; the BCM2836/2835 pending registers on raspi3b), no HAL change.
         - [ ] x86-64 saves the SSE state only (`fxsave64`): a hook built with AVX
               clobbers the upper halves of the interrupted code's registers.
         - [ ] A Cortex-M IRQ the HAL does not own still counts as spurious after the
               hook, and the system route's IPSR check survives its mutation (no second
               system exception is taken in the image); RV32's `mscratch` handoff for a
-              fault inside the hook survives its mutation (no hook faults).
+              fault inside the hook survives its mutation (no hook faults). The tests
+              that reach them (the self-review): a third Cortex-M image hooks SysTick and
+              pends PendSV (`ICSR.PENDSVSET`), expecting PendSV's unexpected-panic; the
+              RV32 fault report prints the sp the trap was taken on, and an
+              `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
+              trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
   - [ ] From the 13j E7 self-review (2026-12-14): `tools/bench/collect.py --filter` (the
         measure skill says it passes one through; it has none) and `--compare`;
@@ -771,7 +779,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         differs.
   - [ ] From the 13j E2/E3 self-review (2026-12-13): `mutate.py --only N`; `mutate.py`
         sets `PYTHONDONTWRITEBYTECODE` for its oracles (a stale `.pyc` let a mutant keep
-        running after its restore); `tools/bench/collect.py --wait`; `check.py gate`
+        running after its restore) and deletes the restored file's `.pyc` on restore, for
+        a `--cmd` oracle that resets its environment (the interrupt-hook self-review: a
+        same-size mutant of `footprint.py` failed five gates); `tools/bench/collect.py --wait`; `check.py gate`
         stops at its first failed build; a tests rule that a bound's test states the
         number, not the constant.
   - [ ] From the exfat benign-sets self-review (2026-12-13):
