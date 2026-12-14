@@ -41,6 +41,8 @@ struct fixture {
   using bus = typename model::space::bus_type;
   using driver = e1000::nic_device<bus, host_dma, Chip>;
   using device_type = driver;
+  // The contract's converted cases (decision 0096): failures throw, leases go back.
+  static constexpr bool throws_failures = true;
 
   explicit fixture(typename model::options o = typename model::options(),
                    e1000::nic_config c = small_config())
@@ -90,6 +92,12 @@ struct fixture {
     co_return f.size();
   }
   lease buffer() { return pool.try_acquire(); }
+  std::size_t buffers_free() const noexcept { return pool.available(); }
+  // Surprise removal, as the composition sees it: STATUS reads all ones at link_changed().
+  void fail_device() {
+    dev.opts().removed = true;
+    (void)drv.link_changed();
+  }
   bool run(task<void> t, int polls = 100000) {
     struct hook_t : detached_hook {
       bool done = false;
@@ -115,10 +123,12 @@ struct fixture {
   }
   std::vector<std::byte> frame(std::size_t n, std::uint8_t k) { return frame(drv.mac(), n, k); }
   // Receives one frame now (polling); a receive that does not complete within 1000 polls
-  // is canceled (and completes with error::canceled).
+  // is canceled (and completes with error::canceled). One that throws is a test failure.
   static task<void> receive_into(driver& d, lease b, io::cancel_token t,
                                  io::completion<std::size_t>& o) {
-    o = co_await d.receive(std::move(b), t);
+    io::testing::caught thrown;
+    co_await io::testing::receive_caught(d, std::move(b), &o, &thrown, t);
+    CHECK(thrown.kind == io::testing::thrown::none);
   }
   io::completion<std::size_t> receive_now(lease l) {
     io::completion<std::size_t> out{std::unexpected(io::error::timed_out), {}};
@@ -349,6 +359,23 @@ BOTH_CHIPS("contract: a unicast address and an MTU of at least 1500", contract_i
 BOTH_CHIPS("contract: transmitted frames reach the device unchanged", contract_transmit)
 BOTH_CHIPS("contract: frames from the device are received unchanged", contract_receive)
 BOTH_CHIPS("contract: a canceled receive returns its buffer; receiving goes on", contract_cancel)
+template <class Chip>
+void contract_refuses() {
+  CHECK(contract_case<Chip>("transmit_refuses"));
+}
+template <class Chip>
+void contract_tagged() {
+  CHECK(contract_case<Chip>("tagged_frame"));
+}
+template <class Chip>
+void contract_failed() {
+  CHECK(contract_case<Chip>("failed_device_throws"));
+}
+BOTH_CHIPS("contract: an empty or oversized frame throws invalid_argument, its lease back",
+           contract_refuses)
+BOTH_CHIPS("contract: an 802.1Q-tagged frame of the MTU is sent whole", contract_tagged)
+BOTH_CHIPS("contract: a removed device throws io_failure from receive and transmit",
+           contract_failed)
 
 // --- rings ---------------------------------------------------------------------------------
 
@@ -534,11 +561,15 @@ void transmit_ring_full() {
   CHECK_EQ(f.dev.sent.size(), 31u);
   CHECK(f.send(60, 100)); // reclaimed by the send itself
   CHECK_EQ(f.drv.tx_in_flight(), 1u);
-  auto l = f.pool.try_acquire();
-  CHECK(f.drv.try_transmit(std::move(l)).error() == io::error::message_too_long); // empty
+  const io::testing::caught refused{io::testing::thrown::invalid_argument,
+                                    io::error::invalid_argument};
+  const auto free_now = f.pool.available();
+  auto empty = f.pool.try_acquire();
+  CHECK(io::testing::caught_from([&] { (void)f.drv.try_transmit(std::move(empty)); }) == refused);
   auto big = f.pool.try_acquire();
-  big.append(1515);
-  CHECK(f.drv.try_transmit(std::move(big)).error() == io::error::message_too_long);
+  big.append(1515); // untagged: one byte past the MTU and header
+  CHECK(io::testing::caught_from([&] { (void)f.drv.try_transmit(std::move(big)); }) == refused);
+  CHECK_EQ(f.pool.available(), free_now); // both leases back
 }
 BOTH_CHIPS("a full transmit ring refuses with no_buffer_space until it is reclaimed",
            transmit_ring_full)
@@ -664,17 +695,15 @@ void shutdown_releases_after_reset() {
   f.dev.tx_paused = true;
   for (std::uint8_t k = 0; k < 3; ++k)
     REQUIRE(f.send(60, k));
-  // A receive waiting when the device goes away completes with closed and its lease.
+  // A receive waiting when the device goes away throws state_conflict (closed), its lease
+  // back in its pool.
   io::completion<std::size_t> got{std::unexpected(io::error::timed_out), {}};
-  auto body = [](typename fixture<Chip>::driver& d, lease b,
-                 io::completion<std::size_t>& o) -> task<void> {
-    o = co_await d.receive(std::move(b));
-  };
+  io::testing::caught thrown;
   struct hook_t : detached_hook {
     bool done = false;
   } hook;
   hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-  start_detached(body(f.drv, f.pool.try_acquire(), got), &hook);
+  start_detached(io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown), &hook);
   f.drv.poll();
   CHECK(!hook.done);
   const auto resets = f.dev.resets;
@@ -685,14 +714,54 @@ void shutdown_releases_after_reset() {
   CHECK_EQ(f.rx_pool.available(), rx_count);
   f.drv.poll();
   REQUIRE(hook.done);
-  CHECK(!got.status.has_value() && got.status.error() == io::error::closed);
-  CHECK(!got.buffer.empty());
-  got.buffer.reset();
+  const io::testing::caught closed{io::testing::thrown::state_conflict, io::error::closed};
+  CHECK(thrown == closed);
   CHECK_EQ(f.pool.available(), 64u);
-  CHECK(!f.send(60, 9)); // closed
+  CHECK(io::testing::caught_from([&] { (void)f.send(60, 9); }) == closed);
+  CHECK_EQ(f.pool.available(), 64u);
 }
 BOTH_CHIPS("shutdown resets the device, then releases every buffer; a waiting receive closes",
            shutdown_releases_after_reset)
+
+// Surprise removal: STATUS reads all ones. link_changed() stops the driver as failed; a
+// waiting receive and every send throw io_failure; shutdown releases without a reset (the
+// device is gone), and the next init clears the failure.
+template <class Chip>
+void removed_device_fails() {
+  fixture<Chip> f;
+  REQUIRE(f.ok);
+  REQUIRE(f.send(60, 1));
+  io::completion<std::size_t> got{std::unexpected(io::error::timed_out), {}};
+  io::testing::caught thrown;
+  struct hook_t : detached_hook {
+    bool done = false;
+  } hook;
+  hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+  start_detached(io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown), &hook);
+  f.drv.poll();
+  REQUIRE(!hook.done);
+  f.dev.opts().removed = true;
+  const auto change = f.drv.link_changed();
+  CHECK(change.has_value() && !*change); // the link went with the device
+  CHECK(!f.drv.ready());
+  CHECK_EQ(f.drv.stats().removals, 1u);
+  f.drv.poll();
+  REQUIRE(hook.done);
+  const io::testing::caught failed{io::testing::thrown::io_failure, io::error::io_failure};
+  CHECK(thrown == failed);
+  CHECK(io::testing::caught_from([&] { (void)f.send(60, 2); }) == failed);
+  const auto resets = f.dev.resets;
+  f.drv.shutdown();
+  CHECK_EQ(f.dev.resets, resets); // not reset: it is gone
+  CHECK_EQ(f.dma.live, 0);
+  CHECK_EQ(f.pool.available(), 64u);
+  CHECK(io::testing::caught_from([&] { (void)f.send(60, 3); }) == failed);
+  f.dev.opts().removed = false; // back on the bus: init starts it again
+  REQUIRE(f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config()).has_value());
+  CHECK(f.send(60, 4));
+}
+BOTH_CHIPS("a removed device fails receive and transmit with io_failure until init",
+           removed_device_fails)
 
 // P13B-13: one receive at a time. A second while one waits fails at once with its lease;
 // the first stays the waiter and gets the next frame.

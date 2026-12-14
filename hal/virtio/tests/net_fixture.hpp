@@ -1,5 +1,5 @@
 // The virtio-net driver over the simulated device (sim_device.hpp), as the packet and
-// segmentation contracts' fixture: virtio_test.cpp and net_errors_test.cpp share it.
+// segmentation contracts' fixture for virtio_test.cpp.
 #pragma once
 
 #include "sim_device.hpp"
@@ -83,31 +83,5 @@ struct net_fixture {
     return hook.done;
   }
 };
-
-// What an operation threw (decision 0096): its kind and code, kind `none` if it returned.
-struct caught {
-  io::testing::thrown kind = io::testing::thrown::none;
-  io::error code{};
-  friend bool operator==(const caught&, const caught&) = default;
-};
-template <class Op>
-caught caught_from(Op&& op) {
-  try {
-    op();
-  } catch (const vtr::failure& f) {
-    return {io::testing::kind_of(f), f.code()};
-  }
-  return {};
-}
-// A receive on `d` into `buffer`: its completion in `out`, or what it threw in `out_caught`.
-template <class D>
-task<void> receive_caught(D& d, lease buffer, io::completion<std::size_t>* out,
-                          caught* out_caught) {
-  try {
-    *out = co_await d.receive(std::move(buffer));
-  } catch (const vtr::failure& f) {
-    *out_caught = {io::testing::kind_of(f), f.code()};
-  }
-}
 
 } // namespace vtr::virtio::testing

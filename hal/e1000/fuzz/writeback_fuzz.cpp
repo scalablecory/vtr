@@ -4,7 +4,8 @@
 // not hold, frames spread over several buffers, a stalled transmit ring and a DMA domain
 // that runs out of mappings. The first byte chooses the chip, the ring sizes and whether
 // interrupts are wired. The driver must not crash or read past a buffer, every completed
-// receive must hold the length it reports (at most a buffer), the register model must see
+// receive must hold the length it reports (at most a buffer), a refused send throws only
+// invalid_argument and a receive nothing (the device stays on the bus), the model must see
 // no access the hardware refuses, and after shutdown every buffer is back in its pool and
 // every mapping given back.
 #include "sim_nic.hpp"
@@ -120,11 +121,14 @@ void run(reader& in, std::uint8_t setup) {
       dev.forge_done((op & 0x10) != 0, in.byte() % 32);
       forged = true;
       break;
-    case 4: { // a frame sent (0 to 1600 bytes: some refused)
-      lease l = tx_pool.try_acquire();
-      if (!l.empty()) {
-        l.append(in.word() % 1601);
-        (void)drv.try_transmit(std::move(l));
+    case 4: { // a frame sent (0 to 1600 bytes: some refused, decision 0096's documented throw)
+      lease out = tx_pool.try_acquire();
+      if (!out.empty()) {
+        out.append(in.word() % 1601);
+        try {
+          (void)drv.try_transmit(std::move(out));
+        } catch (const invalid_argument&) {
+        }
       }
       break;
     }

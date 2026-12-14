@@ -22,8 +22,8 @@ using virtio::testing::host_dma;
 using virtio::testing::sim_net_device;
 using driver = virtio::testing::net_driver;
 using fixture = virtio::testing::net_fixture;
-using virtio::testing::caught;
-using virtio::testing::caught_from;
+using io::testing::caught;
+using io::testing::caught_from;
 using virtio::testing::rx_count;
 auto& dma_memory = virtio::testing::net_dma_memory;
 
@@ -568,7 +568,7 @@ TEST_CASE("virtio: a device that needs a reset is stopped and its buffers releas
   REQUIRE(free_before < rx_count);
   io::completion<std::size_t> got{std::unexpected(io::error::canceled), {}};
   caught thrown;
-  auto t = virtio::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown);
+  auto t = io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown);
   t.handle().resume(); // waits: nothing received yet
   CHECK(!got.status && thrown.kind == io::testing::thrown::none);
 
@@ -776,7 +776,7 @@ namespace {
 void receive_dropped(fixture& f, std::uint64_t bad_used, std::uint64_t rx_short = 0) {
   io::completion<std::size_t> got{};
   caught thrown;
-  CHECK(f.run(virtio::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown)));
+  CHECK(f.run(io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown)));
   CHECK(thrown == caught{io::testing::thrown::io_failure, io::error::io_failure});
   CHECK_EQ(f.drv.stats().bad_used, bad_used);
   CHECK_EQ(f.drv.stats().rx_short, rx_short);
@@ -829,7 +829,7 @@ TEST_CASE("virtio: a used index skewed past the ring counts a queue's worth at m
   f.dev.skew_used(0, 100);
   io::completion<std::size_t> got{};
   caught thrown;
-  REQUIRE(f.run(virtio::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown)));
+  REQUIRE(f.run(io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown)));
   CHECK(thrown.kind == io::testing::thrown::io_failure); // nothing left to deliver
   CHECK_EQ(f.drv.stats().rx_frames, 0u);
   CHECK(f.drv.stats().bad_used >= 1u);
@@ -858,7 +858,7 @@ TEST_CASE("virtio: a used id inside a two-descriptor chain, not its head, is ref
   CHECK_EQ(f.pool.available(), free_tx); // the frame is still the device's
   io::completion<std::size_t> got{};
   caught thrown;
-  REQUIRE(f.run(virtio::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown)));
+  REQUIRE(f.run(io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown)));
   CHECK(thrown.kind == io::testing::thrown::io_failure); // nothing left to deliver
   CHECK_EQ(f.drv.stats().bad_used, 16u);
   CHECK_EQ(f.drv.stats().rx_frames, 0u);
@@ -1431,7 +1431,7 @@ TEST_CASE("virtio: a device that needs a reset stops every pair, each releasing 
   REQUIRE(posted_left < 48u);
   io::completion<std::size_t> got{std::unexpected(io::error::canceled), {}};
   caught thrown;
-  auto t = virtio::testing::receive_caught(f.drv.queue(1), f.pools[1].try_acquire(), &got, &thrown);
+  auto t = io::testing::receive_caught(f.drv.queue(1), f.pools[1].try_acquire(), &got, &thrown);
   t.handle().resume(); // pair 1's core waits for a frame
   const auto resets = f.dev.resets;
 

@@ -42,4 +42,22 @@ inline thrown kind_of(const vtr::failure& caught) noexcept {
   return thrown::out_of_space;
 }
 
+// What an operation threw: its kind and code, kind `none` if it returned.
+struct caught {
+  thrown kind = thrown::none;
+  vtr::errc code{};
+  friend bool operator==(const caught&, const caught&) = default;
+};
+
+// Calls `op()` (not a coroutine) and returns what it threw, or `none`.
+template <class Op>
+caught caught_from(Op&& op) {
+  try {
+    op();
+  } catch (const vtr::failure& failed) {
+    return {kind_of(failed), failed.code()};
+  }
+  return {};
+}
+
 } // namespace vtr::io::testing

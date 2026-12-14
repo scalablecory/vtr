@@ -301,4 +301,16 @@ report run_packet_contract(F& f) {
   return {};
 }
 
+// For an implementation's own tests: one receive on `dev` into `buffer`, its completion in
+// `out`, or what it threw in `out_caught` (left `none` when it returned).
+template <class D>
+vtr::task<void> receive_caught(D& dev, vtr::lease buffer, completion<std::size_t>* out,
+                               caught* out_caught, cancel_token token = {}) {
+  try {
+    *out = co_await dev.receive(std::move(buffer), token);
+  } catch (const vtr::failure& failed) {
+    *out_caught = {kind_of(failed), failed.code()};
+  }
+}
+
 } // namespace vtr::io::testing
