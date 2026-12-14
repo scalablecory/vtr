@@ -68,8 +68,9 @@ after it) is the `merge-worker` skill.
   (`.claude/rules/tests.md`, "Proving a test"), so they rerun with `--spec`; the README's
   Verification names the file, not the list. For a tool, the oracle is `--cmd` with its
   unit tests, and the spec sits beside those tests.
-- A defensive line no model can reach leaves a surviving mutant: record it as such in
-  Verification, with the reason. Don't drop the mutation.
+- A defensive line no model can reach leaves a surviving mutant: keep it in the spec with
+  `"expect": "survives"` and the reason in its `why`, and say so in Verification. Don't
+  drop the mutation.
 - Every parser of network, device, firmware or file input ships a `vtr_fuzz` target with
   seeds.
 - Every wait suspends on failure as well as on expiry: after a failure, `io::pause_until`

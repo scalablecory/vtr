@@ -152,8 +152,8 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
-  "from": "        (void)arena.rewind(before);",
-  "to": "        (void)before;",
+  "from": "          (void)arena.rewind(before); // false on an arena that cannot rewind: nothing freed",
+  "to": "          (void)before;",
   "test": "web_bind_test",
   "filter": "rewinds what earlier bindings decoded",
   "why": "a refused binding leaves the earlier bindings' decoding in the arena"

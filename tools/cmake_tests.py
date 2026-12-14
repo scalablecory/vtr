@@ -213,12 +213,15 @@ def _truthy(value):
     return c if c is not None else True
 
 
-def split_list(value):
-    """A CMake list: ';'-separated, empty elements dropped, '\\;' kept as a literal ';'."""
+def split_list(value, keep_empty=False):
+    """A CMake list: ';'-separated, '\\;' kept as a literal ';'. Empty elements are dropped
+    (an unquoted argument's expansion), or with `keep_empty` kept, as `list()`,
+    `foreach(IN LISTS)` and `if(IN_LIST)` keep them (`list(LENGTH)` of ";a" is 2); the
+    empty string is the empty list either way."""
     if value == '':
         return []
     parts = re.split(r'(?<!\\);', value)
-    return [p.replace('\\;', ';') for p in parts if p != '']
+    return [p.replace('\\;', ';') for p in parts if keep_empty or p != '']
 
 
 _VAR_REF = re.compile(r'\$(ENV|CACHE)?\{([^${}]*)\}')
@@ -353,7 +356,7 @@ class Interp:
                 elif x == 'ZIP_LISTS':
                     raise Unsupported('foreach ZIP_LISTS')
                 elif mode == 'LISTS':
-                    items.extend(split_list(self.lookup(x, '')))
+                    items.extend(split_list(self.lookup(x, ''), keep_empty=True))
                 else:
                     items.append(x)
         else:
@@ -496,7 +499,7 @@ class Interp:
             raise Unsupported('binary %s on a condition' % op)
         a = self._operand(left)
         if op == 'IN_LIST':
-            return a in split_list(self.lookup(right[0], ''))
+            return a in split_list(self.lookup(right[0], ''), keep_empty=True)
         b = self._operand(right)
         if op == 'MATCHES':
             return re.search(b, a) is not None
@@ -559,7 +562,7 @@ class Interp:
 
     def c_list(self, a, raw):
         op, var, rest = a[0], a[1], a[2:]
-        cur = split_list(self.lookup(var, ''))
+        cur = split_list(self.lookup(var, ''), keep_empty=True)
         if op == 'APPEND':
             self.scope[var] = ';'.join(cur + rest)
         elif op == 'PREPEND':

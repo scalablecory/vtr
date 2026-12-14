@@ -91,6 +91,7 @@ if(VTR_FREESTANDING)
     # The frame with no unwind entry (tools/footprint/unwind_exempt.json lists it).
     set(no_table_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/no_table.cpp)
     set_source_files_properties(${no_table_source} PROPERTIES COMPILE_OPTIONS
+      # exceptions-off: the case under test is a frame the compiler gave no unwind table.
       "-fno-exceptions;-fno-asynchronous-unwind-tables;-fno-unwind-tables")
     set(frames_sources ${frames_source} ${no_table_source})
     vtr_image(NAME unwind_frames SOURCES ${frames_sources} DEPS ${VTR_PLATFORM} unwind cxxabi)

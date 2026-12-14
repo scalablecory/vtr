@@ -75,8 +75,9 @@ def compile_probe(clang, root, src, flags):
     incs = sorted(glob.glob(os.path.join(root, 'libraries', '*', '*', 'include')))
     incs += [os.path.join(root, 'hal', 'barrier', 'include'),
              os.path.join(root, 'hal', 'virtio', 'include')]
-    cmd = [clang, '-std=c++23', '-O2', '-S', '-o', '-', '-ffreestanding', '-fno-exceptions',
-           '-fno-rtti', '-fno-asynchronous-unwind-tables', '-ffp-contract=off'] + flags
+    # Exceptions and RTTI stay on, as in every build (decision 0096).
+    cmd = [clang, '-std=c++23', '-O2', '-S', '-o', '-', '-ffreestanding',
+           '-fno-asynchronous-unwind-tables', '-ffp-contract=off'] + flags
     for i in incs:
         cmd += ['-I', i]
     r = subprocess.run(cmd + [src], capture_output=True, text=True)
