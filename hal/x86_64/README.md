@@ -41,6 +41,11 @@ image does at boot).
 - `include/vtr/x86_64/cpu.hpp`: instruction wrappers (port I/O, MSRs, CPUID, `cli`/`sti`).
 - `include/vtr/x86_64/vectors.hpp`: interrupt vectors and the stub frame, shared with
   `src/isr.cpp` (compiled with `-mgeneral-regs-only`, so it includes no libstdc++ header).
+- `include/vtr/x86_64/interrupt_hook.hpp`: `VTR_X86_64_INTERRUPT_HOOK(vector, fn)`, an
+  image's own `noexcept` code run on one IDT vector before the HAL's handling, for device
+  tests and latency measurement. The stubs call `vtr_isr_route`, a weak alias of the
+  dispatch that the macro replaces, so an image without a hook is unchanged; the route
+  saves the x87 and SSE state around the hook (FXSAVE64).
 - `include/vtr/x86_64/tsc_math.hpp`: tick and nanosecond conversions, and the tick a
   timer deadline is armed for. The idle source checks, with interrupts off, whether the
   one-shot timer already fired by comparing the TSC with the value it programmed. A soak
@@ -81,7 +86,8 @@ identity mapped and assumed cache-coherent (`identity_dma`, a `machine::linear_d
 over `identity_memory`, decision 0039; true for x86-64 with virtio under QEMU; recorded for
 the hardware phases). MMIO is mapped by `phys_addr`. Interrupt handlers do no work beyond
 acknowledging and marking an `interrupt_source`; the idle source wakes the executor, which
-runs the handoff in task context. Nothing allocates.
+runs the handoff in task context. An image's interrupt hook (`interrupt_hook.hpp`) runs
+before that, on the interrupted stack with interrupts masked. Nothing allocates.
 
 The image runs on `main_stack_bytes` (256 KiB) in `.bss`, with an unmapped 4 KiB guard
 page below it. An overflow faults on the guard, and pushing that fault's frame faults
@@ -98,7 +104,11 @@ overflow`), then panics through the composition's `vtr_panic_handler`.
 ## Known hazards
 
 - The IST stacks have no guard pages: an NMI or machine-check handler that overflows
-  corrupts `.bss` silently. The handlers only print and panic.
+  corrupts `.bss` silently. The handlers only print and panic; an interrupt hook on one
+  of those vectors runs on that stack too.
+- An interrupt hook's route saves the x87 and SSE state only: a hook built with AVX
+  would corrupt the interrupted code's upper vector halves. The images target the
+  baseline x86-64 instruction set, which has none.
 - `calibrate_tsc` without CPUID leaf 0x15 or KVM's clock relies on the firmware's `Stall`
   accuracy, and ignores a failing `Stall`'s status (phase 8's carried list, with: a
   hypervisor-published kvmclock shift of 64 or more, `msi_for_line` truncating x2APIC ids
@@ -145,7 +155,9 @@ use MSI), PCI segments other than 0 (the MCFG's other windows), power management
   `null_deref_qemu`, `write_text_qemu`, `exec_data_qemu`, `mmio_qemu`, `memory_qemu`, and
   the M1 acceptance test `m1_uefi`; several cores: `smp_qemu` (four cores, each 20 timer
   sleeps and 20 interrupt handoffs on its own executor), `smp_overflow_qemu` (core 1's
-  guard page) and `mq_echo_uefi` (one virtio-net queue pair per core).
+  guard page) and `mq_echo_uefi` (one virtio-net queue pair per core). The interrupt
+  hook: `interrupt_hook_qemu` and `interrupt_hook_throw_qemu`
+  (`tests/freestanding/interrupt_hook.cpp`, the same on every no-OS HAL).
 - The mutation specs are in `tests/mutations.json`, and the one recorded without a
   spec in `tests/README.md`.
 

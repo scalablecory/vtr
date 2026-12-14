@@ -26,12 +26,15 @@ C++ runtime: the C++ personality routine, the LSDA and `__cxa_*` are `cxxabi`'s.
 - The EHABI index search, every compact and generic entry form, every unwinding
   instruction, and `__aeabi_unwind_cpp_pr0`, `pr1` and `pr2` with the `_Unwind_VRS_*`
   calls.
+- An EHABI backtrace from an interrupt or fault handler crosses the M-profile exception
+  frame into the interrupted code.
 
 API: `vtr/unwind/table.hpp` (`tables`, `find_fde`), `vtr/unwind/frame.hpp` (`cursor`,
 `basic_context`), `vtr/unwind/raise.hpp` (`engine`, `exception_header`, `reason`,
 `action`), `vtr/unwind/ehabi.hpp` (`ehabi::find_entry`), `vtr/unwind/ehabi_instructions.hpp`
 (`ehabi::execute`),
 `vtr/unwind/ehabi_raise.hpp` (`ehabi::engine`, `ehabi::control_block`),
+`vtr/unwind/ehabi_exception.hpp` (`ehabi::interrupted_frame`, `ehabi::exception_frames`),
 `vtr/unwind/abi.hpp` (`_Unwind_RaiseException` and the rest), `vtr/unwind/image.hpp`
 (`image_tables`), `vtr/unwind/arch.hpp` (`x86_64`, `aarch64`, `riscv32`, `arm`,
 `registers`).
@@ -82,6 +85,8 @@ Footprint gate: `unwind_footprint`.
   interpreter.
 - `include/vtr/unwind/ehabi_raise.hpp`: the EHABI control block, context, compact
   routines' work and engine.
+- `include/vtr/unwind/ehabi_exception.hpp`: crossing an M-profile exception frame in a
+  backtrace (`interrupted_frame`, the `exception_frames` policy).
 - `include/vtr/unwind/abi.hpp`: the level I `_Unwind_*` declarations, and the EHABI's
   `_Unwind_VRS_*`, `_Unwind_Complete` and `__aeabi_unwind_cpp_pr*`.
 - `include/vtr/unwind/image.hpp`: the running image's tables.
@@ -140,10 +145,19 @@ entry keeps a `registers` record and a cursor (about a row of rules) on its stac
   function here and in `cxxabi`, and `cortex_m_propagating_saves` checks the image's
   entry points save every callee-saved register they write
   (`tools/footprint/propagating_saves.py`).
-- Unwinding never crosses a Cortex-M exception frame: an EXC_RETURN or FNC_RETURN value
-  in lr (0xfe000000 and up) is the end of the stack. A backtrace from an interrupt or
-  fault handler stops there cleanly; an exception thrown in one that no frame of the
-  handler catches is unhandled (`std::terminate`), as an ISR is `noexcept` anyway.
+- A raise, a cleanup, a resume and a forced unwind never cross a Cortex-M exception
+  frame: an EXC_RETURN or FNC_RETURN value in lr (0xfe000000 and up) is the end of the
+  stack, so an exception thrown in a handler that no frame of the handler catches is
+  unhandled (`std::terminate`), as a handler is `noexcept` anyway. A backtrace crosses
+  an EXC_RETURN into the interrupted code (`ehabi_exception.hpp`: the stacked frame on
+  MSP or PSP, basic or extended, the xPSR alignment word) and stops at a FNC_RETURN and
+  at an EXC_RETURN it does not cross (DCRS or S clear, the reserved bit set: a reset's
+  lr). The interrupted frame is looked up at its pc and unwound by its function's
+  instructions, which are exact only past the prologue and before the epilogue: a
+  backtrace from an interrupt that landed in either may report wrong callers.
+- On DWARF targets a backtrace from an interrupt handler ends at the HAL's entry stub
+  (or RV32's switch to the interrupted stack), which has no CFI: the interrupted code is
+  not reported.
 - A floating-point pop (VFP, or a WMMX control pop) is skipped, not restored: as on the
   DWARF side, the cleanup phase and the forced walk refuse to install a landing pad
   above such a frame. The Cortex-M images are soft-float, so none has one.
@@ -168,7 +182,8 @@ the search table and the scan, walks on x86-64, AArch64 and RV32 stacks (trap fr
 expression rules, loops and broken loads), and the two-phase engine with a scripted
 personality (raise, resume, forced unwind, backtrace, every fatal path); the same for
 the EHABI (`unwind_ehabi_table_test`: every entry form and unwinding instruction, every
-malformed, truncated and unsupported encoding; `unwind_ehabi_raise_test`: its engine).
+malformed, truncated and unsupported encoding; `unwind_ehabi_raise_test`: its engine,
+and the exception frame a backtrace crosses, in each of its forms and refusals).
 `hal/x86_64`'s `x86_64_unwind_frames_test` walks the host test binary's own
 compiler-emitted tables and resumes a caller with its callee-saved values intact and the
 word below its stack pointer unwritten; `tools/tests/test_unwind_restore.py` checks that
@@ -177,7 +192,11 @@ every architecture's restore switches the stack pointer last and then only jumps
 qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m: a backtrace, a
 two-phase raise through compiler-emitted landing pads to a catch(...), a forced unwind,
 an unhandled raise and a backtrace ending at a frame with no table, on real frames, through `cxxabi`'s personality routine (which
-the image's C++ throw cases also exercise). `unwind_cfi_fuzz` and `unwind_ehabi_fuzz`
+the image's C++ throw cases also exercise). `interrupt_hook_qemu`
+(`tests/freestanding/interrupt_hook.cpp`, all five presets) backtraces from inside an
+interrupt handler: the walk ends at the entry on DWARF targets and crosses the EXC_RETURN
+into the interrupted function on Cortex-M; `interrupt_hook_throw_qemu` throws there into
+`std::terminate`. `unwind_cfi_fuzz` and `unwind_ehabi_fuzz`
 replay their seeds in ctest. Mutations in `tests/mutations.json` (the `hal/` save and
 restore and the ABI layers with the QEMU test as oracle): all killed but two, the search
 table's count bound, which a 64-bit host cannot reach (the reader's bounds refuse the

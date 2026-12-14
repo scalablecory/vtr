@@ -40,6 +40,11 @@ Footprint gate: `a64_footprint`
 - `include/vtr/aarch64/cpu.hpp`: the instructions and system registers the machine code
   uses (barriers, interrupt masking, the counter and timer, RNDR); free of library
   headers so the interrupt entry can include it.
+- `include/vtr/aarch64/interrupt_hook.hpp`: `VTR_AARCH64_INTERRUPT_HOOK(kind, fn)`, an
+  image's own `noexcept` code run on one exception vector (`irq_vector`: every IRQ)
+  before the HAL's handling, for device tests and latency measurement. The vectors call
+  `vtr_a64_route`, a weak alias of the handler that the macro replaces, so an image
+  without a hook is unchanged.
 - `include/vtr/aarch64/page_tables.hpp`: `identity_map` and the stage 1 descriptor
   arithmetic (4 KiB granule, four levels), tested on the host.
 - `include/vtr/aarch64/crypto_features.hpp`: `crypto_features`, the crypto library's
@@ -72,8 +77,9 @@ for QEMU's virtio; recorded for phase 15), and `noncoherent_dma` does the cache
 maintenance a non-coherent device needs (decision 0039: DC CVAC before a device reads,
 DC CIVAC around its writes, DSB SY; `a64_dma_qemu` runs it, but TCG models no caches, so
 it is `partial: unverified on non-coherent hardware`). Interrupt handlers acknowledge, mask the timer or mark an
-`interrupt_source` line, and return; the executor does the work in task context. Nothing
-allocates.
+`interrupt_source` line, and return; the executor does the work in task context. An
+image's interrupt hook (`interrupt_hook.hpp`) runs before that, on the exception stack.
+Nothing allocates.
 
 Code runs on SP_EL0: `main_stack_bytes` (256 KiB) in `.bss` with an unmapped guard page
 below it. Exceptions run on SP_EL1 (16 KiB), so an overflow into the guard is reported as
@@ -152,6 +158,9 @@ More than eight cores, a core stopping (PSCI CPU_OFF), running at EL2 (a core en
 - Booted on `qemu-aarch64` (UEFI, TCG): boot, timer and lines, the five fault images,
   several cores with core 1's guard page, and the M1 tests (`a64_*_qemu`, `m1_uefi*`,
   `interop_uefi`, `mq_echo_uefi`).
+- On both presets, the interrupt hook on the IRQ vector, a backtrace from it ending at
+  the vectors, and a throw from it into std::terminate: `interrupt_hook_qemu` and
+  `interrupt_hook_throw_qemu` (`tests/freestanding/interrupt_hook.cpp`).
 - Per-test evidence and the known TCG flakes are in `tests/README.md`; the mutation
   specs are in `tests/mutations.json`.
 

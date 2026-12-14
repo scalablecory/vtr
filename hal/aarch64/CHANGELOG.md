@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `interrupt_hook.hpp`: `VTR_AARCH64_INTERRUPT_HOOK`, an image's own code on one
+  exception vector. The vectors call `vtr_a64_route`, a weak alias of `vtr_a64_exception`.
+
 - `vtr_unwind_capture` and `vtr_unwind_restore` for the `unwind` library (decision 0096
   item 2); `vtr_a64_switch_translation` gained its unwind entry (13j's E2 check).
 

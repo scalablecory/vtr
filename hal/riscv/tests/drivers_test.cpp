@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <vtr/regs/sim.hpp>
+#include <vtr/riscv/interrupt_hook.hpp>
 #include <vtr/riscv/mtimer.hpp>
 #include <vtr/riscv/ns16550.hpp>
 #include <vtr/riscv/plic.hpp>
@@ -193,4 +194,15 @@ TEST_CASE("riscv plic: claims are taken until 0, at most one per source; a stuck
   CHECK(!p::claim_all(stuck, take));
   CHECK_EQ(taken.size(), std::size_t{p::max_claims});
   CHECK(reads <= p::max_claims + 1);
+}
+
+TEST_CASE("riscv interrupt hook: the HAL goes on to handle software, timer and external "
+          "interrupts only") {
+  using vtr::riscv::handled_by_machine;
+  CHECK(handled_by_machine(0x80000003u));
+  CHECK(handled_by_machine(vtr::riscv::machine_timer_cause));
+  CHECK(handled_by_machine(0x8000000bu));
+  CHECK(!handled_by_machine(0x80000001u)); // supervisor software: the image's alone
+  CHECK(!handled_by_machine(0x80000009u));
+  CHECK(!handled_by_machine(0x80000013u)); // a platform's local interrupt (code 19)
 }

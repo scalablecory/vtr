@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The EHABI backtrace crosses an EXC_RETURN into the interrupted code
+  (`ehabi_exception.hpp`; `engine::locate` answers a `position`, `backtrace` takes an
+  `exception_frames` policy, `context::interrupted` and `_Unwind_GetIPInfo` mark the
+  interrupted pc). A raise, a cleanup, a resume and a forced unwind still end there, and
+  a FNC_RETURN ends every walk.
+
 - New, experimental: the DWARF unwinder of decision 0096 item 2. `.eh_frame` CIE and
   FDE parsing (versions 1, 3 and 4; augmentations z, L, P, R, S, B, G), the row
   interpreter for every DWARF 5 call frame instruction and the GNU and AArch64

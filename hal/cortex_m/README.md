@@ -21,7 +21,8 @@ Footprint gate: `cm_constrained_footprint`
 
 API: `vtr/cortex_m/cortex_m.hpp` has `setup(board)`, `timer_clock`, `ticks`, `nvic_lines`,
 `self_interrupt`, `idle_source`, `print`, `semihosting_exit`, and the exception entries
-for the vector table. The register-level drivers are `cmsdk_uart.hpp` and
+for the vector table. `interrupt_hook.hpp` has `VTR_CORTEX_M_INTERRUPT_HOOK`, an image's
+own code on one exception. The register-level drivers are `cmsdk_uart.hpp` and
 `cmsdk_timer.hpp`, generic over a `regs` bus, so the host tests run them against
 simulated registers.
 
@@ -29,14 +30,23 @@ simulated registers.
 
 - `include/vtr/cortex_m/cortex_m.hpp`: the machine's API (`board`, `setup`, the clock,
   idle, interrupt lines, console, semihosting exit, exception entries) and the inline
-  instruction wrappers (`irq_disable`, `wfi`, barriers, PRIMASK).
+  instruction wrappers (`irq_disable`, `wfi`, barriers, PRIMASK). The vector table names
+  the routes `vtr_cm_route_system` and `vtr_cm_route_irq`, weak aliases of the HAL's
+  handlers.
+- `include/vtr/cortex_m/interrupt_hook.hpp`: `VTR_CORTEX_M_INTERRUPT_HOOK(exception,
+  fn)`, an image's own `noexcept` code run on one exception (SysTick, PendSV, SVCall,
+  DebugMonitor, NMI, or an external interrupt), for device tests and latency
+  measurement. The macro replaces the two routes, so an image without a hook is
+  unchanged.
 - `include/vtr/cortex_m/cmsdk_uart.hpp`: the CMSDK APB UART's transmit side over a
   `regs` bus.
 - `include/vtr/cortex_m/cmsdk_timer.hpp`: the CMSDK APB timer over a `regs` bus.
 - `src/machine.cpp`: the machine: NVIC, the clock and idle deadline, fault handlers
   (CFSR and HFSR), the console and exit.
 - `src/unwind_registers.cpp`: `vtr_unwind_capture` and `vtr_unwind_restore`, the
-  register save and restore `vtr::unwind`'s EHABI unwinder runs on (Thumb-2, soft-float).
+  register save and restore `vtr::unwind`'s EHABI unwinder runs on (Thumb-2, soft-float),
+  and `vtr_unwind_process_stack`, the PSP read a backtrace crossing an exception frame
+  stacked there needs.
 
 ## Ownership, interrupts, allocation
 
@@ -49,6 +59,11 @@ simulated registers.
     (decision 0038).
   - No handler touches the executor.
   - Every interrupt has the lowest priority, so none nest.
+  - An image's interrupt hook (`interrupt_hook.hpp`) runs before the HAL's handling of an
+    external interrupt, and instead of the "unexpected" report for NMI, SVCall,
+    DebugMonitor, PendSV and SysTick, which are then the image's to clear. It runs on
+    the main stack; a backtrace from it crosses the exception frame into the interrupted
+    code (`vtr::unwind`'s EHABI backtrace).
 - The idle wait masks interrupts (PRIMASK), checks the sink and arms the deadline, then
   calls WFI. WFI wakes on a pending interrupt even while masked, and the interrupt is
   taken when the mask is restored, so a raise between the check and the WFI is not lost.
@@ -74,7 +89,10 @@ simulated registers.
   Secure with the default memory map. Stack overflow is caught by MSPLIM, not an MPU
   guard region.
 - The FPU. The profile compiles with soft floating point.
-- Interrupt priorities and nesting, PendSV and SysTick.
+- Interrupt priorities and nesting. PendSV and SysTick have no use in the HAL; an image
+  may hook them.
+- Hooking a fault (HardFault, MemManage, BusFault, UsageFault, SecureFault): the faults
+  are reported on a stack of their own.
 - More than one core.
 
 ## Verification
@@ -94,6 +112,13 @@ simulated registers.
   - `unwind_frames_qemu`: the register save and restore under C++ throws, a raise, a
     forced unwind and a backtrace (`vtr::unwind`'s README);
     `tools/tests/test_unwind_restore.py` checks the restore switches sp last.
+  - `interrupt_hook_qemu`: a SysTick hook runs in the handler, and its backtrace crosses
+    the EXC_RETURN into the spinning code and up, and a NVIC-raised line does not run
+    it; `interrupt_hook_throw_qemu`: an external-interrupt hook ignores another line,
+    then throws into std::terminate (`tests/freestanding/interrupt_hook.cpp`).
+    `interrupt_hook_unused_footprint`: without a hook the routes are aliases.
+- Mutations in `tests/mutations.json`: all killed but the system route's exception
+  check, which no image reaches (it takes no second system exception).
 
 ## Benchmarks
 

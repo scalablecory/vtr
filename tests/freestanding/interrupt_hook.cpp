@@ -3,10 +3,17 @@
 // hooks a timer interrupt and raises it: on x86-64, AArch64 and RV32 the machine's own
 // timer, armed by the idle source's wait (the IDT's timer vector, the IRQ vector, the
 // machine timer cause); on Cortex-M SysTick, which the HAL has no use for, armed here,
-// with the image spinning until it fires. Cases, each printing a line the QEMU test
-// expects:
+// with the image spinning until it fires (the throwing image hooks the HAL's deadline
+// timer, an external interrupt, so both of the HAL's routes run a hook). Cases, each
+// printing a line the QEMU test expects:
 // - hook: the hook runs, inside the handler (x86-64: interrupts masked; AArch64: on
 //   SP_EL1; RV32: mstatus.MIE clear and mcause the timer's; Cortex-M: IPSR is SysTick);
+// - another interrupt (x86-64, RV32 and Cortex-M: a software-raised interrupt line) is
+//   handled by the HAL as before, and does not run the hook. AArch64's hook is on the
+//   IRQ vector, which every interrupt shares, so there the line runs it too;
+// - SSE (x86-64): a timer interrupt in an assembly spin holding xmm0 and a non-default
+//   MXCSR leaves both as they were though the hook writes xmm0, and the hook sees the
+//   default MXCSR;
 // - backtrace: _Unwind_Backtrace from inside the hook. On the DWARF targets the walk ends
 //   cleanly at HAL code with no unwind entry: on x86-64 and AArch64 four frames, the
 //   trace function, the hook, the route and the entry stub; on RV32 three, the trace
@@ -18,7 +25,7 @@
 //
 // With VTR_INTERRUPT_HOOK_THROW the hook instead throws (through a pointer the compiler
 // cannot see through, so it keeps the throw): the hook is `noexcept`, so the image ends in
-// std::terminate.
+// std::terminate. Except on AArch64, the other-line case runs first.
 #include <cstddef>
 #include <cstdint>
 
@@ -26,6 +33,7 @@
 #include <vtr/unwind/abi.hpp>
 
 #if defined(__x86_64__)
+#include <vtr/x86_64/cpu.hpp>
 #include <vtr/x86_64/interrupt_hook.hpp>
 #elif defined(__aarch64__)
 #include <vtr/aarch64/interrupt_hook.hpp>
@@ -66,14 +74,33 @@ bool running_in_handler() noexcept {
   return (status & (1U << 3)) == 0 && cause == vtr::riscv::machine_timer_cause;
 }
 #elif defined(__arm__)
-bool running_in_handler() noexcept {
-  return vtr::cortex_m::active_exception() == vtr::cortex_m::systick_exception;
-}
+#if defined(VTR_INTERRUPT_HOOK_THROW)
+// The deadline timer: external interrupt 3 (platforms/mps2-an505/src/startup.cpp).
+constexpr unsigned hooked_exception = 16 + 3;
+#else
+#define VTR_INTERRUPT_HOOK_SYSTICK 1
+constexpr unsigned hooked_exception = vtr::cortex_m::systick_exception;
+#endif
+bool running_in_handler() noexcept { return vtr::cortex_m::active_exception() == hooked_exception; }
+#if defined(VTR_INTERRUPT_HOOK_SYSTICK)
 // SysTick (ARMv8-M ARM B11.1): control and status, reload value, current value.
 volatile std::uint32_t& syst(std::uintptr_t at) noexcept {
   return *reinterpret_cast<volatile std::uint32_t*>(at); // NOLINT(performance-no-int-to-ptr)
 }
 constexpr std::uintptr_t syst_csr = 0xe000e010, syst_rvr = 0xe000e014, syst_cvr = 0xe000e018;
+#endif
+#endif
+
+#if defined(__x86_64__)
+// The interrupted code's SSE state survives the hook: the hook writes xmm0 and reads
+// MXCSR (which it should find at the default) on every call; the case holds a pattern in
+// xmm0 and a non-default MXCSR (round toward zero) across a timer interrupt.
+volatile std::uint32_t hook_mxcsr = 0;
+void hook_uses_sse() noexcept {
+  std::uint32_t mxcsr;
+  asm volatile("stmxcsr %0\n\tpcmpeqd %%xmm0, %%xmm0" : "=m"(mxcsr)::"xmm0");
+  hook_mxcsr = mxcsr;
+}
 #endif
 
 // A return address as _Unwind_GetIP reports it: on Arm without the Thumb bit.
@@ -124,8 +151,11 @@ void (*volatile throw_fn)() = &throw_in_handler;
 [[gnu::noinline]] void on_interrupt() noexcept {
   const unsigned calls = hook_calls;
   hook_calls = calls + 1;
-#if defined(__arm__)
+#if defined(VTR_INTERRUPT_HOOK_SYSTICK)
   syst(syst_csr) = 0; // one shot: stop the counter
+#endif
+#if defined(__x86_64__)
+  hook_uses_sse();
 #endif
   if (calls != 0) {
     return;
@@ -148,7 +178,7 @@ VTR_AARCH64_INTERRUPT_HOOK(vtr::aarch64::irq_vector, &on_interrupt)
 #elif defined(__riscv)
 VTR_RISCV_INTERRUPT_HOOK(vtr::riscv::machine_timer_cause, &on_interrupt)
 #elif defined(__arm__)
-VTR_CORTEX_M_INTERRUPT_HOOK(vtr::cortex_m::systick_exception, &on_interrupt)
+VTR_CORTEX_M_INTERRUPT_HOOK(hooked_exception, &on_interrupt)
 #endif
 
 namespace {
@@ -167,7 +197,7 @@ volatile std::byte* trap_stack_bottom() noexcept {
 // Raises the timer interrupt and waits, a bounded time, for the hook.
 [[gnu::noinline]] void wait_for_hook() {
   return_into_main = ip_of(__builtin_return_address(0));
-#if defined(__arm__)
+#if defined(VTR_INTERRUPT_HOOK_SYSTICK)
   // 1 ms of the 20 MHz processor clock, counted down from the reload value, then the
   // exception; the hook stops it. The spin is the code the exception interrupts.
   syst(syst_rvr) = 20'000 - 1;
@@ -230,6 +260,69 @@ volatile std::byte* trap_stack_bottom() noexcept {
   return ok;
 }
 
+// A software-raised interrupt line: the HAL's own handling, and the hook only where it
+// shares the vector (AArch64's IRQ).
+[[maybe_unused]] bool other_line_case() {
+  const unsigned calls = hook_calls;
+#if defined(__aarch64__)
+  vtr::platform::self_interrupt(0);
+  for (int i = 0; i < 10'000'000 && hook_calls == calls; ++i) {
+    sink = sink + 1;
+  }
+  const bool ok = hook_calls == calls + 1;
+  vtr::platform::print("interrupt hook other line %s: hook calls +%u (the shared IRQ vector)\n",
+                       ok ? "ok" : "FAILED", hook_calls - calls);
+#else
+  const auto device = vtr::platform::interrupts_taken().device;
+  vtr::platform::self_interrupt(0);
+  for (int i = 0; i < 10'000'000 && vtr::platform::interrupts_taken().device == device; ++i) {
+    sink = sink + 1;
+  }
+  const auto taken = static_cast<unsigned>(vtr::platform::interrupts_taken().device - device);
+  const bool ok = taken == 1 && hook_calls == calls;
+  vtr::platform::print("interrupt hook other line %s: device interrupts +%u, hook calls +%u\n",
+                       ok ? "ok" : "FAILED", taken, hook_calls - calls);
+#endif
+  return ok;
+}
+
+#if defined(__x86_64__)
+// The timer, armed directly (IA32_TSC_DEADLINE), interrupts an assembly spin that holds a
+// pattern in xmm0 and round-toward-zero in MXCSR until the hook has run.
+[[maybe_unused]] bool sse_case() {
+  const unsigned calls = hook_calls;
+  constexpr std::uint64_t pattern = 0x0123456789abcdefULL;
+  static const std::uint32_t toward_zero = 0x7f80; // every exception masked
+  std::uint32_t saved_mxcsr = 0, mxcsr_after = 0;
+  std::uint64_t held = 0;
+  asm volatile("stmxcsr %0" : "=m"(saved_mxcsr));
+  vtr::x86_64::cpu::wrmsr(0x6e0, vtr::x86_64::cpu::rdtsc() + 1'000'000);
+  asm volatile("ldmxcsr %[tz]\n\t"
+               "movq %[pattern], %%xmm0\n\t"
+               "mov $200000000, %%ecx\n"
+               "1:\n\t"
+               "pause\n\t"
+               "cmpl %[calls], %[hook]\n\t"
+               "jne 2f\n\t"
+               "dec %%ecx\n\t"
+               "jnz 1b\n"
+               "2:\n\t"
+               "movq %%xmm0, %[held]\n\t"
+               "stmxcsr %[after]\n\t"
+               "ldmxcsr %[saved]"
+               : [held] "=r"(held), [after] "=m"(mxcsr_after)
+               : [tz] "m"(toward_zero), [pattern] "r"(pattern), [calls] "r"(calls),
+                 [hook] "m"(hook_calls), [saved] "m"(saved_mxcsr)
+               : "xmm0", "ecx", "cc", "memory");
+  const bool ok =
+      hook_calls != calls && held == pattern && mxcsr_after == toward_zero && hook_mxcsr == 0x1f80;
+  vtr::platform::print("interrupt hook sse %s: xmm0 %s, mxcsr %x after, %x in the hook\n",
+                       ok ? "ok" : "FAILED", held == pattern ? "kept" : "CHANGED",
+                       static_cast<unsigned>(mxcsr_after), static_cast<unsigned>(hook_mxcsr));
+  return ok;
+}
+#endif
+
 int run_cases() {
 #if defined(__riscv)
   for (std::size_t i = 0; i < trap_stack_bytes; ++i) {
@@ -237,6 +330,13 @@ int run_cases() {
   }
 #endif
 #if defined(VTR_INTERRUPT_HOOK_THROW)
+#if !defined(__aarch64__)
+  // First the hook's absence on another line: a hook run there would throw before the
+  // line below is printed.
+  if (!other_line_case()) {
+    return 1;
+  }
+#endif
   vtr::platform::print("interrupt hook fatal: a throw in the handler\n");
 #endif
   wait_for_hook();
@@ -246,6 +346,10 @@ int run_cases() {
 #else
   bool ok = hook_case();
   ok = backtrace_case() && ok;
+  ok = other_line_case() && ok;
+#if defined(__x86_64__)
+  ok = sse_case() && ok;
+#endif
 #if defined(__riscv)
   std::size_t untouched = 0;
   while (untouched < trap_stack_bytes && trap_stack_bottom()[untouched] == paint) {
