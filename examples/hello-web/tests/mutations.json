@@ -1,0 +1,12 @@
+[
+ {"file": "examples/hello-web/hello.cpp",
+  "from": "  if (got.status == web::fetch_status::resolver_timeout ||",
+  "to": "  if (false ||",
+  "test": "hello_web_twin", "filter": "DNS server never answers",
+  "why": "a resolver timeout answers 502, not 504"},
+ {"file": "examples/hello-web/hello.cpp",
+  "from": "  if (got.status == web::fetch_status::ok && !got.date.empty())",
+  "to": "  if (false)",
+  "test": "hello_web_twin", "filter": "answers the upstream's Date",
+  "why": "/now never answers the time"}
+]

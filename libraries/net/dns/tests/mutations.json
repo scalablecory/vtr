@@ -288,5 +288,25 @@
   "test": "dns_connect_test",
   "filter": "tried in turn",
   "why": "the scripted server answers every address its table has for a name"
- }
+ },
+ {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
+  "from": "        !blank(line[keyword.size()]))",
+  "to": "        false)",
+  "test": "dns_resolv_conf_test", "filter": "comments",
+  "why": "a keyword run into its address is read"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
+  "from": "    while (word < line.size() && !blank(line[word]) && line[word] != '#' && line[word] != ';')",
+  "to": "    while (word < line.size() && !blank(line[word]))",
+  "test": "dns_resolv_conf_test", "filter": "comments",
+  "why": "a comment written against the address spoils it"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
+  "from": "    if (!address)",
+  "to": "    if (!address && false)",
+  "test": "dns_resolv_conf_test", "filter": "comments",
+  "why": "an address that does not parse is used"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
+  "from": "    if (count == out.size())",
+  "to": "    if (count == out.size() + 1)",
+  "test": "dns_resolv_conf_test", "filter": "past the span",
+  "why": "servers past the span are written past it"}
 ]

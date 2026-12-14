@@ -70,6 +70,7 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 | Function | Arguments | What it does |
 |---|---|---|
 | `vtr_uefi_image` | `NAME`, `SOURCES`, `DEPS` | `NAME.elf`, `NAME.efi` and `NAME.img` (a FAT ESP with `BOOTX64.EFI` or `BOOTAA64.EFI`), linked with `tools/image-builder/uefi.ld` |
+| `vtr_app` (`cmake/vtr-app.cmake`) | `NAME`, `SOURCES`, `DEPS` | A web application on the preset's web host (`platforms/web-host/README.md`): on a hosted preset the Linux process `NAME` and the twin's library `NAME_sim`; on x86_64-uefi or aarch64-uefi the UEFI image `NAME`; elsewhere nothing |
 | `vtr_kernel_image` | `NAME`, `SOURCES`, `DEPS` | `NAME.elf` (a static PIE at 0, with `VTR_KERNEL_LINKER_SCRIPT`) and `NAME.img`, the raw arm64 Image (decision 0050) |
 | `vtr_mcu_image` | `NAME`, `SOURCES`, `DEPS`, `LINKER_SCRIPT` | `NAME.elf` and `NAME.map` for a microcontroller, linked with `LINKER_SCRIPT` or else `VTR_MCU_LINKER_SCRIPT` |
 | `vtr_image` | as above | The platform's kind of image: MCU, kernel or UEFI |

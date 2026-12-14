@@ -26,13 +26,16 @@ using connector_type =
 using fetcher_type = web::basic_fetcher<connector_type, exec::executor>;
 
 // How the upstream answers each connection.
-enum class upstream_mode : std::uint8_t { answer, garbage, silent, large, hang_up };
+// large: 10000 bytes after a Content-Length that says so; unframed: the same bytes with
+// no length, the body ended by the close.
+enum class upstream_mode : std::uint8_t { answer, garbage, silent, large, unframed, hang_up };
 
 constexpr std::string_view answer_text =
     "HTTP/1.1 200 OK\r\nDate: Mon, 14 Dec 2026 12:00:00 GMT\r\n"
     "Content-Length: 9\r\n\r\n12:00:00\n";
 constexpr std::string_view garbage_text = "NOT HTTP AT ALL\r\n\r\n";
 constexpr std::string_view large_text = "HTTP/1.1 200 OK\r\nContent-Length: 10000\r\n\r\n";
+constexpr std::string_view unframed_text = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
 
 // The upstream on one connection: the request read to its blank line, then the mode's
 // answer.
@@ -67,16 +70,21 @@ task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool, ups
   }
   const std::string_view text = mode == upstream_mode::answer    ? answer_text
                                 : mode == upstream_mode::garbage ? garbage_text
-                                                                 : large_text;
+                                : mode == upstream_mode::large   ? large_text
+                                                                 : unframed_text;
   vtr::lease out = pool.try_acquire();
   std::memcpy(out.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
   (void)co_await io::write_all(s, std::move(out), stop, io::write_option::flush);
-  if (mode == upstream_mode::large) { // 10000 bytes of body, as much as the client reads
-    for (int i = 0; i < 10 && !stop.requested(); ++i) {
+  if (mode == upstream_mode::large || mode == upstream_mode::unframed) {
+    for (int i = 0; i < 10 && !stop.requested(); ++i) { // as much as the client reads
       vtr::lease more = pool.try_acquire();
       std::memset(more.append(1000).data(), 'x', 1000);
       if (!(co_await io::write_all(s, std::move(more), stop)).status)
         break;
+    }
+    if (mode == upstream_mode::unframed) {
+      s.close();
+      co_return;
     }
   }
   (void)co_await s.read(std::move(in), stop); // until the client closes
@@ -212,6 +220,30 @@ TEST_CASE("web fetch: a body over max_body is too_large") {
   t.mode = upstream_mode::large;
   CHECK(t.get("time.test").status == web::fetch_status::too_large);
   CHECK_EQ(t.client_pool.available(), t.client_pool.count());
+}
+
+TEST_CASE("web fetch: a body with no length that runs past max_body is too_large") {
+  lab t;
+  t.mode = upstream_mode::unframed;
+  CHECK(t.get("time.test").status == web::fetch_status::too_large);
+  CHECK_EQ(t.client_pool.available(), t.client_pool.count());
+}
+
+namespace {
+task<void> get_with(fetcher_type& fetch, alloc::span_arena& arena, web::fetched* out) {
+  *out = co_await fetch.get("time.test", 80, "/", arena, {});
+}
+} // namespace
+
+TEST_CASE("web fetch: a fetcher whose config is not valid asks nothing: no_resources") {
+  lab t;
+  web::fetch_config bad;
+  bad.max_body = 0;
+  fetcher_type fetch(t.connector, t.sim.ex, t.client_pool, bad);
+  web::fetched got;
+  REQUIRE(t.sim.run(get_with(fetch, t.arena, &got), seconds(10)));
+  CHECK(got.status == web::fetch_status::no_resources);
+  CHECK_EQ(t.script.queries, 0u);
 }
 
 TEST_CASE("web fetch: an upstream that never answers is timed_out at the client's head timeout") {

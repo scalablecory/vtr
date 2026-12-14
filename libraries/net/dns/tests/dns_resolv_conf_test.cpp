@@ -26,11 +26,14 @@ TEST_CASE("resolv.conf: comments, IPv6 servers and addresses that do not parse a
   std::array<ipv4_address, 3> out{};
   const auto n = vtr::dns::parse_resolv_conf("# nameserver 10.0.0.9\n; nameserver 10.0.0.8\n"
                                              "nameserver 2001:db8::1\nnameserver 300.0.0.1\n"
-                                             "nameserverx 10.0.0.7\nnameserver\n"
-                                             "\t nameserver\t10.0.0.3 ; trailing\r\n",
+                                             "nameserverx 10.0.0.7\nnameserver10.0.0.6\n"
+                                             "nameserver\n"
+                                             "\t nameserver\t10.0.0.3;trailing\r\n"
+                                             "nameserver 10.0.0.4#trailing\n",
                                              out);
-  REQUIRE(n == 1u);
+  REQUIRE(n == 2u);
   CHECK(out[0] == v4(10, 0, 0, 3));
+  CHECK(out[1] == v4(10, 0, 0, 4));
 }
 
 TEST_CASE("resolv.conf: servers past the span are dropped") {
