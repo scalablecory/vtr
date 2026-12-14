@@ -455,7 +455,7 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
               full-expression, and a `co_await` beside `&&` or `||` in a loop condition.
               Its 15 sites in 9 files are a ratchet backlog, each with its reason in
               `research/gcc-coawait-operands.md`. Tests in `test_source_lint.py`
-              (`AwaitOperand`); 15 mutations in `source_lint_mutations.json`, all killed.
+              (`AwaitOperand`); 16 mutations in `source_lint_mutations.json`, all killed.
         - [x] `libraries/net/http2/tests/http2_adapter_test.cpp`'s two loops awaited
               `flush` and `read_some` in their conditions, so under GCC they flushed and
               read after the condition was false. Both now await in the loop body.
