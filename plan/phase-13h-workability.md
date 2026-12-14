@@ -745,6 +745,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the mutate split's self-review (2026-12-14): `mutate.py --narrow SPEC`,
+        finding each entry's smallest set of killing test files, then narrowing
+        `tools/tests/mutate_mutations.json` at its next full rerun (about 9 minutes loaded
+        to about 3); `--union` and `--append-to` keeping the target spec's entry layout
+        rather than one line per entry. The brief's `--quiet` and call-text lines are done.
   - [ ] From the 12d run-command self-review (2026-12-14): a shared helper in `qemu_run.py`
         that kills a guest still holding a test's forwarded port, for every QEMU test that
         can leak one; the import-by-path and literal-scratch-path brief lines are done.
