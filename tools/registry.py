@@ -37,12 +37,17 @@ _NS_RX = re.compile(r'^namespace vtr::(\w+)\b', re.M)
 
 def namespace_of(directory):
     """The symbol regex of a component: the namespaces under vtr:: its headers and sources
-    open (`namespace vtr::x`), as `vtr::x::` or `vtr::(x|y)::`; None if it opens none."""
+    open (`namespace vtr::x`), as `vtr::x::` or `vtr::(x|y)::`; None if it opens none.
+    A `testing/` header's namespaces count only when the component opens none elsewhere:
+    simulation's `vtr/net/testing/sim_network.hpp` opens `vtr::net::testing`, which is
+    netstack's namespace, not simulation's (`vtr::sim`)."""
     d = pathlib.Path(directory)
-    names = set()
+    names, in_testing = set(), set()
     for f in list(d.glob('include/**/*.hpp')) + list(d.glob('src/**/*.cpp')) + \
             list(d.glob('src/**/*.hpp')):
-        names.update(_NS_RX.findall(f.read_text(errors='replace')))
+        found = _NS_RX.findall(f.read_text(errors='replace'))
+        (in_testing if 'testing' in f.relative_to(d).parts else names).update(found)
+    names = names or in_testing
     # Implementation-detail namespaces of the root (printf_detail) do not name a component.
     names = sorted(n for n in names if not n.endswith('_detail'))
     if not names:
