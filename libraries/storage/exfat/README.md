@@ -43,8 +43,11 @@ Header-only.
 - `include/vtr/exfat/exfat.hpp`: `volume<D, CacheSectors>` with its sector cache, path
   operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `error`,
   `timestamp`, `mount_options` and `volume_stats`.
-- `include/vtr/exfat/detail/scan.hpp`: the volume's directory scan (`finish_set`,
-  `scan_step`): entry sets decoded, broken sets and entries outside a set classified.
+- `include/vtr/exfat/detail/scan.hpp`: the volume's directory scans
+  (`read_system_entries`, `finish_set`, `scan_step`): the root's system entries, entry
+  sets decoded, broken sets, entries outside a set and misplaced primaries classified.
+- `include/vtr/exfat/detail/check_scan.hpp`: `checker::scan`, the checker's walk of one
+  directory.
 - `include/vtr/exfat/name.hpp`: UTF-8 and UTF-16 conversion, name validity, the name
   hash, the entry-set, boot-region and up-case table checksums, and the up-case table
   (`upcase_map`, `upcase_reader`).
@@ -172,7 +175,11 @@ come from the default pool (the deepest chain is a create in a growing directory
 ## Not supported
 
 TexFAT (the second FAT and bitmap are not kept), the volume GUID and other benign entries
-(kept as found with their SecondaryCount secondaries, skipped), vendor extension and allocation entries (a set holding them is
+(kept as found with their SecondaryCount secondaries, skipped), critical primary entries
+this library does not know (8.2: one in the root fails the mount with `unsupported`, and
+neither check nor repair runs; one in another directory, like any critical primary but a
+file there, is reported by the checker as an invalid directory and deleted by repair,
+while listing skips it), vendor extension and allocation entries (a set holding them is
 read, and its clusters are not counted by the checker), timestamps from a clock (the
 composition sets one with `set_time()`; access times are not updated; 10 ms and UTC
 offset fields are written as zero), PercentInUse (left as found; `format` writes 0xFF,
@@ -187,7 +194,8 @@ TRIM, repair.
   conversion to a chain, rename, no space, a failing device and a read-only mount.
 - `exfat_check_test`: the checker finding each kind of damage and `repair()` leaving it
   clean, a benign primary's secondaries kept as its set and other secondaries outside a
-  set removed as orphans, reads of a corrupt volume.
+  set removed as orphans, an unknown critical primary in the root refused at mount and a
+  critical primary in a subdirectory reported and removed, reads of a corrupt volume.
 - Interop with `mkfs.exfat` and `fsck.exfat -n`, both ways (a skip without exfatprogs).
 - Crash consistency: a power cut at every write of a workload (every second with 4 KiB
   clusters) with lost, torn and reordered writes, and a rename cut at every write; the

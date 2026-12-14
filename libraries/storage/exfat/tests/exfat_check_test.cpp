@@ -78,6 +78,11 @@ struct damaged {
   std::uint32_t cb = 0; // cluster bytes
   exfat::layout geo;    // the volume's geometry
   exfat::entry_info contig, chain;
+  // Byte offset of entry `k` of the root's one cluster (16 entries: the label, bitmap and
+  // up-case entries, four three-entry sets, one free).
+  std::size_t root_slot(std::size_t k) const {
+    return static_cast<std::size_t>(geo.cluster_sector(geo.root_cluster)) * 512 + 32 * k;
+  }
 };
 } // namespace
 
@@ -239,18 +244,77 @@ TEST_CASE("exfat: a benign primary's secondaries are its set, others outside a s
     CHECK_EQ(std::to_integer<int>(after[32]), 0xe0); // the benign primary's secondary kept
     CHECK_EQ(std::to_integer<int>(after[64]), 0x61); // the orphan's in-use bit cleared
   }
-  { // a secondary after a label, whose byte 1 is a character count, not a SecondaryCount
+  { // a secondary after the root's label, whose byte 1 is a character count, not a
+    // SecondaryCount (the bitmap entry moved to the root's free entry to make room)
     damaged v;
-    const std::size_t at = put_after_inner(v, {{0x83, 1}, {0xc1, 0}});
+    auto& m = v.drive.media;
+    const std::size_t label = v.root_slot(0), next = v.root_slot(1), last = v.root_slot(15);
+    REQUIRE(std::to_integer<int>(m[label]) == exfat::entry_type::label);
+    REQUIRE(std::to_integer<int>(m[next]) == exfat::entry_type::bitmap);
+    REQUIRE(std::to_integer<int>(m[last]) == exfat::entry_type::end);
+    std::memcpy(&m[last], &m[next], 32);
+    std::memset(&m[next], 0, 32);
+    m[next] = std::byte{exfat::entry_type::name};
+    m[label + 1] = std::byte{1};
+    store_le16(&m[label + 2], u'X');
     CHECK_EQ(v.check().orphan_entries, 1u);
     expect_clean(v.repaired());
-    CHECK_EQ(std::to_integer<int>(repaired_entries(v, at, 2)[32]), 0x41);
+    CHECK_EQ(std::to_integer<int>(repaired_entries(v, next, 1)[0]), 0x41);
   }
   { // an unused entry ends a benign primary's set: a secondary after it is an orphan
     damaged v;
     put_after_inner(v, {{0xbe, 2}, {0x05, 0}, {0xc1, 0}});
     CHECK_EQ(v.check().orphan_entries, 1u);
     expect_clean(v.repaired());
+  }
+}
+
+// exFAT 8.2: an unrecognized critical primary entry in the root renders the volume
+// invalid. The mount refuses it (unsupported), so repair never runs on it: deleting an
+// entry whose meaning this library does not know could lose what a newer one keeps there.
+// A benign primary there (a volume GUID) mounts.
+TEST_CASE("exfat: an unknown critical primary in the root makes the volume refuse to mount") {
+  for (const int type : {0x80, 0x84, 0x9f}) {
+    damaged v;
+    const std::size_t last = v.root_slot(15);
+    REQUIRE(std::to_integer<int>(v.drive.media[last]) == exfat::entry_type::end);
+    v.drive.media[last] = std::byte{static_cast<std::uint8_t>(type)};
+    disk copy(v.drive.media);
+    fs f(copy);
+    const auto m = f.mount({.read_only = true});
+    CHECK(!m && m.error() == exfat::error::unsupported);
+  }
+  damaged v;
+  v.drive.media[v.root_slot(15)] = std::byte{exfat::entry_type::guid};
+  expect_clean(v.check());
+}
+
+// exFAT 8.2: a critical primary entry other than a file in a directory other than the root
+// renders that directory invalid. check() counts the directory; repair() deletes the entry
+// (its secondaries, now outside any set, as orphans), and the directory's files keep.
+TEST_CASE("exfat: a critical primary other than a file makes a subdirectory invalid") {
+  { // a label in /dir
+    damaged v;
+    const std::size_t at = put_after_inner(v, {{exfat::entry_type::label, 0}});
+    const auto r = v.check();
+    CHECK_EQ(r.invalid_directories, 1u);
+    CHECK_EQ(r.orphan_entries, 0u);
+    exfat::repair_report fixed;
+    const auto after = v.repaired(&fixed);
+    expect_clean(after);
+    CHECK_EQ(after.files, 4u); // /dir/inner among them
+    CHECK_EQ(fixed.broken_removed, 1u);
+    CHECK_EQ(std::to_integer<int>(repaired_entries(v, at, 1)[0]), 0x03);
+  }
+  { // two unknown critical primaries, the first with a secondary: one invalid directory
+    damaged v;
+    put_after_inner(v, {{0x84, 1}, {0xc1, 0}, {0x9f, 0}});
+    const auto r = v.check();
+    CHECK_EQ(r.invalid_directories, 1u);
+    CHECK_EQ(r.orphan_entries, 1u);
+    exfat::repair_report fixed;
+    expect_clean(v.repaired(&fixed));
+    CHECK_EQ(fixed.broken_removed, 3u);
   }
 }
 

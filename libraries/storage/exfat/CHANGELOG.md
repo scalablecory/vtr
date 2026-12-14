@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- exFAT 8.2's critical primaries: a mount fails with `unsupported` when the root holds a
+  critical primary entry this library does not know; `check_report::invalid_directories`
+  counts the subdirectories holding a critical primary other than a file, and repair()
+  deletes such entries (and their secondaries, as orphans). The directory scans moved to
+  `detail/scan.hpp` and the checker's to `detail/check_scan.hpp`. A test now covers a
+  growing directory's set copied into its parent.
 - check() and repair() agree on secondary entries outside a file's set, through one
   classification (exFAT 6.3.2, 8.2): an unknown benign primary's SecondaryCount
   secondaries are its set, kept and not counted (check() counted them as orphans while

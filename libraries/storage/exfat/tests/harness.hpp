@@ -174,6 +174,7 @@ inline void expect_clean(const exfat::check_report& r) {
   CHECK_EQ(r.size_mismatches, 0u);
   CHECK_EQ(r.unallocated_in_use, 0u);
   CHECK_EQ(r.lost_clusters, 0u);
+  CHECK_EQ(r.invalid_directories, 0u);
 }
 
 inline std::span<const std::byte> text(const char* s) {

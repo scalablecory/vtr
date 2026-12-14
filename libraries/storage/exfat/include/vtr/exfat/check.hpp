@@ -18,7 +18,9 @@
 // length, a directory whose length is not a whole number of clusters (size_mismatches); a
 // cluster in use whose bitmap bit is clear (unallocated_in_use); clusters the bitmap marks
 // that nothing reaches (lost_clusters); directories deeper than max_check_depth (too_deep,
-// not walked). Not an error: VolumeDirty (`dirty`).
+// not walked); a directory other than the root holding a critical primary entry other than
+// a file (invalid_directories, 8.2; one the root holds unknown fails the mount). Not an
+// error: VolumeDirty (`dirty`).
 //
 // repair() fixes what a power cut can leave (README "Crash consistency") and what a
 // damaged volume shows in the same shapes, so that check() then finds it clean: an entry
@@ -27,9 +29,12 @@
 // an unusable or already reached one, and a data length is cut to the clusters there are
 // (a chain longer than the length is cut to it); a valid data length past the length is
 // cut to it; a wrong NameHash is recomputed; broken sets and orphan secondary entries are
-// deleted (a benign primary's SecondaryCount secondaries are its set, kept); a cluster in
-// use is marked in the bitmap, and lost clusters are freed. A damaged boot region is
-// left (the mount already chose the good one). It needs the whole tree: with a directory
+// deleted (a benign primary's SecondaryCount secondaries are its set, kept), and so is a
+// critical primary that makes a subdirectory invalid (its files keep; its secondaries are
+// orphans then); a cluster in use is marked in the bitmap, and lost clusters are freed. A
+// damaged boot region is left (the mount already chose the good one), and a volume whose
+// root holds an unknown critical primary does not mount, so repair never deletes an entry
+// a newer implementation may need. It needs the whole tree: with a directory
 // deeper than max_check_depth it frees nothing and fails with unsupported. On success the
 // volume takes writes again (volume::needs_repair()). The entry changes are made durable
 // before any cluster is freed, so a power cut during the repair leaves a volume the next
@@ -52,23 +57,23 @@ struct check_report {
   std::uint32_t files = 0, directories = 0, used_clusters = 0, free_clusters = 0;
   std::uint32_t bad_boot_regions = 0, bad_sets = 0, orphan_entries = 0, bad_hashes = 0,
                 bad_chains = 0, cross_links = 0, size_mismatches = 0, unallocated_in_use = 0,
-                lost_clusters = 0, too_deep = 0;
+                lost_clusters = 0, too_deep = 0, invalid_directories = 0;
   bool dirty = false;
   [[nodiscard]] bool clean() const noexcept {
     return bad_boot_regions == 0 && bad_sets == 0 && orphan_entries == 0 && bad_hashes == 0 &&
            bad_chains == 0 && cross_links == 0 && size_mismatches == 0 && unallocated_in_use == 0 &&
-           lost_clusters == 0 && too_deep == 0;
+           lost_clusters == 0 && too_deep == 0 && invalid_directories == 0;
   }
 };
 
 // What repair() changed.
 struct repair_report {
   std::uint32_t sets_removed = 0, // a set whose first cluster was unusable or reached before
-      broken_removed = 0,         // broken sets and orphan secondary entries deleted
-      sets_rewritten = 0,         // a length, valid length or NameHash corrected
-      chains_cut = 0,             // a FAT chain ended early
-      bits_set = 0,               // clusters in use marked in the bitmap
-      clusters_freed = 0;         // lost clusters given back
+      broken_removed = 0, // broken sets, orphans and a subdirectory's critical primaries deleted
+      sets_rewritten = 0, // a length, valid length or NameHash corrected
+      chains_cut = 0,     // a FAT chain ended early
+      bits_set = 0,       // clusters in use marked in the bitmap
+      clusters_freed = 0; // lost clusters given back
   [[nodiscard]] bool changed() const noexcept {
     return sets_removed || broken_removed || sets_rewritten || chains_cut || bits_set ||
            clusters_freed;
@@ -230,117 +235,9 @@ struct checker {
     bool contiguous = false, root = false;
   };
 
-  // One directory's sets; its subdirectories go on `stack`.
-  task<result<void>> scan(const frame& d, std::array<frame, max_check_depth>& stack,
-                          std::size_t& top, std::size_t depth) {
-    const layout& l = v.l_;
-    file dir = d.root ? v.root() : file{};
-    if (!d.root) {
-      dir.attributes = attr::directory;
-      dir.first_cluster = d.first;
-      dir.size = dir.valid = d.size;
-      dir.contiguous = d.contiguous;
-      dir.clusters = static_cast<std::uint32_t>(v.clusters_for(d.size));
-    }
-    dir_cursor c = v.list(dir);
-    typename V::scan_state s;
-    s.stop_on_broken = fix;
-    for (;;) {
-      std::uint64_t m = 0;
-      kind mk = kind::dir;
-      const step st = v.scan_step(c, s, m, mk);
-      if (st == step::miss) {
-        if (auto x = co_await v.load(m, mk); !x)
-          co_return std::unexpected(x.error());
-        continue;
-      }
-      if (st == step::broken) { // repairing: a broken set or an orphan entry
-        if (auto x = co_await erase(s.e.slots, s.broken_n); !x)
-          co_return x;
-        ++fixed.broken_removed;
-        continue;
-      }
-      if (st == step::corrupt) {
-        ++r.bad_chains;
-        break;
-      }
-      if (st != step::ok)
-        break;
-      const entry_info e = s.e;
-      const name16 units = s.units;
-      bool change = false;
-      std::uint64_t size = e.size, valid = e.valid;
-      if (!e.hash_ok) {
-        ++r.bad_hashes;
-        change = true;
-      }
-      if (e.valid > e.size) {
-        ++r.size_mismatches;
-        valid = size;
-        change = true;
-      }
-      if (e.is_dir()) {
-        ++r.directories;
-        if (e.first_cluster == 0 || e.size == 0 || (e.size & (l.cluster_bytes - 1)) ||
-            e.valid != e.size || e.size > max_dir_bytes) {
-          ++r.size_mismatches;
-          if (!fix)
-            continue;
-          size =
-              e.size > max_dir_bytes ? max_dir_bytes : e.size & ~std::uint64_t{l.cluster_bytes - 1};
-          valid = size;
-          change = true;
-          if (e.first_cluster == 0 || size == 0) {
-            if (auto x = co_await erase(e.slots, e.slot_count); !x)
-              co_return x;
-            ++fixed.sets_removed;
-            continue;
-          }
-        }
-      } else {
-        ++r.files;
-        if (e.first_cluster == 0) {
-          if (fix && change)
-            if (auto x = co_await rewrite(e, units, size, valid); !x)
-              co_return x;
-          continue;
-        }
-      }
-      const std::uint64_t n = v.clusters_for(size);
-      auto got = co_await clusters(e.first_cluster, n, e.contiguous);
-      if (!got)
-        co_return std::unexpected(got.error());
-      if (*got == 0) { // the first cluster is unusable: this set goes, the other keeps it
-        if (fix) {
-          if (auto x = co_await erase(e.slots, e.slot_count); !x)
-            co_return x;
-          ++fixed.sets_removed;
-        }
-        continue;
-      }
-      if (*got < n) {
-        if (!fix)
-          continue;
-        size = std::uint64_t{*got} << l.cluster_shift;
-        if (valid > size)
-          valid = size;
-        change = true;
-      }
-      if (fix && change)
-        if (auto x = co_await rewrite(e, units, size, valid); !x)
-          co_return x;
-      if (!e.is_dir())
-        continue;
-      if (depth + 1 >= max_check_depth || top == stack.size()) {
-        ++r.too_deep;
-        continue;
-      }
-      stack[top++] = {e.first_cluster, size, e.contiguous, false};
-    }
-    r.bad_sets += s.bad_sets;
-    r.orphan_entries += s.orphans;
-    co_return result<void>{};
-  }
+  // One directory's sets; its subdirectories go on `stack`. In detail/check_scan.hpp.
+  task<result<void>> scan(const frame& where, std::array<frame, max_check_depth>& stack,
+                          std::size_t& top, std::size_t depth);
 
   task<result<check_report>> run() {
     const layout& l = v.l_;
@@ -446,3 +343,5 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
 }
 
 } // namespace vtr::exfat
+
+#include <vtr/exfat/detail/check_scan.hpp> // checker::scan

@@ -879,10 +879,16 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         up-case or label entry (no SecondaryCount, 7.1 to 7.3), is an orphan that
         repair() now deletes. One classification, `scan_state::orphan()`, serves both;
         `exfat_check_test` covers it, and the input is the seed `repair_benign_set`.
-  - [ ] Finding: an unrecognized critical primary entry is skipped like a benign one.
+  - [x] Finding: an unrecognized critical primary entry is skipped like a benign one.
         exFAT 8.2 makes one in the root invalidate the volume and one in another
         directory (or any critical primary but a file there) invalidate that directory;
-        neither mount nor check() reports it.
+        neither mount nor check() reports it. Now the mount fails with `unsupported` on
+        an unknown critical primary in the root, so repair never runs there: deleting an
+        entry whose meaning this library does not know could lose what a newer
+        implementation keeps in it. `check_report::invalid_directories` counts a
+        subdirectory holding a critical primary other than a file, and repair deletes
+        such an entry (its secondaries then go as orphans), which keeps the directory's
+        files; listing skips it. Tests in `exfat_check_test`, eight mutations killed.
   - [x] Finding: exfat's mutation "a growing directory's set is copied into its parent,
         not updated in place" (`tests/mutations.json`) survives `exfat_test`, at this
         branch's base as well (so not from the checker tests' move): no test now fails

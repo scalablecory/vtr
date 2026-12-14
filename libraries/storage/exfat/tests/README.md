@@ -45,8 +45,12 @@ run each operation to completion, format, the clean-report check and seeded cont
 - Secondary entries outside a file's set (exFAT 6.3.2, 7.3, 7.10, 8.2): an unknown benign
   primary (0xBE) with its four secondaries is clean and kept byte for byte by repair (the
   shape `exfat_fuzz` found check and repair disagreeing on); a secondary past a TexFAT
-  padding entry's SecondaryCount, after a label (whose byte 1 is a character count), or
-  after an unused entry is one orphan, and repair deletes it alone.
+  padding entry's SecondaryCount, after the root's label (whose byte 1 is a character
+  count), or after an unused entry is one orphan, and repair deletes it alone.
+- Critical primaries (exFAT 8.2): an unknown one in the root (0x80, 0x84, 0x9F) fails the
+  mount with `unsupported`, a volume GUID there mounts clean; a label in a subdirectory,
+  or two unknown critical primaries there (one with a secondary), make one invalid
+  directory, and repair deletes them (with the secondary as an orphan), its files kept.
 - A system cluster the bitmap calls free needing repair before writes; a chain loop read
   without a hang, a contiguous file running off the volume read as `corrupt`, a read past
   2^32 clusters `corrupt`.

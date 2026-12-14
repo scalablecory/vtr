@@ -71,7 +71,7 @@ task<void> run(device& d, volume& v, bool& done) {
       auto again = co_await exfat::check(v, bitmap);
       if (again && (again->cross_links || again->unallocated_in_use || again->bad_chains ||
                     again->size_mismatches || again->lost_clusters || again->bad_sets ||
-                    again->orphan_entries || v.needs_repair()))
+                    again->orphan_entries || again->invalid_directories || v.needs_repair()))
         __builtin_trap();
     }
     co_await walk(v, v.root(), 0);
