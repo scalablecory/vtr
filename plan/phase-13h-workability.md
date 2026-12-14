@@ -733,6 +733,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               and `examples/https/testssl_test.py` read a child's output file with
               `seek(0)` while the child writes to it: the same race. They move to
               `qemu_run.output_file()`.
+        - [ ] `ci.sh build-test` keeps each run's log (a timestamped name, or the
+              previous one rotated) instead of overwriting it: the two failures this
+              item started from were lost when the next run overwrote their logs.
 - [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja
