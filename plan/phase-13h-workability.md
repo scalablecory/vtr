@@ -680,6 +680,11 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the RP1 GPIO self-review (2026-12-13): the two GPIO asm-check scripts
+        (`hal/bcm2835/tests/gpio_asm_check.py`, `hal/rp1/tests/rp1_gpio_asm_check.py`)
+        become one parameterized tool; `check_release.py` gains a names-only mode that
+        needs no build; `mutate.py --append` records an entry only after it ran and was
+        killed.
   - [ ] From the RP1 endpoint self-review (2026-12-13):
         - a tests rule and a lint pattern against `.error() ==` on a result that may
           hold a value (undefined; it hid a surviving mutant). Use `error_or(...)`;
