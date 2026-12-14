@@ -210,8 +210,8 @@ TEST_CASE("m1-sim: the routes and their refusals") {
   w.run_for(seconds(30)); // the lease and mDNS's announcements
   auto ask = [&](std::string_view method, std::string_view path) {
     std::string got;
-    w.n->ex.spawn(request(*w.n, w.n->hosts[2]->net, *w.client_pools[0], addr(50), method, path,
-                          got));
+    w.n->ex.spawn(
+        request(*w.n, w.n->hosts[2]->net, *w.client_pools[0], addr(50), method, path, got));
     w.run_for(seconds(2));
     return got;
   };

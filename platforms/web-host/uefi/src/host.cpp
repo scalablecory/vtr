@@ -186,8 +186,8 @@ machine* finish_start(net::stack& st) noexcept {
   dc.hostname = "vtr";
   static dhcp_client dhcp(*dhcp_sock, *built.ex, host, built.nic->mac(), dhcp_pool, dc);
   net::report_address_loss(st, dhcp);
-  static machine m{*built.ex, st,      dhcp,       host,       *built.nic,
-                   root_rng,  tx_pool, rx_pool,    reasm_pool, dhcp_pool};
+  static machine m{*built.ex, st,      dhcp,    host,       *built.nic,
+                   root_rng,  tx_pool, rx_pool, reasm_pool, dhcp_pool};
   running = &m;
   return &m;
 }
