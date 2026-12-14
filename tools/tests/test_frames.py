@@ -315,6 +315,9 @@ class Subcommands(unittest.TestCase):
         rc, out = self.run_main(['list', 'BIN'])
         self.assertNotIn('=', out)
         self.assertNotIn('x2', out)
+        rc, out = self.run_main(['list', 'BIN', '--nested'])
+        self.assertNotIn('=', out)
+        self.assertIn('x2', out)
 
     def test_elided(self):
         rc, out = self.run_main(['elided', 'BIN'])

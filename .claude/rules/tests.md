@@ -44,7 +44,8 @@ NEW TEST [FILTER]` (or `--spec` for several); it restores the file whatever happ
 mutation must be `[killed]`; a `[SURVIVED]` test does not test the behaviour. Keep the
 mutations in `tests/mutations.json` (a list of `file`, `from`, `to`, `test`, `filter`,
 `why`, and `preset` for one only another compiler kills, such as Clang's frame elision
-in `libraries/core/coro/tests/mutations.json`;
+in `libraries/core/coro/tests/mutations.json`, or whose test only a cross preset
+registers, as in `platforms/rpi-3b/tests/mutations.json`;
 `libraries/net/http2/tests/mutations.json`) so a reviewer reruns them with
 `tools/mutate.py --spec`; the README's Verification names the file, not the list. Where a
 composition's spec holds a library's mutations because research reports cite it (the
@@ -56,10 +57,17 @@ A spec must still apply after the code moves: a change that moves or rewrites a 
 entry's `from` names updates the entry in the same commit, and reruns it (`--spec F
 --since main` runs only the changed entries). Checked: `ci.sh deps` runs
 `tools/mutate.py --check-spec`, which fails when an entry's `from` no longer occurs
-exactly once. A mutant on a defensive line no test can reach stays in the spec with
-`"expect": "survives"` and its reason in `why`; `--spec` then passes on it, and fails
-once something kills it. `--append-to SPEC --why TEXT` writes a single killed mutation
-into a spec.
+exactly once, its `test` is not a ctest name of its preset, or its `filter` is in no
+`TEST_CASE` name of that test. A mutant on a defensive line no test can reach stays in
+the spec with `"expect": "survives"` and its reason in `why`; `--spec` then passes on
+it, and fails once something kills it. `--append-to SPEC --why TEXT` writes a single
+killed mutation into a spec; `--union SPEC` resolves a merge conflict in one by keeping
+both sides' entries.
+
+Every run first runs each oracle on the unmodified tree and refuses to go on if one
+fails: a failing oracle would count every mutant as killed. Write a spec's C++ entries,
+then run `--spec F --check --compile` (each mutant compiled, no test run) before the
+full run; `--only N` or `--match REGEX` reruns the entries you fixed.
 
 A test of a `noexcept`, terminate or other can't-happen path calls the throwing code
 through a `volatile` function pointer: otherwise the compiler proves the `catch`

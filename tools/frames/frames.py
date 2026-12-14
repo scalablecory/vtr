@@ -374,9 +374,10 @@ def cmd_budget(args):
     path, binary, key = args
     with open(path) as fh:
         spec = json.load(fh)
-    found = frames(read_binary(binary), demangle, spec['pattern'], spec.get('exclude'))
+    pattern, exclude = spec['pattern'], spec.get('exclude')
+    found = frames(read_binary(binary), demangle, pattern, exclude)
     if not found:
-        print(f'frames: no coroutine frames match {spec["pattern"]}', file=sys.stderr)
+        print(f'frames: no coroutine frames match {pattern}', file=sys.stderr)
         return 2
     lines = write_budgets(path, key, propose(found))
     for line in lines:

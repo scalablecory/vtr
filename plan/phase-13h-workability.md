@@ -564,15 +564,20 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
       - [ ] `test_wait.py`'s `test_waits_for_every_matching_process` saw 1 process, not 2,
             twice at load 17 to 30 in a worktree (it passes on main at load 15): find
             the race and make the test wait for both processes to exist.
-      - [ ] `mutate.py`: `--check --compile` (each mutant's file compiled alone), a
+      - [x] `mutate.py`: `--check --compile` (each mutant's file compiled alone), a
             per-entry `preset` so QEMU entries get the test's verdict, flushed `--spec`
-            output, and `--union` for merging specs.
+            output, and `--union` for merging specs. Done 2026-12-14: `--compile` (with
+            `--check`, only the compile), `--union SPEC [OTHER...]` (a conflicted spec's
+            two sides too); the per-entry `preset` and the flush were already there.
+      - [x] `mutate.py` runs each distinct oracle once on the unmodified tree and refuses
+            the run when one fails (the 13h tool batch's self-review: a failing oracle
+            made "18 of 18 killed"). Done 2026-12-14; `--no-baseline` skips it.
       - [ ] `check_release.py` enforces the 15-line Verification limit.
       - [ ] `mutate.py` builds an entry's test target before deciding it is a script
             test, and stops with "test binary not built" rather than building the tree
             and reporting INVALID; `--stale` lists entries whose `from` is gone;
             `--spec F --match TEXT` runs a subset. (Entries whose `from` is gone: done
-            by `--check-spec`, below.)
+            by `--check-spec`, below; `--match REGEX`: done 2026-12-14.)
       - [x] A mutation spec entry may be marked as an expected survivor (an unreachable
             branch, with its reason), so `mutate.py --spec` passes on a spec that records
             one (tls has one). Done 2026-12-14: `"expect": "survives"`, reported
@@ -732,7 +737,8 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         that kills a guest still holding a test's forwarded port, for every QEMU test that
         can leak one; the import-by-path and literal-scratch-path brief lines are done.
   - [ ] From the 12d web coroutine handlers self-review (2026-12-14): `frames.py budget`
-        writing budgets, and specs covering several binaries; a standalone build of one
+        writing budgets (done 2026-12-14: `budget SPEC BINARY KEY`), and specs covering
+        several binaries; a standalone build of one
         component in `check.py` (GCC's `-Wmismatched-new-delete` showed only there and cost
         two six-minute gates; `build/standalone/<name>` takes about 40 s). The brief's
         lint-every-new-file line is done.
@@ -780,8 +786,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [ ] From the 13j E7 elision self-review (2026-12-14):
         - [x] `frames.py check --propose` (measured plus 64, rounded up to 64) and
               `ci.sh build-test --keep-going` (done 2026-12-14).
-        - [ ] `frames.py list --instances` and `list --nested`; a scan listing every test
-              that reads an allocator's counters, run before changes to `coro` or the
+        - [x] `frames.py list --instances` and `list --nested` (done 2026-12-14; `--nested`
+              marks a callee nested N times in one frame `xN`).
+        - [ ] A scan listing every test that reads an allocator's counters, run before changes to `coro` or the
               allocators; tools/bench/ab_bins.py alternating two saved binaries under the
               lock and printing the before/after table with the load; the `measure`
               skill's busy-machine fallback (once at the current load, both sides
@@ -800,7 +807,8 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - [ ] `check.py lint` runs check_release's test-file naming rule.
   - [ ] From the 13j E7 self-review (2026-12-14): `tools/bench/collect.py --filter` (the
         measure skill says it passes one through; it has none) and `--compare`;
-        tools/tree_at.py; a `frames.py elided` report of which callee frames were elided.
+        tools/tree_at.py; a `frames.py elided` report of which callee frames were elided
+        (done 2026-12-14: `frames.py elided BINARY [REGEX]`).
   - [ ] From the 13j E6 self-review (2026-12-14): tools/size/image_sizes.py with
         `--compare`; tools/footprint/runtime_bytes.py; `ci.sh build-test --fresh P...`;
         each toolchain file sets a `VTR_ALLOC_MAX_CPUS` CMake variable so the
@@ -809,7 +817,7 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         gates have numeric baselines.
   - [ ] From the RP1 PWM, I²S and ADC self-review (2026-12-14): `check_release` reads
         untracked, non-ignored files too (or the gate warns first about untracked files);
-        `mutate.py --spec F --match REGEX`; a `ci.sh finish` runner for the report-time
+        `mutate.py --spec F --match REGEX` (done 2026-12-14); a `ci.sh finish` runner for the report-time
         checks with one summary line each; `designware_i2s_test.cpp` (774 lines) split.
   - [ ] From the 13j E5 self-review (2026-12-13): tools/unwind/show_frame.py (one
         function's prologue with its decoded exidx or CFI); `map_sizes.py` promoted from
@@ -818,12 +826,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         2026-12-14 as `--spec F --check`); a tidy failure
         on a cross-only source names `TIDY_CROSS`.
   - [ ] From the 13j E4b self-review (2026-12-13): `mutate.py` reports each mutant's
-        result as it finishes and has a mode that builds every mutant before running any;
+        result as it finishes and has a mode that builds every mutant before running any
+        (done 2026-12-14: each line is flushed as it lands, and `--compile` compiles each
+        mutant's translation unit first; it does not link or build the test);
         `check_deps`'s refusal of a quoted include in `libraries/` says to move the header
         to `include/vtr/<name>/detail/`.
   - [ ] From the 13j E4 self-review (2026-12-13):
         - `mutate.py` gets a compile-only pre-pass, so a mutant that doesn't build shows
-          up in seconds;
+          up in seconds (done 2026-12-14: `--compile`; a header's mutant in a partition
+          entry: 4 s);
         - tools/footprint/by_library.py, a library's share of an image from the link
           map;
         - `check.py lint` routes tidy for a source missing from linux-clang's compile
@@ -860,7 +871,8 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         sets `PYTHONDONTWRITEBYTECODE` for its oracles (a stale `.pyc` let a mutant keep
         running after its restore) and deletes the restored file's `.pyc` on restore, for
         a `--cmd` oracle that resets its environment (the interrupt-hook self-review: a
-        same-size mutant of `footprint.py` failed five gates); `tools/bench/collect.py --wait`; `check.py gate`
+        same-size mutant of `footprint.py` failed five gates) (both done 2026-12-14; the
+        `.pyc` is also deleted when the mutant is written); `tools/bench/collect.py --wait`; `check.py gate`
         stops at its first failed build; a tests rule that a bound's test states the
         number, not the constant.
   - [ ] From the exfat benign-sets self-review (2026-12-13):
@@ -871,7 +883,8 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - a tools/size/headroom.py reporting the lines left under each ratchet and size
           entry (`source_lint` and `size_check` say `[ok]` at exactly the limit);
         - `--prune` takes a path, so it lowers only the entries a change touched;
-        - `mutate.py --at REV`, to show a surviving mutation predates a change;
+        - `mutate.py --at REV`, to show a surviving mutation predates a change (done
+          2026-12-14: a worktree of REV kept in `build/mutate-at/`);
         - a `repair_report::misplaced_removed` counter in exfat, and one `classify()`
           for its scan, with D3.
   - [ ] From the F6 findings' self-review (2026-12-13):
@@ -882,14 +895,16 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - the fat and exfat checkers' `marked()` and `mark()` are safe for any cluster
           number, not only for callers that checked first;
         - a tools/fuzz/seed.py that writes binary seeds, since Write cannot;
-        - a preset per entry in `mutate.py` specs (an ASan-only mutation needed `cmd`);
+        - a preset per entry in `mutate.py` specs (an ASan-only mutation needed `cmd`)
+          (done: an entry's `"preset"`; `--check-spec` looks its test up there);
         - briefs name the gates already failing on main.
   - [ ] From the caller-arenas self-review (2026-12-13):
         - `mutate.py --check-specs`, run in `ci.sh deps` with no build: each entry's
           `from` occurs exactly once in its file, its test is registered, and its filter
           matches a test case (three entries on main had gone stale through reformats
-          and a move). The `from` part is done (2026-12-14, `--check-spec`); whether
-          the test is registered and the filter matches a case is not checked yet;
+          and a move). Done 2026-12-14 (`--check-spec`, the test and filter from
+          `tools/cmake_tests.py`); it found the three QEMU entries of
+          `platforms/rpi-3b/tests/mutations.json`, which now name their preset;
         - `mutate.py` and `check.py build` refuse to run while the other holds the same
           checkout; `.claude/agents/vtr-worker.md` says why (a clang tree build was lost
           to a mutation run on the same sources). It also says: find callers with grep,

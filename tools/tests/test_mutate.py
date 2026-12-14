@@ -194,6 +194,8 @@ class CommandLine(unittest.TestCase):
         Path(self.file).write_text('keep alpha here\n')
         self.spec = os.path.join(self.dir.name, 'spec.json')
         self.env = dict(os.environ, VTR_MUTATE_SAVE=os.path.join(self.dir.name, 'save'))
+        # A mutation run of these tests sets it for them: the tool must set it itself.
+        self.env.pop('PYTHONDONTWRITEBYTECODE', None)
 
     def tearDown(self):
         self.dir.cleanup()
@@ -244,6 +246,9 @@ class CommandLine(unittest.TestCase):
             {'file': self.file, 'from': 'alpha', 'to': 'omega', 'cmd': 'sleep 3',
              'timeout': 1}]))
         p = self.run_tool('--spec', self.spec, '--no-baseline')
+        # Not assertIn: its message would quote the timeout line, which a mutation run of
+        # these tests reads as its own oracle timing out (INVALID, not killed).
+        self.assertTrue('baseline' not in p.stdout, 'the baseline ran')
         self.assertIn('[INVALID]', p.stdout)
         self.assertIn('timed out', p.stdout)
 
