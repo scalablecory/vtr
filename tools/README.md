@@ -44,7 +44,14 @@ Components:
   (`foreign-includes.json`; tests `tools/tests/test_check_deps.py`, mutations
   `tools/tests/check_deps_mutations.json`, 8, all killed); `docs_check.py` (above).
   Every `tools/tests/test_*.py` runs in `ci.sh deps`.
-- `footprint/`: binary content reports and gates (sections, symbols).
+- `footprint/`: binary content reports and gates (sections, symbols), and
+  `unwind_check.py BINARY [--runtime ARCHIVE]`, the post-link check that every function
+  and assembly entry label in a no-OS image has an unwind entry (decision 0096 item 1;
+  the `.eh_frame_hdr` search on DWARF targets, `.ARM.exidx` on Cortex-M), run as
+  `<image>_unwind_tables` for every image (`cmake/vtr-native.cmake`); the stubs that must
+  have none are listed with their reasons in `unwind_exempt.json`. Tests
+  `tools/tests/test_unwind_check.py`, mutations `tools/tests/unwind_check_mutations.json`
+  (14, all killed).
 - `frames/`: coroutine frame sizes from a binary's DWARF (`frames.py list BINARY
   [REGEX] [--members N]`) and per-coroutine budgets (`frames.py check SPEC BINARY KEY`,
   the `http_frames` test with `libraries/net/http/tests/frames.json`); tests

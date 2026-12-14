@@ -28,7 +28,9 @@ set(VTR_RISCV_MARCH rv32imac_zicsr_zifencei_zba_zbb_zbs_zbkb_zcb_zcmp CACHE STRI
   "The image's ISA (Hazard3 on the RP2350)")
 # -mcmodel=medany: the image links at 0x80000000 on QEMU (0x10000000 in flash on the
 # RP2350), outside medlow's +-2 GiB around zero for the upper half.
-set(_f "-march=${VTR_RISCV_MARCH} -mabi=ilp32 -mcmodel=medany -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -fno-asynchronous-unwind-tables -fno-unwind-tables")
+# -funwind-tables, --eh-frame-hdr: every function has an unwind entry and the image a
+# sorted search table, which the in-tree unwinder reads (decision 0096 items 1 and 2).
+set(_f "-march=${VTR_RISCV_MARCH} -mabi=ilp32 -mcmodel=medany -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -funwind-tables")
 # The constrained profile (decision 0040): one CPU, 16 KiB per-CPU arena chunks.
 string(APPEND _f " -DVTR_ALLOC_CPU_CHUNK_BYTES=16384")
 set(CMAKE_CXX_FLAGS_INIT "${_f}")
@@ -38,4 +40,6 @@ execute_process(
   OUTPUT_VARIABLE VTR_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(VTR_LIBGCC ${VTR_LIBGCC} CACHE FILEPATH "libgcc for the image (rv32imc multilib)")
 set(CMAKE_CXX_STANDARD_LIBRARIES "${VTR_LIBGCC}")
-set(CMAKE_EXE_LINKER_FLAGS_INIT "-nostdlib -nostartfiles -static")
+# Linked by ld.lld-20 (found through -B, as the linux-gcc preset does): the bare-metal
+# GNU ld has no --eh-frame-hdr, and the unwinder needs the sorted table (decision 0096).
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-nostdlib -nostartfiles -static -fuse-ld=lld -B/usr/lib/llvm-20/bin/ -Wl,--eh-frame-hdr")

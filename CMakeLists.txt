@@ -65,6 +65,20 @@ if(VTR_FREESTANDING)
     EXPECT "freestanding link probe ok")
   set_property(TEST freestanding_link_probe_qemu APPEND PROPERTY LABELS
     "build-target:freestanding_link_probe")
+
+  # The DWARF unwinder on real frames (decision 0096 item 2): a backtrace, a two-phase
+  # raise, a forced unwind and an unhandled raise, on the image's own tables. The one
+  # file built with -fexceptions: it holds the landing pads the cases unwind through.
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32)$")
+    vtr_image(NAME unwind_frames SOURCES tests/freestanding/unwind_frames.cpp
+      DEPS ${VTR_PLATFORM} unwind)
+    set_source_files_properties(tests/freestanding/unwind_frames.cpp PROPERTIES
+      COMPILE_OPTIONS "-fexceptions")
+    vtr_qemu_test(NAME unwind_frames_qemu IMAGE unwind_frames TIMEOUT 60
+      EXPECT "unwind backtrace ok" "unwind raise ok" "unwind forced ok"
+             "unwind end of stack ok" "unwind frames ok")
+    set_property(TEST unwind_frames_qemu APPEND PROPERTY LABELS "build-target:unwind_frames")
+  endif()
 endif()
 
 # The examples are networked compositions; the constrained profiles have no network.

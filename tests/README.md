@@ -12,6 +12,10 @@ the test that proves it.
   links every compiled portable library and driver in whole against the profile's platform
   runtime (no section garbage collection), so a missing
   runtime symbol fails in the library's own phase (`freestanding_link_probe_qemu`).
+  `unwind_frames.cpp` (x86-64, AArch64 and RV32 profiles; the one file built with
+  `-fexceptions`) runs the `unwind` library on real frames: a backtrace, a two-phase raise
+  through compiler-emitted landing pads, a forced unwind and an unhandled raise
+  (`unwind_frames_qemu`).
 - `interoperability/`: differential tests against independent implementations.
   `tcp_differential.cpp` compares the native TCP with Linux's through a TAP device (ctest
   `tcp_differential_netns`, in a network namespace): the M1 feature set, and timestamps

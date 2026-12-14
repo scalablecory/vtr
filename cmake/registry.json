@@ -11,7 +11,7 @@
   "areas": ["core", "io", "net", "platform", "time", "media", "security", "storage"],
   "hal_backends": ["linux"],
   "components": {
-    "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools",
+    "portable": ["core", "wide", "fmath", "linalg", "random", "coro", "time", "buffer", "pools", "unwind",
                  "allocators", "async-io", "executor", "sync", "core-cache", "pci", "acpi",
                  "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "dns", "mdns", "http", "http2", "ntp",
                  "phy", "telemetry", "topology", "machine", "regs", "devicetree", "stability",

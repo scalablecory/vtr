@@ -13,6 +13,10 @@ SECTIONS
   .vectors : ALIGN(1024) { KEEP(*(.vectors)) } > CODE
   .text : { *(.text .text.*) } > CODE
   .rodata : ALIGN(4) { *(.rodata .rodata.*) } > CODE
+  /* The EHABI unwind tables (decision 0096): the index, sorted by the linker, and the
+     entries too long to sit in it. */
+  .ARM.extab : { *(.ARM.extab .ARM.extab.*) } > CODE
+  .ARM.exidx : ALIGN(4) { __exidx_start = .; *(.ARM.exidx .ARM.exidx.*) __exidx_end = .; } > CODE
   .init_array : ALIGN(4)
   {
     __init_array_start = .;
@@ -42,5 +46,5 @@ SECTIONS
     . += 16K;
     __stack_top = .;
   } > RAM
-  /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment) *(.note*) }
+  /DISCARD/ : { *(.comment) *(.note*) }
 }

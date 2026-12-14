@@ -48,6 +48,11 @@ freestanding libstdc++ headers and libgcc from the `thumb/v6-m/nofp` multilib. T
 - there is no `__int128`;
 - 64-bit atomics are not lock-free (they fail to link).
 
+Every object built with `-funwind-tables` names `__aeabi_unwind_cpp_pr0` in its index
+entries; the platform runtimes define the three EHABI personality routines, so libgcc's
+unwinder (which needs `abort`) is never linked. Images link with
+`--no-merge-exidx-entries`, so the post-link check sees each function's own entry.
+
 ## RV32 (the RP2350's Hazard3 cores)
 
 Decision 0041, `cmake/toolchains/riscv32-freestanding.cmake`, preset `qemu-riscv32`
@@ -55,7 +60,9 @@ Decision 0041, `cmake/toolchains/riscv32-freestanding.cmake`, preset `qemu-riscv
 15.2 in `~/.local/opt/xpack/xpack-riscv-none-elf-gcc-15.2.0-1/bin` (not on PATH;
 Ubuntu's `riscv64-unknown-elf-gcc` has no libstdc++), with libgcc from the `rv32imc`
 multilib. The same 32-bit rules as Cortex-M apply. clang-tidy needs
-`--target=riscv32-unknown-elf` (`check.py` adds it).
+`--target=riscv32-unknown-elf` (`check.py` adds it). Images link with `ld.lld-20`
+(`-fuse-ld=lld -B/usr/lib/llvm-20/bin/`): the bare-metal GNU ld has no `--eh-frame-hdr`,
+and the unwinder needs the sorted search table (decision 0096).
 
 ## The network namespace lab
 

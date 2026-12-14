@@ -13,7 +13,9 @@ set(CMAKE_AR /usr/bin/llvm-ar-20)
 set(CMAKE_RANLIB /usr/bin/llvm-ranlib-20)
 set(VTR_FREESTANDING ON CACHE BOOL "" FORCE)
 set(VTR_LINKER /usr/bin/ld.lld-20 CACHE FILEPATH "")
-set(_f "-ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -fPIE -fno-stack-protector -fno-threadsafe-statics -fno-asynchronous-unwind-tables -mcmodel=small")
+# -funwind-tables, --eh-frame-hdr: every function has an unwind entry and the image a
+# sorted search table, which the in-tree unwinder reads (decision 0096 items 1 and 2).
+set(_f "-ffreestanding -fno-exceptions -fno-rtti -mno-red-zone -fPIE -fno-stack-protector -fno-threadsafe-statics -funwind-tables -mcmodel=small")
 # The cores the platform can start (x86_64-uefi max_cores) and the default pool's per-CPU
 # states (decision 0040), one per core; the same in every translation unit of a build.
 # -DVTR_MAX_CORES=1 (the kvm-x86_64-1core preset) builds a single-core profile whose
@@ -25,4 +27,4 @@ list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES VTR_MAX_CORES)
 string(APPEND _f " -DVTR_MAX_CORES=${VTR_MAX_CORES} -DVTR_ALLOC_MAX_CPUS=${VTR_MAX_CORES}")
 set(CMAKE_CXX_FLAGS_INIT "${_f}")
 set(CMAKE_C_FLAGS_INIT "${_f}")
-set(CMAKE_EXE_LINKER_FLAGS_INIT "-nostdlib -static-pie -fuse-ld=lld")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-nostdlib -static-pie -fuse-ld=lld -Wl,--eh-frame-hdr")

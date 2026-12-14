@@ -61,6 +61,9 @@ image does at boot).
 - `src/entropy.cpp`: RDSEED and RDRAND with the feature probe; also built for the host
   tests.
 - `src/console.cpp`: the COM1 serial console over `vtr/core/printf.hpp`.
+- `src/unwind_registers.cpp`: `vtr_unwind_capture` and `vtr_unwind_restore`, the
+  register save and restore of the `unwind` library (decision 0096 item 2); also built
+  for the host, where `x86_64_unwind_frames_test` walks the test binary's own frames.
 
 Untrusted input: none (CPU state; the firmware's memory map is validated by `uefi`)
 Footprint gate: `m1_footprint_uefi`

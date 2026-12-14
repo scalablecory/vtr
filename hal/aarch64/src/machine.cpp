@@ -58,14 +58,17 @@ constexpr std::uint64_t page_up(std::uint64_t a) noexcept {
 // Switches translation with the MMU briefly off, so no instruction is fetched through a
 // mix of the firmware's and the new configuration (the two may use different table
 // levels). With the MMU off the sequence touches no memory; walks are cacheable
-// (TCR IRGN0/ORGN0), so the tables written through the cache need no cleaning.
+// (TCR IRGN0/ORGN0), so the tables written through the cache need no cleaning. A leaf:
+// its unwind entry (the .cfi directives) says the caller's frame is untouched.
 extern "C" void vtr_a64_switch_translation(std::uint64_t mair, std::uint64_t tcr,
                                            std::uint64_t ttbr0) noexcept;
 asm(R"(
   .text
   .balign 16
   .globl vtr_a64_switch_translation
+  .type vtr_a64_switch_translation, %function
 vtr_a64_switch_translation:
+  .cfi_startproc
   mrs x3, sctlr_el1
   bic x4, x3, #1
   dsb sy
@@ -85,6 +88,8 @@ vtr_a64_switch_translation:
   msr sctlr_el1, x3
   isb
   ret
+  .cfi_endproc
+  .size vtr_a64_switch_translation, . - vtr_a64_switch_translation
 
   .globl vtr_a64_switch_stacks
 vtr_a64_switch_stacks:      // x0 fn, x1 arg, x2 main stack top, x3 exception stack top

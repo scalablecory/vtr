@@ -43,6 +43,8 @@ generic over a `regs` bus, so the host tests run them against simulated register
   bounded at 1023 claims, generic over the claim read.
 - `src/machine.cpp`: the machine: traps, time, idle, the PMP stack guard and exit.
 - `src/plic.cpp`: the PLIC driver: claim, hand to the sink, complete.
+- `src/unwind_registers.cpp`: `vtr_unwind_capture` and `vtr_unwind_restore`, the
+  register save and restore of the `unwind` library (decision 0096 item 2).
 
 ## Ownership, interrupts, allocation
 

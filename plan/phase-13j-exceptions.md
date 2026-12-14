@@ -118,15 +118,49 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       the arena, 22 the transition); the rule edits in `CLAUDE.md`, `plan/rules.md`,
       `.claude/rules/code.md`, `.claude/README.md`, the `new-library` skill,
       `design/requirements.md` REQ-S5 and `ARCHITECTURE.md`.
-- [ ] E2. Build: presets and linker scripts that keep `.eh_frame`/`.ARM.exidx`, and a
+- [x] E2. Build: presets and linker scripts that keep `.eh_frame`/`.ARM.exidx`, and a
       post-link check that every function in a no-OS image has an unwind entry.
-- [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
+      Evidence: the freestanding toolchain files build `-funwind-tables` and link
+      `--eh-frame-hdr` (RV32 now links with ld.lld-20; Cortex-M with
+      `--no-merge-exidx-entries`); the linker scripts keep the sections;
+      `tools/footprint/unwind_check.py` runs as `<image>_unwind_tables` for every UEFI,
+      MCU and kernel image (exemptions in `tools/footprint/unwind_exempt.json`, decision
+      0096 item 6), with `tools/tests/test_unwind_check.py` and 14 of 14 mutations
+      killed (`tools/tests/unwind_check_mutations.json`); sizes before and after per
+      image in `research/cxx-exceptions-rtti-noos/unwind-table-sizes.md`.
+- [x] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
       two-phase raise and resume): x86-64 first, then AArch64 and RV32.
+      Evidence: `libraries/core/unwind` (portable, bounded parser and interpreter, the
+      `_Unwind_*` level I ABI in `src/abi.cpp`), register capture and restore in
+      `hal/{x86_64,aarch64,riscv}/src/unwind_registers.cpp`; hand-written CFI in the five
+      `unwind_*_test` binaries, compiler tables in `x86_64_unwind_frames_test` (hosted)
+      and the `unwind_cfi_fuzz` seeds; real frames, raise, forced unwind and resume in
+      `unwind_frames_qemu` on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel and
+      qemu-riscv32; `check.py gate unwind`; mutations in
+      `libraries/core/unwind/tests/mutations.json` (54 of 55 killed, the survivor
+      recorded in the README).
+      - [ ] Adversarial review of `libraries/core/unwind` and the three register files
+            (the `adversarial-review` skill): not run.
+      - [ ] `unwind_bench` numbers in the README: the measurement lock refused a run
+            (machine not quiet).
 - [ ] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
       stack. Also:
       - non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores (R6);
       - libstdc++'s `std::__throw_*` helpers (R8);
       - a lint rule against `.value()` in library code (R8).
+      - [ ] From the E2/E3 self-review: the resume reads its context block after
+            switching sp to the target, so an interrupt on the same stack in that window
+            can overwrite it (2 reads on x86 and AArch64, about 30 on RV32). Load every
+            register and the pc first, set sp last, then jump: x86 `jmp *%r11` (which also
+            removes the write below the target sp), AArch64 `x16`/`x17`, RV32 `x30`/`x31`.
+            A test that fails without the fix.
+      - [ ] Phase 2 refuses to install a context that crosses an untracked register's
+            saved rule (ms_abi's xmm6 to xmm15 today; RV32's fs0 to fs11 if F or D is
+            ever enabled) with `fatal_phase2_error`; search and backtrace still pass
+            over it.
+      - [ ] The test personality and `__cxa_*` stubs in
+            `tests/freestanding/unwind_frames.cpp` are deleted (they collide with the
+            real ones).
 - [ ] At E9's start, `research/exceptions-api-conventions/survey.py` moves to
       a new tools/errors/error_sites.py as E9's progress count. It groups by layer, has a
       `noexcept` column, and counts `vtr::raise` as a throw site.

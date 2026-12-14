@@ -1,0 +1,25 @@
+{
+  "x86_64": [
+    {"symbol": "vtr_isr_stubs|vtr_isr_common",
+     "why": "interrupt entry (hal/x86_64/src/isr.cpp): a trap frame has no CFI linking it to the interrupted code; an unwind that reaches it ends (decision 0096 item 6)"},
+    {"symbol": "vtr_ap_.*",
+     "why": "an application processor's start (hal/x86_64/src/smp.cpp): real-mode and 32-bit code and its data, copied below 1 MiB and run before the core has a stack"}
+  ],
+  "aarch64": [
+    {"symbol": "vtr_a64_vectors|vtr_a64_entry",
+     "why": "the exception vectors and their entry (hal/aarch64/src/vectors.cpp): a trap frame has no CFI linking it to the interrupted code (decision 0096 item 6)"},
+    {"symbol": "vtr_a64_switch_stacks",
+     "why": "moves the boot path onto the core's own stacks and clears the frame chain (hal/aarch64/src/machine.cpp): the outermost frame"},
+    {"symbol": "vtr_a64_spin_entry|vtr_a64_secondary_entry(_end)?",
+     "why": "a secondary core's entry (hal/aarch64/src/smp.cpp): the MMU off and no stack yet"},
+    {"symbol": "vtr_kernel_header|vtr_kernel_start|vtr_kernel_park",
+     "why": "the kernel image's header and entry, run before there is a stack, and the park loop of a core with nothing to run (platforms/aarch64-kernel/src/entry.cpp)"}
+  ],
+  "riscv32": [
+    {"symbol": "_start",
+     "why": "the reset entry (platforms/riscv32-virt/src/startup.cpp), run before there is a stack"},
+    {"symbol": "vtr_rv_trap_entry",
+     "why": "the trap entry (hal/riscv/src/machine.cpp): a trap frame has no CFI linking it to the interrupted code (decision 0096 item 6)"}
+  ],
+  "arm": []
+}
