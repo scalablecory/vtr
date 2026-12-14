@@ -33,23 +33,45 @@ are the first application that uses phase 12's storage.
       Its timeout and the upstream's failure are handled and shown (a 502 or 504 as a
       value). The QEMU test and the simulated host both exercise it, the failure
       included. In order:
-  - URI parsing and normalization as a public API (RFC 3986), fuzzed. Routing uses it,
-    never its own decoder (S to M);
-  - the per-request arena's gaps, before the routing core (S to M; from the arenas
-    self-review, 2026-12-13):
-    - room for handler allocations: `default_arenas` is the head and trailer budgets
-      plus 64 bytes, so a large head leaves a handler almost nothing. A `handler_room`
-      setting;
-    - typed allocation (`make<T>()`, `copy(string_view)`) in place of casts from
-      `void*`;
-    - a stable `web::arena` object a handler binds by reference (`arena_ref` is a
-      value);
-    - mark and rewind, so a rejected route's decoding is not kept;
-    - a streaming handler's `take_arena()`, effective at the body's end, with the
-      trailers parsed into the taken arena;
-    - the failing-at-the-k-th-allocation test source, written twice today (http and
-      http2 tests), moved to `vtr/allocators/testing/` before `web` becomes the third
-      user;
+  - [x] URI parsing and normalization as a public API (RFC 3986), fuzzed. Routing uses
+    it, never its own decoder (S to M). `libraries/net/uri` (decision 0100): parsing of
+    every reference and request-target form, percent-decoding that refuses invalid
+    escapes, path segments and query parameters, dot removal, resolution and
+    normalization into the caller's arena. Evidence: `uri_test`, `uri_resolve_test`
+    (every example of RFC 3986 5.4.1 and 5.4.2, and Go's `net/url`
+    resolveReferenceTests), `uri_fuzz` (seeds in `fuzz/corpus`), `uri_bench`,
+    `uri_footprint`, `tests/mutations.json`.
+    - [ ] A compliance matrix for RFC 3986 (`research/protocols/standards.md` says "no
+      matrix yet").
+    - [ ] The benchmark's numbers on a quiet machine (the README has none).
+    - [ ] `http`'s own request-target checks (`check_target` and `valid_host` in
+      `libraries/net/http/src/parser.cpp`) duplicate `uri::parse_target`; switching
+      them adds an `http` to `uri` dependency and moves a hot path, so it waits for a
+      measured comparison.
+    - [ ] An adversarial review of `uri`.
+  - [x] the per-request arena's gaps, before the routing core (S to M; from the arenas
+    self-review, 2026-12-13). Decision 0100 items 4 to 9.
+    - [x] room for handler allocations: `limits::handler_room` (1024 bytes), added to
+      `http::default_arenas` and `http2::default_arenas`. Tests: "the default arenas keep
+      handler_room" in `http_entries_test` and `http2_adapter_test`;
+    - [x] typed allocation (`make<T>()`, `make_array<T>()`, `copy(string_view)`) on every
+      arena handle, trivially destructible types only. Tests: `allocators_arena_test`,
+      `allocators_make_refused_*`;
+    - [x] a stable object a handler binds by reference: `alloc::arena_handle` (neither
+      copied nor moved), in `vtr/allocators/arena_ref.hpp`. Test: "arena_handle is a
+      stable object" in `allocators_arena_test`;
+      - [ ] `web::arena` aliases it when `web` exists.
+    - [x] mark and rewind through `arena_ref`, `owned_arena` and `arena_handle`;
+      destructors are forbidden (item 4), and an arena that cannot rewind answers
+      false. Tests: `allocators_arena_test`;
+    - [x] a streaming handler's `body_reader::take_arena(out)`, effective at the body's
+      end, with the trailers parsed into the taken arena; nothing taken when the body
+      fails or the handler returns or throws first. Tests: the streaming take cases in
+      `http_entries_test`;
+    - [x] the failing-at-the-k-th-allocation test source in
+      `vtr/allocators/testing/arenas.hpp` (`failing_arena`, `test_arenas`), used by
+      `http_entries_test` and `http2_adapter_test`; the k-th failure at each allocation
+      site of the head and trailers in "a full arena at each allocation site";
   - the routing core (L), after 13h's caller-specified arenas:
     - Route tables are types. Dispatch is generated at compile time (constexpr) into
       code equivalent to a hand-written router: a trie over path segments built once as

@@ -371,6 +371,9 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames, Arenas>::stream_requ
     threw = true;
     handler_failed(head, nullptr);
   }
+  // A take_arena() still waiting for the body's end lapses: its target may be gone, and
+  // the rest of the body is drained below with the arena still the connection's.
+  body.take_into_ = nullptr;
   if (threw) {
     if (out.head_sent_) { // its status cannot change: reset the stream (finish())
       abort_ = true;

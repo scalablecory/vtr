@@ -102,8 +102,9 @@ request's head out of the event into an arena from its arena source when its HEA
 arrive (with a body or without), and the trailers when they arrive; the arena goes back
 once the response's HEADERS are written, unless the handler took it
 (`http::request::take_arena()`). Given no source, each connection holds a
-`default_arenas`: one block of twice `max_header_list_size` plus 256 octets from the
-default pool per request (a list is counted with 32 octets per field, an entry's size).
+`default_arenas`: one block of twice `max_header_list_size`, plus the server limits'
+`handler_room` for the handler, plus 256 octets, from the default pool per request (a
+list is counted with 32 octets per field, an entry's size).
 The client copies each response's fields and trailers into the caller's arena
 (`client_response::arena`); one too full fails the response as `too_large` and resets
 the stream, never truncating. The server takes two

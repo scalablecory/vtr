@@ -349,5 +349,13 @@
   "test": "http2_adapter_test",
   "why": "exchange sends with an invalid config",
   "filter": "client with an invalid config"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "cfg.limits.handler_room +",
+  "to": "0 +",
+  "test": "http2_adapter_test",
+  "why": "the default arenas leave the handler no room beyond two header lists",
+  "filter": "the default arenas keep the limits' handler_room"
  }
 ]

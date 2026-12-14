@@ -286,5 +286,61 @@
   "test": "http_frames",
   "filter": "",
   "why": "one_request's frame grows by a 256-byte buffer held across a suspension (killed on linux-gcc and linux-clang)"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/server.hpp",
+  "from": "lim.max_trailer + lim.handler_room + arena_slack",
+  "to": "lim.max_trailer + arena_slack",
+  "test": "http_entries_test",
+  "filter": "the default arenas keep handler_room",
+  "why": "the default arenas leave the handler no room beyond the head and trailers"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
+  "from": "    if (finished_ && !error_)\n      out = std::move(c_->arena_);",
+  "to": "    if (finished_ && !error_ && false)\n      out = std::move(c_->arena_);",
+  "test": "http_entries_test",
+  "filter": "a streaming take_arena of a request without a body",
+  "why": "a take asked for after the body ended (or of no body) never takes effect"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
+  "from": "      *take_into_ = std::move(c_->arena_);",
+  "to": "      (void)0;",
+  "test": "http_entries_test",
+  "filter": "take_arena takes effect at the body's end",
+  "why": "a streaming handler's take never moves the arena"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
+  "from": "        if (remaining_ == 0) {\n          finish();",
+  "to": "        if (remaining_ == 0) {\n          finished_ = true;",
+  "test": "http_entries_test",
+  "filter": "a Content-Length body at its end",
+  "why": "a Content-Length body's end does not take the arena"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
+  "from": "          co_return fail(io::error::invalid_argument, e.status, e.reason);\n        finish();",
+  "to": "          co_return fail(io::error::invalid_argument, e.status, e.reason);\n        finished_ = true;",
+  "test": "http_entries_test",
+  "filter": "take_arena takes effect at the body's end",
+  "why": "a chunked body's end does not take the arena"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_body.hpp",
+  "from": "        if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_, e))\n          co_return fail(io::error::invalid_argument, e.status, e.reason);\n        finish();",
+  "to": "        finish();\n        if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_, e))\n          co_return fail(io::error::invalid_argument, e.status, e.reason);",
+  "test": "http_entries_test",
+  "filter": "a full arena at each allocation site of a request",
+  "why": "the arena is taken before the trailers are parsed: they go into nothing, and a failing trailer section still takes"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "  body.take_into_ = nullptr;",
+  "to": "  (void)body;",
+  "test": "http_entries_test",
+  "filter": "returns or throws before the body's end",
+  "why": "a take asked for by a handler that left early takes effect while the connection drains the body"
  }
 ]

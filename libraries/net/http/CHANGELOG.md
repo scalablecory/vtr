@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Decision 0100: `limits::handler_room` (1024 bytes) is added to `default_arenas`' size
+  for the handler; a streaming handler takes the request's arena with
+  `body_reader::take_arena(out)`, effective when the body ends, its trailers in the
+  taken arena (nothing taken when the body fails or the handler leaves first). The
+  tests' arena sources are `vtr/allocators/testing/arenas.hpp`'s.
 - The handler boundary (decision 0096 items 19 and 21): a handler's exception is caught
   where the server calls or awaits it, counted in `server_stats::handler_failures`, and
   given to the handler's optional `on_failure(const request_head&, const std::exception*)

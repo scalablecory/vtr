@@ -38,7 +38,9 @@ struct arena_mark {
   bool rewindable = false;
 };
 
-namespace detail {
+// Not `detail`: pool.hpp's detail is in an inline namespace, and a second one here would
+// make vtr::alloc::detail ambiguous.
+namespace arena_detail {
 // An arena with mark() and rewind() of its own (span_arena), whose mark fits a size_t.
 template <class A>
 concept rewinds_natively =
@@ -85,7 +87,7 @@ bool rewind_to(A& arena, arena_mark to) noexcept {
     return false;
   }
 }
-} // namespace detail
+} // namespace arena_detail
 
 // Any arena by reference, type-erased: what code that is not a template allocates through.
 // The arena must outlive every arena_ref to it. A default-constructed one refers to no
@@ -101,8 +103,10 @@ class arena_ref : public arena_operations {
       [](void* a, std::size_t n, std::size_t align) noexcept -> void* {
         return static_cast<A*>(a)->allocate(n, align);
       },
-      [](void* a) noexcept { return detail::mark_of(*static_cast<A*>(a)); },
-      [](void* a, arena_mark to) noexcept { return detail::rewind_to(*static_cast<A*>(a), to); }};
+      [](void* a) noexcept { return arena_detail::mark_of(*static_cast<A*>(a)); },
+      [](void* a, arena_mark to) noexcept {
+        return arena_detail::rewind_to(*static_cast<A*>(a), to);
+      }};
   static constexpr ops none{
       [](void*, std::size_t, std::size_t) noexcept -> void* { return nullptr; },
       [](void*) noexcept { return arena_mark{}; },
@@ -207,9 +211,11 @@ private:
       [](void* s, void* a) noexcept {
         static_cast<S*>(s)->release(static_cast<typename S::arena_type*>(a));
       },
-      [](void* a) noexcept { return detail::mark_of(*static_cast<typename S::arena_type*>(a)); },
+      [](void* a) noexcept {
+        return arena_detail::mark_of(*static_cast<typename S::arena_type*>(a));
+      },
       [](void* a, arena_mark to) noexcept {
-        return detail::rewind_to(*static_cast<typename S::arena_type*>(a), to);
+        return arena_detail::rewind_to(*static_cast<typename S::arena_type*>(a), to);
       }};
   void* arena_ = nullptr;
   void* source_ = nullptr;

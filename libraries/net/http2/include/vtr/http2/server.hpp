@@ -111,12 +111,13 @@ private:
 
 // The arena source of a server whose composition gives none: each request's arena a block
 // from the default pool with room for a header list and a trailer list of
-// max_header_list_size each (RFC 9113 6.5.2 counts 32 octets per field, an entry's size),
-// given back when the stream ends.
+// max_header_list_size each (RFC 9113 6.5.2 counts 32 octets per field, an entry's size)
+// and the limits' handler_room for the handler, given back when the stream ends.
 struct default_arenas : alloc::block_arenas<alloc::default_pool> {
   static constexpr std::size_t arena_slack = 256; // the request_head, alignment padding
-  explicit default_arenas(const config& protocol) noexcept
-      : block_arenas(2 * std::size_t{protocol.max_header_list_size} + arena_slack) {}
+  explicit default_arenas(const server_config& cfg) noexcept
+      : block_arenas(2 * std::size_t{cfg.protocol.max_header_list_size} + cfg.limits.handler_room +
+                     arena_slack) {}
 };
 
 // One HTTP/2 connection's server (see the header comment). `Arenas` lends each request its
@@ -134,8 +135,7 @@ public:
   server_connection(Stream& stream, Timers& timers, buffer_pool& conn_pool, buffer_pool& resp_pool,
                     Handler& handler, const server_config& cfg, server_stats& stats) noexcept
     requires std::same_as<Arenas, default_arenas>
-      : server_connection(stream, timers, conn_pool, resp_pool, handler, cfg, stats,
-                          held(cfg.protocol)) {}
+      : server_connection(stream, timers, conn_pool, resp_pool, handler, cfg, stats, held(cfg)) {}
   // Each request's arena from `arenas`.
   server_connection(Stream& stream, Timers& timers, buffer_pool& conn_pool, buffer_pool& resp_pool,
                     Handler& handler, const server_config& cfg, server_stats& stats,
@@ -733,14 +733,14 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage, Arenas>::fin
 }
 
 namespace detail {
-// The holder of `arenas`, or of a default_arenas sized from `pcfg` when it is null (only
+// The holder of `arenas`, or of a default_arenas sized from `cfg` when it is null (only
 // for default_arenas).
 template <class Arenas>
 http::held_arenas<Arenas, default_arenas>
-hold_arenas(Arenas* arenas, [[maybe_unused]] const config& pcfg) noexcept {
+hold_arenas(Arenas* arenas, [[maybe_unused]] const server_config& cfg) noexcept {
   using held = http::held_arenas<Arenas, default_arenas>;
   if constexpr (std::same_as<Arenas, default_arenas>)
-    return arenas ? held(*arenas) : held(pcfg);
+    return arenas ? held(*arenas) : held(cfg);
   else
     return held(*arenas);
 }
@@ -753,8 +753,7 @@ vtr::task<void> serve_counted(Stream stream, Timers& timers, buffer_pool& conn_p
                               server_stats& stats, io::cancel_token stop, Arenas* arenas) {
   {
     server_connection<Stream, Timers, Handler, Storage, Arenas> c(
-        stream, timers, conn_pool, resp_pool, handler, cfg, stats,
-        hold_arenas(arenas, cfg.protocol));
+        stream, timers, conn_pool, resp_pool, handler, cfg, stats, hold_arenas(arenas, cfg));
     co_await c.run(stop);
   }
   --stats.active;

@@ -199,11 +199,16 @@ trailers and their entries.
   `alloc::arena_source` (after the frame allocator), which must outlive every
   connection. Each request takes an arena from it once its head has arrived, before the
   parse, and gives it back when the request ends. A handler allocates from
-  `request::arena()` (a streaming one from `body.arena()`), and keeps the arena, with the
-  head in it, past the call with `request::take_arena()` (an `alloc::owned_arena`, which
-  gives it back when destroyed; the body stays in the connection buffer, see `detach`).
-  Given no source, each connection holds a `default_arenas`: one block of `max_head +
-  max_trailer + 64` bytes from the default pool per request. A connection given a source
+  `request::arena()` (a streaming one from `body.arena()`), typed through the arena
+  handles' `make<T>` and `copy` (`vtr/allocators`), and keeps the arena, with the head in
+  it, past the call with `request::take_arena()` (an `alloc::owned_arena`, which gives it
+  back when destroyed; the body stays in the connection buffer, see `detach`). A
+  streaming handler asks with `body.take_arena(out)`, which takes effect when the body
+  ends, after its trailers went into the arena (at once when there is no body); a body
+  that fails, or a handler that returns or throws before the end, takes nothing
+  (decision 0100 item 7). Given no source, each connection holds a `default_arenas`: one
+  block of `max_head + max_trailer + handler_room + 64` bytes from the default pool per
+  request (`limits::handler_room`, 1024 by default, is the handler's). A connection given a source
   instantiates none of it. A source with no arena to lend gets the request a 503
   (`server_stats::no_arena`) and the connection closes.
 - **Clients.** `client::receive(arena)` and the pipelined `request::receive(arena)` copy
@@ -229,7 +234,9 @@ alive:
 | By a streaming handler after its head went out | none: no last chunk | reset when the stream is an `io::abortable_stream` (native TCP, io_uring TCP, the simulator), closed otherwise; pipelined requests behind it are not served |
 
 The request's arena goes back after the catch has ended (item 21): `on_failure` may read
-what the request allocated, and an exception pointing into it is destroyed first. A
+what the request allocated, and an exception pointing into it is destroyed first. An
+arena a handler took into one of its locals is not covered: it goes back while the
+exception unwinds the handler, so such an exception must not point into it. A
 request the parser refuses, a body that fails to decode, and a status the handler returns
 are values, never thrown. The body reader and response writer return values too (the
 third row of item 19, their own stream failing, has no throw to catch yet).
@@ -237,7 +244,8 @@ third row of item 19, their own stream failing, has no throw to catch yet).
 ## Limits and frames
 `http::limits` (per server, defaults): a head budget of 8192 bytes, a decoded body of 64
 KiB, 256 bytes of chunk extensions per chunk line, a trailer budget of 4096 bytes; each
-also bounded by the connection buffer.
+also bounded by the connection buffer. `handler_room` (1024 bytes) is not a bound on the
+peer: it sizes the default arenas' room for the handler.
 
 `max_head` is the head's budget, not a bound on its raw bytes alone: the head's bytes
 plus one field entry (`field_entry_bytes`, the size of `http::field`) per field. There is
@@ -317,7 +325,9 @@ pooling or name resolution (the composition connects the stream).
 - `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
   their entries, and the arenas: lent and given back per request, taken past the
   connection, given back early, exhausted at each allocation site (server, client and
-  pipelined client), none to lend (503), given back only after a handler's catch; reads
+  pipelined client), none to lend (503), given back only after a handler's catch, a
+  streaming handler's take at the body's end (none when the body fails or the handler
+  leaves first), the default arenas' `handler_room`; reads
   to the buffer's end and a chunked body that fills it.
 - `tests/http_failure_test.cpp` (`http_failure_test`): the handler-failure table above
   over simulated streams, with and without `abort()`; the native stack and io_uring in

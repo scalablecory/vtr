@@ -7,6 +7,7 @@
 // reads go to its end.
 #include "http_fixture.hpp"
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vtr/allocators/testing/arenas.hpp>
 #include <vtr/http/client.hpp>
@@ -267,14 +268,26 @@ TEST_CASE("http: a request's arena goes back only after the catch: on_failure re
 
 namespace {
 // Reads the whole body (trailers included), then answers "ok", or nothing when the body
-// failed (the connection answers it). /alloc allocates from body.arena().
+// failed (the connection answers it). /alloc allocates from body.arena(). /keep asks
+// for the arena into `keep` before reading, and keeps the head once the body ended;
+// /early asks and returns without reading; /throw asks and throws.
 struct streaming_arena_handler {
   test_arenas* source = nullptr;
+  kept* keep = nullptr;
+  bool taken_at_end = false;  // /keep: `keep` held the arena once the body ended
+  bool left_after_end = true; // /keep: body.arena() still allocated after the body ended
   template <class Body, class Out>
   task<void> stream(const http::request_head& h, Body& body, Out& out) {
     if (h.target == "/alloc") {
       void* p = body.arena().allocate(64, 8);
       (void)co_await out.write(p && source->holds(p) ? "in " : "out ");
+    }
+    if (keep && (h.target == "/keep" || h.target == "/early" || h.target == "/throw")) {
+      body.take_arena(keep->arena);
+      if (h.target == "/early")
+        co_return;
+      if (h.target == "/throw")
+        throw std::runtime_error("after asking for the arena");
     }
     for (;;) {
       auto piece = co_await body.read();
@@ -283,9 +296,26 @@ struct streaming_arena_handler {
       if (piece->empty())
         break;
     }
+    if (keep && h.target == "/keep") {
+      taken_at_end = bool(keep->arena);
+      left_after_end = body.arena().allocate(8, 8) != nullptr;
+      keep->head = h;
+    }
     (void)co_await out.write(body.trailers().size() == 1 ? "ok" : "no trailer");
   }
 };
+
+// Serves `text` to a streaming_arena_handler keeping into `k`; the reply in `reply`.
+void stream_keeping(test_arenas& source, kept& k, std::string_view text, std::string* reply,
+                    streaming_arena_handler* out_handler = nullptr) {
+  fixture_t<streaming_arena_handler> f;
+  f.h.source = &source;
+  f.h.keep = &k;
+  REQUIRE(f.run(exchange_with(f, source, std::string(text), reply)));
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(60)));
+  if (out_handler)
+    *out_handler = f.h;
+}
 } // namespace
 
 TEST_CASE("http: a full arena at each allocation site of a request is answered 431") {
@@ -305,15 +335,80 @@ TEST_CASE("http: a full arena at each allocation site of a request is answered 4
     }
     CHECK_EQ(source->returned, source->lent);
   }
-  // A streaming request's trailers: the body fails before the response started.
-  for (int site = 3; site <= 4; ++site) {
-    fixture_t<streaming_arena_handler> f;
+  // A streaming request's trailers: the body fails before the response started, and a
+  // take_arena() the handler asked for takes nothing.
+  for (unsigned site = 3; site <= 4; ++site) {
     auto source = std::make_unique<test_arenas>();
     source->fail_at = site;
+    kept k;
     std::string reply;
-    REQUIRE(f.run(exchange_with(f, *source, std::string(kept_request), &reply)));
+    stream_keeping(*source, k, kept_request, &reply);
     CHECK_EQ(count(reply, "HTTP/1.1 431"), 1u);
+    CHECK(!k.arena);
     CHECK_EQ(source->returned, 1u);
+  }
+}
+
+TEST_CASE("http: a streaming handler's take_arena takes effect at the body's end, with the "
+          "trailers in the taken arena") {
+  auto source = std::make_unique<test_arenas>();
+  kept k;
+  std::string reply;
+  streaming_arena_handler seen;
+  stream_keeping(*source, k, std::string(kept_request) + std::string(next_request), &reply, &seen);
+  CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 2u);
+  CHECK(seen.taken_at_end);
+  CHECK(!seen.left_after_end); // body.arena() gives nothing once taken
+  // The connection is gone; the next request's arena went back, this one is held.
+  CHECK_EQ(source->lent, 2u);
+  CHECK_EQ(source->returned, 1u);
+  REQUIRE(bool(k.arena));
+  CHECK(source->holds(k.head.fields));
+  CHECK(source->holds(k.head.trailers().data()));
+  CHECK(k.head.find("x-keep") == "yes");
+  CHECK(k.head.find_trailer("t-sum") == "7");
+  CHECK(k.arena.allocate(8, 8) != nullptr);
+  k.arena.release();
+  CHECK_EQ(source->returned, 2u);
+  CHECK_EQ(source->stray, 0u);
+}
+
+TEST_CASE("http: a streaming take_arena of a request without a body takes at once, and of a "
+          "Content-Length body at its end") {
+  for (const char* request : {"GET /keep HTTP/1.1\r\nHost: a\r\nX-Keep: yes\r\n\r\n",
+                              "POST /keep HTTP/1.1\r\nHost: a\r\nX-Keep: yes\r\n"
+                              "Content-Length: 3\r\n\r\nabc"}) {
+    auto source = std::make_unique<test_arenas>();
+    kept k;
+    std::string reply;
+    streaming_arena_handler seen;
+    stream_keeping(*source, k, request, &reply, &seen);
+    CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 1u);
+    CHECK(seen.taken_at_end);
+    REQUIRE(bool(k.arena));
+    CHECK(k.head.find("x-keep") == "yes");
+    CHECK_EQ(source->returned, 0u);
+    k.arena.release();
+    CHECK_EQ(source->returned, 1u);
+  }
+}
+
+TEST_CASE("http: a streaming handler that returns or throws before the body's end takes "
+          "nothing") {
+  for (const char* path : {"/early", "/throw"}) {
+    auto source = std::make_unique<test_arenas>();
+    kept k;
+    std::string reply;
+    std::string request = std::string(kept_request).replace(5, 5, path);
+    stream_keeping(*source, k, request + std::string(next_request), &reply);
+    CHECK(!k.arena);
+    // The rest of the body was drained with the arena still the connection's, and both
+    // requests' arenas went back.
+    const bool threw = std::string_view(path) == "/throw";
+    CHECK_EQ(count(reply, "HTTP/1.1 500"), threw ? 1u : 0u);
+    CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), threw ? 1u : 2u);
+    CHECK_EQ(source->returned, source->lent);
+    CHECK_EQ(source->stray, 0u);
   }
 }
 
@@ -329,6 +424,21 @@ TEST_CASE("http: a streaming handler allocates from the request's arena") {
                           &reply)));
   CHECK(reply.find("in ok") != std::string::npos);
   CHECK_EQ(source->returned, 1u);
+}
+
+TEST_CASE("http: the default arenas keep handler_room for the handler beyond the head and "
+          "trailer budgets") {
+  const http::limits lim{.max_head = 1000, .max_trailer = 500, .handler_room = 300};
+  http::default_arenas arenas(lim);
+  CHECK_EQ(arenas.bytes(), 1000u + 500u + 300u + http::default_arenas::arena_slack);
+  CHECK_EQ(http::default_arenas(http::limits{}).bytes(),
+           std::size_t{8192} + 4096 + 1024 + http::default_arenas::arena_slack);
+  // A head and trailers at their budgets leave the handler its room.
+  alloc::span_arena* arena = arenas.acquire();
+  REQUIRE(arena != nullptr);
+  REQUIRE(arena->allocate(lim.max_head + lim.max_trailer, 16) != nullptr);
+  CHECK(arena->allocate(lim.handler_room, 1) != nullptr);
+  arenas.release(arena);
 }
 
 TEST_CASE("http: a request the arena source has no arena for is answered 503") {

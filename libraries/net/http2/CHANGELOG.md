@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `default_arenas` is built from the `server_config` and adds `limits.handler_room`
+  (1024 bytes by default) for the handler (decision 0100 item 6). The tests' arena
+  sources are `vtr/allocators/testing/arenas.hpp`'s.
 - Each request has an arena from an `alloc::arena_source` (`server_connection`'s new
   last template argument; `serve` and `serve_connection` take one after the stop token;
   `default_arenas`, twice `max_header_list_size` plus 256 octets, when none is given):

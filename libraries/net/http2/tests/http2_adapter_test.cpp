@@ -776,6 +776,14 @@ TEST_CASE("h2 twin: a request's arena is given back while its response's body is
   REQUIRE(f.run(close(c)));
 }
 
+TEST_CASE("h2: the default arenas keep the limits' handler_room beyond two header lists") {
+  http2::server_config cfg;
+  cfg.protocol.max_header_list_size = 1000;
+  cfg.limits.handler_room = 300;
+  CHECK_EQ(http2::default_arenas(cfg).bytes(),
+           2u * 1000u + 300u + http2::default_arenas::arena_slack);
+}
+
 TEST_CASE("h2 twin: with no arena from the source a request is answered 503 unhandled") {
   fixture f;
   test_arenas src;

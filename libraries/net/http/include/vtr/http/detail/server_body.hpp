@@ -73,7 +73,7 @@ public:
       const std::size_t s = h_ + kept_;
       if (head_->body == framing::length) {
         if (remaining_ == 0) {
-          finished_ = true;
+          finish();
           co_return std::span<const std::byte>{};
         }
         if (in_->size() > s) {
@@ -90,7 +90,7 @@ public:
         parse_error e;
         if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_, e))
           co_return fail(io::error::invalid_argument, e.status, e.reason);
-        finished_ = true;
+        finish();
         co_return std::span<const std::byte>{};
       } else if (in_->size() > s) {
         auto res =
@@ -126,9 +126,22 @@ public:
   [[nodiscard]] std::uint64_t received() const noexcept { return received_; }
   [[nodiscard]] std::span<const field> trailers() const noexcept { return head_->trailers(); }
   // The request's arena (as http::request::arena()), for what the handler allocates for
-  // this request: it lives, with the head, until the request ends. A streaming handler
-  // does not take it: the trailers still go into it after the handler started.
+  // this request: it lives, with the head, until the request ends, unless taken.
   [[nodiscard]] alloc::arena_ref arena() const noexcept { return c_->arena_; }
+  // Takes the request's arena, with the head and the handler's allocations in it, into
+  // `out` when the body ends: after a chunked body's trailers were parsed into it, by the
+  // read() that returns the empty piece (at once when the body has already ended or there
+  // is none). `out` must outlive the handler call. A body that fails, and a handler that
+  // returns or throws before its end, take nothing: the arena goes back when the request
+  // ends (decision 0100 item 7). Once taken, arena() allocates nothing: allocate through
+  // `out`. An arena taken into a local of the handler is given back while an exception
+  // unwinds the handler, before the catch: an exception thrown then must not point into it.
+  void take_arena(alloc::owned_arena& out) noexcept {
+    if (finished_ && !error_)
+      out = std::move(c_->arena_);
+    else
+      take_into_ = &out;
+  }
 
 private:
   friend class connection;
@@ -138,6 +151,14 @@ private:
         stop_(stop), remaining_(head->body == framing::length ? head->content_length : 0),
         finished_(head->body == framing::none) {}
 
+  // The body ended whole: a take_arena() asked for takes effect now.
+  void finish() noexcept {
+    finished_ = true;
+    if (take_into_) {
+      *take_into_ = std::move(c_->arena_);
+      take_into_ = nullptr;
+    }
+  }
   io::result<std::span<const std::byte>> fail(io::error e, std::uint16_t status,
                                               const char* why) noexcept {
     error_ = e;
@@ -182,6 +203,9 @@ private:
   std::uint64_t received_ = 0;
   chunked_decoder dec_;
   std::optional<io::error> error_;
+  // Where take_arena() asked the arena to go at the body's end; cleared by the connection
+  // once the handler call ends, since `out` may not outlive it.
+  alloc::owned_arena* take_into_ = nullptr;
   std::uint16_t status_ = 0;
   const char* why_ = "";
   bool finished_, ended_ = false, continued_ = false;

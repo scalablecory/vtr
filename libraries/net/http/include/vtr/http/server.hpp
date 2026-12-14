@@ -373,13 +373,15 @@ struct server_stats {
 };
 
 // The arena source of a server whose composition gives none: each request's arena a block
-// of max_head + max_trailer + arena_slack bytes from the default pool, given back when the
-// request ends. A connection given a source of its own instantiates none of it.
+// of max_head + max_trailer + handler_room + arena_slack bytes from the default pool,
+// given back when the request ends. A connection given a source of its own instantiates
+// none of it.
 struct default_arenas : alloc::block_arenas<alloc::default_pool> {
   // Room for the alignment padding of the head's entries and the trailers' copy and entries.
   static constexpr std::size_t arena_slack = 64;
   explicit default_arenas(const limits& lim) noexcept
-      : block_arenas(std::size_t{lim.max_head} + lim.max_trailer + arena_slack) {}
+      : block_arenas(std::size_t{lim.max_head} + lim.max_trailer + lim.handler_room + arena_slack) {
+  }
 };
 
 // How a server connection holds the arena source it takes each request's arena from: the
