@@ -149,7 +149,12 @@ Threading and memory:
     decided by a measurement on four cores.
 28. **Memory is fixed arenas sized by configuration,** with defaults for the floor: a
     64 MiB page cache, an 8 MiB delta, a 256 KiB write set before it spills and a 64 KiB
-    read set before it coarsens, per transaction. Benchmarks tune the defaults.
+    read set before it coarsens, per transaction. Benchmarks tune the defaults. The
+    arenas stay, even though 13i makes a heap available on no-OS: they bound the store's
+    memory on the Pi Zero 2 W floor and keep the hot path free of allocator calls. Page
+    and node buffers come from the page cache and the arenas, never from a coroutine
+    frame (the owner's frame rule, `plan/rules.md`). Each coroutine's frame has a budget
+    test, as http's does.
 29. **A snapshot is bounded by what it pins.** When pinned log space, frozen deltas or
     deferred frees pass their configured limit, the oldest transaction is expired.
 
@@ -163,9 +168,18 @@ Errors:
 
 ## API
 
-It follows `exfat` and `io`: `task<result<T>>`, a library-local `error` enum,
-`vtr::lease` for I/O buffers, a class templated on the device. Names may still change in
-the decision record.
+It follows `exfat` and `io`: `vtr::lease` for I/O buffers, a class templated on the
+device. Names may still change in the decision record.
+
+The signatures below are written in today's `task<result<T>>` style. Item 1's decision
+record restates them in phase 13j's conventions (`research/exceptions-api-conventions.md`):
+- the plain names throw a device failure and a corrupt structure;
+- decision 30's outcomes stay values: `conflict`, `snapshot_expired`, `no_space`,
+  `too_large`, and an empty optional for "not found";
+- `try_` keeps its non-blocking meaning.
+
+Where 13j's E1 has not landed when item 1 starts, item 1 waits for it rather than
+writing the API twice.
 
 ```cpp
 // Collections are constants: name, key and value types, and for embeddings the metric.

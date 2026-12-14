@@ -172,10 +172,16 @@ milestones, open findings go into the next phase, hardware is last.
 - **The transactional store** (phase 12e, 2026-12-13): its design choices are Claude's,
   toward performance and flexibility; the owner's own decisions are numbered in its
   phase file; it is done before any hardware work.
-- **C++ exceptions, an open direction** (2026-12-13): the owner wants to explore using
-  exceptions properly, no-OS included, because they can shrink hot paths; research is
-  under way, with measurements. Until it concludes, the freestanding "no exceptions"
-  rule stands unchanged.
+- **C++ exceptions and RTTI** (the owner, 2026-12-13): vtr is designed around exceptions,
+  with RTTI, in every build, used appropriately. This is not an opt-in mode. It is phase
+  13j, the first phase after M5, done before any hardware work; its design choices are
+  Claude's. Until 13j's first item lands, the freestanding "no exceptions" rule stands in
+  the tree, and work after M5 is written to 13j's conventions
+  (`research/exceptions-api-conventions.md`).
+- **The heap on no-OS** (the owner, 2026-12-13): no-OS code may use 13i's heap where a heap
+  fits; pools and arenas stay preferred where performance calls for them.
+- **Coroutine frames** (the owner, 2026-12-13): a frame carries no byte buffers or large
+  tables; those come from the buffer pool or an arena. Large frames are not encouraged.
 
 ## External test evidence
 

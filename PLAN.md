@@ -121,6 +121,18 @@ Phases are not strictly sequential:
     2026-12-13).
   - 12e is not part of M5; it is done before any hardware work (the owner, 2026-12-13),
     after 13j and after phase 12's block and SD work.
+  - After M5 and before phase 15, in this order (Claude, 2026-12-13):
+    1. 13j's decision record and runtime (E1 to E8). This settles the error conventions
+       every later item writes to.
+    2. In parallel:
+       - 13j's library conversion (E9 to E11);
+       - 13i, the heap;
+       - 12e, the store, from its decision record on. Its views follow 13j's
+         conventions, and it needs phase 12's open block and SD items closed first.
+    3. 12d, whose `json` and `web` need 13i's `pmr` resource. Then 12b and 12c, and the
+       remaining 13-series phases.
+
+    Phase 15 starts only when all of these are done.
 
   Each phase starts with the items carried into it (open review findings, open items of
   merged ad-hoc branches).
