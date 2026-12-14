@@ -270,6 +270,23 @@ TEST_CASE("web: groups nest, their prefixes joined") {
   CHECK_EQ(web::route_count<api>, 22u);
 }
 
+namespace {
+struct shelf {
+  std::string_view count() const { return "3"; }
+  struct routes : web::group<"/shelf", web::get<"/count", &shelf::count>> {};
+};
+struct named : web::routes<web::get<"/a", [] { return "a"; }>, shelf::routes> {};
+} // namespace
+
+TEST_CASE("web: a table or group may be a struct derived from one") {
+  fixture f;
+  shelf s;
+  web::router<named, shelf> r(s);
+  CHECK_EQ(f.send(r, "GET", "/a").body, "a"sv);
+  CHECK_EQ(f.send(r, "GET", "/shelf/count").body, "3"sv);
+  CHECK_EQ(web::route_count<named>, 2u);
+}
+
 TEST_CASE("web: a handler's throw passes through the router, and on_failure names its route") {
   fixture f;
   app a;

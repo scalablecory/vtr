@@ -1,0 +1,5 @@
+0GET
+/api
+X-V:2
+x-v:1
+host:A.Example:8080

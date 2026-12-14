@@ -60,7 +60,9 @@ are the first application that uses phase 12's storage.
     - [x] a stable object a handler binds by reference: `alloc::arena_handle` (neither
       copied nor moved), in `vtr/allocators/arena_ref.hpp`. Test: "arena_handle is a
       stable object" in `allocators_arena_test`;
-      - [ ] `web::arena` aliases it when `web` exists.
+      - [x] `web::arena` aliases it when `web` exists (`vtr/web/bind.hpp`). Test: "a
+        handler allocates from the request's arena through web::arena" in
+        `web_bind_test`.
     - [x] mark and rewind through `arena_ref`, `owned_arena` and `arena_handle`;
       destructors are forbidden (item 4), and an arena that cannot rewind answers
       false. Tests: `allocators_arena_test`;
@@ -72,7 +74,22 @@ are the first application that uses phase 12's storage.
       `vtr/allocators/testing/arenas.hpp` (`failing_arena`, `test_arenas`), used by
       `http_entries_test` and `http2_adapter_test`; the k-th failure at each allocation
       site of the head and trailers in "a full arena at each allocation site";
-  - the routing core (L), after 13h's caller-specified arenas:
+  - [x] the routing core (L), after 13h's caller-specified arenas. `libraries/net/web`
+    (decision 0101): tables as types, a constexpr trie, the conflict rules, predicates,
+    negotiation, bindings, results and refusals. Evidence: `web_test`, `web_bind_test`,
+    `web_predicates_test`, `web_refused_0` to `_14` (one per conflict kind and pattern
+    error), `web_match_fuzz` (against a reference matcher), `web_footprint`,
+    `web_footprint_unused`, `web_footprint_absent`, `web_bench`, `tests/mutations.json`;
+    compile time at 10, 50 and 200 routes in the README. As specified below:
+    - [ ] An adversarial review of `web`.
+    - [ ] The benchmark on a quiet machine: PLACEHOLDER_QUIET
+    - [ ] The generated dispatcher's code is 2.0 (Clang) to 2.7 (GCC) times the
+      hand-written one's in `web_bench`: the generic field pass with repeat tracking, the
+      split-Accept reading, `Allow` gathered from every refused route and the counters,
+      which the hand-written twin lacks. Shrink it (a `switch` on field-name length; one
+      `take` per handler signature rather than per route) or make the twin do the same
+      work and compare again.
+    - [ ] A `created` result with a `Location` field (results cover the statuses only).
     - Route tables are types. Dispatch is generated at compile time (constexpr) into
       code equivalent to a hand-written router: a trie over path segments built once as
       a constexpr node array, literals compared by length then bytes, captures parsed

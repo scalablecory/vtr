@@ -7,3 +7,50 @@ vtr_library(NAME web KIND portable DEPS core allocators uri http
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
+vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web RUN FOOTPRINT web)
+# Pay-for-use: the example's table has no predicate, so none of their code (negotiation,
+# media types, case-blind compares) is in it; routing allocates nothing from the heap and
+# runs no static initializer. A composition without web (http's example) holds none of it.
+if(TARGET web_example AND VTR_BUILD_TESTS)
+  add_test(NAME web_footprint_unused COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_example>
+    --forbid "match_accept" --forbid "media_type_of" --forbid "equal_without_case"
+    --forbid "read_fields" --forbid "read_query" --forbid "^operator new"
+    --forbid "_GLOBAL__sub_I") # a hosted binary's .init_array holds the C runtime's entry
+  set_tests_properties(web_footprint_unused PROPERTIES LABELS "footprint;build-target:web_example"
+    TIMEOUT 60)
+endif()
+if(TARGET http_hello AND VTR_BUILD_TESTS)
+  add_test(NAME web_footprint_absent COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:http_hello> --forbid "vtr::web::")
+  set_tests_properties(web_footprint_absent PROPERTIES LABELS "footprint;build-target:http_hello"
+    TIMEOUT 60)
+endif()
+vtr_benchmark(NAME web_bench SOURCES benchmarks/web_bench.cpp DEPS web)
+vtr_fuzz(NAME web_match_fuzz SOURCES fuzz/match_fuzz.cpp DEPS web CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+# A table that breaks a rule must not compile: each case is compiled and must fail with
+# the table's own diagnostic for that rule (case 0, a table every rule allows, must
+# compile). routes.hpp needs no http: the compiler and three include directories.
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+  set(web_refused_expect
+    "" # 0: compiles
+    "match the same requests" "match the same requests" "match the same requests"
+    "match the same requests" "match the same requests" "match the same requests"
+    "captures of different kinds" "captures of different kinds"
+    "each is the more specific" "each is the more specific"
+    "an empty segment" "differ in number" "a catch-all" "match the same requests")
+  list(LENGTH web_refused_expect web_refused_cases)
+  math(EXPR web_refused_last "${web_refused_cases} - 1")
+  foreach(n RANGE ${web_refused_last})
+    add_test(NAME web_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+      -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
+      -I${VTR_ROOT}/libraries/core/allocators/include -I${VTR_ROOT}/libraries/core/core/include
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_refused.cpp)
+    # The compiler is all it needs; the label keeps check.py from building the tree.
+    set_tests_properties(web_refused_${n} PROPERTIES LABELS "build-target:web_test")
+    if(NOT n EQUAL 0)
+      list(GET web_refused_expect ${n} expect)
+      set_tests_properties(web_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+    endif()
+  endforeach()
+endif()

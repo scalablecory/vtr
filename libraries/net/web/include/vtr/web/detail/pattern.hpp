@@ -135,7 +135,23 @@ enum class pattern_error : std::uint8_t {
 struct segment {
   std::string_view text;
   seg_kind kind = seg_kind::literal;
+  std::uint64_t hash = 0; // of `text` (text_hash): compared before the text
 };
+
+// FNV-1a over `text`: the table's checks compare literals and methods by it first, as the
+// constant evaluator counts every character a string comparison reads.
+constexpr std::uint64_t text_hash(std::string_view text) noexcept {
+  std::uint64_t h = 0xcbf29ce484222325u;
+  for (const char c : text)
+    h = (h ^ static_cast<unsigned char>(c)) * 0x100000001b3u;
+  return h;
+}
+
+// Whether two texts with these hashes are equal: the hashes first.
+constexpr bool same_text(std::uint64_t ha, std::string_view a, std::uint64_t hb,
+                         std::string_view b) noexcept {
+  return ha == hb && a == b;
+}
 
 // A path pattern, parsed: "/" has no segments.
 struct pattern {
@@ -161,7 +177,7 @@ constexpr pattern_error parse_segment(std::string_view s, segment& out, bool& ou
     for (const char c : s)
       if (!is_literal_char(c))
         return pattern_error::bad_literal;
-    out = {s, seg_kind::literal};
+    out = {s, seg_kind::literal, text_hash(s)};
     return pattern_error::none;
   }
   if (s.size() < 3 || s.back() != '}')
@@ -176,7 +192,7 @@ constexpr pattern_error parse_segment(std::string_view s, segment& out, bool& ou
   for (const char c : name)
     if (!is_name_char(c))
       return pattern_error::bad_capture;
-  out = {name, out_rest ? seg_kind::rest : seg_kind::text};
+  out = {name, out_rest ? seg_kind::rest : seg_kind::text, text_hash(name)};
   return pattern_error::none;
 }
 

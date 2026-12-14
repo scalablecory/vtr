@@ -22,6 +22,7 @@ cites the decision records behind it.
 | [`uri`](uri/README.md) | URI references (RFC 3986): parsing, decoding, normalization, resolution |
 | [`http`](http/README.md) | HTTP/1.1 client and server, usable alone on any byte stream |
 | [`http2`](http2/README.md) | HTTP/2 with HPACK, reusing `http`'s handler types |
+| [`web`](web/README.md) | Typed router over `http`'s handler: route tables as types, bindings, refusals |
 | [`quic`](quic/README.md) | QUIC version 1 and its packet protection, on `tls` |
 
 ## How they depend on each other

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vtr/web/detail/handler.hpp>
 #include <vtr/web/detail/pattern.hpp>
 #include <vtr/web/predicates.hpp>
@@ -53,10 +54,23 @@ struct concat<type_list<A...>, type_list<B...>, Rest...> {
   using type = typename concat<type_list<A..., B...>, Rest...>::type;
 };
 
-// The routes of a table item under `Prefix`, as a type_list of placed routes.
+// The table a type derived from web::routes or web::group is (`struct api :
+// web::routes<...> {};`, which keeps the names of the router's functions short).
+template <class... Items>
+routes<Items...> as_table(const routes<Items...>&);
+template <fixed_string Prefix, class... Items>
+group<Prefix, Items...> as_table(const group<Prefix, Items...>&);
+template <class Item>
+concept derived_table = requires(const Item& item) { as_table(item); };
+
+// The routes of a table item under `Prefix`, as a type_list of placed routes. The primary
+// template takes a type derived from a table.
 template <fixed_string Prefix, class Item>
 struct flatten {
-  static_assert(sizeof(Item) == 0, "web: a table holds web::route, web::group and web::routes");
+  static_assert(derived_table<Item>, "web: a table holds web::route, web::group and "
+                                     "web::routes, or types derived from them");
+  using type =
+      typename flatten<Prefix, decltype(as_table(std::declval<const Item&>()))>::type;
 };
 template <fixed_string Prefix, fixed_string M, fixed_string P, auto H, predicate... Preds>
 struct flatten<Prefix, route<M, P, H, Preds...>> {
@@ -74,6 +88,7 @@ struct flatten<Prefix, routes<Items...>> {
 // A route as the trie and the conflict check see it.
 struct route_info {
   std::string_view method, path; // the method and the full pattern
+  std::uint64_t method_hash = 0;  // text_hash(method)
   pattern pat{};
   predicate_info preds[max_predicates]{};
   std::uint8_t npreds = 0;
@@ -108,7 +123,7 @@ struct placed<route<M, P, H, Preds...>, Full> {
                 "web: a pattern's captures and its handler's capture parameters differ in number");
 
   static constexpr route_info info = [] {
-    route_info out{method, path, parsed};
+    route_info out{method, path, text_hash(method), parsed};
     std::size_t k = 0;
     for (std::uint8_t i = 0; i < out.pat.count; ++i) {
       segment& s = out.pat.segs[i];
@@ -198,7 +213,7 @@ enum class seg_order : std::uint8_t { equal, first, second, incomparable, disjoi
 constexpr seg_order compare_segments(const segment& a, const segment& b) noexcept {
   const bool la = a.kind == seg_kind::literal, lb = b.kind == seg_kind::literal;
   if (la && lb)
-    return a.text == b.text ? seg_order::equal : seg_order::disjoint;
+    return same_text(a.hash, a.text, b.hash, b.text) ? seg_order::equal : seg_order::disjoint;
   if (la)
     return syntax_ok(b.kind, a.text) ? seg_order::first : seg_order::disjoint;
   if (lb)
@@ -211,7 +226,7 @@ constexpr seg_order compare_segments(const segment& a, const segment& b) noexcep
 // The conflict between two routes, if any (decision 0101). Cheapest test first: the check
 // is quadratic in the routes and the constant evaluator counts its steps.
 constexpr conflict_kind conflict_of(const route_info& a, const route_info& b) noexcept {
-  if (a.method != b.method || exclusive(a, b))
+  if (!same_text(a.method_hash, a.method, b.method_hash, b.method) || exclusive(a, b))
     return conflict_kind::none;
   bool first = false, second = false, incomparable = false;
   const std::uint8_t na = a.pat.count, nb = b.pat.count;
@@ -297,6 +312,7 @@ constexpr trie<Routes, Segments> build_trie(const route_info (&infos)[Routes]) n
   };
   struct build_edge {
     std::string_view text;
+    std::uint64_t hash = 0;
     std::uint16_t child = no_node, next = no_node;
   };
   trie<Routes, Segments> out{};
@@ -317,13 +333,13 @@ constexpr trie<Routes, Segments> build_trie(const route_info (&infos)[Routes]) n
       std::uint16_t child = no_node;
       if (s.kind == seg_kind::literal) {
         for (std::uint16_t e = bn[at].first_edge; e != no_node; e = be[e].next)
-          if (be[e].text == s.text) {
+          if (same_text(be[e].hash, be[e].text, s.hash, s.text)) {
             child = be[e].child;
             break;
           }
         if (child == no_node) {
           child = out.node_count++;
-          be[edges] = {s.text, child, no_node};
+          be[edges] = {s.text, s.hash, child, no_node};
           if (bn[at].last_edge == no_node)
             bn[at].first_edge = edges;
           else

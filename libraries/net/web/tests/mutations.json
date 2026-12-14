@@ -1,0 +1,197 @@
+[
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "      if constexpr (nd.edge_count > 0) {\n        bool taken = false;",
+  "to": "      if constexpr (nd.edge_count > 0 && false) {\n        bool taken = false;",
+  "test": "web_test",
+  "filter": "a literal segment beats a capture beside it",
+  "why": "literal edges never tried: the capture beside a literal takes its requests"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "        if (hit && taken)",
+  "to": "        if (hit)",
+  "test": "web_test",
+  "filter": "falls through to the capture",
+  "why": "a literal whose routes refuse the request stops the search instead of falling through"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "    return s.escaped && uri::decodes_to(seg, lit);",
+  "to": "    return s.escaped && false;",
+  "test": "web_test",
+  "filter": "a literal matches its percent-encoded form",
+  "why": "an escaped segment compared raw: \"/caf%C3%A9\" misses \"/café\""
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "      if (!syntax_ok(kind, seg))\n        return false;",
+  "to": "      if (!syntax_ok(kind, seg) && false)\n        return false;",
+  "test": "web_test",
+  "filter": "without the capture's syntax",
+  "why": "a capture takes any segment: \"/users/x\" reaches an integer capture"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "    static constexpr bool also_head = id == T::get_id && !HeadBeside;",
+  "to": "    static constexpr bool also_head = id == T::get_id;",
+  "test": "web_test",
+  "filter": "HEAD runs the GET route",
+  "why": "a GET route takes HEAD even with a HEAD route beside it"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "    s.allow |= (std::uint32_t{1} << id) | (id == T::get_id",
+  "to": "    s.allow |= (std::uint32_t{0} << id) | (id == T::get_id",
+  "test": "web_test",
+  "filter": "Allow lists the methods",
+  "why": "a refused route's method left out of Allow"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "            if (w > best_weight) {",
+  "to": "            if (w >= best_weight) {",
+  "test": "web_predicates_test",
+  "filter": "among equal weights",
+  "why": "the last declared route wins a tie instead of the first"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "        s.miss = 406;",
+  "to": "        s.miss = 0;",
+  "test": "web_predicates_test",
+  "filter": "allows none of a group's types is 406",
+  "why": "an Accept that allows nothing offered answers 404, not 406"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "    if (s.field_seen[slot] == 1)\n      return accept_weight(s.field[slot], type);",
+  "to": "    if (s.field_seen[slot] >= 1)\n      return accept_weight(s.field[slot], type);",
+  "test": "web_predicates_test",
+  "filter": "Accept split across fields",
+  "why": "only the first Accept field read when the list is split across fields"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "                    ? (s.field_seen[I] == 0 ? (s.field[I] = f.value, s.field_seen[I] = 1)",
+  "to": "                    ? (s.field_seen[I] == 0 || true ? (s.field[I] = f.value, s.field_seen[I] = 1)",
+  "test": "web_predicates_test",
+  "filter": "compares its first value",
+  "why": "a repeated field's last value is compared instead of its first"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "        return equal_without_case(media_type_of(s.field[slot]), pred.value);",
+  "to": "        return s.field[slot] == pred.value;",
+  "test": "web_predicates_test",
+  "filter": "without case or parameters",
+  "why": "Content-Type compared whole: a charset parameter or upper case refuses it"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "from": "  return host.substr(0, host.find(':'));",
+  "to": "  return host;",
+  "test": "web_predicates_test",
+  "filter": "without its port",
+  "why": "a Host with a port never matches a host predicate"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/router.hpp",
+  "from": "    if (s.miss != 0)\n      return refuse(rq, rs, s.miss);",
+  "to": "    if (s.miss != 0 && s.allow == 0)\n      return refuse(rq, rs, s.miss);",
+  "test": "web_predicates_test",
+  "filter": "a predicate's status wins over 405",
+  "why": "a route refused by a predicate answers 405 when another method's route matched"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/router.hpp",
+  "from": "t->form != uri::target_form::absolute || !t->ref.has_authority)",
+  "to": "t->form != uri::target_form::absolute)",
+  "test": "web_test",
+  "filter": "neither origin- nor absolute-form is 400",
+  "why": "an authority-form target parsed as a scheme and a rootless path is routed (404)"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/router.hpp",
+  "from": "    if constexpr (table::fields.size > 0)\n      matcher::read_fields(s, rq.head);",
+  "to": "    matcher::read_fields(s, rq.head);",
+  "test": "web_predicates_test",
+  "filter": "never reads the fields",
+  "why": "the field loop runs for a table with no field predicate"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "  return d.error() == uri::outcome::no_room ? no_room : bad_input;",
+  "to": "  return bad_input;",
+  "test": "web_test",
+  "filter": "the arena cannot hold is 500",
+  "why": "a decoded capture the arena cannot hold answers 400 instead of 500"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    return ec == std::errc{} && end == text.data() + text.size() ? bound : bad_input;",
+  "to": "    return end == text.data() + text.size() ? bound : bad_input;",
+  "test": "web_test",
+  "filter": "overflows its type is 400",
+  "why": "an integer capture that overflows binds a wrong value"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "(raw[i + 2] == 'F' || raw[i + 2] == 'f')",
+  "to": "(raw[i + 2] == 'f')",
+  "test": "web_test",
+  "filter": "holding an encoded '/' is 400",
+  "why": "a catch-all decodes %2F into a '/' its handler cannot tell from a separator"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "        (void)arena.rewind(before);",
+  "to": "        (void)before;",
+  "test": "web_bind_test",
+  "filter": "rewinds what earlier bindings decoded",
+  "why": "a refused binding leaves the earlier bindings' decoding in the arena"
+ },
+ {
+  "file": "libraries/net/web/src/negotiate.cpp",
+  "from": "  if (v[1] != '.' || v.size() > 5)",
+  "to": "  if (v[1] != '.' || v.size() > 6)",
+  "test": "web_predicates_test",
+  "filter": "ignores elements that do not parse",
+  "why": "a qvalue with four decimals accepted (RFC 9110 12.4.2 allows three)"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
+  "from": "      if (p.kind != predicate_kind::accepts && p.kind == q.kind && p.name == q.name &&\n          p.value != q.value)",
+  "to": "      if (p.kind != predicate_kind::accepts && p.kind == q.kind && p.name == q.name &&\n          p.value != q.value && false)",
+  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=0 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp",
+  "why": "routes whose header predicates exclude each other refused as the same requests"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
+  "from": "  if (a.accept >= 0 && b.accept >= 0 && a.preds[a.accept].value != b.preds[b.accept].value)",
+  "to": "  if (a.accept >= 0 && b.accept >= 0 && a.preds[a.accept].value != b.preds[b.accept].value && false)",
+  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=0 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp",
+  "why": "an accepts group refused as the same requests"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
+  "from": "  if (first && second)\n    return conflict_kind::crossing;",
+  "to": "  if (first && second && false)\n    return conflict_kind::crossing;",
+  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=9 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'each is the more specific'",
+  "why": "two routes each more specific at one segment accepted, the winner left to declaration order"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
+  "from": "  if (incomparable)\n    return conflict_kind::captures_overlap;",
+  "to": "  if (incomparable && false)\n    return conflict_kind::captures_overlap;",
+  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=7 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'captures of different kinds'",
+  "why": "an integer and a text capture in one position accepted"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
+  "from": "  if (!covered && na != nb)\n    return conflict_kind::none;",
+  "to": "  if (na != nb)\n    return conflict_kind::none;",
+  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=10 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'each is the more specific'",
+  "why": "a catch-all's conflict with a longer route missed"
+ }
+]
