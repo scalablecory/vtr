@@ -1,9 +1,10 @@
 // Simulated hosts running the native stack on a shared Ethernet segment, plus a driver that
-// runs the executor, the world and every stack together. Used by the netstack, dhcp and
-// mdns tests.
+// runs the executor, the world and every stack together: the network tests and the
+// compositions' simulated twins. It needs the `simulation` component, which a consumer
+// links itself.
 #pragma once
 
-#include <memory>
+#include <optional>
 #include <tuple>
 #include <vector>
 #include <vtr/coro/detached.hpp>
@@ -17,7 +18,10 @@
 
 namespace vtr::net::testing {
 
-inline io::ipv4_address addr(std::uint8_t d) { return io::ipv4_address::from_octets(10, 0, 0, d); }
+// The address of the host added with `last_octet`: 10.0.0.`last_octet`.
+inline io::ipv4_address addr(std::uint8_t last_octet) {
+  return io::ipv4_address::from_octets(10, 0, 0, last_octet);
+}
 
 // A simulated NIC with transmit checksum offload and TCP segmentation offload in front of
 // a simulator port: frames go out with their checksums completed, and a segmented frame
@@ -26,11 +30,11 @@ class offload_port {
 public:
   // `checksum_offload` false: a device that claims segmentation without checksum offload
   // (which segmentation needs: the stack must not use it).
-  offload_port(sim::packet_port& p, std::uint32_t tso_max_frame,
+  offload_port(sim::packet_port& port, std::uint32_t tso_max_frame,
                bool checksum_offload = true) noexcept
-      : p_(&p), tso_max_(tso_max_frame), csum_(checksum_offload) {}
-  auto receive(vtr::lease l, io::cancel_token t = {}) noexcept {
-    return p_->receive(std::move(l), t);
+      : p_(&port), tso_max_(tso_max_frame), csum_(checksum_offload) {}
+  auto receive(vtr::lease l, io::cancel_token token = {}) noexcept {
+    return p_->receive(std::move(l), token);
   }
   io::result<void> try_transmit(vtr::lease l) noexcept {
     if (csum_ && complete_checksum(l.bytes()))
@@ -103,7 +107,7 @@ struct basic_sim_host {
   // The constructor's arguments: an IPv6 stack takes its stable secret too, drawn per host
   // from the seed and the MAC (the same host gets the same one in every run), and its
   // reassembly pool.
-  auto stack_args(const stack_config& c, io::mac_address mac, std::uint64_t seed,
+  auto stack_args(const stack_config& cfg, io::mac_address mac, std::uint64_t seed,
                   time::clock_ref clk) {
     if constexpr (L.ipv6_addresses > 0) {
       random::seeded_source entropy(seed * 977 + mac.bytes[5] + 0x5eed);
@@ -111,10 +115,10 @@ struct basic_sim_host {
       (void)random::make_key(entropy, k);
       return std::tuple<stack_config, ipv6_config, time::clock_ref, buffer_pool&,
                         std::span<std::byte>>(
-          c, ipv6_config{.stable_secret = k, .reassembly = reasm}, clk, tx, tcp_mem);
+          cfg, ipv6_config{.stable_secret = k, .reassembly = reasm}, clk, tx, tcp_mem);
     } else {
       return std::tuple<stack_config, time::clock_ref, buffer_pool&, std::span<std::byte>>(
-          c, clk, tx, tcp_mem);
+          cfg, clk, tx, tcp_mem);
     }
   }
   // `configure`, when given, changes the configuration last (a test's own settings).
@@ -140,7 +144,7 @@ struct basic_sim_host {
   // bytes, from `large` frames) between the stack and the port.
   void enable_offload(std::uint32_t tso_max_frame, buffer_pool& large,
                       bool checksum_offload = true) {
-    nic = std::make_unique<offload_port>(port, tso_max_frame, checksum_offload);
+    nic.emplace(port, tso_max_frame, checksum_offload);
     attach_device(net, *nic);
     net.use_segmentation(large);
   }
@@ -148,9 +152,10 @@ struct basic_sim_host {
   fixed_buffer_pool<2048, 256> tx, rx;
   fixed_buffer_pool<2048, 4> reasm; // an IPv6 stack's reassembly (ipv6_config::reassembly)
   std::vector<std::byte> tcp_mem;
-  std::unique_ptr<offload_port> nic;
+  std::optional<offload_port> nic; // after enable_offload
   sized_stack<L> net;
   io::cancel_source stop;
+  // Tells the network when this host's receive loop has ended.
   struct hook_t : detached_hook {
     basic_sim_host* host = nullptr;
   } loop_hook{};
@@ -175,6 +180,8 @@ public:
       for (auto& h : hosts)
         h->net.poll();
     }
+    for (auto it = hosts.rbegin(); it != hosts.rend(); ++it)
+      delete *it;
   }
 
   host_type& add_host(std::uint8_t last_octet, bool configured = true) {
@@ -186,9 +193,9 @@ public:
   // A host with MAC 02:00:00:00:00:`last_octet` and its own address, prefix and gateway.
   host_type& add_host(std::uint8_t last_octet, ip::interface_config ipc) {
     io::mac_address mac{{0x02, 0, 0, 0, 0, last_octet}};
-    hosts.push_back(std::make_unique<host_type>(seg, time::clock_ref(clock), mac, ipc, last_octet,
-                                                tcp_rx_buffer, tcp_tx_buffer, tcp_config,
-                                                syn_cookies, configure));
+    hosts.reserve(hosts.size() + 1); // so that the push below cannot leak the new host
+    hosts.push_back(new host_type(seg, time::clock_ref(clock), mac, ipc, last_octet, tcp_rx_buffer,
+                                  tcp_tx_buffer, tcp_config, syn_cookies, configure));
     auto& h = *hosts.back();
     h.loop_running = true;
     h.loop_hook.host = &h;
@@ -237,12 +244,13 @@ public:
     }
     return true;
   }
-  bool run(task<void> t, time::duration limit = time::seconds(600)) {
+  // Runs `work` to its end, as run_until does.
+  bool run(task<void> work, time::duration limit = time::seconds(600)) {
     struct hook_t : detached_hook {
       bool done = false;
     } hook;
     hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-    start_detached(std::move(t), &hook);
+    start_detached(std::move(work), &hook);
     return run_until([&] { return hook.done; }, limit);
   }
 
@@ -251,7 +259,7 @@ public:
   sim::virtual_clock clock;
   sim::ethernet_segment seg;
   exec::executor ex;
-  std::vector<std::unique_ptr<host_type>> hosts;
+  std::vector<host_type*> hosts; // owned: deleted, last first, by the destructor
   std::uint32_t tcp_rx_buffer = 8192, tcp_tx_buffer = 8192; // for hosts added after a change
   tcp::config tcp_config{};                                 // likewise
   bool syn_cookies = true;                                  // likewise

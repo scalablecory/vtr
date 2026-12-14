@@ -11,7 +11,7 @@ iteration and loses reproducibility.
 ## 1. Reproduce in the simulator first
 The simulator is deterministic: a seed reproduces a failure exactly, and virtual time
 makes hour-long timers instant.
-- Stack, DHCP, mDNS: `libraries/net/netstack/tests/sim_network.hpp` (`sim_network`,
+- Stack, DHCP, mDNS: `libraries/io/simulation/include/vtr/net/testing/sim_network.hpp` (`sim_network`,
   `add_host`, `run_until`). Link faults go through `sim::link_config` (`loss`,
   `duplicate`, `corrupt`, and `jitter` for reordering).
 - HTTP: the simulated streams in `libraries/net/http/tests/http_test.cpp`.

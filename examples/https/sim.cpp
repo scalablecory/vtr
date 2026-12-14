@@ -8,10 +8,11 @@
 // HTTP/2 streams inside the TLS records (RFC 9113 3.2).
 #include "credentials.hpp"
 #include "https_app.hpp"
-#include "sim_network.hpp"
 #ifdef HTTPS_H2
 #include "https_h2.hpp"
 #endif
+
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cstdio>
 #include <string>

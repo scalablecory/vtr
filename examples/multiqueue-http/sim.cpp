@@ -7,7 +7,8 @@
 // frame), so most frames reach a core that does not own them. A client host fetches the
 // page over many connections and listens for the cores' reports.
 #include "mq_http.hpp"
-#include "sim_network.hpp"
+
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <coroutine>
 #include <cstdio>

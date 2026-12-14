@@ -123,6 +123,42 @@ struct app {
 
 } // namespace
 
+TEST_CASE("web: an integer capture converts as from_chars does: digits, a sign when signed, "
+          "no overflow") {
+  using vtr::web::detail::parse_integer;
+  std::uint8_t u8 = 7;
+  CHECK(parse_integer("255"sv, u8));
+  CHECK_EQ(u8, 255u);
+  CHECK(!parse_integer("256"sv, u8));
+  CHECK(!parse_integer("-1"sv, u8));
+  CHECK(!parse_integer(""sv, u8));
+  CHECK(!parse_integer("1x"sv, u8));
+  CHECK(!parse_integer("+1"sv, u8));
+  std::int8_t i8 = 0;
+  CHECK(parse_integer("-128"sv, i8));
+  CHECK_EQ(i8, -128);
+  CHECK(parse_integer("127"sv, i8));
+  CHECK_EQ(i8, 127);
+  CHECK(!parse_integer("128"sv, i8));
+  CHECK(!parse_integer("-129"sv, i8));
+  CHECK(!parse_integer("-"sv, i8));
+  std::uint64_t u64 = 0;
+  CHECK(parse_integer("18446744073709551615"sv, u64));
+  CHECK_EQ(u64, 18446744073709551615u);
+  CHECK(!parse_integer("18446744073709551616"sv, u64));
+  std::int64_t i64 = 0;
+  CHECK(parse_integer("-9223372036854775808"sv, i64));
+  CHECK_EQ(i64, std::numeric_limits<std::int64_t>::min());
+}
+
+TEST_CASE("web: binds_state says which state types a table's handlers take") {
+  CHECK(web::binds_state<api, counter>);           // count(counter&)
+  CHECK(web::binds_state<api, greeting>);          // greet(const greeting&, ...)
+  CHECK(web::binds_state<api, todos>);             // member functions of todos
+  CHECK(!web::binds_state<api, std::string_view>); // a capture, not a state
+  CHECK(!web::binds_state<web::routes<web::get<"/c/{c}", country>>, counter>);
+}
+
 TEST_CASE("web: a handler binds the state objects by type") {
   fixture f;
   app a;

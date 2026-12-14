@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `dns::connector` (`vtr/dns/connect.hpp`): a connection by name over a resolver and a
+  stream source, each attempt bounded, its failures (`connect_status`) values.
+- `dns::parse_resolv_conf` (`vtr/dns/resolv_conf.hpp`): the IPv4 name servers of a
+  resolv.conf text; fuzzed by `dns_resolv_conf_fuzz`.
+- `vtr/dns/testing/server.hpp`: the scripted server tests and twins share (it was
+  sntp-tool's twin's own).
 - Decision 0093 (arming a timer cannot fail): `stats().timer_failures` is removed; a
   lookup no longer ends `no_resources` for want of a timer.
 - TCP retry of a truncated answer (RFC 7766 5; review P9A-17, `rfc1035.md` row 22): a

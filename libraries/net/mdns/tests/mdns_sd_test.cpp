@@ -3,7 +3,7 @@
 // host's records, browsed and resolved with the additional records RFC 6763 12 asks for,
 // instance conflicts and renames, the tie-break on instance names, goodbyes. The native
 // stack over IPv4 on a simulated segment; a querier host captures everything sent to 5353.
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <algorithm>
 #include <cstring>

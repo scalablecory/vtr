@@ -5,7 +5,7 @@
 // Solicit's timing and server choice; DAD and Decline; renewal, rebinding and expiry; the
 // information-request mode; link return, stop and resources. `tools/check.py list "dhcp6:
 // <words>"` finds a case by name.
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cstring>
 #include <vector>

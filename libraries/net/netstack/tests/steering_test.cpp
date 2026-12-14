@@ -2,7 +2,7 @@
 // on crafted frames, the stack's ephemeral share, and four stacks with one MAC and address
 // behind a simulated multiqueue device that puts every frame on a random queue, so most
 // frames reach a core that does not own them and steered_receive_loop must hand them on.
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <csignal>
 #include <cstdio>

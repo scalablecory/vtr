@@ -1,4 +1,4 @@
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cstddef>
 #include <cstring>

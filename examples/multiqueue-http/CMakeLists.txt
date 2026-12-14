@@ -5,9 +5,6 @@
 # per-core code (mq_http.hpp) in ctest.
 vtr_test(NAME mq_http_sim SOURCES sim.cpp LABELS "sim"
   DEPS http netstack simulation executor pools random sync)
-if(TARGET mq_http_sim)
-  target_include_directories(mq_http_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests)
-endif()
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   vtr_uefi_image(NAME mq_http_uefi SOURCES uefi.cpp

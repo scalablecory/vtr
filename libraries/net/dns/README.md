@@ -12,10 +12,13 @@ recursive resolver or a server.
   ephemeral port with a random ID (RFC 5452), with positive and negative caching.
 - Optional TCP retry of a truncated answer (RFC 7766) through a stream source; without
   one, none of its code or fields.
+- A connect by name: the name's addresses tried in turn through a stream source, each
+  attempt bounded, the ways it can fail told apart as values.
 
 API: `vtr/dns/message.hpp`; `vtr/dns/resolver.hpp` (`dns::resolver<Sockets, Timers,
 Slots, Frames, Streams>`, `dns::build_query`, `dns::parse_response`,
-`named_endpoint`). Socket sources: `net::udp_socket_source`, `net::udp6_socket_source`,
+`named_endpoint`); `vtr/dns/connect.hpp` (`dns::connector`, `connect_status`,
+`connection`); for tests and twins, `vtr/dns/testing/server.hpp` (a scripted server). Socket sources: `net::udp_socket_source`, `net::udp6_socket_source`,
 `uring::udp_socket_source` (contract `vtr/io/testing/socket_source_contract.hpp`);
 stream sources: `net::tcp_stream_source`, `net::tcp6_stream_source`,
 `uring::tcp_stream_source` (contract `vtr/io/testing/stream_source_contract.hpp`).
@@ -50,14 +53,35 @@ at most `max_negative_ttl` (1 hour), and not at all without an SOA. A full cache
 the entry that ends first. IDs come from a generator keyed by `config::seed` (no default).
 `named_endpoint` gives a service's endpoint by name: A for IPv4 endpoints; AAAA for IPv6
 ones, then the A record at its mapped address when the name has no AAAA (no data).
+`connector::connect(host, port, token)` resolves the name's A records and connects to
+each address in the answer's order until one takes the connection, each attempt bounded
+by `connect_config::attempt_timeout` (5 s). It ends with a `connect_status`, a value:
+`connected` (the stream and the peer), `name_not_found` (NXDOMAIN, no data, an answer
+with no address, or a name that is not valid), `resolver_timeout`, `resolver_failure`
+(SERVFAIL, REFUSED, a truncated answer without TCP, no servers, no socket),
+`connect_failed` (every address refused, unreachable or past its bound) or `canceled`.
 
 Compliance: `research/protocols/compliance/rfc1035.md` (the resolver rows: RFC 1035 7,
 RFC 1123 6.1.3, RFC 2181 8, RFC 2308, RFC 5452).
 
 Example: `examples/dns_example.cpp` (a query built, an answer through a CNAME parsed).
 
-Untrusted input: DNS responses from the network, fuzzed by its own target (`dns_message_fuzz`)
+`dns::parse_resolv_conf(text, out)` (`vtr/dns/resolv_conf.hpp`) gives the IPv4
+`nameserver` addresses of a resolv.conf(5) text, in order; the host reads the file
+(`platforms/web-host/linux`).
+
+Untrusted input: DNS responses from the network, fuzzed by its own target (`dns_message_fuzz`); resolver configuration text, fuzzed by `dns_resolv_conf_fuzz`
 Footprint gate: `dns_footprint`
+
+## Files
+- `include/vtr/dns/message.hpp`: names, the header, the reader and the writer.
+- `include/vtr/dns/resolver.hpp`: the response parser, the resolver, the socket and
+  stream source concepts, `named_endpoint`.
+- `include/vtr/dns/connect.hpp`: `connector`, a connection by name.
+- `include/vtr/dns/resolv_conf.hpp`: `parse_resolv_conf`, the name servers of a
+  resolv.conf text.
+- `include/vtr/dns/testing/server.hpp`: a scripted server over any datagram socket, for
+  tests and simulated twins.
 
 ## Not supported
 
@@ -99,7 +123,12 @@ take it), and the lookup returns `status::canceled`. No allocation.
 CNAME chains, negative caching, failover, timeouts, forged answers, an empty pool, and
 the TCP retry against a server that answers, refuses, resets, stalls or lies about the
 length. It also runs the socket and stream source contracts and the parser's limits.
-`dns_message_fuzz` fuzzes the reader and `parse_response`. `examples/sntp-tool` resolves
+`dns_connect_test` connects by name over the native stack: a name connected to, not
+found, a silent or failing server, a refusal, addresses tried in turn, an address that
+never answers given up at its bound, a stop. `dns_resolv_conf_test` parses resolv.conf
+texts (order, comments, IPv6 and bad addresses skipped, overflow).
+`dns_message_fuzz` fuzzes the reader and `parse_response`; `dns_resolv_conf_fuzz` the
+resolv.conf parser. `examples/sntp-tool` resolves
 an NTP server by name, against dnsmasq and in its simulated twin `sntp_sim`. Per-test
 evidence and the one surviving mutant are in `tests/README.md`; the mutation specs are in
 `tests/mutations.json`.

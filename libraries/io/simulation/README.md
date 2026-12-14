@@ -26,6 +26,10 @@ the same op-table ownership machinery as the io_uring backend.
   `legacy::datagram_socket`), Ethernet segments and packet ports; includes the two above.
 - `src/devices.cpp`: the simulated devices' operations, delivery and faults.
 - `include/vtr/sim/memory.hpp`: `faulty_provider`.
+- `include/vtr/net/testing/sim_network.hpp`: `net::testing::sim_network`, simulated hosts
+  each running `netstack`'s stack on one Ethernet segment, driven by one executor (it
+  links netstack and executor, so it lives here, in the hosted component, rather than in
+  netstack).
 
 API: `vtr/sim/world.hpp` (`world`, an `io::blocking_event_source` an executor can be
 driven by; `rng`; `virtual_clock`), `vtr/sim/devices.hpp` (`stream` pairs,

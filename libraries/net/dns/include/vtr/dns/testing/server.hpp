@@ -1,0 +1,122 @@
+// A scripted recursive DNS server for tests and simulated twins, over any
+// io::datagram_socket bound to port 53: an A query for a name in its table gets the
+// name's addresses (one record per table entry with the name, in table order), an AAAA query for
+// one gets an answer with no records (no data), any other name NXDOMAIN; or, by its mode, no reply
+// at all, a truncated reply (TC, no records) or SERVFAIL. It answers from the socket it was asked
+// on, so a resolver that checks the source (RFC 5452 9.1) takes the answer only when the socket is
+// bound where the resolver sends. The resolver's own tests have a fuller server (forgeries, CNAMEs,
+// SOAs, TCP): `libraries/net/dns/tests/dns_test.cpp`.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <utility>
+#include <vtr/coro/task.hpp>
+#include <vtr/dns/message.hpp>
+#include <vtr/dns/resolver.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/error.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+
+namespace vtr::dns::testing {
+
+// One name the server knows, with its address and TTL (seconds).
+struct host_record {
+  const char* name = nullptr; // a host name, as dns::name::assign takes it; nullptr: unused
+  io::ipv4_address address{};
+  std::uint32_t ttl = 300;
+};
+
+// What the server answers, and what it saw. A test may change it between queries.
+struct server_script {
+  static constexpr std::size_t max_hosts = 4;
+  // How the server replies to every query.
+  enum class reply : std::uint8_t {
+    answer,         // from the table, NXDOMAIN for a name not in it
+    silent,         // nothing: the resolver times out
+    truncated,      // TC set and no records: over UDP alone, a server failure
+    server_failure, // SERVFAIL
+  };
+  std::array<host_record, max_hosts> hosts{};
+  reply mode = reply::answer;
+  unsigned queries = 0; // queries read (well-formed ones)
+  unsigned replies = 0; // replies sent
+
+  // Whether entry `index` is for `asked`.
+  [[nodiscard]] bool names(std::size_t index, const name& asked) const noexcept {
+    name n;
+    return hosts[index].name != nullptr && n.assign(hosts[index].name) && equal(n, asked);
+  }
+  // How many entries are for `asked`.
+  [[nodiscard]] unsigned count(const name& asked) const noexcept {
+    unsigned n = 0;
+    for (std::size_t i = 0; i < max_hosts; ++i)
+      n += names(i, asked) ? 1 : 0;
+    return n;
+  }
+};
+
+// Builds the reply to query `id` asking `question`, by `sc`, into `out`: its size, 0 when
+// it does not fit.
+inline std::size_t build_reply(const server_script& sc, std::uint16_t id,
+                               const reader::question& question,
+                               std::span<std::byte> out) noexcept {
+  const auto& q = question;
+  const unsigned known = sc.count(q.qname);
+  const bool hit = known > 0 && q.type == type_a && sc.mode == server_script::reply::answer;
+  std::uint16_t flags = flag_qr | flag_rd | flag_ra;
+  if (sc.mode == server_script::reply::truncated)
+    flags |= flag_tc;
+  else if (sc.mode == server_script::reply::server_failure)
+    flags |= static_cast<std::uint16_t>(rcode::server_failure);
+  else if (known == 0)
+    flags |= static_cast<std::uint16_t>(rcode::name_error);
+  writer w(out);
+  w.write_header({id, flags, 1, static_cast<std::uint16_t>(hit ? known : 0), 0, 0});
+  w.write_question(q.qname, q.type, class_in);
+  for (std::size_t i = 0; hit && i < server_script::max_hosts; ++i) {
+    if (!sc.names(i, q.qname))
+      continue;
+    std::byte a[4];
+    store_be32(a, sc.hosts[i].address.value);
+    w.write_record(q.qname, type_a, class_in, sc.hosts[i].ttl, a);
+  }
+  return w.ok() ? w.size() : 0;
+}
+
+// Serves `sc` on `sock` until `stop`, with buffers from `pool` (two at a time). Throws
+// what the socket throws.
+template <io::datagram_socket Socket>
+vtr::task<void> serve(Socket& sock, buffer_pool& pool, server_script& sc, io::cancel_token stop) {
+  while (!stop.requested()) {
+    auto c = co_await sock.receive_from(pool.try_acquire(), stop);
+    if (!c.status) {
+      if (c.status.error() == io::error::canceled)
+        break;
+      continue; // an ICMP report for an earlier reply: the next query
+    }
+    reader r(c.buffer.bytes());
+    const auto h = r.read_header();
+    reader::question q;
+    if (!h || h->is_response() || !r.read_question(q))
+      continue;
+    ++sc.queries;
+    if (sc.mode == server_script::reply::silent)
+      continue;
+    vtr::lease out = pool.try_acquire();
+    if (out.empty())
+      continue;
+    const std::size_t n = build_reply(sc, h->id, q, out.spare());
+    if (n == 0)
+      continue;
+    out.commit(static_cast<std::uint32_t>(n));
+    const auto to = c.status->source;
+    c.buffer = {};
+    auto sent = co_await sock.send_to(std::move(out), to, stop);
+    if (sent.status)
+      ++sc.replies;
+  }
+}
+
+} // namespace vtr::dns::testing

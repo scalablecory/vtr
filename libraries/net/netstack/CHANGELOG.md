@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The simulated network the tests and twins share moved from `tests/` into the
+  `simulation` component as `vtr/net/testing/sim_network.hpp` (it needs the executor and
+  the simulator, which netstack does not depend on); its hosts are owned without
+  `<memory>`.
+
 - The UDP sockets throw (decision 0096, 13j E8 Datagrams): `udp_bind`, `udp_connect`,
   `udp6_bind` and the socket sources' `open()` return the socket and throw
   `state_conflict` (`address_in_use`), `out_of_space` (`no_space`, was

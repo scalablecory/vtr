@@ -5,9 +5,6 @@ vtr_example(NAME sntp_tool SOURCES sntp_tool.cpp DEPS ntp dns uring executor ran
 # hosts in the simulator, fixed seeds, asymmetric paths, a stepped clock, link faults.
 vtr_test(NAME sntp_sim SOURCES sim.cpp LABELS "sim"
   DEPS ntp dns netstack simulation executor pools random)
-if(TARGET sntp_sim)
-  target_include_directories(sntp_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests)
-endif()
 # Not under qemu-user, which has no io_uring (VTR_URING_RUNS).
 if(TARGET sntp_tool AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   add_test(NAME ntp_interop_chrony COMMAND ${Python3_EXECUTABLE}

@@ -208,5 +208,105 @@
   "to": "      a.kind = outcome::failure;\n      co_return a;\n    }\n    const auto id = static_cast<std::uint16_t>(rng_.next32());\n    const std::size_t n = l.tailroom() > 2",
   "test": "dns_test",
   "why": "a TCP retry with no buffer ends the attempt as no_resources"
- }
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
+  "from": "      return stop.requested() ? connect_status::canceled : connect_status::resolver_timeout;",
+  "to": "      return (void)stop, connect_status::resolver_failure;",
+  "test": "dns_connect_test",
+  "filter": "never answers is resolver_timeout",
+  "why": "a resolver timeout is told apart from its other failures"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
+  "from": "    case status::bad_name:\n      return connect_status::name_not_found;",
+  "to": "      return connect_status::name_not_found;\n    case status::bad_name:",
+  "test": "dns_connect_test",
+  "filter": "not valid is name_not_found",
+  "why": "a name that is not valid is name_not_found"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
+  "from": "    case status::canceled:\n      return connect_status::canceled;",
+  "to": "    case status::canceled:\n      break;",
+  "test": "dns_connect_test",
+  "filter": "a stop while the name is resolved",
+  "why": "a lookup the caller stopped is canceled"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
+  "from": "    case status::server_failure:\n    case status::no_servers:",
+  "to": "    case status::server_failure:\n      return connect_status::name_not_found;\n    case status::no_servers:",
+  "test": "dns_connect_test",
+  "filter": "SERVFAIL or a truncated answer",
+  "why": "a failing server is resolver_failure"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
+  "from": "    case status::no_servers:\n    case status::no_resources:",
+  "to": "    case status::no_servers:\n      return connect_status::name_not_found;\n    case status::no_resources:",
+  "test": "dns_connect_test",
+  "filter": "no server is resolver_failure",
+  "why": "a resolver with no server is resolver_failure"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
+  "from": "i < found.count && !stop.requested(); ++i) {",
+  "to": "i < found.count && !stop.requested(); i += found.count) {",
+  "test": "dns_connect_test",
+  "filter": "tried in turn",
+  "why": "every address is tried, not only the first"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
+  "from": "timers_->now() + cfg_.attempt_timeout);",
+  "to": "timers_->now() + time::seconds(600));",
+  "test": "dns_connect_test",
+  "filter": "given up at the attempt's bound",
+  "why": "each attempt is bounded by attempt_timeout"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
+  "from": "    if (stop.requested())\n      out.status = connect_status::canceled;",
+  "to": "    if (false)\n      out.status = connect_status::canceled;",
+  "test": "dns_connect_test",
+  "filter": "a stop while an address is tried",
+  "why": "a stop during an attempt is canceled, not connect_failed"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
+  "from": "    for (std::size_t i = 0; cfg_.valid() && i < found.count",
+  "to": "    for (std::size_t i = 0; i < found.count",
+  "test": "dns_connect_test",
+  "filter": "not positive tries no address",
+  "why": "a connector whose config is not valid tries nothing"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/testing/server.hpp",
+  "from": "  for (std::size_t i = 0; hit && i < server_script::max_hosts; ++i) {",
+  "to": "  for (std::size_t i = 0; hit && i < 1; ++i) {",
+  "test": "dns_connect_test",
+  "filter": "tried in turn",
+  "why": "the scripted server answers every address its table has for a name"
+ },
+ {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
+  "from": "    if (!line.starts_with(keyword) || line.size() == keyword.size() || !blank(line[keyword.size()]))",
+  "to": "    if (!line.starts_with(keyword) || line.size() == keyword.size() || false)",
+  "test": "dns_resolv_conf_test", "filter": "comments",
+  "why": "a keyword run into its address is read"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
+  "from": "    while (word < line.size() && !blank(line[word]) && line[word] != '#' && line[word] != ';')",
+  "to": "    while (word < line.size() && !blank(line[word]))",
+  "test": "dns_resolv_conf_test", "filter": "comments",
+  "why": "a comment written against the address spoils it"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
+  "from": "    if (!address)",
+  "to": "    if (!address && false)",
+  "test": "dns_resolv_conf_test", "filter": "comments",
+  "why": "an address that does not parse is used"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
+  "from": "    if (count == out.size())",
+  "to": "    if (count == out.size() + 1)",
+  "test": "dns_resolv_conf_test", "filter": "past the span",
+  "why": "servers past the span are written past it"}
 ]

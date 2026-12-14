@@ -6,7 +6,7 @@
 // body, and the connection goes on to the next request; one that throws after its head
 // went out aborts the connection, which the client sees as a reset (TCP RST), never as an
 // end of stream that would make the truncated body look whole.
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cstdio>
 #include <exception>

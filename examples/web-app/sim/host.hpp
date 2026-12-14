@@ -37,7 +37,8 @@
 #include "../app.hpp"
 #include "../native.hpp"
 #include "../report_net.hpp"
-#include "sim_network.hpp"
+
+#include <vtr/net/testing/sim_network.hpp>
 #ifdef VTR_WEB_APP_SIM_HTTPS
 #include "../https.hpp"
 #include "../test_credentials.hpp"

@@ -22,3 +22,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   coroutine route makes the router `http`'s awaited kind, returning an
   `awaited_response`. Captures and queries bind by value for them; `io::cancel_token`
   binds the connection's stop. Tests: `web_coro_test`, `web_serve_test`.
+- `basic_fetcher` (`vtr/web/fetch.hpp`): a GET by name for a coroutine handler over
+  `dns::connector` and a fresh `http::client`, its outcomes `fetch_status` values, the
+  caller's stop closing the connection; web now depends on `dns`. `binds_state<Table, T>`
+  says whether a table's handlers take a `T`. Integer captures convert without
+  `<charconv>` (`detail::parse_integer`), so web builds freestanding. Tests:
+  `web_fetch_test`, `web_bind_test`.
