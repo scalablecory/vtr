@@ -143,24 +143,56 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             (the `adversarial-review` skill): not run.
       - [ ] `unwind_bench` numbers in the README: the measurement lock refused a run
             (machine not quiet).
-- [ ] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
-      stack. Also:
-      - non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores (R6);
-      - libstdc++'s `std::__throw_*` helpers (R8);
-      - a lint rule against `.value()` in library code (R8).
-      - [ ] From the E2/E3 self-review: the resume reads its context block after
+- [x] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught
+      stack. Evidence: `libraries/core/cxxabi` (`lsda.hpp`, `personality.hpp`,
+      `runtime.hpp`, `src/abi.cpp`, `src/personality.cpp`); host tests
+      `cxxabi_lsda_test`, `cxxabi_personality_test`, `cxxabi_runtime_test`;
+      `unwind_frames_qemu` throws and catches C++ exceptions (by type, by base, catch-all,
+      rethrow, nested try, a cleanup-only frame, `exception_ptr`, a forced unwind through
+      catch (...)) and `unwind_frames_terminate_qemu`, `unwind_frames_exhaust_qemu` end in
+      their panics, on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel and qemu-riscv32;
+      `cxxabi_lsda_fuzz`; mutations in `libraries/core/cxxabi/tests/mutations.json`. The
+      rest of RTTI is E4b's.
+      - [x] Non-atomic `exception_ptr` counts, with no `exception_ptr` crossing cores
+            (R6): `record::references` is a plain integer; a copy, release or rethrow on
+            another core panics (`cxxabi_runtime_test`, "a record of another core is
+            refused").
+      - [x] libstdc++'s `std::__throw_*` helpers (R8): in a `-ffreestanding` build the
+            libstdc++ 13, 14 and 15 headers define them inline as `std::__terminate()`, so
+            nothing refers to them out of line; the runtime supplies what the headers'
+            throwing paths do need (`std::exception`'s and `std::bad_alloc`'s members and
+            type-infos, `src/std_exceptions.cpp`).
+      - [x] A lint rule against `.value()` in library code (R8): `value-call` in
+            `tools/lint/source_lint.py`, tests in `tools/tests/test_source_lint.py`.
+      - [ ] The `value-call` backlog in `tools/lint/ratchet.json`: 30 calls of project
+            accessors named `value()` (buffer, sync, gpio, bcm2835, rp1) to rename or
+            exempt, and the
+            `std::expected::value()` in `hal/rp2350/include/vtr/rp2350/clocks.hpp` (E9).
+      - [ ] Adversarial review of `libraries/core/cxxabi` (the `adversarial-review`
+            skill): not run.
+      - [ ] `cxxabi_bench` numbers in the README: no quiet machine yet.
+      - [ ] Type-info comparison by name for two non-merged copies (a type-info emitted
+            in two objects that the linker did not merge): no test reaches it, since a
+            static image merges the names (a surviving mutation in the spec).
+      - [x] From the E2/E3 self-review: the resume reads its context block after
             switching sp to the target, so an interrupt on the same stack in that window
             can overwrite it (2 reads on x86 and AArch64, about 30 on RV32). Load every
             register and the pc first, set sp last, then jump: x86 `jmp *%r11` (which also
             removes the write below the target sp), AArch64 `x16`/`x17`, RV32 `x30`/`x31`.
-            A test that fails without the fix.
-      - [ ] Phase 2 refuses to install a context that crosses an untracked register's
+            A test that fails without the fix. Evidence: the three
+            `hal/*/src/unwind_registers.cpp`; `x86_64_unwind_frames_test` ("restore
+            writes nothing below the target stack pointer") and
+            `tools/tests/test_unwind_restore.py` (the order on all three), mutations in
+            `libraries/core/unwind/tests/mutations.json`.
+      - [x] Phase 2 refuses to install a context that crosses an untracked register's
             saved rule (ms_abi's xmm6 to xmm15 today; RV32's fs0 to fs11 if F or D is
             ever enabled) with `fatal_phase2_error`; search and backtrace still pass
-            over it.
-      - [ ] The test personality and `__cxa_*` stubs in
-            `tests/freestanding/unwind_frames.cpp` are deleted (they collide with the
-            real ones).
+            over it. Evidence: `row::untracked_saved`, `cursor::crossed_untracked`;
+            `unwind_raise_test` ("installing past a frame that saved an untracked
+            register is fatal", raise and forced) and `unwind_rows_test`.
+      - [x] The test personality and `__cxa_*` stubs in
+            `tests/freestanding/unwind_frames.cpp` are deleted; the image runs on
+            `cxxabi`.
 - [ ] At E9's start, `research/exceptions-api-conventions/survey.py` moves to
       a new tools/errors/error_sites.py as E9's progress count. It groups by layer, has a
       `noexcept` column, and counts `vtr::raise` as a throw site.
@@ -173,15 +205,56 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - [ ] a `source_lint.py` ratchet: a public function that reaches `vtr::raise`
             has a `Throws:` line (item 13); `check_release.py` requires `### Errors`
             in a library that throws (item 14).
-- [ ] E4b. RTTI in the no-OS runtime:
-      - [ ] the `__cxxabiv1` type-info classes, `__dynamic_cast` (including virtual and
-            ambiguous bases) and `std::type_info`;
-      - [ ] handler matching through them;
-      - [ ] tests against the hosted ABI's results for the same hierarchies, on every
-            no-OS preset;
-      - [ ] the size of type-info data in the M1 images recorded.
+- [x] E4b. RTTI in the no-OS runtime (`libraries/core/cxxabi`):
+      - [x] the `__cxxabiv1` type-info classes, `__dynamic_cast` (including virtual and
+            ambiguous bases) and `std::type_info`: `__vmi_class_type_info` through a
+            bounded class-hierarchy walk (`src/class_walk.cpp`), the fundamental,
+            pointer, pointer-to-member, function, enum and array type-infos and the
+            fundamental type-info objects (`src/type_info.cpp`), `__cxa_bad_cast`,
+            `__cxa_bad_typeid`; `std::type_info` comparison by merged names
+            (`__GXX_MERGED_TYPEINFO_NAMES=1` in no-OS `vtr_profile`, no `strcmp`).
+      - [x] handler matching through them: unambiguous public bases, and pointers with
+            [except.handle]'s conversions (`src/pointer_type_info.cpp`); a thrown null
+            pointer is caught (`begin_catch` returns `std::optional<void*>`).
+      - [x] tests against the hosted ABI's results for the same hierarchies: the 91-case
+            table of `vtr/cxxabi/testing/rtti_cases.hpp`, answered by libsupc++ in
+            `cxxabi_rtti_test` and checked in as `rtti_expected.hpp`, which
+            `unwind_frames_qemu` asserts on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel
+            and qemu-riscv32; five fatal images for the walk's bounds; mutations in
+            `libraries/core/cxxabi/tests/mutations.json`. Two cases where libsupc++
+            departs from the standard are listed in `rtti_divergences`, and the runtime
+            follows the standard there.
+            - [ ] The table on qemu-cortex-m, with E5's runtime (the preset builds; it has
+                  no C++ runtime yet).
+            - [ ] A pointer to an incomplete class caught as a pointer to its base: not
+                  handled beyond equal types, and no case reaches it.
+            - [ ] Three defensive checks no well-formed image reaches survive their
+                  mutations (recorded in the spec): the construction-vtable consistency
+                  check, a null vtable below a valid whole object, a class compiled
+                  without RTTI.
+            - [ ] The class walk visits each virtual base once per anchor (from the E4b
+                  self-review): it follows every path today, so n stacked virtual diamonds
+                  cost 2^n visits and about 12 of them reach `max_class_visits` and panic
+                  on a legal hierarchy. Use the src2dst hints -2 and -3 and the `__vmi`
+                  diamond flags; a test with 16 stacked diamonds; `dynamic_cast` timed in
+                  `cxxabi_bench`.
+      - [x] the size of type-info data in the M1 images recorded:
+            `research/cxx-exceptions-rtti-noos/type-info-sizes.md` (kvm-x86_64
+            `web_app_uefi` and qemu-aarch64-kernel `web_app_kernel` built with `-frtti`:
+            0 bytes, as neither has a polymorphic class; E6 measures again with
+            exceptions on).
 - [ ] E5. The EHABI unwinder and `__aeabi_unwind_cpp_pr0/1/2` for Cortex-M.
 - [ ] E6. Runtime tests on all five no-OS presets:
+      - [ ] a riscv32 case in `unwind_frames` that feeds `lsda.hpp` the tables whose
+            offsets wrap a 32-bit `size_t` and expects `truncated` (it kills E4's three
+            surviving bound mutants), and a case that reaches the type-name comparison
+            with two unmerged copies of a name;
+      - [ ] a `ci.sh deps` step that every no-OS compile command carries
+            `__GXX_MERGED_TYPEINFO_NAMES=1`: a translation unit outside `vtr_profile` would
+            get a second inline `type_info::operator==` that agrees only while names are
+            merged (the E4b self-review);
+      - [ ] the per-core cxxabi state (about 800 B, times `VTR_MAX_CORES`) in a
+            footprint gate once exceptions are on;
       - [ ] both sides, nested throws, pool exhaustion, an ISR frame, a frame with no
             table;
       - [ ] fuzz targets for the CFI and LSDA parsers;

@@ -215,6 +215,22 @@ TEST_CASE("rows: untracked registers, factored overflow and unknown opcodes") {
   CHECK(row_at(bytes{0x00, 0x00}, fn).has_value()); // nop
 }
 
+TEST_CASE("rows: a saved untracked register is recorded, and restore_state forgets it") {
+  // undefined and same_value for xmm0 save nothing; offset_extended for xmm6 does.
+  const auto unsaved = row_at(bytes().u8(0x07).uleb(17).u8(0x08).uleb(18), fn);
+  REQUIRE(unsaved.has_value());
+  CHECK(!unsaved->untracked_saved);
+  const auto saved = row_at(bytes().u8(0x05).uleb(23).uleb(4), fn);
+  REQUIRE(saved.has_value());
+  CHECK(saved->untracked_saved);
+  // remember; save xmm6 at +1; restore_state at +2: the row there saves nothing again.
+  const bytes program = bytes().u8(0x0a).u8(0x41).u8(0x05).uleb(23).uleb(4).u8(0x41).u8(0x0b);
+  CHECK(row_at(program, fn + 1)->untracked_saved);
+  CHECK(!row_at(program, fn + 2)->untracked_saved);
+  // a val_offset or expression rule saves it too
+  CHECK(row_at(bytes().u8(0x14).uleb(24).uleb(1), fn)->untracked_saved);
+}
+
 TEST_CASE("rows: GNU_args_size is carried in the row") {
   const auto r = row_at(bytes{0x41, 0x2e, 16}, fn + 1);
   CHECK_EQ(r->args_size, 16U);

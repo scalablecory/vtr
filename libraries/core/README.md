@@ -22,6 +22,7 @@ decision records behind it.
 | [`fmath`](fmath/README.md) | Freestanding double-precision math with stated accuracy |
 | [`linalg`](linalg/README.md) | Fixed-size dense linear algebra in double precision |
 | [`unwind`](unwind/README.md) | The DWARF unwinder no-OS images throw through: `.eh_frame` rows, the search table, two-phase raise |
+| [`cxxabi`](cxxabi/README.md) | The C++ runtime no-OS images throw and catch with: personality routine, LSDA, `__cxa_*`, per-core exception pool |
 
 ## How they depend on each other
 

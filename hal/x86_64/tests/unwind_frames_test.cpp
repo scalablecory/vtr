@@ -139,7 +139,10 @@ TEST_CASE("unwind frames: a walk from a capture visits the callers the compiler 
 namespace {
 
 constexpr word marker = 0x5eed5eed5eedULL;
+constexpr word canary = 0xca9a12ca9a12ULL;
 volatile int sink = 0;
+word target_rsp = 0;   // the rsp the last restore installed
+word below_target = 0; // the word below it, as the resumed frame first saw it
 
 word catcher(int depth, word* out_live);
 word throw_from(int depth, word target);
@@ -181,6 +184,10 @@ word (*volatile recurse)(int, word) = &throw_from;
   }
   registers<x86_64> resume = cur.context().regs;
   resume.value[0] = marker; // rax: the call's result
+  // The word below the target's rsp: a restore must not write it (it is the abandoned
+  // frames' memory, and an interrupt may be using it).
+  target_rsp = resume.value[x86_64::stack_pointer];
+  *reinterpret_cast<volatile word*>(target_rsp - sizeof(word)) = canary;
 #if VTR_UNWIND_TEST_ASAN
   __asan_handle_no_return(); // the frames left behind are unpoisoned, as for a throw
 #endif
@@ -194,6 +201,9 @@ word (*volatile recurse)(int, word) = &throw_from;
   const word s = r + p * 3;
   const word t = s * 13;
   const word got = recurse(depth, reinterpret_cast<word>(&catcher));
+  // Read before anything else runs on this stack (nothing below rsp is written until the
+  // next call; the System V red zone keeps signal handlers off it).
+  below_target = *reinterpret_cast<volatile word*>(target_rsp - sizeof(word));
   out_live[0] = p;
   out_live[1] = q;
   out_live[2] = r;
@@ -218,4 +228,14 @@ TEST_CASE("unwind frames: restore resumes a caller with its callee-saved values 
     CHECK_EQ(live[3], (5000U ^ 0xabcdefU) + 3000U);
     CHECK_EQ(live[4], ((5000U ^ 0xabcdefU) + 3000U) * 13U);
   }
+}
+
+TEST_CASE("unwind frames: restore writes nothing below the target stack pointer") {
+#if VTR_UNWIND_TEST_TSAN
+  SKIP("TSan's shadow call stack does not follow a jump over frames it did not see return");
+#endif
+  word live[5]{};
+  below_target = 0;
+  CHECK_EQ(catcher(2, live), marker);
+  CHECK_EQ(below_target, canary);
 }

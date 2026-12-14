@@ -394,6 +394,55 @@ class FindPython(unittest.TestCase):
                                '${Python3_EXECUTABLE} a.py)\n', ('find-python',)), [])
 
 
+class ValueCall(unittest.TestCase):
+    """R8: no `.value()` in library code (decision 0096 item 11)."""
+
+    def check(self, text, path=SOURCE, ratchet=None):
+        return fails(path, 'int f() {\n' + text + '}\n', ('value-call',), ratchet)
+
+    def test_a_value_call_fails_with_its_line_and_receiver(self):
+        self.assertEqual(self.check('  int a = 0;\n  return r.value();\n'),
+                         [(3, 'value-call', '`r.value()` may throw a standard exception')])
+        self.assertEqual(len(self.check('  return parse(x) . value ( ) + s.value();\n')), 2)
+
+    def test_the_receiver_skips_a_call_or_subscript(self):
+        found = sl.scan(SOURCE, 'int f() { return io_.index(a, b).value() + v[k].value(); }\n',
+                        ('value-call',))['value-call']
+        self.assertEqual([item for _, item, _ in found],
+                         ['value() on `index()`', 'value() on `v[]`'])
+
+    def test_value_or_an_argument_comments_and_strings_pass(self):
+        self.assertEqual(self.check('  return r.value_or(0) + m.value(3) + values();\n'
+                                    '  // r.value() is checked above\n'
+                                    '  return s(".value()");\n'), [])
+
+    def test_a_nolint_marked_accessor_passes(self):
+        self.assertEqual(self.check('  return i.value(); // NOLINT(value-call): pin index\n'
+                                    '  // NOLINTNEXTLINE(misc-x, value-call)\n'
+                                    '  return j.value();\n'), [])
+        self.assertEqual(len(self.check('  return i.value(); // NOLINT(misc-x)\n')), 1)
+        self.assertEqual(len(self.check('  // NOLINT(value-call)\n  return j.value();\n')), 1)
+
+    def test_only_library_code_is_checked(self):
+        self.assertEqual(len(self.check('  return r.value();\n', HEADER)), 1)
+        self.assertEqual(len(self.check('  return r.value();\n',
+                                        'hal/x/include/vtr/x/x.hpp')), 1)
+        for path in (TEST, 'libraries/net/x/fuzz/x_fuzz.cpp',
+                     'libraries/net/x/benchmarks/x_bench.cpp',
+                     'libraries/net/x/examples/x_example.cpp',
+                     'libraries/net/x/include/vtr/x/testing/fake.hpp',
+                     'platforms/x/src/board.cpp', 'tests/freestanding/probe.cpp',
+                     'tools/bench/src/bench.cpp'):
+            self.assertEqual(self.check('  return r.value();\n', path), [], path)
+
+    def test_a_held_call_passes_until_it_is_removed(self):
+        ratchet = {'value-call': {SOURCE: ['value() on `r`']}}
+        self.assertEqual(self.check('  return r.value();\n', ratchet=ratchet), [])
+        self.assertEqual(len(self.check('  return r.value() + q.value();\n', ratchet=ratchet)),
+                         1)
+        self.assertEqual(len(self.check('  return 0;\n', ratchet=ratchet)), 1)
+
+
 class Whole(unittest.TestCase):
     def test_an_entry_for_a_file_that_is_gone_fails(self):
         ratchet = {'history': {'gone.cpp': ['comment: CA-4'], SOURCE: ['comment: CA-3']}}

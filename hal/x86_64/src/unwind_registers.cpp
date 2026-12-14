@@ -7,10 +7,13 @@
 // return address, pc the return address. The other registers are as at the call (a
 // leaf: nothing is clobbered but the memory written).
 //
-// restore: loads every column and jumps to the pc, on the stack the record names. The pc
-// is pushed below that stack's pointer and popped by `ret`, so the word below the
-// target's rsp is overwritten: it belongs to the frame being abandoned. Built in the
-// freestanding x86-64 library and on an x86-64 host (the real-frame test).
+// restore: loads every column but rdi and r11, the pc into r11, sets rsp last and jumps
+// through r11. No instruction after the rsp switch reads the record or writes the stack,
+// so an interrupt taken on the target stack in that window cannot change what is
+// installed, and nothing below the target's rsp is written. rdi and r11 are
+// call-clobbered and are not the exception-data registers (rax, rdx): no landing pad
+// relies on them. Built in the freestanding x86-64 library and on an x86-64 host (the
+// real-frame test; tools/tests/test_unwind_restore.py checks the order).
 // NOLINTBEGIN(hicpp-no-assembler)
 asm(R"(
   .text
@@ -56,15 +59,13 @@ vtr_unwind_restore:
   movq 64(%rdi), %r8
   movq 72(%rdi), %r9
   movq 80(%rdi), %r10
-  movq 88(%rdi), %r11
   movq 96(%rdi), %r12
   movq 104(%rdi), %r13
   movq 112(%rdi), %r14
   movq 120(%rdi), %r15
+  movq 136(%rdi), %r11
   movq 56(%rdi), %rsp
-  pushq 136(%rdi)
-  movq 40(%rdi), %rdi
-  ret
+  jmp *%r11
   .cfi_endproc
   .size vtr_unwind_restore, . - vtr_unwind_restore
 )");

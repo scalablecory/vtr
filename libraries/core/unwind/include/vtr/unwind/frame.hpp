@@ -167,6 +167,7 @@ public:
       return std::unexpected(error::malformed);
     }
     const bool trap = context_.signal_frame;
+    crossed_untracked_ = crossed_untracked_ || row_.untracked_saved;
     context_ = {};
     context_.regs = next;
     context_.exact_pc = trap;
@@ -175,6 +176,10 @@ public:
 
   // The located frame's row (for tests and for a personality's diagnostics).
   [[nodiscard]] constexpr const row<Arch>& current_row() const noexcept { return row_; }
+
+  // Whether a step so far left a frame whose row saves a register the descriptor does not
+  // track: the current frame's value of that register is not the one it had (rows.hpp).
+  [[nodiscard]] constexpr bool crossed_untracked() const noexcept { return crossed_untracked_; }
 
 private:
   constexpr std::expected<word, error> frame_address() const noexcept {
@@ -192,6 +197,7 @@ private:
   row<Arch> row_{};
   std::size_t return_column_ = 0;
   std::size_t steps_ = 0;
+  bool crossed_untracked_ = false; // sticky: see crossed_untracked()
 };
 
 } // namespace vtr::unwind

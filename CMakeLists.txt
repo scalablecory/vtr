@@ -66,18 +66,39 @@ if(VTR_FREESTANDING)
   set_property(TEST freestanding_link_probe_qemu APPEND PROPERTY LABELS
     "build-target:freestanding_link_probe")
 
-  # The DWARF unwinder on real frames (decision 0096 item 2): a backtrace, a two-phase
-  # raise, a forced unwind and an unhandled raise, on the image's own tables. The one
-  # file built with -fexceptions: it holds the landing pads the cases unwind through.
+  # The DWARF unwinder and the C++ runtime on real frames (decision 0096 item 2): a
+  # backtrace, a two-phase raise, a forced unwind and an unhandled raise on the image's
+  # own tables, then C++ throw and catch and the RTTI case table; more images, built from
+  # the same file, each end in a panic (std::terminate; the exception pool's exhaustion;
+  # each bound of the type-info walk; a cast of an object with no vtable). The one file built
+  # with -fexceptions -frtti: it holds the landing pads the cases unwind through.
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32)$")
-    vtr_image(NAME unwind_frames SOURCES tests/freestanding/unwind_frames.cpp
-      DEPS ${VTR_PLATFORM} unwind)
-    set_source_files_properties(tests/freestanding/unwind_frames.cpp PROPERTIES
-      COMPILE_OPTIONS "-fexceptions")
+    set(frames_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/unwind_frames.cpp)
+    set_source_files_properties(${frames_source} PROPERTIES
+      COMPILE_OPTIONS "-fexceptions;-frtti")
+    vtr_image(NAME unwind_frames SOURCES ${frames_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
     vtr_qemu_test(NAME unwind_frames_qemu IMAGE unwind_frames TIMEOUT 60
       EXPECT "unwind backtrace ok" "unwind raise ok" "unwind forced ok"
-             "unwind end of stack ok" "unwind frames ok")
+             "unwind end of stack ok" "unwind c\\+\\+ ok" "unwind rtti ok" "unwind frames ok")
     set_property(TEST unwind_frames_qemu APPEND PROPERTY LABELS "build-target:unwind_frames")
+    foreach(fatal IN ITEMS "terminate|1|std::terminate" "exhaust|2|exception pool exhausted"
+        "rtti_depth|3|malformed type-info: bases nested past max_class_depth"
+        "rtti_visits|4|malformed type-info: a walk past max_class_visits"
+        "rtti_bases|5|malformed type-info: more than max_direct_bases bases"
+        "rtti_null_base|6|malformed type-info: a null base"
+        "rtti_no_vtable|7|malformed type-info: an object with a null vtable")
+      string(REPLACE "|" ";" parts "${fatal}")
+      list(GET parts 0 name)
+      list(GET parts 1 number)
+      list(GET parts 2 message)
+      vtr_image(NAME unwind_frames_${name} SOURCES ${frames_source}
+        DEPS ${VTR_PLATFORM} unwind cxxabi)
+      target_compile_definitions(unwind_frames_${name} PRIVATE VTR_UNWIND_FRAMES_FATAL=${number})
+      vtr_qemu_test(NAME unwind_frames_${name}_qemu IMAGE unwind_frames_${name} TIMEOUT 60
+        ARGS --expect-status 35 EXPECT "unwind fatal: " "vtr panic: ${message}")
+      set_property(TEST unwind_frames_${name}_qemu APPEND PROPERTY LABELS
+        "build-target:unwind_frames_${name}")
+    endforeach()
   endif()
 endif()
 

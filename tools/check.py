@@ -37,7 +37,9 @@ SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests
 TIDY_DIRS = ('libraries/', 'hal/')
 # Source prefixes compiled only by another preset, and that preset (for clang-tidy).
 TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cortex-m',
-              'hal/riscv/src/': 'qemu-riscv32'}
+              'hal/riscv/src/': 'qemu-riscv32',
+              # the C++ runtime's ABI layer is built only without a hosted runtime
+              'libraries/core/cxxabi/src/': 'kvm-x86_64'}
 
 ERROR_RX = re.compile(r'(\berror:|undefined reference|undefined symbol|^CMake Error)')
 NOISE_RX = re.compile(r'(required from|In instantiation of|In file included from|'

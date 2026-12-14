@@ -25,6 +25,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   set(zcu102 --machine xlnx-zcu102 --dtb ${VTR_DTB_zcu102})
   set(virt --machine virt)
   set(VTR_KERNEL_DEFAULT_ARGS ${raspi3b} CACHE INTERNAL "")
+  # What a test on the default board needs built besides its image (vtr_qemu_test).
+  set(VTR_KERNEL_DEFAULT_TARGETS raspi3b_dtb CACHE INTERNAL "")
 
   # The board validation image (phase 13b): what each machine is, read from the CPU, the
   # tree and the firmware. The same image on every machine.

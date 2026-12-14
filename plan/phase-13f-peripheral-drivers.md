@@ -349,6 +349,14 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] The README's GPIO "To verify on hardware" items checked on a Pi 5 (phase 15).
       - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
+      - [ ] A `level_input` concept in decision 0088 (a one-shot wait for a level, its
+            interrupt on only while waiting), taken from `rp1::gpio_bank::pin::wait_level`
+            (decision 0097 item 8) and implemented by BCM2835's GPHEN/GPLEN, with a case
+            in the GPIO contract suite.
+      - [ ] The edge lost between STATUS's read and IRQRESET (README, "Known hazards"):
+            read RIO_IN after IRQRESET and, when it differs from the level the delivered
+            edge implies, deliver the missed edge if armed. One more PCIe read per
+            delivering pin; catches an odd number of lost edges, never an even number.
 - [x] RP1 DesignWare SSI (SPI) and DesignWare I²C.
 
       A new `hal/designware` (decision 0098): DW_apb_i2c and DW_apb_ssi as decision 0088's

@@ -101,3 +101,8 @@ std::size_t strlen(const char* s) noexcept {
 namespace std {
 void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
 } // namespace std
+
+// No heap: a class with a virtual destructor still names these from its deleting
+// destructor (as in uefi-common's runtime), which nothing here calls.
+void operator delete(void*) noexcept { vtr_panic_handler("operator delete", "", 0); }
+void operator delete(void*, std::size_t) noexcept { vtr_panic_handler("operator delete", "", 0); }

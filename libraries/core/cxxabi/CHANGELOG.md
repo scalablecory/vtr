@@ -1,0 +1,23 @@
+# Changelog: cxxabi
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- New, experimental: the C++ runtime of decision 0096 item 2 for the no-OS images of
+  x86-64, AArch64 and RV32. A bounded LSDA parser, the personality's decision and
+  `__gxx_personality_v0`, the `__cxa_*` layer, `std::exception_ptr` with dependent
+  exceptions, the standard exception classes' out-of-line members, and catch matching
+  for classes with no base or a single public base; a per-core pool of four exceptions
+  and caught stack of eight, without heap, atomics or thread-local storage.
+- `cxxabi_lsda_fuzz` with compiler-emitted and hand-written seeds (`fuzz/seeds.py`).
+- RTTI (13j's E4b): `__vmi_class_type_info` (multiple, virtual, private and ambiguous
+  bases), the fundamental, pointer, pointer-to-member, function, enum and array
+  type-infos and the fundamental type-info objects, catch by pointer with its
+  conversions, `__dynamic_cast`, `__cxa_bad_cast` and `__cxa_bad_typeid`; a bounded
+  class-hierarchy walk that panics on malformed type-info. `begin_catch` returns
+  `std::optional<void*>`: a thrown null pointer is caught, not taken for a full stack.
+- `vtr/cxxabi/testing/rtti_*.hpp`: the RTTI case table and the hosted ABI's answers to
+  it, which `cxxabi_rtti_test` regenerates and the no-OS images check.
+- No-OS builds define `__GXX_MERGED_TYPEINFO_NAMES=1` (`vtr_profile`), so
+  `std::type_info` comparison needs no `strcmp`.
