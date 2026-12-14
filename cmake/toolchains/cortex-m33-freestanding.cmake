@@ -22,7 +22,9 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_CXX_MODULE_STD OFF)
 set(VTR_FREESTANDING ON CACHE BOOL "" FORCE)
-set(_f "-mcpu=cortex-m33 -mthumb -mfloat-abi=soft -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -fno-asynchronous-unwind-tables -fno-unwind-tables")
+# -funwind-tables: every function has an EHABI entry in .ARM.exidx, which the in-tree
+# unwinder reads (decision 0096 items 1 and 2).
+set(_f "-mcpu=cortex-m33 -mthumb -mfloat-abi=soft -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -funwind-tables")
 # The constrained profile (decision 0040): one CPU (the default), and 16 KiB per-CPU arena
 # chunks, so the default pool's buckets end at 7 KiB and larger frames take pages.
 string(APPEND _f " -DVTR_ALLOC_CPU_CHUNK_BYTES=16384")
@@ -34,4 +36,7 @@ execute_process(
 set(VTR_LIBGCC ${VTR_LIBGCC} CACHE FILEPATH "libgcc for the image (ARMv6-M Thumb multilib)")
 # Last on every link line, after the libraries that call its helpers.
 set(CMAKE_CXX_STANDARD_LIBRARIES "${VTR_LIBGCC}")
-set(CMAKE_EXE_LINKER_FLAGS_INIT "-nostdlib -nostartfiles -static")
+# --no-merge-exidx-entries: every function keeps its own index entry, so the post-link
+# check (tools/footprint/unwind_check.py) tells a function with no entry from one whose
+# entry the linker folded into its neighbour's.
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-nostdlib -nostartfiles -static -Wl,--no-merge-exidx-entries")

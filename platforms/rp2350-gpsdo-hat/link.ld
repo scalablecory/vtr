@@ -20,6 +20,10 @@ SECTIONS
   .image_def : ALIGN(4) { KEEP(*(.image_def)) } > FLASH
   .text : { *(.text .text.*) } > FLASH
   .rodata : ALIGN(4) { *(.rodata .rodata.*) } > FLASH
+  /* The EHABI unwind tables (decision 0096): the index, sorted by the linker, and the
+     entries too long to sit in it; counted in the flash budget. */
+  .ARM.extab : { *(.ARM.extab .ARM.extab.*) } > FLASH
+  .ARM.exidx : ALIGN(4) { __exidx_start = .; *(.ARM.exidx .ARM.exidx.*) __exidx_end = .; } > FLASH
   .init_array : ALIGN(4)
   {
     __init_array_start = .;
@@ -51,7 +55,7 @@ SECTIONS
   } > RAM
   __flash_used = __data_load + SIZEOF(.data) - ORIGIN(FLASH);
   __ram_used = __stack_top - ORIGIN(RAM);
-  /DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment) *(.note*) }
+  /DISCARD/ : { *(.comment) *(.note*) }
 }
 ASSERT(ADDR(.image_def) - ORIGIN(FLASH) < 4K, "IMAGE_DEF must lie within the first 4 KiB")
 ASSERT(__flash_used <= 256K, "gpsdo-hat image: over its flash budget of 256 KiB")

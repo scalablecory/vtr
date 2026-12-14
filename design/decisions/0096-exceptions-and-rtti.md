@@ -6,9 +6,7 @@
 - Supersedes: [0004](0004-error-handling.md).
 - Amends: [0011](0011-native-io-api-shape.md) (a completion's status holds only the
   value-class codes of item 4).
-- Governs: `cmake/vtr.cmake`, `hal/aarch64/`, `hal/cortex_m/`, `hal/riscv/`,
-  `hal/x86_64/`, `libraries/core/core/`, `libraries/core/coro/`, `libraries/io/async-io/`,
-  `libraries/net/http/`, `tests/freestanding/`
+- Governs: `cmake/`, `hal/`, `libraries/`, `platforms/`, `tests/`, `tools/`
 
 ## Context
 
@@ -135,9 +133,12 @@ The phase's decisions:
 - **6. `noexcept` boundaries.** Interrupt handlers, completion and timer callbacks, the
   executor loop and everything an ISR calls are `noexcept`, checked by
   `static_assert(std::is_nothrow_invocable_v<...>)` in the concepts that accept them
-  (13h's D23). An exception escaping a detached task is a panic naming the task. ISR
-  files stay built without unwind tables; an unwind that reaches one finds no entry and
-  terminates, and `std::terminate` is the platform panic.
+  (13h's D23). An exception escaping a detached task is a panic naming the task. The
+  interrupt entry stubs (assembly, and the trap frame they build) have no unwind entry;
+  an unwind that reaches one finds none and terminates, and `std::terminate` is the
+  platform panic. The C++ handlers they call keep their tables (E2), so a panic's
+  backtrace reaches the stub; E2's post-link check lists the stubs
+  (`tools/footprint/unwind_exempt.json`).
 - **7. The freestanding rule changes** from "no exceptions, RTTI" to "exceptions and
   RTTI through the in-tree runtime". The text changes now, in this record's commit, in
   `CLAUDE.md`, `plan/rules.md`, `.claude/rules/code.md`, the `new-library` skill,

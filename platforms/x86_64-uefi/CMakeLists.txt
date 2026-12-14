@@ -16,8 +16,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   # An image whose code disagrees with the runtime on the allocators' configuration does
   # not link (review CA-3): built on its own, the link error must name the symbol.
   vtr_uefi_image(NAME alloc_config_mismatch SOURCES tests/alloc_config_mismatch.cpp
-    DEPS x86_64-uefi)
-  set_target_properties(alloc_config_mismatch PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    DEPS x86_64-uefi NOT_BUILT)
   target_compile_options(alloc_config_mismatch PRIVATE
     -UVTR_ALLOC_CPU_CHUNK_BYTES -DVTR_ALLOC_CPU_CHUNK_BYTES=65536)
   add_test(NAME alloc_config_mismatch_link

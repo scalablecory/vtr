@@ -21,11 +21,29 @@ else()
   set(VTR_MCU_IMAGES OFF CACHE INTERNAL "")
 endif()
 
-# vtr_uefi_image(NAME n SOURCES ... DEPS ...)
+# Every image gets the post-link unwind check (decision 0096 item 1): each function has
+# an unwind entry, but for the stubs tools/footprint/unwind_exempt.json lists and the
+# toolchain's libgcc helpers on the microcontroller profiles. Test <n>_unwind_tables,
+# beside the footprint gates.
+function(_vtr_unwind_check name)
+  if(VTR_BUILD_TESTS)
+    set(runtime "")
+    if(VTR_LIBGCC)
+      set(runtime --runtime ${VTR_LIBGCC})
+    endif()
+    add_test(NAME ${name}_unwind_tables COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/unwind_check.py $<TARGET_FILE:${name}> ${runtime})
+    set_tests_properties(${name}_unwind_tables PROPERTIES
+      LABELS "footprint;build-target:${name}")
+  endif()
+endfunction()
+
+# vtr_uefi_image(NAME n SOURCES ... DEPS ... [NOT_BUILT])
 # Produces <n>.elf, <n>.efi and <n>.img (FAT ESP with EFI/BOOT/BOOTX64.EFI, or
-# BOOTAA64.EFI on AArch64).
+# BOOTAA64.EFI on AArch64). NOT_BUILT: left out of the build (EXCLUDE_FROM_ALL) and of
+# the unwind check, for an image whose test is its link error.
 function(vtr_uefi_image)
-  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(A "NOT_BUILT" "NAME" "SOURCES;DEPS" ${ARGN})
   set(deps "")
   foreach(d IN LISTS A_DEPS)
     vtr_require(${d})
@@ -47,6 +65,11 @@ function(vtr_uefi_image)
             $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.efi $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.img
             ${VTR_UEFI_ARCH}
     VERBATIM)
+  if(A_NOT_BUILT)
+    set_target_properties(${A_NAME} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+  else()
+    _vtr_unwind_check(${A_NAME})
+  endif()
 endfunction()
 
 # vtr_mcu_image(NAME n SOURCES ... DEPS ...)
@@ -70,6 +93,7 @@ function(vtr_mcu_image)
   target_link_options(${A_NAME} PRIVATE -T ${A_LINKER_SCRIPT} -Wl,--gc-sections
     -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map)
   set_target_properties(${A_NAME} PROPERTIES LINK_DEPENDS ${A_LINKER_SCRIPT})
+  _vtr_unwind_check(${A_NAME})
 endfunction()
 
 # vtr_kernel_image(NAME n SOURCES ... DEPS ...)
@@ -95,6 +119,7 @@ function(vtr_kernel_image)
     COMMAND /usr/bin/llvm-objcopy-20 -O binary $<TARGET_FILE:${A_NAME}>
             $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.img
     VERBATIM)
+  _vtr_unwind_check(${A_NAME})
 endfunction()
 
 # vtr_dtb(NAME n SOURCE file.dts [SET /path:prop=value ...]): <n>.dtb in the build tree,

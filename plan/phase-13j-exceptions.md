@@ -118,8 +118,16 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       the arena, 22 the transition); the rule edits in `CLAUDE.md`, `plan/rules.md`,
       `.claude/rules/code.md`, `.claude/README.md`, the `new-library` skill,
       `design/requirements.md` REQ-S5 and `ARCHITECTURE.md`.
-- [ ] E2. Build: presets and linker scripts that keep `.eh_frame`/`.ARM.exidx`, and a
+- [x] E2. Build: presets and linker scripts that keep `.eh_frame`/`.ARM.exidx`, and a
       post-link check that every function in a no-OS image has an unwind entry.
+      Evidence: the freestanding toolchain files build `-funwind-tables` and link
+      `--eh-frame-hdr` (RV32 now links with ld.lld-20; Cortex-M with
+      `--no-merge-exidx-entries`); the linker scripts keep the sections;
+      `tools/footprint/unwind_check.py` runs as `<image>_unwind_tables` for every UEFI,
+      MCU and kernel image (exemptions in `tools/footprint/unwind_exempt.json`, decision
+      0096 item 6), with `tools/tests/test_unwind_check.py` and 14 of 14 mutations
+      killed (`tools/tests/unwind_check_mutations.json`); sizes before and after per
+      image in `research/cxx-exceptions-rtti-noos/unwind-table-sizes.md`.
 - [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
       two-phase raise and resume): x86-64 first, then AArch64 and RV32.
 - [ ] E4. The personality routine, LSDA parser, `__cxa_*` layer, per-core pool and caught

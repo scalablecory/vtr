@@ -13,6 +13,12 @@ SECTIONS
 {
   .text : { KEEP(*(.text.vtr_start)) *(.text .text.*) } > CODE
   .rodata : ALIGN(4) { *(.rodata .rodata.* .srodata .srodata.*) } > CODE
+  /* The unwind tables (decision 0096): the search table --eh-frame-hdr builds, the CFI
+     and the LSDAs, read by the in-tree unwinder through these symbols
+     (libraries/core/unwind, image_tables.cpp). */
+  .eh_frame_hdr : ALIGN(4) { __eh_frame_hdr_start = .; *(.eh_frame_hdr) __eh_frame_hdr_end = .; } > CODE
+  .eh_frame : ALIGN(4) { __eh_frame_start = .; *(.eh_frame) __eh_frame_end = .; } > CODE
+  .gcc_except_table : { *(.gcc_except_table .gcc_except_table.*) } > CODE
   .init_array : ALIGN(4)
   {
     __init_array_start = .;
@@ -45,5 +51,5 @@ SECTIONS
     . += 16K;
     __stack_top = .;
   } > RAM
-  /DISCARD/ : { *(.comment) *(.note*) *(.riscv.attributes) *(.eh_frame*) }
+  /DISCARD/ : { *(.comment) *(.note*) *(.riscv.attributes) }
 }

@@ -15,6 +15,9 @@ Single objects and small static programs only; nothing builds the tree. Output g
 | `eh_end.S` | The zero word ending `.eh_frame`, which a `-nostartfiles` RV32 link lacks |
 | `run_link.py` | Builds and links `probe.cpp` per target and mode against the stock runtime with `--gc-sections`, prints section sizes, the C-library symbols wanted and the exit status |
 | `heap.sh` | Reads, under gdb, the bytes the runtime `malloc`ed at start-up and after one throw |
+| `sizes.py` | Allocated section bytes (code, read-only data, unwind tables) of every image in the five no-OS build trees, as JSON |
+| `compare.py` | Two `sizes.py` results as the tables of `unwind-table-sizes.md` |
+| `unwind-table-sizes.md` | Every image's size before and after phase 13j's E2 kept the unwind tables |
 
 Commands, from the checkout root, with the presets configured in the main checkout's
 `build/` (any configured `build/` works: `B=... run_tus.sh`):
