@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <vector>
 #include <vtr/block/memory_device.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/fat/check.hpp>
@@ -27,7 +28,6 @@ alignas(64) std::byte image[max_blocks * 512];
 alignas(64) std::byte log_bytes[16 * 512];
 alignas(64) std::byte cache_mem[4 * 512];
 alignas(64) std::byte data_mem[2048];
-std::uint64_t bitmap[(max_blocks + 2 + 63) / 64]; // a cluster count is below the blocks
 using disk_device = block::memory_device<2, 4>;
 using device = fat::testing::fenced_device<disk_device>;
 using volume = fat::volume<device, 4>;
@@ -65,8 +65,12 @@ task<void> walk(volume& v, fat::file dir, int depth) {
 
 task<void> run(device& d, volume& v, bool& done) {
   if (auto m = co_await v.mount(d, cache_mem); m) {
+    // Exactly the words the volume needs, on the heap: a cluster number from the image
+    // used as an index past them is an overflow ASan reports.
+    std::vector<std::uint64_t> words(fat::check_bitmap_words(v.geometry()));
+    const std::span<std::uint64_t> bitmap(words);
     if (auto r = co_await fat::check(v, bitmap); !r && r.error() == fat::error::invalid_argument)
-      __builtin_trap(); // the bitmap is large enough for any volume of 256 blocks
+      __builtin_trap(); // the bitmap is the size check_bitmap_words() gives
     // Repaired, whatever it held, the volume checks clean of everything repair() fixes.
     if (auto r = co_await fat::repair(v, bitmap); r) {
       auto again = co_await fat::check(v, bitmap);

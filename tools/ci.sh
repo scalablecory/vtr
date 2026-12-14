@@ -35,28 +35,14 @@ sources() {
   git ls-files '*.cpp' '*.hpp' | grep -E '^(libraries|hal|platforms|tools|examples|tests)/'
 }
 
-NUMERIC_TESTS='^(fmath|linalg|color|wide|stability|timebase|robust|estimation|servo|clocksim|gpsdo)_test$'
-
 stage_build_test() {
   preset=$1
   cmake --preset "$preset"
   cmake --build --preset "$preset"
-  case "$preset" in
-    linux-tsan) ctest --preset "$preset" -L '^tsan$' ;;
-    # x86-64-v3 (FMA): the numeric libraries must give the baseline's results (C-FMA1).
-    linux-fma) ctest --preset "$preset" -R "$NUMERIC_TESTS" ;;
-    # AArch64 under qemu-aarch64 (user mode): weak memory ordering, the double FMA, 64-bit
-    # long double. qemu-user has no io_uring (the tests that run rings are not registered
-    # under an emulator, VTR_URING_RUNS in cmake/vtr.cmake) and the namespace tests re-exec
-    # host tools, so those are left to x86-64 and to the phase-14 Arm cloud hosts. Scripts
-    # run target binaries through the emulator they are given (CMAKE_CROSSCOMPILING_EMULATOR).
-    linux-aarch64)
-      ctest --preset "$preset" -LE '^(long|netns|example)$' ;;
-    # Tests labelled "long" (the simulated week) run optimized only. A label regex matches
-    # whole labels: every test also has build-target:<target>, whose name may hold a word.
-    linux-clang) ctest --preset "$preset" ;;
-    *) ctest --preset "$preset" -LE '^long$' ;;
-  esac
+  # Which tests each preset runs (TSan the threaded ones, FMA the numeric ones, long and
+  # quiet ones left out) is PRESETS in tools/ci/run.py, the outer tier's own list; a
+  # selection that matches no test fails.
+  python3 tools/ci/run.py ctest "$preset"
 }
 
 stage_release() {

@@ -36,6 +36,9 @@ runs again. A skipped test is recorded as skipped (and listed), not as passed.
 usage: run.py inner COMPONENT[,...] [--budget S]       (300 s)
        run.py outer|last-line [--budget S] [--only STAGE,...]   (1200 s, 3600 s)
        run.py status [outer|last-line]                what is left at this tree
+       run.py ctest PRESET     the preset's tests by its selection (PRESETS), all of them
+                               and not only what changed: `ci.sh build-test`'s test run.
+                               Fails when the selection matches no test.
 Exit: 0 everything in the tier has passed at this tree; 1 a unit failed; 3 work is left
 (the deadline came first; run again).
 """
@@ -85,6 +88,14 @@ PRESETS = [
     ('qemu-riscv32', ['-LE', '^long$']),
     ('linux-aarch64', ['-LE', '^(long|netns|example|uring|quiet)$']),
 ]
+# A preset PRESETS does not list (linux-fuzz, linux-coverage) runs all but these.
+DEFAULT_SELECT = ['-LE', '^(long|quiet)$']
+
+
+def selection(preset):
+    """The ctest arguments choosing a preset's tests: the one definition the tiers and
+    `ci.sh build-test` (through `run.py ctest`) share."""
+    return dict(PRESETS).get(preset, DEFAULT_SELECT)
 
 
 # --------------------------------------------------------------------------- utilities
@@ -386,6 +397,31 @@ def test_units(preset, select):
     return units
 
 
+def no_tests_note(select):
+    # A selection that matches nothing builds the preset and passes having tested nothing.
+    return 'the selection `%s` matches no test' % ' '.join(select)
+
+
+def run_ctest(preset):
+    """`run.py ctest PRESET`: every test the preset's selection names, in one ctest run.
+    The exit status is ctest's, or 1 when the selection matches no test."""
+    select = selection(preset)
+    bdir = os.path.join(ROOT, 'build', preset)
+    p = subprocess.run(['ctest', '--show-only=json-v1'] + select, cwd=bdir, capture_output=True,
+                       text=True)
+    if p.returncode:
+        sys.stderr.write(p.stderr)
+        print('run.py ctest: ctest could not list the tests of %s' % preset)
+        return 1
+    n = len(json.loads(p.stdout)['tests'])
+    if n == 0:
+        print('run.py ctest: %s: %s' % (preset, no_tests_note(select)))
+        return 1
+    print('run.py ctest: %s: %d tests (%s)' % (preset, n, ' '.join(select)))
+    sys.stdout.flush()
+    return subprocess.run(['ctest', '--preset', preset] + select, cwd=ROOT).returncode
+
+
 def stage_preset(preset, select, dl, dry):
     ledger = Ledger('test-' + preset)
     if dry:
@@ -395,6 +431,8 @@ def stage_preset(preset, select, dl, dry):
         units = test_units(preset, select)
         if units is None:
             return 'ctest failed to list'
+        if not units:
+            return no_tests_note(select)
         pending = [n for n, fp in units if not ledger.done(n, fp)]
         return len(pending)
     log = fresh_log(preset)
@@ -404,6 +442,8 @@ def stage_preset(preset, select, dl, dry):
     units = test_units(preset, select)
     if units is None:
         return Result('FAIL', 'ctest -N', log, excerpt(log))
+    if not units:
+        return Result('FAIL', no_tests_note(select), log)
     fps = dict(units)
     pending = [n for n, fp in units if not ledger.done(n, fp)]
     skipped_before = sorted(n for n, fp in units if ledger.done(n, fp) and
@@ -821,6 +861,10 @@ def main():
             sys.exit('usage: run.py inner COMPONENT[,COMPONENT...]')
         budget = float(args[args.index('--budget') + 1]) if '--budget' in args else 300
         return inner(args[1].split(','), budget)
+    if mode == 'ctest':
+        if len(args) != 2:
+            sys.exit('usage: run.py ctest PRESET')
+        return run_ctest(args[1])
     tier = mode if mode in TIERS else (args[1] if mode == 'status' and len(args) > 1 else 'last-line')
     if tier not in TIERS:
         sys.exit(__doc__)

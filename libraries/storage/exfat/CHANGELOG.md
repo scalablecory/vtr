@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The fuzz target gives the checker a bitmap of exactly the volume's size, on the heap,
+  so ASan reports a cluster number used as an index past it (the checker range-checks
+  each before the bitmap; no such read was found).
 - New (decision 0051): exFAT read and write over any `io::block_device`: the allocation
   bitmap, the up-case table (read compressed or not, its checksum checked), boot-region,
   entry-set and name-hash checksums, contiguous (NoFatChain) files and FAT chains, valid

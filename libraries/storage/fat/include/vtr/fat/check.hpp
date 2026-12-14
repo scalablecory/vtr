@@ -308,7 +308,7 @@ struct checker {
         if (cl == 0) {
           ++r.bad_chains;
           usable = false;
-        } else if (marked(cl)) { // a loop back to a directory already walked, or a cross-link
+        } else if (l.valid_cluster(cl) && marked(cl)) { // a loop, a cross-link (else chain())
           ++r.cross_links;
           usable = false;
         }

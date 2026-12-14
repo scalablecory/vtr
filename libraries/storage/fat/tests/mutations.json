@@ -83,5 +83,21 @@
   "test": "fat_test",
   "filter": "handle naming a sector past",
   "why": "sector() refuses an LBA past the volume"
+ },
+ {
+  "file": "libraries/storage/fat/include/vtr/fat/check.hpp",
+  "from": "} else if (l.valid_cluster(cl) && marked(cl)) {",
+  "to": "} else if (marked(cl)) {",
+  "test": "fat_test",
+  "filter": "cluster past the volume is a bad chain",
+  "why": "the checker range-checks a directory entry's cluster before it reads the bitmap"
+ },
+ {
+  "file": "libraries/storage/fat/include/vtr/fat/check.hpp",
+  "from": "} else if (l.valid_cluster(cl) && marked(cl)) {",
+  "to": "} else if (marked(cl)) {",
+  "cmd": "python3 tools/check.py test fat_fuzz_replay -p linux-asan",
+  "timeout": 600,
+  "why": "the fuzz target reaches the range check (seeds *_dir_cluster_past_volume; ASan reports the read past its bitmap)"
  }
 ]

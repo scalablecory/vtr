@@ -792,13 +792,24 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (17 and 6 s at `-O2`). Removing them needs smaller scenarios, or the owner's
         acceptance of the override.
   - [ ] `-Og`'s debug quality in GDB is not measured.
-  - [ ] Finding: `ci.sh build-test linux-tsan` selects `-L '^tsan$'`, a label no test
+  - [x] Finding: `ci.sh build-test linux-tsan` selects `-L '^tsan$'`, a label no test
         carries, so it builds the tree and runs no test; the outer tier's `TSAN`
-        selection (`tools/ci/run.py`) is right.
+        selection (`tools/ci/run.py`) is right. Fixed: `build-test` runs `run.py ctest
+        PRESET`, the tiers' `PRESETS` selection; a selection listing no test fails there
+        and in a tier's stage, and `tools/tests/test_ci_labels.py` checks each `-R`
+        selection against the tests the preset registers.
+  - [x] Finding: `fat_test` failed under ASan ("chains and entries out of range never
+        reach past the volume"): the checker looked a directory entry's first cluster up
+        in its bitmap before range-checking it, so a cluster past the volume read past
+        the caller's bitmap. Fixed in `check.hpp`, with a test that fails without ASan;
+        the fuzz target's bitmap is now the volume's exact size on the heap, with two
+        seeds that reach the path (exfat's fuzz target the same; its checker had no such
+        read).
   - [ ] Finding: `ntp_full_interop_chrony` takes 100 to 103 s on linux-gcc at either
         level (it waits on chrony), over the one-minute limit; it failed in the `-O0`
         run (load 12).
-  - [ ] Finding: linux-fuzz (ASan at `RelWithDebInfo`) has no `-fno-omit-frame-pointer`.
+  - [x] Finding: linux-fuzz (ASan at `RelWithDebInfo`) has no `-fno-omit-frame-pointer`.
+        Added in `CMakePresets.json`.
 
 ### Wave 4: structural code work (the two build slots, in turn)
 
