@@ -320,7 +320,7 @@
   "filter": "an http target with an empty host is refused",
   "why": "equals_lower compares with case: \"HTTPS\" is not https"
  },
- {"file": "libraries/net/uri/src/uri.cpp", "from": "      if (!in(c, detail::unreserved | detail::sub_delim) && c != ':')", "to": "      if (false)", "test": "uri_test", "filter": "checks an IP literal's characters", "why": "an IP literal's '%' (a zone) passes the light split"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "      if (!in(c, detail::unreserved | detail::sub_delim) && c != ':')", "to": "      if (!in(c, detail::unreserved | detail::sub_delim) && c != ':' && c != '%')", "test": "uri_test", "filter": "checks an IP literal's characters", "why": "an IP literal's '%' (a zone) passes the light split"},
  {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (host_end == std::string_view::npos || host_end == 1)", "to": "    if (host_end == std::string_view::npos)", "test": "uri_test", "filter": "checks an IP literal's characters", "why": "an empty IP literal \"[]\" passes the light split"},
  {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (!valid_chars(text.substr(0, at), detail::unreserved | detail::sub_delim | detail::colon_at))", "to": "    if (false)", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes any userinfo"},
  {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (!valid_chars(text.substr(0, host_end), detail::unreserved | detail::sub_delim))", "to": "    if (false)", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes any reg-name"},
