@@ -121,7 +121,9 @@ after it) is the `merge-worker` skill.
   job per command, and no polling of its output. Never wait on `pgrep -f PATTERN`: other
   workers run the same commands, so such a loop waits on their jobs and may never end
   (2026-12-13: two loops on `mutate.py --spec` and `ci.sh deps` held finished workers
-  open for over an hour).
+  open for over an hour). When a turn ends while a job runs, say which job and that the
+  report is still to come; never end on the job's output alone (2026-12-13: a worker
+  ended on "waiting" and the lead had to ask for its report).
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`,
   not a full gate; a changed or added behaviour needs the gate. To remove an overload,
   delete it first and let `check.py build -k` list its callers.
@@ -132,7 +134,8 @@ after it) is the `merge-worker` skill.
   Read the log the check names, or its summary, whole.
 - Before you report, merge main into your branch. Main gains checks and conventions while
   you work (2026-12-13: three branches failed on ones added after their base). Then:
-  - rebuild and retest what the merge touches;
+  - rebuild and retest what the merge touches, and run the preset-wide checks the brief
+    names (`ci.sh build-test` and the like) after this merge, not before it;
   - `tools/ci.sh deps` (if it reports dependency errors on files you did not touch,
     reconfigure linux-gcc first: `cmake --preset linux-gcc`, and rerun);
   - `tools/decisions.py check` when your branch or the merge added or changed a decision
