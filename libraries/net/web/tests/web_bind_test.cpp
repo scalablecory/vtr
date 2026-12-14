@@ -123,6 +123,14 @@ struct app {
 
 } // namespace
 
+TEST_CASE("web: binds_state says which state types a table's handlers take") {
+  CHECK(web::binds_state<api, counter>);           // count(counter&)
+  CHECK(web::binds_state<api, greeting>);          // greet(const greeting&, ...)
+  CHECK(web::binds_state<api, todos>);             // member functions of todos
+  CHECK(!web::binds_state<api, std::string_view>); // a capture, not a state
+  CHECK(!web::binds_state<web::routes<web::get<"/c/{c}", country>>, counter>);
+}
+
 TEST_CASE("web: a handler binds the state objects by type") {
   fixture f;
   app a;
