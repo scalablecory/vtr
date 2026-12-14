@@ -242,10 +242,6 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - [ ] both sides, nested throws, pool exhaustion, an ISR frame, a frame with no
             table;
       - [ ] fuzz targets for the CFI and LSDA parsers;
-      - [ ] a qemu-riscv32 case in `unwind_frames` that checks each LSDA table whose
-            end wraps 32 bits returns `truncated`, which kills the three surviving
-            `lsda.hpp` mutants of `libraries/core/cxxabi/tests/mutations.json` with
-            `--cmd`;
       - [ ] `-fno-exceptions` and `-fno-rtti` removed from `vtr_profile`, every footprint gate
             re-baselined, and the M1 sizes recorded.
 - [ ] E7. `task`, `task_scope` and the executors: propagation across `co_await`, the

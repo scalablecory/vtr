@@ -15,9 +15,8 @@
 #include <typeinfo>
 
 #include <vtr/core/panic.hpp>
+#include <vtr/cxxabi/detail/rtti.hpp>
 #include <vtr/cxxabi/type_info.hpp>
-
-#include "rtti.hpp"
 
 namespace {
 

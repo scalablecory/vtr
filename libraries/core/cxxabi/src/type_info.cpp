@@ -1,4 +1,4 @@
-// std::type_info's virtual members, the type-info comparisons of rtti.hpp, and the
+// std::type_info's virtual members, the type-info comparisons of detail/rtti.hpp, and the
 // members of type_info.hpp's classes that do not walk a hierarchy or match a pointer
 // (those are src/class_walk.cpp and src/pointer_type_info.cpp). Compiled with RTTI: the
 // vtables these definitions emit carry their type-infos, and defining
@@ -8,9 +8,8 @@
 #include <cstring>
 #include <typeinfo>
 
+#include <vtr/cxxabi/detail/rtti.hpp>
 #include <vtr/cxxabi/type_info.hpp>
-
-#include "rtti.hpp"
 
 namespace {
 

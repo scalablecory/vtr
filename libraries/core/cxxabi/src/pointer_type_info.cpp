@@ -5,9 +5,8 @@
 #include <cstddef>
 #include <typeinfo>
 
+#include <vtr/cxxabi/detail/rtti.hpp>
 #include <vtr/cxxabi/type_info.hpp>
-
-#include "rtti.hpp"
 
 namespace {
 

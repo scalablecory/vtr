@@ -1,4 +1,5 @@
-// What the type-info sources share (src/type_info.cpp defines these): comparing two
+// What the type-info sources of the no-OS runtime share (src/type_info.cpp defines
+// these; hosted builds have no definition): comparing two
 // type-infos by the type they name, and by their own class (the kind of type).
 #pragma once
 

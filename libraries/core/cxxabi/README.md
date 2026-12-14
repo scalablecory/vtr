@@ -68,6 +68,8 @@ Footprint gate: `cxxabi_footprint`.
   core's state and the image's exception table (no-OS builds).
 - `include/vtr/cxxabi/type_info.hpp`: the `__cxxabiv1` type-info classes, the walk's
   bounds, `__dynamic_cast` and `__cxa_bad_*` (no-OS).
+- `include/vtr/cxxabi/detail/rtti.hpp`: the type-info comparisons the type-info sources
+  share (no-OS).
 - `include/vtr/cxxabi/testing/lsda_builder.hpp`: hand-written LSDAs for tests, the fuzz
   seeds and the benchmark (hosted).
 - `include/vtr/cxxabi/testing/rtti_hierarchies.hpp`: the class hierarchies of the RTTI
@@ -88,7 +90,6 @@ Footprint gate: `cxxabi_footprint`.
 - `src/type_info.cpp`: `std::type_info`'s virtual members, the type-info comparisons, the
   type-info classes' plain members, and (through `__fundamental_type_info`'s key
   function) the fundamental type-info objects.
-- `src/rtti.hpp`: the comparisons the type-info sources share.
 - `src/class_walk.cpp`: the bounded class-hierarchy walk, catch by base class and
   `__dynamic_cast`.
 - `src/pointer_type_info.cpp`: catch by pointer and pointer to member.
