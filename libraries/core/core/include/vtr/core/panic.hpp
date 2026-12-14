@@ -1,4 +1,4 @@
-// Fatal-error path for broken invariants (decision 0004). Never returns.
+// Fatal-error path for broken invariants (decision 0096 item 4). Never returns.
 #pragma once
 
 #include <source_location>

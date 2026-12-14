@@ -214,11 +214,21 @@ are the root complex, then GENET with its PHY, then RP1's PIO.
         - AES key unwrap, which needs AES decryption;
         - the SSWU hash-to-curve map;
         - P-256 group arithmetic moved out of `detail/`.
-  - [ ] For the hostapd peer test, the owner loads `mac80211_hwsim radios=0` once (root).
-        After that an unprivileged test creates its radios in its own namespace. hostapd
-        is built from source under `~/.local/opt`, after asking the owner for the libnl
-        and OpenSSL development headers it needs. The test's hostapd config sets no
-        country code, because the regulatory commands need root.
+  - [ ] The hostapd peer test: an unprivileged test creates its radios in its own
+        namespace and skips, not fails, while `mac80211_hwsim` is not loaded. Loading it
+        needs root, so that part is the owner's and is in phase 15 (M6). The test's
+        hostapd config sets no country code, because the regulatory commands need root.
+        hostapd is built (2026-12-13, Claude, without root):
+        - hostapd 2.11 from w1.fi, its signature checked against the release key
+          (fingerprint EC4A A0A9 91A5 F246 4582 D52D 2B6E F432 EFC8 95FA); tarball
+          sha256 `2b3facb632fd4f65e32f4bf82a76b4b72c501f995a4f62e330219fe7aed1747a`;
+        - built with the nl80211 driver, SAE, 802.11n/ac/ax and OpenSSL, into
+          `~/.local/opt/hostapd-2.11/bin` (source and `.config` in
+          `~/.local/src/hostapd-2.11`);
+        - against libnl-3, libnl-genl-3 and libssl headers from noble's -dev packages
+          (`apt-get download`, whose hashes apt checks against the signed archive),
+          unpacked into `~/.local/opt/hostapd-deps`, with no system install. They link
+          to the installed runtime libraries, whose versions match.
 - [ ] 20. **Bluetooth (all four boards):** H4 over the UART, vendor patch download, HCI
       reset and version, against vtr's own simulated controller (BlueZ's `btvirt`
       rejects Broadcom's vendor commands). Then `btvirt -s` over a Unix socket, with no

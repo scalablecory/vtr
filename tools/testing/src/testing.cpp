@@ -49,6 +49,20 @@ std::size_t failures() noexcept { return failure_count; }
   ::_exit(code);
 }
 
+namespace {
+// Runs one case; returns 0, or what the case's longjmp carried: 1 for a REQUIRE failure,
+// 2 for a SKIP. Tests must not rely on destructors running after either (resources may
+// leak then). A function of its own, never inlined, so that no local of run_all's loop
+// lives across the setjmp: a longjmp may leave such a local indeterminate (C11 7.13.2.1),
+// which GCC's -Wclobbered reports when optimizing.
+[[gnu::noinline]] int run_one(test_case* t) noexcept {
+  const int jumped = setjmp(abort_point);
+  if (jumped == 0)
+    t->fn();
+  return jumped;
+}
+} // namespace
+
 int run_all(std::string_view filter, bool list_only, unsigned shard, unsigned shards) noexcept {
   int failed = 0;
   ran_count = 0;
@@ -66,11 +80,7 @@ int run_all(std::string_view filter, bool list_only, unsigned shard, unsigned sh
     }
     current_failed = false;
     ++ran_count;
-    // REQUIRE failures (1) and SKIP (2) longjmp here. Tests must not rely on destructors
-    // running after a failed REQUIRE or a SKIP (resources may leak in that case).
-    const int jumped = setjmp(abort_point);
-    if (jumped == 0)
-      t->fn();
+    const int jumped = run_one(t);
     if (current_failed) {
       ++failed;
       std::fprintf(stderr, "FAILED: %.*s\n", static_cast<int>(t->name.size()), t->name.data());

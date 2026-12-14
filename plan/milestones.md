@@ -64,8 +64,9 @@ emulation (13b and 13f) alone. M5 is reached when all of these hold:
      measurements, and ordering and populating 13e's HAT.
    - to phase 14 if it needs a cloud instance.
 
-   An item that needs the owner but neither of those stays in M5 and is asked for.
-   Examples: 11c's Windows VM and 13d's listening.
+   - to phase 15 (M6, "The owner's items") if it needs the owner (the owner,
+     2026-12-13). Examples: the runs in 11c's Windows VM, 13d's listening, loading
+     `mac80211_hwsim`, and 13h's approvals.
 4. **The tree is exception-first** (phase 13j) and the no-OS heap is in (13i), so phases
    14 and 15 write no code in a style about to change.
 5. **Declared by Claude** (the owner's direction of 2026-12-08), after
@@ -89,6 +90,8 @@ It covers:
 - The microcontrollers.
 - The Raspberry Pi boards.
 - The GPSDO HAT.
+- The items that need the owner (the owner, 2026-12-13): approvals, the Windows VM runs,
+  listening, and root on the development machine.
 
 M6 is reached when every item in phase 15 is checked. Phase 15 starts only after M5 is
 declared, and does not wait for M7.

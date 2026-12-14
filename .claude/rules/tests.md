@@ -68,8 +68,14 @@ Search this list before writing a fake, a run loop or an RNG:
 
 ## Size and time
 
-A test that takes more than a minute is a defect (`CLAUDE.md`). A long test under ASan
-runs at a small size; the full-size scenario runs on linux-gcc and linux-clang.
+A test that takes more than a minute is a defect (`CLAUDE.md`). The minute is the time
+ctest reports for it on linux-gcc in `tools/ci.sh build-test linux-gcc` (eight tests at
+once) with the machine at the load two build-heavy agents make: a 1-minute load average
+up to 16. Other presets run the same test slower, bounded by its timeout times the
+preset's `VTR_TEST_TIME_SCALE` (`cmake/vtr.cmake`: 3 under ASan, 20 under an emulator). A
+long test under ASan runs at a small size; the full-size scenario runs on linux-gcc and
+linux-clang. A test that waits on a real peer (chrony, testssl, tlsfuzzer) is held to
+the same minute.
 
 ## Fuzz targets
 

@@ -38,8 +38,11 @@ phase delivers:
   and alignment of hot types, allocation counts, and inactive-feature cost.
 - Hosted builds pass under ASan and UBSan, and TSan where threads are involved. Parsers and
   untrusted-input paths are fuzzed.
-- Freestanding-capable libraries build without exceptions, RTTI, a general-purpose heap or OS
-  threads. (Exceptions are an open direction: "The owner's standing directions" below.)
+- Freestanding-capable libraries build without a general-purpose heap or OS threads, and
+  with exceptions and RTTI through the in-tree runtime (decision 0096; until phase 13j's
+  E6, `vtr_profile` still builds them `-fno-exceptions -fno-rtti`). Each public operation
+  documents what it throws and what it returns instead (its `Throws:` line and the
+  README's `### Errors`); a parser of input a peer sends at line rate never throws.
 - An I/O abstraction (stream, datagram, packet device, clock, memory provider) is not
   considered settled until it has a Linux implementation, a no-OS implementation and a
   simulated one, all passing the same contract test suite. An abstraction with one
@@ -135,8 +138,11 @@ One policy each, so that components do not choose locally (review
 - **Exhaustion, by layer.** A pool or allocator that is empty returns its empty form (an
   empty lease, `nullptr`); a memory provider returns `std::expected` with its error; an
   I/O operation completes with `io::error::no_buffer_space`; a bounded container's
-  `push`/`add` returns `false`. Panic only where the bound is a sizing error the tests
-  find (coroutine frame storage). The caller counts each exhaustion it absorbs and, if
+  `push`/`add` returns `false`. These stay values because the caller can wait or retry;
+  where it cannot (a full volume, a table that must hold what was loaded) the operation
+  throws `out_of_space`, and 13i's `operator new` throws `std::bad_alloc` (decision 0096
+  item 4, once 13j's E6 lands). Panic only where the bound is a sizing error the tests
+  find (coroutine frame storage, the exception pool). The caller counts each exhaustion it absorbs and, if
   it retries, suspends first (CLAUDE.md, "Failures are not timeouts").
 - **Timers: arming cannot fail** (decision 0093). `arm()` returns nothing, a deadline
   always arms, and a sleep completes with success or `canceled`, so the wait after a
@@ -174,10 +180,12 @@ milestones, open findings go into the next phase, hardware is last.
   phase file; it is done before any hardware work.
 - **C++ exceptions and RTTI** (the owner, 2026-12-13): vtr is designed around exceptions,
   with RTTI, in every build, used appropriately. This is not an opt-in mode. It is phase
-  13j, the first phase after 13b and 13f, done before any hardware work; its design
-  choices are Claude's. Until 13j's first item lands, the freestanding "no exceptions"
-  rule stands in the tree, and work after it is written to 13j's conventions
-  (`research/exceptions-api-conventions.md`).
+  13j, whose E1 to E8 come before 12d's `web` (`PLAN.md`), done before any hardware
+  work; its design choices are Claude's. The conventions are decision 0096: what throws
+  and what stays a value (item 4), the kinds, `Throws:` lines and the README's `###
+  Errors`. Until E6 removes `-fno-exceptions -fno-rtti` from `vtr_profile`, nothing
+  throws in the tree; code written before then returns failures as values, classified by
+  item 4, so that E9 converts it mechanically (item 22).
 - **The heap on no-OS** (the owner, 2026-12-13): no-OS code may use 13i's heap where a heap
   fits; pools and arenas stay preferred where performance calls for them.
 - **M5, M6 and M7** (the owner, 2026-12-13):
@@ -193,6 +201,10 @@ milestones, open findings go into the next phase, hardware is last.
     verify on hardware".
   - Only the part of an item that needs a board moves to phase 15, and only the part
     that needs a cloud instance moves to phase 14.
+  - The part of an item that needs the owner (an approval, the Windows VM, listening,
+    root on the development machine) moves to phase 15's "The owner's items", so M5
+    waits on nothing the owner must do (the owner, 2026-12-13). Anything Claude can do
+    without root (a per-user build, unpacked -dev packages) is done, not moved.
 - **Per-request arenas** (the owner, 2026-12-13): every request or response has an
   arena, specified by the caller, for any allocation made for it, so the caller controls
   the lifetime of what it holds. `http` first (13h's caller-specified arenas item), then

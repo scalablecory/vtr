@@ -18,11 +18,11 @@ Where a section and a record disagree, the record wins. The roadmap is
 | Section | Status |
 |---|---|
 | 1. Vision; 2. Goals and non-goals | Governs. |
-| 3. Principles (3.1 pay-for-use, 3.2 toolchain) | Governs, with [principles.md](principles.md) and [pay-for-use.md](pay-for-use.md). The toolchain is decisions 0005, 0006 and 0038 and [toolchains.md](toolchains.md). |
+| 3. Principles (3.1 pay-for-use, 3.2 toolchain) | Governs, with [principles.md](principles.md) and [pay-for-use.md](pay-for-use.md). The toolchain is decisions 0005, 0006 and 0038 and [toolchains.md](toolchains.md). Exceptions and RTTI are decision 0096, which replaces 3.2's "shall not require exceptions, RTTI". |
 | 4. Overall architecture; 4.1 dependency rules | Governs. The checked form of 4.1 is `tools/check-deps/rules.json` ([dependency-rules.md](dependency-rules.md)); the `hal/` layer is decision 0025. |
 | 5. Library ecosystem | Superseded. The components are in [libraries/README.md](../libraries/README.md) and [hal/README.md](../hal/README.md) (decisions 0010, 0024, 0025, 0035, 0062): `http` is `http` and `http2` (0048), `storage` is `block` (0051), `arch-x86` and `arch-arm` are `hal/x86_64` and `hal/aarch64`, `device-tree` is `devicetree`. |
 | 6. Asynchronous I/O and buffer ownership | The ownership rules govern; the API is decisions 0011, 0012, 0053 and 0054, and its names are snake_case (0002). The code here is illustrative. |
-| 7. Cooperative execution and multicore | The principles govern; the policies are decisions 0013, 0014, 0016, 0029, 0037 and 0040. |
+| 7. Cooperative execution and multicore | The principles govern; the policies are decisions 0013, 0014, 0016, 0029, 0037 and 0040; `unhandled_exception` and failure handling are decision 0096. |
 | 8. Networking (8.1 TCP and QUIC) | 8.1's sans-I/O cores govern. The scope is decisions 0019, 0022, 0042, 0043 and 0063. |
 | 9. HTTP | The goals govern; the design is decisions 0028, 0048 and 0052. |
 | 10. Platform and hardware support | The targets and their order are in [PLAN.md](../PLAN.md). The platform abstraction is decisions 0018, 0036 and 0039; the boards and devices 0049, 0050, 0059, 0060, 0066, 0070, 0080, 0081, 0088, 0090 to 0092; storage (10.6) 0051. |

@@ -67,7 +67,8 @@ if(NOT TARGET vtr_warnings)
     -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion
     -Wnon-virtual-dtor -Wimplicit-fallthrough
     $<$<BOOL:${VTR_WERROR}>:-Werror>)
-  # Library code never throws or uses RTTI in any profile (decision 0004).
+  # Exceptions and RTTI are off while the in-tree runtime does not yet work on every
+  # no-OS target (decision 0096 items 1 and 22).
   add_library(vtr_profile INTERFACE)
   target_compile_options(vtr_profile INTERFACE -fno-exceptions -fno-rtti)
   # Pay-for-use at link time: each function and object in its own section, and programs

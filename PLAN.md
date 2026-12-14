@@ -96,10 +96,25 @@ Phases are not strictly sequential:
 - Phase 13h (agent workability) runs next, ahead of 13f's remaining items (the owner,
   2026-12-13). Most of it builds nothing, so it fans out wide; its code items take the
   two build slots in turn. Its correctness questions (A5) come before the boards work.
-- M5 is every phase but 14 and 15 (the owner folded M5b into M5, 2026-12-13). The
-  boards on emulation (13b, 13f) come first; 13b's needs (phase 8's AArch64 and driver
-  foundations, phase 12's `block` and `nvme`) have landed. The rest follows in the order
-  below, and phases with no ordering constraint run beside it as capacity allows.
+- M5 is every phase but 14 and 15 (the owner folded M5b into M5, 2026-12-13). 13b's
+  needs (phase 8's AArch64 and driver foundations, phase 12's `block` and `nvme`) have
+  landed, and its items are complete.
+- The minimal API (12d `web`'s routing and its one-screen bootable hello world) has
+  priority, after the foundations it builds on (the owner, 2026-12-13). Two lanes, one
+  per build slot (Claude, 2026-12-13):
+  1. **The priority lane:**
+     1. 13h's caller-specified arenas (under way) and 13h's other code items;
+     2. 13j's decision record and runtime (E1 to E8), which settle the error
+        conventions the router is written to;
+     3. 12d `web`, in its file's order up to and including coroutine handlers: URI
+        parsing, the routing core, the host compositions with `vtr_app` and the
+        hello-world example, the run command, coroutine handlers. None of it needs 13i's
+        heap (`research/web-minimal-api.md`, section 7);
+     4. then the order below from its step 2.
+  2. **The other lane:** 13f's remaining drivers in their file's order, then the 13h
+     items that remain, then whatever the order below reaches next.
+
+  Text-only work (research, decision drafts, reviews) runs beside both lanes.
 - Phases 10 to 13g can be reordered by interest. The exceptions:
   - 11b's prototype needs phase 10's TLS record code, and its verdict comes before
     phase 11's HTTP/3 and connection pool, so that those are written once.
@@ -111,14 +126,17 @@ Phases are not strictly sequential:
     the order).
   - 13g comes before phase 14, whose Arm hosts need its GICv3 and ACPI items.
   - 13c's Thread item needs phase 12c's multiple-interface item.
-  - 13d's listening items need the owner, and its ZO-fidelity items need a unit or
-    calibrated captures (phase 15's); neither blocks its software items.
+  - 13d's listening and its ZO-fidelity items (a unit or calibrated captures) are phase
+    15's; neither blocks its software items.
+  - Every item that needs the owner (approvals, the Windows VM runs, listening, root on
+    this machine) is in phase 15 (M6), "The owner's items" (the owner, 2026-12-13).
   - 13e ends at a board ready to order; ordering and bring-up are phase 15's.
-  - 13i's `pmr` resource lands before 12d's `json` and `web`.
-  - 13j is the first phase after 13b and 13f, so that 13i, 12d and later work is
-    written exception-first.
+  - 13i's `pmr` resource lands before 12d's `json` and `web`'s JSON binding and static
+    files; `web`'s routing does not need it.
+  - 13j's E1 to E8 come before 12d's `web`, so that 13i, 12d and later work is written
+    exception-first.
   - 12e comes after 13j and after phase 12's block and SD work.
-  - After 13b and 13f, in this order (Claude, 2026-12-13):
+  - The order of the rest (Claude, 2026-12-13; `web`'s routing goes first, above):
     1. 13j's decision record and runtime (E1 to E8). This settles the error conventions
        every later item writes to.
     2. In parallel:
@@ -126,7 +144,8 @@ Phases are not strictly sequential:
        - 13i, the heap;
        - 12e, the store, from its decision record on. Its views follow 13j's
          conventions, and it needs phase 12's open block and SD items closed first.
-    3. 12d, whose `json` and `web` need 13i's `pmr` resource. Then 12b and 12c, and the
+    3. The rest of 12d: `compress`, `json` (after 13i's `pmr` resource), then `web`'s
+       JSON binding, filters, OpenAPI and static files. Then 12b and 12c, and the
        remaining 13-series phases, 13g and 13k included. 13k's 4B and 5 items need 13f's
        PCIe, xHCI, SDIO and RP1 layers, and its Wi-Fi item needs phase 10's crypto.
 

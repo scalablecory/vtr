@@ -132,7 +132,10 @@ settings (`ccache -c`, another project) uses the user's `~/.config/ccache/ccache
 whose default limit of 5 GiB would clean the shared cache: that file should say
 `max_size = 60G` too. The hosted presets link with LLD 20 (`CMAKE_LINKER_TYPE=LLD`, the
 `hosted-lld` preset); `linux-gcc` adds `-B/usr/lib/llvm-20/bin/` so that GCC finds LLD
-20's `ld.lld` and not the llvm-mos one on `PATH`. Testing has three tiers: `tools/ci.sh inner <component>` (one module, under 5 minutes), `tools/ci.sh outer` (under 20 minutes) and `tools/ci.sh last-line` (ASan, fuzzing and every preset, under 60 minutes).
+20's `ld.lld` and not the llvm-mos one on `PATH`. The debug presets are optimized for
+test time: `linux-gcc` at `-Og`, `linux-asan` and `linux-tsan` at `-O1` with frame
+pointers, `linux-coverage` at `-O0` so line counts stay exact; `linux-clang` is
+`RelWithDebInfo` (`-O2 -g`). Testing has three tiers: `tools/ci.sh inner <component>` (one module, under 5 minutes), `tools/ci.sh outer` (under 20 minutes) and `tools/ci.sh last-line` (ASan, fuzzing and every preset, under 60 minutes).
 
 ## Documentation
 

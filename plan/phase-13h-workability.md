@@ -15,13 +15,10 @@ boards work, because they touch its drivers.
 
 The owner's request schedules every item, including the instruction restructure
 (C1, C2) and the header changes to preview libraries (D3 to D9), which the review left
-for the owner to approve. Three things stay the owner's own:
-
-- [ ] A4: settle the `proposed` decision records: accept them in bulk, or name the ones
-      in doubt.
-- [ ] E4: delete the merged branches and stale worktrees (deletion needs the owner's
-      go-ahead).
-- [ ] C10's part on the owner's machine: memory files outside the repository.
+for the owner to approve. Three things stay the owner's own (A4, settling the proposed
+decision records; E4, deleting merged branches and stale worktrees; C10's part on the
+owner's machine). They moved to phase 15's "The owner's items" (M6) at the owner's
+direction, 2026-12-13.
 
 ## How it fans out
 
@@ -683,6 +680,34 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the F6/F10 self-review (2026-12-13). A heap overflow in `fat` went unseen
+        because no tier anyone runs includes ASan:
+        - `ci.sh inner NAME` also runs the component's tests under linux-asan (`fat_test`
+          takes 8 s there);
+        - the outer tier runs linux-asan (265 s of ctest wall time at `-O1`) when its
+          prebuild keeps that tree built; otherwise record why not;
+        - `ci.sh build-test` passes `--no-tests=error`, so a selection that matches
+          nothing fails;
+        - a tools/perf/ctest_times.py that sums and compares ctest logs;
+        - `.claude/agents/vtr-worker.md`: code moved to a new file must pass `source_lint`
+          (ratchet entries don't move with it); build only the targets a measurement
+          needs, not the whole tree;
+        - the six per-target `-O2` overrides: `sync_rings_test`'s goes after one ASan
+          and TSan check; the five GPSDO and clock tests get scenarios that fit about
+          20 s at `-Og`, with the long versions labelled `long`.
+  - [ ] From the 13j E1 self-review (2026-12-13): a `decisions.py governs --diff` mode,
+        so a rewrap is told apart from a real change; the merge-worker skill's brief
+        asks for existing paths only in a Governs line, with planned ones in the text.
+  - [ ] From the load-failures self-review (2026-12-13):
+        - a reproduction stop rule in `.claude/agents/vtr-worker.md`: about 30 runs under
+          the condition that failed (named in the brief), plus one harsher condition;
+          then record the non-reproduction and add diagnostics so the next failure
+          explains itself;
+        - a new tools/repro.py: a loop runner that keeps every run's log and records the
+          load;
+        - `qemu_run.Guest` dumps the QEMU monitor state before killing a guest on
+          timeout (opt-in by an environment variable);
+        - `qemu_run.output_file()` listed in `.claude/rules/tests.md`'s shared helpers.
   - [ ] From the web minimal-API research self-review (2026-12-13):
         - `qemu_run.py` stops as soon as `--expect` matches: a 13 s boot took 32 s of
           wall time;
@@ -754,14 +779,21 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               and `examples/https/testssl_test.py` read a child's output file with
               `seek(0)` while the child writes to it: the same race. They move to
               `qemu_run.output_file()`.
-- [ ] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
+        - [ ] `ci.sh build-test` keeps each run's log (a timestamped name, or the
+              previous one rotated) instead of overwriting it: the two failures this
+              item started from were lost when the next run overwrote their logs.
+- [x] F10 (S): `fat_test`'s crash-consistency cases (30 of its 41 s) become their own
       test; `tests.md` says at what load and preset the one-minute limit is measured.
+      `fat_crash_test`; on linux-gcc at `-Og` 15.7 s, `fat_test` 3.4 s (load 8 to 14).
+  - [ ] Finding: `fat_test` fails under ASan, at `-O0` and `-O1`, on main's source as
+        well: "chains and entries out of range never reach past the volume" reads past
+        the checker's bitmap (`checker::marked`, `check.hpp`) during `repair`.
 - [ ] F11 (M): `ci.sh inner COMPONENT --dependents`: the dependents' tests from the ninja
       graph, naming the outer tier when the closure is over budget.
 - [ ] F12 (S): build-cost tools: `check.py build` prints its edge count before it builds;
       a `check.py ccache TARGET` mode (one compile with ccache's log, its verdict); edge,
       header fan-out and test cost scans from the research's scratch scripts.
-- [ ] F6 (M): optimization levels for the debug presets. Decided by Claude, 2026-12-13,
+- [x] F6 (M): optimization levels for the debug presets. Decided by Claude, 2026-12-13,
       under the owner's delegation:
       - linux-gcc builds at `-Og`, GCC's level for the edit-compile-debug cycle, which
         keeps variables and stepping usable;
@@ -785,6 +817,24 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         with a comment, never preset-wide.
 
       Kept as-is if the measured test time falls by less than half.
+
+      Measured (research/build-and-test-time.md, section 5a): linux-gcc's test sum 4,408 s
+      to 1,226 s (wall 619 to 167 s); the 36 heaviest ASan tests 2,902 s to 490 s; the
+      full ASan suite 1,987 s at `-O1`; TSan unchanged within the load's noise.
+  - [ ] The six tests with a per-target `-O2` (`gpsdo_test`, `gpsdo_capture_test`,
+        `gpsdo_ensemble_test`, `clocksim_hat_loop_test`, `sync_rings_test`,
+        `gpsdo_hat_twin_test`) keep it, against "no test runs at a level its preset
+        doesn't name": at `-Og` `gpsdo_test` took 84 s and `gpsdo_capture_test` 53 s
+        (17 and 6 s at `-O2`). Removing them needs smaller scenarios, or the owner's
+        acceptance of the override.
+  - [ ] `-Og`'s debug quality in GDB is not measured.
+  - [ ] Finding: `ci.sh build-test linux-tsan` selects `-L '^tsan$'`, a label no test
+        carries, so it builds the tree and runs no test; the outer tier's `TSAN`
+        selection (`tools/ci/run.py`) is right.
+  - [ ] Finding: `ntp_full_interop_chrony` takes 100 to 103 s on linux-gcc at either
+        level (it waits on chrony), over the one-minute limit; it failed in the `-O0`
+        run (load 12).
+  - [ ] Finding: linux-fuzz (ASan at `RelWithDebInfo`) has no `-fno-omit-frame-pointer`.
 
 ### Wave 4: structural code work (the two build slots, in turn)
 

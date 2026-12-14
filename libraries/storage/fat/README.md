@@ -152,14 +152,14 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   each kind of damage.
 - Interop with `mkfs.fat`, mtools and `fsck.fat -n`, both ways (a skip without the
   tools).
-- Crash consistency: a power cut at every write of a workload on FAT12 and FAT16 (every
+- `fat_crash_test`: a power cut at every write of a workload on FAT12 and FAT16 (every
   second on FAT32) with lost, torn and reordered writes; the volume mounts dirty, holds
-  the guarantees above, and `repair()` leaves it clean. Write order on a write-through
-  device; each kind of damage repaired.
+  the guarantees above, and `repair()` leaves it clean. In `fat_test`: write order on a
+  write-through device; each kind of damage repaired.
 - `fat_fuzz`: random volumes of each type mounted, checked, walked and written; every
   call ends, and none reaches past the volume's last sector.
 - Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs, each
-  killed by `fat_test`: `tests/mutations.json`.
+  killed by the test it names: `tests/mutations.json`.
 
 ## Benchmarks
 

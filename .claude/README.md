@@ -58,7 +58,7 @@ two places names the second as a pointer.
 | Three implementations per I/O abstraction, one contract suite | advice | |
 | Strict pay-for-use | enforced where a footprint gate exists, else advice | `footprint.py` gates; `check_release.py` (the named gate exists) |
 | Ownership and lifetime (buffers, cancellation, generations, nothing held across `co_await`, named coroutines) | advice | |
-| Freestanding: no exceptions, RTTI | enforced | `vtr_profile` (`-fno-exceptions -fno-rtti`) |
+| Errors: exceptions and RTTI per decision 0096 (until 13j's E6, none: values only) | enforced until E6; then advice, with E9's lints | `vtr_profile` (`-fno-exceptions -fno-rtti`, until E6) |
 | Freestanding: no heap, OS threads, hosted static init | enforced for portable and driver kinds | `freestanding_link_probe` |
 | Single core first | enforced for what the profile builds | `kvm-x86_64-1core` preset (`VTR_MAX_CORES=1`) |
 | No hardware dependency outside the cloud-host and physical-hardware phases | advice | |
@@ -89,7 +89,7 @@ two places names the second as a pointer.
 | Dependent commands in sequence; no commit with conflict markers | enforced for markers, advice otherwise | `tools/hooks/no_conflict_markers.py` |
 | At most two build-heavy agents; quiet machine for measurements | advice | |
 | Three tiers under 5, 20 and 60 minutes | enforced | `tools/ci/run.py` stops a tier at its budget |
-| A test over a minute is a defect | advice; a hard limit at 120 s | `vtr_test`'s default ctest timeout |
+| A test over a minute is a defect (measured on linux-gcc at load up to 16, `tests.md`) | advice; a hard limit at 120 s | `vtr_test`'s default ctest timeout |
 | No last-line run until M5 | advice | the owner, 2026-12-13 |
 | Done means gated | enforced when run | `check.py gate`, `ci.sh status outer` |
 | Implemented means complete and robust | advice | `adversarial-review`; `compliance.py check` for matrix claims |

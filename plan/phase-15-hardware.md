@@ -101,6 +101,36 @@ Board order, by dependency depth: 3B, then Zero 2 W, 4B, and 5.
       revision.
 - [ ] **Multimedia (optional, last):** 13k item 21's drivers.
 
+## The owner's items
+
+Items that need the owner, moved here from M5 at the owner's direction (2026-12-13). As
+with the hardware, only the part that needs the owner moved: the software around each
+was done in its phase.
+
+- [ ] Approvals (from 13h's "Approvals"):
+      - [ ] A4: settle the `proposed` decision records: accept them in bulk, or name the
+            ones in doubt.
+      - [ ] E4: delete the merged branches and stale worktrees (deletion needs the
+            owner's go-ahead).
+      - [ ] C10's part on the owner's machine: memory files outside the repository.
+- [ ] Windows (phase 11c): the IOCP, Registered I/O and I/O-ring backends, developed and
+      tested under Wine in 11c, run their contract suites in the owner's Windows VM, the
+      authority for Windows behaviour. What the VM shows is fixed with a test that fails
+      without the fix. The owner's Windows machine also hosts the Hyper-V items above.
+- [ ] Listening (phase 13d): the owner's listening and sound choices, each item stopped
+      in 13d at a candidate with its measurements ready:
+      - comparative listening of the feedforward dynamic band and onset relief against
+        static cuts and sustain reduction without onset relief;
+      - the control model's strength endpoints, settled on example configurations;
+      - the cause of the desired "more analogy" character, and the selected character's
+        perceptual thresholds;
+      - default changes, made on the artifacts and the owner's preference;
+      - the first EQ profile's sound choice;
+      - F2 and F4: the owner's listening before the two-control default is frozen.
+- [ ] Wi-Fi peer (13k item 19): the owner loads `mac80211_hwsim radios=0` once (root),
+      and to keep it, a modules-load.d entry with `options mac80211_hwsim radios=0`.
+      Then the hostapd peer test, which skips until then, runs and passes.
+
 ## Precision time
 
 - [ ] Precision time on real boards (phases 13 and 13k item 6):
