@@ -283,7 +283,8 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `tools/tests/test_propagating_saves.py`, 9 of 9 mutations killed. The lint
             is `noreturn-nothrow` (`NOLINT(noreturn-nothrow)` on `__cxa_call_terminate`
             and `unhandled`); `tools/tests/test_source_lint.py`, `NoreturnNothrow`.
-      - [ ] A Cortex-M backtrace continues past an EXC_RETURN frame through a
+      - [ ] (Needs 13h's image-handler hook first, for SysTick.) A Cortex-M backtrace
+            continues past an EXC_RETURN frame through a
             `hal/cortex_m` hook (MSP or PSP from bit 2, basic or extended frame from bit 4,
             the xPSR bit 9 pad), tested with a SysTick or forced-UsageFault image; a throw
             still stops there, and FNC_RETURN stays a hard stop. Not started (E6 kept
@@ -336,7 +337,8 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             - [ ] "Both sides": the item does not say which two; read as the throw and
                   the catch, each case throws and catches in the same image. If it
                   means a throw from hosted and no-OS code into one test, it is open.
-            - [ ] An ISR frame on every preset (a throw inside an interrupt handler
+            - [ ] (Needs 13h's image-handler hook first.) An ISR frame on every
+                  preset (a throw inside an interrupt handler
                   panics; a backtrace from one stops cleanly): not started. No HAL lets
                   an image run its own code in a handler (x86_64 `vtr_isr_dispatch`,
                   AArch64 `vtr_a64_exception`, RV32 `vtr_rv_trap`, Cortex-M

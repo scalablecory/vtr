@@ -683,6 +683,18 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [ ] From the RP1 SPI and I²C self-review (2026-12-13): `tools/wait.py` honours
         `--timeout` (it returns after 100 s whatever is given) or documents its cap;
         `mutate.py` counts a mutant stopped by a `static_assert` as killed.
+  - [ ] An image runs its own code inside an interrupt handler, on every no-OS HAL
+        (x86_64 `vtr_isr_dispatch`, AArch64 `vtr_a64_exception`, RV32 `vtr_rv_trap`,
+        Cortex-M `vtr_cm_irq`, and SysTick, which goes to `vtr_cm_unexpected` today): a
+        hook an image registers, `noexcept`, with an image per preset that raises its
+        timer interrupt and runs it. Device tests and latency measurement use it; 13j
+        E6's two ISR sub-items depend on it (from the E6 self-review, 2026-12-14).
+  - [ ] From the 13j E6 self-review (2026-12-14): tools/size/image_sizes.py with
+        `--compare`; tools/footprint/runtime_bytes.py; `ci.sh build-test --fresh P...`;
+        each toolchain file sets a `VTR_ALLOC_MAX_CPUS` CMake variable so the
+        cxxabi-state gate stops parsing `CMAKE_CXX_FLAGS`; the merge-worker skill says a
+        brief that sets a check's criterion cites the probe it came from, and names which
+        gates have numeric baselines.
   - [ ] From the RP1 PWM, I²S and ADC self-review (2026-12-14): `check_release` reads
         untracked, non-ignored files too (or the gate warns first about untracked files);
         `mutate.py --spec F --match REGEX`; a `ci.sh finish` runner for the report-time

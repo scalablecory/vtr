@@ -50,6 +50,10 @@ audio libraries: `examples/contour-wav/*mutations.json`), the library's
 `tests/README.md` names that spec instead. Don't
 break code by editing, running and editing back.
 
+A test of a `noexcept`, terminate or other can't-happen path calls the throwing code
+through a `volatile` function pointer: otherwise the compiler proves the `catch`
+unreachable, deletes it, and the test passes for the wrong reason (13j E6).
+
 ## Shared helpers
 
 Search this list before writing a fake, a run loop or an RNG:
