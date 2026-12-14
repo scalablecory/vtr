@@ -30,5 +30,101 @@
   "test": "allocators_test",
   "filter": "block arenas lend",
   "why": "a block arena given back is not returned to its allocator"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena.hpp",
+  "from": "    if (count > max_request / sizeof(T))\n      return {};",
+  "to": "    if (count > max_request / sizeof(T) && false)\n      return {};",
+  "test": "allocators_arena_test",
+  "filter": "make_array value-initializes",
+  "why": "an overflowing count wraps to a small allocation and writes past it"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena.hpp",
+  "from": "      ::new (first + i) T();",
+  "to": "      (void)i;",
+  "test": "allocators_arena_test",
+  "filter": "make_array value-initializes",
+  "why": "the array's elements are left uninitialized"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena.hpp",
+  "from": "    if (text.empty())\n      return std::string_view{};",
+  "to": "    if (text.empty() && false)\n      return std::string_view{};",
+  "test": "allocators_arena_test",
+  "filter": "copy puts text in the arena",
+  "why": "empty text fails to copy where there is no room"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena.hpp",
+  "from": "    std::memcpy(p, text.data(), text.size());",
+  "to": "    (void)p;",
+  "test": "allocators_arena_test",
+  "filter": "copy puts text in the arena",
+  "why": "the copy holds garbage"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena.hpp",
+  "from": "    void* p = self.allocate(sizeof(T), alignof(T));",
+  "to": "    void* p = self.allocate(sizeof(T), 1);",
+  "test": "allocators_arena_test",
+  "filter": "make honours the type's alignment",
+  "why": "an over-aligned type is misaligned"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena_ref.hpp",
+  "from": "    arena_mark out{0, true};",
+  "to": "    arena_mark out{0, false};",
+  "test": "allocators_arena_test",
+  "filter": "an arena_ref marks and rewinds",
+  "why": "a span arena's marks rewind nothing"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena_ref.hpp",
+  "from": "    if (!to.rewindable)\n      return false;",
+  "to": "    if (!to.rewindable && false)\n      return false;",
+  "test": "allocators_arena_test",
+  "filter": "an arena_ref marks and rewinds",
+  "why": "a mark from no arena rewinds a real one to its start"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena_ref.hpp",
+  "from": "    return arena_ ? ops_->mark(arena_) : arena_mark{};",
+  "to": "    return ops_->mark(arena_);",
+  "test": "allocators_arena_test",
+  "filter": "an owned_arena marks and rewinds",
+  "why": "an empty owned_arena marks through a null arena"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena_ref.hpp",
+  "from": "  bool rewind(arena_mark to) noexcept { return arena_ ? ops_->rewind(arena_, to) : false; }",
+  "to": "  bool rewind(arena_mark to) noexcept { return ops_->rewind(arena_, to); }",
+  "test": "allocators_arena_test",
+  "filter": "an owned_arena marks and rewinds",
+  "why": "an empty owned_arena rewinds through a null arena"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/testing/arenas.hpp",
+  "from": "    std::memset(arena->mem, 0xdd, Bytes);",
+  "to": "    (void)Bytes;",
+  "test": "allocators_arena_test",
+  "filter": "test_arenas counts loans",
+  "why": "a returned arena keeps what a request left, hiding a view kept into it"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/testing/arenas.hpp",
+  "from": "        a.allocations = 0;",
+  "to": "        (void)0;",
+  "test": "allocators_arena_test",
+  "filter": "test_arenas counts loans",
+  "why": "the failing allocation counts across loans, so a site is skipped"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/testing/arenas.hpp",
+  "from": "      if (!lent)\n        ++owner->stray;",
+  "to": "      if (!lent && false)\n        ++owner->stray;",
+  "test": "allocators_arena_test",
+  "filter": "test_arenas counts loans",
+  "why": "an allocation from a returned arena goes uncounted"
  }
 ]

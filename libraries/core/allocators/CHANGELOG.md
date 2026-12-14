@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Typed arena allocation and rewinding (decision 0100): `arena_operations` gives every
+  arena handle `make<T>`, `make_array<T>` and `copy(string_view)`, for trivially
+  destructible types only; `arena_ref` and `owned_arena` mark and rewind (`arena_mark`),
+  an arena that cannot rewind answering false; `arena_handle`, an arena that is neither
+  copied nor moved, for code that binds it by reference. The lending types move to
+  `arena_ref.hpp`, which `arena.hpp` includes.
+- `vtr/allocators/testing/arenas.hpp`: `failing_arena` and `test_arenas`, the arenas
+  `http`'s and `http2`'s tests wrote each for themselves.
 - Arenas lent per request (`arena.hpp`): the `arena_allocator` concept, `arena_ref`
   (any arena by reference, type-erased; a default one allocates nothing), the
   `arena_source` concept (acquire, release), `owned_arena` (a lent arena given back when

@@ -7,6 +7,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <vtr/allocators/testing/arenas.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http2/client.hpp>
@@ -527,49 +528,10 @@ TEST_CASE("h2 twin: a client with an invalid config sends nothing and fails ever
 // --- arenas ---------------------------------------------------------------------------------
 
 namespace {
-// An arena source with a few fixed blocks, counting what it lends and gets back. With
-// `fail_at` = k the k-th allocation (counted across its arenas) fails; with `none` it has
-// nothing to lend. A block given back is poisoned, so a view still into it reads garbage.
-struct test_arenas {
-  struct arena_type {
-    alloc::span_arena inner{std::span<std::byte>{}};
-    test_arenas* owner = nullptr;
-    void* allocate(std::size_t n, std::size_t align) noexcept {
-      return ++owner->allocations == owner->fail_at ? nullptr : inner.allocate(n, align);
-    }
-  };
-  static constexpr std::size_t slots = 4, bytes = 4096;
-  std::array<std::array<std::byte, bytes>, slots> room{};
-  std::array<arena_type, slots> arenas{};
-  std::array<bool, slots> used{};
-  unsigned fail_at = 0, allocations = 0, lent = 0, returned = 0;
-  unsigned at_once = slots; // arenas out at once, at most
-  bool none = false;
-
-  arena_type* acquire() noexcept {
-    for (std::size_t i = 0; i < slots && !none && lent - returned < at_once; ++i)
-      if (!used[i]) {
-        used[i] = true;
-        arenas[i] = {alloc::span_arena(room[i]), this};
-        ++lent;
-        return &arenas[i];
-      }
-    return nullptr;
-  }
-  void release(arena_type* a) noexcept {
-    const auto i = static_cast<std::size_t>(a - arenas.data());
-    used[i] = false;
-    room[i].fill(std::byte{0xdd});
-    ++returned;
-  }
-  [[nodiscard]] bool holds(const void* p) const noexcept {
-    const auto* b = static_cast<const std::byte*>(p);
-    for (const auto& r : room)
-      if (b >= r.data() && b < r.data() + r.size())
-        return true;
-    return false;
-  }
-};
+// Four arenas of 4 KiB that count what they lend and get back, fail the k-th allocation of
+// each loan (`fail_at`), lend nothing with `none` and poison what comes back
+// (vtr/allocators/testing/arenas.hpp).
+using test_arenas = alloc::testing::test_arenas<4, 4096>;
 static_assert(alloc::arena_source<test_arenas>);
 
 // Records where a request's head, trailers and own allocations live; /take keeps the
@@ -725,16 +687,8 @@ task<void> answer_with_trailer(raw_peer& p, io::cancel_token stop) {
   }
 }
 
-// An arena whose k-th allocation fails (0: none).
-struct failing_arena {
-  explicit failing_arena(unsigned k) : fail_at(k) {}
-  std::array<std::byte, 1024> room{};
-  alloc::span_arena inner{room};
-  unsigned fail_at, count = 0;
-  void* allocate(std::size_t n, std::size_t align) noexcept {
-    return ++count == fail_at ? nullptr : inner.allocate(n, align);
-  }
-};
+// An arena of 1 KiB whose k-th allocation fails (0: none).
+using failing_arena = alloc::testing::failing_arena<1024>;
 } // namespace
 
 TEST_CASE("h2 twin: each request's head, trailers and handler allocations live in an arena "

@@ -30,7 +30,12 @@ caller controls (`http` and `http2` take them): any type with `allocate(n, align
 `arena_allocator`; `arena_ref` refers to one, type-erased, for code that is not a
 template; an `arena_source` lends arenas (`acquire`, `release`), and `owned_arena` holds
 one lent arena and gives it back when destroyed or released; `block_arenas<A>` is a
-source whose arenas are span arenas over blocks of allocator `A`.
+source whose arenas are span arenas over blocks of allocator `A`; `arena_handle` is an
+arena as an object that is neither copied nor moved, for code that binds it by reference
+(decision 0100). Every handle makes typed objects (`make<T>`, `make_array<T>`, `copy`),
+of trivially destructible types only, since an arena runs no destructor (a compile error
+otherwise), and marks and rewinds (`mark`, `rewind`): an arena that cannot rewind
+(`arena<>`) gives marks that rewind nothing, and `rewind` says so by returning false.
 
 Examples: `examples/allocators_example.cpp`. Hosted provider: `allocators-hosted`
 (`mmap_provider`). Native provider: the UEFI platforms. Simulated provider with fault
@@ -51,11 +56,12 @@ Each header opens with its contract; these lines say only what lives where.
   `allocator_ref`, the `concurrent` and `local` sync policies.
 - `include/vtr/allocators/pages.hpp`: `page_heap<Sync>` and the `pages` and
   `untracked_pages` singletons.
-- `include/vtr/allocators/arena.hpp`: `span_arena` (one span, mark and rewind) and
-  `arena<Source, Sync>` (chunks from a source).
+- `include/vtr/allocators/arena.hpp`: `arena_operations` (typed allocation),
+  `span_arena` (one span, mark and rewind) and `arena<Source, Sync>` (chunks from a
+  source).
 - `include/vtr/allocators/arena_ref.hpp` (included by arena.hpp): the arenas lent per
-  request: `arena_allocator`, `arena_ref`, `arena_source`, `owned_arena`,
-  `block_arenas<A>`.
+  request: `arena_allocator`, `arena_mark`, `arena_ref`, `arena_source`, `owned_arena`,
+  `arena_handle`, `block_arenas<A>`.
 - `include/vtr/allocators/pool.hpp`: `buckets`, `bucket_pool<Source>`, `default_pool`
   and `cpu_arena`.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
@@ -63,6 +69,10 @@ Each header opens with its contract; these lines say only what lives where.
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
 - `include/vtr/allocators/testing/provider_contract.hpp`: the contract suite for
   providers.
+- `include/vtr/allocators/testing/arenas.hpp`: `failing_arena` (its k-th allocation
+  fails) and `test_arenas` (a counting, poisoning arena source failing the k-th
+  allocation of each loan), for tests of code that takes a caller's arena (`http`,
+  `http2`).
 
 ## Ownership
 Providers and heaps never track ownership beyond their own bookkeeping; freeing memory the
@@ -144,6 +154,11 @@ undefined (the page heap asserts its range).
   the simulated faulty provider), span arenas, the arena handles and block arenas (an
   arena given back once, on destroy, release or assignment), a randomized heap workload,
   over-aligned requests refused. Mutations: `tests/mutations.json`.
+- `allocators_arena_test`: typed allocation through every handle (alignment, a full
+  arena, an overflowing count, empty text), mark and rewind through `arena_ref`,
+  `owned_arena` and `arena_handle`, an arena that cannot rewind, and the testing arenas.
+  `allocators_make_refused_1` and `_2`: `make` and `make_array` of a type with a
+  destructor fail to compile with make's diagnostic (`_0`, a trivial type, compiles).
 - `allocator_family_test` (also under linux-asan and linux-tsan): every member of the
   family, its buckets, exhaustion and failure, four-thread runs (no block handed out
   twice), cross-thread frees and thread exit, the adapters, and every allocator against

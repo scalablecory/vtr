@@ -8,6 +8,7 @@
 #include "http_fixture.hpp"
 #include <memory>
 #include <string>
+#include <vtr/allocators/testing/arenas.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/pipeline.hpp>
@@ -93,62 +94,10 @@ TEST_CASE("http: a head whose entries the arena cannot hold is refused, not trun
 }
 
 namespace {
-// One of test_arenas' arenas. allocate() counts calls made while the arena is not lent
-// (`stray`: a request using an arena it gave back) and fails the `fail_at`th allocation
-// of each loan (0: none), so a test can exhaust each allocation site in turn.
-struct test_arena {
-  alignas(16) std::byte mem[12 * 1024];
-  alloc::span_arena region{mem};
-  bool lent = false;
-  int allocations = 0, fail_at = 0;
-  int* stray = nullptr;
-  void* allocate(std::size_t n, std::size_t align) noexcept {
-    if (!lent)
-      ++*stray;
-    if (++allocations == fail_at)
-      return nullptr;
-    return region.allocate(n, align);
-  }
-  [[nodiscard]] bool holds(const void* p) const noexcept {
-    const auto* b = static_cast<const std::byte*>(p);
-    return b >= mem && b < mem + sizeof mem;
-  }
-};
-// An arena source of four arenas that records what it lends and takes back; a returned
-// arena's memory is overwritten, so what a request kept there reads as garbage.
-struct test_arenas {
-  using arena_type = test_arena;
-  test_arena arenas[4];
-  int acquired = 0, released = 0, stray = 0, fail_at = 0;
-  int at_once = 4;   // arenas out at once, at most
-  bool none = false; // lend nothing
-  test_arena* acquire() noexcept {
-    if (none || acquired - released >= at_once)
-      return nullptr;
-    for (test_arena& a : arenas)
-      if (!a.lent) {
-        a.lent = true;
-        a.region.reset();
-        a.allocations = 0;
-        a.fail_at = fail_at;
-        a.stray = &stray;
-        ++acquired;
-        return &a;
-      }
-    return nullptr;
-  }
-  void release(test_arena* a) noexcept {
-    a->lent = false;
-    std::memset(a->mem, 0xdd, sizeof a->mem);
-    ++released;
-  }
-  [[nodiscard]] bool holds(const void* p) const noexcept {
-    for (const test_arena& a : arenas)
-      if (a.holds(p))
-        return true;
-    return false;
-  }
-};
+// Four arenas of 12 KiB that count what they lend and get back, fail the k-th allocation
+// of each loan and poison what comes back (vtr/allocators/testing/arenas.hpp).
+using test_arenas = alloc::testing::test_arenas<>;
+using test_arena = test_arenas::arena_type;
 static_assert(alloc::arena_source<test_arenas>);
 
 // Serves one connection with `source` lending the arenas, sends `text` and collects the
@@ -207,9 +156,9 @@ TEST_CASE("http: each request's head and trailers are in the arena its source le
       f, *source, "GET /alloc HTTP/1.1\r\nHost: a\r\n\r\n" + std::string(next_request), &reply)));
   CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 2u);
   CHECK(reply.find("in ok") != std::string::npos); // the handler's allocation came from it
-  CHECK_EQ(source->acquired, 2);
-  CHECK_EQ(source->released, 2);
-  CHECK_EQ(source->stray, 0);
+  CHECK_EQ(source->lent, 2u);
+  CHECK_EQ(source->returned, 2u);
+  CHECK_EQ(source->stray, 0u);
 }
 
 TEST_CASE("http: a request's arena goes back before the next request on the connection takes "
@@ -237,8 +186,8 @@ TEST_CASE("http: an arena the handler takes outlives its connection, and the hea
   CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 2u);
   REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(60)));
   // The connection and its buffers are gone; the next request's arena went back.
-  CHECK_EQ(source->acquired, 2);
-  CHECK_EQ(source->released, 1);
+  CHECK_EQ(source->lent, 2u);
+  CHECK_EQ(source->returned, 1u);
   REQUIRE(bool(k.arena));
   CHECK(source->holds(k.head.method.data()));
   CHECK(source->holds(k.head.fields));
@@ -246,8 +195,8 @@ TEST_CASE("http: an arena the handler takes outlives its connection, and the hea
   CHECK(k.head.find("x-keep") == "yes");
   CHECK(k.head.find_trailer("t-sum") == "7");
   k.arena.release();
-  CHECK_EQ(source->released, 2);
-  CHECK_EQ(source->stray, 0);
+  CHECK_EQ(source->returned, 2u);
+  CHECK_EQ(source->stray, 0u);
 }
 
 TEST_CASE("http: an arena the handler gives back early is not used by the request again") {
@@ -262,9 +211,9 @@ TEST_CASE("http: an arena the handler gives back early is not used by the reques
                           &reply)));
   CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 2u);
   CHECK(reply.find("none ok") != std::string::npos); // taken: nothing more from it
-  CHECK_EQ(source->acquired, 2);                     // the next request has its own
-  CHECK_EQ(source->released, 2);                     // each once
-  CHECK_EQ(source->stray, 0);
+  CHECK_EQ(source->lent, 2u);                        // the next request has its own
+  CHECK_EQ(source->returned, 2u);                    // each once
+  CHECK_EQ(source->stray, 0u);
 }
 
 namespace {
@@ -277,7 +226,7 @@ struct arena_failure : std::exception {
   arena_failure(const char* in_arena, test_arenas* from, int* out_released) noexcept
       : text(in_arena), source(from), released_at_destroy(out_released) {}
   arena_failure(const arena_failure&) = default;
-  ~arena_failure() override { *released_at_destroy = source->released; }
+  ~arena_failure() override { *released_at_destroy = static_cast<int>(source->returned); }
   [[nodiscard]] const char* what() const noexcept override { return text; }
 };
 
@@ -295,7 +244,7 @@ struct arena_thrower {
   }
   void on_failure(const http::request_head& head, const std::exception* what) noexcept {
     (void)head;
-    released_at_failure = source->released;
+    released_at_failure = static_cast<int>(source->returned);
     seen = what ? what->what() : "";
   }
 };
@@ -312,8 +261,8 @@ TEST_CASE("http: a request's arena goes back only after the catch: on_failure re
   CHECK(f.h.seen == "in the arena");
   CHECK_EQ(f.h.released_at_failure, 0);
   CHECK_EQ(f.h.released_at_destroy, 0);
-  CHECK_EQ(source->released, 1);
-  CHECK_EQ(source->stray, 0);
+  CHECK_EQ(source->returned, 1u);
+  CHECK_EQ(source->stray, 0u);
 }
 
 namespace {
@@ -354,7 +303,7 @@ TEST_CASE("http: a full arena at each allocation site of a request is answered 4
     } else {
       CHECK_EQ(count(reply, "HTTP/1.1 200 OK"), 1u);
     }
-    CHECK_EQ(source->released, source->acquired);
+    CHECK_EQ(source->returned, source->lent);
   }
   // A streaming request's trailers: the body fails before the response started.
   for (int site = 3; site <= 4; ++site) {
@@ -364,7 +313,7 @@ TEST_CASE("http: a full arena at each allocation site of a request is answered 4
     std::string reply;
     REQUIRE(f.run(exchange_with(f, *source, std::string(kept_request), &reply)));
     CHECK_EQ(count(reply, "HTTP/1.1 431"), 1u);
-    CHECK_EQ(source->released, 1);
+    CHECK_EQ(source->returned, 1u);
   }
 }
 
@@ -379,7 +328,7 @@ TEST_CASE("http: a streaming handler allocates from the request's arena") {
                           "0\r\nT: 1\r\n\r\n",
                           &reply)));
   CHECK(reply.find("in ok") != std::string::npos);
-  CHECK_EQ(source->released, 1);
+  CHECK_EQ(source->returned, 1u);
 }
 
 TEST_CASE("http: a request the arena source has no arena for is answered 503") {

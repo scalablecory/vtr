@@ -1,0 +1,85 @@
+# 0100: The URI library and the request arena's typed API
+
+- Status: proposed
+- Date: 2026-12-14
+- Phase: 12d
+- Governs: `libraries/net/uri/`, `libraries/core/allocators/include/vtr/allocators/arena_ref.hpp`, `libraries/core/allocators/include/vtr/allocators/testing/arenas.hpp`, `libraries/net/http/include/vtr/http/server.hpp`, `libraries/net/http/include/vtr/http/detail/server_body.hpp`, `libraries/net/http2/include/vtr/http2/server.hpp`
+
+## Context
+Phase 12d's `web` routes on the request's path and query and binds decoded captures and
+the request's arena into handlers (`research/web-minimal-api.md`, "Binding"). Two
+prerequisites came before its routing core. First, nothing in the tree parsed URIs or
+percent-decoded: `http` checks a target's characters and extracts an absolute-form's
+authority, nothing more. Second, the per-request arena of `http` and `http2` (phase 13h)
+gave a handler only `arena_ref::allocate(n, align)` returning `void*`, left a handler
+almost no room in the default source (the head and trailer budgets plus 64 bytes), had no
+mark and rewind for a router's rejected attempts, gave a streaming handler no way to keep
+the arena, and its tests' failing arena source was written twice.
+
+## Alternatives
+- **URI errors.** Throw a `vtr::failure` kind, or return values. A URI comes from a peer
+  at line rate (decision 0096 item 4.3), so values; an arena too small for a result is the
+  caller's sizing, also a value, so the caller chooses 500 rather than a throw it must
+  catch.
+- **Decoding storage.** A caller buffer, a fixed scratch, or the caller's arena. An arena
+  needs no worst-case buffer, and text without an escape can be borrowed, so the common
+  segment allocates nothing.
+- **Mark and rewind with destructors.** Run the destructors of objects made after the
+  mark (a destructor list in the arena: a pointer per object and a walk at rewind), or
+  forbid such objects. Requests hold views, numbers and small aggregates; a list costs
+  every arena a field and every `make` a link.
+- **Room for handlers.** A field of `http::limits`, of `server_config`, or a template
+  argument of `default_arenas`. Both servers' configs hold an `http::limits`, and both
+  default sources are sized from it.
+- **A streaming handler's take.** Take at once and keep an `arena_ref` for the trailers
+  (a handler that gives the arena back early would have trailers written into a returned
+  arena), or take at the body's end (one pointer in the body reader).
+- **`web::arena`.** A reference to the connection's `owned_arena` (the handler could move
+  or release it), or a non-copyable, non-movable object over an `arena_ref`, made where
+  the router binds it.
+
+## Decision
+- **1. uri**: a portable library `libraries/net/uri` (RFC 3986, RFC 9112 3.2) that
+  allocates nothing of its own: parsers borrow, and decoding, resolution and
+  normalization write into an `alloc::arena_ref` the caller passes. Every outcome is a
+  value (`std::optional`, or `std::expected` over `uri::outcome`); nothing throws.
+- **2. Split before decoding**: segments split on the raw '/', query parameters on the
+  raw '&' and '=', then each piece is decoded once; an encoded delimiter is data.
+- **3. Unambiguous results**: a resolved or normalized path that begins with "//" and has
+  no authority gets "/." in front, so every result parses back to its components.
+- **4. Typed allocation**: `make<T>(args...)`, `make_array<T>(n)` and `copy(text)` on
+  every arena handle (`arena_ref`, `owned_arena`, `arena_handle`, `span_arena`), each
+  nullptr or empty when the arena is full. They take only trivially destructible types
+  (a `static_assert`): an arena runs no destructor, at rewind or release.
+- **5. Mark and rewind through `arena_ref`**: `mark()` and `rewind(mark)` reach the arena
+  behind any handle; an arena that cannot rewind (the concurrent `arena<>`) gives a mark
+  that rewinds nothing (`rewind` returns false). Rewinding frees what was made after the
+  mark; item 4 makes that safe, and views into it must not be kept.
+- **6. Handler room**: `http::limits::handler_room` (default 1024 bytes), added to both
+  default sources' arena size. At the default limits the block stays in the default
+  pool's 14 KiB class for `http`.
+- **7. Streaming take**: `body_reader::take_arena(out)` moves the request's arena into
+  `out` when the body ends, after its trailers were parsed into it (at once when it has
+  ended). A body that fails, or a handler that returns or throws before the end, takes
+  nothing; the connection gives the arena back after its catch, as before.
+- **8. `web::arena`**: `alloc::arena_handle`, a non-copyable, non-movable object over an
+  `arena_ref`, which the router makes in its own frame for the request and binds by
+  reference. `web` aliases it when it exists.
+- **9. The failing source**: `vtr/allocators/testing/arenas.hpp` (`failing_arena`,
+  `test_arenas`) is the one arena source that counts loans and fails the k-th allocation,
+  for every test of a per-request arena.
+
+## Consequences
+- A router decodes into the request's arena and rewinds a rejected route's decoding; a
+  handler keeps typed objects there without casts, and a streaming handler can keep its
+  head and trailers past the request.
+- An object with a destructor cannot be made in an arena through these calls; a caller
+  that needs one manages it outside.
+- Revisit item 6's default when the router's decoded captures are measured, and item 5
+  when an arena source lends concurrent arenas to requests.
+
+## Evidence
+- RFC 3986 5.4.1 and 5.4.2's examples, every one, and Go's `net/url`
+  `resolveReferenceTests` (fetched 2026-12-14), in `uri_resolve_test`.
+- `plan/self-reviews/2026-12-13-13h-caller-arenas.md`, sections 5 and 8: the gaps this
+  record closes.
