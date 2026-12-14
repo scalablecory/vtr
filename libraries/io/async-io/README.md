@@ -18,18 +18,22 @@ Every header is in `include/vtr/io/`; the library is header-only.
   their text forms.
 - `block.hpp`: the block-device geometry, write option and shared argument checks.
 - `cancel.hpp`: `cancel_source`, `cancel_token`, `cancel_registration`.
-- `completion.hpp`: `completion<T>`, an operation's status with its buffer.
-- `error.hpp`: `io::error` (an alias of core's `vtr::errc`), `result<T>`, and what an
-  accept loop does after a failure.
+- `completion.hpp`: `completion<T>`, an operation's status with its buffer, and
+  `raise_failures`, a converted awaiter's last step.
+- `error.hpp`: `io::error` (an alias of core's `vtr::errc`), `outcome<T>` and its old name
+  `result<T>`, the value codes (`is_outcome`, `is_datagram_outcome`,
+  `is_accept_outcome`), `raise_failure` (a code's kind), and what an accept loop does
+  after a failure.
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `op_table.hpp`: operation slots with generation IDs for completion-based backends.
 - `op_queue.hpp`: an `op_table` with its operations in submission order, for a driver
   that serializes them on one bus (the BCM2835 and DesignWare bus drivers).
 - `slot_awaiter.hpp`: the awaiter over an `op_table` slot (ownership, cancellation,
-  abandonment).
+  abandonment), and `raising_policy`, a policy whose failures throw.
 - `stream_util.hpp`: `write_all`, `send_owned` and `write_all_gather` over any stream.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
-- `testing/report.hpp`: result reporting for the contract suites.
+- `testing/report.hpp`: result reporting for the contract suites, `VTR_CONTRACT_THROWS`,
+  and `converted_fixture` (a fixture whose implementation throws its failures).
 - `testing/stream_contract.hpp`, `testing/datagram_contract.hpp`,
   `testing/packet_contract.hpp`, `testing/segmentation_contract.hpp`,
   `testing/block_contract.hpp`, `testing/clock_contract.hpp`: the contract suites every
@@ -66,6 +70,38 @@ An operation owns the lease passed to it until terminal completion and returns i
 completion. Destroying a suspended awaiter abandons the operation; the backend keeps the
 buffer until it is really done with it. Late completions for a freed and reused slot are
 detected by generation and ignored.
+
+### Errors
+
+Decision 0096 item 4 decides, for each concept's operations, what throws a
+`vtr/core/failure.hpp` kind and what stays a value; `concepts.hpp` states it at each
+concept, with the class (4.n) behind each choice. In short:
+
+| Concept | Values (in the completion or outcome) | Throws |
+|---|---|---|
+| every operation | `canceled` (4.5), `no_buffer_space` (4.4) | |
+| `byte_stream` read, write, `write_owned`, `write_gather` | bytes; 0 at end of stream (4.2) | `connection_failure` (reset, aborted, timed out: 4.6); `state_conflict` (`closed`) pending at `close()`, after it, or a write after the shutdown (R10); `invalid_argument`; `io_failure` |
+| `byte_stream::shutdown_write()` | returns `void` | `state_conflict` (`closed`) on a closed stream |
+| `stream_listener::accept` | the stream; `closed` (the listener's end, 4.2); `connection_aborted`, `connection_reset` (R3) | `io_failure` |
+| `datagram_socket` receive, send | info, size; ICMP-derived `connection_refused`, `host_unreachable`, `network_unreachable` (4.3, forgeable) | `invalid_argument` (`message_too_long`); `state_conflict` (`closed`); `io_failure` |
+| `packet_device` receive, `try_transmit` | size; a malformed frame is delivered (4.3) | `io_failure` once the device failed; `invalid_argument` for a frame it cannot carry |
+| `block_device` read, write, flush | bytes | `invalid_argument` (range, size, alignment); `state_conflict` (`read_only`); `io_failure` |
+| `timer_service`, clocks, memory providers | success or `canceled`; `now()` is `noexcept`; a provider's empty form (4.4) | nothing |
+| opening (bind, listen, connect, a device's start) | | `state_conflict`, `invalid_argument`, `connection_failure`, `io_failure` |
+
+A failure leaves the awaiter's `await_resume` after the operation's lease went back to its
+pool: the guarantee is basic (the object stays valid; a stream or socket that failed is
+closed by its owner, `close()` and destruction being `noexcept`). `raise_failure` gives a
+code its kind (item 10), `raise_failures` applies a predicate to a completion, and a
+`slot_awaiter` policy that declares `outcome` throws through them (`raising_policy`).
+
+The transition: until each family converts (phase 13j's E8 items), an implementation not
+yet converted returns every code as a value in `io::result<T>`, the same type as
+`io::outcome<T>`; `byte_stream` accepts `shutdown_write()` returning either `void` or
+`io::result<void>`, and the contract suites check the thrown kinds only for a fixture
+that declares `throws_failures` (`testing/report.hpp`). The simulated devices are
+converted; `simulation`'s `legacy::stream` and `legacy::datagram_socket` keep the old form
+for callers not yet converted.
 
 ## Cancellation
 A `cancel_token` request makes the operation finish early with `error::canceled`; callbacks
@@ -147,8 +183,11 @@ the table records is what the loop does next.
   suspends on the service's sleep, passes its instant and token through and ends on
   expiry and cancellation alike, with no frame of its own ("pause_until is the service's
   sleep"). `executor_test` runs it on the executor ("pause_until waits out every period").
-  The mutation specs, each killed, are in `tests/mutations.json` (the executor's
-  `tests/mutations.json` holds the same one with `executor_test`).
+  `raise_failure`'s kind for every code, the value codes of each operation,
+  `raise_failures`, and a converted slot awaiter throwing a completion's and a submit's
+  failure with the slot and lease released while canceled and the operation's own values
+  stay values. The mutation specs, each killed, are in `tests/mutations.json` (the
+  executor's `tests/mutations.json` holds the `pause_until` one with `executor_test`).
 - The contract suites run against every implementation in the table above, in each
   implementation's own tests. The block contract (`vtr/io/testing/block_contract.hpp`)
   writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and

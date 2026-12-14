@@ -564,6 +564,90 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             family in parallel (streams, then datagrams, as both touch netstack and
             uring; packet devices; block devices; clock and memory provider). Callers
             (dhcp, dns, mdns, http, the compositions) are E9's layers, not E8's.
+            - [x] The first step, `core` and `async-io`: the item-4 choices per concept,
+                  the shapes, the suites against the simulated implementations. Evidence:
+                  each concept's comment in `async-io`'s `concepts.hpp` (and `timer.hpp`)
+                  names its values and kinds with the class behind each; async-io's
+                  README `### Errors` is the table. `io::outcome<T>` is the value form
+                  (`io::result<T>` the same type under its old name, for unconverted
+                  code), `io::completion<T>` holds an `outcome` and its lease;
+                  `raise_failure` gives each `errc` its kind, `raise_failures` is a
+                  converted awaiter's last step, and a `slot_awaiter` policy that
+                  declares `outcome(error)` throws (`raising_policy`). The stream,
+                  datagram, packet and clock suites expect the kinds from a fixture with
+                  `throws_failures` (`converted_fixture`, `VTR_CONTRACT_THROWS`) and gain
+                  `closed_end_throws`, `bind_in_use`, `closed_socket_throws`,
+                  `transmit_refuses`, `failed_device_throws`; `simulation`'s stream,
+                  datagram socket and packet port are converted and pass them
+                  (`simulation_contracts_test`); `async_io_test` covers the mapping, the
+                  value predicates and the raising awaiter. Mutations killed:
+                  `libraries/io/async-io/tests/mutations.json`,
+                  `libraries/io/simulation/tests/mutations.json` (but the datagram
+                  socket's own values, which no simulated case can produce: the
+                  Datagrams item's ICMP case covers them). The adapters left
+                  (each family item below removes its share): `simulation`'s
+                  `legacy::stream`, `legacy::make_stream_pair` and
+                  `legacy::datagram_socket`; `byte_stream` accepting
+                  `shutdown_write()` returning `io::result<void>`; `converted_stream`;
+                  the suites' unconverted branches and `converted_fixture`; the
+                  `io::result` name. `grep -rn "sim::legacy::"` lists the callers.
+            - [ ] Streams (one worker; before datagrams, both touch netstack and uring):
+                  netstack's `tcp_stream`, `tcp6_stream` and listeners
+                  (`libraries/net/netstack/src/stack_streams.cpp`, `stack.hpp`),
+                  io_uring's `tcp_stream` and `tcp_listener` (`hal/linux/uring/src/net.cpp`,
+                  `net.hpp`), `tls_stream` (`libraries/security/tls-stream`), the PL011
+                  stream (`hal/arm/include/vtr/arm/pl011_stream.hpp`), and the doubles
+                  `testing/scripted_stream.hpp` and `testing/failing.hpp` (throws
+                  `io_failure`; the "failure is not a timeout" tests count attempts
+                  through a catching loop). Each fixture gains `throws_failures` and
+                  `buffers_free()` (`netstack_test`, `uring_test`, `arm_test`,
+                  `tls_stream_test`); the stream and socket source suites
+                  (`stream_source_contract.hpp`, `socket_source_contract.hpp`) get their
+                  converted branches (connect's `connection_refused` throws
+                  `connection_failure`; accept per `is_accept_outcome`). The callers of
+                  these streams are not converted (E9), so each needs the old form at
+                  its instantiation: a generic adapter in `async-io`
+                  (`io::legacy_stream<S>`, catching at `await_resume` and returning the
+                  code with an empty lease) or the callers converted with it; decide
+                  first, and list the instantiation sites (http, http2, tls-stream,
+                  dns, the web-app compositions). Then `sim::legacy::stream` and
+                  `legacy::make_stream_pair` go once http, http2 and tls-stream's tests
+                  use the converted stream, with `byte_stream`'s `io::result<void>`
+                  `shutdown_write()` and `converted_stream`.
+            - [ ] Datagrams: netstack's `udp_socket` and `udp6_socket`, io_uring's
+                  `udp_socket` (bind throws; ICMP codes values per
+                  `is_datagram_outcome`; `message_too_long` throws `invalid_argument`);
+                  fixtures in `netstack_test`, `netstack_ipv6_test` and `uring_test`. A
+                  datagram-suite case that an ICMP-derived error is a value on the next
+                  receive or send, with a fixture that can make one (netstack's ICMP
+                  port unreachable; the simulator has no model). `sim::legacy::datagram_socket`
+                  goes once ntp's and quic's tests use the converted socket (E9's net
+                  item, or here with an adapter).
+            - [ ] Packet devices: virtio-net (`hal/virtio`), e1000e and igb
+                  (`hal/e1000`), Cadence GEM (`hal/cadence`, `gem_demo`), LAN95xx and the
+                  USB ECM device (`hal/lan95xx`, `libraries/platform/usb`, `hal/dwc2`,
+                  `hal/xhci`), the TAP devices (`hal/linux/uring/include/vtr/uring/tap.hpp`)
+                  and netstack's test `offload_port`: a `fail_device()` fault switch per
+                  model, the slot_awaiter `outcome` or `raise_failures` in each receive,
+                  `try_transmit` throwing `invalid_argument` and `io_failure`, and
+                  `segmentation_contract.hpp`'s refusal throwing `invalid_argument`.
+                  `try_transmit`'s type is already `io::outcome<void>`: no adapter.
+            - [ ] Block devices: NVMe (`hal/nvme`), virtio-blk (`hal/virtio`), SD
+                  (`hal/sdhci`, `libraries/storage/sd`), io_uring's `block_file`,
+                  `block`'s `memory_device`, and `block.hpp`'s `check_block_*` helpers
+                  (throwing forms; a write to a read-only device `state_conflict`
+                  (`read_only`) in place of `unsupported`). `block_contract.hpp` gets the
+                  converted branch: a refused request throws `invalid_argument` with the
+                  lease back in the pool and the device serving the next request; an
+                  injected fault throws `io_failure`. Its callers (`fat`, `exfat`,
+                  partitions, `examples/storage-demo`) are E9's storage item: an adapter
+                  or the callers converted with it, decided first.
+            - [ ] Clock and memory provider: the item-4 sentences of `timer.hpp` moved
+                  into `vtr::time::clock`'s comment (`libraries/core/time`) and the
+                  memory provider concept's (`allocators`); `provider_contract` checks
+                  `deallocate` is `noexcept`; every clock's `now()` `noexcept` (two run
+                  `clock_contract`, which now checks it; the TSC and the board clocks
+                  do not).
 - [x] Before E6: the interim "until E6" sentences carry one fixed marker phrase, and a
       script lists every sentence that has it, so E6 removes them all (seven files and
       three spellings today). Evidence: the marker `until 13j's E<n>`;

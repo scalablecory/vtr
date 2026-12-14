@@ -105,7 +105,7 @@ static_assert(alloc::arena_source<test_arenas>);
 // reply.
 template <class F, class S>
 task<void> exchange_with(F& f, S& source, std::string text, std::string* reply) {
-  auto [client, server] = sim::make_stream_pair(f.b);
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
   f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
                                     f.stats, f.stop.token(), vtr::default_frames, source));
   co_await send_text(client, f.client_pool.try_acquire(), text);
@@ -483,7 +483,7 @@ constexpr std::size_t send_piece = 4096; // the client pool's buffer: one write 
 // server's pool), so one server read can take as much as its buffer holds.
 template <class F>
 task<void> exchange_whole(F& f, std::string text, std::string* reply) {
-  auto [client, server] = sim::make_stream_pair(f.b);
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
   f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
                                     f.stats, f.stop.token()));
   for (std::size_t at = 0; at < text.size(); at += 16384)
@@ -554,7 +554,7 @@ TEST_CASE("http: a buffered chunked body may fill the connection buffer behind i
 // --- clients ------------------------------------------------------------------------------
 
 namespace {
-using client_t = http::client<sim::stream, exec::executor>;
+using client_t = http::client<sim::legacy::stream, exec::executor>;
 
 struct client_outcome {
   bool received = false, read = false;
@@ -566,7 +566,7 @@ struct client_outcome {
 // this returns.
 template <class F>
 task<void> client_exchange(F& f, std::string reply, alloc::arena_ref arena, client_outcome* out) {
-  auto [cs, ss] = sim::make_stream_pair(f.b);
+  auto [cs, ss] = sim::legacy::make_stream_pair(f.b);
   {
     http::client_config cfg;
     http::client_stats stats;

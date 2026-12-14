@@ -19,7 +19,7 @@
 
 using namespace vtr;
 using namespace vtr::time;
-using client_t = http2::client<sim::stream, exec::executor>;
+using client_t = http2::client<sim::legacy::stream, exec::executor>;
 
 namespace {
 
@@ -73,7 +73,7 @@ struct echo {
 };
 
 struct fixture {
-  explicit fixture(sim::stream_config sc = {}, std::uint64_t seed = 1)
+  explicit fixture(sim::legacy::stream_config sc = {}, std::uint64_t seed = 1)
       : w(seed), b(w), clock(w), ex(clock_ref(clock)), stream_cfg(sc) {
     scfg.limits.max_body = 30000;
   }
@@ -81,7 +81,7 @@ struct fixture {
   sim::io_backend b;
   sim::virtual_clock clock;
   exec::executor ex;
-  sim::stream_config stream_cfg;
+  sim::legacy::stream_config stream_cfg;
   fixed_buffer_pool<32768, 12> conn_pool;
   fixed_buffer_pool<65536, 6> resp_pool;
   fixed_buffer_pool<32768, 2> client_pool;
@@ -120,8 +120,8 @@ struct fixture {
     }
     return true;
   }
-  sim::stream serve() {
-    auto [client, server] = sim::make_stream_pair(b, stream_cfg);
+  sim::legacy::stream serve() {
+    auto [client, server] = sim::legacy::make_stream_pair(b, stream_cfg);
     ex.spawn(http2::serve_connection(std::move(server), ex, conn_pool, resp_pool, h, scfg, sstats,
                                      stop.token()));
     return std::move(client);
@@ -391,7 +391,7 @@ TEST_CASE("h2 twin: an HTTP/1.1 request on the h2 server is a PROTOCOL_ERROR GOA
   fixture f;
   auto s = f.serve();
   struct probe {
-    static task<void> run(sim::stream& s, std::string* got) {
+    static task<void> run(sim::legacy::stream& s, std::string* got) {
       static std::byte buf[512];
       const std::string_view req = "GET / HTTP/1.1\r\nHost: h\r\n\r\n";
       std::memcpy(buf, req.data(), req.size());
@@ -450,10 +450,10 @@ TEST_CASE("h2 server_config and client_config: valid refuses what the loops cann
 namespace {
 // Counts accepts; has nothing to hand out (which ends serve()).
 struct counting_listener {
-  using stream_type = sim::stream;
+  using stream_type = sim::legacy::stream;
   using endpoint_type = io::ipv4_endpoint;
   unsigned accepts = 0;
-  io::testing::ready<io::result<sim::stream>> accept(io::cancel_token = {}) {
+  io::testing::ready<io::result<sim::legacy::stream>> accept(io::cancel_token = {}) {
     ++accepts;
     return {std::unexpected(io::error::closed)};
   }
@@ -463,7 +463,7 @@ task<void> serve_loop(fixture& f, counting_listener& listener) {
   co_await http2::serve(listener, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats, 4,
                         f.stop.token());
 }
-task<void> read_to_end(sim::stream& s, std::size_t* got) {
+task<void> read_to_end(sim::legacy::stream& s, std::size_t* got) {
   static std::byte in[512];
   lease r = lease::borrow(in);
   r.clear();
@@ -566,8 +566,8 @@ struct arena_probe {
   }
 };
 
-sim::stream serve_with(fixture& f, arena_probe& h, test_arenas& src) {
-  auto [client, server] = sim::make_stream_pair(f.b, f.stream_cfg);
+sim::legacy::stream serve_with(fixture& f, arena_probe& h, test_arenas& src) {
+  auto [client, server] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
   f.ex.spawn(http2::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, h, f.scfg,
                                      f.sstats, f.stop.token(), src));
   return std::move(client);
@@ -577,13 +577,13 @@ sim::stream serve_with(fixture& f, arena_probe& h, test_arenas& src) {
 // what the client adapter cannot send (request trailers) or the server adapter does not
 // (response trailers).
 struct raw_peer {
-  raw_peer(sim::stream& s, http2::role side) : stream(&s), cfg(make(side)) {}
+  raw_peer(sim::legacy::stream& s, http2::role side) : stream(&s), cfg(make(side)) {}
   static http2::config make(http2::role side) {
     http2::config c;
     c.side = side;
     return c;
   }
-  sim::stream* stream;
+  sim::legacy::stream* stream;
   http2::config cfg;
   http2::stats st;
   http2::connection_storage<> store;
@@ -832,7 +832,7 @@ TEST_CASE("h2 twin: an arena too small for any part of a request's head or trail
 
 TEST_CASE("h2 client: a response's fields and trailers are copied into the caller's arena") {
   fixture f;
-  auto [client_end, server_end] = sim::make_stream_pair(f.b, f.stream_cfg);
+  auto [client_end, server_end] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
   raw_peer p(server_end, http2::role::server);
   f.ex.spawn(answer_with_trailer(p, f.stop.token()));
   client_t c(client_end, f.ex, f.client_pool, f.ccfg, f.cstats);
@@ -861,7 +861,7 @@ TEST_CASE("h2 client: an arena too small for a response's fields or trailers fai
   // The allocations: the fields' text and entries, then the trailers' text and entries.
   for (unsigned k = 1; k <= 4; ++k) {
     fixture f;
-    auto [client_end, server_end] = sim::make_stream_pair(f.b, f.stream_cfg);
+    auto [client_end, server_end] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
     raw_peer p(server_end, http2::role::server);
     f.ex.spawn(answer_with_trailer(p, f.stop.token()));
     client_t c(client_end, f.ex, f.client_pool, f.ccfg, f.cstats);

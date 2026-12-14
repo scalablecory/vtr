@@ -114,7 +114,7 @@ int main() {
 
   sim::world w(1);
   sim::io_backend b(w);
-  auto [x, y] = sim::make_stream_pair(b);
+  auto [x, y] = sim::legacy::make_stream_pair(b);
   buffers cb, sb;
   tls::client<provider> client(ccfg, cb.storage);
   tls::server<provider, signer> server(scfg, sb.storage);

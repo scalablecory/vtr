@@ -44,7 +44,7 @@ struct stream_end {
   bool write_shut = false; // shutdown_write called
   instant last_delivery{}; // keeps deliveries to the peer in order
   std::uint64_t tag = 0;
-  stream::option_counts options;
+  stream_option_counts options;
 
   // Schedules the peer's EOF after everything already scheduled for it.
   void shut_write() {
@@ -88,37 +88,25 @@ void serve_readers(stream_end& e) {
     e.b->complete_now(id, static_cast<std::int64_t>(n));
   }
 }
-} // namespace detail
-
-std::pair<stream, stream> make_stream_pair(io_backend& b, stream_config cfg) {
-  auto* x = b.make<detail::stream_end>();
-  auto* y = b.make<detail::stream_end>();
+std::pair<stream_end*, stream_end*> make_stream_ends(io_backend& b, stream_config cfg) {
+  auto* x = b.make<stream_end>();
+  auto* y = b.make<stream_end>();
   x->b = y->b = &b;
   x->peer = y;
   y->peer = x;
   x->cfg = y->cfg = cfg;
   x->tag = b.next_tag();
   y->tag = b.next_tag();
-  return {stream(b, x), stream(b, y)};
+  return {x, y};
 }
 
-io::slot_awaiter<stream::read_ops> stream::read(vtr::lease l, io::cancel_token t) {
-  return {*b_, std::move(l), e_, t};
-}
-io::slot_awaiter<stream::write_ops> stream::write(vtr::lease l, io::cancel_token t,
-                                                  io::write_option o) {
-  return {*b_, std::move(l), {e_, o}, t};
+stream_option_counts stream_options(const stream_end* e, bool peer) noexcept {
+  if (e == nullptr)
+    return {};
+  return peer ? e->peer->options : e->options;
 }
 
-stream::option_counts stream::write_options() const noexcept {
-  return e_ ? e_->options : option_counts{};
-}
-stream::option_counts stream::peer_write_options() const noexcept {
-  return e_ ? e_->peer->options : option_counts{};
-}
-
-io::result<bool> stream::read_ops::submit(io_backend& b, table_type::slot& s,
-                                          detail::stream_end* const& e) {
+io::result<bool> stream_read_ops::submit(io_backend& b, table_type::slot& s, stream_end* const& e) {
   if (!e)
     return std::unexpected(io::error::closed);
   if (e->readers.empty() && (!e->rx.empty() || e->eof || e->reset || e->closed)) {
@@ -144,48 +132,38 @@ io::result<bool> stream::read_ops::submit(io_backend& b, table_type::slot& s,
   return false;
 }
 
-void stream::read_ops::cancel(io_backend& b, table_type::slot& s) {
-  auto* e = static_cast<detail::stream_end*>(s.payload.object);
+void stream_read_ops::cancel(io_backend& b, table_type::slot& s) {
+  auto* e = static_cast<stream_end*>(s.payload.object);
   auto id = b.table().id_of(s);
   remove_id(e->readers, id);
   b.complete_later(id, encode(io::error::canceled));
 }
 
-stream::read_ops::result_type stream::read_ops::finish(io_backend&, table_type::slot& s) {
+stream_read_ops::result_type stream_read_ops::finish(io_backend&, table_type::slot& s) {
   if (s.result < 0)
     return {std::unexpected(decode(s.result)), std::move(s.buffer)};
   return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
 }
 
-io::slot_awaiter<stream::owned_write_ops> stream::write_owned(vtr::lease l, io::cancel_token t,
-                                                              io::write_option o) {
-  return {*b_, std::move(l), {e_, o}, t};
-}
-
-io::result<bool> stream::owned_write_ops::submit(io_backend& b, table_type::slot& s,
-                                                 const params_type& p) {
+io::result<bool> stream_owned_write_ops::submit(io_backend& b, table_type::slot& s,
+                                                const params_type& p) {
   return send(b, s, p, false);
 }
 
-stream::read_ops::result_type stream::owned_write_ops::finish(io_backend&, table_type::slot& s) {
+stream_read_ops::result_type stream_owned_write_ops::finish(io_backend&, table_type::slot& s) {
   if (s.result < 0)
     return {std::unexpected(decode(s.result)), std::move(s.buffer)};
   s.buffer.reset(); // sent whole: the stream no longer needs it
   return {static_cast<std::size_t>(s.result), vtr::lease{}};
 }
 
-io::result<bool> stream::write_ops::submit(io_backend& b, table_type::slot& s,
-                                           const params_type& p) {
+io::result<bool> stream_write_ops::submit(io_backend& b, table_type::slot& s,
+                                          const params_type& p) {
   return send(b, s, p, true);
 }
 
-io::slot_awaiter<stream::gather_write_ops> stream::write_gather(vtr::lease l, io::cancel_token t,
-                                                                io::write_option o) {
-  return {*b_, std::move(l), {e_, o}, t};
-}
-
-io::result<bool> stream::gather_write_ops::submit(io_backend& b, table_type::slot& s,
-                                                  const params_type& p) {
+io::result<bool> stream_gather_write_ops::submit(io_backend& b, table_type::slot& s,
+                                                 const params_type& p) {
   // The ranges, flattened: the simulated stream copies what it delivers anyway.
   const io::gather::table t = io::gather::read(s.buffer);
   std::vector<std::byte> flat;
@@ -194,34 +172,34 @@ io::result<bool> stream::gather_write_ops::submit(io_backend& b, table_type::slo
   return send(b, s, p, true, flat);
 }
 
-io::result<bool> stream::write_ops::send(io_backend& b, table_type::slot& s, const params_type& p,
-                                         bool allow_partial) {
+io::result<bool> stream_write_ops::send(io_backend& b, table_type::slot& s, const params_type& p,
+                                        bool allow_partial) {
   return send(b, s, p, allow_partial, s.buffer.bytes());
 }
 
-io::result<bool> stream::write_ops::send(io_backend& b, table_type::slot& s, const params_type& p,
-                                         bool allow_partial, std::span<const std::byte> data) {
-  detail::stream_end* e = p.e;
-  if (!e || e->closed)
+io::result<bool> stream_write_ops::send(io_backend& b, table_type::slot& s, const params_type& p,
+                                        bool allow_partial, std::span<const std::byte> data) {
+  stream_end* self = p.end;
+  if (!self || self->closed)
     return std::unexpected(io::error::closed);
-  if (e->write_shut)
-    return std::unexpected(io::error::invalid_argument);
-  if (e->peer->closed) {
+  if (self->write_shut) // decision 0096 R10: misuse is a state conflict once converted
+    return std::unexpected(p.converted ? io::error::closed : io::error::invalid_argument);
+  if (self->peer->closed) {
     s.result = encode(io::error::connection_reset);
     return true;
   }
   std::size_t n = data.size();
-  if (allow_partial && n > 1 && b.w().random().chance(e->cfg.partial_write))
+  if (allow_partial && n > 1 && b.w().random().chance(self->cfg.partial_write))
     n = 1 + b.w().random().below(n - 1);
   std::size_t off = 0;
   while (off < n) {
     std::size_t chunk = n - off;
-    if (e->cfg.max_chunk && chunk > e->cfg.max_chunk)
-      chunk = 1 + b.w().random().below(e->cfg.max_chunk);
+    if (self->cfg.max_chunk && chunk > self->cfg.max_chunk)
+      chunk = 1 + b.w().random().below(self->cfg.max_chunk);
     std::vector<std::byte> bytes(data.begin() + static_cast<std::ptrdiff_t>(off),
                                  data.begin() + static_cast<std::ptrdiff_t>(off + chunk));
-    detail::stream_end* peer = e->peer;
-    b.w().at(e->delivery_time(), [peer, bytes = std::move(bytes)] {
+    detail::stream_end* peer = self->peer;
+    b.w().at(self->delivery_time(), [peer, bytes = std::move(bytes)] {
       if (peer->closed)
         return;
       peer->rx.insert(peer->rx.end(), bytes.begin(), bytes.end());
@@ -231,60 +209,62 @@ io::result<bool> stream::write_ops::send(io_backend& b, table_type::slot& s, con
     off += chunk;
   }
   s.result = static_cast<std::int64_t>(n);
-  b.w().trace("stream.write", e->tag, n);
+  b.w().trace("stream.write", self->tag, n);
   if (n == data.size()) { // a partial write ignores the option
-    switch (p.o) {
+    switch (p.option) {
     case io::write_option::none:
-      ++e->options.none;
+      ++self->options.none;
       break;
     case io::write_option::flush:
-      ++e->options.flush;
+      ++self->options.flush;
       break;
     case io::write_option::flush_and_shutdown_write:
-      ++e->options.flush_and_shutdown_write;
-      e->shut_write(); // after the data: deliveries to the peer stay in order
+      ++self->options.flush_and_shutdown_write;
+      self->shut_write(); // after the data: deliveries to the peer stay in order
       break;
     }
   }
   return true;
 }
 
-io::result<void> stream::shutdown_write() {
-  if (!e_ || e_->closed)
-    return std::unexpected(io::error::closed);
-  if (e_->write_shut)
-    return {};
-  e_->shut_write();
-  return {};
+bool shutdown_stream(stream_end* e) {
+  if (!e || e->closed)
+    return false;
+  if (!e->write_shut)
+    e->shut_write();
+  return true;
 }
 
-void stream::abort() noexcept {
-  if (!e_)
+void abort_stream(io_backend* b, stream_end*& e) noexcept {
+  if (!e)
     return;
   // The reset follows what was already written. The EOF close() schedules comes after it
   // and is never seen: a reset end's reads fail once its data is read.
-  detail::stream_end* p = e_->peer;
-  b_->w().at(e_->delivery_time(), [p] {
+  stream_end* p = e->peer;
+  b->w().at(e->delivery_time(), [p] {
     p->reset = true;
-    detail::serve_readers(*p);
+    serve_readers(*p);
   });
-  close();
+  close_stream(b, e);
 }
 
-void stream::close() {
-  if (!e_)
+void close_stream(io_backend* b, stream_end*& e) noexcept {
+  if (!e)
     return;
-  if (!e_->write_shut)
-    (void)shutdown_write();
-  e_->closed = true;
-  e_->rx.clear();
-  // Pending reads on a closed stream finish with error::closed.
-  auto readers = std::move(e_->readers);
-  e_->readers.clear();
+  if (!e->write_shut)
+    e->shut_write();
+  e->closed = true;
+  e->rx.clear();
+  // Pending reads on a closed stream finish with error::closed (a converted stream's
+  // awaiter throws it as state_conflict).
+  auto readers = std::move(e->readers);
+  e->readers.clear();
   for (auto id : readers)
-    b_->complete_later(id, encode(io::error::closed));
-  e_ = nullptr;
+    b->complete_later(id, encode(io::error::closed));
+  e = nullptr;
 }
+
+} // namespace detail
 
 // ---------------------------------------------------------------------------------------
 // Datagrams
@@ -338,7 +318,9 @@ void serve(datagram_end& e) {
 datagram_network::datagram_network(io_backend& b, datagram_config cfg)
     : b_(&b), n_(b.make<detail::datagram_net>(detail::datagram_net{&b, cfg, {}, 49152})) {}
 
-io::result<datagram_socket> datagram_socket::bind(datagram_network& net, io::ipv4_endpoint ep) {
+namespace detail {
+
+datagram_end* bind_datagram(datagram_network& net, io::ipv4_endpoint ep) {
   auto* n = net.impl();
   if (ep.port() == 0) {
     do
@@ -346,69 +328,56 @@ io::result<datagram_socket> datagram_socket::bind(datagram_network& net, io::ipv
     while (n->bound.count(ep));
   }
   if (n->bound.count(ep))
-    return std::unexpected(io::error::address_in_use);
-  auto* e = net.backend().make<detail::datagram_end>();
+    return nullptr;
+  auto* e = net.backend().make<datagram_end>();
   e->n = n;
   e->local = ep;
   n->bound[ep] = e;
-  datagram_socket s;
-  s.b_ = &net.backend();
-  s.e_ = e;
-  return s;
+  return e;
 }
 
-io::ipv4_endpoint datagram_socket::local_endpoint() const noexcept {
-  return e_ ? e_->local : io::ipv4_endpoint{};
+io::ipv4_endpoint datagram_local(const datagram_end* e) noexcept {
+  return e ? e->local : io::ipv4_endpoint{};
 }
 
-void datagram_socket::close() {
-  if (!e_)
+void close_datagram(io_backend* b, datagram_end*& e) noexcept {
+  if (!e)
     return;
-  e_->closed = true;
-  e_->n->bound.erase(e_->local);
-  auto readers = std::move(e_->readers);
-  e_->readers.clear();
+  e->closed = true;
+  e->n->bound.erase(e->local);
+  auto readers = std::move(e->readers);
+  e->readers.clear();
   for (auto id : readers)
-    b_->complete_later(id, encode(io::error::closed));
-  e_ = nullptr;
+    b->complete_later(id, encode(io::error::closed));
+  e = nullptr;
 }
 
-io::slot_awaiter<datagram_socket::recv_ops> datagram_socket::receive_from(vtr::lease l,
-                                                                          io::cancel_token t) {
-  return {*b_, std::move(l), e_, t};
-}
-io::slot_awaiter<datagram_socket::send_ops>
-datagram_socket::send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t) {
-  return {*b_, std::move(l), {e_, to}, t};
-}
-
-io::result<bool> datagram_socket::recv_ops::submit(io_backend& b, table_type::slot& s,
-                                                   detail::datagram_end* const& e) {
+io::result<bool> datagram_recv_ops::submit(io_backend& b, table_type::slot& s,
+                                           datagram_end* const& e) {
   if (!e || e->closed)
     return std::unexpected(io::error::closed);
   s.payload.object = e;
   if (e->readers.empty() && !e->q.empty()) {
     auto d = std::move(e->q.front());
     e->q.pop_front();
-    s.result = detail::fill_datagram(*e, s, d);
+    s.result = fill_datagram(*e, s, d);
     return true;
   }
   e->readers.push_back(b.table().id_of(s));
   return false;
 }
 
-void datagram_socket::recv_ops::cancel(io_backend& b, table_type::slot& s) {
-  auto* e = static_cast<detail::datagram_end*>(s.payload.object);
+void datagram_recv_ops::cancel(io_backend& b, table_type::slot& s) {
+  auto* e = static_cast<datagram_end*>(s.payload.object);
   auto id = b.table().id_of(s);
   remove_id(e->readers, id);
   b.complete_later(id, encode(io::error::canceled));
 }
 
-datagram_socket::recv_ops::result_type datagram_socket::recv_ops::finish(io_backend&,
-                                                                         table_type::slot& s) {
+datagram_recv_ops::result_type datagram_recv_ops::finish(io_backend&, table_type::slot& s) {
   if (s.result < 0)
     return {std::unexpected(decode(s.result)), std::move(s.buffer)};
-  auto* e = static_cast<detail::datagram_end*>(s.payload.object);
+  auto* e = static_cast<datagram_end*>(s.payload.object);
   io::datagram_info<> info;
   info.size = s.buffer.size();
   info.source = s.payload.peer;
@@ -417,8 +386,8 @@ datagram_socket::recv_ops::result_type datagram_socket::recv_ops::finish(io_back
   return {info, std::move(s.buffer)};
 }
 
-io::result<bool> datagram_socket::send_ops::submit(io_backend& b, table_type::slot& s,
-                                                   const params_type& p) {
+io::result<bool> datagram_send_ops::submit(io_backend& b, table_type::slot& s,
+                                           const params_type& p) {
   auto* e = p.first;
   if (!e || e->closed)
     return std::unexpected(io::error::closed);
@@ -431,7 +400,7 @@ io::result<bool> datagram_socket::send_ops::submit(io_backend& b, table_type::sl
     if (n->cfg.jitter.ns > 0)
       delay += duration{static_cast<std::int64_t>(
           w.random().below(static_cast<std::uint64_t>(n->cfg.jitter.ns)))};
-    detail::queued_datagram d{{data.begin(), data.end()}, e->local};
+    queued_datagram d{{data.begin(), data.end()}, e->local};
     io::ipv4_endpoint to = p.second;
     w.after(delay, [n, to, d = std::move(d)]() mutable {
       auto it = n->bound.find(to);
@@ -440,13 +409,15 @@ io::result<bool> datagram_socket::send_ops::submit(io_backend& b, table_type::sl
       if (it == n->bound.end() || it->second->closed)
         return;
       it->second->q.push_back(std::move(d));
-      detail::serve(*it->second);
+      serve(*it->second);
     });
   }
   w.trace("udp.send", e->local.port(), data.size());
   s.result = static_cast<std::int64_t>(data.size());
   return true;
 }
+
+} // namespace detail
 
 // ---------------------------------------------------------------------------------------
 // Ethernet
@@ -467,6 +438,7 @@ struct port_impl {
   std::size_t rx_limit = 512;
   duration egress{}; // added to every frame this port sends (an asymmetric path)
   packet_port::stats_t stats;
+  bool failed = false; // packet_port::fail() was called: every operation fails, for good
 };
 
 std::int64_t fill_frame(io_backend::table_type::slot& s, const std::vector<std::byte>& f) {
@@ -512,9 +484,21 @@ io::slot_awaiter<packet_port::recv_ops> packet_port::receive(vtr::lease l, io::c
   return {*b_, std::move(l), p_, t};
 }
 
-io::result<void> packet_port::try_transmit(vtr::lease l) {
+void packet_port::fail() noexcept {
+  p_->failed = true;
+  auto readers = std::move(p_->readers);
+  p_->readers.clear();
+  for (auto id : readers)
+    b_->complete_later(id, encode(io::error::io_failure));
+}
+
+io::outcome<void> packet_port::try_transmit(vtr::lease l) {
   auto* seg = p_->seg;
   auto& w = b_->w();
+  if (p_->failed)
+    vtr::raise<vtr::io_failure>(io::error::io_failure);
+  if (l.size() == 0 || l.size() > std::size_t{capabilities().mtu} + 14)
+    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
   if (p_->in_flight >= seg->cfg.tx_queue) {
     ++p_->stats.tx_dropped;
     return std::unexpected(io::error::no_buffer_space);
@@ -561,6 +545,8 @@ io::result<void> packet_port::try_transmit(vtr::lease l) {
 
 io::result<bool> packet_port::recv_ops::submit(io_backend& b, table_type::slot& s,
                                                detail::port_impl* const& p) {
+  if (p->failed)
+    return std::unexpected(io::error::io_failure);
   s.payload.object = p;
   if (p->readers.empty() && !p->rx.empty()) {
     auto f = std::move(p->rx.front());

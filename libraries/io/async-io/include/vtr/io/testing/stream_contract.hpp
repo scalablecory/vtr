@@ -5,6 +5,12 @@
 //   vtr::task<std::pair<stream_type, stream_type>> connect();  // two connected ends
 //   vtr::lease buffer();                                     // fresh, capacity >= 2048
 //   bool run(vtr::task<void>);  // drives the backend until the task finishes; false on stall
+// and, for a converted implementation (report.hpp's converted_fixture: its failures throw,
+// as concepts.hpp's byte_stream says):
+//   static constexpr bool throws_failures = true;
+//   std::size_t buffers_free();  // leases buffer() can still hand out
+// The cases that expect a failure check its thrown kind and code there, and that the lease
+// went back to its pool; for an unconverted one they check the code in the completion.
 #pragma once
 
 #include <cstring>
@@ -248,7 +254,7 @@ struct plain_stream {
   auto write(vtr::lease l, cancel_token t = {}, write_option o = write_option::none) {
     return s->write(std::move(l), t, o);
   }
-  result<void> shutdown_write() noexcept { return s->shutdown_write(); }
+  decltype(auto) shutdown_write() { return s->shutdown_write(); }
   void close() noexcept { s->close(); }
 };
 
@@ -294,7 +300,12 @@ vtr::task<void> eof_and_half_close(F& f, report& r) {
   std::memcpy(out.append(4).data(), "last", 4);
   auto w = co_await write_all(a, std::move(out));
   VTR_CONTRACT(r, w.status.has_value());
-  VTR_CONTRACT(r, a.shutdown_write().has_value());
+  if constexpr (converted_fixture<F>) {
+    a.shutdown_write();
+    a.shutdown_write(); // a second shutdown does nothing
+  } else {
+    VTR_CONTRACT(r, a.shutdown_write().has_value());
+  }
   auto in = f.buffer();
   co_await read_exact(b, in, 4, r);
   if (!r.ok())
@@ -315,9 +326,40 @@ vtr::task<void> eof_and_half_close(F& f, report& r) {
   b.close();
 }
 
+// After flush_and_shutdown_write a write throws state_conflict (closed) (decision 0096's
+// R10: misuse throws), copied and owned alike, and its lease goes back to the pool; an
+// unconverted stream fails it with invalid_argument and returns the lease.
+template <class F, class S>
+vtr::task<void> write_after_shutdown(F& fixture, S& end, report& rep) {
+  auto more = fixture.buffer();
+  more.append(1);
+  if constexpr (converted_fixture<F>) {
+    const std::size_t free_before = fixture.buffers_free();
+    VTR_CONTRACT_THROWS(rep, co_await end.write(std::move(more)), vtr::state_conflict,
+                        error::closed);
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before + 1);
+    if constexpr (owned_write_stream<typename F::stream_type>) {
+      auto owned = fixture.buffer();
+      owned.append(1);
+      VTR_CONTRACT_THROWS(rep, co_await end.write_owned(std::move(owned)), vtr::state_conflict,
+                          error::closed);
+      VTR_CONTRACT(rep, fixture.buffers_free() == free_before + 1);
+    }
+  } else {
+    auto refused = co_await end.write(std::move(more));
+    VTR_CONTRACT(rep, !refused.status && refused.status.error() == error::invalid_argument);
+    VTR_CONTRACT(rep, !refused.buffer.empty()); // the lease comes back
+    if constexpr (owned_write_stream<typename F::stream_type>) {
+      auto owned = fixture.buffer();
+      owned.append(1);
+      auto ro = co_await end.write_owned(std::move(owned));
+      VTR_CONTRACT(rep, !ro.status && ro.status.error() == error::invalid_argument);
+    }
+  }
+}
+
 // Decision 0027: a flushed write arrives; flush_and_shutdown_write delivers its data, then
-// EOF, and later writes fail with invalid_argument (copied and owned writes alike). The
-// other direction stays open.
+// EOF, and later writes are refused (write_after_shutdown). The other direction stays open.
 template <class F>
 vtr::task<void> write_options(F& f, report& r) {
   auto [a, b] = co_await f.connect();
@@ -340,17 +382,9 @@ vtr::task<void> write_options(F& f, report& r) {
   VTR_CONTRACT(r, std::memcmp(in2.bytes().data(), "last", 4) == 0);
   auto eof = co_await b.read(f.buffer());
   VTR_CONTRACT(r, eof.status.has_value() && *eof.status == 0);
-  auto more = f.buffer();
-  more.append(1);
-  auto refused = co_await a.write(std::move(more));
-  VTR_CONTRACT(r, !refused.status && refused.status.error() == error::invalid_argument);
-  VTR_CONTRACT(r, !refused.buffer.empty()); // the lease comes back
-  if constexpr (owned_write_stream<typename F::stream_type>) {
-    auto owned = f.buffer();
-    owned.append(1);
-    auto ro = co_await a.write_owned(std::move(owned));
-    VTR_CONTRACT(r, !ro.status && ro.status.error() == error::invalid_argument);
-  }
+  co_await write_after_shutdown(f, a, r);
+  if (!r.ok())
+    co_return;
   // Half-closed: b still sends to a.
   auto back = f.buffer();
   std::memcpy(back.append(2).data(), "ok", 2);
@@ -441,20 +475,42 @@ template <class F>
 vtr::task<void> peer_close_gives_eof(F& f, report& r) {
   auto [a, b] = co_await f.connect();
   a.close();
-  auto c = co_await b.read(f.buffer());
-  VTR_CONTRACT(r, (c.status.has_value() && *c.status == 0) ||
-                      (!c.status && c.status.error() == error::connection_reset));
+  if constexpr (converted_fixture<F>) {
+    // End of stream, or a reset thrown as connection_failure.
+    bool reset = false;
+    std::size_t got = 1;
+    try {
+      auto c = co_await b.read(f.buffer());
+      VTR_CONTRACT(r, c.status.has_value());
+      got = *c.status;
+    } catch (const vtr::connection_failure& e) {
+      reset = e.code() == error::connection_reset;
+    }
+    VTR_CONTRACT(r, reset || got == 0);
+  } else {
+    auto c = co_await b.read(f.buffer());
+    VTR_CONTRACT(r, (c.status.has_value() && *c.status == 0) ||
+                        (!c.status && c.status.error() == error::connection_reset));
+  }
   b.close();
 }
 
 // abort() (io::abortable_stream): data the peer already read stays read, and the peer's
-// next read fails with connection_reset, never end of stream; a read pending at the abort
+// next read fails with connection_reset (thrown as connection_failure by a converted
+// stream, its lease back in the pool), never end of stream; a read pending at the abort
 // fails too. A no-op on a stream without abort().
 template <class F, class S>
 vtr::task<void> read_expect_reset(F& fixture, S& stream, report& rep) {
-  auto c = co_await stream.read(fixture.buffer());
-  VTR_CONTRACT(rep, !c.status.has_value()); // not end of stream, not data
-  VTR_CONTRACT(rep, !c.status && c.status.error() == error::connection_reset);
+  if constexpr (converted_fixture<F>) {
+    const std::size_t free_before = fixture.buffers_free();
+    VTR_CONTRACT_THROWS(rep, co_await stream.read(fixture.buffer()), vtr::connection_failure,
+                        error::connection_reset);
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+  } else {
+    auto c = co_await stream.read(fixture.buffer());
+    VTR_CONTRACT(rep, !c.status.has_value()); // not end of stream, not data
+    VTR_CONTRACT(rep, !c.status && c.status.error() == error::connection_reset);
+  }
 }
 template <class S>
 vtr::task<void> abort_now(S& stream) {
@@ -494,7 +550,23 @@ vtr::task<void> abort_before_read(F& fixture, report& rep) {
     a.abort();
     std::size_t got = 0;
     for (;;) {
-      auto c = co_await b.read(fixture.buffer());
+      // A converted stream throws the reset: the read's code is recorded in the handler.
+      error failed{};
+      completion<std::size_t> c{std::unexpected(error::io_failure), {}};
+      if constexpr (converted_fixture<F>) {
+        try {
+          c = co_await b.read(fixture.buffer());
+        } catch (const vtr::connection_failure& e) {
+          failed = e.code();
+        }
+        if (failed != error{}) {
+          VTR_CONTRACT(rep, failed == error::connection_reset);
+          break;
+        }
+        VTR_CONTRACT(rep, c.status.has_value()); // the reset is never a value
+      } else {
+        c = co_await b.read(fixture.buffer());
+      }
       if (!c.status) {
         VTR_CONTRACT(rep, c.status.error() == error::connection_reset);
         break;
@@ -509,6 +581,48 @@ vtr::task<void> abort_before_read(F& fixture, report& rep) {
   }
 }
 
+// A converted stream's operations on a closed end (decision 0096 R10, concepts.hpp): a read
+// pending at close() throws state_conflict (closed) with its lease back in the pool, and so
+// do a read, a write and shutdown_write() started after it; close() and abort() are
+// noexcept and a second close() does nothing. Nothing to check on an unconverted stream.
+template <class F, class S>
+vtr::task<void> read_expect_closed(F& fixture, S& stream, report& rep) {
+  VTR_CONTRACT_THROWS(rep, co_await stream.read(fixture.buffer()), vtr::state_conflict,
+                      error::closed);
+}
+template <class S>
+vtr::task<void> close_now(S& stream) {
+  stream.close();
+  co_return;
+}
+template <class F>
+vtr::task<void> closed_end_throws(F& fixture, report& rep) {
+  if constexpr (converted_fixture<F>) {
+    using S = typename F::stream_type;
+    static_assert(noexcept(std::declval<S&>().close()));
+    if constexpr (abortable_stream<S>)
+      static_assert(noexcept(std::declval<S&>().abort()));
+    auto [a, b] = co_await fixture.connect();
+    const std::size_t free_before = fixture.buffers_free();
+    // b's read suspends first; then b is closed under it.
+    co_await vtr::when_all(read_expect_closed(fixture, b, rep), close_now(b));
+    if (!rep.ok())
+      co_return;
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+    co_await read_expect_closed(fixture, b, rep);
+    if (!rep.ok())
+      co_return;
+    auto out = fixture.buffer();
+    out.append(1);
+    VTR_CONTRACT_THROWS(rep, co_await b.write(std::move(out)), vtr::state_conflict, error::closed);
+    VTR_CONTRACT_THROWS(rep, b.shutdown_write(), vtr::state_conflict, error::closed);
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+    b.close();
+    a.close();
+  }
+  co_return;
+}
+
 } // namespace stream_cases
 
 // The cases by name, for a test file that gives each its own test case (run_stream_case)
@@ -521,7 +635,8 @@ inline constexpr const char* stream_case_names[] = {"transfer",           "bulk"
                                                     "owned_shutdown",     "gather_sends",
                                                     "gather_shutdown",    "gather_shutdown_empty",
                                                     "gather_sends_plain", "gather_shutdown_plain",
-                                                    "abort_resets_peer",  "abort_before_read"};
+                                                    "abort_resets_peer",  "abort_before_read",
+                                                    "closed_end_throws"};
 
 template <class F>
 report run_stream_case(F& f, std::string_view name) {
@@ -549,6 +664,7 @@ report run_stream_case(F& f, std::string_view name) {
       {"gather_shutdown_plain", &gather_shutdown_plain<F>},
       {"abort_resets_peer", &abort_resets_peer<F>},
       {"abort_before_read", &abort_before_read<F>},
+      {"closed_end_throws", &closed_end_throws<F>},
   };
   static_assert(std::size(cases) == std::size(stream_case_names));
   report r;

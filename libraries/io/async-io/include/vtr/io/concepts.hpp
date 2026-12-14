@@ -13,6 +13,33 @@
 //   already transferred is not lost: a read canceled after receiving bytes reports them.
 // - Completions are delivered from the backend's poll(), never from inside the call that
 //   started the operation or from inside request_cancel().
+//
+// What throws and what stays a value (decision 0096 item 4, its classes cited as 4.n; the
+// kinds are vtr/core/failure.hpp's). Each concept's comment below lists its operations'
+// values and throws. Common to every operation:
+// - `canceled` is a value (4.5): the awaiter must see it to reclaim the buffer.
+// - `no_buffer_space` is a value (4.4): a slot, ring or queue was full; the caller waits
+//   (io::pause_until) and retries.
+// - A failure is thrown from the awaiter's await_resume, after the operation's lease went
+//   back to its pool; error.hpp's raise_failure gives each code its kind, and
+//   completion.hpp's raise_failures is the step.
+// - An operation pending when its object is closed, or started after, throws
+//   state_conflict (closed) (4.6): it could not do what it promised, and the way to end
+//   an operation early and keep the value form is its cancel token. A listener's accept is
+//   the exception (its comment says why).
+// - close(), abort(), destructors and moves are noexcept and never throw (item 15); a
+//   clock's now() is noexcept (item 15); poll() and wait() of an event source run the
+//   completions, a noexcept boundary (item 6).
+// - Opening an object (bind, listen, connect, a device's start) is the implementation's
+//   own function, outside these concepts; it throws: state_conflict (address_in_use,
+//   already_connected), invalid_argument (address_unavailable, a configuration refused),
+//   connection_failure (connect: refused, timed out, unreachable), io_failure (a device
+//   that did not start).
+//
+// The transition: an implementation is converted concept by concept, all of a concept's
+// implementations together. One not yet converted still returns every code as a value (io::result);
+// a slot_awaiter policy converts by declaring `outcome` (slot_awaiter.hpp). byte_stream accepts
+// both forms of shutdown_write() until the last stream converts.
 #pragma once
 
 #include <concepts>
@@ -44,8 +71,9 @@ concept awaiter_of = requires(A& a) {
 //    buffer treats it as none.
 //  flush_and_shutdown_write: flush, then no more writes; the peer reads EOF after this
 //    data (TCP: the FIN rides with the last segment when it fits). After it succeeds,
-//    later writes fail with error::invalid_argument; when it fails, the shutdown did not
-//    happen (some of the bytes may have been sent: close the stream).
+//    later writes throw state_conflict (closed) (an unconverted stream: fail with
+//    error::invalid_argument); when it fails, the shutdown did not happen (some of the
+//    bytes may have been sent: close the stream).
 enum class write_option : std::uint8_t { none, flush, flush_and_shutdown_write };
 
 // Reliable, ordered, connected byte stream (TCP).
@@ -54,16 +82,34 @@ enum class write_option : std::uint8_t { none, flush, flush_and_shutdown_write }
 //  write(lease, token = {}, option = none): sends the lease's active region; status is
 //    bytes accepted, which may be less than the region (callers loop, see write_all).
 //  shutdown_write(): no more writes; the peer reads EOF after the data already written.
-//  close(): releases the stream; pending operations complete with an error.
+//    Repeating it does nothing.
+//  close(): releases the stream; pending operations end (they throw, below).
+// Values: a read's byte count, 0 at end of stream (4.2: how a stream ends); a write's
+//   bytes accepted; canceled; no_buffer_space.
+// Throws, from read and write: connection_failure (connection_reset, connection_aborted,
+//   timed_out) when the connection failed (4.6: a reset or timed-out connection's stream;
+//   a peer resets at connection rate, not per packet, R3); state_conflict (closed) pending
+//   at close() or started after it, and a write after the write side was shut down (R10);
+//   invalid_argument for a read into a lease with no spare room; io_failure from the
+//   device or kernel. shutdown_write() returns void and throws state_conflict (closed) on a
+//   closed stream. An unconverted stream returns every code in the status and
+//   shutdown_write() returns io::result<void>.
 template <class S>
 concept byte_stream =
     std::movable<S> && requires(S& s, vtr::lease l, cancel_token t, write_option o) {
       { s.read(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
       { s.write(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
       { s.write(std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
-      { s.shutdown_write() } -> std::same_as<result<void>>;
+      requires std::same_as<decltype(s.shutdown_write()), void> ||
+                   std::same_as<decltype(s.shutdown_write()), result<void>>;
       { s.close() } -> std::same_as<void>;
     };
+
+// Whether `S`'s failures throw (decision 0096): its shutdown_write() returns void. For the
+// contract suite and adapters during the transition; removed with the old form.
+template <class S>
+concept converted_stream =
+    byte_stream<S> && std::same_as<decltype(std::declval<S&>().shutdown_write()), void>;
 
 // A byte stream that can end abortively: the peer learns the stream failed, rather than
 // reading an end of stream that would make what it got look complete (decision 0096 item
@@ -90,7 +136,8 @@ concept abortable_stream = byte_stream<S> && requires(S& s) {
 //    stream's output is not resumable: close it. A stream that still cannot reuse the
 //    bytes when it reports the error (a zero-copy send the kernel has not let go of)
 //    returns an empty lease and releases the bytes itself later.
-//    Waits while the stream cannot take another lease.
+//    Waits while the stream cannot take another lease. Values and throws as write(); on a
+//    throw the lease is released (or kept by the stream until it lets go of the bytes).
 template <class S>
 concept owned_write_stream =
     byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t, write_option o) {
@@ -106,7 +153,7 @@ concept owned_write_stream =
 //    unchanged (the caller advances it). The option applies when all of it is taken.
 //    Borrowed ranges must stay valid until the write completes. A table with nothing
 //    left to send is not passed here: io::write_all_gather carries its option with an
-//    empty write() instead.
+//    empty write() instead. Values and throws as write().
 template <class S>
 concept gather_write_stream =
     byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t, write_option o) {
@@ -115,19 +162,35 @@ concept gather_write_stream =
 
 // Accepts inbound streams. Its endpoints are `L::endpoint_type` (an io::endpoint:
 // `ipv4_endpoint` or `ipv6_endpoint`; decision 0026).
+// Values (error.hpp's is_accept_outcome): the stream; canceled; no_buffer_space (4.4:
+//   descriptors or connection slots; the accept loop backs off); closed, the listener's end,
+//   whether it was closed before or during the accept (4.2: it ends an accept loop as end of
+//   stream ends a read, so it is the one close that stays a value); connection_aborted and
+//   connection_reset for a connection the peer gave up before it was taken (R3: a refused
+//   accept is a value).
+// Throws: io_failure from the device or kernel. Opening the listener (listen, bind) throws.
 template <class L>
 concept stream_listener = requires(L& l, cancel_token t) {
   typename L::stream_type;
   requires byte_stream<typename L::stream_type>;
   typename L::endpoint_type;
   requires endpoint<typename L::endpoint_type>;
-  { l.accept(t) } -> awaiter_of<result<typename L::stream_type>>;
+  { l.accept(t) } -> awaiter_of<outcome<typename L::stream_type>>;
   { l.local_endpoint() } -> std::same_as<typename L::endpoint_type>;
 };
 
 // Unreliable message socket (UDP). Message boundaries are preserved; a datagram larger
 // than the lease's spare space is truncated and reported with info.truncated. Its
 // endpoints are `D::endpoint_type` (decision 0026).
+// Values (error.hpp's is_datagram_outcome): the datagram's info (truncation is part of
+//   it) and a send's size; canceled; no_buffer_space (4.4: a send queue or slot was full);
+//   connection_refused, host_unreachable and network_unreachable, what ICMP reported for
+//   an earlier datagram or a route missing now (4.3: an off-path sender can forge the ICMP
+//   error, so it chooses how often; 4.2: one exchange of a retrying loop).
+// Throws: invalid_argument (message_too_long) for a send larger than the socket can
+//   carry (the caller's argument); state_conflict (closed) pending at close() or started
+//   after it; io_failure from the device or kernel. bind() (the implementation's) throws
+//   state_conflict (address_in_use) and invalid_argument.
 template <class D>
 concept datagram_socket =
     endpoint<typename D::endpoint_type> &&
@@ -155,10 +218,18 @@ struct packet_capabilities {
 //  try_transmit(lease): queues one frame (the active region) and takes ownership of the
 //    lease until the device is done with it. error::no_buffer_space when the transmit
 //    queue is full; the frame is dropped and the lease released.
+// Values: a received frame's size; canceled; no_buffer_space from try_transmit (4.4: the
+//   ring drains) and from receive (slots). A frame that is malformed, truncated or fails
+//   its checksum is delivered, not refused: the stack above counts and drops it (4.3).
+// Throws: io_failure from receive and try_transmit once the device has failed (a broken
+//   ring, a device that went away: 4.6), the lease released; invalid_argument from
+//   try_transmit for a frame the device cannot carry (empty, or longer than the MTU and
+//   header) (R10); state_conflict (closed) on a device that was stopped. Starting the
+//   device (the implementation's) throws io_failure or invalid_argument.
 template <class P>
 concept packet_device = requires(P& p, vtr::lease l, cancel_token t) {
   { p.receive(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
-  { p.try_transmit(std::move(l)) } -> std::same_as<result<void>>;
+  { p.try_transmit(std::move(l)) } -> std::same_as<outcome<void>>;
   { p.mac() } -> std::same_as<mac_address>;
   { p.capabilities() } -> std::same_as<packet_capabilities>;
 };
@@ -172,11 +243,13 @@ concept packet_device = requires(P& p, vtr::lease l, cancel_token t) {
 //    the IP length (and the IPv4 identification, incremented) and every checksum
 //    rewritten. The TCP checksum field holds the pseudo-header sum over the whole
 //    segment's length, as with tx_checksum_offload (Linux's GSO adjusts it from that
-//    length to each piece's). Errors as try_transmit.
+//    length to each piece's). Values and throws as try_transmit; a frame the device cannot
+//    segment (no TCP segment, extension headers, over tso_max_frame) throws
+//    invalid_argument (R10).
 template <class P>
 concept segmenting_packet_device =
     packet_device<P> && requires(P& p, vtr::lease l, std::uint32_t segment_size) {
-      { p.try_transmit_segmented(std::move(l), segment_size) } -> std::same_as<result<void>>;
+      { p.try_transmit_segmented(std::move(l), segment_size) } -> std::same_as<outcome<void>>;
     };
 
 // Block device: a disk, a partition of one, a file (decision 0051; types in block.hpp).
@@ -197,6 +270,15 @@ concept segmenting_packet_device =
 // be absent, present or partly present (whole blocks, any subset, a block torn), in any
 // order relative to other such writes. Cancellation is best effort: canceled, or the real
 // result; a canceled write leaves its range unspecified.
+// Values: the bytes moved; canceled; no_buffer_space for a full queue (4.4: the caller
+//   waits for a completion and resubmits). flush() keeps canceled only.
+// Throws, in a converted device (the codes above become): invalid_argument for a bad range,
+//   size, count, alignment or a transfer over max_transfer_blocks, before the device sees
+//   it (R10: misuse throws, it does not become a panic); state_conflict (read_only) for a
+//   write to a read-only device (unconverted: unsupported); io_failure for a device fault or
+//   a short transfer (4.6: the caller, a file system, cannot go on as if it had the
+//   blocks); state_conflict (closed) on a device that was stopped. The lease is released
+//   on a throw. Opening the device (the implementation's) throws.
 template <class B>
 concept block_device = requires(B& b, const B& cb, std::uint64_t lba, std::uint32_t n, vtr::lease l,
                                 cancel_token t, block_write o) {
@@ -204,11 +286,13 @@ concept block_device = requires(B& b, const B& cb, std::uint64_t lba, std::uint3
   { b.read_blocks(lba, n, std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
   { b.write_blocks(lba, std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
   { b.write_blocks(lba, std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
-  { b.flush(t) } -> awaiter_of<result<void>>;
+  { b.flush(t) } -> awaiter_of<outcome<void>>;
 };
 
 // Something that delivers completions: a ring, a device, a protocol stack, the simulator.
-//  poll(): deliver whatever is ready without blocking; true if anything was done.
+//  poll(): deliver whatever is ready without blocking; true if anything was done. A
+//    failure it meets is delivered to the operations it concerns, as their completions;
+//    poll() itself throws nothing (item 6: the executor loop is a noexcept boundary).
 template <class S>
 concept event_source = requires(S& s) {
   { s.poll() } -> std::same_as<bool>;

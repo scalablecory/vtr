@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking: the devices throw their failures (decision 0096 item 4, as async-io's
+  `concepts.hpp` states it). `stream` (now `basic_stream<true>`, in `stream.hpp`):
+  `connection_failure` for a reset, `state_conflict` (`closed`) on a closed end and for a
+  write after the shutdown, `shutdown_write()` returns `void`. `datagram_socket`
+  (`basic_datagram_socket<true>`): `bind` returns the socket and throws `state_conflict`
+  (`address_in_use`); a closed socket's operations throw `state_conflict`. `packet_port`:
+  `fail()`, after which receives and transmits throw `io_failure`; `try_transmit` throws
+  `invalid_argument` for an empty frame or one over the MTU. `legacy::stream`,
+  `legacy::make_stream_pair` and `legacy::datagram_socket` keep the old form for callers
+  not yet converted. `close()` is `noexcept`.
+- `io_backend`, `op_payload`, `encode` and `decode` moved to `backend.hpp`, with
+  `raising_ops`; `devices.hpp` still includes everything.
+
 - `stream::abort()` (`io::abortable_stream`): the peer reads the data written before it,
   then `connection_reset`, never EOF.
 
