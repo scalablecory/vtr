@@ -6,5 +6,45 @@
   "test": "uring_test",
   "filter": "an abort gives the peer a reset",
   "why": "abort sets a zero linger, so the close is a reset and not a FIN"
+ },
+ {
+  "file": "hal/linux/uring/src/ring.cpp",
+  "from": "  if (s.buffer.spare().empty()) // decision 0096 R10: nowhere to read into",
+  "to": "  if (s.buffer.spare().empty() && false) // decision 0096 R10: nowhere to read into",
+  "test": "uring_test",
+  "filter": "a read into a full lease and a write after shutdown",
+  "why": "a read into a full lease throws invalid_argument, not a false end of stream"
+ },
+ {
+  "file": "hal/linux/uring/src/ring.cpp",
+  "from": "  if (p.shut) // decision 0096 R10: a write after the shutdown is a state conflict\n    return std::unexpected(io::error::closed);",
+  "to": "  if (p.shut) // decision 0096 R10: a write after the shutdown is a state conflict\n    return std::unexpected(io::error::invalid_argument);",
+  "test": "uring_test",
+  "filter": "a read into a full lease and a write after shutdown",
+  "why": "a write after shutdown_write throws state_conflict (closed)"
+ },
+ {
+  "file": "hal/linux/uring/include/vtr/uring/net.hpp",
+  "from": "    if (s.payload.fd_closed) {",
+  "to": "    if (s.payload.fd_closed && false) {",
+  "test": "uring_test",
+  "filter": "a closed end's operations throw closed",
+  "why": "an operation canceled by its stream's close throws state_conflict (closed), not a canceled value"
+ },
+ {
+  "file": "hal/linux/uring/src/net.cpp",
+  "from": "  if (!h_.valid())\n    io::raise_failure(io::error::closed);\n  if (::shutdown",
+  "to": "  if (!h_.valid())\n    return;\n  if (::shutdown",
+  "test": "uring_test",
+  "filter": "a closed end's operations throw closed",
+  "why": "shutdown_write on a closed stream throws state_conflict (closed)"
+ },
+ {
+  "file": "hal/linux/uring/src/net.cpp",
+  "from": "  if (!fd)\n    io::raise_failure(fd.error());\n  tcp_listener listener;",
+  "to": "  if (!fd)\n    io::raise_failure(io::error::io_failure);\n  tcp_listener listener;",
+  "test": "uring_test",
+  "filter": "listeners with reuse_port share a port",
+  "why": "listen on a taken port throws state_conflict (address_in_use)"
  }
 ]

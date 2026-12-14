@@ -656,6 +656,19 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       fixture declares `throws_failures`; `pl011_fuzz` catches the kinds
                       its sequences cause; `uart_demo` counts a thrown failure as bad
                       (`kernel_uart_*_qemu` pass on raspi3b, raspi4b, virt and zcu102).
+                - [ ] `tls_stream` is not converted: it runs over the legacy form of its
+                      inner stream (`net::legacy`, `uring::legacy`, `sim::legacy::stream`)
+                      and returns its own failures as codes; `tls_stream_test`'s fixture
+                      has no `throws_failures`, and `abort()` is still not forwarded to
+                      the inner stream. Converting it converts what serves HTTPS
+                      (http's TLS path, `examples/https`, the web-app's HTTPS builds),
+                      so it goes with E9's net item or a worker of its own.
+                - [ ] `sim::legacy::stream`, `legacy::make_stream_pair`, `byte_stream`'s
+                      `io::result<void>` `shutdown_write()` and `converted_stream` stay:
+                      http's, http2's and tls-stream's tests still use the old form
+                      through the adapter (E9).
+                - [ ] `socket_source_contract.hpp`'s converted branch waits for the
+                      datagram sockets (Datagrams, below): no socket source throws yet.
             - [ ] Datagrams: netstack's `udp_socket` and `udp6_socket`, io_uring's
                   `udp_socket` (bind throws; ICMP codes values per
                   `is_datagram_outcome`; `message_too_long` throws `invalid_argument`);

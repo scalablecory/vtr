@@ -33,8 +33,8 @@
  },
  {
   "file": "libraries/io/simulation/src/devices.cpp",
-  "from": "  if (!e)\n    return std::unexpected(io::error::closed);\n  if (e->readers.empty()",
-  "to": "  if (!e)\n    return std::unexpected(io::error::canceled);\n  if (e->readers.empty()",
+  "from": "  if (!e)\n    return std::unexpected(io::error::closed);\n  if (s.buffer.spare().empty()",
+  "to": "  if (!e)\n    return std::unexpected(io::error::canceled);\n  if (s.buffer.spare().empty()",
   "test": "simulation_contracts_test",
   "filter": "a closed end's reads",
   "why": "a read started after close() throws state_conflict (closed)"
@@ -49,8 +49,8 @@
  },
  {
   "file": "libraries/io/simulation/include/vtr/sim/stream.hpp",
-  "from": "      if (!open)\n        vtr::raise<vtr::state_conflict>(io::error::closed);",
-  "to": "      if (!open && false)\n        vtr::raise<vtr::state_conflict>(io::error::closed);",
+  "from": "    if (!detail::shutdown_stream(e_))\n      vtr::raise<vtr::state_conflict>(io::error::closed);",
+  "to": "    if (!detail::shutdown_stream(e_) && false)\n      vtr::raise<vtr::state_conflict>(io::error::closed);",
   "test": "simulation_contracts_test",
   "filter": "a closed end's reads",
   "why": "shutdown_write after close() throws state_conflict (closed)"
@@ -126,5 +126,13 @@
   "test": "simulation_contracts_test",
   "filter": "a frame the port cannot carry",
   "why": "a frame one byte over the MTU and its Ethernet header throws invalid_argument"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "  if (s.buffer.spare().empty() && !e->closed) // decision 0096 R10: nowhere to read into",
+  "to": "  if (s.buffer.spare().empty() && !e->closed && false) // decision 0096 R10: nowhere to read into",
+  "test": "simulation_contracts_test",
+  "filter": "a read into a full lease and a write after shutdown",
+  "why": "a read into a full lease throws invalid_argument instead of waiting"
  }
 ]
