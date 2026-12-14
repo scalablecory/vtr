@@ -470,7 +470,11 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   converts http, so there is no throw to classify yet.
             - [ ] HTTP/2's per-stream table (500 before HEADERS, `RST_STREAM` after):
                   `http2::server` calls the buffered handler with no catch (E9's http
-                  sub-item).
+                  sub-item, its first part): a throwing route escapes into a detached task
+                  and the executor panics, so one bad request takes an HTTP/2 image down.
+                  A catch around the call, 500 before HEADERS and `RST_STREAM` after,
+                  `handler_failures` and `on_failure` shared with http. It blocks any
+                  composition serving HTTP/2, not `web`.
       - [x] Whether `io::byte_stream` gains an abort operation (TCP RST) for item 19's
             aborted stream. Decided: a refinement, `io::abortable_stream` (`abort()
             noexcept`: queues the reset, never awaits; the peer reads `connection_reset`,
@@ -503,7 +507,14 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `receive` completions, `try_*`, cancellation), then `io::result` and
             `io::completion` reshaped to match, every contract suite's cases rewritten
             to expect the kinds, and the three implementations of each concept changed
-            together; none of it is started here.
+            together; none of it is started here. The split (the E8 boundary
+            self-review, about five to seven worker sessions): first one worker on
+            `core` and `async-io` (the item-4 choices written into each concept's
+            comment, `io::result` and `io::completion` reshaped, the contract suites
+            rewritten against the simulated implementations); then one worker per
+            family in parallel (streams, then datagrams, as both touch netstack and
+            uring; packet devices; block devices; clock and memory provider). Callers
+            (dhcp, dns, mdns, http, the compositions) are E9's layers, not E8's.
 - [x] Before E6: the interim "until E6" sentences carry one fixed marker phrase, and a
       script lists every sentence that has it, so E6 removes them all (seven files and
       three spellings today). Evidence: the marker `until 13j's E<n>`;

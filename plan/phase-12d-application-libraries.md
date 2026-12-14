@@ -69,6 +69,14 @@ are the first application that uses phase 12's storage.
     - Binding: application state `T&`, the request's arena, the request, path captures
       (a syntax check in matching, so failure is 404; overflow at conversion is 400),
       and `web::query<"name", T, default>`.
+    - The handler boundary (from 13j E8's self-review): http's catch sits in
+      `connection::respond`, outside the router, which adds no `try`; its rejections stay
+      values, and a throw discards what it set (CORS and `Allow` included). `on_failure`
+      lives on the router object (the type given to `serve`), `noexcept`, never
+      suspending, and gets the `request_head`, so `web` records the matched route before
+      it calls the handler. A coroutine route runs on the streaming path, where a throw
+      after the first flush is a reset: `web` buffers small responses until the handler
+      returns.
     - Results: text, a status, `web::result<T, Errors...>`, 400/404/405 with `Allow`,
       406, 415 and HEAD. Groups and member-function handlers (controllers). Plain
       handlers may be captureless lambdas given as template arguments.
