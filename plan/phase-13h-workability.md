@@ -745,6 +745,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the 13j Block devices self-review (2026-12-14): `source_lint.py --headroom`
+        shows how close a header is to its ratchet before editing (three headers went
+        past their limit); `check.py list --test`; `check.py lint --changed`;
+        `mutate.py --check-spec --since main`; a build-test FAIL line shows the failing
+        test's time against its timeout and the machine load; a shared `settle` helper in
+        async-io's `testing/thrown.hpp` (the catch-and-record pattern is in six test
+        files); `tests.md`'s volatile-function-pointer advice narrowed to `noexcept` and
+        terminate paths; the vtr-worker file says to configure every build-test preset in
+        the background at the start (an unconfigured preset cost 156 s).
   - [ ] From the 12d Intel NICs self-review (2026-12-14): tools/footprint/sizes.py
         gives one line per image with `.text`, Berkeley text, data, bss and `.efi` size
         (with the web-app router self-review's `--against REF`); `tools/cmake_tests.py

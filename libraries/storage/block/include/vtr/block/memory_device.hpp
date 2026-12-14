@@ -30,6 +30,13 @@
 // requests fail), stall (no completions until cleared), shuffle_completions (completions
 // in a seeded random order), cancel_aborts (a canceled operation completes as canceled at
 // the next poll; a canceled write has been applied, as the contract allows).
+//
+// Errors (decision 0096; concepts.hpp's block_device): every failure throws from the
+// operation's awaiter, the lease back in its pool: invalid_argument (invalid_argument) for
+// a request the checks refuse, state_conflict (read_only) for a write to a read-only
+// device, io_failure (io_failure) for an injected failure, a failing range and a device
+// whose power is off. Values: the bytes moved, canceled, and no_buffer_space when all
+// QueueDepth slots are in flight. vtr/block/legacy.hpp has the old form.
 #pragma once
 
 #include <array>
@@ -121,7 +128,8 @@ class memory_device {
     std::uint64_t lba;
     io::block_write option;
   };
-  struct ops_common {
+  // Converted (decision 0096): failures throw through io::raise_block_failure.
+  struct ops_common : io::block_failures {
     using backend_type = memory_device;
     using table_type = memory_device::table_type;
     static table_type& table(memory_device& d) noexcept { return d.table_; }

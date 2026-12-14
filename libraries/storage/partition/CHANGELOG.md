@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The tests, fuzzer, example and benchmark run on `block::legacy::memory_device` (13j E8
+  Block devices: the block devices throw their failures; the reader keeps the old form
+  until 13j's E9, and the legacy adapter gives a borrowed scratch lease back as it went
+  in, so the backup header is still read after the primary fails).
 - New (decision 0051): GPT (both headers, CRC-32) and MBR (with logical partitions)
   read from any `io::block_device`; table builders for tests and image tools.
 - Phase 12 storage review (2026-12-11): an unpartitioned FAT or exFAT volume whose boot

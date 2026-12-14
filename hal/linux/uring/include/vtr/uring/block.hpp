@@ -16,8 +16,20 @@
 // writes back the file's metadata the data needs). queue_depth is the ring's operation
 // table, which the ring's other users share: when it is full, a request fails with
 // no_buffer_space at once.
+//
+// Errors (decision 0096; concepts.hpp's block_device): read_blocks, write_blocks and flush
+// throw from their awaiter's await_resume: invalid_argument (invalid_argument) for a
+// request the checks refuse or the kernel calls invalid (EINVAL), state_conflict
+// (read_only) for a write to a file opened read-only, state_conflict (closed) for a closed
+// descriptor (EBADF), invalid_argument (unsupported) for EOPNOTSUPP, and io_failure for a
+// short transfer and every other errno, its code kept (EIO, ENOSPC, EFBIG: io_failure;
+// ETIMEDOUT: timed_out). Values: the bytes moved, canceled, and no_buffer_space for a
+// full operation table and for ENOMEM or EAGAIN (the kernel is short of memory now; the
+// caller waits for a completion and retries). The lease is back in its pool when the
+// failure is thrown. open() throws (below).
 #pragma once
 
+#include <vtr/io/block.hpp>
 #include <vtr/uring/net.hpp>
 
 namespace vtr::uring {
@@ -26,7 +38,7 @@ namespace vtr::uring {
 struct block_options {
   std::uint32_t block_size = 512; // regular files; a device node uses its own
   bool direct = false;            // O_DIRECT: bypass the page cache
-  bool read_only = false;         // open O_RDONLY: writes fail with unsupported
+  bool read_only = false;         // open O_RDONLY: writes throw state_conflict (read_only)
   // The geometry's largest transfer; 0 is refused, and it is cut to 2 GiB of blocks.
   std::uint32_t max_transfer_blocks = 2048;
 };
@@ -40,8 +52,9 @@ struct block_params {
   io::block_write option; // writes
 };
 
-// The slot_awaiter policies of block_file's read, write and flush.
-struct block_read_ops : ops_base {
+// The slot_awaiter policies of block_file's read, write and flush; converted (decision
+// 0096): failures throw through io::raise_block_failure.
+struct block_read_ops : ops_base, io::block_failures {
   using params_type = block_params;
   using result_type = io::completion<std::size_t>;
   static io::result<bool> submit(ring& r, table_type::slot& s, const block_params& p) noexcept;
@@ -54,7 +67,7 @@ struct block_write_ops : block_read_ops {
   static io::result<bool> submit(ring& r, table_type::slot& s, const block_params& p) noexcept;
   static result_type finish(ring& r, table_type::slot& s) noexcept;
 };
-struct block_flush_ops : ops_base {
+struct block_flush_ops : ops_base, io::block_failures {
   using params_type = block_params;
   using result_type = io::result<void>;
   static io::result<bool> submit(ring& r, table_type::slot& s, const block_params& p) noexcept;
@@ -68,11 +81,15 @@ struct block_flush_ops : ops_base {
 class block_file {
 public:
   block_file() noexcept = default;
-  // Opens `path` (a regular file, or a block device node). A regular file smaller than
-  // one block, a block size that is not a power of two of at least 512, or (direct) a
-  // file system without O_DIRECT fail with invalid_argument or unsupported.
-  static io::result<block_file> open(ring& r, const char* path,
-                                     const block_options& o = {}) noexcept;
+  // Opens `path` (a regular file, or a block device node).
+  // Throws: `invalid_argument` (invalid_argument) for a block size that is not a power of
+  // two of at least 512, a transfer limit of 0, a regular file smaller than one block, or
+  // (direct) a block size the file system's DIO offset alignment does not divide;
+  // `invalid_argument` (unsupported) for a path that is neither a regular file nor a block
+  // device, or (direct) a file system without O_DIRECT; and raise_failure's kind for the
+  // code from_errno gives the errno of open, fstat or the size ioctls (a missing path or a
+  // refused permission: io_failure).
+  static block_file open(ring& r, const char* path, const block_options& o = {});
 
   [[nodiscard]] io::block_geometry geometry() const noexcept { return g_; }
   io::slot_awaiter<block_read_ops> read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease l,

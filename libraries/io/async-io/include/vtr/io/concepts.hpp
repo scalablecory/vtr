@@ -262,23 +262,25 @@ concept segmenting_packet_device =
 //    write is durable when it completes.
 //  flush(): every write completed before the flush was issued is durable when it
 //    completes.
-// All or nothing: a short transfer is io_failure. Bad ranges, sizes, counts, alignment
-// or a transfer over max_transfer_blocks fail with invalid_argument before reaching the
-// device (lease returned unchanged); a write to a read-only device with unsupported; a
-// full queue with no_buffer_space, at once. No order between operations in flight; a read
-// after a completed write sees it. After power loss a write neither flushed nor FUA may
-// be absent, present or partly present (whole blocks, any subset, a block torn), in any
-// order relative to other such writes. Cancellation is best effort: canceled, or the real
-// result; a canceled write leaves its range unspecified.
-// Values: the bytes moved; canceled; no_buffer_space for a full queue (4.4: the caller
-//   waits for a completion and resubmits). flush() keeps canceled only.
-// Throws, in a converted device (the codes above become): invalid_argument for a bad range,
-//   size, count, alignment or a transfer over max_transfer_blocks, before the device sees
-//   it (R10: misuse throws, it does not become a panic); state_conflict (read_only) for a
-//   write to a read-only device (unconverted: unsupported); io_failure for a device fault or
-//   a short transfer (4.6: the caller, a file system, cannot go on as if it had the
-//   blocks); state_conflict (closed) on a device that was stopped. The lease is released
-//   on a throw. Opening the device (the implementation's) throws.
+// All or nothing: a short transfer is io_failure. A full queue is no_buffer_space, at
+// once. No order between operations in flight; a read after a completed write sees it.
+// After power loss a write neither flushed nor FUA may be absent, present or partly
+// present (whole blocks, any subset, a block torn), in any order relative to other such
+// writes. Cancellation is best effort: canceled, or the real result; a canceled write
+// leaves its range unspecified.
+// Values (is_outcome): the bytes moved; canceled; no_buffer_space for a full queue (4.4:
+//   the caller waits for a completion and resubmits). flush() keeps the same two.
+// Throws (block.hpp's raise_block_failure, from the awaiter's await_resume; every
+//   implementation's policies derive from block_failures): invalid_argument
+//   (invalid_argument) for a bad range, size, count, alignment or a transfer over
+//   max_transfer_blocks, before the device sees it (R10: misuse throws, it does not become
+//   a panic); state_conflict (read_only) for a write to a read-only device;
+//   invalid_argument (unsupported) for a request the device says it does not support;
+//   io_failure for a device fault, a short transfer, a command that timed out or a medium
+//   that went away, its code kept (4.6: the caller, a file system, cannot go on as if it
+//   had the blocks); state_conflict (closed) on a device that was stopped. The lease is
+//   released on a throw: back in its pool, and the device serves the next request.
+//   Opening the device (the implementation's) is outside the concept.
 template <class B>
 concept block_device = requires(B& b, const B& cb, std::uint64_t lba, std::uint32_t n, vtr::lease l,
                                 cancel_token t, block_write o) {

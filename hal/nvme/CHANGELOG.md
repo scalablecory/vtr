@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- 13j E8 Block devices (decision 0096): `device` throws its failures
+  (`io::block_failures`); Namespace Is Write Protected and a write to a write-protected
+  namespace are `state_conflict` (`read_only`), were `unsupported`. `legacy.hpp`'s
+  `legacy::device` keeps the old form. The fuzzer and the example catch the documented
+  kinds.
 - DMA ordering through `hal/barrier` (decision 0095): the C++ fences (`dmb ish*` on
   AArch64) become outer-shareable `dma_wmb`/`dma_rmb`; the zeroed queues before CC.EN,
   and the entries read before the completion head doorbell and a read buffer before its

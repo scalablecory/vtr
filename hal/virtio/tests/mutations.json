@@ -5,5 +5,6 @@
   "to": "",
   "test": "virtio_test",
   "why": "chain and ring entry ordered before the avail index"
- }
+ },
+ {"file": "hal/virtio/include/vtr/virtio/blk.hpp", "from": "  struct ops_common : io::block_failures {", "to": "  struct ops_common {", "test": "virtio_blk_test", "why": "virtio-blk's failures throw (decision 0096), with their kinds"}
 ]

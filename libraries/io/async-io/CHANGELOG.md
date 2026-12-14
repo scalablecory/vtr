@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- 13j E8 Block devices: `block.hpp`'s `raise_block_failure` and `block_failures` (a
+  device's own codes are `io_failure`); `check_block_write` refuses a write to a read-only
+  device with `read_only` (was `unsupported`), before its range. A `slot_awaiter` policy
+  may declare `raise`. `legacy_block_device` gives a converted block device's callers the
+  old form, a borrowed lease back as it went in. `testing/thrown.hpp` (`kind_of`);
+  `testing/failing.hpp`'s `failing_block_device`. The block suite takes a converted
+  fixture (`throws_failures`, `buffers_free()`): refusals throw `invalid_argument` with the
+  lease back in its pool, and `failed_device_throws` (with `fail_device()`) expects
+  `io_failure`; a stray failure fails the case rather than panicking.
+
 - `legacy_datagram_socket::set_ttl` returns a refusal's code (mdns's responder calls it
   from a `noexcept` constructor); `failing_datagram_socket` refuses every `set_ttl`.
 

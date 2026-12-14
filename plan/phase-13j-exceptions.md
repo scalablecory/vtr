@@ -805,8 +805,22 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   `segmentation_contract.hpp`'s refusal throwing `invalid_argument`.
                   `try_transmit`'s type is already `io::outcome<void>`: no adapter.
                   `try_transmit`'s refusal of a frame over MTU+14 refuses an 802.1Q-tagged
-                  frame (MTU+18): allow the tag, with a test.
-            - [ ] Block devices: NVMe (`hal/nvme`), virtio-blk (`hal/virtio`), SD
+                  frame (MTU+18): allow the tag, with a test. From the Block devices
+                  self-review (2026-12-14): a per-family `raise_packet_failure` as the
+                  slot_awaiter policy's `raise` (link down and a removed USB function
+                  `io_failure` with the code kept, a refused frame `invalid_argument`, a
+                  full transmit ring a `no_buffer_space` value); the contract's `guarded`
+                  wrapper; a failing packet device and fixture in async-io's own tests
+                  (`segmentation_contract`'s refusal check too); error detail in the
+                  READMEs from the start (the driver headers are near their
+                  `header-bodies` limits); don't trust a simulated model's partial-data or
+                  cancel timing without a case that waits for it.
+            - [ ] The bodies of `hal/nvme`'s `nvme.hpp`, `hal/virtio`'s `blk.hpp` and
+                  `libraries/storage/sd`'s `card.hpp` move into `detail/` as a pure move
+                  (upkeep), so each header gets back a short summary of its errors (the
+                  Block devices self-review: three headers at their `header-bodies`
+                  limits pushed it into the READMEs).
+            - [x] Block devices: NVMe (`hal/nvme`), virtio-blk (`hal/virtio`), SD
                   (`hal/sdhci`, `libraries/storage/sd`), io_uring's `block_file`,
                   `block`'s `memory_device`, and `block.hpp`'s `check_block_*` helpers
                   (throwing forms; a write to a read-only device `state_conflict`
@@ -815,7 +829,48 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   lease back in the pool and the device serving the next request; an
                   injected fault throws `io_failure`. Its callers (`fat`, `exfat`,
                   partitions, `examples/storage-demo`) are E9's storage item: an adapter
-                  or the callers converted with it, decided first.
+                  or the callers converted with it, decided first. Done: decided, the
+                  adapter (`io::legacy_block_device<D>`, deriving from `D` so a driver is
+                  built in place; aliases `block::legacy::memory_device`,
+                  `virtio::legacy::blk_device`, `nvme::legacy::device`,
+                  `sd::legacy::card`): FAT's calls are few, but converting them means
+                  FAT's whole error model and its exception safety (cache, `need_flush_`),
+                  which is E9's; partition rereads its borrowed scratch lease after a
+                  failed primary, so the adapter gives a borrowed lease back as it went
+                  in. Each device's policy derives from `io::block_failures`
+                  (`raise_block_failure`: a device's own `timed_out`, `not_connected` are
+                  `io_failure`, not the network kinds); the SD card, a task, throws
+                  through `io::block_failed`. Values everywhere: the bytes, `canceled`,
+                  `no_buffer_space` (a full queue, a DMA mapping refused, the SD card
+                  busy, `ENOMEM`/`EAGAIN`). Throws: `io_failure` (device faults, short
+                  transfers, timeouts, a removed card, power cut, NEEDS_RESET),
+                  `invalid_argument` (refusals; UNSUPP and Invalid Opcode as
+                  `unsupported`), `state_conflict` (`read_only`; `closed` after shutdown
+                  or before the SD card's init). `uring::block_file::open` throws.
+                  Deviation: `check_block_*` keep returning the code, not throwing, since
+                  every caller runs in a `noexcept` `await_suspend` and the awaiter raises
+                  it (async-io README, Errors). The suite gains `failed_device_throws`
+                  (a fixture's `fail_device()`), `buffers_free()` checks, and fails a case
+                  on a stray throw instead of panicking. Tests: each device's tests and
+                  `async_io_test`; mutations in async-io's, block's, virtio's, nvme's,
+                  uring's, sd's and sdhci's `tests/mutations.json`, each killed.
+                - [ ] Opening stays a value until E9: `virtio::blk_device::init`,
+                      `nvme::device::init` (`std::expected`), `sd::card::init`
+                      (`io::result`).
+                - [ ] `uring_block_test`'s fixture has no `fail_device()` (truncating the
+                      file fails reads but a write extends it), so `failed_device_throws`
+                      does not run there; its short read and `RLIMIT_FSIZE` cases cover
+                      the thrown `io_failure`. The storage demo's fixture has none either.
+                - [ ] The legacy adapter gives a pooled lease back empty after a failure
+                      (the converted operation released it), as the stream adapters do; a
+                      legacy caller that reuses a pooled lease after a failure acquires
+                      again.
+                - [ ] The SD card's write protection (the CSD's PERM/TMP_WRITE_PROTECT,
+                      a slot's switch) is not reflected in the geometry: a write to a
+                      protected card fails with the status bit as `io_failure`, not
+                      `read_only`.
+                - [ ] fat, exfat and partition still take the old form through the
+                      aliases (E9's storage item removes the aliases with them).
             - [ ] Clock and memory provider: the item-4 sentences of `timer.hpp` moved
                   into `vtr::time::clock`'s comment (`libraries/core/time`) and the
                   memory provider concept's (`allocators`); `provider_contract` checks

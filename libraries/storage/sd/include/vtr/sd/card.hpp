@@ -24,11 +24,11 @@
 // Errors (the request's, sd.hpp; and): io_failure for a response whose status has an error
 // bit, or a register that does not parse; timed_out for a card that stays busy; closed
 // before init() succeeded; no_buffer_space while another request runs (the queue depth is
-// one; the running request is not disturbed, an init() refused so included) or when a time
-// limit cannot be armed; unsupported for a card that cannot run at 3.3 V or answers like
-// an MMC card. After a data command that failed or was canceled, CMD12 and CMD13 bring the
-// card back to the transfer state (best effort; counted). A failed read returns the lease
-// as it came: blocks that did arrive are trimmed off.
+// one; the running request is not disturbed, an init() refused so included); unsupported
+// for a card that cannot run at 3.3 V or answers like an MMC card. After a data command
+// that failed or was canceled, CMD12 and CMD13 bring the card back to the transfer state
+// (best effort; counted). read_blocks, write_blocks and flush throw every code but
+// canceled and no_buffer_space (io::block_failed; the README's Errors), init() returns it.
 //
 // CMD55's response: only APP_CMD is required (the card took the next command as an
 // application command); ILLEGAL_COMMAND and COM_CRC_ERROR there report the command before
@@ -145,17 +145,17 @@ public:
     if (t.requested())
       co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
     if (!ready_) // before the geometry check: no card, no geometry
-      co_return io::completion<std::size_t>{std::unexpected(io::error::closed), std::move(l)};
+      co_return io::block_failed(io::error::closed, std::move(l));
     if (auto e = enter(); !e)
-      co_return io::completion<std::size_t>{std::unexpected(e.error()), std::move(l)};
+      co_return io::block_failed(e.error(), std::move(l));
     if (auto e = co_await find_card(t); !e) {
       busy_ = false;
-      co_return io::completion<std::size_t>{std::unexpected(e.error()), std::move(l)};
+      co_return io::block_failed(e.error(), std::move(l));
     }
     const auto bytes = io::check_block_read(geometry(), lba, count, l); // a new card's
     if (!bytes) {
       busy_ = false;
-      co_return io::completion<std::size_t>{std::unexpected(bytes.error()), std::move(l)};
+      co_return io::block_failed(bytes.error(), std::move(l));
     }
     ++stats_.reads;
     request& q = req_;
@@ -177,9 +177,9 @@ public:
       r = co_await finish_transfer(r, count > 1, false, t);
     busy_ = false;
     if (!r) {
-      if (l.size() > before) // the blocks that came before the failure
+      if (l.size() > before) // a canceled read's lease comes back as it went in
         l.trim_back(l.size() - before);
-      co_return io::completion<std::size_t>{std::unexpected(r.error()), std::move(l)};
+      co_return io::block_failed(r.error(), std::move(l));
     }
     stats_.blocks_read += count;
     co_return io::completion<std::size_t>{*bytes, std::move(l)};
@@ -191,17 +191,17 @@ public:
     if (t.requested())
       co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
     if (!ready_)
-      co_return io::completion<std::size_t>{std::unexpected(io::error::closed), std::move(l)};
+      co_return io::block_failed(io::error::closed, std::move(l));
     if (auto e = enter(); !e)
-      co_return io::completion<std::size_t>{std::unexpected(e.error()), std::move(l)};
+      co_return io::block_failed(e.error(), std::move(l));
     if (auto e = co_await find_card(t); !e) {
       busy_ = false;
-      co_return io::completion<std::size_t>{std::unexpected(e.error()), std::move(l)};
+      co_return io::block_failed(e.error(), std::move(l));
     }
     const auto count = io::check_block_write(geometry(), lba, l);
     if (!count) {
       busy_ = false;
-      co_return io::completion<std::size_t>{std::unexpected(count.error()), std::move(l)};
+      co_return io::block_failed(count.error(), std::move(l));
     }
     ++stats_.writes;
     request& q = req_;
@@ -220,7 +220,7 @@ public:
     r = co_await finish_transfer(r, *count > 1, true, t);
     busy_ = false;
     if (!r)
-      co_return io::completion<std::size_t>{std::unexpected(r.error()), std::move(l)};
+      co_return io::block_failed(r.error(), std::move(l));
     stats_.blocks_written += *count;
     co_return io::completion<std::size_t>{std::size_t{*count} * block_bytes, std::move(l)};
   }
@@ -230,15 +230,15 @@ public:
     if (t.requested())
       co_return std::unexpected(io::error::canceled);
     if (auto e = enter(); !e)
-      co_return e;
+      co_return io::block_failed(e.error());
     if (auto e = co_await find_card(t); !e) {
       busy_ = false;
-      co_return e;
+      co_return io::block_failed(e.error());
     }
     auto r = co_await send_status(t);
     busy_ = false;
     if (!r)
-      co_return std::unexpected(r.error());
+      co_return io::block_failed(r.error());
     co_return io::result<void>{};
   }
 

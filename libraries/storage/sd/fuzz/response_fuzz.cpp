@@ -67,21 +67,43 @@ struct outcome {
   bool bad = false;
 };
 
-task<void> drive(sd::card<hostile_host, exec::executor>& c, buffer_pool& pool, outcome& o) {
+using card_type = sd::card<hostile_host, exec::executor>;
+
+// One request (0: a read, 1: a write, 2: a flush). A value comes back with its lease.
+task<void> step(card_type& c, buffer_pool& pool, std::uint64_t lba, int kind, outcome& o) {
+  if (kind == 0) {
+    auto r = co_await c.read_blocks(lba, 2, pool.try_acquire());
+    if (r.buffer.empty() || (r.status && *r.status != r.buffer.size()))
+      o.bad = true;
+  } else if (kind == 1) {
+    lease w = pool.try_acquire();
+    std::memset(w.append(512).data(), 1, 512);
+    auto x = co_await c.write_blocks(lba, std::move(w));
+    if (x.buffer.empty())
+      o.bad = true;
+  } else {
+    (void)co_await c.flush();
+  }
+}
+
+// Each request's failure is one of the kinds the README's Errors documents, caught here (a
+// fuzz entry's conversion boundary, decision 0096 item 17); any other escapes the detached
+// task, which panics: a crash.
+task<void> drive(card_type& c, buffer_pool& pool, outcome& o) {
   if (co_await c.init({})) {
     for (std::uint64_t lba : {std::uint64_t{0}, std::uint64_t{3}}) {
-      lease l = pool.try_acquire();
-      auto r = co_await c.read_blocks(lba, 2, std::move(l));
-      if (r.buffer.empty() || (r.status && *r.status != r.buffer.size()))
-        o.bad = true;
-      lease w = pool.try_acquire();
-      std::memset(w.append(512).data(), 1, 512);
-      auto x = co_await c.write_blocks(lba, std::move(w));
-      if (x.buffer.empty())
-        o.bad = true;
-      (void)co_await c.flush();
+      for (int kind = 0; kind < 3; ++kind) {
+        try {
+          co_await step(c, pool, lba, kind, o);
+        } catch (const vtr::io_failure&) {
+        } catch (const vtr::state_conflict&) {
+        } catch (const vtr::invalid_argument&) {
+        }
+      }
     }
   }
+  if (pool.available() != 4)
+    o.bad = true; // a thrown failure kept its lease
   o.done = true;
 }
 

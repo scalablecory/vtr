@@ -2,6 +2,11 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- 13j E8 Block devices: the tests and the example take `sd::card`'s thrown failures
+  (decision 0096); the controller's own interface is unchanged.
+
 ## 0.1.0
 
 - First version (phase 13b, decision 0080): an SD Host Controller (versions 2 and 3) as

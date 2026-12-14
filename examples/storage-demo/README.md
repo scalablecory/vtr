@@ -22,6 +22,12 @@ polled on one core.
    bytes) written, the volume checked and unmounted, and the controller shut down
    (CC.SHN).
 
+The drivers throw their failures (decision 0096). FAT and the partition reader take them
+in the old form until 13j's E9: the image builds each disk as its legacy alias
+(`virtio::legacy::blk_device`, `nvme::legacy::device`), and the block contract runs on the
+converted driver underneath (`converted()`), with the suite's converted checks (a refused
+request throws `invalid_argument` with the lease back in the pool).
+
 ## Test
 
 `storage_demo_uefi` (ctest, labels `qemu;storage`, in `kvm-x86_64` and `qemu-aarch64`):

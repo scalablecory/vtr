@@ -40,21 +40,34 @@ nvme::config quick() {
   return c;
 }
 
-task<void> request(driver& d, lease l, std::uint8_t kind, std::uint64_t lba) {
+task<void> attempt(driver& d, lease buffer, std::uint8_t kind, std::uint64_t lba) {
   if (kind == 3) {
     (void)co_await d.flush();
   } else if (kind == 0) {
-    auto c = co_await d.read_blocks(lba, 1, std::move(l));
+    auto c = co_await d.read_blocks(lba, 1, std::move(buffer));
     if (c.status && c.buffer.size() != *c.status)
       __builtin_trap();
     if (c.buffer.empty())
       __builtin_trap();
   } else {
-    l.append(d.geometry().block_size);
-    auto c = co_await d.write_blocks(lba, std::move(l), {},
+    buffer.append(d.geometry().block_size);
+    auto c = co_await d.write_blocks(lba, std::move(buffer), {},
                                      kind == 2 ? io::block_write::fua : io::block_write::none);
     if (c.buffer.empty())
-      __builtin_trap(); // the lease comes back with every completion
+      __builtin_trap(); // the lease comes back with every value
+  }
+}
+// One request to completion. The kinds the driver documents (the README's Errors) are its
+// failures, caught here (a fuzz entry's conversion boundary, decision 0096 item 17):
+// io_failure for a failure status or a fatal controller, invalid_argument for a request
+// refused or an invalid opcode, state_conflict for a write-protected namespace or once it
+// was stopped. Any other exception escapes the detached task, which panics: a crash.
+task<void> request(driver& d, lease buffer, std::uint8_t kind, std::uint64_t lba) {
+  try {
+    co_await attempt(d, std::move(buffer), kind, lba);
+  } catch (const vtr::io_failure&) {
+  } catch (const vtr::invalid_argument&) {
+  } catch (const vtr::state_conflict&) {
   }
   ++completions;
 }

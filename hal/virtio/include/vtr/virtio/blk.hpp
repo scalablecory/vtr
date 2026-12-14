@@ -15,7 +15,7 @@
 // VIRTIO_BLK_F_FLUSH means a write-back cache (5.2.5) and flush() sends VIRTIO_BLK_T_FLUSH;
 // without it the device is write-through and flush() completes at once. virtio-blk has no
 // FUA: a FUA write is the write, then a flush, before it completes. Read-only devices
-// (VIRTIO_BLK_F_RO) refuse writes with unsupported.
+// (VIRTIO_BLK_F_RO) refuse writes with read_only.
 //
 // The device's answer is checked: a status other than OK is io_failure (IOERR, or a value
 // the spec does not define, counted in bad_status) or unsupported (UNSUPP); a used length
@@ -122,7 +122,7 @@ class blk_device {
     kind k;
     io::block_write option;
   };
-  struct ops_common {
+  struct ops_common : io::block_failures { // throws: decision 0096, README's Errors
     using backend_type = blk_device;
     using table_type = blk_device::table_type;
     using params_type = params;
