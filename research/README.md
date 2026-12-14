@@ -17,6 +17,7 @@ kept where the code and plan can cite it. How a document here states its sources
 | [`build-and-test-time.md`](build-and-test-time.md) | Where build and test time goes (ccache misses, whole-tree builds, header costs, `-O0` tests, configure) and the proposed fixes, measured with their load | read the section; each number gives its command |
 | [`coverage.md`](coverage.md) | Code coverage of the M1-path libraries, and the reason for each uncovered error path | `tools/coverage/coverage.py` reproduces it |
 | [`drivers-13f.md`](drivers-13f.md) | Phase 13f's open driver items: sources, register subsets, ordering and coherency, what QEMU models, the register model and test plan of each, and the order to run them in | read the item's section before starting it |
+| [`txstore-12e.md`](txstore-12e.md) | Phase 12e's groundwork: what SQLite's, LMDB's and littlefs's suites and the crash-consistency papers check, mapped to items 10 and 14; the embedding-index and RaBitQ evidence and datasets; optimistic validation's pitfalls; the design's risks, ranked | read the section before starting the item it names; section 5 lists what bears on a decision |
 | [`register.md`](register.md) | Leads from the architecture proposal that nobody has verified; none may justify a decision | by id (`R-0004`) |
 
 Nothing is relied on until it is checked against its primary source. Other projects are
