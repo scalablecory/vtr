@@ -16,7 +16,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_library(NAME x86_64 KIND machine DEPS ${x86_64_deps}
     SOURCES src/entropy.cpp src/unwind_registers.cpp)
   # The unwinder on this binary's own frames and compiler-emitted tables.
-  vtr_test(NAME x86_64_unwind_frames_test SOURCES tests/unwind_frames_test.cpp
+  vtr_test(NAME x86_64_unwind_frames_test SOURCES tests/x86_64_unwind_frames_test.cpp
     DEPS x86_64 unwind)
   vtr_test(NAME tsc_math_test SOURCES tests/tsc_math_test.cpp DEPS x86_64)
   vtr_test(NAME x86_64_entropy_test SOURCES tests/entropy_test.cpp DEPS x86_64 random)

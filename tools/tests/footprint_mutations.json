@@ -30,6 +30,6 @@
    "from": "        if len(parts) == 3 and parts[0]:", "to": "        if len(parts) == 3:",
    "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"},
   {"file": "tools/footprint/footprint.py", "why": "nm's address is hexadecimal",
-   "from": "            found[parts[2]] = int(parts[0], 16)", "to": "            found[parts[2]] = int(parts[0], 10)",
+   "from": "            found[parts[2]] = int(parts[0], 16)", "to": "            found[parts[2]] = int(parts[0])",
    "cmd": "python3 -m unittest -q tools/tests/test_footprint.py"}
 ]
