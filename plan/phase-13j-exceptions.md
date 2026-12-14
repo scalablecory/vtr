@@ -79,9 +79,10 @@ What the measurements say, and so what the design must respect:
    concepts that accept them (13h's D23). An exception escaping a detached task is a
    panic with the task's name.
 7. **The freestanding rule changes** from "no exceptions, RTTI" to "exceptions and RTTI
-   through the in-tree runtime" (13i retires the heap part). It changes in `CLAUDE.md`, `plan/rules.md`,
-   `.claude/rules/code.md`, the `new-library` gates and `freestanding_link_probe`, all in
-   E1's commit.
+   through the in-tree runtime" (13i retires the heap part). The rule text in `CLAUDE.md`,
+   `plan/rules.md`, `.claude/rules/code.md` and the `new-library` gates changed in E1's
+   commit, each beside today's rule; `freestanding_link_probe` and the flags change in
+   E6 (decision 0096 item 7).
 8. **Fuzz targets** treat an exception escaping the target's documented entry, or of a
    type the entry does not document, as a crash. Executions per second before and after are
    recorded for every parser.
@@ -164,6 +165,15 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - [ ] `http`'s handler boundary (decision 0096 item 19: the 500, the aborted
             stream, `handler_failures`, `on_failure`) and the arena order of item 21,
             tested both sides, before 12d's `web` starts.
+      - [ ] Whether `io::byte_stream` gains an abort operation (TCP RST) for item 19's
+            aborted stream; today it has none.
+      - [ ] A new .claude/rules/errors.md, loaded with `.hpp` and `.cpp` files: the how of
+            decision 0096 items 11 to 17, citing 0096 for the why. It replaces the
+            error sentences spread over `code.md`, the `new-library` conventions and
+            SKILL.md, and gives one example of an item-4 classification comment.
+- [ ] Before E6: the interim "until E6" sentences carry one fixed marker phrase, and a
+      script lists every sentence that has it, so E6 removes them all (seven files and
+      three spellings today).
 - [ ] E9. Library conversion, by layer, each with its gates, CHANGELOG and benchmarks
       before and after:
       - [ ] core and io

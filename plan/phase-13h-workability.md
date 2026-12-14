@@ -659,6 +659,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the 13j E1 self-review (2026-12-13): a `decisions.py governs --diff` mode,
+        so a rewrap is told apart from a real change; the merge-worker skill's brief
+        asks for existing paths only in a Governs line, with planned ones in the text.
   - [ ] From the load-failures self-review (2026-12-13):
         - a reproduction stop rule in `.claude/agents/vtr-worker.md`: about 30 runs under
           the condition that failed (named in the brief), plus one harsher condition;
