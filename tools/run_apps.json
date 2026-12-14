@@ -12,5 +12,14 @@
       "uefi-x86_64": {"target": "web_app_uefi", "file": "web_app_uefi.img"},
       "uefi-aarch64": {"target": "web_app_uefi", "file": "web_app_uefi.img"}
     }
+  },
+  "hello-web": {
+    "about": "the one-screen REST hello world (examples/hello-web): /, /items/{id}, /now",
+    "guest_port": 80,
+    "hosts": {
+      "linux": {"target": "hello_web", "file": "hello_web", "args": ["--port", "{port}"]},
+      "uefi-x86_64": {"target": "hello_web", "file": "hello_web.img"},
+      "uefi-aarch64": {"target": "hello_web", "file": "hello_web.img"}
+    }
   }
 }

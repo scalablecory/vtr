@@ -30,7 +30,7 @@ function(vtr_app)
     _vtr_link_common(${A_NAME}_sim)
   elseif(VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$")
     include(${VTR_ROOT}/cmake/vtr-native.cmake)
-    vtr_uefi_image(NAME ${A_NAME} SOURCES ${A_SOURCES}
+    vtr_uefi_image(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/uefi/src/host.cpp
       DEPS ${VTR_PLATFORM} web http dns dhcp netstack virtio pci executor pools random
       ${A_DEPS})
     target_include_directories(${A_NAME} PRIVATE ${host}/uefi/include ${host}/common/include)

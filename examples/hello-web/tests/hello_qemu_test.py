@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""hello-web's UEFI image on QEMU in an unprivileged network namespace (ctest
+hello_web_qemu): dnsmasq on tap0 leases the address and names itself the DNS server, and
+answers example.com with the host's address, where a test HTTP server answers with a fixed
+Date field. In order:
+
+1. boot: the serial console's ready line, its time since power-on recorded (the boot
+   time); GET / is the greeting, GET /items/1 an item, GET /items/9 404;
+2. GET /now: 200 with the upstream's Date, fetched by name through the lease's DNS server;
+3. the upstream stopped: GET /now is 502 (the connection refused);
+4. dnsmasq stopped too: GET /now is 504 (the resolver's server never answers).
+
+usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64]
+"""
+import http.client
+import http.server
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
+import netns  # noqa: E402
+import qemu_run  # noqa: E402
+
+HOST_ADDR = '192.168.100.1'
+UPSTREAM_DATE = 'Mon, 14 Dec 2026 12:00:00 GMT'
+READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since power-on')
+
+
+class Upstream(http.server.BaseHTTPRequestHandler):
+    """The upstream /now asks: an empty 200 with a fixed Date field."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    def date_time_string(self, timestamp=None):
+        return UPSTREAM_DATE
+
+    def log_message(self, *args):
+        pass
+
+
+def get(addr, path):
+    """(status, body) of GET path, or (None, error)."""
+    c = http.client.HTTPConnection(addr, 80, timeout=20)
+    try:
+        c.request('GET', path)
+        r = c.getresponse()
+        return r.status, r.read().decode('utf-8', 'replace')
+    except (OSError, http.client.HTTPException) as e:
+        return None, str(e)
+    finally:
+        c.close()
+
+
+def output(out):
+    out.seek(0)
+    return out.read()
+
+
+def boot_command(image, arch, tmp):
+    vars_ = os.path.join(tmp, 'vars.fd')
+    shutil.copy(qemu_run.vars_template(arch), vars_)
+    img = os.path.join(tmp, 'esp.img')
+    shutil.copy(image, img)
+    return qemu_run.qemu_command(
+        img, vars_, netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
+        mac='02:76:74:72:00:03', arch=arch, cpu='host' if arch == 'x86_64' else 'max')
+
+
+def main():
+    image = sys.argv[1]
+    arch = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv else 'x86_64'
+    netns.reexec_in_netns()
+    netns.setup_tap('tap0', HOST_ADDR + '/24')
+    upstream = http.server.HTTPServer((HOST_ADDR, 80), Upstream)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    # DHCP as the other tests have it, and DNS on the same address: example.com is the
+    # host, and nothing is forwarded.
+    dns = netns.Dnsmasq('tap0', dns_port=53, extra=[
+        '--no-resolv', '--no-hosts', '--address=/example.com/' + HOST_ADDR,
+        '--dhcp-option=option:dns-server,' + HOST_ADDR, '--log-queries'])
+    tmp = tempfile.mkdtemp(prefix='vtr-hello-')
+    out = qemu_run.output_file()
+    guest = subprocess.Popen(boot_command(image, arch, tmp), stdout=out,
+                             stderr=subprocess.STDOUT)
+    started = time.monotonic()
+    problem = None
+    try:
+        deadline = started + (60 if arch == 'x86_64' else 180)
+        ready = None
+        while time.monotonic() < deadline and guest.poll() is None:
+            ready = READY.search(output(out))
+            if ready:
+                break
+            time.sleep(0.2)
+        if not ready:
+            raise RuntimeError('no ready line on the console')
+        addr, boot_ms = ready.group(1), int(ready.group(2))
+        print('hello_qemu: ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
+              (addr, boot_ms, time.monotonic() - started))
+        checks = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'),
+                  ('/items/9', 404, None), ('/now', 200, UPSTREAM_DATE)]
+        for path, status, body in checks:
+            got = get(addr, path)
+            if got[0] != status or (body is not None and got[1] != body):
+                raise RuntimeError('GET %s: %r, wanted %r %r' % (path, got, status, body))
+            print('hello_qemu: GET %s %d' % (path, status))
+        upstream.shutdown()
+        upstream.server_close()
+        got = get(addr, '/now')
+        if got[0] != 502:
+            raise RuntimeError('GET /now with the upstream gone: %r, wanted 502' % (got,))
+        print('hello_qemu: GET /now 502 with the upstream gone')
+        dns.stop()
+        asked = time.monotonic()
+        got = get(addr, '/now')
+        if got[0] != 504:
+            raise RuntimeError('GET /now with no DNS server: %r, wanted 504' % (got,))
+        print('hello_qemu: GET /now 504 with no DNS server, after %.1f s' %
+              (time.monotonic() - asked))
+    except RuntimeError as e:
+        problem = str(e)
+    finally:
+        guest.kill()
+        guest.wait()
+        dns.stop()
+    if problem:
+        sys.stdout.write(output(out)[-4000:])
+        sys.stdout.write(dns.read_log()[-2000:])
+        sys.exit('hello_qemu FAILED: ' + problem)
+    print('hello_qemu ok: %s, %.1f s' % (arch, time.monotonic() - started))
+
+
+if __name__ == '__main__':
+    main()

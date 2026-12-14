@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""tools/run.py end to end (ctest run_serve_uefi), in two runs of
-`run.py web-app --host HOST --no-build` on a free loopback port:
+"""tools/run.py end to end (ctest run_serve_uefi, hello_web_serve_uefi), in two runs of
+`run.py APP --host HOST --no-build` on a free loopback port:
 
 1. Ctrl-C: once qemu_run prints the ready URL, GET / through QEMU's forwarded port must
-   return the greeting; then SIGINT to the run's process group, as a terminal's Ctrl-C,
+   return a body holding the expected text; then SIGINT to the run's process group, as a terminal's Ctrl-C,
    must end it with status 0, report the stop, and leave the port closed (the guest is
    gone).
 2. A killed runner: as soon as the forwarded port accepts (QEMU is up), SIGKILL to
    qemu_run alone; the guest must follow it (the port closes) within a few seconds.
 
-usage: run_serve.py --host uefi-x86_64 --build-dir BUILD_DIR [--deadline S]
+usage: run_serve.py --host uefi-x86_64 --build-dir BUILD_DIR [--app APP] [--expect TEXT]
+                    [--deadline S]
 """
 import argparse
 import http.client
@@ -61,7 +62,7 @@ def wait_until(predicate, seconds):
 def start(args, port, out):
     # Its own process group, as a shell job has: killpg then reaches exactly what a
     # terminal's Ctrl-C would.
-    return subprocess.Popen([sys.executable, os.path.join(ROOT, 'tools', 'run.py'), 'web-app',
+    return subprocess.Popen([sys.executable, os.path.join(ROOT, 'tools', 'run.py'), args.app,
                              '--host', args.host, '--port', str(port), '--no-build',
                              '--build-dir', args.build_dir],
                             stdout=out, stderr=subprocess.STDOUT, process_group=0)
@@ -84,7 +85,7 @@ def ctrl_c(args):
                           args.deadline) or ready not in output(out):
             return 'no %r within %.0f s' % (ready, args.deadline), output(out)
         body = greeting(port)
-        if body is None or 'Hello from vtr!' not in body:
+        if body is None or args.expect not in body:
             return 'no greeting on port %d after the ready line: %r' % (port, body), output(out)
         print('run_serve: GET / answered after %.1f s' % (time.monotonic() - started))
         os.killpg(proc.pid, signal.SIGINT)
@@ -147,6 +148,8 @@ def kill_guests(port):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--host', default='uefi-x86_64')
+    ap.add_argument('--app', default='web-app', help="an application of tools/run_apps.json")
+    ap.add_argument('--expect', default='Hello from vtr!', help="text GET /'s body holds")
     ap.add_argument('--build-dir', required=True)
     ap.add_argument('--deadline', type=float, default=40)
     args = ap.parse_args()
@@ -157,7 +160,7 @@ def main():
             sys.stdout.write(text)
             sys.exit('run_serve FAILED (%s): %s' % (name, problem))
         print('run_serve: %s ok at %.1f s' % (name, time.monotonic() - started))
-    print('run_serve ok: %s' % args.host)
+    print('run_serve ok: %s %s' % (args.app, args.host))
 
 
 if __name__ == '__main__':
