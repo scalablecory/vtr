@@ -721,6 +721,14 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
               trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 13j E8 redesign-core self-review (2026-12-14): `check.py tidy FILE...`
+        (tidy on the translation units that include a header, before the gate); `mutate.py
+        --spec F --check` (every `from` validated without building) and an `"expect":
+        "survives"` field reported with exit 0; `check.py users NAME` (callers of a type
+        grouped by component); `source_lint.py --since main`; `check_release`'s
+        `config-valid` ratchet keyed by component and struct, not header path;
+        `errors.md` or `tests.md`: a lease-released check in a handler holds the lease in
+        an object outside the `try`.
   - [ ] From the 12d URI and arenas self-review (2026-12-14; the source_lint brief line
         is done): `mutate.py
         --check-spec` (entries whose `from` text is gone) and `--since REV`; `check.py

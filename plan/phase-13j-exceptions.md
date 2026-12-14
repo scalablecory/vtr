@@ -632,6 +632,8 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   `try_transmit` throwing `invalid_argument` and `io_failure`, and
                   `segmentation_contract.hpp`'s refusal throwing `invalid_argument`.
                   `try_transmit`'s type is already `io::outcome<void>`: no adapter.
+                  `try_transmit`'s refusal of a frame over MTU+14 refuses an 802.1Q-tagged
+                  frame (MTU+18): allow the tag, with a test.
             - [ ] Block devices: NVMe (`hal/nvme`), virtio-blk (`hal/virtio`), SD
                   (`hal/sdhci`, `libraries/storage/sd`), io_uring's `block_file`,
                   `block`'s `memory_device`, and `block.hpp`'s `check_block_*` helpers
@@ -648,6 +650,22 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   `deallocate` is `noexcept`; every clock's `now()` `noexcept` (two run
                   `clock_contract`, which now checks it; the TSC and the board clocks
                   do not).
+            - [ ] Order (the core step's self-review, 2026-12-14): Streams first (about two
+                  sessions), with Packet devices or Block devices beside it; Datagrams
+                  after Streams; Clock and memory provider last, removing the suites'
+                  unconverted branches, `converted_fixture` and `byte_stream`'s
+                  `io::result<void>` form in one sweep. Each `sim::legacy` adapter goes
+                  with its own family, never in a late sweep.
+            - [ ] An adversarial review of the per-concept choices once Streams lands,
+                  testing at least: a read pending at a stream's own `close()` throwing
+                  `state_conflict` (one exception per orderly shutdown with a separate
+                  reader); accept keeping `closed` a value while streams throw it (R3
+                  and item 4.2); a reset flood against the four exception slots per core
+                  at http's handler boundary, measured; `network_unreachable` a value for
+                  datagrams; no implementation reporting a full device as
+                  `no_buffer_space` (a retry spin on exhaustion it cannot wait out);
+                  `raise_failure(canceled)` mapping to `state_conflict` rather than a
+                  panic.
 - [x] Before E6: the interim "until E6" sentences carry one fixed marker phrase, and a
       script lists every sentence that has it, so E6 removes them all (seven files and
       three spellings today). Evidence: the marker `until 13j's E<n>`;
