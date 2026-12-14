@@ -48,9 +48,9 @@ struct router_stats {
   std::uint64_t not_acceptable = 0;     // 406
   std::uint64_t unsupported_media = 0;  // 415
   std::uint64_t bad_request = 0;        // 400: a bad target, capture, query or escape
-  std::uint64_t no_room = 0;   // 500: the arena could not hold a decoded value or the Allow
-  std::uint64_t refused = 0;   // another status a header predicate gave
-  std::uint64_t failures = 0;  // handlers that threw (on_failure)
+  std::uint64_t no_room = 0;  // 500: the arena could not hold a decoded value or the Allow
+  std::uint64_t refused = 0;  // another status a header predicate gave
+  std::uint64_t failures = 0; // handlers that threw (on_failure)
 };
 
 // A route as a log names it: "GET" and "/todos/{id}" (static strings).
@@ -84,10 +84,11 @@ public:
     } else if (!split_other(rq, path, query)) {
       return refuse(rq, rs, 400);
     }
-    s.method = matcher::method_id(rq.method());
     s.escaped = path.find('%') != std::string_view::npos;
+    s.method = matcher::method_id(rq.method());
     if constexpr (table::fields.size > 0)
-      matcher::read_fields(s, rq.head);
+      if (rq.head.field_count != 0)
+        matcher::read_fields(s, rq.head);
     if constexpr (table::queries.size > 0)
       matcher::read_query(s, query);
     sink k{*this, rq, rs, query};
@@ -114,10 +115,9 @@ public:
   [[nodiscard]] route_name last_failure() const noexcept {
     route_name out{};
     [&]<std::size_t... I>(std::index_sequence<I...>) {
-      (void)((last_failure_ == I ? (out = {table::template at<I>::method,
-                                           table::template at<I>::path},
-                                    true)
-                                 : false) ||
+      (void)((last_failure_ == I
+                  ? (out = {table::template at<I>::method, table::template at<I>::path}, true)
+                  : false) ||
              ...);
     }(std::make_index_sequence<table::count>{});
     return out;

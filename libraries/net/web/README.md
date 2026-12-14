@@ -108,12 +108,12 @@ is no conversion boundary in this component.
 - Per request, on the stack: one view per trie level, the fields and query parameters
   the predicates read, and a few words of bookkeeping.
 - No coroutine frames: plain handlers only.
-- Compile time grows with the table: about 30 s for 200 routes ("Benchmarks").
+- Compile time grows with the table: 11 to 14 s for 200 routes ("Benchmarks").
 
 ## Known hazards
 
 - A table named by an alias (`using api = web::routes<...>`) puts every route in every
-  generated function's name: at 200 routes GCC takes twice as long and the symbols run
+  generated function's name: at 200 routes GCC takes almost five times as long and the symbols run
   to kilobytes. Name it as a struct derived from the table (`struct api :
   web::routes<...> {};`).
 - A header predicate compares the field's first value only; a client that repeats the
@@ -142,7 +142,7 @@ is no conversion boundary in this component.
   handler's throw and `on_failure` (16 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, split Accept, no field loop without field predicates (15 cases).
-- `web_refused_0` to `web_refused_14`: a valid table compiles, and one table per
+- `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
 - `web_match_fuzz`: the router against a reference matcher on 17 routes; 300 s, 13.1
   million runs, clean.
@@ -158,23 +158,50 @@ is no conversion boundary in this component.
 Measured with `web_bench` against a hand-written dispatcher of the same 12 routes (the
 research probe's), 32 requests in turn: matches, 404s, 405s, 415, 406 and a 400.
 
-BENCH_TABLE
+Provisional: the machine was never quiet (the lock refused at load 8 to 12), so these
+are pinned single runs at load 8.7 to 9.4, 2026-12-14, Intel Core i7-4810MQ. Clang from
+the linux-clang `web_bench`; GCC from the same sources compiled as one file with g++-14
+`-O2` (linux-gcc is a debug preset). The time includes building the response:
+
+| Compiler | Generated (ns/request) | Hand-written (ns/request) | Ratio |
+|---|---|---|---|
+| Clang 20 `-O2` | 230 to 232 | 182 to 186 | 1.25 |
+| GCC 14 `-O2` | 244 to 246 | 195 to 198 | 1.25 |
+
+Instructions per request, which the load does not change (callgrind over 1,000 passes of
+the 32 requests, less a run that sends none): Clang 917 generated against 789
+hand-written (1.16), GCC 885 against 760 (1.16).
 
 Code size of the two dispatchers, everything but the handlers and the helpers both call
 (`benchmarks/dispatch_size.py BINARY`):
 
-| Compiler, preset | Generated | Hand-written | Ratio |
+| Compiler | Generated | Hand-written | Ratio |
 |---|---|---|---|
-| Clang 20 `-O2` (linux-clang `web_bench`) | 7,450 B, 19 functions | 3,747 B, 3 functions | 1.99 |
-| GCC 14 `-O2` (one unity file of the same sources) | 9,142 B, 14 functions | 3,443 B, 5 functions | 2.66 |
+| Clang 20 `-O2` | 7,103 B, 18 functions | 3,747 B, 3 functions | 1.90 |
+| GCC 14 `-O2` | 9,657 B, 14 functions | 3,443 B, 5 functions | 2.80 |
 
-The generated side does more than the hand-written one: it reads every predicate field
-in one generic pass and tracks repeats (1,440 B with Clang), reads Accept across repeated
-fields, builds `Allow` from the refused routes' methods, and counts each refusal.
+Where the difference goes (callgrind, by function): the generated side does work the
+hand-written twin skips. It reads every predicate field in one generic pass and tracks
+repeats; it reads Accept across repeated fields; it interns the method once; it scans
+the path for '%' to decide whether literals need decoding; it builds `Allow` in the
+arena from the refused routes' methods, where the twin writes constant strings (about
+250 instructions per 405, a quarter of the gap); and it counts each refusal. Each node is
+a function of its own, so the code is spread over 18 functions where the twin is one.
 
 Compile time and code size against the number of routes
 (`benchmarks/compile_time.py OUTDIR`: four route shapes under distinct first literals,
-`-O2 -c`, best of three; the table a derived struct), 2026-12-14, Intel Core i7-4810MQ,
-1-minute load COMPILE_LOAD:
+`-O2 -c`, one run each; the table a derived struct), 2026-12-14, Intel Core i7-4810MQ,
+1-minute load 6 to 8 (provisional, as above):
 
-COMPILE_TABLE
+| Routes | GCC 14 compile | GCC `.text` | Clang 20 compile | Clang `.text` |
+|---|---|---|---|---|
+| 10 | 1.48 s | 5,487 B | 2.03 s | 5,062 B |
+| 50 | 3.00 s | 20,632 B | 5.91 s | 22,226 B |
+| 200 | 10.9 s | 80,270 B | 13.7 s | 87,497 B |
+| 200, the table an alias (`--alias`) | 52.6 s | 80,270 B | 39.3 s | 87,497 B |
+
+About 1 s of each is the headers. Beyond them the time grows about linearly with the
+routes: the trie is built once, and the conflict check, quadratic in the routes,
+compares hashes before text. With the table named by an alias every generated function's
+name carries every route, which costs GCC almost five times as long at 200 routes ("Known
+hazards").

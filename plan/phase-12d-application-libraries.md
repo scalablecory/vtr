@@ -77,18 +77,21 @@ are the first application that uses phase 12's storage.
   - [x] the routing core (L), after 13h's caller-specified arenas. `libraries/net/web`
     (decision 0101): tables as types, a constexpr trie, the conflict rules, predicates,
     negotiation, bindings, results and refusals. Evidence: `web_test`, `web_bind_test`,
-    `web_predicates_test`, `web_refused_0` to `_14` (one per conflict kind and pattern
+    `web_predicates_test`, `web_refused_0` to `_15` (one per conflict kind and pattern
     error), `web_match_fuzz` (against a reference matcher), `web_footprint`,
     `web_footprint_unused`, `web_footprint_absent`, `web_bench`, `tests/mutations.json`;
     compile time at 10, 50 and 200 routes in the README. As specified below:
     - [ ] An adversarial review of `web`.
-    - [ ] The benchmark on a quiet machine: PLACEHOLDER_QUIET
-    - [ ] The generated dispatcher's code is 2.0 (Clang) to 2.7 (GCC) times the
-      hand-written one's in `web_bench`: the generic field pass with repeat tracking, the
-      split-Accept reading, `Allow` gathered from every refused route and the counters,
-      which the hand-written twin lacks. Shrink it (a `switch` on field-name length; one
-      `take` per handler signature rather than per route) or make the twin do the same
-      work and compare again.
+    - [ ] The benchmark on a quiet machine: the lock refused every attempt (load 8 to
+      12), so the README's times are provisional.
+    - [ ] The generated dispatcher is not yet equivalent to the hand-written one in
+      `web_bench`: 1.25 times its time on both compilers (provisional, load 9), 1.16
+      times its instructions, and 1.9 (Clang) to 2.8 (GCC) times its code. The README
+      says where it goes: the generic field pass with repeat tracking, split-Accept
+      reading, the '%' scan, `Allow` built in the arena (a quarter of the gap), the
+      counters, one function per node. Next: `Allow` strings for each trie leaf's method
+      set as constants, a `switch` on field-name length, one `take` per handler
+      signature; or give the twin the same duties and compare again.
     - [ ] A `created` result with a `Location` field (results cover the statuses only).
     - Route tables are types. Dispatch is generated at compile time (constexpr) into
       code equivalent to a hand-written router: a trie over path segments built once as

@@ -27,13 +27,14 @@ std::string_view file(std::string_view path) { return path; }
 std::string_view head_only() { return "head route"; }
 std::string_view deep(std::uint32_t, std::string_view b) { return b; }
 
-using api = web::routes<
-    web::get<"/", root>, web::get<"/users/me", me>, web::get<"/users/{name}", user_by_name>,
-    web::put<"/users/{name}", put_user>, web::get<"/todos/stats", todo_stats>,
-    web::get<"/todos/{id}", todo>, web::get<"/small/{v}", small>,
-    web::get<"/offset/{v}", offset>, web::get<"/flag/{on}", flag>,
-    web::get<"/files/{path...}", file>, web::head<"/probe", head_only>,
-    web::get<"/probe", root>, web::get<"/a/{x}/b/{y}", deep>>;
+using api =
+    web::routes<web::get<"/", root>, web::get<"/users/me", me>,
+                web::get<"/users/{name}", user_by_name>, web::put<"/users/{name}", put_user>,
+                web::get<"/todos/stats", todo_stats>, web::get<"/todos/{id}", todo>,
+                web::get<"/small/{v}", small>, web::get<"/offset/{v}", offset>,
+                web::get<"/flag/{on}", flag>, web::get<"/files/{path...}", file>,
+                web::head<"/probe", head_only>, web::get<"/probe", root>, web::get<"/probe2", root>,
+                web::head<"/probe2", head_only>, web::get<"/a/{x}/b/{y}", deep>>;
 
 struct state {};
 
@@ -208,6 +209,8 @@ TEST_CASE("web: HEAD runs the GET route unless a HEAD route is beside it") {
   CHECK_EQ(f.send(r, "HEAD", "/users/ada").body, "ada"sv);
   CHECK_EQ(f.send(r, "HEAD", "/probe").body, "head route"sv);
   CHECK_EQ(f.send(r, "GET", "/probe").body, "root"sv);
+  CHECK_EQ(f.send(r, "HEAD", "/probe2").body, "head route"sv); // the GET declared first
+  CHECK_EQ(f.send(r, "GET", "/probe2").body, "root"sv);
 }
 
 TEST_CASE("web: methods compare with case") {

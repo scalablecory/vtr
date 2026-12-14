@@ -113,11 +113,18 @@
  },
  {
   "file": "libraries/net/web/include/vtr/web/router.hpp",
-  "from": "    if constexpr (table::fields.size > 0)\n      matcher::read_fields(s, rq.head);",
+  "from": "    if constexpr (table::fields.size > 0)\n      if (rq.head.field_count != 0)\n        matcher::read_fields(s, rq.head);",
   "to": "    matcher::read_fields(s, rq.head);",
-  "test": "web_predicates_test",
-  "filter": "never reads the fields",
-  "why": "the field loop runs for a table with no field predicate"
+  "test": "web_footprint_unused",
+  "why": "the field loop compiled into a table with no field predicate (its loop reads no field, so only the binary shows it)"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    if (escaped)\n      if (const bind_status st = decode_text(raw, arena, uri::plus::literal, text); st != bound)",
+  "to": "    if (escaped && false)\n      if (const bind_status st = decode_text(raw, arena, uri::plus::literal, text); st != bound)",
+  "test": "web_test",
+  "filter": "decoded into the arena with",
+  "why": "a text capture in an escaped path bound raw, its escapes not decoded"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
@@ -191,7 +198,7 @@
   "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
   "from": "  if (!covered && na != nb)\n    return conflict_kind::none;",
   "to": "  if (na != nb)\n    return conflict_kind::none;",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=10 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'each is the more specific'",
+  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=15 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'each is the more specific'",
   "why": "a catch-all's conflict with a longer route missed"
  }
 ]

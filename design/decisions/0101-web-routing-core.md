@@ -92,16 +92,16 @@ Decision 0100 gives the request arena and the URI functions the router builds on
   count each character a string comparison reads against their step limits.
 
 ## Consequences
-- A table of 200 routes compiles in about 30 s (README, "Benchmarks"); the image tables
+- A table of 200 routes compiles in 11 to 14 s (README, "Benchmarks"); the image tables
   vtr builds hold under 30.
-- The generated dispatcher's code is larger than the hand-written one in
-  `web_bench` (README, "Benchmarks"): it checks repeated fields, splits Accept across
-  fields, builds `Allow` from every refused route and counts each outcome, which the
-  hand-written twin does not.
+- The generated dispatcher is slower and larger than the hand-written one in
+  `web_bench` (README, "Benchmarks": 1.16 times its instructions, about twice its code):
+  it checks repeated fields, splits Accept across fields, builds `Allow` from every
+  refused route and counts each outcome, which the hand-written twin does not.
 - Revisit if annotated captures are wanted for OpenAPI, or if a table needs a route to
   overlap another by design (a fallback): then an explicit order is a new predicate.
 
 ## Evidence
 `libraries/net/web/tests/` (the refused tables, one per conflict kind, are
-`web_refused_0` to `_14`); the README's benchmark and compile-time tables, with the
+`web_refused_0` to `_15`); the README's benchmark and compile-time tables, with the
 machine and load; `web_match_fuzz` against a reference matcher.

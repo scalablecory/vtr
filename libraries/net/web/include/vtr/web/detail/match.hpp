@@ -60,13 +60,13 @@ struct match_state {
 
   const http::request_head* head = nullptr;
   std::string_view caps[T::tree.max_depth == 0 ? 1 : T::tree.max_depth]{};
-  std::string_view rest;                              // a catch-all's raw text
-  std::string_view field[fields == 0 ? 1 : fields]{}; // first value of each predicate field
+  std::string_view rest;                               // a catch-all's raw text
+  std::string_view field[fields == 0 ? 1 : fields]{};  // first value of each predicate field
   std::uint8_t field_seen[fields == 0 ? 1 : fields]{}; // occurrences, up to 2
   std::string_view query[queries == 0 ? 1 : queries]{};
   bool query_seen[queries == 0 ? 1 : queries]{};
-  std::uint32_t allow = 0; // Allow bits (1 << method id) of routes refused for their method
-  std::uint16_t miss = 0;  // the first refusing predicate's status, 0 if none refused
+  std::uint32_t allow = 0;    // Allow bits (1 << method id) of routes refused for their method
+  std::uint16_t miss = 0;     // the first refusing predicate's status, 0 if none refused
   std::uint8_t method = 0xff; // the request's method id, 0xff when no route names it
   bool escaped = false;       // the path holds a '%'
 };
@@ -81,8 +81,7 @@ struct matcher {
     std::uint8_t id = 0xff;
     [&]<std::size_t... I>(std::index_sequence<I...>) {
       (void)((m.size() == T::methods.at[I].size() &&
-                      std::memcmp(m.data(), T::methods.at[I].data(), T::methods.at[I].size()) ==
-                          0
+                      std::memcmp(m.data(), T::methods.at[I].data(), T::methods.at[I].size()) == 0
                   ? (id = static_cast<std::uint8_t>(I), true)
                   : false) ||
              ...);
@@ -161,10 +160,9 @@ private:
       return false;
     } else {
       const std::string_view after = rest.substr(1); // past the '/'
-      const std::size_t slash = after.find('/');
+      const std::size_t slash = std::min(after.find('/'), after.size());
       const std::string_view seg = after.substr(0, slash);
-      const std::string_view next =
-          slash == std::string_view::npos ? std::string_view{} : after.substr(slash);
+      const std::string_view next = after.substr(slash);
       if constexpr (nd.edge_count > 0) {
         bool taken = false;
         const bool hit = [&]<std::size_t... E>(std::index_sequence<E...>) {
@@ -316,15 +314,15 @@ private:
       if (best != Count) {
         [&]<std::size_t... K>(std::index_sequence<K...>) {
           (void)(([&] {
-                    constexpr std::size_t i = tree.ids[First + K];
-                    if constexpr (T::infos[i].accept >= 0) {
-                      if (best == K) {
-                        sink.template take<i>(s);
-                        return true;
-                      }
-                    }
-                    return false;
-                  }()) ||
+                   constexpr std::size_t i = tree.ids[First + K];
+                   if constexpr (T::infos[i].accept >= 0) {
+                     if (best == K) {
+                       sink.template take<i>(s);
+                       return true;
+                     }
+                   }
+                   return false;
+                 }()) ||
                  ...);
         }(std::make_index_sequence<Count>{});
         return true;

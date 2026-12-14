@@ -42,9 +42,8 @@ consteval param_kind classify() noexcept {
                   "web::router: two state objects of one type");
     return param_kind::state;
   } else {
-    static_assert(sizeof(A) == 0,
-                  "web: a handler parameter binds a state (S&), web::arena&, const "
-                  "http::request&, http::response&, a capture or a web::query");
+    static_assert(sizeof(A) == 0, "web: a handler parameter binds a state (S&), web::arena&, const "
+                                  "http::request&, http::response&, a capture or a web::query");
     return param_kind::state;
   }
 }
@@ -101,23 +100,29 @@ bind_status convert(std::string_view text, U& out) noexcept {
 }
 
 // A capture's value from its raw segment: integers and booleans convert as they are (their
-// syntax holds no escape); text decodes first.
+// syntax holds no escape); text decodes first, unless the path holds no '%' (`escaped`).
 template <class U>
-bind_status bind_capture(std::string_view raw, alloc::arena_ref arena, U& out) noexcept {
+bind_status bind_capture(std::string_view raw, bool escaped, alloc::arena_ref arena,
+                         U& out) noexcept {
   if constexpr (std::is_integral_v<U>) {
     return convert(raw, out);
   } else {
-    std::string_view text;
-    if (const bind_status st = decode_text(raw, arena, uri::plus::literal, text); st != bound)
-      return st;
+    std::string_view text = raw;
+    if (escaped)
+      if (const bind_status st = decode_text(raw, arena, uri::plus::literal, text); st != bound)
+        return st;
     return convert(text, out);
   }
 }
 
-// A catch-all's value: its raw text decoded. An encoded '/' is refused (400), so that the
-// '/' in the decoded text are exactly the path's separators.
-inline bind_status bind_rest(std::string_view raw, alloc::arena_ref arena,
+// A catch-all's value: its raw text decoded (unless the path holds no '%'). An encoded '/'
+// is refused (400), so that the '/' in the decoded text are exactly the path's separators.
+inline bind_status bind_rest(std::string_view raw, bool escaped, alloc::arena_ref arena,
                              std::string_view& out) noexcept {
+  if (!escaped) {
+    out = raw;
+    return bound;
+  }
   for (std::size_t i = 0; i + 2 < raw.size(); ++i)
     if (raw[i] == '%' && raw[i + 1] == '2' && (raw[i + 2] == 'F' || raw[i + 2] == 'f'))
       return bad_input;
@@ -203,21 +208,24 @@ bind_status invoke(const State& m, const http::request& rq, http::response& rs,
   }();
   return [&]<std::size_t... J>(std::index_sequence<J...>) -> bind_status {
     using arg_t = std::tuple<std::tuple_element_t<J, args>...>;
-    static constexpr param_kind kinds[] = {
-        classify<std::tuple_element_t<J, args>, S...>()..., param_kind::state};
+    static constexpr param_kind kinds[] = {classify<std::tuple_element_t<J, args>, S...>()...,
+                                           param_kind::state};
     static constexpr bool binds_arena = ((kinds[J] == param_kind::arena) || ...);
-    static constexpr bool decodes = ((kinds[J] == param_kind::query ||
-                                      (kinds[J] == param_kind::capture &&
-                                       !std::is_integral_v<std::remove_cvref_t<
-                                           std::tuple_element_t<J, arg_t>>>)) ||
-                                     ...);
+    static constexpr bool decodes_query = ((kinds[J] == param_kind::query) || ...);
+    static constexpr bool decodes_path =
+        ((kinds[J] == param_kind::capture &&
+          !std::is_integral_v<std::remove_cvref_t<std::tuple_element_t<J, arg_t>>>) ||
+         ...);
+    static constexpr bool decodes = decodes_query || decodes_path;
+    // Whether this request may decode into the arena: a path capture only with an escape.
+    const bool marks = decodes_query || (decodes_path && m.escaped);
     const alloc::arena_ref arena = rq.arena();
     std::conditional_t<binds_arena, alloc::arena_handle, no_arena> handle(arena);
     // The converted captures and queries; the other parameters bind by reference.
     std::tuple<std::conditional_t<kinds[J] == param_kind::capture || kinds[J] == param_kind::query,
                                   std::remove_cvref_t<std::tuple_element_t<J, arg_t>>, char>...>
         values{};
-    const alloc::arena_mark before = decodes ? arena.mark() : alloc::arena_mark{};
+    const alloc::arena_mark before = decodes && marks ? arena.mark() : alloc::arena_mark{};
     bind_status st = bound;
     (void)((
                [&] {
@@ -229,9 +237,10 @@ bind_status invoke(const State& m, const http::request& rq, http::response& rs,
                      return n;
                    }();
                    if constexpr (pat.segs[depth_of.at[k]].kind == seg_kind::rest)
-                     st = bind_rest(m.rest, arena, std::get<J>(values));
+                     st = bind_rest(m.rest, m.escaped, arena, std::get<J>(values));
                    else
-                     st = bind_capture(m.caps[depth_of.at[k]], arena, std::get<J>(values));
+                     st = bind_capture(m.caps[depth_of.at[k]], m.escaped, arena,
+                                       std::get<J>(values));
                  } else if constexpr (kinds[J] == param_kind::query) {
                    st = bind_query(query, arena, std::get<J>(values));
                  }
@@ -240,7 +249,8 @@ bind_status invoke(const State& m, const http::request& rq, http::response& rs,
            ...);
     if (st != bound) {
       if constexpr (decodes)
-        (void)arena.rewind(before); // false on an arena that cannot rewind: nothing freed
+        if (marks)
+          (void)arena.rewind(before); // false on an arena that cannot rewind: nothing freed
       return st;
     }
     auto arg = [&]<std::size_t K>() -> decltype(auto) {

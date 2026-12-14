@@ -38,7 +38,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "match the same requests" "match the same requests" "match the same requests"
     "captures of different kinds" "captures of different kinds"
     "each is the more specific" "each is the more specific"
-    "an empty segment" "differ in number" "a catch-all" "match the same requests")
+    "an empty segment" "differ in number" "a catch-all" "match the same requests"
+    "each is the more specific")
   list(LENGTH web_refused_expect web_refused_cases)
   math(EXPR web_refused_last "${web_refused_cases} - 1")
   foreach(n RANGE ${web_refused_last})
