@@ -317,8 +317,9 @@ are the first application that uses phase 12's storage.
       Decision 0101 item 10 (an amendment, proposed). Image text on kvm-x86_64 (Clang 20
       `-O2`), main at 5e6ea301 against this item: `web_app_uefi` 389,863 to 388,707
       bytes, `web_app_uefi_e1000e` 381,659 to 380,487, `hello_web` 368,815 to 366,395;
-      `web_app_uefi_tls` 704,548 to 704,872 (+324: it keeps `uri::parse` for TLS, so it
-      gains the splitter and the router's new answers). The router's dispatch grew from
+      `web_app_uefi_tls` 704,548 to 704,872 (+324: it drops `uri::parse` too, but
+      its HTTP and HTTPS connections each instantiate the router's new answers and inline
+      differently; not attributed symbol by symbol). The router's dispatch grew from
       479 to 725 bytes for the 501 and `OPTIONS *`.
       - [x] `OPTIONS *` answers 200 with `Allow` listing the table's methods and an
         empty body, with a counter; `*` with any other method stays 400 (today the
