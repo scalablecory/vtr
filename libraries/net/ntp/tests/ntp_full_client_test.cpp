@@ -48,8 +48,8 @@ struct client_clock {
   instant tai_now() const { return steer.at(raw()); }
 };
 
-using server_t = ntp::server<sim::datagram_socket, exec::executor, server_clock>;
-using client_t = ntp::full_client<sim::datagram_socket, exec::executor, client_clock, 8>;
+using server_t = ntp::server<sim::legacy::datagram_socket, exec::executor, server_clock>;
+using client_t = ntp::full_client<sim::legacy::datagram_socket, exec::executor, client_clock, 8>;
 
 struct fixture {
   explicit fixture(sim::datagram_config dc = {}, std::uint64_t seed = 7)
@@ -98,7 +98,7 @@ struct fixture {
 };
 
 task<void> serve(fixture& f, std::size_t i) {
-  auto s = sim::datagram_socket::bind(f.net, fixture::server_ep(i));
+  auto s = sim::legacy::datagram_socket::bind(f.net, fixture::server_ep(i));
   VTR_ASSERT(s.has_value());
   server_t srv(*s, f.ex, f.sclocks[i], leaps, f.pool, f.scfg, f.sstats[i]);
   co_await srv.run(f.stop.token());
@@ -119,7 +119,8 @@ void on_adjust(void* ctx, const ntp::adjustment& a) noexcept {
 
 task<void> run_client(fixture& f, std::size_t servers, adjust_log* log, ntp::full_client_end* end,
                       client_t** out) {
-  auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  auto cs =
+      sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
   VTR_ASSERT(cs.has_value());
   client_t c(*cs, f.ex, f.cclock, leaps, f.pool, f.ecfg, f.stats);
   for (std::size_t i = 0; i < servers; ++i)
@@ -151,7 +152,7 @@ struct task_awaiter {
 // more, from a fixed seed.
 struct late_send_socket {
   using endpoint_type = io::ipv4_endpoint;
-  sim::datagram_socket* s;
+  sim::legacy::datagram_socket* s;
   exec::executor* ex;
   std::uint64_t state = 0x9e3779b97f4a7c15u;
 
@@ -200,7 +201,8 @@ void on_estimate(void* ctx, const ntp::adjustment& a) noexcept {
   }
 }
 task<void> run_late_client(fixture& f, estimate_log* log) {
-  auto cs = sim::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
+  auto cs =
+      sim::legacy::datagram_socket::bind(f.net, {io::ipv4_address::from_octets(10, 0, 0, 2), 0});
   VTR_ASSERT(cs.has_value());
   late_send_socket ls{&*cs, &f.ex};
   late_client_t c(ls, f.ex, f.cclock, leaps, f.pool, f.ecfg, f.stats);

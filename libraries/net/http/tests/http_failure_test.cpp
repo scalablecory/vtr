@@ -93,7 +93,7 @@ struct streaming_thrower {
 
 // A simulated stream without abort(): the server closes it instead.
 struct closing_stream {
-  sim::stream inner;
+  sim::legacy::stream inner;
   auto read(lease buffer, io::cancel_token stop = {}) {
     return inner.read(std::move(buffer), stop);
   }
@@ -105,7 +105,7 @@ struct closing_stream {
   void close() { inner.close(); }
 };
 static_assert(io::byte_stream<closing_stream> && !io::abortable_stream<closing_stream>);
-static_assert(io::abortable_stream<sim::stream>);
+static_assert(io::abortable_stream<sim::legacy::stream>);
 
 // What the client read, and how its stream ended.
 struct transcript {
@@ -114,12 +114,12 @@ struct transcript {
   io::error error{};
 };
 
-// Serves one connection over `Wrap` (sim::stream or closing_stream), sends `text`,
+// Serves one connection over `Wrap` (sim::legacy::stream or closing_stream), sends `text`,
 // half-closes, and reads until end of stream or an error.
-template <class Wrap = sim::stream, class F>
+template <class Wrap = sim::legacy::stream, class F>
 task<void> converse(F& f, std::string text, transcript* out) {
-  auto [client, server] = sim::make_stream_pair(f.b);
-  if constexpr (std::same_as<Wrap, sim::stream>)
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  if constexpr (std::same_as<Wrap, sim::legacy::stream>)
     f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
                                       f.stats, f.stop.token()));
   else

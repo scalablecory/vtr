@@ -26,7 +26,7 @@ using namespace quic_test;
 namespace {
 
 using storage = connection_storage<16, 8192, 4096, 64>;
-using driver_t = driver<sim::datagram_socket, exec::executor>;
+using driver_t = driver<sim::legacy::datagram_socket, exec::executor>;
 
 struct fixture {
   explicit fixture(sim::datagram_config dc, std::uint64_t seed)
@@ -158,13 +158,13 @@ struct server_side {
   connection* slots[1] = {&conn};
 };
 
-task<void> serve(fixture& f, sim::datagram_socket& s, endpoint& ep, server_app& app,
+task<void> serve(fixture& f, sim::legacy::datagram_socket& s, endpoint& ep, server_app& app,
                  driver_stats& st) {
   driver_t d(s, f.ex, f.pool, st);
   co_await d.serve(ep, app, f.stop.token());
 }
 
-task<void> run_client(fixture& f, sim::datagram_socket& s, connection& c, fake_tls& tls,
+task<void> run_client(fixture& f, sim::legacy::datagram_socket& s, connection& c, fake_tls& tls,
                       const config& cfg, client_app& app, driver_stats& st, bool& done) {
   driver_t d(s, f.ex, f.pool, st);
   if (c.connect(cfg, tls, to_path(f.server_ep), f.ex.now()))
@@ -174,8 +174,8 @@ task<void> run_client(fixture& f, sim::datagram_socket& s, connection& c, fake_t
 
 bool round_trip(sim::datagram_config dc, std::uint64_t seed, std::size_t bytes) {
   fixture f(dc, seed);
-  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
-  auto cs = sim::datagram_socket::bind(f.net, f.client_ep);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
+  auto cs = sim::legacy::datagram_socket::bind(f.net, f.client_ep);
   REQUIRE(ss.has_value());
   REQUIRE(cs.has_value());
   const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};
@@ -223,8 +223,8 @@ struct counting_app {
   }
 };
 
-task<void> serve_counting(fixture& f, sim::datagram_socket& s, endpoint& ep, counting_app& app,
-                          driver_stats& st) {
+task<void> serve_counting(fixture& f, sim::legacy::datagram_socket& s, endpoint& ep,
+                          counting_app& app, driver_stats& st) {
   driver_t d(s, f.ex, f.pool, st);
   co_await d.serve(ep, app, f.stop.token());
 }
@@ -234,10 +234,10 @@ task<void> serve_counting(fixture& f, sim::datagram_socket& s, endpoint& ep, cou
 TEST_CASE("quic adapter: a datagram runs its own connection's handler, not every slot's") {
   // Review P11Q-40: an idle connection in one slot, a 40 KB exchange in the other.
   fixture f({.latency = time::milliseconds(5)}, 7);
-  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
-  auto cs = sim::datagram_socket::bind(f.net, f.client_ep);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
+  auto cs = sim::legacy::datagram_socket::bind(f.net, f.client_ep);
   const io::ipv4_endpoint idle_ep{io::ipv4_address::from_octets(10, 0, 0, 3), 50001};
-  auto is = sim::datagram_socket::bind(f.net, idle_ep);
+  auto is = sim::legacy::datagram_socket::bind(f.net, idle_ep);
   REQUIRE(ss.has_value());
   REQUIRE(cs.has_value());
   REQUIRE(is.has_value());
@@ -336,8 +336,9 @@ struct real_tls {
   client_t c{ccfg};
 };
 
-task<void> run_real_client(fixture& f, sim::datagram_socket& s, connection& c, tls_session& tls,
-                           const config& cfg, client_app& app, driver_stats& st, bool& done) {
+task<void> run_real_client(fixture& f, sim::legacy::datagram_socket& s, connection& c,
+                           tls_session& tls, const config& cfg, client_app& app, driver_stats& st,
+                           bool& done) {
   driver_t d(s, f.ex, f.pool, st);
   if (c.connect(cfg, tls, to_path(f.server_ep), f.ex.now()))
     co_await d.run(c, app, f.stop.token());
@@ -346,8 +347,8 @@ task<void> run_real_client(fixture& f, sim::datagram_socket& s, connection& c, t
 
 bool real_round_trip(sim::datagram_config dc, std::uint64_t seed, std::size_t bytes) {
   fixture f(dc, seed);
-  auto ss = sim::datagram_socket::bind(f.net, f.server_ep);
-  auto cs = sim::datagram_socket::bind(f.net, f.client_ep);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
+  auto cs = sim::legacy::datagram_socket::bind(f.net, f.client_ep);
   REQUIRE(ss.has_value());
   REQUIRE(cs.has_value());
   const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};

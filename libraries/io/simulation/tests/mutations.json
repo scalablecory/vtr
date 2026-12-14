@@ -1,8 +1,8 @@
 [
  {
   "file": "libraries/io/simulation/src/devices.cpp",
-  "from": "    p->reset = true;\n    detail::serve_readers(*p);",
-  "to": "    detail::serve_readers(*p);",
+  "from": "    p->reset = true;\n    serve_readers(*p);",
+  "to": "    serve_readers(*p);",
   "test": "simulation_contracts_test",
   "filter": "an abort gives the peer a reset",
   "why": "abort delivers a reset to the peer"
@@ -22,5 +22,109 @@
   "test": "simulation_contracts_test",
   "filter": "an abort gives the peer a reset",
   "why": "a read started after the reset fails with it"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "p.converted ? io::error::closed : io::error::invalid_argument",
+  "to": "io::error::invalid_argument",
+  "test": "simulation_contracts_test",
+  "filter": "flush, and a write that shuts down",
+  "why": "a converted stream's write after the shutdown throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "  if (!e)\n    return std::unexpected(io::error::closed);\n  if (e->readers.empty()",
+  "to": "  if (!e)\n    return std::unexpected(io::error::canceled);\n  if (e->readers.empty()",
+  "test": "simulation_contracts_test",
+  "filter": "a closed end's reads",
+  "why": "a read started after close() throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "    b->complete_later(id, encode(io::error::closed));\n  e = nullptr;\n}\n\n} // namespace detail",
+  "to": "    b->complete_later(id, encode(io::error::canceled));\n  e = nullptr;\n}\n\n} // namespace detail",
+  "test": "simulation_contracts_test",
+  "filter": "a closed end's reads",
+  "why": "a read pending at close() throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/io/simulation/include/vtr/sim/stream.hpp",
+  "from": "      if (!open)\n        vtr::raise<vtr::state_conflict>(io::error::closed);",
+  "to": "      if (!open && false)\n        vtr::raise<vtr::state_conflict>(io::error::closed);",
+  "test": "simulation_contracts_test",
+  "filter": "a closed end's reads",
+  "why": "shutdown_write after close() throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/io/simulation/include/vtr/sim/devices.hpp",
+  "from": "      if (end == nullptr)\n        vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
+  "to": "      if (end == nullptr && false)\n        vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
+  "test": "simulation_contracts_test",
+  "filter": "binding a bound endpoint",
+  "why": "binding a taken endpoint throws state_conflict (address_in_use)"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "  e->n->bound.erase(e->local);\n  auto readers = std::move(e->readers);\n  e->readers.clear();\n  for (auto id : readers)\n    b->complete_later(id, encode(io::error::closed));",
+  "to": "  e->n->bound.erase(e->local);\n  auto readers = std::move(e->readers);\n  e->readers.clear();\n  for (auto id : readers)\n    b->complete_later(id, encode(io::error::canceled));",
+  "test": "simulation_contracts_test",
+  "filter": "a closed socket's receives",
+  "why": "a receive pending at close() throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "  auto* e = p.first;\n  if (!e || e->closed)\n    return std::unexpected(io::error::closed);",
+  "to": "  auto* e = p.first;\n  if (!e || e->closed)\n    return std::unexpected(io::error::canceled);",
+  "test": "simulation_contracts_test",
+  "filter": "a closed socket's receives",
+  "why": "a send after close() throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/io/simulation/include/vtr/sim/devices.hpp",
+  "from": "constexpr bool datagram_values(io::error code) noexcept { return io::is_datagram_outcome(code); }",
+  "to": "constexpr bool datagram_values(io::error code) noexcept { return io::is_outcome(code); }",
+  "test": "simulation_contracts_test",
+  "filter": "datagram contract",
+  "why": "SURVIVES: the simulated network makes no ICMP-reported code, so no case sees a datagram's own values"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "    b_->complete_later(id, encode(io::error::io_failure));",
+  "to": "    b_->complete_later(id, encode(io::error::canceled));",
+  "test": "simulation_contracts_test",
+  "filter": "a failed port's receives",
+  "why": "a receive pending when the port fails throws io_failure"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "  if (p->failed)\n    return std::unexpected(io::error::io_failure);",
+  "to": "  if (p->failed && false)\n    return std::unexpected(io::error::io_failure);",
+  "test": "simulation_contracts_test",
+  "filter": "a failed port's receives",
+  "why": "a receive on a failed port throws io_failure"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "  if (p_->failed)\n    vtr::raise<vtr::io_failure>(io::error::io_failure);",
+  "to": "  if (p_->failed && false)\n    vtr::raise<vtr::io_failure>(io::error::io_failure);",
+  "test": "simulation_contracts_test",
+  "filter": "a failed port's receives",
+  "why": "try_transmit on a failed port throws io_failure"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "  if (l.size() == 0 || l.size() > std::size_t{capabilities().mtu} + 14)",
+  "to": "  if (l.size() > std::size_t{capabilities().mtu} + 14)",
+  "test": "simulation_contracts_test",
+  "filter": "a frame the port cannot carry",
+  "why": "an empty frame throws invalid_argument"
+ },
+ {
+  "file": "libraries/io/simulation/src/devices.cpp",
+  "from": "  if (l.size() == 0 || l.size() > std::size_t{capabilities().mtu} + 14)",
+  "to": "  if (l.size() == 0 || l.size() > std::size_t{capabilities().mtu} + 15)",
+  "test": "simulation_contracts_test",
+  "filter": "a frame the port cannot carry",
+  "why": "a frame one byte over the MTU and its Ethernet header throws invalid_argument"
  }
 ]

@@ -6,6 +6,15 @@
 //   vtr::task<std::size_t> capture(std::span<std::byte> out); // next frame the device sent
 //   vtr::lease buffer();       // fresh, capacity >= 1600
 //   bool run(vtr::task<void>);
+// and, for a converted implementation (report.hpp's converted_fixture: its failures throw,
+// as concepts.hpp's packet_device says):
+//   static constexpr bool throws_failures = true;
+//   std::size_t buffers_free(); // leases buffer() can still hand out
+//   void fail_device();         // the device fails as hardware does (its model's fault
+//                               // switch): a broken ring, a device that went away
+// The cases a converted device alone runs check try_transmit's invalid_argument for a frame
+// the device cannot carry, and io_failure from receive (pending and later) and
+// try_transmit once the device has failed, with every lease back in its pool.
 #pragma once
 
 #include <array>
@@ -104,12 +113,79 @@ vtr::task<void> cancel_receive(F& f, report& r) {
   VTR_CONTRACT(r, c.status && *c.status == n);
 }
 
+// try_transmit refuses a frame the device cannot carry with invalid_argument (decision 0096
+// R10), releasing its lease; the device goes on transmitting.
+template <class F>
+vtr::task<void> transmit_refuses(F& fixture, report& rep) {
+  if constexpr (converted_fixture<F>) {
+    auto& dev = fixture.device();
+    const std::size_t free_before = fixture.buffers_free();
+    VTR_CONTRACT_THROWS(rep, dev.try_transmit(fixture.buffer()), vtr::invalid_argument,
+                        error::invalid_argument); // an empty frame
+    {
+      // A frame one byte longer than the MTU and its Ethernet header, when a buffer holds
+      // one; a smaller buffer goes back to the pool at the end of this block.
+      auto big = fixture.buffer();
+      const std::uint32_t too_long = dev.capabilities().mtu + 14u + 1u;
+      if (big.tailroom() >= too_long) {
+        big.append(too_long);
+        VTR_CONTRACT_THROWS(rep, dev.try_transmit(std::move(big)), vtr::invalid_argument,
+                            error::invalid_argument);
+      }
+    }
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+    auto frame = fixture.buffer();
+    std::size_t n = make_frame(frame.spare(), dev.mac(), 46, 1);
+    frame.commit(static_cast<std::uint32_t>(n));
+    VTR_CONTRACT(rep, dev.try_transmit(std::move(frame)).has_value());
+    std::array<std::byte, 2048> got{};
+    VTR_CONTRACT(rep, co_await fixture.capture(got) == n);
+  }
+  co_return;
+}
+
+template <class F, class D>
+vtr::task<void> receive_expect_failure(F& fixture, D& dev, report& rep) {
+  VTR_CONTRACT_THROWS(rep, co_await dev.receive(fixture.buffer()), vtr::io_failure,
+                      error::io_failure);
+}
+template <class F>
+vtr::task<void> fail_now(F& fixture) {
+  fixture.fail_device();
+  co_return;
+}
+
+// A device that has failed throws io_failure: from a receive pending when it failed, from
+// later receives and from try_transmit; every lease goes back to its pool.
+template <class F>
+vtr::task<void> failed_device_throws(F& fixture, report& rep) {
+  if constexpr (converted_fixture<F>) {
+    auto& dev = fixture.device();
+    const std::size_t free_before = fixture.buffers_free();
+    co_await vtr::when_all(receive_expect_failure(fixture, dev, rep), fail_now(fixture));
+    if (!rep.ok())
+      co_return;
+    co_await receive_expect_failure(fixture, dev, rep);
+    if (!rep.ok())
+      co_return;
+    auto frame = fixture.buffer();
+    std::size_t n = make_frame(frame.spare(), dev.mac(), 46, 2);
+    frame.commit(static_cast<std::uint32_t>(n));
+    VTR_CONTRACT_THROWS(rep, dev.try_transmit(std::move(frame)), vtr::io_failure,
+                        error::io_failure);
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+  }
+  co_return;
+}
+
 } // namespace packet_cases
 
 // The contract's cases by name, so an implementation's tests can run each as its own test
-// case (run_packet_case) or all in order (run_packet_contract).
-inline constexpr const char* packet_case_names[] = {"identity", "transmit", "receive",
-                                                    "cancel_receive"};
+// case (run_packet_case) or all in order (run_packet_contract). failed_device_throws is
+// last: the device stays failed.
+inline constexpr const char* packet_case_names[] = {"identity",         "transmit",
+                                                    "receive",          "cancel_receive",
+                                                    "transmit_refuses", "failed_device_throws"};
 
 template <class F>
 report run_packet_case(F& f, std::string_view name) {
@@ -123,6 +199,8 @@ report run_packet_case(F& f, std::string_view name) {
       {"transmit", &transmit<F>},
       {"receive", &receive<F>},
       {"cancel_receive", &cancel_receive<F>},
+      {"transmit_refuses", &transmit_refuses<F>},
+      {"failed_device_throws", &failed_device_throws<F>},
   };
   static_assert(std::size(cases) == std::size(packet_case_names));
   report r;

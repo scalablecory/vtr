@@ -123,7 +123,7 @@ struct fixture_t {
 using fixture = fixture_t<echo_handler>;
 
 // Writes `text` (at most `buffer`'s capacity) through `buffer` to `s`.
-task<void> send_text(sim::stream& s, lease buffer, std::string_view text) {
+task<void> send_text(sim::legacy::stream& s, lease buffer, std::string_view text) {
   std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
               text.size());
   (void)co_await io::write_all(s, std::move(buffer));
@@ -131,7 +131,7 @@ task<void> send_text(sim::stream& s, lease buffer, std::string_view text) {
 
 // Reads until EOF (or the deadline).
 template <class F>
-task<void> read_all(F& f, sim::stream& s, std::string* out, duration limit = seconds(120)) {
+task<void> read_all(F& f, sim::legacy::stream& s, std::string* out, duration limit = seconds(120)) {
   io::cancel_source src;
   exec::executor::deadline dl(f.ex, src, f.ex.now() + limit);
   for (;;) {
@@ -147,7 +147,7 @@ task<void> read_all(F& f, sim::stream& s, std::string* out, duration limit = sec
 template <class F>
 task<void> exchange(F& f, std::string text, std::string* reply, std::size_t chunk = 0,
                     duration gap = {}, bool half_close = true) {
-  auto [client, server] = sim::make_stream_pair(f.b);
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
   if (f.frames)
     f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
                                       f.stats, f.stop.token(), *f.frames));

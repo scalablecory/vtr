@@ -17,15 +17,30 @@
 //   static result_type finish(backend_type&, slot&);   // build result; move slot.buffer out
 //                                                      // (unless slot.retained: leave it)
 //   static result_type fail(io::error, vtr::lease&&); // result for an operation never started
+// and, for an operation converted to decision 0096 (its failures throw):
+//   static bool outcome(io::error) noexcept; // the codes it keeps as values besides
+//                                            // canceled and no_buffer_space (is_outcome)
+// With `outcome`, await_resume returns a result_type (an io::completion or io::outcome)
+// whose status is a result or a value, and raises every other code (raise_failure) after
+// the slot is freed and the buffer released. Without it, every code is returned (an
+// implementation not yet converted).
 #pragma once
 
+#include <concepts>
 #include <coroutine>
 #include <utility>
 #include <vtr/io/cancel.hpp>
+#include <vtr/io/completion.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/io/op_table.hpp>
 
 namespace vtr::io {
+
+// Whether the slot_awaiter policy `Ops` throws its failures (it declares `outcome`).
+template <class Ops>
+concept raising_policy = requires(error e) {
+  { Ops::outcome(e) } noexcept -> std::same_as<bool>;
+};
 
 template <class Ops>
 class slot_awaiter : cancel_registration {
@@ -89,8 +104,18 @@ public:
     return true;
   }
 
-  result_type await_resume() noexcept {
+  // Throws (a raising_policy policy only): what raise_failure throws for a code that is not
+  // one of the operation's values.
+  result_type await_resume() noexcept(!raising_policy<Ops>) {
     unregister();
+    if constexpr (raising_policy<Ops>)
+      return raise_failures(take(), &is_value);
+    else
+      return take();
+  }
+
+private:
+  result_type take() noexcept {
     if (!slot_)
       return Ops::fail(early_, std::move(buf_));
     VTR_ASSERT(slot_->state == slot_state::completed);
@@ -99,8 +124,8 @@ public:
     slot_ = nullptr;
     return r;
   }
+  static bool is_value(error e) noexcept { return is_outcome(e) || Ops::outcome(e); }
 
-private:
   static void on_cancel(cancel_registration* r) noexcept {
     auto* self = static_cast<slot_awaiter*>(r);
     if (self->slot_ && self->slot_->state == slot_state::pending)

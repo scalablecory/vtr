@@ -44,10 +44,10 @@ struct either {
   }
   bool connected() const noexcept { return c ? c->connected() : s->connected(); }
 };
-using contract_stream = tls::stream<either, sim::stream>;
+using contract_stream = tls::stream<either, sim::legacy::stream>;
 
 struct contract_pair {
-  contract_pair(rig::credentials& k, sim::stream a, sim::stream b)
+  contract_pair(rig::credentials& k, sim::legacy::stream a, sim::legacy::stream b)
       : ccfg(k.client_config()), scfg(k.server_config()), client(ccfg, cb.storage),
         server(scfg, sb.storage), ce{&client, nullptr}, se{nullptr, &server},
         cs(ce, std::move(a), cb.spans()), ss(se, std::move(b), sb.spans()) {}
@@ -57,10 +57,10 @@ struct contract_pair {
   rig::client_t client;
   rig::server_t server;
   either ce, se;
-  tls::stream_state<either, sim::stream> cs, ss;
+  tls::stream_state<either, sim::legacy::stream> cs, ss;
 };
 
-task<void> handshake_into(tls::stream_state<either, sim::stream>& s, io::result<void>* r) {
+task<void> handshake_into(tls::stream_state<either, sim::legacy::stream>& s, io::result<void>* r) {
   *r = co_await s.handshake();
 }
 
@@ -75,17 +75,17 @@ task<void> quiesce_all(std::list<contract_pair>& pairs) {
 
 struct contract_fixture {
   using stream_type = contract_stream;
-  explicit contract_fixture(sim::stream_config c = {}) : w(1), b(w), cfg(c) {}
+  explicit contract_fixture(sim::legacy::stream_config c = {}) : w(1), b(w), cfg(c) {}
   ~contract_fixture() { (void)w.run(quiesce_all(pairs)); }
   sim::world w;
   sim::io_backend b;
   fixed_buffer_pool<2048, 512> pool;
-  sim::stream_config cfg;
+  sim::legacy::stream_config cfg;
   rig::credentials keys;
   std::list<contract_pair> pairs;
 
   task<std::pair<contract_stream, contract_stream>> connect() {
-    auto [x, y] = sim::make_stream_pair(b, cfg);
+    auto [x, y] = sim::legacy::make_stream_pair(b, cfg);
     auto& p = pairs.emplace_back(keys, std::move(x), std::move(y));
     io::result<void> rc, rs;
     co_await when_all(handshake_into(p.cs, &rc), handshake_into(p.ss, &rs));
@@ -100,7 +100,7 @@ struct contract_fixture {
   bool run(task<void> t) { return w.run(std::move(t)); }
 };
 
-bool contract_case(const char* name, sim::stream_config c = {}) {
+bool contract_case(const char* name, sim::legacy::stream_config c = {}) {
   contract_fixture f(c);
   auto r = io::testing::run_stream_case(f, name);
   if (!r.ok())
@@ -145,7 +145,7 @@ TEST_CASE("tls stream contract: gathers, through the fallback, arrive in order a
   CHECK(contract_case("gather_shutdown_plain"));
 }
 TEST_CASE("tls stream contract: over a transport that splits and partly accepts writes") {
-  const sim::stream_config rough{.max_chunk = 700, .partial_write = 0.3};
+  const sim::legacy::stream_config rough{.max_chunk = 700, .partial_write = 0.3};
   for (const char* name : io::testing::stream_case_names)
     CHECK(contract_case(name, rough));
 }
@@ -154,15 +154,15 @@ TEST_CASE("tls stream contract: over a transport that splits and partly accepts 
 
 namespace {
 
-using client_side = rig::side<rig::client_t, sim::stream>;
-using server_side = rig::side<rig::server_t, sim::stream>;
+using client_side = rig::side<rig::client_t, sim::legacy::stream>;
+using server_side = rig::side<rig::server_t, sim::legacy::stream>;
 
 struct duo {
   explicit duo(std::string_view name = "server.test", std::size_t plain = 16384,
-               sim::stream_config c = {})
+               sim::legacy::stream_config c = {})
       : w(3), b(w) {
     keys.server_name = name;
-    auto [x, y] = sim::make_stream_pair(b, c);
+    auto [x, y] = sim::legacy::make_stream_pair(b, c);
     client = std::make_unique<client_side>(keys.client_config(), std::move(x), plain);
     server = std::make_unique<server_side>(keys.server_config(), std::move(y), plain);
   }
@@ -225,13 +225,13 @@ task<void> write_one(State& s, std::string_view text, io::write_option o,
   *r = c.status;
 }
 
-std::uint32_t total(const sim::stream::option_counts& w) {
+std::uint32_t total(const sim::legacy::stream::option_counts& w) {
   return w.none + w.flush + w.flush_and_shutdown_write;
 }
 
 task<void> flush_then_shutdown(duo& d, std::string* got, io::result<std::size_t>* eof,
                                io::result<std::size_t>* w1, io::result<std::size_t>* w2,
-                               sim::stream::option_counts* mid) {
+                               sim::legacy::stream::option_counts* mid) {
   co_await write_one(d.client->state, "first ", io::write_option::flush, w1);
   *mid = d.client->state.transport().write_options();
   co_await write_one(d.client->state, "last", io::write_option::flush_and_shutdown_write, w2);
@@ -248,7 +248,7 @@ TEST_CASE("tls stream: flush reaches the transport; the shutdown write sends its
   const auto before = ct.write_options();
   std::string got;
   io::result<std::size_t> eof, w1, w2;
-  sim::stream::option_counts mid{};
+  sim::legacy::stream::option_counts mid{};
   REQUIRE(d.run(flush_then_shutdown(d, &got, &eof, &w1, &w2, &mid)));
   CHECK(w1.has_value() && *w1 == 6u);
   CHECK(w2.has_value() && *w2 == 4u);
@@ -286,7 +286,7 @@ struct gate_cancel : io::cancel_registration {
 };
 
 struct gated_stream {
-  sim::stream s;
+  sim::legacy::stream s;
   gate* g = nullptr;
   auto read(lease l, io::cancel_token t = {}) { return s.read(std::move(l), t); }
   static task<io::completion<std::size_t>> gated_write(gated_stream* self, lease l,
@@ -325,15 +325,15 @@ struct gated_stream {
 static_assert(io::byte_stream<gated_stream>);
 
 struct gated_duo {
-  explicit gated_duo(std::string_view name = "server.test", sim::stream_config c = {})
+  explicit gated_duo(std::string_view name = "server.test", sim::legacy::stream_config c = {})
       : w(5), b(w) {
     g.world = &w;
     keys.server_name = name;
-    auto [x, y] = sim::make_stream_pair(b, c);
+    auto [x, y] = sim::legacy::make_stream_pair(b, c);
     client = std::make_unique<rig::side<rig::client_t, gated_stream>>(
         keys.client_config(), gated_stream{std::move(x), &g});
-    server =
-        std::make_unique<rig::side<rig::server_t, sim::stream>>(keys.server_config(), std::move(y));
+    server = std::make_unique<rig::side<rig::server_t, sim::legacy::stream>>(keys.server_config(),
+                                                                             std::move(y));
   }
   ~gated_duo() {
     g.release();
@@ -350,7 +350,7 @@ struct gated_duo {
   gate g;
   rig::credentials keys;
   std::unique_ptr<rig::side<rig::client_t, gated_stream>> client;
-  std::unique_ptr<rig::side<rig::server_t, sim::stream>> server;
+  std::unique_ptr<rig::side<rig::server_t, sim::legacy::stream>> server;
 };
 
 task<void> gated_handshake(gated_duo& d, io::result<void>* rc, io::result<void>* rs) {
@@ -463,7 +463,7 @@ TEST_CASE("tls stream: the transport's EOF without close_notify is a truncation 
 namespace {
 
 // A peer that answers the ClientHello with a plaintext close_notify alert record.
-task<void> close_notify_peer(sim::stream& raw) {
+task<void> close_notify_peer(sim::legacy::stream& raw) {
   std::vector<bytes> keep;
   keep.emplace_back(8);
   auto l = lease::borrow(keep.back());
@@ -473,7 +473,7 @@ task<void> close_notify_peer(sim::stream& raw) {
   (void)co_await raw.write(std::move(l));
 }
 
-task<void> handshake_against(client_side& c, sim::stream& raw, io::result<void>* r) {
+task<void> handshake_against(client_side& c, sim::legacy::stream& raw, io::result<void>* r) {
   co_await when_all(handshake_one(c.state, r), close_notify_peer(raw));
   c.state.close();
   co_await c.state.quiesce();
@@ -488,7 +488,7 @@ TEST_CASE("tls stream: close_notify during the handshake fails it with connectio
   sim::world w(3);
   sim::io_backend b(w);
   rig::credentials keys;
-  auto [x, y] = sim::make_stream_pair(b, {});
+  auto [x, y] = sim::legacy::make_stream_pair(b, {});
   auto client = std::make_unique<client_side>(keys.client_config(), std::move(x), 16384);
   io::result<void> rc;
   REQUIRE(w.run(handshake_against(*client, y, &rc)));
@@ -502,7 +502,7 @@ TEST_CASE("tls stream: a failed handshake is reported on both sides with its ale
   // The second time every transport write accepts only part: the alert's record still
   // goes out whole.
   for (const double partial : {0.0, 1.0}) {
-    duo d("wrong.test", 16384, sim::stream_config{.partial_write = partial});
+    duo d("wrong.test", 16384, sim::legacy::stream_config{.partial_write = partial});
     io::result<void> rc, rs;
     REQUIRE(d.run(handshake_both(d, &rc, &rs)));
     REQUIRE(!rc.has_value());
@@ -519,7 +519,7 @@ TEST_CASE("tls stream: a failed handshake is reported on both sides with its ale
 TEST_CASE("tls stream: an alert written while the transport is busy goes out whole") {
   // The client's transport completes each write later and accepts only part of it: the
   // connection has failed by the time the first part completes, and the rest still goes.
-  gated_duo d("wrong.test", sim::stream_config{.partial_write = 1.0});
+  gated_duo d("wrong.test", sim::legacy::stream_config{.partial_write = 1.0});
   d.g.defer = &d.w;
   io::result<void> rc, rs;
   REQUIRE(d.w.run(gated_handshake(d, &rc, &rs)));

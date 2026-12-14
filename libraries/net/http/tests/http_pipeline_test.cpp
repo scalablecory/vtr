@@ -1297,11 +1297,11 @@ TEST_CASE("http pipeline: simulated twin: pipelined requests against the vtr ser
   http::pipeline_stats st;
   echo h;
   io::cancel_source stop;
-  auto [cs, ss] = sim::make_stream_pair(b);
+  auto [cs, ss] = sim::legacy::make_stream_pair(b);
   ex.spawn(
       http::serve_connection(std::move(ss), ex, conn_pool, resp_pool, h, scfg, sst, stop.token()));
   {
-    using sim_client = http::pipelined_client<sim::stream, exec::executor, sync::wait_list>;
+    using sim_client = http::pipelined_client<sim::legacy::stream, exec::executor, sync::wait_list>;
     sim_client c(cs, ex, ex, pool, cfg, st);
     sync::event gate(ex);
     outcome o[5];
