@@ -14,9 +14,9 @@
 //     connection buffer (its capacity bounds head plus body) and the response is built in
 //     one response buffer. The handler may detach the request buffer against a retention
 //     budget and forward it as the response body without a copy.
-//   - buffered and awaited: `operator()(const request&, response&)` returns an awaitable
-//     (awaited_result below), which the connection awaits from one call site
-//     before it sends anything: the request as the buffered kind has it, the response
+//   - buffered and awaited (decision 0102): `operator()(const request&, response&)`
+//     returns an awaitable (awaited_result below), which the connection awaits from one
+//     call site before it sends anything: the request as the buffered kind has it, the response
 //     buffered in the response buffer until the awaitable completes, then sent as the
 //     buffered kind's. The request and the response live in the connection's frame until
 //     then. Under Clang an awaited prvalue of an elidable task type (`vtr::task`) is placed

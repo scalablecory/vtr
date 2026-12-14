@@ -1,6 +1,38 @@
 [
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "      if constexpr (awaited)",
+  "to": "      if constexpr (false)",
+  "test": "http_awaited_test",
+  "filter": "sent only when its awaitable completes",
+  "why": "an awaited handler's response goes out before its awaitable completes"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    co_await (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = true;",
+  "to": "    co_await (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = false;",
+  "test": "http_awaited_test",
+  "filter": "throws from its await",
+  "why": "an awaited handler's throw sends what it had written, not a 500"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    co_await (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = true;\n    handler_failed(head, &e);",
+  "to": "    co_await (*h_)(rq, rs);\n  } catch (const std::exception& e) {\n    threw = true;\n    (void)e;",
+  "test": "http_awaited_test",
+  "filter": "throws from its await",
+  "why": "an awaited handler's throw is not counted nor given to on_failure"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/parser.hpp",
+  "from": "    return \"Gateway Timeout\";",
+  "to": "    return \"Status\";",
+  "test": "http_awaited_test",
+  "filter": "have their reasons",
+  "why": "a 504 goes out without its reason"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
   "from": "  if (threw) {\n    // Decision 0096 item 19: what the handler wrote and set is discarded; 500, no body.",
   "to": "  if (threw && false) {\n    // Decision 0096 item 19: what the handler wrote and set is discarded; 500, no body.",
   "test": "http_failure_test",

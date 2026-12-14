@@ -200,5 +200,109 @@
   "to": "  if (na != nb)\n    return conflict_kind::none;",
   "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=15 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'each is the more specific'",
   "why": "a catch-all's conflict with a longer route missed"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/handler_task.hpp",
+  "from": "    return arena_among(args...).allocate(size, frame_alignment);",
+  "to": "    ((void)args, ...);\n    return ::operator new(size, std::nothrow);",
+  "test": "web_coro_test",
+  "filter": "runs when its answer is awaited",
+  "why": "a coroutine handler's frame from the heap, not the request's arena"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/handler_task.hpp",
+  "from": "    return arena_among(args...).allocate(size, frame_alignment);",
+  "to": "    ((void)args, ...);\n    return ::operator new(size, std::nothrow);",
+  "test": "web_serve_test",
+  "filter": "not in the connection's frames",
+  "why": "a served coroutine handler's frame from the heap, not the request's arena"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/handler_task.hpp",
+  "from": "    promise_->continuation = caller;",
+  "to": "    (void)caller;",
+  "test": "web_coro_test",
+  "filter": "runs when its answer is awaited",
+  "why": "the handler's end does not resume the server's await"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/handler_task.hpp",
+  "from": "    if (frame_)\n      frame_.destroy();\n  }",
+  "to": "  }",
+  "test": "web_coro_test",
+  "filter": "destroying an answer while its coroutine handler waits",
+  "why": "a destroyed answer leaves its handler's frame, and the handler's locals, alive"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "    a.failed();\n",
+  "to": "",
+  "test": "web_coro_test",
+  "filter": "throw comes from the await",
+  "why": "on_failure names the route that ran last, not the coroutine route that threw"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/router.hpp",
+  "from": "        out.record_route(self.current_, static_cast<std::uint16_t>(I));",
+  "to": "        (void)out;",
+  "test": "web_coro_test",
+  "filter": "throw comes from the await",
+  "why": "the answer has nowhere to record its route: on_failure names the route that ran last"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "      if (!task.valid()) { // the arena could not hold the frame: the handler never ran",
+  "to": "      if (false) { // the arena could not hold the frame: the handler never ran",
+  "test": "web_coro_test",
+  "filter": "an arena too small",
+  "why": "a frame the arena could not hold is not answered 500"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "      if (!task.valid()) { // the arena could not hold the frame: the handler never ran\n        (void)arena.rewind(before);",
+  "to": "      if (!task.valid()) { // the arena could not hold the frame: the handler never ran",
+  "test": "web_coro_test",
+  "filter": "frame or arena handle that does not fit",
+  "why": "a frame that does not fit leaves the arena handle and the decoded values allocated"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "        if (at == nullptr) {",
+  "to": "        if (false) {",
+  "test": "web_coro_test",
+  "filter": "frame or arena handle that does not fit",
+  "why": "an arena handle that does not fit is built at a null address"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "        coroutine || (decodes && marks) ? arena.mark() : alloc::arena_mark{};",
+  "to": "        (decodes && marks) ? arena.mark() : alloc::arena_mark{};",
+  "test": "web_coro_test",
+  "filter": "frame or arena handle that does not fit",
+  "why": "a coroutine route without decoding takes no mark: a failed frame cannot rewind its handle"
+ },
+ {
+  "file": "libraries/net/web/include/vtr/web/detail/invoke.hpp",
+  "from": "        return rq.stop();",
+  "to": "        return vtr::io::cancel_token{};",
+  "test": "web_serve_test",
+  "filter": "a server stop reaches",
+  "why": "a handler's io::cancel_token is not the connection's stop: it sleeps through it"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "&arena_, stop};\n    co_await (*h_)(rq, rs);",
+  "to": "&arena_};\n    co_await (*h_)(rq, rs);",
+  "test": "web_serve_test",
+  "filter": "a server stop reaches",
+  "why": "the awaited kind's request carries no stop"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/parser.hpp",
+  "from": "    return \"Bad Gateway\";",
+  "to": "    return \"Status\";",
+  "test": "web_serve_test",
+  "filter": "fetches from an upstream",
+  "why": "a 502 for a failed upstream goes out without its reason"
  }
 ]

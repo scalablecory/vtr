@@ -138,7 +138,23 @@ are the first application that uses phase 12's storage.
       or explain it. Compile time at 10, 50 and 200 routes goes in the README (the
       probe took 18.6 s on gcc and 31.4 s on clang at 200: reduce it). A test for
       every rejection, and a compile-failure test for each ambiguity kind.
-  - coroutine handlers (M): a buffered-coroutine handler kind in `http`, with its frame
+  - [x] coroutine handlers (M), decision 0102. The buffered-coroutine kind lives in `http`
+    (decided by Claude, 2026-12-14): a buffered handler whose call returns an awaitable
+    is awaited from one site (`respond_awaited`), reusing the buffered path's body,
+    response buffer, forwarding and pipelining; built on the streaming kind in `web` it
+    would have duplicated all of that. The router is not a coroutine: with a coroutine
+    route it returns a `web::awaited_response` owning the handler's frame, which the
+    server awaits, so it adds no frame. `web::handler_task<T>` takes its frame from the
+    arena of its `web::arena&` or `const http::request&` parameter (one is required),
+    500 when it does not fit; captures and queries by value; `io::cancel_token` binds
+    `http::request::stop()`. Evidence: `web_coro_test`, `web_serve_test` (the
+    connection's frames equal with a 4 KB and an empty handler on GCC and Clang, the 4 KB
+    in the arena; a throw's 500 before the head; a stop; a dropped peer; a fetch through
+    the `http` client in the state), `http_awaited_test`, `http_frames_awaited`
+    (`libraries/net/http/tests/frames_awaited.json`), `web_footprint_unused` (none of it
+    in a plain table), `tests/mutations.json` of both. The awaited kind's frame budgets
+    are in their own spec, `frames_awaited.json`, since `frames.py check` reads one
+    binary. The spec as given: a buffered-coroutine handler kind in `http`, with its frame
     budget in `libraries/net/http/tests/frames.json`. The router awaits it from one call
     site, and its frames come from the request arena. Under Clang an awaited `vtr::task`
     is elided into its caller, so the handler would live in the connection's frame for
@@ -156,6 +172,13 @@ are the first application that uses phase 12's storage.
     which needs it for its async handler. The handler reaches the composition's I/O
     (the `http` client, a socket factory or a clock) through the application state, so
     the same file runs on every host;
+    - [ ] Compile-failure tests for the coroutine handler's rules (no arena parameter, a
+      capture or query by reference): they are `static_assert`s, untested; a test like
+      `web_refused_*` needs `http`'s include closure.
+    - [ ] A coroutine handler's awaited `vtr::task` callees take coro's default pool
+      under GCC (elided into the handler's arena frame under Clang); a way to give them
+      the request's arena without an allocator argument on each is open.
+    - [ ] An adversarial review of the coroutine path (part of `web`'s review above).
   - the host compositions and `vtr_app` (L):
     - a linux-host composition on io_uring;
     - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP,

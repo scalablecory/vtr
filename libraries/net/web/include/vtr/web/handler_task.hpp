@@ -1,6 +1,6 @@
-// Coroutine handlers: a route whose handler awaits I/O before it answers returns a
-// `web::handler_task<T>`, T being what a plain handler would return (text, a status, a
-// web::result) or void (the handler wrote the response itself):
+// Coroutine handlers (decision 0102): a route whose handler awaits I/O before it answers
+// returns a `web::handler_task<T>`, T being what a plain handler would return (text, a
+// status, a web::result) or void (the handler wrote the response itself):
 //
 //   web::handler_task<std::string_view> now(clock_app& app, web::arena& arena,
 //                                           io::cancel_token stop) {

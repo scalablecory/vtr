@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The awaited handler kind (decision 0102): a buffered handler whose call returns an
+  awaitable is awaited from one site (`respond_awaited`) before anything is sent; the
+  response stays in the response buffer until then, and what the await throws is a 500
+  before the head. `request::stop()` gives the connection's stop. `reason_phrase` knows
+  502 and 504. Tests: `http_awaited_test`; frames: `tests/frames_awaited.json`
+  (`http_frames_awaited`).
 - Decision 0100: `limits::handler_room` (1024 bytes) is added to `default_arenas`' size
   for the handler; a streaming handler takes the request's arena with
   `body_reader::take_arena(out)`, effective when the body ends, its trailers in the

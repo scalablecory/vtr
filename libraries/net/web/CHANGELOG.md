@@ -17,3 +17,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `Allow`, 406, 415 and 500 are values; HEAD runs GET routes. Tested per behaviour and
   per refused table, fuzzed by `web_match_fuzz`, benchmarked against a hand-written
   dispatcher by `web_bench`.
+- Coroutine handlers (decision 0102): `handler_task<T>`, without the elision attribute,
+  its frame from the request's arena (500 when it does not fit); a table with a
+  coroutine route makes the router `http`'s awaited kind, returning an
+  `awaited_response`. Captures and queries bind by value for them; `io::cancel_token`
+  binds the connection's stop. Tests: `web_coro_test`, `web_serve_test`.
