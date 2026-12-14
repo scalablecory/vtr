@@ -231,14 +231,36 @@ are the first application that uses phase 12's storage.
     `platforms/`, not in `hal/`; the twin runs on `sim_network` with static addresses
     (no DHCP), so the run loop of `web_serve_test`/`http_fixture.hpp` was not extracted.
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
-      `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services): not
-      started; `platforms/web-host/uefi/src/host.cpp` mirrors its virtio path. The split
+      `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services). The split
       (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images
       and gates), in order:
-      - [ ] the routes on `web::routes` and `platforms/web-host/uefi` as the UEFI entry,
+      - [x] the routes on `web::routes` and `platforms/web-host/uefi` as the UEFI entry,
         with a hook for extra services; web-app's duplicate virtio setup deleted (M,
         first); `examples/web-app/CMakeLists.txt` split per service before the next three
-        start, as it is their one shared conflict point;
+        start, as it is their one shared conflict point. Landed: `app.hpp`'s routes are a
+        `web::routes` table (`/`, and `/stats` in the test builds) behind `front`, which
+        counts every request, answers 501 for a method no standard defines and passes the
+        env's wall clock (`Date`); `<vtr/web_host/uefi.hpp>`: the machine,
+        `uefi_host::run_services<S>` (a service set with optional `stack_limits`,
+        `address_changed`, `link_changed`, `reports_ready`), `listen_or_panic`, and
+        `web::run<Api>` as one set (`route_services`); the virtio-net images
+        (`web_app_uefi`, `_test`, `_tls`, `_tls_test`) are `uefi.cpp`'s service set on
+        that host (`vtr_app_uefi`); the Intel images keep their bring-up in
+        `uefi_intel.cpp`; the CMake in `examples/web-app/cmake/` (`common`, `uefi`,
+        `intel`, `tls`, `kernel`, `linux`, `twins`). Tests: `m1_sim_routes` (each method's
+        and path's answer, the count), `m1_test.py`'s UEFI checks of one ready line and of
+        mDNS probing again after a link flap; `examples/web-app/tests/mutations.json`.
+        Behaviour changed against the hand-written handler, no test expectation changed:
+        a standard method other than GET or HEAD on a path no route has is 404, not 405;
+        refusal bodies are the router's reason phrases ("Not Found"); the UEFI images'
+        platform heap is the host's 4 MiB, not 2 MiB; a socket the services cannot bind
+        panics instead of returning 1. Image text on kvm-x86_64: `web_app_uefi` 376,787 to
+        390,655 bytes (the router, about 9.4 KB of it, as on `web_app_uefi_e1000e`).
+        - [ ] The router has no 501 for an unrecognized method (RFC 9110 15.6.2: it
+          answers 405 where a path matched) and no wall-clock hook: `front` in `app.hpp`
+          stands in for both until `web` has them.
+        - [ ] `uefi_intel.cpp` mirrors the host's bring-up (pools, stack, DHCP, the dump)
+          for the Intel driver until the next item makes the NIC the host's parameter.
       - [ ] the Intel NICs as a template parameter or a probe, with a footprint gate per
         NIC (M);
       - [ ] TLS (M to L): how an application asks for HTTPS (a config field or a second

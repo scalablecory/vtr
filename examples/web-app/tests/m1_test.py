@@ -434,16 +434,18 @@ def main():
         # OVMF alone took 65 s to reach the image on a loaded machine (load 75, 2026-12-11):
         # the image gets longer to come up than a hosted process.
         deadline = time.time() + (150 if native else 60)
+        if kind == 'uefi':
+            # The image probes and announces its name once leased, before any query: the
+            # responder never polls the address, so it hears of the lease from the host's
+            # hook or not at all. One ready line, the app's (the host prints none).
+            if not wait_output(out, 'ready: vtr.local serving HTTP', deadline):
+                raise RuntimeError('no "ready: vtr.local serving HTTP" before any query')
+            if count_output(out, 'ready: ') != 1:
+                raise RuntimeError('%d ready lines from the image' % count_output(out, 'ready: '))
         addr = netns.resolve(NAME, deadline)  # legacy unicast query, cross-checked with dig
         t_resolved = time.time() - started
         if kind != 'linux-sockets' and not addr.startswith('192.168.100.'):
             raise RuntimeError('resolved to %s, not a DHCP address' % addr)
-        if kind == 'uefi':
-            # One ready line, the app's, once mDNS serves (the host prints none of its own).
-            if not wait_output(out, 'ready: vtr.local serving HTTP', time.time() + 5):
-                raise RuntimeError('no "ready: vtr.local serving HTTP" from the image')
-            if count_output(out, 'ready: ') != 1:
-                raise RuntimeError('%d ready lines from the image' % count_output(out, 'ready: '))
         if board == '3b':
             check_sd(out, sd_card)
         if idle:
