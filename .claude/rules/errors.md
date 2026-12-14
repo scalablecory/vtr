@@ -136,3 +136,6 @@ number of tasks can fail on one core, each holding the pool only while it unwind
   (`.claude/rules/tests.md`), and checks the kind, the code, and the state the README's
   guarantee promises after it (the lease back in its pool, the object usable or broken).
 - A mutation that deletes a parameter's only use writes `(void)name;`.
+- When a value becomes a throw, audit every path that produces each code now thrown, not
+  only the paths you changed: a requested cancel that cut a send short surfaced as a
+  thrown `io_failure` because only the `closed` paths were audited (2026-12-14).

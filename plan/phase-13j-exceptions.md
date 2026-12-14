@@ -668,7 +668,13 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       has no `throws_failures`, and `abort()` is still not forwarded to
                       the inner stream. Converting it converts what serves HTTPS
                       (http's TLS path, `examples/https`, the web-app's HTTPS builds),
-                      so it goes with E9's net item or a worker of its own.
+                      so it goes with E9's net item or a worker of its own. Decided
+                      (Claude, 2026-12-14, from the Streams self-review): a worker of its
+                      own, now, beside Datagrams (it touches neither netstack nor uring;
+                      about a third of the Streams branch): reads and writes throw, the
+                      inner stream's failures caught at one boundary, `abort()`
+                      forwarded, the HTTPS sites on `io::legacy_stream<tls_stream<...>>`.
+                      E9's http item then has a converted `tls_stream` under it.
                 - [ ] `sim::legacy::stream`, `legacy::make_stream_pair`, `byte_stream`'s
                       `io::result<void>` `shutdown_write()` and `converted_stream` stay:
                       http's, http2's and tls-stream's tests still use the old form
@@ -683,7 +689,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   receive or send, with a fixture that can make one (netstack's ICMP
                   port unreachable; the simulator has no model). `sim::legacy::datagram_socket`
                   goes once ntp's and quic's tests use the converted socket (E9's net
-                  item, or here with an adapter).
+                  item, or here with an adapter). The Streams adapter is reused as is
+                  (`make_legacy_op`, `legacy_open` for bind) plus a
+                  `legacy_datagram_socket<S>` of about 30 lines and a per-library aliases
+                  header; `detail::legacy_result` covers the receive's type if it is not a
+                  `completion<size_t>`. `socket_source_contract.hpp`'s converted branch
+                  (above, under Streams) is done here.
             - [ ] Packet devices: virtio-net (`hal/virtio`), e1000e and igb
                   (`hal/e1000`), Cadence GEM (`hal/cadence`, `gem_demo`), LAN95xx and the
                   USB ECM device (`hal/lan95xx`, `libraries/platform/usb`, `hal/dwc2`,
