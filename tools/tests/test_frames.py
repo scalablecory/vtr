@@ -206,5 +206,135 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(rc, 1)
 
 
+def struct(name, size, *members):
+    """A frame struct whose members are (name, type, offset)."""
+    return {'name': name, 'size': size,
+            'members': [{'name': n, 'type': t, 'offset': o} for n, t, o in members]}
+
+
+# caller (0x200) holds callee twice and leaf once; callee (0x40) holds leaf; other is a
+# second instantiation of callee; plain is no frame.
+TREE_NAMES = {'_Zc': 'ns::caller()', '_Zm': 'ns::callee<int>(int)',
+              '_Zm2': 'ns::callee<long>(int)', '_Zl': 'ns::leaf()'}
+TREE = [struct('_Zc.coro_frame_ty', 0x200, ('a', '_Zm.coro_frame_ty', 0x10),
+               ('b', '_Zm.coro_frame_ty', 0x50), ('c', '_Zl.coro_frame_ty', 0x90),
+               ('d', 'int', 0xa0)),
+        struct('_Zm.coro_frame_ty', 0x40, ('x', 'int', 0), ('l', '_Zl.coro_frame_ty', 0x20)),
+        struct('_Zm2.coro_frame_ty', 0x30),
+        struct('_Zl.coro_frame_ty', 0x10),
+        struct('plain', 0x8)]
+
+
+def tree_demangle(names):
+    return [TREE_NAMES[n] for n in names]
+
+
+class Nesting(unittest.TestCase):
+    def test_instances_lists_every_instantiation_largest_first(self):
+        got = frames.instances(TREE, tree_demangle)
+        self.assertEqual(got['ns::callee<>'], [(0x40, 'ns::callee<int>(int)'),
+                                               (0x30, 'ns::callee<long>(int)')])
+        self.assertEqual(frames.instances(TREE, tree_demangle, 'leaf'),
+                         {'ns::leaf': [(0x10, 'ns::leaf()')]})
+        # One frame described in two units: the larger counts once.
+        dup = TREE + [struct('_Zl.coro_frame_ty', 0x8)]
+        self.assertEqual(frames.instances(dup, tree_demangle, 'leaf'),
+                         {'ns::leaf': [(0x10, 'ns::leaf()')]})
+
+    def test_instance_name_keeps_arguments_and_drops_return_type_and_parameters(self):
+        self.assertEqual(frames.instance_name(
+            'vtr::task<std::expected<x, e>> ns::read<16ul, m<a (b)>>(int, ns::t<1>&)'),
+            'ns::read<16ul, m<a (b)>>')
+        self.assertEqual(frames.instance_name('(anonymous namespace)::h<int>(int)'),
+                         '(anonymous namespace)::h<int>')
+
+    def test_nested_shows_the_tree_with_repeats(self):
+        by_name, dem = frames.index(TREE, tree_demangle)
+        lines = frames.nested(by_name['_Zc.coro_frame_ty'], by_name, dem)
+        self.assertEqual([l.split() for l in lines],
+                         [['+128', 'ns::callee<>', 'x2'], ['+32', 'ns::leaf'],
+                          ['+16', 'ns::leaf']])
+        indent = [len(l) - len(l.lstrip()) for l in lines]
+        self.assertEqual(indent[1], indent[0] + 2)  # leaf inside callee: one level deeper
+        self.assertEqual(indent[2], indent[0])
+
+    def test_elided_names_each_callee_and_its_callers(self):
+        lines = frames.elided(TREE, tree_demangle)
+        self.assertEqual([l.split() for l in lines[:-1]],
+                         [['1', 'ns::callee<>', '<-', 'ns::caller'],
+                          ['2', 'ns::leaf', '<-', 'ns::callee<>,', 'ns::caller']])
+        self.assertEqual(lines[-1], 'frames elided: 2 of 3 coroutines are elided into a caller')
+        self.assertEqual(frames.elided(TREE, tree_demangle, 'callee')[-1],
+                         'frames elided: 1 of 1 coroutines are elided into a caller')
+
+
+class Budget(unittest.TestCase):
+    def test_writes_the_key_and_keeps_the_rest(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = d + '/spec.json'
+            Path(path).write_text(json.dumps(
+                {'why': 'w', 'pattern': '.', 'budgets': {'gcc': {'a': 64},
+                                                         'clang': {'a': 64, 'b': 128,
+                                                                   'gone': 64}}},
+                indent=1) + '\n')
+            lines = frames.write_budgets(path, 'clang', {'a': 64, 'b': 192, 'c': 64})
+            text = Path(path).read_text()
+            spec = json.loads(text)
+            self.assertEqual(spec['budgets'], {'gcc': {'a': 64},
+                                               'clang': {'a': 64, 'b': 192, 'c': 64}})
+            self.assertEqual(spec['why'], 'w')
+            self.assertTrue(text.startswith('{\n "why"'))
+            self.assertEqual([l.split() for l in lines],
+                             [['128', '->', '192', 'b'], ['new', '->', '64', 'c'],
+                              ['64', '->', 'gone', 'gone']])
+
+
+class Subcommands(unittest.TestCase):
+    """main()'s list flags, elided and budget, the binary reader returning TREE."""
+
+    def run_main(self, argv):
+        import io
+        from contextlib import redirect_stdout
+        old = frames.read_binary, frames.demangle
+        frames.read_binary, frames.demangle = (lambda path: TREE), tree_demangle
+        out = io.StringIO()
+        try:
+            with redirect_stdout(out):
+                rc = frames.main(argv)
+        finally:
+            frames.read_binary, frames.demangle = old
+        return rc, out.getvalue()
+
+    def test_list_instances_and_nested(self):
+        rc, out = self.run_main(['list', 'BIN', '--instances', '--nested'])
+        self.assertEqual(rc, 0)
+        self.assertIn('=     48  ns::callee<long>\n', out)
+        self.assertIn('ns::callee<>  x2', out)
+        rc, out = self.run_main(['list', 'BIN'])
+        self.assertNotIn('=', out)
+        self.assertNotIn('x2', out)
+
+    def test_elided(self):
+        rc, out = self.run_main(['elided', 'BIN'])
+        self.assertEqual(rc, 0)
+        self.assertIn('2 of 3 coroutines', out)
+
+    def test_budget_writes_the_spec(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = d + '/spec.json'
+            Path(path).write_text(json.dumps({'pattern': 'caller', 'budgets': {}}))
+            rc, out = self.run_main(['budget', path, 'BIN', 'k'])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(Path(path).read_text())['budgets'],
+                             {'k': {'ns::caller': 0x240}})
+            self.assertIn('1 budgets written', out)
+            Path(path).write_text(json.dumps({'pattern': 'nothing', 'budgets': {}}))
+            self.assertEqual(self.run_main(['budget', path, 'BIN', 'k'])[0], 2)
+
+
 if __name__ == '__main__':
     unittest.main()

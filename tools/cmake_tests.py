@@ -15,6 +15,9 @@ set, list, string, math, if, foreach, function, cmake_parse_arguments and the li
 commands that only describe a build (target properties, install, file(WRITE)) are skipped.
 A `message(FATAL_ERROR)`, or a construct it cannot follow, raises Unsupported: the caller
 then says it cannot list tests without a configure, rather than print a wrong list.
+`test_sources()` also gives each test's executable's sources (add_executable and
+target_sources), and `case_names()` the TEST_CASE names in a file: `mutate.py
+--check-spec` checks an entry's test and filter with them.
 """
 import json
 import os
@@ -233,6 +236,8 @@ class Interp:
         self.scope = dict(variables)
         self.functions = {}
         self.targets = {}  # name -> type
+        self.sources = {}  # executable name -> absolute source paths
+        self.commands = {}  # test name -> its COMMAND's first word
         self.test_names = set()  # every add_test so far, for if(TEST name)
         # A directory's tests, then its subdirectories' in the order they were added: the
         # order ctest lists them in.
@@ -720,6 +725,19 @@ class Interp:
 
     def c_add_executable(self, a, raw):
         self._target(a[0], 'EXECUTABLE')
+        self.sources[a[0]] = []
+        self._add_sources(a[0], a[1:])
+
+    def c_target_sources(self, a, raw):
+        if a and a[0] in self.sources:
+            self._add_sources(a[0], a[1:])
+
+    def _add_sources(self, target, items):
+        skip = {'WIN32', 'MACOSX_BUNDLE', 'EXCLUDE_FROM_ALL', 'PRIVATE', 'PUBLIC',
+                'INTERFACE', 'IMPORTED', 'ALIAS', 'GLOBAL'}
+        for s in items:
+            if s not in skip and '$<' not in s:
+                self.sources[target].append(os.path.normpath(os.path.join(self.dir, s)))
 
     def c_add_library(self, a, raw):
         kinds = {'STATIC': 'STATIC_LIBRARY', 'SHARED': 'SHARED_LIBRARY', 'OBJECT':
@@ -739,6 +757,8 @@ class Interp:
 
     def c_add_test(self, a, raw):
         name = a[a.index('NAME') + 1] if 'NAME' in a else a[0]
+        rest = a[a.index('COMMAND') + 1:] if 'COMMAND' in a else a[1:]
+        self.commands[name] = rest[0] if rest else ''
         self.node['tests'].append(name)
         self.test_names.add(name)
 
@@ -772,6 +792,36 @@ def preset_variables(preset, root=ROOT):
 
 def test_names(preset='linux-gcc', root=ROOT):
     """The ctest names `cmake --preset PRESET` would register, in registration order."""
+    return interpret(preset, root).tests
+
+
+def test_sources(preset='linux-gcc', root=ROOT):
+    """{ctest name: its executable's source paths, or None when its command is not an
+    executable target here (a script, a QEMU runner)}, for every test the preset would
+    register."""
+    it = interpret(preset, root)
+    out = {}
+    for name in it.tests:
+        cmd = it.commands.get(name, '')
+        m = re.fullmatch(r'\$<TARGET_FILE:([^>]+)>', cmd)
+        out[name] = it.sources.get(m.group(1) if m else cmd)
+    return out
+
+
+CASE_RX = re.compile(r'^\s*TEST_CASE\(\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)', re.M)
+LITERAL_RX = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+
+
+def case_names(text):
+    """(line, name) of every TEST_CASE in a source's text; a name clang-format wrapped onto
+    several string literals is joined, as the compiler joins it."""
+    for m in CASE_RX.finditer(text):
+        yield text.count('\n', 0, m.start()) + 1, ''.join(LITERAL_RX.findall(m.group(1)))
+
+
+def interpret(preset='linux-gcc', root=ROOT):
+    """The interpreter after running the preset's configure: its tests, executables'
+    sources and test commands."""
     cache, toolchain = preset_variables(preset, root)
     variables = {
         'CMAKE_SOURCE_DIR': root, 'CMAKE_CURRENT_SOURCE_DIR': root, 'PROJECT_SOURCE_DIR': root,
@@ -784,7 +834,7 @@ def test_names(preset='linux-gcc', root=ROOT):
     if toolchain:
         it.run_file(toolchain, new_scope=False)
     it.run_file(os.path.join(root, 'CMakeLists.txt'), new_scope=True)
-    return it.tests
+    return it
 
 
 def ctest_names(preset, root=ROOT):

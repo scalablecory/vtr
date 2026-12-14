@@ -1,8 +1,8 @@
 # rpi-3b tests
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
-`mutations.json`; their tests are QEMU tests, so run them on the board's preset:
-`tools/mutate.py --spec platforms/rpi-3b/tests/mutations.json -p qemu-aarch64-kernel`.
+`mutations.json`; their tests are QEMU tests, so each entry names the board's preset
+(`qemu-aarch64-kernel`): `tools/mutate.py --spec platforms/rpi-3b/tests/mutations.json`.
 
 ## On QEMU raspi3b
 

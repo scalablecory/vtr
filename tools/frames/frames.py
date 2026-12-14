@@ -7,10 +7,20 @@ GCC describes each coroutine's frame as a structure named `<mangled>.Frame`, Cla
 per instantiation; a budget holds for the largest.
 
 usage:
-  frames.py list BINARY [REGEX] [--members N]
+  frames.py list BINARY [REGEX] [--members N] [--instances] [--nested]
       one line per coroutine whose demangled name matches REGEX: the largest frame's size
       and the name with template arguments shortened to <>; --members N adds the N
-      largest members of that frame (bytes up to the next member).
+      largest members of that frame (bytes up to the next member); --instances a line
+      (`=`) per instantiation, with its template arguments, for a coroutine that has
+      several;
+      --nested the tree of callee frames elided into it (`+bytes name`, `xN` when one
+      callee is nested N times, a frame per call site).
+  frames.py elided BINARY [REGEX]
+      each coroutine (REGEX matching its demangled name) whose frame was elided into a
+      caller's (Clang's HALO), the number of callers and their names, then a count.
+  frames.py budget SPEC BINARY KEY
+      writes the `check --propose` budgets into SPEC's budgets for KEY (its other fields
+      and keys kept, its indent too) and prints each budget that changed; exit 0.
   frames.py check SPEC BINARY KEY
       SPEC (JSON): {"pattern": REGEX, "budgets": {KEY: {SHORT_NAME: BYTES, ...}}}. Fails
       (exit 1) when a coroutine matching the pattern is over its budget, has no budget,
@@ -21,8 +31,8 @@ usage:
   frames.py check SPEC BINARY KEY --propose
       prints, in place of the verdict, a JSON object of budgets for KEY (which the spec
       need not have yet): each matching
-      coroutine's measured size plus 64, rounded up to a multiple of 64; exit 0. Paste it
-      into the spec after reading which sizes moved and why.
+      coroutine's measured size plus 64, rounded up to a multiple of 64; exit 0. Write it
+      into the spec (`budget`) after reading which sizes moved and why.
   frames.py diff BEFORE AFTER [REGEX]
       the coroutines whose largest frame differs between two binaries (two builds of one
       test), one line each with the change, then the ones only in one of them, then a
@@ -190,6 +200,116 @@ def diff(before, after):
     return lines
 
 
+def index(structs, demangle):
+    """(by_name, demangled) of the coroutine frames among `structs`: {struct name: the
+    largest struct of that name}, {struct name: demangled coroutine name}."""
+    cands = [s for s in structs if s['name'] and s['size'] is not None and
+             s['name'].endswith(FRAME_SUFFIXES)]
+    names = demangle([s['name'].rsplit('.', 1)[0] for s in cands])
+    by_name, demangled = {}, {}
+    for s, dem in zip(cands, names):
+        if s['name'] not in by_name or s['size'] > by_name[s['name']]['size']:
+            by_name[s['name']] = s
+        demangled[s['name']] = dem
+    return by_name, demangled
+
+
+def instance_name(demangled):
+    """The demangled name without its return type and parameter list, template arguments
+    kept: `vtr::partition::read_table<16ul, ...>`."""
+    depth, start = 0, 0
+    for i, ch in enumerate(demangled):
+        if ch == '(' and depth == 0 and not demangled.startswith('(anonymous', i):
+            return demangled[start:i]
+        if ch in '<(':
+            depth += 1
+        elif ch in '>)':
+            depth -= 1
+        elif ch == ' ' and depth == 0:
+            start = i + 1
+    return demangled[start:]
+
+
+def instances(structs, demangle, pattern=None):
+    """{short name: [(size, demangled name), ...] largest first}: every instantiation's
+    frame of each coroutine whose demangled name matches `pattern`."""
+    by_name, demangled = index(structs, demangle)
+    rx = re.compile(pattern) if pattern else None
+    out = {}
+    for name, s in by_name.items():
+        dem = demangled[name]
+        if not rx or rx.search(dem):
+            out.setdefault(short_name(dem), []).append((s['size'], dem))
+    return {k: sorted(v, key=lambda x: (-x[0], x[1])) for k, v in out.items()}
+
+
+def elided_members(frame, by_name):
+    """(bytes to the next member, frame struct name) of each elided callee frame directly in
+    `frame`, in offset order."""
+    ms = sorted((m for m in frame['members'] if m['offset'] is not None),
+                key=lambda m: m['offset'])
+    out = []
+    for i, m in enumerate(ms):
+        if m['type'].endswith(FRAME_SUFFIXES) and m['type'] in by_name:
+            end = ms[i + 1]['offset'] if i + 1 < len(ms) else frame['size']
+            out.append((end - m['offset'], m['type']))
+    return out
+
+
+def nested(frame, by_name, demangled, depth=1):
+    """Lines of the tree of elided callee frames in `frame`: indented by depth, each with
+    its bytes and short name, and `xN` when the same callee is nested N times in one
+    frame (a frame per call site)."""
+    lines, seen = [], {}
+    for span, typ in elided_members(frame, by_name):
+        seen.setdefault(typ, []).append(span)
+    for typ, spans in seen.items():
+        times = f'  x{len(spans)}' if len(spans) > 1 else ''
+        lines.append(f'{"  " * depth}{"":6s}  {"+%d" % sum(spans):<6s}  '
+                     f'{short_name(demangled[typ])}{times}')
+        if depth < 32:
+            lines += nested(by_name[typ], by_name, demangled, depth + 1)
+    return lines
+
+
+def elided(structs, demangle, pattern=None):
+    """Lines naming each coroutine whose frame Clang elided into another's (HALO) and the
+    callers holding it, then a count. `pattern` matches the callee's demangled name."""
+    by_name, demangled = index(structs, demangle)
+    rx = re.compile(pattern) if pattern else None
+    callers = {}
+    for name, s in by_name.items():
+        for _, typ in elided_members(s, by_name):
+            if not rx or rx.search(demangled[typ]):
+                callers.setdefault(short_name(demangled[typ]), set()).add(
+                    short_name(demangled[name]))
+    lines = [f'{len(c):4d}  {callee}  <- {", ".join(sorted(c))}'
+             for callee, c in sorted(callers.items())]
+    shorts = {short_name(d) for n, d in demangled.items() if not rx or rx.search(d)}
+    lines.append(f'frames elided: {len(callers)} of {len(shorts)} coroutines are elided '
+                 'into a caller')
+    return lines
+
+
+def write_budgets(path, key, budgets):
+    """Sets the spec's budgets for `key`, keeping the file's other fields and its indent;
+    returns lines naming each budget that changed, was added or was dropped."""
+    with open(path) as fh:
+        text = fh.read()
+    spec = json.loads(text)
+    indent = re.match(r'\{\n( +)', text)
+    old = spec.setdefault('budgets', {}).get(key, {})
+    spec['budgets'][key] = budgets
+    with open(path, 'w') as fh:
+        fh.write(json.dumps(spec, indent=len(indent.group(1)) if indent else 1,
+                            ensure_ascii=False) + '\n')
+    lines = [f'{old[n]:6d} -> {b:6d}  {n}' for n, b in budgets.items()
+             if n in old and old[n] != b]
+    lines += [f'   new -> {b:6d}  {n}' for n, b in budgets.items() if n not in old]
+    lines += [f'{old[n]:6d} -> gone    {n}' for n in old if n not in budgets]
+    return lines
+
+
 def largest_members(frame, count):
     """The `count` largest members of `frame`, as (bytes to the next member, name, type)."""
     ms = sorted((m for m in frame['members'] if m['offset'] is not None),
@@ -217,10 +337,67 @@ def demangle(names):
                           check=True).stdout.splitlines()
 
 
-def main(argv):
-    if len(argv) < 2 or argv[0] not in ('list', 'check', 'diff'):
+def cmd_list(args):
+    count = 0
+    if '--members' in args:
+        i = args.index('--members')
+        count = int(args[i + 1])
+        del args[i:i + 2]
+    flags = {a for a in args if a in ('--instances', '--nested')}
+    args = [a for a in args if a not in flags]
+    if len(args) not in (1, 2):
         print(__doc__, file=sys.stderr)
         return 2
+    pattern = args[1] if len(args) > 1 else None
+    structs = read_binary(args[0])
+    found = frames(structs, demangle, pattern)
+    if flags:
+        by_name, demangled = index(structs, demangle)
+        every = instances(structs, demangle, pattern)
+    for name, f in sorted(found.items(), key=lambda kv: -kv[1]['size']):
+        print(f"{f['size']:6d}  {name}")
+        for span, member, typ in largest_members(f, count):
+            print(f'          {span:6d}  {member}  {typ[:70]}')
+        if '--instances' in flags and len(every[name]) > 1:
+            for size, dem in every[name]:
+                print(f'        = {size:6d}  {instance_name(dem)[:110]}')
+        if '--nested' in flags:
+            for line in nested(f, by_name, demangled):
+                print(line)
+    return 0
+
+
+def cmd_budget(args):
+    if len(args) != 3:
+        print(__doc__, file=sys.stderr)
+        return 2
+    path, binary, key = args
+    with open(path) as fh:
+        spec = json.load(fh)
+    found = frames(read_binary(binary), demangle, spec['pattern'], spec.get('exclude'))
+    if not found:
+        print(f'frames: no coroutine frames match {spec["pattern"]}', file=sys.stderr)
+        return 2
+    lines = write_budgets(path, key, propose(found))
+    for line in lines:
+        print(line)
+    print(f'frames budget {key}: {len(found)} budgets written to {path}, {len(lines)} changed')
+    return 0
+
+
+def main(argv):
+    if len(argv) < 2 or argv[0] not in ('list', 'check', 'diff', 'elided', 'budget'):
+        print(__doc__, file=sys.stderr)
+        return 2
+    if argv[0] == 'elided':
+        if len(argv) not in (2, 3):
+            print(__doc__, file=sys.stderr)
+            return 2
+        for line in elided(read_binary(argv[1]), demangle, argv[2] if len(argv) > 2 else None):
+            print(line)
+        return 0
+    if argv[0] == 'budget':
+        return cmd_budget(argv[1:])
     if argv[0] == 'diff':
         if len(argv) not in (3, 4):
             print(__doc__, file=sys.stderr)
@@ -232,18 +409,7 @@ def main(argv):
             print(line)
         return 0
     if argv[0] == 'list':
-        args = argv[1:]
-        count = 0
-        if '--members' in args:
-            i = args.index('--members')
-            count = int(args[i + 1])
-            del args[i:i + 2]
-        found = frames(read_binary(args[0]), demangle, args[1] if len(args) > 1 else None)
-        for name, f in sorted(found.items(), key=lambda kv: -kv[1]['size']):
-            print(f"{f['size']:6d}  {name}")
-            for span, member, typ in largest_members(f, count):
-                print(f'          {span:6d}  {member}  {typ[:70]}')
-        return 0
+        return cmd_list(argv[1:])
     proposing = '--propose' in argv
     argv = [a for a in argv if a != '--propose']
     if len(argv) != 4:

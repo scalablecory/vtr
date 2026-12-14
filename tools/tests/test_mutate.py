@@ -243,7 +243,7 @@ class CommandLine(unittest.TestCase):
         Path(self.spec).write_text(json.dumps([
             {'file': self.file, 'from': 'alpha', 'to': 'omega', 'cmd': 'sleep 3',
              'timeout': 1}]))
-        p = self.run_tool('--spec', self.spec)
+        p = self.run_tool('--spec', self.spec, '--no-baseline')
         self.assertIn('[INVALID]', p.stdout)
         self.assertIn('timed out', p.stdout)
 
@@ -275,6 +275,281 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout)
         self.assertIn('0 entries added since HEAD', p.stdout)
         self.assertIn('0 of 0 killed', p.stdout)
+
+    def spec_of(self, *entries):
+        Path(self.spec).write_text(json.dumps(list(entries)))
+
+    def test_only_runs_the_entries_at_those_indices(self):
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='zero'),
+                     entry(file=self.file, cmd='true', why='one'),
+                     entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='two'))
+        p = self.run_tool('--spec', self.spec, '--only', '0,2')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('2 of 3 entries selected', p.stdout)
+        self.assertIn('#0 ', p.stdout)
+        self.assertIn('#2 ', p.stdout)
+        self.assertNotIn('#1 ', p.stdout)
+        self.assertEqual(self.run_tool('--spec', self.spec, '--only', '3').returncode, 2)
+        self.assertEqual(self.run_tool('--spec', self.spec, '--only', 'x').returncode, 2)
+
+    def test_match_runs_the_entries_it_finds(self):
+        self.spec_of(entry(file=self.file, cmd='true', why='a survivor'),
+                     entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='a kill'))
+        p = self.run_tool('--spec', self.spec, '--match', 'k[i]ll')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('1 of 2 entries selected', p.stdout)
+        self.assertIn('1 of 1 killed', p.stdout)
+        self.assertEqual(self.run_tool('--spec', self.spec, '--match', '(').returncode, 2)
+        self.assertEqual(self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd',
+                                       'true', '--match', 'x').returncode, 2)
+
+    def test_a_failing_baseline_refuses_the_run(self):
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s && false' % self.file),
+                     entry(file=self.file, cmd='grep -q alpha %s && false' % self.file,
+                           why='same oracle'))
+        p = self.run_tool('--spec', self.spec)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('[BASELINE FAILS]', p.stdout)
+        self.assertIn('1 oracle(s), 1 fail', p.stdout)
+        self.assertNotIn('[killed]', p.stdout)
+        p = self.run_tool('--spec', self.spec, '--no-baseline')
+        self.assertIn('2 of 2 killed', p.stdout)
+        self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')
+
+    def test_a_passing_baseline_lets_the_run_go(self):
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file))
+        p = self.run_tool('--spec', self.spec)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('1 oracle(s), 0 fail', p.stdout)
+
+    def test_bytecode_is_neither_written_nor_left(self):
+        mod = Path(self.dir.name, 'probe_mod.py')
+        mod.write_text('X = 0\n')
+        import py_compile
+        # A bytecode file Python uses without looking at the source: the mutant is seen
+        # only if the tool deletes it.
+        cached = Path(py_compile.compile(
+            str(mod), doraise=True,
+            invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH))
+        oracle = ('cd %s && test -n "$PYTHONDONTWRITEBYTECODE" && '
+                  'python3 -c "import probe_mod, sys; sys.exit(probe_mod.X)"' % self.dir.name)
+        self.assertTrue(cached.exists())
+        p = self.run_tool(str(mod), '--from', 'X = 0', '--to', 'X = 1', '--cmd', oracle)
+        self.assertIn('[killed]', p.stdout)
+        self.assertIn('1 oracle(s), 0 fail', p.stdout)  # the variable was set
+        self.assertFalse(list(Path(self.dir.name, '__pycache__').glob('probe_mod.*')))
+        self.assertEqual(mod.read_text(), 'X = 0\n')
+
+    def test_compile_with_check_reports_a_mutant_that_does_not_build(self):
+        mod = Path(self.dir.name, 'm.py')
+        mod.write_text('x = (1)\n')
+        self.spec_of(entry(file=str(mod), **{'from': '(1)', 'to': '(1'}, cmd='false'),
+                     entry(file=str(mod), **{'from': '(1)', 'to': '(2)'}, cmd='false'))
+        p = self.run_tool('--spec', self.spec, '--check', '--compile')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertEqual(p.stdout.count('[INVALID]'), 1)
+        self.assertIn('2 mutant(s), 1 built, 1 did not', p.stdout)
+        self.assertNotIn('baseline', p.stdout)  # no oracle ran
+
+    def test_compile_drops_the_broken_mutant_before_the_run(self):
+        mod = Path(self.dir.name, 'm.py')
+        mod.write_text('x = (1)\n')
+        self.spec_of(entry(file=str(mod), **{'from': '(1)', 'to': '(1'},
+                           cmd='grep -q "(1)" %s' % mod),
+                     entry(file=str(mod), **{'from': '(1)', 'to': '(2)'},
+                           cmd='grep -q "(1)" %s' % mod))
+        p = self.run_tool('--spec', self.spec, '--compile')
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn('1 of 2 killed', p.stdout)
+        self.assertIn('1 invalid', p.stdout)
+
+    def test_union_merges_a_conflict_and_other_specs(self):
+        a, b, c = entry(why='a'), entry(why='b'), entry(why='c')
+        common = '[\n ' + json.dumps(a)
+        Path(self.spec).write_text(
+            common + ',\n<<<<<<< HEAD\n ' + json.dumps(b) + '\n||||||| base\n=======\n '
+            + json.dumps(c) + '\n>>>>>>> other\n]\n')
+        other = os.path.join(self.dir.name, 'other.json')
+        Path(other).write_text(json.dumps([a, entry(why='d')]))
+        p = self.run_tool('--union', self.spec, other)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('2 entries added', p.stdout)
+        self.assertEqual(json.loads(Path(self.spec).read_text()),
+                         [a, b, c, entry(why='d')])
+        self.assertTrue(Path(self.spec).read_text().startswith(common + ',\n ' + json.dumps(b)))
+
+
+class Selection(unittest.TestCase):
+    def test_only_match_and_since_combine(self):
+        es = [entry(why='one'), entry(why='two'), entry(why='three', test='t', cmd=None)]
+        self.assertEqual(mutate.select(es), list(enumerate(es)))
+        self.assertEqual(mutate.select(es, only={0, 2}), [(0, es[0]), (2, es[2])])
+        rx = mutate.re.compile('^(tw|thr|t$)')
+        self.assertEqual(mutate.select(es, match=rx), [(1, es[1]), (2, es[2])])
+        self.assertEqual(mutate.select(es, only={0, 1}, match=rx, keep=[es[1]]),
+                         [(1, es[1])])
+        self.assertEqual(mutate.select(es, match=mutate.re.compile('^omega$')),
+                         [])  # "to" is not searched; "from" is
+        self.assertEqual(mutate.select(es, match=mutate.re.compile('^alpha$')),
+                         list(enumerate(es)))
+
+
+class TestRegistration(unittest.TestCase):
+    """--check-spec's test and filter checks, against a table given by the test."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+        Path(self.root, 'a.txt').write_text('alpha\n')
+        Path(self.root, 't.cpp').write_text('TEST_CASE("a frame is " "elided") {}\n')
+        src = [os.path.join(self.root, 't.cpp')]
+        self.tables = {'linux-gcc': {'t': src, 'u': src, 'script': None},
+                       'linux-clang': {'c': src}, 'odd': None}
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def problems(self, **kw):
+        e = entry(**kw)
+        e.pop('cmd')
+        return mutate.spec_problems('s.json', [e], self.root, self.tables.get)
+
+    def test_a_registered_test_and_a_matching_filter_pass(self):
+        self.assertEqual(self.problems(test='t'), [])
+        self.assertEqual(self.problems(test='t,u'), [])
+        self.assertEqual(self.problems(test='t', filter='frame is elided'), [])
+        self.assertEqual(self.problems(test='c', preset='linux-clang', filter='elided'), [])
+
+    def test_an_unregistered_test_is_stale(self):
+        p = self.problems(test='gone')
+        self.assertEqual(len(p), 1)
+        self.assertIn("'gone' is not a ctest name in linux-gcc", p[0])
+        self.assertIn('not a ctest name', self.problems(test='t,gone')[0])
+        self.assertIn('in linux-clang', self.problems(test='t', preset='linux-clang')[0])
+
+    def test_a_filter_matching_no_case_is_stale(self):
+        p = self.problems(test='t', filter='a frame is kept')
+        self.assertEqual(len(p), 1)
+        self.assertIn('in no TEST_CASE name of t', p[0])
+
+    def test_a_filter_on_a_script_or_several_tests_is_stale(self):
+        self.assertIn('not a harness test binary', self.problems(test='script', filter='x')[0])
+        self.assertIn('applies to one test', self.problems(test='t,u', filter='elided')[0])
+
+    def test_an_unreadable_preset_is_not_checked(self):
+        self.assertEqual(self.problems(test='gone', preset='odd'), [])
+
+    def test_a_cmd_entry_is_not_looked_up(self):
+        p = mutate.spec_problems('s.json', [entry(test='gone')], self.root, self.tables.get)
+        self.assertEqual(p, [])
+
+
+class Compile(unittest.TestCase):
+    """The compile pre-pass's pieces, with a compile database of the test's own."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.d = self.dir.name
+        Path(self.d, 'h.hpp').write_text('inline int h() { return 1; }\n')
+        Path(self.d, 'a.cpp').write_text('#include "h.hpp"\nint f() { return h(); }\n')
+        Path(self.d, 'other.cpp').write_text('int g() { return 2; }\n')
+        Path(self.d, 'compile_commands.json').write_text(json.dumps([
+            {'directory': self.d, 'file': os.path.join(self.d, f), 'output': f + '.o',
+             'command': '/usr/bin/g++-14 -Werror -MD -MT %s.o -MF %s.d -o %s.o -c %s'
+                        % (f, f, f, os.path.join(self.d, f))}
+            for f in ('other.cpp', 'a.cpp')]))
+        self.db = mutate.CompileDb(self.d)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_syntax_command_writes_nothing(self):
+        cmd = mutate.syntax_command(self.db.units[0])
+        self.assertEqual(cmd[:2], ['/usr/bin/g++-14', '-Werror'])
+        self.assertEqual(cmd[cmd.index('-o') + 1], os.devnull)
+        for flag in ('-MD', '-MT', '-MF', 'other.cpp.o', 'other.cpp.d'):
+            self.assertNotIn(flag, cmd)
+
+    def test_a_header_finds_a_unit_that_includes_it(self):
+        self.assertEqual(self.db.unit_for(os.path.join(self.d, 'h.hpp'))['file'],
+                         os.path.join(self.d, 'a.cpp'))
+        self.assertIsNone(self.db.unit_for(os.path.join(self.d, 'nobody.hpp')))
+
+    def test_ninja_deps_name_the_including_units(self):
+        text = ('other.cpp.o: #deps 2, deps mtime 1 (VALID)\n    other.cpp\n    h.hpp\n\n'
+                'a.cpp.o: #deps 1, deps mtime 1 (VALID)\n    a.cpp\n\n')
+        self.assertEqual(mutate.parse_ninja_deps(text),
+                         {'other.cpp.o': ['other.cpp', 'h.hpp'], 'a.cpp.o': ['a.cpp']})
+        Path(self.d, '.ninja_deps').write_text('')
+        self.db._deps = {os.path.join(self.d, 'other.cpp.o'): {os.path.join(self.d, 'h.hpp')}}
+        self.assertEqual(self.db.unit_for(os.path.join(self.d, 'h.hpp'))['file'],
+                         os.path.join(self.d, 'other.cpp'))
+
+    def test_a_unit_of_the_test_is_preferred(self):
+        Path(self.d, 'other.cpp').write_text('#include "h.hpp"\n')
+        units = json.loads(Path(self.d, 'compile_commands.json').read_text())
+        units[1]['output'] = 'CMakeFiles/t.dir/a.cpp.o'
+        Path(self.d, 'compile_commands.json').write_text(json.dumps(units))
+        db = mutate.CompileDb(self.d)
+        self.assertEqual(db.unit_for(os.path.join(self.d, 'h.hpp'))['file'],
+                         os.path.join(self.d, 'other.cpp'))
+        self.assertEqual(db.unit_for(os.path.join(self.d, 'h.hpp'), 't')['file'],
+                         os.path.join(self.d, 'a.cpp'))
+
+    @unittest.skipUnless(os.path.exists('/usr/bin/g++-14'), 'needs g++-14')
+    def test_a_header_mutant_is_compiled_through_its_unit(self):
+        h = os.path.join(self.d, 'h.hpp')
+        self.assertEqual(mutate.compile_check(h, self.db)[0], 'built')
+        Path(h).write_text('inline int h() { return 1 }\n')
+        verdict, why = mutate.compile_check(h, self.db)
+        self.assertEqual(verdict, 'invalid')
+        self.assertIn('a.cpp', why)
+        self.assertFalse(list(Path(self.d).glob('*.o')))
+
+    def test_unplaceable_files_are_unchecked(self):
+        Path(self.d, 'x.txt').write_text('')
+        self.assertEqual(mutate.compile_check(os.path.join(self.d, 'x.txt'), self.db)[0],
+                         'unchecked')
+        Path(self.d, 'lone.cpp').write_text('')
+        self.assertEqual(mutate.compile_check(os.path.join(self.d, 'lone.cpp'), self.db)[0],
+                         'unchecked')
+
+
+class At(unittest.TestCase):
+    """--at REV, with the tool copied into a repository of the test's own."""
+
+    def test_a_mutation_runs_against_the_older_tree(self):
+        with tempfile.TemporaryDirectory() as d:
+            def git(*args):
+                return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t',
+                                       *args], cwd=d, capture_output=True, text=True,
+                                      check=True).stdout.strip()
+            git('init', '-q')
+            Path(d, 'tools').mkdir()
+            for f in ('mutate.py', 'cmake_tests.py'):
+                Path(d, 'tools', f).write_text((ROOT / 'tools' / f).read_text())
+            Path(d, 'f.txt').write_text('alpha\n')
+            git('add', '-A')
+            git('commit', '-q', '-m', 'old')
+            old = git('rev-parse', 'HEAD')
+            Path(d, 'f.txt').write_text('beta\n')
+            git('commit', '-q', '-am', 'new')
+            tool = os.path.join(d, 'tools', 'mutate.py')
+            env = dict(os.environ, VTR_MUTATE_SAVE=os.path.join(d, 'save'))
+            args = [sys.executable, tool, 'f.txt', '--from', 'alpha', '--to', 'omega',
+                    '--cmd', 'grep -q alpha f.txt']
+            p = subprocess.run(args, cwd=d, env=env, capture_output=True, text=True)
+            self.assertIn('occurs 0 times', p.stdout)  # not in the current tree
+            p = subprocess.run(args + ['--at', old], cwd=d, env=env, capture_output=True,
+                               text=True)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn('[killed]', p.stdout)
+            at = Path(d, 'build', 'mutate-at', old[:12])
+            self.assertEqual((at / 'f.txt').read_text(), 'alpha\n')
+            self.assertEqual(Path(d, 'f.txt').read_text(), 'beta\n')
+            p = subprocess.run(args + ['--at', 'no-such-rev'], cwd=d, env=env,
+                               capture_output=True, text=True)
+            self.assertEqual(p.returncode, 2)
 
 
 if __name__ == '__main__':

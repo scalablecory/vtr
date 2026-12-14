@@ -744,17 +744,13 @@ def cmd_gate(args):
     return 0 if ok else 1
 
 
-TEST_CASE_RX = re.compile(r'^\s*TEST_CASE\(\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)', re.M)
-LITERAL_RX = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 NAMESPACE_RX = re.compile(r'^namespace (vtr(?:::\w+)*)', re.M)
 
 
 def test_cases(path):
     """(line, name) of every TEST_CASE in `path`; a name clang-format wrapped onto several
     string literals is joined, as the compiler joins it."""
-    text = open(os.path.join(ROOT, path), errors='replace').read()
-    for m in TEST_CASE_RX.finditer(text):
-        yield text.count('\n', 0, m.start()) + 1, ''.join(LITERAL_RX.findall(m.group(1)))
+    return cmake_tests.case_names(open(os.path.join(ROOT, path), errors='replace').read())
 
 
 def components():
