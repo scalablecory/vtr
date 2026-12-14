@@ -221,12 +221,16 @@ elseif(VTR_FREESTANDING)
       set_tests_properties(m1_uefi_https_shipped PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 300)
     endif()
     # A single-core build (kvm-x86_64-1core, review CA-4): atomics only in the interrupt
-    # handoff, none in the allocators or the frame path.
+    # handoff, none in the allocators or the frame path. The image defines no interrupt
+    # hook, so the stubs' `vtr_isr_route` is the weak alias at the dispatch's address
+    # (hal/x86_64/include/vtr/x86_64/interrupt_hook.hpp), and the disassembly may name the
+    # handoff's code by either symbol: `--alias` checks it is still the alias.
     if(VTR_MAX_CORES EQUAL 1)
       add_test(NAME m1_footprint_uefi_1core COMMAND ${Python3_EXECUTABLE}
         ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_app_uefi>
         --forbid "vtr_cpu_index" --forbid "alloc::concurrent"
-        --atomics-only-in "^vtr_isr_dispatch$" --atomics-only-in "interrupt_source::poll")
+        --alias vtr_isr_route=vtr_isr_dispatch
+        --atomics-only-in "^vtr_isr_(dispatch|route)$" --atomics-only-in "interrupt_source::poll")
       set_tests_properties(m1_footprint_uefi_1core PROPERTIES LABELS "m1;footprint")
     endif()
   endif()

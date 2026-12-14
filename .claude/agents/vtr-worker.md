@@ -146,7 +146,10 @@ after it) is the `merge-worker` skill.
 - Before you report, merge main into your branch. Main gains checks and conventions while
   you work (2026-12-13: three branches failed on ones added after their base). Then:
   - rebuild and retest what the merge touches, and run the preset-wide checks the brief
-    names (`ci.sh build-test` and the like) after this merge, not before it;
+    names (`ci.sh build-test` and the like) after this merge, not before it; a change to
+    `hal/` interrupt, ISR or atomic code, or to what an image links, adds
+    `kvm-x86_64-1core` to the no-OS presets (2026-12-14: the interrupt hook broke its
+    single-core atomics gate, and the five-preset build-tests never ran it);
   - `tools/ci.sh deps` (if it reports dependency errors on files you did not touch,
     reconfigure linux-gcc first: `cmake --preset linux-gcc`, and rerun);
   - `tools/decisions.py check` when your branch or the merge added or changed a decision
