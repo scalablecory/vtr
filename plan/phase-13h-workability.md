@@ -689,6 +689,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         hook an image registers, `noexcept`, with an image per preset that raises its
         timer interrupt and runs it. Device tests and latency measurement use it; 13j
         E6's two ISR sub-items depend on it (from the E6 self-review, 2026-12-14).
+  - [ ] From the 13j E7 self-review (2026-12-14): `tools/bench/collect.py --filter` (the
+        measure skill says it passes one through; it has none) and `--compare`;
+        tools/tree_at.py; a `frames.py elided` report of which callee frames were elided.
   - [ ] From the 13j E6 self-review (2026-12-14): tools/size/image_sizes.py with
         `--compare`; tools/footprint/runtime_bytes.py; `ci.sh build-test --fresh P...`;
         each toolchain file sets a `VTR_ALLOC_MAX_CPUS` CMake variable so the

@@ -399,7 +399,16 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `unhandled_exception` returns (`research/cxx-exceptions-rtti-noos/halo_probe.cpp`):
             a child await went from 5.8 to 10.6 ns and `http_pipeline_bench` is 7 to 10%
             slower. Find a promise shape that keeps CoroElide, or flatten the hot paths
-            (decision 0096 item 5).
+            (decision 0096 item 5). First try (the E7 self-review, probe only): Clang 20's
+            `[[clang::coro_await_elidable]]` on `vtr::task` restored elision in the probe
+            with storing promises on both sides (2 `operator new` calls, not 3). Check that
+            every `co_await` of a task is immediate (`when_all`'s by-value children are the
+            case to check), then re-measure `coro_bench`, `http_pipeline_bench` and
+            `http_frames`.
+      - [ ] `when_all(io::cancel_source&, tasks...)` in the executor (beside `when_any`),
+            canceling the other children on the first throw; `coro`'s `when_all` keeps
+            them running because it can't see a cancel source. Before 12d's handlers fan
+            out.
       - [ ] The benchmarks are provisional (load 1.6 to 2.0, the lock at `--max-load
             2.0`), and `tools/perf/ab.py`'s end-to-end web-app comparison was not run:
             both need a quiet machine.
