@@ -43,7 +43,7 @@ vtr_isr_common:
   pushq %r15
   movq %rsp, %rdi
   cld
-  call vtr_isr_dispatch
+  call vtr_isr_route
   popq %r15
   popq %r14
   popq %r13
@@ -95,5 +95,11 @@ extern "C" void vtr_isr_dispatch(interrupt_frame* f) noexcept {
     return; // spurious: no EOI
   eoi();
 }
+
+// What the stubs call: the dispatch above, unless the image defines its own route
+// (interrupt_hook.hpp), which runs the image's hook and then calls the dispatch. A weak
+// alias, so an image without a hook has the same code as with a direct call.
+extern "C" [[gnu::weak, gnu::alias("vtr_isr_dispatch")]] void
+vtr_isr_route(interrupt_frame* f) noexcept;
 
 } // namespace vtr::x86_64::detail

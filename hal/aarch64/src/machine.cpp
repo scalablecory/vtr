@@ -233,6 +233,12 @@ extern "C" void vtr_a64_exception(exception_frame* f, std::uint64_t kind) noexce
   fatal(*f, kind);
 }
 
+// What the vectors call: the handler above, unless the image defines its own route
+// (interrupt_hook.hpp), which runs the image's hook and then calls the handler. A weak
+// alias, so an image without a hook has the same code as with a direct call.
+extern "C" [[gnu::weak, gnu::alias("vtr_a64_exception")]] void
+vtr_a64_route(exception_frame* f, std::uint64_t kind) noexcept;
+
 namespace {
 const char* class_name(std::uint64_t ec) noexcept {
   switch (ec) {

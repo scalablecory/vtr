@@ -48,16 +48,16 @@ namespace {
 constexpr vtr_vector_table make_table() noexcept {
   vtr_vector_table t{};
   t.stack = __stack_top;
-  t.core[0] = &reset;                  // 1 reset
-  t.core[1] = &cm::vtr_cm_unexpected;  // 2 NMI
-  for (unsigned e = 3; e <= 7; ++e)    // HardFault, MemManage, BusFault, UsageFault,
-    t.core[e - 1] = &cm::vtr_cm_fault; // SecureFault
-  t.core[10] = &cm::vtr_cm_unexpected; // 11 SVCall
-  t.core[11] = &cm::vtr_cm_unexpected; // 12 DebugMonitor
-  t.core[13] = &cm::vtr_cm_unexpected; // 14 PendSV
-  t.core[14] = &cm::vtr_cm_unexpected; // 15 SysTick
+  t.core[0] = &reset;                    // 1 reset
+  t.core[1] = &cm::vtr_cm_route_system;  // 2 NMI
+  for (unsigned e = 3; e <= 7; ++e)      // HardFault, MemManage, BusFault, UsageFault,
+    t.core[e - 1] = &cm::vtr_cm_fault;   // SecureFault
+  t.core[10] = &cm::vtr_cm_route_system; // 11 SVCall
+  t.core[11] = &cm::vtr_cm_route_system; // 12 DebugMonitor
+  t.core[13] = &cm::vtr_cm_route_system; // 14 PendSV
+  t.core[14] = &cm::vtr_cm_route_system; // 15 SysTick
   for (auto& h : t.external)
-    h = &cm::vtr_cm_irq;
+    h = &cm::vtr_cm_route_irq;
   return t;
 }
 } // namespace

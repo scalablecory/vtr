@@ -1,5 +1,6 @@
 // The register save and restore the unwinder runs on (vtr/unwind/arch.hpp,
-// `vtr_unwind_capture` and `vtr_unwind_restore`; decision 0096 item 2), for Thumb-2 on
+// `vtr_unwind_capture`, `vtr_unwind_restore` and `vtr_unwind_process_stack`; decision
+// 0096 item 2), for Thumb-2 on
 // ARMv7-M and ARMv8-M Mainline with the soft-float AAPCS (no floating-point registers in
 // a frame). The layout is `registers<arm>`: r0 to r14 (columns 0 to 14) at 4 bytes each,
 // then the pc.
@@ -16,6 +17,9 @@
 // resumed frame is. No instruction after the sp switch reads the record, so an interrupt
 // taken on the target stack in that window cannot change what is installed
 // (tools/tests/test_unwind_restore.py checks the order).
+//
+// process_stack: PSP, for a backtrace that crosses an exception frame stacked on it
+// (vtr/unwind/ehabi_exception.hpp).
 //
 // Each has an index entry (.fnstart, .fnend: the compact model's "finish"), as the
 // post-link check requires of every function. Built in the freestanding Cortex-M library.
@@ -58,5 +62,16 @@ vtr_unwind_restore:
   bx r12
   .fnend
   .size vtr_unwind_restore, . - vtr_unwind_restore
+
+  .p2align 1
+  .globl vtr_unwind_process_stack
+  .type vtr_unwind_process_stack, %function
+  .thumb_func
+vtr_unwind_process_stack:
+  .fnstart
+  mrs r0, psp
+  bx lr
+  .fnend
+  .size vtr_unwind_process_stack, . - vtr_unwind_process_stack
 )");
 // NOLINTEND(hicpp-no-assembler)

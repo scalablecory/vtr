@@ -37,7 +37,7 @@ vtr_rv_trap_entry:
   sw t5, 56(sp)
   sw t6, 60(sp)
   mv a0, sp
-  call vtr_rv_trap
+  call vtr_rv_route
   lw ra, 0(sp)
   lw t0, 4(sp)
   lw t1, 8(sp)
@@ -57,6 +57,32 @@ vtr_rv_trap_entry:
   addi sp, sp, 64
   csrrw sp, mscratch, sp
   mret
+
+  # An interrupt hook's call (interrupt_hook.hpp), from the image's route on the trap
+  # stack: runs a0 on the interrupted stack, whose sp mscratch holds during a trap. A
+  # trap inside it (a fault) must not stack over it there: mscratch points at this frame
+  # on the trap stack meanwhile, and gets the interrupted sp back before the return. In a
+  # section of its own, so an image without a hook drops it.
+  .section .text.vtr_rv_call_on_interrupted_stack,"ax",@progbits
+  .globl vtr_rv_call_on_interrupted_stack
+  .balign 4
+vtr_rv_call_on_interrupted_stack:
+  addi sp, sp, -16
+  sw ra, 12(sp)
+  sw s0, 8(sp)
+  mv s0, sp
+  csrr t0, mscratch
+  sw t0, 4(sp)
+  csrw mscratch, s0
+  andi sp, t0, -16
+  jalr a0
+  mv sp, s0
+  lw t0, 4(sp)
+  csrw mscratch, t0
+  lw s0, 8(sp)
+  lw ra, 12(sp)
+  addi sp, sp, 16
+  ret
 
   .section .bss.vtr_rv_trap_stack,"aw",@nobits
   .balign 16
@@ -315,6 +341,12 @@ extern "C" [[gnu::used]] void vtr_rv_trap(const std::uint32_t* saved) noexcept {
   }
   }
 }
+
+// What the trap entry calls: the handler above, unless the image defines its own route
+// (interrupt_hook.hpp), which runs the image's hook and then calls the handler. A weak
+// alias, so an image without a hook has the same code as with a direct call.
+extern "C" [[gnu::weak, gnu::alias("vtr_rv_trap")]] void
+vtr_rv_route(const std::uint32_t* saved) noexcept;
 
 // --- exit -----------------------------------------------------------------------------------
 [[noreturn]] void halt() noexcept {

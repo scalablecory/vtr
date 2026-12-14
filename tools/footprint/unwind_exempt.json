@@ -24,6 +24,8 @@
      "why": "the reset entry (platforms/riscv32-virt/src/startup.cpp), run before there is a stack"},
     {"symbol": "vtr_rv_trap_entry",
      "why": "the trap entry (hal/riscv/src/machine.cpp): a trap frame has no CFI linking it to the interrupted code (decision 0096 item 6)"},
+    {"symbol": "vtr_rv_call_on_interrupted_stack",
+     "why": "an interrupt hook's switch from the trap stack to the interrupted one (hal/riscv/src/machine.cpp): its caller's frame is on another stack, which no CFI rule reaches; a backtrace from the hook ends there"},
     {"symbol": "vtr_unwind_frames_no_table",
      "why": "the unwind_frames images' frame with no table (tests/freestanding/no_table.cpp), which the case needs"}
   ],

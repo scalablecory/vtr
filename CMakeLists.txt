@@ -118,6 +118,20 @@ if(VTR_FREESTANDING)
       set_property(TEST unwind_frames_${name}_qemu APPEND PROPERTY LABELS
         "build-target:unwind_frames_${name}")
     endforeach()
+    # An image's own code in an interrupt handler (each HAL's interrupt_hook.hpp): the hook
+    # runs on its timer interrupt and backtraces from there; the second image throws from
+    # the hook, which is noexcept, into std::terminate.
+    set(hook_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/interrupt_hook.cpp)
+    vtr_image(NAME interrupt_hook SOURCES ${hook_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
+    vtr_qemu_test(NAME interrupt_hook_qemu IMAGE interrupt_hook TIMEOUT 60
+      EXPECT "interrupt hook ok" "interrupt hook backtrace ok" "interrupt hook done")
+    set_property(TEST interrupt_hook_qemu APPEND PROPERTY LABELS "build-target:interrupt_hook")
+    vtr_image(NAME interrupt_hook_throw SOURCES ${hook_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
+    target_compile_definitions(interrupt_hook_throw PRIVATE VTR_INTERRUPT_HOOK_THROW=1)
+    vtr_qemu_test(NAME interrupt_hook_throw_qemu IMAGE interrupt_hook_throw TIMEOUT 60
+      ARGS --expect-status 35 EXPECT "interrupt hook fatal: " "vtr panic: std::terminate")
+    set_property(TEST interrupt_hook_throw_qemu APPEND PROPERTY LABELS
+      "build-target:interrupt_hook_throw")
     if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
       # GCC's Arm backend saves no callee-saved register in a noreturn nothrow function:
       # each entry an exception leaves through must save what it writes.

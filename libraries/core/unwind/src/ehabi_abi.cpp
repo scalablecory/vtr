@@ -1,5 +1,7 @@
 // The Arm EHABI's unwinding interface (abi.hpp) over the image's index (image.hpp), the
-// engine of ehabi_raise.hpp and the register save and restore of hal/cortex_m.
+// engine of ehabi_raise.hpp and the register save and restore of hal/cortex_m. A
+// backtrace from an exception handler crosses into the code it interrupted
+// (ehabi_exception.hpp).
 //
 // Each entry point captures its own registers and starts from its caller, as src/abi.cpp
 // does for DWARF. The compact model's routines are defined here, so the image's index
@@ -43,6 +45,16 @@ struct native_dispatch {
 };
 
 using native_engine = ehabi::engine<native_dispatch>;
+
+// A backtrace crosses the image's own exception frames (it walks from inside the
+// handler, so the process stack pointer read here is the one the frame was pushed to).
+struct native_exception_frames {
+  bool operator()(registers<arm>& regs) const noexcept {
+    const direct_memory<word> memory;
+    const word process_sp = (regs.pc & (1U << 2)) != 0 ? vtr_unwind_process_stack() : 0;
+    return ehabi::interrupted_frame(regs, process_sp, memory);
+  }
+};
 
 // Installs `out` when it says so; otherwise returns its code.
 reason finish(const ehabi::outcome& out) {
@@ -143,7 +155,7 @@ void _Unwind_DeleteException(exception_header* exception) noexcept {
   if (!start) {
     return reason::failure;
   }
-  return e.backtrace(trace, argument, *start);
+  return e.backtrace(trace, argument, *start, native_exception_frames{});
 }
 
 reason __aeabi_unwind_cpp_pr0(int st, exception_header* /*exception*/, context* frame) noexcept {
@@ -236,7 +248,7 @@ void _Unwind_SetGR(context* frame, int index, _Unwind_Word value) noexcept {
 _Unwind_Word _Unwind_GetIP(context* frame) noexcept { return frame->regs.pc & ~word{1}; }
 
 _Unwind_Word _Unwind_GetIPInfo(context* frame, int* out_before) noexcept {
-  *out_before = 0;
+  *out_before = frame->interrupted ? 1 : 0; // an interrupted pc is not a return address
   return _Unwind_GetIP(frame);
 }
 
