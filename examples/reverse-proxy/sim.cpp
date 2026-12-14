@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -18,10 +19,10 @@ using network = net::testing::sim_network;
 constexpr std::uint16_t origin_port = 8080, proxy_port = 80;
 
 struct net_connector {
-  using stream_type = net::tcp_stream;
+  using stream_type = net::legacy::tcp_stream;
   net::stack* st;
   auto operator()(io::ipv4_endpoint to, io::cancel_token t = {}) const {
-    return st->tcp_connect(to, t);
+    return net::legacy::tcp_connect(*st, to, t);
   }
 };
 using proxy_t = proxy_app::proxy_handler<net_connector, exec::executor>;
@@ -29,7 +30,7 @@ using proxy_t = proxy_app::proxy_handler<net_connector, exec::executor>;
 // Sends `text` raw on a new connection to `to` and reads until the peer closes.
 task<void> raw(net::stack& st, buffer_pool& pool, io::ipv4_endpoint to, std::string text,
                std::string* reply, bool* done) {
-  auto s = co_await st.tcp_connect(to);
+  auto s = co_await net::legacy::tcp_connect(st, to);
   if (s) {
     auto l = pool.try_acquire();
     std::memcpy(l.spare().data(), text.data(), text.size());
@@ -47,7 +48,7 @@ task<void> raw(net::stack& st, buffer_pool& pool, io::ipv4_endpoint to, std::str
 }
 
 // An origin that answers one request with `reply`, whatever it was, then closes.
-task<void> raw_origin(net::tcp_listener& l, buffer_pool& pool, std::string reply) {
+task<void> raw_origin(net::legacy::tcp_listener& l, buffer_pool& pool, std::string reply) {
   auto s = co_await l.accept();
   if (!s)
     co_return;
@@ -61,8 +62,8 @@ task<void> raw_origin(net::tcp_listener& l, buffer_pool& pool, std::string reply
 
 // An origin that answers one request with `reply` and keeps its side open until the
 // proxy closes the connection; *closed then says it did.
-task<void> raw_origin_until_closed(net::tcp_listener& l, buffer_pool& pool, std::string reply,
-                                   bool* closed) {
+task<void> raw_origin_until_closed(net::legacy::tcp_listener& l, buffer_pool& pool,
+                                   std::string reply, bool* closed) {
   auto s = co_await l.accept();
   if (!s)
     co_return;
@@ -90,8 +91,8 @@ struct twin {
     origin_state.cfg.limits.max_body = 1 << 20;
     proxy_state.cfg.limits.max_body = 1 << 20;
     proxy.cfg.body_timeout = time::seconds(300);
-    auto ol = origin_host->net.tcp_listen(origin_port);
-    auto pl = proxy_host->net.tcp_listen(proxy_port);
+    auto ol = net::legacy::tcp_listen(origin_host->net, origin_port);
+    auto pl = net::legacy::tcp_listen(proxy_host->net, proxy_port);
     REQUIRE(ol.has_value());
     REQUIRE(pl.has_value());
     origin_l.emplace(std::move(*ol));
@@ -118,7 +119,7 @@ struct twin {
   net::testing::sim_host* origin_host = nullptr;
   net::testing::sim_host* proxy_host = nullptr;
   net::testing::sim_host* client_host = nullptr;
-  std::optional<net::tcp_listener> origin_l, proxy_l;
+  std::optional<net::legacy::tcp_listener> origin_l, proxy_l;
 
   int self_test() {
     proxy.connect.st = &proxy_host->net;
@@ -215,7 +216,7 @@ TEST_CASE("proxy-sim: an upstream that never answers is given up at connect_time
 // M3N-3: an upstream 101 is not forwarded as the final response.
 TEST_CASE("proxy-sim: an upstream that switches protocols gets 502") {
   twin t(6);
-  auto l = t.origin_host->net.tcp_listen(8081);
+  auto l = net::legacy::tcp_listen(t.origin_host->net, 8081);
   REQUIRE(l.has_value());
   t.n.ex.spawn(raw_origin(*l, t.client_pool,
                           "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n"
@@ -243,7 +244,7 @@ TEST_CASE("proxy-sim: a field named in Connection is not forwarded") {
 // them) are dropped; the other end-to-end fields go on.
 TEST_CASE("proxy-sim: a field named in the upstream's Connection is not forwarded") {
   twin t(8);
-  auto l = t.origin_host->net.tcp_listen(8081);
+  auto l = net::legacy::tcp_listen(t.origin_host->net, 8081);
   REQUIRE(l.has_value());
   t.n.ex.spawn(raw_origin(*l, t.client_pool,
                           "HTTP/1.1 200 OK\r\nConnection: X-Secret, content-type\r\n"
@@ -263,7 +264,7 @@ TEST_CASE("proxy-sim: a field named in the upstream's Connection is not forwarde
 // (not kept, not read as the next response).
 TEST_CASE("proxy-sim: a malformed upstream response gets 502 and the upstream is closed") {
   twin t(9);
-  auto l = t.origin_host->net.tcp_listen(8081);
+  auto l = net::legacy::tcp_listen(t.origin_host->net, 8081);
   REQUIRE(l.has_value());
   bool closed = false;
   t.n.ex.spawn(raw_origin_until_closed(*l, t.client_pool,
@@ -285,7 +286,7 @@ TEST_CASE("proxy-sim: a malformed upstream response gets 502 and the upstream is
 TEST_CASE("proxy-sim: an upstream body cut short cuts the client's response short") {
   for (const std::size_t sent : {std::size_t{10}, std::size_t{12000}}) {
     twin t(10);
-    auto l = t.origin_host->net.tcp_listen(8081);
+    auto l = net::legacy::tcp_listen(t.origin_host->net, 8081);
     REQUIRE(l.has_value());
     t.n.ex.spawn(
         raw_origin(*l, t.conn_pool,

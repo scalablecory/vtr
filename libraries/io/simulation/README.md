@@ -72,8 +72,9 @@ stay values.
 The guarantee is basic: a stream or socket stays closeable, and `close()`, `abort()` and
 destruction are `noexcept`. `legacy::stream`, `legacy::make_stream_pair` and
 `legacy::datagram_socket` are the same devices in the form from before the decision
-(every code a value, `bind` and `shutdown_write()` returning `io::result`, a write after
-the shutdown `invalid_argument`): the callers' tests that use them (http, http2,
+(every code a value, `bind` and `shutdown_write()` returning `io::result`); `legacy::stream`
+is `io::legacy_stream<stream>` (async-io's `legacy.hpp`: a failure's lease comes back
+empty, a write after the shutdown is `closed`): the callers' tests that use them (http, http2,
 tls-stream, ntp, quic) move to the converted form as phase 13j's E8 and E9 items convert
 those libraries, and the legacy form goes with the last.
 

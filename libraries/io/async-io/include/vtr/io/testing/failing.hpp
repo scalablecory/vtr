@@ -36,28 +36,45 @@ struct failing_datagram_socket {
 };
 static_assert(datagram_socket<failing_datagram_socket>);
 
-// A stream that is broken: reads and writes fail with `err`.
+// An awaiter that is ready with `r`, and throws its code as concepts.hpp says (decision
+// 0096) unless `Values` keeps it: the converted operations' form.
+template <class R, bool (*Values)(error) noexcept = is_outcome>
+struct ready_raising {
+  R value;
+  bool await_ready() const noexcept { return true; }
+  void await_suspend(std::coroutine_handle<>) const noexcept {}
+  // Throws: what raise_failure throws for a code `Values` refuses, the lease released.
+  R await_resume() { return raise_failures(std::move(value), Values); }
+};
+
+// A stream that is broken: reads and writes fail with `err`, thrown (raise_failure's kind:
+// io_failure by default) unless it is a value (canceled, no_buffer_space). Counts its calls.
 struct failing_stream {
   error err = error::io_failure;
-  ready<completion<std::size_t>> read(vtr::lease l, cancel_token = {}) {
+  unsigned reads = 0, writes = 0;
+  ready_raising<completion<std::size_t>> read(vtr::lease l, cancel_token = {}) {
+    ++reads;
     return {{std::unexpected(err), std::move(l)}};
   }
-  ready<completion<std::size_t>> write(vtr::lease l, cancel_token = {},
-                                       write_option = write_option::none) {
+  ready_raising<completion<std::size_t>> write(vtr::lease l, cancel_token = {},
+                                               write_option = write_option::none) {
+    ++writes;
     return {{std::unexpected(err), std::move(l)}};
   }
-  result<void> shutdown_write() noexcept { return std::unexpected(err); }
+  // Throws: what raise_failure throws for `err`.
+  void shutdown_write() { raise_failure(err); }
   void close() noexcept {}
 };
-static_assert(byte_stream<failing_stream>);
+static_assert(converted_stream<failing_stream>);
 
-// A listener whose every accept fails with `err` (exhausted descriptors, no free slot).
+// A listener whose every accept fails with `err` (exhausted descriptors, no free slot): a
+// value when is_accept_outcome keeps it (no_buffer_space, the default), else thrown.
 struct failing_listener {
   using stream_type = failing_stream;
   using endpoint_type = ipv4_endpoint;
   error err = error::no_buffer_space;
   unsigned accepts = 0;
-  ready<result<failing_stream>> accept(cancel_token = {}) {
+  ready_raising<outcome<failing_stream>, is_accept_outcome> accept(cancel_token = {}) {
     ++accepts;
     return {std::unexpected(err)};
   }

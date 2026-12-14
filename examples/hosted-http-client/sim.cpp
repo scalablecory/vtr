@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <string>
+#include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -17,7 +18,7 @@ constexpr std::uint16_t http_port = 80;
 
 task<void> client(network& n, net::stack& st, buffer_pool& pool, std::string_view body,
                   client_app::exchange_result* out, bool* connected) {
-  auto s = co_await st.tcp_connect({net::testing::addr(1), http_port});
+  auto s = co_await net::legacy::tcp_connect(st, {net::testing::addr(1), http_port});
   if (!s)
     co_return;
   *connected = true;
@@ -40,7 +41,7 @@ outcome run(std::uint64_t seed, sim::link_config link, std::size_t body_size) {
   network n(seed, link);
   auto& server = n.add_host(1);
   auto& client_host = n.add_host(2);
-  auto l = server.net.tcp_listen(http_port);
+  auto l = net::legacy::tcp_listen(server.net, http_port);
   REQUIRE(l.has_value());
   n.ex.spawn(
       http::serve(*l, n.ex, n.ex, conn_pool, resp_pool, o.g, o.cfg, o.stats, 4, o.stop.token()));
@@ -73,7 +74,7 @@ void check(const outcome& o, std::size_t body_size) {
 
 // An origin that takes the request and never answers; it keeps the connection until the
 // client closes it.
-task<void> silent_origin(net::tcp_listener& l, buffer_pool& pool, bool* closed) {
+task<void> silent_origin(net::legacy::tcp_listener& l, buffer_pool& pool, bool* closed) {
   auto s = co_await l.accept();
   if (!s)
     co_return;
@@ -95,7 +96,7 @@ TEST_CASE("hosted-client-sim: a server that never answers fails the exchange at 
   network n(7);
   auto& server = n.add_host(1);
   auto& client_host = n.add_host(2);
-  auto l = server.net.tcp_listen(http_port);
+  auto l = net::legacy::tcp_listen(server.net, http_port);
   REQUIRE(l.has_value());
   bool closed = false;
   n.ex.spawn(silent_origin(*l, server_pool, &closed));

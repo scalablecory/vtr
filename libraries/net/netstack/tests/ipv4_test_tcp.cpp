@@ -9,7 +9,6 @@ TEST_CASE("netstack-ipv4: a SYN flood evicts the oldest half-open connection") {
   n.syn_cookies = false; // eviction alone (decision 0022)
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -174,7 +173,6 @@ TEST_CASE("netstack-ipv4: a connection reset in the accept backlog does not end 
   sim_network n(23);
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -185,12 +183,12 @@ TEST_CASE("netstack-ipv4: a connection reset in the accept backlog does not end 
   peer.send(tcp_frame(h.port.mac(), addr(2), 40000, 1001, snd, tcp::flag::rst));
   advance(n, milliseconds(1));
   io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(n.run(accept_one(l, &r), seconds(1)));
   REQUIRE(!r.has_value());
   CHECK(r.error() == io::error::connection_aborted); // not canceled: try again
   // The next connection is accepted as usual.
   REQUIRE(handshake(n, peer, h, 40001) != 0);
-  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(n.run(accept_one(l, &r), seconds(1)));
   REQUIRE(r.has_value());
   CHECK_EQ(r->peer_endpoint().port(), 40001u);
   r->close();
@@ -202,7 +200,6 @@ TEST_CASE("netstack-ipv4: closing a listener resets its half-open connections") 
   sim_network n(24);
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -218,7 +215,7 @@ TEST_CASE("netstack-ipv4: closing a listener resets its half-open connections") 
   REQUIRE(isn != 0);
   REQUIRE(h.net.connections_in_use() == 1u);
   peer.captured.clear();
-  l->close();
+  l.close();
   advance(n, milliseconds(1));
   CHECK_EQ(h.net.connections_in_use(), 0u);
   bool reset = false;
@@ -266,7 +263,6 @@ TEST_CASE("netstack-ipv4: a writer woken for room keeps it against a barging wri
   sim_network n(25);
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -274,7 +270,7 @@ TEST_CASE("netstack-ipv4: a writer woken for room keeps it against a barging wri
   const std::uint32_t snd = handshake(n, peer, h, 42000);
   REQUIRE(snd != 0);
   io::result<net::tcp_stream> acc = std::unexpected(io::error::io_failure);
-  REQUIRE(n.run(accept_one(*l, &acc), seconds(1)));
+  REQUIRE(n.run(accept_one(l, &acc), seconds(1)));
   REQUIRE(acc.has_value());
   fixed_buffer_pool<2048, 8> pool;
   io::cancel_source stop;
@@ -338,14 +334,13 @@ TEST_CASE("netstack-ipv4: as many clients as slots connecting at once are all ad
   sim_network n(24);
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
   advance(n, milliseconds(1));
   std::vector<net::tcp_stream> accepted;
   io::cancel_source stop;
-  n.ex.spawn(accept_all(*l, &accepted, stop.token()));
+  n.ex.spawn(accept_all(l, &accepted, stop.token()));
   // All SYNs first (a wave of reconnecting clients), then all the handshakes complete.
   peer.captured.clear();
   for (std::uint16_t i = 0; i < 32; ++i)
@@ -400,7 +395,6 @@ TEST_CASE("netstack-ipv4: a SYN waits for a draining connection instead of evict
   n.syn_cookies = false; // eviction alone
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -410,9 +404,9 @@ TEST_CASE("netstack-ipv4: a SYN waits for a draining connection instead of evict
   const std::uint32_t next = handshake(n, peer, h, 43000);
   REQUIRE(next != 0);
   io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(n.run(accept_one(l, &r), seconds(1)));
   REQUIRE(r.has_value());
-  REQUIRE(r->shutdown_write().has_value());
+  r->shutdown_write();
   advance(n, milliseconds(1));
   peer.send(
       tcp_frame(h.port.mac(), addr(2), 43000, 1001, next + 1, tcp::flag::fin | tcp::flag::ack));
@@ -457,7 +451,6 @@ TEST_CASE("netstack-ipv4: a closed connection held by a zero window does not sto
   n.syn_cookies = false; // eviction alone
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -465,7 +458,7 @@ TEST_CASE("netstack-ipv4: a closed connection held by a zero window does not sto
   const std::uint32_t next = handshake(n, peer, h, 43000);
   REQUIRE(next != 0);
   io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(n.run(accept_one(l, &r), seconds(1)));
   REQUIRE(r.has_value());
   // The peer takes 100 bytes, then closes its window; 100 more wait for it to open.
   fixed_buffer_pool<2048, 4> pool;
@@ -499,14 +492,13 @@ TEST_CASE("netstack-ipv4: a closed connection whose peer stopped acknowledging i
     n.syn_cookies = cookies;
     auto& h = n.add_host(2);
     auto l = h.net.tcp_listen(80);
-    REQUIRE(l.has_value());
     raw_peer peer(n.seg);
     n.ex.spawn(capture(peer));
     peer.send(arp_reply_to(h.port.mac(), addr(2)));
     advance(n, milliseconds(1));
     std::vector<net::tcp_stream> accepted;
     io::cancel_source stop;
-    n.ex.spawn(accept_all(*l, &accepted, stop.token()));
+    n.ex.spawn(accept_all(l, &accepted, stop.token()));
     for (std::uint16_t i = 0; i < 32; ++i)
       REQUIRE(handshake(n, peer, h, static_cast<std::uint16_t>(43000 + i)) != 0);
     advance(n, milliseconds(1));
@@ -628,7 +620,6 @@ TEST_CASE("netstack-ipv4: with SYN cookies a flood evicts nothing, and a client 
     sim_network n(27);
     auto& h = n.add_host(2);
     auto l = h.net.tcp_listen(80);
-    REQUIRE(l.has_value());
     raw_peer peer(n.seg);
     n.ex.spawn(capture(peer));
     peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -700,7 +691,7 @@ TEST_CASE("netstack-ipv4: with SYN cookies a flood evicts nothing, and a client 
     CHECK_EQ(h.net.stats().tcp_syn_evicted, 1u); // its slot: the oldest half-open one
     CHECK_EQ(h.net.stats().tcp_resets_sent, 0u);
     io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
-    REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+    REQUIRE(n.run(accept_one(l, &r), seconds(1)));
     REQUIRE(r.has_value());
     fixed_buffer_pool<2048, 4> pool;
     std::vector<std::byte> got;
@@ -758,7 +749,6 @@ TEST_CASE("netstack-ipv4: a connection from a SYN cookie starts from the path MT
   sim_network n(29);
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -781,7 +771,7 @@ TEST_CASE("netstack-ipv4: a connection from a SYN cookie starts from the path MT
   CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 8u);
   CHECK_EQ(h.net.stats().tcp_resets_sent, 0u); // the ninth is dropped, not reset
   io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(n.run(accept_one(l, &r), seconds(1)));
   REQUIRE(r.has_value());
   // Its data goes in segments that fit the path (576 - 40).
   fixed_buffer_pool<2048, 4> pool;
@@ -806,7 +796,6 @@ TEST_CASE("netstack-ipv4: a forged, altered or stale SYN cookie is reset, not ac
   sim_network n(28);
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -940,14 +929,13 @@ drain_result slow_readers(bool cookies, time::duration drain_limit) {
   n.configure = [](net::stack_config& c) { c.tcp_orphan_drain_limit = limit; };
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
   advance(n, milliseconds(1));
   std::vector<net::tcp_stream> accepted;
   io::cancel_source stop;
-  n.ex.spawn(accept_all(*l, &accepted, stop.token()));
+  n.ex.spawn(accept_all(l, &accepted, stop.token()));
   std::array<std::uint32_t, 32> acked{};
   for (std::uint16_t i = 0; i < 32; ++i) {
     acked[i] = handshake(n, peer, h, static_cast<std::uint16_t>(43000 + i));
@@ -1024,7 +1012,6 @@ TEST_CASE("netstack-ipv4: with SYN cookies, a SYN on a full table gets a cookie 
   n.syn_cookies = true;
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
@@ -1032,7 +1019,7 @@ TEST_CASE("netstack-ipv4: with SYN cookies, a SYN on a full table gets a cookie 
   const std::uint32_t next = handshake(n, peer, h, 43000);
   REQUIRE(next != 0);
   io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(n.run(accept_one(*l, &r), seconds(1)));
+  REQUIRE(n.run(accept_one(l, &r), seconds(1)));
   REQUIRE(r.has_value());
   fixed_buffer_pool<2048, 4> pool;
   n.ex.spawn(write_n(*r, pool, 100));
@@ -1070,14 +1057,13 @@ zero_window_result zero_window_orphan(time::duration drain_limit) {
   n.configure = [](net::stack_config& c) { c.tcp_orphan_drain_limit = limit; };
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
-  REQUIRE(l.has_value());
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
   advance(n, milliseconds(1));
   std::vector<net::tcp_stream> accepted;
   io::cancel_source stop;
-  n.ex.spawn(accept_all(*l, &accepted, stop.token()));
+  n.ex.spawn(accept_all(l, &accepted, stop.token()));
   std::uint32_t first = 0;
   for (std::uint16_t i = 0; i < 32; ++i) {
     const std::uint32_t next = handshake(n, peer, h, static_cast<std::uint16_t>(43000 + i));

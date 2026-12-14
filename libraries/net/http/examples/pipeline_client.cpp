@@ -17,10 +17,10 @@
 #include <vtr/exec/scope.hpp>
 #include <vtr/http/pipeline.hpp>
 #include <vtr/sync/sync.hpp>
-#include <vtr/uring/net.hpp>
+#include <vtr/uring/legacy.hpp>
 
 using namespace vtr;
-using client_t = http::pipelined_client<uring::tcp_stream, exec::executor, sync::wait_list>;
+using client_t = http::pipelined_client<uring::legacy::tcp_stream, exec::executor, sync::wait_list>;
 
 namespace {
 fixed_buffer_pool<16384, 8> pool;
@@ -80,7 +80,8 @@ task<void> worker(client_t& c, unsigned* next, unsigned count, unsigned* failure
 
 task<void> run_all(uring::ring& ring, exec::executor& ex, std::uint16_t port, unsigned count,
                    unsigned workers, int* result) {
-  auto s = co_await uring::connect(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), port});
+  auto s =
+      co_await uring::legacy::connect(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), port});
   if (!s) {
     std::fprintf(stderr, "connect: %s\n", io::to_string(s.error()).data());
     *result = 2;

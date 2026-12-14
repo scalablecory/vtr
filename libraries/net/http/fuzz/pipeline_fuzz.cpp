@@ -14,11 +14,12 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/pipeline.hpp>
 #include <vtr/http/testing/entries.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/scripted_stream.hpp>
 #include <vtr/sync/sync.hpp>
 
 namespace {
-using stream_t = vtr::io::testing::scripted_stream<false, 65536>;
+using stream_t = vtr::io::legacy_stream<vtr::io::testing::scripted_stream<false, 65536>>;
 using client_t =
     vtr::http::pipelined_client<stream_t, vtr::exec::executor, vtr::sync::wait_list, 4>;
 

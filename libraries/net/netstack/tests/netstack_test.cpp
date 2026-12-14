@@ -48,7 +48,12 @@ struct stream_fixture {
     *out = std::move(*s);
   }
   static task<void> do_connect(net::stack& st, io::ipv4_endpoint to, net::tcp_stream* out) {
-    auto s = co_await st.tcp_connect(to);
+    io::outcome<net::tcp_stream> s{std::unexpected(io::error::io_failure)};
+    try {
+      s = co_await st.tcp_connect(to);
+    } catch (const vtr::failure& f) {
+      s = std::unexpected(f.code());
+    }
     if (!s) {
       std::fprintf(stderr, "connect: %s\n", io::to_string(s.error()).data());
       auto& x = st.stats();
@@ -74,10 +79,9 @@ struct stream_fixture {
     *out = std::move(*s);
   }
   task<std::pair<net::tcp_stream, net::tcp_stream>> connect() {
-    auto l = n.hosts[1]->net.tcp_listen(++port);
-    VTR_ASSERT(l.has_value());
+    auto listener = n.hosts[1]->net.tcp_listen(++port);
     net::tcp_stream a, b;
-    co_await when_all(do_accept(*l, &b), do_connect(n.hosts[0]->net, {addr(2), port}, &a));
+    co_await when_all(do_accept(listener, &b), do_connect(n.hosts[0]->net, {addr(2), port}, &a));
     co_return std::pair{std::move(a), std::move(b)};
   }
   lease buffer() {
@@ -86,6 +90,9 @@ struct stream_fixture {
     return l;
   }
   bool run(task<void> t) { return n.run(std::move(t)); }
+  // The stream contract's converted cases (decision 0096): failures throw, leases go back.
+  static constexpr bool throws_failures = true;
+  std::size_t buffers_free() const noexcept { return pool.available(); }
 };
 
 struct datagram_fixture {
@@ -213,6 +220,14 @@ TEST_CASE("netstack: TCP stream contract: an abort gives the peer a reset, not E
   CHECK(tcp_case("abort_resets_peer"));
   CHECK(tcp_case("abort_before_read"));
 }
+TEST_CASE("netstack: TCP stream contract: a closed end's operations throw closed, the leases "
+          "back") {
+  CHECK(tcp_case("closed_end_throws"));
+}
+TEST_CASE("netstack: TCP stream contract: a read into a full lease and a write after shutdown "
+          "throw") {
+  CHECK(tcp_case("misuse_throws"));
+}
 
 namespace {
 // Host 1 sends 100 bytes then shuts down, either with the option on the write or with a
@@ -230,7 +245,7 @@ task<void> last_write(stream_fixture& f, bool option, std::uint64_t* frames) {
   } else {
     auto w = co_await io::write_all(a, std::move(out));
     VTR_ASSERT(w.status.has_value());
-    VTR_ASSERT(a.shutdown_write().has_value());
+    a.shutdown_write();
   }
   auto in = f.buffer();
   std::size_t got = 0;
@@ -307,9 +322,10 @@ TEST_CASE("netstack: TCP counters add up over released and live connections") {
   CHECK(s0.tcp_closed + s1.tcp_closed > 0u);
   CHECK(s0.tcp_segments_in > 0u);
   CHECK(s0.tcp_segments_out > 0u);
-  // Segments reaching a released slot are not a connection's input, so `<=`.
+  // Segments reaching a released slot are not a connection's input, so `<=`: at most two per
+  // contract case (a closing end's last ACK and FIN).
   CHECK(s1.tcp_segments_in <= s0.tcp_segments_out);
-  CHECK(s1.tcp_segments_in + 20 > s0.tcp_segments_out);
+  CHECK(s1.tcp_segments_in + 2 * std::size(io::testing::stream_case_names) > s0.tcp_segments_out);
   // Readers that were waiting took data straight from the segments, not through the ring.
   CHECK(s0.tcp_direct_bytes + s1.tcp_direct_bytes > 0u);
 }
@@ -500,7 +516,7 @@ task<void> zero_window(sim_network& n, bool* ok) {
   auto& b = n.hosts[1]->net;
   auto l = b.tcp_listen(80);
   net::tcp_stream client, server;
-  co_await when_all(stream_fixture::do_accept(*l, &server),
+  co_await when_all(stream_fixture::do_accept(l, &server),
                     stream_fixture::do_connect(a, {addr(2), 80}, &client));
   // Fill the peer's receive buffer and more; nobody reads for 10 s.
   fixed_buffer_pool<2048, 64> pool;
@@ -551,7 +567,7 @@ task<void> transfer(sim_network& n, std::size_t total, bool hold_frames, instant
   auto& b = n.hosts[1]->net;
   auto l = b.tcp_listen(80);
   net::tcp_stream client, server;
-  co_await when_all(stream_fixture::do_accept(*l, &server),
+  co_await when_all(stream_fixture::do_accept(l, &server),
                     stream_fixture::do_connect(a, {addr(2), 80}, &client));
   std::vector<lease> held;
   if (hold_frames)
@@ -620,31 +636,35 @@ TEST_CASE("netstack: segments a full device queue refuses go back to the connect
 }
 
 namespace {
-task<void> refused(net::stack& a, io::result<net::tcp_stream>* out) {
-  *out = co_await a.tcp_connect({addr(2), 81});
-}
-task<void> unreachable(net::stack& a, io::result<net::tcp_stream>* out) {
-  *out = co_await a.tcp_connect({addr(77), 80});
+// The code a connect to `to` threw as connection_failure; io_failure if it returned or threw
+// another kind.
+task<void> failed_connect(net::stack& a, io::ipv4_endpoint to, io::error* out) {
+  *out = io::error::io_failure;
+  try {
+    (void)co_await a.tcp_connect(to);
+  } catch (const vtr::connection_failure& f) {
+    *out = f.code();
+  }
 }
 } // namespace
 
-TEST_CASE("netstack: connecting to a closed port is refused") {
+TEST_CASE("netstack: connecting to a closed port throws connection_refused") {
   sim_network n(6);
   n.add_host(1);
   n.add_host(2);
-  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(n.run(refused(n.hosts[0]->net, &r), seconds(10)));
-  CHECK(!r && r.error() == io::error::connection_refused);
+  io::error code{};
+  REQUIRE(n.run(failed_connect(n.hosts[0]->net, {addr(2), 81}, &code), seconds(10)));
+  CHECK(code == io::error::connection_refused);
   CHECK_EQ(n.hosts[0]->net.connections_in_use(), 0u);
 }
 
-TEST_CASE("netstack: connecting to a silent host times out") {
+TEST_CASE("netstack: connecting to a silent host throws timed_out") {
   sim_network n(6);
   n.add_host(1);
   n.add_host(2);
-  io::result<net::tcp_stream> r2 = std::unexpected(io::error::io_failure);
-  REQUIRE(n.run(unreachable(n.hosts[0]->net, &r2), seconds(600)));
-  CHECK(!r2 && r2.error() == io::error::timed_out);
+  io::error code{};
+  REQUIRE(n.run(failed_connect(n.hosts[0]->net, {addr(77), 80}, &code), seconds(600)));
+  CHECK(code == io::error::timed_out);
   CHECK(n.hosts[0]->net.stats().arp_pending_dropped > 0u);
   CHECK_EQ(n.hosts[0]->net.connections_in_use(), 0u);
 }
@@ -655,7 +675,7 @@ task<void> many_connections(sim_network& n, int count, int* done) {
   g_b = &n.hosts[1]->net;
   for (int i = 0; i < count; ++i) {
     net::tcp_stream a, b;
-    co_await when_all(stream_fixture::do_accept(*l, &b),
+    co_await when_all(stream_fixture::do_accept(l, &b),
                       stream_fixture::do_connect(n.hosts[0]->net, {addr(2), 90}, &a));
     a.close();
     b.close();
@@ -670,7 +690,7 @@ namespace {
 task<void> close_with_unread(sim_network& n, io::error* seen) {
   auto l = n.hosts[1]->net.tcp_listen(91);
   net::tcp_stream client, server;
-  co_await when_all(stream_fixture::do_accept(*l, &server),
+  co_await when_all(stream_fixture::do_accept(l, &server),
                     stream_fixture::do_connect(n.hosts[0]->net, {addr(2), 91}, &client));
   fixed_buffer_pool<2048, 4> pool;
   auto buf = pool.try_acquire();
@@ -678,8 +698,12 @@ task<void> close_with_unread(sim_network& n, io::error* seen) {
   (void)co_await io::write_all(client, std::move(buf));
   co_await n.ex.sleep_for(milliseconds(100)); // the data has arrived, unread
   server.close();
-  auto r = co_await client.read(pool.try_acquire());
-  *seen = r.status ? io::error{} : r.status.error();
+  *seen = io::error{};
+  try {
+    (void)co_await client.read(pool.try_acquire());
+  } catch (const vtr::connection_failure& f) {
+    *seen = f.code();
+  }
 }
 } // namespace
 
@@ -692,25 +716,30 @@ task<void> api_errors(sim_network& n, api_step step, bool* ok) {
   auto& b = n.hosts[1]->net; // 10.0.0.2
   // Ports in use.
   if (step == port_in_use) {
-    auto l = b.tcp_listen(80);
-    auto again = b.tcp_listen(80);
+    auto listener = b.tcp_listen(80);
+    bool refused = false;
+    try {
+      (void)b.tcp_listen(80);
+    } catch (const vtr::state_conflict& f) {
+      refused = f.code() == io::error::address_in_use;
+    }
     auto u = b.udp_bind(53);
     auto u2 = b.udp_bind(53);
-    *ok = l && !again && again.error() == io::error::address_in_use && u && !u2 &&
+    *ok = listener.local_endpoint().port() == 80 && refused && u && !u2 &&
           u2.error() == io::error::address_in_use;
   }
-  // Listener and UDP slots exhausted.
+  // Listener and UDP slots exhausted: a listener past the limit throws out_of_space.
   if (step == slots_exhausted) {
     std::vector<net::tcp_listener> ls;
     io::error last{};
     for (std::uint16_t p = 1000;
          p < 1000 + static_cast<std::uint16_t>(net::stack_limits{}.listeners) + 1; ++p) {
-      auto l = b.tcp_listen(p);
-      if (!l) {
-        last = l.error();
+      try {
+        ls.push_back(b.tcp_listen(p));
+      } catch (const vtr::out_of_space& f) {
+        last = f.code();
         break;
       }
-      ls.push_back(std::move(*l));
     }
     std::vector<net::udp_socket> us;
     io::error last_udp{};
@@ -723,7 +752,8 @@ task<void> api_errors(sim_network& n, api_step step, bool* ok) {
       }
       us.push_back(std::move(*u));
     }
-    *ok = last == io::error::no_buffer_space && last_udp == io::error::no_buffer_space;
+    *ok = last == io::error::no_space && ls.size() == net::stack_limits{}.listeners &&
+          last_udp == io::error::no_buffer_space;
   }
   // Datagrams: too large for the MTU (with dont_fragment), no route off the subnet, a
   // closed socket.
@@ -746,19 +776,25 @@ task<void> api_errors(sim_network& n, api_step step, bool* ok) {
   }
   // Connecting without an address.
   if (step == no_address) {
-    auto& c = n.hosts[2]->net; // added unconfigured
-    auto r = co_await c.tcp_connect({addr(2), 80});
-    *ok = !r && r.error() == io::error::network_unreachable;
+    io::error code{};
+    co_await failed_connect(n.hosts[2]->net, {addr(2), 80}, &code); // added unconfigured
+    *ok = code == io::error::network_unreachable;
   }
   // A listener closed with a completed connection still in its backlog resets it.
   if (step == closed_backlog) {
-    auto l = b.tcp_listen(95);
+    auto listener = b.tcp_listen(95);
     auto client = co_await a.tcp_connect({addr(2), 95});
     co_await n.ex.sleep_for(milliseconds(10));
-    l->close();
+    listener.close();
     fixed_buffer_pool<2048, 2> pool;
-    auto r = client ? co_await client->read(pool.try_acquire()) : io::completion<std::size_t>{};
-    *ok = client && !r.status && r.status.error() == io::error::connection_reset;
+    io::error code{};
+    try {
+      if (client)
+        (void)co_await client->read(pool.try_acquire());
+    } catch (const vtr::connection_failure& f) {
+      code = f.code();
+    }
+    *ok = client && code == io::error::connection_reset && pool.available() == 2;
   }
 }
 
@@ -775,7 +811,8 @@ bool api_case(api_step step) {
 TEST_CASE("netstack: binding or listening on a port in use fails with address_in_use") {
   CHECK(api_case(port_in_use));
 }
-TEST_CASE("netstack: listeners and UDP sockets past the stack limits fail with no_buffer_space") {
+TEST_CASE("netstack: a listener past the stack limit throws out_of_space, a UDP socket fails with "
+          "no_buffer_space") {
   CHECK(api_case(slots_exhausted));
 }
 TEST_CASE("netstack: UDP sends too large, off-subnet without a route, or on a closed socket fail") {
@@ -834,8 +871,7 @@ TEST_CASE("netstack: ephemeral ports follow RFC 6056 algorithm 3") {
   CHECK(q != static_cast<std::uint16_t>(p2 + 1));
   CHECK(r != p1);
   // A listening port is skipped (RFC 6056 2.2).
-  auto l = a.tcp_listen(static_cast<std::uint16_t>(p2 + 1));
-  REQUIRE(l.has_value());
+  auto listener = a.tcp_listen(static_cast<std::uint16_t>(p2 + 1));
   CHECK_EQ(a.next_ephemeral_port(d1), static_cast<std::uint16_t>(p2 + 2));
 }
 

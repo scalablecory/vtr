@@ -34,6 +34,7 @@
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/telemetry/counters.hpp>
 #if defined(VTR_WEB_APP_NIC_E1000E) || defined(VTR_WEB_APP_NIC_IGB)
@@ -105,17 +106,17 @@ struct uptime_clock {
 struct env {
   exec::executor& ex;
   net::stack& st;
-  net::tcp_listener& listener;
+  net::legacy::tcp_listener& listener;
   net::udp_socket& mdns;
   dhcp_client& dhcp;
   const nic_type& nic;
 #ifdef VTR_WEB_APP_TEST_SERVICES
   // The test image (web_app_uefi_test) also serves TCP discard, chargen and /stats.
-  net::tcp_listener& discard;
-  net::tcp_listener& chargen;
+  net::legacy::tcp_listener& discard;
+  net::legacy::tcp_listener& chargen;
   static constexpr bool stats_route = true;
-  net::tcp_listener& discard_listener() { return discard; }
-  net::tcp_listener& chargen_listener() { return chargen; }
+  net::legacy::tcp_listener& discard_listener() { return discard; }
+  net::legacy::tcp_listener& chargen_listener() { return chargen; }
 #endif
 #ifdef VTR_WEB_APP_TLS
 #ifdef VTR_WEB_APP_TLS_TEST
@@ -123,10 +124,10 @@ struct env {
   // no TLS image serves the bulk services.
   static constexpr bool stats_route = true;
 #endif
-  web_app::https_server<net::tcp_listener>& tls;
-  net::tcp_listener& secure;
-  web_app::https_server<net::tcp_listener>& https() { return tls; }
-  net::tcp_listener& https_listener() { return secure; }
+  web_app::https_server<net::legacy::tcp_listener>& tls;
+  net::legacy::tcp_listener& secure;
+  web_app::https_server<net::legacy::tcp_listener>& https() { return tls; }
+  net::legacy::tcp_listener& https_listener() { return secure; }
 #endif
 
   // Address changes come from the DHCP host's hook (address_changed below), so neither the
@@ -136,7 +137,7 @@ struct env {
 
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
-  net::tcp_listener& http_listener() { return listener; }
+  net::legacy::tcp_listener& http_listener() { return listener; }
   net::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return st.interface().address; }
   bool on_link(io::ipv4_address a) const noexcept { return st.interface().on_link(a); }
@@ -382,14 +383,14 @@ int vtr::platform::app_main() noexcept {
   static native_stack st(scfg, time::clock_ref(clock), tx_pool, tcp_memory);
   net::attach_device(st, nic);
   st.enable_reassembly(reasm_pool);
-  auto listener = st.tcp_listen(80);
+  auto listener = net::legacy::tcp_listen(st, 80);
   auto mdns_sock = st.udp_bind(mdns::port);
   auto dhcp_sock = st.udp_bind(dhcp::client_port);
   if (!listener || !mdns_sock || !dhcp_sock)
     return 1;
 #ifdef VTR_WEB_APP_TEST_SERVICES
-  auto discard = st.tcp_listen(9);  // TCP discard (RFC 863)
-  auto chargen = st.tcp_listen(19); // TCP chargen (RFC 864)
+  auto discard = net::legacy::tcp_listen(st, 9);  // TCP discard (RFC 863)
+  auto chargen = net::legacy::tcp_listen(st, 19); // TCP chargen (RFC 864)
   if (!discard || !chargen)
     return 1;
 #ifndef VTR_WEB_APP_NIC_INTEL
@@ -425,11 +426,11 @@ int vtr::platform::app_main() noexcept {
   // the leaf.
   static const auto chain = web_app::compiled_chain();
   static uptime_clock tls_clock{&ex};
-  static web_app::https_server<net::tcp_listener> https_srv(
+  static web_app::https_server<net::legacy::tcp_listener> https_srv(
       {.random = tls_drbg,
        .clock = tls::clock_ref(tls_clock),
        .credentials = web_app::tls_credentials(chain, tls_key)});
-  auto secure = st.tcp_listen(443);
+  auto secure = net::legacy::tcp_listen(st, 443);
   if (!secure)
     return 1;
   static env e{ex, st, *listener, *mdns_sock, dhcp, nic, https_srv, *secure};

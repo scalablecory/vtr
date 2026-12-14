@@ -268,7 +268,7 @@ class tcp_stream;
 class tcp_listener;
 class udp_socket;
 
-// --- TCP stream -------------------------------------------------------------------------------
+// --- TCP stream: values and throws are concepts.hpp's byte_stream's (README, Errors) ---------
 class tcp_stream {
 public:
   using endpoint_type = io::ipv4_endpoint;
@@ -284,7 +284,7 @@ public:
   // The option (decision 0027) applies when the write takes its whole region: flush sends
   // what Nagle's algorithm would hold; flush_and_shutdown_write queues the FIN before the
   // data goes out, so it rides on the last segment when the window has room. Writes after
-  // a shutdown (either form) fail with invalid_argument.
+  // a shutdown (either form) throw state_conflict (closed).
   write_awaiter write(vtr::lease l, io::cancel_token t = {},
                       io::write_option o = io::write_option::none) noexcept;
   // Sends the lease without copying it into the send ring; it is released once the peer
@@ -297,7 +297,7 @@ public:
   // write(), once all of them are taken.
   write_awaiter write_gather(vtr::lease l, io::cancel_token t = {},
                              io::write_option o = io::write_option::none) noexcept;
-  io::result<void> shutdown_write() noexcept;
+  void shutdown_write(); // Throws: state_conflict (closed) on a closed stream.
   // close(): orderly if all received data was read, otherwise abortive (RST); it finishes
   // in the background. abort() (io::abortable_stream): a reset whatever was read (RFC 9293
   // 3.10.5), unsent data dropped; counted in stack_stats::tcp_aborted.
@@ -335,7 +335,7 @@ public:
   ~read_awaiter();
   bool await_ready() noexcept;
   bool await_suspend(std::coroutine_handle<> h) noexcept;
-  io::completion<std::size_t> await_resume() noexcept;
+  io::completion<std::size_t> await_resume();
 
 private:
   stack* s_;
@@ -355,7 +355,7 @@ public:
   ~write_awaiter();
   bool await_ready() noexcept;
   bool await_suspend(std::coroutine_handle<> h) noexcept;
-  io::completion<std::size_t> await_resume() noexcept;
+  io::completion<std::size_t> await_resume();
 
 private:
   friend class stack;
@@ -416,9 +416,10 @@ public:
     ~accept_awaiter();
     bool await_ready() noexcept;
     bool await_suspend(std::coroutine_handle<> h) noexcept;
-    io::result<tcp_stream> await_resume() noexcept;
+    io::outcome<tcp_stream> await_resume(); // values: io::is_accept_outcome's
 
   private:
+    io::outcome<tcp_stream> accepted() noexcept; // every code
     stack* s_;
     std::uint16_t index_;
     io::cancel_token t_;
@@ -585,7 +586,7 @@ public:
                              io::write_option o = io::write_option::none) noexcept {
     return s_.write_gather(std::move(l), t, o);
   }
-  io::result<void> shutdown_write() noexcept { return s_.shutdown_write(); }
+  void shutdown_write() { s_.shutdown_write(); }
   void close() noexcept { s_.close(); }
   void abort() noexcept { s_.abort(); } // as tcp_stream::abort
   [[nodiscard]] endpoint_type peer_endpoint() const noexcept;
@@ -625,7 +626,7 @@ public:
     accept_awaiter(stack* s, std::uint16_t index, io::cancel_token t) noexcept : a_(s, index, t) {}
     bool await_ready() noexcept { return a_.await_ready(); }
     bool await_suspend(std::coroutine_handle<> h) noexcept { return a_.await_suspend(h); }
-    io::result<tcp6_stream> await_resume() noexcept {
+    io::outcome<tcp6_stream> await_resume() {
       auto r = a_.await_resume();
       if (!r)
         return std::unexpected(r.error());
@@ -803,12 +804,13 @@ public:
   // A dual-stack socket on `port` (0: an ephemeral one); unsupported without IPv6.
   io::result<udp6_socket> udp6_bind(std::uint16_t port) noexcept;
   io::result<udp_socket> udp_connect(io::ipv4_endpoint peer, std::uint16_t port = 0) noexcept;
-  io::result<tcp_listener> tcp_listen(std::uint16_t port) noexcept;
+  // Throws: state_conflict (address_in_use), out_of_space with every listener slot taken.
+  tcp_listener tcp_listen(std::uint16_t port);
   class connect_awaiter;
   connect_awaiter tcp_connect(io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
-  // TCP over IPv6 (decision 0043): a dual-stack listener, unsupported without IPv6; a
-  // connection to an IPv6 address, or over IPv4 to a mapped one.
-  io::result<tcp6_listener> tcp6_listen(std::uint16_t port) noexcept;
+  // TCP over IPv6 (decision 0043): a dual-stack listener (invalid_argument (unsupported)
+  // without IPv6); a connection to an IPv6 address, or over IPv4 to a mapped one.
+  tcp6_listener tcp6_listen(std::uint16_t port);
   class connect6_awaiter;
   connect6_awaiter tcp6_connect(io::ipv6_endpoint to, io::cancel_token t = {}) noexcept;
 
@@ -1057,7 +1059,9 @@ public:
     ~connect_awaiter();
     bool await_ready() noexcept;
     bool await_suspend(std::coroutine_handle<> h) noexcept;
-    io::result<tcp_stream> await_resume() noexcept;
+    // Values: canceled, no_buffer_space (no free connection slot or port). Throws:
+    // connection_failure (refused, timed out, unreachable), invalid_argument (the address).
+    io::outcome<tcp_stream> await_resume();
 
   private:
     stack* s_;
@@ -1077,7 +1081,7 @@ public:
     ~connect6_awaiter();
     bool await_ready() noexcept;
     bool await_suspend(std::coroutine_handle<> h) noexcept;
-    io::result<tcp6_stream> await_resume() noexcept;
+    io::outcome<tcp6_stream> await_resume(); // as connect_awaiter's
 
   private:
     stack* s_;

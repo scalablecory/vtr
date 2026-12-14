@@ -614,6 +614,73 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   `legacy::make_stream_pair` go once http, http2 and tls-stream's tests
                   use the converted stream, with `byte_stream`'s `io::result<void>`
                   `shutdown_write()` and `converted_stream`.
+                - [x] Decided: a generic adapter, not converted callers. `vtr/io/legacy.hpp`
+                      (`io::legacy_stream<S>`, `legacy_listener<L>`,
+                      `legacy_stream_source<Src>`, `make_legacy_op`, `legacy_connect`,
+                      `legacy_open`) derives from the converted type, so endpoints,
+                      `set_nodelay` and test-double controls stay reachable, and returns a
+                      thrown failure as its code with an empty lease (the converted op
+                      released it while throwing; `io::write_all` copes). Converting the
+                      callers is E9's and larger (http alone has six test files and the
+                      fuzz target on the old form). Per-library names:
+                      `vtr/net/legacy.hpp` (`net::legacy::tcp_stream`, `tcp_listen`,
+                      `tcp_connect`, the sources). Instantiation sites: http's tests and
+                      `pipeline_fuzz`, http2's adapter test, tls-stream's tests, bench and
+                      example, `tests/freestanding/http_exceptions.cpp`,
+                      `tests/integration/http_failure_test.cpp`, dns's resolver and test,
+                      `examples/web-app` (kernel, linux_tap, uefi, rpi_app, sim/host, env,
+                      board_gem, board_nic, https, peers, long_runs),
+                      `examples/https/sim.cpp`, `examples/hosted-http-client/sim.cpp`,
+                      `examples/multicore-http/sim.cpp`, `examples/multiqueue-http`
+                      (mq_http, sim, uefi), `examples/reverse-proxy/sim.cpp`.
+                - [x] The doubles: `failing.hpp`'s stream and listener throw (a catching
+                      retry loop suspends once per attempt: `async_io_test`),
+                      `scripted_stream` throws; `sim::stream` is converted only, and
+                      `sim::legacy::stream` is `io::legacy_stream<sim::stream>`; a simulated
+                      read into a full lease throws `invalid_argument`.
+                - [x] netstack: `tcp_stream`, `tcp6_stream`, listeners and connects throw
+                      (README, Errors); `netstack_test` and `netstack_ipv6_test` fixtures
+                      declare `throws_failures`; stream contract cases
+                      `closed_end_throws` and the new `misuse_throws` (a read into a full
+                      lease, a write after `shutdown_write()`); the stream source suite's
+                      converted `refused` branch runs in `dns_test`.
+                - [x] io_uring: `tcp_stream`, `tcp_listener::listen` and `connect` throw
+                      (README, Errors); a read into a full lease throws
+                      `invalid_argument`, a write after the shutdown and an operation on a
+                      stream closed under it `state_conflict` (`closed`, not `canceled`);
+                      `uring_test`'s fixtures declare `throws_failures`.
+                      `vtr/uring/legacy.hpp` keeps the callers (http's and http2's
+                      examples, the web-app, https, hosted-http-client, multicore-http and
+                      reverse-proxy Linux builds, `http_failure_test`) on the old form.
+                    - [ ] A send that a requested cancel cuts short is `canceled`
+                          (`op_payload::cancel_asked`), but no test makes the kernel cut
+                          it short every time: `uring_test`'s zero-copy cancel case hits
+                          it only under load, and its mutation survives on a quiet
+                          machine (`tests/mutations.json`). Needs a case that forces a
+                          partial send before the cancel.
+                - [x] The PL011 stream throws (`hal/arm` README, Errors); `arm_test`'s
+                      fixture declares `throws_failures`; `pl011_fuzz` catches the kinds
+                      its sequences cause; `uart_demo` counts a thrown failure as bad
+                      (`kernel_uart_*_qemu` pass on raspi3b, raspi4b, virt and zcu102).
+                - [ ] `tls_stream` is not converted: it runs over the legacy form of its
+                      inner stream (`net::legacy`, `uring::legacy`, `sim::legacy::stream`)
+                      and returns its own failures as codes; `tls_stream_test`'s fixture
+                      has no `throws_failures`, and `abort()` is still not forwarded to
+                      the inner stream. Converting it converts what serves HTTPS
+                      (http's TLS path, `examples/https`, the web-app's HTTPS builds),
+                      so it goes with E9's net item or a worker of its own. Decided
+                      (Claude, 2026-12-14, from the Streams self-review): a worker of its
+                      own, now, beside Datagrams (it touches neither netstack nor uring;
+                      about a third of the Streams branch): reads and writes throw, the
+                      inner stream's failures caught at one boundary, `abort()`
+                      forwarded, the HTTPS sites on `io::legacy_stream<tls_stream<...>>`.
+                      E9's http item then has a converted `tls_stream` under it.
+                - [ ] `sim::legacy::stream`, `legacy::make_stream_pair`, `byte_stream`'s
+                      `io::result<void>` `shutdown_write()` and `converted_stream` stay:
+                      http's, http2's and tls-stream's tests still use the old form
+                      through the adapter (E9).
+                - [ ] `socket_source_contract.hpp`'s converted branch waits for the
+                      datagram sockets (Datagrams, below): no socket source throws yet.
             - [ ] Datagrams: netstack's `udp_socket` and `udp6_socket`, io_uring's
                   `udp_socket` (bind throws; ICMP codes values per
                   `is_datagram_outcome`; `message_too_long` throws `invalid_argument`);
@@ -622,7 +689,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   receive or send, with a fixture that can make one (netstack's ICMP
                   port unreachable; the simulator has no model). `sim::legacy::datagram_socket`
                   goes once ntp's and quic's tests use the converted socket (E9's net
-                  item, or here with an adapter).
+                  item, or here with an adapter). The Streams adapter is reused as is
+                  (`make_legacy_op`, `legacy_open` for bind) plus a
+                  `legacy_datagram_socket<S>` of about 30 lines and a per-library aliases
+                  header; `detail::legacy_result` covers the receive's type if it is not a
+                  `completion<size_t>`. `socket_source_contract.hpp`'s converted branch
+                  (above, under Streams) is done here.
             - [ ] Packet devices: virtio-net (`hal/virtio`), e1000e and igb
                   (`hal/e1000`), Cadence GEM (`hal/cadence`, `gem_demo`), LAN95xx and the
                   USB ECM device (`hal/lan95xx`, `libraries/platform/usb`, `hal/dwc2`,

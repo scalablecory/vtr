@@ -12,6 +12,7 @@
 #include <vtr/http/pipeline.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http/testing/entries.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/io/testing/scripted_stream.hpp>
 #include <vtr/sim/devices.hpp>
@@ -24,8 +25,8 @@ using namespace vtr::time;
 
 namespace {
 
-using sstream = io::testing::scripted_stream<false, 32768>;
-using ostream = io::testing::scripted_stream<true, 32768>;
+using sstream = io::legacy_stream<io::testing::scripted_stream<false, 32768>>;
+using ostream = io::legacy_stream<io::testing::scripted_stream<true, 32768>>;
 template <class S = sstream, std::size_t N = 8, class Clock = void>
 using pclient = http::pipelined_client<S, exec::executor, sync::wait_list, N, Clock>;
 
@@ -1205,9 +1206,9 @@ TEST_CASE("http pipeline: no buffer, a failing stream or a failing send settles 
   }
   { // every operation fails at once: no spin
     env e;
-    io::testing::failing_stream s;
-    using fclient =
-        http::pipelined_client<io::testing::failing_stream, exec::executor, sync::wait_list>;
+    using fstream = io::legacy_stream<io::testing::failing_stream>;
+    fstream s;
+    using fclient = http::pipelined_client<fstream, exec::executor, sync::wait_list>;
     fclient c(s, e.ex, e.ex, e.pool, e.cfg, e.st);
     outcome o[3];
     for (int i = 0; i < 3; ++i)

@@ -1,5 +1,5 @@
 // HTTPS on io_uring kernel sockets: the HTTP server and client over tls::stream over
-// uring::tcp_stream (https_app.hpp, which the simulated twin sim.cpp runs on the native
+// uring::legacy::tcp_stream (https_app.hpp, which the simulated twin sim.cpp runs on the native
 // stack).
 //
 //   https --self-test           serve on loopback in this process with the examples'
@@ -39,7 +39,7 @@
 #include <vtr/crypto/secret.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/random/getrandom.hpp>
-#include <vtr/uring/net.hpp>
+#include <vtr/uring/legacy.hpp>
 
 using namespace vtr;
 using bytes = std::vector<std::byte>;
@@ -138,8 +138,9 @@ volatile std::sig_atomic_t terminate_requested = 0;
 extern "C" void on_terminate(int) { terminate_requested = 1; }
 
 // Serves until `connections` have been handshaken or refused, or a SIGTERM, then stops.
-task<void> serve_for(uring::tcp_listener& l, exec::executor& ex, https_app::server_context& ctx,
-                     io::cancel_source& stop, std::uint64_t connections) {
+task<void> serve_for(uring::legacy::tcp_listener& l, exec::executor& ex,
+                     https_app::server_context& ctx, io::cancel_source& stop,
+                     std::uint64_t connections) {
   ex.spawn(https_app::serve(l, ex, ex, server_slots, ctx, stop.token(), h2_ptr));
   while ((ctx.handshakes + ctx.handshake_failures + ctx.refused < connections ||
           server_slots.in_use() != 0) &&
@@ -151,7 +152,7 @@ task<void> serve_for(uring::tcp_listener& l, exec::executor& ex, https_app::serv
 task<void> self_test(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint server,
                      const tls::client_config<https_app::provider, https_app::auth_t>& cfg,
                      https_app::exchange_result* r) {
-  auto s = co_await uring::connect(ring, server);
+  auto s = co_await uring::legacy::connect(ring, server);
   if (!s)
     co_return;
   co_await https_app::exchange(std::move(*s), client_slot, ex, client_pool, cfg, "server.test",
@@ -162,7 +163,7 @@ task<void> self_test(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint se
 task<void> self_test_h2(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint server,
                         const tls::client_config<https_app::provider, https_app::auth_t>& cfg,
                         https_app::exchange_result* r, std::string* alpn) {
-  auto s = co_await uring::connect(ring, server);
+  auto s = co_await uring::legacy::connect(ring, server);
   if (!s)
     co_return;
   co_await https_app::exchange_h2(std::move(*s), client_slot, ex, h2_client_pool, cfg,
@@ -215,7 +216,7 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
       .clock = tls::clock_ref(clock),
       .authenticator = auth,
       .server_name = "server.test"};
-  auto l = uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+  auto l = uring::legacy::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!l)
     return 2;
   offer_h2(ctx);
@@ -272,7 +273,7 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
     ctx.tls.tickets = tls::ticket_ref(tickets);
     ctx.tls.tickets_per_handshake = static_cast<std::uint8_t>(std::atoi(n));
   }
-  auto l = uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+  auto l = uring::legacy::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!l)
     return 2;
   (void)std::signal(SIGTERM, on_terminate);
@@ -302,14 +303,14 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
 task<void> get_once(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
                     const tls::client_config<https_app::provider, https_app::auth_t>& cfg,
                     std::string_view host, std::string_view path, int* result) {
-  auto s = co_await uring::connect(ring, to);
+  auto s = co_await uring::legacy::connect(ring, to);
   if (!s) {
     std::fprintf(stderr, "connect: %s\n", io::to_string(s.error()).data());
     co_return;
   }
   using conn_t = tls::client<https_app::provider>;
   conn_t conn(cfg, client_slot.storage);
-  tls::stream_state<conn_t, uring::tcp_stream> st(conn, std::move(*s), client_slot.spans());
+  tls::stream_state<conn_t, uring::legacy::tcp_stream> st(conn, std::move(*s), client_slot.spans());
   if (auto h = co_await st.handshake(); !h) {
     std::fprintf(stderr, "handshake: %s, alert %d\n", io::to_string(h.error()).data(),
                  st.failure() ? static_cast<int>(*st.failure()) : -1);

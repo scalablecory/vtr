@@ -623,6 +623,34 @@ vtr::task<void> closed_end_throws(F& fixture, report& rep) {
   co_return;
 }
 
+// A converted stream's misuse of an open end (decision 0096 R10, concepts.hpp): a read into
+// a lease with no spare room throws invalid_argument, and a write after shutdown_write()
+// throws state_conflict (closed), each with its lease back in the pool; the stream still
+// reads what the peer sends. Nothing to check on an unconverted stream.
+template <class F>
+vtr::task<void> misuse_throws(F& fixture, report& rep) {
+  if constexpr (converted_fixture<F>) {
+    auto [a, b] = co_await fixture.connect();
+    const std::size_t free_before = fixture.buffers_free();
+    auto full = fixture.buffer();
+    full.append(static_cast<std::uint32_t>(full.tailroom()));
+    VTR_CONTRACT_THROWS(rep, co_await b.read(std::move(full)), vtr::invalid_argument,
+                        error::invalid_argument);
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+    a.shutdown_write();
+    auto out = fixture.buffer();
+    out.append(1);
+    VTR_CONTRACT_THROWS(rep, co_await a.write(std::move(out)), vtr::state_conflict, error::closed);
+    VTR_CONTRACT(rep, fixture.buffers_free() == free_before);
+    // The shutdown still reaches b as end of stream.
+    auto c = co_await b.read(fixture.buffer());
+    VTR_CONTRACT(rep, c.status && *c.status == 0);
+    a.close();
+    b.close();
+  }
+  co_return;
+}
+
 } // namespace stream_cases
 
 // The cases by name, for a test file that gives each its own test case (run_stream_case)
@@ -636,7 +664,7 @@ inline constexpr const char* stream_case_names[] = {"transfer",           "bulk"
                                                     "gather_shutdown",    "gather_shutdown_empty",
                                                     "gather_sends_plain", "gather_shutdown_plain",
                                                     "abort_resets_peer",  "abort_before_read",
-                                                    "closed_end_throws"};
+                                                    "closed_end_throws",  "misuse_throws"};
 
 template <class F>
 report run_stream_case(F& f, std::string_view name) {
@@ -665,6 +693,7 @@ report run_stream_case(F& f, std::string_view name) {
       {"abort_resets_peer", &abort_resets_peer<F>},
       {"abort_before_read", &abort_before_read<F>},
       {"closed_end_throws", &closed_end_throws<F>},
+      {"misuse_throws", &misuse_throws<F>},
   };
   static_assert(std::size(cases) == std::size(stream_case_names));
   report r;

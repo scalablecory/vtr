@@ -99,5 +99,37 @@
   "to": "wired[i].line == line && wired[i].level)\n      (void)id;",
   "cmd": "tools/check.py test -p qemu-aarch64-kernel kernel_uart_input_zcu102_qemu",
   "why": "a level SPI is unmasked again after its driver serviced it"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "    if (shut_) // decision 0096 R10: a write after the shutdown is a state conflict\n      return op.fail(io::error::closed);",
+  "to": "    if (shut_) // decision 0096 R10: a write after the shutdown is a state conflict\n      return op.fail(io::error::invalid_argument);",
+  "test": "arm_test",
+  "filter": "the byte stream contract, BREAK as end of stream",
+  "why": "a write after shutdown_write throws state_conflict (closed)"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "    // BREAK, canceled, no_buffer_space (another read waits).\n    io::completion<std::size_t> await_resume() {\n      return io::raise_failures(io::completion<std::size_t>{std::move(r_), std::move(l_)});",
+  "to": "    // BREAK, canceled, no_buffer_space (another read waits).\n    io::completion<std::size_t> await_resume() {\n      return io::completion<std::size_t>{std::move(r_), std::move(l_)};",
+  "test": "arm_test",
+  "filter": "the byte stream contract, BREAK as end of stream",
+  "why": "a read's failure is thrown, its lease released"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "    // (another write waits).\n    io::completion<std::size_t> await_resume() {\n      return io::raise_failures(io::completion<std::size_t>{std::move(r_), std::move(l_)});",
+  "to": "    // (another write waits).\n    io::completion<std::size_t> await_resume() {\n      return io::completion<std::size_t>{std::move(r_), std::move(l_)};",
+  "test": "arm_test",
+  "filter": "the byte stream contract, BREAK as end of stream",
+  "why": "a write's failure is thrown, its lease released"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "      if (!p_ || p_->closed_)\n        io::raise_failure(io::error::closed);\n      p_->begin_shutdown();",
+  "to": "      if (!p_ || p_->closed_)\n        return;\n      p_->begin_shutdown();",
+  "test": "arm_test",
+  "filter": "a stopped port fails what waits",
+  "why": "shutdown_write on a closed handle throws state_conflict (closed)"
  }
 ]

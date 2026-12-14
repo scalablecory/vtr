@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `legacy.hpp` (13j E8 Streams): `legacy_stream`, `legacy_listener`,
+  `legacy_stream_source`, `make_legacy_op`, `legacy_connect` and `legacy_open` give a
+  converted stream's callers the old form, every failure a code (`async_io_legacy_test.cpp` in
+  `async_io_test`). `testing/failing.hpp`'s stream and listener and
+  `testing/scripted_stream.hpp` are converted (they throw; a write after the shutdown is
+  `closed`). `write_all` leaves a failed operation's empty lease as it is. The stream suite
+  gains `misuse_throws` (a read into a full lease, a write after the shutdown); the stream
+  source suite's `refused` expects `connection_failure` from a fixture with
+  `throws_failures`.
+
 - Decision 0096 item 4 in the concepts: each concept's comment in `concepts.hpp` (and
   `timer.hpp`) states which codes of its operations stay values and which kinds they
   throw; the README's `### Errors` sums it up.

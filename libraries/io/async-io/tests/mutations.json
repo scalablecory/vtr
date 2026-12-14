@@ -158,5 +158,37 @@
   "test": "async_io_test",
   "filter": "a converted slot awaiter",
   "why": "cancellation and waitable exhaustion are values of every converted operation"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/legacy.hpp",
+  "from": "      code = f.code();\n    }\n    return detail::legacy_failure<result_type>(code);",
+  "to": "      code = error::io_failure;\n      (void)f;\n    }\n    return detail::legacy_failure<result_type>(code);",
+  "test": "async_io_test",
+  "filter": "a legacy stream returns a thrown failure as its code",
+  "why": "the adapter returns the thrown failure's own code"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/legacy.hpp",
+  "from": "    return result<legacy>(legacy(open()));\n  } catch (const vtr::failure& f) {\n    code = f.code();",
+  "to": "    return result<legacy>(legacy(open()));\n  } catch (const vtr::failure& f) {\n    code = error::io_failure;\n    (void)f;",
+  "test": "async_io_test",
+  "filter": "legacy_open returns the opened object",
+  "why": "legacy_open returns the code the opening threw"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/testing/failing.hpp",
+  "from": "  R await_resume() { return raise_failures(std::move(value), Values); }",
+  "to": "  R await_resume() { return std::move(value); }",
+  "test": "async_io_test",
+  "filter": "a failing stream throws io_failure on every read",
+  "why": "the failing double's operations throw their code"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/testing/scripted_stream.hpp",
+  "from": "    completion<std::size_t> await_resume() { return raise_failures(take()); }",
+  "to": "    completion<std::size_t> await_resume() { return take(); }",
+  "test": "async_io_test",
+  "filter": "the scripted stream throws a failed read and write",
+  "why": "the scripted double throws a scripted failure, its lease released"
  }
 ]

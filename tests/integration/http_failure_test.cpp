@@ -15,8 +15,9 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
-#include <vtr/uring/net.hpp>
+#include <vtr/uring/legacy.hpp>
 
 using namespace vtr;
 
@@ -106,7 +107,7 @@ struct native_outcome {
 
 task<void> native_client(net::stack& st, buffer_pool& pool, std::string_view request,
                          bool half_close, transcript* out) {
-  auto s = co_await st.tcp_connect({net::testing::addr(1), http_port});
+  auto s = co_await net::legacy::tcp_connect(st, {net::testing::addr(1), http_port});
   if (!s)
     co_return;
   co_await converse(*s, pool, std::string(request), half_close, out);
@@ -121,7 +122,7 @@ void run_native(std::string_view request, bool half_close, native_outcome& o) {
   network n(11);
   auto& server = n.add_host(1);
   auto& client_host = n.add_host(2);
-  auto listener = server.net.tcp_listen(http_port);
+  auto listener = net::legacy::tcp_listen(server.net, http_port);
   REQUIRE(listener.has_value());
   n.ex.spawn(http::serve(*listener, n.ex, n.ex, conn_pool, resp_pool, o.handler, cfg, o.stats, 4,
                          stop.token()));
@@ -140,10 +141,10 @@ struct uring_outcome {
   http::server_stats stats;
 };
 
-task<void> uring_main(uring::ring& r, exec::executor& ex, uring::tcp_listener& listener,
+task<void> uring_main(uring::ring& r, exec::executor& ex, uring::legacy::tcp_listener& listener,
                       buffer_pool& client_pool, std::string_view request, bool half_close,
                       uring_outcome* o) {
-  auto s = co_await uring::connect(r, listener.local_endpoint());
+  auto s = co_await uring::legacy::connect(r, listener.local_endpoint());
   if (!s)
     co_return;
   o->connected = true;
@@ -160,8 +161,7 @@ void run_uring(std::string_view request, bool half_close, uring_outcome& o) {
   REQUIRE(ring.init().has_value());
   uring::monotonic_clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  auto listener =
-      uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+  auto listener = uring::legacy::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   REQUIRE(listener.has_value());
   http::server_config cfg;
   io::cancel_source stop;

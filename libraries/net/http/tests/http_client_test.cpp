@@ -7,6 +7,7 @@
 #include <vtr/http/client.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http/testing/entries.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -458,9 +459,10 @@ task<void> starved(fixture& fx, bool* finish_ok, bool* broken) {
   (void)ss;
 }
 // A stream whose every operation fails.
-using failing_client = http::client<io::testing::failing_stream, exec::executor>;
+using failing_stream = io::legacy_stream<io::testing::failing_stream>;
+using failing_client = http::client<failing_stream, exec::executor>;
 task<void> failing(fixture& fx, bool* finish_ok, bool* broken) {
-  io::testing::failing_stream s;
+  failing_stream s;
   failing_client c(s, fx.ex, fx.client_pool, fx.ccfg, fx.cstats);
   REQUIRE(c.begin("POST", "/", "h"));
   REQUIRE(co_await c.write("x")); // buffered: no I/O yet

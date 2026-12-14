@@ -18,6 +18,7 @@
 #include <vtr/io/testing/stream_source_contract.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -165,15 +166,15 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop, bool
 }
 
 // The server over TCP, by `sc.tcp`.
-task<void> write_bytes(net::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool,
+task<void> write_bytes(net::legacy::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool,
                        std::span<const std::byte> m) {
   auto l = pool.try_acquire();
   std::memcpy(l.append(static_cast<std::uint32_t>(m.size())).data(), m.data(), m.size());
   (void)co_await io::write_all(s, std::move(l), {}, io::write_option::flush);
 }
 // Reads until the client ends the connection (its FIN or reset).
-task<void> wait_for_end(net::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool, server_script& sc,
-                        io::cancel_token stop) {
+task<void> wait_for_end(net::legacy::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool,
+                        server_script& sc, io::cancel_token stop) {
   for (;;) {
     auto c = co_await s.read(pool.try_acquire(), stop);
     if (!c.status || *c.status == 0) {
@@ -182,7 +183,7 @@ task<void> wait_for_end(net::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool, se
     }
   }
 }
-task<void> serve_tcp(net::tcp_stream& s, server_script& sc, exec::executor& ex,
+task<void> serve_tcp(net::legacy::tcp_stream& s, server_script& sc, exec::executor& ex,
                      io::cancel_token stop) {
   using mode = server_script::tcp_mode;
   fixed_buffer_pool<8192, 4> pool;
@@ -247,7 +248,7 @@ task<void> serve_tcp(net::tcp_stream& s, server_script& sc, exec::executor& ex,
 }
 task<void> tcp_server(net::stack& st, server_script& sc, exec::executor& ex, io::cancel_token stop,
                       bool* done) {
-  auto l = st.tcp_listen(dns::server_port);
+  auto l = net::legacy::tcp_listen(st, dns::server_port);
   VTR_ASSERT(l.has_value());
   while (!stop.requested()) {
     auto s = co_await l->accept(stop);
@@ -273,10 +274,9 @@ constexpr net::stack_limits v6_limits = [] {
 template <std::size_t Slots = 8, bool V6 = false, bool Tcp = false>
 struct lab {
   using source_type = std::conditional_t<V6, net::udp6_socket_source, net::udp_socket_source>;
-  using streams_type =
-      std::conditional_t<Tcp,
-                         std::conditional_t<V6, net::tcp6_stream_source, net::tcp_stream_source>,
-                         dns::no_streams>;
+  using streams_type = std::conditional_t<
+      Tcp, std::conditional_t<V6, net::legacy::tcp6_stream_source, net::legacy::tcp_stream_source>,
+      dns::no_streams>;
   using resolver_type =
       dns::resolver<source_type, exec::executor, Slots, vtr::alloc::default_pool, streams_type>;
   using endpoint = typename resolver_type::endpoint;
@@ -834,9 +834,11 @@ TEST_CASE("dns: socket source contract (native stack): successive ports follow n
 
 namespace {
 // The stream source contract on the native stack (`net::tcp_stream_source`, the
-// resolver's TCP retry): a listener on another host of the segment, a port with none.
+// resolver's TCP retry): a listener on another host of the segment, a port with none. The
+// source is converted (decision 0096): a refusal throws.
 struct native_stream_source_fixture {
   using source_type = net::tcp_stream_source;
+  static constexpr bool throws_failures = true;
   net::testing::sim_network n;
   fixed_buffer_pool<2048, 16> pool;
   source_type src{nullptr};
@@ -845,9 +847,7 @@ struct native_stream_source_fixture {
     n.add_host(1);
     n.add_host(2);
     src.s = &n.hosts[1]->net;
-    auto p = n.hosts[0]->net.tcp_listen(4000);
-    VTR_ASSERT(p.has_value());
-    l = std::move(*p);
+    l = n.hosts[0]->net.tcp_listen(4000);
   }
   source_type& source() { return src; }
   net::tcp_listener& listener() { return l; }

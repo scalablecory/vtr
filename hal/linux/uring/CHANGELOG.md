@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The TCP stream, listener and `connect` throw (decision 0096, 13j E8 Streams; README,
+  Errors): `tcp_listener::listen` returns the listener, `connect` an `io::outcome`,
+  `shutdown_write()` nothing; a write after the shutdown is `state_conflict` (`closed`),
+  which was `invalid_argument`; a read into a full lease throws `invalid_argument` (it
+  read 0 bytes, as end of stream); an operation pending at `close()` completes `closed`,
+  not `canceled` (`op_payload::fd_closed`); an owned, gather or shutting-down send cut
+  short by a requested cancel is `canceled`, which was `io_failure`
+  (`op_payload::cancel_asked`). `vtr/uring/legacy.hpp` keeps the old form.
+  `uring_test`'s fixtures declare `throws_failures`; the stream suite's
+  `closed_end_throws` and `misuse_throws` run there.
+
 - `tcp_stream::abort()` (`io::abortable_stream`): `SO_LINGER` with a zero timeout, then
   close, so the peer gets a reset; the stream contract's abort cases in `uring_test`
   (mutation: `tests/mutations.json`).

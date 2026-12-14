@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/ip/ipv4.hpp>
@@ -87,30 +88,36 @@ struct app {
   int live = 0;
 };
 
+// The stream's thrown failures are the wire's doing (a reset, a write after 'S' shut the
+// stream): the connection ends; any other kind escapes and traps.
 task<void> serve(app& a, net::tcp_stream s) {
   ++a.live;
-  for (;;) {
-    auto r = co_await s.read(a.pool->try_acquire(), a.stop.token());
-    if (!r.status || *r.status == 0)
-      break;
-    const auto first = std::to_integer<std::uint8_t>(r.buffer.bytes()[0]);
-    if (first == 'X')
-      break;
-    if (first == 'S')
-      (void)s.shutdown_write();
-    else if (first == 'U')
-      s.mark_urgent();
-    // Answer with what was read, several times over for 'W' (fills the send ring).
-    for (int i = 0; i < (first == 'W' ? 8 : 1); ++i) {
-      lease out = a.pool->try_acquire();
-      if (out.empty())
+  try {
+    for (;;) {
+      auto r = co_await s.read(a.pool->try_acquire(), a.stop.token());
+      if (!r.status || *r.status == 0)
         break;
-      const auto n = static_cast<std::uint32_t>(r.buffer.size());
-      std::memcpy(out.append(n).data(), r.buffer.bytes().data(), n);
-      auto w = co_await s.write(std::move(out), a.stop.token());
-      if (!w.status)
+      const auto first = std::to_integer<std::uint8_t>(r.buffer.bytes()[0]);
+      if (first == 'X')
         break;
+      if (first == 'S')
+        s.shutdown_write();
+      else if (first == 'U')
+        s.mark_urgent();
+      // Answer with what was read, several times over for 'W' (fills the send ring).
+      for (int i = 0; i < (first == 'W' ? 8 : 1); ++i) {
+        lease out = a.pool->try_acquire();
+        if (out.empty())
+          break;
+        const auto n = static_cast<std::uint32_t>(r.buffer.size());
+        std::memcpy(out.append(n).data(), r.buffer.bytes().data(), n);
+        auto w = co_await s.write(std::move(out), a.stop.token());
+        if (!w.status)
+          break;
+      }
     }
+  } catch (const vtr::connection_failure&) {
+  } catch (const vtr::state_conflict&) {
   }
   s.close();
   --a.live;
@@ -186,10 +193,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     (void)st.join_group(io::ipv4_address{(224u << 24) | 251});
     auto listener = st.tcp_listen(80);
     auto udp = st.udp_bind(5353);
-    if (!listener || !udp)
+    if (!udp)
       __builtin_trap();
     app a{&st, &app_pool, {}, 0};
-    start_detached(accept_loop(a, *listener));
+    start_detached(accept_loop(a, listener));
     start_detached(udp_sink(a, *udp));
 
     auto feed = [&](std::span<const std::byte> f, bool vouched) {
@@ -316,7 +323,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     // Shut the application down, then let every connection time out.
     a.stop.request_cancel();
-    listener->close();
+    listener.close();
     udp->close();
     for (int i = 0; i < 4 && (a.live || st.connections_in_use()); ++i) {
       st.poll();

@@ -270,6 +270,9 @@ TEST_CASE("sim: stream contract: an abort gives the peer a reset, not EOF") {
 TEST_CASE("sim: stream contract: a closed end's reads, writes and shutdown throw state_conflict") {
   CHECK(stream_case("closed_end_throws"));
 }
+TEST_CASE("sim: stream contract: a read into a full lease and a write after shutdown throw") {
+  CHECK(stream_case("misuse_throws"));
+}
 
 namespace {
 // Reads `s` until EOF or a thrown failure: the bytes, and how it ended.

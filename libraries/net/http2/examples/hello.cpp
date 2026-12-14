@@ -6,7 +6,7 @@
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/http2/server.hpp>
-#include <vtr/uring/net.hpp>
+#include <vtr/uring/legacy.hpp>
 
 namespace {
 struct hello {
@@ -34,8 +34,8 @@ int main(int argc, char** argv) {
   vtr::uring::monotonic_clock clock;
   vtr::exec::executor ex{vtr::time::clock_ref(clock)};
   auto port = static_cast<std::uint16_t>(argc > 1 ? std::atoi(argv[1]) : 0);
-  auto l = vtr::uring::tcp_listener::listen(
-      ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port});
+  auto l =
+      vtr::uring::legacy::listen(ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port});
   if (!l)
     return 1;
   std::printf("%u\n", l->local_endpoint().port());

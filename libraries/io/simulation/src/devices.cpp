@@ -109,6 +109,8 @@ stream_option_counts stream_options(const stream_end* e, bool peer) noexcept {
 io::result<bool> stream_read_ops::submit(io_backend& b, table_type::slot& s, stream_end* const& e) {
   if (!e)
     return std::unexpected(io::error::closed);
+  if (s.buffer.spare().empty() && !e->closed) // decision 0096 R10: nowhere to read into
+    return std::unexpected(io::error::invalid_argument);
   if (e->readers.empty() && (!e->rx.empty() || e->eof || e->reset || e->closed)) {
     if (e->closed) {
       s.result = encode(io::error::closed);
@@ -182,8 +184,8 @@ io::result<bool> stream_write_ops::send(io_backend& b, table_type::slot& s, cons
   stream_end* self = p.end;
   if (!self || self->closed)
     return std::unexpected(io::error::closed);
-  if (self->write_shut) // decision 0096 R10: misuse is a state conflict once converted
-    return std::unexpected(p.converted ? io::error::closed : io::error::invalid_argument);
+  if (self->write_shut) // decision 0096 R10: misuse is a state conflict
+    return std::unexpected(io::error::closed);
   if (self->peer->closed) {
     s.result = encode(io::error::connection_reset);
     return true;

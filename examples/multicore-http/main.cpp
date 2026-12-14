@@ -31,7 +31,7 @@
 #include <vtr/exec/scope.hpp>
 #include <vtr/topology/linux.hpp>
 #include <vtr/uring/doorbell.hpp>
-#include <vtr/uring/net.hpp>
+#include <vtr/uring/legacy.hpp>
 
 using namespace vtr;
 using multicore_app::message;
@@ -93,8 +93,8 @@ void run_core(group& g, core& c) {
       std::this_thread::yield();
   uring::tcp_options o;
   o.reuse_port = true;
-  auto l = uring::tcp_listener::listen(
-      ring, {io::ipv4_address::from_octets(127, 0, 0, 1), g.port.load()}, connections_per_core, o);
+  auto l = uring::legacy::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), g.port.load()},
+                                 connections_per_core, o);
   if (!l)
     std::abort();
   if (c.index == 0)
@@ -112,9 +112,9 @@ void run_core(group& g, core& c) {
 
 // The self test's client connects on its own thread's ring.
 struct uring_connector {
-  using stream_type = uring::tcp_stream;
+  using stream_type = uring::legacy::tcp_stream;
   uring::ring* ring;
-  auto operator()(io::ipv4_endpoint to) const { return uring::connect(*ring, to); }
+  auto operator()(io::ipv4_endpoint to) const { return uring::legacy::connect(*ring, to); }
 };
 
 } // namespace

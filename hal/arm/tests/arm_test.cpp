@@ -593,6 +593,9 @@ struct uart_pair {
     co_return std::pair{a.connect(), b.connect()};
   }
   lease buffer() { return pool.try_acquire(); }
+  // The stream contract's converted cases (decision 0096): failures throw, leases go back.
+  static constexpr bool throws_failures = true;
+  std::size_t buffers_free() const noexcept { return pool.available(); }
   static bool fires(const arm::testing::pl011_model& m) {
     return (m.raw_status() & m.reg(0x038)) != 0;
   }
@@ -623,7 +626,7 @@ void print(const io::testing::report& r) {
 }
 } // namespace
 
-static_assert(io::byte_stream<port_t::stream>);
+static_assert(io::converted_stream<port_t::stream>);
 
 TEST_CASE("arm pl011 stream: the byte stream contract, BREAK as end of stream") {
   for (const char* name : io::testing::stream_case_names) {
@@ -650,15 +653,34 @@ TEST_CASE("arm pl011 stream: the byte stream contract, polled by interrupts only
 }
 
 namespace {
+// The helpers record a thrown failure (decision 0096) as its code, with an empty lease:
+// the stream released it while throwing.
 task<void> read_one(port_t::stream& s, uart_pair& f, io::cancel_token t,
                     io::completion<std::size_t>& out) {
-  out = co_await s.read(f.buffer(), t);
+  try {
+    out = co_await s.read(f.buffer(), t);
+  } catch (const vtr::failure& e) {
+    out = {std::unexpected(e.code()), {}};
+  }
 }
 task<void> write_text(port_t::stream& s, uart_pair& f, std::string_view text,
                       io::completion<std::size_t>& out) {
   auto l = f.buffer();
   std::memcpy(l.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
-  out = co_await io::write_all(s, std::move(l));
+  try {
+    out = co_await io::write_all(s, std::move(l));
+  } catch (const vtr::failure& e) {
+    out = {std::unexpected(e.code()), {}};
+  }
+}
+// shutdown_write() on `s`: the code it threw, or none.
+io::error shutdown_code(port_t::stream& s) {
+  try {
+    s.shutdown_write();
+  } catch (const vtr::failure& e) {
+    return e.code();
+  }
+  return {};
 }
 } // namespace
 
@@ -687,7 +709,11 @@ TEST_CASE("arm pl011 stream: a canceled read kicks the poller and completes canc
 
 namespace {
 task<void> read_into(port_t::stream& s, lease l, io::completion<std::size_t>& out) {
-  out = co_await s.read(std::move(l));
+  try {
+    out = co_await s.read(std::move(l));
+  } catch (const vtr::failure& e) {
+    out = {std::unexpected(e.code()), {}};
+  }
 }
 } // namespace
 
@@ -732,7 +758,7 @@ TEST_CASE("arm pl011 stream: shutdown waits for the transmitter, never cutting b
   start_detached(write_text(a, f, text, w));
   for (int i = 0; i < 5000; ++i)
     f.step();
-  CHECK(a.shutdown_write().has_value());
+  CHECK(shutdown_code(a) == io::error{});
   for (int i = 0; i < 100; ++i)
     f.step();
   CHECK(f.a.counters().drain_waits > 0); // b's side is full: the BREAK waits
@@ -808,7 +834,7 @@ TEST_CASE("arm pl011 stream: a stopped port fails what waits, and a closed handl
   io::completion<std::size_t> w{};
   start_detached(write_text(a, f, "x", w)); // the moved-from handle
   CHECK(w.status.error() == io::error::closed);
-  CHECK(!moved.shutdown_write().has_value()); // the port is stopped
+  CHECK(shutdown_code(moved) == io::error::closed); // the port is stopped: state_conflict
 }
 
 namespace {
@@ -906,7 +932,7 @@ TEST_CASE("arm pl011 stream: shutdown and close never wait on the clock") {
   for (int i = 0; i < 200; ++i)
     f.step();
   const std::int64_t before = f.ns;
-  CHECK(a.shutdown_write().has_value());
+  CHECK(shutdown_code(a) == io::error{});
   CHECK(f.ns - before < 10'000); // a few clock reads, not two character times (173 us)
   CHECK(f.kicked);               // the next step comes from the poller
   for (int i = 0; i < 400; ++i) {

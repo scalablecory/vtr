@@ -14,6 +14,7 @@
 #include <vtr/http/parser.hpp>
 #include <vtr/http/pipeline.hpp>
 #include <vtr/http/testing/entries.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/scripted_stream.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/testing/testing.hpp>
@@ -637,8 +638,8 @@ TEST_CASE("http client: a response head of most of the read buffer is read") {
 }
 
 namespace {
-using pipeline_t = http::pipelined_client<io::testing::scripted_stream<false, 32768>,
-                                          exec::executor, sync::wait_list>;
+using scripted_t = io::legacy_stream<io::testing::scripted_stream<false, 32768>>;
+using pipeline_t = http::pipelined_client<scripted_t, exec::executor, sync::wait_list>;
 
 // What run_pipelined saw.
 struct pipelined_run {
@@ -674,7 +675,7 @@ pipelined_run run_pipelined(std::string reply, alloc::arena_ref arena) {
   fixed_buffer_pool<4096, 8> pool;
   http::pipeline_config cfg;
   http::pipeline_stats stats;
-  io::testing::scripted_stream<false, 32768> s;
+  scripted_t s;
   pipeline_t c(s, ex, ex, pool, cfg, stats);
   pipelined_run out;
   ex.spawn(pipelined_get(c, arena, &out));

@@ -30,5 +30,45 @@
   "test": "netstack_ipv6_test",
   "filter": "datagram contract",
   "why": "udp6 source reported"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_streams.cpp",
+  "from": "    if (l_.tailroom() == 0) // a read of 0 bytes would look like the end of the stream",
+  "to": "    if (l_.tailroom() == 0 && false) // a read of 0 bytes would look like the end of the stream",
+  "test": "netstack_test",
+  "filter": "a read into a full lease and a write after shutdown",
+  "why": "a read into a full lease throws invalid_argument, not a false end of stream"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_streams.cpp",
+  "from": "    if (!k.can_write()) // shut down (decision 0096 R10: a write after it is misuse), or closed\n      return {std::unexpected(io::error::closed), std::move(l_)};",
+  "to": "    if (!k.can_write()) // shut down (decision 0096 R10: a write after it is misuse), or closed\n      return {std::unexpected(io::error::invalid_argument), std::move(l_)};",
+  "test": "netstack_test",
+  "filter": "a read into a full lease and a write after shutdown",
+  "why": "a write after shutdown_write throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_streams.cpp",
+  "from": "  if (!c)\n    vtr::raise<vtr::state_conflict>(io::error::closed);\n  c->c.shutdown_write();",
+  "to": "  if (!c)\n    return;\n  c->c.shutdown_write();",
+  "test": "netstack_test",
+  "filter": "a closed end's operations throw closed",
+  "why": "shutdown_write on a closed stream throws state_conflict (closed)"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_streams.cpp",
+  "from": "      vtr::raise<vtr::state_conflict>(io::error::address_in_use);",
+  "to": "      vtr::raise<vtr::io_failure>(io::error::io_failure);",
+  "test": "netstack_test",
+  "filter": "binding or listening on a port in use",
+  "why": "listening on a port in use throws state_conflict (address_in_use)"
+ },
+ {
+  "file": "libraries/net/netstack/src/stack_streams.cpp",
+  "from": "  vtr::raise<vtr::out_of_space>(io::error::no_space);",
+  "to": "  vtr::raise<vtr::io_failure>(io::error::io_failure);",
+  "test": "netstack_test",
+  "filter": "a listener past the stack limit",
+  "why": "a listener past stack_limits::listeners throws out_of_space (no_space)"
  }
 ]

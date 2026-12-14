@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `stream` is one class again (no `basic_stream<bool>`), converted only; `legacy::stream`
+  is `io::legacy_stream<stream>` and `legacy::make_stream_pair` wraps the pair (13j E8
+  Streams). A read into a lease with no spare room throws `invalid_argument` (it waited,
+  then read nothing); a write after the shutdown throws `state_conflict` (`closed`),
+  which was `invalid_argument`.
+
 - Breaking: the devices throw their failures (decision 0096 item 4, as async-io's
   `concepts.hpp` states it). `stream` (now `basic_stream<true>`, in `stream.hpp`):
   `connection_failure` for a reset, `state_conflict` (`closed`) on a closed end and for a

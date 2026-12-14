@@ -41,7 +41,7 @@ app_host::app_host(network& n, std::uint64_t seed)
   net::attach_device(*st, nic);
   st->enable_reassembly(reasm_pool);
   st->use_segmentation(tso_pool);
-  listener.emplace(*st->tcp_listen(80));
+  listener.emplace(*net::legacy::tcp_listen(*st, 80));
   mdns.emplace(*st->udp_bind(mdns::port));
   dhcp_sock.emplace(*st->udp_bind(dhcp::client_port));
   st->join_group(mdns::group);
@@ -52,7 +52,7 @@ app_host::app_host(network& n, std::uint64_t seed)
   net::report_address_loss(*st, *dhcp);
 #ifdef VTR_WEB_APP_SIM_HTTPS
   tls = std::make_unique<server_tls>(seed, own_ex);
-  secure.emplace(*st->tcp_listen(443));
+  secure.emplace(*net::legacy::tcp_listen(*st, 443));
 #endif
   e.h = this;
   a.emplace(e);

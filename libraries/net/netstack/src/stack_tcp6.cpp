@@ -424,14 +424,12 @@ void stack::flush_conn6(conn_slot& c) noexcept {
 }
 
 // --- handles ----------------------------------------------------------------------------------
-io::result<tcp6_listener> stack::tcp6_listen(std::uint16_t port) noexcept {
+tcp6_listener stack::tcp6_listen(std::uint16_t port) {
   if (!has_ipv6())
-    return std::unexpected(io::error::unsupported);
-  auto l = tcp_listen(port);
-  if (!l)
-    return std::unexpected(l.error());
-  listeners_[l->index_].v6 = true;
-  return tcp6_listener(std::move(*l));
+    vtr::raise<vtr::invalid_argument>(io::error::unsupported);
+  auto listener = tcp_listen(port);
+  listeners_[listener.index_].v6 = true;
+  return tcp6_listener(std::move(listener));
 }
 
 stack::connect6_awaiter stack::tcp6_connect(io::ipv6_endpoint to, io::cancel_token t) noexcept {
@@ -521,30 +519,33 @@ bool stack::connect6_awaiter::await_suspend(std::coroutine_handle<> h) noexcept 
   return s_->register_waiter(w_, s_->conn(id_)->connector, h, t_);
 }
 
-io::result<tcp6_stream> stack::connect6_awaiter::await_resume() noexcept {
+io::outcome<tcp6_stream> stack::connect6_awaiter::await_resume() {
   if (to_.is_v4()) {
-    auto r = v4_.await_resume();
+    auto r = v4_.await_resume(); // throws as it does
     if (!r)
       return std::unexpected(r.error());
     return tcp6_stream(std::move(*r));
   }
-  if (!started_)
-    return std::unexpected(early_);
-  auto* c = s_->conn(id_);
-  if (!c)
-    return std::unexpected(io::error::connection_aborted);
-  c->connecting = false;
-  if (c->c.established_once() && !c->c.error()) {
-    c->attached = true;
-    return tcp6_stream(tcp_stream(s_, id_));
-  }
-  if (!c->c.finished())
-    c->c.abort();
-  s_->flush_conn(*c);
-  s_->after_change(*c);
-  if (w_.canceled)
-    return std::unexpected(io::error::canceled);
-  return std::unexpected(c->c.error().value_or(io::error::connection_refused));
+  // The outcome with every code, then the step that throws the failures (decision 0096).
+  return io::raise_failures([&]() noexcept -> io::outcome<tcp6_stream> {
+    if (!started_)
+      return std::unexpected(early_);
+    auto* c = s_->conn(id_);
+    if (!c)
+      return std::unexpected(io::error::connection_aborted);
+    c->connecting = false;
+    if (c->c.established_once() && !c->c.error()) {
+      c->attached = true;
+      return tcp6_stream(tcp_stream(s_, id_));
+    }
+    if (!c->c.finished())
+      c->c.abort();
+    s_->flush_conn(*c);
+    s_->after_change(*c);
+    if (w_.canceled)
+      return std::unexpected(io::error::canceled);
+    return std::unexpected(c->c.error().value_or(io::error::connection_refused));
+  }());
 }
 
 } // namespace vtr::net

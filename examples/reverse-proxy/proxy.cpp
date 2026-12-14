@@ -13,7 +13,7 @@
 #include <cstring>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
-#include <vtr/uring/net.hpp>
+#include <vtr/uring/legacy.hpp>
 
 using namespace vtr;
 
@@ -23,10 +23,10 @@ fixed_buffer_pool<4096, 32> resp_pool;    // their response buffers
 fixed_buffer_pool<16384, 32> client_pool; // the proxy's (and test's) client buffers
 
 struct uring_connector {
-  using stream_type = uring::tcp_stream;
+  using stream_type = uring::legacy::tcp_stream;
   uring::ring* ring;
   auto operator()(io::ipv4_endpoint to, io::cancel_token t = {}) const {
-    return uring::connect(*ring, to, t);
+    return uring::legacy::connect(*ring, to, t);
   }
 };
 using proxy_t = proxy_app::proxy_handler<uring_connector, exec::executor>;
@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
   proxy_app::origin_handler origin;
   proxy_app::server_state origin_state;
   origin_state.cfg.limits.max_body = 1 << 20;
-  auto origin_l = uring::tcp_listener::listen(ring, {loopback, 0});
+  auto origin_l = uring::legacy::listen(ring, {loopback, 0});
   if (!origin_l)
     return 2;
   io::ipv4_endpoint upstream = origin_l->local_endpoint();
@@ -72,8 +72,7 @@ int main(int argc, char** argv) {
   proxy_app::server_state proxy_state;
   proxy_state.cfg.limits.max_body = 1 << 20;
   const auto port = test ? std::uint16_t{0} : static_cast<std::uint16_t>(std::atoi(argv[1]));
-  auto proxy_l =
-      uring::tcp_listener::listen(ring, {test ? loopback : io::ipv4_address::any(), port});
+  auto proxy_l = uring::legacy::listen(ring, {test ? loopback : io::ipv4_address::any(), port});
   if (!proxy_l)
     return 2;
   int result = 0;

@@ -25,6 +25,7 @@
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
 namespace web_app::rpi {
@@ -59,8 +60,8 @@ public:
     composition* c;
 #ifdef VTR_WEB_APP_TEST_SERVICES
     static constexpr bool stats_route = true;
-    net::tcp_listener& discard_listener() { return *c->discard; }
-    net::tcp_listener& chargen_listener() { return *c->chargen; }
+    net::legacy::tcp_listener& discard_listener() { return *c->discard; }
+    net::legacy::tcp_listener& chargen_listener() { return *c->chargen; }
 #endif
     static constexpr bool address_events = true;
     void on_mdns_state(mdns::state s, const char* hostname) noexcept {
@@ -71,7 +72,7 @@ public:
     }
     exec::executor& timers() { return c->ex; }
     exec::executor& spawner() { return c->ex; }
-    net::tcp_listener& http_listener() { return *c->listener; }
+    net::legacy::tcp_listener& http_listener() { return *c->listener; }
     net::udp_socket& mdns_socket() { return *c->mdns_sock; }
     io::ipv4_address address() const noexcept { return c->st->interface().address; }
     bool on_link(io::ipv4_address to) const noexcept { return c->st->interface().on_link(to); }
@@ -178,7 +179,7 @@ public:
     st.emplace(scfg, clock, tx_pool, tcp_memory);
     net::attach_device(*st, nic);
     st->enable_reassembly(reasm_pool);
-    auto l = st->tcp_listen(80);
+    auto l = net::legacy::tcp_listen(*st, 80);
     auto m = st->udp_bind(mdns::port);
     auto d = st->udp_bind(dhcp::client_port);
     if (!l || !m || !d)
@@ -187,8 +188,8 @@ public:
     mdns_sock.emplace(std::move(*m));
     dhcp_sock.emplace(std::move(*d));
 #ifdef VTR_WEB_APP_TEST_SERVICES
-    auto ds = st->tcp_listen(9);
-    auto cg = st->tcp_listen(19);
+    auto ds = net::legacy::tcp_listen(*st, 9);
+    auto cg = net::legacy::tcp_listen(*st, 19);
     if (!ds || !cg)
       return false;
     discard.emplace(std::move(*ds));
@@ -239,10 +240,10 @@ public:
   bool usb_up = false;
   bool reported_ready = false;
   std::optional<native_stack> st;
-  std::optional<net::tcp_listener> listener;
+  std::optional<net::legacy::tcp_listener> listener;
   std::optional<net::udp_socket> mdns_sock, dhcp_sock;
 #ifdef VTR_WEB_APP_TEST_SERVICES
-  std::optional<net::tcp_listener> discard, chargen;
+  std::optional<net::legacy::tcp_listener> discard, chargen;
 #endif
   std::optional<notifying_dhcp_host> adapter;
   std::optional<dhcp_client> dhcp;

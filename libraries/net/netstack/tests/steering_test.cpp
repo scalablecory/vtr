@@ -544,10 +544,9 @@ task<void> hear(net::tcp_stream s, buffer_pool& pool, unsigned (&heard)[cores]) 
 // Accepts the cores' connections, each read by a task of its own (one reader in turn would
 // let the listen queue overflow when sixteen arrive at once).
 task<void> sink(net::stack& st, exec::executor& ex, buffer_pool& pool, unsigned (&heard)[cores]) {
-  auto l = st.tcp_listen(sink_port);
-  VTR_ASSERT(l.has_value());
+  auto listener = st.tcp_listen(sink_port);
   for (;;) {
-    auto s = co_await l->accept();
+    auto s = co_await listener.accept();
     if (!s)
       co_return;
     ex.spawn(hear(std::move(*s), pool, heard));
@@ -584,9 +583,7 @@ outcome run_guest(std::uint64_t seed, bool spread, int connections, sim::link_co
     c.tcp_mem.resize(net::sized_stack<>::tcp_memory_needed(cfg));
     c.st = std::make_unique<net::sized_stack<>>(cfg, time::clock_ref(n.clock), c.tx, c.tcp_mem);
     net::attach_device(*c.st, nic); // every core transmits through the one device
-    auto l = c.st->tcp_listen(http_port);
-    REQUIRE(l.has_value());
-    c.listener.emplace(std::move(*l));
+    c.listener.emplace(c.st->tcp_listen(http_port));
   }
   if (spread) {
     n.ex.spawn(distribute(n.w, nic, g, dist_pool, stop.token()));

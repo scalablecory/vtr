@@ -5,6 +5,7 @@
 
 #include <sys/wait.h>
 #include <unistd.h>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/failing.hpp>
 
 using namespace m1_sim;
@@ -130,7 +131,7 @@ namespace {
 // chargen: one that never reads, so the server's sends stall on its zero window).
 task<void> silent_client(exec::executor& ex, net::stack& st, io::ipv4_address server,
                          std::uint16_t port, io::cancel_token stop, bool* connected) {
-  auto s = co_await st.tcp_connect({server, port}, stop);
+  auto s = co_await net::legacy::tcp_connect(st, {server, port}, stop);
   if (!s)
     co_return;
   *connected = true;
@@ -141,7 +142,7 @@ bool bulk_session_times_out(bool generate) {
   network n(7);
   auto& server = n.add_host(1);
   auto& client = n.add_host(2);
-  auto l = server.net.tcp_listen(generate ? 19 : 9);
+  auto l = net::legacy::tcp_listen(server.net, generate ? 19 : 9);
   REQUIRE(l.has_value());
   fixed_buffer_pool<2048, 32> pool;
   web_app::bulk_stats st{};
@@ -177,7 +178,7 @@ TEST_CASE("m1-sim: a failing bulk accept backs off instead of spinning") {
   if (pid == 0) {
     ::alarm(20);
     network n(1);
-    io::testing::failing_listener l; // no_buffer_space on every accept
+    io::legacy_listener<io::testing::failing_listener> l; // no_buffer_space on every accept
     fixed_buffer_pool<2048, 4> pool;
     web_app::bulk_stats st{};
     io::cancel_source stop;

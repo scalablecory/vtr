@@ -8,6 +8,7 @@
 // uses tools/netns/run_in_netns.py). The test plays 10.0.0.2.
 #include "sim_network.hpp"
 
+#include <vtr/core/failure.hpp>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/ip/icmp6.hpp>
 #include <vtr/ip/ipv4.hpp>
@@ -243,16 +244,19 @@ task<void> capture(sim::packet_port& p, frame_pool& pool, std::vector<frame>* ou
 }
 template <class Stream>
 task<void> serve_one(Stream s, frame_pool& pool, bool greet, io::cancel_token t) {
-  if (greet) {
-    auto l = pool.try_acquire();
-    std::memcpy(l.append(5).data(), "hello", 5);
-    auto w = co_await s.write(std::move(l), t);
-    VTR_ASSERT(w.status.has_value());
-  }
-  for (;;) {
-    auto c = co_await s.read(pool.try_acquire(), t);
-    if (!c.status || *c.status == 0)
-      break;
+  try {
+    if (greet) {
+      auto l = pool.try_acquire();
+      std::memcpy(l.append(5).data(), "hello", 5);
+      auto w = co_await s.write(std::move(l), t);
+      VTR_ASSERT(w.status.has_value());
+    }
+    for (;;) {
+      auto c = co_await s.read(pool.try_acquire(), t);
+      if (!c.status || *c.status == 0)
+        break;
+    }
+  } catch (const vtr::connection_failure&) { // the scenario's peer reset the connection
   }
   s.close();
 }
@@ -288,11 +292,8 @@ public:
       (void)collect(seconds(3)); // DAD
       VTR_ASSERT(st.ipv6_source_for(peer_ip6) == target_ip6);
     }
-    auto l = listen(st, listen_port);
-    auto g = listen(st, greeting_port);
-    VTR_ASSERT(l.has_value() && g.has_value());
-    listener_ = std::move(*l);
-    greeter_ = std::move(*g);
+    listener_ = listen(st, listen_port);
+    greeter_ = listen(st, greeting_port);
     n_.ex.spawn(capture(port_, pool_, &got_, stop_.token()));
     n_.ex.spawn(serve(listener_, n_.ex, app_pool_, false, stop_.token()));
     n_.ex.spawn(serve(greeter_, n_.ex, app_pool_, true, stop_.token()));

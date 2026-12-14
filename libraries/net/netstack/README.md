@@ -196,6 +196,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `include/vtr/net/host_adapters.hpp`: `dhcp_host_adapter`, `dhcp6_host_adapter`, the
   socket sources and the interface-address callbacks that attach the protocol clients to
   a stack.
+- `include/vtr/net/legacy.hpp`: `net::legacy`, the TCP streams, listeners, connects and
+  sources in the old form (failures as codes) for callers not yet converted.
 - `include/vtr/net/detail/ipv6_tables.hpp`: the IPv6 state (addresses, neighbor cache,
   routers, prefixes, pending frames, MLD groups, path MTUs), held only by a stack whose
   limits ask for IPv6.
@@ -261,7 +263,8 @@ again on a quiet machine.
 ## Ownership and lifetime
 The stack owns connection, listener and socket slots (fixed counts) and the TCP ring
 memory passed at construction. Handles are (index, generation) pairs; operations on a
-handle whose slot was reused fail with `error::closed`. A closed stream finishes its
+handle whose slot was reused fail with `error::closed` (a TCP stream's throw it as
+`state_conflict`, below). A closed stream finishes its
 connection in the background (FIN, TIME-WAIT); when every slot is busy, TIME-WAIT slots
 are reused, then closed ones waiting only on FINs, then a closed one whose peer has
 stopped answering (its data or FIN timed out at least once, or a zero-window probe went
@@ -287,6 +290,36 @@ Write options (decision 0027): `flush` sends what Nagle's algorithm holds at onc
 (`tcp::connection::push`); `flush_and_shutdown_write` queues the FIN before the data goes
 out, so a response and its FIN leave in one segment when the peer's window has room
 (`netstack_test` counts the frames: one, against two for a write then `shutdown_write()`).
+
+### Errors
+
+The TCP handles are converted to decision 0096 (`io::byte_stream`'s converted form,
+async-io's README, Errors); UDP sockets still return failures as values until the
+datagram family converts.
+
+- `tcp_listen`, `tcp6_listen`: throw `state_conflict` (`address_in_use`) for a port
+  already listened on, in either family; `out_of_space` (`no_space`) when every listener
+  slot of `stack_limits` is taken (a configuration limit, not one to wait out);
+  `tcp6_listen` throws `invalid_argument` (`unsupported`) on a stack without IPv6.
+- `tcp_connect`, `tcp6_connect`: throw `invalid_argument` for a broadcast, multicast or
+  port-0 destination, and (`address_unavailable`, `unsupported`) with no source address
+  or no IPv6; `connection_failure` for a refusal (`connection_refused`), a timeout
+  (`timed_out`), no route (`network_unreachable`) or an ICMP hard error. `canceled` and
+  `no_buffer_space` (every connection slot busy: wait and retry) stay values.
+- `accept`: the values are `io::is_accept_outcome`'s (`closed` for a closed listener,
+  `connection_aborted` for a queued connection the peer reset, `canceled`); nothing else
+  is expected, and anything else would throw.
+- `read`, `write`, `write_owned`, `write_gather`: `connection_failure`
+  (`connection_reset`, `connection_aborted`, `timed_out`) when the connection fails;
+  `state_conflict` (`closed`) for a closed or reclaimed handle and for a write after
+  `shutdown_write()`; `invalid_argument` for a read into a lease with no spare room.
+  End of stream (0 bytes) and `canceled` are values. The lease goes back to its pool as
+  the exception leaves the awaiter; the stream is then usable only for `close()`.
+- `shutdown_write()`: throws `state_conflict` (`closed`) on a closed handle.
+
+Callers not yet converted (http, tls-stream, dns, the compositions, until 13j's E9) use
+`vtr/net/legacy.hpp`: `net::legacy::tcp_stream` and the rest wrap these in
+`io::legacy_stream` and friends, which return each thrown code as before.
 
 ## Cancellation
 All waits take tokens; canceled operations complete with `error::canceled`. Cancellation

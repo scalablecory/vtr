@@ -7,7 +7,7 @@
 namespace {
 task<void> connect6_flag(net::stack& st, io::ipv6_endpoint to, io::result<net::tcp6_stream>* out,
                          bool* done) {
-  *out = co_await st.tcp6_connect(to);
+  co_await connect6(st, to, out);
   *done = true;
 }
 } // namespace
@@ -164,9 +164,8 @@ TEST_CASE("netstack-ipv6: a Packet Too Big quoting data in flight resizes a conn
   introduce(t);
   fixed_buffer_pool<2048, 16> pool;
   auto l = t.h.net.tcp6_listen(90);
-  REQUIRE(l.has_value());
   net::tcp6_stream keep;
-  auto seg = open_unacked(t, *l, pool, 4000, &keep);
+  auto seg = open_unacked(t, l, pool, 4000, &keep);
   REQUIRE(seg.size() > 1400u);
   // A sequence number far outside the window: ignored.
   auto stale = seg;
@@ -192,7 +191,7 @@ TEST_CASE("netstack-ipv6: a Packet Too Big quoting data in flight resizes a conn
   // A new connection to that destination starts from the estimate (its peer offering an
   // MSS for 1500 bytes).
   net::tcp6_stream keep2;
-  auto seg2 = open_unacked(t, *l, pool, 4001, &keep2);
+  auto seg2 = open_unacked(t, l, pool, 4001, &keep2);
   CHECK(!seg2.empty());
   CHECK(seg2.size() <= 1280u);
   CHECK(seg2.size() > 1200u);
@@ -206,9 +205,8 @@ TEST_CASE("netstack-ipv6: a router advertisement's smaller link MTU resizes the 
   introduce(t);
   fixed_buffer_pool<2048, 16> pool;
   auto l = t.h.net.tcp6_listen(90);
-  REQUIRE(l.has_value());
   net::tcp6_stream keep;
-  auto seg = open_unacked(t, *l, pool, 4000, &keep);
+  auto seg = open_unacked(t, l, pool, 4000, &keep);
   REQUIRE(seg.size() > 1400u);
   const std::size_t mark = t.peer.captured.size();
   t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), ra_msg({}, 0, 0, 1280)));

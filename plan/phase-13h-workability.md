@@ -721,6 +721,18 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
               trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 13j E8 Streams self-review (2026-12-14): `hal/arm/tests/mutations.json`'s
+        three failing entries: the `pl011.hpp` "transmit interrupt masked" mutant does not
+        build (it drops `more`'s only read; write `(void)more;`), and the two
+        `hal/aarch64/src/machine.cpp` QEMU entries (SPI enable, level SPI re-enable)
+        survive, needing an oracle that sees the interrupt (a checked device-interrupt
+        count in every demo mode, or `bind_irq` against a GIC model) and a check that
+        `--cmd` rebuilds the image from the mutated file; a deterministic test for a send a
+        requested cancel cuts short (uring's `cancel_asked`); a shared test helper
+        recording a thrown code (about 60 lines repeated in four test files); a script
+        listing a function's call sites; `no_shell_edits.py` letting a write into the
+        scratchpad through (the `errors.md` audit rule is done). `mutate.py --since` and `--check-spec` and `build-test --keep-going`
+        are filed above.
   - [ ] From the 12d web router self-review (2026-12-14): a callgrind script counting
         instructions per operation, so a busy machine still gives usable ratios;
         `tools/cmake_tests.py` keeps empty list items as CMake's `list(LENGTH)` does;

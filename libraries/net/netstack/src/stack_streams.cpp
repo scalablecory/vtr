@@ -59,10 +59,10 @@ stack::udp_slot* stack::udp(handle_id id) noexcept {
   return u.in_use && u.generation == id.generation ? &u : nullptr;
 }
 
-io::result<tcp_listener> stack::tcp_listen(std::uint16_t port) noexcept {
+tcp_listener stack::tcp_listen(std::uint16_t port) {
   for (auto& l : listeners_)
     if (l.in_use && l.port == port)
-      return std::unexpected(io::error::address_in_use);
+      vtr::raise<vtr::state_conflict>(io::error::address_in_use);
   for (std::size_t i = 0; i < listeners_.size(); ++i) {
     auto& l = listeners_[i];
     if (l.in_use)
@@ -73,7 +73,8 @@ io::result<tcp_listener> stack::tcp_listen(std::uint16_t port) noexcept {
     l.head = l.count = 0;
     return tcp_listener(this, static_cast<std::uint16_t>(i));
   }
-  return std::unexpected(io::error::no_buffer_space);
+  // Every slot taken: a configuration limit (stack_limits::listeners), not a wait.
+  vtr::raise<vtr::out_of_space>(io::error::no_space);
 }
 
 stack::connect_awaiter stack::tcp_connect(io::ipv4_endpoint to, io::cancel_token t) noexcept {
@@ -106,14 +107,13 @@ void tcp_stream::abort() noexcept {
   }
 }
 
-io::result<void> tcp_stream::shutdown_write() noexcept {
+void tcp_stream::shutdown_write() {
   auto* c = s_ ? s_->conn(id_) : nullptr;
   if (!c)
-    return std::unexpected(io::error::closed);
+    vtr::raise<vtr::state_conflict>(io::error::closed);
   c->c.shutdown_write();
   s_->flush_conn(*c);
   s_->after_change(*c);
-  return {};
 }
 
 void tcp_stream::set_nodelay(bool on) noexcept {
@@ -166,7 +166,7 @@ tcp_stream::read_awaiter::~read_awaiter() {
 
 bool tcp_stream::read_awaiter::await_ready() noexcept {
   auto* c = s_ ? s_->conn(id_) : nullptr;
-  if (!c)
+  if (!c || l_.tailroom() == 0) // closed, or no room to read into: refused at once
     return true;
   const auto& k = c->c;
   return k.readable_bytes() > 0 || k.eof() || k.error() || k.finished();
@@ -181,28 +181,34 @@ bool tcp_stream::read_awaiter::await_suspend(std::coroutine_handle<> h) noexcept
   return true;
 }
 
-io::completion<std::size_t> tcp_stream::read_awaiter::await_resume() noexcept {
-  auto* c = s_ ? s_->conn(id_) : nullptr;
-  if (!c)
+io::completion<std::size_t> tcp_stream::read_awaiter::await_resume() {
+  // The completion with every code, then the step that throws the failures (concepts.hpp's
+  // byte_stream: decision 0096), the lease released first.
+  return io::raise_failures([&]() noexcept -> io::completion<std::size_t> {
+    auto* c = s_ ? s_->conn(id_) : nullptr;
+    if (!c)
+      return {std::unexpected(io::error::closed), std::move(l_)};
+    if (l_.tailroom() == 0) // a read of 0 bytes would look like the end of the stream
+      return {std::unexpected(io::error::invalid_argument), std::move(l_)};
+    auto& k = c->c;
+    // Bytes delivered straight into the lease come first: the ring was empty then.
+    const std::size_t direct = sink_offered_ ? k.take_sunk() : 0;
+    sink_offered_ = false;
+    l_.commit(static_cast<std::uint32_t>(direct));
+    if (direct > 0 || k.readable_bytes() > 0) {
+      const std::size_t n = direct + k.read(l_.spare());
+      l_.commit(static_cast<std::uint32_t>(n - direct));
+      s_->flush_conn(*c); // window update
+      return {n, std::move(l_)};
+    }
+    if (w_.canceled)
+      return {std::unexpected(io::error::canceled), std::move(l_)};
+    if (k.eof())
+      return {std::size_t{0}, std::move(l_)};
+    if (auto e = k.error())
+      return {std::unexpected(*e), std::move(l_)};
     return {std::unexpected(io::error::closed), std::move(l_)};
-  auto& k = c->c;
-  // Bytes delivered straight into the lease come first: the ring was empty then.
-  const std::size_t direct = sink_offered_ ? k.take_sunk() : 0;
-  sink_offered_ = false;
-  l_.commit(static_cast<std::uint32_t>(direct));
-  if (direct > 0 || k.readable_bytes() > 0) {
-    const std::size_t n = direct + k.read(l_.spare());
-    l_.commit(static_cast<std::uint32_t>(n - direct));
-    s_->flush_conn(*c); // window update
-    return {n, std::move(l_)};
-  }
-  if (w_.canceled)
-    return {std::unexpected(io::error::canceled), std::move(l_)};
-  if (k.eof())
-    return {std::size_t{0}, std::move(l_)};
-  if (auto e = k.error())
-    return {std::unexpected(*e), std::move(l_)};
-  return {std::unexpected(io::error::closed), std::move(l_)};
+  }());
 }
 
 tcp_stream::write_awaiter::~write_awaiter() { stack::unregister_waiter(w_); }
@@ -255,31 +261,33 @@ std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_
   return n;
 }
 
-io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() noexcept {
-  // Written by the stack when room appeared; the connection may have failed since, but
-  // the bytes are in its send buffer, as with any write that completed before a failure.
-  if (done_)
-    return {written_, std::move(l_)};
-  auto* c = s_ ? s_->conn(id_) : nullptr;
-  if (!c)
-    return {std::unexpected(io::error::closed), std::move(l_)};
-  auto& k = c->c;
-  if (auto e = k.error())
-    return {std::unexpected(*e), std::move(l_)};
-  if (!k.can_write())
-    return {std::unexpected(k.write_shut() ? io::error::invalid_argument : io::error::closed),
-            std::move(l_)};
-  if (l_.size() == 0 || (owned_ ? k.external_room() : k.writable_bytes() > 0)) {
-    const std::size_t n = s_->write_now(*c, l_, owned_, opt_, gather_);
-    if (opt_ == io::write_option::flush_and_shutdown_write)
-      s_->after_change(*c); // as shutdown_write() does
-    if (owned_)
-      l_.reset(); // sent whole (or empty): an owned write returns no lease
-    return {n, std::move(l_)};
-  }
-  // Without room, the waiter was only ever woken by cancellation: the stack writes for a
-  // waiter when room appears.
-  return {std::unexpected(io::error::canceled), std::move(l_)};
+io::completion<std::size_t> tcp_stream::write_awaiter::await_resume() {
+  // As the read's: every code, then the step that throws the failures.
+  return io::raise_failures([&]() noexcept -> io::completion<std::size_t> {
+    // Written by the stack when room appeared; the connection may have failed since, but
+    // the bytes are in its send buffer, as with any write that completed before a failure.
+    if (done_)
+      return {written_, std::move(l_)};
+    auto* c = s_ ? s_->conn(id_) : nullptr;
+    if (!c)
+      return {std::unexpected(io::error::closed), std::move(l_)};
+    auto& k = c->c;
+    if (auto e = k.error())
+      return {std::unexpected(*e), std::move(l_)};
+    if (!k.can_write()) // shut down (decision 0096 R10: a write after it is misuse), or closed
+      return {std::unexpected(io::error::closed), std::move(l_)};
+    if (l_.size() == 0 || (owned_ ? k.external_room() : k.writable_bytes() > 0)) {
+      const std::size_t n = s_->write_now(*c, l_, owned_, opt_, gather_);
+      if (opt_ == io::write_option::flush_and_shutdown_write)
+        s_->after_change(*c); // as shutdown_write() does
+      if (owned_)
+        l_.reset(); // sent whole (or empty): an owned write returns no lease
+      return {n, std::move(l_)};
+    }
+    // Without room, the waiter was only ever woken by cancellation: the stack writes for a
+    // waiter when room appears.
+    return {std::unexpected(io::error::canceled), std::move(l_)};
+  }());
 }
 
 // --- tcp_listener
@@ -329,14 +337,20 @@ bool tcp_listener::accept_awaiter::await_suspend(std::coroutine_handle<> h) noex
   return s_->register_waiter(w_, s_->listeners_[index_].acceptor, h, t_);
 }
 
-io::result<tcp_stream> tcp_listener::accept_awaiter::await_resume() noexcept {
+// Every code accept_awaiter::await_resume can meet is one of io::is_accept_outcome's values,
+// so nothing here throws; the step stays, so a code added later throws as concepts.hpp says.
+io::outcome<tcp_stream> tcp_listener::accept_awaiter::await_resume() {
+  return io::raise_failures(accepted(), &io::is_accept_outcome);
+}
+
+io::outcome<tcp_stream> tcp_listener::accept_awaiter::accepted() noexcept {
   if (!s_ || !s_->listeners_[index_].in_use)
     return std::unexpected(io::error::closed);
-  auto& l = s_->listeners_[index_];
-  while (l.count) {
-    const auto i = l.backlog[l.head];
-    l.head = static_cast<std::uint8_t>((l.head + 1) % accept_backlog);
-    --l.count;
+  auto& listening = s_->listeners_[index_];
+  while (listening.count) {
+    const auto i = listening.backlog[listening.head];
+    listening.head = static_cast<std::uint8_t>((listening.head + 1) % accept_backlog);
+    --listening.count;
     auto& c = s_->conns_[i];
     c.queued = false;
     if (c.c.finished()) { // reset while waiting in the backlog
@@ -412,24 +426,27 @@ bool stack::connect_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
   return s_->register_waiter(w_, s_->conn(id_)->connector, h, t_);
 }
 
-io::result<tcp_stream> stack::connect_awaiter::await_resume() noexcept {
-  if (!started_)
-    return std::unexpected(early_);
-  auto* c = s_->conn(id_);
-  if (!c)
-    return std::unexpected(io::error::connection_aborted);
-  c->connecting = false;
-  if (c->c.established_once() && !c->c.error()) {
-    c->attached = true;
-    return tcp_stream(s_, id_);
-  }
-  if (!c->c.finished())
-    c->c.abort();
-  s_->flush_conn(*c);
-  s_->after_change(*c);
-  if (w_.canceled)
-    return std::unexpected(io::error::canceled);
-  return std::unexpected(c->c.error().value_or(io::error::connection_refused));
+io::outcome<tcp_stream> stack::connect_awaiter::await_resume() {
+  // The outcome with every code, then the step that throws the failures (decision 0096).
+  return io::raise_failures([&]() noexcept -> io::outcome<tcp_stream> {
+    if (!started_)
+      return std::unexpected(early_);
+    auto* c = s_->conn(id_);
+    if (!c)
+      return std::unexpected(io::error::connection_aborted);
+    c->connecting = false;
+    if (c->c.established_once() && !c->c.error()) {
+      c->attached = true;
+      return tcp_stream(s_, id_);
+    }
+    if (!c->c.finished())
+      c->c.abort();
+    s_->flush_conn(*c);
+    s_->after_change(*c);
+    if (w_.canceled)
+      return std::unexpected(io::error::canceled);
+    return std::unexpected(c->c.error().value_or(io::error::connection_refused));
+  }());
 }
 
 } // namespace vtr::net

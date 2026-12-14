@@ -11,7 +11,7 @@
 
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
-#include <vtr/uring/net.hpp>
+#include <vtr/uring/legacy.hpp>
 
 using namespace vtr;
 namespace lh = web_app::linux_host;
@@ -23,26 +23,26 @@ fixed_buffer_pool<2048, 16> mdns_pool;
 
 struct env {
   exec::executor& ex;
-  uring::tcp_listener& listener;
+  uring::legacy::tcp_listener& listener;
   uring::udp_socket& mdns;
   io::ipv4_address addr;
   const char* host;
-  uring::tcp_listener& discard;
-  uring::tcp_listener& chargen;
+  uring::legacy::tcp_listener& discard;
+  uring::legacy::tcp_listener& chargen;
   const uring::ring& ring;
 #ifdef VTR_WEB_APP_TLS
-  web_app::https_server<uring::tcp_listener>& tls;
-  uring::tcp_listener& secure;
-  web_app::https_server<uring::tcp_listener>& https() { return tls; }
-  uring::tcp_listener& https_listener() { return secure; }
+  web_app::https_server<uring::legacy::tcp_listener>& tls;
+  uring::legacy::tcp_listener& secure;
+  web_app::https_server<uring::legacy::tcp_listener>& https() { return tls; }
+  uring::legacy::tcp_listener& https_listener() { return secure; }
 #endif
 
   static constexpr bool stats_route = true;
   exec::executor& timers() { return ex; }
   exec::executor& spawner() { return ex; }
-  uring::tcp_listener& http_listener() { return listener; }
-  uring::tcp_listener& discard_listener() { return discard; }
-  uring::tcp_listener& chargen_listener() { return chargen; }
+  uring::legacy::tcp_listener& http_listener() { return listener; }
+  uring::legacy::tcp_listener& discard_listener() { return discard; }
+  uring::legacy::tcp_listener& chargen_listener() { return chargen; }
   uring::udp_socket& mdns_socket() { return mdns; }
   io::ipv4_address address() const noexcept { return addr; }
   buffer_pool& conn_pool() { return ::conn_pool; }
@@ -90,21 +90,21 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "no IPv4 address on %s\n", opt.interface);
     return 1;
   }
-  auto listener = uring::tcp_listener::listen(ring, {io::ipv4_address::any(), opt.port});
+  auto listener = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.port});
   uring::udp_options uo;
   uo.reuse_address = true;
   uo.multicast_group = mdns::group;
   uo.multicast_interface = *addr;
   auto sock = uring::udp_socket::bind(ring, {io::ipv4_address::any(), mdns::port}, uo);
-  auto discard = uring::tcp_listener::listen(ring, {io::ipv4_address::any(), opt.discard_port});
-  auto chargen = uring::tcp_listener::listen(ring, {io::ipv4_address::any(), opt.chargen_port});
+  auto discard = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.discard_port});
+  auto chargen = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.chargen_port});
   if (!listener || !sock || !discard || !chargen) {
     std::fprintf(stderr, "cannot open sockets\n");
     return 1;
   }
 #ifdef VTR_WEB_APP_TLS
-  static web_app::https_server<uring::tcp_listener> tls(lh::tls_config(material));
-  auto secure = uring::tcp_listener::listen(ring, {io::ipv4_address::any(), topt.port});
+  static web_app::https_server<uring::legacy::tcp_listener> tls(lh::tls_config(material));
+  auto secure = uring::legacy::listen(ring, {io::ipv4_address::any(), topt.port});
   if (!secure) {
     std::fprintf(stderr, "cannot open the HTTPS socket\n");
     return 1;
