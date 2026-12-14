@@ -132,6 +132,8 @@ after it) is the `merge-worker` skill.
   and reruns). While a background gate or `mutate.py` runs, edit only Markdown: an edit
   under a running build breaks it. Commit before a gate: `check_release` resolves a
   README's names from `git ls-files` only, so an uncommitted header fails "identifiers".
+- Before a loop of gates, run `tools/ci.sh deps` once: every gate runs it, so one failure
+  there fails them all (2026-12-14: five gates failed on one stale `.pyc`).
 - In an item with several parts, tick each part's sub-item and list its gaps as it lands,
   so a successor can finish from the plan if your session ends (2026-12-14: a worker ran
   out of session with three parts committed and nothing ticked).

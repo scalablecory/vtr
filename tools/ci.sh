@@ -7,7 +7,7 @@
 # Outer and last line run only what changed since it last passed, and carry work left at
 # their deadline over to the next run. The GitHub workflow runs single stages in full:
 # Stages:
-#   build-test <preset>   configure, build, ctest for one preset
+#   build-test <preset>...  configure, build, ctest for each preset in turn
 #   deps                  dependency rules, includes of other components' private
 #                         directories, __GXX_MERGED_TYPEINFO_NAMES on every no-OS
 #                         compile command, the documents' rows, links, paths and ticks, the
@@ -199,7 +199,12 @@ run_stage() {
 }
 
 case "${1:-outer}" in
-  build-test) run_stage "build-test $2" stage_build_test "$2" ;;
+  build-test)
+    # Each preset named runs in turn; the first failure stops (2026-12-14: extra presets
+    # were ignored and the run still said [ok]).
+    [ $# -ge 2 ] || { echo "ci: build-test needs a preset"; exit 2; }
+    shift
+    for preset in "$@"; do run_stage "build-test $preset" stage_build_test "$preset"; done ;;
   deps) run_stage deps stage_deps ;;
   compliance) run_stage compliance stage_compliance ;;
   standalone) run_stage standalone stage_standalone ;;
