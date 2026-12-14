@@ -680,6 +680,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the RP1 SPI and I²C self-review (2026-12-13): `tools/wait.py` honours
+        `--timeout` (it returns after 100 s whatever is given) or documents its cap;
+        `mutate.py` counts a mutant stopped by a `static_assert` as killed.
+  - [ ] From the 13j E4b self-review (2026-12-13): `mutate.py` reports each mutant's
+        result as it finishes and has a mode that builds every mutant before running any;
+        `check_deps`'s refusal of a quoted include in `libraries/` says to move the header
+        to `include/vtr/<name>/detail/`.
   - [ ] From the 13j E4 self-review (2026-12-13):
         - `mutate.py` gets a compile-only pre-pass, so a mutant that doesn't build shows
           up in seconds;

@@ -17,9 +17,9 @@
 // STOP. SCL held low cannot be recovered (12.2.13.2): reported as arbitration.
 #pragma once
 
-#include <concepts>
 #include <cstdint>
 #include <span>
+#include <vtr/designware/i2c_bus.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/rp2350/gpio.hpp>
 #include <vtr/rp2350/rp2350.hpp>
@@ -27,96 +27,19 @@
 
 namespace vtr::rp2350 {
 
-namespace i2c_regs { // Table 1108
-inline constexpr std::uint32_t con = 0x00, tar = 0x04, data_cmd = 0x10, ss_scl_hcnt = 0x14,
-                               ss_scl_lcnt = 0x18, fs_scl_hcnt = 0x1c, fs_scl_lcnt = 0x20,
-                               intr_mask = 0x30, raw_intr_stat = 0x34, clr_intr = 0x40,
-                               clr_tx_abrt = 0x54, clr_stop_det = 0x60, enable = 0x6c,
-                               status = 0x70, txflr = 0x74, rxflr = 0x78, sda_hold = 0x7c,
-                               tx_abrt_source = 0x80, enable_status = 0x9c, fs_spklen = 0xa0;
-// IC_CON (Table 1109): master, speed 2:1 (1 standard, 2 fast and fast plus), RESTART
-// enabled, slave disabled, TX_EMPTY_CTRL.
-inline constexpr std::uint32_t con_master = 1u << 0, con_speed_shift = 1, con_restart_en = 1u << 5,
-                               con_slave_disable = 1u << 6, con_tx_empty_ctrl = 1u << 8;
-// IC_DATA_CMD (Table 1112).
-inline constexpr std::uint32_t cmd_read = 1u << 8, cmd_stop = 1u << 9, cmd_restart = 1u << 10;
-// IC_RAW_INTR_STAT (Table 1119).
-inline constexpr std::uint32_t intr_tx_abrt = 1u << 6, intr_stop_det = 1u << 9;
-// IC_ENABLE (Table 1133), IC_ENABLE_STATUS (Table 1145).
-inline constexpr std::uint32_t enable_enable = 1u << 0, enable_abort = 1u << 1;
-// IC_TX_ABRT_SOURCE (Table 1138).
-inline constexpr std::uint32_t abrt_7b_addr_noack = 1u << 0, abrt_txdata_noack = 1u << 3,
-                               abrt_arb_lost = 1u << 12, abrt_user_abrt = 1u << 16;
-inline constexpr unsigned fifo_depth = 16;
+// The DW_apb_i2c register map (Table 1108), the SCL counts (12.2.14) and the recovery
+// lines' concept are designware's (vtr/designware/i2c_bus.hpp), shared with RP1's I2C.
+namespace i2c_regs {
+using namespace designware::i2c_regs;
+inline constexpr unsigned fifo_depth = 16; // 12.2: the RP2350's IC_TX and IC_RX buffers
 } // namespace i2c_regs
+using designware::i2c_lines;
+using designware::i2c_timing;
+using designware::i2c_timing_for;
 
-// SCL counts for a bus rate (12.2.14): the low period is LCNT + 1 ic_clk cycles and the
-// high period HCNT + SPKLEN + 7 (12.2.14.1); the I2C specification's minimum low and high
-// times of the mode hold, SPKLEN suppresses 50 ns spikes, and the data hold is 300 ns.
-struct i2c_timing {
-  bool ok = false;
-  bool fast = false; // SPEED 2 (fast, fast plus) or 1 (standard)
-  std::uint16_t hcnt = 0, lcnt = 0;
-  std::uint8_t spklen = 0;
-  std::uint16_t sda_hold = 0;
-  std::uint32_t hz = 0; // the rate the counts give, at or below the request
-};
-constexpr i2c_timing i2c_timing_for(std::uint32_t clk_hz, std::uint32_t baud) noexcept {
-  i2c_timing t;
-  if (clk_hz == 0 || baud == 0 || baud > 1'000'000)
-    return t;
-  auto cycles_ns = [&](std::uint64_t ns) {
-    return (std::uint64_t{clk_hz} * ns + 999'999'999) / 1'000'000'000;
-  };
-  // Minimum tLOW and tHIGH (ns) by mode: standard, fast, fast plus.
-  const bool fast = baud > 100'000;
-  const std::uint64_t min_low = baud <= 100'000 ? 4'700 : baud <= 400'000 ? 1'300 : 500;
-  const std::uint64_t min_high = baud <= 100'000 ? 4'000 : baud <= 400'000 ? 600 : 260;
-  std::uint64_t spk = cycles_ns(50);
-  if (spk < 1)
-    spk = 1;
-  const std::uint64_t period = (clk_hz + baud - 1) / baud;
-  std::uint64_t low = (period * 3 + 4) / 5;
-  std::uint64_t high = period - low;
-  if (low < cycles_ns(min_low))
-    low = cycles_ns(min_low);
-  if (high < cycles_ns(min_high))
-    high = cycles_ns(min_high);
-  // LCNT > SPKLEN + 7 and HCNT > SPKLEN + 5.
-  if (low < spk + 9)
-    low = spk + 9;
-  if (high < 2 * spk + 13)
-    high = 2 * spk + 13;
-  const std::uint64_t lcnt = low - 1, hcnt = high - spk - 7;
-  if (spk > 255 || lcnt > 0xffff || hcnt > 0xffff)
-    return t;
-  // IC_SDA_TX_HOLD may not pass LCNT - 2 (Table 1137): 300 ns is under the low period
-  // less two cycles at every rate up to 1 MHz (the test checks it across clocks).
-  const std::uint64_t hold = cycles_ns(300);
-  t.ok = true;
-  t.fast = fast;
-  t.hcnt = static_cast<std::uint16_t>(hcnt);
-  t.lcnt = static_cast<std::uint16_t>(lcnt);
-  t.spklen = static_cast<std::uint8_t>(spk);
-  t.sda_hold = static_cast<std::uint16_t>(hold);
-  t.hz = static_cast<std::uint32_t>(clk_hz / (low + high));
-  return t;
-}
-
-// The bus lines for recovery, open drain: `to_gpio` hands both pins to SIO released (the
-// pull-ups hold them high), `to_i2c` hands them back to the I2C block; `pull_*(true)`
-// pulls a line low, `pull_*(false)` releases it; `scl()` and `sda()` read the lines.
-template <class L>
-concept i2c_lines = requires(L& l, bool on) {
-  { l.to_gpio() } noexcept;
-  { l.to_i2c() } noexcept;
-  { l.pull_scl(on) } noexcept;
-  { l.pull_sda(on) } noexcept;
-  { l.scl() } noexcept -> std::same_as<bool>;
-  { l.sda() } noexcept -> std::same_as<bool>;
-};
-
-// The lines on two GPIOs: SIO with the level low and only the output enable switched.
+// The lines on two GPIOs (designware::i2c_lines; `to_gpio` hands both pins to SIO released,
+// `to_i2c` back to the I2C block): SIO with the level low and only the output enable
+// switched.
 template <regs::bus GB>
 class gpio_i2c_lines {
 public:

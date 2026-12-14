@@ -30,13 +30,14 @@ only here.
 | `uefi/` | UEFI tables, ExitBootServices, the memory map, the RSDP and device tree, ConOut, reset | machine |
 | `bcm2835/` | BCM2835-family blocks: the BCM2835 and BCM2836 interrupt controllers, system timer, mini UART, VideoCore mailbox and property channel, RNG, PM watchdog, reset and power-off; GPIO (the `gpio` concepts) and pads, CPRMAN, the thermal sensor, the board revision code, the framebuffer; SPI0, the AUX SPIs and the BSC I²C masters (the `spi` and `i2c` concepts), the legacy DMA engine | driver |
 | `cadence/` | Cadence IP blocks (Zynq UltraScale+, the Pi 5's RP1): the UART, the GEM Ethernet MAC and its MDIO port | driver |
+| `designware/` | Synopsys DesignWare APB bus blocks over any `regs::bus`: DW_apb_i2c and DW_apb_ssi as the `i2c` and `spi` controllers (bounded in time, bus clear, native and GPIO chip selects), their register models; RP1's I²C and SPI and the RP2350's I2C build on it (decision 0098) | driver |
 | `dwc2/` | Synopsys DesignWare USB 2.0 OTG core as a host (BCM283x; QEMU `raspi3b`), a `usb::host_controller` (decision 0070) | driver |
 | `xhci/` | xHCI 1.2 USB host controller (QEMU `qemu-xhci`; the Pi 4's VL805 and the Pi 5's RP1 controllers), a `usb::host_controller` with a `usb::root_hub` per root port (decision 0091) | driver |
 | `lan95xx/` | SMSC (Microchip) LAN95xx USB 2.0 Ethernet, the LAN9514 of the Pi 1 B+ to 3 B, as an `io::packet_device` over any `usb::host_controller` (decision 0081) | driver |
 | `sdhci/` | SD Host Controller (the BCM283x Arasan "EMMC" block, QEMU `raspi3b` and `sdhci-pci`), an `sd::host_controller` by programmed I/O (decision 0080) | driver |
 | `e1000/` | Intel gigabit NICs: the 82574L (QEMU `e1000e`) and 82576 (QEMU `igb`), one driver with a chip each (decision 0060) | driver |
 | `rp2350/` | Raspberry Pi RP2350 peripherals for the GPSDO HAT: clocks and PLLs with a glitch-free XIN switch, the 64-bit timer, GPIO and pads, PIO (encoder, block driver, edge capture and PPS programs), the SPI master and slave, the I2C master with bus recovery, the UARTs (on `arm`'s PL011) and the receiver's UART switch, DMA (paced and chained channels, the capture ring, SPI by DMA); tested against register models | driver |
-| `rp1/` | The Raspberry Pi RP1 (Pi 5) over PCIe: identification, BARs, blocks claimed once with their clocks and sources, MSI-X routing with IACK, reset recovery, PLLs and clock generators, GPIO bank 0 with its mux, pads and interrupts; the simulated RP1 the RP1 block drivers' tests use (decision 0097) | driver |
+| `rp1/` | The Raspberry Pi RP1 (Pi 5) over PCIe: identification, BARs, blocks claimed once with their clocks and sources, MSI-X routing with IACK, reset recovery, PLLs and clock generators, GPIO bank 0 with its mux, pads and interrupts, the I²C and SPI blocks (on `designware`); the simulated RP1 the RP1 block drivers' tests use (decision 0097) | driver |
 | `ti/` | Texas Instruments parts on SPI and I2C: the DAC8830 DAC and the TMP117 temperature sensor (GPSDO HAT) | driver |
 | `sciosense/` | ScioSense parts on SPI: the AS6500 time-to-digital converter (GPSDO HAT) | driver |
 | `skyworks/` | Skyworks timing parts on I2C: the Si534x clock generator and its DCO steps (GPSDO HAT) | driver |
@@ -72,7 +73,8 @@ above a bus or a card is a library. "Model" means the QEMU device the tests use.
 | NVIC, CMSDK timers and UART (Cortex-M) | `hal/cortex_m` | `cmsdk_timer.hpp`, `cmsdk_uart.hpp` |
 | RISC-V `mtime`/`mtimecmp`, PLIC, NS16550 | `hal/riscv` | `mtimer.hpp`, `plic.hpp`, `ns16550.hpp` |
 | RP2350 clocks, timer, GPIO and pads, PIO, SPI, I2C, UARTs, DMA | `hal/rp2350` | one header each |
-| RP1's PCIe endpoint (BARs, block claims, MSI-X), PLLs and clock generators, GPIO | `hal/rp1` | `rp1.hpp`, `clocks.hpp`, `gpio.hpp` |
+| RP1's PCIe endpoint (BARs, block claims, MSI-X), PLLs and clock generators, GPIO, I²C, SPI | `hal/rp1` | `rp1.hpp`, `clocks.hpp`, `gpio.hpp`, `i2c.hpp`, `spi.hpp` |
+| Synopsys DW_apb_i2c and DW_apb_ssi (RP1, RP2350) | `hal/designware` (decision 0098) | `i2c.hpp`, `i2c_bus.hpp`, `ssi.hpp` |
 | TI DAC8830 DAC, TMP117 temperature sensor | `hal/ti` | `dac8830.hpp`, `tmp117.hpp` |
 | ScioSense AS6500 time-to-digital converter | `hal/sciosense` | `as6500.hpp` |
 | Skyworks Si534x clock generator | `hal/skyworks` | `si534x.hpp` |
@@ -89,7 +91,8 @@ Two families exist, and a driver takes the one that matches how it waits:
 - **`spi` and `i2c`** (with `gpio`, `i2s` and `pwm`; decision 0088): asynchronous. A
   transaction is an operation that owns its lease and completes by interrupt or DMA. A
   new device or controller driver is written against these, with their contract suites.
-  The BCM283x controllers implement them (`hal/bcm2835`); no device driver uses them yet.
+  The BCM283x controllers (`hal/bcm2835`) and the DesignWare ones (`hal/designware`, RP1's
+  through `hal/rp1`) implement them; no device driver uses them yet.
 
 The two coexist; the HAT's drivers are not being ported (decision 0088, consequences).
 `hal/rp2350` has its own `gpio` type, which is not the `gpio` library's.

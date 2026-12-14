@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+The I²C and SPI blocks, experimental (decisions 0088 and 0098): `i2c_block` and
+`spi_block` attach a claimed block to `hal/designware`'s controllers at clk_sys, routed and
+acknowledged through the endpoint; `i2c_gpio_lines` (the bus clear through bank 0's
+overrides), `spi_gpio_selects` and 3.6.1's chip-select counts, the slave-only SPI4 and SPI7
+refused; `rp1_i2c_test` and `rp1_spi_test` over designware's models; the GPIO model's
+`on_pin` hook. `vtr::rp1` now depends on `designware`, `i2c`, `spi` and `time`.
+
 ## 0.2.0
 
 GPIO bank 0, experimental (decisions 0088 and 0097): `claim_gpio` and `gpio_bank` (pins

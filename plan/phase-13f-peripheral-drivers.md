@@ -357,7 +357,36 @@ RP1's peripheral specification is public, so its blocks get models.
             read RIO_IN after IRQRESET and, when it differs from the level the delivered
             edge implies, deliver the missed edge if armed. One more PCIe read per
             delivering pin; catches an odd number of lost edges, never an even number.
-- [ ] RP1 DesignWare SSI (SPI) and DesignWare I²C.
+- [x] RP1 DesignWare SSI (SPI) and DesignWare I²C.
+
+      A new `hal/designware` (decision 0098): DW_apb_i2c and DW_apb_ssi as decision 0088's
+      I²C and SPI controllers over any `regs::bus`, bounded in time. I²C: 7-bit, standard,
+      fast and fast-plus rates, NAK on the address and on data (bytes moved from
+      TX_FLUSH_CNT), arbitration loss, a bounded stretch, a stalled block, the bus clear
+      (nine pulses and a STOP) through recovery lines. SPI: modes 0 to 3, 4 to 32-bit words,
+      native selects for one FIFO burst, GPIO selects past the FIFO with setup, hold and
+      idle times; polled or by interrupt. Register models, virtual clock and drive loop in
+      `testing/`. `hal/rp1`'s `i2c_block`, `spi_block`, `i2c_gpio_lines` (bus clear through
+      bank 0's overrides) and `spi_gpio_selects`; SPI4 and SPI7 refused. `rp2350` takes its
+      DW_apb_i2c map and SCL counts from it. Tests: `designware_i2c_test` (19),
+      `designware_ssi_test` (16), `rp1_i2c_test` (8), `rp1_spi_test` (9): both contracts
+      against both models, polled and by interrupt or MSI; `designware_fuzz` with seeds;
+      mutations in `hal/designware/tests/mutations.json` and `hal/rp1/tests/mutations.json`.
+      - [ ] The README's "To verify on hardware" lists (designware, rp1) checked on a Pi 5
+            (phase 15).
+      - [ ] DMA for SSI and I²C (out of scope here; with the RP1 DMA item).
+      - [ ] `rp2350`'s synchronous `i2c_master` ported onto `designware::i2c_controller`
+            (its poll-count bounds stay until then).
+      - [ ] `designware/detail/op_queue.hpp` and `bcm2835/op_queue.hpp` are copies: extract
+            to a shared component (assigned to the PWM, I²S and ADC worker's first commit).
+      - [ ] The SSI driver clears CTRLR0's SSTE (bit 24) explicitly, and the model gains an
+            SSTE-at-reset option with a test: a DW_apb_ssi 4.x with SSTE set pulses SS_n
+            between words in modes 0 and 2, so a native-select burst would not hold its
+            select. SSTE goes on the "To verify on hardware" list (the self-review).
+      - [ ] `rp1::spi_block` refuses a `native_selects` count above the instance's rather
+            than capping it.
+      - [ ] Benchmark numbers on a quiet machine.
+      - [ ] The adversarial review.
 - [ ] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.
 - [ ] RP1 DMA controller.
 

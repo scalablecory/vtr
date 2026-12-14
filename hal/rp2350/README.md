@@ -1,6 +1,6 @@
 # rp2350
 
-Status: experimental (0.1.0). Decisions 0025, 0038.
+Status: experimental (0.1.1). Decisions 0025, 0038, 0098.
 
 Drivers for the Raspberry Pi RP2350's peripherals, written for the GPSDO HAT (ad-hoc
 plan `plan/adhoc/gpsdo-hat.md`, item F2) from the RP2350 datasheet (release 9 of
@@ -68,7 +68,9 @@ over the real addresses (`rp2350_target_probe`). The composition root is item F3
   `spi_slave<B>` is SPI0 as the Pi's device: `put` replies, `get` what it sent,
   `take_overrun`.
 - `vtr/rp2350/i2c.hpp`: I2C0/I2C1, DW_apb_i2c (12.2), master with 7-bit addresses
-  (the HAT's three TMP117s and the Si5340 on I2C1). `i2c_timing_for` gives the SCL
+  (the HAT's three TMP117s and the Si5340 on I2C1). The register map, `i2c_timing_for`
+  and the `i2c_lines` concept are `hal/designware`'s (`vtr/designware/i2c_bus.hpp`,
+  decision 0098), named here as `rp2350::` too. `i2c_timing_for` gives the SCL
   counts (12.2.14) meeting the mode's minimum low and high times, the spike length (50
   ns) and a 300 ns data hold, at or below the rate; standard, fast and fast-mode plus.
   `i2c_master<B, Lines, Delay>::write_read(addr, w, r)` is `serial_bus::i2c_controller`:
