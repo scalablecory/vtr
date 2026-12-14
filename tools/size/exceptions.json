@@ -26,8 +26,7 @@
   "libraries/security/tls/tests/peer_test.cpp": 2296,
   "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 2039,
   "libraries/storage/exfat/tests/exfat_test.cpp": 1685,
-  "libraries/storage/fat/include/vtr/fat/fat.hpp": 1787,
-  "libraries/storage/fat/tests/fat_test.cpp": 1733
+  "libraries/storage/fat/include/vtr/fat/fat.hpp": 1787
  },
  "functions": {
   "examples/web-app/uefi.cpp:vtr::platform::app_main": 167,

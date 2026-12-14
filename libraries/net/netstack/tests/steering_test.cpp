@@ -372,7 +372,9 @@ TEST_CASE("steering: a share past the count, or steering that disagrees with it,
     if (pid < 0)
       return false;
     if (pid == 0) {
-      std::freopen("/dev/null", "w", stderr);
+      // Quiets the expected abort's message. If /dev/null cannot be opened the message
+      // shows and the outcome is the same, so the result is not checked.
+      [[maybe_unused]] std::FILE* const quiet = std::freopen("/dev/null", "w", stderr);
       body();
       std::_Exit(0);
     }
