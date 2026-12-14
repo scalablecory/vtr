@@ -85,6 +85,7 @@
   "to": "void udp_socket::set_ttl(std::uint8_t ttl) {\n  if (!h_.valid() && false)\n    io::raise_failure(io::error::closed);",
   "test": "uring_test",
   "filter": "set_ttl sets the IP TTL",
+  "expect": "survives",
   "why": "SURVIVES, an equivalent mutant: without the check, setsockopt on the closed handle's -1 fails with EBADF, which from_errno maps to closed, so set_ttl throws the same state_conflict (closed); the check only spares the syscall"
  }
 ]
