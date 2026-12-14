@@ -13,11 +13,17 @@
 // The instances (3.6.1's table): SPI0 has four chip selects, SPI1 and SPI6 three, SPI2,
 // SPI3, SPI5 and SPI8 two; SPI4 and SPI7 are slaves only and are refused (unsupported).
 // Native selects 0 to n-1 are the SS_n lines the composition wired, at most the instance's
-// count (ssi_config::native_selects): they carry only a transaction that
+// count (ssi_config::native_selects): without DMA they carry only a transaction that
 // fits the FIFO, in one burst (ssi.hpp, "Chip selects"); a select past them is a GPIO one,
 // which carries any length and the device's setup, hold and idle times.
 //
-// Interrupts: as i2c.hpp (one level source; poll() steps and then acknowledges).
+// DMA (`Dma`, ssi.hpp's "DMA"): two channels of RP1's DMA controller (dma.hpp) move the
+// words between RP1's SRAM and DR, paced by the block's handshakes, and a native select
+// then carries any length. The leases must lie in the SRAM.
+//
+// Interrupts: as i2c.hpp (one level source; poll() steps and then acknowledges). With DMA,
+// the DMA block's source wakes poll() too: route it to the same line, and call the DMA
+// block's acknowledge() after this poll().
 //
 // The pins: the composition selects the SPI function on SCLK, MOSI, MISO and each native
 // SS_n (gpio_bank::select, Table 4). A GPIO select's pin is taken as a RIO output by
@@ -84,22 +90,25 @@ private:
 };
 
 // One SPI block (see the header comment). Neither copied nor moved: its devices point at
-// it. It keeps the block claimed; the chip and `clock` must outlive it.
+// it. It keeps the block claimed; the chip and `clock` (and a DMA path's controller) must
+// outlive it.
 template <window W, time::clock Clock,
-          designware::ssi_chip_selects Cs = designware::no_gpio_selects>
+          designware::ssi_chip_selects Cs = designware::no_gpio_selects,
+          designware::ssi_dma Dma = designware::no_ssi_dma>
 class spi_block {
 public:
-  using controller_type = designware::ssi_controller<W, Clock, Cs>;
+  using controller_type = designware::ssi_controller<W, Clock, Cs, 8, Dma>;
   using device_type = typename controller_type::device;
 
   // `config`'s clock_hz is replaced by the block's. Its native_selects says how many of the
   // instance's SS_n lines the composition wired (their pins on the SPI function); it is
   // capped at the instance's count (native_selects(id)). Chip selects past them are `Cs`'s.
+  // `dma`: the DMA path (dma.hpp's ssi_dma_for and designware::ssi_axi_dma), or none.
   spi_block(peripheral<W>&& block, Clock& clock, const designware::ssi_config& config,
-            Cs selects = Cs{}) noexcept
+            Cs selects = Cs{}, Dma dma = Dma{}) noexcept
       : p_(std::move(block)),
         c_(p_.registers(), clock, with_block(config, p_.clock_hz(), native_selects(p_.id())),
-           std::move(selects)) {}
+           std::move(selects), std::move(dma)) {}
   spi_block(const spi_block&) = delete;
   spi_block& operator=(const spi_block&) = delete;
 

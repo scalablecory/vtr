@@ -2,18 +2,27 @@
 // IC_TX_ABRT_SOURCE, IC_ENABLE_STATUS, the FIFO levels and IC_DATA_CMD (I²C), of RISR,
 // RXFLR, TXFLR, SR and DR (SPI), or of ISR, ROR, TOR, LRBR and RRBR (I²S), and every read of
 // the I²C recovery lines, comes from the input, all ones included. The identification
-// registers answer as a sound block, so start succeeds. Input: byte 0 picks the controller
-// (bit 4: I²S, else bit 0: SPI), the message (bits 1 to 2: for I²S a write, a read, both at
-// once, or a write in the target role) and whether it runs by interrupt (bit 3); then one
-// little-endian dword per hostile read (designware_seeds.py writes seeds). Checked: the
-// operations complete within one second of virtual time (their bounds hold whatever the
-// registers say), with no more bytes moved than they have, and the controller is idle after.
+// registers answer as a sound block, so start succeeds. DW_axi_dmac (bit 5): every read of
+// its registers but COMPVER and RESET comes from the input (INTSTATUS, CHEN, STATUS, all
+// ones included), and each enable is followed by the input overwriting the channel's items
+// as a hostile write-back; then decode_intstatus and chain_progress on input directly.
+// Input: byte 0 picks the controller (bit 5: DMA, else bit 4: I²S, else bit 0: SPI), the
+// message (bits 1 to 2: for I²S a write, a read, both at once, or a write in the target
+// role; for DMA a copy, to a peripheral, from one, or the decoders alone) and whether it
+// runs by interrupt (bit 3); then one little-endian dword per hostile read
+// (designware_seeds.py writes seeds). Checked: the operations complete within one second of
+// virtual time (their bounds hold whatever the registers say), with no more bytes moved
+// than they have, and the controller is idle after.
+#include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <span>
 #include <utility>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/designware/axi_dma_queue.hpp>
+#include <vtr/designware/axi_dmac.hpp>
 #include <vtr/designware/i2c.hpp>
 #include <vtr/designware/i2s.hpp>
 #include <vtr/designware/ssi.hpp>
@@ -234,13 +243,123 @@ void fuzz_i2s(source& s, unsigned pick, bool irqs) {
 
 } // namespace
 
+// --- DW_axi_dmac -------------------------------------------------------------------------
+
+// The engine's memory: the items of channel 0, then two 64-byte buffers.
+struct dma_memory {
+  alignas(64) std::array<dw::axi_lli, 8> items{};
+  alignas(64) std::array<std::byte, 128> data{};
+};
+
+// Identity addresses inside the memory.
+struct dma_domain {
+  static constexpr bool coherent = true;
+  dma_memory* mem = nullptr;
+  std::expected<vtr::dma_addr, vtr::machine::dma_error>
+  translate(std::span<const std::byte> region) const noexcept {
+    const auto* lo = reinterpret_cast<const std::byte*>(mem);
+    if (region.data() < lo || region.data() + region.size() > lo + sizeof(dma_memory))
+      return std::unexpected(vtr::machine::dma_error::unaddressable);
+    return vtr::dma_addr{reinterpret_cast<std::uintptr_t>(region.data())};
+  }
+  std::expected<vtr::dma_addr, vtr::machine::dma_error> map(const vtr::lease& buffer,
+                                                            vtr::machine::dma_direction) noexcept {
+    return translate(vtr::machine::dma_range(buffer));
+  }
+  void unmap(const vtr::lease&, vtr::machine::dma_direction) noexcept {}
+  std::expected<vtr::dma_addr, vtr::machine::dma_error>
+  map_static(std::span<const std::byte> region) noexcept {
+    return translate(region);
+  }
+  void unmap_static(std::span<const std::byte>) noexcept {}
+};
+
+// COMPVER sound and RESET done; every other read from the input. A CHEN write that enables
+// channel 0 is followed by the input written over its items.
+class dmac_bus {
+public:
+  dmac_bus(source* s, dma_memory* mem) noexcept : s_(s), mem_(mem) {}
+  template <vtr::regs::word T>
+  T read(std::uint32_t off) noexcept {
+    if (off == dw::axi_regs::compver)
+      return static_cast<T>(0x3130'322au);
+    if (off == dw::axi_regs::reset)
+      return 0;
+    return static_cast<T>(s_->next());
+  }
+  template <vtr::regs::word T>
+  void write(std::uint32_t off, T value) noexcept {
+    if (off != dw::axi_regs::chen_l || (value & 1u) == 0)
+      return;
+    auto* words = reinterpret_cast<std::uint32_t*>(mem_->items.data());
+    for (std::size_t i = 0; i < sizeof(mem_->items) / 4; ++i)
+      words[i] = s_->next();
+  }
+
+private:
+  source* s_;
+  dma_memory* mem_;
+};
+
+using dmac_t = dw::axi_dmac<dmac_bus, dma_domain>;
+using dma_queue_t = dw::axi_dma_queue<dmac_t, vclock>;
+
+vtr::task<void> dma_op(dma_queue_t& q, vtr::lease a, vtr::lease b, unsigned pick,
+                       dw::dma_completion& out, bool& done) {
+  const dw::dma_peripheral end{vtr::dma_addr{0x4000'0000}, 3, 4, 4};
+  if (pick == 0)
+    out = co_await q.copy(std::move(a), std::move(b));
+  else if (pick == 1)
+    out = co_await q.to_peripheral(std::move(a), end);
+  else
+    out = co_await q.from_peripheral(std::move(b), end);
+  done = true;
+}
+
+void fuzz_dma(source& s, unsigned pick, bool irqs) {
+  // The decoders on input: an end never past the total, an event never both gone and other.
+  const dw::channel_event ev = dw::decode_intstatus(s.next());
+  if (ev.gone && (ev.done || ev.error))
+    std::abort();
+  dma_memory mem;
+  auto* words = reinterpret_cast<std::uint32_t*>(mem.items.data());
+  for (std::size_t i = 0; i < sizeof(mem.items) / 4; ++i)
+    words[i] = s.next();
+  const std::uint32_t width = 1u << (s.next() % 3), status = s.next(), total = s.next() % 4096;
+  if (dw::chain_progress(mem.items, width, status, total) > total)
+    std::abort();
+  if (pick == 3)
+    return;
+  vclock clock;
+  dma_domain domain{&mem};
+  dmac_t dmac(dmac_bus(&s, &mem), domain, {.max_block_items = 4, .interrupts = irqs});
+  if (!dmac.start())
+    return; // a channel that reads as still enabled after the reset: refused, fine
+  auto ch = dmac.claim(0, mem.items);
+  if (!ch)
+    std::abort();
+  dma_queue_t q(std::move(*ch), clock, {.slack = vtr::time::milliseconds(1)});
+  const auto lease_at = [&](std::size_t off) {
+    vtr::lease held = vtr::lease::borrow(std::span<std::byte>(mem.data.data() + off, 64));
+    (void)held.append(64);
+    return held;
+  };
+  dw::dma_completion c;
+  bool done = false;
+  run(q, clock, dma_op(q, lease_at(0), lease_at(64), pick, c, done), done);
+  if (c.transferred > 64 || q.in_flight() != 0)
+    std::abort();
+}
+
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   if (size < 1)
     return 0;
   source s{std::span(data + 1, size - 1)};
   const unsigned pick = (data[0] >> 1) & 3u;
   const bool irqs = (data[0] & 8u) != 0;
-  if ((data[0] & 16u) != 0)
+  if ((data[0] & 32u) != 0)
+    fuzz_dma(s, pick, irqs);
+  else if ((data[0] & 16u) != 0)
     fuzz_i2s(s, pick, irqs);
   else if ((data[0] & 1u) != 0)
     fuzz_ssi(s, pick, irqs);

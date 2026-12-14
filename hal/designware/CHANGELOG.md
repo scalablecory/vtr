@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0
+
+- DW_axi_dmac (`axi_dmac.hpp`): start with a bounded reset, channels claimed with their
+  linked-list items, transfers memory to memory and to or from a peripheral paced by its
+  handshake, chains split at `max_block_items`, completion by interrupt or poll, errors and
+  a dropped link as `fault`, a bounded stop (disable, then abort) with a wedged channel kept
+  out of use, generation-checked tickets, `dma_wmb` before the enable and `dma_rmb` after
+  the end (decision 0095). The decoders `decode_intstatus` and `chain_progress`.
+- `axi_dma_queue.hpp`: a lease queue on one channel (copy, to and from a peripheral) with a
+  bound, cancel, and a wedged channel's leases kept in their slot.
+- The SPI controller's DMA path (`ssi_dma` concept, `no_ssi_dma` by default; `ssi_dma.hpp`'s
+  `ssi_axi_dma`): DMACR, DMATDLR and DMARDLR, the FIFO filled before SER, and a native select
+  carrying any length.
+- Register models: `axi_dmac_model` (with its port and fault switches), DMACR, DMATDLR,
+  DMARDLR and the handshakes in `ssi_model`, `lockstep` for two models in one time.
+- `designware_dma_test`, `designware_ssi_dma_test`, and DMA inputs in `designware_fuzz`.
+  Every DW_axi_dmac register is unverified (Linux's dw-axi-dmac driver).
+
 ## 0.2.0
 
 - DW_apb_i2s as decision 0088's I²S controller (`i2s.hpp`): one stereo port on channel 0,

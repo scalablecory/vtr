@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.28)
-project(vtr-rp1 VERSION 0.4.0 LANGUAGES CXX)
+project(vtr-rp1 VERSION 0.5.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # The Raspberry Pi RP1's PCIe endpoint layer (decision 0097): its BARs, the
 # blocks handed out once, MSI-X routing with IACK, whole-chip reset recovery, the PLLs and
 # clock generators; GPIO bank 0 (decision 0088's concepts); the I2C and SPI blocks on
 # designware's controllers (decision 0098), and the I²S blocks on its DW_apb_i2s controller;
+# the DMA block on its DW_axi_dmac over RP1's SRAM;
 # the PWM blocks, clock outputs and the ADC (decision 0099); and the simulated RP1 on
 # pci::testing::sim_config (include/vtr/rp1/testing/), which the RP1 block drivers' tests
 # build on. Header-only.
@@ -17,6 +18,10 @@ vtr_test(NAME rp1_gpio_test SOURCES tests/rp1_gpio_test.cpp tests/rp1_gpio_irq_t
          DEPS rp1 gpio coro)
 vtr_test(NAME rp1_i2c_test SOURCES tests/rp1_i2c_test.cpp DEPS rp1 coro pools)
 vtr_test(NAME rp1_spi_test SOURCES tests/rp1_spi_test.cpp DEPS rp1 coro pools)
+vtr_test(NAME rp1_dma_test SOURCES tests/rp1_dma_test.cpp DEPS rp1 coro)
+if(TARGET rp1_dma_test)
+  target_compile_definitions(rp1_dma_test PRIVATE VTR_BARRIER_TRACE)
+endif()
 vtr_test(NAME rp1_i2s_test SOURCES tests/rp1_i2s_test.cpp DEPS rp1 coro pools)
 vtr_test(NAME rp1_pwm_test SOURCES tests/rp1_pwm_test.cpp DEPS rp1 coro)
 vtr_test(NAME rp1_adc_test SOURCES tests/rp1_adc_test.cpp DEPS rp1 coro pools)
