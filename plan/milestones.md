@@ -64,16 +64,20 @@ from a finished library. M5b is reached when all of these hold:
 2. **Every phase but 14 and 15 is done.** That covers:
    - 10 and 11 to 11c;
    - 12 to 12e;
-   - 13, 13c to 13e, and 13g to 13j.
+   - 13, 13c to 13e, and 13g to 13k.
 
    Each is done under [rules.md](rules.md#what-implemented-means) and has had its
    `adversarial-review`.
-3. **Nothing in those phases waits on hardware or a cloud account.** When such an item is
-   found, it moves:
+3. **The code is as done as it can be without hardware.** Every driver, composition,
+   bring-up image and test that phases 14 and 15 will run already exists and passes on
+   QEMU or against a model (13g and 13k). Each model's unconfirmed assumptions are listed
+   in its component's README under "To verify on hardware".
+
+   Only the part of an item that cannot be done here moves out, and the code stays:
    - to phase 15 if it needs a board, a unit, a calibrated capture or other physical
-     equipment. Examples: 13d's ZO-fidelity items, and ordering and bringing up 13e's
-     HAT.
-   - to phase 14 if it needs a cloud host.
+     equipment. Examples: running the drivers on boards, 13d's ZO-fidelity
+     measurements, and ordering and populating 13e's HAT.
+   - to phase 14 if it needs a cloud instance.
 
    An item that needs the owner but neither of those stays in M5b and is asked for.
    Examples: 11c's Windows VM and 13d's listening.
@@ -84,21 +88,30 @@ from a finished library. M5b is reached when all of these hold:
 
 ## M6 definition
 
-Hardware bring-up ([phase 15](phase-15-hardware.md)):
+Hardware bring-up ([phase 15](phase-15-hardware.md)). The owner's definition
+(2026-12-13): "the code is as done as it can possibly be. Now we're turning subsystems on
+one by one on real hardware until they're all tested." M6 writes no new drivers or
+features. Each board's bring-up image turns its subsystems on in order; the contract
+suites run on the board as the third backend; and each README's "To verify on hardware"
+list is walked. What the hardware shows is fixed (the model first, then the driver) with
+a test that fails without the fix.
+
+It covers:
 - Hyper-V, on the owner's Windows machine. Its Linux counterpart, KVM, already runs in
   CI.
 - x86-64 bare metal.
+- The microcontrollers.
 - The Raspberry Pi boards.
 - The GPSDO HAT.
-- The items M5b moved to phase 15.
 
-Phase 15 starts only after M5b is declared, and does not wait for M7. M6 is open-ended
-and is reached item by item.
+M6 is reached when every item in phase 15 is checked. Phase 15 starts only after M5b is
+declared, and does not wait for M7.
 
 ## M7 definition
 
-The clouds ([phase 14](phase-14-clouds.md)), with the owner's cloud accounts. M7 is
-reached when:
+Cloud bring-up ([phase 14](phase-14-clouds.md)), with the owner's cloud accounts. It
+follows M6's rule: the code is written and tested in 13g, and M7 turns it on and tests it
+on real instances. M7 is reached when:
 - the application runs on AWS (ENA, NVMe) and Azure (VMBus, MANA), each with its image
   format, metadata and network configuration;
 - the multiple-interface support is verified on a two-NIC instance;

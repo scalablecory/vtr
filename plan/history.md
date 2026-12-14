@@ -19,6 +19,16 @@ fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
   Thread item needs it inside M5b.
 - M5b is every phase but 14 and 15. M6 and M7 both start after M5b, and independently
   of each other.
+- The owner: M6 is bring-up only ("the code is as done as it can possibly be; now we're
+  turning subsystems on one by one on real hardware"). So:
+  - every piece of code phase 15 was to write moved to a new phase, 13k (M5b), against
+    QEMU or models with their unconfirmed points listed. That covers the board bring-up
+    images, PL011 DMA, hardware timestamps, NUMA, the firmware record, entry paths,
+    A72/A76, BCM2711, the 4B's PCIe and GENET, BCM2712 and RP1's services, the rpi-4b
+    and rpi-5 compositions, Wi-Fi, Bluetooth, multimedia and ESP32;
+  - the cloud code went to 13g: ENA, MANA, images, metadata clients and the `uring`
+    NIC features;
+  - phases 14 and 15 now only turn things on and verify them.
 - Hyper-V's pre-work went to phase 13g (M5b): the enlightenments and VMBus on QEMU/KVM,
   NetVSC and StorVSC against a simulated host, a VHDX image and a `hyperv-x86_64`
   composition with its twin. Phase 15 keeps only the run on a real Hyper-V host.

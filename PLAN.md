@@ -55,14 +55,15 @@ Last updated: 2026-12-13. What changed is in [plan/history.md](plan/history.md).
 | [13b](plan/phase-13b-emulated-devices.md) | Boards on emulation: the boot path, the devices the compositions use (USB, SD, GEM, Intel NICs) and the M1 app on QEMU `raspi3b`, `xlnx-zcu102` and `q35` (**M5**, with 13f) | Host, QEMU | Items complete (2026-12-13): the M1 app on raspi3b (Pi 3B, Zero 2 W, the 3B's LAN9514 build), xlnx-zcu102's GEM and q35's e1000e and igb, each with its twin and footprint gate; gaps moved to 13f and 15. Done once last-line passes and the M5 review is through |
 | [13h](plan/phase-13h-workability.md) | Agent workability: the agent-workability review's findings (AW-1 to AW-44) as work, in waves that fan out across agents: true documents, the instructions restructured, checks and ratchets, structural code work, measuring (next, ahead of 13f's remaining items; not an M5 criterion except its correctness questions) | Host | Not started (added 2026-12-13, the owner) |
 | [13f](plan/phase-13f-peripheral-drivers.md) | The drivers no composition needs, on QEMU and register models: the BCM2837 peripherals, serial-bus concepts, PCIe enumeration, xHCI, SDIO, SPI NOR, RP1, RP2350 blocks (**M5**, with 13b) | Host, QEMU | Started: the GPIO, SPI, I²C, I²S and PWM concepts (simulated); partial (no review yet): PCIe enumeration on virt, xHCI on qemu-xhci, and the BCM2837's GPIO, clocks, thermal, revision, framebuffer, BSC I²C, SPI0, AUX SPI and DMA on raspi3b (PCM/I²S, PWM and GPCLK open) |
-| [13g](plan/phase-13g-virtual-machines.md) | Virtual-machine targets on QEMU, ahead of phases 14 and 15: GICv3 and ACPI on Arm, virtio-console, microvm, a DHCPv4 server, and Hyper-V's enlightenments, VMBus, NetVSC and StorVSC on QEMU/KVM and a simulated host (not part of M5) | Host, QEMU | Not started (split from 13b, 2026-12-13) |
+| [13g](plan/phase-13g-virtual-machines.md) | Virtual-machine targets on QEMU, ahead of phases 14 and 15: GICv3 and ACPI on Arm, virtio-console, microvm, a DHCPv4 server; Hyper-V (enlightenments, VMBus, NetVSC, StorVSC) and the clouds' code (ENA, MANA, images, metadata clients, `uring` NIC features) on QEMU/KVM, models and simulated services (not part of M5) | Host, QEMU | Not started (split from 13b, 2026-12-13) |
 | [13i](plan/phase-13i-general-heap.md) | A general-purpose heap, available to no-OS code where a heap fits (pools and arenas stay preferred where performance calls for them): per-core heaps, huge pages where the CPU has them, a hardened default, a `pmr` resource, a Linux `malloc` shim for testing, a coalescing native page allocator (not part of M5; before phase 15) | Host, QEMU | Not started (added 2026-12-13, the owner) |
 | [13j](plan/phase-13j-exceptions.md) | vtr designed around C++ exceptions, with RTTI, in every build: an in-tree no-OS unwinder and runtime with type info and `dynamic_cast`, propagation through coroutines, values kept for non-failures and line-rate input, every library converted by layer (not part of M5; first after it; before phase 15) | Host, QEMU | Not started (added 2026-12-13, the owner) |
+| [13k](plan/phase-13k-hardware-ready.md) | Hardware-ready: every driver, composition and test phase 15 needs that needs no hardware, written against QEMU or models built from the best references, with each model's uncertain points listed for the board (M5b) | Host, QEMU | Not started (added 2026-12-13, the owner's definition of M6) |
 | [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread, Matter, Zigbee (not part of M5) | Host, QEMU | Not started (added 2026-12-11; Matter and Zigbee added 2026-12-13) |
 | [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets (not part of M5) | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); 29 open items carried |
 | [13e](plan/phase-13e-gpsdo-hat.md) | The GPSDO HAT for the Raspberry Pi: BOM, schematic and routed board ready to order, the RP2350 firmware as a vtr image with its twin, the update paths (not part of M5) | Host, QEMU | Started: the HAT's libraries, drivers, firmware composition and twin, and its schematic and placement, landed from the ad-hoc branch (2026-12-12, incomplete); routing, reviews and 28 items open |
-| [14](plan/phase-14-clouds.md) | Clouds: AWS, Azure, and the measurements that need a cloud host's NIC (**M7**, after M5b) | Cloud accounts | Not started |
-| [15](plan/phase-15-hardware.md) | Hardware bring-up, after M5b: Hyper-V, what emulation stood in for verified on boards, and the drivers with neither emulation nor public registers (**M6**) | Hardware | Not started |
+| [14](plan/phase-14-clouds.md) | Clouds, bring-up only: 13g's code run and verified on AWS and Azure instances, and the measurements that need a cloud host's NIC (**M7**, after M5b) | Cloud accounts | Not started |
+| [15](plan/phase-15-hardware.md) | Hardware bring-up only: subsystems turned on one by one with each board's bring-up image, contract suites and each README's "To verify on hardware" list, on Hyper-V, x86-64, the microcontrollers and the Raspberry Pi boards; no new drivers (**M6**, after M5b) | Hardware | Not started |
 
 ## No blocking on hardware
 
@@ -130,9 +131,12 @@ Phases are not strictly sequential:
        - 12e, the store, from its decision record on. Its views follow 13j's
          conventions, and it needs phase 12's open block and SD items closed first.
     3. 12d, whose `json` and `web` need 13i's `pmr` resource. Then 12b and 12c, and the
-       remaining 13-series phases.
+       remaining 13-series phases, 13g and 13k included. 13k's 4B and 5 items need 13f's
+       PCIe, xHCI, SDIO and RP1 layers, and its Wi-Fi item needs phase 10's crypto.
 
-    These, with every other phase but 14 and 15, are M5b. Phase 15 (M6, hardware) and
+    These, with every other phase but 14 and 15, are M5b. Phases 14 and 15 write no new
+    drivers or features: their code is in 13g and 13k, and they only bring it up (the
+    owner, 2026-12-13). Phase 15 (M6, hardware) and
     phase 14 (M7, clouds) start only after M5b is declared, independently of each other
     (the owner, 2026-12-13).
 

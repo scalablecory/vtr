@@ -184,9 +184,15 @@ milestones, open findings go into the next phase, hardware is last.
   - M6 is hardware bring-up: phase 15, Hyper-V included.
   - M7 is the clouds that need the owner's accounts: phase 14.
   - Every other phase belongs to M5b.
-  - Phases 14 and 15 start only after M5b, independently of each other. An item that
-    needs physical hardware moves to phase 15 when it is found, and one that needs a
-    cloud host moves to phase 14.
+  - Phases 14 and 15 start only after M5b, independently of each other.
+  - Bring-up only. M6 is "the code is as done as it can possibly be; now turn subsystems
+    on one by one on real hardware until they're all tested". Phases 14 and 15 write no
+    new drivers or features.
+  - Any code they need is written in M5b (13g, 13k) against QEMU or a model built from
+    the best references, with the model's unconfirmed points in the README under "To
+    verify on hardware".
+  - Only the part of an item that needs a board moves to phase 15, and only the part
+    that needs a cloud instance moves to phase 14.
 - **Coroutine frames** (the owner, 2026-12-13): a frame carries no byte buffers or large
   tables; those come from the buffer pool or an arena. Large frames are not encouraged.
 

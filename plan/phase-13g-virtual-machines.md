@@ -77,6 +77,35 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
     and link faults;
   - its footprint gate.
 
-Exit criteria: the application runs on `virt` with GICv3 and ACPI and on `microvm` in
-ctest, with an out-of-band channel on each. The `hyperv-x86_64` composition runs on
-QEMU/KVM with the enlightenments, and its twin passes over NetVSC.
+## Clouds, ahead of the real instances (moved from phase 14, 2026-12-13)
+
+Phase 14 (M7) only runs on real instances. Its code is written here, against models and
+simulated services, under 13k's method for parts without a public specification
+(models from the best references, the uncertain points in the README under "To verify
+on hardware").
+
+- [ ] ENA (AWS): the admin and I/O queues and LLQ, against a model built from AWS's
+      published ENA documentation. It passes the packet-device contract suite, and the
+      device's completions are fuzzed.
+- [ ] MANA (Azure accelerated networking), against a model. NetVSC is the fallback
+      path whenever MANA is absent or withdrawn, and the switch between the two is
+      tested.
+- [ ] Images:
+      - the formats each provider imports (raw for AWS; fixed-size VHD for Azure);
+      - writers in the image tooling, checked by `qemu-img` and by booting the image on
+        QEMU.
+- [ ] Metadata and network configuration: an AWS IMDSv2 client (session token) and an
+      Azure IMDS client, on the HTTP client, with the network configuration they
+      return applied. Tested against simulated metadata servers in ctest. The responses
+      are untrusted input and get a fuzz target.
+- [ ] `uring` busy polling (`IORING_REGISTER_NAPI`), receive hints, zero-copy sends
+      (`set_zero_copy`) and registered buffers. Implemented and tested for correctness
+      on this machine (loopback and veth). Phase 14 measures them on real NICs.
+
+Exit criteria:
+- the application runs on `virt` with GICv3 and ACPI, and on `microvm`, in ctest, with
+  an out-of-band channel on each;
+- the `hyperv-x86_64` composition runs on QEMU/KVM with the enlightenments, and its twin
+  passes over NetVSC;
+- ENA and MANA pass their contract suites against their models;
+- the cloud images boot on QEMU.

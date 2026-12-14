@@ -291,7 +291,7 @@ QEMU models the blocks of the first six items; the last has register models.
       `partial: no mass-storage class driver (usb-storage is enumerated only)`;
       `partial: scratchpads, 64-byte contexts, port power switching and legacy handoff are
       tested on the register model only (QEMU has none of them)`;
-      `partial: VL805 (its firmware load) and RP1 on hardware are phase 15`;
+      `partial: VL805's firmware load is written in 13k (item 12); RP1 and VL805 on hardware are phase 15`;
       `partial: only the kernel-image platform composes it`.
 - [ ] SDIO bus and function protocol, against a simulated SDIO function written from the
       SDIO simplified specification.
