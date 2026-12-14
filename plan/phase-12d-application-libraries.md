@@ -362,8 +362,10 @@ are the first application that uses phase 12's storage.
           bulk services rather than host options.
         - [ ] `require_leaf_covers`' panic (a leaf that does not cover `<label>.local`) has
           no test: a panic at start; the covered case and `leaf_covers` are tested.
-        - [ ] The summed limits are proven only on UEFI (a mutation in
-          `examples/web-app/tests/mutations.json`); the sim host's stack is the test's.
+        - [ ] No QEMU test sees the summed limits: the stack's defaults already hold every
+          image's options at the tests' load (the call site's mutation survives, kept in
+          `examples/web-app/tests/mutations.json`); `with_needs` and `needs_of` are proven
+          by `hello_web_mdns_twin`.
       - [ ] HTTP/2 on the host's HTTPS as an opt-in `.h2` field of `web::https` (an empty
         tag by default), after checking `http2::serve_connection` can dispatch to a route
         table; it retires `examples/https`'s copy of the TLS slots (M; its `.text` was

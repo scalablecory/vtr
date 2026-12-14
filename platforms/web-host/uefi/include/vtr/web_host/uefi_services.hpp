@@ -77,14 +77,6 @@ struct frames_of<App> {
   using type = typename App::frames_type;
 };
 
-// `base` with `needs` added.
-consteval net::stack_limits plus(net::stack_limits base, web_host::option_needs needs) noexcept {
-  base.connections += needs.connections;
-  base.listeners += needs.listeners;
-  base.udp_sockets += needs.udp_sockets;
-  return base;
-}
-
 template <class Part>
 concept ready_reporter = requires { requires Part::reports_ready; };
 template <class Part>
@@ -105,7 +97,7 @@ public:
   static constexpr bool has = context_type::template has<O>;
   static constexpr bool secure = context_type::secure;
   static constexpr net::stack_limits stack_limits =
-      detail::plus(default_limits, web_host::needs_of<Options...>);
+      web_host::with_needs(default_limits, web_host::needs_of<Options...>);
   static constexpr bool reports_ready = (detail::ready_reporter<part_type<Options>> || ...);
 
   // `running` lives as the image, and so do `options` (run never returns once serving).

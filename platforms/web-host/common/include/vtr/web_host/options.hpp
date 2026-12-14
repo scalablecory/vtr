@@ -36,6 +36,16 @@ struct option_needs {
   unsigned udp_sockets = 0;
 };
 
+// `base` (a net::stack_limits) with `needs` added to its TCP connections, listeners and
+// UDP sockets: a native-stack host's tables for its options.
+template <class Limits>
+constexpr Limits with_needs(Limits base, option_needs needs) noexcept {
+  base.connections += needs.connections;
+  base.listeners += needs.listeners;
+  base.udp_sockets += needs.udp_sockets;
+  return base;
+}
+
 // Discard and chargen sessions served at once, per service (web::test_services).
 inline constexpr unsigned bulk_sessions = 2;
 
