@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-designware VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# Synopsys DesignWare APB peripherals any SoC may carry (decision 0098): DW_apb_i2c's register
+# map and timing (shared with hal/rp2350's synchronous master) and its decision 0088 I²C
+# controller; DW_apb_ssi's SPI controller. Header-only, over any regs::bus; the register
+# models in include/vtr/designware/testing/ are what RP1's tests attach.
+vtr_library(NAME designware KIND driver HEADER_ONLY DEPS regs i2c spi time async-io buffer)
+vtr_test(NAME designware_i2c_test SOURCES tests/designware_i2c_test.cpp DEPS designware coro pools)

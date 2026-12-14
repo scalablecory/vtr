@@ -23,7 +23,7 @@
                  "signal-envelope", "gain-curve", "audio-dynamics",
                  "audio-meter", "audio-transition"],
     "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
-               "ti", "sciosense", "skyworks", "rp2350", "rp1"],
+               "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1"],
     "hosted": ["allocators-hosted", "random-linux", "simulation", "topology-linux", "uring"],
     "native": ["x86_64", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat"]
