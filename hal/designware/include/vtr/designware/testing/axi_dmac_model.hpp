@@ -40,6 +40,7 @@
 #include <array>
 #include <cstdint>
 #include <vtr/designware/axi_dmac.hpp>
+#include <vtr/designware/testing/handshake.hpp>
 #include <vtr/designware/testing/vclock.hpp>
 #include <vtr/time/time.hpp>
 
@@ -48,9 +49,6 @@
 #endif
 
 namespace vtr::designware::testing {
-
-// A handshake's request, as the peripheral raises it.
-enum class dma_request : std::uint8_t { none, single, burst };
 
 // What the engine reaches. read() and write() move `bytes` (1, 2 or 4) at `address`; false
 // is a decode error. request() is handshake `hs`'s state toward the engine.
@@ -90,7 +88,7 @@ public:
 
   // A channel's fault switches.
   struct faults {
-    int error_after = -1;   // items into the next transfer, then error_bit
+    int error_after = -1;              // items into the next transfer, then error_bit
     std::uint32_t error_bit = 1u << 7; // SRC_SLV_ERR
     bool stall = false, ignore_disable = false, ignore_abort = false;
   };

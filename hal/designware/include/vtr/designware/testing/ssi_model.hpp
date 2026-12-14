@@ -19,8 +19,12 @@
 // mid-transaction drops the select (counted by the target's selects). GPIO select:
 // `drive_cs(i, level)` selects GPIO target i while its line is at its active level, with
 // CTRLR0's mode and size as they are then.
+// DMA (4.10's DMACR, DMATDLR, DMARDLR): dma_request(true) is the TX handshake, a burst
+// while TDMAE, the block enabled and TXFLR at or below DMATDLR, a single while the FIFO has
+// room; dma_request(false) the RX one, a burst while RDMAE and RXFLR above DMARDLR, a single
+// while a word waits. DR takes the engine's 8-, 16- and 32-bit accesses alike.
 // Read into the IP where 4.10 is silent (README, "To verify on hardware"): words written with
-// SER clear wait for SER; the threshold probe; DFS_32's place.
+// SER clear wait for SER; the threshold probe; DFS_32's place; the singles.
 // Misuse counted: `config_live`, `ser_busy` (SER written while a word shifts), `lost_words` (DR
 // written while disabled), `tx_over`, `rx_under`, `baud_zero`, `multi_select` (two GPIO
 // selects asserted at once), `unknown`, `widths`.
@@ -32,6 +36,7 @@
 #include <array>
 #include <cstdint>
 #include <vtr/designware/ssi.hpp>
+#include <vtr/designware/testing/handshake.hpp>
 #include <vtr/designware/testing/vclock.hpp>
 #include <vtr/spi/sim.hpp>
 #include <vtr/time/time.hpp>
@@ -98,6 +103,24 @@ public:
     if (until > clock.at)
       clock.at = until;
   }
+  // The DMA handshakes (see the header comment): TX when `tx`, else RX.
+  [[nodiscard]] dma_request dma_request_for(bool tx) const noexcept {
+    using namespace ssi_regs;
+    if (gone || !en_)
+      return dma_request::none;
+    if (tx) {
+      if ((dmacr & dmacr_tdmae) == 0)
+        return dma_request::none;
+      return tx_.count <= dmatdlr      ? dma_request::burst
+             : tx_.count < o_.tx_depth ? dma_request::single
+                                       : dma_request::none;
+    }
+    if ((dmacr & dmacr_rdmae) == 0)
+      return dma_request::none;
+    return rx_.count > dmardlr ? dma_request::burst
+           : rx_.count > 0     ? dma_request::single
+                               : dma_request::none;
+  }
   [[nodiscard]] std::uint32_t hz() const noexcept { return baudr == 0 ? 0 : o_.clock_hz / baudr; }
   [[nodiscard]] bool irq() const noexcept { return irq_; }
   [[nodiscard]] bool enabled() const noexcept { return en_; }
@@ -120,7 +143,7 @@ public:
   time::instant selected_at{}, first_word_at{}, last_word_at{}, deselected_at{};
   std::uint32_t max_tx_level = 0, max_rx_level = 0;
   std::uint32_t ctrlr0 = 0x0007, ctrlr1 = 0, ser = 0, baudr = 0, txftlr = 0, rxftlr = 0, imr = 0x3f,
-                rx_sample_dly = 0;
+                rx_sample_dly = 0, dmacr = 0, dmatdlr = 0, dmardlr = 0;
 
   // --- the block's side -----------------------------------------------------------------
   std::uint32_t read(std::uint32_t off) noexcept;

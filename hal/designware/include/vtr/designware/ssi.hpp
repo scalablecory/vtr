@@ -44,8 +44,24 @@
 // one back, so RXFI also says when the TX FIFO has room. The block's line wakes poll().
 // Without them the caller polls (next_due() says when).
 //
+// DMA (`Dma`, an ssi_dma: ssi_axi_dma in ssi_dma.hpp; no_ssi_dma, the default, costs
+// nothing). Every transaction is offered to the DMA path first: in step 1, after TXFTLR,
+// the path's two chains start (ssi_dma.hpp), then DMATDLR (the TX FIFO's depth less the
+// burst), DMARDLR (the burst less one) and DMACR (TDMAE, RDMAE); SER stays clear and
+// SSIENR 1 lets the engine fill the TX FIFO. Once it holds the first words (as many as the
+// transaction has, up to the depth less the burst) and, for a GPIO select, cs_setup_ns has
+// passed, SER selects the line. The transaction ends when both chains are done (every word
+// back) and SR's BUSY is clear; the chains are stopped before the block is disabled on any
+// failure, and DMACR cleared. RXOI, a chain's error (fault), the bound (timeout) and a
+// dropped link end it as above; `transferred` is what the RX chain moved. With the engine
+// keeping the TX FIFO from running dry, a native select carries a transaction of any
+// length (the FIFO-burst limit applies only without DMA, or when the path refuses the
+// lease: then the words go through the FIFO, and a native select past it is unsupported;
+// a wedged channel makes that fault). A DMA path whose channel would not stop leaves the
+// transaction's lease with the controller: the completion is fault with no buffer.
+//
 // Not offered: LSB first, half duplex (no 3-wire mode in this frame format), words below 4
-// bits, dual and quad I/O, TI SSP and Microwire, target mode (RP1's SPI4 and SPI7), DMA, the
+// bits, dual and quad I/O, TI SSP and Microwire, target mode (RP1's SPI4 and SPI7), the
 // RX sample delay; stopping a transaction mid-way on cancel (it finishes).
 //
 // Context: one core; poll() and attach() are not interrupt-safe.
@@ -56,7 +72,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 #include <utility>
+#include <vtr/buffer/lease.hpp>
 #include <vtr/io/op_queue.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/regs/regs.hpp>
@@ -69,8 +87,11 @@ namespace ssi_regs { // RP2040 datasheet 4.10.13
 inline constexpr std::uint32_t ctrlr0 = 0x00, ctrlr1 = 0x04, ssienr = 0x08, ser = 0x10,
                                baudr = 0x14, txftlr = 0x18, rxftlr = 0x1c, txflr = 0x20,
                                rxflr = 0x24, sr = 0x28, imr = 0x2c, isr = 0x30, risr = 0x34,
-                               txoicr = 0x38, rxoicr = 0x3c, rxuicr = 0x40, icr = 0x48, idr = 0x58,
+                               txoicr = 0x38, rxoicr = 0x3c, rxuicr = 0x40, icr = 0x48,
+                               dmacr = 0x4c, dmatdlr = 0x50, dmardlr = 0x54, idr = 0x58,
                                ssi_version_id = 0x5c, dr0 = 0x60;
+// DMACR: RDMAE 0, TDMAE 1.
+inline constexpr std::uint32_t dmacr_rdmae = 1u << 0, dmacr_tdmae = 1u << 1;
 // CTRLR0: DFS 3:0 (frame size - 1, when the block takes it there), FRF 5:4 (0 Motorola),
 // SCPH 6, SCPOL 7, TMOD 9:8 (0 transmit and receive), DFS_32 20:16.
 inline constexpr std::uint32_t ctrlr0_scph = 1u << 6, ctrlr0_scpol = 1u << 7, dfs_mask = 0xfu,
@@ -110,6 +131,39 @@ struct no_gpio_selects {
 };
 static_assert(ssi_chip_selects<no_gpio_selects>);
 
+// What a DMA path's begin() did: started, refused for this lease (the controller moves it by
+// the FIFO instead, where it can) or broken (a wedged channel: nothing can be started).
+enum class ssi_dma_start : std::uint8_t { started, refused, broken };
+// Where a DMA path's transfer is.
+enum class ssi_dma_state : std::uint8_t { running, done, failed };
+
+// No DMA path: ssi_controller moves every word through the FIFO.
+struct no_ssi_dma {
+  static constexpr bool enabled = false;
+  ssi_dma_start begin(vtr::lease&, const spi::message&, std::uint8_t, std::uint32_t,
+                      std::uint32_t) noexcept {
+    return ssi_dma_start::refused;
+  }
+  ssi_dma_state poll() noexcept { return ssi_dma_state::failed; }
+  bool finish() noexcept { return true; }
+  [[nodiscard]] std::uint32_t received() const noexcept { return 0; }
+};
+
+// A DMA path for ssi_controller (ssi_axi_dma in ssi_dma.hpp): `enabled`; begin(lease,
+// message, word bits, fill word, burst); poll(); finish() (stops what runs, unmaps; false
+// when a channel is wedged and the lease must not be reused); received() (bytes into the RX
+// chain).
+template <class D>
+concept ssi_dma = requires(D& d, const D& cd, vtr::lease& buffer, const spi::message& msg,
+                           std::uint8_t bits, std::uint32_t word) {
+  { D::enabled } -> std::convertible_to<bool>;
+  { d.begin(buffer, msg, bits, word, word) } noexcept -> std::same_as<ssi_dma_start>;
+  { d.poll() } noexcept -> std::same_as<ssi_dma_state>;
+  { d.finish() } noexcept -> std::same_as<bool>;
+  { cd.received() } noexcept -> std::same_as<std::uint32_t>;
+};
+static_assert(ssi_dma<no_ssi_dma>);
+
 // A controller's configuration; copied in.
 struct ssi_config {
   std::uint32_t clock_hz = 0;       // required: ssi_clk (RP1: clk_sys)
@@ -124,9 +178,13 @@ struct ssi_config {
 
 // What the controller counted since it was built.
 struct ssi_stats {
-  std::uint64_t timeouts = 0; // transactions ended as timeout
-  std::uint64_t overruns = 0; // ended as fault by RXOI
-  std::uint64_t gone = 0;     // register reads of all ones
+  std::uint64_t timeouts = 0;    // transactions ended as timeout
+  std::uint64_t overruns = 0;    // ended as fault by RXOI
+  std::uint64_t gone = 0;        // register reads of all ones
+  std::uint64_t dma = 0;         // transactions the DMA path moved
+  std::uint64_t dma_refused = 0; // transactions the DMA path refused (moved by the FIFO)
+  std::uint64_t dma_faults = 0;  // ended as fault by a chain's error
+  std::uint64_t quarantined = 0; // leases kept because a channel would not stop
 };
 
 namespace detail {
@@ -148,7 +206,7 @@ inline constexpr std::uint32_t ssi_max_selects = 32; // native and GPIO together
 
 // A DW_apb_ssi block as an spi::controller (see the header comment).
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs = no_gpio_selects,
-          std::size_t Depth = 8>
+          std::size_t Depth = 8, ssi_dma Dma = no_ssi_dma>
 class ssi_controller {
   using queue_type = io::op_queue<detail::ssi_payload, Depth>;
   using slot = typename queue_type::slot;
@@ -172,6 +230,8 @@ public:
       spi::result<void> st{};
       if (0 > op.result)
         st = std::unexpected(static_cast<spi::error>(-op.result));
+      if (op.retained) // a DMA channel would not stop: the lease stays with the slot
+        return {st, op.payload.transferred, {}};
       return {st, op.payload.transferred, std::move(op.buffer)};
     }
     static result_type fail(io::error why, vtr::lease&& buffer) noexcept {
@@ -227,8 +287,9 @@ public:
   using device_type = device;
 
   // `clock` outlives the controller. Nothing is written until start().
-  ssi_controller(B bus, Clock& clock, const ssi_config& cfg, Cs selects = Cs{}) noexcept
-      : bus_(bus), clock_(&clock), cfg_(cfg), cs_(std::move(selects)) {}
+  ssi_controller(B bus, Clock& clock, const ssi_config& cfg, Cs selects = Cs{},
+                 Dma dma = Dma{}) noexcept
+      : bus_(bus), clock_(&clock), cfg_(cfg), cs_(std::move(selects)), dma_(std::move(dma)) {}
   ssi_controller(const ssi_controller&) = delete;
   ssi_controller& operator=(const ssi_controller&) = delete;
 
@@ -261,6 +322,12 @@ public:
   [[nodiscard]] std::size_t in_flight() const noexcept { return q_.in_flight(); }
   [[nodiscard]] const ssi_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] Cs& selects() noexcept { return cs_; }
+  [[nodiscard]] Dma& dma() noexcept { return dma_; }
+  // The MSIZE the DMA path uses: 8 on a FIFO of 32 or more, 4 on 16 or more, else 1.
+  [[nodiscard]] std::uint32_t dma_burst() const noexcept {
+    const std::uint32_t d = tx_depth_ < rx_depth_ ? tx_depth_ : rx_depth_;
+    return d >= 32 ? 8u : d >= 16 ? 4u : 1u;
+  }
 
 private:
   enum class phase : std::uint8_t { idle, setup, running, hold };
@@ -281,6 +348,10 @@ private:
   bool start_next() noexcept;
   bool step() noexcept;
   bool step_running(time::instant now) noexcept;
+  bool step_setup_dma(time::instant now) noexcept;
+  bool step_running_dma(time::instant now) noexcept;
+  [[nodiscard]] ssi_dma_start begin_dma() noexcept;
+  void end_dma() noexcept;
   void feed(std::uint32_t room) noexcept;
   void drain(std::uint32_t n) noexcept;
   void update_mask() noexcept;
@@ -293,6 +364,20 @@ private:
   Clock* clock_;
   ssi_config cfg_;
   Cs cs_;
+  // The DMA path's state, with one: the active transaction runs on it (`on`); its chains are
+  // done (`done`); a channel would not stop, so its lease stays (`quarantine`).
+  struct dma_flags {
+    bool on = false, done = false, quarantine = false;
+  };
+  struct no_dma_flags {};
+  [[nodiscard]] bool dma_on() const noexcept {
+    if constexpr (Dma::enabled)
+      return dmas_.on;
+    else
+      return false;
+  }
+  [[no_unique_address]] Dma dma_;
+  [[no_unique_address]] std::conditional_t<Dma::enabled, dma_flags, no_dma_flags> dmas_{};
   queue_type q_;
   std::uint32_t tx_depth_ = 0, rx_depth_ = 0, max_bits_ = 0; // from start(); 0: not started
   bool dfs32_ = false;

@@ -15,6 +15,11 @@ if(TARGET designware_dma_test)
 endif()
 vtr_test(NAME designware_i2c_test SOURCES tests/designware_i2c_test.cpp DEPS designware coro pools)
 vtr_test(NAME designware_ssi_test SOURCES tests/designware_ssi_test.cpp DEPS designware coro pools)
+vtr_test(NAME designware_ssi_dma_test SOURCES tests/designware_ssi_dma_test.cpp
+         DEPS designware coro pools)
+if(TARGET designware_ssi_dma_test)
+  target_compile_definitions(designware_ssi_dma_test PRIVATE VTR_BARRIER_TRACE)
+endif()
 vtr_test(NAME designware_i2s_test SOURCES tests/designware_i2s_test.cpp DEPS designware coro pools)
 vtr_fuzz(NAME designware_fuzz SOURCES fuzz/designware_fuzz.cpp DEPS designware coro pools
          CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)

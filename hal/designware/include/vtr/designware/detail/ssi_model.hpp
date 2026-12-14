@@ -65,6 +65,12 @@ inline std::uint32_t ssi_model::read(std::uint32_t off) noexcept {
     result = (latched_ & (int_txo | int_rxo | int_rxu)) != 0 ? 1u : 0u;
     latched_ = 0;
     break;
+  case ssi_regs::dmacr:
+    return dmacr;
+  case ssi_regs::dmatdlr:
+    return dmatdlr;
+  case ssi_regs::dmardlr:
+    return dmardlr;
   case idr:
     return 0;
   case ssi_version_id:
@@ -148,6 +154,17 @@ inline void ssi_model::write(std::uint32_t off, std::uint32_t value) noexcept {
     break;
   case ssi_regs::imr:
     imr = value & 0x3fu;
+    break;
+  case ssi_regs::dmacr:
+    dmacr = value & (dmacr_rdmae | dmacr_tdmae);
+    break;
+  case ssi_regs::dmatdlr:
+    if (value < o_.tx_depth)
+      dmatdlr = value;
+    break;
+  case ssi_regs::dmardlr:
+    if (value < o_.rx_depth)
+      dmardlr = value;
     break;
   case 0xf0:
     rx_sample_dly = value & 0xffu;
