@@ -32,8 +32,8 @@ inline constexpr std::uint32_t cs_lock = 1u << 31, cs_refdiv_mask = 0x3f;
 // PWR's power-downs: the PLL, its DAC, the delta-sigma modulator (off for an integer
 // divider), the post dividers, the four-phase outputs, the VCO.
 inline constexpr std::uint32_t pwr_pd = 1u << 0, pwr_dacpd = 1u << 1, pwr_dsmpd = 1u << 2,
-                               pwr_postdivpd = 1u << 3, pwr_4phasepd = 1u << 4,
-                               pwr_vcopd = 1u << 5, pwr_all = 0x3f;
+                               pwr_postdivpd = 1u << 3, pwr_4phasepd = 1u << 4, pwr_vcopd = 1u << 5,
+                               pwr_all = 0x3f;
 inline constexpr unsigned prim_postdiv1_shift = 16, prim_postdiv2_shift = 12;
 inline constexpr std::uint32_t fbdiv_frac_mask = 0xff'ffff;
 } // namespace pll_reg
@@ -42,23 +42,24 @@ inline constexpr std::uint32_t fbdiv_frac_mask = 0xff'ffff;
 // VCO / (postdiv1 x postdiv2). REFDIV is always 1.
 struct pll_config {
   std::uint32_t fbdiv_int = 0;
-  std::uint32_t fbdiv_frac = 0; // 24 bits
-  std::uint32_t postdiv1 = 1;   // 1 to 7
-  std::uint32_t postdiv2 = 1;   // 1 to 7
+  std::uint32_t fbdiv_frac = 0;       // 24 bits
+  std::uint32_t postdiv1 = 1;         // 1 to 7
+  std::uint32_t postdiv2 = 1;         // 1 to 7
+  std::uint32_t xosc_hz = 50'000'000; // the reference: RP1's crystal (2.5)
   // The VCO's limits: 16 x the reference to 2.4 GHz.
   static constexpr std::uint64_t vco_max_hz = 2'400'000'000ull;
-  [[nodiscard]] constexpr std::uint64_t vco_hz(std::uint32_t xosc_hz) const noexcept {
+  [[nodiscard]] constexpr std::uint64_t vco_hz() const noexcept {
     return std::uint64_t{xosc_hz} * fbdiv_int + ((std::uint64_t{xosc_hz} * fbdiv_frac) >> 24);
   }
-  [[nodiscard]] constexpr std::uint64_t output_hz(std::uint32_t xosc_hz) const noexcept {
-    return postdiv1 && postdiv2 ? vco_hz(xosc_hz) / (postdiv1 * postdiv2) : 0;
+  [[nodiscard]] constexpr std::uint64_t output_hz() const noexcept {
+    return postdiv1 && postdiv2 ? vco_hz() / (postdiv1 * postdiv2) : 0;
   }
-  // Refuses a fraction wider than 24 bits, a post divider outside 1 to 7, and a VCO outside
-  // 16 x xosc_hz to vco_max_hz.
-  [[nodiscard]] constexpr bool valid(std::uint32_t xosc_hz) const noexcept {
-    const std::uint64_t vco = vco_hz(xosc_hz);
-    return fbdiv_frac <= pll_reg::fbdiv_frac_mask && postdiv1 >= 1 && postdiv1 <= 7 &&
-           postdiv2 >= 1 && postdiv2 <= 7 && vco >= std::uint64_t{xosc_hz} * 16 &&
+  // Refuses a fraction wider than 24 bits, a post divider outside 1 to 7, a reference of 0,
+  // and a VCO outside 16 x xosc_hz to vco_max_hz.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    const std::uint64_t vco = vco_hz();
+    return xosc_hz != 0 && fbdiv_frac <= pll_reg::fbdiv_frac_mask && postdiv1 >= 1 &&
+           postdiv1 <= 7 && postdiv2 >= 1 && postdiv2 <= 7 && vco >= std::uint64_t{xosc_hz} * 16 &&
            vco <= vco_max_hz;
   }
   friend constexpr bool operator==(const pll_config&, const pll_config&) = default;
@@ -72,8 +73,8 @@ result<std::pair<pll_config, bool>> read_pll(W pll) noexcept {
     return std::unexpected(error::device_gone);
   const std::uint32_t prim = pll.template read<std::uint32_t>(pll_reg::prim);
   pll_config c{.fbdiv_int = pll.template read<std::uint32_t>(pll_reg::fbdiv_int) & 0xfff,
-               .fbdiv_frac = pll.template read<std::uint32_t>(pll_reg::fbdiv_frac) &
-                             pll_reg::fbdiv_frac_mask,
+               .fbdiv_frac =
+                   pll.template read<std::uint32_t>(pll_reg::fbdiv_frac) & pll_reg::fbdiv_frac_mask,
                .postdiv1 = (prim >> pll_reg::prim_postdiv1_shift) & 7,
                .postdiv2 = (prim >> pll_reg::prim_postdiv2_shift) & 7};
   return std::pair{c, (cs & pll_reg::cs_lock) != 0};
@@ -88,13 +89,14 @@ result<std::pair<pll_config, bool>> read_pll(W pll) noexcept {
 template <window W>
 class pll_lock {
 public:
+  // The lock wait's bound and how often LOCK is read within it.
   struct timing {
     std::uint32_t bound_us = 100'000; // the Linux driver's lock bound
     std::uint32_t poll_us = 10;
   };
-  pll_lock(W pll, std::uint32_t xosc_hz, pll_config c, std::uint64_t now_us, timing t) noexcept
-      : pll_(pll), c_(c), t_(t), start_(now_us) {
-    if (!c.valid(xosc_hz)) {
+  pll_lock(W pll, pll_config setting, std::uint64_t now_us, timing limits) noexcept
+      : pll_(pll), c_(setting), t_(limits), start_(now_us) {
+    if (!c_.valid()) {
       outcome_ = std::unexpected(error::invalid_argument);
       return;
     }
@@ -107,10 +109,11 @@ public:
     old_ = old->first;
     pll_.template write<std::uint32_t>(pll_reg::pwr, pll_reg::pwr_all);
     program(c_.fbdiv_int, c_.fbdiv_frac);
-    pll_.template write<std::uint32_t>(pll_reg::pwr, powered(c_.fbdiv_frac) | pll_reg::pwr_postdivpd);
+    pll_.template write<std::uint32_t>(pll_reg::pwr,
+                                       powered(c_.fbdiv_frac) | pll_reg::pwr_postdivpd);
   }
-  pll_lock(W pll, std::uint32_t xosc_hz, pll_config c, std::uint64_t now_us) noexcept
-      : pll_lock(pll, xosc_hz, c, now_us, timing{}) {}
+  pll_lock(W pll, pll_config setting, std::uint64_t now_us) noexcept
+      : pll_lock(pll, setting, now_us, timing{}) {}
 
   // Advances at `now_us`; when to call again, or nothing once finished.
   std::optional<std::uint64_t> poll(std::uint64_t now_us) noexcept {
@@ -150,8 +153,9 @@ private:
     pll_.template write<std::uint32_t>(pll_reg::fbdiv_frac, frac);
   }
   void post_dividers(const pll_config& c) noexcept {
-    pll_.template write<std::uint32_t>(pll_reg::prim, c.postdiv1 << pll_reg::prim_postdiv1_shift |
-                                                          c.postdiv2 << pll_reg::prim_postdiv2_shift);
+    pll_.template write<std::uint32_t>(pll_reg::prim,
+                                       c.postdiv1 << pll_reg::prim_postdiv1_shift |
+                                           c.postdiv2 << pll_reg::prim_postdiv2_shift);
   }
 
   W pll_;
@@ -166,8 +170,26 @@ private:
 
 // The generators of clocks_main a block driver or a clock output uses.
 enum class generator : std::uint8_t {
-  sys, slow_sys, dma, uart, eth, pwm0, pwm1, audio_in, audio_out, i2s, adc, eth_tsu,
-  sdio_timer, sdio_alt_src, gp0, gp1, gp2, gp3, gp4, gp5,
+  sys,
+  slow_sys,
+  dma,
+  uart,
+  eth,
+  pwm0,
+  pwm1,
+  audio_in,
+  audio_out,
+  i2s,
+  adc,
+  eth_tsu,
+  sdio_timer,
+  sdio_alt_src,
+  gp0,
+  gp1,
+  gp2,
+  gp3,
+  gp4,
+  gp5,
 };
 inline constexpr unsigned generator_count = static_cast<unsigned>(generator::gp5) + 1;
 
@@ -180,15 +202,14 @@ struct generator_info {
 };
 namespace detail {
 inline constexpr std::array<generator_info, generator_count> generators{{
-    {0x014, 24, false}, {0x024, 8, false},  {0x044, 8, false},  {0x054, 8, false},
-    {0x064, 8, false},  {0x074, 16, true},  {0x084, 16, true},  {0x094, 8, false},
-    {0x0a4, 8, false},  {0x0b4, 8, false},  {0x144, 8, false},  {0x134, 8, false},
-    {0x154, 8, false},  {0x164, 8, false},  {0x174, 16, true},  {0x184, 16, true},
-    {0x194, 16, true},  {0x1a4, 16, true},  {0x1b4, 16, true},  {0x1c4, 16, true},
+    {0x014, 24, false}, {0x024, 8, false}, {0x044, 8, false}, {0x054, 8, false}, {0x064, 8, false},
+    {0x074, 16, true},  {0x084, 16, true}, {0x094, 8, false}, {0x0a4, 8, false}, {0x0b4, 8, false},
+    {0x144, 8, false},  {0x134, 8, false}, {0x154, 8, false}, {0x164, 8, false}, {0x174, 16, true},
+    {0x184, 16, true},  {0x194, 16, true}, {0x1a4, 16, true}, {0x1b4, 16, true}, {0x1c4, 16, true},
 }};
 } // namespace detail
-[[nodiscard]] constexpr const generator_info& info(generator g) noexcept {
-  return detail::generators[static_cast<unsigned>(g)];
+[[nodiscard]] constexpr const generator_info& info(generator which) noexcept {
+  return detail::generators[static_cast<unsigned>(which)];
 }
 namespace gen_reg {
 inline constexpr std::uint32_t div_int = 0x4, div_frac = 0x8, sel = 0xc;
@@ -215,15 +236,15 @@ struct generator_state {
   std::optional<unsigned> selected;
 };
 template <window W>
-result<generator_state> read_generator(W clocks, generator g) noexcept {
-  const generator_info& i = info(g);
+result<generator_state> read_generator(W clocks, generator which) noexcept {
+  const generator_info& i = info(which);
   const std::uint32_t ctrl = clocks.template read<std::uint32_t>(i.ctrl);
   if (ctrl == 0xffffffffu)
     return std::unexpected(error::device_gone);
   generator_state s;
   s.enabled = (ctrl & gen_reg::ctrl_enable) != 0;
-  s.div.integer = clocks.template read<std::uint32_t>(i.ctrl + gen_reg::div_int) &
-                  ((1u << i.int_bits) - 1);
+  s.div.integer =
+      clocks.template read<std::uint32_t>(i.ctrl + gen_reg::div_int) & ((1u << i.int_bits) - 1);
   if (i.frac)
     s.div.frac = clocks.template read<std::uint32_t>(i.ctrl + gen_reg::div_frac) >> 16;
   if (const std::uint32_t sel = clocks.template read<std::uint32_t>(i.ctrl + gen_reg::sel))
@@ -231,11 +252,13 @@ result<generator_state> read_generator(W clocks, generator g) noexcept {
   return s;
 }
 
-// Sets g's divider. invalid_argument for an integer of 0 or wider than the generator's
-// field, or a fraction on a generator without DIV_FRAC (or 2^16 or more); nothing written.
+// Sets the divider of generator `which`. invalid_argument for an integer of 0 or wider than
+// the generator's field, or a fraction on a generator without DIV_FRAC (or 2^16 or more);
+// nothing written.
 template <window W>
-result<void> set_divider(W clocks, generator g, divider d) noexcept {
-  const generator_info& i = info(g);
+result<void> set_divider(W clocks, generator which, divider value) noexcept {
+  const generator_info& i = info(which);
+  const divider& d = value;
   if (d.integer == 0 || (i.int_bits < 32 && d.integer >> i.int_bits) || d.frac > 0xffff ||
       (!i.frac && d.frac))
     return std::unexpected(error::invalid_argument);
@@ -245,17 +268,19 @@ result<void> set_divider(W clocks, generator g, divider d) noexcept {
   return {};
 }
 
-// Selects g's source (CTRL.SRC; with `auxsrc`, SRC 1 is the auxiliary mux and AUXSRC its
-// input) and enables or stops it. Which index is which parent is per generator and on the
-// README's "To verify on hardware" list. invalid_argument for a source past SRC's or
-// AUXSRC's field.
+// Selects the source of generator `which` (CTRL.SRC; with `auxsrc`, SRC 1 is the auxiliary mux and
+// AUXSRC its input) and enables or stops it. Which index is which parent is per generator and on
+// the README's "To verify on hardware" list. invalid_argument for a source past SRC's or AUXSRC's
+// field.
 template <window W>
-result<void> set_generator(W clocks, generator g, unsigned src, unsigned auxsrc, bool enable) noexcept {
-  if (src > gen_reg::ctrl_src_mask || auxsrc > (gen_reg::ctrl_auxsrc_mask >> gen_reg::ctrl_auxsrc_shift))
+result<void> set_generator(W clocks, generator which, unsigned src, unsigned auxsrc,
+                           bool enable) noexcept {
+  if (src > gen_reg::ctrl_src_mask ||
+      auxsrc > (gen_reg::ctrl_auxsrc_mask >> gen_reg::ctrl_auxsrc_shift))
     return std::unexpected(error::invalid_argument);
-  const std::uint32_t ctrl = src | auxsrc << gen_reg::ctrl_auxsrc_shift |
-                             (enable ? gen_reg::ctrl_enable : 0u);
-  clocks.template write<std::uint32_t>(info(g).ctrl, ctrl);
+  const std::uint32_t ctrl =
+      src | auxsrc << gen_reg::ctrl_auxsrc_shift | (enable ? gen_reg::ctrl_enable : 0u);
+  clocks.template write<std::uint32_t>(info(which).ctrl, ctrl);
   return {};
 }
 

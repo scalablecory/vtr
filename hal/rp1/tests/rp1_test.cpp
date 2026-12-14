@@ -43,29 +43,42 @@ TEST_CASE("rp1: a C0 whose firmware has run is identified, with its BARs and MSI
 
 TEST_CASE("rp1: another vendor or device is not an RP1, and another revision is unsupported") {
   fixture vendor(model::options{.vendor = 0x14e4});
-  CHECK(rp1::identify(vendor.dev).error() == error::not_rp1);
+  CHECK(rp1::identify(vendor.dev).error_or(no_error) == error::not_rp1);
   fixture device(model::options{.device = 0x0002});
-  CHECK(rp1::identify(device.dev).error() == error::not_rp1);
+  CHECK(rp1::identify(device.dev).error_or(no_error) == error::not_rp1);
   fixture b0(model::options{.revision = 1});
-  CHECK(rp1::identify(b0.dev).error() == error::unsupported);
+  CHECK(rp1::identify(b0.dev).error_or(no_error) == error::unsupported);
 }
 
 TEST_CASE("rp1: a BAR1 of 64 KiB means RP1's firmware has not run") {
   fixture f(model::options{.firmware_ran = false});
-  CHECK(rp1::identify(f.dev).error() == error::firmware_not_running);
+  CHECK(rp1::identify(f.dev).error_or(no_error) == error::firmware_not_running);
+}
+
+TEST_CASE("rp1: an MSI-X table that does not fit its BAR is not usable") {
+  fixture f;
+  const auto id = rp1::identify(f.dev);
+  REQUIRE(id.has_value());
+  // Table Offset/BIR: past BAR0's 16 KiB.
+  f.cfg.set32(f.rp1.function(), id->msix.cap_offset + 4u, 0x4000);
+  const auto moved = rp1::identify(f.dev);
+  REQUIRE(moved.has_value());
+  CHECK(!moved->msix_usable);
+  f.cfg.set32(f.rp1.function(), id->msix.cap_offset + 4u, 3); // BIR 3: no such BAR
+  CHECK(!rp1::identify(f.dev)->msix_usable);
 }
 
 TEST_CASE("rp1: a function that reads all ones is gone") {
   fixture f;
   f.rp1.link_down();
-  CHECK(rp1::identify(f.dev).error() == error::device_gone);
+  CHECK(rp1::identify(f.dev).error_or(no_error) == error::device_gone);
 }
 
 TEST_CASE("rp1: a BAR1 or BAR2 the function does not implement is unassigned") {
   fixture f;
   f.cfg.wmask32(f.rp1.function(), pci::reg::bar0 + 8, 0); // BAR2 hardwired to zero
   f.cfg.set32(f.rp1.function(), pci::reg::bar0 + 8, 0);
-  CHECK(rp1::identify(f.dev).error() == error::bar_unassigned);
+  CHECK(rp1::identify(f.dev).error_or(no_error) == error::bar_unassigned);
 }
 
 // --- mapping -------------------------------------------------------------------------------
@@ -115,17 +128,17 @@ TEST_CASE("rp1: map_bars refuses an unassigned or unreachable BAR and a mapper's
   rp1::function_info misaligned = *id;
   misaligned.bars[1].base = bus_addr{0x1000};
   recording_mapper m;
-  CHECK(rp1::map_bars(misaligned, pi5_bridge(), m).error() == error::bar_unassigned);
+  CHECK(rp1::map_bars(misaligned, pi5_bridge(), m).error_or(no_error) == error::bar_unassigned);
   rp1::function_info absent = *id;
   absent.bars[2] = {};
-  CHECK(rp1::map_bars(absent, pi5_bridge(), m).error() == error::bar_unassigned);
+  CHECK(rp1::map_bars(absent, pi5_bridge(), m).error_or(no_error) == error::bar_unassigned);
   pci::host_bridge narrow;
   (void)narrow.add({bus_addr{0x800'0000}, phys_addr{0x1f'0000'0000ull}, 0x100'0000});
-  CHECK(rp1::map_bars(*id, narrow, m).error() == error::bar_unassigned);
+  CHECK(rp1::map_bars(*id, narrow, m).error_or(no_error) == error::bar_unassigned);
   recording_mapper refuses{.refuse_call = 1};
-  CHECK(rp1::map_bars(*id, pi5_bridge(), refuses).error() == error::map_failed);
+  CHECK(rp1::map_bars(*id, pi5_bridge(), refuses).error_or(no_error) == error::map_failed);
   recording_mapper refuses_sram{.refuse_call = 2};
-  CHECK(rp1::map_bars(*id, pi5_bridge(), refuses_sram).error() == error::map_failed);
+  CHECK(rp1::map_bars(*id, pi5_bridge(), refuses_sram).error_or(no_error) == error::map_failed);
 }
 
 TEST_CASE("rp1: a table the mapper refuses, or no usable MSI-X, leaves the chip polled") {
@@ -147,6 +160,14 @@ TEST_CASE("rp1: a table the mapper refuses, or no usable MSI-X, leaves the chip 
 
 TEST_CASE("rp1: start turns on decoding and mastering, masks every vector and enables MSI-X") {
   fixture f;
+  // What a previous owner (firmware, an earlier boot stage) may have left enabled.
+  f.rp1.pcie().write(rp1::pcie_cfg::msix_cfg(5), rp1::pcie_cfg::enable);
+  f.rp1.pcie().write(rp1::pcie_cfg::msix_cfg(63), rp1::pcie_cfg::enable);
+  auto table = f.rp1.windows().msix_table;
+  f.cfg.set32(f.rp1.function(), pci::reg::command,
+              f.cfg.get32(f.rp1.function(), pci::reg::command) | pci::cmd::memory);
+  table.write<std::uint32_t>(5 * 16 + 12, 0);
+  table.write<std::uint32_t>(63 * 16 + 12, 0);
   chip c;
   REQUIRE(f.bring_up(c).has_value());
   CHECK(c.started());
@@ -169,16 +190,33 @@ TEST_CASE("rp1: start turns on decoding and mastering, masks every vector and en
 TEST_CASE("rp1: start refuses a B0 or another CHIP_ID, and one reading all ones is gone") {
   fixture b0(model::options{.chip_id = rp1::chip_id_b0});
   chip c;
-  CHECK(b0.bring_up(c).error() == error::unsupported);
+  CHECK(b0.bring_up(c).error_or(no_error) == error::unsupported);
   CHECK(!c.started());
   fixture other(model::options{.chip_id = 0x12345678});
-  CHECK(other.bring_up(c).error() == error::unsupported);
+  CHECK(other.bring_up(c).error_or(no_error) == error::unsupported);
   fixture gone;
   const auto id = rp1::identify(gone.dev);
   REQUIRE(id.has_value());
   gone.rp1.link_down();
-  CHECK(c.start(gone.dev, *id, gone.rp1.windows()).error() == error::device_gone);
+  CHECK(c.start(gone.dev, *id, gone.rp1.windows()).error_or(no_error) == error::device_gone);
   CHECK(!c.started());
+}
+
+TEST_CASE("rp1: start refuses a clock table without the crystal's or clk_sys's rate") {
+  fixture f;
+  const auto id = rp1::identify(f.dev);
+  REQUIRE(id.has_value());
+  chip c;
+  rp1::chip_config no_sys;
+  no_sys.clock_hz[static_cast<unsigned>(rp1::clock_id::sys)] = 0;
+  CHECK(!no_sys.valid());
+  CHECK(c.start(f.dev, *id, f.rp1.windows(), no_sys).error_or(no_error) == error::invalid_argument);
+  rp1::chip_config no_xosc;
+  no_xosc.clock_hz[static_cast<unsigned>(rp1::clock_id::xosc)] = 0;
+  CHECK(!no_xosc.valid());
+  CHECK(rp1::chip_config{}.valid());
+  CHECK(!c.started());
+  CHECK_EQ(f.cfg.get32(f.rp1.function(), pci::reg::command) & pci::cmd::memory, 0u);
 }
 
 TEST_CASE("rp1: start twice is busy and changes nothing") {
@@ -187,7 +225,7 @@ TEST_CASE("rp1: start twice is busy and changes nothing") {
   REQUIRE(f.bring_up(c).has_value());
   auto i2c = c.claim(block_id::i2c0);
   REQUIRE(i2c.has_value());
-  CHECK(f.bring_up(c).error() == error::busy);
+  CHECK(f.bring_up(c).error_or(no_error) == error::busy);
   CHECK(c.claimed(block_id::i2c0));
 }
 
@@ -195,21 +233,21 @@ TEST_CASE("rp1: stop is refused while a block is claimed; then masks every vecto
   fixture f;
   chip c;
   REQUIRE(f.bring_up(c).has_value());
-  msi_lines l;
+  msi_lines lines;
   {
     auto i2c = c.claim(block_id::i2c0);
     REQUIRE(i2c.has_value());
-    REQUIRE(i2c->route(0, l, 3).has_value());
-    CHECK(c.stop(f.dev).error() == error::busy);
+    REQUIRE(i2c->route(0, lines, 3).has_value());
+    CHECK(c.stop(f.dev).error_or(no_error) == error::busy);
   }
   REQUIRE(c.stop(f.dev).has_value());
   CHECK(!c.started());
   CHECK_EQ(f.rp1.pcie().cfg(7), 0u);
   const auto id = rp1::identify(f.dev);
   CHECK((f.cfg.get32(f.rp1.function(), id->msix.cap_offset) >> 16 & 0x8000) == 0);
-  CHECK(c.claim(block_id::i2c0).error() == error::not_started);
-  CHECK(c.stop(f.dev).error() == error::not_started);
-  CHECK(c.pending_sources().error() == error::not_started);
+  CHECK(c.claim(block_id::i2c0).error_or(no_error) == error::not_started);
+  CHECK(c.stop(f.dev).error_or(no_error) == error::not_started);
+  CHECK(c.pending_sources().error_or(no_error) == error::not_started);
 }
 
 // --- claims and windows ----------------------------------------------------------------------
@@ -223,7 +261,7 @@ TEST_CASE("rp1: a block is claimed once, at its Table 2 offset, and freed when d
   {
     auto p = c.claim(block_id::i2c0);
     REQUIRE(p.has_value());
-    CHECK(c.claim(block_id::i2c0).error() == error::in_use);
+    CHECK(c.claim(block_id::i2c0).error_or(no_error) == error::in_use);
     auto w = p->registers();
     w.write<std::uint32_t>(0x10, 0xabcd);
     CHECK_EQ(i2c0.block.space.peek(0x10), 0xabcdu);
@@ -280,7 +318,7 @@ TEST_CASE("rp1: a block past BAR1's end cannot be claimed") {
   auto w = f.rp1.windows();
   w.peripheral_bytes = 0x20'0000; // 2 MiB: the USB hosts lie beyond
   REQUIRE(c.start(f.dev, *id, w).has_value());
-  CHECK(c.claim(block_id::usbhost0).error() == error::bar_unassigned);
+  CHECK(c.claim(block_id::usbhost0).error_or(no_error) == error::bar_unassigned);
   CHECK(c.claim(block_id::dma).has_value());
 }
 
@@ -294,7 +332,7 @@ TEST_CASE("rp1: the SRAM is a claim of its own, in BAR2") {
   CHECK_EQ(f.rp1.sram()[0xff00], 0x20u);
   CHECK_EQ(sram->system_address(), 0xc0'2000'ff00ull - 0xff00);
   CHECK_EQ(sram->clock_hz(), 0u);
-  CHECK(c.claim(block_id::shared_sram).error() == error::in_use);
+  CHECK(c.claim(block_id::shared_sram).error_or(no_error) == error::in_use);
 }
 
 // --- interrupts ------------------------------------------------------------------------------
@@ -305,8 +343,8 @@ TEST_CASE("rp1: a routed level source sends one MSI with the line's message unti
   REQUIRE(f.bring_up(c).has_value());
   auto i2c = c.claim(block_id::i2c0); // source 7
   REQUIRE(i2c.has_value());
-  msi_lines l;
-  REQUIRE(i2c->route(0, l, 5).has_value());
+  msi_lines lines;
+  REQUIRE(i2c->route(0, lines, 5).has_value());
   CHECK_EQ(*i2c->line(0), 5u);
   CHECK_EQ(f.rp1.pcie().cfg(7), rp1::pcie_cfg::enable | rp1::pcie_cfg::iack_en);
   CHECK_EQ(f.rp1.msi_count(), 0u);
@@ -331,8 +369,8 @@ TEST_CASE("rp1: an event during the handler sends a new MSI at the acknowledge")
   REQUIRE(f.bring_up(c).has_value());
   auto uart = c.claim(block_id::uart0); // source 25
   REQUIRE(uart.has_value());
-  msi_lines l;
-  REQUIRE(uart->route(0, l, 9).has_value());
+  msi_lines lines;
+  REQUIRE(uart->route(0, lines, 9).has_value());
   f.rp1.set_source(25, true);
   CHECK_EQ(f.rp1.msis_for(25), 1u);
   // Still high when the handler acknowledges (a second event came in): IACK re-sends.
@@ -349,8 +387,8 @@ TEST_CASE("rp1: an IACK that overtakes the block's clear gives a spurious MSI, t
   REQUIRE(f.bring_up(c).has_value());
   auto spi = c.claim(block_id::spi0); // source 19
   REQUIRE(spi.has_value());
-  msi_lines l;
-  REQUIRE(spi->route(0, l, 2).has_value());
+  msi_lines lines;
+  REQUIRE(spi->route(0, lines, 2).has_value());
   f.rp1.set_source(19, true);
   spi->acknowledge(0); // arrives before the block's clear
   CHECK_EQ(f.rp1.msis_for(19), 2u);
@@ -366,8 +404,8 @@ TEST_CASE("rp1: acknowledging an already-serviced vector sends nothing") {
   REQUIRE(f.bring_up(c).has_value());
   auto pwm = c.claim(block_id::pwm0); // source 5
   REQUIRE(pwm.has_value());
-  msi_lines l;
-  REQUIRE(pwm->route(0, l, 1).has_value());
+  msi_lines lines;
+  REQUIRE(pwm->route(0, lines, 1).has_value());
   pwm->acknowledge(0);
   pwm->acknowledge(0);
   CHECK_EQ(f.rp1.msi_count(), 0u);
@@ -380,8 +418,8 @@ TEST_CASE("rp1: a source already high when routed sends its MSI then") {
   f.rp1.set_source(0, true); // io_bank0
   auto gpio = c.claim(block_id::io_bank0);
   REQUIRE(gpio.has_value());
-  msi_lines l;
-  REQUIRE(gpio->route(0, l, 4).has_value());
+  msi_lines lines;
+  REQUIRE(gpio->route(0, lines, 4).has_value());
   CHECK_EQ(f.rp1.msis_for(0), 1u);
 }
 
@@ -392,8 +430,8 @@ TEST_CASE("rp1: an edge source runs without IACK_EN and sends an MSI on every pu
   auto usb = c.claim(block_id::usbhost1); // sources 35 to 39
   REQUIRE(usb.has_value());
   CHECK_EQ(usb->sources(), 5u);
-  msi_lines l;
-  REQUIRE(usb->route(2, l, 8).has_value());
+  msi_lines lines;
+  REQUIRE(usb->route(2, lines, 8).has_value());
   CHECK_EQ(f.rp1.pcie().cfg(37), rp1::pcie_cfg::enable);
   f.rp1.pulse_source(37);
   f.rp1.pulse_source(37);
@@ -402,22 +440,23 @@ TEST_CASE("rp1: an edge source runs without IACK_EN and sends an MSI on every pu
   CHECK_EQ(f.rp1.pcie().cfg(37), rp1::pcie_cfg::enable);
 }
 
-TEST_CASE("rp1: routing refuses a source past the block's, a line past the platform's, no message") {
+TEST_CASE(
+    "rp1: routing refuses a source past the block's, a line past the platform's, no message") {
   fixture f;
   chip c;
   REQUIRE(f.bring_up(c).has_value());
   auto i2c = c.claim(block_id::i2c2);
   REQUIRE(i2c.has_value());
-  msi_lines l{.count = 4};
-  CHECK(i2c->route(1, l, 0).error() == error::invalid_argument);
-  CHECK(i2c->route(0, l, 4).error() == error::no_vector);
+  msi_lines lines{.count = 4};
+  CHECK(i2c->route(1, lines, 0).error_or(no_error) == error::invalid_argument);
+  CHECK(i2c->route(0, lines, 4).error_or(no_error) == error::no_vector);
   msi_lines empty{.empty = true};
-  CHECK(i2c->route(0, empty, 0).error() == error::no_msi);
+  CHECK(i2c->route(0, empty, 0).error_or(no_error) == error::no_msi);
   CHECK(!i2c->line(0).has_value());
-  CHECK(i2c->pending(1).error() == error::invalid_argument);
+  CHECK(i2c->pending(1).error_or(no_error) == error::invalid_argument);
   auto sysinfo = c.claim(block_id::sysinfo);
   REQUIRE(sysinfo.has_value());
-  CHECK(sysinfo->route(0, l, 0).error() == error::invalid_argument);
+  CHECK(sysinfo->route(0, lines, 0).error_or(no_error) == error::invalid_argument);
   f.rp1.set_source(9, true);
   CHECK_EQ(f.rp1.msi_count(), 0u);
 }
@@ -426,13 +465,13 @@ TEST_CASE("rp1: a table with fewer entries than a source's vector refuses that r
   fixture f(model::options{.msix_entries = 8});
   chip c;
   REQUIRE(f.bring_up(c).has_value());
-  msi_lines l;
+  msi_lines lines;
   auto i2c0 = c.claim(block_id::i2c0); // vector 7: the table's last
   auto i2c1 = c.claim(block_id::i2c1); // vector 8: past it
   REQUIRE(i2c0.has_value());
   REQUIRE(i2c1.has_value());
-  CHECK(i2c0->route(0, l, 0).has_value());
-  CHECK(i2c1->route(0, l, 1).error() == error::no_vector);
+  CHECK(i2c0->route(0, lines, 0).has_value());
+  CHECK(i2c1->route(0, lines, 1).error_or(no_error) == error::no_vector);
 }
 
 TEST_CASE("rp1: without MSI-X the chip runs polled: routes are refused and pending is read") {
@@ -444,13 +483,44 @@ TEST_CASE("rp1: without MSI-X the chip runs polled: routes are refused and pendi
   REQUIRE(c.start(f.dev, *id, f.rp1.windows()).has_value());
   auto i2c = c.claim(block_id::i2c3); // source 10
   REQUIRE(i2c.has_value());
-  msi_lines l;
-  CHECK(i2c->route(0, l, 0).error() == error::no_msi);
+  msi_lines lines;
+  CHECK(i2c->route(0, lines, 0).error_or(no_error) == error::no_msi);
   CHECK(!*i2c->pending(0));
   f.rp1.set_source(10, true);
   CHECK(*i2c->pending(0));
   CHECK_EQ(*c.pending_sources(), std::uint64_t{1} << 10);
-  CHECK(c.stop(f.dev).error() == error::busy);
+  CHECK(c.stop(f.dev).error_or(no_error) == error::busy);
+}
+
+TEST_CASE("rp1: start uses no more of the table than identify found usable") {
+  fixture f;
+  auto id = rp1::identify(f.dev);
+  REQUIRE(id.has_value());
+  id->msix_usable = false; // windows that offer a table the capability did not
+  chip polled;
+  REQUIRE(polled.start(f.dev, *id, f.rp1.windows()).has_value());
+  CHECK_EQ(polled.msix_entries(), 0u);
+  auto i2c = polled.claim(block_id::i2c0);
+  REQUIRE(i2c.has_value());
+  msi_lines lines;
+  CHECK(i2c->route(0, lines, 0).error_or(no_error) == error::no_msi);
+  i2c = polled.claim(block_id::i2c1).value(); // move-assigning releases I²C0
+  CHECK(polled.claimed(block_id::i2c1));
+  CHECK(!polled.claimed(block_id::i2c0));
+}
+
+TEST_CASE("rp1: start clamps the table's entries to the capability's size") {
+  fixture f;
+  auto id = rp1::identify(f.dev);
+  REQUIRE(id.has_value());
+  id->msix.table_size = 8;
+  chip c;
+  REQUIRE(c.start(f.dev, *id, f.rp1.windows()).has_value());
+  CHECK_EQ(c.msix_entries(), 8u);
+  auto i2c1 = c.claim(block_id::i2c1); // vector 8
+  REQUIRE(i2c1.has_value());
+  msi_lines lines;
+  CHECK(i2c1->route(0, lines, 0).error_or(no_error) == error::no_vector);
 }
 
 TEST_CASE("rp1: an unrouted source sends nothing; the sub-driver's bounded poll sees it") {
@@ -469,12 +539,12 @@ TEST_CASE("rp1: unrouting or destroying a peripheral masks its vectors") {
   fixture f;
   chip c;
   REQUIRE(f.bring_up(c).has_value());
-  msi_lines l;
+  msi_lines lines;
   {
     auto timer = c.claim(block_id::timer); // sources 26 to 29
     REQUIRE(timer.has_value());
-    REQUIRE(timer->route(0, l, 1).has_value());
-    REQUIRE(timer->route(3, l, 1).has_value());
+    REQUIRE(timer->route(0, lines, 1).has_value());
+    REQUIRE(timer->route(3, lines, 1).has_value());
     timer->unroute(0);
     CHECK_EQ(f.rp1.pcie().cfg(26), 0u);
     CHECK_EQ(f.rp1.table(26, 3), 1u);
@@ -493,9 +563,9 @@ TEST_CASE("rp1: routing a routed source again moves it to the new line") {
   REQUIRE(f.bring_up(c).has_value());
   auto dma = c.claim(block_id::dma); // source 40
   REQUIRE(dma.has_value());
-  msi_lines l;
-  REQUIRE(dma->route(0, l, 1).has_value());
-  REQUIRE(dma->route(0, l, 11).has_value());
+  msi_lines lines;
+  REQUIRE(dma->route(0, lines, 1).has_value());
+  REQUIRE(dma->route(0, lines, 11).has_value());
   CHECK_EQ(*dma->line(0), 11u);
   f.rp1.set_source(40, true);
   REQUIRE(f.rp1.msi_count() == 1);
@@ -509,8 +579,8 @@ TEST_CASE("rp1: a dropped link reads as device gone, and nothing waits on it") {
   auto i2c = c.claim(block_id::i2c4);
   REQUIRE(i2c.has_value());
   f.rp1.link_down();
-  CHECK(i2c->pending(0).error() == error::device_gone);
-  CHECK(c.pending_sources().error() == error::device_gone);
+  CHECK(i2c->pending(0).error_or(no_error) == error::device_gone);
+  CHECK(c.pending_sources().error_or(no_error) == error::device_gone);
   const unsigned before = f.rp1.gone_accesses;
   (void)i2c->pending(0);
   CHECK(f.rp1.gone_accesses - before <= 2u); // two reads, no retry loop
@@ -547,29 +617,29 @@ TEST_CASE("rp1: firmware_wait times out at its bound, or reports the function go
   const std::uint64_t start = f.cfg.now;
   CHECK_EQ(run(slow), 50u);
   CHECK_EQ(f.cfg.now - start, 50'000u);
-  CHECK(slow.outcome()->error() == error::timeout);
+  CHECK(slow.outcome().value_or(still_waiting).error_or(no_error) == error::timeout);
   f.rp1.link_down();
   rp1::firmware_wait<sim> gone(f.dev, f.cfg.now, {.bound_us = 10'000, .poll_us = 1'000});
   (void)run(gone);
-  CHECK(gone.outcome()->error() == error::device_gone);
+  CHECK(gone.outcome().value_or(still_waiting).error_or(no_error) == error::device_gone);
 }
 
 TEST_CASE("rp1: firmware_wait ends at once on a function that is not an RP1") {
   fixture f(model::options{.vendor = 0x1234, .firmware_ran = false});
   rp1::firmware_wait<sim> w(f.dev, f.cfg.now);
   CHECK(!w.poll(f.cfg.now).has_value());
-  CHECK(w.outcome()->error() == error::not_rp1);
+  CHECK(w.outcome().value_or(still_waiting).error_or(no_error) == error::not_rp1);
 }
 
 TEST_CASE("rp1: a whole-chip reset is stop, secondary bus reset, firmware wait, assign, start") {
   fixture f;
   chip c;
   REQUIRE(f.bring_up(c).has_value());
-  msi_lines l;
+  msi_lines lines;
   {
     auto i2c = c.claim(block_id::i2c0);
     REQUIRE(i2c.has_value());
-    REQUIRE(i2c->route(0, l, 5).has_value());
+    REQUIRE(i2c->route(0, lines, 5).has_value());
   }
   REQUIRE(c.stop(f.dev).has_value());
   const auto now = [&] { return f.cfg.now; };
@@ -581,7 +651,7 @@ TEST_CASE("rp1: a whole-chip reset is stop, secondary bus reset, firmware wait, 
   REQUIRE(f.bring_up(c).has_value());
   auto i2c = c.claim(block_id::i2c0);
   REQUIRE(i2c.has_value());
-  REQUIRE(i2c->route(0, l, 5).has_value());
+  REQUIRE(i2c->route(0, lines, 5).has_value());
   f.rp1.clear_msis();
   f.rp1.set_source(7, false);
   f.rp1.set_source(7, true);

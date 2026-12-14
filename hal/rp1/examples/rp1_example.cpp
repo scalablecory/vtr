@@ -14,8 +14,8 @@ using sim = vtr::pci::testing::sim_config<4>;
 
 struct platform_lines { // the platform's MSI controller, as machine::interrupt_lines sees it
   [[nodiscard]] unsigned lines() const noexcept { return 64; }
-  [[nodiscard]] vtr::machine::msi_message message_for(unsigned l) const noexcept {
-    return {vtr::dma_addr{0xff'ffff'f000ull}, l};
+  [[nodiscard]] vtr::machine::msi_message message_for(unsigned line) const noexcept {
+    return {vtr::dma_addr{0xff'ffff'f000ull}, line};
   }
 };
 } // namespace

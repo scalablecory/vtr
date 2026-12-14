@@ -7,7 +7,7 @@
 - Amends: [0011](0011-native-io-api-shape.md) (a completion's status holds only the
   value-class codes of item 4).
 - Governs: `cmake/vtr.cmake`, `hal/aarch64/`, `hal/cortex_m/`, `hal/riscv/`,
-  `hal/x86_64/`, `libraries/core/core/`, `libraries/core/coro/`, `libraries/io/async-io/`,
+  `hal/rp1/`, `hal/x86_64/`, `libraries/core/core/`, `libraries/core/coro/`, `libraries/io/async-io/`,
   `libraries/net/http/`, `tests/freestanding/`
 
 ## Context

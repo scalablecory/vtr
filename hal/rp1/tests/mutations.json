@@ -1,0 +1,362 @@
+[
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (vendor != vendor_id || dev.device_id() != device_id)\n    return std::unexpected(error::not_rp1);\n  if (dev.read8",
+  "to": "  if (vendor != vendor_id)\n    return std::unexpected(error::not_rp1);\n  if (dev.read8",
+  "test": "rp1_test",
+  "filter": "is not an RP1",
+  "why": "another device of the same vendor is taken for an RP1"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (dev.read8(pci::reg::revision) != revision_c0)",
+  "to": "  if (false)",
+  "test": "rp1_test",
+  "filter": "is not an RP1",
+  "why": "a B0 or later revision is accepted"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (f.bars[peripheral_bar].size <= bar1_uninitialised_max)",
+  "to": "  if (f.bars[peripheral_bar].size < bar1_uninitialised_max)",
+  "test": "rp1_test",
+  "filter": "firmware has not run",
+  "why": "a 64 KiB BAR1 (firmware not run) is accepted"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "    if (!f.bars[i].present() || !f.bars[i].memory)",
+  "to": "    if (!f.bars[i].memory && f.bars[i].present())",
+  "test": "rp1_test",
+  "filter": "does not implement",
+  "why": "an absent BAR2 is accepted"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "    f.msix_usable = f.msix.table_fits(f.bars[f.msix.table_bar]);",
+  "to": "    f.msix_usable = true;",
+  "test": "rp1_test",
+  "filter": "does not fit its BAR",
+  "why": "a table past its BAR's end is used"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "    if (!b.present() || !b.memory || b.base.value % b.size != 0)",
+  "to": "    if (!b.present() || !b.memory)",
+  "test": "rp1_test",
+  "filter": "map_bars refuses",
+  "why": "a misaligned (never assigned) BAR is mapped"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "    if (p == nullptr)\n      return std::unexpected(error::map_failed);",
+  "to": "    if (false)\n      return std::unexpected(error::map_failed);",
+  "test": "rp1_test",
+  "filter": "map_bars refuses",
+  "why": "a mapper's refusal is taken as a mapping"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  dev.set_command(pci::cmd::memory | pci::cmd::bus_master);",
+  "to": "  dev.set_command(pci::cmd::memory);",
+  "test": "rp1_test",
+  "filter": "start turns on",
+  "why": "bus mastering stays off: no MSI can be written"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (id != chip_id_c0)\n    return std::unexpected(error::unsupported);",
+  "to": "  if (id == chip_id_b0)\n    return std::unexpected(error::unsupported);",
+  "test": "rp1_test",
+  "filter": "start refuses",
+  "why": "an unknown CHIP_ID is started"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (id == 0xffffffffu)\n    return std::unexpected(error::device_gone);\n  if (id != chip_id_c0)",
+  "to": "  if (id != chip_id_c0)",
+  "test": "rp1_test",
+  "filter": "start refuses",
+  "why": "a dead link at start is reported as an unsupported chip"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  for (unsigned v = 0; v < pcie_cfg::msix_cfg_count; ++v)\n    mask_vector(v);\n  if (w_.msix_entries != 0)\n    dev.enable_msix(msix_, true);",
+  "to": "  if (w_.msix_entries != 0)\n    dev.enable_msix(msix_, true);",
+  "test": "rp1_test",
+  "filter": "start turns on",
+  "why": "vectors a previous owner enabled stay enabled at start"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (!f.msix_usable)\n    w_.msix_entries = 0;",
+  "to": "  if (false)\n    w_.msix_entries = 0;",
+  "test": "rp1_test",
+  "filter": "found usable",
+  "why": "a table the capability does not offer is used"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  else if (w_.msix_entries > f.msix.table_size)\n    w_.msix_entries = f.msix.table_size;",
+  "to": "",
+  "test": "rp1_test",
+  "filter": "clamps",
+  "why": "entries past the capability's table are written"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "    dev.enable_msix(msix_, true);",
+  "to": "    (void)0;",
+  "test": "rp1_test",
+  "filter": "start turns on",
+  "why": "MSI-X is left disabled"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (started_)\n    return std::unexpected(error::busy);",
+  "to": "  if (false)\n    return std::unexpected(error::busy);",
+  "test": "rp1_test",
+  "filter": "start twice",
+  "why": "a second start drops the claims of the first"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "    if (word != 0)\n      return std::unexpected(error::busy);",
+  "to": "    if (word == ~0u)\n      return std::unexpected(error::busy);",
+  "test": "rp1_test",
+  "filter": "stop is refused",
+  "why": "a chip with claimed blocks is stopped under them"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "    dev.enable_msix(msix_, false);",
+  "to": "    (void)dev;",
+  "test": "rp1_test",
+  "filter": "stop is refused",
+  "why": "MSI-X stays enabled across a reset"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (claimed(b))\n    return std::unexpected(error::in_use);",
+  "to": "  if (false)\n    return std::unexpected(error::in_use);",
+  "test": "rp1_test",
+  "filter": "claimed once",
+  "why": "a block is handed out twice"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (bar_of(b) == peripheral_bar && std::uint64_t{i.offset} + i.bytes > w_.peripheral_bytes)",
+  "to": "  if (i.bytes == 0)",
+  "test": "rp1_test",
+  "filter": "past BAR1",
+  "why": "a block beyond BAR1 is handed out"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  claims_[n / 32] &= ~(1u << (n % 32));",
+  "to": "  (void)n;",
+  "test": "rp1_test",
+  "filter": "claimed once",
+  "why": "a destroyed peripheral keeps its block"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "      if (line_[i.first_source + k] != 0)\n        mask_vector(i.first_source + k);",
+  "to": "      if (false)\n        mask_vector(i.first_source + k);",
+  "test": "rp1_test",
+  "filter": "destroying a peripheral",
+  "why": "a destroyed peripheral's vector keeps sending MSIs"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "    if (chip_)\n      chip_->release(id_);\n    chip_ = other.chip_;",
+  "to": "    chip_ = other.chip_;",
+  "test": "rp1_test",
+  "filter": "moving a claim",
+  "why": "a move-assigned peripheral leaks the block it held"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (!info(id_).atomic)\n    return std::nullopt;",
+  "to": "  if (false)\n    return std::nullopt;",
+  "test": "rp1_test",
+  "filter": "atomic block",
+  "why": "a block without aliases is given alias windows that write other registers"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "      edge_source(v) ? pcie_cfg::enable : pcie_cfg::enable | pcie_cfg::iack_en | pcie_cfg::iack;",
+  "to": "      pcie_cfg::enable;",
+  "test": "rp1_test",
+  "filter": "acknowledge",
+  "why": "a level source runs without IACK_EN: 6.2's stuck interrupt"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (v >= c.w_.msix_entries || line >= lines.lines() || line >= 0xff)",
+  "to": "  if (v >= c.w_.msix_entries || line >= 0xff)",
+  "test": "rp1_test",
+  "filter": "routing refuses",
+  "why": "a line the platform does not have is programmed"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (v >= c.w_.msix_entries || line >= lines.lines() || line >= 0xff)",
+  "to": "  if (line >= lines.lines() || line >= 0xff)",
+  "test": "rp1_test",
+  "filter": "fewer entries",
+  "why": "a vector past the table is written past it"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (m.address.value == 0)\n    return std::unexpected(error::no_msi);",
+  "to": "  if (false)\n    return std::unexpected(error::no_msi);",
+  "test": "rp1_test",
+  "filter": "routing refuses",
+  "why": "an empty message (no MSI frame) is programmed as a write to address 0"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (c.w_.msix_entries == 0)\n    return std::unexpected(error::no_msi);",
+  "to": "  if (false)\n    return std::unexpected(error::no_msi);",
+  "test": "rp1_test",
+  "filter": "runs polled",
+  "why": "a chip without a table routes through a table it does not have"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (chip_->line_[v] == 0 || edge_source(v))\n    return;",
+  "to": "  if (chip_->line_[v] == 0)\n    return;",
+  "test": "rp1_test",
+  "filter": "edge source",
+  "why": "an edge source's acknowledge turns IACK_EN on"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (high == 0xffffffffu) // sources 61 to 63 do not exist: only a dead link sets them\n    return std::unexpected(error::device_gone);",
+  "to": "  if (false)\n    return std::unexpected(error::device_gone);",
+  "test": "rp1_test",
+  "filter": "dropped link",
+  "why": "a dead link reads as every source pending"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (now_us - start_ >= t_.bound_us) {\n    outcome_ =\n        std::unexpected(vendor == 0xffff",
+  "to": "  if (now_us - start_ >= t_.bound_us && false) {\n    outcome_ =\n        std::unexpected(vendor == 0xffff",
+  "test": "rp1_test",
+  "filter": "times out at its bound",
+  "why": "the firmware wait never ends"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "        b.present() && b.size > bar1_uninitialised_max) {",
+  "to": "        b.present()) {",
+  "test": "rp1_test",
+  "filter": "firmware_wait",
+  "why": "a BAR1 still at 64 KiB ends the wait"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/blocks.hpp",
+  "from": "  return source >= 30 && source < 40;",
+  "to": "  return source >= 30 && source < 35;",
+  "test": "rp1_test",
+  "filter": "edge",
+  "why": "USBHOST1's vectors are taken for levels"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/clocks.hpp",
+  "from": "    pll_.template write<std::uint32_t>(pll_reg::pwr, pll_reg::pwr_all);\n    program(c_.fbdiv_int, c_.fbdiv_frac);",
+  "to": "    program(c_.fbdiv_int, c_.fbdiv_frac);",
+  "test": "rp1_test",
+  "filter": "rp1 clocks",
+  "why": "the feedback divider changes under a running PLL"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/clocks.hpp",
+  "from": "    if (cs & pll_reg::cs_lock) {\n      post_dividers(c_);",
+  "to": "    if (true) {\n      post_dividers(c_);",
+  "test": "rp1_test",
+  "filter": "rp1 clocks",
+  "why": "the post dividers are switched on before the PLL locks"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/clocks.hpp",
+  "from": "      program(old_.fbdiv_int, old_.fbdiv_frac);\n      post_dividers(old_);",
+  "to": "      (void)old_;",
+  "test": "rp1_test",
+  "filter": "never locks",
+  "why": "a setting that never locked is left in the PLL"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/clocks.hpp",
+  "from": "    if (now_us - start_ >= t_.bound_us) {\n      pll_.template",
+  "to": "    if (now_us - start_ >= 2 * t_.bound_us) {\n      pll_.template",
+  "test": "rp1_test",
+  "filter": "never locks",
+  "why": "the lock wait outlives its bound"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/clocks.hpp",
+  "from": "    return (frac == 0 ? pll_reg::pwr_dsmpd : 0) | pll_reg::pwr_dacpd | pll_reg::pwr_4phasepd;",
+  "to": "    return (frac != 0xffffffffu ? pll_reg::pwr_dsmpd : 0) | pll_reg::pwr_dacpd | pll_reg::pwr_4phasepd;",
+  "test": "rp1_test",
+  "filter": "rp1 clocks",
+  "why": "a fractional setting runs with its modulator off"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/clocks.hpp",
+  "from": "    if (!c_.valid()) {",
+  "to": "    if (!c_.valid() && false) {",
+  "test": "rp1_test",
+  "filter": "invalid PLL setting",
+  "why": "an out-of-range setting is programmed"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/clocks.hpp",
+  "from": "vco >= std::uint64_t{xosc_hz} * 16 &&",
+  "to": "vco >= std::uint64_t{xosc_hz} * 15 &&",
+  "test": "rp1_test",
+  "filter": "refused outside",
+  "why": "a VCO below 16 x the reference is accepted"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/clocks.hpp",
+  "from": "  if (d.integer == 0 || (i.int_bits < 32 && d.integer >> i.int_bits) || d.frac > 0xffff ||",
+  "to": "  if (d.integer == 0 || d.frac > 0xffff ||",
+  "test": "rp1_test",
+  "filter": "past its field",
+  "why": "a divider wider than its field is truncated into another"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/clocks.hpp",
+  "from": "      (!i.frac && d.frac))",
+  "to": "      false)",
+  "test": "rp1_test",
+  "filter": "past its field",
+  "why": "a fraction is asked of a generator without DIV_FRAC and dropped"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/detail/chip.hpp",
+  "from": "  if (!config.valid())\n    return std::unexpected(error::invalid_argument);",
+  "to": "  if (false)\n    return std::unexpected(error::invalid_argument);",
+  "test": "rp1_test",
+  "filter": "clock table without",
+  "why": "a chip starts with no rate for the clocks every block's derives from"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/rp1.hpp",
+  "from": "    return clock_hz[static_cast<unsigned>(clock_id::xosc)] != 0 &&",
+  "to": "    return true &&",
+  "test": "rp1_test",
+  "filter": "clock table without",
+  "why": "a table without the crystal's rate is valid"
+ },
+ {
+  "file": "hal/rp1/include/vtr/rp1/clocks.hpp",
+  "from": "    return xosc_hz != 0 && fbdiv_frac",
+  "to": "    return fbdiv_frac",
+  "test": "rp1_test",
+  "filter": "refused outside",
+  "why": "a PLL setting without a reference is valid"
+ }
+]

@@ -92,8 +92,8 @@ public:
     return regs::mmio_bus<Barriers>(base_ + off).template read<T>(0);
   }
   template <regs::word T>
-  void write(std::uint32_t off, T v) noexcept {
-    regs::mmio_bus<Barriers>(base_ + off).template write<T>(0, v);
+  void write(std::uint32_t off, T value) noexcept {
+    regs::mmio_bus<Barriers>(base_ + off).template write<T>(0, value);
   }
   [[nodiscard]] mmio_window at(std::uint32_t off) const noexcept {
     return mmio_window(base_ + off);
@@ -111,7 +111,9 @@ inline constexpr std::uint32_t msix_cfg0 = 0x008, intstat_low = 0x108, intstat_h
 inline constexpr unsigned msix_cfg_count = 64;
 // MSIX_CFG_n: ENABLE, TEST (ORed with the source), IACK (self-clearing: unmask), IACK_EN.
 inline constexpr std::uint32_t enable = 1u << 0, test = 1u << 1, iack = 1u << 2, iack_en = 1u << 3;
-[[nodiscard]] constexpr std::uint32_t msix_cfg(unsigned n) noexcept { return msix_cfg0 + 4 * n; }
+[[nodiscard]] constexpr std::uint32_t msix_cfg(unsigned vector) noexcept {
+  return msix_cfg0 + 4 * vector;
+}
 } // namespace pcie_cfg
 // SYSINFO (BAR1 + 0): CHIP_ID, PLATFORM (bit 1 ASIC, bit 0 FPGA).
 namespace sysinfo {
@@ -148,14 +150,19 @@ result<function_info> identify(pci::device<C>& dev) noexcept;
 // leaves msix_entries 0 (polled), as an unusable capability does.
 template <class Barriers = regs::no_barriers, class Map>
   requires machine::mmio_mapper<std::remove_cvref_t<Map>>
-result<bar_windows<mmio_window<Barriers>>> map_bars(const function_info& f,
-                                                    const pci::host_bridge& bridge,
-                                                    Map&& map) noexcept;
+result<bar_windows<mmio_window<Barriers>>>
+map_bars(const function_info& found, const pci::host_bridge& bridge, Map&& map) noexcept;
 
 // The rates the chip reports for its clocks, copied at start; the composition corrects one
 // with chip::set_clock_hz after reprogramming a generator (clocks.hpp).
 struct chip_config {
   std::array<std::uint32_t, clock_count> clock_hz = default_clock_hz;
+  // Refuses a table without the crystal's or clk_sys's rate (every block's clock derives
+  // from them); a rate of 0 elsewhere means unknown.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return clock_hz[static_cast<unsigned>(clock_id::xosc)] != 0 &&
+           clock_hz[static_cast<unsigned>(clock_id::sys)] != 0;
+  }
 };
 
 // Which of 2.4's write aliases a window writes through.
@@ -169,8 +176,10 @@ class chip;
 template <window W>
 class peripheral {
 public:
-  peripheral(peripheral&& o) noexcept : chip_(o.chip_), id_(o.id_) { o.chip_ = nullptr; }
-  peripheral& operator=(peripheral&& o) noexcept;
+  peripheral(peripheral&& other) noexcept : chip_(other.chip_), id_(other.id_) {
+    other.chip_ = nullptr;
+  }
+  peripheral& operator=(peripheral&& other) noexcept;
   peripheral(const peripheral&) = delete;
   peripheral& operator=(const peripheral&) = delete;
   ~peripheral();
@@ -178,35 +187,35 @@ public:
   [[nodiscard]] block_id id() const noexcept { return id_; }
   // The block's registers (its normal view: reads and writes as Table 2's block defines).
   [[nodiscard]] W registers() const noexcept;
-  // 2.4's write alias `a` (a read of xor_bits peeks a FIFO without popping it); nothing for
-  // a block without atomic access.
-  [[nodiscard]] std::optional<W> atomic(alias a) const noexcept;
+  // 2.4's write alias `kind` (a read of xor_bits peeks a FIFO without popping it); nothing
+  // for a block without atomic access.
+  [[nodiscard]] std::optional<W> atomic(alias kind) const noexcept;
   // The block's base in RP1's 40-bit system map (a DMA channel's peripheral address).
   [[nodiscard]] std::uint64_t system_address() const noexcept { return rp1::system_address(id_); }
   // The rate of the clock that times the block's interface; 0 when none is known.
   [[nodiscard]] std::uint32_t clock_hz() const noexcept;
   [[nodiscard]] unsigned sources() const noexcept { return info(id_).sources; }
 
-  // Points source k's MSI-X vector at platform line `line` (`lines`: a
-  // machine::interrupt_lines) and enables it, with IACK_EN for a level source. invalid_argument
-  // past sources(); no_msi without a usable table, or when the platform's message is empty;
-  // no_vector for a vector past the table or a line past lines.lines(). Routing a routed
-  // source again moves it.
+  // Points the block's source `nth` (0 to sources() - 1) MSI-X vector at platform line
+  // `line` (`lines`: a machine::interrupt_lines) and enables it, with IACK_EN for a level
+  // source. invalid_argument past sources(); no_msi without a usable table, or when the
+  // platform's message is empty; no_vector for a vector past the table or a line past
+  // lines.lines(). Routing a routed source again moves it.
   template <class Lines>
-  result<void> route(unsigned k, const Lines& lines, unsigned line) noexcept;
-  // Masks source k's vector (nothing if it is not routed).
-  void unroute(unsigned k) noexcept;
-  // The line source k is routed to, if it is.
-  [[nodiscard]] std::optional<unsigned> line(unsigned k) const noexcept;
+  result<void> route(unsigned nth, const Lines& lines, unsigned line) noexcept;
+  // Masks source `nth`'s vector (nothing if it is not routed).
+  void unroute(unsigned nth) noexcept;
+  // The line source `nth` is routed to, if it is.
+  [[nodiscard]] std::optional<unsigned> line(unsigned nth) const noexcept;
   // After the block's poll() has handled what it found: unmasks a level source's vector
   // (IACK), so a source still high sends a new MSI. Nothing for an edge or unrouted source.
-  void acknowledge(unsigned k) noexcept;
-  // Whether source k is high now (INTSTAT, raw). invalid_argument past sources().
-  [[nodiscard]] result<bool> pending(unsigned k) noexcept;
+  void acknowledge(unsigned nth) noexcept;
+  // Whether source `nth` is high now (INTSTAT, raw). invalid_argument past sources().
+  [[nodiscard]] result<bool> pending(unsigned nth) noexcept;
 
 private:
   friend class chip<W>;
-  peripheral(chip<W>* c, block_id id) noexcept : chip_(c), id_(id) {}
+  peripheral(chip<W>* owner, block_id id) noexcept : chip_(owner), id_(id) {}
   chip<W>* chip_;
   block_id id_;
 };
@@ -220,10 +229,11 @@ public:
   chip(const chip&) = delete;
   chip& operator=(const chip&) = delete;
 
-  // Step 3 of the header comment. device_gone when CHIP_ID reads all ones; unsupported for
-  // any CHIP_ID but C0's; busy when already started. Nothing is claimed after it.
+  // Step 3 of the header comment. invalid_argument for a config valid() refuses (before
+  // any access); device_gone when CHIP_ID reads all ones; unsupported for any CHIP_ID but
+  // C0's; busy when already started. Nothing is claimed after it.
   template <pci::config_access C>
-  result<void> start(pci::device<C>& dev, const function_info& f, const bar_windows<W>& w,
+  result<void> start(pci::device<C>& dev, const function_info& found, const bar_windows<W>& windows,
                      const chip_config& config = {}) noexcept;
   // Before a reset or shutdown: busy while any block is claimed; otherwise every vector is
   // masked and MSI-X disabled, and the chip is stopped.
@@ -232,13 +242,13 @@ public:
   [[nodiscard]] bool started() const noexcept { return started_; }
 
   // Step 4. not_started; in_use when claimed; bar_unassigned when BAR1 does not reach it.
-  result<peripheral<W>> claim(block_id b) noexcept;
-  [[nodiscard]] bool claimed(block_id b) const noexcept;
+  result<peripheral<W>> claim(block_id block) noexcept;
+  [[nodiscard]] bool claimed(block_id block) const noexcept;
 
   // Every source's raw level (INTSTATL and INTSTATH), for a handler of a shared line.
   [[nodiscard]] result<std::uint64_t> pending_sources() noexcept;
-  [[nodiscard]] std::uint32_t clock_hz(clock_id c) const noexcept;
-  void set_clock_hz(clock_id c, std::uint32_t hz) noexcept;
+  [[nodiscard]] std::uint32_t clock_hz(clock_id clock) const noexcept;
+  void set_clock_hz(clock_id clock, std::uint32_t hz) noexcept;
   // The MSI-X table's entries, as started (0: no interrupts; every source is polled).
   [[nodiscard]] std::uint16_t msix_entries() const noexcept { return w_.msix_entries; }
 
@@ -266,12 +276,13 @@ private:
 template <pci::config_access C>
 class firmware_wait {
 public:
+  // The wait's bound and how often BAR1 is sized within it.
   struct timing {
     std::uint32_t bound_us = 1'000'000; // how long the firmware has to come up
     std::uint32_t poll_us = 1'000;
   };
-  firmware_wait(pci::device<C> dev, std::uint64_t now_us, timing t) noexcept
-      : dev_(dev), t_(t), start_(now_us) {}
+  firmware_wait(pci::device<C> dev, std::uint64_t now_us, timing limits) noexcept
+      : dev_(dev), t_(limits), start_(now_us) {}
   firmware_wait(pci::device<C> dev, std::uint64_t now_us) noexcept
       : firmware_wait(dev, now_us, timing{}) {}
   std::optional<std::uint64_t> poll(std::uint64_t now_us) noexcept;
@@ -290,8 +301,8 @@ private:
 // from its timer instead.
 template <pci::config_access C, class Now, class Sleep>
 result<void> wait_for_firmware(pci::device<C> dev, Now&& now, Sleep&& sleep,
-                               typename firmware_wait<C>::timing t = {}) noexcept {
-  firmware_wait<C> w(dev, now(), t);
+                               typename firmware_wait<C>::timing limits = {}) noexcept {
+  firmware_wait<C> w(dev, now(), limits);
   while (const auto next = w.poll(now())) {
     const std::uint64_t n = now();
     sleep(*next > n ? *next - n : std::uint64_t{0});

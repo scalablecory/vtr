@@ -14,8 +14,8 @@ using model = vtr::rp1::testing::rp1_model<4>;
 
 struct msi_lines {
   [[nodiscard]] unsigned lines() const noexcept { return 64; }
-  [[nodiscard]] vtr::machine::msi_message message_for(unsigned l) const noexcept {
-    return {vtr::dma_addr{0x0800'0040}, l};
+  [[nodiscard]] vtr::machine::msi_message message_for(unsigned line) const noexcept {
+    return {vtr::dma_addr{0x0800'0040}, line};
   }
 };
 

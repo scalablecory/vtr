@@ -18,6 +18,11 @@ using sim = vtr::pci::testing::sim_config<4>;
 using model = vtr::rp1::testing::rp1_model<4>;
 using window = model::bus;
 using chip = vtr::rp1::chip<window>;
+// What `r.error_or(no_error)` gives for a result that holds a value: a check that a call
+// failed with E is then false, never undefined, when the call succeeded.
+inline constexpr auto no_error = static_cast<vtr::rp1::error>(0xff);
+// A stepper's outcome while it has none: `s.outcome().value_or(still_waiting)`.
+inline const vtr::rp1::result<void> still_waiting{std::unexpect, no_error};
 
 // machine::interrupt_lines' message side: `count` lines, line L written as data 0x60 + L to
 // a doorbell; `empty` gives {0, 0} as a platform without an MSI frame does.
@@ -26,10 +31,10 @@ struct msi_lines {
   bool empty = false;
   static constexpr std::uint64_t doorbell = 0x0800'0040;
   [[nodiscard]] unsigned lines() const noexcept { return count; }
-  [[nodiscard]] vtr::machine::msi_message message_for(unsigned l) const noexcept {
+  [[nodiscard]] vtr::machine::msi_message message_for(unsigned line) const noexcept {
     if (empty)
       return {};
-    return {vtr::dma_addr{doorbell}, 0x60 + l};
+    return {vtr::dma_addr{doorbell}, 0x60 + line};
   }
 };
 

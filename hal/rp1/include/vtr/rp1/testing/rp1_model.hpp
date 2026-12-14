@@ -40,17 +40,20 @@ struct msi_record {
   std::uint32_t data = 0;
 };
 
+// The simulated RP1 (see the header comment), for configuration spaces of N functions.
 template <std::size_t N>
 class rp1_model {
 public:
+  // What the model is: an RP1 C0 whose firmware ran, by default; each field a failure test's
+  // switch.
   struct options {
     std::uint16_t vendor = vendor_id, device = device_id;
     std::uint8_t revision = revision_c0;
     std::uint32_t chip_id = chip_id_c0;
-    bool firmware_ran = true;         // BAR1 4 MiB; 64 KiB when false
-    bool msix = true;                 // the MSI-X capability
-    std::uint16_t msix_entries = 64;  // its table's size, at most 64
-    std::uint64_t pll_lock_us = 200;  // a powered PLL's time to lock
+    bool firmware_ran = true;        // BAR1 4 MiB; 64 KiB when false
+    bool msix = true;                // the MSI-X capability
+    std::uint16_t msix_entries = 64; // its table's size, at most 64
+    std::uint64_t pll_lock_us = 200; // a powered PLL's time to lock
     bool pll_never_locks = false;
   };
   static constexpr std::uint64_t bar0_bytes = 16 * 1024, pba_offset = 0x2000;
@@ -59,8 +62,9 @@ public:
   // Adds the function at `device` of the bus below `parent` and snapshots the space's
   // reset values. The configuration space must outlive the model.
   rp1_model(pci::testing::sim_config<N>& cfg, std::size_t parent, std::uint8_t device,
-            const options& o = {})
-      : cfg_(&cfg), o_(o) {
+            const options& opts = {})
+      : cfg_(&cfg), o_(opts) {
+    const options& o = o_;
     fn_ = cfg.add(parent, device, 0, o.vendor, o.device, 0xff0000);
     cfg.set32(fn_, pci::reg::revision, (cfg.get32(fn_, pci::reg::revision) & ~0xffu) | o.revision);
     cfg.bar(fn_, 0, bar0_bytes, pci::testing::bar_kind::mem32);
@@ -94,14 +98,15 @@ public:
   class bus {
   public:
     constexpr bus() noexcept = default;
-    bus(rp1_model* m, unsigned bar, std::uint32_t base) noexcept : m_(m), bar_(bar), base_(base) {}
+    bus(rp1_model* model, unsigned bar, std::uint32_t base) noexcept
+        : m_(model), bar_(bar), base_(base) {}
     template <regs::word T>
     T read(std::uint32_t off) noexcept {
       return static_cast<T>(m_->access(bar_, base_ + off, sizeof(T), false, 0));
     }
     template <regs::word T>
-    void write(std::uint32_t off, T v) noexcept {
-      (void)m_->access(bar_, base_ + off, sizeof(T), true, v);
+    void write(std::uint32_t off, T value) noexcept {
+      (void)m_->access(bar_, base_ + off, sizeof(T), true, value);
     }
     [[nodiscard]] bus at(std::uint32_t off) const noexcept { return bus(m_, bar_, base_ + off); }
 
@@ -122,14 +127,17 @@ public:
     return w;
   }
 
-  // Puts `d` behind block b (replacing any model there); it must outlive the model's use.
-  void attach(block_id b, block_device& d) noexcept { blocks_[static_cast<unsigned>(b)] = &d; }
+  // Puts `device` behind `block` (replacing any model there); it must outlive the model's
+  // use.
+  void attach(block_id block, block_device& device) noexcept {
+    blocks_[static_cast<unsigned>(block)] = &device;
+  }
 
   // The device side.
-  void set_source(unsigned s, bool high) noexcept { pcie_.set_source(s, high); }
-  void pulse_source(unsigned s) noexcept {
-    pcie_.set_source(s, true);
-    pcie_.set_source(s, false);
+  void set_source(unsigned source, bool high) noexcept { pcie_.set_source(source, high); }
+  void pulse_source(unsigned source) noexcept {
+    pcie_.set_source(source, true);
+    pcie_.set_source(source, false);
   }
   void link_down(bool down = true) noexcept {
     down_ = down;
@@ -137,7 +145,8 @@ public:
   }
   [[nodiscard]] std::size_t function() const noexcept { return fn_; }
   [[nodiscard]] pcie_cfg_model& pcie() noexcept { return pcie_; }
-  [[nodiscard]] pll_model& pll(unsigned i) noexcept { return pll_[i]; }
+  // 0 sys, 1 audio, 2 video.
+  [[nodiscard]] pll_model& pll(unsigned index) noexcept { return pll_[index]; }
   [[nodiscard]] clocks_model& clocks() noexcept { return clocks_; }
   [[nodiscard]] sysinfo_model& sysinfo() noexcept { return sysinfo_; }
   [[nodiscard]] std::uint8_t* sram() noexcept { return sram_.data(); }
@@ -145,24 +154,24 @@ public:
   [[nodiscard]] std::uint32_t table(unsigned entry, unsigned dword) const noexcept {
     return table_[entry * 4 + dword];
   }
-  [[nodiscard]] bool pba(unsigned v) const noexcept { return (pba_ >> v) & 1u; }
+  [[nodiscard]] bool pba(unsigned vector) const noexcept { return (pba_ >> vector) & 1u; }
 
   [[nodiscard]] const msi_record* msis() const noexcept { return log_.data(); }
   [[nodiscard]] unsigned msi_count() const noexcept { return log_count_; }
-  // How many MSIs vector v sent since the last clear.
-  [[nodiscard]] unsigned msis_for(unsigned v) const noexcept {
+  // How many MSIs `vector` sent since the last clear.
+  [[nodiscard]] unsigned msis_for(unsigned vector) const noexcept {
     unsigned n = 0;
     for (unsigned i = 0; i < log_count_ && i < log_.size(); ++i)
-      n += log_[i].vector == v;
+      n += log_[i].vector == vector;
     return n;
   }
   void clear_msis() noexcept { log_count_ = 0; }
 
-  unsigned unmodelled = 0;     // accesses to a block with no model
-  unsigned faults = 0;         // past a BAR's end, or a width the BAR does not take
-  unsigned msis_lost = 0;      // fired with MSI-X disabled or bus mastering off
-  unsigned decode_off = 0;     // accesses with memory decoding off
-  unsigned gone_accesses = 0;  // accesses while the link is down
+  unsigned unmodelled = 0;    // accesses to a block with no model
+  unsigned faults = 0;        // past a BAR's end, or a width the BAR does not take
+  unsigned msis_lost = 0;     // fired with MSI-X disabled or bus mastering off
+  unsigned decode_off = 0;    // accesses with memory decoding off
+  unsigned gone_accesses = 0; // accesses while the link is down
 
 private:
   static void fire_thunk(void* ctx, unsigned v) noexcept { static_cast<rp1_model*>(ctx)->fire(v); }
@@ -188,7 +197,8 @@ private:
   void send(unsigned v) noexcept {
     pba_ &= ~(std::uint64_t{1} << v);
     if (log_count_ < log_.size())
-      log_[log_count_] = {v, table_[v * 4] | std::uint64_t{table_[v * 4 + 1]} << 32, table_[v * 4 + 2]};
+      log_[log_count_] = {v, table_[v * 4] | std::uint64_t{table_[v * 4 + 1]} << 32,
+                          table_[v * 4 + 2]};
     ++log_count_;
   }
   // A pending vector goes out once its entry and the function are unmasked.
@@ -218,7 +228,8 @@ private:
       return table_access(off, write, static_cast<std::uint32_t>(v));
     return peripheral_access(off, write, static_cast<std::uint32_t>(v));
   }
-  std::uint64_t sram_access(std::uint32_t off, unsigned size, bool write, std::uint64_t v) noexcept {
+  std::uint64_t sram_access(std::uint32_t off, unsigned size, bool write,
+                            std::uint64_t v) noexcept {
     if (std::uint64_t{off} + size > sram_.size()) {
       ++faults;
       return ~std::uint64_t{0};

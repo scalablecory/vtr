@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-rp1 VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
-# The Raspberry Pi RP1's PCIe endpoint layer (phase 13f, decision 0097): its BARs, the
+# The Raspberry Pi RP1's PCIe endpoint layer (decision 0097): its BARs, the
 # blocks handed out once, MSI-X routing with IACK, whole-chip reset recovery, the PLLs and
 # clock generators; and the simulated RP1 on pci::testing::sim_config
 # (include/vtr/rp1/testing/), which the RP1 block drivers' tests build on. Header-only.

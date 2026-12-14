@@ -25,8 +25,8 @@ struct source {
 };
 
 struct hostile_config {
-  source* s;
-  std::uint32_t read32(vtr::pci::address, std::uint16_t) noexcept { return s->next(); }
+  source* in;
+  std::uint32_t read32(vtr::pci::address, std::uint16_t) noexcept { return in->next(); }
   void write32(vtr::pci::address, std::uint16_t, std::uint32_t) noexcept {}
 };
 static_assert(vtr::pci::config_access<hostile_config>);
@@ -51,8 +51,8 @@ static_assert(vtr::rp1::window<hostile_window>);
 struct msi_lines {
   unsigned count;
   [[nodiscard]] unsigned lines() const noexcept { return count; }
-  [[nodiscard]] vtr::machine::msi_message message_for(unsigned l) const noexcept {
-    return {vtr::dma_addr{0x0800'0040}, l};
+  [[nodiscard]] vtr::machine::msi_message message_for(unsigned line) const noexcept {
+    return {vtr::dma_addr{0x0800'0040}, line};
   }
 };
 } // namespace
@@ -63,30 +63,35 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // Configuration space reads the first half of the rest, the BARs the second.
   const std::size_t half = (size - 2) / 2;
   source cs{std::span(data + 2, half)};
-  source s{std::span(data + 2 + half, size - 2 - half)};
+  source bar_reads{std::span(data + 2 + half, size - 2 - half)};
   hostile_config cfg{&cs};
   vtr::pci::device<hostile_config> dev(cfg, {1, 0, 0});
   (void)vtr::rp1::identify(dev);
 
   vtr::rp1::firmware_wait<hostile_config> fw(dev, 0, {.bound_us = 64, .poll_us = 1});
   unsigned polls = 0;
-  for (std::uint64_t now = 0; const auto next = fw.poll(now); now = *next)
+  std::uint64_t now = 0;
+  while (const auto next = fw.poll(now)) {
+    now = *next;
     if (++polls > 65)
       std::abort(); // the bound did not end it
+  }
 
-  const hostile_window w(&s);
+  const hostile_window w(&bar_reads);
   vtr::rp1::function_info f;
   f.msix.table_size = static_cast<std::uint16_t>(data[0] % 70);
+  f.msix_usable = (data[1] & 1) != 0;
   vtr::rp1::bar_windows<hostile_window> bars{w, w, w, std::uint64_t{data[1]} << 16,
                                              f.msix.table_size};
   vtr::rp1::chip<hostile_window> chip;
-  const std::size_t before = s.pos;
+  const std::size_t before = bar_reads.pos;
   if (chip.start(dev, f, bars)) {
     // CHIP_ID is the first BAR read start makes.
     const std::size_t at = before;
     std::uint32_t id = 0;
     for (unsigned i = 0; i < 4; ++i)
-      id |= std::uint32_t{at + i < s.in.size() ? s.in[at + i] : std::uint8_t{0}} << (8 * i);
+      id |= std::uint32_t{at + i < bar_reads.in.size() ? bar_reads.in[at + i] : std::uint8_t{0}}
+            << (8 * i);
     if (id != vtr::rp1::chip_id_c0)
       std::abort();
     for (unsigned b = 0; b < vtr::rp1::block_count; b += 1 + data[1] % 7) {
@@ -97,18 +102,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         (void)p->route(k, msi_lines{data[0] % 66u}, k);
         p->acknowledge(k);
         const auto pending = p->pending(k);
-        if (!pending && pending.error() == vtr::rp1::error::device_gone && s.last != 0xffffffffu)
+        if (!pending && pending.error() == vtr::rp1::error::device_gone &&
+            bar_reads.last != 0xffffffffu)
           std::abort();
       }
     }
     if (auto pll = chip.claim(vtr::rp1::block_id::pll_sys)) {
-      vtr::rp1::pll_lock<hostile_window> lock(pll->registers(), 50'000'000,
-                                              {.fbdiv_int = 20, .postdiv1 = 5}, 0,
+      vtr::rp1::pll_lock<hostile_window> lock(pll->registers(), {.fbdiv_int = 20, .postdiv1 = 5}, 0,
                                               {.bound_us = 32, .poll_us = 1});
       polls = 0;
-      for (std::uint64_t now = 0; const auto next = lock.poll(now); now = *next)
+      now = 0;
+      while (const auto next = lock.poll(now)) {
+        now = *next;
         if (++polls > 33)
           std::abort();
+      }
     }
     if (auto clocks = chip.claim(vtr::rp1::block_id::clocks_main))
       for (unsigned g = 0; g < vtr::rp1::generator_count; ++g)

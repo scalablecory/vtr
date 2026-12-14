@@ -29,7 +29,7 @@ namespace vtr::rp1::testing {
 class block_device {
 public:
   virtual std::uint32_t read(std::uint32_t off) noexcept = 0;
-  virtual void write(std::uint32_t off, std::uint32_t v) noexcept = 0;
+  virtual void write(std::uint32_t off, std::uint32_t value) noexcept = 0;
   virtual std::uint32_t peek(std::uint32_t off) noexcept { return read(off); }
 
 protected:
@@ -47,8 +47,8 @@ public:
   std::uint32_t read(std::uint32_t off) noexcept override {
     return space.template read<std::uint32_t>(off);
   }
-  void write(std::uint32_t off, std::uint32_t v) noexcept override {
-    space.template write<std::uint32_t>(off, v);
+  void write(std::uint32_t off, std::uint32_t value) noexcept override {
+    space.template write<std::uint32_t>(off, value);
   }
   std::uint32_t peek(std::uint32_t off) noexcept override {
     return static_cast<std::uint32_t>(space.peek(off));
@@ -74,16 +74,20 @@ public:
   fire_fn fire = nullptr;
   void* ctx = nullptr;
 
-  // The device side: source s's level (an edge source is pulsed: raised, then lowered).
-  void set_source(unsigned s, bool high) noexcept {
-    if (s >= pcie_cfg::msix_cfg_count)
+  // The device side: a source's level (an edge source is pulsed: raised, then lowered).
+  void set_source(unsigned source, bool high) noexcept {
+    if (source >= pcie_cfg::msix_cfg_count)
       return;
-    level_[s] = high;
-    evaluate(s);
+    level_[source] = high;
+    evaluate(source);
   }
-  [[nodiscard]] bool source(unsigned s) const noexcept { return s < level_.size() && level_[s]; }
-  [[nodiscard]] bool iack_masked(unsigned s) const noexcept { return s < mask_.size() && mask_[s]; }
-  [[nodiscard]] std::uint32_t cfg(unsigned v) const noexcept { return cfg_[v]; }
+  [[nodiscard]] bool source(unsigned which) const noexcept {
+    return which < level_.size() && level_[which];
+  }
+  [[nodiscard]] bool iack_masked(unsigned source) const noexcept {
+    return source < mask_.size() && mask_[source];
+  }
+  [[nodiscard]] std::uint32_t cfg(unsigned vector) const noexcept { return cfg_[vector]; }
 
   std::uint32_t read(std::uint32_t off) noexcept override {
     if (off >= pcie_cfg::msix_cfg0 && off < pcie_cfg::intstat_low)
@@ -97,11 +101,11 @@ public:
     }
     return off < other_.size() * 4 ? other_[off / 4] : 0;
   }
-  void write(std::uint32_t off, std::uint32_t v) noexcept override {
+  void write(std::uint32_t off, std::uint32_t value) noexcept override {
     if (off >= pcie_cfg::msix_cfg0 && off < pcie_cfg::intstat_low) {
       const unsigned n = (off - pcie_cfg::msix_cfg0) / 4;
-      cfg_[n] = v & ~pcie_cfg::iack & 0x7700fu; // FUNC, TC, IACK_EN, TEST, ENABLE
-      if (v & pcie_cfg::iack)
+      cfg_[n] = value & ~pcie_cfg::iack & 0x7700fu; // FUNC, TC, IACK_EN, TEST, ENABLE
+      if (value & pcie_cfg::iack)
         mask_[n] = false;
       ++cfg_writes;
       evaluate(n);
@@ -112,7 +116,7 @@ public:
       return;
     }
     if (off < other_.size() * 4)
-      other_[off / 4] = v;
+      other_[off / 4] = value;
   }
   unsigned cfg_writes = 0, read_only_writes = 0;
 
@@ -144,9 +148,9 @@ public:
     }
     return off / 4 < regs_.size() ? regs_[off / 4] : 0;
   }
-  void write(std::uint32_t off, std::uint32_t v) noexcept override {
+  void write(std::uint32_t off, std::uint32_t value) noexcept override {
     if (off / 4 < regs_.size())
-      regs_[off / 4] = v;
+      regs_[off / 4] = value;
   }
 
 private:
@@ -167,36 +171,48 @@ public:
   }
   std::uint32_t read(std::uint32_t off) noexcept override {
     switch (off) {
-    case pll_reg::cs: return refdiv_ | (locked() ? pll_reg::cs_lock : 0u);
-    case pll_reg::pwr: return pwr_;
-    case pll_reg::fbdiv_int: return fbdiv_int_;
-    case pll_reg::fbdiv_frac: return fbdiv_frac_;
-    case pll_reg::prim: return prim_;
-    case pll_reg::sec: return sec_;
-    default: return 0;
+    case pll_reg::cs:
+      return refdiv_ | (locked() ? pll_reg::cs_lock : 0u);
+    case pll_reg::pwr:
+      return pwr_;
+    case pll_reg::fbdiv_int:
+      return fbdiv_int_;
+    case pll_reg::fbdiv_frac:
+      return fbdiv_frac_;
+    case pll_reg::prim:
+      return prim_;
+    case pll_reg::sec:
+      return sec_;
+    default:
+      return 0;
     }
   }
-  void write(std::uint32_t off, std::uint32_t v) noexcept override {
+  void write(std::uint32_t off, std::uint32_t value) noexcept override {
     switch (off) {
-    case pll_reg::cs: refdiv_ = v & pll_reg::cs_refdiv_mask; break;
+    case pll_reg::cs:
+      refdiv_ = value & pll_reg::cs_refdiv_mask;
+      break;
     case pll_reg::pwr:
-      if (!powered() && !(v & (pll_reg::pwr_pd | pll_reg::pwr_vcopd)))
+      if (!powered() && !(value & (pll_reg::pwr_pd | pll_reg::pwr_vcopd)))
         lock_at_ = *now + lock_us; // powered up: lock takes lock_us
-      pwr_ = v & pll_reg::pwr_all;
+      pwr_ = value & pll_reg::pwr_all;
       break;
     case pll_reg::fbdiv_int:
     case pll_reg::fbdiv_frac:
       if (powered())
         ++fbdiv_writes_powered;
-      (off == pll_reg::fbdiv_int ? fbdiv_int_ : fbdiv_frac_) = v;
+      (off == pll_reg::fbdiv_int ? fbdiv_int_ : fbdiv_frac_) = value;
       break;
     case pll_reg::prim:
       if (!locked() && !(pwr_ & pll_reg::pwr_postdivpd))
         ++postdiv_glitches;
-      prim_ = v;
+      prim_ = value;
       break;
-    case pll_reg::sec: sec_ = v; break;
-    default: break;
+    case pll_reg::sec:
+      sec_ = value;
+      break;
+    default:
+      break;
     }
   }
 
