@@ -101,6 +101,8 @@ inline constexpr rtti_answer rtti_expected[] = {
     {"catch_data_member_not_as_other_type", 3000},
     {"catch_data_member_not_as_pointer", 2001},
     {"cast_z0_to_its_own_z", 1},
+    {"catch_noexcept_below_the_first_level", 2000},
+    {"catch_class_member_not_as_base_member", 1000},
 };
 
 } // namespace vtr::cxxabi::testing::rtti

@@ -36,6 +36,19 @@ TEST_CASE("the checked-in RTTI answers are the hosted ABI's") {
   }
 }
 
+TEST_CASE("each listed divergence names a case the host answers otherwise") {
+  for (const rtti_divergence& divergence : rtti_divergences) {
+    bool found = false;
+    for (const rtti_case& entry : rtti_cases) {
+      if (same_name(entry.name, divergence.name)) {
+        found = true;
+        CHECK(entry.run() != divergence.answer);
+      }
+    }
+    CHECK(found);
+  }
+}
+
 TEST_CASE("the RTTI cases name distinct outcomes") {
   // A case whose answer is the same as a fixed guess on every path tests nothing: the
   // table holds catches by each handler position and casts to null and to a subobject.

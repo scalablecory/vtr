@@ -497,10 +497,10 @@ bool rtti_case() {
   int failed = 0;
   for (int i = 0; i < count; ++i) {
     const int answer = rtti_cases[i].run();
-    if (!same_name(rtti_cases[i].name, rtti_expected[i].name) ||
-        answer != rtti_expected[i].answer) {
-      vtr::platform::print("  RTTI case %s: %d, the hosted ABI's %d\n", rtti_cases[i].name,
-                           answer, rtti_expected[i].answer);
+    const int expected = runtime_answer(rtti_expected[i].name, rtti_expected[i].answer);
+    if (!same_name(rtti_cases[i].name, rtti_expected[i].name) || answer != expected) {
+      vtr::platform::print("  RTTI case %s: %d, expected %d\n", rtti_cases[i].name, answer,
+                           expected);
       ++failed;
     }
   }

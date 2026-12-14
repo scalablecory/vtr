@@ -4,8 +4,9 @@
 // qualification cases here). `rtti_expected` (rtti_expected.hpp) holds the answers the
 // hosted ABI (libstdc++'s libsupc++) gives: cxxabi_rtti_test checks it against the host
 // and prints the rows anew when they differ; the no-OS images check the in-tree runtime
-// against it (tests/freestanding/unwind_frames.cpp). Include it only in a translation
-// unit compiled with exceptions and RTTI.
+// against it (tests/freestanding/unwind_frames.cpp), but for the cases listed in
+// `rtti_divergences`, where libsupc++ departs from the standard and the runtime does not.
+// Include it only in a translation unit compiled with exceptions and RTTI.
 #pragma once
 
 #include <cstddef>
@@ -221,6 +222,40 @@ inline int catch_data_member_not_as_pointer() {
   return 0;
 }
 
+inline int catch_noexcept_below_the_first_level() {
+  void (*inner)() noexcept = &noexcept_function;
+  try {
+    throw_value(&inner);
+  } catch (void (**)()) {
+    return 1000;
+  } catch (void (*const*)()) {
+    return 2000;
+  } catch (void (*const* e)() noexcept) {
+    return 3000 + (*e == &noexcept_function ? 1 : 2);
+  } catch (...) {
+    return 4000;
+  }
+  return 0;
+}
+
+// A class holding a class member, for a pointer to a member of class type.
+struct holder {
+  S2 member;
+};
+
+inline int catch_class_member_not_as_base_member() {
+  try {
+    throw_value(&holder::member);
+  } catch (S0 holder::*) {
+    return 1000;
+  } catch (S2 holder::* e) {
+    return 2000 + (e == &holder::member ? 1 : 2);
+  } catch (...) {
+    return 3000;
+  }
+  return 0;
+}
+
 #pragma GCC diagnostic pop
 
 // One case: a name and the function computing its outcome.
@@ -282,6 +317,8 @@ inline constexpr rtti_case rtti_cases[] = {
     VTR_RTTI_CASE(catch_data_member_qualified),
     VTR_RTTI_CASE(catch_data_member_not_as_other_type),
     VTR_RTTI_CASE(catch_data_member_not_as_pointer), VTR_RTTI_CASE(cast_z0_to_its_own_z),
+    VTR_RTTI_CASE(catch_noexcept_below_the_first_level),
+    VTR_RTTI_CASE(catch_class_member_not_as_base_member),
 };
 
 #undef VTR_RTTI_CASE
@@ -291,6 +328,36 @@ constexpr bool same_name(const char* a, const char* b) noexcept {
   for (; *a != '\0' && *a == *b; ++a, ++b) {
   }
   return *a == *b;
+}
+
+// A case where the in-tree runtime follows the standard and libsupc++ does not: the
+// answer the no-OS images expect in place of the hosted one, and why.
+struct rtti_divergence {
+  const char* name;
+  int answer;
+  const char* why;
+};
+
+inline constexpr rtti_divergence rtti_divergences[] = {
+    {"catch_noexcept_below_the_first_level", 3001,
+     "libsupc++ drops noexcept below the first pointer level when the levels above are "
+     "const; [except.handle]/3.3 allows a function pointer conversion only of the thrown "
+     "pointer itself, and GCC and Clang refuse the conversion in code"},
+    {"catch_class_member_not_as_base_member", 2001,
+     "libsupc++ converts S2 holder::* to S0 holder::* in a handler; no conversion between "
+     "pointers to members of different types exists ([except.handle]/3, [conv.mem]), and "
+     "GCC and Clang refuse it in code"},
+};
+
+// The answer the in-tree runtime must give for case `name` whose hosted answer is
+// `hosted`: the divergence's, when one is listed.
+constexpr int runtime_answer(const char* name, int hosted) noexcept {
+  for (const rtti_divergence& divergence : rtti_divergences) {
+    if (same_name(divergence.name, name)) {
+      return divergence.answer;
+    }
+  }
+  return hosted;
 }
 
 } // namespace vtr::cxxabi::testing::rtti
