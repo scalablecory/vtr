@@ -15,7 +15,6 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http/testing/entries.hpp>
-#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -1585,6 +1584,7 @@ std::size_t frames_for(F& f, frame_set& set, int requests, const char* req) {
   VTR_ASSERT(count(reply, "HTTP/1.1 200 OK\r\n") == static_cast<std::size_t>(requests));
   return set.allocations() - before;
 }
+using failing_listener = io::legacy_listener<io::testing::failing_listener>;
 } // namespace
 
 TEST_CASE("http: a connection's coroutine frames come from the allocator it is given") {
@@ -1657,13 +1657,8 @@ TEST_CASE("http: with every response buffer in use a request gets 503, buffered 
   CHECK(busy.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
 }
 
-namespace {
-using failing_listener = io::legacy_listener<io::testing::failing_listener>;
-} // namespace
-
 TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {
-  // Accepts that fail for want of a resource used to be retried at once: a spin on one
-  // core. In a forked child bounded by an alarm, a spin fails the test, not hangs it.
+  // A spin on one core: in a forked child bounded by an alarm, it fails, not hangs.
   const ::pid_t pid = ::fork();
   REQUIRE(pid >= 0);
   if (pid == 0) {

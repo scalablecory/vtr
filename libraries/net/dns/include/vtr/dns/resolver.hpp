@@ -208,9 +208,8 @@ concept socket_source = requires(S& s) {
 
 // A source of TCP connections (RFC 7766), for an answer that came back truncated over UDP:
 // `connect(server, token)` is awaitable and gives io::result<stream_type>, a byte stream to
-// `server`, every failure a value: until the resolver converts (decision 0096), a converted
-// source goes through io::legacy_stream_source (`net::legacy::tcp_stream_source`, io_uring's
-// `uring::legacy::tcp_stream_source`; the stream source contract checks the sources).
+// `server`, failures as values: a converted source goes through io::legacy_stream_source until
+// the resolver converts (decision 0096): `net::` and `uring::legacy::tcp_stream_source`.
 template <class S>
 concept stream_source = requires(S& s, typename S::endpoint_type e, io::cancel_token t) {
   typename S::stream_type;
