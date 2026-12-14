@@ -9,8 +9,8 @@ layer every RP1 block driver takes its resources from. It identifies the functio
 its BARs, hands each block out once with its registers, clock and interrupt sources,
 routes those sources' MSI-X vectors to platform lines with RP1's acknowledge scheme,
 recovers the chip after a reset, and programs its PLLs and clock generators. It also drives
-GPIO bank 0 (the 40-pin header's 28 pins), the PWM blocks and the clock outputs, and
-attaches the I²C and SPI blocks to `hal/designware`'s controllers. I²S, ADC, DMA, USB and
+GPIO bank 0 (the 40-pin header's 28 pins), the PWM blocks, the clock outputs and the ADC,
+and attaches the I²C and SPI blocks to `hal/designware`'s controllers. I²S, DMA, USB and
 Ethernet are their own drivers, and it ships the simulated RP1 those drivers' tests run on.
 
 - Identification: vendor, device, revision C0, CHIP_ID, and RP1's firmware having run.
@@ -40,6 +40,10 @@ Ethernet are their own drivers, and it ships the simulated RP1 those drivers' te
 - GPCLK0 to GPCLK5: a generator divided to the nearest 16.16 ratio of its parent, the pad
   output enabled only once it runs and disabled before it changes; a parent PLL without
   LOCK refused.
+- The ADC (decision 0099's ADC controller) at clk_adc: one conversion or a capture paced
+  by DIV, every sample taken from the FIFO by its interrupt or a bounded poll (never by
+  polling CS), lost samples reported, a conversion in flight kept out of the next
+  operation; the temperature sensor as input 4 with RP2040 4.9.5's formula.
 
 API: `vtr/rp1/rp1.hpp` (`identify`, `map_bars`, `chip<W>`, `peripheral<W>`,
 `firmware_wait`, `wait_for_firmware`), `vtr/rp1/blocks.hpp` (`block_id`, `info`,
@@ -50,7 +54,8 @@ API: `vtr/rp1/rp1.hpp` (`identify`, `map_bars`, `chip<W>`, `peripheral<W>`,
 `vtr/rp1/spi.hpp` (`spi_block`, `spi_gpio_selects`, `native_selects`),
 `vtr/rp1/pwm.hpp` (`pwm_block`, `pwm_config`, `pwm_pin_function`),
 `vtr/rp1/gpclk.hpp` (`clock_output`, `gpclk_source`, `gpclk_divider`,
-`gpclk_pin_function`), `vtr/rp1/testing/rp1_model.hpp` (`testing::rp1_model`).
+`gpclk_pin_function`), `vtr/rp1/adc.hpp` (`adc_block`, `adc_config`,
+`adc_temperature_millicelsius`), `vtr/rp1/testing/rp1_model.hpp` (`testing::rp1_model`).
 
 ```cpp
 const auto info = rp1::identify(dev);                       // after pci::assign
@@ -92,6 +97,13 @@ auto fan = pwm0.attach(0);                                   // co_await fan->ap
 
 rp1::clock_output<rp1::mmio_window<>> mclk(*clocks_main, 0);  // GPCLK0, on GPIO 4 a0
 mclk.start({.src = 1, .auxsrc = n, .parent_hz = audio_pll_hz}, 12'288'000, pll_audio->registers());
+
+chip.set_clock_hz(rp1::clock_id::adc, clk_adc_hz);           // its default is not public
+rp1::adc_block<rp1::mmio_window<>, Clock> adc(std::move(*chip.claim(rp1::block_id::adc)),
+                                              clock, {.interrupts = true});
+adc.route(platform::interrupt_lines{}, line);                // vector 52
+adc.start();
+auto sensor = adc.attach(rp1::adc_temperature_input);       // co_await sensor->read()
 ```
 
 Example: `examples/rp1_example.cpp` (bring-up on the simulated bus, a claim, one
@@ -105,7 +117,8 @@ RP1's follows. PCI Express Base 6.0 7.7.2 (MSI-X).
 Untrusted input: RP1's configuration space and BAR registers (IDs, BAR sizes, the MSI-X
 capability, CHIP_ID, INTSTAT, a PLL's status), fuzzed by `rp1_fuzz`; the GPIO registers
 (PCIE_INTS, STATUS, the pads, CTRL, RIO_IN), fuzzed by `rp1_gpio_fuzz`; the I²C and SPI
-blocks' status registers, fuzzed by `designware_fuzz` (their parser is designware's).
+blocks' status registers, fuzzed by `designware_fuzz` (their parser is designware's); the
+ADC's CS, FCS and FIFO entries, fuzzed by `rp1_adc_fuzz`.
 Footprint gate: `rp1_footprint`
 
 ## Files
@@ -134,6 +147,9 @@ Footprint gate: `rp1_footprint`
 - `include/vtr/rp1/detail/pwm.hpp`: `pwm_block`'s template bodies.
 - `include/vtr/rp1/gpclk.hpp`: GPCLK_OE_CTRL, the divider, Table 4's GPCLK cells and
   `clock_output`.
+- `include/vtr/rp1/adc.hpp`: the ADC's registers (the RP2040's layout), the temperature
+  conversion, `adc_config` and `adc_block` with its channels.
+- `include/vtr/rp1/detail/adc.hpp`: `adc_block`'s template bodies.
 - `tests/fixture.hpp`: a root port with the model below it, assigned from bus address 0.
 - `tests/designware_rig.hpp`: a designware register model as an RP1 block, and the drive
   loop's views that poll on MSIs.
@@ -143,11 +159,14 @@ Footprint gate: `rp1_footprint`
 - `tests/pwm_model.hpp`: PWM's register model: counters on clk_pwm, SET_UPDATE's latch,
   the shadow RANGE and DUTY loaded at an overflow, the period log (its header says what
   rests on the datasheet).
+- `tests/adc_model.hpp`: the ADC's register model: an ideal 12-bit converter, one-shot
+  and free-running conversions, the FIFO with OVER and UNDER, ERR and stall faults.
 - `tests/rp1_gpio_asm_check.py`, `tests/rp1_gpio_asm_probe.cpp`: the AArch64 code of a
   static pin's accesses (one store each).
 - `fuzz/rp1_gpio_seeds.py`: writes `fuzz/rp1_gpio_corpus/`.
+- `fuzz/rp1_adc_seeds.py`: writes `fuzz/rp1_adc_corpus/`.
 - `tests/mutations.json`: the mutations `rp1_test`, `rp1_gpio_test`, `rp1_i2c_test`,
-  `rp1_spi_test` and `rp1_pwm_test` kill.
+  `rp1_spi_test`, `rp1_pwm_test` and `rp1_adc_test` kill.
 
 ### For the RP1 block drivers
 A block driver is written against 0088's concept for its bus and constructed from a
@@ -182,7 +201,9 @@ at it), and the chip and the clock must outlive it. Its `poll()` decides the app
 (decision 0088's update slot), writes the registers and acknowledges the block's vector;
 destroying a channel leaves its output as it is. A `clock_output` holds CLOCKS_MAIN's
 windows (the peripheral it was built from must outlive it) and leaves the output running
-when destroyed.
+when destroyed. An `adc_block` keeps its block claimed and is neither copied nor moved;
+a capture owns its lease until its terminal completion (decision 0099), and poll()
+appends the FIFO's entries to it.
 
 ### Errors
 Every operation returns `rp1::result` (decision 0096 item 4 until 13j's E6). Outcomes
@@ -206,7 +227,12 @@ past its bound (the waveform in effect written again, a start's CHANn_EN cleared
 output past GPCLK5, a block without aliases, a divider or source out of its fields) and
 `not_started` (a parent PLL without LOCK) before any write, `device_gone` when CLOCKS_MAIN
 or the PLL reads all ones or the generator does not take the setting (the output left
-off).
+off). The ADC answers with `adc::error`: `start` is `invalid_argument` (another block, a
+bad config) and `unsupported` (clk_adc unknown or below 96 kHz) before any access, `fault`
+for CS reading all ones; a capture rate is `unsupported` faster than one conversion or
+slower than DIV reaches; an operation fails with `conversion` (an entry's ERR),
+`timeout` past its bound and `fault` for a register reading all ones, START_MANY cleared
+in each case.
 
 ## Limits and frames
 - 88 blocks in BAR1 plus the SRAM; 61 sources; 64 MSIX_CFG registers. A platform line is
@@ -224,6 +250,9 @@ off).
   channel waits for an overflow and GLOBAL_CTRL only while one waits for SET_UPDATE; an
   idle block's poll touches no register but the acknowledge.
 - GPCLK: 6 outputs; dividers 1.0 to 65535.99998 in 16.16.
+- ADC: 5 inputs, one operation at a time, 4 queued; captures at clk_adc / 96 (500 kS/s at
+  48 MHz) down to clk_adc / 65537; a read bounded by 1 ms, a capture by twice its
+  periods plus 1 ms; a polled capture looks at the FIFO every two periods.
 - No coroutines of its own: the GPIO waits and PWM applies are awaiters in the caller's
   frame.
 
@@ -281,6 +310,12 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   and PWM1 are sources 5 and 41 and clocked by clk_pwm at 50 MHz by default.
 - GPCLK: GPCLK_OE_CTRL at CLOCKS_MAIN + 0 with bit n for GPCLKn, and its set and clear
   aliases (Linux clk-rp1's behaviour); that GP0 to GP5 are the GPCLK generators.
+- ADC (none of it is in the RP1 datasheet): the RP2040's register layout and fields
+  (`adc.hpp`, 4.9.6); 96 cycles a conversion, a 4-entry FIFO, five inputs with the sensor
+  as input 4 powered by TS_EN; clk_adc's default rate; the reference voltage (3.3 V taken);
+  the sensor's 0.706 V at 27 degrees and -1.721 mV a degree (RP2040 4.9.5's typical
+  values); that clearing START_MANY lets only the conversion in progress land; that
+  INTR.FIFO is LEVEL >= THRESH and source 52 its interrupt.
 
 ## Not supported
 - RP1's RESETS block (0x4001_4000): it has no public register description, so blocks are
@@ -299,6 +334,8 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
 - PWM's other modes (Table 31: phase-correct, PDM, PPM, the serialisers, leading edge), the
   duty FIFO and its DMA, BIND and COMMON_RANGE, the sigma-delta modulator and PHASE offsets.
 - GPCLK as an input (Table 4 lists the function as input and output).
+- The ADC's round-robin (RROBIN), SHIFT, DREQ and DMA captures, and the sensor's
+  calibration (its constants are typical values).
 
 ## Verification
 - `rp1_test` (54 cases): identification and its refusals (vendor, device, revision, BAR1
@@ -320,6 +357,11 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   waiting channel (no stale read taken); a cancel before the poll writing nothing;
   clk_pwm stopped before and while running; the refusals; Table 4's pins; INTE clear when
   idle, PWM1's vector and a dropped link.
+- `rp1_adc_test`: decision 0099's ADC contract polled and by MSI over the ADC model; the
+  sensor's temperature against a long double reference of RP2040 4.9.5 for every code at
+  three references; TS_EN; a capture paced by DIV with no CS read; a late poll's lost
+  samples; a conversion in flight kept out of the next read; the refusals and rates; a
+  cancel of a running capture; clk_adc stopped; a dropped link; INTE clear when idle.
 - `rp1_gpio_test`: decision 0088's GPIO contract with static pins polled and run-time pins
   over MSI-X; the order a pin is set up in (its line moves once); claims and give-back;
   Table 4 cell by cell; the pads, overrides and VOLTAGE_SELECT; an edge as an MSI re-armed
@@ -333,6 +375,9 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   dropped link. Every case ends with nothing unmodelled reached.
 - `rp1_fuzz`: a hostile configuration space and BARs; every wait ends within its bound.
   `rp1_gpio_fuzz`: hostile GPIO registers; a dropped link is never pins pending.
+  `rp1_adc_fuzz`: hostile ADC registers; a capture appends only its own samples and every
+  operation ends by its bound. A FIFO entry of all ones after an FCS that was not (a link
+  lost between the two reads) is reached only here: no mutation covers that check.
 - Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by `rp1_test`
   `rp1_gpio_test` or the block tests.
 

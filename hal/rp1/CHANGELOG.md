@@ -8,8 +8,11 @@ stop and a polarity change through the inactive level, bounded waits, the RELOAD
 interrupt or polled) and `pwm_pin_function`; `clock_output` (GPCLK0 to GPCLK5, the pad
 output enabled only on a running generator, a parent PLL's LOCK checked), `gpclk_divider`
 and `gpclk_pin_function`; the PWM register model, `rp1_pwm_test`, GPCLK's cases in
-`rp1_test`, and CLOCKS_MAIN's model counting pad-output glitches. `vtr::rp1` now depends
-on `pwm`.
+`rp1_test`, and CLOCKS_MAIN's model counting pad-output glitches. The ADC (decision
+0099): `adc_block` (one conversion or a DIV-paced capture from the FIFO, lost samples
+reported, the temperature sensor as input 4) and `adc_temperature_millicelsius`; the ADC
+register model, `rp1_adc_test` and `rp1_adc_fuzz`. `vtr::rp1` now depends on `pwm`, `adc`
+and `buffer`.
 
 ## 0.3.0
 
