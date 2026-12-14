@@ -680,6 +680,16 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the F6 findings' self-review (2026-12-13):
+        - `libraries/platform/acpi/fuzz/tables_fuzz.cpp` copies its input into a global
+          16 KiB buffer, which hides an over-read inside it: copy to a heap buffer of
+          exactly the input's size (the rule is in `.claude/rules/tests.md`, "Fuzz
+          targets");
+        - the fat and exfat checkers' `marked()` and `mark()` are safe for any cluster
+          number, not only for callers that checked first;
+        - a tools/fuzz/seed.py that writes binary seeds, since Write cannot;
+        - a preset per entry in `mutate.py` specs (an ASan-only mutation needed `cmd`);
+        - briefs name the gates already failing on main.
   - [ ] From the caller-arenas self-review (2026-12-13):
         - `mutate.py --check-specs`, run in `ci.sh deps` with no build: each entry's
           `from` occurs exactly once in its file, its test is registered, and its filter

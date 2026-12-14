@@ -84,6 +84,12 @@ Every parser of network, device or file input has `fuzz/<x>_fuzz.cpp` (see
 `fuzz/<target>_corpus/` for each target when the component has several. Ordinary
 builds run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real.
 
+A buffer sized from the input or the state under test is allocated on the heap at
+exactly that size, never as a fixed array sized for the largest case: ASan reports only
+accesses outside an object, so slack in an oversized buffer hides an overflow. A FAT
+checker's bitmap in a 66,600-block global array hid a heap overflow until a unit test
+allocated it exactly.
+
 ## Benchmarks
 
 `benchmarks/<name>_bench.cpp` with `BENCHMARK(...)` and `VTR_BENCH_MAIN` (see
