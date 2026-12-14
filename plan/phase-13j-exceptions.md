@@ -108,7 +108,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       number; `- Governs:` the new directories). It includes the API conventions: how a
       throwing function is named and documented, which types it throws, and what a
       README's "Ownership" section says about exception safety (basic or strong, per
-      operation). The rule edits of decision 7 land in the same commit.
+      operation). The rule edits of decision 7 land in the same commit. It also decides
+      the handler exception boundary for 12d's `web`: what the router does with a
+      thrown exception, and whether a `web::http_error` exists
+      (`research/web-minimal-api.md`, section 4).
 - [ ] E2. Build: presets and linker scripts that keep `.eh_frame`/`.ARM.exidx`, and a
       post-link check that every function in a no-OS image has an unwind entry.
 - [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,
