@@ -49,5 +49,7 @@
   "test": "block_test",
   "filter": "torn unflushed writes land in any arrangement",
   "why": "a torn block may land old-first or new-between-old, not only new-first"
- }
+ },
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "  struct ops_common : io::block_failures {", "to": "  struct ops_common {", "test": "block_test", "why": "the device's failures throw (decision 0096), with their kinds"},
+ {"file": "libraries/io/async-io/include/vtr/io/block.hpp", "from": "  static constexpr bool outcome(error) noexcept { return false; }", "to": "  static constexpr bool outcome(error) noexcept { return true; }", "test": "block_test", "why": "block_failures keeps no code but canceled and no_buffer_space a value"}
 ]

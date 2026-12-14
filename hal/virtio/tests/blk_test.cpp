@@ -24,6 +24,7 @@ constexpr std::uint32_t buf_size = 32768, buf_count = 16;
 
 struct fixture {
   using device_type = driver;
+  static constexpr bool throws_failures = true;
   explicit fixture(sim_blk_device::options o = {}, virtio::blk_config c = {}) : dev(o) {
     auto r = drv.init(dev, dma, dma_memory, c);
     ok = r.has_value();
@@ -52,6 +53,8 @@ struct fixture {
 
   driver& device() { return drv; }
   lease buffer() { return pool.try_acquire(); }
+  std::size_t buffers_free() { return pool.available(); }
+  void fail_device() { dev.force_status = virtio::blk_req::ioerr; } // every answer IOERR
   bool run(task<void> t) {
     struct hook_t : detached_hook {
       bool done = false;
@@ -74,19 +77,45 @@ void contract(fixture& f) {
   }
 }
 
+// The driver throws its failures (decision 0096): each helper below returns a thrown
+// failure's code as its status and records its kind here (thrown::none: nothing thrown).
+using io::testing::thrown;
+thrown last_thrown = thrown::none;
+
 task<void> do_write(driver& d, lease l, std::uint64_t lba, io::block_write o,
                     io::result<std::size_t>& out, bool& back) {
-  auto c = co_await d.write_blocks(lba, std::move(l), {}, o);
-  out = c.status;
-  back = !c.buffer.empty();
+  last_thrown = thrown::none;
+  try {
+    auto c = co_await d.write_blocks(lba, std::move(l), {}, o);
+    out = c.status;
+    back = !c.buffer.empty();
+  } catch (const vtr::failure& e) {
+    out = std::unexpected(e.code());
+    last_thrown = io::testing::kind_of(e);
+  }
 }
 task<void> do_read(driver& d, lease l, std::uint64_t lba, io::result<std::size_t>& out,
                    std::uint32_t& committed) {
-  auto c = co_await d.read_blocks(lba, 1, std::move(l));
-  out = c.status;
-  committed = c.buffer.size();
+  last_thrown = thrown::none;
+  committed = 0;
+  try {
+    auto c = co_await d.read_blocks(lba, 1, std::move(l));
+    out = c.status;
+    committed = c.buffer.size();
+  } catch (const vtr::failure& e) {
+    out = std::unexpected(e.code());
+    last_thrown = io::testing::kind_of(e);
+  }
 }
-task<void> do_flush(driver& d, io::result<void>& out) { out = co_await d.flush(); }
+task<void> do_flush(driver& d, io::result<void>& out) {
+  last_thrown = thrown::none;
+  try {
+    out = co_await d.flush();
+  } catch (const vtr::failure& e) {
+    out = std::unexpected(e.code());
+    last_thrown = io::testing::kind_of(e);
+  }
+}
 
 lease filled(fixture& f, std::uint32_t bytes, std::uint8_t v) {
   lease l = f.buffer();
@@ -98,7 +127,7 @@ io::result<std::size_t> write_sync(fixture& f, std::uint64_t lba, std::uint32_t 
   io::result<std::size_t> st = std::unexpected(io::error::io_failure);
   bool back = false;
   REQUIRE(f.run(do_write(f.drv, filled(f, bytes, v), lba, o, st, back)));
-  CHECK(back);
+  CHECK(back == (last_thrown == thrown::none)); // a throw released the lease
   return st;
 }
 io::result<std::size_t> read_sync(fixture& f, std::uint64_t lba,
@@ -211,19 +240,24 @@ TEST_CASE("virtio-blk: a FUA write is the write and then a flush, before it comp
   CHECK(st.error() == io::error::io_failure);
 }
 
-TEST_CASE("virtio-blk: the device's error answers become io_failure or unsupported") {
+TEST_CASE("virtio-blk: the device's error answers throw io_failure, or invalid_argument "
+          "(unsupported)") {
   fixture f;
   REQUIRE(f.ok);
   f.dev.force_status = virtio::blk_req::ioerr;
   std::uint32_t committed = 9;
   CHECK(read_sync(f, 0, &committed).error() == io::error::io_failure);
+  CHECK(last_thrown == thrown::io_failure);
   CHECK_EQ(committed, 0u);
   f.dev.force_status = virtio::blk_req::unsupp;
   CHECK(write_sync(f, 0, 512, 1).error() == io::error::unsupported);
+  CHECK(last_thrown == thrown::invalid_argument);
   f.dev.force_status = 7; // no such status
   io::result<void> fl = {};
   REQUIRE(f.run(do_flush(f.drv, fl)));
   CHECK(fl.error() == io::error::io_failure);
+  CHECK(last_thrown == thrown::io_failure);
+  CHECK_EQ(f.pool.available(), buf_count);
   CHECK_EQ(f.drv.stats().io_errors, 1u);
   CHECK_EQ(f.drv.stats().unsupported, 1u);
   CHECK_EQ(f.drv.stats().bad_status, 1u);
@@ -232,6 +266,7 @@ TEST_CASE("virtio-blk: the device's error answers become io_failure or unsupport
   // A request past the device's end that the driver let through would be IOERR; the
   // driver refuses it first.
   CHECK(read_sync(f, 2048).error() == io::error::invalid_argument);
+  CHECK(last_thrown == thrown::invalid_argument);
   CHECK_EQ(f.dev.reads, 2u);
 }
 
@@ -340,13 +375,15 @@ TEST_CASE("virtio-blk: a full queue refuses at once; a refused DMA mapping is co
   f.drv.poll();
   f.dma.capacity = 0; // the domain has no mapping left
   CHECK(read_sync(f, 0).error() == io::error::no_buffer_space);
+  CHECK(last_thrown == thrown::none); // exhaustion the caller waits out: a value
   CHECK_EQ(f.drv.stats().dma_map_failures, 1u);
   f.dma.capacity = -1;
   CHECK(read_sync(f, 0).has_value());
   CHECK_EQ(f.pool.available(), buf_count);
 }
 
-TEST_CASE("virtio-blk: shutdown with requests in flight fails them with closed after the reset") {
+TEST_CASE("virtio-blk: shutdown with requests in flight throws state_conflict (closed) from them "
+          "after the reset") {
   fixture f;
   REQUIRE(f.ok);
   f.dev.hold = true;
@@ -362,10 +399,13 @@ TEST_CASE("virtio-blk: shutdown with requests in flight fails them with closed a
   REQUIRE(hook.done);
   CHECK_EQ(f.dev.resets, resets + 1);
   CHECK(st.error() == io::error::closed);
-  CHECK(back);
+  CHECK(last_thrown == thrown::state_conflict);
+  CHECK(!back);
+  CHECK_EQ(f.pool.available(), buf_count); // the lease went back while it was thrown
   CHECK_EQ(f.dma.live, 0);
   CHECK_EQ(f.dma.live_static, 0);
   CHECK(read_sync(f, 0).error() == io::error::closed);
+  CHECK(last_thrown == thrown::state_conflict);
   CHECK(!f.drv.running());
 }
 
@@ -380,6 +420,7 @@ TEST_CASE("virtio-blk: DEVICE_NEEDS_RESET found by check_device fails what is in
   f.dev.enter_needs_reset();
   CHECK(f.drv.check_device());
   CHECK(st.error() == io::error::io_failure);
+  CHECK(last_thrown == thrown::io_failure);
   CHECK_EQ(f.drv.stats().needs_reset, 1u);
   CHECK(read_sync(f, 0).error() == io::error::closed);
 }
@@ -390,7 +431,8 @@ TEST_CASE("virtio-blk: a read-only device refuses writes before they reach it") 
   fixture f(o);
   REQUIRE(f.ok);
   CHECK(f.drv.geometry().read_only);
-  CHECK(write_sync(f, 0, 512, 1).error() == io::error::unsupported);
+  CHECK(write_sync(f, 0, 512, 1).error() == io::error::read_only);
+  CHECK(last_thrown == thrown::state_conflict);
   CHECK_EQ(f.dev.writes, 0u);
   CHECK(read_sync(f, 0).has_value());
 }

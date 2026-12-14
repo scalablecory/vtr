@@ -32,6 +32,22 @@ struct aligned_pool {
   buffer_pool pool{memory, buf_size, buf_count};
 };
 
+// The card throws its failures (decision 0096): the helpers below return a thrown
+// failure's code as the status, with an empty buffer, and record its kind here
+// (thrown::none: nothing thrown).
+using io::testing::thrown;
+thrown last_thrown = thrown::none;
+template <class Op>
+task<void> settle(Op op, io::completion<std::size_t>& out) {
+  last_thrown = thrown::none;
+  try {
+    out = co_await std::move(op);
+  } catch (const vtr::failure& e) {
+    out = {std::unexpected(e.code()), {}};
+    last_thrown = io::testing::kind_of(e);
+  }
+}
+
 struct fixture {
   explicit fixture(sd::testing::card_options co = {}, sim_sdhci::options mo = {},
                    sdhci::options o = {}, bool start = true)
@@ -72,9 +88,12 @@ struct fixture {
   sdhci::init_error err{};
 
   using device_type = card_t;
+  static constexpr bool throws_failures = true;
   card_t& device() { return card; }
   lease buffer() { return buffers.pool.try_acquire(); }
+  std::size_t buffers_free() { return buffers.pool.available(); }
   void lose_unflushed() {}
+  void fail_device() { dev.remove_card(); } // every request: not_connected
 
   bool run(task<void> t, time::duration limit = time::seconds(60)) {
     struct hook_t : detached_hook {
@@ -107,7 +126,7 @@ struct fixture {
   }
   static task<void> read_into(card_t& c, std::uint64_t lba, std::uint32_t n, lease l,
                               io::cancel_token t, io::completion<std::size_t>& out) {
-    out = co_await c.read_blocks(lba, n, std::move(l), t);
+    co_await settle(c.read_blocks(lba, n, std::move(l), t), out);
   }
   io::completion<std::size_t> read(std::uint64_t lba, std::uint32_t n = 1) {
     io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
@@ -116,7 +135,7 @@ struct fixture {
   }
   static task<void> write_into(card_t& c, std::uint64_t lba, lease l,
                                io::completion<std::size_t>& out) {
-    out = co_await c.write_blocks(lba, std::move(l));
+    co_await settle(c.write_blocks(lba, std::move(l)), out);
   }
   io::completion<std::size_t> write(std::uint64_t lba, std::uint32_t n, std::uint8_t v) {
     lease l = buffer();
@@ -307,6 +326,7 @@ TEST_CASE("sdhci: a removed card fails requests with not_connected") {
   auto c = f.read(1);
   REQUIRE(!c.status.has_value());
   CHECK(c.status.error() == io::error::not_connected);
+  CHECK(last_thrown == thrown::io_failure);
   CHECK(!f.drv.card_present());
 }
 
@@ -344,6 +364,32 @@ TEST_CASE("sdhci: a canceled multi-block read resets the lines and leaves the ca
   CHECK_EQ(f.drv.stats().cancels, 1u);
   CHECK(f.sc.state() == sd::card_state::tran);
   CHECK(f.read(3).status.has_value());
+}
+
+TEST_CASE("sdhci: a read canceled after blocks arrived gives the lease back as it went in") {
+  fixture f;
+  REQUIRE(f.up);
+  io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
+  io::cancel_source src;
+  struct body {
+    // Cancels once two blocks of the read have moved (bounded: a stalled read fails).
+    static task<void> cancel_after_blocks(fixture& f, io::cancel_source& s) {
+      const auto start = f.drv.stats().data_blocks;
+      for (int i = 0; i < 100'000 && f.drv.stats().data_blocks < start + 2; ++i)
+        co_await f.ex.yield();
+      s.request_cancel();
+    }
+    static task<void> run(fixture& f, io::cancel_source& s, io::completion<std::size_t>& o) {
+      co_await when_all(fixture::read_into(f.card, 0, 64, f.buffer(), s.token(), o),
+                        cancel_after_blocks(f, s));
+    }
+  };
+  REQUIRE(f.run(body::run(f, src, out)));
+  REQUIRE(!out.status.has_value());
+  CHECK(out.status.error() == io::error::canceled);
+  CHECK(f.drv.stats().data_blocks >= 2u);
+  CHECK(!out.buffer.empty());
+  CHECK_EQ(out.buffer.size(), 0u); // the blocks that came before the cancel trimmed off
 }
 
 TEST_CASE("sdhci: a Command Inhibit that never clears fails init at the command limit") {
@@ -462,8 +508,9 @@ TEST_CASE("sdhci: the card driver over a shut-down host fails at once, not at th
   auto c = f.read(1);
   REQUIRE(!c.status.has_value());
   CHECK(c.status.error() == io::error::closed);
+  CHECK(last_thrown == thrown::state_conflict);
   CHECK(f.w.now() == start);
-  CHECK(!c.buffer.empty()); // the lease came back with the completion
+  CHECK_EQ(f.buffers_free(), buf_count); // the lease went back to its pool
 }
 
 TEST_CASE("sdhci: stale completion status from before a command does not end it") {

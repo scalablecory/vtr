@@ -2,7 +2,7 @@
 // partition), damages its primary header, and reads the table back through the simulated
 // block device: the backup header is used.
 #include <cstdio>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/legacy.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/partition/build.hpp>
 #include <vtr/partition/partition.hpp>
@@ -14,7 +14,7 @@ namespace {
 alignas(64) std::byte image[2048 * 512];
 alignas(64) std::byte log_bytes[8 * 512];
 alignas(64) std::byte scratch_mem[512];
-using device = block::memory_device<2, 4>;
+using device = block::legacy::memory_device<2, 4>; // the old form until 13j's E9
 
 task<void> list(device& d, lease& scratch, bool& ok) {
   auto t = co_await pt::read_table(d, scratch);

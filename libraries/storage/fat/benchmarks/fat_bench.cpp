@@ -5,7 +5,7 @@
 #include <cstring>
 #include <string>
 #include <vtr/bench/bench.hpp>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/legacy.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/fat/fat.hpp>
 #include <vtr/fat/format.hpp>
@@ -19,7 +19,7 @@ alignas(64) std::byte log_bytes[8 * 512];
 alignas(64) std::byte cache_mem[16 * 512];
 alignas(64) std::byte scratch_mem[64 * 512];
 alignas(64) std::byte data_mem[65536];
-using device = block::memory_device<4, 8>;
+using device = block::legacy::memory_device<4, 8>; // the old form until 13j's E9
 using volume = fat::volume<device, 16>;
 
 void drive(device& d, task<void> t) {

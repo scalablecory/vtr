@@ -23,8 +23,8 @@
 // taken from the completion queue by phase tag, at most one queue's worth per poll().
 // Without a volatile write cache (Identify Controller VWC) flush() completes at once.
 //
-// The controller's answers are checked: a status other than success is io_failure, or
-// unsupported for Invalid Command Opcode and Namespace Is Write Protected. Identify data
+// The controller's answers are checked: a status other than success is io_failure,
+// unsupported (Invalid Command Opcode) or read_only (Write Protected). Identify data
 // is parsed by parse_identify_controller and parse_identify_namespace (fuzzed): a format
 // with metadata, a block size outside 512 B to 64 KiB, an LBA format index past the
 // table or a zero size is refused at init.
@@ -299,7 +299,7 @@ class device {
     kind k;
     io::block_write option;
   };
-  struct ops_common {
+  struct ops_common : io::block_failures { // throws: decision 0096, README's Errors
     using backend_type = device;
     using table_type = device::table_type;
     using params_type = params;
@@ -783,7 +783,7 @@ private:
     if (!c.success()) {
       if (c.sct() == 0 && (c.sc() == sc_invalid_opcode || c.sc() == sc_write_protected)) {
         ++stats_.unsupported;
-        result = err(io::error::unsupported);
+        result = err(c.sc() == sc_write_protected ? io::error::read_only : io::error::unsupported);
       } else {
         ++stats_.io_errors;
         result = err(io::error::io_failure);

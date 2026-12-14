@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/error.hpp>
 
@@ -32,23 +33,33 @@ struct datagram_info {
   bool truncated = false;                 // the datagram was larger than the buffer's spare space
 };
 
+// How a family of operations throws a code it does not keep: `raise_failure`, or a family's
+// own mapping (block.hpp's `raise_block_failure`). It never returns.
+using raise_fn = void (*)(error);
+
 // A converted awaiter's last step: `done` itself when its status is a result or a code
-// `is_value` keeps; otherwise the buffer is released and the code raised.
-// Throws: what `raise_failure` throws for a code `is_value` refuses.
+// `is_value` keeps; otherwise the buffer is released and the code raised through `raise`.
+// Throws: what `raise` throws for a code `is_value` refuses (`raise_failure`'s kinds by
+// default).
 template <class T>
-completion<T> raise_failures(completion<T>&& done, bool (*is_value)(error) noexcept = is_outcome) {
+completion<T> raise_failures(completion<T>&& done, bool (*is_value)(error) noexcept = is_outcome,
+                             raise_fn raise = &raise_failure) {
   if (!done.status && !is_value(done.status.error())) {
     const error code = done.status.error();
     done.buffer.reset();
-    raise_failure(code);
+    raise(code);
+    vtr::panic("io::raise_failures: the raise function returned");
   }
   return std::move(done);
 }
 // The same for an operation that owns no buffer (a flush, a sleep, an accept).
 template <class T>
-outcome<T> raise_failures(outcome<T>&& done, bool (*is_value)(error) noexcept = is_outcome) {
-  if (!done && !is_value(done.error()))
-    raise_failure(done.error());
+outcome<T> raise_failures(outcome<T>&& done, bool (*is_value)(error) noexcept = is_outcome,
+                          raise_fn raise = &raise_failure) {
+  if (!done && !is_value(done.error())) {
+    raise(done.error());
+    vtr::panic("io::raise_failures: the raise function returned");
+  }
   return std::move(done);
 }
 

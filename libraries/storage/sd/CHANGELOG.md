@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- 13j E8 Block devices (decision 0096): `card`'s read, write and flush throw their
+  failures through `io::raise_block_failure` (README, Errors); a failed read's lease goes
+  back to its pool. `legacy.hpp`'s `legacy::card` keeps the old form. The response
+  fuzzer catches the documented kinds and checks every lease is back.
+
 - Decision 0093 (arming a timer cannot fail): `stats().timer_failures` is removed; a
   command no longer fails for want of a deadline, and the busy and power-up polls wait
   with `io::pause_until`.

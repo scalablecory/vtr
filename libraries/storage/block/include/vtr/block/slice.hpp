@@ -1,10 +1,11 @@
 // A block device seen through a window of another: blocks [first, first + count) of the
 // inner device, renumbered from 0 (a partition). Requests are forwarded with the offset
 // added; a request that leaves the window is forwarded with an LBA the inner device
-// refuses (past its end), so it fails with invalid_argument exactly as the inner device
-// would fail one past its own end, lease returned. Everything else (alignment, transfer
-// limit, queue, flush, FUA, cancellation, completion) is the inner device's: a flush of a
-// slice flushes the whole device.
+// refuses (past its end), so it fails exactly as the inner device fails one past its own
+// end: a converted device (decision 0096) throws invalid_argument (invalid_argument) with
+// the lease released, a legacy one returns the code with the lease. Everything else
+// (alignment, transfer limit, queue, flush, FUA, cancellation, completion, what throws and
+// what stays a value) is the inner device's: a flush of a slice flushes the whole device.
 #pragma once
 
 #include <cstdint>

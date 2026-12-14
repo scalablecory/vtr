@@ -92,7 +92,8 @@ Search this list before writing a fake, a run loop or an RNG:
 
 - Contract suites for every implementation of an abstraction: `vtr/io/testing/`
   (stream, datagram, packet, block, clock, segmentation, socket and stream sources, plus
-  `failing.hpp`, `scripted_stream.hpp`, `report.hpp`), `vtr/allocators/testing/`,
+  `failing.hpp`, `scripted_stream.hpp`, `report.hpp`, and `thrown.hpp`: a caught
+  failure's kind as a value to check after the handler), `vtr/allocators/testing/`,
   `vtr/random/testing/`, and `vtr/<bus>/testing/contract.hpp` for gpio, i2c, i2s, pwm and
   spi.
 - Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/rp1/testing/rp1_model.hpp`

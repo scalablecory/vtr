@@ -13,7 +13,8 @@ namespace {
 alignas(64) std::byte media[64 * 512], cache[64 * 512], log_bytes[16 * 512];
 alignas(64) std::byte buf_a[512], buf_b[512];
 
-task<void> workload(block::memory_device<>& d, bool& ok) {
+// A failed write or flush throws (io_failure, decision 0096); canceled is a value.
+task<void> writes(block::memory_device<>& d, bool& ok) {
   std::memset(buf_a, 0xaa, sizeof buf_a);
   std::memset(buf_b, 0xbb, sizeof buf_b);
   lease a = lease::borrow(buf_a);
@@ -24,6 +25,18 @@ task<void> workload(block::memory_device<>& d, bool& ok) {
   b.commit(512);
   auto w2 = co_await d.write_blocks(2, std::move(b));
   ok = w1.status && f && w2.status;
+}
+task<void> workload(block::memory_device<>& d, bool& ok) {
+  const char* failed = nullptr; // what() is a static string: it outlives the handler
+  try {
+    co_await writes(d, ok);
+  } catch (const vtr::failure& e) {
+    failed = e.what();
+  }
+  if (failed != nullptr) {
+    std::printf("the device failed: %s\n", failed);
+    ok = false;
+  }
 }
 } // namespace
 

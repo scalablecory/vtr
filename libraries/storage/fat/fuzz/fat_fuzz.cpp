@@ -12,7 +12,7 @@
 #include <cstring>
 #include <span>
 #include <vector>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/legacy.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/fat/check.hpp>
 #include <vtr/fat/fat.hpp>
@@ -28,7 +28,7 @@ alignas(64) std::byte image[max_blocks * 512];
 alignas(64) std::byte log_bytes[16 * 512];
 alignas(64) std::byte cache_mem[4 * 512];
 alignas(64) std::byte data_mem[2048];
-using disk_device = block::memory_device<2, 4>;
+using disk_device = block::legacy::memory_device<2, 4>; // the old form until 13j's E9
 using device = fat::testing::fenced_device<disk_device>;
 using volume = fat::volume<device, 4>;
 

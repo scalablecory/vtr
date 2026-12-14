@@ -372,6 +372,42 @@ TEST_CASE("async-io: raise_failure throws each code as the kind decision 0096 it
            std::string_view("io_failure"));
 }
 
+namespace {
+void raise_block(error e) { raise_block_failure(e); }
+} // namespace
+
+TEST_CASE("async-io: raise_block_failure throws a device's failure as io_failure with its code, "
+          "and the rest as raise_failure does") {
+  // The device failing, however it failed: io_failure, the code kept.
+  for (error e : {error::io_failure, error::timed_out, error::not_connected,
+                  error::connection_reset, error::malformed, error::host_unreachable})
+    CHECK_EQ(std::string_view(kind_of_throw(&raise_block, e)), std::string_view("io_failure"));
+  struct row {
+    error code;
+    std::string_view kind;
+  };
+  const row rows[] = {
+      {error::closed, "state_conflict"},        {error::read_only, "state_conflict"},
+      {error::canceled, "state_conflict"},      {error::invalid_argument, "invalid_argument"},
+      {error::unsupported, "invalid_argument"}, {error::out_of_range, "invalid_argument"},
+      {error::no_space, "out_of_space"},        {error::no_buffer_space, "out_of_space"},
+  };
+  for (const auto& r : rows)
+    CHECK_EQ(std::string_view(kind_of_throw(&raise_block, r.code)), r.kind);
+}
+
+TEST_CASE("async-io: a write to a read-only block device is refused with read_only, before its "
+          "range") {
+  vtr::fixed_buffer_pool<1024, 1> pool;
+  vtr::lease data = pool.try_acquire();
+  data.append(512);
+  block_geometry g{.block_size = 512, .block_count = 8, .max_transfer_blocks = 8};
+  CHECK(check_block_write(g, 0, data).has_value());
+  g.read_only = true;
+  CHECK(check_block_write(g, 0, data).error() == error::read_only);
+  CHECK(check_block_write(g, 100, data).error() == error::read_only); // also past the end
+}
+
 TEST_CASE("async-io: the value codes of every operation, a datagram socket and an accept") {
   for (int v = 1; v <= static_cast<int>(error::out_of_range); ++v) {
     const auto e = static_cast<error>(v);
@@ -504,6 +540,43 @@ TEST_CASE("async-io: a converted slot awaiter throws failures and returns values
     CHECK_EQ(std::string_view(s.kind), std::string_view("none"));
     CHECK(!s.c.status && s.c.status.error() == error::no_buffer_space);
   }
+}
+
+namespace {
+// raising_toy_ops with a block device's policy (block_failures): no extra value, and the
+// failures thrown through raise_block_failure.
+struct block_toy_ops : raising_toy_ops, block_failures {
+  using block_failures::outcome;
+  using block_failures::raise;
+};
+static_assert(raising_policy<block_toy_ops>);
+vtr::task<void> do_block_toy(toy_backend& b, vtr::lease buffer, int param, op_seen* out) {
+  try {
+    out->c = co_await slot_awaiter<block_toy_ops>(b, std::move(buffer), param, {});
+  } catch (const vtr::io_failure& f) {
+    out->kind = "io_failure";
+    out->code = f.code();
+  } catch (const vtr::failure& f) {
+    out->kind = "another kind";
+    out->code = f.code();
+  }
+}
+} // namespace
+
+TEST_CASE("async-io: a slot awaiter whose policy declares raise throws through it") {
+  vtr::fixed_buffer_pool<64, 2> pool;
+  toy_backend backend;
+  op_seen s; // raise_failure would make timed_out a connection_failure
+  vtr::start_detached(
+      do_block_toy(backend, pool.try_acquire(), -static_cast<int>(error::timed_out), &s));
+  CHECK_EQ(std::string_view(s.kind), std::string_view("io_failure"));
+  CHECK(s.code == error::timed_out);
+  CHECK_EQ(pool.available(), 2u);
+  CHECK_EQ(backend.table.in_use(), 0u);
+  op_seen h; // block_failures keeps no extra value: host_unreachable throws
+  vtr::start_detached(
+      do_block_toy(backend, pool.try_acquire(), -static_cast<int>(error::host_unreachable), &h));
+  CHECK_EQ(std::string_view(h.kind), std::string_view("io_failure"));
 }
 
 TEST_CASE("async-io: addresses") {

@@ -1,5 +1,7 @@
 #include <vtr/uring/block.hpp>
 
+#include <vtr/core/failure.hpp>
+
 #include <cerrno>
 #include <fcntl.h>
 #include <linux/fs.h>
@@ -89,29 +91,27 @@ block_flush_ops::result_type block_flush_ops::finish(ring&, table_type::slot& s)
   return {};
 }
 
-io::result<block_file> block_file::open(ring& r, const char* path,
-                                        const block_options& o) noexcept {
+block_file block_file::open(ring& r, const char* path, const block_options& o) {
   if (o.block_size < 512 || (o.block_size & (o.block_size - 1)) || o.max_transfer_blocks == 0)
-    return std::unexpected(io::error::invalid_argument);
+    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
   int flags = (o.read_only ? O_RDONLY : O_RDWR) | O_CLOEXEC;
   if (o.direct)
     flags |= O_DIRECT;
   const int fd = ::open(path, flags);
   if (fd < 0)
-    return std::unexpected(errno == EINVAL && o.direct ? io::error::unsupported
-                                                       : from_errno(errno));
-  block_file f;
+    io::raise_failure(errno == EINVAL && o.direct ? io::error::unsupported : from_errno(errno));
+  block_file f; // closes fd if a check below throws
   f.h_ = fd_handle(r, fd);
   struct ::stat st{};
   if (::fstat(fd, &st) < 0)
-    return std::unexpected(from_errno(errno));
+    io::raise_failure(from_errno(errno));
   io::block_geometry& g = f.g_;
   std::uint64_t bytes = 0;
   if (S_ISBLK(st.st_mode)) {
     int ssz = 0;
     std::uint64_t size = 0;
     if (::ioctl(fd, BLKSSZGET, &ssz) < 0 || ::ioctl(fd, BLKGETSIZE64, &size) < 0)
-      return std::unexpected(from_errno(errno));
+      io::raise_failure(from_errno(errno));
     g.block_size = static_cast<std::uint32_t>(ssz);
     bytes = size;
     f.device_ = true;
@@ -119,7 +119,7 @@ io::result<block_file> block_file::open(ring& r, const char* path,
     g.block_size = o.block_size;
     bytes = static_cast<std::uint64_t>(st.st_size);
   } else {
-    return std::unexpected(io::error::unsupported);
+    vtr::raise<vtr::invalid_argument>(io::error::unsupported);
   }
   g.block_count = bytes / g.block_size;
   g.max_transfer_blocks = o.max_transfer_blocks;
@@ -132,12 +132,12 @@ io::result<block_file> block_file::open(ring& r, const char* path,
     std::uint32_t mem_align = g.block_size, off_align = g.block_size;
     if (statx_of(fd, STATX_DIOALIGN, sx) == 0 && (sx.stx_mask & STATX_DIOALIGN)) {
       if (sx.stx_dio_mem_align == 0) // the file system does not do direct I/O here
-        return std::unexpected(io::error::unsupported);
+        vtr::raise<vtr::invalid_argument>(io::error::unsupported);
       mem_align = sx.stx_dio_mem_align;
       off_align = sx.stx_dio_offset_align;
     }
     if (off_align == 0 || g.block_size % off_align)
-      return std::unexpected(io::error::invalid_argument);
+      vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
     g.buffer_alignment = mem_align;
   }
   g.queue_depth = static_cast<std::uint32_t>(r.table().capacity());
@@ -145,7 +145,7 @@ io::result<block_file> block_file::open(ring& r, const char* path,
   g.volatile_cache = true;
   g.native_fua = false;
   if (!io::valid_geometry(g))
-    return std::unexpected(io::error::invalid_argument); // smaller than one block
+    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument); // smaller than one block
   return f;
 }
 
