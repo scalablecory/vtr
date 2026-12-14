@@ -298,13 +298,57 @@ are the first application that uses phase 12's storage.
         - [ ] The size lines in this item use two measures: the first sub-item's is
           `llvm-size`'s Berkeley text (`.text`, `.rodata`, `.eh_frame`), the Intel
           sub-item's `.text` from `footprint.py report`; a size claim names its measure.
-      - [ ] TLS (M to L): how an application asks for HTTPS (a config field or a second
-        route table), proposed in a decision record by the worker;
+      - [x] TLS (M to L): how an application asks for HTTPS (a config field or a second
+        route table), proposed in a decision record by the worker. Chosen (decision 0103,
+        proposed): an argument of its own type, `web::run<Api>(web::https{.credentials =
+        web::tls_credentials(chain, key)}, state...)`, declared with each host's overload
+        by `<vtr/web/https.hpp>`; one table and one router on the HTTP port and on
+        `https::port` (the Linux host's `--https-port`), one budget; credentials with no
+        default, the DRBG from the host's entropy. The server (accept loops, budget, TLS
+        slots, deadline, counters) moved from `examples/web-app/https.hpp` to
+        `platforms/web-host/common` (`web_host::https_server`, `limits.hpp`); the Linux
+        file credentials to `linux/include/vtr/web_host/linux_tls.hpp`; the image's DRBG
+        and clock to `uefi_https.hpp` (`https_server_for`, `https_route_services`); web-app
+        keeps its credentials and aliases. `hello_web_https` (hello.cpp unchanged, its
+        `app_main` renamed by include) on every host. Tests: `hello_web_https_twin`,
+        `hello_web_https_qemu`, `hello_web_linux` and `hello_web_https_linux` (the Linux
+        host's first ctests), `hello_web_footprint_no_tls` (`hello_web` has no TLS) and
+        `hello_web_https_footprint`; web-app's TLS tests unchanged and passing
+        (`m1_uefi_https*`, `m1_sim_https*`, `m1_linux_*_https*`, `m1_tls_*`). `.text`
+        (`footprint.py report`, kvm-x86_64, the same tree before and after):
+        `web_app_uefi` and `hello_web` unchanged (314,998 and 293,862);
+        `web_app_uefi_tls` 578,047 to 577,839, `_tls_test` 588,607 to 588,383;
+        `hello_web_https` 559,078. Mutations: `examples/hello-web/tests/mutations.json`,
+        `examples/web-app/tests/mutations.json`.
+        - [ ] HTTP/2 (ALPN h2) on the host's HTTPS: `examples/https` keeps its own server
+          for it; `web_host::https_server` offers no ALPN.
+        - [ ] A route table's credentials from files on the Linux host (`--tls-chain`,
+          `--tls-key` for `web::run`): the application gives them today.
+        - [ ] `examples/https/https_app.hpp` still mirrors `converted_of` and its own TLS
+          slots rather than using `web_host::https_server`.
+        - [ ] `signer_or_panic`'s refusal of a key that is not the leaf's has no test (a
+          panic at construction; the spec keeps it as surviving).
       - [ ] mDNS and the discard, chargen and bulk services as optional host services with
-        pay-for-use gates (S to M);
+        pay-for-use gates (S to M). What it needs from the host (the HTTPS-on-host
+        self-review, 2026-12-14): `run` takes any set of options in any order, each
+        recognised by its type (a `web::host_option` concept, so one constrained plain
+        `run` per host excludes every option); the stack limits summed from the selected
+        options at compile time (today a fixed 48 TCP connections, so mDNS's socket could
+        fail to bind and panic); the test services on the shared connection budget or a
+        reserve of their own; an `mdns` option taking the host name, with the host checking
+        under `https` that the certificate covers `<name>.local`; a footprint gate per
+        option, shaped like `hello_web_footprint_no_tls`;
+      - [ ] HTTP/2 on the host's HTTPS as an opt-in `.h2` field of `web::https` (an empty
+        tag by default), after checking `http2::serve_connection` can dispatch to a route
+        table; it retires `examples/https`'s copy of the TLS slots (M; its `.text` was
+        never measured, its bss about 3.5 MiB at 24 slots);
+      - [ ] `libraries/net/web`'s `fetch.hpp` names four parameters `arena`, which shadows
+        `bind.hpp`'s `web::arena` under GCC's `-Wshadow` when `bind.hpp` comes first: rename
+        them `into`, with a linux-gcc translation unit including both in that order;
       - [ ] the GEM, Raspberry Pi and kernel boards, later, as add-board work per board.
-    - [ ] A ctest for the Linux host: `hello_web` was run by hand only (GET /, /items/2,
-      `/now` through the system's resolver).
+    - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
+      routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the
+      TLS item; `/now` through a resolver is not tested on Linux.
     - [ ] The UEFI host's `lease_resolver` before a lease (`no_servers` at once) has no
       test; `hello_web_qemu` exercises it after the lease only.
     - [ ] A footprint gate for hello-web: no resolver, connector or client in an

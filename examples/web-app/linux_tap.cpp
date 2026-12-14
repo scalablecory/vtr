@@ -4,14 +4,18 @@
 // path. Usage: web_app_tap --interface tap0 [--port 80] [--hostname vtr]
 // [--lease-file path]
 // The TLS builds (web_app_tap_tls, and web_app_tap_tls_test with /stats; VTR_WEB_APP_TLS)
-// also serve HTTPS (https.hpp):
+// also serve HTTPS (https.hpp) with credentials from files (the Linux web host's
+// <vtr/web_host/linux_tls.hpp>):
 //   web_app_tap_tls ... --tls-chain FILE --tls-key FILE [--https-port 443]
 #include "app.hpp"
 #include "linux_common.hpp"
 #include "native.hpp"
 #include "report_net.hpp"
 #ifdef VTR_WEB_APP_TLS
-#include "linux_tls.hpp"
+#include "https.hpp"
+
+#include <vtr/web_host/linux_tls.hpp>
+namespace tls_files = vtr::web::linux_host;
 #endif
 
 #include <vtr/dhcp/dhcp.hpp>
@@ -163,9 +167,9 @@ int main(int argc, char** argv) {
 #ifdef VTR_WEB_APP_TLS
   // The credentials first: a bad option, chain or key exits before anything is opened
   // (m1_tls_startup_refused).
-  const auto topt = lh::parse_tls(argc, argv);
-  static lh::tls_material material;
-  lh::load_tls(topt, material);
+  const auto topt = tls_files::parse_tls(argc, argv);
+  static tls_files::tls_material material;
+  tls_files::load_tls(topt, material);
 #endif
   lh::install_signals();
   uring::sized_ring<> ring;
@@ -205,7 +209,8 @@ int main(int argc, char** argv) {
   dhcp_client dhcp(*dhcp_sock, ex, host, mac, dhcp_pool, dc, file_lease_store{opt.lease_file});
   net::report_address_loss(st, dhcp);
 #ifdef VTR_WEB_APP_TLS
-  static web_app::https_server<net::legacy::tcp_listener> tls(lh::tls_config(material));
+  auto& tls =
+      tls_files::https_server_for<net::legacy::tcp_listener, web_app::frame_pools>(material);
   auto secure = net::legacy::tcp_listen(st, topt.port);
   if (!secure)
     return 1;

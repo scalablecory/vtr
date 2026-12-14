@@ -12,6 +12,15 @@ The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web hos
 | `hello_web.img`, a UEFI image | kvm-x86_64, qemu-aarch64 | `tools/run.py hello-web --host uefi-x86_64 --port 8080` |
 | `hello_web_sim`, the twin's library | hosted presets | `tools/check.py test hello_web_twin` |
 
+### HTTPS
+
+`https/hello_https.cpp` asks for HTTPS the way any application does (decision 0103): it
+includes `<vtr/web/https.hpp>` and calls `web::run<api>(web::https{.credentials = ...},
+store{})`, so hello.cpp's one table is served on HTTP and on 443 from one router. It
+includes hello.cpp unchanged (with its `app_main` renamed) and serves the web-app's
+public TEST credentials (a vtr.local leaf; never deploy them). It builds as
+`hello_web_https` on every host (the Linux process takes `--https-port N`).
+
 Under `tools/run.py`'s QEMU serve mode (user networking) the image leases 10.0.2.15 and
 its DNS server is slirp's 10.0.2.3; `/now` there is untried (the tests use the netns lab).
 
@@ -28,4 +37,12 @@ its DNS server is slirp's 10.0.2.3; `/now` there is untried (the tests use the n
   stopped, 504 with dnsmasq stopped; it prints the ready time since power-on (kvm-x86_64:
   about 12 s, most of it OVMF and the DHCP address probe).
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
+- `hello_web_https_twin` (`sim/https_twin_test.cpp`): `hello_web_https` on the simulated
+  host; the same routes over HTTP and over HTTPS (the chain verified to the test root for
+  vtr.local), the router's and the server's counters shared by both schemes, `/now` over
+  HTTPS, a client that asked for another name refused before any request, three seeds of
+  link faults (4 cases).
+- `hello_web_footprint_no_tls`: `hello_web` holds no TLS, X.509, cryptographic or DRBG
+  code and no HTTPS server; `hello_web_https_footprint`: `hello_web_https` holds the TLS
+  server, the DRBG and the host's server, and no TLS client.
 - Mutations: `tests/mutations.json`.

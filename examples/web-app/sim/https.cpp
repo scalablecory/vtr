@@ -468,7 +468,7 @@ TEST_CASE("m1-sim https: _https._tcp is advertised on port 443 beside _http._tcp
 }
 
 // Review M4R-5: a TLS connection that sends nothing is closed at the handshake deadline
-// (https_config::handshake_timeout, 10 s) and its slot and share of the budget freed; the
+// (the server's handshake_timeout, 10 s) and its slot and share of the budget freed; the
 // flood test cannot show it (its silent peers are closed by the harness too).
 TEST_CASE("m1-sim https: a silent TLS connection is closed at the handshake deadline") {
   world_cfg c;
@@ -624,16 +624,18 @@ TEST_CASE("m1-sim https: clients that request KeyUpdates and never read do not h
 TEST_CASE("m1-sim https: the key must match the leaf certificate") {
   const auto chain = web_app::compiled_chain();
   REQUIRE(chain.size() == 2u);
-  const web_app::tls_signer key = test_key();
-  CHECK(web_app::key_matches_leaf(chain, key));
+  const auto compiled = web_app::tls_signer::from_private(web_app::compiled_key());
+  REQUIRE(compiled.has_value());
+  const web_app::tls_signer& key = *compiled;
+  CHECK(web_host::key_matches_leaf(chain, key));
   std::array<std::byte, 32> d{};
   d[31] = std::byte{0x07};
   d[30] = std::byte{0x70};
   const auto other = web_app::tls_signer::from_private(d);
   REQUIRE(other.has_value());
-  CHECK(!web_app::key_matches_leaf(chain, *other));
+  CHECK(!web_host::key_matches_leaf(chain, *other));
   // The intermediate first (a chain in the wrong order) is refused too.
   const std::span<const std::byte> reversed[] = {chain[1], chain[0]};
-  CHECK(!web_app::key_matches_leaf(reversed, key));
-  CHECK(!web_app::key_matches_leaf({}, key));
+  CHECK(!web_host::key_matches_leaf(reversed, key));
+  CHECK(!web_host::key_matches_leaf({}, key));
 }

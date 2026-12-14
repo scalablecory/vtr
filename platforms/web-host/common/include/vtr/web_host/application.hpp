@@ -13,6 +13,7 @@
 #include <vtr/http/server.hpp>
 #include <vtr/web/fetch.hpp>
 #include <vtr/web/router.hpp>
+#include <vtr/web_host/limits.hpp>
 
 namespace vtr::web_host {
 
@@ -21,8 +22,6 @@ namespace vtr::web_host {
 // in web_serve_test), plus what a get keeps in the arena (its body up to
 // fetch_config::max_body, the Date and Host fields).
 inline constexpr std::uint32_t handler_room = 16 * 1024 + web::fetch_config{}.max_body + 512;
-// Connections served at once; a further one gets 503.
-inline constexpr unsigned max_connections = 32;
 
 // The server's settings on every host: http's defaults, with handler_room.
 inline http::server_config server_config() noexcept {

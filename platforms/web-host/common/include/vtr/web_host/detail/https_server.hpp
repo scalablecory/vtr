@@ -1,0 +1,205 @@
+// The bodies of <vtr/web_host/https.hpp>'s https_server and its key helpers.
+#pragma once
+
+#include <vtr/core/panic.hpp>
+
+namespace vtr::web_host {
+
+inline crypto::hmac_drbg drbg_or_panic(random::entropy_ref entropy) noexcept {
+  auto drbg = crypto::hmac_drbg::instantiate({.entropy = entropy});
+  if (!drbg)
+    vtr::panic("https: no DRBG (the entropy source failed)");
+  return std::move(*drbg);
+}
+
+inline tls_signer signer_or_panic(const web::tls_credentials& credentials) noexcept {
+  auto key = tls_signer::from_private(credentials.key);
+  if (!key)
+    vtr::panic("https: the private key is not a P-256 scalar");
+  std::size_t chain = 0;
+  for (auto cert : credentials.chain)
+    chain += cert.size() + 8;
+  if (credentials.chain.empty() || chain > max_chain_bytes)
+    vtr::panic("https: no certificate chain, or one over max_chain_bytes");
+  if (!key_matches_leaf(credentials.chain, *key))
+    vtr::panic("https: the key is not the leaf certificate's (or the leaf is not P-256)");
+  return std::move(*key);
+}
+
+template <io::stream_listener Listener, class Frames>
+https_server<Listener, Frames>::https_server(const web::tls_credentials& credentials,
+                                             random::entropy_ref entropy, tls::clock_ref clock,
+                                             time::duration handshake_timeout) noexcept
+    : drbg_(drbg_or_panic(entropy)), signer_(signer_or_panic(credentials)),
+      tls_cfg_{.random = drbg_, .clock = clock, .certificates = credentials.chain, .key = signer_},
+      timeout_(handshake_timeout) {}
+
+template <io::stream_listener Listener, class Frames>
+template <io::stream_listener Plain, class Timers, class Spawner, class Handler>
+vtr::task<void> https_server<Listener, Frames>::accept_plain(
+    Plain& listener, Timers& t, Spawner& sp, buffer_pool& cp, buffer_pool& rp, Handler& h,
+    const http::server_config& cfg, http::server_stats& st, io::cancel_token stop, Frames& frames) {
+  using stream = typename Plain::stream_type;
+  while (!stop.requested()) {
+    auto accepted = co_await listener.accept(stop);
+    if (!accepted) {
+      const auto action = io::after_failed_accept(accepted.error());
+      if (action == io::accept_action::stop)
+        co_return;
+      ++st.accept_errors;
+      if (action == io::accept_action::back_off)
+        co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop);
+      continue;
+    }
+    if (!budget_.admit(connection_budget::plain)) {
+      // As http::serve: a 503. Up to cfg.lingering_rejections close gracefully at once,
+      // each in a task of its own (the 503, FIN, the request drained), so a request already
+      // received does not turn the close into a reset the client may see instead of the
+      // 503 (RFC 9293 3.10.4). Past them, the accept loop writes the 503 under a short
+      // deadline and closes at once.
+      ++st.rejected_connections;
+      static constexpr std::string_view busy = "HTTP/1.1 503 Service Unavailable\r\n"
+                                               "Content-Length: 0\r\n"
+                                               "Retry-After: 1\r\n"
+                                               "Connection: close\r\n\r\n";
+      vtr::lease reply = rp.try_acquire(0);
+      if (reply.capacity() >= busy.size()) {
+        std::memcpy(reply.append(static_cast<std::uint32_t>(busy.size())).data(), busy.data(),
+                    busy.size());
+        if (st.rejecting < cfg.lingering_rejections) {
+          ++st.rejecting;
+          sp.spawn(reject_plain<stream>(std::allocator_arg, frames, std::move(*accepted), t,
+                                        std::move(reply), cfg, st, stop));
+          continue;
+        }
+        io::cancel_source src;
+        typename Timers::deadline dl(t, src, t.now() + cfg.reject_timeout);
+        (void)co_await accepted->write(std::move(reply), src.token());
+      }
+      accepted->close();
+      continue;
+    }
+    if constexpr (requires { accepted->set_nodelay(true); })
+      accepted->set_nodelay(true);
+    ++st.active;
+    sp.spawn(run_plain<stream>(std::allocator_arg, frames, std::move(*accepted), t, cp, rp, h, cfg,
+                               st, budget_, stop));
+  }
+}
+
+// A rejected plain connection's graceful close, as http::serve's: the 503, FIN, then input
+// discarded into the reply's own buffer until the client's FIN, an error or the deadline
+// (reject_timeout + linger). Its frame comes from `frames`, its deadline in the frame.
+template <io::stream_listener Listener, class Frames>
+template <class Stream, class Timers>
+vtr::task<void>
+https_server<Listener, Frames>::reject_plain(std::allocator_arg_t, Frames&, Stream s, Timers& t,
+                                             vtr::lease reply, const http::server_config& cfg,
+                                             http::server_stats& st, io::cancel_token stop) {
+  {
+    io::linked_cancel_source src(stop);
+    typename Timers::deadline dl(t, src.source(), t.now() + cfg.reject_timeout + cfg.linger);
+    auto w = co_await s.write(std::move(reply), src.token());
+    if (w.status && s.shutdown_write()) {
+      vtr::lease drain = std::move(w.buffer);
+      while (!drain.empty() && !src.token().requested()) {
+        drain.clear();
+        auto r = co_await s.read(std::move(drain), src.token());
+        if (!r.status || *r.status == 0)
+          break;
+        drain = std::move(r.buffer);
+      }
+    }
+    s.close();
+  }
+  --st.rejecting;
+}
+
+template <io::stream_listener Listener, class Frames>
+template <class Stream, class Timers, class Handler>
+vtr::task<void>
+https_server<Listener, Frames>::run_plain(std::allocator_arg_t, Frames& f, Stream s, Timers& t,
+                                          buffer_pool& cp, buffer_pool& rp, Handler& h,
+                                          const http::server_config& cfg, http::server_stats& st,
+                                          connection_budget& b, io::cancel_token stop) {
+  {
+    http::connection<Stream, Timers, Handler, Frames> c(s, t, cp, rp, h, cfg, st, f);
+    co_await c.run(stop);
+  }
+  --st.active;
+  b.release(connection_budget::plain);
+}
+
+template <io::stream_listener Listener, class Frames>
+template <class Timers, class Spawner, class Handler>
+vtr::task<void> https_server<Listener, Frames>::accept_tls(
+    Listener& listener, Timers& t, Spawner& sp, buffer_pool& cp, buffer_pool& rp, Handler& h,
+    const http::server_config& cfg, http::server_stats& st, io::cancel_token stop, Frames& frames) {
+  while (!stop.requested()) {
+    auto s = co_await listener.accept(stop);
+    if (!s) {
+      const auto action = io::after_failed_accept(s.error());
+      if (action == io::accept_action::stop)
+        co_return;
+      ++st.accept_errors;
+      if (action == io::accept_action::back_off)
+        co_await io::pause_until(t, t.now() + cfg.accept_backoff, stop);
+      continue;
+    }
+    if (!budget_.admit(connection_budget::secure)) {
+      ++st.rejected_connections;
+      s->close();
+      continue;
+    }
+    slot_type* sl = take_slot(); // there is one: the budget allows no more than the slots
+    VTR_ASSERT(sl != nullptr);
+    if constexpr (requires { s->set_nodelay(true); })
+      s->set_nodelay(true);
+    ++st.active;
+    sp.spawn(run_tls(std::allocator_arg, frames, std::move(*s), *sl, *this, t, cp, rp, h, cfg, st,
+                     stop));
+  }
+}
+
+template <io::stream_listener Listener, class Frames>
+template <class Timers, class Handler>
+vtr::task<void> https_server<Listener, Frames>::run_tls(
+    std::allocator_arg_t, Frames& f, stream_type s, slot_type& sl, https_server& self, Timers& t,
+    buffer_pool& cp, buffer_pool& rp, Handler& h, const http::server_config& cfg,
+    http::server_stats& st, io::cancel_token stop) {
+  {
+    sl.conn.emplace(self.tls_cfg_, sl.storage);
+    auto& state =
+        sl.state.emplace(*sl.conn, std::move(s),
+                         tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain}, f);
+    bool ok = false;
+    {
+      io::linked_cancel_source src(stop);
+      typename Timers::deadline dl(t, src.source(), t.now() + self.timeout_);
+      // A failure (an alert, ours or the peer's; the transport's) ends the connection as a
+      // cancellation does; the catch only records (decision 0096 item 16).
+      try {
+        ok = co_await state.handshake(src.token());
+      } catch (const vtr::failure&) {
+        ok = false;
+      }
+    }
+    if (ok) {
+      ++self.stats_.handshakes;
+      io::legacy_stream<decltype(state.handle())> ts(state.handle());
+      http::connection<decltype(ts), Timers, Handler, Frames> c(ts, t, cp, rp, h, cfg, st, f);
+      co_await c.run(stop);
+    } else {
+      ++self.stats_.handshake_failures;
+    }
+    state.close();
+    co_await state.quiesce(); // the last send is done with the slot's buffers
+    sl.state.reset();
+    sl.conn.reset();
+  }
+  sl.busy = false;
+  --st.active;
+  self.budget_.release(connection_budget::secure);
+}
+
+} // namespace vtr::web_host

@@ -29,7 +29,8 @@ struct options {
 
 // A port option's value: decimal digits alone, 1 to 65535. Anything else exits with a
 // message (review M4RR-5: atoi took "abc" for 0, an ephemeral port then advertised over
-// DNS-SD, and 70000 for 4464).
+// DNS-SD, and 70000 for 4464). Mirrored in
+// platforms/web-host/linux/include/vtr/web_host/linux_options.hpp: change both.
 inline std::uint16_t parse_port(std::string_view option, std::string_view text) {
   unsigned v = 0;
   bool ok = !text.empty() && text.size() <= 5;

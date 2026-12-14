@@ -18,6 +18,11 @@ theirs (`drivers.md`), protocols theirs (`protocols.md`).
 Advice, but for the bullet that names its check: fresh reviews found these (2026-12-09
 and since).
 
+- An overload set pairing a `T&&...` pack with an overload on a specific type constrains
+  the pack to exclude that type, with a test proving which one is chosen: unconstrained,
+  the pack binds the argument by rvalue reference and wins (`web::run` and
+  `web::https`, 2026-12-14).
+
 - No allocation or hosted static initialization in portable code.
 - Errors follow decision 0096, as `errors.md` in this directory says: a failure throws a
   `vtr/core/failure.hpp` kind through `vtr::raise`; outcomes, line-rate input, waitable
