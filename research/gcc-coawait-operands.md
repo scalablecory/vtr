@@ -40,12 +40,26 @@ A scan of the tree's full-expressions (this date) found two more sites whose res
 changes under GCC, both loop conditions in `libraries/net/http2/tests/http2_adapter_test.cpp`
 (`while (!ended && co_await flush(p) && co_await read_some(p, stop))` and `while (co_await
 flush(p) && co_await read_some(p, stop))`): a flush or read runs after the condition is
-already false. The other sites hoist only constants (a string literal's
-`std::string_view`, `time::seconds(10)`, an empty `cancel_token`) or read only scalars
-after the await, among them `libraries/platform/usb/include/vtr/usb/recovery.hpp`'s
-`if (... && co_await path_->present(stop))` (an `if` with the await last) and
-`libraries/platform/usb/tests/recovery_test.cpp`'s
-`co_await until_down(...) && co_await until_up(x, time::seconds(10))`.
+already false. They now await in the loop body. `libraries/platform/usb/include/vtr/usb/recovery.hpp`'s
+`if (... && co_await path_->present(stop))` is an `if` with the await last, which GCC
+gets right.
 
-The rule that follows is in `.claude/rules/code.md` ("Correctness rules reviews keep
-catching"); the check and the two loop fixes are open in phase 13j, under E7.
+## The check and its backlog
+
+The rule is in `.claude/rules/code.md` ("Correctness rules reviews keep catching"), and
+`tools/check.py lint` holds it (`await-operand` in `tools/lint/source_lint.py`). The sites
+it found on 2026-12-14 are its backlog in `tools/lint/ratchet.json`; none changes its
+result under GCC, for these reasons:
+
+| Site | After the await | Why GCC's order changes nothing |
+|---|---|---|
+| `examples/hosted-http-client/client_app.hpp` (1) | `&& co_await fetch(c, "POST", ..., body, ...)` | the early objects are `string_view`s of literals and of `body`, which the first fetch does not change; the second fetch's frame is not created early |
+| `examples/reverse-proxy/proxy_app.hpp` (4) | a chain `&& co_await request(..., "GET", "/big", ...)` | as above: literal `string_view`s and scalars |
+| `examples/web-app/sim/https.cpp` (1) | `? 1 : 0` | scalars only |
+| `hal/lan95xx/examples/lan95xx_example.cpp`, `hal/lan95xx/fuzz/rx_fuzz.cpp`, `libraries/platform/usb/tests/hid_test.cpp` (1 each) | `\|\| !co_await read_configuration(..., buf, {})`, and `is_lan95xx(d.descriptor)` | an empty `cancel_token` and a span over a fixed buffer; `is_lan95xx` takes the descriptor by reference |
+| `libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp` (2) | `\|\| stop.requested() \|\| !bound_` | scalars only |
+| `libraries/net/http/tests/http_test.cpp` (3) | `? 1 : 0`, and `\|\| !co_await out.flush()` | scalars only |
+| `libraries/platform/usb/tests/recovery_test.cpp` (1) | `&& co_await until_up(x, time::seconds(10))` | `time::seconds(10)` is a constant |
+
+Each is still worth rewriting when its file is next opened (the ratchet then shrinks):
+the next edit to such an expression can add an operand GCC gets wrong.

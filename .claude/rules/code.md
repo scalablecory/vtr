@@ -49,7 +49,8 @@ and since).
   even when it short-circuits, and a loop condition awaits every operand. Await into a
   local first: `const bool shaken = co_await handshake_ended(ts); if (shaken &&
   conn.alpn() == "h2")`. An `if` whose last operand is the await is correct. Repro and
-  the sites: `research/gcc-coawait-operands.md`.
+  the sites: `research/gcc-coawait-operands.md`. Ratcheted by `tools/check.py lint`
+  (`await-operand`).
 - Sequence, window and counter arithmetic is checked at the limit of its type (clamp
   cwnd; wrap sequence numbers through the comparison helpers).
 

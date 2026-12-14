@@ -1379,5 +1379,16 @@
   "libraries/core/sync/include/vtr/sync/rings.hpp": ["value() on `c`"],
   "libraries/platform/gpio/include/vtr/gpio/gpio.hpp": ["value() on `i`", "value() on `i`", "value() on `i`"],
   "libraries/platform/gpio/include/vtr/gpio/sim.hpp": ["value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i_`", "value() on `i`", "value() on `i`"]
+ },
+ "await-operand": {
+  "examples/hosted-http-client/client_app.hpp": ["co_await fetch() then &&"],
+  "examples/reverse-proxy/proxy_app.hpp": ["co_await request() then &&", "co_await request() then &&", "co_await request() then &&", "co_await request() then &&"],
+  "examples/web-app/sim/https.cpp": ["co_await browse() then ?:"],
+  "hal/lan95xx/examples/lan95xx_example.cpp": ["co_await enumerate() then ||"],
+  "hal/lan95xx/fuzz/rx_fuzz.cpp": ["co_await enumerate() then ||"],
+  "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp": ["co_await refresh() then ||", "co_await refresh() then ||"],
+  "libraries/net/http/tests/http_test.cpp": ["co_await finish() then ?:", "co_await finish() then ?:", "co_await write() then ||"],
+  "libraries/platform/usb/tests/hid_test.cpp": ["co_await enumerate() then ||"],
+  "libraries/platform/usb/tests/recovery_test.cpp": ["co_await until_down() then &&"]
  }
 }

@@ -487,6 +487,89 @@ class NoreturnNothrow(unittest.TestCase):
             self.assertEqual(self.check('[[noreturn]] void f() noexcept;\n', path), [], path)
 
 
+class AwaitOperand(unittest.TestCase):
+    """No operand joined after a co_await by &&, ||, ?: or a comma, and no co_await beside
+    && or || in a loop condition: GCC 13 and 14 miscompile both
+    (research/gcc-coawait-operands.md)."""
+
+    def check(self, text, ratchet=None, path=TEST):
+        return fails(path, 'task<void> f() {\n' + text + '}\n', ('await-operand',), ratchet)
+
+    def items(self, text):
+        found = sl.scan(TEST, 'task<void> f() {\n' + text + '}\n',
+                        ('await-operand',))['await-operand']
+        return [item for _, item, _ in found]
+
+    def test_an_operand_after_the_await_fails_with_its_line(self):
+        self.assertEqual(self.check('  int a = 0;\n'
+                                    '  if (co_await ns::ended(ts, {}) && c.alpn() == "h2")\n'
+                                    '    a = 1;\n'),
+                         [(3, 'await-operand', 'an operand after `co_await ended()` joined by '
+                           '&&: GCC builds its objects before the await')])
+        self.assertEqual(self.items('  ok = co_await p->f(x) || stop.requested();\n'
+                                    '  r = co_await s.g<int>(1) ? 1 : 0;\n'
+                                    '  r = (co_await t, read());\n'
+                                    '  r = (co_await t) && b;\n'
+                                    '  r = !co_await std::move(t) && b;\n'
+                                    '  co_return co_await a[0] && co_await b(c);\n'),
+                         ['co_await f() then ||', 'co_await g() then ?:', 'co_await t then comma',
+                          'co_await t then &&', 'co_await move() then &&',
+                          'co_await a[] then &&'])
+
+    def test_a_statement_over_several_lines_fails_at_the_await(self):
+        self.assertEqual([line for line, _, _ in self.check('  ok =\n      co_await a(x) &&\n'
+                                                           '      co_await b(y);\n')], [3])
+
+    def test_an_await_last_or_alone_passes(self):
+        self.assertEqual(self.check(
+            '  if (!spd || !co_await enumerate(a, b, {}))\n    co_return;\n'
+            '  if (co_await g())\n    r = a && b;\n'
+            '  ok = ok && co_await step(1, 2);\n'
+            '  const bool v = co_await g(a && b, c ? d : e, {x, y});\n'
+            '  if (v && h())\n    co_return;\n'
+            '  auto c = co_await s.write(std::move(b), t, i + 1 == n ? o : none);\n'
+            '  k(co_await g(), h && i, j ? 1 : 2);\n'
+            '  k((co_await g()), h && i);\n'
+            '  T x{co_await g(), y || z};\n'
+            '  if (auto r = co_await g(); !r && r.error() == e)\n    co_return;\n'
+            '  for (auto e = co_await v.next(c); e; e = co_await v.next(c))\n    use(e);\n'
+            '  co_await f(x) ;\n'
+            '  // co_await f() && g()\n'
+            '  s("co_await f() && g()");\n'), [])
+
+    def test_an_operator_co_await_is_not_an_await(self):
+        self.assertEqual(self.check('  auto a = std::move(r).operator co_await() && b;\n'),
+                         [])
+        self.assertEqual(fails(TEST, 'struct t {\n  aw operator co_await() && noexcept;\n'
+                               '  aw operator co_await() const& noexcept;\n};\n',
+                               ('await-operand',)), [])
+
+    def test_a_loop_condition_with_an_await_beside_and_or_fails_once(self):
+        self.assertEqual(self.items('  while (!ended && co_await flush(p) && co_await read(p))'
+                                    '\n    step();\n'
+                                    '  for (int i = 0; i < n || co_await g(); ++i)\n'
+                                    '    step();\n'
+                                    '  do {\n    step();\n  } while (x && co_await g());\n'),
+                         ['loop: co_await flush() beside &&', 'loop: co_await g() beside ||',
+                          'loop: co_await g() beside &&'])
+
+    def test_a_loop_whose_await_is_alone_or_in_the_body_passes(self):
+        self.assertEqual(self.check('  while (co_await g(a && b))\n    step();\n'
+                                    '  while (x && y)\n    co_await g();\n'
+                                    '  for (int i = 0; i < n && !e; ++i)\n    co_await g();\n'
+                                    '  for (auto x : co_await g())\n    step();\n'
+                                    '  for (co_await g(); i < n && !e; ++i)\n    step();\n'
+                                    '  while (run([&]() { co_await g(); }) && x)\n'
+                                    '    step();\n'), [])
+
+    def test_a_held_site_passes_until_it_is_fixed(self):
+        ratchet = {'await-operand': {TEST: ['co_await g() then &&']}}
+        self.assertEqual(self.check('  r = co_await g() && b;\n', ratchet), [])
+        self.assertEqual(len(self.check('  r = co_await g() && b;\n  r = co_await g() && c;\n',
+                                        ratchet)), 1)
+        self.assertEqual(len(self.check('  r = co_await g();\n', ratchet)), 1)
+
+
 class Whole(unittest.TestCase):
     def test_an_entry_for_a_file_that_is_gone_fails(self):
         ratchet = {'history': {'gone.cpp': ['comment: CA-4'], SOURCE: ['comment: CA-3']}}

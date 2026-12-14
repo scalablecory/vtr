@@ -449,14 +449,16 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             operand (GCC's PR 101027). Repro without vtr headers, the scan of the tree
             and the sites: `research/gcc-coawait-operands.md`; the rule:
             `.claude/rules/code.md`. The sim keeps the await in a local.
-        - [ ] A check for the rule: a `tools/check.py lint` scan (`source_lint.py`)
-              flagging an operand of `&&`, `||`, `?:` or a comma operator after a
-              `co_await` in one full-expression, and a `co_await` under `&&` or `||` in a
-              loop condition, with its sites as a ratchet backlog.
-        - [ ] `libraries/net/http2/tests/http2_adapter_test.cpp`'s two loops `while
-              (!ended && co_await flush(p) && co_await read_some(p, stop))` and `while
-              (co_await flush(p) && co_await read_some(p, stop))` flush and read after
-              the condition is false under GCC: rewrite each with the awaits in the body.
+        - [x] A check for the rule: `await-operand` in `tools/lint/source_lint.py`
+              (`tools/check.py lint`, the edit hook, `ci.sh deps`), flagging an operand
+              of `&&`, `||`, `?:` or a comma operator after a `co_await` in one
+              full-expression, and a `co_await` beside `&&` or `||` in a loop condition.
+              Its 15 sites in 9 files are a ratchet backlog, each with its reason in
+              `research/gcc-coawait-operands.md`. Tests in `test_source_lint.py`
+              (`AwaitOperand`); 15 mutations in `source_lint_mutations.json`, all killed.
+        - [x] `libraries/net/http2/tests/http2_adapter_test.cpp`'s two loops awaited
+              `flush` and `read_some` in their conditions, so under GCC they flushed and
+              read after the condition was false. Both now await in the loop body.
       - [ ] Rerun the elision A/B (`coro_bench`, `http_pipeline_bench`) on a quiet
             machine: the coro README's numbers were taken at load 1.14 to 1.59, the lock
             at `--max-load 1.3`. The binaries are rebuilt from `9ceffe29` (before) and
