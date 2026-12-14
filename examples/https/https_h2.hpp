@@ -77,11 +77,12 @@ vtr::task<void> exchange_h2(Transport t, slot& sl, Timers& timers, vtr::buffer_p
            .path = "/second",
            .body = std::as_bytes(std::span(body.data(), body.size()))}};
       std::array<std::array<std::byte, 256>, 2> bodies{};
-      std::array<std::array<char, 512>, 2> fields{};
+      std::array<std::byte, 1024> room{}; // both responses' fields
+      vtr::alloc::span_arena fields(room);
       vtr::http2::client_response rs[2];
       for (std::size_t i = 0; i < 2; ++i) {
         rs[i].body_storage = bodies[i];
-        rs[i].field_storage = fields[i];
+        rs[i].arena = fields;
       }
       out->ok = co_await c.exchange(rq, rs);
       const auto text = [](const vtr::http2::client_response& r) {

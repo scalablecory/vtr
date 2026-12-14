@@ -158,7 +158,10 @@ vtr::task<void> load(Connector connect, Timers& ex, vtr::io::ipv4_endpoint to, i
     for (int k = 0; k < per_connection; ++k) {
       if (!c.begin("GET", "/", "localhost") || !co_await c.finish())
         co_return;
-      auto h = co_await c.receive();
+      // The response's head: an arena of its own, given back once it is read.
+      vtr::alloc::block_arenas<vtr::alloc::default_pool> arenas(16 * 1024);
+      vtr::alloc::owned_arena arena(arenas, arenas.acquire());
+      auto h = co_await c.receive(arena);
       if (!h || (*h)->status != 200)
         co_return;
       std::string body;

@@ -5,7 +5,7 @@
 //   c.begin("GET", "/", "example.com");    // the head is buffered: no I/O yet
 //   c.add_field("Accept", "*/*");
 //   co_await c.finish();                    // no body: the head goes out alone
-//   auto head = co_await c.receive();       // the response head (1xx skipped)
+//   auto head = co_await c.receive(arena);  // the response head (1xx skipped), in `arena`
 //   for (;;) { auto piece = co_await c.read(); ... empty at the end }
 //
 // Request bodies are written like a streamed server response: write(span) copies into the
@@ -17,7 +17,8 @@
 // gives the request line and a prepared field set validated once; add_field adds per
 // request fields after it.
 //
-// Responses are parsed strictly (response_parser); bodies are read in pieces borrowed from
+// Responses are parsed strictly (response_parser), their heads and trailers into the arena
+// the caller gives receive(); bodies are read in pieces borrowed from
 // the connection buffer until the next read (length, chunked with trailers, or until
 // close). Every read and send has a deadline. A failure of any kind leaves the client
 // broken: close the stream.
@@ -31,7 +32,6 @@
 #include <utility>
 #include <vtr/allocators/arena.hpp>
 #include <vtr/coro/task.hpp>
-#include <vtr/http/detail/head_entries.hpp>
 #include <vtr/http/detail/request_head.hpp>
 #include <vtr/http/detail/scan.hpp>
 #include <vtr/http/parser.hpp>
@@ -310,12 +310,16 @@ public:
   }
 
   // The response head, interim (1xx) responses skipped (but 101, which ends HTTP here).
-  // Valid until the next begin(). Defined in detail/client_read.hpp.
-  vtr::task<io::result<const response_head*>> receive();
+  // Its bytes and field entries, and later its trailers, are copied into `arena` (the
+  // caller's: any alloc::arena_allocator, which must outlive the response's reads): they
+  // stay valid for as long as the caller keeps the arena; the response_head itself until
+  // the next begin(). Interim heads take arena room too. A head that does not fit the
+  // arena fails as one over max_head. Defined in detail/client_read.hpp.
+  vtr::task<io::result<const response_head*>> receive(alloc::arena_ref arena);
 
   // The next piece of the body, borrowed from the connection buffer until the next call;
-  // empty at the end (then the head's trailers() are filled for a chunked body).
-  // Defined in detail/client_read.hpp.
+  // empty at the end (then the head's trailers() are filled for a chunked body, in the
+  // arena given to receive()). Defined in detail/client_read.hpp.
   vtr::task<io::result<std::span<const std::byte>>> read();
 
   // The connection can carry another request: the last response was read to its end and
@@ -474,19 +478,17 @@ private:
       ++stats_->timeouts;
     co_return c.status.has_value();
   }
-  // Reads more into the response buffer, filling it at most to `room` bytes from its
-  // storage's start (a head's reads leave the head reserve: detail/head_entries.hpp): the
-  // byte count, 0 at the end of the stream.
-  vtr::task<io::result<std::size_t>> read_more(std::uint32_t room) {
-    if (in_.offset() + in_.size() >= room) { // a head or a chunk line larger than the buffer
+  // Reads more into the response buffer, up to its capacity: the byte count, 0 at the end
+  // of the stream.
+  vtr::task<io::result<std::size_t>> read_more() {
+    if (in_.tailroom() == 0) { // a head or a chunk line larger than the buffer
       ++stats_->bad_responses;
       co_return std::unexpected(io::error::message_too_long);
     }
     io::cancel_source src;
     typename Timers::deadline dl(*t_, src, read_deadline());
-    const std::uint32_t whole = in_.capacity();
-    auto c = co_await s_->read(detail::with_capacity(std::move(in_), room), src.token());
-    in_ = detail::with_capacity(std::move(c.buffer), whole);
+    auto c = co_await s_->read(std::move(in_), src.token());
+    in_ = std::move(c.buffer);
     if (!c.status) {
       if (c.status.error() == io::error::canceled)
         ++stats_->timeouts;
@@ -500,15 +502,10 @@ private:
   std::span<char> chars() const noexcept {
     return {reinterpret_cast<char*>(in_.bytes().data()), in_.size()};
   }
-  // Parses the located head in in_ (obs-folds unfolded in place: the buffer is ours, RFC
-  // 9112 5.2), its field entries right behind it. The bytes of in_ the head takes; 0 when
-  // it failed.
-  std::size_t place_head() noexcept {
-    return detail::place_entries(in_, parser_.head_size(), [&](alloc::span_arena& entries) {
-      return parser_.parse_unfolding(chars(), cfg_->lim, head_request_, head_, entries) ==
-             head_state::complete;
-    });
-  }
+  // Parses the located head in in_ into the caller's arena: a copy of its bytes (obs-folds
+  // unfolded in the copy, RFC 9112 5.2), then its field entries. False when it failed (a
+  // full arena counts as a head over its budget). In detail/client_read.hpp.
+  bool parse_head() noexcept;
   void drop_front(std::size_t n) noexcept {
     const std::size_t rest = in_.size() - n;
     if (rest)
@@ -558,7 +555,8 @@ private:
   vtr::lease pending_;
   // the response
   vtr::lease in_;
-  vtr::lease trailers_; // a chunked body's trailer section, once it starts
+  vtr::lease trailers_;    // a chunked body's trailer section, once it starts
+  alloc::arena_ref arena_; // the caller's, from receive(): the response's head and trailers
   response_parser parser_;
   response_head head_;
   chunked_decoder dec_;

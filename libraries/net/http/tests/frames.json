@@ -1,6 +1,6 @@
 {
  "why": "Per-coroutine frame budgets of the server's connection (http_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. A frame over its budget fails: a buffer, table or extra call site of a coroutine that HALO places inline (Clang) grew it. Raise a budget only with the reason in the commit; keys are the compiler and build type of linux-gcc and linux-clang.",
- "pattern": "^vtr::http::connection<.*frame_set>::",
+ "pattern": "^vtr::http::connection<.*frame_set, vtr::http::default_arenas>::",
  "budgets": {
   "GNU-Debug": {
    "vtr::http::connection<>::stream_request": 1152,

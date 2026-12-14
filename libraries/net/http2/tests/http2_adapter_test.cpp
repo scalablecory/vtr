@@ -1,7 +1,10 @@
 // The HTTP/2 server and client adapters against each other over simulated streams (the
 // simulated twin): fixed seeds, chunked delivery and partial writes; concurrent streams,
 // bodies past the flow-control windows, limits (413, 431, 503), priorities, graceful
-// shutdown, idle timeout, and a peer that is not HTTP/2.
+// shutdown, idle timeout, and a peer that is not HTTP/2; the requests' and responses'
+// arenas, with peers driven by hand for request and response trailers.
+#include <array>
+#include <cstring>
 #include <string>
 #include <vector>
 #include <vtr/coro/detached.hpp>
@@ -124,19 +127,31 @@ struct fixture {
   }
 };
 
+// A response's storage: its body, and the arena its fields and trailers go into. Not moved
+// once built (the response refers to both).
 struct slot {
-  std::vector<std::byte> body = std::vector<std::byte>(250000);
-  std::vector<char> fields = std::vector<char>(4096);
-  http2::client_response r;
-  slot() {
+  explicit slot(std::size_t arena_bytes = 4096) : room(arena_bytes), arena(room) {
     r.body_storage = body;
-    r.field_storage = fields;
+    r.arena = arena;
   }
+  slot(const slot&) = delete;
+  std::vector<std::byte> body = std::vector<std::byte>(250000);
+  std::vector<std::byte> room;
+  alloc::span_arena arena;
+  http2::client_response r;
   [[nodiscard]] std::string text() const {
     return {reinterpret_cast<const char*>(body.data()), r.body_size};
   }
-  [[nodiscard]] std::string head() const { return {fields.data(), r.field_size}; }
 };
+
+// "name: value\n" per field of `r`, then per trailer.
+std::string head(const http2::client_response& r) {
+  std::string out;
+  for (const auto list : {r.fields, r.trailers})
+    for (const http::field& f : list)
+      out.append(f.name).append(": ").append(f.value).append("\n");
+  return out;
+}
 
 task<void> exchange(client_t& c, std::span<const http2::client_request> rq,
                     std::span<http2::client_response> rs, bool* ok) {
@@ -189,23 +204,20 @@ TEST_CASE("h2 twin: concurrent requests on one connection, each answered") {
   CHECK_EQ(rs[0].status, 200);
   CHECK_EQ(std::string(reinterpret_cast<const char*>(sl[0].body.data()), rs[0].body_size),
            std::string("GET /one 0"));
-  CHECK(std::string(sl[0].fields.data(), rs[0].field_size).find("x-seen-host: a.example\n") !=
-        std::string::npos);
-  CHECK(std::string(sl[0].fields.data(), rs[0].field_size).find("content-length: 10\n") !=
-        std::string::npos);
+  CHECK(head(rs[0]).find("x-seen-host: a.example\n") != std::string::npos);
+  CHECK(head(rs[0]).find("content-length: 10\n") != std::string::npos);
   CHECK_EQ(std::string(reinterpret_cast<const char*>(sl[1].body.data()), rs[1].body_size),
            std::string("POST /two?x 20000 tag=7"));
   CHECK_EQ(std::string(reinterpret_cast<const char*>(sl[2].body.data()), rs[2].body_size),
            std::string("{}"));
-  const std::string prep_head(sl[2].fields.data(), rs[2].field_size);
+  const std::string prep_head = head(rs[2]);
   CHECK(prep_head.find("content-type: application/json\n") != std::string::npos);
   CHECK(prep_head.find("x-p: 1\n") != std::string::npos);
   CHECK(prep_head.find("text/plain") == std::string::npos);
   CHECK_EQ(rs[3].status, 204);
   CHECK_EQ(rs[3].body_size, 0u);
   CHECK_EQ(rs[4].body_size, 0u); // HEAD: the length, no content
-  CHECK(std::string(sl[4].fields.data(), rs[4].field_size).find("content-length: 9\n") !=
-        std::string::npos);
+  CHECK(head(rs[4]).find("content-length: 9\n") != std::string::npos);
   CHECK_EQ(f.sstats.requests, 5u);
   CHECK_EQ(f.sstats.responses, 5u);
   // A second batch on the same connection.
@@ -279,7 +291,7 @@ TEST_CASE("h2 twin: limits answer 413, 431 and 500 and the connection goes on") 
   CHECK_EQ(rs[2].status, 500);
   CHECK_EQ(rs[3].status, 200);
   CHECK_EQ(rs[4].status, 500);
-  CHECK(std::string(sl[4].fields.data(), rs[4].field_size).find("keep-alive") == std::string::npos);
+  CHECK(head(rs[4]).find("keep-alive") == std::string::npos);
   CHECK_EQ(f.sstats.oversized_heads, 1u);
   CHECK_EQ(f.sstats.body_too_large, 1u);
   CHECK_EQ(f.sstats.too_large, 1u);
@@ -509,5 +521,369 @@ TEST_CASE("h2 twin: a client with an invalid config sends nothing and fails ever
     CHECK(rs[1].result == http2::outcome::failed);
     CHECK_EQ(f.cstats.requests, 0u);
     CHECK_EQ(f.sstats.requests, 0u);
+  }
+}
+
+// --- arenas ---------------------------------------------------------------------------------
+
+namespace {
+// An arena source with a few fixed blocks, counting what it lends and gets back. With
+// `fail_at` = k the k-th allocation (counted across its arenas) fails; with `none` it has
+// nothing to lend. A block given back is poisoned, so a view still into it reads garbage.
+struct test_arenas {
+  struct arena_type {
+    alloc::span_arena inner{std::span<std::byte>{}};
+    test_arenas* owner = nullptr;
+    void* allocate(std::size_t n, std::size_t align) noexcept {
+      return ++owner->allocations == owner->fail_at ? nullptr : inner.allocate(n, align);
+    }
+  };
+  static constexpr std::size_t slots = 4, bytes = 4096;
+  std::array<std::array<std::byte, bytes>, slots> room{};
+  std::array<arena_type, slots> arenas{};
+  std::array<bool, slots> used{};
+  unsigned fail_at = 0, allocations = 0, lent = 0, returned = 0;
+  bool none = false;
+
+  arena_type* acquire() noexcept {
+    for (std::size_t i = 0; i < slots && !none; ++i)
+      if (!used[i]) {
+        used[i] = true;
+        arenas[i] = {alloc::span_arena(room[i]), this};
+        ++lent;
+        return &arenas[i];
+      }
+    return nullptr;
+  }
+  void release(arena_type* a) noexcept {
+    const auto i = static_cast<std::size_t>(a - arenas.data());
+    used[i] = false;
+    room[i].fill(std::byte{0xdd});
+    ++returned;
+  }
+  [[nodiscard]] bool holds(const void* p) const noexcept {
+    const auto* b = static_cast<const std::byte*>(p);
+    for (const auto& r : room)
+      if (b >= r.data() && b < r.data() + r.size())
+        return true;
+    return false;
+  }
+};
+static_assert(alloc::arena_source<test_arenas>);
+
+// Records where a request's head, trailers and own allocations live; /take keeps the
+// request's arena and its head.
+struct arena_probe {
+  explicit arena_probe(test_arenas* source) : src(source) {}
+  test_arenas* src;
+  unsigned calls = 0;
+  bool in_arena = false;
+  std::string trailer;
+  alloc::owned_arena kept;
+  http::request_head kept_head;
+  void operator()(const http::request& rq, http2::response& rs) {
+    ++calls;
+    void* mine = rq.arena().allocate(64, 8);
+    in_arena = src->holds(rq.head.fields) && src->holds(rq.head.target.data()) &&
+               src->holds(rq.head.method.data()) && src->holds(rq.head.host.data()) &&
+               mine != nullptr && src->holds(mine) &&
+               (rq.trailers().empty() || src->holds(rq.head.trailer_fields));
+    if (!rq.trailers().empty())
+      trailer = rq.trailers()[0].value;
+    if (rq.path() == "/take") {
+      kept = rq.take_arena();
+      kept_head = rq.head;
+    }
+    rs.write("ok");
+  }
+};
+
+sim::stream serve_with(fixture& f, arena_probe& h, test_arenas& src) {
+  auto [client, server] = sim::make_stream_pair(f.b, f.stream_cfg);
+  f.ex.spawn(http2::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, h, f.scfg,
+                                     f.sstats, f.stop.token(), src));
+  return std::move(client);
+}
+
+// A peer driven by hand: an http2::connection of one side over a simulated stream, for
+// what the client adapter cannot send (request trailers) or the server adapter does not
+// (response trailers).
+struct raw_peer {
+  raw_peer(sim::stream& s, http2::role side) : stream(&s), cfg(make(side)) {}
+  static http2::config make(http2::role side) {
+    http2::config c;
+    c.side = side;
+    return c;
+  }
+  sim::stream* stream;
+  http2::config cfg;
+  http2::stats st;
+  http2::connection_storage<> store;
+  http2::connection c{cfg, store.view(), st};
+  std::vector<std::byte> out = std::vector<std::byte>(65536), in = std::vector<std::byte>(65536);
+  std::size_t used = 0, have = 0;
+  std::span<std::byte> spare() { return std::span(out).subspan(used); }
+  void take(std::size_t n) {
+    std::memmove(in.data(), in.data() + n, have - n);
+    have -= n;
+  }
+};
+
+task<bool> flush(raw_peer& p) {
+  p.used += p.c.write_control(p.spare());
+  lease bytes = lease::borrow(std::span(p.out.data(), p.used));
+  bytes.commit(static_cast<std::uint32_t>(p.used));
+  p.used = 0;
+  auto w = co_await io::write_all(*p.stream, std::move(bytes));
+  co_return w.status.has_value();
+}
+task<bool> read_some(raw_peer& p, io::cancel_token stop) {
+  lease r = lease::borrow(std::span(p.in).subspan(p.have));
+  auto c = co_await p.stream->read(std::move(r), stop);
+  if (!c.status || *c.status == 0)
+    co_return false;
+  p.have += *c.status;
+  co_return true;
+}
+
+// A raw client: POST /t with a field, a 3-octet body and a trailer; records the response's
+// status (0: none, or the stream reset) and body.
+task<void> post_with_trailer(raw_peer& p, io::cancel_token stop, std::uint16_t* status,
+                             std::string* body) {
+  const http::field pseudo[] = {
+      {":method", "POST"}, {":scheme", "http"}, {":path", "/t"}, {":authority", "h"}};
+  const http::field fields[] = {{"x-tag", "7"}};
+  const http::field trailers[] = {{"x-trailer", "tv"}};
+  p.used += p.c.write_control(p.spare()); // the preface and SETTINGS
+  std::uint32_t id = 0;
+  auto w = p.c.write_request({pseudo, {}, fields}, false, p.spare(), id);
+  CHECK(w.has_value());
+  if (!w)
+    co_return;
+  p.used += *w;
+  p.used += p.c.write_data(id, as_bytes("abc"), false, p.spare()).written;
+  auto t = p.c.write_headers(id, {{}, {}, trailers}, true, p.spare());
+  CHECK(t.has_value());
+  if (!t)
+    co_return;
+  p.used += *t;
+  bool ended = false;
+  while (!ended && co_await flush(p) && co_await read_some(p, stop)) {
+    for (;;) {
+      const http2::receive_result r = p.c.receive(std::span(p.in.data(), p.have));
+      if (r.ev.kind == http2::event_kind::none) {
+        p.take(r.consumed);
+        break;
+      }
+      if (r.ev.stream == id) {
+        if (r.ev.kind == http2::event_kind::headers)
+          *status = r.ev.status;
+        if (r.ev.kind == http2::event_kind::data) {
+          body->append(reinterpret_cast<const char*>(r.ev.data.data()), r.ev.data.size());
+          p.c.consume(id, r.ev.data.size());
+        }
+        ended = r.ev.end_stream || r.ev.kind == http2::event_kind::reset ||
+                r.ev.kind == http2::event_kind::stream_error;
+      }
+      p.take(r.consumed);
+    }
+  }
+}
+
+// A raw server: answers the first request with 200, a field, "hi" and a trailer.
+task<void> answer_with_trailer(raw_peer& p, io::cancel_token stop) {
+  const http::field status[] = {{":status", "200"}};
+  const http::field fields[] = {{"x-a", "1"}};
+  const http::field trailers[] = {{"x-t", "2"}};
+  bool answered = false;
+  while (co_await flush(p) && co_await read_some(p, stop)) {
+    for (;;) {
+      const http2::receive_result r = p.c.receive(std::span(p.in.data(), p.have));
+      if (r.ev.kind == http2::event_kind::none) {
+        p.take(r.consumed);
+        break;
+      }
+      if (r.ev.kind == http2::event_kind::headers && r.ev.end_stream && !answered) {
+        answered = true;
+        const std::uint32_t id = r.ev.stream;
+        auto h = p.c.write_headers(id, {status, {}, fields}, false, p.spare());
+        CHECK(h.has_value());
+        p.used += h.value_or(0);
+        p.used += p.c.write_data(id, as_bytes("hi"), false, p.spare()).written;
+        auto t = p.c.write_headers(id, {{}, {}, trailers}, true, p.spare());
+        CHECK(t.has_value());
+        p.used += t.value_or(0);
+      }
+      p.take(r.consumed);
+    }
+  }
+}
+
+// An arena whose k-th allocation fails (0: none).
+struct failing_arena {
+  explicit failing_arena(unsigned k) : fail_at(k) {}
+  std::array<std::byte, 1024> room{};
+  alloc::span_arena inner{room};
+  unsigned fail_at, count = 0;
+  void* allocate(std::size_t n, std::size_t align) noexcept {
+    return ++count == fail_at ? nullptr : inner.allocate(n, align);
+  }
+};
+} // namespace
+
+TEST_CASE("h2 twin: each request's head, trailers and handler allocations live in an arena "
+          "from the composition's source, given back when its stream ends") {
+  fixture f;
+  test_arenas src;
+  arena_probe h{&src};
+  auto s = serve_with(f, h, src);
+  raw_peer p(s, http2::role::client);
+  std::uint16_t status = 0;
+  std::string body;
+  REQUIRE(f.run(post_with_trailer(p, f.stop.token(), &status, &body)));
+  CHECK_EQ(status, 200);
+  CHECK_EQ(body, std::string("ok"));
+  CHECK_EQ(h.calls, 1u);
+  CHECK(h.in_arena);
+  CHECK_EQ(h.trailer, std::string("tv"));
+  CHECK_EQ(src.lent, 1u);
+  CHECK_EQ(src.returned, 1u);
+}
+
+TEST_CASE("h2 twin: a request without a body takes its arena the same way") {
+  fixture f;
+  test_arenas src;
+  arena_probe h{&src};
+  auto s = serve_with(f, h, src);
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const http::field tag[] = {{"x-tag", "1"}};
+  const http2::client_request rq[] = {{.authority = "h", .path = "/g", .fields = tag}};
+  slot sl;
+  http2::client_response rs[] = {sl.r};
+  bool ok = false;
+  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+  CHECK_EQ(rs[0].status, 200);
+  CHECK(h.in_arena);
+  CHECK_EQ(src.lent, 1u);
+  CHECK_EQ(src.returned, 1u);
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("h2 twin: a handler that takes the request's arena keeps its fields after the "
+          "stream and the connection end") {
+  test_arenas src;
+  arena_probe h{&src};
+  {
+    fixture f;
+    auto s = serve_with(f, h, src);
+    client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+    const http::field keep[] = {{"x-keep", "kept value"}};
+    const http2::client_request rq[] = {{.authority = "h", .path = "/take", .fields = keep}};
+    slot sl;
+    http2::client_response rs[] = {sl.r};
+    bool ok = false;
+    REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+    CHECK_EQ(rs[0].status, 200);
+    REQUIRE(f.run(close(c)));
+  }
+  CHECK_EQ(src.lent, 1u);
+  CHECK_EQ(src.returned, 0u); // the handler has it
+  CHECK_EQ(h.kept_head.find("x-keep"), std::string_view("kept value"));
+  CHECK_EQ(h.kept_head.target, std::string_view("/take"));
+  h.kept.release();
+  CHECK_EQ(src.returned, 1u);
+}
+
+TEST_CASE("h2 twin: with no arena from the source a request is answered 503 unhandled") {
+  fixture f;
+  test_arenas src;
+  src.none = true;
+  arena_probe h{&src};
+  auto s = serve_with(f, h, src);
+  client_t c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const http2::client_request rq[] = {{.authority = "h", .path = "/"}};
+  slot sl;
+  http2::client_response rs[] = {sl.r};
+  bool ok = false;
+  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+  CHECK_EQ(rs[0].status, 503);
+  CHECK_EQ(f.sstats.no_arena, 1u);
+  CHECK_EQ(h.calls, 0u);
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("h2 twin: an arena too small for any part of a request's head or trailers answers "
+          "431, never a truncated request") {
+  // The allocations: the head, its fields' text and entries, method, path, authority, then
+  // the trailers' text and entries, then the handler's own.
+  for (unsigned k = 1; k <= 9; ++k) {
+    fixture f;
+    test_arenas src;
+    src.fail_at = k;
+    arena_probe h{&src};
+    auto s = serve_with(f, h, src);
+    raw_peer p(s, http2::role::client);
+    std::uint16_t status = 0;
+    std::string body;
+    REQUIRE(f.run(post_with_trailer(p, f.stop.token(), &status, &body)));
+    if (k <= 8) {
+      CHECK_EQ(status, 431);
+      CHECK_EQ(h.calls, 0u);
+      CHECK_EQ(f.sstats.too_large, 1u);
+    } else { // the handler's own allocation: it sees nullptr, the request is whole
+      CHECK_EQ(status, 200);
+      CHECK_EQ(h.calls, 1u);
+      CHECK(!h.in_arena);
+      CHECK_EQ(h.trailer, std::string("tv"));
+    }
+    CHECK_EQ(src.returned, src.lent);
+  }
+}
+
+TEST_CASE("h2 client: a response's fields and trailers are copied into the caller's arena") {
+  fixture f;
+  auto [client_end, server_end] = sim::make_stream_pair(f.b, f.stream_cfg);
+  raw_peer p(server_end, http2::role::server);
+  f.ex.spawn(answer_with_trailer(p, f.stop.token()));
+  client_t c(client_end, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const http2::client_request rq[] = {{.authority = "h", .path = "/"}};
+  slot sl;
+  http2::client_response rs[] = {sl.r};
+  bool ok = false;
+  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+  CHECK(rs[0].result == http2::outcome::complete);
+  CHECK_EQ(std::string(reinterpret_cast<const char*>(sl.body.data()), rs[0].body_size),
+           std::string("hi"));
+  CHECK_EQ(head(rs[0]), std::string("x-a: 1\nx-t: 2\n"));
+  REQUIRE(rs[0].fields.size() == 1u);
+  REQUIRE(rs[0].trailers.size() == 1u);
+  const auto in_room = [&](const void* q) {
+    const auto* b = static_cast<const std::byte*>(q);
+    return b >= sl.room.data() && b < sl.room.data() + sl.room.size();
+  };
+  CHECK(in_room(rs[0].fields.data()) && in_room(rs[0].fields[0].value.data()));
+  CHECK(in_room(rs[0].trailers.data()) && in_room(rs[0].trailers[0].name.data()));
+  REQUIRE(f.run(close(c)));
+}
+
+TEST_CASE("h2 client: an arena too small for a response's fields or trailers fails it as "
+          "too_large, never truncated") {
+  // The allocations: the fields' text and entries, then the trailers' text and entries.
+  for (unsigned k = 1; k <= 4; ++k) {
+    fixture f;
+    auto [client_end, server_end] = sim::make_stream_pair(f.b, f.stream_cfg);
+    raw_peer p(server_end, http2::role::server);
+    f.ex.spawn(answer_with_trailer(p, f.stop.token()));
+    client_t c(client_end, f.ex, f.client_pool, f.ccfg, f.cstats);
+    const http2::client_request rq[] = {{.authority = "h", .path = "/"}};
+    slot sl;
+    failing_arena arena(k);
+    sl.r.arena = arena;
+    http2::client_response rs[] = {sl.r};
+    bool ok = false;
+    REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+    CHECK(rs[0].result == http2::outcome::too_large);
+    CHECK_EQ(f.cstats.responses, 0u);
+    REQUIRE(f.run(close(c)));
   }
 }

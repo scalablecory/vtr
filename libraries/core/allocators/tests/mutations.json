@@ -1,0 +1,34 @@
+[
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena.hpp",
+  "from": "      : arena_(other.arena_), source_(other.source_), ops_(other.ops_) {\n    other.arena_ = nullptr;\n  }",
+  "to": "      : arena_(other.arena_), source_(other.source_), ops_(other.ops_) {\n  }",
+  "test": "allocators_test",
+  "filter": "owned_arena gives its arena back once",
+  "why": "a moved-from owned_arena still holds the arena: given back twice"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena.hpp",
+  "from": "      release();\n      arena_ = other.arena_;",
+  "to": "      arena_ = other.arena_;",
+  "test": "allocators_test",
+  "filter": "owned_arena assigned over a held arena",
+  "why": "an owned_arena assigned over keeps the old arena forever"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena.hpp",
+  "from": "    return arena_ ? ops_->allocate(arena_, bytes, align) : nullptr;",
+  "to": "    return ops_->allocate(arena_, bytes, align);",
+  "test": "allocators_test",
+  "filter": "owned_arena gives its arena back once",
+  "why": "an empty owned_arena allocates through a null arena"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/arena.hpp",
+  "from": "    a_.deallocate(arena, header + bytes_, alignment);",
+  "to": "    (void)arena;",
+  "test": "allocators_test",
+  "filter": "block arenas lend",
+  "why": "a block arena given back is not returned to its allocator"
+ }
+]

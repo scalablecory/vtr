@@ -112,7 +112,7 @@ struct outcome {
 task<void> get(fixture& f, client_t& c, std::string_view target, outcome* out) {
   REQUIRE(c.begin("GET", target, "example.com"));
   REQUIRE(co_await c.finish());
-  auto h = co_await c.receive();
+  auto h = co_await c.receive(entries);
   REQUIRE(h.has_value());
   out->status = (*h)->status;
   out->body = co_await body_of(c);
@@ -150,7 +150,7 @@ task<void> posts(fixture& f, std::vector<std::string>* bodies) {
   REQUIRE(c.begin("POST", "/a", "h"));
   REQUIRE(co_await c.write("hello"));
   REQUIRE(co_await c.finish());
-  REQUIRE((co_await c.receive()).has_value());
+  REQUIRE((co_await c.receive(entries)).has_value());
   bodies->push_back(co_await body_of(c));
   // Flushed early: chunked.
   REQUIRE(c.begin("POST", "/b", "h"));
@@ -158,7 +158,7 @@ task<void> posts(fixture& f, std::vector<std::string>* bodies) {
   REQUIRE(co_await c.flush());
   REQUIRE(co_await c.write("def"));
   REQUIRE(co_await c.finish());
-  REQUIRE((co_await c.receive()).has_value());
+  REQUIRE((co_await c.receive(entries)).has_value());
   bodies->push_back(co_await body_of(c));
   // Owned buffers, with a declared length; the first carries the head.
   REQUIRE(c.begin("POST", "/c", "h"));
@@ -169,14 +169,14 @@ task<void> posts(fixture& f, std::vector<std::string>* bodies) {
     REQUIRE(co_await c.write(std::move(l)));
   }
   REQUIRE(co_await c.finish());
-  REQUIRE((co_await c.receive()).has_value());
+  REQUIRE((co_await c.receive(entries)).has_value());
   bodies->push_back(co_await body_of(c));
   // Borrowed, more than a buffer holds, chunked.
   static const std::string big(9000, 'z');
   REQUIRE(c.begin("PUT", "/d", "h"));
   REQUIRE(co_await c.write_borrowed(std::as_bytes(std::span(big))));
   REQUIRE(co_await c.finish());
-  REQUIRE((co_await c.receive()).has_value());
+  REQUIRE((co_await c.receive(entries)).has_value());
   bodies->push_back(co_await body_of(c));
   CHECK(c.reusable());
   s.close();
@@ -260,7 +260,7 @@ task<void> prepared(fixture& f, std::string* body, std::string* seen_host) {
   REQUIRE(!c.add_field("Content-Length", "1"));      // owned by the client
   REQUIRE(!c.add_field("Host", "other"));            // already in the head
   REQUIRE(co_await c.finish());
-  auto h = co_await c.receive();
+  auto h = co_await c.receive(entries);
   REQUIRE(h.has_value());
   *seen_host = std::string((*h)->find("X-Seen-Host"));
   *body = co_await body_of(c);
@@ -323,7 +323,7 @@ task<void> script(fixture& f, std::string method, std::string reply, bool close,
   }
   if (close)
     (void)ss.shutdown_write();
-  auto h = co_await c.receive();
+  auto h = co_await c.receive(entries);
   if (!h) {
     out->receive_failed = true;
     co_return;
@@ -429,7 +429,7 @@ task<void> unanswered(fixture& fx, bool* out) {
   client_t c(cs, fx.ex, fx.client_pool, fx.ccfg, fx.cstats);
   REQUIRE(c.begin("GET", "/", "h"));
   REQUIRE(co_await c.finish());
-  *out = !(co_await c.receive()).has_value();
+  *out = !(co_await c.receive(entries)).has_value();
   CHECK(c.broken());
   CHECK(!c.reusable());
   (void)ss;
@@ -561,7 +561,7 @@ task<void> tail_short(basic_fixture<sizer>& f, bool* finish_ok, std::string* got
   REQUIRE(co_await c.write(body));
   *finish_ok = co_await c.finish();
   if (*finish_ok) {
-    auto h = co_await c.receive();
+    auto h = co_await c.receive(entries);
     if (h)
       *got = co_await body_of(c);
   }
@@ -591,7 +591,7 @@ task<void> long_head(basic_fixture<sizer>& f, bool* short_ok, bool* long_ok, boo
   *short_ok = c.begin("GET", fits, "h");    // a 600-byte target fits the default 1024
   *field_ok = c.add_field("X-Big", std::string_view(too_long).substr(0, 500));
   *sent = co_await c.finish();
-  auto h = co_await c.receive();
+  auto h = co_await c.receive(entries);
   if (h)
     (void)co_await body_of(c);
   s.close();
@@ -602,7 +602,7 @@ task<void> over_response(basic_fixture<streamer>& f, std::string* first, bool* r
   http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   REQUIRE(c.begin("GET", "/over", "h"));
   REQUIRE(co_await c.finish());
-  auto h = co_await c.receive();
+  auto h = co_await c.receive(entries);
   if (h)
     *first = co_await body_of(c);
   *reusable = c.reusable();
@@ -614,7 +614,7 @@ task<void> cut(basic_fixture<streamer>& f, std::string* body) {
   http::client<sim::stream, exec::executor> c(s, f.ex, f.client_pool, f.ccfg, f.cstats);
   REQUIRE(c.begin("GET", "/cut", "h"));
   REQUIRE(co_await c.finish());
-  auto h = co_await c.receive();
+  auto h = co_await c.receive(entries);
   REQUIRE(h.has_value());
   *body = co_await body_of(c);
   s.close();
@@ -651,7 +651,7 @@ task<void> drip(fixture& f, bool head, bool* failed, instant* at) {
   }
   f.ex.spawn(
       dripper::run(f, std::move(ss), head ? std::string_view(slow) : std::string_view(fast)));
-  auto h = co_await c.receive();
+  auto h = co_await c.receive(entries);
   if (h && !head)
     *failed = co_await body_of(c) == "<error>";
   else

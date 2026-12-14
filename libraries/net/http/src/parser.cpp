@@ -46,27 +46,68 @@ bool parse_decimal(std::string_view v, std::uint64_t& out) noexcept {
   return true;
 }
 
-// Appends field `f` to the run of entries that starts at `first` (null: the run starts
-// with this one) and holds `count`. False, and nothing counted, when the message's
-// `text_bytes` plus the entries would pass `budget`, the count its type, or the arena is
-// full (an entry that does not follow the run, which a caller allocating from the arena
-// meanwhile would cause, counts as full).
-bool add_entry(alloc::span_arena& entries, const field*& first, std::uint16_t& count, field f,
-               std::size_t text_bytes, std::size_t budget) noexcept {
-  if (count == UINT16_MAX || text_bytes > budget ||
-      (std::size_t{count} + 1) * field_entry_bytes > budget - text_bytes)
+// The field lines in `lines` (from the first field line to the end of the section): its
+// line feeds, less the final empty line's when the section ends with it. Exact for a
+// well-formed section; a stray LF only overcounts, which the parse then refuses.
+std::size_t field_lines(std::string_view lines) noexcept {
+  std::size_t n = 0;
+  for (const char c : lines)
+    n += c == '\n';
+  const bool empty_last = lines == "\r\n" || lines.ends_with("\r\n\r\n");
+  return empty_last ? n - 1 : n;
+}
+
+// One run of `lines` field entries from `arena`, in `out` (null for none). False when the
+// message's `text_bytes` plus the entries would pass `budget`, the count its type, or the
+// arena is full: the message is refused, never truncated.
+bool take_entries(alloc::arena_ref arena, std::size_t lines, std::size_t text_bytes,
+                  std::size_t budget, field*& out) noexcept {
+  out = nullptr;
+  if (lines > UINT16_MAX || text_bytes > budget ||
+      lines > (budget - text_bytes) / field_entry_bytes)
     return false;
-  void* p = entries.allocate(sizeof(field), alignof(field));
-  if (p == nullptr || (first != nullptr && static_cast<const field*>(p) != first + count))
-    return false;
-  const field* e = ::new (p) field{f};
-  if (first == nullptr)
-    first = e;
+  if (lines == 0)
+    return true;
+  out = static_cast<field*>(arena.allocate(lines * sizeof(field), alignof(field)));
+  return out != nullptr;
+}
+
+// Appends a field to a run that take_entries made room for.
+void add_entry(field* run, std::uint16_t& count, field f) noexcept {
+  ::new (run + count) field{f};
   ++count;
-  return true;
 }
 
 } // namespace
+
+bool copy_fields(alloc::arena_ref arena, std::span<const field> fields,
+                 std::span<const field>& out) noexcept {
+  out = {};
+  if (fields.empty())
+    return true;
+  std::size_t bytes = 0;
+  for (const field& f : fields)
+    bytes += f.name.size() + f.value.size();
+  char* text = nullptr;
+  if (bytes != 0 && (text = static_cast<char*>(arena.allocate(bytes, 1))) == nullptr)
+    return false;
+  auto* run = static_cast<field*>(arena.allocate(fields.size() * sizeof(field), alignof(field)));
+  if (run == nullptr)
+    return false;
+  const auto put = [&](std::string_view s) {
+    if (!s.empty())
+      std::memcpy(text, s.data(), s.size());
+    const std::string_view copy(text, s.size());
+    text += s.size();
+    return copy;
+  };
+  for (std::size_t i = 0; i < fields.size(); ++i) {
+    const std::string_view name = put(fields[i].name);
+    ::new (run + i) field{name, put(fields[i].value)};
+  }
+  out = {run, fields.size()};
+  return true;
+}
 
 std::string_view request_head::find(std::string_view name) const noexcept {
   for (std::uint16_t i = 0; i < field_count; ++i)
@@ -76,13 +117,13 @@ std::string_view request_head::find(std::string_view name) const noexcept {
 }
 
 head_state head_parser::feed(std::span<const char> data, const limits& lim, request_head& out,
-                             alloc::span_arena& entries) noexcept {
+                             alloc::arena_ref entries) noexcept {
   const head_state s = locate(data, lim);
   return s == head_state::complete ? parse(data, lim, out, entries) : s;
 }
 
 head_state head_parser::parse(std::span<const char> data, const limits& lim, request_head& out,
-                              alloc::span_arena& entries) noexcept {
+                              alloc::arena_ref entries) noexcept {
   return parse_head({data.data() + start_, end_ - start_}, lim, out, entries);
 }
 
@@ -204,7 +245,7 @@ head_state head_parser::check_target(request_head& out) noexcept {
 }
 
 head_state head_parser::parse_head(std::string_view head, const limits& lim, request_head& out,
-                                   alloc::span_arena& entries) noexcept {
+                                   alloc::arena_ref entries) noexcept {
   out.clear();
   // Every line must end in CR LF; a CR or LF anywhere else is an error.
   const auto line_end = detail::find_crlf(head, 0);
@@ -214,6 +255,10 @@ head_state head_parser::parse_head(std::string_view head, const limits& lim, req
        te_other = false;
   unsigned hosts = 0;
   std::size_t pos = line_end + 2;
+  field* run = nullptr;
+  if (!take_entries(entries, field_lines(head.substr(pos)), head.size(), lim.max_head, run))
+    return fail(431, "request header fields too large");
+  out.fields = run;
   for (;;) {
     const auto e = detail::find_crlf(head, pos);
     if (e == detail::not_found)
@@ -238,8 +283,7 @@ head_state head_parser::parse_head(std::string_view head, const limits& lim, req
     if (detail::invalid_value_char(raw, head.data() + head.size()) != raw.size())
       return fail(400, "invalid field value");
     const std::string_view value = trim_ows(raw);
-    if (!add_entry(entries, out.fields, out.field_count, {name, value}, head.size(), lim.max_head))
-      return fail(431, "request header fields too large");
+    add_entry(run, out.field_count, {name, value});
 
     // Only names of the right length are compared.
     const std::size_t nl = name.size();
@@ -447,9 +491,15 @@ chunked_decoder::result chunked_decoder::feed(std::span<char> buf, const limits&
 }
 
 bool parse_trailers(std::string_view text, const limits& lim, request_head& head,
-                    alloc::span_arena& entries, parse_error& err) noexcept {
+                    alloc::arena_ref entries, parse_error& err) noexcept {
   head.trailer_count = 0;
-  head.trailer_fields = nullptr;
+  field* run = nullptr;
+  if (!take_entries(entries, field_lines(text), text.size(), lim.max_trailer, run)) {
+    head.trailer_fields = nullptr;
+    err = {431, "trailer section too large"};
+    return false;
+  }
+  head.trailer_fields = run;
   std::size_t pos = 0;
   while (pos < text.size()) {
     const auto e = text.find("\r\n", pos);
@@ -478,11 +528,7 @@ bool parse_trailers(std::string_view text, const limits& lim, request_head& head
         err = {400, "invalid trailer value"};
         return false;
       }
-    if (!add_entry(entries, head.trailer_fields, head.trailer_count, {name, trim_ows(raw)},
-                   text.size(), lim.max_trailer)) {
-      err = {431, "trailer section too large"};
-      return false;
-    }
+    add_entry(run, head.trailer_count, {name, trim_ows(raw)});
   }
   return true;
 }
@@ -526,7 +572,7 @@ head_state response_parser::locate(std::span<const char> data, const limits& lim
 }
 
 head_state response_parser::feed(std::span<const char> data, const limits& lim, bool head_request,
-                                 response_head& out, alloc::span_arena& entries) noexcept {
+                                 response_head& out, alloc::arena_ref entries) noexcept {
   if (const head_state s = locate(data, lim); s != head_state::complete)
     return s;
   return parse({data.data(), end_}, lim, head_request, out, entries);
@@ -565,7 +611,7 @@ void unfold(std::span<char> head) noexcept {
 
 head_state response_parser::feed_unfolding(std::span<char> data, const limits& lim,
                                            bool head_request, response_head& out,
-                                           alloc::span_arena& entries) noexcept {
+                                           alloc::arena_ref entries) noexcept {
   if (const head_state s = locate(data, lim); s != head_state::complete)
     return s;
   return parse_unfolding(data, lim, head_request, out, entries);
@@ -573,13 +619,13 @@ head_state response_parser::feed_unfolding(std::span<char> data, const limits& l
 
 head_state response_parser::parse_unfolding(std::span<char> data, const limits& lim,
                                             bool head_request, response_head& out,
-                                            alloc::span_arena& entries) noexcept {
+                                            alloc::arena_ref entries) noexcept {
   unfold(data.first(end_));
   return parse({data.data(), end_}, lim, head_request, out, entries);
 }
 
 head_state response_parser::parse(std::string_view head, const limits& lim, bool head_request,
-                                  response_head& out, alloc::span_arena& entries) noexcept {
+                                  response_head& out, alloc::arena_ref entries) noexcept {
   out.clear();
   const auto line_end = detail::find_crlf(head, 0);
   const std::string_view line = head.substr(0, line_end);
@@ -609,6 +655,10 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
   bool have_length = false, have_te = false, chunked = false, after_chunked = false,
        te_other = false;
   std::size_t pos = line_end + 2;
+  field* run = nullptr;
+  if (!take_entries(entries, field_lines(head.substr(pos)), head.size(), lim.max_head, run))
+    return fail("response header fields too large");
+  out.fields = run;
   for (;;) {
     const auto e = detail::find_crlf(head, pos);
     if (e == detail::not_found)
@@ -629,8 +679,7 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
     if (detail::invalid_value_char(raw, head.data() + head.size()) != raw.size())
       return fail("invalid field value");
     const std::string_view value = trim_ows(raw);
-    if (!add_entry(entries, out.fields, out.field_count, {name, value}, head.size(), lim.max_head))
-      return fail("response header fields too large");
+    add_entry(run, out.field_count, {name, value});
     if (iequal(name, "content-length")) {
       std::uint64_t n = 0;
       if (!parse_decimal(value, n))
@@ -682,9 +731,15 @@ head_state response_parser::parse(std::string_view head, const limits& lim, bool
 }
 
 bool parse_response_trailers(std::string_view text, const limits& lim, response_head& head,
-                             alloc::span_arena& entries, parse_error& err) noexcept {
+                             alloc::arena_ref entries, parse_error& err) noexcept {
   head.trailer_count = 0;
-  head.trailer_fields = nullptr;
+  field* run = nullptr;
+  if (!take_entries(entries, field_lines(text), text.size(), lim.max_trailer, run)) {
+    head.trailer_fields = nullptr;
+    err = {502, "trailer section too large"};
+    return false;
+  }
+  head.trailer_fields = run;
   std::size_t pos = 0;
   while (pos < text.size()) {
     const auto e = text.find("\r\n", pos);
@@ -713,17 +768,13 @@ bool parse_response_trailers(std::string_view text, const limits& lim, response_
         err = {502, "invalid trailer value"};
         return false;
       }
-    if (!add_entry(entries, head.trailer_fields, head.trailer_count, {name, trim_ows(raw)},
-                   text.size(), lim.max_trailer)) {
-      err = {502, "trailer section too large"};
-      return false;
-    }
+    add_entry(run, head.trailer_count, {name, trim_ows(raw)});
   }
   return true;
 }
 
 bool parse_response_trailers_unfolding(std::span<char> text, const limits& lim, response_head& head,
-                                       alloc::span_arena& entries, parse_error& err) noexcept {
+                                       alloc::arena_ref entries, parse_error& err) noexcept {
   unfold_from(text, 0);
   return parse_response_trailers({text.data(), text.size()}, lim, head, entries, err);
 }

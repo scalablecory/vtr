@@ -81,56 +81,88 @@
  },
  {
   "file": "libraries/net/http/src/parser.cpp",
-  "from": "      (std::size_t{count} + 1) * field_entry_bytes > budget - text_bytes)",
+  "from": "      lines > (budget - text_bytes) / field_entry_bytes)",
   "to": "      false)",
   "test": "http_entries_test",
   "filter": "head budget counts",
   "why": "the field entries are not counted against max_head"
  },
  {
-  "file": "libraries/net/http/include/vtr/http/detail/head_entries.hpp",
-  "from": "  return cap - std::min<std::uint32_t>(max_head, cap / 2);",
-  "to": "  return cap - std::min<std::uint32_t>(max_head, 0u);",
+  "file": "libraries/net/http/src/parser.cpp",
+  "from": "  return empty_last ? n - 1 : n;",
+  "to": "  return n;",
   "test": "http_entries_test",
-  "filter": "pipelined requests read",
-  "why": "reads fill the buffer, leaving a completed head no room for its entries"
- },
- {
-  "file": "libraries/net/http/include/vtr/http/detail/head_entries.hpp",
-  "from": "  return past < trailer_room ? static_cast<std::uint32_t>(past) : trailer_room;",
-  "to": "  return past < trailer_room ? read_room(in, max_head) : read_room(in, max_head);",
-  "test": "http_entries_test",
-  "filter": "chunked body larger",
-  "why": "a buffered chunked body stops at the head reserve: 413 for one over half the buffer"
- },
- {
-  "file": "libraries/net/http/include/vtr/http/detail/head_entries.hpp",
-  "from": "    std::memmove(base + head_size + used, base + head_size + spare, rest);",
-  "to": "    (void)used;",
-  "test": "http_entries_test",
-  "filter": "behind the head",
-  "why": "the body and the requests after the head are not moved back behind the entries"
- },
- {
-  "file": "libraries/net/http/include/vtr/http/detail/client_read.hpp",
-  "from": "      auto more = co_await read_more(detail::read_room(in_, cfg_->lim.max_head));",
-  "to": "      auto more = co_await read_more(in_.capacity());",
-  "test": "http_client_test",
-  "filter": "read ahead to the buffer",
-  "why": "the client reads a head to the buffer's end, leaving no room for its entries"
- },
- {
-  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
-  "from": "    const std::uint32_t room = detail::read_room(in_, cfg_->lim.max_head);",
-  "to": "    const std::uint32_t room = in_.capacity();",
-  "test": "http_entries_test",
-  "filter": "http pipeline: a response read ahead",
-  "why": "the pipelined client reads to the buffer's end, leaving a completed head no room for its entries"
+  "filter": "head budget counts",
+  "why": "the blank line ending a head is counted as a field: a head at its budget is refused"
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    const auto r = co_await read_more(in, head_phase, stop, read_room(in));",
-  "to": "    char grown[256];\n    grown[in.size() % 256] = 1;\n    const auto r = co_await read_more(in, head_phase, stop, read_room(in));\n    stats_->pipelined += static_cast<unsigned char>(grown[in.size() % 256]);",
+  "from": "  if (!arena_) {\n    ++stats_->no_arena;",
+  "to": "  if (false) {\n    ++stats_->no_arena;",
+  "test": "http_entries_test",
+  "filter": "no arena for is answered 503",
+  "why": "a request with no arena is not answered 503"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "  if (copy.empty() || parser.parse(copy, cfg_->limits, head, arena_) != head_state::complete) {",
+  "to": "  if (parser.parse(copy, cfg_->limits, head, arena_) != head_state::complete) {",
+  "test": "http_entries_test",
+  "filter": "a full arena at each allocation site of a request",
+  "why": "a head the arena cannot hold a copy of is parsed from nothing"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "  if (copy.empty() && !text.empty()) {",
+  "to": "  if (false) {",
+  "test": "http_entries_test",
+  "filter": "a full arena at each allocation site of a request",
+  "why": "trailers the arena cannot hold a copy of are parsed from nothing"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "  arena_.release(); // the request ended",
+  "to": "  // the request ended",
+  "test": "http_entries_test",
+  "filter": "lent and given back",
+  "why": "a request's arena is kept after the request ends"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/client_read.hpp",
+  "from": "  return !copy.empty() && parser_.parse_unfolding(",
+  "to": "  return parser_.parse_unfolding(",
+  "test": "http_entries_test",
+  "filter": "http client: a full arena",
+  "why": "the client parses a head the arena cannot hold a copy of from nothing"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/client_read.hpp",
+  "from": "const bool copied = !tr.empty() || trailers_.empty();",
+  "to": "const bool copied = true;",
+  "test": "http_entries_test",
+  "filter": "http client: a full arena",
+  "why": "the client's trailers the arena cannot hold are parsed from nothing"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/pipeline.hpp",
+  "from": "    return !copy.empty() && parser_.parse_unfolding(",
+  "to": "    return parser_.parse_unfolding(",
+  "test": "http_entries_test",
+  "filter": "http pipeline: a full arena",
+  "why": "the pipelined client parses a head the arena cannot hold a copy of from nothing"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/pipeline_read.hpp",
+  "from": "const bool copied = !tr.empty() || trailers_.empty();",
+  "to": "const bool copied = true;",
+  "test": "http_entries_test",
+  "filter": "http pipeline: a full arena",
+  "why": "the pipelined client's trailers the arena cannot hold are parsed from nothing"
+ },
+ {
+  "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
+  "from": "    const auto r = co_await read_more(in, head_phase, stop);",
+  "to": "    char grown[256];\n    grown[in.size() % 256] = 1;\n    const auto r = co_await read_more(in, head_phase, stop);\n    stats_->pipelined += static_cast<unsigned char>(grown[in.size() % 256]);",
   "test": "http_frames",
   "filter": "",
   "why": "one_request's frame grows by a 256-byte buffer held across a suspension (killed on linux-gcc and linux-clang)"

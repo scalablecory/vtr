@@ -1,5 +1,5 @@
-// The response side of http::client: receive(), the response head with its field entries
-// placed behind it, and read(), one piece of a response body per call, for each framing
+// The response side of http::client: receive(), the response head parsed into the
+// caller's arena, and read(), one piece of a response body per call, for each framing
 // (length, until close, chunked with its trailers). Part of client.hpp, which includes it
 // after the class; included first, it includes client.hpp, which then finishes this
 // file's definitions.
@@ -10,9 +10,18 @@
 namespace vtr::http {
 
 template <io::byte_stream Stream, io::timer_service Timers, class Frames>
-vtr::task<io::result<const response_head*>> client<Stream, Timers, Frames>::receive() {
+bool client<Stream, Timers, Frames>::parse_head() noexcept {
+  const std::span<char> copy = copy_into(arena_, chars().first(parser_.head_size()));
+  return !copy.empty() && parser_.parse_unfolding(copy, cfg_->lim, head_request_, head_, arena_) ==
+                              head_state::complete;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Frames>
+vtr::task<io::result<const response_head*>>
+client<Stream, Timers, Frames>::receive(alloc::arena_ref arena) {
   if (phase_ != phase::response)
     co_return std::unexpected(io::error::invalid_argument);
+  arena_ = arena;
   in_ = pool_->try_acquire();
   if (in_.empty()) {
     fail();
@@ -20,10 +29,9 @@ vtr::task<io::result<const response_head*>> client<Stream, Timers, Frames>::rece
   }
   for (;;) {
     parser_.reset();
-    std::size_t hs = 0; // the head's bytes in in_, its field entries included
     for (;;) {
       auto st = parser_.locate(chars(), cfg_->lim);
-      if (st == head_state::complete && (hs = place_head()) == 0)
+      if (st == head_state::complete && !parse_head())
         st = head_state::failed;
       if (st == head_state::complete)
         break;
@@ -32,7 +40,7 @@ vtr::task<io::result<const response_head*>> client<Stream, Timers, Frames>::rece
         fail();
         co_return std::unexpected(io::error::io_failure);
       }
-      auto more = co_await read_more(detail::read_room(in_, cfg_->lim.max_head));
+      auto more = co_await read_more();
       if (!more || *more == 0) { // an error, or the stream ended inside the head
         if (more)
           ++stats_->bad_responses;
@@ -42,10 +50,10 @@ vtr::task<io::result<const response_head*>> client<Stream, Timers, Frames>::rece
     }
     if (head_.interim() && head_.status != 101) {
       ++stats_->interim;
-      drop_front(hs); // nothing refers to an interim head
+      drop_front(parser_.head_size()); // nothing refers to an interim head
       continue;
     }
-    body_from_ = hs;
+    body_from_ = parser_.head_size();
     break;
   }
   ++stats_->responses;
@@ -108,12 +116,14 @@ vtr::task<io::result<std::span<const std::byte>>> client<Stream, Timers, Frames>
         }
         if (fed.done) {
           parse_error err;
-          // The trailer buffer is ours too: obs-folds are unfolded in place (RFC 9112 5.2).
-          // Their entries go behind them, in the same buffer.
-          const std::span<char> tr(reinterpret_cast<char*>(trailers_.bytes().data()),
-                                   trailers_.empty() ? 0 : trailers_.size());
-          alloc::span_arena entries(trailers_.spare());
-          if (!parse_response_trailers_unfolding(tr, cfg_->lim, head_, entries, err)) {
+          // Copied into the caller's arena, as the head was (obs-folds unfolded in the
+          // copy, RFC 9112 5.2), then their entries.
+          const std::span<char> tr =
+              copy_into(arena_, {reinterpret_cast<const char*>(trailers_.bytes().data()),
+                                 trailers_.empty() ? 0 : trailers_.size()});
+          const bool copied = !tr.empty() || trailers_.empty();
+          trailers_ = {};
+          if (!copied || !parse_response_trailers_unfolding(tr, cfg_->lim, head_, arena_, err)) {
             ++stats_->bad_responses;
             fail();
             co_return std::unexpected(io::error::io_failure);
@@ -135,7 +145,7 @@ vtr::task<io::result<std::span<const std::byte>>> client<Stream, Timers, Frames>
       phase_ = phase::done;
       co_return std::span<const std::byte>{};
     }
-    auto more = co_await read_more(in_.capacity()); // one response per buffer: no reserve
+    auto more = co_await read_more();
     if (!more) {
       fail();
       co_return std::unexpected(more.error());

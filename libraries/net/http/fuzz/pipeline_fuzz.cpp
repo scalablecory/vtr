@@ -13,6 +13,7 @@
 #include <string>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/pipeline.hpp>
+#include <vtr/http/testing/entries.hpp>
 #include <vtr/io/testing/scripted_stream.hpp>
 #include <vtr/sync/sync.hpp>
 
@@ -27,6 +28,7 @@ struct still_clock {
 
 struct slot {
   bool done = false;
+  vtr::http::testing::entries<> arena; // the response's head and trailers
 };
 
 vtr::task<void> one(client_t& c, bool head, bool abandon, slot* out) {
@@ -34,7 +36,7 @@ vtr::task<void> one(client_t& c, bool head, bool abandon, slot* out) {
   if (r) {
     const bool finished = co_await r->finish();
     if (finished && !abandon) {
-      auto h = co_await r->receive();
+      auto h = co_await r->receive(out->arena);
       if (h) {
         for (;;) {
           auto p = co_await r->read();
