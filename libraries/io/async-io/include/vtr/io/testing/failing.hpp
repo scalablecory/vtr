@@ -47,6 +47,8 @@ struct failing_datagram_socket {
     ++sends;
     return {{std::unexpected(err), std::move(buffer)}};
   }
+  // Throws: what raise_failure throws for `err` (the socket refuses every TTL).
+  void set_ttl(std::uint8_t) { raise_failure(err); }
   ipv4_endpoint local_endpoint() const noexcept { return {}; }
 };
 static_assert(datagram_socket<failing_datagram_socket>);

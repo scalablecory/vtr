@@ -1,0 +1,203 @@
+"""The oracle (check.py's test, or a --cmd command), the baseline run of each oracle on
+the unmodified tree, and the verdicts read from an oracle's output."""
+import os
+import re
+import subprocess
+import sys
+
+from . import apply
+
+
+def oracle_env():
+    return dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+
+
+def run_oracle(m, preset, path, timeout, root):
+    """(output, exit status) of the mutation's oracle: check.py's test, or its command,
+    run from `root`. `path` is the mutated file (None for the baseline run)."""
+    if m.get('cmd'):
+        if path and path.endswith('.py'):
+            try:
+                compile(open(path, encoding='utf-8').read(), path, 'exec')
+            except SyntaxError as e:
+                return 'mutate: [FAIL] build: the mutant does not compile: %s\n' % e, 1
+        try:
+            p = subprocess.run(m['cmd'], shell=True, cwd=root, capture_output=True, text=True,
+                               timeout=timeout, env=oracle_env())
+        except subprocess.TimeoutExpired:
+            return 'check.py: timed out after %d s\n' % timeout, 124
+        return p.stdout + p.stderr, p.returncode
+    cmd = [sys.executable, os.path.join(root, 'tools', 'check.py'), 'test', '-p', preset,
+           m['test']] + ([m['filter']] if m.get('filter') else [])
+    p = subprocess.run(cmd, cwd=root, capture_output=True, text=True, env=oracle_env())
+    return p.stdout + p.stderr, p.returncode
+
+
+def mutate(m, preset, tree, timeout=300, index=None, quiet=False):
+    label = apply.label_of(m, tree.root, index)
+    got, why = apply.with_mutant(m, tree, lambda path: run_oracle(
+        m, m.get('preset') or preset, path, m.get('timeout') or timeout, tree.root))
+    if got is None:
+        print('[INVALID] %s: %s' % (label, why))
+        return 'invalid'
+    verdict, why = classify(*got)
+    return report(verdict, why, label, m, quiet)
+
+
+def report(verdict, why, label, m, quiet=False):
+    """Prints the mutation's line and returns its verdict: 'killed', 'survived',
+    'invalid', or, for an entry marked "expect": "survives", 'expected' (it survived) or
+    'unexpected' (it was killed). `quiet` leaves out the `[killed]` line."""
+    oracle = m.get('cmd') or m.get('test')
+    expected = m.get('expect') == 'survives'
+    if verdict == 'invalid':
+        print('[INVALID] %s: %s' % (label, why))
+    elif verdict == 'survived' and expected:
+        print('[survives] %s: expected (%s still passes)' % (label, oracle))
+        return 'expected'
+    elif verdict == 'survived':
+        print('[SURVIVED] %s: %s still passes' % (label, oracle))
+    elif expected:
+        print('[KILLED, expected to survive] %s: %s fails now; drop "expect"' % (label, oracle))
+        return 'unexpected'
+    elif not quiet:
+        print('[killed] %s' % label)
+    return verdict
+
+
+def summarize(results):
+    """Prints the run's summary line; 0 when every entry passed."""
+    killed = results.count('killed')
+    passed = killed + results.count('expected')
+    extra = ''
+    if passed != len(results):
+        extra = ' (%d survived, %d invalid, %d killed but expected to survive)' % (
+            results.count('survived'), results.count('invalid'), results.count('unexpected'))
+    expected = results.count('expected')
+    print('mutate: %d of %d killed%s%s' % (killed, len(results),
+                                           ', %d expected survivor(s)' % expected
+                                           if expected else '', extra))
+    return 0 if passed == len(results) else 1
+
+
+# ---- the baseline ----------------------------------------------------------------------
+
+def oracle_key(m, preset, timeout):
+    if m.get('cmd'):
+        return ('cmd', m['cmd'], m.get('timeout') or timeout)
+    return ('test', m['test'], m.get('filter') or '', m.get('preset') or preset)
+
+
+def baseline(muts, preset, timeout, root):
+    """Runs each distinct oracle of `muts` once on the unmodified tree; prints a line for
+    each that does not pass, and returns how many did not."""
+    seen, bad = {}, 0
+    for m in muts:
+        key = oracle_key(m, preset, timeout)
+        if key in seen:
+            continue
+        out, status = run_oracle(m, m.get('preset') or preset, None,
+                                 m.get('timeout') or timeout, root)
+        verdict, why = classify(out, status)
+        seen[key] = verdict
+        if verdict != 'survived':
+            bad += 1
+            tail = ' | '.join(l.strip() for l in out.strip().splitlines()[-3:])
+            print('[BASELINE FAILS] %s: %s on the unmodified tree%s' % (
+                m.get('cmd') or m['test'] + (' "%s"' % m['filter'] if m.get('filter') else ''),
+                why or 'it fails', (': ' + tail[:300]) if tail else ''))
+    print('mutate: baseline: %d oracle(s), %d fail on the unmodified tree' % (len(seen), bad))
+    return bad
+
+
+# ---- the verdicts ----------------------------------------------------------------------
+
+# A failure that is not the test failing proves nothing about the test. A timeout is
+# check.py's own (`check.py: timed out after N s`) or ctest's (`***Timeout`): a test's
+# output may say "timed out after" itself (curl's "Operation timed out after 5002
+# milliseconds" in a test that fails through it; review M4RR-7), which is a failed check.
+INVALID_MARKERS = (('no ctest test named', 'no such test'),
+                   ('FILTER only applies', 'FILTER on a script test'),
+                   ('FILTER applies to one', 'FILTER with several tests'),
+                   ('no test case ran', 'the filter matches no test case'),
+                   ('SKIPPED', 'the test skipped'),
+                   ('check.py: timed out after', 'the run timed out (a hang is not a failed check)'),
+                   ('***Timeout', 'the run timed out (a hang is not a failed check)'),
+                   # A --cmd oracle that is a unittest run.
+                   ('NO TESTS RAN', 'the command ran no test'))
+# check.py's `[FAIL] build linux-gcc`, not ci.sh's `[FAIL] build-test P` in a test's output.
+BUILD_FAILED = re.compile(r'\[FAIL\] (build|configure)(?![-\w])')
+UNITTEST_RAN = re.compile(r'^Ran (\d+) tests? in ', re.M)
+UNITTEST_SKIPPED = re.compile(r'\bskipped=(\d+)')
+# A unittest run's failure reports: from a `====` separator to the `----` line before its
+# `Ran N tests` line. Their messages may quote a marker (a test of this tool asserting on
+# a timeout line), which is the test's text, not the oracle's.
+UNITTEST_REPORTS = re.compile(r'^={70}\n.*?(?=^-{70}\nRan \d+ tests? in )', re.M | re.S)
+
+
+def oracle_text(out):
+    """`out` without the failure reports of the unittest runs in it."""
+    return UNITTEST_REPORTS.sub('', out)
+
+
+def classify(out, returncode):
+    """('killed' | 'survived' | 'invalid', why) for check.py's (or a --cmd command's)
+    output and exit status. The markers are not read inside a unittest failure report."""
+    own = oracle_text(out)
+    if BUILD_FAILED.search(own):
+        return 'invalid', 'the mutant did not build'
+    for marker, why in INVALID_MARKERS:
+        if marker in own:
+            return 'invalid', why
+    ran = UNITTEST_RAN.search(out)
+    if ran:
+        skipped = UNITTEST_SKIPPED.search(out[ran.end():])
+        if int(ran.group(1)) == 0:
+            return 'invalid', 'the command ran no test'
+        if skipped and int(skipped.group(1)) >= int(ran.group(1)):
+            return 'invalid', 'every test the command ran was skipped'
+    if returncode == 0:
+        return 'survived', ''
+    return 'killed', ''
+
+
+def self_test():
+    cases = [
+        # M4RR-7: a composition test that fails through curl's own timeout is killed.
+        ('[FAIL] test linux-gcc m1_linux_tap_https (32.0 s)\n    M1 FAILED: curl '
+         'http://192.168.100.77/: curl: (28) Operation timed out after 5002 milliseconds\n', 1,
+         'killed'),
+        ('[FAIL] test linux-gcc x (60.0 s)\n    check.py: timed out after 60 s\n', 124, 'invalid'),
+        ('1/1 Test #7: m1_sim ......***Timeout 900.01 sec\n', 8, 'invalid'),
+        ('[FAIL] build linux-gcc (3.0 s)\n', 1, 'invalid'),
+        ('[FAIL] configure linux-gcc (3.0 s)\n', 1, 'invalid'),
+        # A unittest oracle whose assertion quotes ci.sh's stage line: the test failed.
+        ("F\nAssertionError: 'ci: [FAIL] build-test b' not found\n---\nRan 1 test in 0.1s\n"
+         '\nFAILED (failures=1)\n', 1, 'killed'),
+        ('[FAIL] test linux-gcc x: every matching case was SKIPPED\n', 1, 'invalid'),
+        ('[ok] test linux-gcc x (1.0 s)\n', 0, 'survived'),
+        ('[FAIL] test linux-gcc x (1.0 s)\n    a.cpp:3: check failed\n', 1, 'killed'),
+        # --cmd oracles: a unittest run.
+        ('F.\nFAIL: test_x\n---\nRan 2 tests in 0.01s\n\nFAILED (failures=1)\n', 1, 'killed'),
+        ('..\n---\nRan 2 tests in 0.01s\n\nOK\n', 0, 'survived'),
+        ('---\nRan 0 tests in 0.000s\n\nNO TESTS RAN\n', 5, 'invalid'),
+        ('ss\n---\nRan 2 tests in 0.00s\n\nOK (skipped=2)\n', 0, 'invalid'),
+        ('s.\n---\nRan 2 tests in 0.00s\n\nOK (skipped=1)\n', 0, 'survived'),
+        ('mutate: [FAIL] build: the mutant does not compile: x\n', 1, 'invalid'),
+        ('check.py: timed out after 300 s\n', 124, 'invalid'),
+        # A unittest failure report quoting the timeout line: the test failed.
+        ('F.\n' + '=' * 70 + '\nFAIL: test_t (m.T.test_t)\n' + '-' * 70 + '\nTraceback:\n'
+         "AssertionError: 'x' not found in 'check.py: timed out after 1 s'\n\n" + '-' * 70
+         + '\nRan 2 tests in 1.0s\n\nFAILED (failures=1)\n', 1, 'killed'),
+        # The same line outside the report is the oracle's.
+        ('check.py: timed out after 1 s\n' + '-' * 70 + '\nRan 2 tests in 1.0s\n\nOK\n', 124,
+         'invalid'),
+    ]
+    bad = 0
+    for out, rc, want in cases:
+        got = classify(out, rc)[0]
+        if got != want:
+            print('mutate self-test: %r (status %d): %s, expected %s' % (out[:70], rc, got, want))
+            bad += 1
+    print('mutate self-test: %d of %d cases ok' % (len(cases) - bad, len(cases)))
+    return 1 if bad else 0

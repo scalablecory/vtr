@@ -230,5 +230,6 @@
   "test": "async_io_test",
   "filter": "a failing datagram socket throws io_failure",
   "why": "the failing socket's send keeps an ICMP-derived code a value"
- }
+ },
+ {"file": "libraries/io/async-io/include/vtr/io/legacy.hpp", "from": "      S::set_ttl(ttl);\n      return {};\n    } catch (const vtr::failure& f) {\n      code = f.code();", "to": "      S::set_ttl(ttl);\n      return {};\n    } catch (const vtr::failure& f) {\n      throw;", "test": "async_io_test", "filter": "refused set_ttl is its code", "why": "the legacy socket's set_ttl returns a thrown failure as its code (mdns's responder calls it from a noexcept constructor)"}
 ]

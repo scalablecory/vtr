@@ -768,10 +768,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                 - [ ] io_uring's unconnected socket hears of ICMP errors only with
                       `IP_RECVERR`, which `udp_options` does not offer; a caller sets it
                       through `fd()` (as the test does).
-                - [ ] mdns's responder calls `set_ttl` on its socket: on io_uring that now
-                      throws `io_failure` if the kernel refuses (it returned a code the
-                      responder ignored); harmless until mdns converts (E9), when the
-                      responder catches it.
+                - [x] mdns's responder calls `set_ttl` on its socket from a `noexcept`
+                      constructor: on io_uring a refusal now throws, which there
+                      terminates. Done: `legacy_datagram_socket::set_ttl` returns the
+                      code, as the old member did.
             - [ ] Packet devices: virtio-net (`hal/virtio`), e1000e and igb
                   (`hal/e1000`), Cadence GEM (`hal/cadence`, `gem_demo`), LAN95xx and the
                   USB ECM device (`hal/lan95xx`, `libraries/platform/usb`, `hal/dwc2`,

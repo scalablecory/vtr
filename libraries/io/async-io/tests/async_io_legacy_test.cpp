@@ -306,6 +306,23 @@ TEST_CASE("async-io: a legacy datagram socket returns a thrown failure as its co
   CHECK(!unreachable.received.buffer.empty());
 }
 
+namespace {
+// mdns's responder's shape: set_ttl from a noexcept function.
+error ttl_from_noexcept(legacy_failing_socket& s) noexcept {
+  auto set = s.set_ttl(255);
+  return set ? error{} : set.error();
+}
+} // namespace
+
+TEST_CASE("async-io: a legacy datagram socket's refused set_ttl is its code, so a noexcept "
+          "caller does not terminate") {
+  legacy_failing_socket s{testing::failing_datagram_socket{}};
+  error (*volatile call)(legacy_failing_socket&) noexcept = &ttl_from_noexcept;
+  CHECK(call(s) == error::io_failure);
+  s.converted().err = error::closed;
+  CHECK(call(s) == error::closed);
+}
+
 TEST_CASE("async-io: a datagram socket's bind and a socket source in the old form return the "
           "code bind threw") {
   auto bound = legacy_open([] { return bind_socket(error{}); });

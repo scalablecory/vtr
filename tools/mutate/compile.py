@@ -1,0 +1,143 @@
+"""The compile pre-pass: each mutant's file built alone (a `.py` file compiled; a C or C++
+file's translation unit, or for a header one that includes it, from a preset's compile
+database) before any oracle runs."""
+import json
+import os
+import re
+import shlex
+import subprocess
+
+from . import apply
+
+CXX_SUFFIXES = ('.cpp', '.cc', '.cxx', '.c', '.S')
+HEADER_SUFFIXES = ('.hpp', '.h', '.hh', '.inc', '.ipp')
+
+
+def parse_ninja_deps(text):
+    """{object path: [dependency paths]} from `ninja -t deps` output."""
+    out, cur = {}, None
+    for line in text.splitlines():
+        if line and not line[0].isspace():
+            cur = line.split(':', 1)[0]
+            out[cur] = []
+        elif line.strip() and cur is not None:
+            out[cur].append(line.strip())
+    return out
+
+
+class CompileDb:
+    """A preset's compile database, and which translation units include each header."""
+
+    def __init__(self, build_dir):
+        self.dir = build_dir
+        try:
+            with open(os.path.join(build_dir, 'compile_commands.json')) as f:
+                self.units = json.load(f)
+        except (OSError, ValueError):
+            self.units = []
+        self._deps = None
+
+    def deps(self):
+        if self._deps is None:
+            self._deps = {}
+            if os.path.exists(os.path.join(self.dir, '.ninja_deps')):
+                p = subprocess.run(['ninja', '-C', self.dir, '-t', 'deps'],
+                                   capture_output=True, text=True)
+                for obj, ds in parse_ninja_deps(p.stdout).items():
+                    self._deps[os.path.normpath(os.path.join(self.dir, obj))] = {
+                        os.path.normpath(os.path.join(self.dir, d)) for d in ds}
+        return self._deps
+
+    def unit_for(self, path, test=None):
+        """The compile entry that builds `path`, or for a header, one that includes it
+        (ninja's recorded dependencies, else a direct #include), preferring `test`'s
+        objects; None when there is none."""
+        path = os.path.normpath(path)
+        mine = [u for u in self.units if os.path.normpath(u['file']) == path]
+        if not mine and path.endswith(HEADER_SUFFIXES):
+            deps = self.deps()
+            mine = [u for u in self.units if path in deps.get(self.output(u), ())]
+            if not mine:
+                key = path.split('/include/', 1)[1] if '/include/' in path else \
+                    os.path.basename(path)
+                rx = re.compile(r'^\s*#\s*include\s*[<"](?:[^">]*/)?%s[">]' % re.escape(key),
+                                re.M)
+                mine = [u for u in self.units if self.includes(u['file'], rx)]
+        if test:
+            mine.sort(key=lambda u: '/%s.dir/' % test not in self.output(u))
+        return mine[0] if mine else None
+
+    def output(self, u):
+        return os.path.normpath(os.path.join(u['directory'], u.get('output', '')))
+
+    @staticmethod
+    def includes(path, rx):
+        try:
+            with open(path, errors='replace') as f:
+                return rx.search(f.read()) is not None
+        except OSError:
+            return False
+
+
+def syntax_command(unit):
+    """The unit's compile command, writing its object to /dev/null and no dependency file."""
+    words = shlex.split(unit['command']) if 'command' in unit else list(unit['arguments'])
+    out, it = [], iter(words)
+    for w in it:
+        if w in ('-o', '-MF', '-MT', '-MQ'):
+            next(it, None)
+            if w == '-o':
+                out += ['-o', os.devnull]
+        elif w not in ('-MD', '-MMD'):
+            out.append(w)
+    return out
+
+
+def compile_check(path, db, test=None, root=None):
+    """('built' | 'invalid' | 'unchecked', why) for the mutated file at `path`; paths
+    under `root` are shown relative to it."""
+    if path.endswith('.py'):
+        try:
+            compile(open(path, encoding='utf-8').read(), path, 'exec')
+        except SyntaxError as e:
+            return 'invalid', 'the mutant does not compile: %s' % e
+        return 'built', ''
+    if not path.endswith(CXX_SUFFIXES + HEADER_SUFFIXES) or db is None:
+        return 'unchecked', 'no compiler for this file'
+    unit = db.unit_for(path, test)
+    if unit is None:
+        return 'unchecked', 'no translation unit in the compile database builds it'
+    try:
+        p = subprocess.run(syntax_command(unit), cwd=unit['directory'], capture_output=True,
+                           text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return 'unchecked', 'its compile timed out'
+    if p.returncode != 0:
+        errs = [l.replace(root + '/', '') if root else l
+                for l in (p.stderr + p.stdout).splitlines() if 'error:' in l][:2]
+        return 'invalid', 'the mutant does not build (%s): %s' % (
+            os.path.basename(unit['file']), ' | '.join(e.strip()[:160] for e in errs))
+    return 'built', ''
+
+
+def compile_pass(muts, preset, tree):
+    """Compiles each mutant of `muts` ((index, entry) pairs); prints a line for each that
+    does not build, and returns the pairs that did or could not be checked, and the
+    number that did not build."""
+    dbs, keep, invalid, unchecked = {}, [], 0, 0
+    for i, m in muts:
+        p = m.get('preset') or preset
+        if p not in dbs:
+            dbs[p] = CompileDb(os.path.join(tree.root, 'build', p))
+        got, why = apply.with_mutant(m, tree, lambda path: compile_check(
+            path, dbs[p], m.get('test'), tree.root))
+        verdict, detail = got if got else ('invalid', why)
+        if verdict == 'invalid':
+            print('[INVALID] %s: %s' % (apply.label_of(m, tree.root, i), detail))
+            invalid += 1
+            continue
+        unchecked += verdict == 'unchecked'
+        keep.append((i, m))
+    print('mutate: compile: %d mutant(s), %d built, %d did not, %d unchecked' % (
+        len(muts), len(muts) - invalid - unchecked, invalid, unchecked))
+    return keep, invalid
