@@ -1,41 +1,49 @@
-// Composition root: the bootable UEFI images, on the UEFI web host's machine
-// (platforms/web-host/uefi, <vtr/web_host/uefi.hpp>): the host seeds the root generator,
-// brings up the NIC with its MSI-X, the native stack and the DHCP client, prints the boot
-// lines and runs the loop; this file is the service set it runs (`services`): the app's
-// mDNS and HTTP (and, by macro, the test services and HTTPS), the counter dump, and the
-// ready line.
+// Composition root: the bootable UEFI images, the web app on the UEFI web host
+// (platforms/web-host/uefi) with host options (decision 0104): the host's service set
+// (<vtr/web_host/uefi_services.hpp>) brings the machine up, serves the app's handler on
+// port 80, answers mDNS for vtr.local and prints the ready line once the name is announced
+// (web::mdns), and by macro serves the test services (web::test_services: TCP discard and
+// chargen) or HTTPS on 443 (web::https). This file is the app's own part: its routes behind
+// `front` (the greeting, and /stats in the test images), its counters, the 30 s counter
+// dump, and the NIC's counters.
 //
 // The NIC is the host's template parameter, chosen here at compile time (decision 0060):
 // virtio-net by default, x86-64 (x86_64-uefi) or AArch64 (aarch64-uefi); QEMU q35's Intel
 // 82574L with VTR_WEB_APP_NIC_E1000E or 82576 with VTR_WEB_APP_NIC_IGB (x86-64 only). An
 // image holds its own NIC's driver alone (the footprint gates check it).
 //
-// The TLS images (VTR_WEB_APP_TLS) also serve HTTPS on port 443 (https.hpp). Their
-// credentials are compiled in from the header VTR_WEB_APP_TLS_CREDENTIALS names (no
-// default: without it the image does not compile); the DRBG is instantiated from
-// RDSEED/RDRAND (RNDR on AArch64). The test image (web_app_uefi_tls_test,
-// VTR_WEB_APP_TLS_TEST) has the test credentials and /stats; a shipped one
-// (web_app_uefi_tls) refuses the test credentials at compile time (credentials_check.hpp)
-// and serves no /stats; it takes throwaway credentials only when the build asked for them
-// (VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS, credentials.cmake), and says so at boot.
+// The TLS images (VTR_WEB_APP_TLS) also serve HTTPS on port 443. Their credentials are
+// compiled in from the header VTR_WEB_APP_TLS_CREDENTIALS names (no default: without it the
+// image does not compile); the host instantiates the DRBG from RDSEED/RDRAND (RNDR on
+// AArch64), and refuses a leaf that does not cover vtr.local. The test image
+// (web_app_uefi_tls_test, VTR_WEB_APP_TLS_TEST) has the test credentials and /stats; a
+// shipped one (web_app_uefi_tls) refuses the test credentials at compile time
+// (credentials_check.hpp) and serves no /stats; it takes throwaway credentials only when the
+// build asked for them (VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS, credentials.cmake), and says
+// so at boot.
 #include "app.hpp"
-#include "native.hpp"
 #include "report_net.hpp"
+
+// The host's parts for the options, not <vtr/web/mdns.hpp> and the like: those bring in
+// web::run, which is on virtio-net, and this file names its NIC.
+#include <vtr/web_host/host_mdns.hpp>
+#ifdef VTR_WEB_APP_TEST_SERVICES
+#include <vtr/web_host/host_test_services.hpp>
+#endif
 #ifdef VTR_WEB_APP_TLS
 #ifndef VTR_WEB_APP_TLS_CREDENTIALS
 #error "a TLS image names its credentials header with VTR_WEB_APP_TLS_CREDENTIALS (no default)"
 #endif
-#include "https.hpp"
 #include VTR_WEB_APP_TLS_CREDENTIALS
 
 #include "credentials_check.hpp"
 
-#include <vtr/web_host/uefi_https.hpp>
+#include <vtr/web_host/host_https.hpp>
 #endif
 
-#include <vtr/core/panic.hpp>
 #include <vtr/telemetry/counters.hpp>
 #include <vtr/web_host/uefi.hpp>
+#include <vtr/web_host/uefi_services.hpp>
 #if defined(VTR_WEB_APP_NIC_E1000E) && defined(VTR_WEB_APP_NIC_IGB)
 #error "an image has one NIC: VTR_WEB_APP_NIC_E1000E or VTR_WEB_APP_NIC_IGB, not both"
 #elif defined(VTR_WEB_APP_NIC_E1000E) || defined(VTR_WEB_APP_NIC_IGB)
@@ -94,98 +102,82 @@ void report_nic(Emit& emit, const nic::device& device) {
 }
 #endif
 
-fixed_buffer_pool<2048, 16> mdns_pool;
-#ifdef VTR_WEB_APP_TEST_SERVICES
-// The bulk services' frames for segmentation offload (HOST_TSO4/6): up to 64 KiB of
-// segments each, cut by the device. Only the test image on a NIC that segments (virtio-net),
-// which serves bulk data, pays.
-void use_segmentation(net::stack& st) noexcept {
-  if constexpr (io::segmenting_packet_device<nic::device>) {
-    static fixed_buffer_pool<65536, 8> tso_pool;
-    st.use_segmentation(tso_pool); // used when the device negotiated segmentation
-  } else {
-    (void)st;
-  }
-}
-#endif
-
-#ifdef VTR_WEB_APP_TLS
-using https_type = web_app::https_server<net::legacy::tcp_listener>;
-
-// The host's HTTPS server over the compiled credentials (<vtr/web_host/uefi_https.hpp>:
-// the DRBG from the platform's entropy, the clock since power-on); it panics when the
-// entropy fails or the key is not the leaf's.
-https_type& make_https(host::machine& running) noexcept {
-#ifdef VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS
-  platform::print("tls: THROWAWAY credentials made for this build: no client trusts them "
-                  "(VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS; CI and development only)\n");
-#endif
-  // The leaf and its intermediates, as the image lives.
-  static const auto chain = web_app::compiled_chain();
-  return host::https_server_for<web_app::frame_pools>(
-      running, web::tls_credentials(chain, web_app::compiled_key()));
-}
+// The test images serve /stats: the bulk test image, and the TLS test image (its tests read
+// the https and frame counters there).
+#if defined(VTR_WEB_APP_TEST_SERVICES) || defined(VTR_WEB_APP_TLS_TEST)
+constexpr bool stats_route = true;
+#else
+constexpr bool stats_route = false;
 #endif
 
 long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000); }
 
-// The app's environment on the host's machine: the machine's executor, stack, DHCP client
-// and NIC, the sockets the services bound, and the counters the soak test reads.
-struct env {
-  host::nic_machine<nic>& board; // the host's machine
-  net::legacy::tcp_listener& listener;
-  net::legacy::udp_socket& mdns;
-#ifdef VTR_WEB_APP_TEST_SERVICES
-  // The test image (web_app_uefi_test) also serves TCP discard, chargen and /stats.
-  net::legacy::tcp_listener& discard;
-  net::legacy::tcp_listener& chargen;
-  static constexpr bool stats_route = true;
-  net::legacy::tcp_listener& discard_listener() { return discard; }
-  net::legacy::tcp_listener& chargen_listener() { return chargen; }
-#endif
+void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }
+
+// The app's part on the host's service set: the routes behind front, their state, and the
+// counters /stats and the dump read from the machine and the set's parts. Built once by the
+// set, after its parts, and lives as the image.
+class uefi_app {
+public:
+  using frames_type = web_app::frame_pools; // the set's frames: every connection's, the parts'
+  using router_type = web_app::router_over<exec::executor, uefi_app, stats_route>;
+
+  // `running` and `set` live as the image.
+  template <class Services>
+  uefi_app(host::nic_machine<nic>& running, Services& set)
+      : board_(&running), frames_(&set.frames()), http_(&set.server_stats()),
+        responder_(&set.template part<web::mdns>()),
+        hello_{&running.ex, running.ex.now(), image_name, &label_},
+        handler_{make_router(), &hello_.served, this} {
+    label_ = responder_->hostname();
+    if constexpr (Services::template has<web::test_services>) {
+      discard_ = &set.template part<web::test_services>().discard_stats();
+      chargen_ = &set.template part<web::test_services>().chargen_stats();
+    }
 #ifdef VTR_WEB_APP_TLS
-#ifdef VTR_WEB_APP_TLS_TEST
-  // The TLS test image serves /stats (its tests read the https and frame counters there);
-  // no TLS image serves the bulk services.
-  static constexpr bool stats_route = true;
+    tls_ = &set.template part<web::https>().server();
 #endif
-  https_type& tls;
-  net::legacy::tcp_listener& secure;
-  https_type& https() { return tls; }
-  net::legacy::tcp_listener& https_listener() { return secure; }
-#endif
+  }
 
-  // Address changes come from the host (services::address_changed), so neither the
-  // responder nor the console polls for them; readiness comes from the responder.
-  static constexpr bool address_events = true;
-  void on_mdns_state(mdns::state s, const char* hostname) noexcept;
+  [[nodiscard]] web_app::front<router_type, uefi_app>& handler() noexcept { return handler_; }
 
-  exec::executor& timers() { return board.ex; }
-  exec::executor& spawner() { return board.ex; }
-  net::legacy::tcp_listener& http_listener() { return listener; }
-  net::legacy::udp_socket& mdns_socket() { return mdns; }
-  io::ipv4_address address() const noexcept { return board.stack.interface().address; }
-  bool on_link(io::ipv4_address a) const noexcept { return board.stack.interface().on_link(a); }
-  buffer_pool& conn_pool() { return host::conn_pool(); }
-  buffer_pool& resp_pool() { return host::resp_pool(); }
-  buffer_pool& mdns_pool() { return ::mdns_pool; }
-  const char* name() const { return image_name; }
-  const char* hostname() const { return "vtr"; }
-  random::generator& rng() { return board.rng; }
+  // The app's settings: http's defaults, with lingering rejections (app.hpp).
+  [[nodiscard]] http::server_config server_config() const noexcept {
+    http::server_config cfg{};
+    cfg.lingering_rejections = web_app::lingering_rejections;
+    return cfg;
+  }
 
+  // Every library's counters every 30 s (the soak test compares the resource gauges among
+  // them between quiet points: examples/web-app/tests/soak_test.py). The only timer of the
+  // composition itself: an idle image otherwise wakes only for protocol timers.
+  vtr::task<void> run(io::cancel_token stop) {
+    return web_app::report::every(board_->ex, time::seconds(30), dump{this}, stop);
+  }
+
+  // The counters at /stats and in the dump, in app.hpp's order: HTTP, mDNS, the frames, the
+  // bulk services, HTTPS; then the machine's.
   template <class Emit>
-  void report_counters(Emit&& emit) const {
-    web_app::report::stack(emit, board.stack);
-    web_app::report::dhcp(emit, board.dhcp.stats());
-    report_nic(emit, board.nic);
-    web_app::report::executor(emit, board.ex);
+  void counters(Emit&& emit) {
+    web_app::report::http(emit, *http_);
+    web_app::report::mdns(emit, responder_->stats());
+    web_app::report_frames(emit, *frames_);
+    if (discard_ != nullptr)
+      web_app::report_bulk(emit, *discard_, *chargen_);
+#ifdef VTR_WEB_APP_TLS
+    tls_->report(emit);
+#endif
+    web_app::report::stack(emit, board_->stack);
+    web_app::report::dhcp(emit, board_->dhcp.stats());
+    report_nic(emit, board_->nic);
+    web_app::report::executor(emit, board_->ex);
     web_app::report::pool(emit, "pool.conn", host::conn_pool());
     web_app::report::pool(emit, "pool.resp", host::resp_pool());
-    web_app::report::pool(emit, "pool.mdns", ::mdns_pool);
-    web_app::report::pool(emit, "pool.dhcp", board.dhcp_pool);
-    web_app::report::pool(emit, "pool.tx", board.tx_pool);
-    web_app::report::pool(emit, "pool.rx", board.rx_pool);
-    web_app::report::pool(emit, "pool.reasm", board.reasm_pool);
+    web_app::report::pool(emit, "pool.mdns", responder_->pool());
+    web_app::report::pool(emit, "pool.dhcp", board_->dhcp_pool);
+    web_app::report::pool(emit, "pool.tx", board_->tx_pool);
+    web_app::report::pool(emit, "pool.rx", board_->rx_pool);
+    web_app::report::pool(emit, "pool.reasm", board_->reasm_pool);
     const auto fr = platform::default_frames();
     const telemetry::counter f[] = {{"allocated", fr.allocations},
                                     {"fallbacks", fr.fallbacks},
@@ -193,100 +185,74 @@ struct env {
                                     {"largest", fr.largest}};
     emit("platform_frames", std::span<const telemetry::counter>(f));
   }
-};
 
-void to_serial(void*, std::string_view s) noexcept { platform::write(s.data(), s.size()); }
+private:
+  using greeting_type = web_app::greeting<exec::executor>;
+  using mdns_part = web_host::native_mdns<frames_type, host::ready_line>;
 
-// Readiness on the serial console from the responder's observer (the host prints the
-// address).
-bool reported_ready = false;
-void env::on_mdns_state(mdns::state s, const char* hostname) noexcept {
-  if (s != mdns::state::serving || std::exchange(reported_ready, true))
-    return;
-#ifdef VTR_WEB_APP_TLS
-  platform::print("ready: %s.local serving HTTP and HTTPS at %lld ms since power-on\n", hostname,
-                  ms(board.ex.now()));
+  // The dump's body: the counters, then the uptime.
+  struct dump {
+    uefi_app* owner;
+    void operator()() const {
+      platform::print("vtr.dump\n");
+      owner->counters(web_app::report::to_sink{to_serial, nullptr});
+      platform::print("vtr.uptime_ms %lld\n", ms(owner->board_->ex.now()));
+    }
+  };
+
+  // The router over the greeting (and the stats page): both are members, so it lives as
+  // this.
+  router_type make_router() noexcept {
+#if defined(VTR_WEB_APP_TEST_SERVICES) || defined(VTR_WEB_APP_TLS_TEST)
+    return router_type(hello_, stats_);
 #else
-  platform::print("ready: %s.local serving HTTP at %lld ms since power-on\n", hostname,
-                  ms(board.ex.now()));
+    return router_type(hello_);
 #endif
-}
-
-// Every library's counters every 30 s (the soak test compares the resource gauges among
-// them between quiet points: examples/web-app/tests/soak_test.py). The only timer of the
-// composition itself: an idle image otherwise wakes only for protocol timers
-// (report.hpp's every()).
-struct dump {
-  exec::executor* ex;
-  web_app::app<env>* a;
-  void operator()() const {
-    platform::print("vtr.dump\n");
-    a->counters(web_app::report::to_sink{to_serial, nullptr});
-    platform::print("vtr.uptime_ms %lld\n", ms(ex->now()));
   }
-};
-task<void> dump_counters(exec::executor& ex, web_app::app<env>& a, io::cancel_token stop) {
-  co_await web_app::report::every(ex, time::seconds(30), dump{&ex, &a}, stop);
-}
 
-// The service set the host runs (<vtr/web_host/uefi.hpp>): the sockets the app serves,
-// bound on the host's stack, the env over them and the app. Built once, as the image.
-struct services {
-  // The stack every native composition builds (native.hpp: 48 connections in the TLS
-  // builds, 32 otherwise).
-  static constexpr net::stack_limits stack_limits = native_limits;
-  static constexpr bool reports_ready = true; // env::on_mdns_state, once mDNS announces
-
-  // `running` lives as the image.
-  explicit services(host::nic_machine<nic>& running)
-      : listener(host::listen_or_panic(running.stack, 80)),
-        mdns_socket(host::bind_or_panic(running.stack, mdns::port)),
-#ifdef VTR_WEB_APP_TEST_SERVICES
-        discard(host::listen_or_panic(running.stack, 9)),  // TCP discard (RFC 863)
-        chargen(host::listen_or_panic(running.stack, 19)), // TCP chargen (RFC 864)
-#endif
+  host::nic_machine<nic>* board_;
+  frames_type* frames_;
+  const http::server_stats* http_;
+  const mdns_part* responder_;
+  const web_host::bulk_stats* discard_ = nullptr; // the test services' (null: none)
+  const web_host::bulk_stats* chargen_ = nullptr;
 #ifdef VTR_WEB_APP_TLS
-        secure(host::listen_or_panic(running.stack, 443)),
+  const web_host::https_server<net::legacy::tcp_listener, frames_type>* tls_ = nullptr;
 #endif
-        environment{make_env(running)}, application(environment) {
-#ifdef VTR_WEB_APP_TEST_SERVICES
-    use_segmentation(running.stack);
-#endif
-    running.stack.join_group(mdns::group);
-  }
-
-  env make_env(host::nic_machine<nic>& running) noexcept {
-#if defined(VTR_WEB_APP_TLS)
-    return env{running, listener, mdns_socket, make_https(running), secure};
-#elif defined(VTR_WEB_APP_TEST_SERVICES)
-    return env{running, listener, mdns_socket, discard, chargen};
-#else
-    return env{running, listener, mdns_socket};
-#endif
-  }
-
-  task<void> run(io::cancel_token stop) {
-    exec::executor& ex = environment.board.ex;
-    ex.spawn(dump_counters(ex, application, stop));
-    co_await application.run(stop);
-  }
-  void address_changed() noexcept { application.address_changed(); }
-  // Carrier loss and return reach mDNS (which probes and announces again) after DHCP.
-  void link_changed(bool up) noexcept { application.responder.link_changed(up); }
-
-  net::legacy::tcp_listener listener; // port 80
-  net::legacy::udp_socket mdns_socket;
-#ifdef VTR_WEB_APP_TEST_SERVICES
-  net::legacy::tcp_listener discard;
-  net::legacy::tcp_listener chargen;
-#endif
-#ifdef VTR_WEB_APP_TLS
-  net::legacy::tcp_listener secure; // port 443
-#endif
-  env environment;
-  web_app::app<env> application;
+  const char* label_ = nullptr; // the responder's current label (it may be renamed)
+  greeting_type hello_;         // "/" and the request count
+  // "/stats" in a test image; nothing otherwise.
+  [[no_unique_address]] std::conditional_t<stats_route, web_app::stats_page<uefi_app>,
+                                           web_app::no_stats_page> stats_{this};
+  web_app::front<router_type, uefi_app> handler_; // after hello_ and stats_, which it refers to
 };
+
+#ifdef VTR_WEB_APP_TLS
+// The compiled credentials: the leaf and its intermediates, as the image lives.
+web::https secure() noexcept {
+#ifdef VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS
+  platform::print("tls: THROWAWAY credentials made for this build: no client trusts them "
+                  "(VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS; CI and development only)\n");
+#endif
+  static const auto chain = web_app::compiled_chain();
+  return web::https{.credentials = web::tls_credentials(chain, web_app::compiled_key())};
+}
+#endif
 
 } // namespace
 
-int vtr::platform::app_main() noexcept { return host::run_services<services, nic>(); }
+// The options live as the image: run_services returns only when the machine cannot start.
+int vtr::platform::app_main() noexcept {
+#if defined(VTR_WEB_APP_TLS)
+  using set = host::option_services<uefi_app, nic, web::mdns, web::https>;
+  return host::run_services<set, nic>(
+      std::tuple<const web::mdns&, const web::https&>(web::mdns("vtr"), secure()));
+#elif defined(VTR_WEB_APP_TEST_SERVICES)
+  using set = host::option_services<uefi_app, nic, web::mdns, web::test_services>;
+  return host::run_services<set, nic>(std::tuple<const web::mdns&, const web::test_services&>(
+      web::mdns("vtr"), web::test_services{}));
+#else
+  using set = host::option_services<uefi_app, nic, web::mdns>;
+  return host::run_services<set, nic>(std::tuple<const web::mdns&>(web::mdns("vtr")));
+#endif
+}

@@ -284,9 +284,12 @@ int run_services(Args&&... args) {
   return 0;
 }
 
-// Binds a listener or a socket a service set serves; panics when it cannot (the header
-// comment).
+// Binds a listener a service set serves; panics when it cannot (the header comment).
 net::legacy::tcp_listener listen_or_panic(net::stack& st, std::uint16_t port) noexcept;
-net::legacy::udp_socket bind_or_panic(net::stack& st, std::uint16_t port) noexcept;
+
+// The ready line of a service set that reports its own (reports_ready): "ready:
+// <hostname>.local serving HTTP[ and HTTPS] at <ms> ms since power-on", printed once
+// whatever the calls (the mDNS part calls it each time its name is announced).
+void print_ready(const char* hostname, bool https) noexcept;
 
 } // namespace vtr::web::uefi_host

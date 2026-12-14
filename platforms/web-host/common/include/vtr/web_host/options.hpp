@@ -1,0 +1,130 @@
+// Host options (decision 0104): what an application passes to `web::run<Api>(...)` beside its
+// state to ask the host for a service beyond the route table on its HTTP port. An option is
+// recognized by its type (the `web::host_option` concept: a type with a static
+// `web_host::option_needs needs`), so `run` takes any set of options, in any order and
+// anywhere among the state arguments, each at most once; every other argument is state.
+// The options (each type is declared by the header that also brings its part, but
+// test_services, which is here):
+//
+//   web::https{.credentials = ...}  <vtr/web/https.hpp>          the table on HTTPS too
+//   web::mdns("vtr")                <vtr/web/mdns.hpp>           mDNS for vtr.local, DNS-SD
+//   web::test_services{}            <vtr/web/test_services.hpp>  TCP discard and chargen
+//
+// An application includes an option's header only when it passes the option, and each
+// header brings in its host's part for it (<vtr/web_host/host_*.hpp>, one per host), so an
+// application that passes none links none of its code (the footprint gates of
+// examples/hello-web and examples/web-app). On a host with the native stack (UEFI, the
+// twin), the stack's tables are the host's own plus each option's `needs`, summed at
+// compile time, so an option's sockets always bind.
+#pragma once
+
+#include <array>
+#include <concepts>
+#include <cstddef>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+namespace vtr::web_host {
+
+// What an option adds to the native stack's tables (net::stack_limits): its own TCP
+// listeners and UDP sockets, and the TCP connection slots its services hold at once, its
+// refusals closing included.
+struct option_needs {
+  unsigned connections = 0;
+  unsigned listeners = 0;
+  unsigned udp_sockets = 0;
+};
+
+// Discard and chargen sessions served at once, per service (web::test_services).
+inline constexpr unsigned bulk_sessions = 2;
+
+} // namespace vtr::web_host
+
+namespace vtr::web {
+
+// An option to `run` (the header comment): a type naming what it adds to the host's stack.
+template <class T>
+concept host_option = requires {
+  { std::remove_cvref_t<T>::needs } -> std::convertible_to<web_host::option_needs>;
+};
+
+// An application's request for the bulk test services: TCP discard (RFC 863, port 9) and
+// character generator (RFC 864, port 19), web_host::bulk_sessions sessions each, for
+// interoperability, impairment and throughput tests. Not for a shipped image.
+struct test_services {
+  // Two listeners; each service's sessions, and one connection refused and closing per
+  // listener, on connection slots of their own (the HTTP budget is not shared).
+  static constexpr web_host::option_needs needs{.connections = 2 * web_host::bulk_sessions + 2,
+                                                .listeners = 2};
+};
+
+} // namespace vtr::web
+
+namespace vtr::web_host {
+
+// How many of `Ts` are `Option` (cv and reference ignored).
+template <class Option, class... Ts>
+inline constexpr std::size_t count_option =
+    (std::size_t{std::is_same_v<std::remove_cvref_t<Ts>, Option>} + ... + 0);
+
+// Whether `Option` is among `Options`.
+template <class Option, class... Options>
+inline constexpr bool has_option = count_option<Option, Options...> != 0;
+
+// The options' needs, summed.
+template <class... Options>
+inline constexpr option_needs needs_of{
+    .connections = (0u + ... + std::remove_cvref_t<Options>::needs.connections),
+    .listeners = (0u + ... + std::remove_cvref_t<Options>::needs.listeners),
+    .udp_sockets = (0u + ... + std::remove_cvref_t<Options>::needs.udp_sockets)};
+
+namespace detail {
+
+// The positions in `Args` whose host_option-ness is `Want`, as an array.
+template <bool Want, class... Args>
+consteval auto positions() {
+  constexpr std::array<bool, sizeof...(Args)> option{web::host_option<Args>...};
+  constexpr std::size_t count = (std::size_t{web::host_option<Args> == Want} + ... + 0);
+  std::array<std::size_t, count> out{};
+  std::size_t next = 0;
+  for (std::size_t i = 0; i < option.size(); ++i)
+    if (option[i] == Want)
+      out[next++] = i;
+  return out;
+}
+
+template <auto Positions, std::size_t... I>
+std::index_sequence<Positions[I]...> sequence_of(std::index_sequence<I...>);
+
+template <bool Want, class... Args>
+using positions_of = decltype(sequence_of<positions<Want, Args...>()>(
+    std::make_index_sequence<positions<Want, Args...>().size()>{}));
+
+template <class F, std::size_t... O, std::size_t... S, class Tuple>
+decltype(auto) call_split(F&& fn, std::index_sequence<O...>, std::index_sequence<S...>,
+                          Tuple&& all) {
+  using plain = std::remove_cvref_t<Tuple>;
+  return std::forward<F>(fn)(
+      std::tuple<const std::remove_cvref_t<std::tuple_element_t<O, plain>>&...>(
+          std::get<O>(all)...),
+      std::get<S>(std::move(all))...);
+}
+
+} // namespace detail
+
+// Calls `fn(options, state...)`: `options` a std::tuple of const references to the
+// arguments that are host options, in their order, and `state` the others, forwarded as
+// given. Each option type may appear once. A host's `run` passes a generic lambda,
+// `[]<class... O, class... S>(std::tuple<const O&...> options, S&&... state)`.
+template <class F, class... Args>
+decltype(auto) split_options(F&& fn, Args&&... args) {
+  static_assert(
+      ((!web::host_option<Args> || count_option<std::remove_cvref_t<Args>, Args...> == 1) && ...),
+      "web::run: each host option is passed at most once");
+  return detail::call_split(std::forward<F>(fn), detail::positions_of<true, Args...>{},
+                            detail::positions_of<false, Args...>{},
+                            std::forward_as_tuple(std::forward<Args>(args)...));
+}
+
+} // namespace vtr::web_host

@@ -25,6 +25,18 @@ if(TARGET hello_web_https_sim)
   endif()
 endif()
 
+# hello.cpp's table found as vtr.local (mdns/hello_mdns.cpp: a web::mdns argument to run,
+# decision 0104), on the UEFI host and in the twin (the Linux host has no mDNS part yet).
+vtr_app(NAME hello_web_mdns SOURCES mdns/hello_mdns.cpp DEPS mdns HOSTS sim uefi)
+if(TARGET hello_web_mdns_sim)
+  # The twin: vtr.local resolved by a legacy unicast query, then the greeting; link faults.
+  vtr_test(NAME hello_web_mdns_twin SOURCES sim/mdns_twin_test.cpp LABELS "sim"
+    DEPS web dns mdns netstack simulation executor pools)
+  if(TARGET hello_web_mdns_twin)
+    target_link_libraries(hello_web_mdns_twin PRIVATE hello_web_mdns_sim)
+  endif()
+endif()
+
 if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   # The Linux host's processes in a network namespace: the routes over HTTP (and HTTPS on
   # --https-port), and SIGTERM's clean exit.
@@ -42,15 +54,31 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
 endif()
 
 if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
-  # Pay-for-use: an application that does not ask for HTTPS links no TLS, X.509, DRBG or
-  # cryptographic code and no HTTPS server; the one that asks links the server side only.
+  # Pay-for-use, one gate per host option (decision 0104): an application that does not
+  # ask for HTTPS links no TLS, X.509, DRBG or cryptographic code and no HTTPS server; one
+  # that does not ask for mDNS no responder; one that does not ask for the test services no
+  # discard, chargen or segmentation pool. The ones that ask link what they asked for alone.
   set(hello_no_tls --forbid "vtr::tls::" --forbid "vtr::x509::" --forbid "vtr::crypto::"
     --forbid "hmac_drbg" --forbid "https_server" --forbid "connection_budget")
+  set(hello_no_mdns --forbid "vtr::mdns::" --forbid "native_mdns")
+  set(hello_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
+    --forbid "native_test_services" --forbid "tso_pool")
   if(TARGET hello_web)
-    add_test(NAME hello_web_footprint_no_tls COMMAND ${Python3_EXECUTABLE}
-      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web> ${hello_no_tls})
-    set_tests_properties(hello_web_footprint_no_tls PROPERTIES
-      LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+    foreach(option tls mdns test_services)
+      add_test(NAME hello_web_footprint_no_${option} COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
+        ${hello_no_${option}})
+      set_tests_properties(hello_web_footprint_no_${option} PROPERTIES
+        LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+    endforeach()
+  endif()
+  if(TARGET hello_web_mdns)
+    add_test(NAME hello_web_mdns_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_mdns>
+      --require "vtr::mdns::responder<" --require "native_mdns<" ${hello_no_tls}
+      ${hello_no_test_services})
+    set_tests_properties(hello_web_mdns_footprint PROPERTIES
+      LABELS "footprint;build-target:hello_web_mdns" TIMEOUT 60)
   endif()
   if(TARGET hello_web_https)
     add_test(NAME hello_web_https_footprint COMMAND ${Python3_EXECUTABLE}
@@ -78,6 +106,14 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
       --https ${VTR_ROOT}/examples/web-app/tests/test_ca.pem)
     set_tests_properties(hello_web_https_qemu PROPERTIES
       LABELS "netns;qemu;build-target:hello_web_https" TIMEOUT 120)
+  endif()
+  # The same on hello_web_mdns, its address found by resolving vtr.local with mDNS.
+  if(TARGET hello_web_mdns)
+    add_test(NAME hello_web_mdns_qemu COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
+      $<TARGET_FILE_DIR:hello_web_mdns>/hello_web_mdns.img --arch ${VTR_UEFI_ARCH} --mdns vtr)
+    set_tests_properties(hello_web_mdns_qemu PROPERTIES
+      LABELS "netns;qemu;build-target:hello_web_mdns" TIMEOUT 120)
   endif()
   # tools/run.py's serve mode on this application (QEMU's user-mode network).
   if(VTR_UEFI_ARCH STREQUAL "x86_64")

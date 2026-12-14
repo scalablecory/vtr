@@ -7,17 +7,27 @@
 # - x86_64-uefi or aarch64-uefi (kvm-x86_64, qemu-aarch64): the UEFI image `n` (n.elf,
 #   n.efi and the ESP n.img), virtio-net, DHCP and the console (vtr_app_uefi).
 # - Any other platform: nothing (it has no web host).
-# DEPS are the components the SOURCES use beyond web and the host's.
+# DEPS are the components the SOURCES use beyond web and the host's. HOSTS (default: linux
+# sim uefi) limits the builds to those hosts, for SOURCES that ask for a host option a host
+# does not serve (web::mdns and web::test_services have no Linux part yet).
 function(vtr_app)
-  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS;HOSTS" ${ARGN})
+  if(NOT A_HOSTS)
+    set(A_HOSTS linux sim uefi)
+  endif()
   set(host ${VTR_ROOT}/platforms/web-host)
   if(NOT VTR_FREESTANDING)
     if(NOT VTR_BUILD_EXAMPLES)
       return()
     endif()
-    vtr_example(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/linux/src/main.cpp
-      DEPS web http dns uring executor pools random random-linux ${A_DEPS})
-    target_include_directories(${A_NAME} PRIVATE ${host}/linux/include ${host}/common/include)
+    if("linux" IN_LIST A_HOSTS)
+      vtr_example(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/linux/src/main.cpp
+        DEPS web http dns uring executor pools random random-linux ${A_DEPS})
+      target_include_directories(${A_NAME} PRIVATE ${host}/linux/include ${host}/common/include)
+    endif()
+    if(NOT "sim" IN_LIST A_HOSTS)
+      return()
+    endif()
     set(deps "")
     foreach(d IN ITEMS web http dns netstack executor pools simulation ${A_DEPS})
       vtr_require(${d})
@@ -28,7 +38,7 @@ function(vtr_app)
     target_link_libraries(${A_NAME}_sim PUBLIC ${deps})
     target_include_directories(${A_NAME}_sim PUBLIC ${host}/sim/include ${host}/common/include)
     _vtr_link_common(${A_NAME}_sim)
-  elseif(VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$")
+  elseif(VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$" AND "uefi" IN_LIST A_HOSTS)
     vtr_app_uefi(NAME ${A_NAME} SOURCES ${A_SOURCES} DEPS ${A_DEPS})
   endif()
 endfunction()

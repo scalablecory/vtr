@@ -5,14 +5,16 @@
 // address and the routes; a fetch resolves through the name servers of /etc/resolv.conf
 // (its IPv4 ones, at most three, read once at start: dns::parse_resolv_conf). Every
 // secret and seed comes from getrandom(2). Hosted: the pools are static, the rest lives in
-// run's frame for the process's life. An application that also asks for HTTPS passes a
-// `web::https` first, declared with that overload by <vtr/web/https.hpp> (decision 0103);
-// `--https-port N` then replaces its port.
+// run's frame for the process's life. Of the host options (decision 0104,
+// <vtr/web_host/options.hpp>), passed among the state, this host serves web::https
+// (<vtr/web/https.hpp>, decision 0103; `--https-port N` then replaces its port); web::mdns
+// and web::test_services are not served here yet (their headers do not compile on it).
 #pragma once
 
 #include <cstdint>
 #include <cstdio>
 #include <span>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vtr/dns/connect.hpp>
@@ -25,6 +27,7 @@
 #include <vtr/uring/net.hpp>
 #include <vtr/uring/ring.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/options.hpp>
 
 namespace vtr::platform {
 // The application file's entry, which calls web::run; main calls it.
@@ -98,6 +101,7 @@ inline fixed_buffer_pool<4096, web_host::max_connections + 8> resp_pool;
 
 // Plain HTTP alone: the accept loop on the host's port, with the signal watcher.
 struct plain_server {
+  explicit plain_server(std::tuple<> /*no options*/) noexcept {}
   // Nothing more to open.
   bool open(uring::ring&) noexcept { return true; }
   void announce() const noexcept {}
@@ -151,16 +155,29 @@ int run_with(Server& server, State&&... state) {
   return 0;
 }
 
+// The server for a set of host options: plain_server for none; <vtr/web_host/host_https.hpp>
+// gives web::https's. This host serves no other option.
+template <class... Options>
+struct server_for;
+// No option: plain HTTP.
+template <>
+struct server_for<> {
+  using type = plain_server;
+};
+
 } // namespace linux_host
 
-struct https; // <vtr/web/https.hpp>
-
-// Serves `Api` over `state` until a signal (see the header comment).
-template <class Api, class... State>
-  requires(!(std::is_same_v<std::remove_cvref_t<State>, https> || ...))
-int run(State&&... state) {
-  linux_host::plain_server server;
-  return linux_host::run_with<Api>(server, std::forward<State>(state)...);
+// Serves `Api` over the state among `args`, with the host options among them, until a
+// signal (see the header comment).
+template <class Api, class... Args>
+int run(Args&&... args) {
+  return web_host::split_options(
+      []<class... Options, class... State>(std::tuple<const Options&...> options,
+                                           State&&... state) {
+        typename linux_host::server_for<Options...>::type server(options);
+        return linux_host::run_with<Api>(server, std::forward<State>(state)...);
+      },
+      std::forward<Args>(args)...);
 }
 
 } // namespace vtr::web
