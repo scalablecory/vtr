@@ -745,6 +745,14 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the GCC co_await self-review (2026-12-14): `tools/probe.py --like TARGET`
+        compiles and links one file as a ctest target would; `mutate.py --match` checks
+        the whole spec first; `tests.md` names `--check-spec` for a Python tool's spec;
+        the vtr-worker file says GCC's bugzilla refuses automated clients; the C++
+        expression helpers move from `source_lint.py` (1075 lines) into `cxx.py`; the
+        15 `await-operand` backlog sites are rewritten (none changes its result under
+        GCC); `await-operand` reads a lambda with a trailing return type in a loop
+        condition as an initializer list (no test).
   - [ ] From the 13j tls_stream self-review (2026-12-14): `ci.sh deps` checks that every
         compliance matrix and survey test citation names an existing `TEST_CASE` (a text
         scan, seconds; a renamed netstack test broke three rows that only `ci.sh
