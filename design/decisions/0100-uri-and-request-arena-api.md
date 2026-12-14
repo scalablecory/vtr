@@ -70,7 +70,7 @@ the arena, and its tests' failing arena source was written twice.
   `test_arenas`) is the one arena source that counts loans and fails the k-th allocation,
   for every test of a per-request arena.
 
-## Amendment (2026-12-14): what decoded text may hold, and request-target refusals
+## Decision (amendment, 2026-12-14): what decoded text may hold, and target refusals
 After the adversarial review of `uri` (`plan/reviews/2026-12-14-uri.md`).
 - **10. Refused by default in what `web` binds**: a catch-all with a "." or ".." segment,
   raw or decoded from "%2E" (400): a catch-all is where a static-file handler takes its
