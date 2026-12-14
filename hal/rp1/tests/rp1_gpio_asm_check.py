@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the AArch64 code generated for RP1 GPIO pin accesses (rp1_gpio_asm_check).
 
-Usage: gpio_asm_check.py CLANG VTR_ROOT gpio_asm_probe.cpp
+Usage: rp1_gpio_asm_check.py CLANG VTR_ROOT rp1_gpio_asm_probe.cpp
 
 Compiles the probe for aarch64-linux-gnu at -O2 with every library's include directory and
 hal/rp1's, and checks each function: a static pin's write or toggle is the load of the RIO

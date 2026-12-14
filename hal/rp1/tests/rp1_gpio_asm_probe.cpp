@@ -1,4 +1,4 @@
-// Compiled for AArch64 at -O2 by gpio_asm_check.py, which reads each function's code. The
+// Compiled for AArch64 at -O2 by rp1_gpio_asm_check.py, which reads each function's code. The
 // window is the one map_bars gives on hardware (rp1::mmio_window<>: SYS_RIO0's base found
 // at run time), so a static pin's access is a constant offset from the base it holds.
 #include <cstdint>

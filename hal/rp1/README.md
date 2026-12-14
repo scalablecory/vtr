@@ -89,6 +89,8 @@ Footprint gate: `rp1_footprint`
 - `tests/gpio_model.hpp`: IO_BANK0, SYS_RIO0 and PADS_BANK0's register model (its header
   says which parts rest on the datasheet and which on Linux's behaviour).
 - `tests/gpio_rig.hpp`: the fixture brought up, the GPIO model attached, a bank built.
+- `tests/rp1_gpio_asm_check.py`, `tests/rp1_gpio_asm_probe.cpp`: the AArch64 code of a
+  static pin's accesses (one store each).
 - `fuzz/rp1_gpio_seeds.py`: writes `fuzz/rp1_gpio_corpus/`.
 - `tests/mutations.json`: the mutations `rp1_test` and `rp1_gpio_test` kill.
 

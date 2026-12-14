@@ -10,6 +10,8 @@ store at the constant register offset; with a fixed base, the mask and the addre
 from constants and one store; a static read is a load at GPLEV0's offset and a bit
 extract; a run-time pin's write computes its word and mask (more instructions). Prints the
 code of every function.
+
+Mirrored in hal/rp1/tests/rp1_gpio_asm_check.py: change both.
 """
 import glob
 import os
