@@ -205,18 +205,47 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - [ ] a `source_lint.py` ratchet: a public function that reaches `vtr::raise`
             has a `Throws:` line (item 13); `check_release.py` requires `### Errors`
             in a library that throws (item 14).
-- [ ] E4b. RTTI in the no-OS runtime:
-      - [ ] the `__cxxabiv1` type-info classes, `__dynamic_cast` (including virtual and
-            ambiguous bases) and `std::type_info`;
-      - [ ] handler matching through them;
-      - [ ] tests against the hosted ABI's results for the same hierarchies, on every
-            no-OS preset;
-      - [ ] the size of type-info data in the M1 images recorded.
+- [x] E4b. RTTI in the no-OS runtime (`libraries/core/cxxabi`):
+      - [x] the `__cxxabiv1` type-info classes, `__dynamic_cast` (including virtual and
+            ambiguous bases) and `std::type_info`: `__vmi_class_type_info` through a
+            bounded class-hierarchy walk (`src/class_walk.cpp`), the fundamental,
+            pointer, pointer-to-member, function, enum and array type-infos and the
+            fundamental type-info objects (`src/type_info.cpp`), `__cxa_bad_cast`,
+            `__cxa_bad_typeid`; `std::type_info` comparison by merged names
+            (`__GXX_MERGED_TYPEINFO_NAMES=1` in no-OS `vtr_profile`, no `strcmp`).
+      - [x] handler matching through them: unambiguous public bases, and pointers with
+            [except.handle]'s conversions (`src/pointer_type_info.cpp`); a thrown null
+            pointer is caught (`begin_catch` returns `std::optional<void*>`).
+      - [x] tests against the hosted ABI's results for the same hierarchies: the 91-case
+            table of `vtr/cxxabi/testing/rtti_cases.hpp`, answered by libsupc++ in
+            `cxxabi_rtti_test` and checked in as `rtti_expected.hpp`, which
+            `unwind_frames_qemu` asserts on kvm-x86_64, qemu-aarch64, qemu-aarch64-kernel
+            and qemu-riscv32; five fatal images for the walk's bounds; mutations in
+            `libraries/core/cxxabi/tests/mutations.json`. Two cases where libsupc++
+            departs from the standard are listed in `rtti_divergences`, and the runtime
+            follows the standard there.
+            - [ ] The table on qemu-cortex-m, with E5's runtime (the preset builds; it has
+                  no C++ runtime yet).
+            - [ ] A pointer to an incomplete class caught as a pointer to its base: not
+                  handled beyond equal types, and no case reaches it.
+            - [ ] Three defensive checks no well-formed image reaches survive their
+                  mutations (recorded in the spec): the construction-vtable consistency
+                  check, a null vtable below a valid whole object, a class compiled
+                  without RTTI.
+      - [x] the size of type-info data in the M1 images recorded:
+            `research/cxx-exceptions-rtti-noos/type-info-sizes.md` (kvm-x86_64
+            `web_app_uefi` and qemu-aarch64-kernel `web_app_kernel` built with `-frtti`:
+            0 bytes, as neither has a polymorphic class; E6 measures again with
+            exceptions on).
 - [ ] E5. The EHABI unwinder and `__aeabi_unwind_cpp_pr0/1/2` for Cortex-M.
 - [ ] E6. Runtime tests on all five no-OS presets:
       - [ ] both sides, nested throws, pool exhaustion, an ISR frame, a frame with no
             table;
       - [ ] fuzz targets for the CFI and LSDA parsers;
+      - [ ] a qemu-riscv32 case in `unwind_frames` that checks each LSDA table whose
+            end wraps 32 bits returns `truncated`, which kills the three surviving
+            `lsda.hpp` mutants of `libraries/core/cxxabi/tests/mutations.json` with
+            `--cmd`;
       - [ ] `-fno-exceptions` and `-fno-rtti` removed from `vtr_profile`, every footprint gate
             re-baselined, and the M1 sizes recorded.
 - [ ] E7. `task`, `task_scope` and the executors: propagation across `co_await`, the

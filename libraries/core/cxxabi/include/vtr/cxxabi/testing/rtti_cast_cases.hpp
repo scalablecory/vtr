@@ -14,7 +14,8 @@
 namespace vtr::cxxabi::testing::rtti {
 
 // `pointer`, through a volatile, so the compiler cannot fold a cast of it.
-template <typename T> T* opaque(T* pointer) noexcept {
+template <typename T>
+T* opaque(T* pointer) noexcept {
   T* volatile kept = pointer;
   return kept;
 }
@@ -36,8 +37,8 @@ inline int which(const void* got, std::initializer_list<const void*> candidates)
 
 inline C0::C0() {
   // Inside C0's constructor the object is a C0: no cast reaches C1 or CC.
-  seen_in_c0 = which(dynamic_cast<C1*>(opaque(this)), {}) * 10 +
-               which(dynamic_cast<CC*>(opaque(this)), {});
+  seen_in_c0 =
+      which(dynamic_cast<C1*>(opaque(this)), {}) * 10 + which(dynamic_cast<CC*>(opaque(this)), {});
 }
 inline C1::C1() {
   // Inside C1's constructor the object is a C1: the cast reaches C1, not CC.
@@ -214,9 +215,8 @@ inline int cast_private_p_to_g2_of_g2() {
 
 inline int cast_v_to_k_of_kk() {
   KK object;
-  return which(dynamic_cast<K*>(opaque<V>(&object)),
-               {static_cast<K*>(static_cast<K1*>(&object)),
-                static_cast<K*>(static_cast<K2*>(&object))});
+  return which(dynamic_cast<K*>(opaque<V>(&object)), {static_cast<K*>(static_cast<K1*>(&object)),
+                                                      static_cast<K*>(static_cast<K2*>(&object))});
 }
 inline int cast_v_to_k2_of_kk() {
   KK object;
@@ -297,18 +297,30 @@ inline int typeid_dynamic_and_static() {
 }
 inline int typeid_fundamentals_named() {
   // Each fundamental type-info the runtime defines, by its first mangled letter.
-  const char* names[] = {typeid(void).name(),           typeid(bool).name(),
-                         typeid(char).name(),           typeid(signed char).name(),
-                         typeid(unsigned char).name(),  typeid(short).name(),
-                         typeid(unsigned short).name(), typeid(int).name(),
-                         typeid(unsigned).name(),       typeid(long).name(),
-                         typeid(unsigned long).name(),  typeid(long long).name(),
-                         typeid(unsigned long long).name(), typeid(float).name(),
-                         typeid(double).name(),         typeid(long double).name(),
-                         typeid(wchar_t).name(),        typeid(char8_t).name(),
-                         typeid(char16_t).name(),       typeid(char32_t).name(),
-                         typeid(decltype(nullptr)).name(), typeid(const char*).name(),
-                         typeid(void*).name(),          typeid(const void*).name()};
+  const char* names[] = {typeid(void).name(),
+                         typeid(bool).name(),
+                         typeid(char).name(),
+                         typeid(signed char).name(),
+                         typeid(unsigned char).name(),
+                         typeid(short).name(),
+                         typeid(unsigned short).name(),
+                         typeid(int).name(),
+                         typeid(unsigned).name(),
+                         typeid(long).name(),
+                         typeid(unsigned long).name(),
+                         typeid(long long).name(),
+                         typeid(unsigned long long).name(),
+                         typeid(float).name(),
+                         typeid(double).name(),
+                         typeid(long double).name(),
+                         typeid(wchar_t).name(),
+                         typeid(char8_t).name(),
+                         typeid(char16_t).name(),
+                         typeid(char32_t).name(),
+                         typeid(decltype(nullptr)).name(),
+                         typeid(const char*).name(),
+                         typeid(void*).name(),
+                         typeid(const void*).name()};
   int sum = 0;
   for (const char* name : names) {
     sum = sum * 3 % 100003 + static_cast<unsigned char>(name[0]) +

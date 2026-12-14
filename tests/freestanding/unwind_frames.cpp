@@ -469,8 +469,8 @@ int by_fundamental() {
 }
 
 bool cxx_case() {
-  const int results[] = {by_type(), by_base(), by_std_base(),  catch_all_after_typed(),
-                         nested(),  rethrow(), cleanup_runs(), exception_ptr_rethrow(),
+  const int results[] = {by_type(),       by_base(), by_std_base(),  catch_all_after_typed(),
+                         nested(),        rethrow(), cleanup_runs(), exception_ptr_rethrow(),
                          by_fundamental()};
   const int expected[] = {7, 8, 1, 9, 10, 11, 12, 13, 14};
   bool ok = live_errors == 0 && vtr::cxxabi::this_core_state().pool.in_use() == 0 &&
@@ -537,9 +537,8 @@ struct two_base_info {
   __cxxabiv1::__vmi_class_type_info info{"9malformed", 0};
   __cxxabiv1::__base_class_type_info second{};
 };
-static_assert(sizeof(two_base_info) ==
-                  sizeof(__cxxabiv1::__vmi_class_type_info) +
-                      sizeof(__cxxabiv1::__base_class_type_info),
+static_assert(sizeof(two_base_info) == sizeof(__cxxabiv1::__vmi_class_type_info) +
+                                           sizeof(__cxxabiv1::__base_class_type_info),
               "the second entry follows the first");
 
 // 3 to 7: a walk over malformed type-infos, or a cast of an object with no vtable.
@@ -576,9 +575,9 @@ void malformed_rtti_case(int which) {
     vtr::cxxabi::testing::rtti::S1 victim;
     const void* none = nullptr;
     __builtin_memcpy(static_cast<void*>(&victim), &none, sizeof(none));
-    sink = dynamic_cast<vtr::cxxabi::testing::rtti::S2*>(
-               vtr::cxxabi::testing::rtti::opaque<vtr::cxxabi::testing::rtti::S0>(&victim)) ==
-           nullptr;
+    sink =
+        dynamic_cast<vtr::cxxabi::testing::rtti::S2*>(
+            vtr::cxxabi::testing::rtti::opaque<vtr::cxxabi::testing::rtti::S0>(&victim)) == nullptr;
     return;
   }
   sink = bad.info.__do_upcast(target, &object) ? 1 : 0;

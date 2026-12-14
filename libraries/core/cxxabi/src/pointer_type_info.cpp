@@ -88,8 +88,8 @@ bool __pointer_type_info::__pointer_catch(const __pbase_type_info* thrown, void*
 
 // Members of one class only; the member's type converts by qualification alone, so no
 // level of it is the first (no base-class or `void*` conversion).
-bool __pointer_to_member_type_info::__pointer_catch(const __pbase_type_info* thrown,
-                                                    void** object, unsigned outer) const {
+bool __pointer_to_member_type_info::__pointer_catch(const __pbase_type_info* thrown, void** object,
+                                                    unsigned outer) const {
   const auto* other = static_cast<const __pointer_to_member_type_info*>(thrown);
   if (!same_type(*__context, *other->__context)) {
     return false;

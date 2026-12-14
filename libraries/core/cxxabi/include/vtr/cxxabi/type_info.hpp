@@ -132,7 +132,7 @@ public:
 class __vmi_class_type_info : public __class_type_info { // NOLINT(readability-identifier-naming)
 public:
   // `__flags`: hints about repeated bases, which the walk does not need.
-  enum __flags_masks : unsigned {      // NOLINT(readability-identifier-naming)
+  enum __flags_masks : unsigned {    // NOLINT(readability-identifier-naming)
     __non_diamond_repeat_mask = 0x1, // NOLINT(readability-identifier-naming)
     __diamond_shaped_mask = 0x2      // NOLINT(readability-identifier-naming)
   };
@@ -155,14 +155,14 @@ public:
 class __pbase_type_info : public std::type_info { // NOLINT(readability-identifier-naming)
 public:
   // `__flags`: the pointee's qualifiers, then markers that are not qualifiers.
-  enum __masks : unsigned {          // NOLINT(readability-identifier-naming)
-    __const_mask = 0x1,              // NOLINT(readability-identifier-naming)
-    __volatile_mask = 0x2,           // NOLINT(readability-identifier-naming)
-    __restrict_mask = 0x4,           // NOLINT(readability-identifier-naming)
-    __incomplete_mask = 0x8,         // NOLINT(readability-identifier-naming)
-    __incomplete_class_mask = 0x10,  // NOLINT(readability-identifier-naming)
-    __transaction_safe_mask = 0x20,  // NOLINT(readability-identifier-naming)
-    __noexcept_mask = 0x40           // NOLINT(readability-identifier-naming)
+  enum __masks : unsigned {         // NOLINT(readability-identifier-naming)
+    __const_mask = 0x1,             // NOLINT(readability-identifier-naming)
+    __volatile_mask = 0x2,          // NOLINT(readability-identifier-naming)
+    __restrict_mask = 0x4,          // NOLINT(readability-identifier-naming)
+    __incomplete_mask = 0x8,        // NOLINT(readability-identifier-naming)
+    __incomplete_class_mask = 0x10, // NOLINT(readability-identifier-naming)
+    __transaction_safe_mask = 0x20, // NOLINT(readability-identifier-naming)
+    __noexcept_mask = 0x40          // NOLINT(readability-identifier-naming)
   };
   __pbase_type_info(const char* name, unsigned flags, const std::type_info* pointee) noexcept
       : std::type_info(name), __flags(flags), __pointee(pointee) {}
@@ -178,8 +178,8 @@ public:
   virtual bool __pointer_catch(const __pbase_type_info* thrown, void** object,
                                unsigned outer) const;
 
-  unsigned __flags;                 // NOLINT: the ABI's layout and name
-  const std::type_info* __pointee;  // NOLINT: the ABI's layout and name
+  unsigned __flags;                // NOLINT: the ABI's layout and name
+  const std::type_info* __pointee; // NOLINT: the ABI's layout and name
 };
 
 // A pointer type: `T*` converts to `void*` at the first level and to a base class.

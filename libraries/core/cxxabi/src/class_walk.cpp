@@ -28,10 +28,10 @@ using vtr::cxxabi::rtti::same_type;
 // One subobject on the current path, linked to the one it is a base of.
 struct node {
   const __class_type_info* type;
-  const char* address;              // null when the walk has no object
-  const __class_type_info* anchor;  // the virtual base the path last entered, or null
-  std::ptrdiff_t offset;            // from the anchor's (or the root's) start
-  bool edge_public;                 // the edge from `parent` is public (the root: true)
+  const char* address;             // null when the walk has no object
+  const __class_type_info* anchor; // the virtual base the path last entered, or null
+  std::ptrdiff_t offset;           // from the anchor's (or the root's) start
+  bool edge_public;                // the edge from `parent` is public (the root: true)
   const node* parent;
 };
 
@@ -66,7 +66,8 @@ const char* virtual_base_address(const char* derived, long vtable_offset) noexce
 }
 
 // Calls `visit(n)` for each subobject reached from `n`, `n` first, depth first.
-template <typename Visit> class walker {
+template <typename Visit>
+class walker {
 public:
   explicit walker(Visit& visit) noexcept : visit_(visit) {}
 
@@ -107,8 +108,8 @@ private:
   unsigned visits_ = 0;
 };
 
-template <typename Visit> void walk_from(const __class_type_info* root, const void* object,
-                                         Visit& visit) {
+template <typename Visit>
+void walk_from(const __class_type_info* root, const void* object, Visit& visit) {
   const node top{.type = root,
                  .address = static_cast<const char*>(object),
                  .anchor = nullptr,
@@ -202,8 +203,9 @@ vtable_prefix prefix_of(const void* object) noexcept {
     vtr::panic("malformed type-info: an object with a null vtable");
   }
   vtable_prefix prefix{};
-  std::memcpy(&prefix.whole_type, vtable - sizeof(void*), sizeof(prefix.whole_type));
-  std::memcpy(&prefix.offset_to_top, vtable - 2 * sizeof(void*), sizeof(prefix.offset_to_top));
+  constexpr std::size_t word = sizeof(const void*);
+  std::memcpy(&prefix.whole_type, vtable - word, word);
+  std::memcpy(&prefix.offset_to_top, vtable - 2 * word, sizeof(std::ptrdiff_t));
   if (prefix.whole_type == nullptr) {
     // A class compiled without RTTI has a null type-info in its vtable.
     vtr::panic("dynamic_cast of an object whose vtable has no type-info");
@@ -249,11 +251,8 @@ extern "C" void* __dynamic_cast(const void* sub, const __class_type_info* src,
       same_type(*whole_type, *dst)) {
     return const_cast<char*>(whole); // NOLINT: the ABI's void*
   }
-  cast_search search{.src = src,
-                     .dst = dst,
-                     .sub = static_cast<const char*>(sub),
-                     .downcast = {},
-                     .in_whole = {}};
+  cast_search search{
+      .src = src, .dst = dst, .sub = static_cast<const char*>(sub), .downcast = {}, .in_whole = {}};
   walk_from(whole_type, whole, search);
   if (search.downcast.unique()) {
     return const_cast<char*>(search.downcast.address()); // NOLINT: the ABI's void*

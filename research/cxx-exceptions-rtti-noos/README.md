@@ -1,7 +1,8 @@
 # Probes for cxx-exceptions-rtti-noos.md
 
 The measurements of [../cxx-exceptions-rtti-noos.md](../cxx-exceptions-rtti-noos.md).
-Single objects and small static programs only; nothing builds the tree. Output goes to
+Single objects and small static programs only; nothing builds the tree but
+`rtti_image.sh`, which builds one image's dependencies in a directory it is given. Output goes to
 `build/eh-probe/` of the checkout.
 
 | File | What it is |
@@ -18,6 +19,9 @@ Single objects and small static programs only; nothing builds the tree. Output g
 | `sizes.py` | Allocated section bytes (code, read-only data, unwind tables) of every image in the five no-OS build trees, as JSON |
 | `compare.py` | Two `sizes.py` results as the tables of `unwind-table-sizes.md` |
 | `unwind-table-sizes.md` | Every image's size before and after phase 13j's E2 kept the unwind tables |
+| `rtti_image.sh` | Builds one image of a preset with RTTI on (through `rtti_cc.sh` and `rtti_link.sh`, launchers that turn `-fno-rtti` into `-frtti` and link the in-tree runtime) and without |
+| `rtti_sizes.py` | The type-info objects, names and class vtables, and the allocated bytes, of images |
+| `type-info-sizes.md` | The M1 images' type-info bytes with RTTI on (phase 13j's E4b) |
 
 Commands, from the checkout root, with the presets configured in the main checkout's
 `build/` (any configured `build/` works: `B=... run_tus.sh`):

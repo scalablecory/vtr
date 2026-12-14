@@ -21,7 +21,8 @@ namespace vtr::cxxabi::testing::rtti {
 
 // Throws its argument from a frame the compiler cannot see into, so every handler is
 // matched at run time.
-template <typename T> [[gnu::noinline]] void throw_value(T value) {
+template <typename T>
+[[gnu::noinline]] void throw_value(T value) {
   throw *opaque(&value);
 }
 
