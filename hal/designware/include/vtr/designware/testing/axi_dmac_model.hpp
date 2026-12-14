@@ -31,10 +31,11 @@
 // is clear), `busy_reset` (a reset while a channel runs).
 // Faults: `error_after` (the channel's next transfer raises `error_bit` after that many
 // items), `stall` (the channel stops moving, still enabled), `ignore_disable` and
-// `ignore_abort` (a wedged channel), `no_writeback`, `reset_stuck`, `gone` (reads all ones,
-// writes dropped).
-// Not modelled: AXI timing, outstanding transactions and the FIFOs (data moves at once);
-// suspend; software handshakes; the other block types; priorities (channels take turns).
+// `ignore_abort` (a wedged channel), `hold_enable` (DMA_TFR at the end with CH_EN left set
+// until a disable), `lag` (a slower channel), `no_writeback`, `reset_stuck`, `gone` (reads all
+// ones, writes dropped). Not modelled: AXI timing, outstanding transactions and the FIFOs (data
+// moves at once); suspend; software handshakes; the other block types; priorities (channels take
+// turns).
 #pragma once
 
 #include <array>
@@ -91,6 +92,8 @@ public:
     int error_after = -1;              // items into the next transfer, then error_bit
     std::uint32_t error_bit = 1u << 7; // SRC_SLV_ERR
     bool stall = false, ignore_disable = false, ignore_abort = false;
+    bool hold_enable = false; // DMA_TFR raised at the chain's end with CH_EN left set
+    time::duration lag{};     // added to `beat` for each of the channel's steps
   };
   vclock clock;
   time::duration beat = time::nanoseconds(50);
@@ -128,7 +131,7 @@ public:
   };
 
 private:
-  enum class step : std::uint8_t { fetch, move, writeback };
+  enum class step : std::uint8_t { fetch, move, writeback, held };
   struct channel {
     bool enabled = false;
     std::uint32_t cfg_l = 0, cfg_h = 0, llp_l = 0, llp_h = 0, ctl_l = 0, ctl_h = 0;

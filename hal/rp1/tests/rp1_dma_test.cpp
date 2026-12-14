@@ -184,9 +184,13 @@ TEST_CASE("rp1 dma: a copy within the SRAM, polled and by MSI") {
     CHECK(c.status.has_value());
     CHECK_EQ(c.transferred, 1000u);
     CHECK(std::memcmp(r.at(0), r.at(4096), 1000) == 0);
+    // A second copy: by MSI only if the first one's vector was acknowledged.
+    CHECK(run_queue(r, q, copy_into(q, r.buf(4096, 1000), r.buf(8192, 1000), c)));
+    CHECK(c.status.has_value());
+    CHECK(std::memcmp(r.at(0), r.at(8192), 1000) == 0);
     CHECK(r.clean());
     if (irqs) {
-      CHECK(r.fx.rp1.msis_for(dma_vector) > 0u);
+      CHECK_EQ(r.fx.rp1.msis_for(dma_vector), 2u);
       CHECK(r.last.irq_polls > 0u);
     }
   }

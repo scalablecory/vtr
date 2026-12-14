@@ -73,7 +73,8 @@ struct fifo_peripheral {
       return dma_request::none;
     if (hs == tx_hs)
       return depth - tx >= burst ? dma_request::burst
-                                 : depth - tx >= 1 ? dma_request::single : dma_request::none;
+             : depth - tx >= 1   ? dma_request::single
+                                 : dma_request::none;
     if (hs == rx_hs)
       return rx >= burst ? dma_request::burst : rx >= 1 ? dma_request::single : dma_request::none;
     return dma_request::none;
@@ -282,7 +283,7 @@ TEST_CASE("dma: a channel is claimed once; past the channels, misaligned or unre
   CHECK_EQ(err(r.dmac.claim(1, r.items(1))), dma_error::unaddressable);
   r.domain.refuse = false;
   CHECK_EQ(err(r.dmac.start()), dma_error::busy); // a channel is claimed
-  *a = {}; // released: claimable again
+  *a = {};                                        // released: claimable again
   CHECK(r.dmac.claim(0, r.items(0)).has_value());
 }
 
@@ -387,7 +388,8 @@ TEST_CASE("dma: refusals: empty, sizes that differ, widths, bursts, too many ite
   CHECK_EQ(err(ch->begin(plan)), dma_error::busy);
 }
 
-TEST_CASE("dma: to a peripheral, paced by its handshake, in bursts and singles, never overflowing") {
+TEST_CASE(
+    "dma: to a peripheral, paced by its handshake, in bursts and singles, never overflowing") {
   rig r;
   auto q = r.queue(3);
   for (std::uint32_t i = 0; i < 64; ++i)
@@ -597,6 +599,22 @@ TEST_CASE("dma: an item without LLI_VALID is fault") {
   r.items(0)[0].ctl_hi &= ~designware::axi_regs::ctl_h_lli_valid;
   r.model.advance_to(time::instant{} + time::microseconds(10));
   CHECK(ch->check(*t).state == dma_state::failed);
+}
+
+TEST_CASE("dma: DMA_TFR with the enable still set stops the channel before it reports done") {
+  rig r;
+  r.model.fault[0].hold_enable = true;
+  auto q = r.queue(0);
+  designware::dma_completion c;
+  r.fill(0, 128, 9);
+  CHECK(r.run(q, copy_into(q, r.buf(0, 128), r.buf(1024, 128), c)));
+  CHECK(c.status.has_value());
+  CHECK(!r.model.running(0)); // disabled by the driver, not left enabled
+  r.model.fault[0].hold_enable = false;
+  CHECK(r.run(q, copy_into(q, r.buf(0, 128), r.buf(2048, 128), c)));
+  CHECK(c.status.has_value());
+  CHECK(same(r, 0, 2048, 128));
+  CHECK_EQ(r.model.violations(), 0u);
 }
 
 TEST_CASE("dma: the enable follows a store barrier, and no register is written while it runs") {

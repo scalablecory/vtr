@@ -847,5 +847,12 @@
  {"file": "hal/rp1/include/vtr/rp1/i2s.hpp", "from": "  return instance == 0 ? gpio_function::a2 : gpio_function::a4;", "to": "  return instance == 0 ? gpio_function::a2 : gpio_function::a2;",
   "test": "rp1_i2s_test", "filter": "Table 4", "why": "I2S1 given I2S0's cell"},
  {"file": "hal/rp1/include/vtr/rp1/i2s.hpp", "from": "  if (pin < 18 || pin > 27 || instance > 1)", "to": "  if (pin < 18 || pin > 28 || instance > 2)",
-  "test": "rp1_i2s_test", "filter": "Table 4", "why": "a pin past the I2S cells, or I2S2, given a function"}
+  "test": "rp1_i2s_test", "filter": "Table 4", "why": "a pin past the I2S cells, or I2S2, given a function"},
+ {"file": "hal/rp1/include/vtr/rp1/dma.hpp", "from": "    if (p_.id() != block_id::dma)", "to": "    if (false)", "test": "rp1_dma_test", "filter": "not the DMA controller", "why": "another block driven as the DMA controller"},
+ {"file": "hal/rp1/include/vtr/rp1/dma.hpp", "from": "  void acknowledge() noexcept { p_.acknowledge(0); }", "to": "  void acknowledge() noexcept {}", "test": "rp1_dma_test", "filter": "a copy within the SRAM", "why": "the DMA block's level source never re-armed: no MSI after the first"},
+ {"file": "hal/rp1/include/vtr/rp1/dma.hpp", "from": "    return dma_addr{system_sram_base + offset_ + (at - lo)};", "to": "    return dma_addr{system_sram_base + (at - lo)};", "test": "rp1_dma_test", "filter": "SRAM domain maps only", "why": "the mapping's offset into the SRAM ignored"},
+ {"file": "hal/rp1/include/vtr/rp1/dma.hpp", "from": "    if (base_ == nullptr || at < lo || at - lo > bytes_ || region.size() > bytes_ - (at - lo) ||", "to": "    if (base_ == nullptr || at < lo ||", "test": "rp1_dma_test", "filter": "SRAM domain maps only", "why": "a span past the mapping's end translated"},
+ {"file": "hal/rp1/include/vtr/rp1/dma.hpp", "from": "        offset_ + bytes_ > sram_bytes)", "to": "        false)", "test": "rp1_dma_test", "filter": "SRAM domain maps only", "why": "a mapping past the SRAM's end accepted"},
+ {"file": "hal/rp1/include/vtr/rp1/dma.hpp", "from": "dma_addr{spi.system_address() + designware::ssi_regs::dr0},", "to": "dma_addr{spi.system_address()},", "test": "rp1_dma_test", "filter": "SPI0 over DMA", "why": "the engine pointed at CTRLR0 instead of DR"},
+ {"file": "hal/rp1/include/vtr/rp1/spi.hpp", "from": "           std::move(selects), std::move(dma)) {}", "to": "           std::move(selects), (static_cast<void>(dma), Dma{})) {}", "test": "rp1_dma_test", "filter": "SPI0 over DMA", "why": "the DMA path not passed to the controller"}
 ]

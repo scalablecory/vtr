@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+The DMA controller (decision 0095's ordering): `dma_block` (the DMA block on designware's
+DW_axi_dmac), `sram_domain` (a DMA domain over BAR2's mapping at RP1's SRAM system address),
+the DREQ table (`dreq`, `spi_dreq`, `i2s_dreq`; unverified, from Linux's bindings) and
+`ssi_dma_for`; `spi_block` takes a DMA path, so a native select carries any length.
+`rp1_model::device_access` for RP1's own bus masters, the model's SRAM aligned as a mapped
+BAR, and `rp1_dma_test`.
+
 ## 0.4.0
 
 The PWM blocks and the clock outputs, experimental (decision 0088): `pwm_block` (PWM0 and

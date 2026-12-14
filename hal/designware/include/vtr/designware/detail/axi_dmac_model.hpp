@@ -15,7 +15,7 @@ inline dma_request axi_dmac_model::req(const channel& c) noexcept {
 
 inline bool axi_dmac_model::can_act(unsigned i) noexcept {
   channel& c = ch_[i];
-  if (!c.enabled || fault[i].stall)
+  if (!c.enabled || fault[i].stall || c.at == step::held)
     return false;
   if (c.at != step::move)
     return true;
@@ -69,7 +69,7 @@ inline void axi_dmac_model::fail(channel& c, std::uint32_t bit) noexcept {
 
 inline void axi_dmac_model::act(unsigned i) noexcept {
   channel& c = ch_[i];
-  c.ready = clock.at + beat;
+  c.ready = clock.at + beat + fault[i].lag;
   ++transactions;
   switch (c.at) {
   case step::fetch:
@@ -80,6 +80,8 @@ inline void axi_dmac_model::act(unsigned i) noexcept {
     break;
   case step::writeback:
     writeback(c);
+    break;
+  case step::held: // can_act keeps a held channel out
     break;
   }
 }
@@ -142,7 +144,10 @@ inline void axi_dmac_model::writeback(channel& c) noexcept {
   raise(c, axi_regs::int_block_tfr);
   if ((c.ctl_h & axi_regs::ctl_h_lli_last) != 0) {
     raise(c, axi_regs::int_dma_tfr);
-    c.enabled = false;
+    if (fault[static_cast<std::size_t>(&c - ch_.data())].hold_enable)
+      c.at = step::held; // DMA_TFR with CH_EN still set, until a disable
+    else
+      c.enabled = false;
     return;
   }
   c.at = step::fetch;
@@ -159,7 +164,8 @@ inline std::uint32_t axi_dmac_model::read(std::uint32_t off) noexcept {
   if (gone)
     return 0xffff'ffffu;
   if (off >= channel_base && off < channel_base + channel_stride * channel_count)
-    return read_channel((off - channel_base) / channel_stride, (off - channel_base) % channel_stride);
+    return read_channel((off - channel_base) / channel_stride,
+                        (off - channel_base) % channel_stride);
   switch (off) {
   case axi_regs::id:
   case 0x004:

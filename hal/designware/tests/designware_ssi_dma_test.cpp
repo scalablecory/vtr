@@ -288,6 +288,24 @@ TEST_CASE("designware ssi dma: a native select carries a transfer past the FIFO 
   }
 }
 
+TEST_CASE("designware ssi dma: a slow TX channel: the FIFO filled first keeps a native select") {
+  fixture<native_t> f;
+  REQUIRE(f.started);
+  echo_target t;
+  f.model.connect_native(0, t);
+  auto d = f.ctl->attach({.chip_select = 0, .max_hz = 10'000'000});
+  REQUIRE(d.has_value());
+  // A 5 us step: the first words come late and a select taken before the FIFO holds its
+  // lead drops between bursts.
+  f.engine.fault[0].lag = time::microseconds(5);
+  spi::completion c;
+  CHECK(f.run(send(*d, filled(f, 100), message::exchange(100), c)));
+  CHECK(c.status.has_value());
+  CHECK_EQ(t.selects, 1u);
+  CHECK_EQ(t.words, 100u);
+  CHECK_EQ(f.violations(), 0u);
+}
+
 TEST_CASE("designware ssi dma: the handshake levels follow the FIFO depth") {
   for (const std::uint32_t depth : {8u, 16u, 32u}) {
     fixture<native_t> f(false, {.tx_depth = depth, .rx_depth = depth});
@@ -341,6 +359,44 @@ TEST_CASE("designware ssi dma: a chain's error is fault, the next transfer works
   f.engine.fault[1].error_after = -1;
   CHECK(f.run(send(*d, filled(f, 100), message::exchange(100), c)));
   CHECK(c.status.has_value());
+}
+
+TEST_CASE("designware ssi dma: a chain's error before the select is fault, not the bound") {
+  fixture<gpio_t> f;
+  REQUIRE(f.started);
+  echo_target t;
+  f.model.connect_gpio(0, t);
+  auto d = f.ctl->attach({.chip_select = 0, .max_hz = 10'000'000});
+  REQUIRE(d.has_value());
+  f.engine.fault[0].error_after = 1; // the TX chain fails after its first item
+  spi::completion c;
+  CHECK(f.run(send(*d, filled(f, 100), message::exchange(100), c)));
+  CHECK_EQ(c.status.error_or(no_error), error::fault);
+  CHECK_EQ(f.ctl->stats().dma_faults, 1u);
+  CHECK_EQ(f.ctl->stats().timeouts, 0u);
+  CHECK_EQ(t.words, 0u);
+  CHECK_EQ(f.model.dmacr, 0u);
+}
+
+TEST_CASE("designware ssi dma: with a slow RX channel the transfer ends when the last word is in") {
+  for (const bool irqs : {false, true}) {
+    fixture<gpio_t> f(irqs);
+    REQUIRE(f.started);
+    echo_target t;
+    f.model.connect_gpio(0, t);
+    auto d = f.ctl->attach({.chip_select = 0, .max_hz = 10'000'000});
+    REQUIRE(d.has_value());
+    f.engine.fault[1].lag = time::microseconds(20); // the wire is done long before RX
+    spi::completion c;
+    CHECK(f.run(send(*d, filled(f, 24), message::exchange(24), c)));
+    CHECK(c.status.has_value());
+    CHECK_EQ(c.transferred, 24u);
+    CHECK_EQ(t.words, 24u);
+    for (std::uint32_t i = 0; i < 24; ++i)
+      CHECK_EQ(c.buffer.bytes()[i], static_cast<std::byte>(~(i * 7 + 1)));
+    CHECK(!f.engine.running(0) && !f.engine.running(1));
+    CHECK_EQ(f.violations(), 0u);
+  }
 }
 
 TEST_CASE("designware ssi dma: a channel that will not stop keeps the lease, then fault") {

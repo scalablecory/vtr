@@ -466,7 +466,7 @@ bool ssi_controller<B, Clock, Cs, Depth, Dma>::step_running_dma(time::instant no
     release();
     return complete(dma_.received(), spi::error::fault);
   }
-  if ((raw & int_rxo) != 0) {
+  if ((raw & int_rxo) != 0) { // the engine fell behind: a received word was lost
     (void)rd(rxoicr);
     ++stats_.overruns;
     release();

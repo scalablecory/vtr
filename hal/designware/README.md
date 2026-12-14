@@ -1,16 +1,17 @@
 # designware
 
-Status: experimental (0.2.0). Decisions 0088 and 0098.
+Status: experimental (0.3.0). Decisions 0088, 0095 and 0098.
 
 Names: target `vtr::designware`, include `<vtr/designware/...>`, namespace
 `vtr::designware`.
 
-Drivers for the Synopsys DesignWare APB bus blocks that several SoCs carry: DW_apb_i2c as
-decision 0088's I²C controller, DW_apb_ssi as its SPI controller and DW_apb_i2s as its I²S
-controller, each over any `regs::bus`. A platform or chip driver (RP1's `i2c_block`,
-`spi_block` and `i2s_block`) supplies the registers, the block's clock rate and its
-interrupt; nothing here names a chip. The register map and SCL counts are also what the
-RP2350's synchronous `i2c_master` uses.
+Drivers for the Synopsys DesignWare bus blocks that several SoCs carry: DW_apb_i2c as
+decision 0088's I²C controller, DW_apb_ssi as its SPI controller, DW_apb_i2s as its I²S
+controller, and the DW_axi_dmac DMA controller, each over any `regs::bus`. A platform or
+chip driver (RP1's `i2c_block`, `spi_block`, `i2s_block` and `dma_block`) supplies the
+registers, the block's clock rate, its interrupt and the DMA domain; nothing here names a
+chip. The register map and SCL counts are also what the RP2350's synchronous `i2c_master`
+uses.
 
 - I²C master, 7-bit addresses, standard and fast mode (fast plus where the board allows),
   repeated START, probes; transfers of any length through the 32-entry FIFOs, polled or by
@@ -19,20 +20,39 @@ RP2350's synchronous `i2c_master` uses.
   TX_FLUSH_CNT), arbitration loss, a stretch past a bounded time, a stalled block, and a
   bus clear (nine SCL pulses and a STOP through recovery lines) when SDA is held low.
 - SPI master, modes 0 to 3, words of 4 to 32 bits, the block's own chip selects (one FIFO
-  burst) and GPIO chip selects (any length, setup, hold and idle times, either polarity).
+  burst, or any length over DMA) and GPIO chip selects (any length, setup, hold and idle
+  times, either polarity).
+- DMA (DW_axi_dmac): channels claimed once, linked-list transfers memory to memory and
+  to or from a peripheral paced by its handshake, completion by interrupt or by poll,
+  errors, stops and a dropped link as values, generation-checked tickets, a channel that
+  will not stop keeping its leases; a lease queue on one channel; SPI over two channels.
 - I²S stereo stream on channel 0, the I²S format, 16-, 24- and 32-bit samples in 16-, 24-
   or 32-bit slots; the controller role on a master build, the target role on a slave one;
   the FIFOs by interrupt or by poll; underruns and overruns reported and counted.
 - Every wait has a bound in time; a dropped link (all ones) is fault.
-- Register models of the three blocks, a virtual clock and a drive loop for tests.
+- Register models of the four blocks, a virtual clock, a drive loop and a lockstep of two
+  models for tests.
 
 API: `vtr/designware/i2c.hpp` (`i2c_controller`, `i2c_config`, `bus_recovery`),
 `vtr/designware/i2c_bus.hpp` (`i2c_regs`, `i2c_timing_for`, `decode_abort`,
 `decode_comp_param_1`, `i2c_lines`, `no_lines`), `vtr/designware/ssi.hpp`
-(`ssi_controller`, `ssi_config`, `ssi_divider`, `ssi_chip_selects`, `no_gpio_selects`),
+(`ssi_controller`, `ssi_config`, `ssi_divider`, `ssi_chip_selects`, `no_gpio_selects`,
+`ssi_dma`, `no_ssi_dma`), `vtr/designware/ssi_dma.hpp` (`ssi_axi_dma`, `ssi_dma_config`),
 `vtr/designware/i2s.hpp` (`i2s_controller`, `i2s_config`, `i2s_stats`, `i2s_build`,
-`i2s_regs`), `vtr/designware/testing/` (`i2c_model`, `ssi_model`, `i2s_model`, `vclock`,
-`drive`).
+`i2s_regs`), `vtr/designware/axi_dmac.hpp` (`axi_dmac` and its `channel`,
+`axi_dmac_config`, `dma_plan`, `dma_block`, `dma_status`, `dma_ticket`, `dma_error`,
+`axi_lli`, `axi_regs`, `decode_intstatus`, `chain_progress`),
+`vtr/designware/axi_dma_queue.hpp` (`axi_dma_queue`, `dma_peripheral`, `dma_completion`,
+`dma_queue_config`), `vtr/designware/testing/` (`i2c_model`, `ssi_model`, `i2s_model`,
+`axi_dmac_model`, `axi_port`, `dma_request`, `lockstep`, `vclock`, `drive`).
+
+```cpp
+designware::axi_dmac<Bus, Domain> dmac(bus, domain, {.interrupts = true});
+dmac.start();                                          // resets, enables DMAC_EN and INT_EN
+auto ch = dmac.claim(0, items);                        // 64-byte aligned items the domain maps
+designware::axi_dma_queue<decltype(dmac), Clock> q(std::move(*ch), clock);
+auto c = co_await q.copy(std::move(src), std::move(dst));  // q.poll() on the line or next_due()
+```
 
 ```cpp
 designware::i2c_controller<Bus, Clock, Lines> i2c(bus, clock, {.clock_hz = 200'000'000,
@@ -46,14 +66,16 @@ auto c = co_await sensor->transfer(std::move(lease), i2c::message::write_read(1,
 Example: `examples/designware_example.cpp` (a write-then-read over the I²C model).
 
 Standards: RP2350 datasheet 12.2 (DW_apb_i2c, its registers in 12.2.17), RP2040 datasheet
-4.10 (DW_apb_ssi v4.01a, its registers in 4.10.13), Raspberry Pi *RP1 Peripherals* 3.5,
-3.6 and 3.7 (the instances RP1 carries), NXP UM10204 rev. 7 (I²C timing; 3.1.16 bus clear).
-DW_apb_i2s has no public register list: its offsets and fields are read from the behaviour
-of Linux's sound/soc/dwc driver, every one marked `unverified:`.
+4.10 (DW_apb_ssi v4.01a, its registers in 4.10.13, DMACR, DMATDLR and DMARDLR included),
+Raspberry Pi *RP1 Peripherals* 2.3, 3.5, 3.6 and 3.7 (the instances RP1 carries), NXP
+UM10204 rev. 7 (I²C timing; 3.1.16 bus clear). DW_apb_i2s and DW_axi_dmac have no public
+register list: their offsets and fields are read from the behaviour of Linux's
+sound/soc/dwc and dma/dw-axi-dmac drivers, every one marked `unverified:`.
 
 Untrusted input: the blocks' status registers (IC_RAW_INTR_STAT, IC_TX_ABRT_SOURCE, the
-FIFO levels, IC_COMP_PARAM_1; RISR, RXFLR, TXFLR, SR; ISR, ROR, TOR, LRBR, RRBR), read as a
-device answers them; fuzzed by `designware_fuzz`.
+FIFO levels, IC_COMP_PARAM_1; RISR, RXFLR, TXFLR, SR; ISR, ROR, TOR, LRBR, RRBR; the DMAC's
+CH_INTSTATUS, CHEN, CH_STATUS) and the linked-list items the DMA engine writes back, read as
+a device answers them; fuzzed by `designware_fuzz`.
 Footprint gate: `designware_footprint`
 
 ## Files
@@ -63,8 +85,20 @@ Footprint gate: `designware_footprint`
   clear stepper.
 - `include/vtr/designware/detail/i2c.hpp`: their template bodies.
 - `include/vtr/designware/ssi.hpp`: DW_apb_ssi's register map, the divider, the chip-select
-  concept, the SPI controller, its config and stats.
-- `include/vtr/designware/detail/ssi.hpp`: its template bodies.
+  and DMA-path concepts, the SPI controller, its config and stats.
+- `include/vtr/designware/detail/ssi.hpp`: its template bodies, the DMA path's included.
+- `include/vtr/designware/ssi_dma.hpp`: `ssi_axi_dma`, the SPI controller's DMA path on two
+  DW_axi_dmac channels.
+- `include/vtr/designware/axi_dmac.hpp`: DW_axi_dmac's register map, the item layout, the
+  decoders, the controller and its channels.
+- `include/vtr/designware/detail/axi_dmac.hpp`: the controller's template bodies.
+- `include/vtr/designware/axi_dma_queue.hpp`: the lease queue on one channel.
+- `include/vtr/designware/testing/axi_dmac_model.hpp`: DW_axi_dmac's register model, its
+  port to memory and handshakes, fault switches.
+- `include/vtr/designware/detail/axi_dmac_model.hpp`: `axi_dmac_model`'s channels and
+  register access.
+- `include/vtr/designware/testing/handshake.hpp`: the handshake request the models raise.
+- `include/vtr/designware/testing/lockstep.hpp`: two models in one virtual time.
 - `include/vtr/designware/i2s.hpp`: DW_apb_i2s's register map, the I²S controller, its
   config, stats and build.
 - `include/vtr/designware/detail/i2s.hpp`: its template bodies.
@@ -83,8 +117,7 @@ Footprint gate: `designware_footprint`
   polled or by interrupt, counting the polls.
 - `fuzz/designware_seeds.py`: writes `fuzz/corpus/`.
 - `tests/README.md`: what each test covers.
-- `tests/mutations.json`: the mutations `designware_i2c_test`, `designware_ssi_test` and
-  `designware_i2s_test` kill.
+- `tests/mutations.json`: the mutations the component's tests kill.
 
 ## Ownership, interrupts, allocation
 Nothing is allocated. A controller holds its bus, a reference to the clock (which must
@@ -102,6 +135,22 @@ write's or read's lease is held from submission to completion like the others; a
 partly in the FIFO stops there on cancel and completes when that much has played, a
 filling read completes with its frames. The port is move-only and points at the
 controller; destroying it stops the stream and closes the port.
+
+### DMA
+`axi_dmac` is neither copied nor moved (its channels point at it); it holds the bus, a
+reference to the domain (which must outlive it) and per channel the claimed items, which
+the domain maps statically at claim. A channel is move-only and releases on destruction,
+stopping what runs. `begin` maps the used items both ways for the transfer and returns a
+ticket (channel, generation); `check` and `stop` refuse a ticket of another generation
+(`stale`) and never touch the transfer that followed. The caller owns the buffers: it
+reuses one only after `check` or `stop` reports a terminal state, and a `failed` state
+with the channel `wedged()` means the engine may still write it, so it is never reused.
+The queue holds each lease in its op slot, maps it per transfer and unmaps it after the
+end; a cancel stops the transfer and completes `canceled` with what moved; on a wedged
+channel the waiter learns `fault` and the leases stay in the slot (still mapped) as long as
+the queue lives. The SPI controller's DMA path is the same with the transaction's lease.
+Ordering (decision 0095): `dma_wmb` before CHEN's enable, `dma_rmb` after the end and
+before the written-back items are read.
 
 ### Errors
 Every operation returns `i2c::result` or `spi::result` (decision 0096 item 4 until 13j's
@@ -127,14 +176,31 @@ completions `stopped`, `canceled`, `timeout` (no progress within the bound: no c
 `fault` (TXFO, or ISR all ones). Gaps are not errors: `discontinuity`, and
 `i2s_stats::underruns` and `overruns`.
 
+DMA (`dma_result`, `dma_error`): `start` is `invalid_argument` (a config `valid()`
+refuses), `busy` (a channel claimed), `fault` (COMPVER all ones, a reset that does not
+end). `claim`: `not_started`, `in_use`, `invalid_argument` (no items, misaligned),
+`unaddressable`. `begin`: `busy`, `fault` (wedged), `invalid_argument` (no blocks, an empty
+block), `unsupported` (a width, burst, priority, handshake or alignment the engine does not
+take, more items than claimed), `unaddressable`. A transfer ends `done`, `failed` with
+`fault` (an engine error bit, a dropped link, a channel that would not stop), or `stopped`.
+The queue adds `timeout` (the bound: the size at `min_bytes_per_second` plus `slack`) and
+`canceled`. SPI over DMA: a chain's error is `fault`; a transaction the path refuses runs
+through the FIFO where it fits, and is `unsupported` on a native select past the FIFO
+(`fault` once a channel is wedged).
+
 ## Limits and frames
 - `Depth` queued transfers (8) and, for I²C, `Devices` bound addresses (8); SPI chip
   selects up to 32 (16 native).
 - I²C: `stretch_bound` (25 ms) without progress before an ABORT, `enable_bound` (1 ms) for
   IC_ENABLE_STATUS, a transaction's deadline twice its bus time plus the stretch bound and
   `slack`; a bus clear of nine pulses at the bus rate's half period (at least 5 µs).
-- SPI: a deadline of twice the bus time plus the select times and `slack`; a native select
-  carries at most the FIFO depth in words.
+- SPI: a deadline of twice the bus time plus the select times and `slack`; without DMA a
+  native select carries at most the FIFO depth in words. Over DMA, a message's four
+  segments are four blocks a direction; MSIZE 8 on a 32-entry FIFO, 4 on 16, else 1.
+- DMA: 8 channels (`Channels`); an item moves at most `max_block_items` (4096) items of
+  the width, a longer block is split across items, and a transfer takes at most the items
+  claimed; `stop_polls` (1000) reads of CHEN for a disable, an abort or the reset; the
+  queue holds `Depth` (4) transfers and polls every `poll_every` (100 µs) when polled.
 - I²S: `Depth` queued writes and `Depth` queued reads (8 each); a direction's bound is the
   FIFO's frames (writes) or a chunk's (reads) plus two, at the frame rate, plus `slack`
   (10 ms), renewed on each progress; polled, poll() is due every half chunk (8 frames on a
@@ -147,7 +213,12 @@ completions `stopped`, `canceled`, `timeout` (no progress within the bound: no c
 - **SDA held low before START** is taken as the block reporting arbitration lost on the
   address (unverified: Linux i2c-designware's behaviour); the bus clear follows.
 - **A native SPI select drops if the FIFO runs dry** (the block's SS_n follows its TX
-  FIFO): the driver refuses such transfers, but a GPIO select is the only way past the FIFO.
+  FIFO): without DMA the driver refuses such transfers; over DMA the engine must keep the
+  FIFO fed, which a busy interconnect may not (a gap would split the transaction).
+- **A wedged DMA channel keeps its leases for good**: the queue (or the SPI controller)
+  holds them until it is destroyed, and the channel refuses every later transfer.
+- **DMA memory must be coherent with the engine or mapped by the domain**: `axi_dmac` does
+  its cache maintenance only through the domain's map and unmap.
 - **With GPIO selects, SS_n 0 still toggles**: its pin must not be routed to a device.
 - **I²S gaps are measured from when poll() saw the FIFO empty.** Polled, that is up to a
   frame late, so a gap under one frame may go unreported; by interrupt it is exact to the
@@ -176,16 +247,32 @@ headers; phase 15 on a Pi 5):
   channel runs; ISR showing status whatever IMR masks.
 - DW_apb_i2s: a word's sample in its low WLEN bits, and silence (zero samples) played when
   the TX FIFO is empty; RXFFR and TXFFR flushing while the block runs.
+- DW_axi_dmac: every offset and field in `axi_regs` (Linux dw-axi-dmac.h); RP1's build as
+  the 8-channel CHEN layout with CFG2 (more than 16 handshakes); the abort bits in CHEN's
+  high word; COMPVER's value; RESET clearing itself.
+- DW_axi_dmac: the item layout (64 bytes, BLOCK_TS items less one); the engine clearing
+  LLI_VALID in each item it finishes and CH_STATUS counting the items of the block it
+  stopped in; DMA_TFR raised at the chain's end with CHEN's bit clear; a disable ending a
+  channel within `stop_polls` reads; a decode error raising an error bit.
+- DW_axi_dmac: `max_block_items` (4096 assumed, Linux's default when the build is unknown).
+- DW_apb_ssi's DMA: TX request while TXFLR is at or below DMATDLR, RX while RXFLR is above
+  DMARDLR, single requests at any level (4.10's handshake as RP1's v4.02a has it); DR taking
+  8- and 16-bit writes from the engine.
 
 ## Not supported
 - I²C: 10-bit addresses and high speed (`unsupported` at attach), target mode, SMBus
-  features, general call and START bytes, DMA.
+  features, general call and START bytes, DMA (IC_DMA_CR).
 - SPI: LSB first, half duplex (3-wire), words below 4 bits (`unsupported` at attach), dual
-  and quad I/O, TI SSP and Microwire frames, target mode, DMA, the RX sample delay.
+  and quad I/O, TI SSP and Microwire frames, target mode, the RX sample delay.
 - Stopping an I²C or SPI transfer mid-way on cancel: it finishes.
 - I²S: the left-justified, right-justified and DSP formats (`unsupported` at open),
   channels 1 to 3 of the block (TDM over more data lines), WLEN 12 and 20, SCLKG clock
-  gating, DMA.
+  gating, DMA (the controller's completion probe uses TFCR, which DMA's handshake also
+  reads).
+- DMA: scatter-gather of one lease (one block a side), memory-to-memory chains of more
+  than one block from the queue, suspend and resume, the engine's own flow control
+  (peripheral as flow controller), multi-block types other than linked lists, channel
+  interrupts other than the end and the errors.
 
 ## Verification
 Per-test detail is in `tests/README.md`.
@@ -196,9 +283,18 @@ Per-test detail is in `tests/README.md`.
 - `designware_i2s_test` (21 cases): the I²S contract polled and by interrupt; the build and
   refusals; widths; streams past the FIFO, also polled only at next_due(); gaps reported and
   counted; cancels; stop; the target role; TXFO; a dropped link; the interrupt mask.
-- Through RP1's endpoint: `rp1_i2c_test`, `rp1_spi_test` and `rp1_i2s_test` (`hal/rp1`).
-- `designware_fuzz`: hostile status registers; every transfer and stream operation ends
-  within its bound.
+- `designware_dma_test` (24 cases): start, claims, copies polled and by interrupt,
+  chains, peripheral pacing, refusals, errors, bounds, cancels, the abort fallback, a
+  wedged channel, an end with the enable held, stale tickets, a dropped link, the barrier,
+  the decoders.
+- `designware_ssi_dma_test` (15 cases): the SPI contract over DMA on native and GPIO
+  selects, polled and by interrupt; a native select past the FIFO, also with a slow TX
+  channel; a slow RX channel; handshake levels; chain errors before and after the select,
+  a wedged channel, a refused lease, the bound, a dropped link.
+- Through RP1's endpoint: `rp1_i2c_test`, `rp1_spi_test`, `rp1_i2s_test` and
+  `rp1_dma_test` (`hal/rp1`).
+- `designware_fuzz`: hostile status registers and DMA write-back; every transfer and
+  stream operation ends within its bound.
 - Mutations: `tests/mutations.json` (`tools/mutate.py --spec`).
 
 ## Benchmarks

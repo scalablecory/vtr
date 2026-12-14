@@ -1,6 +1,6 @@
 # rp1
 
-Status: experimental (0.4.0). Decisions 0097, 0088 and 0098.
+Status: experimental (0.5.0). Decisions 0097, 0088, 0095 and 0098.
 
 Names: target `vtr::rp1`, include `<vtr/rp1/...>`, namespace `vtr::rp1`.
 
@@ -10,7 +10,7 @@ its BARs, hands each block out once with its registers, clock and interrupt sour
 routes those sources' MSI-X vectors to platform lines with RP1's acknowledge scheme,
 recovers the chip after a reset, and programs its PLLs and clock generators. It also drives
 GPIO bank 0 (the 40-pin header's 28 pins), the PWM blocks, the clock outputs and the ADC,
-and attaches the I²C, SPI and I²S blocks to `hal/designware`'s controllers. DMA, USB and
+and attaches the I²C, SPI, I²S and DMA blocks to `hal/designware`'s controllers. USB and
 Ethernet are their own drivers, and it ships the simulated RP1 those drivers' tests run on.
 
 - Identification: vendor, device, revision C0, CHIP_ID, and RP1's firmware having run.
@@ -31,8 +31,11 @@ Ethernet are their own drivers, and it ships the simulated RP1 those drivers' te
 - I²C0 to I²C6 (3.5) as decision 0088's I²C controller at clk_sys: standard and fast mode,
   NAKs, arbitration, a bounded stretch, and the bus clear through bank 0's pad overrides.
 - SPI0 to SPI3, SPI5, SPI6 and SPI8 (3.6) as its SPI controller: modes 0 to 3, the
-  instance's own chip selects for one FIFO burst, GPIO chip selects for anything longer;
-  the slave-only SPI4 and SPI7 refused.
+  instance's own chip selects for one FIFO burst (any length over DMA), GPIO chip selects
+  for anything longer; the slave-only SPI4 and SPI7 refused.
+- The DMA controller (DW_axi_dmac, 8 channels) on designware's driver, moving data within
+  RP1's SRAM (BAR2) and between it and a block, paced by the block's handshake (the DREQ
+  table); SPI over two of its channels.
 - PWM0 and PWM1 (3.4) as decision 0088's PWM controller at clk_pwm: trailing-edge
   channels, normal or inverted, whose period and duty change at a counter overflow; a stop
   and a polarity change through the inactive level; bounded waits on SET_UPDATE and the
@@ -59,7 +62,8 @@ API: `vtr/rp1/rp1.hpp` (`identify`, `map_bars`, `chip<W>`, `peripheral<W>`,
 `vtr/rp1/gpclk.hpp` (`clock_output`, `gpclk_source`, `gpclk_divider`,
 `gpclk_pin_function`), `vtr/rp1/adc.hpp` (`adc_block`, `adc_config`,
 `adc_temperature_millicelsius`), `vtr/rp1/i2s.hpp` (`i2s_block`, `i2s_pin_function`,
-`is_i2s`), `vtr/rp1/testing/rp1_model.hpp` (`testing::rp1_model`).
+`is_i2s`), `vtr/rp1/dma.hpp` (`dma_block`, `sram_domain`, `dreq`, `spi_dreq`, `i2s_dreq`,
+`ssi_dma_for`), `vtr/rp1/testing/rp1_model.hpp` (`testing::rp1_model`).
 
 ```cpp
 const auto info = rp1::identify(dev);                       // after pci::assign
@@ -119,6 +123,21 @@ i2s0.start();
 auto port = i2s0.open({});                                   // co_await port->write(lease)
 ```
 
+```cpp
+rp1::sram_domain sram(bar2);                 // std::span<std::byte> over BAR2, non-cacheable
+rp1::dma_block<rp1::mmio_window<>> dma(std::move(*chip.claim(rp1::block_id::dma)), sram,
+                                       {.interrupts = true});
+dma.route(platform::interrupt_lines{}, line);                // vector 40; acknowledge() after polls
+dma.start();
+auto tx = dma.claim(0, tx_items), rx = dma.claim(1, rx_items);  // items in the SRAM
+auto spi0 = chip.claim(rp1::block_id::spi0);
+auto cfg = rp1::ssi_dma_for(*spi0, scratch);                 // DR, DREQs 0x0d and 0x0c
+rp1::spi_block<rp1::mmio_window<>, Clock, designware::no_gpio_selects,
+               designware::ssi_axi_dma<decltype(dma)::controller_type>>
+    spi(std::move(*spi0), clock, {.native_selects = 1, .interrupts = true}, {},
+        {std::move(*tx), std::move(*rx), *cfg});              // leases in the SRAM
+```
+
 Example: `examples/rp1_example.cpp` (bring-up on the simulated bus, a claim, one
 interrupt handled).
 
@@ -130,7 +149,8 @@ RP1's follows. PCI Express Base 6.0 7.7.2 (MSI-X).
 Untrusted input: RP1's configuration space and BAR registers (IDs, BAR sizes, the MSI-X
 capability, CHIP_ID, INTSTAT, a PLL's status), fuzzed by `rp1_fuzz`; the GPIO registers
 (PCIE_INTS, STATUS, the pads, CTRL, RIO_IN), fuzzed by `rp1_gpio_fuzz`; the I²C, SPI and
-I²S blocks' status registers, fuzzed by `designware_fuzz` (their parser is designware's); the
+I²S blocks' status registers and the DMA controller's registers and written-back items,
+fuzzed by `designware_fuzz` (their parser is designware's); the
 ADC's CS, FCS and FIFO entries, fuzzed by `rp1_adc_fuzz`.
 Footprint gate: `rp1_footprint`
 
@@ -144,7 +164,8 @@ Footprint gate: `rp1_footprint`
   generator functions.
 - `include/vtr/rp1/testing/rp1_model.hpp`: the simulated RP1 on
   `pci::testing::sim_config`: configuration space, the BAR dispatcher with 2.4's aliases,
-  the MSI-X table and PBA, the SRAM, the link-down switch.
+  the MSI-X table and PBA, the SRAM, the link-down switch, and the device-side access
+  RP1's own DMA makes by system address.
 - `include/vtr/rp1/testing/block_models.hpp`: `block_device` (what a later block model
   implements), `sim_block` (a `regs::sim_space` as a block), and the SYSINFO, PCIE_CFG,
   CLOCKS_MAIN and PLL models.
@@ -165,6 +186,8 @@ Footprint gate: `rp1_footprint`
 - `include/vtr/rp1/detail/adc.hpp`: `adc_block`'s template bodies.
 - `include/vtr/rp1/i2s.hpp`: `i2s_block` (a claimed I²S block on designware's controller,
   clocked by clk_i2s) and Table 4's I²S cells.
+- `include/vtr/rp1/dma.hpp`: `dma_block` (the DMA block on designware's DW_axi_dmac), the
+  SRAM domain, the DREQ table, an SPI block's DMA configuration.
 - `tests/fixture.hpp`: a root port with the model below it, assigned from bus address 0.
 - `tests/designware_rig.hpp`: a designware register model as an RP1 block, and the drive
   loop's views that poll on MSIs.
@@ -180,8 +203,7 @@ Footprint gate: `rp1_footprint`
   static pin's accesses (one store each).
 - `fuzz/rp1_gpio_seeds.py`: writes `fuzz/rp1_gpio_corpus/`.
 - `fuzz/rp1_adc_seeds.py`: writes `fuzz/rp1_adc_corpus/`.
-- `tests/mutations.json`: the mutations `rp1_test`, `rp1_gpio_test`, `rp1_i2c_test`,
-  `rp1_spi_test`, `rp1_pwm_test`, `rp1_adc_test` and `rp1_i2s_test` kill.
+- `tests/mutations.json`: the mutations the component's tests kill.
 
 ### For the RP1 block drivers
 A block driver is written against 0088's concept for its bus and constructed from a
@@ -223,6 +245,14 @@ designware's I²S controller; it is neither copied nor moved (its port points at
 the chip and the clock must outlive it; streams own their leases as designware's README
 says.
 
+A `dma_block` keeps the DMA block claimed and holds designware's DW_axi_dmac over its
+registers and a copy of its `sram_domain`; it is neither copied nor moved (its channels
+point at it), and the chip and the SRAM mapping must outlive it, as must the block over
+every channel it hands out. Transfers own their leases as designware's README says
+("DMA"). Its source wakes whoever polls the channels (an `axi_dma_queue`, an `spi_block`
+with a DMA path); `acknowledge()` follows their polls. Every buffer and every channel's
+items lie in the SRAM: `sram_domain` refuses anything else as `unaddressable`.
+
 ### Errors
 Every operation returns `rp1::result` (decision 0096 item 4 until 13j's E8). Outcomes
 (class 2): `not_rp1` from `identify` (another function), `no_msi` and `no_vector` from
@@ -252,7 +282,9 @@ slower than DIV reaches; an operation fails with `conversion` (an entry's ERR),
 `timeout` past its bound and `fault` for a register reading all ones, START_MANY cleared
 in each case. The I²S blocks answer with `i2s::error` (designware's README, "Errors");
 `start` is `invalid_argument` for a block that is not I²S, and `start` and `open` are
-`unsupported` while clk_i2s is unknown, before any access.
+`unsupported` while clk_i2s is unknown, before any access. The DMA block answers with
+designware's `dma_error` (designware's README, "Errors"); `start` is `unsupported` for a
+block that is not the DMA controller, before any access.
 
 ## Limits and frames
 - 88 blocks in BAR1 plus the SRAM; 61 sources; 64 MSIX_CFG registers. A platform line is
@@ -275,6 +307,8 @@ in each case. The I²S blocks answer with `i2s::error` (designware's README, "Er
   periods plus 1 ms; a polled capture looks at the FIFO every two periods.
 - I²S: designware's limits; the bit clock is clk_i2s, so one rate of clk_i2s serves one
   frame rate and slot width (1.536 MHz: 48 kHz of 16-bit slots).
+- DMA: designware's limits; 8 channels; everything it moves within the 64 KiB SRAM, the
+  channels' items included (64 bytes an item).
 - No coroutines of its own: the GPIO waits and PWM applies are awaiters in the caller's
   frame.
 
@@ -288,6 +322,9 @@ in each case. The I²S blocks answer with `i2s::error` (designware's README, "Er
   edge latches (Table 8) and there is no per-bit write-one-to-clear, so an edge landing in
   that window (one PCIe round trip) is not delivered. Edges are latched, not counted
   (decision 0088); a protocol needing every edge uses PIO or PWM capture.
+- **BAR2 must be mapped non-cacheable for DMA.** `sram_domain` says coherent and does no
+  cache maintenance: a cacheable mapping of the SRAM would let the host read stale data
+  the engine wrote, or the engine miss what the host wrote.
 - **The bank voltage is the composition's word.** VOLTAGE_SELECT is written from
   `bank_voltage` at construction; 1.8 V thresholds on a 3.3 V supply may damage the chip
   (3.1.3).
@@ -342,6 +379,12 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   and I2S2 slave builds with 16-entry FIFOs of 32-bit words, as COMP_PARAM_1 would say
   (3.7); that clk_i2s is the block's i2s_sclk with no divider between; that I2S0 to I2S2
   are sources 14 to 16; Table 4's a2 and a4 cells on GPIO 18 to 27.
+- DMA: the readings designware lists for DW_axi_dmac; that RP1's build is 8 channels with
+  more than 16 handshakes (Linux's device tree: dma-channels 8, snps,dma-targets 64); the
+  DREQ numbers (`dma.hpp`'s `dreq`, from Linux's dt-bindings rp1.h); that the engine
+  reaches the SRAM at 0xc0_2000_0000 and the blocks at 0xc0_4000_0000 plus their offset
+  (Table 1); that SPI's DR takes the engine's 8- and 16-bit writes; that the DMA block is
+  source 40 and clocked by clk_dma.
 
 ## Not supported
 - RP1's RESETS block (0x4001_4000): it has no public register description, so blocks are
@@ -351,8 +394,11 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   outputs, and the rate of a generator from its parents (the parent tables are not
   public): `read_generator` reports the selected index and the divider.
 - The PCIE_CFG registers the firmware owns (link, PHY, power management, DBI).
-- RP1's own DMA reaching host memory needs a translating, non-coherent DMA domain from the
-  platform (`platform::pci_dma` offers only the identity one today).
+- RP1's own DMA reaching host memory: it needs a translating, non-coherent DMA domain from
+  the platform (`platform::pci_dma` offers only the identity one today), so DMA runs
+  within RP1's SRAM.
+- DMA for I²C, I²S, UART, PWM, the ADC and PIO: only SPI has a DMA path (the DREQ table
+  lists the others).
 - GPIO banks 1 and 2 ("reserved for internal use", 3.1): only bank 0 is driven.
 - GPIO's filtered and debounced interrupts (F_M counts IO_BANK0 ticks, which need the
   TICKS block, 3.8), IRQOVER, the PROC0 and PROC1 interrupt registers (RP1's own cores),
@@ -405,6 +451,11 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   polled and by MSI; clk_i2s unknown refused and a new rate taken at the next open; another
   block refused; I2S1 in the target role without and with the far end's clock; Table 4's
   pins; a dropped link. Every case ends with nothing unmodelled reached.
+- `rp1_dma_test` (6 cases): designware's DW_axi_dmac model as the DMA block, reaching the
+  SRAM and SPI0 by system address; a copy within the SRAM polled and by MSI; SPI0 over DMA
+  carrying 200 bytes on a native select in one select, polled and by MSI; the DREQ table;
+  the SRAM domain's bounds; a lease outside the SRAM; another block refused; a dropped
+  link.
 - `rp1_fuzz`: a hostile configuration space and BARs; every wait ends within its bound.
   `rp1_gpio_fuzz`: hostile GPIO registers; a dropped link is never pins pending.
   `rp1_adc_fuzz`: hostile ADC registers; a capture appends only its own samples and every
