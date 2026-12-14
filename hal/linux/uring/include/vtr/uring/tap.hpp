@@ -5,16 +5,31 @@
 // Both devices belong to the ring they were opened on, which must outlive them. Transmits
 // are fire and forget: the ring releases each frame's lease at its terminal completion.
 // The destructor closes the descriptor and blocks in ring::wait until the transmits in
-// flight have completed (their counters live on the heap). Sources: the kernel's
-// Documentation/networking/tuntap.rst and include/uapi/linux/virtio_net.h.
+// flight have completed (their counters live on the heap). Receives and try_transmit throw
+// as concepts.hpp's packet_device says (decision 0096; the README's Errors). Sources: the
+// kernel's Documentation/networking/tuntap.rst and include/uapi/linux/virtio_net.h.
 #pragma once
 
+#include <vtr/io/packet.hpp>
 #include <vtr/uring/net.hpp>
 
 namespace vtr::uring {
 
+namespace detail {
+// A TAP's read: read_ops whose read canceled by the descriptor's close is closed. It
+// returns every code; the device's receive awaiter notes a failed device, then throws
+// (io::packet_received).
+struct tap_read_ops : read_ops {
+  static result_type finish(ring& r, ring::table_type::slot& s) noexcept {
+    return closed_not_canceled(read_ops::finish(r, s), s);
+  }
+};
+} // namespace detail
+
 // The plain TAP: io::packet_device, no offloads.
 class tap_device {
+  struct shared; // below
+
 public:
   tap_device() noexcept = default;
   // Attaches to (or creates) the TAP interface `name`. `mac` is the address the stack uses
@@ -22,15 +37,36 @@ public:
   static io::result<tap_device> open(ring& r, const char* name, io::mac_address mac,
                                      std::uint32_t tx_queue = 128) noexcept;
 
-  // One frame read into the lease's spare region; the operation owns the lease until it
-  // completes.
-  io::slot_awaiter<read_ops> receive(vtr::lease l, io::cancel_token t = {}) noexcept {
-    return {h_.owner(), std::move(l), h_.fd(), t};
+  // A receive: one frame read into the lease's spare region; the operation owns the lease
+  // until it completes. Throws (await_resume, the lease back in its pool first): what
+  // io::raise_packet_failure throws for the read's code: `io_failure` for a failed read
+  // (the interface deleted under the descriptor), after which the device is failed;
+  // `state_conflict` (`closed`) for a read the descriptor's close ended.
+  class receive_awaiter {
+  public:
+    receive_awaiter(ring& owner, vtr::lease buffer, int fd, io::cancel_token token,
+                    shared* state) noexcept
+        : inner_(owner, std::move(buffer), fd, token), state_(state) {}
+    bool await_ready() noexcept { return inner_.await_ready(); }
+    bool await_suspend(std::coroutine_handle<> waiter) noexcept {
+      return inner_.await_suspend(waiter);
+    }
+    io::completion<std::size_t> await_resume();
+
+  private:
+    io::slot_awaiter<detail::tap_read_ops> inner_;
+    shared* state_;
+  };
+  receive_awaiter receive(vtr::lease buffer, io::cancel_token token = {}) noexcept {
+    return {h_.owner(), std::move(buffer), h_.fd(), token, shared_};
   }
   // Queues the lease's active region as one frame and returns at once. no_buffer_space
   // (counted in tx_dropped, the lease freed) when `tx_queue` frames are in flight or the
   // ring has no slot or SQE; a write that fails later counts in tx_errors.
-  io::result<void> try_transmit(vtr::lease l) noexcept;
+  // Throws (the lease freed during unwinding): `invalid_argument` for a frame
+  // io::frame_fits refuses at the MTU; `io_failure` once the device has failed (a read or
+  // write found the interface gone).
+  io::outcome<void> try_transmit(vtr::lease frame);
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   // The interface's MTU as it was at open (it was always reported as 1500), at most 1500:
   // frame buffers are sized for that. No offloads: the TAP is opened without
@@ -44,10 +80,11 @@ public:
   [[nodiscard]] const stats_t& stats() const noexcept { return *stats_; }
 
 private:
-  // Written by try_transmit and by the completion hook of each transmit.
+  // Written by try_transmit, the receive awaiter and the completion hook of each transmit.
   struct shared {
     stats_t stats;
     std::uint32_t in_flight = 0; // transmits submitted and not yet completed
+    bool failed = false;         // a read or write found the interface gone: until destruction
   };
   fd_handle h_; // the TAP descriptor and the ring it belongs to
   io::mac_address mac_{};
@@ -81,6 +118,8 @@ static_assert(io::packet_device<tap_device>);
 // Plain tap_device is unchanged: a composition that does not select this one carries none
 // of it.
 class segmenting_tap_device {
+  struct state; // tap.cpp: the counters and a header and iovec pair per frame in flight
+
 public:
   static constexpr std::uint32_t vnet_header = 12; // bytes of virtio_net_hdr per frame
   // The largest frame try_transmit_segmented takes: an Ethernet header and an IP packet of
@@ -94,38 +133,43 @@ public:
                                                 std::uint32_t tx_queue = 128) noexcept;
 
   // As tap_device's, plus frames sent for segmentation, unsegmented frames sent NEEDS_CSUM, and
-  // reads too short to hold the header (completed with io_failure).
+  // reads too short to hold the header (thrown as io_failure).
   struct stats_t {
     std::uint64_t tx_frames = 0, tx_dropped = 0, tx_errors = 0, tx_segmented = 0,
                   tx_csum_offloaded = 0, rx_short = 0;
   };
 
   // A receive: the read (header and frame), then the header trimmed off the lease's front.
-  // The lease is read into after its active region, so pass it empty.
+  // The lease is read into after its active region, so pass it empty. Throws: as
+  // tap_device::receive's, and `io_failure` (`io_failure`) for a read too short to hold the
+  // header (counted in rx_short).
   class receive_awaiter {
   public:
-    receive_awaiter(ring& r, vtr::lease l, int fd, io::cancel_token t, stats_t* s) noexcept
-        : inner_(r, std::move(l), fd, t), stats_(s) {}
+    receive_awaiter(ring& owner, vtr::lease buffer, int fd, io::cancel_token token,
+                    state* device) noexcept
+        : inner_(owner, std::move(buffer), fd, token), state_(device) {}
     bool await_ready() noexcept { return inner_.await_ready(); }
-    bool await_suspend(std::coroutine_handle<> h) noexcept { return inner_.await_suspend(h); }
-    io::completion<std::size_t> await_resume() noexcept;
+    bool await_suspend(std::coroutine_handle<> waiter) noexcept {
+      return inner_.await_suspend(waiter);
+    }
+    io::completion<std::size_t> await_resume();
 
   private:
-    io::slot_awaiter<read_ops> inner_;
-    stats_t* stats_;
+    io::slot_awaiter<detail::tap_read_ops> inner_;
+    state* state_;
   };
-  receive_awaiter receive(vtr::lease l, io::cancel_token t = {}) noexcept {
-    return {h_.owner(), std::move(l), h_.fd(), t, stats_};
+  receive_awaiter receive(vtr::lease buffer, io::cancel_token token = {}) noexcept {
+    return {h_.owner(), std::move(buffer), h_.fd(), token, state_};
   }
-  // As tap_device::try_transmit; also message_too_long for an empty frame or one over the
-  // MTU (try_transmit) or max_segmented_frame (try_transmit_segmented), and
-  // invalid_argument for a segment size of 0 or over 65535 or a frame the header cannot
-  // describe (see the class comment).
-  io::result<void> try_transmit(vtr::lease l) noexcept { return send(std::move(l), 0); }
-  io::result<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) noexcept {
+  // As tap_device::try_transmit (no_buffer_space a value, io_failure once failed). Throws:
+  // `invalid_argument` for an empty frame or one over the MTU (io::frame_fits) or
+  // max_segmented_frame (try_transmit_segmented), a segment size of 0 or over 65535, or a frame the
+  // header cannot describe (see the class comment); the lease freed during unwinding.
+  io::outcome<void> try_transmit(vtr::lease frame) { return send(std::move(frame), 0); }
+  io::outcome<void> try_transmit_segmented(vtr::lease frame, std::uint32_t segment_size) {
     if (segment_size == 0 || segment_size > 0xffff)
-      return std::unexpected(io::error::invalid_argument);
-    return send(std::move(l), segment_size);
+      vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
+    return send(std::move(frame), segment_size);
   }
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
@@ -134,8 +178,7 @@ public:
   [[nodiscard]] const stats_t& stats() const noexcept { return *stats_; }
 
 private:
-  struct state; // tap.cpp: the counters and a header and iovec pair per frame in flight
-  io::result<void> send(vtr::lease l, std::uint32_t segment_size) noexcept;
+  io::outcome<void> send(vtr::lease frame, std::uint32_t segment_size);
   fd_handle h_; // the TAP descriptor and the ring it belongs to
   io::mac_address mac_{};
   std::uint16_t mtu_ = 1500; // as tap_device's

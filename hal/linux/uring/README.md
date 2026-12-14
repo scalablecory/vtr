@@ -129,8 +129,23 @@ refused request (and `EINVAL`, `EOPNOTSUPP`); `state_conflict` (`read_only`) for
 to a file opened read-only, (`closed`) for `EBADF`. Values: the bytes moved, `canceled`,
 and `no_buffer_space` (no slot or SQE, `ENOMEM`, `EAGAIN`).
 
-The TAP device still returns every code as a value until its family converts. Callers
-not yet converted (until 13j's E9) use `vtr/uring/legacy.hpp`.
+The TAP devices are converted (`io::packet_device`'s comment, `vtr/io/packet.hpp`). A
+receive throws from its awaiter's `await_resume`, the lease back in its pool first:
+`io_failure` for a failed read (`EBADFD` once the interface was deleted under the
+descriptor, `EIO`), after which the device is failed; `state_conflict` (`closed`) for a
+read the descriptor's close ended; `invalid_argument` for a lease with no spare room; the
+segmenting TAP also `io_failure` for a read too short for its virtio_net_hdr
+(`rx_short`). `try_transmit` throws before taking the frame (the lease freed during
+unwinding): `invalid_argument` for a frame `io::frame_fits` refuses (empty, over the MTU
+and header, 4 bytes more with an 802.1Q tag), and for the segmenting TAP a segment size
+of 0 or over 65535, a frame over `max_segmented_frame` or one its header cannot
+describe; `io_failure` once the device has failed (a read did, or a write completed with
+`EBADFD` or `EIO`; until the device is destroyed: open it again). Values: the frame's
+size, `canceled`, `message_too_long`, and `no_buffer_space` from `try_transmit` (the
+queue bound, no slot or SQE; counted in `tx_dropped`). A write that fails after
+`try_transmit` returned is counted in `tx_errors`, not reported. The callers' conversion
+boundary is netstack's `attach_device` and receive loops. Callers not yet converted
+(until 13j's E9) use `vtr/uring/legacy.hpp`.
 
 ## Allocation
 The op table (1024 slots) is inline in the ring; the TAP device allocates one small shared

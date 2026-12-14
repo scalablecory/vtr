@@ -60,20 +60,25 @@ template <class T>
 io::outcome<T>& status_of(io::outcome<T>& value) noexcept {
   return value;
 }
+// `result` of slot `s`, closed rather than canceled when the operation was canceled
+// because its descriptor was closed (fd_handle::close; decision 0096 R10).
+template <class R>
+R closed_not_canceled(R result, const ring::table_type::slot& s) noexcept {
+  if (s.payload.fd_closed) {
+    auto& status = status_of(result);
+    if (!status && status.error() == io::error::canceled)
+      status = std::unexpected(io::error::closed);
+  }
+  return result;
+}
 // The converted form of the slot_awaiter policy `Base` (raising_policy): codes outside
 // `Values` and io::is_outcome throw, and an operation canceled because its descriptor was
-// closed (fd_handle::close) completes as closed, not canceled (decision 0096 R10).
+// closed completes as closed (closed_not_canceled).
 template <class Base, bool (*Values)(io::error) noexcept = &no_more_values>
 struct raising : Base {
   static constexpr bool outcome(io::error code) noexcept { return Values(code); }
   static typename Base::result_type finish(ring& r, ring::table_type::slot& s) noexcept {
-    auto result = Base::finish(r, s);
-    if (s.payload.fd_closed) {
-      auto& status = status_of(result);
-      if (!status && status.error() == io::error::canceled)
-        status = std::unexpected(io::error::closed);
-    }
-    return result;
+    return closed_not_canceled(Base::finish(r, s), s);
   }
 };
 } // namespace detail
