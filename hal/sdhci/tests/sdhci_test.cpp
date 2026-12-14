@@ -366,6 +366,32 @@ TEST_CASE("sdhci: a canceled multi-block read resets the lines and leaves the ca
   CHECK(f.read(3).status.has_value());
 }
 
+TEST_CASE("sdhci: a read canceled after blocks arrived gives the lease back as it went in") {
+  fixture f;
+  REQUIRE(f.up);
+  io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
+  io::cancel_source src;
+  struct body {
+    // Cancels once two blocks of the read have moved (bounded: a stalled read fails).
+    static task<void> cancel_after_blocks(fixture& f, io::cancel_source& s) {
+      const auto start = f.drv.stats().data_blocks;
+      for (int i = 0; i < 100'000 && f.drv.stats().data_blocks < start + 2; ++i)
+        co_await f.ex.yield();
+      s.request_cancel();
+    }
+    static task<void> run(fixture& f, io::cancel_source& s, io::completion<std::size_t>& o) {
+      co_await when_all(fixture::read_into(f.card, 0, 64, f.buffer(), s.token(), o),
+                        cancel_after_blocks(f, s));
+    }
+  };
+  REQUIRE(f.run(body::run(f, src, out)));
+  REQUIRE(!out.status.has_value());
+  CHECK(out.status.error() == io::error::canceled);
+  CHECK(f.drv.stats().data_blocks >= 2u);
+  CHECK(!out.buffer.empty());
+  CHECK_EQ(out.buffer.size(), 0u); // the blocks that came before the cancel trimmed off
+}
+
 TEST_CASE("sdhci: a Command Inhibit that never clears fails init at the command limit") {
   sim_sdhci::options mo;
   mo.inhibit_sticks = true;
