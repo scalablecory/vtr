@@ -127,3 +127,9 @@ TEST_CASE("http: an awaited handler's connection takes its frames from the alloc
   CHECK_EQ(set.fallbacks(), 0u);
   CHECK_EQ(set.in_use(), 0u);
 }
+
+TEST_CASE("http: the statuses a handler answers for a failed upstream have their reasons") {
+  // What an awaited handler that fetches from another server answers (RFC 9110 15.6.3, 15.6.5).
+  CHECK_EQ(http::reason_phrase(502), "Bad Gateway");
+  CHECK_EQ(http::reason_phrase(504), "Gateway Timeout");
+}
