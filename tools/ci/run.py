@@ -419,7 +419,8 @@ def run_ctest(preset):
         return 1
     print('run.py ctest: %s: %d tests (%s)' % (preset, n, ' '.join(select)))
     sys.stdout.flush()
-    return subprocess.run(['ctest', '--preset', preset] + select, cwd=ROOT).returncode
+    return subprocess.run(['ctest', '--preset', preset, '--no-tests=error'] + select,
+                          cwd=ROOT).returncode
 
 
 def stage_preset(preset, select, dl, dry):

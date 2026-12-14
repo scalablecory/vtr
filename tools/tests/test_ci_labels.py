@@ -95,7 +95,7 @@ class EmptySelections(unittest.TestCase):
         self.fake_ctest(['executor_test'])
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(run.run_ctest('linux-tsan'), 0)
-        self.assertEqual(self.calls[-1], ['ctest', '--preset', 'linux-tsan'] +
+        self.assertEqual(self.calls[-1], ['ctest', '--preset', 'linux-tsan', '--no-tests=error'] +
                          run.selection('linux-tsan'))
 
     def test_a_stage_whose_selection_lists_no_test_fails(self):
