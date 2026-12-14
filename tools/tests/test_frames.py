@@ -132,5 +132,79 @@ class Check(unittest.TestCase):
                          ['h: budgeted (5 B) but not in the binary'])
 
 
+def sized(**sizes):
+    return {k: {'size': v} for k, v in sizes.items()}
+
+
+class Propose(unittest.TestCase):
+    def test_measured_plus_64_rounded_up_to_64(self):
+        self.assertEqual(frames.propose(sized(a=1, b=64, c=100, d=127, e=128, z=0)),
+                         {'a': 128, 'b': 128, 'c': 192, 'd': 192, 'e': 192, 'z': 64})
+
+    def test_a_proposal_passes_its_own_check(self):
+        found = sized(f=300, g=64)
+        self.assertEqual(frames.check(found, frames.propose(found)), [])
+
+
+class Diff(unittest.TestCase):
+    def test_changes_largest_first_then_new_and_gone(self):
+        got = frames.diff(sized(a=100, b=200, c=50, same=8), sized(a=132, b=150, n=40, same=8))
+        self.assertEqual(got[0].split(), ['-50', '200', '->', '150', 'b'])
+        self.assertEqual(got[1].split(), ['+32', '100', '->', '132', 'a'])
+        self.assertEqual(got[2].split(), ['new', '40', 'n'])
+        self.assertEqual(got[3].split(), ['gone', '50', 'c'])
+        self.assertEqual(got[4], 'frames diff: 2 changed, 1 new, 1 gone, 1 unchanged; '
+                                 'total -28 B')
+        self.assertEqual(len(got), 5)
+
+    def test_identical_binaries_print_only_the_count(self):
+        self.assertEqual(frames.diff(sized(a=1), sized(a=1)),
+                         ['frames diff: 0 changed, 0 new, 0 gone, 1 unchanged; total +0 B'])
+
+
+class CommandLine(unittest.TestCase):
+    """main() with the binary reader replaced by sizes given here."""
+
+    def run_main(self, argv, binaries, spec=None):
+        import io
+        import json
+        import tempfile
+        from contextlib import redirect_stdout
+        old_read, old_frames = frames.read_binary, frames.frames
+        frames.read_binary = lambda path: path
+        frames.frames = lambda structs, demangle, pattern=None, exclude=None: binaries[structs]
+        out = io.StringIO()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                if spec is not None:
+                    path = d + '/spec.json'
+                    with open(path, 'w') as f:
+                        json.dump(spec, f)
+                    argv = [path if a == 'SPEC' else a for a in argv]
+                with redirect_stdout(out):
+                    rc = frames.main(argv)
+        finally:
+            frames.read_binary, frames.frames = old_read, old_frames
+        return rc, out.getvalue()
+
+    def test_diff(self):
+        rc, out = self.run_main(['diff', 'A', 'B'], {'A': sized(f=10), 'B': sized(f=20)})
+        self.assertEqual(rc, 0)
+        self.assertIn('+10', out)
+
+    def test_propose_prints_budgets_for_a_new_key_and_passes(self):
+        import json
+        rc, out = self.run_main(['check', 'SPEC', 'BIN', 'clang', '--propose'],
+                                {'BIN': sized(f=500)},
+                                {'pattern': '.', 'budgets': {'gcc': {'f': 1}}})
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out), {'f': 576})
+
+    def test_check_without_propose_still_fails_over_budget(self):
+        rc, _ = self.run_main(['check', 'SPEC', 'BIN', 'gcc'], {'BIN': sized(f=500)},
+                              {'pattern': '.', 'budgets': {'gcc': {'f': 1}}})
+        self.assertEqual(rc, 1)
+
+
 if __name__ == '__main__':
     unittest.main()

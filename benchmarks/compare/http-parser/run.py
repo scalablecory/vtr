@@ -54,7 +54,7 @@ def main():
         subprocess.run([CC, '-O2', '-march=native', '-c', src, '-I', inc, '-o', o], check=True)
         objs.append(o)
     vtr_inc = os.path.join(ROOT, 'libraries', 'net', 'http', 'include')
-    subprocess.run([CXX, '-std=c++23', '-O2', '-march=native', '-fno-exceptions', '-fno-rtti',
+    subprocess.run([CXX, '-std=c++23', '-O2', '-march=native',
                     os.path.join(HERE, 'compare.cpp'),
                     os.path.join(ROOT, 'libraries', 'net', 'http', 'src', 'parser.cpp'),
                     '-I', vtr_inc,

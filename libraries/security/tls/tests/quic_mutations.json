@@ -57,8 +57,8 @@
  },
  {
   "file": "libraries/security/tls/include/vtr/tls/server.hpp",
-  "from": "      if (tp == nullptr)\n        return std::unexpected(alert::missing_extension);",
-  "to": "      if (tp == nullptr)\n        return std::unexpected(alert::decode_error);",
+  "from": "      if (exts.find(ext::quic_transport_parameters) == nullptr)\n        return std::unexpected(alert::missing_extension);",
+  "to": "      if (exts.find(ext::quic_transport_parameters) == nullptr)\n        return std::unexpected(alert::decode_error);",
   "test": "tls_quic_test",
   "why": "the server's missing transport parameters are missing_extension (RFC 9001 8.2)",
   "filter": "missing_extension (8.2)"

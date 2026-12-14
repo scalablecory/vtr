@@ -52,6 +52,15 @@ audio libraries: `examples/contour-wav/*mutations.json`), the library's
 `tests/README.md` names that spec instead. Don't
 break code by editing, running and editing back.
 
+A spec must still apply after the code moves: a change that moves or rewrites a line an
+entry's `from` names updates the entry in the same commit, and reruns it (`--spec F
+--since main` runs only the changed entries). Checked: `ci.sh deps` runs
+`tools/mutate.py --check-spec`, which fails when an entry's `from` no longer occurs
+exactly once. A mutant on a defensive line no test can reach stays in the spec with
+`"expect": "survives"` and its reason in `why`; `--spec` then passes on it, and fails
+once something kills it. `--append-to SPEC --why TEXT` writes a single killed mutation
+into a spec.
+
 A test of a `noexcept`, terminate or other can't-happen path calls the throwing code
 through a `volatile` function pointer: otherwise the compiler proves the `catch`
 unreachable, deletes it, and the test passes for the wrong reason (13j E6). A mutation

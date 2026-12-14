@@ -1,0 +1,64 @@
+"""tools/cmake_tests.py: empty list elements, read as CMake reads them. Each expected value
+was printed by `cmake -P` (CMake 4.5) on the same script."""
+import importlib.util
+from pathlib import Path
+import unittest
+
+_TOOL = Path(__file__).resolve().parents[1] / 'cmake_tests.py'
+_spec = importlib.util.spec_from_file_location('vtr_cmake_tests_tool', _TOOL)
+ct = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ct)
+
+
+def run(src):
+    it = ct.Interp({})
+    it.run(ct._blocks(ct.parse(src))[0])
+    return it
+
+
+class EmptyListItems(unittest.TestCase):
+    def test_list_length_counts_empty_items(self):
+        it = run('set(L "" a "" b)\nlist(LENGTH L n)\n')
+        self.assertEqual(it.scope['n'], '4')
+
+    def test_list_get_indexes_past_empty_items(self):
+        it = run('set(L "" a "" b)\nlist(GET L 3 g)\nlist(GET L 2 e)\n')
+        self.assertEqual(it.scope['g'], 'b')
+        self.assertEqual(it.scope['e'], '')
+
+    def test_an_empty_first_item_keeps_the_others_in_place(self):
+        # The web_refused_expect shape: item 0 empty, item 1 the first expectation.
+        it = run('set(L "" "first" "second")\nlist(LENGTH L n)\nlist(GET L 1 g)\n')
+        self.assertEqual((it.scope['n'], it.scope['g']), ('3', 'first'))
+
+    def test_foreach_in_lists_visits_empty_items(self):
+        it = run('set(L "" a "" b)\nset(c 0)\nforeach(x IN LISTS L)\n'
+                 '  math(EXPR c "${c} + 1")\nendforeach()\n')
+        self.assertEqual(it.scope['c'], '4')
+
+    def test_in_list_finds_an_empty_item(self):
+        it = run('set(L "" a)\nif("" IN_LIST L)\n  set(r yes)\nendif()\n')
+        self.assertEqual(it.scope.get('r'), 'yes')
+
+    def test_append_and_find_keep_positions(self):
+        it = run('set(L "" a "" b)\nlist(APPEND L "")\nlist(LENGTH L n)\n'
+                 'list(FIND L b f)\nset(E "")\nlist(APPEND E "")\nlist(LENGTH E m)\n')
+        self.assertEqual((it.scope['n'], it.scope['f'], it.scope['m']), ('5', '3', '0'))
+
+    def test_remove_item_keeps_empty_items(self):
+        it = run('set(L "" a "" b "")\nlist(REMOVE_ITEM L a)\n')
+        self.assertEqual(it.scope['L'], ';;b;')
+
+    def test_an_unquoted_expansion_still_drops_empty_items(self):
+        it = run('set(L "" a "" b)\nset(M ${L})\nlist(LENGTH M n)\n')
+        self.assertEqual(it.scope['n'], '2')
+
+    def test_the_empty_string_is_the_empty_list(self):
+        self.assertEqual(ct.split_list('', keep_empty=True), [])
+        self.assertEqual(ct.split_list(';a', keep_empty=True), ['', 'a'])
+        self.assertEqual(ct.split_list(';a'), ['a'])
+        self.assertEqual(ct.split_list('a\\;b;', keep_empty=True), ['a;b', ''])
+
+
+if __name__ == '__main__':
+    unittest.main()

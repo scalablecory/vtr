@@ -7,11 +7,14 @@
 # Outer and last line run only what changed since it last passed, and carry work left at
 # their deadline over to the next run. The GitHub workflow runs single stages in full:
 # Stages:
-#   build-test <preset>...  configure, build, ctest for each preset in turn
+#   build-test [--keep-going] <preset>...  configure, build, ctest for each preset in
+#                         turn; the first failure stops, unless --keep-going
 #   deps                  dependency rules, includes of other components' private
 #                         directories, __GXX_MERGED_TYPEINFO_NAMES on every no-OS
 #                         compile command, the documents' rows, links, paths and ticks, the
-#                         generated indexes, every tool's unit tests (configures
+#                         generated indexes, every mutation spec's `from` texts, no
+#                         -fno-exceptions or -fno-rtti outside cmake/ (decision 0096)
+#                         without a reason, every tool's unit tests (configures
 #                         build/linux-gcc when its manifest is older than a CMake file)
 #   compliance            every compliance-matrix claim cites a test that exists; every
 #                         decision record's Governs line and cited items hold
@@ -79,6 +82,10 @@ stage_deps() {
   # over gaps, and the generated indexes; then every tool's unit tests.
   python3 tools/check-deps/docs_check.py &&
     python3 tools/indexes.py check &&
+    # Every mutation spec still applies (each entry's `from` once in its file), and no
+    # build file or script outside cmake/ turns exceptions or RTTI off without a reason.
+    python3 tools/mutate.py --check-spec &&
+    python3 tools/check-deps/exception_flags.py &&
     python3 -m unittest discover -q -s tools/tests -p 'test_*.py' &&
     python3 tools/check-deps/check_deps.py --self-test &&
     python3 tools/check-deps/check_deps.py build/linux-gcc &&
@@ -165,7 +172,8 @@ stage_boot_netns() {
   python3 tests/integration/netns_probe.py build/kvm-x86_64/vtr/x86_64-uefi/boot_smoke.img
 }
 
-LOGS="$ROOT/build/ci-logs"
+# VTR_CI_LOGS moves the logs (tools/tests/test_ci_sh.py).
+LOGS="${VTR_CI_LOGS:-$ROOT/build/ci-logs}"
 
 # run_stage <label> <function> [args]: runs a stage in a subshell, logged.
 run_stage() {
@@ -194,17 +202,50 @@ run_stage() {
     sed "s|$ROOT/||g" | awk '!seen[$0]++' | head -20 | sed 's/^/    /'
   echo "    --- tail ---"
   tail -n 8 "$log" | sed "s|$ROOT/||g; s/^/    /"
-  echo "    log: build/ci-logs/$(basename "$log")"
+  echo "    log: ${log#"$ROOT"/}"
   exit 1
+}
+
+# build_test [--keep-going] <preset>...: each preset in turn. The first failure stops
+# (2026-12-14: extra presets were ignored and the run still said [ok]); with --keep-going
+# every preset runs, and a last line names the failed ones.
+build_test() {
+  keep=0
+  presets=
+  for arg in "$@"; do
+    case "$arg" in
+      --keep-going) keep=1 ;;
+      -*) echo "ci: build-test: unknown option $arg"; exit 2 ;;
+      *) presets="$presets $arg" ;;
+    esac
+  done
+  [ -n "$presets" ] || { echo "ci: build-test needs a preset"; exit 2; }
+  failed=
+  count=0
+  for preset in $presets; do
+    count=$((count + 1))
+    if [ "$keep" = 0 ]; then
+      run_stage "build-test $preset" stage_build_test "$preset"
+      continue
+    fi
+    # run_stage exits on a failure: a subshell keeps the loop going. set -e is off around
+    # it, so the subshell's status is read rather than ending this shell.
+    set +e
+    (run_stage "build-test $preset" stage_build_test "$preset")
+    status=$?
+    set -e
+    [ "$status" -eq 0 ] || failed="$failed $preset"
+  done
+  if [ -n "$failed" ]; then
+    echo "ci: [FAIL] build-test: $(echo $failed | wc -w) of $count presets failed:$failed"
+    exit 1
+  fi
 }
 
 case "${1:-outer}" in
   build-test)
-    # Each preset named runs in turn; the first failure stops (2026-12-14: extra presets
-    # were ignored and the run still said [ok]).
-    [ $# -ge 2 ] || { echo "ci: build-test needs a preset"; exit 2; }
     shift
-    for preset in "$@"; do run_stage "build-test $preset" stage_build_test "$preset"; done ;;
+    build_test "$@" ;;
   deps) run_stage deps stage_deps ;;
   compliance) run_stage compliance stage_compliance ;;
   standalone) run_stage standalone stage_standalone ;;
