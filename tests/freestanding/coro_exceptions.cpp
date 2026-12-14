@@ -11,6 +11,8 @@
 // - scope: a task_scope's child throws, a sibling sleeping on the scope's token ends
 //   canceled at once, one without it runs on, and join rethrows the first exception
 //   after the last child, with the other child's exception counted as dropped;
+// - join: the same three tasks under `exec::when_all` with a cancel source: the first
+//   throw requests it, and the join rethrows that exception after the last task;
 // - held: two tasks hold an exception_ptr across a suspension while a third propagates
 //   through an await: four slots, the pool's size, and nothing fails;
 // - cancel: a sleep a deadline cancels returns `canceled` as a value up two frames.
@@ -28,6 +30,7 @@
 #include <vtr/cxxabi/abi.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
+#include <vtr/exec/when_all.hpp>
 #include <vtr/platform/platform.hpp>
 
 #ifndef VTR_CORO_EXCEPTIONS_FATAL
@@ -181,6 +184,40 @@ bool scope_case() {
   return ok;
 }
 
+struct join_seen {
+  int caught = 0;
+  instant joined{};
+  bool requested = false;
+};
+
+task<void> join_main(vtr::exec::executor& ex, sleep_log* logs, join_seen* seen) {
+  vtr::io::cancel_source src;
+  try {
+    co_await vtr::exec::when_all(src, throws_after(ex, milliseconds(3), 1),
+                                 sleeps_on(ex, milliseconds(1000), src.token(), true, &logs[0]),
+                                 sleeps_on(ex, milliseconds(9), {}, false, &logs[1]));
+  } catch (const boom& e) {
+    seen->caught = e.code;
+  }
+  seen->joined = ex.now();
+  seen->requested = src.requested();
+}
+
+bool join_case() {
+  env e;
+  sleep_log logs[2];
+  join_seen seen;
+  vtr::exec::run(e.ex, join_main(e.ex, logs, &seen), e.source);
+  const bool ok = seen.caught == 1 && seen.requested && logs[0].canceled &&
+                  logs[0].ended.ns == milliseconds(3).ns && !logs[1].canceled &&
+                  seen.joined.ns == milliseconds(9).ns && pool_in_use() == 0;
+  vtr::platform::print("coro join %s: caught %d, sibling canceled %d at %d ms, joined at %d ms\n",
+                       ok ? "ok" : "FAILED", seen.caught, logs[0].canceled ? 1 : 0,
+                       static_cast<int>(logs[0].ended.ns / milliseconds(1).ns),
+                       static_cast<int>(seen.joined.ns / milliseconds(1).ns));
+  return ok;
+}
+
 task<void> fails_now(int code) {
   throw boom{code};
   co_return;
@@ -275,6 +312,7 @@ int vtr::platform::app_main() noexcept {
   bool ok = chain_case();
   ok = when_all_case() && ok;
   ok = scope_case() && ok;
+  ok = join_case() && ok;
   ok = held_case() && ok;
   ok = cancel_case() && ok;
   if (VTR_CORO_EXCEPTIONS_FATAL != 0)

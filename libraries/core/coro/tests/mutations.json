@@ -54,5 +54,31 @@
   "to": "    (void)type;",
   "test": "coro_exception_test",
   "why": "the panic names the exception's type"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/task.hpp",
+  "from": "class [[nodiscard]] VTR_CORO_AWAIT_ELIDABLE task {",
+  "to": "class [[nodiscard]] task {",
+  "test": "coro_elide_test",
+  "preset": "linux-clang",
+  "why": "a task awaited at once has its frame elided into the caller's (Clang)"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/when_all.hpp",
+  "from": "struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {",
+  "to": "struct when_all_awaiter {",
+  "test": "coro_elide_test",
+  "filter": "when_all's children",
+  "preset": "linux-clang",
+  "why": "an awaited when_all is a safe elide context for its children (Clang)"
+ },
+ {
+  "file": "libraries/core/coro/include/vtr/coro/when_all.hpp",
+  "from": "when_all(VTR_CORO_AWAIT_ELIDABLE_ARGUMENT task<T>... tasks)",
+  "to": "when_all(task<T>... tasks)",
+  "test": "coro_elide_test",
+  "filter": "when_all's children",
+  "preset": "linux-clang",
+  "why": "when_all passes its children's elision on (Clang)"
  }
 ]

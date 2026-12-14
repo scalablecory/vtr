@@ -49,7 +49,7 @@ task<std::size_t> when_any_impl(std::index_sequence<I...>, io::cancel_source& sr
 
 template <class... T>
   requires(sizeof...(T) > 0 && (std::same_as<T, task<void>> && ...))
-task<std::size_t> when_any(io::cancel_source& src, T... tasks) {
+task<std::size_t> when_any(io::cancel_source& src, VTR_CORO_AWAIT_ELIDABLE_ARGUMENT T... tasks) {
   return detail::when_any_impl(std::index_sequence_for<T...>{}, src, std::move(tasks)...);
 }
 

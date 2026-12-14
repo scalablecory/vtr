@@ -186,6 +186,10 @@ class TypeComment(unittest.TestCase):
         text = '// x\nclass outer {\npublic:\n  struct inner {\n    int a;\n  };\n};\n'
         self.assertEqual(self.check(text), ['`outer::inner` has no comment'])
 
+    def test_an_attribute_macro_before_the_name_is_skipped(self):
+        text = '// x\nclass [[nodiscard]] VTR_ELIDABLE outer {\npublic:\n  struct inner {\n    int a;\n  };\n};\n'
+        self.assertEqual(self.check(text), ['`outer::inner` has no comment'])
+
     def test_private_and_detail_types_and_empty_tags_are_exempt(self):
         text = ('// x\nclass outer {\n  struct hidden {\n    int a;\n  };\n};\n'
                 'namespace detail {\nstruct helper {\n  int a;\n};\n}\n'
