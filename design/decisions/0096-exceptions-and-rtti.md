@@ -233,10 +233,13 @@ The conventions:
   records the failure, leaves the `catch`, then suspends (`io::pause_until`), so a
   failure is never a spin. A service loop (an accept loop, `dhcp::client::run`, a
   connection loop) catches `vtr::failure` at its top, counts it and suspends before
-  retrying; what escapes a detached task panics (item 6). `when_all` and `task_scope`:
-  the first child to throw requests cancellation of the others, the join waits for every
+  retrying; what escapes a detached task panics (item 6), unless its starter's hook takes
+  it (`detached_hook::on_failure`). `when_all` and `task_scope`: the join waits for every
   child's terminal completion, then rethrows the first exception; later ones are
-  counted and dropped. A coroutine that observes `canceled` returns its own value form;
+  released (a `task_scope` counts them). A `task_scope`'s first failure requests
+  cancellation of the others through its token; `when_all` owns no cancellation source,
+  so its other children run on unless the caller gave them a token it cancels (E7). A
+  `when_any` entry that throws ends the race as a return would. A coroutine that observes `canceled` returns its own value form;
   it throws `state_conflict` (`canceled`) only where its contract is to produce a result
   and its caller did not ask for the cancellation, and documents it. Across cores
   nothing is thrown: a cross-core request completes on its home core with a value
@@ -342,6 +345,15 @@ The transition:
   for its CFI and LSDA parsers.
 - Revisit item 5 for a path whose measured growth cannot be flattened; revisit item 2's
   pool size if E6's nesting test or a composition needs more than four slots.
+- E7's measurement
+  ([e7-image-sizes.md](../../research/cxx-exceptions-rtti-noos/e7-image-sizes.md)):
+  propagation costs the M1 images 20 to 26 KB over E6 (40 KB on `web_app_kernel`, which
+  had no unwinder before), about 19 KB of it the unwinder; the `noexcept` executor loop
+  alone saves 19 to 21 KB. In the pool, an exception stored in a promise, a scope or an
+  `exception_ptr` across a suspension holds one slot, and a rethrow through an await a
+  second until the next frame's handler ends: two held while a third propagates fill
+  four slots. A task's exception never crosses a core by construction (an executor
+  resumes only its own tasks), and the runtime panics if one is used on another.
 
 ## Evidence
 

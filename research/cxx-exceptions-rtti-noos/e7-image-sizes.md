@@ -65,6 +65,17 @@ What E7 cost the M1 images, in two steps measured apart:
 - **Frames grow by one pointer per promise**: 8 bytes on 64-bit, 4 on the 32-bit
   targets. The coroutine-chain frame in `coro_bench` (linux-clang) went from 56 to 64
   bytes; the measurement is in the coro README's Benchmarks.
+- **Clang elides fewer frames (HALO).** CoroElide no longer places an awaited task's
+  frame inside a caller whose `unhandled_exception` returns, and every `task`'s does now
+  (`halo_probe.cpp` here: the callee's promise does not matter, the caller's does; a
+  rethrowing `await_resume`, the `exception_ptr` member and destroying the callee before
+  the rethrow change nothing). So a Clang build allocates a frame per awaited call
+  again, as GCC always did: `coro_bench`'s child await went from 5.8 to 7.5 to 10.6 ns,
+  the chain of eight awaits from 152 to 228 ns, `http_pipeline_bench` 7 to 10% slower,
+  and `http::connection::one_request`'s frame from about 5.9 KB to 4.2 KB, its callees'
+  frames now separate. The frame pools of the M1 compositions and twins still suffice
+  (`m1_sim*` check `fallbacks()` is 0; `http_frames` passes), as they were sized for
+  GCC's separate frames too. Benchmarks taken at a load of 1.6 to 2.0 (provisional).
 - **The exception pool is the limit to size**, not the frames: an exception stored in a
   promise, a `when_all` or a `task_scope`, or held in an `exception_ptr` across a
   suspension, keeps one of the core's four slots, and each rethrow through an await

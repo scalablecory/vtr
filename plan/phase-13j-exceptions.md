@@ -366,9 +366,52 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             - [ ] The M1 images grow 6.5 to 8.6% (`web_app_kernel` 1.4%) with nothing
                   thrown yet; most of it is the unwinder a cleanup pad's `_Unwind_Resume`
                   links. E7 and E10 measure again once coroutines propagate.
-- [ ] E7. `task`, `task_scope` and the executors: propagation across `co_await`, the
+- [x] E7. `task`, `task_scope` and the executors: propagation across `co_await`, the
       detached-task panic, cancellation as a value. Tests, the coroutine-chain
       measurement on the M1 compositions, and benchmarks before and after.
+      - [x] The executor loop is `noexcept` (`run`, `event_loop`, `drain`, the detached
+            starters): the cleanup pad in `exec::run` that linked the unwinder is gone,
+            19 to 21 KB per image before propagation; held by `static_assert`s in
+            `executor_exception_test`. A `--forbid _Unwind_Resume` gate is not added:
+            propagation links `_Unwind_Resume` on purpose.
+      - [x] `task<T>` keeps what its body lets escape and its await rethrows it;
+            `when_all` keeps the first child's and rethrows after all; `task_scope` keeps
+            the first, cancels the others through its token, rethrows after joining all,
+            counts later ones (`failures_dropped()`); a `when_any` entry that throws ends
+            the race; a detached task's exception goes to `detached_hook::on_failure` or
+            panics with the task's name and type (`spawn` and `start_detached` take a
+            name; `run`'s is `exec::run`). Cancellation stays a value. A task's exception
+            never crosses a core by construction; the runtime panics if one does.
+            Evidence: the coro and executor READMEs' `### Errors`, decision 0096 items
+            16 and the E7 consequence; `coro_exception_test` and
+            `executor_exception_test` on linux-gcc, linux-clang and linux-asan;
+            `coro_exceptions_qemu` (a chain of eight awaits with its pool counts,
+            `when_all`, a scope with a throwing child, two held exceptions while a third
+            propagates, cancellation) and its two fatal images (a spawned task's panic,
+            the pool's exhaustion with three held) on all five no-OS presets; 15 of 15
+            mutations killed (`libraries/core/coro/tests/mutations.json`, the executor's
+            spec).
+      - [x] The measurement: `research/cxx-exceptions-rtti-noos/e7-image-sizes.md` (the M1
+            images before, with the `noexcept` loop, and after: +20 to +26 KB over E6,
+            +40 KB on `web_app_kernel`) and the coro README's benchmarks (frame bytes,
+            the chain with and without a throw, before and after).
+      - [ ] Clang no longer elides an awaited task's frame into a caller whose
+            `unhandled_exception` returns (`research/cxx-exceptions-rtti-noos/halo_probe.cpp`):
+            a child await went from 5.8 to 10.6 ns and `http_pipeline_bench` is 7 to 10%
+            slower. Find a promise shape that keeps CoroElide, or flatten the hot paths
+            (decision 0096 item 5).
+      - [ ] The benchmarks are provisional (load 1.6 to 2.0, the lock at `--max-load
+            2.0`), and `tools/perf/ab.py`'s end-to-end web-app comparison was not run:
+            both need a quiet machine.
+      - [ ] `std::rethrow_exception` always takes a dependent slot, so a rethrow through
+            an await holds two of the four slots: three exceptions held across
+            suspensions make the next propagation panic. Rethrowing the primary record
+            when the promise holds its only reference would halve that (`cxxabi`).
+      - [ ] `web_app_uefi_tls` links the unwinder without propagation:
+            `tls::server`'s `answer` and `finish` and `tls::detail::core::set_write_key`
+            throw `std::bad_variant_access` (a `std::get` or `std::visit`), a
+            standard-library throw item 11 keeps out of library code (E9's security
+            sub-item).
 - [ ] E8. The I/O concepts and contract suites (stream, datagram, packet, block, clock,
       memory provider) redesigned around decision 4. All three implementations of each
       (Linux, no-OS, simulated) pass the new suites.
