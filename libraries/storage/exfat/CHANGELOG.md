@@ -4,6 +4,22 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- exFAT 8.2's critical primaries: a mount fails with `unsupported` when the root holds a
+  critical primary entry this library does not know; `check_report::invalid_directories`
+  counts the subdirectories holding a critical primary other than a file, and repair()
+  deletes such entries (and their secondaries, as orphans). The directory scans moved to
+  `detail/scan.hpp` and the checker's to `detail/check_scan.hpp`. A test now covers a
+  growing directory's set copied into its parent.
+- check() and repair() agree on secondary entries outside a file's set, through one
+  classification (exFAT 6.3.2, 8.2): an unknown benign primary's SecondaryCount
+  secondaries are its set, kept and not counted (check() counted them as orphans while
+  repair() kept them, so a repaired volume never checked clean); a secondary past that
+  count, or after a bitmap, up-case or label entry (which have no SecondaryCount), is an
+  orphan that repair() now deletes. The checker's tests moved to `exfat_check_test`, with
+  the shared helpers in `tests/harness.hpp`.
+- The fuzz target gives the checker a bitmap of exactly the volume's size, on the heap,
+  so ASan reports a cluster number used as an index past it (the checker range-checks
+  each before the bitmap; no such read was found).
 - New (decision 0051): exFAT read and write over any `io::block_device`: the allocation
   bitmap, the up-case table (read compressed or not, its checksum checked), boot-region,
   entry-set and name-hash checksums, contiguous (NoFatChain) files and FAT chains, valid

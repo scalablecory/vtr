@@ -2,18 +2,15 @@
 // the file and directory operations over the simulated block device (contiguous files,
 // FAT chains and the conversion between them, valid data length, rename); the up-case
 // table (mkfs.exfat's, decompressed; ours); the error paths (no space with nothing
-// changed, a failing device, read-only); the checker finding each kind of damage; interop
-// with mkfs.exfat and fsck.exfat when installed; and crash consistency: a power cut at
-// every write of a workload, with lost, torn and reordered unflushed writes, leaves a
-// volume that mounts, has no cross-links and no cluster in use that the bitmap calls
-// free, keeps every file not touched since the last sync, and keeps what a completed sync
-// made durable.
-#include <vtr/block/memory_device.hpp>
-#include <vtr/coro/detached.hpp>
-#include <vtr/exfat/check.hpp>
-#include <vtr/exfat/exfat.hpp>
-#include <vtr/exfat/format.hpp>
-#include <vtr/testing/testing.hpp>
+// changed, a failing device, read-only); interop with mkfs.exfat and fsck.exfat when
+// installed; and crash consistency: a power cut at every write of a workload, with lost,
+// torn and reordered unflushed writes, leaves a volume that mounts, has no cross-links and
+// no cluster in use that the bitmap calls free, keeps every file not touched since the
+// last sync, and keeps what a completed sync made durable. The checker and repair are
+// exfat_check_test's.
+#include "harness.hpp"
+
+#include <vtr/core/endian.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -24,167 +21,9 @@
 #include <vector>
 
 using namespace vtr;
+using namespace vtr::exfat::testing;
 
 namespace {
-
-using device = block::memory_device<8, 64>;
-constexpr std::size_t cache_sectors = 16;
-using vol_t = exfat::volume<device, cache_sectors>;
-using small_vol = exfat::volume<device, 4>; // the smallest cache a volume takes
-
-struct disk {
-  explicit disk(std::size_t blocks, bool volatile_cache = true, std::uint32_t bs = 512)
-      : media(blocks * bs), cache(volatile_cache ? blocks * bs : 0), log(512 * std::size_t{bs}),
-        dev({.block_size = bs, .volatile_cache = volatile_cache}, media, cache, log) {}
-  disk(const std::vector<std::byte>& image, bool volatile_cache = true, std::uint32_t bs = 512)
-      : media(image), cache(volatile_cache ? image.size() : 0), log(512 * std::size_t{bs}),
-        dev({.block_size = bs, .volatile_cache = volatile_cache}, media, cache, log) {
-    if (volatile_cache)
-      std::copy(media.begin(), media.end(), cache.begin());
-  }
-  std::vector<std::byte> media, cache, log;
-  device dev;
-};
-
-template <class T>
-task<void> store(task<T> t, std::optional<T>& out) {
-  out.emplace(co_await std::move(t));
-}
-
-// Runs `t` to completion over the device's completions.
-template <class T>
-T wait(device& d, task<T> t) {
-  std::optional<T> out;
-  struct hook_t : detached_hook {
-    bool done = false;
-  } hook;
-  hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-  start_detached(store(std::move(t), out), &hook);
-  while (!hook.done && d.poll()) {
-  }
-  REQUIRE(hook.done);
-  return std::move(*out);
-}
-
-std::vector<std::byte> pattern(std::uint32_t seed, std::size_t n) {
-  std::vector<std::byte> v(n);
-  std::uint32_t x = seed * 2654435761u + 1;
-  for (auto& b : v) {
-    x = x * 1664525u + 1013904223u;
-    b = static_cast<std::byte>(x >> 24);
-  }
-  return v;
-}
-
-// A mounted volume with helpers that run each operation to completion.
-template <class V = vol_t>
-struct fs {
-  explicit fs(disk& on) : d(on), mem(cache_sectors * 4096), room(exfat::upcase_room) {}
-  disk& d;
-  V v;
-  std::vector<std::byte> mem;
-  std::vector<std::uint32_t> room;
-
-  exfat::result<void> mount(exfat::mount_options o = {}) {
-    return wait(d.dev, v.mount(d.dev, mem, room, o));
-  }
-  exfat::result<void> unmount() { return wait(d.dev, v.unmount()); }
-  exfat::result<void> sync() { return wait(d.dev, v.sync()); }
-  exfat::result<exfat::file> open(std::string_view p, exfat::open_mode m = {}) {
-    return wait(d.dev, v.open(p, m));
-  }
-  exfat::result<exfat::file> create(std::string_view p) { return open(p, {.create = true}); }
-  exfat::result<exfat::file> mkdir(std::string_view p) { return wait(d.dev, v.mkdir(p)); }
-  exfat::result<void> remove(std::string_view p) { return wait(d.dev, v.remove(p)); }
-  exfat::result<void> rename(std::string_view a, std::string_view b) {
-    return wait(d.dev, v.rename(a, b));
-  }
-  exfat::result<exfat::entry_info> stat(std::string_view p) { return wait(d.dev, v.stat(p)); }
-  exfat::result<void> truncate(exfat::file& f, std::uint64_t n) {
-    return wait(d.dev, v.truncate(f, n));
-  }
-  exfat::result<std::size_t> write(exfat::file& f, std::uint64_t at,
-                                   std::span<const std::byte> data) {
-    std::vector<std::byte> copy(data.begin(), data.end());
-    lease l = lease::borrow(copy);
-    l.commit(static_cast<std::uint32_t>(copy.size()));
-    auto r = wait(d.dev, v.write(f, at, std::move(l)));
-    return r.first;
-  }
-  // Creates (or truncates) `p` and writes `data`.
-  exfat::result<void> put(std::string_view p, std::span<const std::byte> data) {
-    auto f = open(p, {.create = true, .truncate = true});
-    if (!f)
-      return std::unexpected(f.error());
-    if (data.empty())
-      return {};
-    auto w = write(*f, 0, data);
-    if (!w)
-      return std::unexpected(w.error());
-    return {};
-  }
-  exfat::result<std::vector<std::byte>> read(exfat::file& f, std::uint64_t at, std::size_t n) {
-    std::vector<std::byte> buf(n);
-    lease l = lease::borrow(buf);
-    auto r = wait(d.dev, v.read(f, at, std::move(l)));
-    if (!r.first)
-      return std::unexpected(r.first.error());
-    buf.resize(*r.first);
-    return buf;
-  }
-  exfat::result<std::vector<std::byte>> get(std::string_view p) {
-    auto f = open(p, {.write = false});
-    if (!f)
-      return std::unexpected(f.error());
-    return read(*f, 0, static_cast<std::size_t>(f->size) + 16);
-  }
-  std::vector<std::string> list(std::string_view p) {
-    std::vector<std::string> out;
-    auto dir = open(p, {.write = false});
-    REQUIRE(dir);
-    exfat::dir_cursor c = v.list(*dir);
-    for (;;) {
-      auto e = wait(d.dev, v.next(c));
-      if (!e) {
-        CHECK(e.error() == exfat::error::not_found);
-        break;
-      }
-      out.emplace_back(e->name_view());
-    }
-    return out;
-  }
-  exfat::check_report check() {
-    std::vector<std::uint64_t> bits(exfat::check_bitmap_words(v.geometry()));
-    auto r = wait(d.dev, exfat::check(v, std::span(bits)));
-    REQUIRE(r);
-    return *r;
-  }
-};
-
-exfat::result<exfat::layout> format(disk& d, exfat::format_options o = {}) {
-  std::vector<std::byte> scratch(64 * 512);
-  return wait(d.dev, exfat::format(d.dev, std::span(scratch), o));
-}
-
-void expect_clean(const exfat::check_report& r) {
-  CHECK(r.clean());
-  CHECK_EQ(r.bad_boot_regions, 0u);
-  CHECK_EQ(r.bad_sets, 0u);
-  CHECK_EQ(r.orphan_entries, 0u);
-  CHECK_EQ(r.bad_hashes, 0u);
-  CHECK_EQ(r.bad_chains, 0u);
-  CHECK_EQ(r.cross_links, 0u);
-  CHECK_EQ(r.size_mismatches, 0u);
-  CHECK_EQ(r.unallocated_in_use, 0u);
-  CHECK_EQ(r.lost_clusters, 0u);
-}
-
-std::span<const std::byte> text(const char* s) {
-  return std::as_bytes(std::span(s, std::strlen(s)));
-}
-bool same(const exfat::result<std::vector<std::byte>>& got, std::span<const std::byte> want) {
-  return got && got->size() == want.size() && std::equal(want.begin(), want.end(), got->begin());
-}
 
 // The host tools, which ctest's PATH may not reach (/usr/sbin).
 std::string tool(const char* name) {
@@ -237,16 +76,6 @@ struct temp_file {
   }
   std::string path;
 };
-
-constexpr std::size_t small_blocks = 4096; // 2 MiB
-constexpr std::size_t mid_blocks = 16384;  // 8 MiB
-
-exfat::format_options tiny_clusters() { return {.sectors_per_cluster = 1}; }
-
-// Byte offset of a file's first entry set's file entry in the media.
-std::size_t entry_offset(const exfat::entry_info& e, std::size_t k = 0) {
-  return static_cast<std::size_t>(e.slots[k].lba) * 512 + e.slots[k].offset;
-}
 
 } // namespace
 
@@ -382,9 +211,9 @@ TEST_CASE("exfat: format by size and mount clean, with the label") {
     CHECK_EQ(l->cluster_bytes, 4096u);
     fs f(d);
     REQUIRE(f.mount());
-    CHECK(f.v.label() == "Données");
-    CHECK_EQ(f.v.geometry().cluster_count, l->cluster_count);
-    CHECK(!f.v.was_dirty());
+    CHECK(f.vol.label() == "Données");
+    CHECK_EQ(f.vol.geometry().cluster_count, l->cluster_count);
+    CHECK(!f.vol.was_dirty());
     const auto r = f.check();
     expect_clean(r);
     CHECK_EQ(r.used_clusters, 3u); // bitmap, up-case table, root
@@ -420,7 +249,7 @@ TEST_CASE("exfat: mount refuses what is not exFAT, a second mount, and damaged t
     disk bad(d.media);
     fs probe(bad);
     REQUIRE(probe.mount({.read_only = true}));
-    const std::uint64_t lba = probe.v.geometry().cluster_sector(3); // after a one-cluster bitmap
+    const std::uint64_t lba = probe.vol.geometry().cluster_sector(3); // after a one-cluster bitmap
     bad.media[lba * 512 + 2] ^= std::byte{1};
     disk again(bad.media);
     fs f(again);
@@ -450,7 +279,7 @@ TEST_CASE("exfat: a damaged main boot region mounts from the backup; both damage
     disk one(img);
     fs f(one);
     REQUIRE(f.mount());
-    CHECK(f.v.geometry().from_backup);
+    CHECK(f.vol.geometry().from_backup);
     CHECK(same(f.get("/x"), text("data")));
     const auto r = f.check();
     CHECK_EQ(r.bad_boot_regions, 1u);
@@ -488,7 +317,7 @@ TEST_CASE("exfat: VolumeDirty is set while mounted, cleared by unmount, kept onc
   }
   fs f(d);
   REQUIRE(f.mount());
-  CHECK(f.v.was_dirty());
+  CHECK(f.vol.was_dirty());
   CHECK(f.check().dirty);
   REQUIRE(f.unmount());
   CHECK((flags() & exfat::volume_flag::dirty) != 0);
@@ -504,7 +333,7 @@ template <class V>
 void file_operations(disk& d) {
   fs<V> f(d);
   REQUIRE(f.mount());
-  const std::uint32_t cb = f.v.geometry().cluster_bytes;
+  const std::uint32_t cb = f.vol.geometry().cluster_bytes;
   // Create, write, read back; a long name, case-insensitive lookup (ASCII and Latin-1).
   const auto a = pattern(1, 3 * cb + 100);
   REQUIRE(f.put("/A file with a fairly long name, été.txt", a));
@@ -610,7 +439,7 @@ TEST_CASE("exfat: contiguous files become FAT chains when they cannot grow in pl
   REQUIRE(format(d, tiny_clusters()));
   fs f(d);
   REQUIRE(f.mount());
-  const std::uint32_t cb = f.v.geometry().cluster_bytes;
+  const std::uint32_t cb = f.vol.geometry().cluster_bytes;
   {
     // Appends with the next clusters free grow the run in place: no chain, even when the
     // allocator's next pick is elsewhere (the cluster after /c was taken and given back).
@@ -626,7 +455,7 @@ TEST_CASE("exfat: contiguous files become FAT chains when they cannot grow in pl
       REQUIRE(f.write(*c, wc.size(), p));
       wc.insert(wc.end(), p.begin(), p.end());
     }
-    CHECK_EQ(f.v.stats().conversions, 0u);
+    CHECK_EQ(f.vol.stats().conversions, 0u);
     CHECK(f.stat("/c")->contiguous);
     CHECK(same(f.get("/c"), wc));
     REQUIRE(f.remove("/c"));
@@ -645,7 +474,7 @@ TEST_CASE("exfat: contiguous files become FAT chains when they cannot grow in pl
     wa.insert(wa.end(), pa.begin(), pa.end());
     wb.insert(wb.end(), pb.begin(), pb.end());
   }
-  CHECK(f.v.stats().conversions >= 2);
+  CHECK(f.vol.stats().conversions >= 2);
   CHECK(!f.stat("/a")->contiguous);
   CHECK(!f.stat("/b")->contiguous);
   CHECK(same(f.get("/a"), wa));
@@ -715,7 +544,7 @@ TEST_CASE("exfat: directories: nesting, growth past a cluster, listing, removal"
     CHECK(std::find(listed.begin(), listed.end(), n) != listed.end());
   auto st = f.stat("/a");
   REQUIRE(st);
-  CHECK(st->size > f.v.geometry().cluster_bytes);
+  CHECK(st->size > f.vol.geometry().cluster_bytes);
   expect_clean(f.check());
   // The root grows too.
   for (int i = 0; i < 40; ++i)
@@ -744,7 +573,7 @@ TEST_CASE("exfat: a directory grows when its parent has no room for a copy of it
   REQUIRE(format(d, tiny_clusters()));
   fs f(d);
   REQUIRE(f.mount());
-  const std::uint32_t cb = f.v.geometry().cluster_bytes;
+  const std::uint32_t cb = f.vol.geometry().cluster_bytes;
   REQUIRE(cb == 512u);
   REQUIRE(f.mkdir("/p"));
   REQUIRE(f.mkdir("/p/q"));
@@ -767,6 +596,31 @@ TEST_CASE("exfat: a directory grows when its parent has no room for a copy of it
   CHECK_EQ(g.list("/p/q").size(), names.size());
   CHECK(same(g.get("/p/q/g11"), pattern(11, 9)));
   expect_clean(g.check());
+}
+
+// When its parent has a free run, a growing directory's set is not updated in place (a torn
+// sector would lose the directory): the copy with the new length goes into free entries,
+// and the old set is deleted.
+TEST_CASE("exfat: a growing directory's set is copied into its parent, the old one deleted") {
+  disk d(small_blocks);
+  REQUIRE(format(d, tiny_clusters()));
+  fs f(d);
+  REQUIRE(f.mount());
+  const std::uint32_t cb = f.vol.geometry().cluster_bytes;
+  REQUIRE(f.mkdir("/a"));
+  const auto before = f.stat("/a");
+  REQUIRE(before);
+  REQUIRE(before->size == cb);
+  for (int i = 0; i < 6; ++i) // six three-entry sets: past /a's one 16-entry cluster
+    REQUIRE(f.put("/a/f" + std::to_string(i), text("a")));
+  REQUIRE(f.sync());
+  const auto after = f.stat("/a");
+  REQUIRE(after);
+  CHECK(after->size > before->size);
+  CHECK(entry_offset(*after) != entry_offset(*before)); // the set moved
+  CHECK_EQ(std::to_integer<int>(d.media[entry_offset(*before)]), exfat::entry_type::file & 0x7f);
+  CHECK_EQ(f.list("/a").size(), 6u);
+  expect_clean(f.check());
 }
 
 TEST_CASE("exfat: rename within and across directories") {
@@ -804,7 +658,7 @@ TEST_CASE("exfat: no space: a write that does not fit changes nothing") {
   REQUIRE(format(d, tiny_clusters()));
   fs f(d);
   REQUIRE(f.mount());
-  const std::uint32_t cb = f.v.geometry().cluster_bytes;
+  const std::uint32_t cb = f.vol.geometry().cluster_bytes;
   REQUIRE(f.put("/a", pattern(1, 2 * cb)));
   REQUIRE(f.put("/spacer", pattern(2, cb))); // so /a cannot grow in place
   const auto before = f.check();
@@ -869,243 +723,6 @@ TEST_CASE("exfat: a failing device gives io, and a read-only mount refuses write
   CHECK(same(f.get("/x"), pattern(1, 9000)));
 }
 
-// --- the checker --------------------------------------------------------------------------------
-
-namespace {
-// A volume with a contiguous file, a chained file and a directory, unmounted.
-struct damaged {
-  damaged() : d(small_blocks) {
-    REQUIRE(format(d, tiny_clusters()));
-    fs f(d);
-    REQUIRE(f.mount());
-    cb = f.v.geometry().cluster_bytes;
-    l = f.v.geometry();
-    REQUIRE(f.put("/contig", pattern(1, 3 * cb)));
-    auto a = f.create("/chain");
-    REQUIRE(a);
-    REQUIRE(f.write(*a, 0, pattern(2, cb)));
-    REQUIRE(f.put("/spacer", pattern(3, cb)));
-    REQUIRE(f.write(*a, cb, pattern(4, 2 * cb))); // now a chain
-    REQUIRE(f.mkdir("/dir"));
-    REQUIRE(f.put("/dir/inner", text("i")));
-    contig = *f.stat("/contig");
-    chain = *f.stat("/chain");
-    REQUIRE(!chain.contiguous);
-    expect_clean(f.check());
-    REQUIRE(f.unmount());
-  }
-  exfat::check_report check() {
-    disk copy(d.media);
-    fs f(copy);
-    REQUIRE(f.mount({.read_only = true}));
-    return f.check();
-  }
-  // Repairs a copy, then checks it again from a new mount (what the repair made durable).
-  exfat::check_report repaired(exfat::repair_report* out = nullptr) {
-    disk copy(d.media);
-    {
-      fs f(copy);
-      REQUIRE(f.mount());
-      std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.v.geometry()));
-      REQUIRE(wait(copy.dev, exfat::repair(f.v, std::span(bits), out)));
-      REQUIRE(f.unmount());
-    }
-    fs f(copy);
-    REQUIRE(f.mount({.read_only = true}));
-    return f.check();
-  }
-  std::size_t bitmap_byte(std::uint32_t c) const {
-    return static_cast<std::size_t>(l.cluster_sector(2)) * 512 + (c - 2) / 8;
-  }
-  void set_bit(std::uint32_t c, bool on) {
-    auto& b = d.media[bitmap_byte(c)];
-    const auto m = std::byte{static_cast<std::uint8_t>(1u << ((c - 2) % 8))};
-    b = on ? (b | m) : (b & ~m);
-  }
-  void reseal(const exfat::entry_info& e) { // recompute the set checksum after a patch
-    std::vector<std::byte> set(std::size_t{e.slot_count} * 32);
-    for (std::uint8_t k = 0; k < e.slot_count; ++k)
-      std::memcpy(set.data() + 32 * k, d.media.data() + entry_offset(e, k), 32);
-    store_le16(d.media.data() + entry_offset(e) + 2, exfat::set_checksum(set));
-  }
-  disk d;
-  std::uint32_t cb = 0;
-  exfat::layout l;
-  exfat::entry_info contig, chain;
-};
-} // namespace
-
-// Each kind of damage: what check() counts, and that repair() leaves a volume check() finds
-// clean (from a new mount: the repair is durable).
-TEST_CASE("exfat: the checker finds each kind of damage, and repair fixes it") {
-  {
-    damaged v;
-    expect_clean(v.check());
-    exfat::repair_report fixed;
-    expect_clean(v.repaired(&fixed));
-    CHECK(!fixed.changed()); // nothing to do on a clean volume
-  }
-  { // a cluster the bitmap marks that nothing uses
-    damaged v;
-    v.set_bit(v.l.cluster_count, true);
-    CHECK_EQ(v.check().lost_clusters, 1u);
-    exfat::repair_report fixed;
-    expect_clean(v.repaired(&fixed));
-    CHECK_EQ(fixed.clusters_freed, 1u);
-  }
-  { // a file's cluster the bitmap calls free
-    damaged v;
-    v.set_bit(v.contig.first_cluster + 1, false);
-    CHECK_EQ(v.check().unallocated_in_use, 1u);
-    exfat::repair_report fixed;
-    expect_clean(v.repaired(&fixed));
-    CHECK_EQ(fixed.bits_set, 1u);
-  }
-  { // a set checksum that does not match
-    damaged v;
-    v.d.media[entry_offset(v.contig, 2) + 2] ^= std::byte{1};
-    const auto r = v.check();
-    CHECK_EQ(r.bad_sets, 1u);
-    CHECK_EQ(r.lost_clusters, 3u); // its clusters are reached by nothing now
-    exfat::repair_report fixed;
-    expect_clean(v.repaired(&fixed));
-    CHECK_EQ(fixed.broken_removed, 1u);
-    CHECK_EQ(fixed.clusters_freed, 3u);
-  }
-  { // a name hash that does not match
-    damaged v;
-    v.d.media[entry_offset(v.contig, 1) + 4] ^= std::byte{1};
-    v.reseal(v.contig);
-    CHECK_EQ(v.check().bad_hashes, 1u);
-    expect_clean(v.repaired());
-  }
-  { // two files sharing clusters
-    damaged v;
-    store_le32(v.d.media.data() + entry_offset(v.chain, 1) + 20, v.contig.first_cluster + 1);
-    v.d.media[entry_offset(v.chain, 1) + 1] = std::byte{3}; // NoFatChain
-    v.reseal(v.chain);
-    const auto r = v.check();
-    CHECK(r.cross_links >= 1);
-    expect_clean(v.repaired());
-  }
-  { // P12S-3: two sets with the same first cluster, as a cut rename leaves them (one file,
-    // two names) or as two files sharing their clusters: the structures cannot tell them
-    // apart, and removing either frees what the other uses, so it is a cross-link.
-    damaged v;
-    store_le32(v.d.media.data() + entry_offset(v.chain, 1) + 20, v.contig.first_cluster);
-    v.d.media[entry_offset(v.chain, 1) + 1] = std::byte{3};
-    v.reseal(v.chain);
-    CHECK_EQ(v.check().cross_links, 1u);
-    exfat::repair_report fixed;
-    expect_clean(v.repaired(&fixed));
-    CHECK_EQ(fixed.sets_removed, 1u); // the second set goes; the first keeps the clusters
-  }
-  { // a chain longer than the data length
-    damaged v;
-    store_le64(v.d.media.data() + entry_offset(v.chain, 1) + 24, v.cb + 1);
-    store_le64(v.d.media.data() + entry_offset(v.chain, 1) + 8, v.cb + 1);
-    v.reseal(v.chain);
-    CHECK_EQ(v.check().size_mismatches, 1u);
-    exfat::repair_report fixed;
-    expect_clean(v.repaired(&fixed));
-    CHECK_EQ(fixed.chains_cut, 1u);
-  }
-  { // a chain that runs into a cluster out of range
-    damaged v;
-    const std::size_t fat = static_cast<std::size_t>(v.l.fat_offset) * 512;
-    store_le32(v.d.media.data() + fat + 4 * std::size_t{v.chain.first_cluster}, 0xfffffff0u);
-    CHECK_EQ(v.check().bad_chains, 1u);
-    exfat::repair_report fixed;
-    expect_clean(v.repaired(&fixed));
-    CHECK_EQ(fixed.sets_rewritten, 1u); // the length cut to the one cluster there is
-  }
-  { // a valid data length past the data length
-    damaged v;
-    store_le64(v.d.media.data() + entry_offset(v.contig, 1) + 8, 4 * v.cb);
-    v.reseal(v.contig);
-    CHECK_EQ(v.check().size_mismatches, 1u);
-    expect_clean(v.repaired());
-  }
-  { // a secondary entry outside any set
-    damaged v;
-    v.d.media[entry_offset(v.contig, 0)] = std::byte{0x05}; // the file entry deleted
-    const auto r = v.check();
-    CHECK(r.orphan_entries >= 2);
-    expect_clean(v.repaired());
-  }
-}
-
-// P12S-20: a system cluster (here the root's) whose bitmap bit is clear would go to the
-// next allocation, and mkdir zeroes what it takes. The writable mount asks for repair.
-TEST_CASE("exfat: a system cluster the bitmap calls free needs repair before writes") {
-  damaged v;
-  v.set_bit(v.l.root_cluster, false);
-  disk d(v.d.media); // a fresh device: the edit is what it reads
-  {
-    fs f(d);
-    REQUIRE(f.mount());
-    CHECK(!f.v.was_dirty());
-    CHECK(f.v.needs_repair());
-    CHECK(f.mkdir("/new").error() == exfat::error::needs_repair);
-    std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.v.geometry()));
-    exfat::repair_report fixed;
-    REQUIRE(wait(d.dev, exfat::repair(f.v, std::span(bits), &fixed)));
-    CHECK_EQ(fixed.bits_set, 1u);
-    REQUIRE(f.mkdir("/new"));
-    REQUIRE(f.unmount());
-  }
-  fs f(d);
-  REQUIRE(f.mount());
-  CHECK(!f.v.needs_repair());
-  expect_clean(f.check());
-  CHECK(same(f.get("/contig"), pattern(1, 3 * v.cb)));
-}
-
-// P12S-22: an entry may claim a length up to 2^64 - 1; a read past 2^(32 + cluster shift)
-// used to wrap its cluster index to a low one and return the file's first bytes.
-TEST_CASE("exfat: a read past 2^32 clusters is corrupt, not a wrapped cluster") {
-  damaged v;
-  const std::uint64_t huge = std::uint64_t{1} << 42;
-  store_le64(v.d.media.data() + entry_offset(v.chain, 1) + 8, huge);
-  store_le64(v.d.media.data() + entry_offset(v.chain, 1) + 24, huge);
-  v.reseal(v.chain);
-  disk d(v.d.media);
-  fs f(d);
-  REQUIRE(f.mount({.read_only = true}));
-  auto h = f.open("/chain", {.write = false});
-  REQUIRE(h);
-  const std::uint64_t wrap = std::uint64_t{1} << (32 + v.l.cluster_shift);
-  CHECK_EQ(h->size, huge);
-  const auto r = f.read(*h, wrap, 10);
-  CHECK(!r && r.error() == exfat::error::corrupt);
-}
-
-TEST_CASE("exfat: reading a corrupt volume ends with corrupt, never a hang") {
-  damaged v;
-  // The chain's second link points back at its first: a loop.
-  const std::size_t fat = static_cast<std::size_t>(v.l.fat_offset) * 512;
-  const std::uint32_t c0 = v.chain.first_cluster;
-  const std::uint32_t c1 = load_le32(v.d.media.data() + fat + 4 * std::size_t{c0});
-  store_le32(v.d.media.data() + fat + 4 * std::size_t{c1}, c0);
-  disk copy(v.d.media);
-  fs f(copy);
-  REQUIRE(f.mount());
-  const auto got = f.get("/chain"); // reads three clusters along a two-cluster loop
-  CHECK(got.has_value());           // bounded by the size: the loop is read, not followed forever
-  const auto r = f.check();
-  CHECK(r.cross_links >= 1);
-  // A contiguous file running off the end of the volume.
-  store_le32(v.d.media.data() + entry_offset(v.contig, 1) + 20, v.l.cluster_count);
-  v.reseal(v.contig);
-  disk off(v.d.media);
-  fs g(off);
-  REQUIRE(g.mount());
-  auto c = g.get("/contig");
-  REQUIRE(!c);
-  CHECK(c.error() == exfat::error::corrupt);
-  CHECK(g.check().bad_chains >= 1);
-}
-
 TEST_CASE("exfat: a sync writes data, then bitmap and FAT, then directories, each flushed") {
   disk d(mid_blocks);
   REQUIRE(format(d));
@@ -1142,11 +759,11 @@ TEST_CASE("exfat: interop with mkfs.exfat and fsck.exfat") {
     {
       fs f(d);
       REQUIRE(f.mount());
-      CHECK_EQ(f.v.upcase().size(), 874u); // the full recommended table, decompressed
+      CHECK_EQ(f.vol.upcase().size(), 874u); // the full recommended table, decompressed
       if (std::string_view(c.extra).starts_with("-L"))
-        CHECK(f.v.label() == "Their label");
+        CHECK(f.vol.label() == "Their label");
       expect_clean(f.check());
-      const std::uint32_t cb = f.v.geometry().cluster_bytes;
+      const std::uint32_t cb = f.vol.geometry().cluster_bytes;
       // Non-ASCII case folding through their table: Greek and Cyrillic.
       REQUIRE(f.put("/Ωμέγα и Жук.txt", text("unicode")));
       CHECK(same(f.get("/ΩΜΈΓΑ И ЖУК.TXT"), text("unicode")));
@@ -1214,7 +831,7 @@ std::vector<std::byte> crash_base(std::size_t blocks, exfat::format_options o) {
   REQUIRE(format(d, o));
   fs f(d);
   REQUIRE(f.mount());
-  const std::uint32_t cb = f.v.geometry().cluster_bytes;
+  const std::uint32_t cb = f.vol.geometry().cluster_bytes;
   REQUIRE(f.mkdir("/keep"));
   REQUIRE(f.mkdir("/work"));
   for (std::uint32_t i = 0; i < 3; ++i)
@@ -1294,7 +911,7 @@ std::uint64_t workload(F& f, std::uint32_t cb) {
   std::uint64_t synced_at = 0;
   (void)f.put("/work/early.txt", early_data());
   if (f.sync())
-    synced_at = f.d.dev.stats().writes;
+    synced_at = f.drive.dev.stats().writes;
   (void)f.put("/work/New file with a long name.dat", pattern(301, 2 * cb + 5));
   if (auto g = f.open("/work/grow.txt")) // grows in place, then as a chain
     (void)f.write(*g, 100, pattern(302, 3 * cb));
@@ -1358,14 +975,14 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
     disk d(base);
     fs<V> f(d);
     REQUIRE(f.mount());
-    cb = f.v.geometry().cluster_bytes;
+    cb = f.vol.geometry().cluster_bytes;
     const std::uint64_t before = d.dev.stats().writes;
     synced_at = workload(f, cb) - before;
     total = d.dev.stats().writes - before;
-    t.metadata_syncs += f.v.stats().metadata_evictions != 0;
+    t.metadata_syncs += f.vol.stats().metadata_evictions != 0;
     REQUIRE(synced_at > 0);
     expect_clean(f.check());
-    CHECK(f.v.stats().conversions > 0); // the workload reaches a chain
+    CHECK(f.vol.stats().conversions > 0); // the workload reaches a chain
   }
   REQUIRE(total > 20);
   const auto files = workload_files(cb);
@@ -1396,7 +1013,7 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
       if (!m)
         continue;
       ++t.runs;
-      CHECK(f.v.needs_repair());
+      CHECK(f.vol.needs_repair());
       const auto refused = f.remove("/work/old.txt");
       CHECK(!refused && refused.error() == exfat::error::needs_repair);
       const auto r = f.check();
@@ -1425,11 +1042,11 @@ void crash_sweep(std::size_t blocks, exfat::format_options o, int stride, int se
       t.dirty += r.dirty;
       t.clean += r.clean();
       // Repaired: clean, every file the workload touched holds one of its versions.
-      std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.v.geometry()));
+      std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.vol.geometry()));
       exfat::repair_report fixed;
-      REQUIRE(wait(d.dev, exfat::repair(f.v, std::span(bits), &fixed)));
+      REQUIRE(wait(d.dev, exfat::repair(f.vol, std::span(bits), &fixed)));
       t.repaired += fixed.changed();
-      CHECK(!f.v.needs_repair());
+      CHECK(!f.vol.needs_repair());
       expect_clean(f.check());
       CHECK(!(f.stat(long_name) && f.stat(moved_name)));
       keep_intact(f);
@@ -1493,7 +1110,7 @@ TEST_CASE("exfat: a rename cut by power loss leaves one name or both, never neit
   {
     fs f(d0);
     REQUIRE(f.mount());
-    cb = f.v.geometry().cluster_bytes;
+    cb = f.vol.geometry().cluster_bytes;
     REQUIRE(f.mkdir("/to"));
     REQUIRE(f.put("/from name.bin", pattern(5, 3 * cb)));
     REQUIRE(f.unmount());
@@ -1536,12 +1153,12 @@ TEST_CASE("exfat: a rename cut by power loss leaves one name or both, never neit
       // Two names for one file is the duplicate a rename may leave, and only then.
       CHECK_EQ(r.cross_links, old_name && new_name ? 1u : 0u);
       CHECK_EQ(r.unallocated_in_use, 0u);
-      CHECK(f.v.needs_repair());
+      CHECK(f.vol.needs_repair());
       const auto refused = f.remove("/from name.bin");
       CHECK(!refused && refused.error() == exfat::error::needs_repair);
-      std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.v.geometry()));
+      std::vector<std::uint64_t> bits(exfat::check_bitmap_words(f.vol.geometry()));
       exfat::repair_report fixed;
-      REQUIRE(wait(d.dev, exfat::repair(f.v, std::span(bits), &fixed)));
+      REQUIRE(wait(d.dev, exfat::repair(f.vol, std::span(bits), &fixed)));
       CHECK_EQ(fixed.sets_removed, old_name && new_name ? 1u : 0u);
       expect_clean(f.check());
       // The application finishes its rename: whichever name is left is the file.
@@ -1581,7 +1198,7 @@ std::vector<std::byte> full_but_one_file(bool remove_it, std::size_t clusters) {
   REQUIRE(f.put("/hole", text("h")));
   REQUIRE(f.mkdir("/d"));
   REQUIRE(f.remove("/hole"));
-  const std::uint32_t cb = f.v.geometry().cluster_bytes;
+  const std::uint32_t cb = f.vol.geometry().cluster_bytes;
   make_entries(f, 0, cb / 96); // three-entry sets, five to a 512-byte sector
   REQUIRE(f.list("/d").size() == cb / 96);
   REQUIRE(f.put("/reused", std::vector<std::byte>(clusters * cb, std::byte{0x85})));
@@ -1609,7 +1226,7 @@ TEST_CASE("exfat: a directory grown into a reused cluster never shows its old by
     make_entries(f, 1000, 2); // into a second cluster
     REQUIRE(f.sync());
     total = d.dev.stats().writes - before;
-    CHECK_EQ(f.list("/d").size(), std::size_t{f.v.geometry().cluster_bytes / 96 + 2});
+    CHECK_EQ(f.list("/d").size(), std::size_t{f.vol.geometry().cluster_bytes / 96 + 2});
   }
   REQUIRE(total > 2);
   for (std::uint64_t n = 1; n <= total; ++n) {
@@ -1653,7 +1270,7 @@ TEST_CASE("exfat: remove and truncate are durable before their clusters are reus
       disk d(base, false);
       fs f(d);
       REQUIRE(f.mount());
-      cb = f.v.geometry().cluster_bytes;
+      cb = f.vol.geometry().cluster_bytes;
       const auto before = d.dev.stats().writes;
       REQUIRE(release(f));
       REQUIRE(f.put("/new", pattern(5, 3 * cb)));

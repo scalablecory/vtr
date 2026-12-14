@@ -3,7 +3,7 @@
 // generated short names, case-insensitive lookup); the error paths (no space with nothing
 // changed, a failing device, read-only); the checker finding each kind of damage and
 // repair fixing it; interop with mkfs.fat, fsck.fat and mtools when installed; the order
-// of metadata writes. Crash consistency is fat_crash_test (crash_test.cpp).
+// of metadata writes. Crash consistency is fat_crash_test (fat_crash_test.cpp).
 #include "harness.hpp"
 
 #include <algorithm>
@@ -1085,6 +1085,32 @@ TEST_CASE("fat: chains and entries out of range never reach past the volume") {
       (void)f.unmount();
     }
     CHECK(tail_intact(big, end));
+  }
+}
+
+TEST_CASE("fat: a directory entry's cluster past the volume is a bad chain, not a bitmap read") {
+  // The bitmap the checker is given ends at the volume's last cluster; the words after it
+  // here are all ones, so a cluster number looked up past the end would read as reached
+  // (a cross-link) instead of being counted as out of range.
+  for (const bool fix : {false, true}) {
+    damaged v;
+    const std::uint32_t past = 0xfff5; // the largest FAT16 value below "bad"
+    REQUIRE(past >= v.l.cluster_count + 2);
+    store_le16(v.dir_entry() + 26, static_cast<std::uint16_t>(past));
+    const std::size_t words = fat::check_bitmap_words(v.l);
+    std::vector<std::uint64_t> bits(past / 64 + 1, ~std::uint64_t{0});
+    REQUIRE(bits.size() > words);
+    fs f(v.d);
+    REQUIRE(f.mount({.read_only = !fix}));
+    fat::repair_report fixed;
+    auto r = fix ? wait(v.d.dev, fat::repair(f.vol, std::span(bits.data(), words), &fixed))
+                 : wait(v.d.dev, fat::check(f.vol, std::span(bits.data(), words)));
+    REQUIRE(r);
+    CHECK_EQ(r->cross_links, 0u);
+    CHECK_EQ(r->bad_chains, 1u);
+    CHECK_EQ(fixed.entries_removed, fix ? 1u : 0u);
+    for (std::size_t i = words; i < bits.size(); ++i)
+      REQUIRE(bits[i] == ~std::uint64_t{0}); // nothing written past the span either
   }
 }
 

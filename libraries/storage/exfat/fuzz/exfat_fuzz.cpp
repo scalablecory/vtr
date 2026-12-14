@@ -9,6 +9,8 @@
 // asked.
 #include <cstdint>
 #include <cstring>
+#include <span>
+#include <vector>
 #include <vtr/block/memory_device.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exfat/check.hpp>
@@ -25,7 +27,6 @@ alignas(64) std::byte log_bytes[16 * 512];
 alignas(64) std::byte cache_mem[4 * 512];
 alignas(64) std::byte data_mem[2048];
 std::uint32_t upcase_mem[exfat::upcase_room];
-std::uint64_t bitmap[2 * ((max_blocks + 2 + 63) / 64)]; // a cluster count is below the blocks
 using device = block::memory_device<2, 4>;
 using volume = exfat::volume<device, 4>;
 
@@ -58,15 +59,19 @@ task<void> walk(volume& v, exfat::file dir, int depth) {
 
 task<void> run(device& d, volume& v, bool& done) {
   if (auto m = co_await v.mount(d, cache_mem, upcase_mem); m) {
+    // Exactly the words the volume needs, on the heap: a cluster number from the image
+    // used as an index past them is an overflow ASan reports.
+    std::vector<std::uint64_t> words(exfat::check_bitmap_words(v.geometry()));
+    const std::span<std::uint64_t> bitmap(words);
     if (auto r = co_await exfat::check(v, bitmap);
         !r && r.error() == exfat::error::invalid_argument)
-      __builtin_trap(); // the bitmap is large enough for any volume of these sizes
+      __builtin_trap(); // the bitmap is the size check_bitmap_words() gives
     // Repaired, whatever it held, the volume checks clean of everything repair() fixes.
     if (auto r = co_await exfat::repair(v, bitmap); r) {
       auto again = co_await exfat::check(v, bitmap);
       if (again && (again->cross_links || again->unallocated_in_use || again->bad_chains ||
                     again->size_mismatches || again->lost_clusters || again->bad_sets ||
-                    again->orphan_entries || v.needs_repair()))
+                    again->orphan_entries || again->invalid_directories || v.needs_repair()))
         __builtin_trap();
     }
     co_await walk(v, v.root(), 0);

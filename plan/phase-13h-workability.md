@@ -680,14 +680,45 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the exfat benign-sets self-review (2026-12-13):
+        - specifications are cited from their verbatim text, not a fetched summary: a
+          rule in `.claude/rules/` for protocols and file formats, and a kept copy with
+          its provenance (Microsoft's exFAT specification is Markdown in its win32
+          docs repository) under research/;
+        - a tools/size/headroom.py reporting the lines left under each ratchet and size
+          entry (`source_lint` and `size_check` say `[ok]` at exactly the limit);
+        - `--prune` takes a path, so it lowers only the entries a change touched;
+        - `mutate.py --at REV`, to show a surviving mutation predates a change;
+        - a `repair_report::misplaced_removed` counter in exfat, and one `classify()`
+          for its scan, with D3.
+  - [ ] From the F6 findings' self-review (2026-12-13):
+        - `libraries/platform/acpi/fuzz/tables_fuzz.cpp` copies its input into a global
+          16 KiB buffer, which hides an over-read inside it: copy to a heap buffer of
+          exactly the input's size (the rule is in `.claude/rules/tests.md`, "Fuzz
+          targets");
+        - the fat and exfat checkers' `marked()` and `mark()` are safe for any cluster
+          number, not only for callers that checked first;
+        - a tools/fuzz/seed.py that writes binary seeds, since Write cannot;
+        - a preset per entry in `mutate.py` specs (an ASan-only mutation needed `cmd`);
+        - briefs name the gates already failing on main.
+  - [ ] From the caller-arenas self-review (2026-12-13):
+        - `mutate.py --check-specs`, run in `ci.sh deps` with no build: each entry's
+          `from` occurs exactly once in its file, its test is registered, and its filter
+          matches a test case (three entries on main had gone stale through reformats
+          and a move);
+        - `mutate.py` and `check.py build` refuse to run while the other holds the same
+          checkout; `.claude/agents/vtr-worker.md` says why (a clang tree build was lost
+          to a mutation run on the same sources). It also says: find callers with grep,
+          not a tree build, and run `check.py lint` before a gate;
+        - http2's frame-by-frame test peer moves into its `tests/harness.hpp`.
   - [ ] From the F6/F10 self-review (2026-12-13). A heap overflow in `fat` went unseen
         because no tier anyone runs includes ASan:
         - `ci.sh inner NAME` also runs the component's tests under linux-asan (`fat_test`
           takes 8 s there);
         - the outer tier runs linux-asan (265 s of ctest wall time at `-O1`) when its
           prebuild keeps that tree built; otherwise record why not;
-        - `ci.sh build-test` passes `--no-tests=error`, so a selection that matches
-          nothing fails;
+        - done (2026-12-13, the F6 findings' fix): `ci.sh build-test` runs `run.py
+          ctest`, which fails on an empty selection and passes `--no-tests=error`;
         - a tools/perf/ctest_times.py that sums and compares ctest logs;
         - `.claude/agents/vtr-worker.md`: code moved to a new file must pass `source_lint`
           (ratchet entries don't move with it); build only the targets a measurement
@@ -828,13 +859,53 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (17 and 6 s at `-O2`). Removing them needs smaller scenarios, or the owner's
         acceptance of the override.
   - [ ] `-Og`'s debug quality in GDB is not measured.
-  - [ ] Finding: `ci.sh build-test linux-tsan` selects `-L '^tsan$'`, a label no test
+  - [x] Finding: `ci.sh build-test linux-tsan` selects `-L '^tsan$'`, a label no test
         carries, so it builds the tree and runs no test; the outer tier's `TSAN`
-        selection (`tools/ci/run.py`) is right.
+        selection (`tools/ci/run.py`) is right. Fixed: `build-test` runs `run.py ctest
+        PRESET`, the tiers' `PRESETS` selection; a selection listing no test fails there
+        and in a tier's stage, and `tools/tests/test_ci_labels.py` checks each `-R`
+        selection against the tests the preset registers.
+  - [x] Finding: `fat_test` failed under ASan ("chains and entries out of range never
+        reach past the volume"): the checker looked a directory entry's first cluster up
+        in its bitmap before range-checking it, so a cluster past the volume read past
+        the caller's bitmap. Fixed in `check.hpp`, with a test that fails without ASan;
+        the fuzz target's bitmap is now the volume's exact size on the heap, with two
+        seeds that reach the path (exfat's fuzz target the same; its checker had no such
+        read).
   - [ ] Finding: `ntp_full_interop_chrony` takes 100 to 103 s on linux-gcc at either
         level (it waits on chrony), over the one-minute limit; it failed in the `-O0`
         run (load 12).
-  - [ ] Finding: linux-fuzz (ASan at `RelWithDebInfo`) has no `-fno-omit-frame-pointer`.
+  - [x] Finding: linux-fuzz (ASan at `RelWithDebInfo`) has no `-fno-omit-frame-pointer`.
+        Added in `CMakePresets.json`.
+  - [x] Finding: `exfat_fuzz` traps within 2 minutes on its repair invariant: after
+        `repair()`, `check()` still counts orphan entries (4 of 4 left on the input found).
+        `scan_step` counts a secondary entry that follows a non-file primary (bitmap,
+        up-case, label, GUID: `s.foreign`) as an orphan, but repairing it keeps such an
+        entry, so check and repair disagree. Decide which is right (exFAT 1.00 section
+        6.3: benign primaries have secondaries, critical ones do not), make both agree,
+        and add the input as a seed once it passes. Both were partly wrong: the input's
+        entry is an unknown benign primary (0xBE) with SecondaryCount 4, whose four
+        secondaries are its set (6.3.2, kept unmodified by 8.2), so check() no longer
+        counts them; a secondary past a benign primary's count, or after a bitmap,
+        up-case or label entry (no SecondaryCount, 7.1 to 7.3), is an orphan that
+        repair() now deletes. One classification, `scan_state::orphan()`, serves both;
+        `exfat_check_test` covers it, and the input is the seed `repair_benign_set`.
+  - [x] Finding: an unrecognized critical primary entry is skipped like a benign one.
+        exFAT 8.2 makes one in the root invalidate the volume and one in another
+        directory (or any critical primary but a file there) invalidate that directory;
+        neither mount nor check() reports it. Now the mount fails with `unsupported` on
+        an unknown critical primary in the root, so repair never runs there: deleting an
+        entry whose meaning this library does not know could lose what a newer
+        implementation keeps in it. `check_report::invalid_directories` counts a
+        subdirectory holding a critical primary other than a file, and repair deletes
+        such an entry (its secondaries then go as orphans), which keeps the directory's
+        files; listing skips it. Tests in `exfat_check_test`, eight mutations killed.
+  - [x] Finding: exfat's mutation "a growing directory's set is copied into its parent,
+        not updated in place" (`tests/mutations.json`) survives `exfat_test`, at this
+        branch's base as well (so not from the checker tests' move): no test now fails
+        when the set is updated in place. Killed by the new case "a growing directory's
+        set is copied into its parent, the old one deleted" (the set's position changes
+        and its old file entry is unused).
 
 ### Wave 4: structural code work (the two build slots, in turn)
 

@@ -62,7 +62,8 @@ enum class error : std::uint8_t {
   io = 1,      // the device failed a request
   not_exfat,   // no exFAT boot sector, a field out of range, or both boot checksums wrong
   unsupported, // a sector size other than the device's, a revision other than 1.x, an
-               // up-case table with more mappings than the caller's room
+               // up-case table with more mappings than the caller's room, a critical
+               // primary entry in the root this library does not know (8.2)
   corrupt,     // a structure that cannot be right (a cluster out of range, a bad table)
   not_found,
   exists,
@@ -87,7 +88,14 @@ inline constexpr std::uint16_t read_only = 0x01, hidden = 0x02, system = 0x04, d
 namespace entry_type {
 inline constexpr std::uint8_t end = 0x00, bitmap = 0x81, upcase = 0x82, label = 0x83, file = 0x85,
                               guid = 0xa0, stream = 0xc0, name = 0xc1;
-inline constexpr std::uint8_t in_use = 0x80, secondary = 0x40;
+inline constexpr std::uint8_t in_use = 0x80, secondary = 0x40, benign = 0x20; // 6.2.1
+// An entry in use that is a critical primary (6.2.1: TypeCategory and TypeImportance 0).
+constexpr bool critical_primary(std::uint8_t type) noexcept { return (type & 0xe0) == in_use; }
+// One this library does not know (8.2: in the root it makes the volume invalid).
+constexpr bool unknown_critical(std::uint8_t type) noexcept {
+  return critical_primary(type) && type != bitmap && type != upcase && type != label &&
+         type != file;
+}
 } // namespace entry_type
 namespace volume_flag {
 inline constexpr std::uint16_t active_fat = 1, dirty = 2, media_failure = 4;
@@ -930,80 +938,9 @@ private:
     co_return result<void>{};
   }
 
-  // The bitmap, up-case and label entries of the root directory (7.1 to 7.3).
-  task<result<void>> read_system_entries() {
-    bm_ = {};
-    upf_ = {};
-    std::uint32_t up_sum = 0;
-    bool have_bm = false, have_up = false;
-    dir_cursor c = list(root_);
-    for (;;) {
-      slot_pos p;
-      std::uint64_t m = 0;
-      const step st = dir_step(c, p, m);
-      if (st == step::miss) {
-        if (auto r = co_await load(m, kind::alloc); !r)
-          co_return r;
-        continue;
-      }
-      if (st == step::corrupt)
-        co_return std::unexpected(error::corrupt);
-      if (st != step::ok)
-        break;
-      const std::byte* s = fast(p.lba, kind::dir, access::read);
-      if (s == nullptr) {
-        auto r = co_await sector(p.lba, kind::dir, access::read);
-        if (!r)
-          co_return std::unexpected(r.error());
-        s = *r;
-      }
-      const std::byte* d = s + p.offset;
-      const auto type = std::to_integer<std::uint8_t>(d[0]);
-      if (type == entry_type::end)
-        break;
-      if (type == entry_type::bitmap && !have_bm) {
-        // With two FATs, the bitmap whose flag names the active one.
-        if ((std::to_integer<std::uint8_t>(d[1]) & 1) != (l_.num_fats == 2 ? l_.active_fat : 0))
-          continue;
-        bm_.first_cluster = load_le32(d + 20);
-        bm_.size = bm_.valid = load_le64(d + 24);
-        have_bm = true;
-      } else if (type == entry_type::upcase && !have_up) {
-        up_sum = load_le32(d + 4);
-        upf_.first_cluster = load_le32(d + 20);
-        upf_.size = upf_.valid = load_le64(d + 24);
-        have_up = true;
-      } else if (type == entry_type::label && label_size_ == 0) {
-        const std::uint8_t n = std::to_integer<std::uint8_t>(d[1]);
-        if (n <= 11) {
-          std::array<char16_t, 11> u{};
-          for (std::uint8_t i = 0; i < n; ++i)
-            u[i] = static_cast<char16_t>(load_le16(d + 2 + 2 * i));
-          label_size_ = to_utf8({u.data(), n}, label_);
-        }
-      }
-    }
-    if (!have_bm || !have_up)
-      co_return std::unexpected(error::corrupt);
-    if (!l_.valid_cluster(bm_.first_cluster) ||
-        bm_.size < (std::uint64_t{l_.cluster_count} + 7) / 8 ||
-        clusters_for(bm_.size) > l_.cluster_count)
-      co_return std::unexpected(error::corrupt);
-    if (!l_.valid_cluster(upf_.first_cluster) || upf_.size == 0 || upf_.size > 2 * 65536 ||
-        (upf_.size & 1))
-      co_return std::unexpected(error::corrupt);
-    for (file* f : {&bm_, &upf_}) {
-      f->system = true;
-      f->clusters = static_cast<std::uint32_t>(clusters_for(f->size));
-      // A chain whose clusters are consecutive is used as such (the common layout).
-      auto contiguous = co_await chain_is_run(f->first_cluster, f->clusters);
-      if (!contiguous)
-        co_return std::unexpected(contiguous.error());
-      f->contiguous = *contiguous;
-    }
-    up_sum_ = up_sum;
-    co_return result<void>{};
-  }
+  // The bitmap, up-case and label entries of the root directory (7.1 to 7.3); a critical
+  // primary of another type there fails with unsupported (8.2). In detail/scan.hpp.
+  task<result<void>> read_system_entries();
 
   // The up-case table, decompressed into up_, its checksum checked.
   task<result<void>> load_upcase() {
@@ -1606,151 +1543,31 @@ private:
     entry_info e;
     set_bytes buf{};
     name16 units;
-    std::uint8_t count = 0, total = 0;
+    std::uint8_t count = 0, total = 0, broken_n = 0;
+    std::uint8_t benign_left = 0;            // secondaries left in a benign primary's set (6.3.2)
     std::uint32_t bad_sets = 0, orphans = 0; // for the checker
-    // For repair: scan_step stops at each broken set or orphan secondary entry outside
-    // another primary's set (step::broken, its entries in e.slots[0, broken_n)).
+    // 8.2: a directory but the root holds no critical primary entry other than a file. The
+    // checker clears in_root for a subdirectory; each such entry is counted in misplaced and
+    // (with stop_on_broken) returned as step::broken for repair to delete. The root's are
+    // the mount's to judge.
+    bool in_root = true;
+    std::uint32_t misplaced = 0;
+    // For repair: scan_step stops at each broken set or orphan (step::broken, its entries in
+    // e.slots[0, broken_n)). orphan() is the one answer for check() and repair(): false for
+    // a benign primary's secondary (kept, 8.2), true for one of no set (counted, deleted).
     bool stop_on_broken = false;
-    bool foreign = false; // since the last primary that was not a file entry
-    std::uint8_t broken_n = 0;
+    bool orphan() noexcept { return benign_left != 0 ? (--benign_left, false) : (++orphans, true); }
   };
 
-  // The set in s.buf (s.total entries): checked, decoded into s.e and s.units.
-  bool finish_set(scan_state& s) const noexcept {
-    const std::byte* b = s.buf.data();
-    if (std::to_integer<std::uint8_t>(b[32]) != entry_type::stream)
-      return false;
-    if (set_checksum({b, std::size_t{s.total} * 32}) != load_le16(b + 2))
-      return false;
-    const std::uint8_t len = std::to_integer<std::uint8_t>(b[32 + 3]);
-    const std::size_t names = (std::size_t{len} + 14) / 15;
-    if (len == 0 || 2 + names > s.total)
-      return false;
-    s.units.size = len;
-    for (std::size_t k = 0; k < names; ++k) {
-      const std::byte* n = b + 32 * (2 + k);
-      if (std::to_integer<std::uint8_t>(n[0]) != entry_type::name)
-        return false;
-      for (std::size_t i = 0; i < 15 && k * 15 + i < len; ++i)
-        s.units.units[k * 15 + i] = static_cast<char16_t>(load_le16(n + 2 + 2 * i));
-    }
-    entry_info& e = s.e;
-    e.attributes = load_le16(b + 4);
-    e.create_time = load_le32(b + 8);
-    e.modify_time = load_le32(b + 12);
-    const std::uint8_t flags = std::to_integer<std::uint8_t>(b[32 + 1]);
-    e.contiguous = (flags & 2) != 0;
-    e.valid = load_le64(b + 32 + 8);
-    e.first_cluster = load_le32(b + 32 + 20);
-    e.size = load_le64(b + 32 + 24);
-    if (e.first_cluster == 0) // no allocation: nothing to read
-      e.size = e.valid = 0;
-    std::uint16_t h = 0;
-    for (std::size_t i = 0; i < len; ++i) {
-      const char16_t u = up_.up(s.units.units[i]);
-      h = sum16(h, static_cast<std::uint8_t>(u & 0xff));
-      h = sum16(h, static_cast<std::uint8_t>(u >> 8));
-    }
-    e.hash_ok = h == load_le16(b + 32 + 4);
-    e.name_size = to_utf8(s.units.view(), e.name);
-    e.slot_count = s.total;
-    return true;
-  }
+  // The set in s.buf (s.total entries): checked, decoded into s.e and s.units
+  // (detail/scan.hpp).
+  bool finish_set(scan_state& s) const noexcept;
 
   // Scans on from the cursor through cached sectors to the next valid file entry set: ok
   // (in s.e), end (the end marker or the directory's end), miss (sector `miss` of kind `mk`
   // is needed; the cursor stays at the entry that needs it), corrupt. Broken sets and
-  // secondary entries outside a set are skipped (counted in s).
-  step scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss, kind& mk) noexcept {
-    // A set that cannot be completed: counted, and for repair reported with its entries.
-    const auto drop = [&s]() noexcept {
-      ++s.bad_sets;
-      s.broken_n = s.count;
-      s.count = 0;
-      return s.stop_on_broken;
-    };
-    for (;;) {
-      const std::uint64_t at = c.index;
-      slot_pos p;
-      const step st = dir_step(c, p, miss);
-      if (st == step::miss) {
-        mk = kind::alloc;
-        return st;
-      }
-      if (st == step::eoc) {
-        c.done = true;
-        if (s.count != 0 && drop())
-          return step::broken; // the next call ends: the cursor is done
-        return step::end;
-      }
-      if (st != step::ok)
-        return st;
-      const std::byte* sec = fast(p.lba, kind::dir, access::read);
-      if (sec == nullptr) {
-        c.index = at;
-        miss = p.lba;
-        mk = kind::dir;
-        return step::miss;
-      }
-      const std::byte* d = sec + p.offset;
-      const auto type = std::to_integer<std::uint8_t>(d[0]);
-      if (type == entry_type::end) {
-        c.done = true;
-        if (s.count != 0 && drop())
-          return step::broken;
-        return step::end;
-      }
-      if (!(type & entry_type::in_use)) {
-        s.foreign = false;
-        if (s.count != 0 && drop())
-          return step::broken;
-        continue;
-      }
-      if (!(type & entry_type::secondary)) { // a primary entry
-        if (s.count != 0 && drop()) {
-          c.index = at; // read this primary again on the next call
-          return step::broken;
-        }
-        s.count = 0;
-        s.foreign = type != entry_type::file;
-        if (s.foreign)
-          continue; // bitmap, up-case, label, GUID and others: not files
-        const std::uint8_t sc = std::to_integer<std::uint8_t>(d[1]);
-        if (sc < 2 || sc + 1 > static_cast<int>(max_set_entries)) {
-          s.e.slots[0] = p;
-          s.count = 1;
-          if (drop())
-            return step::broken;
-          continue;
-        }
-        s.total = static_cast<std::uint8_t>(sc + 1);
-        std::memcpy(s.buf.data(), d, 32);
-        s.e.slots[0] = p;
-        s.count = 1;
-        continue;
-      }
-      if (s.count == 0) {
-        ++s.orphans;
-        if (s.stop_on_broken && !s.foreign) { // a secondary of no set (another primary's kept)
-          s.e.slots[0] = p;
-          s.broken_n = 1;
-          return step::broken;
-        }
-        continue;
-      }
-      std::memcpy(s.buf.data() + 32 * s.count, d, 32);
-      s.e.slots[s.count++] = p;
-      if (s.count < s.total)
-        continue;
-      const std::uint8_t n = s.count;
-      s.count = 0;
-      if (finish_set(s))
-        return step::ok;
-      s.count = n;
-      if (drop())
-        return step::broken;
-    }
-  }
+  // secondary entries outside a set are skipped (counted in s). In detail/scan.hpp.
+  step scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss, kind& mk) noexcept;
 
   // The first set in `dir` whose name equals `want` (already up-cased) under the table.
   task<result<entry_info>> search(const file& dir, const name16& want) {
@@ -2037,3 +1854,5 @@ private:
 };
 
 } // namespace vtr::exfat
+
+#include <vtr/exfat/detail/scan.hpp> // volume's directory scan

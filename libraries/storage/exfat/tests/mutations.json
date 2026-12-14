@@ -25,6 +25,7 @@
   "from": "    if (up == nullptr)\n      co_return co_await update_entry(d);",
   "to": "    if (true)\n      co_return co_await update_entry(d);",
   "test": "exfat_test",
+  "filter": "growing directory",
   "why": "a growing directory's set is copied into its parent, not updated in place"
  },
  {
@@ -110,5 +111,108 @@
   "to": "        if (fix) {",
   "test": "exfat_test",
   "why": "the checker counts lost clusters"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "s.benign_left = type & entry_type::benign ? std::to_integer<std::uint8_t>(entry[1]) : 0;",
+  "to": "s.benign_left = 0;",
+  "test": "exfat_check_test",
+  "why": "a benign primary's SecondaryCount secondaries are its set, not orphans (the fuzz input's shape)"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "s.benign_left = type & entry_type::benign ? std::to_integer<std::uint8_t>(entry[1]) : 0;",
+  "to": "s.benign_left = std::to_integer<std::uint8_t>(entry[1]);",
+  "test": "exfat_check_test",
+  "why": "a critical primary other than a file (a label: byte 1 is its character count) has no secondaries"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "return benign_left != 0 ? (--benign_left, false) : (++orphans, true); }",
+  "to": "return benign_left != 0 ? (benign_left += 0, false) : (++orphans, true); }",
+  "test": "exfat_check_test",
+  "why": "a secondary past a benign primary's SecondaryCount is an orphan"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "return benign_left != 0 ? (--benign_left, false) : (++orphans, true); }",
+  "to": "return benign_left != 0 ? (--benign_left, false) : (orphans += 0, true); }",
+  "test": "exfat_check_test",
+  "why": "check() counts the orphans repair() deletes"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "      s.benign_left = 0;\n      if (s.count != 0 && drop())",
+  "to": "      if (s.count != 0 && drop())",
+  "test": "exfat_check_test",
+  "why": "an unused entry ends a benign primary's set"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "if (s.orphan() && s.stop_on_broken) { // a secondary of no set",
+  "to": "if (s.orphan() && false) { // a secondary of no set",
+  "test": "exfat_check_test",
+  "why": "repair() deletes the orphans check() counts"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "if (entry_type::unknown_critical(type)) //",
+  "to": "if (false) //",
+  "test": "exfat_check_test",
+  "filter": "unknown critical primary in the root",
+  "why": "an unknown critical primary in the root makes the mount fail (8.2)"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/exfat.hpp",
+  "from": "return (type & 0xe0) == in_use; }",
+  "to": "return (type & 0xc0) == in_use; }",
+  "test": "exfat_check_test",
+  "why": "a benign primary is not critical: a volume GUID in the root mounts, one in a subdirectory is allowed"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "if (s.in_root || !entry_type::critical_primary(type))",
+  "to": "if (s.in_root)",
+  "test": "exfat_check_test",
+  "why": "a benign primary in a subdirectory leaves it valid"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "if (s.in_root || !entry_type::critical_primary(type))",
+  "to": "if (!entry_type::critical_primary(type))",
+  "test": "exfat_check_test",
+  "why": "the root's bitmap, up-case and label entries are not misplaced"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "++s.misplaced; //",
+  "to": "//",
+  "test": "exfat_check_test",
+  "filter": "makes a subdirectory invalid",
+  "why": "check() reports a subdirectory holding a critical primary other than a file"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp",
+  "from": "        if (!s.stop_on_broken)\n          continue;\n        s.e.slots[0] = pos; // repair deletes it",
+  "to": "        if (true)\n          continue;\n        s.e.slots[0] = pos; // repair deletes it",
+  "test": "exfat_check_test",
+  "filter": "makes a subdirectory invalid",
+  "why": "repair() deletes a subdirectory's critical primary other than a file"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_scan.hpp",
+  "from": "  state.in_root = where.root;\n",
+  "to": "",
+  "test": "exfat_check_test",
+  "filter": "makes a subdirectory invalid",
+  "why": "the checker tells the scan which directory is the root"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_scan.hpp",
+  "from": "r.invalid_directories += state.misplaced != 0;",
+  "to": "r.invalid_directories += state.misplaced;",
+  "test": "exfat_check_test",
+  "filter": "makes a subdirectory invalid",
+  "why": "invalid_directories counts directories, not entries"
  }
 ]

@@ -6,6 +6,7 @@ vtr_library(NAME exfat KIND portable HEADER_ONLY DEPS core buffer coro async-io)
 # The crash sweeps take most of the time; VTR_CRASH_DRAWS=16 multiplies their draws for a
 # soak.
 vtr_test(NAME exfat_test SOURCES tests/exfat_test.cpp DEPS exfat block TIMEOUT 600)
+vtr_test(NAME exfat_check_test SOURCES tests/exfat_check_test.cpp DEPS exfat block)
 vtr_fuzz(NAME exfat_fuzz SOURCES fuzz/exfat_fuzz.cpp DEPS exfat block
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME exfat_example SOURCES examples/exfat_example.cpp DEPS exfat block RUN FOOTPRINT exfat)

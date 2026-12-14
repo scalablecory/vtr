@@ -61,9 +61,14 @@ with a fenced tail). Every LBA the volume computes comes from a layout
 `parse_boot_sector` bounds, so the second holds without `sector()`'s check too; the
 first fails without it.
 
+"a directory entry's cluster past the volume is a bad chain, not a bitmap read" (check
+and repair given a bitmap of exactly `check_bitmap_words()` words, with all-ones words
+after it): the checker counts a bad chain and no cross-link, and writes nothing past the
+bitmap. It fails without ASan when the range check before `marked()` is removed.
+
 ## fat_crash_test
 
-`tests/crash_test.cpp`, a test of its own because its sweeps are most of the
+`tests/fat_crash_test.cpp`, a test of its own because its sweeps are most of the
 component's test time. The guarantees in the README's "Crash consistency": a workload of
 creates, appends, a new directory with twelve entries, a truncate, a remove and an
 overwrite, from a volume whose FAT copies already differ, with a power cut at every one
@@ -86,6 +91,10 @@ names, 166 changed by repair; 27 cuts on FAT32, 16 clean, 2 with FSInfo stale.
 Random volumes on disks sized for FAT12, FAT16 and FAT32 (the first input byte picks),
 mounted, checked, walked, every file read, then a file created, written, read, truncated
 and removed and a directory made; every call must end, and no request may reach past the
-volume's last sector (`tests/fenced_device.hpp`). Seeds: `mkfs.fat` images of each type
-with a directory and long names, and `fuzz/corpus/fat12_short_volume` (a volume 200
-sectors long on the 256-block disk, the first file's chain one cluster past the end).
+volume's last sector (`tests/fenced_device.hpp`). The checker's bitmap is a heap vector
+of exactly the words the volume needs, so ASan reports an index past it. Seeds:
+`mkfs.fat` images of each type with a directory and long names,
+`fuzz/corpus/fat12_short_volume` (a volume 200 sectors long on the 256-block disk, the
+first file's chain one cluster past the end), and `fat16_dir_cluster_past_volume` and
+`fat32_dir_cluster_past_volume` (the root's subdirectory entry naming cluster `0xfff5`
+and `0x0fff0003`, which the checker must range-check before its bitmap).

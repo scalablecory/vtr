@@ -25,7 +25,6 @@
   "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1095,
   "libraries/security/tls/tests/peer_test.cpp": 2296,
   "libraries/storage/exfat/include/vtr/exfat/exfat.hpp": 2039,
-  "libraries/storage/exfat/tests/exfat_test.cpp": 1685,
   "libraries/storage/fat/include/vtr/fat/fat.hpp": 1787
  },
  "functions": {

@@ -35,6 +35,21 @@ are the first application that uses phase 12's storage.
       included. In order:
   - URI parsing and normalization as a public API (RFC 3986), fuzzed. Routing uses it,
     never its own decoder (S to M);
+  - the per-request arena's gaps, before the routing core (S to M; from the arenas
+    self-review, 2026-12-13):
+    - room for handler allocations: `default_arenas` is the head and trailer budgets
+      plus 64 bytes, so a large head leaves a handler almost nothing. A `handler_room`
+      setting;
+    - typed allocation (`make<T>()`, `copy(string_view)`) in place of casts from
+      `void*`;
+    - a stable `web::arena` object a handler binds by reference (`arena_ref` is a
+      value);
+    - mark and rewind, so a rejected route's decoding is not kept;
+    - a streaming handler's `take_arena()`, effective at the body's end, with the
+      trailers parsed into the taken arena;
+    - the failing-at-the-k-th-allocation test source, written twice today (http and
+      http2 tests), moved to `vtr/allocators/testing/` before `web` becomes the third
+      user;
   - the routing core (L), after 13h's caller-specified arenas:
     - Route tables are types. Dispatch is generated at compile time (constexpr) into
       code equivalent to a hand-written router: a trie over path segments built once as
