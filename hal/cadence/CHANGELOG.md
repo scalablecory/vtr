@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- 13j E8 Packet devices (decision 0096): `gem_device` throws its failures
+  (`io::packet_failures`): after `shutdown()` `state_conflict` (`closed`), a refused frame
+  `invalid_argument` (was `message_too_long`); a transmitter that does not stop after a
+  transmit error fails the device with `io_failure` until the next init (its ring was
+  rewritten under it before). `gem_max_frame` is gone: a sent frame fits
+  `io::frame_fits`, so an 802.1Q-tagged frame of the MTU (1518 bytes) is sent. The
+  register map and bits moved to `gem_regs.hpp` (gem.hpp includes it).
 - The GEM's private `detail::dma_wmb`/`dma_rmb`/`dma_mb` moved to `hal/barrier`, the one
   idiom for every ring driver (decision 0095); the receive refill now orders the
   descriptors and buffers read before it (`dma_rmb`). The model checks a `dma_wmb`
