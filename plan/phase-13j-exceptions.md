@@ -232,6 +232,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   mutations (recorded in the spec): the construction-vtable consistency
                   check, a null vtable below a valid whole object, a class compiled
                   without RTTI.
+            - [ ] The class walk visits each virtual base once per anchor (from the E4b
+                  self-review): it follows every path today, so n stacked virtual diamonds
+                  cost 2^n visits and about 12 of them reach `max_class_visits` and panic
+                  on a legal hierarchy. Use the src2dst hints -2 and -3 and the `__vmi`
+                  diamond flags; a test with 16 stacked diamonds; `dynamic_cast` timed in
+                  `cxxabi_bench`.
       - [x] the size of type-info data in the M1 images recorded:
             `research/cxx-exceptions-rtti-noos/type-info-sizes.md` (kvm-x86_64
             `web_app_uefi` and qemu-aarch64-kernel `web_app_kernel` built with `-frtti`:
@@ -243,6 +249,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             offsets wrap a 32-bit `size_t` and expects `truncated` (it kills E4's three
             surviving bound mutants), and a case that reaches the type-name comparison
             with two unmerged copies of a name;
+      - [ ] a `ci.sh deps` step that every no-OS compile command carries
+            `__GXX_MERGED_TYPEINFO_NAMES=1`: a translation unit outside `vtr_profile` would
+            get a second inline `type_info::operator==` that agrees only while names are
+            merged (the E4b self-review);
       - [ ] the per-core cxxabi state (about 800 B, times `VTR_MAX_CORES`) in a
             footprint gate once exceptions are on;
       - [ ] both sides, nested throws, pool exhaustion, an ISR frame, a frame with no
