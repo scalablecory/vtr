@@ -115,7 +115,9 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
   chunked deliveries and partial writes), datagram (IPv4 and mapped IPv6 endpoints),
   packet, clock, memory-provider and entropy contracts, every fixture converted (the
   thrown kinds and the leases back in the pool); `stream::abort()` read by the peer
-  before and after the reset arrived. Mutations: `tests/mutations.json`, each killed.
+  before and after the reset arrived. Mutations: `tests/mutations.json`, each killed but
+  one: the datagram socket's own values (`datagram_values`) survive, as the simulated
+  network makes no ICMP-reported code for a case to see.
 - `tests/lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during
   suspension, abandonment, late completions, pool exhaustion as no-buffer; the same seed
   gives the same trace and another seed differs, and a stream's trace does not depend on

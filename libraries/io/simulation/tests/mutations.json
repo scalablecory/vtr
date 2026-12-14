@@ -1,8 +1,8 @@
 [
  {
   "file": "libraries/io/simulation/src/devices.cpp",
-  "from": "    p->reset = true;\n    detail::serve_readers(*p);",
-  "to": "    detail::serve_readers(*p);",
+  "from": "    p->reset = true;\n    serve_readers(*p);",
+  "to": "    serve_readers(*p);",
   "test": "simulation_contracts_test",
   "filter": "an abort gives the peer a reset",
   "why": "abort delivers a reset to the peer"

@@ -533,7 +533,9 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   (`simulation_contracts_test`); `async_io_test` covers the mapping, the
                   value predicates and the raising awaiter. Mutations killed:
                   `libraries/io/async-io/tests/mutations.json`,
-                  `libraries/io/simulation/tests/mutations.json`. The adapters left
+                  `libraries/io/simulation/tests/mutations.json` (but the datagram
+                  socket's own values, which no simulated case can produce: the
+                  Datagrams item's ICMP case covers them). The adapters left
                   (each family item below removes its share): `simulation`'s
                   `legacy::stream`, `legacy::make_stream_pair` and
                   `legacy::datagram_socket`; `byte_stream` accepting
