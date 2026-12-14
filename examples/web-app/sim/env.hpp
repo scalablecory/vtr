@@ -13,7 +13,7 @@ struct env {
   exec::executor& timers();
   exec::executor& spawner();
   net::legacy::tcp_listener& http_listener();
-  net::udp_socket& mdns_socket();
+  net::legacy::udp_socket& mdns_socket();
   io::ipv4_address address() const noexcept;
   bool on_link(io::ipv4_address a) const noexcept;
   buffer_pool& conn_pool();

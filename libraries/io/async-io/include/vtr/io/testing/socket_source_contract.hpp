@@ -5,7 +5,9 @@
 // the next one's).
 //
 // Fixture requirements:
-//   typename F::source_type;          // open() -> io::result<socket_type>
+//   typename F::source_type;          // open() -> io::result<socket_type>, or for a
+//                                     // converted source (report.hpp's converted_fixture:
+//                                     // throws_failures) socket_type, a failure thrown
 //   source_type& source();
 //   peer_type& peer();                // a bound datagram socket the source's sockets reach
 //   endpoint_type peer_endpoint();    // its address, as the source's sockets name it
@@ -14,9 +16,11 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <optional>
 #include <string_view>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/testing/report.hpp>
@@ -24,6 +28,19 @@
 namespace vtr::io::testing {
 
 namespace socket_source_cases {
+
+// One socket from the source, as an object with has_value() and `->` either way: a
+// converted source's open() returns the socket (and throws a failure to bind), an
+// unconverted one's an io::result.
+template <class F>
+auto open_one(F& fixture) {
+  if constexpr (converted_fixture<F>) {
+    using socket = typename F::source_type::socket_type;
+    static_assert(std::same_as<decltype(fixture.source().open()), socket>);
+    return std::optional<socket>(fixture.source().open());
+  } else
+    return fixture.source().open();
+}
 
 // `s` sends to the peer, which sees the datagram from `s`'s local port and answers it there.
 template <class F, class S>
@@ -49,8 +66,8 @@ vtr::task<void> exchange(F& f, S& s, std::uint8_t tag, report& r) {
 // Two sockets open at once: each its own nonzero port, each reachable there.
 template <class F>
 vtr::task<void> fresh(F& f, report& r) {
-  auto a = f.source().open();
-  auto b = f.source().open();
+  auto a = open_one(f);
+  auto b = open_one(f);
   VTR_CONTRACT(r, a.has_value() && b.has_value());
   const auto pa = a->local_endpoint().port(), pb = b->local_endpoint().port();
   VTR_CONTRACT(r, pa != 0 && pb != 0 && pa != pb);
@@ -67,7 +84,7 @@ vtr::task<void> unpredictable(F& f, report& r) {
   constexpr std::size_t n = 32;
   std::array<std::uint16_t, n> ports{};
   for (auto& p : ports) {
-    auto s = f.source().open();
+    auto s = open_one(f);
     VTR_CONTRACT(r, s.has_value());
     p = s->local_endpoint().port();
   }

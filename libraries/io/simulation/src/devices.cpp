@@ -289,6 +289,10 @@ struct datagram_end {
   std::deque<queued_datagram> q;
   std::deque<io::op_id> readers;
   bool closed = false;
+  // A datagram this socket sent found no socket (datagram_config::refuse_unbound): the
+  // next receive completes with connection_refused. Set on that delivery, cleared by the
+  // receive that reports it.
+  bool refused = false;
 };
 
 std::int64_t fill_datagram(datagram_end&, io_backend::table_type::slot& s, queued_datagram& d) {
@@ -303,12 +307,17 @@ std::int64_t fill_datagram(datagram_end&, io_backend::table_type::slot& s, queue
 
 void serve(datagram_end& e) {
   auto& b = *e.n->b;
-  while (!e.readers.empty() && !e.q.empty()) {
+  while (!e.readers.empty() && (e.refused || !e.q.empty())) {
     io::op_id id = e.readers.front();
     e.readers.pop_front();
     auto* s = b.table().lookup(id);
     if (!s)
       continue;
+    if (e.refused) { // reported ahead of any queued datagram, as a socket error is
+      e.refused = false;
+      b.complete_now(id, encode(io::error::connection_refused));
+      continue;
+    }
     auto d = std::move(e.q.front());
     e.q.pop_front();
     std::int64_t r = fill_datagram(e, *s, d);
@@ -359,6 +368,11 @@ io::result<bool> datagram_recv_ops::submit(io_backend& b, table_type::slot& s,
   if (!e || e->closed)
     return std::unexpected(io::error::closed);
   s.payload.object = e;
+  if (e->readers.empty() && e->refused) {
+    e->refused = false;
+    s.result = encode(io::error::connection_refused);
+    return true;
+  }
   if (e->readers.empty() && !e->q.empty()) {
     auto d = std::move(e->q.front());
     e->q.pop_front();
@@ -404,12 +418,17 @@ io::result<bool> datagram_send_ops::submit(io_backend& b, table_type::slot& s,
           w.random().below(static_cast<std::uint64_t>(n->cfg.jitter.ns)))};
     queued_datagram d{{data.begin(), data.end()}, e->local};
     io::ipv4_endpoint to = p.second;
-    w.after(delay, [n, to, d = std::move(d)]() mutable {
+    w.after(delay, [n, e, to, d = std::move(d)]() mutable {
       auto it = n->bound.find(to);
       if (it == n->bound.end())
         it = n->bound.find(io::ipv4_endpoint{{}, to.port()});
-      if (it == n->bound.end() || it->second->closed)
+      if (it == n->bound.end() || it->second->closed) {
+        if (n->cfg.refuse_unbound && !e->closed) { // the sender's state outlives it
+          e->refused = true;
+          serve(*e);
+        }
         return;
+      }
       it->second->q.push_back(std::move(d));
       serve(*it->second);
     });

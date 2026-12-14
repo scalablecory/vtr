@@ -102,16 +102,17 @@ void report_router_flags(stack& s, Client& client) noexcept {
                           &client);
 }
 
-// Fresh UDP sockets on ephemeral ports, one per DNS query (dns::socket_source).
+// Fresh UDP sockets on ephemeral ports, one per DNS query (dns::socket_source, through
+// net::legacy until the resolver converts). Throws as stack::udp_bind and udp6_bind.
 struct udp_socket_source {
   using socket_type = udp_socket;
   stack* s;
-  io::result<udp_socket> open() noexcept { return s->udp_bind(0); }
+  udp_socket open() { return s->udp_bind(0); }
 };
 struct udp6_socket_source {
   using socket_type = udp6_socket;
   stack* s;
-  io::result<udp6_socket> open() noexcept { return s->udp6_bind(0); }
+  udp6_socket open() { return s->udp6_bind(0); }
 };
 // TCP connections to a server, for a resolver's retry of a truncated answer
 // (dns::stream_source, RFC 7766): over IPv4, and dual-stack (an IPv4 server at its mapped

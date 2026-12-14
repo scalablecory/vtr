@@ -1,23 +1,25 @@
-// The old form of a converted stream, listener or connect, for a caller not yet converted
-// to decision 0096 (until 13j's E9): every failure a value again, as before the stream
-// threw. Each adapter derives from the converted object, so everything else it offers
-// (endpoints, options, a test double's controls) is reached as before.
+// The old form of a converted stream, listener, connect, datagram socket or source, for a
+// caller not yet converted to decision 0096 (until 13j's E9): every failure a value again,
+// as before the object threw. Each adapter derives from the converted object, so
+// everything else it offers (endpoints, options, a test double's controls) is reached as
+// before.
 //
 // A failure the converted operation throws is caught at the adapter's `await_resume` and
 // returned as its code (`vtr::failure::code()`). The operation's lease went back to its pool
-// while the failure was thrown, so a failed read or write comes back with an empty lease:
-// the code is the same, but a caller that kept using the lease after a failure gets an empty
-// one. A write after the shutdown is `closed` here, as the converted stream throws it (the
-// form before reported invalid_argument). Holding the exception only inside the handler,
-// each adapter takes one slot of the no-OS exception pool while one failure unwinds.
+// while the failure was thrown, so a failed read, write, receive or send comes back with an
+// empty lease: the code is the same, but a caller that kept using the lease after a failure
+// gets an empty one. A write after the shutdown is `closed` here, as the converted stream throws it
+// (the form before reported invalid_argument). Holding the exception only inside the handler, each
+// adapter takes one slot of the no-OS exception pool while one failure unwinds.
 //
 // The adapters are a conversion boundary of the transition (`.claude/rules/errors.md`,
 // "Conversion boundaries"): they catch `vtr::failure` only, do nothing in the handler but
-// record its code, and go with the last unconverted stream caller.
+// record its code, and go with the last unconverted caller.
 #pragma once
 
 #include <concepts>
 #include <coroutine>
+#include <cstdint>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -210,13 +212,76 @@ public:
   }
 };
 
+// A converted datagram socket in the old form: receive_from and send_to return every code
+// in the completion (the ICMP-derived values, which the converted socket returns too,
+// unchanged). Everything else is `S`'s; its bind goes through legacy_open.
+template <datagram_socket S>
+class legacy_datagram_socket : public S {
+public:
+  legacy_datagram_socket() noexcept
+    requires std::default_initializable<S>
+  = default;
+  // NOLINTNEXTLINE(google-explicit-constructor): a converted socket is taken as is
+  legacy_datagram_socket(S&& socket) noexcept : S(std::move(socket)) {}
+  auto receive_from(vtr::lease buffer, cancel_token token = {}) {
+    return make_legacy_op([&] { return S::receive_from(std::move(buffer), token); });
+  }
+  auto send_to(vtr::lease buffer, typename S::endpoint_type to, cancel_token token = {}) {
+    return make_legacy_op([&] { return S::send_to(std::move(buffer), to, token); });
+  }
+  // S's set_ttl, where it has one, in the old form: a failure is its code, not a throw.
+  // mdns's responder calls it from a noexcept constructor, where a throw would terminate.
+  // Throws: only what S::set_ttl throws that is not a `vtr::failure`.
+  result<void> set_ttl(std::uint8_t ttl)
+    requires requires(S& socket, std::uint8_t hops) { socket.set_ttl(hops); }
+  {
+    error code{};
+    try {
+      S::set_ttl(ttl);
+      return {};
+    } catch (const vtr::failure& f) {
+      code = f.code();
+    }
+    return std::unexpected(code);
+  }
+  // The converted socket, for a caller that is converted.
+  S& converted() noexcept { return *this; }
+};
+
+// A source of fresh datagram sockets (`dns::socket_source`) in the old form: open() gives
+// result<legacy_datagram_socket<...>>, a failure to bind as its code.
+template <class Src>
+class legacy_socket_source : public Src {
+public:
+  using socket_type = legacy_datagram_socket<typename Src::socket_type>;
+  legacy_socket_source() = default;
+  explicit legacy_socket_source(Src source) noexcept : Src(std::move(source)) {}
+  // Throws: only what Src::open throws that is not a `vtr::failure`.
+  result<socket_type> open();
+};
+
+namespace detail {
+// The old form of an object that opening (listen, bind) returns.
+template <class T>
+struct legacy_of {
+  using type = T;
+};
+template <stream_listener L>
+struct legacy_of<L> {
+  using type = legacy_listener<L>;
+};
+template <datagram_socket D>
+struct legacy_of<D> {
+  using type = legacy_datagram_socket<D>;
+};
+} // namespace detail
+
 // Opening (listen, bind) in the old form: `open` returns the converted object or throws;
 // this returns it in the old form, or the code it threw.
 // Throws: only what `open` throws that is not a `vtr::failure`.
 template <class F>
 auto legacy_open(F open) {
-  using object = std::remove_cvref_t<decltype(open())>;
-  using legacy = std::conditional_t<stream_listener<object>, legacy_listener<object>, object>;
+  using legacy = typename detail::legacy_of<std::remove_cvref_t<decltype(open())>>::type;
   error code{};
   try {
     return result<legacy>(legacy(open()));
@@ -224,6 +289,11 @@ auto legacy_open(F open) {
     code = f.code();
   }
   return result<legacy>(std::unexpected(code));
+}
+
+template <class Src>
+result<typename legacy_socket_source<Src>::socket_type> legacy_socket_source<Src>::open() {
+  return legacy_open([&] { return Src::open(); });
 }
 
 } // namespace vtr::io

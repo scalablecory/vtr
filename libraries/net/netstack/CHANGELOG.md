@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The UDP sockets throw (decision 0096, 13j E8 Datagrams): `udp_bind`, `udp_connect`,
+  `udp6_bind` and the socket sources' `open()` return the socket and throw
+  `state_conflict` (`address_in_use`), `out_of_space` (`no_space`, was
+  `no_buffer_space`) or `invalid_argument` (`unsupported`); receive and send keep
+  `io::is_datagram_outcome`'s values and throw `state_conflict` (`closed`) and
+  `invalid_argument` (`message_too_long`, and IPv6's `address_unavailable` and
+  `invalid_argument`). A connected UDP socket now reports its peer's port or protocol
+  unreachable as `connection_refused` once, on its next receive or send. `net::legacy`
+  gains `udp_socket`, `udp6_socket`, their sources and `udp_bind`, `udp6_bind`,
+  `udp_connect` for callers not yet converted; `stack_stats` moved to
+  `vtr/net/stack_stats.hpp` (included by `stack.hpp`). The datagram fixtures declare
+  `throws_failures`, and `netstack_test`'s gives the contract's `icmp_error_is_value`
+  case its `refused_pair()`.
+
 - The TCP handles throw (decision 0096, 13j E8 Streams): `tcp_listen` and `tcp6_listen`
   return the listener and throw `state_conflict` (`address_in_use`), `out_of_space`
   (`no_space`, was `no_buffer_space`) or `invalid_argument` (`unsupported`); connect throws

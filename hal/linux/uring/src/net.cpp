@@ -173,13 +173,12 @@ tcp_listener tcp_listener::listen(ring& r, io::ipv4_endpoint ep, int backlog,
 
 io::ipv4_endpoint tcp_listener::local_endpoint() const noexcept { return local_of(h_.fd()); }
 
-io::result<udp_socket> udp_socket::bind(ring& r, io::ipv4_endpoint ep,
-                                        const udp_options& o) noexcept {
+udp_socket udp_socket::bind(ring& r, io::ipv4_endpoint ep, const udp_options& o) {
   auto fd = make_socket(SOCK_DGRAM, ep, o.reuse_address);
   if (!fd)
-    return std::unexpected(fd.error());
+    io::raise_failure(fd.error());
   udp_socket s;
-  s.h_ = fd_handle(r, *fd); // closes the socket on any failure below
+  s.h_ = fd_handle(r, *fd); // closes the socket on a throw below
   io::result<void> ok = set_option(*fd, IPPROTO_IP, IP_PKTINFO, 1);
   if (ok && o.broadcast)
     ok = set_option(*fd, SOL_SOCKET, SO_BROADCAST, 1);
@@ -201,20 +200,23 @@ io::result<udp_socket> udp_socket::bind(ring& r, io::ipv4_endpoint ep,
     }
   }
   if (!ok)
-    return std::unexpected(ok.error());
+    io::raise_failure(ok.error());
   return s;
 }
 
 // The bound address, as getsockname reports it: INADDR_ANY for a wildcard bind.
 io::ipv4_endpoint udp_socket::local_endpoint() const noexcept { return local_of(h_.fd()); }
 
-io::result<void> udp_socket::set_ttl(std::uint8_t ttl) noexcept {
+void udp_socket::set_ttl(std::uint8_t ttl) {
+  if (!h_.valid())
+    io::raise_failure(io::error::closed);
   // 0: the kernel's defaults (IP_TTL -1 is the route's default; multicast TTL 1).
   auto r = set_option(h_.fd(), IPPROTO_IP, IP_TTL, ttl ? int{ttl} : -1);
   if (r)
     r = set_option(h_.fd(), IPPROTO_IP, IP_MULTICAST_TTL,
                    static_cast<unsigned char>(ttl ? ttl : 1));
-  return r;
+  if (!r)
+    io::raise_failure(r.error());
 }
 
 io::result<bool> recvmsg_ops::submit(ring& r, table_type::slot& s, const int& fd) noexcept {

@@ -12,9 +12,8 @@ TEST_CASE("netstack-ipv4: a connected UDP socket takes its peer's datagrams ahea
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
   advance(n, milliseconds(1));
   auto conn = h.net.udp_connect({addr(99), 4000}, 5000);
-  REQUIRE(conn.has_value());
-  CHECK(conn->remote_endpoint() == io::ipv4_endpoint{addr(99), 4000});
-  CHECK(conn->local_endpoint() == io::ipv4_endpoint{addr(2), 5000});
+  CHECK(conn.remote_endpoint() == io::ipv4_endpoint{addr(99), 4000});
+  CHECK(conn.local_endpoint() == io::ipv4_endpoint{addr(2), 5000});
   // Alone on the port, it refuses another source: port unreachable.
   peer.send(
       ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 10, 1, 4001)));
@@ -23,12 +22,11 @@ TEST_CASE("netstack-ipv4: a connected UDP socket takes its peer's datagrams ahea
   CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::dest_unreachable), 1u);
   // Beside an unconnected socket: each gets its own.
   auto any = h.net.udp_bind(5000);
-  REQUIRE(any.has_value());
-  CHECK(any->remote_endpoint() == io::ipv4_endpoint{});
+  CHECK(any.remote_endpoint() == io::ipv4_endpoint{});
   fixed_buffer_pool<2048, 4> rx;
   std::vector<std::byte> got_conn, got_any;
-  n.ex.spawn(receive_one(*conn, rx, &got_conn));
-  n.ex.spawn(receive_one(*any, rx, &got_any));
+  n.ex.spawn(receive_one(conn, rx, &got_conn));
+  n.ex.spawn(receive_one(any, rx, &got_any));
   peer.send(
       ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, udp_datagram(addr(2), 5000, 20, 2, 4001)));
   peer.send(
@@ -46,25 +44,31 @@ TEST_CASE("netstack-ipv4: UDP sockets share a port only with different peers; an
   sim_network n(15);
   auto& h = n.add_host(2);
   auto a = h.net.udp_bind(6000);
-  REQUIRE(a.has_value());
-  CHECK(h.net.udp_bind(6000).error() == io::error::address_in_use);
+  net::udp_socket (net::stack::* volatile connect)(io::ipv4_endpoint, std::uint16_t) =
+      &net::stack::udp_connect;
+  auto taken = [&](io::ipv4_endpoint peer) {
+    try {
+      (void)(h.net.*connect)(peer, 6000);
+    } catch (const vtr::state_conflict& f) {
+      return f.code() == io::error::address_in_use;
+    }
+    return false;
+  };
+  CHECK(taken({})); // udp_bind(6000) again
   auto b = h.net.udp_connect({addr(99), 53}, 6000);
-  REQUIRE(b.has_value());
-  CHECK(h.net.udp_connect({addr(99), 53}, 6000).error() == io::error::address_in_use);
+  CHECK(taken({addr(99), 53}));
   auto c = h.net.udp_connect({addr(98), 53}, 6000);
-  REQUIRE(c.has_value());
   auto d = h.net.udp_connect({addr(99), 53});
-  REQUIRE(d.has_value());
-  CHECK(d->local_endpoint().port() >= 49152);
-  CHECK(d->remote_endpoint() == io::ipv4_endpoint{addr(99), 53});
+  CHECK(d.local_endpoint().port() >= 49152);
+  CHECK(d.remote_endpoint() == io::ipv4_endpoint{addr(99), 53});
   // A closed socket's port and peer are free again.
-  b->close();
-  CHECK(h.net.udp_connect({addr(99), 53}, 6000).has_value());
+  b.close();
+  CHECK(h.net.udp_connect({addr(99), 53}, 6000).local_endpoint().port() == 6000);
   // RFC 6056 algorithm 3: the search starts at a keyed hash of the peer, so ports to
   // different peers are not consecutive, as a counter alone would make them.
   auto e = h.net.udp_connect({addr(97), 123});
-  REQUIRE(e.has_value());
-  CHECK(e->local_endpoint().port() != d->local_endpoint().port() + 1);
+  CHECK(e.local_endpoint().port() != d.local_endpoint().port() + 1);
+  CHECK(a.local_endpoint().port() == 6000 && c.remote_endpoint().port() == 53);
 }
 
 TEST_CASE("netstack-ipv4: an ICMP error goes to the UDP socket whose datagram it quotes") {
@@ -73,8 +77,6 @@ TEST_CASE("netstack-ipv4: an ICMP error goes to the UDP socket whose datagram it
   raw_peer peer(n.seg);
   auto any = h.net.udp_bind(5353);
   auto conn = h.net.udp_connect({addr(99), 9}, 5353);
-  REQUIRE(any.has_value());
-  REQUIRE(conn.has_value());
   auto unreachable_quoting = [&](std::uint16_t dport) {
     std::vector<std::byte> body(8 + 28);
     body[0] = std::byte{ip::icmp::dest_unreachable};
@@ -94,11 +96,11 @@ TEST_CASE("netstack-ipv4: an ICMP error goes to the UDP socket whose datagram it
     advance(n, milliseconds(1));
   };
   unreachable_quoting(9);
-  CHECK(conn->take_error().has_value());
-  CHECK(!any->take_error().has_value());
+  CHECK(conn.take_error().has_value());
+  CHECK(!any.take_error().has_value());
   unreachable_quoting(10);
-  CHECK(!conn->take_error().has_value());
-  auto e = any->take_error();
+  CHECK(!conn.take_error().has_value());
+  auto e = any.take_error();
   REQUIRE(e.has_value());
   CHECK(e->destination == io::ipv4_endpoint{addr(99), 10});
 }
@@ -112,11 +114,10 @@ TEST_CASE("netstack-ipv4: fragmented UDP is reassembled in any order") {
   h.net.enable_reassembly(reasm);
   fixed_buffer_pool<4096, 4> rx;
   auto sock = h.net.udp_bind(5000);
-  REQUIRE(sock.has_value());
   raw_peer peer(n.seg);
   const auto dgram = udp_datagram(addr(2), 5000, 3000, 1);
   std::vector<std::byte> got;
-  n.ex.spawn(receive_one(*sock, rx, &got));
+  n.ex.spawn(receive_one(sock, rx, &got));
   // Three fragments, sent last first.
   const std::span<const std::byte> d(dgram);
   peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d.subspan(2960), 7, 370, false));
@@ -137,7 +138,6 @@ TEST_CASE("netstack-ipv4: fragments are dropped and counted while the reassembly
   h.net.enable_reassembly(reasm);
   fixed_buffer_pool<4096, 4> rx;
   auto sock = h.net.udp_bind(5000);
-  REQUIRE(sock.has_value());
   raw_peer peer(n.seg);
   const auto dgram = udp_datagram(addr(2), 5000, 2000, 1);
   const std::span<const std::byte> d(dgram);
@@ -146,7 +146,7 @@ TEST_CASE("netstack-ipv4: fragments are dropped and counted while the reassembly
     peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, d.subspan(1480), id, 185, false));
   };
   std::vector<std::byte> got;
-  n.ex.spawn(receive_one(*sock, rx, &got));
+  n.ex.spawn(receive_one(sock, rx, &got));
   {
     vtr::lease held = reasm.try_acquire(); // the only reassembly buffer
     REQUIRE(!held.empty());
@@ -179,7 +179,6 @@ TEST_CASE("netstack-ipv4: a full UDP receive queue drops and counts; it takes da
   auto& h = n.add_host(2);
   fixed_buffer_pool<2048, 4> rx;
   auto sock = h.net.udp_bind(5000);
-  REQUIRE(sock.has_value());
   raw_peer peer(n.seg);
   auto send = [&](std::uint16_t i) {
     const auto dgram = udp_datagram(addr(2), 5000, 100, i);
@@ -191,7 +190,7 @@ TEST_CASE("netstack-ipv4: a full UDP receive queue drops and counts; it takes da
   advance(n, milliseconds(10));
   CHECK_EQ(h.net.stats().udp_queue_drops, 3u);
   int got = 0;
-  n.ex.spawn(receive_n(*sock, rx, static_cast<int>(net::detail::udp_queue) + 1, &got));
+  n.ex.spawn(receive_n(sock, rx, static_cast<int>(net::detail::udp_queue) + 1, &got));
   advance(n, milliseconds(10));
   CHECK_EQ(got, static_cast<int>(net::detail::udp_queue)); // the queued ones
   send(100);
@@ -276,7 +275,6 @@ TEST_CASE("netstack-ipv4: an echo request larger than the path gets its whole re
   }());
   // Over a path learned at 576: 552-byte pieces.
   auto u = h.net.udp_bind(5353);
-  REQUIRE(u.has_value());
   lower_path_to_peer(n, peer, h);
   REQUIRE(h.net.path_mtu(addr(99)) == 576);
   peer.captured.clear();
@@ -432,7 +430,7 @@ TEST_CASE("netstack-ipv4: source-routed and malformed options are dropped; other
   peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, dgram, 1, 0, false, lsrr));
   peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, dgram, 2, 0, false, bad));
   std::vector<std::byte> got;
-  n.ex.spawn(receive_one(*sock, rx, &got));
+  n.ex.spawn(receive_one(sock, rx, &got));
   peer.send(ipv4_frame(h.port.mac(), addr(2), ip::proto::udp, dgram, 3, 0, false, rr));
   REQUIRE(n.run_until([&] { return !got.empty(); }, seconds(1)));
   CHECK_EQ(got.size(), 10u);

@@ -31,6 +31,7 @@
 #include <vtr/ntp/full_client.hpp>
 #include <vtr/ntp/ntp.hpp>
 #include <vtr/random/getrandom.hpp>
+#include <vtr/uring/legacy.hpp>
 #include <vtr/uring/net.hpp>
 
 using namespace vtr;
@@ -95,7 +96,7 @@ void on_adjust(void* ctx, const ntp::adjustment& a) noexcept {
 template <bool Interleaved>
 task<void> sync(uring::ring& ring, exec::executor& ex, std::span<const io::ipv4_endpoint> servers,
                 int seconds, int min_poll, int max_poll, int* result) {
-  auto s = uring::udp_socket::bind(ring, {io::ipv4_address::any(), 0});
+  auto s = uring::legacy::bind(ring, {io::ipv4_address::any(), 0});
   if (!s) {
     *result = 2;
     co_return;
@@ -105,8 +106,8 @@ task<void> sync(uring::ring& ring, exec::executor& ex, std::span<const io::ipv4_
   cfg.min_poll = min_poll;
   cfg.max_poll = max_poll;
   ntp::full_client_stats stats;
-  ntp::full_client<uring::udp_socket, exec::executor, steered_system_clock, 8, alloc::default_pool,
-                   Interleaved>
+  ntp::full_client<uring::legacy::udp_socket, exec::executor, steered_system_clock, 8,
+                   alloc::default_pool, Interleaved>
       c(*s, ex, clock, leaps, pool, cfg, stats);
   for (const auto& ep : servers)
     if (!c.add_server(ep)) {
@@ -144,7 +145,7 @@ random::key fresh_key() {
 }
 
 task<void> query(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint server, int* result) {
-  auto s = uring::udp_socket::bind(ring, {io::ipv4_address::any(), 0});
+  auto s = uring::legacy::bind(ring, {io::ipv4_address::any(), 0});
   if (!s) {
     *result = 2;
     co_return;
@@ -169,16 +170,16 @@ task<void> stop_after(exec::executor& ex, io::cancel_source& stop, time::duratio
 }
 
 // Polls the server named `host` until `samples` samples, at most `limit`; the name resolved
-// by the DNS resolver over kernel sockets (`uring::udp_socket_source`).
+// by the DNS resolver over kernel sockets (`uring::legacy::udp_socket_source`).
 task<void> poll_name(uring::ring& ring, exec::executor& ex, const char* host,
                      io::ipv4_endpoint dns_server, std::uint16_t ntp_port, unsigned samples,
                      int* result) {
-  auto s = uring::udp_socket::bind(ring, {io::ipv4_address::any(), 0});
+  auto s = uring::legacy::bind(ring, {io::ipv4_address::any(), 0});
   if (!s) {
     *result = 2;
     co_return;
   }
-  uring::udp_socket_source sockets{&ring};
+  uring::legacy::udp_socket_source sockets{uring::udp_socket_source{&ring}};
   system_clock clock;
   io::cancel_source stop;
   ex.spawn(stop_after(ex, stop, time::seconds(90)));
@@ -252,7 +253,7 @@ int main(int argc, char** argv) {
       else if (!parse_ipv4(argv[k], &addr))
         return 2;
     }
-    auto s = uring::udp_socket::bind(ring, {addr, port});
+    auto s = uring::legacy::bind(ring, {addr, port});
     if (!s)
       return 2;
     ntp::server_stats stats;
@@ -262,7 +263,7 @@ int main(int argc, char** argv) {
     std::fflush(stdout);
     if (xleave)
       exec::run(ex,
-                sntp_app::serve<uring::udp_socket, exec::executor, system_clock, true>(
+                sntp_app::serve<uring::legacy::udp_socket, exec::executor, system_clock, true>(
                     *s, ex, clock, leaps, pool, fresh_key(), stop.token(), &stats),
                 ring);
     else

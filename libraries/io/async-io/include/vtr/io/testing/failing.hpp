@@ -19,23 +19,6 @@ struct ready {
   R await_resume() noexcept { return std::move(r); }
 };
 
-// A datagram socket that is broken: every receive and send fails with `err`.
-struct failing_datagram_socket {
-  using endpoint_type = ipv4_endpoint;
-  error err = error::io_failure;
-  unsigned receives = 0, sends = 0;
-  ready<completion<datagram_info<>>> receive_from(vtr::lease l, cancel_token = {}) {
-    ++receives;
-    return {{std::unexpected(err), std::move(l)}};
-  }
-  ready<completion<std::size_t>> send_to(vtr::lease l, ipv4_endpoint, cancel_token = {}) {
-    ++sends;
-    return {{std::unexpected(err), std::move(l)}};
-  }
-  ipv4_endpoint local_endpoint() const noexcept { return {}; }
-};
-static_assert(datagram_socket<failing_datagram_socket>);
-
 // An awaiter that is ready with `r`, and throws its code as concepts.hpp says (decision
 // 0096) unless `Values` keeps it: the converted operations' form.
 template <class R, bool (*Values)(error) noexcept = is_outcome>
@@ -46,6 +29,29 @@ struct ready_raising {
   // Throws: what raise_failure throws for a code `Values` refuses, the lease released.
   R await_resume() { return raise_failures(std::move(value), Values); }
 };
+
+// A datagram socket that is broken: every receive and send fails with `err`, thrown
+// (io_failure by default) unless is_datagram_outcome keeps it a value (an ICMP-derived
+// code, canceled, no_buffer_space). Counts its calls.
+struct failing_datagram_socket {
+  using endpoint_type = ipv4_endpoint;
+  error err = error::io_failure;
+  unsigned receives = 0, sends = 0;
+  ready_raising<completion<datagram_info<>>, is_datagram_outcome> receive_from(vtr::lease buffer,
+                                                                               cancel_token = {}) {
+    ++receives;
+    return {{std::unexpected(err), std::move(buffer)}};
+  }
+  ready_raising<completion<std::size_t>, is_datagram_outcome>
+  send_to(vtr::lease buffer, ipv4_endpoint, cancel_token = {}) {
+    ++sends;
+    return {{std::unexpected(err), std::move(buffer)}};
+  }
+  // Throws: what raise_failure throws for `err` (the socket refuses every TTL).
+  void set_ttl(std::uint8_t) { raise_failure(err); }
+  ipv4_endpoint local_endpoint() const noexcept { return {}; }
+};
+static_assert(datagram_socket<failing_datagram_socket>);
 
 // A stream that is broken: reads and writes fail with `err`, thrown (raise_failure's kind:
 // io_failure by default) unless it is a value (canceled, no_buffer_space). Counts its calls.

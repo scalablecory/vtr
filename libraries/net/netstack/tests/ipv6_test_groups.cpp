@@ -120,10 +120,9 @@ TEST_CASE("netstack-ipv6: a datagram fragmented towards a neighbor being resolve
   lab t;
   REQUIRE(t.link_local_up());
   fixed_buffer_pool<16384, 2> pool;
-  auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
-  // Seven fragments; the resolution queue holds four: refused, resolution started.
-  auto r = send6(*sock, pool, {peer_ll, 4000}, 9000);
+  auto sock = t.h.net.udp6_bind(
+      5000); // Seven fragments; the resolution queue holds four: refused, resolution started.
+  auto r = send6(sock, pool, {peer_ll, 4000}, 9000);
   r.buffer.reset();
   REQUIRE(!r.status.has_value());
   CHECK(r.status.error() == io::error::no_buffer_space);
@@ -133,14 +132,14 @@ TEST_CASE("netstack-ipv6: a datagram fragmented towards a neighbor being resolve
   CHECK(packets(t.peer, v6::next::fragment).empty()); // no part of it went out
   t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), na_msg(peer_ll, true, true)));
   advance(t.n, milliseconds(1));
-  r = send6(*sock, pool, {peer_ll, 4000}, 9000); // resolved: all of it
+  r = send6(sock, pool, {peer_ll, 4000}, 9000); // resolved: all of it
   r.buffer.reset();
   REQUIRE(r.status.has_value());
   advance(t.n, milliseconds(5));
   CHECK_EQ(packets(t.peer, v6::next::fragment).size(), 7u);
   // Another neighbor, three fragments: they fit, and all go once it answers.
   const auto other = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x98);
-  r = send6(*sock, pool, {other, 4000}, 3500);
+  r = send6(sock, pool, {other, 4000}, 3500);
   r.buffer.reset();
   REQUIRE(r.status.has_value());
   advance(t.n, milliseconds(1));
@@ -387,10 +386,9 @@ TEST_CASE("netstack-ipv6: packets from the unspecified or loopback address reach
   advance(t.n, milliseconds(1));
   CHECK(packets(t.peer, v6::next::tcp, from).empty());
   auto sock = t.h.net.udp6_bind(2000);
-  REQUIRE(sock.has_value());
   fixed_buffer_pool<2048, 4> pool;
   received6 got;
-  t.n.ex.spawn(receive6(*sock, pool, &got));
+  t.n.ex.spawn(receive6(sock, pool, &got));
   const auto u = udp6_msg(io::ipv6_address::any(), t.ll(), 1000, 2000, 10);
   t.peer.send(ipv6_frame(t.mac(), io::ipv6_address::any(), t.ll(), v6::next::udp, u, 64));
   const auto loop = io::ipv6_address::from_groups(0, 0, 0, 0, 0, 0, 0, 1);
@@ -401,7 +399,7 @@ TEST_CASE("netstack-ipv6: packets from the unspecified or loopback address reach
   CHECK(!got.done);
   CHECK_EQ(t.h.net.ipv6_stats()->bad_source, 4u);
   CHECK_EQ(t.peer.count(icmp6::type::echo_reply), 0u);
-  sock->close();
+  sock.close();
   advance(t.n, milliseconds(1));
 }
 
@@ -415,8 +413,7 @@ TEST_CASE("netstack-ipv6: a destination beyond a router with only a link-local a
   CHECK(t.h.net.ipv6_source_for(router_ip(1)) == t.ll()); // the link itself: fine
   fixed_buffer_pool<2048, 4> pool;
   auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
-  auto r = send6(*sock, pool, {remote, 4000}, 10);
+  auto r = send6(sock, pool, {remote, 4000}, 10);
   r.buffer.reset();
   REQUIRE(!r.status.has_value());
   CHECK(r.status.error() == io::error::address_unavailable);
@@ -592,9 +589,7 @@ TEST_CASE("netstack-ipv6: an ICMPv6 error quoting a packet to a group is ignored
   lab t;
   REQUIRE(t.link_local_up());
   introduce(t);
-  auto sock = t.h.net.udp6_bind(5000);
-  REQUIRE(sock.has_value());
-  // What looks like our datagram from port 5000 to ff05::500.
+  auto sock = t.h.net.udp6_bind(5000); // What looks like our datagram from port 5000 to ff05::500.
   const auto g = app_group(0);
   const auto u = udp6_msg(t.ll(), g, 5000, 4000, 1300);
   std::vector<std::byte> quoted(v6::header_size + u.size());
@@ -612,7 +607,7 @@ TEST_CASE("netstack-ipv6: an ICMPv6 error quoting a packet to a group is ignored
   advance(t.n, milliseconds(1));
   CHECK_EQ(t.h.net.ipv6_stats()->errors_ignored, before + 1);
   CHECK_EQ(t.h.net.ipv6_path_mtu(g), 1500);
-  sock->close();
+  sock.close();
   advance(t.n, milliseconds(1));
 }
 

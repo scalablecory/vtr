@@ -43,11 +43,10 @@ std::size_t dhcp_reply(std::span<std::byte> out, const dhcp::message& req, dhcp:
 task<void> dhcp_server(net::stack& st, std::uint32_t lease_seconds, dhcp_server_stats& s,
                        io::cancel_token stop) {
   auto sock = st.udp_bind(dhcp::server_port);
-  VTR_ASSERT(sock.has_value());
   fixed_buffer_pool<2048, 8> pool;
   const io::ipv4_address offered = addr(50);
   while (!stop.requested()) {
-    auto c = co_await sock->receive_from(pool.try_acquire(), stop);
+    auto c = co_await sock.receive_from(pool.try_acquire(), stop);
     if (!c.status)
       co_return;
     auto m = dhcp::parse(c.buffer.bytes());
@@ -78,7 +77,7 @@ task<void> dhcp_server(net::stack& st, std::uint32_t lease_seconds, dhcp_server_
       continue;
     }
     out.commit(static_cast<std::uint32_t>(n));
-    (void)co_await sock->send_to(std::move(out), to);
+    (void)co_await sock.send_to(std::move(out), to);
   }
 }
 
@@ -87,7 +86,6 @@ task<void> dhcp_server(net::stack& st, std::uint32_t lease_seconds, dhcp_server_
 task<void> resolver(network& n, net::stack& st, app_host& app, shared_state& sh, duration every,
                     io::cancel_token stop) {
   auto sock = st.udp_bind(0);
-  VTR_ASSERT(sock.has_value());
   fixed_buffer_pool<2048, 4> pool;
   dns::name qn;
   qn.assign("vtr.local");
@@ -102,12 +100,12 @@ task<void> resolver(network& n, net::stack& st, app_host& app, shared_state& sh,
       w.write_header({id, 0, 1, 0, 0, 0});
       w.write_question(qn, dns::type_a, dns::class_in);
       l.commit(static_cast<std::uint32_t>(w.size()));
-      (void)co_await sock->send_to(std::move(l), {mdns::group, mdns::port});
+      (void)co_await sock.send_to(std::move(l), {mdns::group, mdns::port});
       const instant end = n.ex.now() + seconds(1);
       while (!got && n.ex.now() < end) {
         io::cancel_source src;
         exec::executor::deadline dl(n.ex, src, end);
-        auto c = co_await sock->receive_from(pool.try_acquire(), src.token());
+        auto c = co_await sock.receive_from(pool.try_acquire(), src.token());
         if (!c.status)
           break;
         dns::reader r(c.buffer.bytes());
@@ -134,7 +132,7 @@ task<void> resolver(network& n, net::stack& st, app_host& app, shared_state& sh,
     }
     if (!got)
       ++sh.resolve_failures;
-    else if (co_await browse(n, *sock, pool, static_cast<std::uint16_t>(id | 0x8000)))
+    else if (co_await browse(n, sock, pool, static_cast<std::uint16_t>(id | 0x8000)))
       ++sh.browsed;
     else
       ++sh.browse_failures;

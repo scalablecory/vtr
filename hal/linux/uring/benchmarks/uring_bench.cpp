@@ -68,10 +68,8 @@ BENCHMARK("uring: UDP 64-byte datagram over loopback, send and receive", n) {
   fixed_buffer_pool<2048, 8> pool;
   auto a = uring::udp_socket::bind(r, {loopback, 0});
   auto b = uring::udp_socket::bind(r, {loopback, 0});
-  if (!a || !b)
-    __builtin_trap();
   bool ok = false, done = false;
-  start_detached(ping_pong(*a, *b, b->local_endpoint(), pool, n, ok, done));
+  start_detached(ping_pong(a, b, b.local_endpoint(), pool, n, ok, done));
   for (;;) { // `done` is set by the coroutine, which the ring's completions resume
     if (done)
       break;

@@ -31,6 +31,7 @@
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/ip/reassembly.hpp>
 #include <vtr/net/detail/ipv6_tables.hpp>
+#include <vtr/net/stack_stats.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/tcp/tcp.hpp>
@@ -94,52 +95,6 @@ struct stack_config {
   // (decision 0065): past it, the application's ABORT (RFC 9293 3.10.5), carried out when
   // a full table needs the slot. max(): none (decision 0064's silent peers only).
   time::duration tcp_orphan_drain_limit = time::duration::max();
-};
-
-struct stack_stats {
-  std::uint64_t tso_frames = 0; // of tx_frames, those the device cut (segmentation offload)
-  std::uint64_t rx_frames = 0, tx_frames = 0, rx_dropped = 0, tx_dropped = 0, bad_ip = 0,
-                bad_tcp = 0, bad_udp = 0, fragments_dropped = 0, arp_requests = 0, arp_replies = 0,
-                arp_pending_dropped = 0, icmp_echo = 0, udp_queue_drops = 0, tcp_resets_sent = 0,
-                tcp_syn_dropped = 0, no_buffer = 0;
-  // TCP output held back for want of a frame or of device room (local backpressure: the
-  // segment stays with the connection and is sent at the retry), and segments the device
-  // refused that went back to their connection.
-  std::uint64_t tcp_output_blocked = 0, tcp_segments_refused = 0;
-  std::uint64_t device_errors = 0; // receive failures waited out (device_backoff())
-  // Path MTU discovery: estimates lowered by ICMP "fragmentation needed" or by TCP
-  // black-hole detection, ICMP that would have lowered one below 576 (clamped), and
-  // estimates aged out (the interface MTU is tried again).
-  std::uint64_t path_mtu_lowered = 0, path_mtu_black_holes = 0, path_mtu_clamped = 0,
-                path_mtu_expired = 0;
-  // IPv4 options and reassembly.
-  std::uint64_t bad_options = 0, source_routed_dropped = 0, fragments_received = 0, reassembled = 0,
-                reassembly_timeouts = 0, reassembly_overlaps = 0, reassembly_evictions = 0;
-  // Datagrams sent in fragments, their fragments, and those lost for want of a frame.
-  std::uint64_t datagrams_fragmented = 0, fragments_sent = 0, fragmentation_failures = 0;
-  // Static routes given past the table's size (set_routes).
-  std::uint64_t routes_dropped = 0;
-  // ICMP.
-  std::uint64_t icmp_errors_sent = 0, icmp_errors_rate_limited = 0, icmp_errors_received = 0,
-                icmp_errors_ignored = 0, udp_no_port = 0, unknown_protocol = 0;
-  // TCP SYN backlog evictions (decision 0022), closed connections whose peer stopped
-  // acknowledging reset for a new one on a full table (decision 0064), and challenge ACK
-  // throttling (RFC 5961 7).
-  std::uint64_t tcp_syn_evicted = 0, tcp_orphans_reset = 0, challenge_acks_suppressed = 0;
-  // SYN cookies sent, and ACKs that returned a valid one (a connection made from it).
-  std::uint64_t tcp_syn_cookies_sent = 0, tcp_syn_cookies_accepted = 0;
-  // IGMP and ARP address defense (RFC 5227 2.4).
-  std::uint64_t igmp_reports = 0, igmp_leaves = 0, address_defended = 0, address_conflicts = 0;
-  // TCP, summed over every connection (closed ones and those in use when read).
-  std::uint64_t tcp_segments_in = 0, tcp_segments_out = 0, tcp_retransmissions = 0,
-                tcp_rto_expiries = 0, tcp_fast_retransmits = 0, tcp_out_of_order = 0,
-                tcp_ranges_dropped = 0, // out-of-order data forgotten (a range set was full)
-      tcp_bad_segments = 0, tcp_keepalive_probes = 0,
-                tcp_direct_bytes = 0; // received straight into a waiting reader's lease
-  // Connection slots released, and of those: timed out (retransmission or keep-alive),
-  // reset or refused by the peer, aborted by us. The rest closed in order (orphans dropped
-  // after FIN-WAIT-2 and SYN backlog evictions among them).
-  std::uint64_t tcp_closed = 0, tcp_timed_out = 0, tcp_reset_by_peer = 0, tcp_aborted = 0;
 };
 
 // The last ICMP error a UDP socket received (RFC 1122 4.1.3.3).
@@ -438,7 +393,7 @@ private:
 };
 static_assert(io::stream_listener<tcp_listener>);
 
-// --- UDP ----------------------------------------------------------------------------------------
+// --- UDP: values and throws are concepts.hpp's datagram_socket's (README, Errors) -------------
 class udp_socket {
 public:
   using endpoint_type = io::ipv4_endpoint;
@@ -462,7 +417,7 @@ public:
     ~receive_awaiter();
     bool await_ready() noexcept;
     bool await_suspend(std::coroutine_handle<> h) noexcept;
-    io::completion<io::datagram_info<>> await_resume() noexcept;
+    io::completion<io::datagram_info<>> await_resume();
 
   private:
     stack* s_;
@@ -473,10 +428,12 @@ public:
   };
   // Sending never waits: the datagram is built and queued (or dropped) immediately.
   struct send_awaiter {
-    io::completion<std::size_t> result;
+    io::completion<std::size_t> result; // every code; await_resume raises the failures
     bool await_ready() const noexcept { return true; }
     void await_suspend(std::coroutine_handle<>) const noexcept {}
-    io::completion<std::size_t> await_resume() noexcept { return std::move(result); }
+    io::completion<std::size_t> await_resume() {
+      return io::raise_failures(std::move(result), &io::is_datagram_outcome);
+    }
   };
 
   receive_awaiter receive_from(vtr::lease l, io::cancel_token t = {}) noexcept {
@@ -487,12 +444,15 @@ public:
   // A datagram larger than the path MTU (the interface MTU for broadcast and multicast)
   // goes in fragments with DF clear, up to the IPv4 limit (65507 bytes of data); one that
   // fits goes whole with DF set (path MTU discovery, RFC 1191). With `on`, a larger one is
-  // refused with message_too_long instead (the application sizes its datagrams by
-  // `take_error()`'s MTU).
+  // refused with invalid_argument (message_too_long) instead (the application sizes its
+  // datagrams by `take_error()`'s MTU).
   void set_dont_fragment(bool on) noexcept;
   // The peer of a socket from `stack::udp_connect`; any() for one from `udp_bind`.
   [[nodiscard]] io::ipv4_endpoint remote_endpoint() const noexcept;
-  // The last ICMP error reported for a datagram this socket sent, if any; clears it.
+  // The last ICMP error reported for a datagram this socket sent, if any; clears it. A
+  // connected socket also reports a port or protocol unreachable from its peer once, as
+  // connection_refused on its next receive or send (which then sends nothing), as a
+  // connected kernel socket does; this record is kept apart.
   std::optional<udp_error> take_error() noexcept;
   // IP TTL of what this socket sends (1 to 255), unicast and multicast alike; 0 goes back
   // to the defaults (stack_config::ttl for unicast and broadcast, 1 for multicast).
@@ -526,7 +486,7 @@ public:
     ~receive_awaiter();
     bool await_ready() noexcept;
     bool await_suspend(std::coroutine_handle<> h) noexcept;
-    io::completion<io::datagram_info<io::ipv6_endpoint>> await_resume() noexcept;
+    io::completion<io::datagram_info<io::ipv6_endpoint>> await_resume();
 
   private:
     stack* s_;
@@ -545,8 +505,8 @@ public:
   // Hop limit (IPv6) and TTL (IPv4) of what it sends; 0: the defaults (the router's hop
   // limit, 1 for multicast).
   void set_hop_limit(std::uint8_t hops) noexcept { v4_.set_ttl(hops); }
-  // On: a datagram larger than the path MTU is refused with message_too_long rather than
-  // sent in fragments (IPV6_DONTFRAG; DF over IPv4).
+  // On: a datagram larger than the path MTU is refused (invalid_argument, message_too_long)
+  // rather than sent in fragments (IPV6_DONTFRAG; DF over IPv4).
   void set_dont_fragment(bool on) noexcept { v4_.set_dont_fragment(on); }
   // The last ICMP error about a datagram this socket sent, once (as udp_socket::take_error).
   std::optional<udp6_error> take_error() noexcept;
@@ -798,12 +758,15 @@ public:
   // every source; one connected to `peer` takes only those from its address and port, and
   // ahead of an unconnected socket on the same port, so sockets may share a port with
   // different peers (a resolver's queries to several servers, a client beside a server).
-  // ICMP errors go to the socket whose datagram they quote. address_in_use: the port (and
-  // peer) taken; for port 0, no ephemeral port free.
-  io::result<udp_socket> udp_bind(std::uint16_t port) noexcept;
-  // A dual-stack socket on `port` (0: an ephemeral one); unsupported without IPv6.
-  io::result<udp6_socket> udp6_bind(std::uint16_t port) noexcept;
-  io::result<udp_socket> udp_connect(io::ipv4_endpoint peer, std::uint16_t port = 0) noexcept;
+  // ICMP errors go to the socket whose datagram they quote.
+  // Throws: state_conflict (address_in_use) for the port (and peer) taken, or for port 0
+  // with no ephemeral port free; out_of_space (no_space) when every UDP slot of the
+  // stack_limits is taken (a configuration limit, not one to wait out).
+  udp_socket udp_bind(std::uint16_t port);
+  // A dual-stack socket on `port` (0: an ephemeral one).
+  // Throws: as udp_bind; invalid_argument (unsupported) on a stack without IPv6.
+  udp6_socket udp6_bind(std::uint16_t port);
+  udp_socket udp_connect(io::ipv4_endpoint peer, std::uint16_t port = 0); // throws as udp_bind
   // Throws: state_conflict (address_in_use), out_of_space with every listener slot taken.
   tcp_listener tcp_listen(std::uint16_t port);
   class connect_awaiter;
@@ -964,6 +927,9 @@ private:
     wait_node* reader = nullptr;
     udp_error error{};
     bool has_error = false;
+    // A connected socket's peer refused a datagram (port or protocol unreachable): the next
+    // receive or send reports connection_refused and clears it (padding: no cost).
+    bool refused = false;
   };
   struct reasm_slot {
     vtr::lease buf; // 20-byte IPv4 header, then the payload being reassembled

@@ -1,7 +1,8 @@
-// The stack's TCP streams, listeners and connects in the form from before decision 0096
-// (every failure a value: io::legacy_stream, vtr/io/legacy.hpp), for the callers not yet
-// converted (until 13j's E9): http, http2, tls-stream, dns and the compositions. A converted
-// caller uses stack.hpp's names.
+// The stack's TCP streams, listeners and connects, and its UDP sockets and socket sources,
+// in the form from before decision 0096 (every failure a value: io::legacy_stream,
+// io::legacy_datagram_socket, vtr/io/legacy.hpp), for the callers not yet converted (until
+// 13j's E9): http, http2, tls-stream, dns, dhcp, dhcp6, mdns, ntp and the compositions. A
+// converted caller uses stack.hpp's names.
 #pragma once
 
 #include <cstdint>
@@ -17,6 +18,22 @@ using tcp_listener = io::legacy_listener<net::tcp_listener>;
 using tcp6_listener = io::legacy_listener<net::tcp6_listener>;
 using tcp_stream_source = io::legacy_stream_source<net::tcp_stream_source>;
 using tcp6_stream_source = io::legacy_stream_source<net::tcp6_stream_source>;
+using udp_socket = io::legacy_datagram_socket<net::udp_socket>;
+using udp6_socket = io::legacy_datagram_socket<net::udp6_socket>;
+using udp_socket_source = io::legacy_socket_source<net::udp_socket_source>;
+using udp6_socket_source = io::legacy_socket_source<net::udp6_socket_source>;
+
+// stack::udp_bind, udp6_bind and udp_connect returning the failure as its code.
+inline io::result<udp_socket> udp_bind(stack& net, std::uint16_t port) {
+  return io::legacy_open([&] { return net.udp_bind(port); });
+}
+inline io::result<udp6_socket> udp6_bind(stack& net, std::uint16_t port) {
+  return io::legacy_open([&] { return net.udp6_bind(port); });
+}
+inline io::result<udp_socket> udp_connect(stack& net, io::ipv4_endpoint peer,
+                                          std::uint16_t port = 0) {
+  return io::legacy_open([&] { return net.udp_connect(peer, port); });
+}
 
 // stack::tcp_listen and tcp6_listen returning the failure as its code.
 inline io::result<tcp_listener> tcp_listen(stack& net, std::uint16_t port) {

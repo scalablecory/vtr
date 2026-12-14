@@ -93,7 +93,7 @@ struct app_host {
   std::vector<std::byte> tcp_mem;
   std::optional<native_stack> st;
   std::optional<net::legacy::tcp_listener> listener;
-  std::optional<net::udp_socket> mdns, dhcp_sock;
+  std::optional<net::legacy::udp_socket> mdns, dhcp_sock;
   std::optional<notifying_dhcp_host> adapter;
   std::optional<dhcp_client> dhcp;
   env e{};
