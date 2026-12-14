@@ -40,7 +40,8 @@ order in `CLAUDE.md` ("When documents disagree") decides.
 
 Where each check runs: hooks on every Bash call (`.claude/settings.json`);
 `tools/check.py lint` per changed file; `tools/check.py gate NAME` per component (lint,
-tests on three presets, the link probe, deps, standalone, release); `tools/ci.sh deps`,
+deps, which stops it on failure, then tests on three presets, the link probe, standalone,
+release); `tools/ci.sh deps`,
 `compliance`, `release`, `standalone`, `format` and `tidy` over the tree (the outer and
 last-line tiers).
 

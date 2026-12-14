@@ -121,17 +121,41 @@ class Log(unittest.TestCase):
         self.assertIn('timed out', out)
 
 
+class Started:
+    """wait.py running in the background, unbuffered, for a test that acts once it has
+    printed its `[wait]` line: the line, not a timer, says the processes were found, so
+    a loaded machine that starts the interpreter late cannot reorder the two (a kill on a
+    0.3 s timer once landed before wait.py looked, and the test failed under load)."""
+
+    def __init__(self, *args):
+        self.args = args
+        self.proc = subprocess.Popen([sys.executable, '-u', str(WAIT), *args], cwd=ROOT,
+                                     text=True, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT)
+        self.first = self.proc.stdout.readline()  # '' when wait.py ended without a line
+
+    def finish(self):
+        """(status, every line printed), wait.py having been given its bound to end."""
+        try:
+            rest, _ = self.proc.communicate(timeout=limit_for(self.args))
+        finally:
+            self.proc.kill()
+            self.proc.wait()
+        return self.proc.returncode, self.first + rest
+
+
 class Match(unittest.TestCase):
     def test_waits_for_the_matching_process(self):
         sleeper = subprocess.Popen(['sleep', '7.31415'])
         try:
-            began = time.monotonic()
-            killer = subprocess.Popen(['sh', '-c', 'sleep 0.5; kill %d' % sleeper.pid])
-            status, out = run('--match', r'^sleep 7\.31415$', '--cap', '20', '--timeout', '4')
-            killer.wait()
+            waiting = Started('--match', r'^sleep 7\.31415$', '--cap', '20', '--timeout', '4')
+            self.assertIn('1 process(es) match', waiting.first)
+            time.sleep(0.3)  # long enough for a wait.py that does not wait to have ended
+            self.assertIsNone(waiting.proc.poll(), 'wait.py ended with the process alive')
+            sleeper.kill()
+            status, out = waiting.finish()
             self.assertEqual(status, 0, out)
             self.assertIn('process %d ended' % sleeper.pid, out)
-            self.assertGreater(time.monotonic() - began, 0.4)
         finally:
             sleeper.kill()
             sleeper.wait()
@@ -140,10 +164,10 @@ class Match(unittest.TestCase):
         first = subprocess.Popen(['sleep', '7.16180'])
         second = subprocess.Popen(['sleep', '7.16180'])
         try:
-            killer = subprocess.Popen(['sh', '-c', 'sleep 0.3; kill %d' % first.pid])
-            status, out = run('--match', r'^sleep 7\.16180$', '--cap', '1.5', '--timeout', '4')
-            killer.wait()
-            self.assertIn('2 process(es) match', out)
+            waiting = Started('--match', r'^sleep 7\.16180$', '--cap', '1.5', '--timeout', '4')
+            self.assertIn('2 process(es) match', waiting.first)
+            first.kill()
+            status, out = waiting.finish()
             self.assertEqual(status, 3, out)
         finally:
             for proc in (first, second):

@@ -20,7 +20,7 @@ For each component of kind portable, driver, hosted or machine, and each directo
                (plan phase 7: no README lists a hazard the release notes do not)
   footprint    the footprint gate the README names is a registered test
 and the README and convention scans of readme_checks.py (files, names-line, identifiers,
-matrices, headings, test-files, config-valid). Without --only, it also checks that each
+matrices, headings, test-files, config-valid, case-counts). Without --only, it also checks that each
 component the new-library skill names as an exemplar (.claude/skills/new-library/
 exemplars.md) has no entry in ratchet.json (exemplars). A file is named in "## Files" by its path
 from the component (`src/x.cpp`) or from include/ (`vtr/x/y.hpp`), in backticks.
@@ -248,7 +248,7 @@ def main():
     ratchet = json.loads(RATCHET.read_text())
     tests, unread = registered_tests()
     comps = components(manifest)
-    tree = readme_checks.Tree(tests, cmake_tests_presets())
+    tree = readme_checks.Tree(tests, cmake_tests_presets(), test_sources())
     scopes = readme_checks.matrix_scopes(comps)
     today = datetime.date.today()
     bad = held = unchecked = 0
@@ -284,6 +284,15 @@ def main():
     print('check_release: %d failed, %d findings held by ratchet.json%s' % (
         bad, held, ', %d test names unchecked' % unchecked if unread else ''))
     sys.exit(1 if bad else 0)
+
+
+def test_sources():
+    """{linux-gcc test: its executable's sources} for case-counts; {} (nothing checked)
+    when the CMake files cannot be read without a configure."""
+    try:
+        return {k: v for k, v in cmake_tests.test_sources('linux-gcc').items() if v}
+    except cmake_tests.Unsupported:
+        return {}
 
 
 def cmake_tests_presets():

@@ -6,7 +6,7 @@ each killed by `total_edf_test`.
 
 ## stability_test
 
-`tests/stability_test.cpp` (17 cases): every estimator equals the exact value from
+`tests/stability_test.cpp` (19 cases): every estimator equals the exact value from
 `tests/reference.py`, an independent `fractions.Fraction` implementation written from the
 published definitions (no prefix sums, scaling or orthogonal polynomials; holdover by
 normal equations), on a 256-sample series with drift, random walk and white noise (values

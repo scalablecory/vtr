@@ -12,7 +12,8 @@
 #   deps                  dependency rules, includes of other components' private
 #                         directories, __GXX_MERGED_TYPEINFO_NAMES on every no-OS
 #                         compile command, the documents' rows, links, paths and ticks, the
-#                         generated indexes, every mutation spec's `from` texts, no
+#                         generated indexes, the test cases the compliance matrices and
+#                         surveys quote, every mutation spec's `from` texts, no
 #                         -fno-exceptions or -fno-rtti outside cmake/ (decision 0096)
 #                         without a reason, every tool's unit tests (configures
 #                         build/linux-gcc when its manifest is older than a CMake file)
@@ -82,6 +83,9 @@ stage_deps() {
   # over gaps, and the generated indexes; then every tool's unit tests.
   python3 tools/check-deps/docs_check.py &&
     python3 tools/indexes.py check &&
+    # Every test case a compliance matrix or survey row quotes exists (a text scan; the
+    # rest of the matrices' checks are `ci.sh compliance`'s).
+    python3 tools/compliance/compliance.py cases &&
     # Every mutation spec still applies (each entry's `from` once in its file), and no
     # build file or script outside cmake/ turns exceptions or RTTI off without a reason.
     python3 tools/mutate.py --check-spec &&

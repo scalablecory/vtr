@@ -9,6 +9,8 @@ as (check, item) pairs; check_release.py holds them against ratchet.json.
   headings     second-level headings come from HEADINGS, in its order (B18)
   test-files   tests/*.cpp are named for the component (B18)
   config-valid a public `*config` struct has a valid() beside it (B18)
+  case-counts  each "(N cases)" README.md or tests/README.md states for a test is the
+               number of TEST_CASEs in its sources, counted in the text (no binary)
 """
 import pathlib
 import re
@@ -17,6 +19,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
+import cmake_tests  # noqa: E402
 import registry  # noqa: E402
 
 # A "## Files" section is required above this many headers plus src/ files.
@@ -53,6 +56,8 @@ REMEDY = {
     'config-valid': 'give the struct `[[nodiscard]] bool valid() const noexcept` (or a '
                     '`valid(const X&)`) saying which values it refuses, and test it; '
                     'example: two_dac::valid in libraries/time/servo/include/vtr/servo/two_dac.hpp',
+    'case-counts': 'write the number of TEST_CASEs the test\'s sources hold (`check.py list '
+                   'NAME` lists them), or drop the count; example: libraries/net/web/README.md',
 }
 
 # C++ words that look like identifiers and are not the project's to define.
@@ -141,8 +146,9 @@ class Tree:
     """What a README's names are looked up in: every word of the tracked code, CMake and
     tool files, the tracked paths, the test names and the preset names."""
 
-    def __init__(self, tests, presets):
-        self.tests, self.presets = tests, presets
+    def __init__(self, tests, presets, sources=None):
+        # sources: {test: its executable's source paths}, for case-counts.
+        self.tests, self.presets, self.sources = tests, presets, sources or {}
         files = subprocess.run(['git', 'ls-files'], cwd=ROOT, capture_output=True,
                                text=True, check=True).stdout.split()
         self.files = files
@@ -288,6 +294,66 @@ def config_findings(d):
     return out
 
 
+CASES_RX = re.compile(r'\((\d+) cases?\)')
+def list_items(text):
+    """(start, end, text) of each list item: its first line and the lines indented deeper
+    that continue it, up to a blank line, a line indented no deeper, or a nested item
+    (itself an item)."""
+    lines = text.split('\n')
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line) + 1)
+    for i, line in enumerate(lines):
+        m = re.match(r'([ \t]*)- (.*)', line)
+        if not m:
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j].strip() and \
+                len(lines[j]) - len(lines[j].lstrip()) > len(m.group(1)) and \
+                not re.match(r'[ \t]*- ', lines[j]):
+            j += 1
+        yield starts[i], starts[j] - 1, '\n'.join([m.group(2)] + lines[i + 1:j])
+
+
+def stated_counts(text):
+    """(name, cases claimed) for each "(N cases)" a README ties to a test: a backticked
+    name directly before it (`` `x_test.cpp` (17 cases) ``), or the backticked name a list
+    item starts with when the item states one count (`` - `web_test`: ... (26 cases). ``)."""
+    text = strip_code(text)
+    out, led = [], []
+    for start, end, item in list_items(text):
+        lead, counts = re.match(r'`([^`\n]+)`', item), CASES_RX.findall(item)
+        if lead and len(counts) == 1:
+            # The count is the leading test's, even after another backticked name
+            # (`` ..., `binds_state` (20 cases). `` in web_bind_test's item).
+            out.append((lead.group(1), int(counts[0])))
+            led.append((start, end))
+    for m in re.finditer(r'`([^`\n]+)` \((\d+) cases?\)', text):
+        if not any(a <= m.start() < b for a, b in led):
+            out.append((m.group(1), int(m.group(2))))
+    return out
+
+
+def case_count_findings(d, sources):
+    """Each "(N cases)" that README.md or tests/README.md states for a test (stated_counts)
+    equals the TEST_CASEs in that test's sources (`sources`: cmake_tests.test_sources), or
+    in the named file of the component; a name that is neither is not checked."""
+    out = []
+    for readme in (d / 'README.md', d / 'tests' / 'README.md'):
+        if not readme.is_file():
+            continue
+        for name, claimed in stated_counts(readme.read_text()):
+            files = sources.get(name) or ([d / name] if (d / name).is_file() else None)
+            if not files:
+                continue
+            have = sum(len(list(cmake_tests.case_names(pathlib.Path(f).read_text(
+                errors='replace')))) for f in files if pathlib.Path(f).is_file())
+            if have != claimed:
+                out.append(('case-counts', '%s: `%s` states %d, its sources hold %d' % (
+                    readme.relative_to(d), name, claimed, have)))
+    return out
+
+
 def findings(comp, tree, scopes):
     """Every README and convention finding for one component."""
     d = pathlib.Path(comp['dir'])
@@ -299,6 +365,7 @@ def findings(comp, tree, scopes):
         out += unresolved_names(d, text, tree)
         out += matrix_findings(comp, text, scopes)
         out += heading_findings(text)
+    out += case_count_findings(d, tree.sources)
     out += test_file_findings(comp, d)
     out += config_findings(d)
     return out

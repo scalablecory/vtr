@@ -105,5 +105,30 @@ class TestSources(unittest.TestCase):
         self.assertEqual(list(ct.case_names(text)), [(2, 'one two'), (4, 'three')])
 
 
+class Difference(unittest.TestCase):
+    """difference(): what --self-test prints when the reading and ctest disagree."""
+
+    def test_equal_lists_differ_in_nothing(self):
+        self.assertEqual(ct.difference(['a', 'b'], ['a', 'b']), '')
+
+    def test_missing_and_extra_names_are_named(self):
+        self.assertEqual(ct.difference(['a', 'x'], ['a', 'b', 'c']),
+                         'missing b, c; extra x')
+
+    def test_a_name_registered_twice_is_named_with_both_counts(self):
+        # The counts differ while the sets agree: once reported as "another order".
+        self.assertEqual(ct.difference(['a', 'b', 'b'], ['b', 'a']),
+                         'duplicated b (2 read, 1 in ctest)')
+        self.assertEqual(ct.difference(['a'], ['a', 'a']), 'duplicated a (1 read, 2 in ctest)')
+
+    def test_only_the_order_differs(self):
+        self.assertEqual(ct.difference(['b', 'a'], ['a', 'b']), 'same names, another order')
+
+    def test_a_long_list_is_cut_with_a_count(self):
+        self.assertEqual(ct.difference([], ['a', 'b', 'c'], shown=2), 'missing a, b (1 more)')
+        self.assertEqual(ct.difference(['a', 'a', 'b', 'b', 'c', 'c'], ['a', 'b', 'c'], shown=1),
+                         'duplicated a (2 read, 1 in ctest) (2 more)')
+
+
 if __name__ == '__main__':
     unittest.main()

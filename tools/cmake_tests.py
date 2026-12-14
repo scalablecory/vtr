@@ -888,6 +888,30 @@ def ctest_stale(preset, root=ROOT):
     return False
 
 
+def difference(got, want, shown=8):
+    """'' when the names read from the CMake files (`got`) are ctest's (`want`) in its
+    order; else what differs: the names ctest has and the reading lacks (missing), the
+    reverse (extra), a name registered more times on one side (duplicated, with both
+    counts), or, with none of those, the order."""
+    import collections
+    if got == want:
+        return ''
+    g, w = collections.Counter(got), collections.Counter(want)
+    parts = []
+    missing, extra = sorted(set(w) - set(g)), sorted(set(g) - set(w))
+    dup = sorted(n for n in set(g) & set(w) if g[n] != w[n])
+    for label, names in (('missing', missing), ('extra', extra)):
+        if names:
+            parts.append('%s %s%s' % (label, ', '.join(names[:shown]),
+                                      ' (%d more)' % (len(names) - shown)
+                                      if len(names) > shown else ''))
+    if dup:
+        parts.append('duplicated %s' % ', '.join(
+            '%s (%d read, %d in ctest)' % (n, g[n], w[n]) for n in dup[:shown]) +
+            (' (%d more)' % (len(dup) - shown) if len(dup) > shown else ''))
+    return '; '.join(parts) or 'same names, another order'
+
+
 def self_test():
     bad = []
 
@@ -986,12 +1010,10 @@ endif()
             continue
         compared += 1
         got = test_names(preset)
-        missing, extra = sorted(set(want) - set(got)), sorted(set(got) - set(want))
-        ok = got == want
-        why = '' if ok else '; missing %s; extra %s' % (missing[:8], extra[:8]) \
-            if missing or extra else '; same names, another order'
+        why = difference(got, want)
+        ok = not why
         print('[%s] %s: %d tests from the CMake files, %d from ctest%s' % (
-            'ok' if ok else 'FAIL', preset, len(got), len(want), why))
+            'ok' if ok else 'FAIL', preset, len(got), len(want), '; ' + why if why else ''))
         bad += [] if ok else [preset]
     if not compared:
         print('[skip] no preset configured in this checkout: the names were not compared '
