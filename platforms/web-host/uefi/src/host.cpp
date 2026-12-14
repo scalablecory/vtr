@@ -1,12 +1,12 @@
-// The UEFI web host's machine (include/vtr/web_host/uefi.hpp): entropy, virtio-net on PCI
-// with MSI-X, the native stack's configuration, the DHCP client, the console and the run
-// loop; and the fetcher's parts (include/vtr/web/app.hpp).
+// The UEFI web host's machine (include/vtr/web_host/uefi.hpp), whatever its NIC: entropy,
+// the executor and its interrupt lines, the pools, the native stack's configuration, the
+// DHCP client, the console and the hooks; and the fetcher's parts
+// (include/vtr/web_host/uefi_routes.hpp). The NIC's bring-up is its own type's
+// (virtio_nic.cpp, intel_nic.hpp), and the run loop a template in the header, so this file
+// names no NIC driver.
 #include <vtr/core/panic.hpp>
-#include <vtr/exec/event_loop.hpp>
-#include <vtr/exec/interrupt.hpp>
-#include <vtr/net/device.hpp>
-#include <vtr/web/app.hpp>
 #include <vtr/web_host/uefi.hpp>
+#include <vtr/web_host/uefi_routes.hpp>
 
 using namespace vtr;
 
@@ -22,58 +22,22 @@ fixed_buffer_pool<4096, web_host::max_connections + 8> resp_buffers;
 fixed_buffer_pool<2048, 8> dhcp_pool;
 fixed_buffer_pool<2048, 256> tx_pool;
 fixed_buffer_pool<9216, default_limits.reassembly> reasm_pool;
-// 256 posted to the device (one per descriptor with MRG_RXBUF), the rest for swaps.
+// 256 posted to the device (a ring or queue of 256 descriptors), the rest for swaps.
 fixed_buffer_pool<2048, 384> rx_pool;
-constexpr unsigned nic_line = 0;
-constexpr unsigned link_line = 1; // virtio config changes (link state)
 
-// Keyed from the platform's entropy in start_device() before anything draws from it.
+// Keyed from the platform's entropy in start_platform() before anything draws from it.
 random::generator root_rng(random::key{0, 0});
 random::key new_key() noexcept { return random::key{root_rng.next(), root_rng.next()}; }
 
 long long ms(time::instant t) { return static_cast<long long>(t.ns / 1'000'000); }
 
-// What start_device() built, for the rest of the bring-up and the run loop.
-struct parts {
-  platform::clock* clock;
-  exec::executor* ex;
-  exec::interrupt_source* irq;
-  nic_type* nic;
-  bool link_irq;
-};
-parts built{};
+// What start_platform() built, for the rest of the bring-up and the run loop.
+platform::clock* clock_in_use = nullptr;
+exec::executor* executor_in_use = nullptr;
+exec::interrupt_source* irq_in_use = nullptr;
 machine* running = nullptr;
 service_hooks hooks_in_use{}; // the running service set's, from run_loop
 bool reported_ready = false;
-
-// Link-state changes arrive as config-change interrupts; carrier loss and return reach
-// DHCP, which confirms the lease on return, and then the services.
-vtr::task<void> watch_link(exec::interrupt_source& irq, nic_type& nic, dhcp_client& dhcp,
-                           io::cancel_token stop) {
-  while (!stop.requested()) {
-    if (!co_await irq.wait(link_line, stop))
-      co_return;
-    if (auto up = nic.link_changed()) {
-      platform::print("link %s\n", *up ? "up" : "down");
-      dhcp.link_changed(*up);
-      if (hooks_in_use.link_changed != nullptr)
-        hooks_in_use.link_changed(hooks_in_use.services, *up);
-    }
-  }
-}
-
-vtr::task<void> main_task(machine& m, vtr::task<void> serving, io::cancel_source& stop) {
-  m.ex.spawn(net::receive_loop(m.stack, *built.nic, rx_pool, stop.token()));
-  m.ex.spawn(m.dhcp.run(stop.token()));
-  if (built.link_irq)
-    m.ex.spawn(watch_link(*built.irq, *built.nic, m.dhcp, stop.token()));
-  co_await std::move(serving);
-}
-
-struct found_device {
-  bool found = false;
-  pci::address addr{};
-};
 
 } // namespace
 
@@ -98,12 +62,12 @@ buffer_pool& resp_pool() noexcept { return resp_buffers; }
 
 namespace detail {
 
-bool start_device() noexcept {
+const nic_wiring* start_platform() noexcept {
   platform::print_boot_timing();
   platform::entropy entropy;
   if (!random::seed_from(entropy, root_rng)) {
     platform::print("no working entropy source (RDSEED/RDRAND, RNDR)\n");
-    return false;
+    return nullptr;
   }
   static platform::clock clock;
   static exec::executor ex{time::clock_ref(clock)};
@@ -111,71 +75,27 @@ bool start_device() noexcept {
   // The machine services through their HAL concepts (decision 0025).
   static platform::interrupt_lines lines;
   lines.set_sink(&irq);
-
-  platform::config_access cfg = platform::pci_config();
-  found_device nicdev;
-  pci::enumerate(cfg, [&](pci::device<platform::config_access>& d) {
-    if (!nicdev.found && d.vendor() == virtio::pci_vendor &&
-        (d.device_id() == virtio::pci_device_net_modern ||
-         d.device_id() == virtio::pci_device_net_transitional))
-      nicdev = {true, d.addr()};
-  });
-  if (!nicdev.found) {
-    platform::print("no virtio-net device\n");
-    return false;
-  }
-  // The transport keeps the device and the configuration access: both live as the image.
-  static platform::config_access config = cfg;
-  static pci::device<platform::config_access> pdev(config, nicdev.addr);
-  static virtio::pci_transport transport;
-  if (!transport.probe(pdev, platform::pci_bridge(), platform::mmio{})) {
-    platform::print("virtio-net: no modern interface\n");
-    return false;
-  }
-  if (!transport.set_msix(0, lines.message_for(nic_line))) {
-    platform::print("virtio-net: no MSI-X\n");
-    return false;
-  }
-  // The device keeps its memory and DMA mapper: they live as the image.
-  static auto dma_mem = platform::memory().allocate(nic_type::memory_needed(256), 4096);
-  if (!dma_mem)
-    return false;
-  static platform::identity_dma dma;
-  static nic_type nic;
-  virtio::net_config nc;
-  nc.rx_vector = 0;
-  const bool link_irq = transport.set_msix(1, lines.message_for(link_line));
-  if (link_irq)
-    nc.config_vector = 1;
-  if (auto r = nic.init(transport, dma, *dma_mem, rx_pool, nc); !r) {
-    platform::print("virtio-net: init failed (%d)\n", static_cast<int>(r.error()));
-    return false;
-  }
-  const auto mac = nic.mac();
-  platform::print("virtio-net %02x:%02x:%02x:%02x:%02x:%02x, queue %u, features %llx, link %s, "
-                  "at %lld ms since power-on\n",
-                  mac.bytes[0], mac.bytes[1], mac.bytes[2], mac.bytes[3], mac.bytes[4],
-                  mac.bytes[5], nic.queue_size(), static_cast<unsigned long long>(nic.features()),
-                  nic.link_up() ? "up" : "down", ms(clock.now()));
-  built = {&clock, &ex, &irq, &nic, link_irq};
-  return true;
+  clock_in_use = &clock;
+  executor_in_use = &ex;
+  irq_in_use = &irq;
+  static const nic_wiring wiring{lines, rx_pool, clock};
+  return &wiring;
 }
 
-net::stack_config stack_config() noexcept {
+net::stack_config stack_config(io::mac_address mac) noexcept {
   net::stack_config scfg{.secret = new_key()};
-  scfg.mac = built.nic->mac();
+  scfg.mac = mac;
   scfg.tcp_rx_buffer = tcp_rx;
   scfg.tcp_tx_buffer = tcp_tx;
   scfg.tcp_orphan_drain_limit = time::seconds(2);
   return scfg;
 }
 
-time::clock_ref stack_clock() noexcept { return time::clock_ref(*built.clock); }
+time::clock_ref stack_clock() noexcept { return time::clock_ref(*clock_in_use); }
 
 buffer_pool& tx_buffers() noexcept { return tx_pool; }
 
-machine* finish_start(net::stack& st) noexcept {
-  net::attach_device(st, *built.nic);
+machine* finish_start(net::stack& st, io::mac_address mac) noexcept {
   st.enable_reassembly(reasm_pool);
   // Kept where it was bound: the image's life.
   static auto dhcp_sock = net::legacy::udp_bind(st, dhcp::client_port);
@@ -184,12 +104,23 @@ machine* finish_start(net::stack& st) noexcept {
   static console_dhcp_host host(st);
   dhcp::config dc{.seed = new_key()};
   dc.hostname = "vtr";
-  static dhcp_client dhcp(*dhcp_sock, *built.ex, host, built.nic->mac(), dhcp_pool, dc);
+  static dhcp_client dhcp(*dhcp_sock, *executor_in_use, host, mac, dhcp_pool, dc);
   net::report_address_loss(st, dhcp);
-  static machine m{*built.ex, st,      dhcp,    host,       *built.nic,
-                   root_rng,  tx_pool, rx_pool, reasm_pool, dhcp_pool};
+  static machine m{*executor_in_use, st,      dhcp,       host,     root_rng,
+                   tx_pool,          rx_pool, reasm_pool, dhcp_pool};
   running = &m;
   return &m;
+}
+
+buffer_pool& rx_buffers() noexcept { return rx_pool; }
+
+exec::interrupt_source& interrupts() noexcept { return *irq_in_use; }
+
+void use_hooks(const service_hooks& hooks) noexcept { hooks_in_use = hooks; }
+
+void tell_link(bool up) noexcept {
+  if (hooks_in_use.link_changed != nullptr)
+    hooks_in_use.link_changed(hooks_in_use.services, up);
 }
 
 } // namespace detail
@@ -222,13 +153,6 @@ fetcher& fetcher_for(machine& m) noexcept {
   static connector_type connector(following, streams, m.ex);
   static fetcher fetch(connector, m.ex, client_pool);
   return fetch;
-}
-
-void run_loop(machine& m, vtr::task<void> serving, io::cancel_source& stop,
-              const service_hooks& hooks) noexcept {
-  hooks_in_use = hooks;
-  platform::idle_source idle;
-  exec::run(m.ex, main_task(m, std::move(serving), stop), idle, *built.irq, *built.nic, m.stack);
 }
 
 } // namespace vtr::web::uefi_host

@@ -259,10 +259,45 @@ are the first application that uses phase 12's storage.
         - [x] The router has no 501 for an unrecognized method (RFC 9110 15.6.2: it
           answers 405 where a path matched) and no wall-clock hook: `front` in `app.hpp`
           stands in for both until `web` has them. Closed by the `web` item below.
-        - [ ] `uefi_intel.cpp` mirrors the host's bring-up (pools, stack, DHCP, the dump)
+        - [x] `uefi_intel.cpp` mirrors the host's bring-up (pools, stack, DHCP, the dump)
           for the Intel driver until the next item makes the NIC the host's parameter.
-      - [ ] the Intel NICs as a template parameter or a probe, with a footprint gate per
-        NIC (M);
+          Landed with the next item: `uefi_intel.cpp` is deleted.
+      - [x] the Intel NICs as a template parameter or a probe, with a footprint gate per
+        NIC (M). Chosen: a template parameter (one image per NIC at compile time, decision
+        0060), since a probe would link every driver into every image and no gate could
+        hold. `uefi_host::run_services<S, Nic>` and `start<Nic, Limits>`; a NIC type names
+        its `device` and `start(const nic_wiring&)` (`<vtr/web_host/uefi.hpp>`'s
+        contract): `virtio_nic` (`virtio_nic.hpp`, `src/virtio_nic.cpp`), `e1000e_nic` and
+        `igb_nic` (`intel_nic.hpp`, one template bring-up). The machine is NIC-free
+        (`machine`) with the NIC added in `nic_machine<Nic>`; the run loop and link watch
+        are templates in the header, so `src/host.cpp` names no driver; the route table's
+        service set and fetcher moved to `uefi_routes.hpp` so `host.cpp` needs no NIC
+        header; `vtr_app_uefi` takes `NIC virtio|e1000e|igb` and links that driver only.
+        `uefi.cpp` picks the NIC from `VTR_WEB_APP_NIC_E1000E`/`_IGB` (virtio-net
+        otherwise) and reports its counters; the Intel images are its service set
+        (`intel.cmake`). Gates: `m1_footprint_uefi_e1000e`, `_igb` now also require
+        `uefi_host::`, and new `m1_footprint_uefi_e1000e_test`, `_igb_test` forbid
+        virtio-net, the other chip and the segmentation pool; `m1_footprint_uefi_test`
+        requires that pool and forbids `vtr::e1000::`. Tests unchanged: `m1_uefi_e1000e`,
+        `m1_uefi_igb` (`_shipped`). Behaviour changed for the Intel images, no expectation
+        changed: the host's 4 MiB heap (was 2 MiB), and a socket the services cannot bind
+        panics instead of returning 1. `.text` on kvm-x86_64 (`footprint.py report`, the
+        same tree before and after): `web_app_uefi` 315,750
+        to 314,998 bytes; `web_app_uefi_e1000e` 304,918 to 307,014; `web_app_uefi_igb`
+        305,446 to 307,542 (the host's console DHCP host and hooks).
+        - [ ] `web::run<Api>` (a route-table application) builds on virtio-net only: it has
+          no way to name an Intel NIC, nor does `vtr_app`. The design (the Intel NICs
+          self-review, 2026-12-14; S): the build chooses, not the application file;
+          `vtr_app(NAME SOURCES NIC e1000e)` passes `NIC` to `vtr_app_uefi`, which adds an
+          include directory holding `vtr/web_host/board_nic.hpp` for that NIC (`using
+          board_nic = uefi_host::e1000e_nic;`); `web::run` calls
+          `run_services<route_services<...>, uefi_host::board_nic>`; an Intel
+          `hello_web` image with a footprint gate. Choosing a type by include path is
+          allowed when the header is per build (no shared constant changes); say so in
+          `.claude/rules/compositions.md`.
+        - [ ] The size lines in this item use two measures: the first sub-item's is
+          `llvm-size`'s Berkeley text (`.text`, `.rodata`, `.eh_frame`), the Intel
+          sub-item's `.text` from `footprint.py report`; a size claim names its measure.
       - [ ] TLS (M to L): how an application asks for HTTPS (a config field or a second
         route table), proposed in a decision record by the worker;
       - [ ] mDNS and the discard, chargen and bulk services as optional host services with

@@ -65,7 +65,7 @@ bool app_host::step() {
   bool progress = nic.poll();
   progress |= pump_frames(dev->sent, bridge_pool, port);
   // The image's link-change interrupt (the UEFI web host's watch_link,
-  // platforms/web-host/uefi/src/host.cpp; uefi_intel.cpp's), here checked on every pass.
+  // <vtr/web_host/uefi.hpp>'s detail::watch_link), here checked on every pass.
   if (auto up = nic.link_changed()) {
     ++link_events;
     dhcp->link_changed(*up);
