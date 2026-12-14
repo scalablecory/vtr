@@ -217,7 +217,20 @@ are the first application that uses phase 12's storage.
     (no DHCP), so the run loop of `web_serve_test`/`http_fixture.hpp` was not extracted.
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
       `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services): not
-      started; `platforms/web-host/uefi/src/host.cpp` mirrors its virtio path.
+      started; `platforms/web-host/uefi/src/host.cpp` mirrors its virtio path. The split
+      (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images
+      and gates), in order:
+      - [ ] the routes on `web::routes` and `platforms/web-host/uefi` as the UEFI entry,
+        with a hook for extra services; web-app's duplicate virtio setup deleted (M,
+        first); `examples/web-app/CMakeLists.txt` split per service before the next three
+        start, as it is their one shared conflict point;
+      - [ ] the Intel NICs as a template parameter or a probe, with a footprint gate per
+        NIC (M);
+      - [ ] TLS (M to L): how an application asks for HTTPS (a config field or a second
+        route table), proposed in a decision record by the worker;
+      - [ ] mDNS and the discard, chargen and bulk services as optional host services with
+        pay-for-use gates (S to M);
+      - [ ] the GEM, Raspberry Pi and kernel boards, later, as add-board work per board.
     - [ ] A ctest for the Linux host: `hello_web` was run by hand only (GET /, /items/2,
       `/now` through the system's resolver).
     - [ ] The UEFI host's `lease_resolver` before a lease (`no_servers` at once) has no
@@ -235,8 +248,9 @@ are the first application that uses phase 12's storage.
       tries the addresses it gets in turn, and reports a resolution failure distinctly
       from a connection failure. Check first whether the client already has this;
       `examples/sntp-tool` shows the resolver composed by hand;
-    - the Linux host's DNS server comes from the system's resolver configuration, parsed
-      in `hal/` (it names an OS file), not from DHCP;
+    - the Linux host's DNS server comes from the system's resolver configuration, not
+      from DHCP: the text is parsed in `dns` (portable, fuzzed), and only the file is
+      read in `platforms/` (it names an OS file);
     - a simulated host running the same application file in ctest, with fixed seeds and
       link faults;
     - a `vtr_app(NAME SOURCES DEPS)` CMake function;
