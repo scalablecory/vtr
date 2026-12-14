@@ -2,7 +2,10 @@
 // write is held until the test completes it (in full or in part) or fails it; an owned
 // write's buffer is held after completion until the test releases it (TCP releases on
 // acknowledgement, later than completion). Reads complete with the bytes the test feeds,
-// at EOF, or with an error. Completions are delivered by poll(), never from inside the
+// at EOF, or with an error. A converted stream (decision 0096): an error that is not a value
+// (canceled, no_buffer_space) is thrown from the operation as concepts.hpp's byte_stream
+// says, a write after shutdown_write() and an operation after close() as state_conflict
+// (closed); a caller not yet converted wraps it in io::legacy_stream. Completions are delivered by poll(), never from inside the
 // call that started the operation, the test's call that completed it, or a cancellation,
 // as the stream contract requires (concepts.hpp). With `auto_writes`, writes complete in
 // full at the next poll().
@@ -151,7 +154,7 @@ public:
         return true;
       }
       if (s_->closed_ || (write_ && s_->shut_)) {
-        early_ = s_->closed_ ? error::closed : error::invalid_argument;
+        early_ = error::closed;
         return true;
       }
       return false;
@@ -169,7 +172,12 @@ public:
         ++s_->writes_;
       t_.register_callback(*this, &on_cancel);
     }
-    completion<std::size_t> await_resume() noexcept {
+    // Throws: what raise_failure throws for a code that is not a value (concepts.hpp's
+    // byte_stream), the lease released.
+    completion<std::size_t> await_resume() { return raise_failures(take()); }
+
+  private:
+    completion<std::size_t> take() noexcept {
       unregister();
       if (idx_ < 0)
         return {std::unexpected(early_), std::move(l_)};
@@ -184,8 +192,6 @@ public:
       idx_ = -1;
       return c;
     }
-
-  private:
     static void on_cancel(cancel_registration* r) noexcept {
       auto* a = static_cast<awaiter*>(r);
       op& o = a->s_->ops_[a->idx_];
@@ -218,9 +224,11 @@ public:
   {
     return {this, std::move(l), t, o, true, true};
   }
-  result<void> shutdown_write() noexcept {
+  // Throws: state_conflict (closed) after close().
+  void shutdown_write() {
+    if (closed_)
+      vtr::raise<vtr::state_conflict>(error::closed);
     shut_ = true;
-    return {};
   }
   void close() noexcept { closed_ = true; }
   // io::abortable_stream: closes, and records that the peer would have seen a reset.
@@ -300,5 +308,6 @@ private:
   bool eof_ = false, shut_ = false, closed_ = false, aborted_ = false;
   error read_error_{};
 };
+static_assert(converted_stream<scripted_stream<true, 16>>);
 
 } // namespace vtr::io::testing

@@ -1,0 +1,229 @@
+// The old form of a converted stream, listener or connect, for a caller not yet converted
+// to decision 0096 (until 13j's E9): every failure a value again, as before the stream
+// threw. Each adapter derives from the converted object, so everything else it offers
+// (endpoints, options, a test double's controls) is reached as before.
+//
+// A failure the converted operation throws is caught at the adapter's `await_resume` and
+// returned as its code (`vtr::failure::code()`). The operation's lease went back to its pool
+// while the failure was thrown, so a failed read or write comes back with an empty lease:
+// the code is the same, but a caller that kept using the lease after a failure gets an empty
+// one. A write after the shutdown is `closed` here, as the converted stream throws it (the
+// form before reported invalid_argument). Holding the exception only inside the handler,
+// each adapter takes one slot of the no-OS exception pool while one failure unwinds.
+//
+// The adapters are a conversion boundary of the transition (`.claude/rules/errors.md`,
+// "Conversion boundaries"): they catch `vtr::failure` only, do nothing in the handler but
+// record its code, and go with the last unconverted stream caller.
+#pragma once
+
+#include <concepts>
+#include <coroutine>
+#include <optional>
+#include <type_traits>
+#include <utility>
+#include <vtr/core/failure.hpp>
+#include <vtr/io/concepts.hpp>
+
+namespace vtr::io {
+
+template <converted_stream S>
+class legacy_stream;
+
+namespace detail {
+
+template <class A>
+concept direct_awaiter = requires(A& a) {
+  { a.await_ready() } -> std::convertible_to<bool>;
+};
+
+// What the old form of a converted result type `R` is: a stream outcome becomes an outcome
+// of the stream's legacy_stream, anything else stays itself.
+template <class R>
+struct legacy_result {
+  using type = R;
+  static R from(R&& r) noexcept { return std::move(r); }
+};
+template <converted_stream S>
+struct legacy_result<outcome<S>> {
+  using type = result<legacy_stream<S>>;
+  static type from(outcome<S>&& r) noexcept {
+    if (!r)
+      return std::unexpected(r.error());
+    return legacy_stream<S>(std::move(*r));
+  }
+};
+
+// The value the old form returns for a thrown code: the code, with an empty lease for an
+// operation that owns one.
+template <class R>
+R legacy_failure(error code) noexcept {
+  if constexpr (requires { R{std::unexpected(code), vtr::lease{}}; })
+    return R{std::unexpected(code), vtr::lease{}};
+  else
+    return std::unexpected(code);
+}
+
+} // namespace detail
+
+// An operation of a converted object in the old form: `A` is the converted operation, an
+// awaiter or an awaitable whose `operator co_await() &&` gives one (a task). Awaiters are
+// not movable, so it is made in place from `make` (make_legacy_op); awaited once, in place,
+// as every operation.
+template <class A>
+class legacy_op {
+  static decltype(auto) inner_of(A& op) noexcept {
+    if constexpr (detail::direct_awaiter<A>)
+      return (op);
+    else
+      return std::move(op).operator co_await();
+  }
+  using inner_type = std::remove_cvref_t<decltype(inner_of(std::declval<A&>()))>;
+  using raw_result = decltype(std::declval<inner_type&>().await_resume());
+
+public:
+  using result_type = typename detail::legacy_result<raw_result>::type;
+
+  // `make()` returns the operation (a prvalue, so it is built in place).
+  template <class Make>
+  legacy_op(std::in_place_t, Make make) : op_(make()) {}
+  legacy_op(const legacy_op&) = delete;
+  legacy_op& operator=(const legacy_op&) = delete;
+
+  bool await_ready() noexcept {
+    if constexpr (!detail::direct_awaiter<A>)
+      awaiter_.emplace(inner_of(op_));
+    return inner().await_ready();
+  }
+  decltype(auto) await_suspend(std::coroutine_handle<> waiter) noexcept {
+    return inner().await_suspend(waiter);
+  }
+  // Throws: only what the converted operation throws that is not a `vtr::failure`
+  // (`std::bad_alloc`).
+  result_type await_resume() {
+    error code{};
+    try {
+      return detail::legacy_result<raw_result>::from(inner().await_resume());
+    } catch (const vtr::failure& f) {
+      code = f.code();
+    }
+    return detail::legacy_failure<result_type>(code);
+  }
+
+private:
+  inner_type& inner() noexcept {
+    if constexpr (detail::direct_awaiter<A>)
+      return op_;
+    else
+      return *awaiter_;
+  }
+  struct no_awaiter {};
+  A op_;
+  // The awaitable's awaiter, made when the operation is first awaited (a task's refers to
+  // its frame, which op_ keeps).
+  [[no_unique_address]] std::conditional_t<detail::direct_awaiter<A>, no_awaiter,
+                                           std::optional<inner_type>> awaiter_{};
+};
+
+// The old form of the operation `make()` returns: `make_legacy_op([&] { return
+// stream.read(std::move(l)); })`. Called at once; `make` may capture by reference.
+template <class Make>
+legacy_op<std::invoke_result_t<Make&>> make_legacy_op(Make make) {
+  return {std::in_place, std::move(make)};
+}
+
+// `connect`'s old form, for a connect that is movable (a task: `co_await
+// io::legacy_connect(uring::connect(ring, to))`) gives result<legacy_stream<S>>, a refused or
+// failed connect as its code. An awaiter that cannot move goes through make_legacy_op.
+template <std::move_constructible A>
+legacy_op<A> legacy_connect(A op) {
+  return make_legacy_op([&]() -> A { return std::move(op); });
+}
+
+// A converted stream in the old form: its read and writes return every code in the
+// completion, and shutdown_write() an io::result<void>. Everything else is `S`'s.
+template <converted_stream S>
+class legacy_stream : public S {
+public:
+  legacy_stream() noexcept
+    requires std::default_initializable<S>
+  = default;
+  // NOLINTNEXTLINE(google-explicit-constructor): a converted stream is taken as is
+  legacy_stream(S&& stream) noexcept : S(std::move(stream)) {}
+
+  auto read(vtr::lease buffer, cancel_token token = {}) {
+    return make_legacy_op([&] { return S::read(std::move(buffer), token); });
+  }
+  auto write(vtr::lease buffer, cancel_token token = {},
+             write_option option = write_option::none) {
+    return make_legacy_op([&] { return S::write(std::move(buffer), token, option); });
+  }
+  auto write_owned(vtr::lease buffer, cancel_token token = {},
+                   write_option option = write_option::none)
+    requires owned_write_stream<S>
+  {
+    return make_legacy_op([&] { return S::write_owned(std::move(buffer), token, option); });
+  }
+  auto write_gather(vtr::lease buffer, cancel_token token = {},
+                    write_option option = write_option::none)
+    requires gather_write_stream<S>
+  {
+    return make_legacy_op([&] { return S::write_gather(std::move(buffer), token, option); });
+  }
+  result<void> shutdown_write() {
+    error code{};
+    try {
+      S::shutdown_write();
+      return {};
+    } catch (const vtr::failure& f) {
+      code = f.code();
+    }
+    return std::unexpected(code);
+  }
+  // The converted stream, for a caller that is converted.
+  S& converted() noexcept { return *this; }
+};
+
+// A converted listener in the old form: accept gives result<legacy_stream<...>>, its
+// failures as codes.
+template <stream_listener L>
+class legacy_listener : public L {
+public:
+  using stream_type = legacy_stream<typename L::stream_type>;
+  legacy_listener() noexcept
+    requires std::default_initializable<L>
+  = default;
+  // NOLINTNEXTLINE(google-explicit-constructor): a converted listener is taken as is
+  legacy_listener(L&& listener) noexcept : L(std::move(listener)) {}
+  auto accept(cancel_token token = {}) {
+    return make_legacy_op([&] { return L::accept(token); });
+  }
+};
+
+// A source of connections (`dns::stream_source`) in the old form.
+template <class Src>
+class legacy_stream_source : public Src {
+public:
+  using stream_type = legacy_stream<typename Src::stream_type>;
+  explicit legacy_stream_source(Src source) noexcept : Src(std::move(source)) {}
+  auto connect(typename Src::endpoint_type to, cancel_token token) {
+    return make_legacy_op([&] { return Src::connect(to, token); });
+  }
+};
+
+// Opening (listen, bind) in the old form: `open` returns the converted object or throws;
+// this returns it in the old form, or the code it threw.
+// Throws: only what `open` throws that is not a `vtr::failure`.
+template <class F>
+auto legacy_open(F open) {
+  using object = std::remove_cvref_t<decltype(open())>;
+  using legacy = std::conditional_t<stream_listener<object>, legacy_listener<object>, object>;
+  error code{};
+  try {
+    return result<legacy>(legacy(open()));
+  } catch (const vtr::failure& f) {
+    code = f.code();
+  }
+  return result<legacy>(std::unexpected(code));
+}
+
+} // namespace vtr::io

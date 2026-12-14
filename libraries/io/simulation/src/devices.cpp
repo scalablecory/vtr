@@ -182,8 +182,8 @@ io::result<bool> stream_write_ops::send(io_backend& b, table_type::slot& s, cons
   stream_end* self = p.end;
   if (!self || self->closed)
     return std::unexpected(io::error::closed);
-  if (self->write_shut) // decision 0096 R10: misuse is a state conflict once converted
-    return std::unexpected(p.converted ? io::error::closed : io::error::invalid_argument);
+  if (self->write_shut) // decision 0096 R10: misuse is a state conflict
+    return std::unexpected(io::error::closed);
   if (self->peer->closed) {
     s.result = encode(io::error::connection_reset);
     return true;

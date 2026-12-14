@@ -27,6 +27,7 @@
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/scripted_stream.hpp>
 #include <vtr/platform/platform.hpp>
 
@@ -36,7 +37,8 @@ using vtr::task;
 using vtr::time::duration;
 using vtr::time::instant;
 using vtr::time::milliseconds;
-using stream_type = vtr::io::testing::scripted_stream<false, 2048>;
+// The old form while http is not converted (until 13j's E9).
+using stream_type = vtr::io::legacy_stream<vtr::io::testing::scripted_stream<false, 2048>>;
 
 std::size_t pool_in_use() noexcept { return vtr::cxxabi::this_core_state().pool.in_use(); }
 

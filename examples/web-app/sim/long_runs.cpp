@@ -5,6 +5,7 @@
 
 #include <sys/wait.h>
 #include <unistd.h>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/failing.hpp>
 
 using namespace m1_sim;
@@ -177,7 +178,7 @@ TEST_CASE("m1-sim: a failing bulk accept backs off instead of spinning") {
   if (pid == 0) {
     ::alarm(20);
     network n(1);
-    io::testing::failing_listener l; // no_buffer_space on every accept
+    io::legacy_listener<io::testing::failing_listener> l; // no_buffer_space on every accept
     fixed_buffer_pool<2048, 4> pool;
     web_app::bulk_stats st{};
     io::cancel_source stop;

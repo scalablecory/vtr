@@ -1,0 +1,283 @@
+// io::legacy_stream and its siblings (vtr/io/legacy.hpp) over the converted test doubles,
+// and the doubles themselves (testing/failing.hpp, testing/scripted_stream.hpp): what
+// throws, what stays a value, and the old form a caller not yet converted sees.
+#include <vtr/coro/detached.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/legacy.hpp>
+#include <vtr/io/testing/failing.hpp>
+#include <vtr/io/testing/scripted_stream.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/testing.hpp>
+
+#include <string_view>
+#include <utility>
+
+using namespace vtr::io;
+
+namespace {
+
+using scripted = testing::scripted_stream<true, 64>;
+using legacy_scripted = legacy_stream<scripted>;
+static_assert(byte_stream<legacy_scripted> && !converted_stream<legacy_scripted>);
+static_assert(owned_write_stream<legacy_scripted> && abortable_stream<legacy_scripted>);
+static_assert(stream_listener<legacy_listener<testing::failing_listener>>);
+static_assert(std::same_as<legacy_listener<testing::failing_listener>::stream_type,
+                           legacy_stream<testing::failing_stream>>);
+
+vtr::task<void> read_into(legacy_scripted& s, vtr::lease buffer, completion<std::size_t>* out) {
+  *out = co_await s.read(std::move(buffer));
+}
+vtr::task<void> write_into(legacy_scripted& s, vtr::lease buffer, completion<std::size_t>* out) {
+  *out = co_await s.write(std::move(buffer));
+}
+vtr::task<void> owned_into(legacy_scripted& s, vtr::lease buffer, completion<std::size_t>* out) {
+  *out = co_await s.write_owned(std::move(buffer));
+}
+
+// What a converted operation did: its value, or the kind and code it threw.
+struct seen {
+  completion<std::size_t> c{std::unexpected(error::io_failure), {}};
+  const char* kind = "none";
+  error code{};
+};
+vtr::task<void> converted_read(scripted& s, vtr::lease buffer, seen* out) {
+  try {
+    out->c = co_await s.read(std::move(buffer));
+  } catch (const vtr::connection_failure& f) {
+    out->kind = "connection_failure";
+    out->code = f.code();
+  } catch (const vtr::state_conflict& f) {
+    out->kind = "state_conflict";
+    out->code = f.code();
+  }
+}
+vtr::task<void> converted_write(scripted& s, vtr::lease buffer, seen* out) {
+  try {
+    out->c = co_await s.write(std::move(buffer));
+  } catch (const vtr::connection_failure& f) {
+    out->kind = "connection_failure";
+    out->code = f.code();
+  } catch (const vtr::state_conflict& f) {
+    out->kind = "state_conflict";
+    out->code = f.code();
+  }
+}
+
+} // namespace
+
+TEST_CASE("async-io: the scripted stream throws a failed read and write, the lease released") {
+  vtr::fixed_buffer_pool<64, 2> pool;
+  scripted s;
+  seen r;
+  vtr::start_detached(converted_read(s, pool.try_acquire(), &r));
+  s.fail_reads(error::connection_reset);
+  s.poll();
+  CHECK_EQ(std::string_view(r.kind), std::string_view("connection_failure"));
+  CHECK(r.code == error::connection_reset);
+  CHECK_EQ(pool.available(), 2u);
+  seen w;
+  vtr::start_detached(converted_write(s, pool.try_acquire(), &w));
+  s.fail_write(error::timed_out);
+  s.poll();
+  CHECK_EQ(std::string_view(w.kind), std::string_view("connection_failure"));
+  CHECK(w.code == error::timed_out);
+  CHECK_EQ(pool.available(), 2u);
+}
+
+TEST_CASE("async-io: the scripted stream refuses a write after shutdown and anything after "
+          "close as closed") {
+  vtr::fixed_buffer_pool<64, 2> pool;
+  scripted s;
+  s.shutdown_write();
+  seen w;
+  vtr::start_detached(converted_write(s, pool.try_acquire(), &w));
+  CHECK_EQ(std::string_view(w.kind), std::string_view("state_conflict"));
+  CHECK(w.code == error::closed);
+  CHECK_EQ(pool.available(), 2u);
+  s.close();
+  seen r;
+  vtr::start_detached(converted_read(s, pool.try_acquire(), &r));
+  CHECK_EQ(std::string_view(r.kind), std::string_view("state_conflict"));
+  CHECK(r.code == error::closed);
+  bool thrown = false;
+  try {
+    s.shutdown_write();
+  } catch (const vtr::state_conflict& f) {
+    thrown = f.code() == error::closed;
+  }
+  CHECK(thrown);
+}
+
+TEST_CASE("async-io: a legacy stream returns a thrown failure as its code with an empty "
+          "lease") {
+  vtr::fixed_buffer_pool<64, 2> pool;
+  legacy_scripted s{scripted{}};
+  completion<std::size_t> got{std::unexpected(error::io_failure), {}};
+  vtr::start_detached(read_into(s, pool.try_acquire(), &got));
+  s.feed("ab"); // the double's own controls stay reachable
+  s.poll();
+  CHECK(got.status && *got.status == 2);
+  CHECK(!got.buffer.empty());
+  got.buffer.reset();
+  vtr::start_detached(read_into(s, pool.try_acquire(), &got));
+  s.fail_reads(error::connection_reset);
+  s.poll();
+  CHECK(!got.status && got.status.error() == error::connection_reset);
+  CHECK(got.buffer.empty());
+  CHECK_EQ(pool.available(), 2u); // back in the pool when the failure was thrown
+}
+
+TEST_CASE("async-io: a legacy stream passes values through and reports the converted "
+          "stream's closed codes") {
+  vtr::fixed_buffer_pool<64, 2> pool;
+  legacy_scripted s{scripted{}};
+  s.auto_writes = true;
+  completion<std::size_t> got{std::unexpected(error::io_failure), {}};
+  auto out = pool.try_acquire();
+  out.append(3);
+  vtr::start_detached(write_into(s, std::move(out), &got));
+  s.poll();
+  CHECK(got.status && *got.status == 3);
+  CHECK(!got.buffer.empty());
+  got.buffer.reset();
+  CHECK(s.shutdown_write().has_value());
+  vtr::start_detached(owned_into(s, pool.try_acquire(), &got));
+  CHECK(!got.status && got.status.error() == error::closed);
+  CHECK(got.buffer.empty());
+  s.close();
+  const auto again = s.shutdown_write();
+  CHECK(!again && again.error() == error::closed);
+  CHECK_EQ(pool.available(), 2u);
+}
+
+namespace {
+vtr::task<void> accept_into(legacy_listener<testing::failing_listener>& listener,
+                            result<legacy_stream<testing::failing_stream>>* out) {
+  *out = co_await listener.accept();
+}
+} // namespace
+
+TEST_CASE("async-io: a legacy listener returns accept's values and its thrown failures as "
+          "codes") {
+  legacy_listener<testing::failing_listener> listener{testing::failing_listener{}};
+  result<legacy_stream<testing::failing_stream>> got{std::unexpected(error::io_failure)};
+  vtr::start_detached(accept_into(listener, &got)); // no_buffer_space: a value already
+  CHECK(!got && got.error() == error::no_buffer_space);
+  listener.err = error::timed_out; // thrown as connection_failure by the converted listener
+  vtr::start_detached(accept_into(listener, &got));
+  CHECK(!got && got.error() == error::timed_out);
+  CHECK_EQ(listener.accepts, 2u);
+}
+
+namespace {
+// A converted connect, as a task: refused throws, canceled is a value, else a stream.
+vtr::task<outcome<testing::failing_stream>> converted_connect(error code) {
+  if (code == error::connection_refused)
+    vtr::raise<vtr::connection_failure>(code);
+  if (code != error{})
+    co_return std::unexpected(code);
+  co_return testing::failing_stream{error::timed_out};
+}
+vtr::task<void> legacy_connect_into(error code,
+                                    result<legacy_stream<testing::failing_stream>>* out) {
+  *out = co_await legacy_connect(converted_connect(code));
+}
+// A dns::stream_source shape over the converted connect.
+struct converted_source {
+  using stream_type = testing::failing_stream;
+  using endpoint_type = ipv4_endpoint;
+  error code{};
+  vtr::task<outcome<testing::failing_stream>> connect(ipv4_endpoint, cancel_token) {
+    return converted_connect(code);
+  }
+};
+vtr::task<void> source_into(legacy_stream_source<converted_source>& src,
+                            result<legacy_stream<testing::failing_stream>>* out) {
+  *out = co_await src.connect({}, {});
+}
+} // namespace
+
+TEST_CASE("async-io: a legacy connect and stream source return a refused connect as its code") {
+  result<legacy_stream<testing::failing_stream>> got{std::unexpected(error::io_failure)};
+  vtr::start_detached(legacy_connect_into(error::connection_refused, &got));
+  CHECK(!got && got.error() == error::connection_refused);
+  vtr::start_detached(legacy_connect_into(error::canceled, &got));
+  CHECK(!got && got.error() == error::canceled);
+  vtr::start_detached(legacy_connect_into(error{}, &got));
+  REQUIRE(got.has_value());
+  CHECK(got->err == error::timed_out); // the converted stream, in the old form
+  CHECK(!got->shutdown_write().has_value());
+  legacy_stream_source<converted_source> src{converted_source{error::connection_refused}};
+  vtr::start_detached(source_into(src, &got));
+  CHECK(!got && got.error() == error::connection_refused);
+}
+
+namespace {
+testing::failing_listener open_listener(error code) {
+  if (code != error{})
+    vtr::raise<vtr::state_conflict>(code);
+  return {};
+}
+} // namespace
+
+TEST_CASE("async-io: legacy_open returns the opened object in the old form, or the code it "
+          "threw") {
+  auto opened = legacy_open([] { return open_listener(error{}); });
+  static_assert(std::same_as<decltype(opened), result<legacy_listener<testing::failing_listener>>>);
+  CHECK(opened.has_value());
+  auto refused = legacy_open([] { return open_listener(error::address_in_use); });
+  CHECK(!refused && refused.error() == error::address_in_use);
+}
+
+namespace {
+// A timer service whose every sleep ends at once, counting them.
+struct counting_timers {
+  unsigned sleeps = 0;
+  vtr::time::instant now() const noexcept { return {}; }
+  struct sleep_awaiter {
+    bool await_ready() noexcept { return true; }
+    void await_suspend(std::coroutine_handle<>) noexcept {}
+    result<void> await_resume() noexcept { return {}; }
+  };
+  sleep_awaiter sleep_until(vtr::time::instant, cancel_token) {
+    ++sleeps;
+    return {};
+  }
+  struct deadline {
+    deadline(counting_timers&, cancel_source&, vtr::time::instant) noexcept {}
+  };
+};
+static_assert(timer_service<counting_timers>);
+
+// A retry loop as `.claude/rules/errors.md` writes one: the failure is recorded in the
+// handler, which ends before the loop suspends.
+vtr::task<void> read_retrying(testing::failing_stream& s, counting_timers& t,
+                              vtr::fixed_buffer_pool<64, 1>& pool, unsigned attempts,
+                              unsigned* failures) {
+  for (unsigned i = 0; i < attempts; ++i) {
+    bool failed = false;
+    try {
+      (void)co_await s.read(pool.try_acquire());
+    } catch (const vtr::io_failure&) {
+      ++*failures;
+      failed = true;
+    }
+    if (failed)
+      co_await pause_until(t, t.now(), {});
+  }
+}
+} // namespace
+
+TEST_CASE("async-io: a failing stream throws io_failure on every read, and a catching retry "
+          "loop suspends once per attempt") {
+  vtr::fixed_buffer_pool<64, 1> pool;
+  testing::failing_stream s;
+  counting_timers t;
+  unsigned failures = 0;
+  vtr::start_detached(read_retrying(s, t, pool, 5, &failures));
+  CHECK_EQ(s.reads, 5u);
+  CHECK_EQ(failures, 5u);
+  CHECK_EQ(t.sleeps, 5u);
+  CHECK_EQ(pool.available(), 1u);
+}

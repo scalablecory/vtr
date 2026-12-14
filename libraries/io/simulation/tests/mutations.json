@@ -25,8 +25,8 @@
  },
  {
   "file": "libraries/io/simulation/src/devices.cpp",
-  "from": "p.converted ? io::error::closed : io::error::invalid_argument",
-  "to": "io::error::invalid_argument",
+  "from": "  if (self->write_shut) // decision 0096 R10: misuse is a state conflict\n    return std::unexpected(io::error::closed);",
+  "to": "  if (self->write_shut) // decision 0096 R10: misuse is a state conflict\n    return std::unexpected(io::error::invalid_argument);",
   "test": "simulation_contracts_test",
   "filter": "flush, and a write that shuts down",
   "why": "a converted stream's write after the shutdown throws state_conflict (closed)"

@@ -15,6 +15,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/server.hpp>
 #include <vtr/http/testing/entries.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -1404,7 +1405,7 @@ struct watched_stream {
   sim::legacy::stream s;
   close_watch* w = nullptr;
   struct counting_read {
-    io::slot_awaiter<sim::legacy::stream::read_ops> a;
+    decltype(std::declval<sim::legacy::stream&>().read(vtr::lease{})) a;
     close_watch* w;
     bool await_ready() { return a.await_ready(); }
     template <class H>
@@ -1656,6 +1657,10 @@ TEST_CASE("http: with every response buffer in use a request gets 503, buffered 
   CHECK(busy.starts_with("HTTP/1.1 503 Service Unavailable\r\n"));
 }
 
+namespace {
+using failing_listener = io::legacy_listener<io::testing::failing_listener>;
+} // namespace
+
 TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {
   // Accepts that fail for want of a resource used to be retried at once: a spin on one
   // core. In a forked child bounded by an alarm, a spin fails the test, not hangs it.
@@ -1666,7 +1671,7 @@ TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {
     bool ok = true;
     {
       fixture f;
-      io::testing::failing_listener l; // no_buffer_space on every accept
+      failing_listener l; // no_buffer_space on every accept
       f.ex.spawn(http::serve(l, f.ex, f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg, f.stats, 4,
                              f.stop.token()));
       (void)f.run_until([&] { return f.w.now() >= instant{seconds(10).ns}; }, seconds(11));
@@ -1681,7 +1686,7 @@ TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {
 }
 
 namespace {
-task<void> serve_then_mark(fixture& fx, io::testing::failing_listener& li, bool* d) {
+task<void> serve_then_mark(fixture& fx, failing_listener& li, bool* d) {
   co_await http::serve(li, fx.ex, fx.ex, fx.conn_pool, fx.resp_pool, fx.h, fx.cfg, fx.stats, 4,
                        fx.stop.token());
   *d = true;
@@ -1690,7 +1695,7 @@ task<void> serve_then_mark(fixture& fx, io::testing::failing_listener& li, bool*
 
 TEST_CASE("http: a closed listener ends serve()") {
   fixture f;
-  io::testing::failing_listener l;
+  failing_listener l;
   l.err = io::error::closed;
   bool done = false;
   REQUIRE(f.run(serve_then_mark(f, l, &done), seconds(1)));

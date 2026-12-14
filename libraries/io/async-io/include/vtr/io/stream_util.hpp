@@ -34,7 +34,8 @@ vtr::task<completion<std::size_t>> write_all(std::allocator_arg_t, A&, S& s, vtr
     auto c = co_await s.write(std::move(l), t, o);
     l = std::move(c.buffer);
     if (!c.status) {
-      l.set_region(off, size);
+      if (!l.empty()) // io::legacy_stream returns a failure's lease empty (legacy.hpp)
+        l.set_region(off, size);
       co_return completion<std::size_t>{std::unexpected(c.status.error()), std::move(l)};
     }
     if (*c.status == 0) {
