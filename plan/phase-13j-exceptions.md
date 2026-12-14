@@ -224,8 +224,9 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `libraries/core/cxxabi/tests/mutations.json`. Two cases where libsupc++
             departs from the standard are listed in `rtti_divergences`, and the runtime
             follows the standard there.
-            - [ ] The table on qemu-cortex-m, with E5's runtime (the preset builds; it has
-                  no C++ runtime yet).
+            - [x] The table on qemu-cortex-m, with E5's runtime: `unwind_frames_qemu` runs
+                  the 91 cases there (0 differ), and the five fatal walk images end in
+                  their panics.
             - [ ] A pointer to an incomplete class caught as a pointer to its base: not
                   handled beyond equal types, and no case reaches it.
             - [ ] Three defensive checks no well-formed image reaches survive their
@@ -243,8 +244,41 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `web_app_uefi` and qemu-aarch64-kernel `web_app_kernel` built with `-frtti`:
             0 bytes, as neither has a polymorphic class; E6 measures again with
             exceptions on).
-- [ ] E5. The EHABI unwinder and `__aeabi_unwind_cpp_pr0/1/2` for Cortex-M.
+- [x] E5. The EHABI unwinder and `__aeabi_unwind_cpp_pr0/1/2` for Cortex-M: in
+      `libraries/core/unwind` under an architecture selection (`VTR_UNWIND_EHABI`:
+      `ehabi.hpp`, `ehabi_instructions.hpp`, `ehabi_raise.hpp`, `src/ehabi_abi.cpp`), the
+      register save and restore in `hal/cortex_m`; `cxxabi`'s `__gxx_personality_v0` takes
+      the EHABI's state through `ehabi_actions` onto the one decision, with
+      `__cxa_end_cleanup` and TARGET2 type entries. `unwind_frames_qemu` passes on
+      qemu-cortex-m (backtrace, raise, forced unwind, end of stack, the C++ cases, the
+      RTTI table) with its seven fatal images; host tests `unwind_ehabi_table_test` and
+      `unwind_ehabi_raise_test`; `unwind_ehabi_fuzz` with seeds; mutations in both specs;
+      the runtime's size in `research/cxx-exceptions-rtti-noos/ehabi-runtime-size.md`
+      (10.2 KB of code, 13.0 KB of flash in all, 1.2 KB of RAM). Unwinding stops at an
+      EXC_RETURN or FNC_RETURN (the unwind README's Known hazards).
+      - [ ] A backtrace from a real Cortex-M interrupt handler, ending at its EXC_RETURN,
+            on qemu-cortex-m: the host test covers the stop (`unwind_ehabi_raise_test`,
+            "exception return"), but no image raises an interrupt that walks; E6's "an
+            ISR frame" item.
+      - [ ] pr1 and pr2 entries with descriptors (Arm's compilers' cleanups, catch
+            clauses and specifications) fail every request but a backtrace's; GCC and
+            Clang never emit them.
+      - [ ] GCC's Arm backend drops the callee-saved saves of a `noreturn` `nothrow`
+            function (its "volatile" functions): the propagating entry points are no
+            longer `noexcept` and their files build with `-fexceptions` on Arm. Whether
+            the same holds of the other GCC targets, and a check that a new such function
+            on a throw path keeps its saves, are open.
 - [ ] E6. Runtime tests on all five no-OS presets:
+      - [ ] The GCC Arm noreturn-nothrow guard (the E5 self-review): a qemu-cortex-m build
+            check that every propagating entry (`__cxa_throw`, `__cxa_rethrow`,
+            `_Unwind_Resume`, `__cxa_end_cleanup`, `_Unwind_RaiseException`) that makes
+            calls pushes some of r4 to r11 or lr, and a source_lint rule refusing
+            `[[noreturn]]` with `noexcept` in `unwind` and `cxxabi` unless marked as not
+            propagating.
+      - [ ] A Cortex-M backtrace continues past an EXC_RETURN frame through a
+            `hal/cortex_m` hook (MSP or PSP from bit 2, basic or extended frame from bit 4,
+            the xPSR bit 9 pad), tested with a SysTick or forced-UsageFault image; a throw
+            still stops there, and FNC_RETURN stays a hard stop.
       - [ ] a riscv32 case in `unwind_frames` that feeds `lsda.hpp` the tables whose
             offsets wrap a 32-bit `size_t` and expects `truncated` (it kills E4's three
             surviving bound mutants), and a case that reaches the type-name comparison

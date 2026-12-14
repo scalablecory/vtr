@@ -24,7 +24,7 @@ using vtr::unwind::registers;
 using word = native_arch::word;
 
 // Installs `out` when it says so; otherwise returns its code.
-reason finish(const outcome& out) noexcept {
+reason finish(const outcome& out) {
   if (out.code == reason::install_context) {
     vtr_unwind_restore(&out.install);
   }
@@ -35,7 +35,7 @@ reason finish(const outcome& out) noexcept {
 
 extern "C" {
 
-[[gnu::noinline]] reason _Unwind_RaiseException(exception_header* exception) noexcept {
+[[gnu::noinline]] reason _Unwind_RaiseException(exception_header* exception) {
   registers<native_arch> own;
   vtr_unwind_capture(&own);
   const auto tables = vtr::unwind::image_tables();
@@ -48,7 +48,7 @@ extern "C" {
   return finish(e.raise(exception, *start));
 }
 
-[[gnu::noinline]] void _Unwind_Resume(exception_header* exception) noexcept {
+[[gnu::noinline]] void _Unwind_Resume(exception_header* exception) {
   registers<native_arch> own;
   vtr_unwind_capture(&own);
   const auto tables = vtr::unwind::image_tables();
@@ -60,7 +60,7 @@ extern "C" {
   std::terminate();
 }
 
-[[gnu::noinline]] reason _Unwind_Resume_or_Rethrow(exception_header* exception) noexcept {
+[[gnu::noinline]] reason _Unwind_Resume_or_Rethrow(exception_header* exception) {
   registers<native_arch> own;
   vtr_unwind_capture(&own);
   const auto tables = vtr::unwind::image_tables();
@@ -74,8 +74,7 @@ extern "C" {
 }
 
 [[gnu::noinline]] reason _Unwind_ForcedUnwind(exception_header* exception,
-                                              vtr::unwind::stop_function stop,
-                                              void* argument) noexcept {
+                                              vtr::unwind::stop_function stop, void* argument) {
   registers<native_arch> own;
   vtr_unwind_capture(&own);
   exception->private_1 = reinterpret_cast<std::uintptr_t>(stop);     // NOLINT

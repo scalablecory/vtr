@@ -15,7 +15,7 @@ SECTIONS
   .rodata : ALIGN(4) { *(.rodata .rodata.*) } > CODE
   /* The EHABI unwind tables (decision 0096): the index, sorted by the linker, and the
      entries too long to sit in it. */
-  .ARM.extab : { *(.ARM.extab .ARM.extab.*) } > CODE
+  .ARM.extab : { __extab_start = .; *(.ARM.extab .ARM.extab.*) __extab_end = .; } > CODE
   .ARM.exidx : ALIGN(4) { __exidx_start = .; *(.ARM.exidx .ARM.exidx.*) __exidx_end = .; } > CODE
   .init_array : ALIGN(4)
   {

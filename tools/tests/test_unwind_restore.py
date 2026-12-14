@@ -1,5 +1,5 @@
 """The register restore the unwinder installs a landing pad with (vtr_unwind_restore in
-hal/{x86_64,aarch64,riscv}/src/unwind_registers.cpp): after the instruction that switches
+hal/{x86_64,aarch64,riscv,cortex_m}/src/unwind_registers.cpp): after the instruction that switches
 the stack pointer to the target, the only instruction is the jump to the pc. An interrupt
 taken on the target stack between the switch and a later read of the register record
 could overwrite the record, which lies on the stack being abandoned; no QEMU run delivers
@@ -19,16 +19,19 @@ ARCHES = {
                r'^jmp\s+\*%r11$', '(%rdi)'),
     'aarch64': ('hal/aarch64/src/unwind_registers.cpp', r'^\w+\s+sp,', r'^br\s+x16$', '[x0'),
     'riscv': ('hal/riscv/src/unwind_registers.cpp', r'^\w+\s+(sp|x2),', r'^jr\s+x31$', '(a0)'),
+    'cortex_m': ('hal/cortex_m/src/unwind_registers.cpp', r'^\w+\s+sp,|^(push|pop)\b',
+                 r'^bx\s+r12$', '[r0'),
 }
 
 
 def restore_body(text):
-    """The instructions of vtr_unwind_restore, from its label to .cfi_endproc."""
+    """The instructions of vtr_unwind_restore, from its label to the end of its unwind
+    directives (.cfi_endproc, or the Arm EHABI's .fnend)."""
     lines = [line.strip() for line in text.splitlines()]
     start = lines.index('vtr_unwind_restore:') + 1
     body = []
     for line in lines[start:]:
-        if line == '.cfi_endproc':
+        if line in ('.cfi_endproc', '.fnend'):
             break
         if line and not line.startswith('.'):
             body.append(line)
@@ -65,6 +68,9 @@ class RestoreOrder(unittest.TestCase):
         self.assertIsNotNone(check_order(body, *ARCHES['riscv'][1:]))
         body = ['lw x31, 128(a0)', 'mv sp, x30', 'lw x10, 40(a0)', 'jr x31']
         self.assertIsNotNone(check_order(body, *ARCHES['riscv'][1:]))
+        body = ['ldr r12, [r0, #60]', 'ldr lr, [r0, #52]', 'mov sp, lr', 'ldr r0, [r0]',
+                'bx r12']
+        self.assertIsNotNone(check_order(body, *ARCHES['cortex_m'][1:]))
 
 
 if __name__ == '__main__':

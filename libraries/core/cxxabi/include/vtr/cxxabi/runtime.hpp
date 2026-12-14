@@ -36,9 +36,16 @@ inline constexpr std::size_t caught_depth = 8;
 
 // The exception classes of the records this runtime raises (Itanium C++ ABI, 2.2.1:
 // "GNUCC++\0" for a primary exception; GCC and Clang mark a dependent one with a final
-// "\x01").
+// "\x01"). The Itanium ABI's class is a 64-bit number, the first character its most
+// significant byte; the Arm EHABI's is the eight characters in memory order (IHI 0038,
+// 7.2), which a little-endian load reads the other way round.
+#if defined(VTR_UNWIND_EHABI)
+inline constexpr std::uint64_t primary_class = 0x002b2b4343554e47ULL;
+inline constexpr std::uint64_t dependent_class = 0x012b2b4343554e47ULL;
+#else
 inline constexpr std::uint64_t primary_class = 0x474e5543432b2b00ULL;
 inline constexpr std::uint64_t dependent_class = 0x474e5543432b2b01ULL;
+#endif
 
 using destructor = void (*)(void*);
 
@@ -64,6 +71,10 @@ struct alignas(16) record {
   unwind::exception_header unwind;
 };
 static_assert(sizeof(record) % 16 == 0, "the object after a record keeps 16-byte alignment");
+// Clang's handler for a reference to a pointer (`catch (T*&)`) reads the object right after
+// the unwind header, so no padding may follow it.
+static_assert(offsetof(record, unwind) + sizeof(unwind::exception_header) == sizeof(record),
+              "the unwind header ends where the object starts");
 
 // The record before `object`, and the object after `entry`.
 inline record* record_of(void* object) noexcept { return static_cast<record*>(object) - 1; }

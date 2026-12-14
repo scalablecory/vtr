@@ -381,6 +381,12 @@ RP1's peripheral specification is public, so its blocks get models.
             `vtr/io/op_queue.hpp` (`io::op_queue`), which both already used through
             `op_table`; tested by `async_io_test` ("an op queue keeps submission order"),
             three mutations in its `tests/mutations.json`.
+      - [ ] The SSI driver clears CTRLR0's SSTE (bit 24) explicitly, and the model gains an
+            SSTE-at-reset option with a test: a DW_apb_ssi 4.x with SSTE set pulses SS_n
+            between words in modes 0 and 2, so a native-select burst would not hold its
+            select. SSTE goes on the "To verify on hardware" list (the self-review).
+      - [ ] `rp1::spi_block` refuses a `native_selects` count above the instance's rather
+            than capping it.
       - [ ] Benchmark numbers on a quiet machine.
       - [ ] The adversarial review.
 - [ ] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.

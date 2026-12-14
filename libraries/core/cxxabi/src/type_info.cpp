@@ -67,6 +67,26 @@ bool type_info::__do_upcast(const __cxxabiv1::__class_type_info* /*target*/,
   return false;
 }
 
+#if !__GXX_TYPEINFO_EQUALITY_INLINE
+// The comparisons a toolchain that keeps them out of line calls (the Arm EHABI's GCC:
+// <typeinfo>'s `operator==` tests the names' addresses inline, then calls `__equal`).
+bool type_info::__equal(const type_info& other) const noexcept {
+  return vtr::cxxabi::rtti::same_type(*this, other);
+}
+// The collation <typeinfo> defines inline elsewhere: by name, but by the names' addresses
+// when both are compared by address ('*').
+bool type_info::before(const type_info& other) const noexcept {
+  const char* x = raw_name(*this);
+  const char* y = raw_name(other);
+  if (*x == '*' && *y == '*') {
+    return x < y;
+  }
+  for (; *x != '\0' && *x == *y; ++x, ++y) {
+  }
+  return static_cast<unsigned char>(*x) < static_cast<unsigned char>(*y);
+}
+#endif
+
 } // namespace std
 
 namespace __cxxabiv1 {

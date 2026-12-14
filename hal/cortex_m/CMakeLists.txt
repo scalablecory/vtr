@@ -4,7 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 set(cortex_m_deps core time executor async-io machine regs)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
-  vtr_library(NAME cortex_m KIND machine DEPS ${cortex_m_deps} SOURCES src/machine.cpp)
+  vtr_library(NAME cortex_m KIND machine DEPS ${cortex_m_deps}
+    SOURCES src/machine.cpp src/unwind_registers.cpp)
   # Booted tests need a composition root: platforms/mps2-an505 has them.
 elseif(NOT VTR_FREESTANDING)
   # On any host: the CMSDK UART and timer drivers over simulated registers, and the time

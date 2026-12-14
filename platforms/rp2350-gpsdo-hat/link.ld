@@ -22,7 +22,7 @@ SECTIONS
   .rodata : ALIGN(4) { *(.rodata .rodata.*) } > FLASH
   /* The EHABI unwind tables (decision 0096): the index, sorted by the linker, and the
      entries too long to sit in it; counted in the flash budget. */
-  .ARM.extab : { *(.ARM.extab .ARM.extab.*) } > FLASH
+  .ARM.extab : { __extab_start = .; *(.ARM.extab .ARM.extab.*) __extab_end = .; } > FLASH
   .ARM.exidx : ALIGN(4) { __exidx_start = .; *(.ARM.exidx .ARM.exidx.*) __exidx_end = .; } > FLASH
   .init_array : ALIGN(4)
   {

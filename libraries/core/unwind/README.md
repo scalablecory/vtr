@@ -4,14 +4,15 @@ Status: experimental (0.1.0). Decision 0096.
 
 Names: target `vtr::unwind`, include `<vtr/unwind/...>`, namespace `vtr::unwind`.
 
-The DWARF unwinder the no-OS images throw through (decision 0096 item 2): it reads an
-image's `.eh_frame` and `.eh_frame_hdr`, finds a frame's caller by its call frame
-information, and runs the Itanium C++ ABI's two-phase raise over the frames. Portable:
-the parsing, the rows and the engine are templates over an architecture descriptor and a
+The unwinder the no-OS images throw through (decision 0096 item 2). On x86-64, AArch64
+and RV32 it reads an image's `.eh_frame` and `.eh_frame_hdr`, finds a frame's caller by
+its call frame information, and runs the Itanium C++ ABI's two-phase raise; on 32-bit
+Arm (Cortex-M) it reads `.ARM.exidx` and `.ARM.extab` and runs the Arm EHABI's raise,
+whose personality routines unwind their own frames. Portable: the parsing, the
+interpreters and both engines are templates over an architecture descriptor and a
 memory policy, so every architecture is tested on any host; the register save and
 restore, which are assembly, live in the architecture's `hal/` component. It is not the
-C++ runtime: the personality routine, the LSDA and `__cxa_*` are `cxxabi`'s, and ARM's
-EHABI (Cortex-M) is 13j's E5.
+C++ runtime: the C++ personality routine, the LSDA and `__cxa_*` are `cxxabi`'s.
 
 - `.eh_frame` CIEs and FDEs: versions 1, 3 and 4, augmentations z, L, P, R, S, B and G,
   every DW_EH_PE pointer form but text- and function-relative.
@@ -22,12 +23,26 @@ EHABI (Cortex-M) is 13j's E5.
 - A frame cursor for x86-64, AArch64 and RV32: trap frames, args_size, a frame bound.
 - Two-phase raise, resume, resume-or-rethrow, forced unwind and backtrace.
 - The level I `_Unwind_*` ABI over the running image's tables (no-OS builds).
+- The EHABI index search, every compact and generic entry form, every unwinding
+  instruction, and `__aeabi_unwind_cpp_pr0`, `pr1` and `pr2` with the `_Unwind_VRS_*`
+  calls.
 
 API: `vtr/unwind/table.hpp` (`tables`, `find_fde`), `vtr/unwind/frame.hpp` (`cursor`,
 `basic_context`), `vtr/unwind/raise.hpp` (`engine`, `exception_header`, `reason`,
-`action`), `vtr/unwind/abi.hpp` (`_Unwind_RaiseException` and the rest),
-`vtr/unwind/image.hpp` (`image_tables`), `vtr/unwind/arch.hpp` (`x86_64`, `aarch64`,
-`riscv32`, `registers`).
+`action`), `vtr/unwind/ehabi.hpp` (`ehabi::find_entry`), `vtr/unwind/ehabi_instructions.hpp`
+(`ehabi::execute`),
+`vtr/unwind/ehabi_raise.hpp` (`ehabi::engine`, `ehabi::control_block`),
+`vtr/unwind/abi.hpp` (`_Unwind_RaiseException` and the rest), `vtr/unwind/image.hpp`
+(`image_tables`), `vtr/unwind/arch.hpp` (`x86_64`, `aarch64`, `riscv32`, `arm`,
+`registers`).
+
+### Where the EHABI lives
+In this component, selected by architecture (`VTR_UNWIND_DWARF` or `VTR_UNWIND_EHABI`
+in `arch.hpp`): both unwinders share the failure codes, the memory policies, the
+register record and the ABI's reason codes, and an image builds exactly one of them
+(`src/abi.cpp` or `src/ehabi_abi.cpp`). The register save and restore are
+`hal/cortex_m`'s, as the other architectures' are their `hal/` component's. `cxxabi`'s
+personality routine serves both ABIs from one decision (its README).
 
 ```cpp
 const vtr::unwind::tables<std::uint64_t> t{{hdr_bytes, hdr_address}, {frame_bytes, frame_address}};
@@ -43,10 +58,12 @@ Example: `examples/unwind_example.cpp` (the rows of a prologue, and one step up 
 Standards: DWARF 5 (section 6.4, call frame information; 2.5, expressions); Linux
 Standard Base Core 5.0 (10.5 and 10.6, `.eh_frame` and `.eh_frame_hdr`); Itanium C++
 ABI exception handling (level I, 1.1 to 1.6); the x86-64 System V, AArch64 (AAPCS64)
-and RISC-V (ilp32) psABIs' DWARF register numbers.
+and RISC-V (ilp32) psABIs' DWARF register numbers; Exception Handling ABI for the Arm
+Architecture (IHI 0038: sections 6, 7, 9.2 and 10.3).
 
 Untrusted input: the unwind tables an image carries and the stack it walks, which a
-corrupted image or stack makes arbitrary; fuzzed by `unwind_cfi_fuzz`.
+corrupted image or stack makes arbitrary; fuzzed by `unwind_cfi_fuzz` and
+`unwind_ehabi_fuzz`.
 Footprint gate: `unwind_footprint`.
 
 ## Files
@@ -60,11 +77,20 @@ Footprint gate: `unwind_footprint`.
 - `include/vtr/unwind/table.hpp`: the `.eh_frame_hdr` search and the scan.
 - `include/vtr/unwind/frame.hpp`: the frame cursor and the context a personality sees.
 - `include/vtr/unwind/raise.hpp`: the two-phase engine.
-- `include/vtr/unwind/abi.hpp`: the level I `_Unwind_*` declarations.
+- `include/vtr/unwind/ehabi.hpp`: the EHABI index search and entry decoding.
+- `include/vtr/unwind/ehabi_instructions.hpp`: the unwinding instruction stream and its
+  interpreter.
+- `include/vtr/unwind/ehabi_raise.hpp`: the EHABI control block, context, compact
+  routines' work and engine.
+- `include/vtr/unwind/abi.hpp`: the level I `_Unwind_*` declarations, and the EHABI's
+  `_Unwind_VRS_*`, `_Unwind_Complete` and `__aeabi_unwind_cpp_pr*`.
 - `include/vtr/unwind/image.hpp`: the running image's tables.
 - `include/vtr/unwind/testing/builder.hpp`: hand-written tables and stacks for tests,
   the fuzz seeds and the benchmark (hosted).
+- `include/vtr/unwind/testing/ehabi_builder.hpp`: hand-written `.ARM.exidx` and
+  `.ARM.extab` for tests (hosted).
 - `src/abi.cpp`: the level I entry points (no-OS x86-64, AArch64, RV32).
+- `src/ehabi_abi.cpp`: the EHABI entry points and the compact routines (no-OS Arm).
 - `src/image_tables.cpp`: the tables through the linker script's symbols.
 
 ## Ownership, cancellation, allocation
@@ -72,8 +98,9 @@ Nothing allocates, throws or holds state between calls. A `cursor` or `engine` b
 its `tables` and memory policy, which must outlive it; the table bytes are read in
 place. The ABI entry points keep their working state on the raising thread's stack and
 abandon it when they install a landing pad. The `exception_header` is the language
-runtime's; the unwinder writes only `private_1` and `private_2`. Single core: one raise
-at a time per stack, no shared state.
+runtime's; the unwinder writes only `private_1` and `private_2` (on Arm, the control
+block's `unwinder_cache` and `pr_cache`: `ehabi_raise.hpp` says which words). Single
+core: one raise at a time per stack, no shared state.
 
 ### Errors
 Every parse and walk returns `std::expected<..., error>` (`truncated`, `malformed`,
@@ -81,6 +108,7 @@ Every parse and walk returns `std::expected<..., error>` (`truncated`, `malforme
 a corrupt one is an outcome, not a panic (decision 0096 item 4). The engine maps them to
 the ABI's reason codes: a failure in the search phase is `fatal_phase1_error`, in the
 cleanup phase `fatal_phase2_error`; a pc no FDE covers is the end of the stack.
+The EHABI has one code for all of them, `_URC_FAILURE` (`reason::failure`).
 `_Unwind_Resume` cannot return: when the cleanup phase fails it calls `std::terminate`,
 the platform's panic.
 
@@ -101,10 +129,30 @@ entry keeps a `registers` record and a cursor (about a row of rules) on its stac
   since the pad would resume without those registers; a pad in the saving frame itself
   is installed. No image has one today: the UEFI entry is the outermost frame.
 - `vtr_unwind_restore` leaves out the scratch registers it jumps through (x86-64 rdi and
-  r11, AArch64 x16 and x17, RV32 t5 and t6), none of them an exception-data register.
+  r11, AArch64 x16 and x17, RV32 t5 and t6, Arm r12 and lr), none of them an
+  exception-data register.
+- GCC's Arm backend drops the callee-saved register saves of a function that is both
+  `noreturn` and `nothrow` (it calls them "volatile"), and under `-fno-exceptions` every
+  function is `nothrow`. An exception leaves through `_Unwind_Resume` and
+  `__cxa_end_cleanup`, whose callers' registers the unwind restores from their saves:
+  so the entry points that propagate are not `noexcept`, and the files defining them
+  (`src/ehabi_abi.cpp`, and `cxxabi`'s `abi.cpp`, `end_cleanup.cpp`,
+  `std_exceptions.cpp`) build with `-fexceptions` on Arm. A new `noreturn` function an
+  exception passes through needs the same.
+- Unwinding never crosses a Cortex-M exception frame: an EXC_RETURN or FNC_RETURN value
+  in lr (0xfe000000 and up) is the end of the stack. A backtrace from an interrupt or
+  fault handler stops there cleanly; an exception thrown in one that no frame of the
+  handler catches is unhandled (`std::terminate`), as an ISR is `noexcept` anyway.
+- A floating-point pop (VFP, or a WMMX control pop) is skipped, not restored: as on the
+  DWARF side, the cleanup phase and the forced walk refuse to install a landing pad
+  above such a frame. The Cortex-M images are soft-float, so none has one.
 
 ## Not supported
-- ARM EHABI (`.ARM.exidx`): Cortex-M images carry those tables, unread until 13j's E5.
+- The EHABI: pr1 and pr2 entries with descriptors (cleanups, catch clauses and
+  exception specifications in the table, which only Arm's own compilers emit) fail
+  every request but a backtrace's; Intel WMMX data pops are `unsupported`; personality
+  routines other than the compact ones and the C++ one (`__gxx_personality_v0`) are
+  called but never seen.
 - AArch64 pointer authentication: a frame whose return address is signed
   (negate_ra_state) fails its step with `unsupported`; no image here signs.
 - Text- and function-relative and aligned pointer encodings, DW_OP_regN,
@@ -117,19 +165,23 @@ LEB128 and pointer forms, CIE and FDE parsing with every malformed, truncated an
 unsupported case, every call frame instruction, every expression operation and bound,
 the search table and the scan, walks on x86-64, AArch64 and RV32 stacks (trap frames,
 expression rules, loops and broken loads), and the two-phase engine with a scripted
-personality (raise, resume, forced unwind, backtrace, every fatal path).
+personality (raise, resume, forced unwind, backtrace, every fatal path); the same for
+the EHABI (`unwind_ehabi_table_test`: every entry form and unwinding instruction, every
+malformed, truncated and unsupported encoding; `unwind_ehabi_raise_test`: its engine).
 `hal/x86_64`'s `x86_64_unwind_frames_test` walks the host test binary's own
 compiler-emitted tables and resumes a caller with its callee-saved values intact and the
 word below its stack pointer unwritten; `tools/tests/test_unwind_restore.py` checks that
 every architecture's restore switches the stack pointer last and then only jumps.
 `unwind_frames_qemu` (`tests/freestanding/unwind_frames.cpp`) boots on kvm-x86_64,
-qemu-aarch64, qemu-aarch64-kernel and qemu-riscv32: a backtrace, a two-phase raise
-through compiler-emitted landing pads to a catch(...), a forced unwind and an unhandled
-raise, on real frames, through `cxxabi`'s personality routine (which the image's C++
-throw cases also exercise). `unwind_cfi_fuzz` replays its seeds in ctest. Mutations in
-`tests/mutations.json` (the `hal/` save and restore and `src/abi.cpp` with the QEMU test
-as oracle): all killed but one, the search table's count bound, which a 64-bit host
-cannot reach (the reader's bounds refuse the same read; it guards 32-bit `size_t`).
+qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m: a backtrace, a
+two-phase raise through compiler-emitted landing pads to a catch(...), a forced unwind
+and an unhandled raise, on real frames, through `cxxabi`'s personality routine (which
+the image's C++ throw cases also exercise). `unwind_cfi_fuzz` and `unwind_ehabi_fuzz`
+replay their seeds in ctest. Mutations in `tests/mutations.json` (the `hal/` save and
+restore and the ABI layers with the QEMU test as oracle): all killed but two, the search
+table's count bound, which a 64-bit host cannot reach (the reader's bounds refuse the
+same read; it guards 32-bit `size_t`), and the Cortex-M restore's setting of the Thumb
+bit, which every installed pc already has.
 
 ## Benchmarks
 Not measured: `unwind_bench` (FDE search through `.eh_frame_hdr` and by scan, row

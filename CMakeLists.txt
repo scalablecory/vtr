@@ -72,7 +72,7 @@ if(VTR_FREESTANDING)
   # the same file, each end in a panic (std::terminate; the exception pool's exhaustion;
   # each bound of the type-info walk; a cast of an object with no vtable). The one file built
   # with -fexceptions -frtti: it holds the landing pads the cases unwind through.
-  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32)$")
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32|arm)$")
     set(frames_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/unwind_frames.cpp)
     set_source_files_properties(${frames_source} PROPERTIES
       COMPILE_OPTIONS "-fexceptions;-frtti")

@@ -214,3 +214,28 @@ TEST_CASE("personality: a table failure is an error, not a decision") {
   CHECK(decide(spec_sec, table_at, fn, fn + 0x60, true, native, no_memory).error_or(no_error) ==
         error::truncated);
 }
+
+TEST_CASE("personality: the EHABI's requests map to the Itanium actions of one decision") {
+  namespace state = vtr::unwind::ehabi::state;
+  namespace action = vtr::unwind::action;
+  using kind = ehabi_request::kind;
+  constexpr std::uintptr_t barrier = 0x2000;
+  const auto search = ehabi_actions(state::virtual_unwind_frame, 0, 0x1000);
+  CHECK(search.what == kind::decide);
+  CHECK_EQ(search.actions, action::search_phase);
+  // A backtrace's request (a forced search) only leaves the frame.
+  CHECK(ehabi_actions(state::virtual_unwind_frame | state::force_unwind, 0, 0x1000).what ==
+        kind::unwind);
+  const auto below = ehabi_actions(state::unwind_frame_starting, barrier, 0x1000);
+  CHECK(below.what == kind::decide);
+  CHECK_EQ(below.actions, action::cleanup_phase);
+  const auto handler = ehabi_actions(state::unwind_frame_starting, barrier, barrier);
+  CHECK_EQ(handler.actions, action::cleanup_phase | action::handler_frame);
+  // A forced unwind has no handler frame, whatever barrier_cache holds.
+  const auto forced =
+      ehabi_actions(state::unwind_frame_starting | state::force_unwind, barrier, barrier);
+  CHECK_EQ(forced.actions, action::cleanup_phase | action::force_unwind);
+  CHECK(ehabi_actions(state::unwind_frame_resume, barrier, 0x1000).what == kind::unwind);
+  CHECK(ehabi_actions(state::unwind_frame_resume | state::force_unwind, 0, 0).what == kind::unwind);
+  CHECK(ehabi_actions(3, barrier, 0x1000).what == kind::invalid);
+}

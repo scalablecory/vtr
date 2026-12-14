@@ -81,15 +81,17 @@ void __aeabi_memclr8(void* d, std::size_t n) noexcept { memset(d, 0, n); }
 [[noreturn]] void __cxa_pure_virtual() { vtr_panic_handler("pure virtual call", "", 0); }
 // The EHABI personality routines (IHI 0038, 6.3): -funwind-tables makes every index entry
 // name one, so the image defines them and libgcc's unwinder is never linked (decision
-// 0096 item 2). The profile has no EHABI unwinder that would call them, so a call is a
-// panic. Mirrored in platforms/mps2-an505/src/runtime.cpp: change both.
-[[noreturn]] int __aeabi_unwind_cpp_pr0(int, void*, void*) noexcept {
+// 0096 item 2). Weak: an image that links the unwinder (libraries/core/unwind's
+// src/ehabi_abi.cpp, pulled in by a throw) gets its routines; in any other no unwinder
+// calls them, so a call is a panic. Mirrored in platforms/mps2-an505/src/runtime.cpp:
+// change both.
+[[noreturn, gnu::weak]] int __aeabi_unwind_cpp_pr0(int, void*, void*) noexcept {
   vtr_panic_handler("EHABI personality routine called", "", 0);
 }
-[[noreturn]] int __aeabi_unwind_cpp_pr1(int, void*, void*) noexcept {
+[[noreturn, gnu::weak]] int __aeabi_unwind_cpp_pr1(int, void*, void*) noexcept {
   vtr_panic_handler("EHABI personality routine called", "", 0);
 }
-[[noreturn]] int __aeabi_unwind_cpp_pr2(int, void*, void*) noexcept {
+[[noreturn, gnu::weak]] int __aeabi_unwind_cpp_pr2(int, void*, void*) noexcept {
   vtr_panic_handler("EHABI personality routine called", "", 0);
 }
 }
