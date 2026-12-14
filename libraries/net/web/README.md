@@ -89,6 +89,7 @@ Standards: RFC 9110 (HTTP semantics: 9.3.2 HEAD, 9.3.7 OPTIONS, 12.5.1 Accept, 1
 Untrusted input: request targets, methods and fields from HTTP clients; fuzzed by
 `web_match_fuzz`.
 Footprint gate: `web_footprint`.
+Compliance matrices (`research/protocols/compliance/`): `rfc9110.md`.
 
 ## Files
 - `include/vtr/web/routes.hpp`: `route` and its method aliases, `group`, `routes`,
