@@ -305,6 +305,20 @@ are the first application that uses phase 12's storage.
         offsets on Linux (the symbol table, or addr2line-style DWARF); in an image, an
         embedded symbol table (sized and gated) or addresses plus the image's build id
         with a tool that symbolizes them offline (`tools/`) — decide and record which;
+      - coroutines in the trace (the owner, 2026-12-14): a handler is a coroutine resumed
+        by the executor, so the machine stack at a throw shows the resume path (the
+        executor loop, the I/O completion) and not who `co_await`ed whom. The trace shows
+        the logical chain too: each awaiting coroutine up to the handler and the server's
+        connection task, marked as async frames, beside the machine frames. That needs
+        support on top of the unwinder (as folly's async stack frames do): `vtr::task`'s
+        promise (and `web::handler_task`'s, `when_all`'s) records its awaiter's frame and
+        the `co_await` site's return address, so the chain can be walked from the frame
+        that threw; the walk is captured with the machine trace. Settle first, by probe:
+        what the machine trace shows today from a throw inside a resumed coroutine under
+        GCC 14 and Clang 20 (both inline and elide frames: decision 0096's E7 elision);
+        the cost per frame (one pointer and one address: `tools/frames/frames.py` budgets and
+        the footprint gates); and whether it is opt-in with the trace option (preferred,
+        pay-for-use) or always on. The record goes in the same decision;
       - detail is opt-in and off by default: capturing traces costs every throw and a
         page with internals must not reach every client in a shipped server. Without the
         opt-in the default handler answers a bare 500 and no trace is captured; a
