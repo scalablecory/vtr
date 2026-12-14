@@ -1,6 +1,6 @@
 # Phase 12b: Operability and hardening
 
-Split from phase 12 (the owner, 2026-12-13). It is not part of M5. Its image-update and
+Split from phase 12 (the owner, 2026-12-13). It is part of M5. Its image-update and
 configuration items use phase 12's `fat` and raw flash.
 
 - [ ] Production operability: crash dumps, watchdogs, graceful drain, image update and

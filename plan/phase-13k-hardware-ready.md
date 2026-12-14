@@ -3,7 +3,7 @@
 The owner's direction for M6 (2026-12-13): hardware bring-up starts when "the code is as
 done as it can possibly be"; then the subsystems are turned on one by one on real
 hardware until all are tested. This phase holds the code that phase 15 used to write. It
-is part of M5b, not M5, and runs after 13j's runtime, so it is written exception-first.
+is part of M5 and runs after 13j's runtime, so it is written exception-first.
 
 How a part with no emulation and no public register specification is written here:
 - Build a register or protocol model from the best references available: device-tree

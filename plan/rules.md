@@ -174,25 +174,29 @@ milestones, open findings go into the next phase, hardware is last.
   phase file; it is done before any hardware work.
 - **C++ exceptions and RTTI** (the owner, 2026-12-13): vtr is designed around exceptions,
   with RTTI, in every build, used appropriately. This is not an opt-in mode. It is phase
-  13j, the first phase after M5, done before any hardware work; its design choices are
-  Claude's. Until 13j's first item lands, the freestanding "no exceptions" rule stands in
-  the tree, and work after M5 is written to 13j's conventions
+  13j, the first phase after 13b and 13f, done before any hardware work; its design
+  choices are Claude's. Until 13j's first item lands, the freestanding "no exceptions"
+  rule stands in the tree, and work after it is written to 13j's conventions
   (`research/exceptions-api-conventions.md`).
 - **The heap on no-OS** (the owner, 2026-12-13): no-OS code may use 13i's heap where a heap
   fits; pools and arenas stay preferred where performance calls for them.
-- **M5b, M6 and M7** (the owner, 2026-12-13):
+- **M5, M6 and M7** (the owner, 2026-12-13):
   - M6 is hardware bring-up: phase 15, Hyper-V included.
   - M7 is the clouds that need the owner's accounts: phase 14.
-  - Every other phase belongs to M5b.
-  - Phases 14 and 15 start only after M5b, independently of each other.
+  - Every other phase belongs to M5 (the owner folded M5b into M5).
+  - Phases 14 and 15 start only after M5, independently of each other.
   - Bring-up only. M6 is "the code is as done as it can possibly be; now turn subsystems
     on one by one on real hardware until they're all tested". Phases 14 and 15 write no
     new drivers or features.
-  - Any code they need is written in M5b (13g, 13k) against QEMU or a model built from
+  - Any code they need is written in M5 (13g, 13k) against QEMU or a model built from
     the best references, with the model's unconfirmed points in the README under "To
     verify on hardware".
   - Only the part of an item that needs a board moves to phase 15, and only the part
     that needs a cloud instance moves to phase 14.
+- **Per-request arenas** (the owner, 2026-12-13): every request or response has an
+  arena, specified by the caller, for any allocation made for it, so the caller controls
+  the lifetime of what it holds. `http` first (13h's caller-specified arenas item), then
+  every protocol and application library that allocates per request or response.
 - **Coroutine frames** (the owner, 2026-12-13): a frame carries no byte buffers or large
   tables; those come from the buffer pool or an arena. Large frames are not encouraged.
 

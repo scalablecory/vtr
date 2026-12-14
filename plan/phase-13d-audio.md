@@ -13,7 +13,7 @@ artifact tooling in `tools/audio-artifacts/`. None is called implemented: quiet-
 performance baselines, the extreme-modulation alias gap, and listening validation are
 open (rows below).
 
-This phase is not part of M5. Nothing in it needs a board; items that need a DigiZoid
+This phase is part of M5. Nothing in it needs a board; items that need a DigiZoid
 ZO unit or calibrated captures say so, and obtaining hardware is not a prerequisite for
 the software work (phase 15 holds physical hardware). Items that need the owner's
 listening say so: listening selects a sound, measurements bound the artifacts, and

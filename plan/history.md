@@ -8,6 +8,13 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## M5b folded into M5 (2026-12-13)
+
+- The owner: everything in M5b is part of M5. M5 is now every phase but 14 (clouds,
+  M7) and 15 (hardware, M6): the boards on emulation (13b, 13f) first, then the order
+  in `PLAN.md`. Its one last-line run, which also stands for M4's, moves to the tree
+  that closes the last of those phases. M6 and M7 start after M5.
+
 ## M5b and M7 added; M6 is hardware bring-up (2026-12-13)
 
 - The owner: hardware bring-up is a milestone of its own, and all non-hardware work

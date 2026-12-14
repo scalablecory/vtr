@@ -5,7 +5,7 @@ RTTI, in every build: hosted, freestanding and simulated. Exceptions are not an 
 designed around them, and error values remain only where this phase's taxonomy says an
 error value is the right design. The owner's direction (2026-12-13): the whole library
 uses exceptions, appropriately, and the phase is done before any hardware work (phase
-15). It does not gate M5; it is the first phase after M5, so that 13i, 12d and later work
+15). It is part of M5, the first phase after 13b and 13f, so that 13i, 12d and later work
 is written exception-first rather than converted.
 
 Background:
@@ -108,7 +108,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       number; `- Governs:` the new directories). It includes the API conventions: how a
       throwing function is named and documented, which types it throws, and what a
       README's "Ownership" section says about exception safety (basic or strong, per
-      operation). The rule edits of decision 7 land in the same commit.
+      operation). The rule edits of decision 7 land in the same commit. It also decides
+      the handler exception boundary for 12d's `web`: what the router does with a
+      thrown exception, and whether a `web::http_error` exists
+      (`research/web-minimal-api.md`, section 4).
 - [ ] E2. Build: presets and linker scripts that keep `.eh_frame`/`.ARM.exidx`, and a
       post-link check that every function in a no-OS image has an unwind entry.
 - [ ] E3. The DWARF unwinder (CFI parser and row interpreter, `.eh_frame_hdr` search,

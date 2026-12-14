@@ -11,7 +11,7 @@ item 2) turns its subsystems on in order. Each step does three things:
 - fixes what the hardware shows: the model first, then the driver, with a test that
   fails without the fix.
 
-Starts after M5b, and does not wait for phase 14's clouds (M7). Items are independent
+Starts after M5, and does not wait for phase 14's clouds (M7). Items are independent
 and are done as hardware becomes available.
 
 ## Every board

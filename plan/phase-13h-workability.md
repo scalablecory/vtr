@@ -8,7 +8,8 @@ there names its findings and its size; the details are there, not repeated here.
 
 Added on 2026-12-13 at the owner's request ("update the plan to address all of its
 findings as the next items"). This phase runs next, ahead of 13f's remaining items. It
-does not gate M5, except item A5, whose correctness questions touch M5's drivers.
+is part of M5 (every phase but 14 and 15); item A5's correctness questions come before the
+boards work, because they touch its drivers.
 
 ## Approvals
 
@@ -181,11 +182,14 @@ Each wave's workers branch from main after the previous wave's merges.
                         that table was chosen for parse speed (http README, Benchmarks).
                         Done 2026-12-13. `max_head` became the budget (README, "Limits
                         and frames"): the head's bytes plus `field_entry_bytes` per field.
-                        The arena is not a per-connection one rewound per request: each
-                        head gets a span arena over the read buffer's room behind it (the
+                        What landed differs from the text above (the lead accepted it,
+                        2026-12-13): not a per-connection arena rewound per request, but a
+                        span arena per head over the read buffer's room behind it (the
                         bytes read after the head move up for the parse and back behind
                         the entries), so the entries live in the connection's pool block
-                        and a detached buffer takes them with it. Reads leave a head
+                        and a detached buffer takes them with it. The budget is
+                        `max_head`, not the arena's size; the head reserve below makes
+                        the room for it. Reads leave a head
                         reserve (`max_head`, at most half the buffer) free; a buffered
                         chunked body may pass it by what it decoded, up to a trailer
                         reserve. http2's adapter points a bodiless request's head at the
@@ -207,11 +211,53 @@ Each wave's workers branch from main after the previous wave's merges.
                               against the live tree and no longer compiles (its copies
                               use `max_fields` and the old `feed`); left as the record of
                               its measurement.
-                        - [ ] A buffered chunked body is now at most the connection
-                              buffer less its head and the trailer reserve (12 KiB of
-                              16 KiB with the defaults; it was the whole buffer); a
-                              client's 4 KiB buffer reads a response head into its first
-                              2 KiB. Owner's call whether either needs a config.
+                        A buffered chunked body is now at most the connection buffer less
+                        its head and the trailer reserve (12 KiB of 16 KiB with the
+                        defaults; it was the whole buffer), and a client's 4 KiB buffer
+                        reads a response head into its first 2 KiB: accepted by the lead
+                        without a config (2026-12-13), both documented limits answered
+                        with an error, never truncated.
+                        - [ ] Caller-specified arenas, the owner's direction
+                              (2026-12-13): "every request or response should have an
+                              Arena associated with it for any allocations that need to be
+                              made. the Arena is specified by the caller, so the caller can
+                              control the ultimate lifetime of things." This supersedes the
+                              buffer-carved arena above. Decided by Claude under the
+                              delegation:
+                              - The arena is an allocator concept (`vtr/allocators/`),
+                                not one type. A span arena over caller memory, a pool
+                                block and, after 13i, a heap-backed arena all fit it.
+                              - **Server:** the composition supplies an arena source in
+                                the server's config. Each request takes an arena from it
+                                before its head is parsed. The field entries, trailers and
+                                anything the handler allocates for that request (decoded
+                                parameters, later 12d's JSON) come from it. Its lifetime is
+                                the request's unless the handler takes ownership, for
+                                example to keep a request past its response.
+                              - **Client:** each request call takes the caller's arena
+                                for its response. The response's fields and trailers live
+                                there, valid for as long as the caller keeps the arena
+                                (today a client's head fields die with its read buffer).
+                              - **http2:** the adapter's requests and its client's
+                                responses take arenas the same way. The rebuild of a body
+                                request's fields into the request buffer goes away.
+                              - **Budget:** `max_head` stays the head's byte budget (keys,
+                                values and overhead). Running out of arena is the same
+                                431 (server) or error (client), never a truncation.
+                              - **Pay-for-use:** a composition that gives no arena source
+                                gets a default one sized from `max_head`, so the
+                                hello-world needs none. Nothing about the default adds
+                                code when a source is given.
+                              - The head reserve, the trailer reserve and the 12 KiB
+                                chunked-body limit go with the buffer-carved arena. The
+                                read buffer holds bytes only.
+                              - Tests: an arena that outlives its connection (the fields
+                                stay valid); one released early (a test shows the request
+                                no longer uses it); an exhausted arena at each allocation
+                                site; the frame budgets in `tests/frames.json` unchanged
+                                or lower. 12d's `web` builds its routing and binding on
+                                the same per-request arena (research/web-minimal-api.md,
+                                once it lands).
                   - [ ] Other buffers in frames move to the connection's pool lease or
                         to a plain (non-coroutine) callee. Done for the response and the
                         error reply (`respond`, `error_response`, the chunk decode step:
@@ -616,6 +662,28 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the web minimal-API research self-review (2026-12-13):
+        - `qemu_run.py` stops as soon as `--expect` matches: a 13 s boot took 32 s of
+          wall time;
+        - `check.py lint --format-only` formats C++ under research/ too, so probes can be
+          formatted without `clang-format -i`. Then format research/web-minimal-api/;
+        - `research/FORMAT.md` says how a `file:line` that a sub-agent read is checked
+          before it is cited (the planned `cite_check.py`, or re-reading);
+        - split research/web-minimal-api.md before 12d's routing item starts: the
+          design (about 600 lines), prior art, and measurements;
+        - a symbol-size tool that demangles GCC's names, and a compiler-by-flags matrix
+          mode for `tools/probe.py`.
+  - [ ] From the http frames self-review (2026-12-13):
+        - `frames.py check` warns when one callee's frame is nested more than once in
+          a caller's frame (HALO per call site; the DWARF has the nested frames);
+        - `tools/perf/lock.py` refuses, or gives an estimate, when the load stays high.
+          The `measure` skill sets a cut-off, after which the measurement is recorded
+          as a gap instead of waited on (15 minutes were lost at a load of 9 to 17);
+        - `check.py lister TEST`: compares the deps lister with ctest for one test,
+          without running a gate. `.claude/rules/cmake.md` lists the CMake variables
+          the lister understands;
+        - a registry query listing the namespaces a component owns and the header that
+          opened each (a forward declaration of `vtr::alloc` once made `http` own it).
   - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
         - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
           a manifest of what was fetched;
