@@ -10,10 +10,13 @@ QEMU exits with status (v << 1) | 1. vtr images write 0x10 for success (status 3
 the same statuses. Any other status, a timeout, or a missing --expect pattern fails the run.
 """
 import argparse
+import ctypes
 import fcntl
+import http.client
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -241,13 +244,60 @@ def qemu_command_aarch64(image, vars_copy, netdev, mac, memory, smp=1, queues=1)
     return cmd
 
 
+def parse_forward(text):
+    """'HOST:GUEST' (or 'PORT' for both) as a pair of TCP ports, each 1 to 65535."""
+    parts = text.split(':')
+    try:
+        ports = [int(p, 10) for p in parts]
+    except ValueError:
+        ports = []
+    if len(parts) not in (1, 2) or len(ports) != len(parts) or \
+            not all(0 < p < 65536 for p in ports):
+        raise argparse.ArgumentTypeError('not HOST:GUEST TCP ports (1 to 65535): %r' % text)
+    return ports[0], ports[-1]
+
+
+def user_netdev(forwards):
+    """QEMU's user-mode network (slirp: its own DHCP server, the guest at 10.0.2.15) with id
+    n0; each (host, guest) pair of `forwards` forwards TCP port `host` of the host's
+    loopback (not its other interfaces) to port `guest` of the guest."""
+    spec = 'user,id=n0'
+    for host, guest in forwards:
+        spec += ',hostfwd=tcp:127.0.0.1:%d-:%d' % (host, guest)
+    return spec
+
+
+def http_answers(port, timeout=2.0):
+    """Whether an HTTP server answers GET / on the host's loopback port `port`, with any
+    status. A slirp forward accepts the connection before the guest listens and then closes
+    it, so a connection alone says nothing: only a status line does."""
+    c = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
+    try:
+        c.request('GET', '/')
+        c.getresponse().read()
+        return True
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        c.close()
+
+
+def die_with_parent():
+    """In the child before exec: SIGTERM when the process that started it dies, so a guest
+    in its own process group (out of reach of the terminal's Ctrl-C) never outlives a
+    killed qemu_run (a ctest timeout, say). prctl(PR_SET_PDEATHSIG = 1)."""
+    ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGTERM, 0, 0, 0)
+
+
 class Guest:
-    """A running QEMU guest whose serial output is collected in the background."""
+    """A running QEMU guest whose serial output is collected in the background. With
+    `own_group`, QEMU runs in its own process group, so the terminal's Ctrl-C reaches only
+    this process, which then stops the guest (serve mode)."""
 
     def __init__(self, image, netdev=None, mac=None, echo=True, cpu='host', arch='x86_64',
                  smp=1, queues=1, semihosting=True, machine='q35', devices=(), dtb=None,
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
-                 sd_mib=0, monitor=False, blockdevs=()):
+                 sd_mib=0, monitor=False, blockdevs=(), own_group=False):
         self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
         sd_card = None
         if sd_mib:
@@ -270,9 +320,10 @@ class Guest:
             # them (the monitor's replies land in the output too).
             cmd = ['mon:stdio' if x == 'stdio' and i and cmd[i - 1] == '-serial' else x
                    for i, x in enumerate(cmd)]
+        group = {'process_group': 0, 'preexec_fn': die_with_parent} if own_group else {}
         self.proc = subprocess.Popen(cmd,
                                      stdin=subprocess.PIPE if input_text else subprocess.DEVNULL,
-                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **group)
         # '{tmp}' in the input names this run's directory (a screendump's file, say).
         self.input_text = input_text.replace('{tmp}', self.tmp) if input_text else input_text
         self.input_after = input_after
@@ -352,6 +403,30 @@ def halts(g, args, quiet=2.0):
     return 0
 
 
+def serve(g, forwards, probe=http_answers, poll=1.0):
+    """Serve mode: no timeout and no expected exit. Prints the URL of the first forward
+    once the guest answers HTTP there, then waits until the guest stops (0 when it exits
+    with SUCCESS, else 1) or Ctrl-C (0: the caller then stops the guest)."""
+    url = 'http://127.0.0.1:%d/' % forwards[0][0] if forwards else None
+    print('qemu_run: serving until Ctrl-C' +
+          (', forwarding ' + ', '.join('127.0.0.1:%d to guest port %d' % f for f in forwards)
+           if forwards else ''), flush=True)
+    announced = url is None
+    try:
+        while True:
+            status = g.wait_exit(poll)
+            if status is not None:
+                g.reader.join(2)
+                print('qemu_run: guest exited (status %d)' % status, flush=True)
+                return 0 if status == SUCCESS else 1
+            if not announced and probe(forwards[0][0]):
+                print('qemu_run: ready: %s' % url, flush=True)
+                announced = True
+    except KeyboardInterrupt:
+        print('qemu_run: stopped', flush=True)
+        return 0
+
+
 def read_ppm(path):
     """(width, height, rgb bytes) of a binary PPM (P6, maxval 255), as QEMU's screendump."""
     with open(path, 'rb') as f:
@@ -397,7 +472,7 @@ def check_pixels(path, pixels):
     return ok
 
 
-def main():
+def arg_parser():
     ap = argparse.ArgumentParser()
     ap.add_argument('--image', required=True)
     ap.add_argument('--expect', action='append', default=[])
@@ -445,7 +520,27 @@ def main():
                          '--pixel checks read that picture')
     ap.add_argument('--pixel', action='append', default=[], metavar='X,Y,RRGGBB',
                     help='with --screendump-after: the colour the display has at X,Y')
-    args = ap.parse_args()
+    ap.add_argument('--serve', action='store_true',
+                    help='run until the guest stops or Ctrl-C, with no timeout and no expected '
+                         'status; prints the first --forward\'s URL once it answers HTTP')
+    ap.add_argument('--forward', action='append', default=[], type=parse_forward,
+                    metavar='HOST:GUEST',
+                    help='user-mode networking (slirp, its DHCP server) with host loopback TCP '
+                         'port HOST forwarded to guest port GUEST (repeatable; not with '
+                         '--netdev)')
+    return ap
+
+
+def main(argv=None):
+    ap = arg_parser()
+    args = ap.parse_args(argv)
+    if args.forward:
+        if args.netdev:
+            ap.error('--forward makes its own netdev: not with --netdev')
+        args.netdev = user_netdev(args.forward)
+    if args.serve and (args.expect or args.forbid or args.halts or args.screendump_after):
+        ap.error('--serve checks nothing: not with --expect, --forbid, --halts or '
+                 '--screendump-after')
     input_text = args.input.encode().decode('unicode_escape') if args.input else None
     if args.screendump_after:
         if input_text:
@@ -460,8 +555,10 @@ def main():
               queues=args.queues, semihosting=not (args.halts or args.no_semihosting),
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
               input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern,
-              monitor=args.monitor, blockdevs=args.blockdev)
+              monitor=args.monitor, blockdevs=args.blockdev, own_group=args.serve)
     try:
+        if args.serve:
+            return serve(g, args.forward)
         if args.halts:
             return halts(g, args)
         status = g.wait_exit(args.timeout)

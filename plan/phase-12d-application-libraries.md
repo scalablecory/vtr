@@ -217,8 +217,17 @@ are the first application that uses phase 12's storage.
       into testing headers. Check whether `alloc::arena_ref` is a
       `frame_allocator_source`: it decides whether the client's frames come from the
       request arena under GCC;
-  - a run command, tools/run.py, and a serve mode in `qemu_run.py` that boots an image
-    with a host port forwarded and no timeout (S; independent, may land first);
+  - [x] a run command, tools/run.py, and a serve mode in `qemu_run.py` that boots an image
+    with a host port forwarded and no timeout (S; independent, may land first).
+    `tools/run.py APP --host linux|uefi-x86_64|uefi-aarch64 --port N` builds the target,
+    then runs the Linux process or `qemu_run.py --serve --forward N:80` (QEMU's
+    user-mode network; the native DHCP client takes 10.0.2.15 from slirp's server), prints
+    the URL, stops on Ctrl-C. Applications are entries of `tools/run_apps.json`.
+    Evidence: `tools/tests/test_run.py`, `run_serve_uefi` (boots, GET /, Ctrl-C, a killed
+    runner takes its guest), `tools/tests/run_mutations.json`.
+    - [ ] `--host uefi-aarch64` is not booted by a test (its command line is unit-tested):
+      add `run_serve_uefi` to the `qemu-aarch64` preset once a TCG boot fits its minute.
+    - [ ] The hello-web example's entry in `tools/run_apps.json`, when it lands.
   - JSON binding (M), after `json`: field descriptions, a `web::json<T>` parameter (415,
     400, 413, 422), and JSON results;
   - filters on routes and groups, as a compile-time chain (S to M);

@@ -159,6 +159,14 @@ elseif(VTR_FREESTANDING)
     add_test(NAME m1_uefi_idle COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/m1_test.py
       uefi $<TARGET_FILE_DIR:web_app_uefi>/web_app_uefi.img --idle --arch ${VTR_UEFI_ARCH})
     set_tests_properties(m1_uefi_idle PROPERTIES LABELS "netns;m1;qemu" TIMEOUT 180)
+    # tools/run.py's serve mode: the shipped image booted with a host port forwarded over
+    # QEMU's user-mode network, GET / through it, then Ctrl-C stops the guest.
+    if(VTR_UEFI_ARCH STREQUAL "x86_64")
+      add_test(NAME run_serve_uefi COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/tests/run_serve.py --host uefi-x86_64 --build-dir ${CMAKE_BINARY_DIR})
+      set_tests_properties(run_serve_uefi PROPERTIES
+        LABELS "qemu;build-target:web_app_uefi" TIMEOUT 60)
+    endif()
     # Interoperability and impairment (udhcpd, Avahi, wrk, Linux TCP options, tc netem).
     add_test(NAME interop_uefi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_test.py
       uefi $<TARGET_FILE_DIR:web_app_uefi_test>/web_app_uefi_test.img --arch ${VTR_UEFI_ARCH})
