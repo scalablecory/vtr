@@ -45,7 +45,11 @@ after it) is the `merge-worker` skill.
 - `gate` and `lint --fix` rewrite files: don't run them while `mutate.py` or a build of
   the same tree is running.
 - Scratch files go in a subdirectory of the scratchpad named for your task; other
-  sessions may share the scratchpad.
+  sessions may share the scratchpad. Write its literal path in a shell redirect: the
+  shell-edit hook refuses a `$VAR/...` target even when the variable names the scratchpad.
+- A test in `tools/tests/` imports a tool by path (`importlib.util.spec_from_file_location`)
+  when its module name could clash with another tool's (`tools/run.py` and
+  `tools/ci/run.py` both import as `run` in one discover).
 - Stop only processes you started, by PID.
 - You cannot see other worktrees (the hook refuses git outside your own). The lead's
   prompt names the components and files other workers are changing; don't touch them.

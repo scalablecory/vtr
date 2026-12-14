@@ -721,6 +721,9 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               `interrupt_hook_fault` image whose hook runs `unimp` expects it inside the
               trap stack.
         - [ ] No latency measurement or device test uses the hook yet.
+  - [ ] From the 12d run-command self-review (2026-12-14): a shared helper in `qemu_run.py`
+        that kills a guest still holding a test's forwarded port, for every QEMU test that
+        can leak one; the import-by-path and literal-scratch-path brief lines are done.
   - [ ] From the 12d web coroutine handlers self-review (2026-12-14): `frames.py budget`
         writing budgets, and specs covering several binaries; a standalone build of one
         component in `check.py` (GCC's `-Wmismatched-new-delete` showed only there and cost
