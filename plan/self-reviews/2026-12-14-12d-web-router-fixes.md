@@ -7,11 +7,15 @@
   clock (which closes "The Linux host sends no `Date` field"), and a light absolute-form
   splitter in `uri`. File: `plan/phase-12d-application-libraries.md`.
 - Branch `worktree-agent-a78ac3aafe649d1d6`.
-- Merge: none yet. The lead asked for this review before its merge. It came after one
-  round of lead feedback: the first report shipped a splitter that checked an IP
-  literal's characters only. The lead ruled that a deviation on input, which the owner
-  does not allow, and asked for an exact check. So no merge commit and no merge notes are
-  available to me here.
+- Lead feedback came in two rounds before any merge:
+  - The first report shipped a splitter that checked an IP literal's characters only.
+    The lead ruled that a deviation on input and asked for an exact check.
+  - The lead's merge then conflicted with main's HTTPS-on-host work (decision 0103).
+    That work refactored the Linux host's `run` into `run_with`, and the conflicts were
+    in `platforms/web-host/linux/include/vtr/web/app.hpp` and the host's README. I
+    merged main myself and moved the realtime clock into `run_with`, so HTTPS responses
+    carry Date as well.
+- No merge commit of the lead's exists yet.
 
 ## 2. Process
 
@@ -82,6 +86,17 @@ What I would change:
 - **A wrong claim in my first report**: I said an out-of-line `valid_chars` would move
   uri's benchmark numbers. The README has none ("Not yet measured"). Applying it saved
   208 bytes.
+- **The clock's placement, after main's HTTPS-on-host.** My `run` bound the clock in its
+  own body; main moved that body into `run_with`, which is shared with the HTTPS `run`.
+  - Git reported a content conflict, so nothing was lost silently. But the two branches
+    changed the same function in parallel, and the lead's merge failed on it.
+  - The fix was small: the clock and its `static_assert` now live in `run_with`. The new
+    `hello_web_linux` and `hello_web_https_linux` (from main) let me check Date at run
+    time on both schemes, which closed the plan's "compile time only" gap.
+  - Cause: two workers changed the same host entry point at once. The briefs named
+    each other's files only for the UEFI host, not `platforms/web-host/linux`.
+  - Merging main again just before the report would not have helped: the HTTPS work
+    landed after my report.
 - **The plan's size note first said the TLS image keeps `uri::parse`.** It does not: it
   has none of `parse`, `parse_target` or `parse_authority`. Fixed in its own commit.
 
@@ -107,8 +122,11 @@ What I would change:
   stricter, but the test names "the first clock wins" as behaviour, and I left it.
 - **The `requires` clause on `unix_time()`** cannot be mutated: the mutant makes the
   member exist when no clock does, and no test can observe that except at compile time.
-  It is left as an unticked gap in the plan, as is the Linux `Date` field being checked
-  at compile time only.
+  It is left as an unticked gap in the plan.
+- **The Linux host's Date** is checked at run time on both schemes since the merge, by
+  `hello_linux_test.py` (an IMF-fixdate within a minute of now). Two mutations
+  (`CLOCK_REALTIME` to `CLOCK_MONOTONIC`, under `hello_web_linux` and
+  `hello_web_https_linux`) are killed. The minute's tolerance is loose but cannot flake.
 - **Decision 0101's amendment** (item 10) is short and now says no leniency. Fine.
 
 ## 6. Scripts and tools
@@ -146,7 +164,15 @@ What I would change:
   editing".** When main changes the same images during the item, that baseline is wrong
   by the time of the report. Ask for "against main at the merge base" instead.
 
+- **Briefs for two workers on one platform.** "Don't touch them" listed the other
+  workers' UEFI files only. The HTTPS-on-host worker and I both changed the Linux host's
+  `run`. A brief should name every entry point another worker changes, so that one of
+  them goes first or the change is coordinated.
+
 ## 8. Recommendations
+
+- [prompt] When two briefs touch one host or composition, name the shared entry points
+  (`web::run` on Linux here) in both, and say which worker owns the signature.
 
 - [prompt] State input conformance in briefs as "no deviation on input or output" unless
   a named compatibility exception applies.
