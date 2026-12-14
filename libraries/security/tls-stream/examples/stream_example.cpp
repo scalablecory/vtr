@@ -49,7 +49,7 @@ task<void> hear(State& s, std::string* got, bool* eof) {
   for (;;) {
     auto r = co_await s.read(lease::borrow(b), {});
     if (!r.status)
-      co_return;
+      co_return; // canceled
     if (*r.status == 0) {
       *eof = true; // the peer's close_notify
       co_return;
@@ -58,22 +58,32 @@ task<void> hear(State& s, std::string* got, bool* eof) {
   }
 }
 
+// A failure (a refused certificate, a broken peer, the transport's) is thrown; each side
+// catches it at its top and reports it (decision 0096).
 template <class C>
 task<void> client_side(C& c, bool* ok, std::string* got, bool* eof) {
-  if (!co_await c.handshake())
-    co_return;
-  std::printf("client: connected\n");
-  co_await say(c, "hello over tls\n", io::write_option::flush_and_shutdown_write, ok);
-  co_await hear(c, got, eof);
+  try {
+    if (!co_await c.handshake())
+      co_return; // canceled
+    std::printf("client: connected\n");
+    co_await say(c, "hello over tls\n", io::write_option::flush_and_shutdown_write, ok);
+    co_await hear(c, got, eof);
+  } catch (const vtr::failure& f) {
+    std::printf("client: failed: %s\n", f.what());
+  }
 }
 
 template <class S>
 task<void> server_side(S& s, bool* ok, std::string* got, bool* eof) {
-  if (!co_await s.handshake())
-    co_return;
-  std::printf("server: connected\n");
-  co_await hear(s, got, eof);
-  co_await say(s, "hello back\n", io::write_option::flush_and_shutdown_write, ok);
+  try {
+    if (!co_await s.handshake())
+      co_return; // canceled
+    std::printf("server: connected\n");
+    co_await hear(s, got, eof);
+    co_await say(s, "hello back\n", io::write_option::flush_and_shutdown_write, ok);
+  } catch (const vtr::failure& f) {
+    std::printf("server: failed: %s\n", f.what());
+  }
 }
 
 template <class C, class S>
@@ -114,7 +124,7 @@ int main() {
 
   sim::world w(1);
   sim::io_backend b(w);
-  auto [x, y] = sim::legacy::make_stream_pair(b);
+  auto [x, y] = sim::make_stream_pair(b);
   buffers cb, sb;
   tls::client<provider> client(ccfg, cb.storage);
   tls::server<provider, signer> server(scfg, sb.storage);

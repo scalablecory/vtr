@@ -15,3 +15,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A read or handshake waiting for room in `out`, and a failed handshake waiting for its
   alert to go out, observe their cancel token (review P10T-1): the pump's transport
   write is canceled and the operation completes.
+- Converted to decision 0096: the transport is a converted byte stream, whose failures
+  are caught at one boundary; read, write, `shutdown_write()` and `update_key()` throw
+  (an alert as `tls::raise_alert`'s kind with the alert as the detail, a truncation as
+  `connection_failure`, misuse as `state_conflict` or `invalid_argument`); cancellation
+  stays a value; `handshake()` returns `bool` and throws its failures; `update_key()`
+  returns `bool`; a write after the shutdown throws `state_conflict` (`closed`), not
+  `invalid_argument`. `abort()` is forwarded to the transport (no close_notify), so the
+  stream is an `io::abortable_stream` when its transport is. The header's bodies moved
+  to `detail/stream_state.hpp`.

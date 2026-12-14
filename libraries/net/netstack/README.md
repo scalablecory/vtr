@@ -336,7 +336,7 @@ The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream
   (before DAD passes) or an unspecified destination or port 0. The lease goes back to its
   pool as the exception leaves the awaiter; nothing was sent.
 
-Callers not yet converted (http, tls-stream, dhcp, dhcp6, dns, mdns, ntp, the
+Callers not yet converted (http, dhcp, dhcp6, dns, mdns, ntp, the
 compositions, until 13j's E9) use `vtr/net/legacy.hpp`: `net::legacy::tcp_stream`,
 `net::legacy::udp_socket` and the rest wrap these in `io::legacy_stream`,
 `io::legacy_datagram_socket` and friends, which return each thrown code as before.

@@ -77,8 +77,11 @@ task<void> uploader(net::stack& st, network& n, https_app::slot& sl,
     co_return;
   using conn_t = tls::client<https_app::provider>;
   conn_t conn(cfg, sl.storage);
-  tls::stream_state<conn_t, std::remove_cvref_t<decltype(*s)>> ts(conn, std::move(*s), sl.spans());
-  if (co_await ts.handshake() && conn.alpn() == "h2") {
+  tls::stream_state<conn_t, net::tcp_stream> ts(conn, std::move(*s), sl.spans());
+  // Awaited into a local: with the task's co_await inside the `&&` condition, a GCC 14
+  // build never took this branch (the upload test failed every run; not diagnosed).
+  const bool shaken = co_await https_app::handshake_ended(ts);
+  if (shaken && conn.alpn() == "h2") {
     std::vector<std::byte> out;
     const auto put = [&](std::string_view b) {
       for (const char c : b)
@@ -103,7 +106,7 @@ task<void> uploader(net::stack& st, network& n, https_app::slot& sl,
     const std::string_view head = "\x83\x87\x84\x01\x0bserver.test";
     for (std::uint32_t i = 0; i < streams; ++i)
       frame(1, 4, 1 + 2 * i, head); // HEADERS, END_HEADERS, no END_STREAM
-    auto h = ts.handle();
+    auto h = https_app::legacy_handle(ts);
     lease l = lease::borrow(std::span(out));
     l.set_region(0, static_cast<std::uint32_t>(out.size()));
     const auto w = co_await io::write_all(h, std::move(l), {}, io::write_option::flush);

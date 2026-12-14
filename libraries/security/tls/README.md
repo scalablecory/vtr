@@ -71,7 +71,9 @@ signing or RSA.
 ## Files
 
 - `include/vtr/tls/alert.hpp`: `alert`, `alert_level` and `result`, the library's error
-  type (every refusal carries the alert it sends).
+  type (every refusal carries the alert it sends); `alert_domain`, `to_errc` and
+  `raise_alert`, how a driver that throws (decision 0096: `tls-stream`) raises a
+  connection's alert as a vtr failure with the alert as its detail.
 - `include/vtr/tls/wire.hpp`: `reader` and `writer` for the presentation language's
   integers and length-prefixed vectors; a failure latches.
 - `include/vtr/tls/suites.hpp`: the three cipher suites as types and `suite_list`.

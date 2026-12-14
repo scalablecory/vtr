@@ -30,5 +30,29 @@
   "test": "tls_peer_test",
   "filter": "client: extensions it did not send",
   "why": "SURVIVES by design: parse_client_hello takes at most max_extensions, as many as extension_types holds, so no test can make the record incomplete"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/alert.hpp",
+  "from": "  case alert::certificate_required:\n    return vtr::errc::authentication;",
+  "to": "  case alert::certificate_required:\n    return vtr::errc::protocol_violation;",
+  "test": "tls_record_test",
+  "filter": "each alert raises its class's kind",
+  "why": "a refused certificate, signature, MAC, PSK or access is an authentication failure"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/alert.hpp",
+  "from": "    vtr::raise<vtr::connection_failure>(code);",
+  "to": "    vtr::raise<vtr::protocol_failure>(code);",
+  "test": "tls_record_test",
+  "filter": "each alert raises its class's kind",
+  "why": "internal_error and the warnings raise connection_failure"
+ },
+ {
+  "file": "libraries/security/tls/include/vtr/tls/alert.hpp",
+  "from": "    return alert_name(static_cast<alert>(detail));",
+  "to": "    return (void)detail, alert_name(alert::close_notify);",
+  "test": "tls_record_test",
+  "filter": "describes itself by the alert's name",
+  "why": "an alert failure's what() names its alert"
  }
 ]

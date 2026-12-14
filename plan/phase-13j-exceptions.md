@@ -535,9 +535,17 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `abort_resets_peer` and `abort_before_read` in `simulation_contracts_test`,
             `netstack_test` and `uring_test`, and a simulator case for a read after the
             reset arrived; mutations killed in the three components' specs.
-            - [ ] `tls_stream` forwards no `abort()` to its transport, so an HTTPS
-                  response aborted after its head closes with `close()` (E9's security
-                  sub-item, or the web-app's HTTPS twin).
+            - [x] `tls_stream` forwards `abort()` to its transport (no close_notify, no
+                  alert), and `io::legacy_stream<tls::stream<...>>`, the form http's
+                  server takes, is an `io::abortable_stream`, so an HTTPS response aborted
+                  after its head resets the TCP stream. Evidence: `tls_stream_test`'s
+                  contract cases `abort_resets_peer` and `abort_before_read`, "abort()
+                  aborts the transport, with no close_notify before the reset" and its
+                  static assertion; the mutation in
+                  `libraries/security/tls-stream/tests/mutations.json`.
+                - [ ] No HTTPS test drives http's handler boundary to the abort (a
+                      streaming handler throwing after its head, over TLS): the web-app's
+                      HTTPS twin or E9's http item.
       - [x] A new .claude/rules/errors.md, loaded with `.hpp` and `.cpp` files: the how of
             decision 0096 items 11 to 17, citing 0096 for the why. It replaces the
             error sentences spread over `code.md`, the `new-library` conventions and
@@ -662,23 +670,67 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       fixture declares `throws_failures`; `pl011_fuzz` catches the kinds
                       its sequences cause; `uart_demo` counts a thrown failure as bad
                       (`kernel_uart_*_qemu` pass on raspi3b, raspi4b, virt and zcu102).
-                - [ ] `tls_stream` is not converted: it runs over the legacy form of its
-                      inner stream (`net::legacy`, `uring::legacy`, `sim::legacy::stream`)
-                      and returns its own failures as codes; `tls_stream_test`'s fixture
-                      has no `throws_failures`, and `abort()` is still not forwarded to
-                      the inner stream. Converting it converts what serves HTTPS
-                      (http's TLS path, `examples/https`, the web-app's HTTPS builds),
-                      so it goes with E9's net item or a worker of its own. Decided
-                      (Claude, 2026-12-14, from the Streams self-review): a worker of its
-                      own, now, beside Datagrams (it touches neither netstack nor uring;
-                      about a third of the Streams branch): reads and writes throw, the
-                      inner stream's failures caught at one boundary, `abort()`
-                      forwarded, the HTTPS sites on `io::legacy_stream<tls_stream<...>>`.
-                      E9's http item then has a converted `tls_stream` under it.
+                - [x] `tls_stream` converted (decided by Claude, 2026-12-14, from the
+                      Streams self-review: a worker of its own beside Datagrams). It takes
+                      a converted transport (`io::converted_stream Inner`) and is one:
+                      read, write, `shutdown_write()` and `update_key()` throw, the
+                      transport's failures caught at one boundary (`detail::transport_op`,
+                      the code kept and thrown again as `raise_failure`'s kind),
+                      `abort()` forwarded; `handshake()` returns `bool` (false: canceled)
+                      and `update_key()` `bool` (false: no room, exhaustion). Decided
+                      here (README `### Errors`):
+                      - Every TLS error alert, ours or the peer's, throws: it ends the
+                        connection (RFC 8446 6.2), so a peer causes at most one per
+                        connection, as a TCP reset (R3), never one per record; no TLS
+                        record error stays a value, because none leaves the connection
+                        usable. The values are close_notify (end of stream), the
+                        warnings and records the core absorbs (user_canceled, a
+                        compatibility change_cipher_spec, KeyUpdate), and cancellation.
+                      - The kind is the alert's class, the same on both sides (`tls`'s new
+                        `alert_domain`, `to_errc`, `raise_alert`; the alert is the
+                        detail): `authentication_failure` for a refused certificate,
+                        signature, MAC, PSK or access (bad_record_mac, bad_certificate,
+                        unsupported_certificate, certificate_revoked, _expired, _unknown,
+                        unknown_ca, access_denied, decrypt_error,
+                        bad_certificate_status_response, unknown_psk_identity,
+                        certificate_required); `connection_failure` for internal_error
+                        (and the warnings, never raised); `protocol_failure` for the
+                        rest. A truncation and close_notify during the handshake are
+                        `connection_failure` (`connection_reset`).
+                      - A fatal alert breaks the stream: every later read, write,
+                        `shutdown_write()` and `update_key()` throws the same failure;
+                        our alert still goes out, then nothing (6.2).
+                      - `abort()` sends no close_notify and no alert: it drops what is
+                        held and aborts the transport (a TCP reset).
+                      - Misuse (R10): `state_conflict` (`closed`) after close and for a
+                        write after the shutdown (was invalid_argument),
+                        (`not_connected`) before the handshake; `invalid_argument` for a
+                        read into a full lease and a second handshake. An operation that
+                        did not ask for the cancellation that ended the output throws
+                        `state_conflict` (`canceled`) (item 16).
+                      Sites on the old form through `io::legacy_stream<tls::stream<...>>`
+                      over the converted transport: `examples/https` (`https_app.hpp`,
+                      `https_h2.hpp`, `https.cpp`, `sim.cpp`), the web-app's `https.hpp`,
+                      `sim/https.cpp`, `sim/peers.cpp`; tls-stream's tests, bench and
+                      example use the converted `sim::stream` directly. Evidence:
+                      `tls_stream_test` (the fixture declares `throws_failures`; every
+                      contract case, ideal and rough; the kinds of a failed handshake, a
+                      later alert, a truncation, a transport's thrown failure, misuse,
+                      the abort), `tls_record_test` (each alert's kind), `https_*` and
+                      `m1_sim_https*`; mutations in
+                      `libraries/security/tls-stream/tests/mutations.json` and three in
+                      `libraries/security/tls/tests/mutations.json`, all killed. Found on
+                      the way: "a read waiting for room in `out` observes its cancel
+                      token" no longer reached that wait (tls answers a flood of
+                      KeyUpdate requests once between two writes of data, so the flood
+                      never filled `out`; the token mutation survived); it now fills
+                      `out` with data first, and the mutation is killed.
+                    - [ ] The transport's detail (its domain) is not kept across the
+                          boundary: only the code is thrown again.
                 - [ ] `sim::legacy::stream`, `legacy::make_stream_pair`, `byte_stream`'s
                       `io::result<void>` `shutdown_write()` and `converted_stream` stay:
-                      http's, http2's and tls-stream's tests still use the old form
-                      through the adapter (E9).
+                      http's and http2's tests still use the old form through the
+                      adapter (E9); tls-stream's no longer do.
                 - [x] `socket_source_contract.hpp`'s converted branch: done with
                       Datagrams (a converted fixture's `open()` returns the socket;
                       `dns_test`'s native fixture and `uring_test`'s declare

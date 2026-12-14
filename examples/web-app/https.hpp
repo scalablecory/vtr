@@ -37,6 +37,7 @@
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/http/server.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/tls/server.hpp>
 #include <vtr/tls_stream/stream.hpp>
 #include <vtr/x509/certificate.hpp>
@@ -116,11 +117,24 @@ inline constexpr std::size_t tls_plain_size = 4096;
 inline constexpr std::size_t tls_storage_size = 8192;
 inline constexpr std::size_t max_chain_bytes = tls_out_size - 1024;
 
+// The listeners give streams in the form from before decision 0096 (io::legacy_stream,
+// every failure a value) because http takes that form; tls::stream_state takes the
+// converted stream under it, and http gets the TLS stream's handle in the old form.
+// Mirrored in examples/https/https_app.hpp: change both.
+template <class T>
+struct converted_of {
+  using type = T;
+};
+template <class S>
+struct converted_of<io::legacy_stream<S>> {
+  using type = S;
+};
+
 // One TLS connection's memory.
 template <class Stream>
 struct tls_slot {
   using conn_type = tls::server<tls_provider, tls_signer>;
-  using state_type = tls::stream_state<conn_type, Stream, frame_pools>;
+  using state_type = tls::stream_state<conn_type, typename converted_of<Stream>::type, frame_pools>;
   std::array<std::byte, tls::max_record> in{};
   std::array<std::byte, tls_out_size> out{};
   std::array<std::byte, tls_plain_size> plain{};
@@ -339,12 +353,17 @@ private:
       {
         io::linked_cancel_source src(stop);
         typename Timers::deadline dl(t, src.source(), t.now() + self.timeout_);
-        const io::result<void> shaken = co_await state.handshake(src.token());
-        ok = shaken.has_value();
+        // A failure (an alert, ours or the peer's; the transport's) ends the connection as a
+        // cancellation does; the catch only records (decision 0096 item 16).
+        try {
+          ok = co_await state.handshake(src.token());
+        } catch (const vtr::failure&) {
+          ok = false;
+        }
       }
       if (ok) {
         ++self.stats_.handshakes;
-        auto ts = state.handle();
+        io::legacy_stream<decltype(state.handle())> ts(state.handle());
         http::connection<decltype(ts), Timers, Handler, Frames> c(ts, t, cp, rp, h, cfg, st, f);
         co_await c.run(stop);
       } else {

@@ -306,15 +306,23 @@ task<outcome> tls_session(network& n, net::stack& st, buffer_pool& pool, client_
     co_return s.error() == io::error::no_buffer_space ? outcome::local_busy : outcome::failed;
   using conn_t = tls::client<web_app::tls_provider>;
   conn_t conn(cfg, sl.storage);
-  tls::stream_state<conn_t, net::legacy::tcp_stream> state(
+  tls::stream_state<conn_t, net::tcp_stream> state(
       conn, std::move(*s), tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain});
   outcome o = outcome::failed;
-  if (auto h = co_await state.handshake(src.token()); !h) {
+  bool shaken = false, reset = false;
+  try {
+    shaken = co_await state.handshake(src.token());
+  } catch (const vtr::connection_failure& e) {
+    reset = e.code() == io::error::connection_reset;
+  } catch (const vtr::failure&) {
+    reset = false;
+  }
+  if (!shaken) {
     // Closed before a word: the server's budget refused the connection.
-    if (h.error() == io::error::connection_reset && !state.failure())
+    if (reset && !state.failure())
       o = outcome::refused;
   } else {
-    auto hs = state.handle();
+    io::legacy_stream<decltype(state.handle())> hs(state.handle());
     char req[96];
     const int len = std::snprintf(
         req, sizeof req, "GET /?t=%u HTTP/1.1\r\nHost: vtr.local\r\nConnection: close\r\n\r\n",
