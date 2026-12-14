@@ -18,8 +18,9 @@ is a test-case substring for in-tree harness binaries (`netstack_test "zero wind
 TEST only); it runs the binary directly. A harness run in which no test case ran fails,
 and so does a test that was skipped. `build -k` keeps going and lists every distinct
 compiler error (after a move or rename). `gate` formats the changed files first
-(`--no-fix` only checks them): re-read a file it reformatted before editing it. The
-default preset is linux-gcc.
+(`--no-fix` only checks them): re-read a file it reformatted before editing it. It then
+runs `ci.sh deps` and stops there if that fails, before any build. The default preset is
+linux-gcc.
 """
 import argparse
 import difflib
@@ -645,8 +646,9 @@ def gate_script(label, cmd, timeout=3600):
 
 
 def cmd_gate(args):
-    """The gates of the new-library skill for one component; every step runs even after a
-    failure, so one call shows everything that is open."""
+    """The gates of the new-library skill for one component: formatting and lint, then
+    `ci.sh deps`, which stops the gate when it fails; after it every step runs even after
+    a failure, so one call shows everything that is open."""
     name = args.component
     cdir = component_dir(name)
     if not cdir:
@@ -678,6 +680,12 @@ def cmd_gate(args):
             base = 'main'
     lint = argparse.Namespace(files=[], all=False, base=base, fix=not args.no_fix)
     lint_ok = cmd_lint(lint) == 0
+    # Then the tree-wide document, spec and dependency checks, which take seconds: a gate
+    # that fails there fails whatever the builds say, so it stops before them (a stale
+    # check once failed five gates at their end, after the builds and tests had run).
+    if not gate_script('deps', ['tools/ci.sh', 'deps']):
+        print('gate %s: FAILED at deps; fix it and run the gate again' % name)
+        return 1
     for preset in presets.split(','):
         if not ensure_configured(preset):
             ok = False
@@ -723,7 +731,6 @@ def cmd_gate(args):
         ok &= build('qemu-cortex-m', ['freestanding_link_probe'])
         ok &= build('qemu-riscv32', ['freestanding_link_probe'])
     ok &= lint_ok
-    ok &= gate_script('deps', ['tools/ci.sh', 'deps'])
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README
     # and CHANGELOG fields): a gate that skips it passes work `ci.sh all` then refuses.
     if cdir.startswith(('libraries/', 'hal/', 'platforms/')) and ensure_configured('linux-gcc'):

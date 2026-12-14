@@ -24,6 +24,7 @@ def make(root, files):
 def tree(words=(), tests=(), files=(), presets=()):
     t = rc.Tree.__new__(rc.Tree)
     t.words, t.tests, t.files, t.presets = set(words), set(tests), list(files), set(presets)
+    t.sources = {}
     t.top = {f.split('/')[0] for f in files} | {'libraries'}
     return t
 
@@ -160,6 +161,63 @@ class TestFiles(unittest.TestCase):
             self.assertEqual(rc.test_file_findings({'name': 'serial-bus'}, d),
                              [('test-files', 'tests/serial_busy_test.cpp'),
                               ('test-files', 'tests/test.cpp')])
+
+
+class CaseCounts(unittest.TestCase):
+    """case-counts: a README's "(N cases)" against the TEST_CASEs of the test's sources (a
+    stale `web_fetch_test` count once went unnoticed)."""
+
+    CASES = 'TEST_CASE("a") {}\nTEST_CASE("b" "c") {}\n  TEST_CASE("d") {}\n'
+
+    def test_stated_counts_of_items_and_adjacent_names(self):
+        text = ('- `web_test`: matching, `binds_state`,\n  more text (26 cases).\n'
+                '- `two_test`: x (3 cases), y (4 cases)\n'
+                '- plain item (5 cases)\n'
+                '\n`tests/x_test.cpp` (17 cases): prose.\n'
+                '```\n- `fenced_test` (9 cases)\n```\n')
+        self.assertEqual(rc.stated_counts(text), [('web_test', 26), ('tests/x_test.cpp', 17)])
+
+    def test_nested_items_at_one_indent_are_separate(self):
+        text = '- tests:\n  - `a_test`: x (2 cases)\n  - `b_test`: y (3 cases)\n'
+        self.assertEqual(rc.stated_counts(text), [('a_test', 2), ('b_test', 3)])
+
+    def test_an_items_count_is_its_leading_tests_not_the_name_before_it(self):
+        self.assertEqual(rc.stated_counts('- `a_test`: `b_test` (2 cases).\n'), [('a_test', 2)])
+
+    def test_an_item_ends_at_a_blank_line_or_the_next_item(self):
+        text = '- `a_test`: x\n\nlater (2 cases)\n- `b_test`: y\n- z (3 cases)\n'
+        self.assertEqual(rc.stated_counts(text), [])
+        # A line of spaces is blank too.
+        self.assertEqual(rc.stated_counts('- `a_test`: x\n   \n  later (2 cases)\n'), [])
+        # An unindented line ends it, and a nested item is not its text.
+        self.assertEqual(rc.stated_counts('- `a_test`: x\nlater (2 cases)\n'), [])
+        self.assertEqual(rc.stated_counts('- `a_test`: x\n  - a sub-item (3 cases)\n'), [])
+
+    def test_counts_against_the_sources_and_a_named_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {'tests/a.cpp': self.CASES, 'tests/b.cpp': 'TEST_CASE("e") {}\n',
+                           'README.md': '- `ab_test`: all (4 cases).\n- `c_test` (1 case)\n'
+                                        '- `unknown_test` (8 cases)\n',
+                           'tests/README.md': '`tests/a.cpp` (2 cases): stale.\n'})
+            sources = {'ab_test': [str(d / 'tests/a.cpp'), str(d / 'tests/b.cpp')],
+                       'c_test': [str(d / 'tests/b.cpp')]}
+            self.assertEqual(rc.case_count_findings(d, sources), [
+                ('case-counts', 'tests/README.md: `tests/a.cpp` states 2, its sources hold 3')])
+
+    def test_a_stale_count_in_the_readme_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {'tests/a.cpp': self.CASES, 'README.md': '- `a_test`: x (11 cases).\n'})
+            self.assertEqual(rc.case_count_findings(d, {'a_test': [str(d / 'tests/a.cpp')]}),
+                             [('case-counts', 'README.md: `a_test` states 11, its sources hold 3')])
+
+    def test_findings_include_case_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {'tests/a.cpp': self.CASES, 'README.md': '- `a_test`: x (1 case).\n'})
+            t = tree()
+            t.sources = {'a_test': [str(d / 'tests/a.cpp')]}
+            found = rc.findings({'name': 'a', 'dir': str(d), 'kind': 'portable'}, t, {})
+            self.assertIn(('case-counts', 'README.md: `a_test` states 1, its sources hold 3'),
+                          found)
 
 
 class ConfigValid(unittest.TestCase):

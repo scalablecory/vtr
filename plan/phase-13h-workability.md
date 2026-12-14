@@ -745,34 +745,70 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
-  - [ ] From the GCC co_await self-review (2026-12-14): `tools/probe.py --like TARGET`
-        compiles and links one file as a ctest target would; `mutate.py --match` checks
-        the whole spec first; `tests.md` names `--check-spec` for a Python tool's spec;
-        the vtr-worker file says GCC's bugzilla refuses automated clients; the C++
-        expression helpers move from `source_lint.py` (1075 lines) into `cxx.py`; the
-        15 `await-operand` backlog sites are rewritten (none changes its result under
-        GCC); `await-operand` reads a lambda with a trailing return type in a loop
-        condition as an initializer list (no test).
-  - [ ] From the 13j tls_stream self-review (2026-12-14): `ci.sh deps` checks that every
-        compliance matrix and survey test citation names an existing `TEST_CASE` (a text
-        scan, seconds; a renamed netstack test broke three rows that only `ci.sh
-        compliance` saw, after the merge); a header-only library's gate skips or shortens
-        the standalone build (207 s for tls-stream).
-  - [ ] From the 12d URI fixes' self-review (2026-12-14): `check_release.py` checks each
-        README "(N cases)" against the test binary (a stale `web_fetch_test` count went
-        unnoticed); `tools/tests/test_wait.py` is flaky under load (it failed a gate's deps
-        step once and passed on rerun); the decision-record rule says an amendment's items
-        sit under a `## Decision` heading for `decisions.py` to number them.
-  - [ ] From the 12d hello-web self-review (2026-12-14): the virtio transport, virtio-net
-        and PCI device constructors say their arguments must outlive them (`headers.md`;
-        it cost three UEFI boots); `tests.md`'s "Shared helpers" names where a fake goes
-        when it needs dependencies the component under test may not have (`simulation`,
-        as `sim_network`); `cmake_tests.py` names the missing and duplicate tests when the
-        counts differ; `check.py gate` runs `ci.sh deps` first and stops on failure; a
-        header moved between components is followed at once by `check_deps.py` and the
-        footprint tests; `registry.py`'s `namespace_of` drops a `testing/` header's
-        namespace only when another component owns it (exact, where today a namespace
-        opened only in a testing header goes untracked).
+  - [ ] From the 13h tool batch 3 self-review (2026-12-14): `ci.sh deps --profile`
+        prints each step's seconds (whole-stage times swing about 10 s with load);
+        `registry.py --diff REV` prints the components whose namespace regex changed;
+        `tests.md` says a parser's mutation entries are written with its tests, one per
+        condition.
+  - [ ] From the 12d web-app router self-review (2026-12-14): `tools/footprint/sizes.py
+        --against REF` (before and after sizes in one table); a per-namespace text-bytes
+        attribution tool; a test that `compliance.py` and `cmake_tests.py` read the same
+        set of ctest names (compliance missed tests in `.cmake` files); the vtr-worker
+        file says to take a size baseline before editing anything.
+  - [ ] From the GCC co_await self-review (2026-12-14):
+        - [x] `mutate.py --match` checks the whole spec first (done 2026-12-14: any
+              selection, `--match`, `--only` or `--since`, runs `--check-spec` on its whole
+              spec first, prints the problems, runs the selection and exits 1; tests
+              `test_mutate_cli.py`, 3 entries in `mutate_mutations.json`, killed).
+        - [ ] `tools/probe.py --like TARGET` compiles and links one file as a ctest target
+              would; `tests.md` names `--check-spec` for a Python tool's spec; the
+              vtr-worker file says GCC's bugzilla refuses automated clients; the C++
+              expression helpers move from `source_lint.py` (1075 lines) into `cxx.py`;
+              the 15 `await-operand` backlog sites are rewritten (none changes its result
+              under GCC); `await-operand` reads a lambda with a trailing return type in a
+              loop condition as an initializer list (no test).
+  - [ ] From the 13j tls_stream self-review (2026-12-14):
+        - [x] `ci.sh deps` checks that every compliance matrix and survey test citation
+              names an existing `TEST_CASE` (a text scan, seconds; a renamed netstack test
+              broke three rows that only `ci.sh compliance` saw, after the merge). Done
+              2026-12-14: `compliance.py cases` (about 1.5 s), sharing `check`'s citation
+              parsing; a survey's names also resolve against the `check('...')` names of
+              a component's test script (tls's `interop_test.py`, 17 survey rows). It
+              found one stale survey citation (`surveys/rfc8446.md` #182), fixed. Tests
+              `test_compliance.py`, `test_ci_sh.py`; specs `compliance_mutations.json`,
+              `ci_sh_mutations.json`, killed.
+        - [ ] a header-only library's gate skips or shortens the standalone build (207 s
+              for tls-stream).
+  - [ ] From the 12d URI fixes' self-review (2026-12-14):
+        - [x] `check_release.py` checks each README "(N cases)" against the test (a stale
+              `web_fetch_test` count went unnoticed). Done 2026-12-14 as the `case-counts`
+              scan of `readme_checks.py`: a static count of the `TEST_CASE`s in the test's
+              linux-gcc sources (`cmake_tests.test_sources`), no binary; README.md and
+              tests/README.md. It found `stability`'s stale count (17 for 19), fixed.
+        - [x] `tools/tests/test_wait.py` is flaky under load (it failed a gate's deps step
+              once and passed on rerun). Done 2026-12-14: the two `--match` tests killed
+              their sleepers on a 0.3 s and a 0.5 s timer, which a late interpreter start
+              could beat; they now act on wait.py's `[wait]` line.
+        - [ ] the decision-record rule says an amendment's items sit under a `## Decision`
+              heading for `decisions.py` to number them.
+  - [ ] From the 12d hello-web self-review (2026-12-14):
+        - [x] `cmake_tests.py` names the missing and duplicate tests when the counts differ
+              (done 2026-12-14: `difference()`; a name registered more times on one side
+              was reported as "same names, another order").
+        - [x] `check.py gate` runs `ci.sh deps` first and stops on failure (done 2026-12-14,
+              after the format and lint step, before any configure).
+        - [x] `registry.py`'s `namespace_of` drops a `testing/` header's namespace only when
+              another component owns it (exact, where today a namespace opened only in a
+              testing header goes untracked). Done 2026-12-14 (`owners()`); every footprint
+              gate's forbid regex on the linux-gcc manifest is unchanged (99 components),
+              and so is `namespace_of` of every directory with a CMakeLists.txt under
+              libraries/, hal/, platforms/ and examples/ (125, every preset's components).
+        - [ ] the virtio transport, virtio-net and PCI device constructors say their
+              arguments must outlive them (`headers.md`; it cost three UEFI boots);
+              `tests.md`'s "Shared helpers" names where a fake goes when it needs
+              dependencies the component under test may not have (`simulation`, as
+              `sim_network`); a header moved between components is followed at once by
+              `check_deps.py` and the footprint tests.
   - [ ] From the mutate split's self-review (2026-12-14): `mutate.py --narrow SPEC`,
         finding each entry's smallest set of killing test files, then narrowing
         `tools/tests/mutate_mutations.json` at its next full rerun (about 9 minutes loaded

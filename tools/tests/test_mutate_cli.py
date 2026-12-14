@@ -162,6 +162,26 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd',
                                        'true', '--match', 'x').returncode, 2)
 
+    def test_a_selection_checks_the_whole_spec_first(self):
+        # The stale entry is not selected; the run reports it and fails, after running the
+        # entry it selected.
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='a kill'),
+                     entry(**{'file': self.file, 'from': 'gone', 'why': 'stale'}))
+        for selector in (('--match', 'k[i]ll'), ('--only', '0'), ('--since', 'HEAD')):
+            p = self.run_tool('--spec', self.spec, *selector)
+            self.assertEqual(p.returncode, 1, p.stdout)
+            self.assertIn('[STALE] ', p.stdout)
+            self.assertIn('the whole spec has problems', p.stdout)
+            if selector[0] != '--since':
+                self.assertIn('1 of 1 killed', p.stdout)
+
+    def test_a_selection_of_a_sound_spec_passes_the_whole_check(self):
+        self.spec_of(entry(file=self.file, cmd='grep -q alpha %s' % self.file, why='a kill'),
+                     entry(file=self.file, cmd='true', why='a survivor'))
+        p = self.run_tool('--spec', self.spec, '--match', 'k[i]ll')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn('1 spec(s), 2 entries, 0 problem(s)', p.stdout)
+
     def test_a_failing_baseline_refuses_the_run(self):
         self.spec_of(entry(file=self.file, cmd='grep -q alpha %s && false' % self.file),
                      entry(file=self.file, cmd='grep -q alpha %s && false' % self.file,

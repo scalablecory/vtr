@@ -164,8 +164,10 @@ after it) is the `merge-worker` skill.
     record, or text that cites one;
   - `tools/ci.sh compliance` only when your branch or the merge changed a matrix
     (`research/protocols/compliance/`), a file one cites (grep the matrices for its
-    path), or text that cites a decision record (its Governs line must cover the file)
-    (2026-12-13: two comment-only workers spent 150 s each on it);
+    path), text that cites a decision record (its Governs line must cover the file), or
+    renamed, removed or moved the definition of a `TEST_CASE` or a ctest test (a matrix
+    may name it) (2026-12-13: two comment-only workers spent 150 s each on it;
+    2026-12-14: two merges broke rows this way);
   - when you removed or renamed an API, grep again for it: the merge may bring new
     callers.
 

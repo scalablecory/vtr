@@ -34,7 +34,9 @@ decisions into plain functions first. Advice; not checked.
   in bulk.
 - A matrix the work touches passes `tools/compliance/compliance.py check SPEC`
   (enforced in `ci.sh compliance`: a claim with no test, a test that does not exist, a
-  status outside the vocabulary).
+  status outside the vocabulary). The cited test cases alone, of the matrices and the
+  behaviour surveys in `surveys/`, are also checked by `ci.sh deps` (`compliance.py
+  cases`), so a renamed test case fails before a merge.
 - When a function a row cites is split or renamed, the rows that cite it change in the
   same commit. `compliance.py check` cannot tell a dispatcher from the function holding
   the rule, so this is a review question.

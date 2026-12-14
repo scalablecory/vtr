@@ -48,7 +48,8 @@ Selection, for --spec: `--since REV` runs only the entries that are not in the s
 copy at REV (all of them when the spec did not exist then); `--only N[,N...]` the
 entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N` count);
 `--match REGEX` those whose file, why, test, filter, cmd or from REGEX finds. They
-combine. `--append-to SPEC` writes a single mutation's entry (with `--why`) at the end of
+combine. A selection first checks the whole spec as `--check-spec` does: its problems are
+printed, the selected entries still run, and the exit status is 1. `--append-to SPEC` writes a single mutation's entry (with `--why`) at the end of
 SPEC once it is killed, creating SPEC if needed. `--union SPEC [OTHER...]` merges specs
 into SPEC: a SPEC holding git conflict markers is split into its sides, and the entries
 of the later sides and of each OTHER that the first side lacks are appended to it.
