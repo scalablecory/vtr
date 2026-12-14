@@ -2,6 +2,8 @@
 // ipv4_test.hpp).
 #include "ipv4_test.hpp"
 
+#include <memory>
+
 // --- SYN eviction, offload, accept backlogs and connection slots -------------------------
 
 TEST_CASE("netstack-ipv4: a SYN flood evicts the oldest half-open connection") {

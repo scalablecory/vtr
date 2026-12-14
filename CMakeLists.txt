@@ -208,6 +208,7 @@ endif()
 # The examples are networked compositions; the constrained profiles have no network.
 if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt|aarch64-kernel)$")
   add_subdirectory(examples/web-app "${CMAKE_BINARY_DIR}/vtr/web-app")
+  add_subdirectory(examples/hello-web "${CMAKE_BINARY_DIR}/vtr/hello-web")
   add_subdirectory(examples/hosted-http-client "${CMAKE_BINARY_DIR}/vtr/hosted-http-client")
   add_subdirectory(examples/https "${CMAKE_BINARY_DIR}/vtr/https")
   add_subdirectory(examples/reverse-proxy "${CMAKE_BINARY_DIR}/vtr/reverse-proxy")
@@ -238,7 +239,6 @@ endif()
 vtr_test(NAME tcp_differential_test SOURCES tests/interoperability/tcp_differential.cpp
   DEPS netstack executor simulation)
 if(TARGET tcp_differential_test)
-  target_include_directories(tcp_differential_test PRIVATE libraries/net/netstack/tests)
   # Linux's TCP is reached through vtrtap0 in a network namespace.
   set_tests_properties(tcp_differential_test PROPERTIES DISABLED TRUE)
   add_test(NAME tcp_differential_netns COMMAND ${Python3_EXECUTABLE}
@@ -251,6 +251,3 @@ endif()
 # and on io_uring sockets: a 500 before the head, a TCP reset after it.
 vtr_test(NAME http_failure_integration_test SOURCES tests/integration/http_failure_test.cpp
   DEPS http netstack executor simulation uring)
-if(TARGET http_failure_integration_test)
-  target_include_directories(http_failure_integration_test PRIVATE libraries/net/netstack/tests)
-endif()

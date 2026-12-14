@@ -4,7 +4,7 @@
 // goodbyes for a lost family, and IPv6 unicast sources. The native stack with IPv6 on a
 // simulated segment; a querier host captures everything sent to 5353 and sends crafted
 // messages.
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <algorithm>
 #include <cstring>

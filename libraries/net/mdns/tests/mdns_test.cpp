@@ -4,7 +4,7 @@
 // answering; conflicts, goodbyes and truncated queries; resource failures and link return;
 // the DNS codec; RFC 6762 rows; claims around probing. `tools/check.py list "mdns: <words>"`
 // finds a case by name.
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cstring>
 #include <string>

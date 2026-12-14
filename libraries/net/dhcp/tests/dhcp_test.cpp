@@ -5,7 +5,7 @@
 // retries, NAKs, declines and conflicts; resource failures; lease life; link return and
 // options; parameter requests and the host name; address probing; RFC 2131 rows.
 // `tools/check.py list "dhcp: <words>"` finds a case by name.
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/dhcp/dhcp.hpp>

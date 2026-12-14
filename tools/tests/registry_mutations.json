@@ -1,0 +1,8 @@
+[
+ {"file": "tools/registry.py", "why": "a testing header's namespaces count as the component's (simulation would own vtr::net)",
+  "from": "        (in_testing if 'testing' in f.relative_to(d).parts else names).update(found)", "to": "        names.update(found)",
+  "cmd": "python3 -m unittest -q tools/tests/test_registry.py"},
+ {"file": "tools/registry.py", "why": "a component whose only namespace is in a testing header gets none",
+  "from": "    names = names or in_testing", "to": "    names = names",
+  "cmd": "python3 -m unittest -q tools/tests/test_registry.py"}
+]

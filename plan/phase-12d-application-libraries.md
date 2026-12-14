@@ -215,7 +215,46 @@ are the first application that uses phase 12's storage.
       under GCC (elided into the handler's arena frame under Clang); a way to give them
       the request's arena without an allocator argument on each is open.
     - [ ] An adversarial review of the coroutine path (part of `web`'s review above).
-  - the host compositions and `vtr_app` (L):
+  - [x] the host compositions and `vtr_app` (L). Landed: `platforms/web-host/` (README)
+    with `web::run<Api>(state...)` per host, `<vtr/web/app.hpp>`: linux (io_uring,
+    `--port`, `/etc/resolv.conf`), uefi (x86_64 and aarch64: entropy, virtio-net, DHCP,
+    the console, the resolver following the lease) and sim (twins); `dns::connector`
+    (connect by name), `web::basic_fetcher` (the per-fetch upstream) and
+    `web::binds_state`; `dns::parse_resolv_conf` (fuzzed); `cmake/vtr-app.cmake`'s
+    `vtr_app`; `examples/hello-web` (33 lines) with `hello_web_twin`, `hello_web_qemu`
+    (kvm-x86_64 and qemu-aarch64: routes, `/now` 200, 502, 504, the boot time) and
+    `hello_web_serve_uefi`; `sim_network.hpp` and the sntp-tool's DNS server moved into
+    testing headers. Deviations from the notes below: the fetcher is bound to handlers
+    as a state type the host supplies (`web::fetcher&`), not a member of the
+    application's state, so the application file names no host type; the resolv.conf
+    text is parsed in `dns` (portable, fuzzed) and the file read by the Linux host in
+    `platforms/`, not in `hal/`; the twin runs on `sim_network` with static addresses
+    (no DHCP), so the run loop of `web_serve_test`/`http_fixture.hpp` was not extracted.
+    - [ ] The web app rewritten on the router and on the UEFI host (absorbing
+      `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services): not
+      started; `platforms/web-host/uefi/src/host.cpp` mirrors its virtio path. The split
+      (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images
+      and gates), in order:
+      - [ ] the routes on `web::routes` and `platforms/web-host/uefi` as the UEFI entry,
+        with a hook for extra services; web-app's duplicate virtio setup deleted (M,
+        first); `examples/web-app/CMakeLists.txt` split per service before the next three
+        start, as it is their one shared conflict point;
+      - [ ] the Intel NICs as a template parameter or a probe, with a footprint gate per
+        NIC (M);
+      - [ ] TLS (M to L): how an application asks for HTTPS (a config field or a second
+        route table), proposed in a decision record by the worker;
+      - [ ] mDNS and the discard, chargen and bulk services as optional host services with
+        pay-for-use gates (S to M);
+      - [ ] the GEM, Raspberry Pi and kernel boards, later, as add-board work per board.
+    - [ ] A ctest for the Linux host: `hello_web` was run by hand only (GET /, /items/2,
+      `/now` through the system's resolver).
+    - [ ] The UEFI host's `lease_resolver` before a lease (`no_servers` at once) has no
+      test; `hello_web_qemu` exercises it after the lease only.
+    - [ ] A footprint gate for hello-web: no resolver, connector or client in an
+      application whose table takes no fetcher.
+    - [ ] Whether `alloc::arena_ref` is a `frame_allocator_source` (the client's frames
+      from the request's arena under GCC): not checked.
+    - [ ] The Linux host sends no `Date` field (the router has no wall clock hook).
     - a linux-host composition on io_uring;
     - a host header for x86_64-uefi and aarch64-uefi that wires entropy, the NIC, DHCP,
       the DNS resolver (from the lease's DNS server) and the console, absorbing the setup
@@ -224,8 +263,9 @@ are the first application that uses phase 12's storage.
       tries the addresses it gets in turn, and reports a resolution failure distinctly
       from a connection failure. Check first whether the client already has this;
       `examples/sntp-tool` shows the resolver composed by hand;
-    - the Linux host's DNS server comes from the system's resolver configuration, parsed
-      in `hal/` (it names an OS file), not from DHCP;
+    - the Linux host's DNS server comes from the system's resolver configuration, not
+      from DHCP: the text is parsed in `dns` (portable, fuzzed), and only the file is
+      read in `platforms/` (it names an OS file);
     - a simulated host running the same application file in ctest, with fixed seeds and
       link faults;
     - a `vtr_app(NAME SOURCES DEPS)` CMake function;
@@ -263,7 +303,9 @@ are the first application that uses phase 12's storage.
     runner takes its guest), `tools/tests/run_mutations.json`.
     - [ ] `--host uefi-aarch64` is not booted by a test (its command line is unit-tested):
       add `run_serve_uefi` to the `qemu-aarch64` preset once a TCG boot fits its minute.
-    - [ ] The hello-web example's entry in `tools/run_apps.json`, when it lands.
+    - [x] The hello-web example's entry in `tools/run_apps.json` (linux, uefi-x86_64,
+      uefi-aarch64); `run_serve.py` takes `--app` and `--expect`, and
+      `hello_web_serve_uefi` runs it on hello-web.
   - JSON binding (M), after `json`: field descriptions, a `web::json<T>` parameter (415,
     400, 413, 422), and JSON results;
   - filters on routes and groups, as a compile-time chain (S to M);

@@ -6,7 +6,7 @@
 //
 // Runs inside a network namespace where vtrtap0 is up with 10.0.0.1/24 (the ctest entry
 // uses tools/netns/run_in_netns.py). The test plays 10.0.0.2.
-#include "sim_network.hpp"
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <vtr/core/failure.hpp>
 #include <vtr/ethernet/ethernet.hpp>

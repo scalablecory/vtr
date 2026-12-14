@@ -3,7 +3,8 @@
 // the self test on a clean link and under loss and reordering, and the smuggling and
 // splitting regressions end to end (refused at the proxy, nothing reaching the origin).
 #include "proxy_app.hpp"
-#include "sim_network.hpp"
+
+#include <vtr/net/testing/sim_network.hpp>
 
 #include <cstring>
 #include <string>

@@ -13,6 +13,8 @@ library's own `examples/` directory.
   simulated twins (`sim/`); every build is a row of its README's
   [build table](web-app/README.md#builds).
 
+- [`hello-web`](hello-web/README.md): the one-screen REST hello world on `web`, built by
+  `vtr_app` as a Linux process, a UEFI image and a simulated twin; `/now` fetches by name.
 - [`https`](https/README.md): the `http` server and client over `tls-stream` on io_uring
   kernel sockets, with a simulated twin and the curl, OpenSSL, tlsfuzzer and testssl.sh
   interoperability tests.

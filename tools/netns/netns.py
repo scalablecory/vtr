@@ -117,15 +117,17 @@ def resolve(name, deadline, cross_check=True):
 
 
 class Dnsmasq:
-    """dnsmasq as DHCP server only (no DNS), bound to one interface."""
+    """dnsmasq as DHCP server, bound to one interface; a DNS server too on `dns_port`
+    (0, the default: none)."""
 
     def __init__(self, iface='tap0', range_='192.168.100.50,192.168.100.99', lease='2m',
-                 extra=()):
+                 extra=(), dns_port=0):
         self.tmp = tempfile.mkdtemp(prefix='vtr-dnsmasq-')
         self.log = os.path.join(self.tmp, 'dnsmasq.log')
         env = dict(os.environ, LD_PRELOAD=_shim(self.tmp))
         self.proc = subprocess.Popen(
-            ['dnsmasq', '--user=root', '--group=root', '--port=0', '--conf-file=/dev/null',
+            ['dnsmasq', '--user=root', '--group=root', '--port=%d' % dns_port,
+             '--conf-file=/dev/null',
              '--interface=' + iface, '--bind-interfaces', '--keep-in-foreground',
              '--dhcp-range=%s,%s' % (range_, lease), '--dhcp-authoritative',
              '--pid-file=' + os.path.join(self.tmp, 'pid'),

@@ -10,7 +10,8 @@ parameters, state and request are bound to its handler's parameters. Overlapping
 are compile errors; refusals (400, 404, 405 with `Allow`, 406, 415) are values. It is
 freestanding, allocates only from the request's arena, and does no I/O of its own: `http`
 serves it, and a coroutine handler awaits what the application's state gives it. The
-host compositions are not here yet.
+hosts that run an application file as a Linux process, a UEFI image or a twin
+(`web::run`) are compositions in `platforms/web-host/`, not here.
 
 - Tables of `get`, `post`, `put`, `patch`, `delete_`, `head`, `options` routes, nested in
   groups and controllers; handlers are functions, member functions or captureless
@@ -29,9 +30,14 @@ host compositions are not here yet.
 - Results: text, `web::status`, the named statuses, and `web::result<T, Errors...>`
   whose declared statuses are the only ones it can hold.
 - HEAD served by GET routes; `Allow` built from the routes the path matched.
+- Fetching from another web server by name, for a coroutine handler: resolve, connect,
+  one request on a fresh `http` client, the status, Date field and body in the arena, and
+  every way it ends a `fetch_status` value.
 
 API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`),
-`vtr/web/router.hpp` (`router`, `router_stats`, `route_name`), `vtr/web/bind.hpp`
+`vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`),
+`vtr/web/fetch.hpp` (`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`),
+`vtr/web/bind.hpp`
 (`arena`, `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
 `vtr/web/results.hpp` (`status`, `status_of`, `result`, `not_found`, ...),
 `vtr/web/negotiate.hpp` (`match_accept`, `accept_weight`, `media_type_of`),
@@ -61,6 +67,14 @@ now(clock_app& app, web::arena& arena, vtr::io::cancel_token stop) {
 struct clock_api : web::routes<web::get<"/now", now>, web::get<"/ping", ping>> {};
 ```
 
+`web::basic_fetcher<Connector, Timers>::get(host, port, target, arena, stop)` is the
+upstream such a handler awaits: `Connector` is `dns::connector` over a host's resolver
+and TCP, so a fetch fails with `name_not_found`, `resolver_timeout`, `resolver_failure`,
+`connect_failed`, `bad_response`, `too_large`, `timed_out`, `no_resources` or `canceled`,
+each a value the handler maps to its status (`examples/hello-web/hello.cpp`: 504 for the
+timeouts, 502 for the rest). A host names the type `web::fetcher` and binds it as state
+only when `web::binds_state<Table, web::fetcher>`.
+
 Example: `examples/web_example.cpp` (a REST table with a query parameter, a result
 type, a controller and a lambda, driven with requests as the server would give them).
 
@@ -74,8 +88,10 @@ Footprint gate: `web_footprint`.
 ## Files
 - `include/vtr/web/routes.hpp`: `route` and its method aliases, `group`, `routes`,
   `route_count`.
-- `include/vtr/web/router.hpp`: `router`, `router_stats`, `route_name`; the request's
-  path from the target, the refusals.
+- `include/vtr/web/router.hpp`: `router`, `router_stats`, `route_name`, `binds_state`;
+  the request's path from the target, the refusals.
+- `include/vtr/web/fetch.hpp`: `basic_fetcher`, a GET by name over a connector and a
+  fresh `http::client`.
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
   `required_query`.
 - `include/vtr/web/predicates.hpp`: `header`, `content_type`, `accepts`, `host`,
@@ -123,6 +139,13 @@ stop reaches the handler through an `io::cancel_token` parameter, which it passe
 it awaits; a peer that drops while the handler waits is seen only when the response is
 written, after the handler finishes.
 
+A fetcher refers to its connector, timers and buffer pool, which outlive it. Each `get`
+takes two buffers from that pool (the client's request and response) and gives them back
+when it ends; it copies the Date field and the body into the caller's arena (the body up
+to `fetch_config::max_body`, reserved at once) and owns the connection, closed at the end.
+The caller's stop closes the connection through a cancel registration, so a pending read
+or write ends at once and the get ends `canceled`.
+
 ### Errors
 
 `router::operator()` throws nothing of its own and has no `try`: a refusal is a value,
@@ -138,8 +161,10 @@ arena cannot hold is not run: 500, a value, the arena rewound likewise. What a c
 handler lets escape is kept in its promise until the server's await rethrows it (with
 no suspension between), after the router records its route, so `on_failure` names it
 though other requests ran meanwhile; the server answers 500 before the head. A body
-larger than the response buffer is 500. There is no conversion boundary in this
-component.
+larger than the response buffer is 500. `basic_fetcher::get` throws nothing of its
+own: every failure of the lookup, connection or response is a `fetch_status` (item 4.1,
+an outcome the handler branches on); it passes through what its connector throws. There
+is no conversion boundary in this component.
 
 ## Limits and frames
 
@@ -158,6 +183,10 @@ component.
   `-O2`: 1 frame of 6,656 B, every connection coroutine elided into it), the 4 KB in the
   arena. A `vtr::task` a handler awaits at once is elided into the handler's frame under
   Clang and comes from coro's default pool under GCC.
+- A fetch: the connector's and the client's coroutines, awaited from the handler (elided
+  into its frame under Clang, so the web hosts give each request 16 KB of handler room
+  plus the fetched body: `platforms/web-host/README.md`); two pool buffers; the body's
+  `max_body` bytes in the arena (default 4096).
 - Compile time grows with the table: 11 to 14 s for 200 routes ("Benchmarks").
 
 ## Known hazards
@@ -201,8 +230,11 @@ component.
   method case, target forms (26 cases).
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind, results, response overflow, lambdas,
-  controllers, nested groups, derived tables, a handler's throw and `on_failure` (18
-  cases).
+  controllers, nested groups, derived tables, a handler's throw and `on_failure`,
+  integer conversion, `binds_state` (20 cases).
+- `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
+  field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream, a
+  stop, no arena room (9 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, split Accept, no field loop without field predicates (15 cases).
 - `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,

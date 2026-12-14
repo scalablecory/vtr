@@ -247,4 +247,27 @@ private:
   std::uint16_t last_failure_ = 0xffff; // the route whose handler threw last
 };
 
+namespace detail {
+template <class T, class Args>
+struct args_take : std::false_type {};
+template <class T, class... A>
+struct args_take<T, std::tuple<A...>>
+    : std::bool_constant<(
+          (std::is_lvalue_reference_v<A> && std::same_as<std::remove_cvref_t<A>, T>) || ...)> {};
+template <class Table, class T, std::size_t... I>
+consteval bool any_route_takes(std::index_sequence<I...>) noexcept {
+  using tb = table<Table>;
+  return ((args_take<T, typename tb::template at<I>::traits::args>::value ||
+           std::same_as<std::remove_const_t<typename tb::template at<I>::traits::object>, T>) ||
+          ...);
+}
+} // namespace detail
+
+// Whether some route of `Table` binds a state object of type `T` (a `T&` parameter, or a
+// member function of `T`): a composition builds and passes a state object only when its
+// table asks for it, so an application that never names it pays nothing for it.
+template <class Table, class T>
+inline constexpr bool binds_state =
+    detail::any_route_takes<Table, T>(std::make_index_sequence<detail::table<Table>::count>{});
+
 } // namespace vtr::web

@@ -460,7 +460,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 - `netstack_test`: two or three simulated hosts on a shared segment
-  (`tests/sim_network.hpp`) pass the stream and datagram contract suites, also over loss,
+  (`simulation`'s `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract suites, also over loss,
   duplication, jitter and corruption; ARP, ICMP, hostile frames, slot recycling.
 - `netstack_ipv4_test`: one host driven from a raw peer: reassembly, ICMP, path MTU
   discovery through a simulated router, IGMP, address defense.

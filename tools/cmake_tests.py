@@ -243,6 +243,10 @@ class Interp:
         # order ctest lists them in.
         self.top = self.node = {'tests': [], 'subs': []}
         self.cache = {}
+        # GLOBAL properties (set_property/get_property): vtr.cmake's VTR_DEFINING_<target>
+        # guard, without which a dependency cycle through tests (simulation needs netstack,
+        # whose tests need simulation) reads a component's CMakeLists twice.
+        self.global_properties = {}
         self.dir = root
 
     @property
@@ -556,6 +560,23 @@ class Interp:
             target[var] = ';'.join(vals)
         else:
             target.pop(var, None)
+
+    def c_set_property(self, a, raw):
+        # Only `set_property(GLOBAL [APPEND] PROPERTY name values...)`.
+        if len(a) < 3 or a[0] != 'GLOBAL':
+            return
+        append = a[1] == 'APPEND'
+        rest = a[2:] if append else a[1:]
+        if len(rest) < 2 or rest[0] != 'PROPERTY':
+            return
+        name, vals = rest[1], rest[2:]
+        cur = split_list(self.global_properties.get(name, ''), keep_empty=True) if append else []
+        self.global_properties[name] = ';'.join(cur + vals)
+
+    def c_get_property(self, a, raw):
+        # Only `get_property(var GLOBAL PROPERTY name)`.
+        if len(a) >= 4 and a[1] == 'GLOBAL' and a[2] == 'PROPERTY':
+            self.scope[a[0]] = self.global_properties.get(a[3], '')
 
     def c_unset(self, a, raw):
         if a:
@@ -922,11 +943,25 @@ endif()
 if(TEST never)
   add_test(NAME never3 COMMAND z)
 endif()
+get_property(d GLOBAL PROPERTY P)
+if(NOT d)
+  add_test(NAME unset_p COMMAND z)
+endif()
+set_property(GLOBAL PROPERTY P TRUE)
+set_property(GLOBAL APPEND PROPERTY Q a)
+set_property(GLOBAL APPEND PROPERTY Q b)
+get_property(d GLOBAL PROPERTY P)
+get_property(q GLOBAL PROPERTY Q)
+list(LENGTH q n)
+if(d)
+  add_test(NAME set_p_${n} COMMAND z)
+endif()
 '''
     it = Interp({})
     it.run(_blocks(parse(src))[0])
     check('script tests', it.tests,
-          ['t_p', 't_q', 'ex_runs', 'last_quiet', 'elseif_a', 'm60', 'has_m60'])
+          ['t_p', 't_q', 'ex_runs', 'last_quiet', 'elseif_a', 'm60', 'has_m60', 'unset_p',
+           'set_p_2'])
     try:
         Interp({}).run(_blocks(parse('message(FATAL_ERROR "no")'))[0])
         bad.append('message(FATAL_ERROR) did not raise')

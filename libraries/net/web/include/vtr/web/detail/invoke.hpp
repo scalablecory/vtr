@@ -3,9 +3,9 @@
 // once, from here, with no try; what it throws goes to the server's handler boundary.
 #pragma once
 
-#include <charconv>
 #include <concepts>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -79,6 +79,36 @@ inline bind_status decode_text(std::string_view raw, alloc::arena_ref arena, uri
   return d.error() == uri::outcome::no_room ? no_room : bad_input;
 }
 
+// Decimal text to an integer, as std::from_chars reads it (a '-' for a signed type, then
+// digits, nothing else) without <charconv>, which freestanding libstdc++ does not have:
+// false when the text is empty, holds another character, or overflows U.
+template <class U>
+constexpr bool parse_integer(std::string_view text, U& out) noexcept {
+  using wide = std::make_unsigned_t<U>;
+  bool negative = false;
+  if constexpr (std::is_signed_v<U>) {
+    negative = !text.empty() && text.front() == '-';
+    if (negative)
+      text.remove_prefix(1);
+  }
+  const wide limit = negative
+                         ? static_cast<wide>(static_cast<wide>(std::numeric_limits<U>::max()) + 1)
+                         : static_cast<wide>(std::numeric_limits<U>::max());
+  wide value = 0;
+  for (const char c : text) {
+    if (c < '0' || c > '9')
+      return false;
+    const auto digit = static_cast<wide>(c - '0');
+    if (value > (limit - digit) / 10)
+      return false;
+    value = static_cast<wide>(value * 10 + digit);
+  }
+  if (text.empty())
+    return false;
+  out = negative ? static_cast<U>(static_cast<wide>(wide{0} - value)) : static_cast<U>(value);
+  return true;
+}
+
 // Converts decoded text to U: 400 when it does not convert. Captures of an integer or bool
 // kind reach this only with their syntax checked (digits, "true", "false").
 template <class U>
@@ -92,8 +122,7 @@ bind_status convert(std::string_view text, U& out) noexcept {
     out = text == "true";
     return bound;
   } else if constexpr (std::is_integral_v<U>) {
-    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
-    return ec == std::errc{} && end == text.data() + text.size() ? bound : bad_input;
+    return parse_integer(text, out) ? bound : bad_input;
   } else {
     std::optional<U> v = U::from_text(text);
     if (!v.has_value())

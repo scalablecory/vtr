@@ -2,13 +2,15 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-web VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME web KIND portable DEPS core allocators uri http
+vtr_library(NAME web KIND portable DEPS core allocators uri http dns
   SOURCES src/negotiate.cpp src/respond.cpp)
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
 vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp DEPS web)
 vtr_test(NAME web_serve_test SOURCES tests/web_serve_test.cpp DEPS web executor simulation)
+vtr_test(NAME web_fetch_test SOURCES tests/web_fetch_test.cpp
+  DEPS web dns netstack executor simulation)
 vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web RUN FOOTPRINT web)
 # Pay-for-use: the example's table has no predicate and no coroutine route, so none of
 # their code (negotiation, media types, case-blind compares; the awaited response, the

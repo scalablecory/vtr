@@ -30,3 +30,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   A literal no longer matches an escape of a reserved character ("/v%3B1" is not
   "/v;1"; RFC 3986 2.2, 6.2.2.2): only escapes of unreserved characters match.
   `router.hpp` states what it relies on in an origin-form target.
+- `basic_fetcher` (`vtr/web/fetch.hpp`): a GET by name for a coroutine handler over
+  `dns::connector` and a fresh `http::client`, its outcomes `fetch_status` values, the
+  caller's stop closing the connection; web now depends on `dns`. `binds_state<Table, T>`
+  says whether a table's handlers take a `T`. Integer captures convert without
+  `<charconv>` (`detail::parse_integer`), so web builds freestanding. Tests:
+  `web_fetch_test`, `web_bind_test`.

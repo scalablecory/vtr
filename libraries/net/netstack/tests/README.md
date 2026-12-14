@@ -6,7 +6,7 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 ## netstack_test
 
 `tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment
-(`tests/sim_network.hpp`): the stream and datagram contract suites (also over loss,
+(`simulation`'s `vtr/net/testing/sim_network.hpp`): the stream and datagram contract suites (also over loss,
 duplication, jitter and corruption), ARP and ICMP, hostile random frames, zero windows,
 refused and timed-out connects, slot recycling, keyed ISNs and ports.
 

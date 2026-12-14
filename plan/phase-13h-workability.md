@@ -745,6 +745,16 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the 12d hello-web self-review (2026-12-14): the virtio transport, virtio-net
+        and PCI device constructors say their arguments must outlive them (`headers.md`;
+        it cost three UEFI boots); `tests.md`'s "Shared helpers" names where a fake goes
+        when it needs dependencies the component under test may not have (`simulation`,
+        as `sim_network`); `cmake_tests.py` names the missing and duplicate tests when the
+        counts differ; `check.py gate` runs `ci.sh deps` first and stops on failure; a
+        header moved between components is followed at once by `check_deps.py` and the
+        footprint tests; `registry.py`'s `namespace_of` drops a `testing/` header's
+        namespace only when another component owns it (exact, where today a namespace
+        opened only in a testing header goes untracked).
   - [ ] From the mutate split's self-review (2026-12-14): `mutate.py --narrow SPEC`,
         finding each entry's smallest set of killing test files, then narrowing
         `tools/tests/mutate_mutations.json` at its next full rerun (about 9 minutes loaded

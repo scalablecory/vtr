@@ -17,6 +17,7 @@ machines come last and never block earlier work.
 | [`rpi-3b`](rpi-3b/README.md): the Pi 3B board composition on QEMU `raspi3b`, the M1 app over DWC2, a USB hub and CDC-ECM (decision 0070) | QEMU 11 |
 | [`rpi-zero-2w`](rpi-zero-2w/README.md): the Zero 2 W board composition on QEMU `raspi3b`, the M1 app over DWC2 and CDC-ECM, no hub (decision 0070) | QEMU 11 |
 | `uefi-common`: the runtime the UEFI and kernel-image platforms link (not a component) | |
+| [`web-host`](web-host/README.md): `web::run` for an application file: the Linux, UEFI and simulated hosts `vtr_app` builds on (not a component) | Linux; QEMU `q35`, `virt` |
 | [`mps2-an505`](mps2-an505/README.md): the constrained profile, Cortex-M33 on QEMU `mps2-an505`, no heap or network (decision 0038) | QEMU |
 | [`riscv32-virt`](riscv32-virt/README.md): the constrained profile on RV32, the RP2350 Hazard3 cores' ISA on QEMU riscv32 `virt` (decision 0041) | QEMU |
 | [`rp2350-gpsdo-hat`](rp2350-gpsdo-hat/README.md): the GPSDO HAT's RP2350 firmware, templated over a board: the chip, its register models, the simulated twin | register models on QEMU `mps2-an505`; the chip |

@@ -7,9 +7,6 @@ vtr_example(NAME multicore_http SOURCES main.cpp
 # executor per core, driven in one thread with the simulator over the native stack.
 vtr_test(NAME multicore_http_sim SOURCES sim.cpp LABELS "sim"
   DEPS http netstack simulation executor pools random sync)
-if(TARGET multicore_http_sim)
-  target_include_directories(multicore_http_sim PRIVATE ${VTR_ROOT}/libraries/net/netstack/tests)
-endif()
 # The control for the M1 gates' forbids (web-app): a multicore composition links them.
 if(TARGET multicore_http AND VTR_BUILD_TESTS)
   add_test(NAME multicore_footprint COMMAND ${Python3_EXECUTABLE}
