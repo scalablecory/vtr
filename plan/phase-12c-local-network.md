@@ -13,7 +13,10 @@ work, and it is not part of M5.
   - [ ] IGMPv3 on the host side (RFC 3376), mirroring the MLDv2 code.
 - [ ] More than one interface (GAP-13): a decision record that chooses between stacks
       composed side by side and one stack with an interface table. Either way, a
-      single-interface build must not grow. The implementation is in phase 14.
+      single-interface build must not grow.
+  - [ ] The implementation, moved here from phase 14 (2026-12-13). Cloud instances
+        commonly have two NICs, and a Pi has Ethernet and Wi-Fi. It is tested on QEMU
+        with two NICs and in the simulator. Phase 14 verifies it on a cloud instance.
 - [ ] AF_XDP as a packet device in `hal/linux` (GAP-7). It runs the native stack on a
       real Linux NIC, and on veth in the namespace lab, with zero-copy semantics close to
       the drivers'. It is the packet-device contract's fourth implementation, and it

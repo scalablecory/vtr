@@ -11,6 +11,13 @@ does two things:
 Each item also verifies the hardware assumptions that earlier phases recorded. Items are
 independent and done as hardware becomes available.
 
+This phase is M6, hardware bring-up (the owner, 2026-12-13). It starts after M5b and does
+not wait for phase 14's clouds (M7). Hyper-V is here, moved from phase 14.
+
+- [ ] Hyper-V, on the owner's Windows machine: hypercalls, SynIC, `vmbus`, NetVSC, and
+      StorVSC as needed. The KVM counterpart already runs: the x86-64 image boots under
+      `q35,accel=kvm` and reads KVM's paravirtual clock.
+
 Decisions to close: device firmware.
 
 ## Every board

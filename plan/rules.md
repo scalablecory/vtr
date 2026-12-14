@@ -180,10 +180,13 @@ milestones, open findings go into the next phase, hardware is last.
   (`research/exceptions-api-conventions.md`).
 - **The heap on no-OS** (the owner, 2026-12-13): no-OS code may use 13i's heap where a heap
   fits; pools and arenas stay preferred where performance calls for them.
-- **M5b and M6** (the owner, 2026-12-13): hardware bring-up (phase 15) is its own
-  milestone, M6. Every other phase, the clouds of phase 14 included, belongs to M5b, and
-  phase 15 starts only after M5b. An item that needs physical hardware moves to phase 15
-  when it is found.
+- **M5b, M6 and M7** (the owner, 2026-12-13):
+  - M6 is hardware bring-up: phase 15, Hyper-V included.
+  - M7 is the clouds that need the owner's accounts: phase 14.
+  - Every other phase belongs to M5b.
+  - Phases 14 and 15 start only after M5b, independently of each other. An item that
+    needs physical hardware moves to phase 15 when it is found, and one that needs a
+    cloud host moves to phase 14.
 - **Coroutine frames** (the owner, 2026-12-13): a frame carries no byte buffers or large
   tables; those come from the buffer pool or an arena. Large frames are not encouraged.
 

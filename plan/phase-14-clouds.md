@@ -1,12 +1,14 @@
-# Phase 14: Hyper-V and clouds
+# Phase 14: Clouds (M7)
 
-Independent items, done as access allows. None blocks anything else.
+The cloud providers, which need the owner's accounts. Independent items, done as access
+allows; none blocks anything else. This phase is M7 (the owner, 2026-12-13): it starts
+after M5b and does not wait for M6. Hyper-V moved to phase 15 (M6). The
+multiple-interface item moved to phase 12c (M5b), because 13c's Thread item needs it
+and it runs on QEMU with two NICs.
 
-- [ ] Hyper-V: hypercalls, SynIC, `vmbus`, NetVSC, StorVSC as needed.
 - [ ] AWS: ENA, NVMe, image format, metadata and network configuration.
 - [ ] Azure: VMBus, MANA, image format, metadata and network configuration.
-- [ ] More than one interface, following phase 12c's decision record. Cloud instances
-      commonly have two NICs, and a Pi has Ethernet and Wi-Fi (gap review GAP-13).
+- [ ] Verify the multiple-interface support (phase 12c) on an instance with two NICs.
 - [ ] `uring` busy polling (`IORING_REGISTER_NAPI`) and receive hints, measured on a real
       NIC (GAP-27 item 9).
 - [ ] From phase 8 (Claude, under the 2026-12-09 delegation): `uring` zero-copy sends

@@ -56,35 +56,58 @@ Boards on emulation ([phase 13b](phase-13b-emulated-devices.md) and
 
 ## M5b definition
 
-Everything but hardware (the owner, 2026-12-13): every phase except phase 15, so that
-hardware bring-up is a milestone of its own (M6) and starts from a finished library.
-M5b is reached when all of these hold:
+Everything but hardware and clouds (the owner, 2026-12-13): every phase except 14 and 15,
+so that hardware bring-up (M6) and the clouds (M7) are milestones of their own and start
+from a finished library. M5b is reached when all of these hold:
 
 1. **M5 is declared.**
-2. **Every phase but 15 is done.** That covers:
+2. **Every phase but 14 and 15 is done.** That covers:
    - 10 and 11 to 11c;
    - 12 to 12e;
-   - 13, 13c to 13e, and 13g to 13j;
-   - 14.
+   - 13, 13c to 13e, and 13g to 13j.
 
    Each is done under [rules.md](rules.md#what-implemented-means) and has had its
    `adversarial-review`.
-3. **Nothing in those phases waits on physical hardware.** An item that needs a board,
-   a unit, a calibrated capture or other physical equipment is moved to phase 15 when it
-   is found. Examples: 13d's ZO-fidelity items, and ordering and bringing up 13e's HAT.
-   An item that needs the owner but no hardware stays and is asked for. Examples: 11c's
-   Windows VM, 13d's listening, and phase 14's cloud accounts.
-4. **The tree is exception-first** (phase 13j) and the no-OS heap is in (13i), so phase 15
-   writes no code in a style about to change.
+3. **Nothing in those phases waits on hardware or a cloud account.** When such an item is
+   found, it moves:
+   - to phase 15 if it needs a board, a unit, a calibrated capture or other physical
+     equipment. Examples: 13d's ZO-fidelity items, and ordering and bringing up 13e's
+     HAT.
+   - to phase 14 if it needs a cloud host.
+
+   An item that needs the owner but neither of those stays in M5b and is asked for.
+   Examples: 11c's Windows VM and 13d's listening.
+4. **The tree is exception-first** (phase 13j) and the no-OS heap is in (13i), so phases
+   14 and 15 write no code in a style about to change.
 5. **Declared by Claude**, after `tools/ci.sh status last-line` shows everything passed
    on the tree that closes the last phase.
 
 ## M6 definition
 
-Hardware bring-up ([phase 15](phase-15-hardware.md)), and nothing else: x86-64 bare
-metal, the Raspberry Pi boards, the GPSDO HAT, and the items M5b moved to phase 15.
-Phase 15 starts only after M5b is declared. M6 is open-ended and is reached item by
-item.
+Hardware bring-up ([phase 15](phase-15-hardware.md)):
+- Hyper-V, on the owner's Windows machine. Its Linux counterpart, KVM, already runs in
+  CI.
+- x86-64 bare metal.
+- The Raspberry Pi boards.
+- The GPSDO HAT.
+- The items M5b moved to phase 15.
+
+Phase 15 starts only after M5b is declared, and does not wait for M7. M6 is open-ended
+and is reached item by item.
+
+## M7 definition
+
+The clouds ([phase 14](phase-14-clouds.md)), with the owner's cloud accounts. M7 is
+reached when:
+- the application runs on AWS (ENA, NVMe) and Azure (VMBus, MANA), each with its image
+  format, metadata and network configuration;
+- the multiple-interface support is verified on a two-NIC instance;
+- the measurements that need a cloud host's NIC are taken, and what they show is
+  adopted where it pays: `uring` busy polling, zero-copy sends and the `multicore-http`
+  profile.
+
+Phase 14 starts after M5b is declared, independently of M6. Like M6, M7 is reached item
+by item.
 
 ## M4 definition
 

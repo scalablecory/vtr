@@ -8,11 +8,17 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
-## M5b added; M6 is hardware bring-up alone (2026-12-13)
+## M5b and M7 added; M6 is hardware bring-up (2026-12-13)
 
 - The owner: hardware bring-up is a milestone of its own, and all non-hardware work
-  belongs to M5b. M5b covers every phase except 15, with phase 14's clouds moving from
-  M6 into it. M6 is now phase 15 alone, started after M5b.
+  belongs to M5b.
+- Cloud accounts are M7 (phase 14: AWS, Azure, and the measurements that need a cloud
+  host).
+- Hyper-V moved from phase 14 to phase 15, so it is now in M6.
+- The multiple-interface implementation moved from phase 14 to 12c, because 13c's
+  Thread item needs it inside M5b.
+- M5b is every phase but 14 and 15. M6 and M7 both start after M5b, and independently
+  of each other.
 
 ## Phase 12e added (2026-12-13)
 
