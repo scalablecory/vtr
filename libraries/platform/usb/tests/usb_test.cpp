@@ -612,6 +612,22 @@ TEST_CASE("usb: ECM receive throws io_failure with the transfer's error, and can
   CHECK(!r.buffer.empty());
 }
 
+TEST_CASE("usb: ECM refuses receives and sends at once once a transfer found it gone") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.hc.detach();
+  const io::testing::caught lost{io::testing::thrown::io_failure, io::error::not_connected};
+  (void)f.receive_now(); // its transfer fails: not_connected, the function gone
+  CHECK(f.thrown == lost);
+  CHECK(f.e.gone());
+  CHECK_EQ(f.e.stats().rx_errors, 1u);
+  (void)f.receive_now(); // refused before a transfer: nothing more counted
+  CHECK(f.thrown == lost);
+  CHECK_EQ(f.e.stats().rx_errors, 1u);
+  CHECK(io::testing::caught_from([&] { (void)f.send(60, 1); }) == lost);
+  CHECK_EQ(f.b.pool.available(), f.b.pool.count());
+}
+
 // The link script: the notifications queued before it are read, `connected` is queued at
 // 350 ms, the reader is stopped at 700 ms; every 10 ms what link_changed() reports is
 // recorded.

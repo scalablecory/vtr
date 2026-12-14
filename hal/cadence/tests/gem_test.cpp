@@ -532,6 +532,9 @@ TEST_CASE("a transmitter that does not stop after an error fails the device unti
   f.dev.opts().tx_go_stuck = false;
   REQUIRE(f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config()).has_value());
   CHECK(f.send(64, 3));
+  f.drv.shutdown(); // init cleared the failure: a stopped device is closed again
+  CHECK(io::testing::caught_from([&] { (void)f.send(64, 4); }) ==
+        io::testing::caught{io::testing::thrown::state_conflict, io::error::closed});
 }
 
 // --- DMA refusals and buffers ---------------------------------------------------------------

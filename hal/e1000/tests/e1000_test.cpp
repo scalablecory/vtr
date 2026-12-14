@@ -728,37 +728,40 @@ BOTH_CHIPS("shutdown resets the device, then releases every buffer; a waiting re
 // device is gone), and the next init clears the failure.
 template <class Chip>
 void removed_device_fails() {
-  fixture<Chip> f;
-  REQUIRE(f.ok);
-  REQUIRE(f.send(60, 1));
+  fixture<Chip> fx;
+  REQUIRE(fx.ok);
+  REQUIRE(fx.send(60, 1));
   io::completion<std::size_t> got{std::unexpected(io::error::timed_out), {}};
   io::testing::caught thrown;
   struct hook_t : detached_hook {
     bool done = false;
   } hook;
   hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-  start_detached(io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown), &hook);
-  f.drv.poll();
+  start_detached(io::testing::receive_caught(fx.drv, fx.pool.try_acquire(), &got, &thrown), &hook);
+  fx.drv.poll();
   REQUIRE(!hook.done);
-  f.dev.opts().removed = true;
-  const auto change = f.drv.link_changed();
+  fx.dev.opts().removed = true;
+  const auto change = fx.drv.link_changed();
   CHECK(change.has_value() && !*change); // the link went with the device
-  CHECK(!f.drv.ready());
-  CHECK_EQ(f.drv.stats().removals, 1u);
-  f.drv.poll();
+  CHECK(!fx.drv.ready());
+  CHECK_EQ(fx.drv.stats().removals, 1u);
+  fx.drv.poll();
   REQUIRE(hook.done);
   const io::testing::caught failed{io::testing::thrown::io_failure, io::error::io_failure};
   CHECK(thrown == failed);
-  CHECK(io::testing::caught_from([&] { (void)f.send(60, 2); }) == failed);
-  const auto resets = f.dev.resets;
-  f.drv.shutdown();
-  CHECK_EQ(f.dev.resets, resets); // not reset: it is gone
-  CHECK_EQ(f.dma.live, 0);
-  CHECK_EQ(f.pool.available(), 64u);
-  CHECK(io::testing::caught_from([&] { (void)f.send(60, 3); }) == failed);
-  f.dev.opts().removed = false; // back on the bus: init starts it again
-  REQUIRE(f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config()).has_value());
-  CHECK(f.send(60, 4));
+  CHECK(io::testing::caught_from([&] { (void)fx.send(60, 2); }) == failed);
+  const auto resets = fx.dev.resets;
+  fx.drv.shutdown();
+  CHECK_EQ(fx.dev.resets, resets); // not reset: it is gone
+  CHECK_EQ(fx.dma.live, 0);
+  CHECK_EQ(fx.pool.available(), 64u);
+  CHECK(io::testing::caught_from([&] { (void)fx.send(60, 3); }) == failed);
+  fx.dev.opts().removed = false; // back on the bus: init starts it again
+  REQUIRE(fx.drv.init(fx.dev.bus(), fx.dma, fx.mem, fx.rx_pool, small_config()).has_value());
+  CHECK(fx.send(60, 4));
+  const auto before = fx.dev.resets;
+  fx.drv.shutdown(); // present again: shutdown resets it
+  CHECK_EQ(fx.dev.resets, before + 1);
 }
 BOTH_CHIPS("a removed device fails receive and transmit with io_failure until init",
            removed_device_fails)

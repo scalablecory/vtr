@@ -243,8 +243,9 @@ Separate library; nothing else depends on it except Linux composition roots.
 
 ## Verification
 `uring_test` (stream/datagram/clock/socket source contracts over loopback, abandonment),
-`uring_tap_netns` (packet contract on a TAP in a network namespace, and the packet and
-segmentation contracts on the segmenting TAP), `uring_echo_examples`,
+`uring_tap_netns` (packet contract on a TAP in a network namespace, its converted cases
+with the interface deleted under the device, and the packet and segmentation contracts
+on the segmenting TAP), `uring_echo_examples`,
 `uring_block_test` (the block contract on a file, buffered and with `O_DIRECT` at 4096
 bytes, a skip where the file system refuses it; writes at the right offset; a file
 shrunk under it giving a short read, and `RLIMIT_FSIZE` half-way through a write giving

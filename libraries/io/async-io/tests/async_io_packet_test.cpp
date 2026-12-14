@@ -76,6 +76,11 @@ TEST_CASE("async-io: a packet receive keeps a frame too long for its lease a val
   CHECK(!is_packet_outcome(error::not_connected));
   CHECK(packet_failures::outcome(error::message_too_long));
   CHECK(!packet_failures::outcome(error::io_failure));
+  completion<std::size_t> kept{std::size_t{0}, {}};
+  CHECK(testing::caught_from([&] {
+          kept = packet_received({std::unexpected(error::message_too_long), {}});
+        }).kind == thrown::none);
+  CHECK(!kept.status && kept.status.error() == error::message_too_long);
 }
 
 TEST_CASE("async-io: raise_packet_failure throws a device's failure as io_failure with its code, "
@@ -158,6 +163,7 @@ struct loop_device {
   bool keeps_refused = false;            // holds a refused frame's lease (a leak)
   bool transmit_throws = false;          // every try_transmit throws io_failure
   error fault = error::io_failure;       // what a failed device throws
+  bool transmit_closed = false;          // a failed device's try_transmit throws closed
   bool failed = false;
   std::vector<std::vector<std::byte>> wire, inbox;
   vtr::lease held;
@@ -213,7 +219,7 @@ struct loop_device {
     if (transmit_throws)
       vtr::raise<vtr::io_failure>(error::io_failure);
     if (failed)
-      raise_packet_failure(fault);
+      raise_packet_failure(transmit_closed ? error::closed : fault);
     const std::size_t limit =
         capabilities().mtu + ethernet_header_bytes + (vlan_tagged(frame.bytes()) ? tag_room : 0);
     if ((frame.size() == 0 && !takes_empty) || frame.size() > limit) {
@@ -323,6 +329,9 @@ TEST_CASE("async-io: the packet suite's failed device must throw io_failure, the
   loop_fixture<> removed; // io_failure with the device's own code (a USB function gone)
   removed.dev.fault = error::not_connected;
   CHECK(testing::run_packet_case(removed, "failed_device_throws").ok());
+  loop_fixture<> half; // receives fail as they should; try_transmit says closed
+  half.dev.transmit_closed = true;
+  CHECK(!testing::run_packet_case(half, "failed_device_throws").ok());
 }
 
 TEST_CASE("async-io: the packet suite fails a case whose device throws where it expected a "
