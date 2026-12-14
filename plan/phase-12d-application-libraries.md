@@ -18,9 +18,11 @@ are the first application that uses phase 12's storage.
       (about 30 lines, its section 5) that builds as a Linux process and as a bootable
       image, boots on QEMU in ctest, and answers a request. It includes an async handler
       (the owner, 2026-12-13): a named coroutine handler that awaits real I/O before it
-      answers, to show what a realistic request looks like. The I/O is an outbound call
-      every host can make, such as a fetch through the `http` client from an upstream the
-      test provides, or an SNTP query (decided by the example's worker, and recorded).
+      answers, to show what a realistic request looks like. It fetches the current time
+      from a web server through the `http` client (the owner, 2026-12-13): an HTTP GET to
+      a configured upstream, whose answer (its body, or its `Date` header) the handler
+      returns. In ctest the upstream is a server the test provides; on a real network it
+      can be any web server.
       Its timeout and the upstream's failure are handled and shown (a 502 or 504 as a
       value). The QEMU test and the simulated host both exercise it, the failure
       included. In order:
