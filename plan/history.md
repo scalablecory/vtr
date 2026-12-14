@@ -8,6 +8,15 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 12e added (2026-12-13)
+
+- A transactional store (files, ordered collections, embedding collections, optimistic
+  concurrency; `txstore`, with the generic reductions in `reduce`), from a discussion
+  with the owner. The owner wants it done before hardware work, as one component, with
+  the Pi Zero 2 W as its smallest RAM target, read-only searches on every core and
+  threading as a configuration; the remaining design choices were delegated to Claude
+  (recorded in the phase file). Not part of M5; it runs after 13j.
+
 ## Phase 13i: the heap is available to no-OS code (2026-12-13)
 
 - The owner: no-OS images have the general-purpose heap and may use it where

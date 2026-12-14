@@ -169,6 +169,9 @@ milestones, open findings go into the next phase, hardware is last.
   or any outward-facing action.
 - **The general heap** (phase 13i, 2026-12-13): its design choices are Claude's; it uses
   huge pages where the CPU supports them; it is done before any hardware work.
+- **The transactional store** (phase 12e, 2026-12-13): its design choices are Claude's,
+  toward performance and flexibility; the owner's own decisions are numbered in its
+  phase file; it is done before any hardware work.
 - **C++ exceptions, an open direction** (2026-12-13): the owner wants to explore using
   exceptions properly, no-OS included, because they can shrink hot paths; research is
   under way, with measurements. Until it concludes, the freestanding "no exceptions"
