@@ -42,7 +42,7 @@ here bears on one of them.
   - littlefs: `README.md` ("Testing"); `DESIGN.md` (metadata pairs, wear leveling, bad
     blocks); `bd/lfs_emubd.h` (`lfs_emubd_config`, `LFS_EMUBD_POWERLOSS_NOOP`/`_OOO`, the
     five `LFS_EMUBD_BADBLOCK_*`); `runners/test_runner.c` (`builtin_powerlosses`: `none`,
-    `linear`, `log`, `exhaustive`; default `-Pnone,linear`); `tests/test_exhaustion.toml`
+    `linear`, `log`, `exhaustive`; default `-Pnone,linear`); littlefs's tests/test_exhaustion.toml
     (wear-leveling and distribution asserts).
   - LMDB: the Makefile's `test:` target, and `mtest.c`.
   - The crash-consistency papers:
