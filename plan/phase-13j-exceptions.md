@@ -425,10 +425,14 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             every `co_await` of a task is immediate (`when_all`'s by-value children are the
             case to check), then re-measure `coro_bench`, `http_pipeline_bench` and
             `http_frames`.
-      - [ ] `when_all(io::cancel_source&, tasks...)` in the executor (beside `when_any`),
+      - [x] `when_all(io::cancel_source&, tasks...)` in the executor (beside `when_any`),
             canceling the other children on the first throw; `coro`'s `when_all` keeps
             them running because it can't see a cancel source. Before 12d's handlers fan
-            out.
+            out. Landed: `vtr/exec/when_all.hpp`; `executor_exception_test` (a throw
+            cancels the sibling on the token, the one without it runs on, the join
+            rethrows after the last; all returning requests nothing) on linux-gcc and
+            linux-clang; `coro_exceptions_qemu`'s "coro join" case on the no-OS presets;
+            mutations in the executor's `tests/mutations.json`.
       - [ ] The benchmarks are provisional (load 1.6 to 2.0, the lock at `--max-load
             2.0`), and `tools/perf/ab.py`'s end-to-end web-app comparison was not run:
             both need a quiet machine.
@@ -436,6 +440,15 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             an await holds two of the four slots: three exceptions held across
             suspensions make the next propagation panic. Rethrowing the primary record
             when the promise holds its only reference would halve that (`cxxabi`).
+            Looked at with the elision work, not done: in `std_exceptions.cpp`'s
+            `rethrow_exception`, `primary->references == 1` alone shows the
+            `exception_ptr` is the only holder (a throw in flight, a handler or a
+            dependent each hold one), so the primary could be raised itself after an
+            `add_ref` (the throw's reference, as `prepare_throw` gives) and
+            `++state.uncaught`, with its unwind header's cleanup reset. It changes the
+            slot counts `coro_exceptions_qemu` asserts (the chain's peak 2 to 1, held
+            four to three) and the exhaustion image's case (it needs a fourth holder),
+            and the pool sizing text in decision 0096 and the coro README.
       - [ ] `web_app_uefi_tls` links the unwinder without propagation:
             `tls::server`'s `answer` and `finish` and `tls::detail::core::set_write_key`
             throw `std::bad_variant_access` (a `std::get` or `std::visit`), a
