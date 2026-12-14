@@ -269,6 +269,16 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             the same holds of the other GCC targets, and a check that a new such function
             on a throw path keeps its saves, are open.
 - [ ] E6. Runtime tests on all five no-OS presets:
+      - [ ] The GCC Arm noreturn-nothrow guard (the E5 self-review): a qemu-cortex-m build
+            check that every propagating entry (`__cxa_throw`, `__cxa_rethrow`,
+            `_Unwind_Resume`, `__cxa_end_cleanup`, `_Unwind_RaiseException`) that makes
+            calls pushes some of r4 to r11 or lr, and a source_lint rule refusing
+            `[[noreturn]]` with `noexcept` in `unwind` and `cxxabi` unless marked as not
+            propagating.
+      - [ ] A Cortex-M backtrace continues past an EXC_RETURN frame through a
+            `hal/cortex_m` hook (MSP or PSP from bit 2, basic or extended frame from bit 4,
+            the xPSR bit 9 pad), tested with a SysTick or forced-UsageFault image; a throw
+            still stops there, and FNC_RETURN stays a hard stop.
       - [ ] a riscv32 case in `unwind_frames` that feeds `lsda.hpp` the tables whose
             offsets wrap a 32-bit `size_t` and expects `truncated` (it kills E4's three
             surviving bound mutants), and a case that reaches the type-name comparison
