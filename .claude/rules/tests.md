@@ -59,7 +59,8 @@ Search this list before writing a fake, a run loop or an RNG:
   `failing.hpp`, `scripted_stream.hpp`, `report.hpp`), `vtr/allocators/testing/`,
   `vtr/random/testing/`, and `vtr/<bus>/testing/contract.hpp` for gpio, i2c, i2s, pwm and
   spi.
-- Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/sd/testing/sim_card.hpp`,
+- Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/rp1/testing/rp1_model.hpp`
+  (an RP1 block's model attaches to it), `vtr/sd/testing/sim_card.hpp`,
   `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.
 - Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`).
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`

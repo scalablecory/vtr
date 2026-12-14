@@ -307,11 +307,56 @@ QEMU models the blocks of the first six items; the last has register models.
 
 RP1's peripheral specification is public, so its blocks get models.
 
-- [ ] RP1 endpoint layer, against a simulated RP1 on the simulated PCIe bus:
+- [x] RP1 endpoint layer, against a simulated RP1 on the simulated PCIe bus:
       - its BARs, and its sub-devices given out through the resource model;
       - interrupt aggregation into MSI;
       - its resets and clocks.
-- [ ] RP1 GPIO, pin mux and pads.
+
+      `hal/rp1` (decision 0097): `identify`, `map_bars`, `chip::claim` handing each block
+      out once as a `peripheral` (registers, 2.4's aliases, clock, system address,
+      sources), one MSI-X vector per source routed to a platform line with IACK for level
+      sources, polled without MSI-X, whole-chip reset through `stop`, the root port's
+      secondary bus reset and `firmware_wait`; `pll_lock` (bounded, old setting restored
+      on timeout) and the generator functions. The simulated RP1
+      (`vtr/rp1/testing/rp1_model.hpp`) is the framework the other RP1 blocks' models
+      attach to. `rp1_test` (49 cases), `rp1_fuzz`, `tests/mutations.json`.
+      - [ ] RP1's RESETS block: no public register description; blocks reset through
+            their own drivers, the chip through the secondary bus reset.
+      - [ ] The clock generators' parent tables and frequency counter (not public): a
+            block's rate comes from the chip's table, which the composition corrects.
+      - [ ] `platform::pci_dma` offering RP1's translating, non-coherent DMA domain, for
+            RP1's own DMA and USB to reach host memory; the BCM2712 MIP as the lines is
+            13k item 15.
+      - [ ] The README's "To verify on hardware" list checked on a Pi 5 (phase 15).
+      - [ ] Benchmark numbers on a quiet machine.
+      - [ ] The adversarial review.
+- [x] RP1 GPIO, pin mux and pads.
+
+      `hal/rp1`'s `gpio.hpp` (decision 0088's concepts over decision 0097's blocks):
+      `claim_gpio` takes IO_BANK0, SYS_RIO0 and PADS_BANK0 together; `gpio_bank` gives
+      bank 0's 28 pins once (static and run-time), RIO outputs set, cleared and toggled
+      through 2.4's aliases in one store (`rp1_gpio_asm_check`), Table 4's functions per
+      pin with its empty cells refused, every pad field and the overrides, VOLTAGE_SELECT
+      from the composition; edge and level interrupts per pin through IO_BANK0's MSI-X
+      vector with IACK (or polled), a level wait's interrupt on only while it waits. The
+      register model (`tests/gpio_model.hpp`) marks what rests on Linux's behaviour.
+      `rp1_gpio_test` (27 cases: the GPIO contract with static pins polled and run-time
+      pins over MSI-X, and 25 more), `rp1_gpio_asm_check`, `rp1_gpio_fuzz`, two cases in
+      `rp1_bench`, 36 mutations in `tests/mutations.json`.
+      - [ ] GPIO banks 1 and 2: "reserved for internal use" (3.1), not driven.
+      - [ ] Filtered and debounced interrupts (F_M counts IO_BANK0 ticks: needs the TICKS
+            block, 3.8).
+      - [ ] The README's GPIO "To verify on hardware" items checked on a Pi 5 (phase 15).
+      - [ ] Benchmark numbers on a quiet machine.
+      - [ ] The adversarial review.
+      - [ ] A `level_input` concept in decision 0088 (a one-shot wait for a level, its
+            interrupt on only while waiting), taken from `rp1::gpio_bank::pin::wait_level`
+            (decision 0097 item 8) and implemented by BCM2835's GPHEN/GPLEN, with a case
+            in the GPIO contract suite.
+      - [ ] The edge lost between STATUS's read and IRQRESET (README, "Known hazards"):
+            read RIO_IN after IRQRESET and, when it differs from the level the delivered
+            edge implies, deliver the missed edge if armed. One more PCIe read per
+            delivering pin; catches an odd number of lost edges, never an even number.
 - [ ] RP1 DesignWare SSI (SPI) and DesignWare I²C.
 - [ ] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor.
 - [ ] RP1 DMA controller.

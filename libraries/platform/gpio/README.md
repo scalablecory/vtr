@@ -77,8 +77,8 @@ No coroutine frames of its own: `wait_edge` is an awaiter in the caller's frame.
 - Level-triggered interrupts (edges only).
 - Open-drain emulation, debouncing, glitch filters (a driver or caller's job).
 - More than one task waiting on one pin's edges.
-- Linux GPIO character device and no-OS implementations: the BCM2835 and RP1 drivers of
-  phase 13f bring the no-OS ones (decision 0088).
+- A Linux GPIO character device implementation. The no-OS ones are `hal/bcm2835`'s and
+  `hal/rp1`'s banks (decision 0088), which pass `testing/contract.hpp` on their models.
 
 ## Verification
 - `gpio_test`: the simulated bank passes the contract suite with static and run-time

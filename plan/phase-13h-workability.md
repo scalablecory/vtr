@@ -680,6 +680,26 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the RP1 GPIO self-review (2026-12-13): the two GPIO asm-check scripts
+        (`hal/bcm2835/tests/gpio_asm_check.py`, `hal/rp1/tests/rp1_gpio_asm_check.py`)
+        become one parameterized tool; `check_release.py` gains a names-only mode that
+        needs no build; `mutate.py --append` records an entry only after it ran and was
+        killed.
+  - [ ] From the RP1 endpoint self-review (2026-12-13):
+        - a tests rule and a lint pattern against `.error() ==` on a result that may
+          hold a value (undefined; it hid a surviving mutant). Use `error_or(...)`;
+        - a constant that rests on another OS's driver behaviour rather than a public
+          specification carries `// unverified: <source>`, so phase 15's checklist is a
+          grep; hal/rp1's clocks and block constants get the tags first;
+        - a fuzz seed generator lives in its component's `fuzz/`, never the scratchpad;
+        - once `mutate.py` can check specs without building, remove the parameter aliases
+          in `hal/rp1/include/vtr/rp1/detail/chip.hpp` kept only for stable `from` text.
+  - [ ] A build directory notices a changed toolchain file. A configured tree keeps its
+        old toolchain flags until `cmake --preset P --fresh`, so after 13j E2 changed
+        the freestanding toolchains, about 20 `*_unwind_tables` tests failed in a stale
+        tree (found by the RP1 endpoint worker, 2026-12-13). `cmake/vtr.cmake` records a
+        hash of the toolchain file and fails configure, naming `--fresh`, when it
+        differs.
   - [ ] From the 13j E2/E3 self-review (2026-12-13): `mutate.py --only N`; `mutate.py`
         sets `PYTHONDONTWRITEBYTECODE` for its oracles (a stale `.pyc` let a mutant keep
         running after its restore); `tools/bench/collect.py --wait`; `check.py gate`

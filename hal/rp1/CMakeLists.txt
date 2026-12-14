@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-rp1 VERSION 0.2.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
+
+# The Raspberry Pi RP1's PCIe endpoint layer (decision 0097): its BARs, the
+# blocks handed out once, MSI-X routing with IACK, whole-chip reset recovery, the PLLs and
+# clock generators; GPIO bank 0 (decision 0088's concepts); and the simulated RP1 on
+# pci::testing::sim_config (include/vtr/rp1/testing/), which the RP1 block drivers' tests
+# build on. Header-only.
+vtr_library(NAME rp1 KIND driver HEADER_ONLY DEPS core machine pci regs gpio async-io)
+vtr_test(NAME rp1_test SOURCES tests/rp1_test.cpp tests/rp1_clocks_test.cpp DEPS rp1)
+vtr_test(NAME rp1_gpio_test SOURCES tests/rp1_gpio_test.cpp tests/rp1_gpio_irq_test.cpp
+         DEPS rp1 gpio coro)
+vtr_fuzz(NAME rp1_fuzz SOURCES fuzz/rp1_fuzz.cpp DEPS rp1
+         CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
+vtr_fuzz(NAME rp1_gpio_fuzz SOURCES fuzz/rp1_gpio_fuzz.cpp DEPS rp1
+         CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/rp1_gpio_corpus)
+vtr_benchmark(NAME rp1_bench SOURCES benchmarks/rp1_bench.cpp DEPS rp1 gpio coro)
+vtr_example(NAME rp1_example SOURCES examples/rp1_example.cpp DEPS rp1 RUN FOOTPRINT rp1)
+# A static pin's write, clear and toggle over map_bars' mmio_window: one store of a constant
+# at a constant offset from SYS_RIO0's base, in AArch64 code (clang-20, -O2).
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND EXISTS /usr/bin/clang++-20)
+  add_test(NAME rp1_gpio_asm_check COMMAND Python3::Interpreter
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/rp1_gpio_asm_check.py /usr/bin/clang++-20 ${VTR_ROOT}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/rp1_gpio_asm_probe.cpp)
+  set_tests_properties(rp1_gpio_asm_check PROPERTIES LABELS "build-target:rp1_gpio_test")
+endif()
