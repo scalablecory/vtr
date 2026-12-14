@@ -3,12 +3,14 @@
 
 Usage: designware_seeds.py [OUT_DIR]
 
-A seed is byte 0 (bit 4: I2S, else bit 0: SPI, else I2C; bits 1 to 2: the message, I2C
-write, read, write_read, probe, SPI write, read, write_read, exchange, or I2S write, read,
-both, target-role write; bit 3: by interrupt), then one little-endian dword per hostile
-register read, in the order designware_fuzz.cpp's controllers make them (the I2C status
-registers and recovery lines, the SPI status registers and DR, the I2S ISR, overflow
-registers and receive buffers).
+A seed is byte 0 (bit 5: DMA, else bit 4: I2S, else bit 0: SPI, else I2C; bits 1 to 2:
+the message, I2C write, read, write_read, probe, SPI write, read, write_read, exchange, I2S
+write, read, both, target-role write, or DMA copy, to a peripheral, from one, decoders
+only; bit 3: by interrupt), then one little-endian dword per hostile register read, in the
+order designware_fuzz.cpp's controllers make them (the I2C status registers and recovery
+lines, the SPI status registers and DR, the I2S ISR, overflow registers and receive
+buffers; for DMA the decoders' inputs, then the DMAC's registers and the items written
+back after each enable).
 """
 import os
 import struct
@@ -40,6 +42,22 @@ def i2s(message, irqs=False):
     return 16 | (message << 1) | (8 if irqs else 0)
 
 
+def dma(message, irqs=False):
+    return 32 | (message << 1) | (8 if irqs else 0)
+
+
+# DW_axi_dmac (unverified: Linux dw-axi-dmac.h): channel interrupt bits.
+DMA_TFR, SRC_SLV_ERR, LLI_VALID_HI = 1 << 1, 1 << 7, 1 << 31
+# The DMA decoders' inputs: INTSTATUS, 128 dwords of items (8 x 64 bytes), width, status,
+# total. An item whose CTL_HI (dword 7) has LLI_VALID clear counts as written back.
+DMA_DONE_ITEMS = [0] * 128
+DMA_LIVE_ITEMS = ([0] * 7 + [LLI_VALID_HI] + [0] * 8) * 8
+
+
+def dma_prefix(intstatus=0, items=DMA_DONE_ITEMS, width=2, status=5, total=64):
+    return [intstatus, *items, width, status, total]
+
+
 # I2C, per poll while running: IC_RAW_INTR_STAT, then RXFLR and TXFLR (or, on TX_ABRT,
 # IC_TX_ABRT_SOURCE then RXFLR); before running, IC_ENABLE_STATUS.
 SEEDS = {
@@ -67,6 +85,17 @@ SEEDS = {
     'i2s-gone': seed(i2s(2), ALL_ONES),
     'i2s-target-silent': seed(i2s(3, True), *([0] * 8)),
     'i2s-both-irq': seed(i2s(2, True), *(([TXFE | RXDA] + list(range(16))) * 4)),
+    # DMA: after the prefix, the DMAC's reads (INTSTATUS, CHEN, STATUS) and the items
+    # written back at each enable.
+    'dma-decoders-gone': seed(dma(3), *dma_prefix(ALL_ONES, DMA_LIVE_ITEMS, 4, ALL_ONES, 4095)),
+    'dma-copy-done': seed(dma(0), *dma_prefix(), *DMA_DONE_ITEMS, *([DMA_TFR, 0] * 32)),
+    'dma-copy-gone': seed(dma(0), *dma_prefix(), *([ALL_ONES] * 200)),
+    'dma-copy-error': seed(dma(0), *dma_prefix(), *([SRC_SLV_ERR] * 200)),
+    'dma-never-stops': seed(dma(0), *dma_prefix(), *DMA_LIVE_ITEMS, *([1] * 2000)),
+    'dma-to-peripheral-irq': seed(dma(1, True), *dma_prefix(), *DMA_DONE_ITEMS,
+                                  *([DMA_TFR, 0, 3] * 16)),
+    'dma-from-peripheral-hostile-status': seed(dma(2), *dma_prefix(), *DMA_LIVE_ITEMS,
+                                               *([DMA_TFR, 0, ALL_ONES] * 16)),
 }
 
 
