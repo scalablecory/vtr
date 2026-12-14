@@ -680,6 +680,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - qemu-aarch64-kernel, qemu-cortex-m and qemu-riscv32 passed every test;
         - kvm-x86_64 failed 1 of 42 and qemu-aarch64 failed 1 of 34, each in a
           networked test that passes alone on both 11.1.4 and 8.2 (next sub-item).
+  - [ ] From the RP1 endpoint self-review (2026-12-13):
+        - a tests rule and a lint pattern against `.error() ==` on a result that may
+          hold a value (undefined; it hid a surviving mutant). Use `error_or(...)`;
+        - a constant that rests on another OS's driver behaviour rather than a public
+          specification carries `// unverified: <source>`, so phase 15's checklist is a
+          grep; hal/rp1's clocks and block constants get the tags first;
+        - a fuzz seed generator lives in its component's `fuzz/`, never the scratchpad;
+        - once `mutate.py` can check specs without building, remove the parameter aliases
+          in `hal/rp1/include/vtr/rp1/detail/chip.hpp` kept only for stable `from` text.
   - [ ] A build directory notices a changed toolchain file. A configured tree keeps its
         old toolchain flags until `cmake --preset P --fresh`, so after 13j E2 changed
         the freestanding toolchains, about 20 `*_unwind_tables` tests failed in a stale
