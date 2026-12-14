@@ -382,10 +382,18 @@ are the first application that uses phase 12's storage.
         326,438; hello_web 293,862 / 293,574; hello_web_https 559,078 / 558,934;
         hello_web_mdns (new) 348,118.
         - [ ] The Linux host has no mDNS or test-services part (its headers refuse them);
-          `hello_web_mdns` builds for UEFI and the twin only.
+          `hello_web_mdns` builds for UEFI and the twin only. Size S (about 120 to 160
+          lines, from `examples/web-app/linux_sockets.cpp`); uring needs nothing new
+          (`udp_options`' multicast fields, `interface_address`); the host needs
+          `--interface` and `--hostname`, an address poll (no lease event on Linux), port
+          5353 shared with avahi, a refusal message (not a panic) for the privileged ports
+          9 and 19, and a ready line; decide whether `web::mdns` takes a runtime interface.
         - [ ] web-app's UEFI handler is still its own `front` around the router (the
           request count) with `/stats` over its counters, not a plain `web::run` route
-          table.
+          table. What remains (each S to M): a router-level request count the greeting
+          reads; `/stats` over the host's counters (a host-provided state, or a route
+          binding the service set); the 30 s counter dump and `lingering_rejections` as a
+          host option or setting; the NIC choice in `web::run` (the `board_nic` item).
         - [ ] web-app's Linux, TAP, GEM and Pi compositions keep app.hpp's own mDNS and
           bulk services rather than host options.
         - [ ] `require_leaf_covers`' panic (a leaf that does not cover `<label>.local`) has
@@ -393,7 +401,13 @@ are the first application that uses phase 12's storage.
         - [ ] No QEMU test sees the summed limits: the stack's defaults already hold every
           image's options at the tests' load (the call site's mutation survives, kept in
           `examples/web-app/tests/mutations.json`); `with_needs` and `needs_of` are proven
-          by `hello_web_mdns_twin`.
+          by `hello_web_mdns_twin`. The fix (the host-options self-review): 
+          `option_services` takes its base limits from `App` (the stack's defaults when
+          absent), and web-app's test image sets them tight, so a missing sum fails to bind
+          ports 9 and 19 and panics at boot, which `m1_uefi` sees; the survives entry goes.
+        - [ ] The simulated stack asserts no socket or listener is open when it is destroyed
+          (the twins segfaulted when the environment outlived the stack); then a rule in
+          `.claude/rules/compositions.md` beside it.
       - [ ] HTTP/2 on the host's HTTPS as an opt-in `.h2` field of `web::https` (an empty
         tag by default), after checking `http2::serve_connection` can dispatch to a route
         table; it retires `examples/https`'s copy of the TLS slots (M; its `.text` was
