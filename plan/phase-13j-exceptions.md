@@ -517,6 +517,11 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             - [ ] Item 19's third row (the body reader or response writer itself throwing
                   `connection_failure` or `io_failure`): they return values until E9
                   converts http, so there is no throw to classify yet.
+            - [ ] `converted_of`, mirrored in `examples/https/https_app.hpp` and
+                  `examples/web-app/https.hpp`, moves into async-io's `legacy.hpp` as
+                  `io::converted_t` (the inverse of `legacy_stream`; it goes when
+                  `legacy.hpp` goes), at the start of E9's http item (the tls_stream
+                  self-review, 2026-12-14).
             - [ ] HTTP/2's per-stream table (500 before HEADERS, `RST_STREAM` after):
                   `http2::server` calls the buffered handler with no catch (E9's http
                   sub-item, its first part): a throwing route escapes into a detached task
