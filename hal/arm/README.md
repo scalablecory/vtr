@@ -33,7 +33,17 @@ The drivers own no memory beyond their counters. A `port` owns its two rings and
 at most one read and one write awaiter; the awaiter (in the caller's frame) owns the
 lease until the operation completes, and a canceled or closed operation hands the lease
 back unchanged. `stream` is a handle: moving it leaves the source closed; closing it
-does not stop the port (`stop` does, and fails what waits with `closed`).
+does not stop the port (`stop` does, and what waits throws `state_conflict` (`closed`)).
+
+### Errors
+The PL011 stream is a converted stream (decision 0096): a read or write on a closed
+handle, one waiting when the handle closes or the port stops, and a write after
+`shutdown_write` throw `state_conflict` (`closed`); a read into a lease with no spare
+room throws `invalid_argument`; `shutdown_write` on a closed handle throws
+`state_conflict` (`closed`). The lease goes back while the failure is thrown, and the
+port is left as it was. Values: the byte count, 0 at the BREAK, `canceled`, and
+`no_buffer_space` when another read or write already waits. The line's framing, parity
+and overrun errors are counted, never thrown (line-rate input, item 4.3).
 
 ## Bounded waits
 The console's transmit wait (`max_polls`), the busy wait in `open` before the line is

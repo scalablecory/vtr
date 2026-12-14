@@ -19,6 +19,7 @@
 #include <cstring>
 #include <vtr/arm/pl011_stream.hpp>
 #include <vtr/cadence/uart.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/io/stream_util.hpp>
@@ -117,7 +118,8 @@ task<void> poller(exec::interrupt_source& irq, port_t& p) {
 
 char pattern(int round, std::size_t i) { return static_cast<char>('a' + (round * 7 + i) % 26); }
 
-task<void> loop_test(port_t::stream& s) {
+// Each test task counts a failure the stream throws (decision 0096) as bad and ends.
+task<void> loop_rounds(port_t::stream& s) {
   for (int r = 0; r < rounds; ++r) {
     auto out = pool.try_acquire();
     auto span = out.append(chunk);
@@ -146,17 +148,30 @@ task<void> loop_test(port_t::stream& s) {
       break;
     ++round_trips;
   }
-  if (!s.shutdown_write())
-    ++bad;
+  s.shutdown_write();
   auto c = co_await s.read(pool.try_acquire());
   eof = c.status && *c.status == 0;
+}
+
+task<void> loop_test(port_t::stream& s) {
+  try {
+    co_await loop_rounds(s);
+  } catch (const vtr::failure&) {
+    ++bad;
+  }
   done = true;
   platform::self_interrupt(uart_line); // the poller's last turn
 }
 
 task<void> read_line(port_t::stream& s) {
   while (line_len < sizeof line_in - 1) {
-    auto c = co_await s.read(pool.try_acquire());
+    io::completion<std::size_t> c{};
+    try {
+      c = co_await s.read(pool.try_acquire());
+    } catch (const vtr::failure&) {
+      ++bad;
+      break;
+    }
     if (!c.status || *c.status == 0)
       break;
     const auto b = c.buffer.bytes();
@@ -178,7 +193,7 @@ task<void> read_line(port_t::stream& s) {
   platform::self_interrupt(uart_line);
 }
 
-task<void> bulk_test(exec::executor& ex, port_t& p, port_t::stream& s) {
+task<void> bulk_steps(exec::executor& ex, port_t& p, port_t::stream& s) {
   // The burst fills the receive ring while nothing reads (bounded: 30 s).
   for (int i = 0; i < 3000 && p.counters().received < 512; ++i)
     co_await ex.sleep_for(time::milliseconds(10));
@@ -188,10 +203,10 @@ task<void> bulk_test(exec::executor& ex, port_t& p, port_t::stream& s) {
     auto out = pool.try_acquire();
     auto span = out.append(write_bytes);
     for (int k = 0; k < lines_per_write; ++k) {
-      const int l = first + k;
-      const char head[] = {
-          'b', 'u', 'l', 'k', ' ', static_cast<char>('0' + l / 10), static_cast<char>('0' + l % 10),
-          ' '};
+      const int line = first + k;
+      const char tens = static_cast<char>('0' + line / 10),
+                 ones = static_cast<char>('0' + line % 10);
+      const char head[] = {'b', 'u', 'l', 'k', ' ', tens, ones, ' '};
       for (std::size_t i = 0; i < bulk_line; ++i)
         span[static_cast<std::size_t>(k) * bulk_line + i] =
             static_cast<std::byte>(i < sizeof head      ? head[i]
@@ -217,6 +232,14 @@ task<void> bulk_test(exec::executor& ex, port_t& p, port_t::stream& s) {
       break;
     }
     received += c.buffer.size();
+  }
+}
+
+task<void> bulk_test(exec::executor& ex, port_t& p, port_t::stream& s) {
+  try {
+    co_await bulk_steps(ex, p, s);
+  } catch (const vtr::failure&) {
+    ++bad;
   }
   done = true;
   platform::self_interrupt(uart_line);

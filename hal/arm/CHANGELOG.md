@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- The PL011 stream throws its failures (decision 0096, phase 13j E8): `state_conflict`
+  (`closed`) for a closed handle and for a write after the shutdown (which returned
+  `invalid_argument`), `invalid_argument` for a read into a full lease;
+  `shutdown_write()` returns nothing and throws on a closed handle.
 - 13b review fixes: the PL011 keeps its interrupt masks while open, so a full receive
   ring with nothing to send no longer stops transmission for good (P13B-1); the stream's
   BREAK is taken in steps at polls, never a busy wait (P13B-14); GIC init clears the

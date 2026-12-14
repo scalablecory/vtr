@@ -26,6 +26,7 @@
 #include <cstring>
 #include <utility>
 #include <vtr/arm/pl011.hpp>
+#include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/time/time.hpp>
 
@@ -174,7 +175,12 @@ public:
       if (!t_.register_callback(reg_, &on_cancel))
         canceled_ = t_.requested();
     }
-    io::completion<std::size_t> await_resume() noexcept { return {std::move(r_), std::move(l_)}; }
+    // Throws: state_conflict (closed) on a closed stream or one closed while the read
+    // waited; invalid_argument for a lease with no spare room. Values: bytes, 0 at the
+    // BREAK, canceled, no_buffer_space (another read waits).
+    io::completion<std::size_t> await_resume() {
+      return io::raise_failures(io::completion<std::size_t>{std::move(r_), std::move(l_)});
+    }
 
   private:
     friend class port;
@@ -217,7 +223,12 @@ public:
       if (!t_.register_callback(reg_, &on_cancel))
         canceled_ = t_.requested();
     }
-    io::completion<std::size_t> await_resume() noexcept { return {std::move(r_), std::move(l_)}; }
+    // Throws: state_conflict (closed) on a closed stream, one closed while the write
+    // waited, or after the shutdown. Values: bytes taken, canceled, no_buffer_space
+    // (another write waits).
+    io::completion<std::size_t> await_resume() {
+      return io::raise_failures(io::completion<std::size_t>{std::move(r_), std::move(l_)});
+    }
 
   private:
     friend class port;
@@ -240,8 +251,8 @@ public:
     bool canceled_ = false;
   };
 
-  // The byte stream: a handle on the port (movable; a moved-from or closed one fails
-  // every operation with error::closed).
+  // The byte stream: a handle on the port (movable; on a moved-from or closed one every
+  // operation throws state_conflict (closed)). Converted (decision 0096).
   class stream {
   public:
     stream() noexcept = default;
@@ -262,14 +273,14 @@ public:
                    io::write_option o = io::write_option::none) noexcept {
       return write_op(p_, std::move(l), t, o);
     }
-    io::result<void> shutdown_write() noexcept {
+    // Throws: state_conflict (closed) on a closed stream.
+    void shutdown_write() {
       if (!p_ || p_->closed_)
-        return std::unexpected(io::error::closed);
+        io::raise_failure(io::error::closed);
       p_->begin_shutdown();
-      return {};
     }
     // Ends the stream: a BREAK after the last byte written (as shutdown_write), then the
-    // handle lets go; waiting operations complete with error::closed.
+    // handle lets go; waiting operations throw state_conflict (closed).
     void close() noexcept {
       if (!p_)
         return;
@@ -355,8 +366,8 @@ private:
       return op.fail(io::error::canceled);
     if (closed_)
       return op.fail(io::error::closed);
-    if (shut_)
-      return op.fail(io::error::invalid_argument);
+    if (shut_) // decision 0096 R10: a write after the shutdown is a state conflict
+      return op.fail(io::error::closed);
     const auto bytes = op.l_.bytes();
     std::size_t n = bytes.size() < tx_.room() ? bytes.size() : tx_.room();
     if (n == 0 && !bytes.empty())

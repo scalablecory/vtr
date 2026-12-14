@@ -652,6 +652,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       `vtr/uring/legacy.hpp` keeps the callers (http's and http2's
                       examples, the web-app, https, hosted-http-client, multicore-http and
                       reverse-proxy Linux builds, `http_failure_test`) on the old form.
+                - [x] The PL011 stream throws (`hal/arm` README, Errors); `arm_test`'s
+                      fixture declares `throws_failures`; `pl011_fuzz` catches the kinds
+                      its sequences cause; `uart_demo` counts a thrown failure as bad
+                      (`kernel_uart_*_qemu` pass on raspi3b, raspi4b, virt and zcu102).
             - [ ] Datagrams: netstack's `udp_socket` and `udp6_socket`, io_uring's
                   `udp_socket` (bind throws; ICMP codes values per
                   `is_datagram_outcome`; `message_too_long` throws `invalid_argument`);

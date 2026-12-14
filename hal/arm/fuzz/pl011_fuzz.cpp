@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <vtr/arm/pl011_stream.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
@@ -31,9 +32,18 @@ struct state {
   bool ended = false, eof = false, reading = false, writing = false;
 };
 
+// The stream throws what decision 0096 says it throws: invalid_argument for a read with
+// an empty pool's lease, state_conflict (closed) for a write after the shutdown and for
+// what still waits at the final close. Any other kind escapes, and the detached task
+// panics.
 task<void> read_once(port_t::stream& s, state& st) {
   st.reading = true;
-  auto c = co_await s.read(st.pool.try_acquire());
+  io::completion<std::size_t> c{std::unexpected(io::error::closed), {}};
+  try {
+    c = co_await s.read(st.pool.try_acquire());
+  } catch (const vtr::invalid_argument&) {
+  } catch (const vtr::state_conflict&) {
+  }
   st.reading = false;
   if (!c.status)
     co_return;
@@ -47,7 +57,10 @@ task<void> write_once(port_t::stream& s, state& st, std::uint8_t n) {
   auto l = st.pool.try_acquire();
   if (l)
     std::memset(l.append(n % 200 + 1).data(), 'w', n % 200 + 1);
-  (void)co_await s.write(std::move(l));
+  try {
+    (void)co_await s.write(std::move(l));
+  } catch (const vtr::state_conflict&) {
+  }
   st.writing = false;
 }
 } // namespace
@@ -89,7 +102,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       break;
     default:
       if (arg % 4 == 0)
-        (void)s.shutdown_write();
+        s.shutdown_write(); // the stream stays open until the end: never throws here
       break;
     }
   }
