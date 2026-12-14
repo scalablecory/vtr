@@ -88,7 +88,7 @@ None: no containers with capacity, no coroutines, no allocation.
   the address types do not convert into one another (compile-time checks), a range end
   that would reach 2^64 is refused, a window translates only ranges wholly inside it,
   including at its edges and at the top of the address space.
-- `tests/failure_test.cpp` (`core_failure_test`): every kind's shape (compile-time), a
+- `tests/core_failure_test.cpp` (`core_failure_test`): every kind's shape (compile-time), a
   raise caught by its kind, by the root and as `std::exception`, the code, domain, detail
   (all 16 bits) and `what()` with and without a domain, `is()` telling two libraries'
   equal values apart, and every code's name. Mutations: `tests/mutations.json`, each

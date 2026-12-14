@@ -37,7 +37,7 @@ comment:
   strings) and the two functions `raise` and `failure::is` find by argument-dependent
   lookup: `constexpr const vtr::error_domain& domain_of(error) noexcept` and
   `constexpr vtr::errc to_errc(error) noexcept`. A test checks each value's `errc`, its
-  kind and its description (`libraries/core/core/tests/failure_test.cpp`, `demo`).
+  kind and its description (`libraries/core/core/tests/core_failure_test.cpp`, `demo`).
 - A handler matches a library's code by kind, then value:
   `catch (const vtr::state_conflict& e) { if (e.is(fat::error::exists)) ... }`.
 - Besides vtr's kinds, library code lets through only `std::bad_alloc` and its callees'
