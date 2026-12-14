@@ -20,6 +20,7 @@
     "i2s": ["executor"],
     "pwm": ["executor"],
     "xhci": ["executor", "pci", "dwc2"],
+    "rp1": ["executor"],
     "tls": ["executor", "uring", "tcp", "netstack", "http"]
   },
   "forbidden_kinds_transitive": {
