@@ -214,6 +214,26 @@ trailers and their entries.
   response's head goes into a scratch buffer from the pool: with none free, the
   connection is retired.
 
+### Handler failures
+A handler may throw anything (decision 0096 item 19). The server catches where it calls
+a buffered handler or awaits a streaming one, counts the failure
+(`server_stats::handler_failures`), calls the handler's `void on_failure(const
+request_head&, const std::exception*) noexcept` inside the catch when it has one
+(`nullptr` for a type not derived from `std::exception`; a handler without one pays
+nothing), and acts after leaving the catch, so nothing suspends while the exception is
+alive:
+
+| Thrown | Response | Connection |
+|---|---|---|
+| By a buffered handler, or a streaming one before its head went out | what it wrote and set is discarded: `500 Internal Server Error`, `Content-Length: 0`, the server's own fields; `what()` never reaches the client | kept by the usual rules: a streamed body is drained first, and a client still waiting for `100 Continue` gets `Connection: close` |
+| By a streaming handler after its head went out | none: no last chunk | reset when the stream is an `io::abortable_stream` (native TCP, io_uring TCP, the simulator), closed otherwise; pipelined requests behind it are not served |
+
+The request's arena goes back after the catch has ended (item 21): `on_failure` may read
+what the request allocated, and an exception pointing into it is destroyed first. A
+request the parser refuses, a body that fails to decode, and a status the handler returns
+are values, never thrown. The body reader and response writer return values too (the
+third row of item 19, their own stream failing, has no throw to catch yet).
+
 ## Limits and frames
 `http::limits` (per server, defaults): a head budget of 8192 bytes, a decoded body of 64
 KiB, 256 bytes of chunk extensions per chunk line, a trailer budget of 4096 bytes; each
@@ -297,8 +317,13 @@ pooling or name resolution (the composition connects the stream).
 - `tests/http_entries_test.cpp` (`http_entries_test`): the head and trailer budgets with
   their entries, and the arenas: lent and given back per request, taken past the
   connection, given back early, exhausted at each allocation site (server, client and
-  pipelined client), none to lend (503); reads to the buffer's end and a chunked body
-  that fills it.
+  pipelined client), none to lend (503), given back only after a handler's catch; reads
+  to the buffer's end and a chunked body that fills it.
+- `tests/http_failure_test.cpp` (`http_failure_test`): the handler-failure table above
+  over simulated streams, with and without `abort()`; the native stack and io_uring in
+  `tests/integration/http_failure_test.cpp`, the in-tree runtime on QEMU (five
+  connections failing at once within the four-slot exception pool) in
+  `tests/freestanding/http_exceptions.cpp`.
 - `tests/http_client_test.cpp` (`http_client_test`): the sequential client against the
   server and scripted responses, and each config's `valid()` with its refusal where the
   config is used (the accept loop, a connection, `begin`).
@@ -312,7 +337,9 @@ pooling or name resolution (the composition connects the stream).
   early 413 stopping a chunked upload, no buffer, failing streams and sends, excess body
   bytes, an invalid config refused, and a simulated twin against the vtr server.
   Mutations: `tests/pipeline_mutations.json` and `tests/mutations.json` (the configs'
-  `valid()`, the head budget, the arenas' checks; `tools/mutate.py --spec`).
+  `valid()`, the head budget, the arenas' checks, the handler boundary;
+  `tools/mutate.py --spec`). One boundary mutant survives, by design: the explicit close
+  of a stream without `abort()`, which the stream's destruction right after repeats.
 - `http_pipeline_fuzz`: the pipelined receive side over fuzzed response streams in fuzzed
   segments (no request left suspended, no spin, pools returned).
 - `tests/pipeline_interop_test.py` (`http_pipeline_interop`):

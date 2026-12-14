@@ -268,6 +268,55 @@ TEST_CASE("http: an arena the handler gives back early is not used by the reques
 }
 
 namespace {
+// An application exception that points into the request's arena; its destructor records
+// how many arenas had gone back when it ran.
+struct arena_failure : std::exception {
+  const char* text;
+  test_arenas* source;
+  int* released_at_destroy;
+  arena_failure(const char* in_arena, test_arenas* from, int* out_released) noexcept
+      : text(in_arena), source(from), released_at_destroy(out_released) {}
+  arena_failure(const arena_failure&) = default;
+  ~arena_failure() override { *released_at_destroy = source->released; }
+  [[nodiscard]] const char* what() const noexcept override { return text; }
+};
+
+// Copies a message into the request's arena and throws an arena_failure pointing at it;
+// on_failure reads the message there.
+struct arena_thrower {
+  test_arenas* source = nullptr;
+  int released_at_destroy = -1, released_at_failure = -1;
+  std::string seen;
+  void operator()(const http::request& rq, http::response& rs) {
+    (void)rs;
+    auto* text = static_cast<char*>(rq.arena().allocate(16, 1));
+    std::memcpy(text, "in the arena", 13);
+    throw arena_failure(text, source, &released_at_destroy);
+  }
+  void on_failure(const http::request_head& head, const std::exception* what) noexcept {
+    (void)head;
+    released_at_failure = source->released;
+    seen = what ? what->what() : "";
+  }
+};
+} // namespace
+
+TEST_CASE("http: a request's arena goes back only after the catch: on_failure reads the "
+          "arena and the exception is destroyed before it is released") {
+  fixture_t<arena_thrower> f;
+  auto source = std::make_unique<test_arenas>();
+  f.h.source = source.get();
+  std::string reply;
+  REQUIRE(f.run(exchange_with(f, *source, std::string(next_request), &reply)));
+  CHECK_EQ(count(reply, "HTTP/1.1 500 Internal Server Error"), 1u);
+  CHECK(f.h.seen == "in the arena");
+  CHECK_EQ(f.h.released_at_failure, 0);
+  CHECK_EQ(f.h.released_at_destroy, 0);
+  CHECK_EQ(source->released, 1);
+  CHECK_EQ(source->stray, 0);
+}
+
+namespace {
 // Reads the whole body (trailers included), then answers "ok", or nothing when the body
 // failed (the connection answers it). /alloc allocates from body.arena().
 struct streaming_arena_handler {

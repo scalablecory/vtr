@@ -1,0 +1,293 @@
+// The handler boundary (server.hpp's header comment; decision 0096 item 19): a handler
+// that throws before its response head went out is answered 500 with an empty body and
+// none of what it set, the connection kept by the usual rules; one that throws after it
+// gets a reset (a close on a stream without abort()), never a complete-looking body.
+// Both are counted and reach the handler's on_failure; a request the parser refuses stays
+// a value. Over simulated streams; the native stack and io_uring run it in
+// tests/integration/http_failure_test.cpp, an image in tests/freestanding/.
+#include "http_fixture.hpp"
+#include <exception>
+#include <string>
+#include <vtr/core/failure.hpp>
+#include <vtr/testing/testing.hpp>
+
+namespace {
+
+// What a handler's on_failure saw.
+struct failure_log {
+  int failures = 0;
+  int without_std = 0; // calls with nullptr: a thrown type not derived from std::exception
+  std::string last_target, last_what;
+  void record(const http::request_head& head, const std::exception* what) noexcept {
+    ++failures;
+    last_target.assign(head.target);
+    if (what)
+      last_what = what->what();
+    else
+      ++without_std;
+  }
+};
+
+// Buffered: /boom sets a status, a field and a body, then throws a vtr kind; /odd throws
+// an int; anything else answers "fine".
+struct buffered_thrower {
+  failure_log log;
+  void operator()(const http::request& rq, http::response& rs) {
+    if (rq.path() == "/boom") {
+      rs.status = 201;
+      rs.content_type = "x/secret";
+      (void)rs.add_field("X-Leak", "1");
+      (void)rs.write("never sent");
+      vtr::raise<vtr::state_conflict>(vtr::errc::exists);
+    }
+    if (rq.path() == "/odd")
+      throw 7;
+    (void)rs.write("fine");
+  }
+  void on_failure(const http::request_head& head, const std::exception* what) noexcept {
+    log.record(head, what);
+  }
+};
+
+// Buffered, with no on_failure: the boundary still answers and counts.
+struct quiet_thrower {
+  void operator()(const http::request& rq, http::response& rs) {
+    if (rq.path() == "/boom")
+      vtr::raise<vtr::io_failure>(vtr::errc::io_failure);
+    (void)rs.write("fine");
+  }
+};
+
+// Streaming: /early buffers a body and a field, unflushed, then throws; /odd throws an int
+// before writing; /read reads its body to the end or its failure, then throws; /late flushes
+// "partial " (the head goes out) and then throws; anything else answers "ok".
+struct streaming_thrower {
+  failure_log log;
+  template <class Body, class Out>
+  task<void> stream(const http::request_head& head, Body& body, Out& out) {
+    if (head.target == "/early") {
+      out.status = 201;
+      (void)out.add_field("X-Leak", "1");
+      (void)co_await out.write("secret");
+      vtr::raise<vtr::io_failure>(vtr::errc::io_failure);
+    }
+    if (head.target == "/odd")
+      throw 7;
+    if (head.target == "/read") { // reads the body until it fails, then throws
+      while (auto piece = co_await body.read())
+        if (piece->empty())
+          break;
+      vtr::raise<vtr::malformed_data>(vtr::errc::malformed);
+    }
+    if (head.target == "/late") {
+      (void)co_await out.write("partial ");
+      (void)co_await out.flush();
+      vtr::raise<vtr::protocol_failure>(vtr::errc::protocol_violation);
+    }
+    (void)co_await out.write("ok");
+  }
+  void on_failure(const http::request_head& head, const std::exception* what) noexcept {
+    log.record(head, what);
+  }
+};
+
+// A simulated stream without abort(): the server closes it instead.
+struct closing_stream {
+  sim::stream inner;
+  auto read(lease buffer, io::cancel_token stop = {}) {
+    return inner.read(std::move(buffer), stop);
+  }
+  auto write(lease buffer, io::cancel_token stop = {},
+             io::write_option option = io::write_option::none) {
+    return inner.write(std::move(buffer), stop, option);
+  }
+  io::result<void> shutdown_write() { return inner.shutdown_write(); }
+  void close() { inner.close(); }
+};
+static_assert(io::byte_stream<closing_stream> && !io::abortable_stream<closing_stream>);
+static_assert(io::abortable_stream<sim::stream>);
+
+// What the client read, and how its stream ended.
+struct transcript {
+  std::string bytes;
+  bool eof = false;
+  io::error error{};
+};
+
+// Serves one connection over `Wrap` (sim::stream or closing_stream), sends `text`,
+// half-closes, and reads until end of stream or an error.
+template <class Wrap = sim::stream, class F>
+task<void> converse(F& f, std::string text, transcript* out) {
+  auto [client, server] = sim::make_stream_pair(f.b);
+  if constexpr (std::same_as<Wrap, sim::stream>)
+    f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                      f.stats, f.stop.token()));
+  else
+    f.ex.spawn(http::serve_connection(Wrap{std::move(server)}, f.ex, f.conn_pool, f.resp_pool, f.h,
+                                      f.cfg, f.stats, f.stop.token()));
+  co_await send_text(client, f.client_pool.try_acquire(), text);
+  (void)client.shutdown_write();
+  io::cancel_source bound;
+  exec::executor::deadline dl(f.ex, bound, f.ex.now() + seconds(120));
+  for (;;) {
+    auto c = co_await client.read(f.client_pool.try_acquire(), bound.token());
+    if (!c.status) {
+      out->error = c.status.error();
+      co_return;
+    }
+    if (*c.status == 0) {
+      out->eof = true;
+      co_return;
+    }
+    out->bytes.append(reinterpret_cast<const char*>(c.buffer.bytes().data()), c.buffer.size());
+  }
+}
+
+constexpr std::string_view status_500 = "HTTP/1.1 500 Internal Server Error\r\n";
+constexpr std::string_view get_fine = "GET /fine HTTP/1.1\r\nHost: a\r\n\r\n";
+
+std::string get(std::string_view target) {
+  return "GET " + std::string(target) + " HTTP/1.1\r\nHost: a\r\n\r\n";
+}
+} // namespace
+
+TEST_CASE("http boundary: a buffered handler's throw is a 500 with an empty body and none of "
+          "its fields, and the connection serves the next request") {
+  fixture_t<buffered_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f, get("/boom") + std::string(get_fine), &seen)));
+  CHECK_EQ(count(seen.bytes, status_500), 1u);
+  CHECK_EQ(count(seen.bytes, "Content-Length: 0\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "never sent"), 0u);
+  CHECK_EQ(count(seen.bytes, "X-Leak"), 0u);
+  CHECK_EQ(count(seen.bytes, "x/secret"), 0u);
+  CHECK_EQ(count(seen.bytes, "state_conflict"), 0u); // what() never reaches the client
+  CHECK_EQ(count(seen.bytes, "HTTP/1.1 200 OK\r\n"), 1u);
+  CHECK(seen.bytes.ends_with("fine"));
+  CHECK(seen.eof);
+  CHECK_EQ(f.stats.handler_failures, 1u);
+  CHECK_EQ(f.stats.requests, 2u);
+  CHECK_EQ(f.h.log.failures, 1);
+  CHECK_EQ(f.h.log.without_std, 0);
+  CHECK(f.h.log.last_target == "/boom");
+  CHECK(f.h.log.last_what == vtr::to_string(vtr::errc::exists));
+}
+
+TEST_CASE("http boundary: a buffered handler throwing a type not derived from std::exception "
+          "is a 500, with on_failure given nullptr") {
+  fixture_t<buffered_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f, get("/odd") + std::string(get_fine), &seen)));
+  CHECK_EQ(count(seen.bytes, status_500), 1u);
+  CHECK(seen.bytes.ends_with("fine"));
+  CHECK_EQ(f.stats.handler_failures, 1u);
+  CHECK_EQ(f.h.log.failures, 1);
+  CHECK_EQ(f.h.log.without_std, 1);
+}
+
+TEST_CASE("http boundary: a handler with no on_failure is answered and counted the same") {
+  fixture_t<quiet_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f, get("/boom") + std::string(get_fine), &seen)));
+  CHECK_EQ(count(seen.bytes, status_500), 1u);
+  CHECK(seen.bytes.ends_with("fine"));
+  CHECK_EQ(f.stats.handler_failures, 1u);
+}
+
+TEST_CASE("http boundary: a streaming handler's throw before its head is a 500 with none of "
+          "what it buffered, its unread body drained and the connection kept") {
+  fixture_t<streaming_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f,
+                         "POST /early HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello" +
+                             get("/odd") + std::string(get_fine),
+                         &seen)));
+  CHECK_EQ(count(seen.bytes, status_500), 2u);
+  CHECK_EQ(count(seen.bytes, "Content-Length: 0\r\n"), 2u);
+  CHECK_EQ(count(seen.bytes, "secret"), 0u);
+  CHECK_EQ(count(seen.bytes, "X-Leak"), 0u);
+  CHECK_EQ(count(seen.bytes, "201"), 0u);
+  CHECK_EQ(count(seen.bytes, "HTTP/1.1 200 OK\r\n"), 1u);
+  CHECK(seen.bytes.ends_with("ok"));
+  CHECK(seen.eof);
+  CHECK_EQ(f.stats.handler_failures, 2u);
+  CHECK_EQ(f.stats.requests, 3u);
+  CHECK_EQ(f.h.log.failures, 2);
+  CHECK_EQ(f.h.log.without_std, 1);
+}
+
+TEST_CASE("http boundary: a streaming handler's throw before its head, with the client still "
+          "waiting for 100 Continue, is a 500 that closes the connection") {
+  fixture_t<streaming_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f,
+                         "POST /early HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n"
+                         "Expect: 100-continue\r\n\r\n",
+                         &seen)));
+  CHECK_EQ(count(seen.bytes, status_500), 1u);
+  CHECK_EQ(count(seen.bytes, "Connection: close\r\n"), 1u);
+  CHECK(seen.eof);
+  CHECK_EQ(f.stats.handler_failures, 1u);
+}
+
+TEST_CASE("http boundary: a streaming handler that throws after its body failed is answered "
+          "500, not the body's status, and the connection closes") {
+  fixture_t<streaming_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f,
+                         "POST /read HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+                         "zz\r\n",
+                         &seen)));
+  CHECK_EQ(count(seen.bytes, status_500), 1u);
+  CHECK_EQ(count(seen.bytes, "HTTP/1.1 400 "), 0u);
+  CHECK_EQ(count(seen.bytes, "Connection: close\r\n"), 1u);
+  CHECK_EQ(f.stats.handler_failures, 1u);
+}
+
+TEST_CASE("http boundary: a streaming handler's throw after its head resets the stream: no "
+          "last chunk, and the client reads a reset, not end of stream") {
+  fixture_t<streaming_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f, get("/late") + std::string(get_fine), &seen)));
+  CHECK_EQ(count(seen.bytes, "HTTP/1.1 200 OK\r\n"), 1u);
+  CHECK_EQ(count(seen.bytes, "partial "), 1u);
+  CHECK_EQ(count(seen.bytes, "\r\n0\r\n\r\n"), 0u);
+  CHECK_EQ(count(seen.bytes, status_500), 0u);
+  CHECK(!seen.eof);
+  CHECK(seen.error == io::error::connection_reset);
+  CHECK_EQ(f.stats.handler_failures, 1u);
+  CHECK_EQ(f.stats.requests, 1u); // the pipelined request behind it is never served
+  CHECK(f.h.log.last_target == "/late");
+}
+
+TEST_CASE("http boundary: a close-delimited HTTP/1.0 body cut by a throw ends in a reset, so it "
+          "never looks whole") {
+  fixture_t<streaming_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f, "GET /late HTTP/1.0\r\n\r\n", &seen)));
+  CHECK_EQ(count(seen.bytes, "partial "), 1u);
+  CHECK(!seen.eof);
+  CHECK(seen.error == io::error::connection_reset);
+}
+
+TEST_CASE("http boundary: a stream without abort() is closed after a throw past the head, with "
+          "no last chunk") {
+  fixture_t<streaming_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse<closing_stream>(f, get("/late") + std::string(get_fine), &seen)));
+  CHECK_EQ(count(seen.bytes, "partial "), 1u);
+  CHECK_EQ(count(seen.bytes, "\r\n0\r\n\r\n"), 0u);
+  CHECK(seen.eof);
+  CHECK_EQ(f.stats.handler_failures, 1u);
+  CHECK_EQ(f.stats.requests, 1u);
+}
+
+TEST_CASE("http boundary: a request the parser refuses is answered by value, not counted as a "
+          "handler failure") {
+  fixture_t<buffered_thrower> f;
+  transcript seen;
+  REQUIRE(f.run(converse(f, "GET /fine HTTP/1.1\r\nHost a\r\n\r\n", &seen)));
+  CHECK_EQ(count(seen.bytes, "HTTP/1.1 400 "), 1u);
+  CHECK_EQ(f.stats.handler_failures, 0u);
+  CHECK_EQ(f.h.log.failures, 0);
+}

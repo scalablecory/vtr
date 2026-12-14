@@ -17,13 +17,13 @@ Every failure and outcome is classified by item 4's ordered test, the first that
 a broken invariant panics (`VTR_ASSERT`); an outcome the caller's control flow handles,
 input a peer can send at line rate, exhaustion the caller can wait out, and cancellation
 are values; everything else throws one of the eight kinds. Where the choice is not
-obvious, the comment says which class it is and why. The example
-(`libraries/net/http/include/vtr/http/server.hpp`, the handler boundary):
+obvious, the comment says which class it is and why. The example, from the end of the
+handler-boundary paragraph of `libraries/net/http/include/vtr/http/server.hpp`'s header
+comment:
 
 ```cpp
-// A request the parser refuses is a value (decision 0096 item 4.3: a client sends one per
-// request, so a throw would let it choose how often the server pays for one); the
-// handler's own exception is caught here and answered 500 (item 19).
+// A request the parser refuses is a value, not a throw (item 4.3: a client sends one per
+// request, so a throw would let it choose how often the server pays for one).
 ```
 
 ## Throwing

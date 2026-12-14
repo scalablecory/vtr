@@ -422,9 +422,26 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             and `std::exception`, code, domain, 16-bit detail, `what()`, `is()` across
             two domains) on linux-gcc and linux-clang; 8 of 8 mutations killed
             (`libraries/core/core/tests/mutations.json`).
-      - [ ] `http`'s handler boundary (decision 0096 item 19: the 500, the aborted
+      - [x] `http`'s handler boundary (decision 0096 item 19: the 500, the aborted
             stream, `handler_failures`, `on_failure`) and the arena order of item 21,
-            tested both sides, before 12d's `web` starts.
+            tested both sides, before 12d's `web` starts. Evidence: http's README
+            `### Handler failures` (the table); `http_failure_test` (buffered and
+            streaming, before and after the head, a std and a non-std type, no
+            `on_failure`, the body drained, `100 Continue` pending, a failed body, HTTP/1.0,
+            a stream without `abort()`, a parser refusal staying a value) and
+            `http_entries_test`'s arena-order case; `http_failure_integration_test` on the
+            native stack over the simulator and on io_uring loopback (a 500 then the next
+            request; a reset after the head); `http_exceptions_qemu` on the in-tree
+            runtime (five connections failing at once: two pool slots in the catch, the
+            pool empty after; a buffered failure takes one). Mutations in
+            `libraries/net/http/tests/mutations.json`: 14 of 15 killed, one survivor
+            recorded (a close the stream's destruction repeats).
+            - [ ] Item 19's third row (the body reader or response writer itself throwing
+                  `connection_failure` or `io_failure`): they return values until E9
+                  converts http, so there is no throw to classify yet.
+            - [ ] HTTP/2's per-stream table (500 before HEADERS, `RST_STREAM` after):
+                  `http2::server` calls the buffered handler with no catch (E9's http
+                  sub-item).
       - [x] Whether `io::byte_stream` gains an abort operation (TCP RST) for item 19's
             aborted stream. Decided: a refinement, `io::abortable_stream` (`abort()
             noexcept`: queues the reset, never awaits; the peer reads `connection_reset`,
@@ -439,10 +456,25 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             - [ ] `tls_stream` forwards no `abort()` to its transport, so an HTTPS
                   response aborted after its head closes with `close()` (E9's security
                   sub-item, or the web-app's HTTPS twin).
-      - [ ] A new .claude/rules/errors.md, loaded with `.hpp` and `.cpp` files: the how of
+      - [x] A new .claude/rules/errors.md, loaded with `.hpp` and `.cpp` files: the how of
             decision 0096 items 11 to 17, citing 0096 for the why. It replaces the
             error sentences spread over `code.md`, the `new-library` conventions and
             SKILL.md, and gives one example of an item-4 classification comment.
+            Evidence: `.claude/rules/errors.md` (its example is the comment on
+            `http/server.hpp`'s handler boundary); the interim E8 sentences rewritten in
+            `CLAUDE.md`, `ARCHITECTURE.md`, `plan/rules.md`, `code.md` and the
+            `new-library` skill; `.claude/README.md` lists the rule.
+            - [ ] `tools/interim.py E8` still lists five sentences that wait on E9 or
+                  13i: decisions 0097 and 0098, `hal/designware/README.md`,
+                  `hal/rp1/README.md` and `plan/rules.md`'s configuration-validation
+                  line; each goes when its library converts.
+      - [ ] The redesign itself (this item's first line): what it needs is a per-concept
+            pass deciding, under item 4, which operations throw (open, bind, a device's
+            start, a block device's write) and which stay values (`read`, `write`,
+            `receive` completions, `try_*`, cancellation), then `io::result` and
+            `io::completion` reshaped to match, every contract suite's cases rewritten
+            to expect the kinds, and the three implementations of each concept changed
+            together; none of it is started here.
 - [x] Before E6: the interim "until E6" sentences carry one fixed marker phrase, and a
       script lists every sentence that has it, so E6 removes them all (seven files and
       three spellings today). Evidence: the marker `until 13j's E<n>`;
