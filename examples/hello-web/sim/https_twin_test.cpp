@@ -290,3 +290,22 @@ TEST_CASE("hello-web https twin: on a lossy, duplicating, reordering link HTTPS 
     CHECK_EQ(t.request("/").code, 200);
   }
 }
+
+// The check the host makes when an application asks for web::mdns and web::https: the
+// leaf's subjectAltName must cover <label>.local.
+TEST_CASE("hello-web https twin: the test leaf covers vtr.local and no other mDNS name") {
+  const std::span<const std::byte> chain[] = {
+      std::as_bytes(std::span(web_app::credentials::leaf)),
+      std::as_bytes(std::span(web_app::credentials::intermediate))};
+  CHECK(web_host::leaf_covers(chain, "vtr.local"));
+  CHECK(!web_host::leaf_covers(chain, "other.local"));
+  CHECK(!web_host::leaf_covers(chain, "vtr"));
+  CHECK(!web_host::leaf_covers(tls::certificate_chain{}, "vtr.local"));
+  // The intermediate has no name for vtr.local: only the leaf counts.
+  const std::span<const std::byte> intermediate_first[] = {chain[1], chain[0]};
+  CHECK(!web_host::leaf_covers(intermediate_first, "vtr.local"));
+  // The label the application gives, with ".local" added, passes (a panic otherwise).
+  const web::tls_credentials credentials(
+      chain, std::as_bytes(std::span<const std::uint8_t, 32>(web_app::credentials::key)));
+  web_host::require_leaf_covers(credentials, "vtr");
+}

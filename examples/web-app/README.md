@@ -3,7 +3,7 @@
 The M1 application ([M1 definition](../../plan/milestones.md#m1-definition)): it configures its address with DHCPv4 where
 the composition owns addressing, answers mDNS for `vtr.local`, and serves HTTP/1.1 with a
 greeting and its uptime. Decision 0020. For tests and measurements the test builds also
-serve TCP discard (port 9) and chargen (port 19), two sessions each (`bulk.hpp`, decision
+serve TCP discard (port 9) and chargen (port 19), two sessions each (`<vtr/web_host/bulk.hpp>`, decision
 0022), and the counters at `/stats`. The native builds ship without them: `web_app_tap`
 and `web_app_uefi` are the defaults, `web_app_tap_test` and `web_app_uefi_test` (defined
 `VTR_WEB_APP_TEST_SERVICES`) the builds the composition, interop and performance tests
@@ -56,7 +56,7 @@ in the file of its "Defined in" column) unless the row says otherwise.
 
 | Macro | Set by | Selects |
 |---|---|---|
-| `TEST_SERVICES` | the `_test` images and the Pi twins | discard, chargen and `/stats` (`bulk.hpp`) |
+| `TEST_SERVICES` | the `_test` images and the Pi twins | discard, chargen and `/stats` (`<vtr/web_host/bulk.hpp>`; on UEFI, `web::test_services`) |
 | `TLS` | the `_tls` builds, `m1_sim_https` | HTTPS on 443 beside HTTP (`https.hpp`). It also changes constants in shared headers: 48 connections, not 32 (`native.hpp`), and 4 accept loops, not 3 (`app.hpp`), so every file of one build must agree on it |
 | `TLS_TEST` | the `_tls_test` builds, `m1_sim_https` | the public test credentials are allowed (`credentials_check.hpp`), and `/stats` |
 | `TLS_CREDENTIALS="file"` | `web_app_uefi_tls(_test)`; for the shipped image, the CMake cache variable of the same name | the header that holds the certificate chain and key |
@@ -85,9 +85,10 @@ in the file of its "Defined in" column) unless the row says otherwise.
   `web_app_uefi_e1000e`, `web_app_uefi_igb`, x86-64 only): bootable images on the UEFI
   web host's machine (`platforms/web-host/uefi`, `<vtr/web_host/uefi.hpp>`), which seeds
   the generator, brings up the NIC, the native stack and DHCP, prints the boot lines and
-  runs the loop. The file is the service set the host runs (`uefi_host::run_services`):
-  the app's sockets, mDNS, HTTP and, by macro, the test services or HTTPS, the counter
-  dump and the ready line. The NIC is the host's template parameter, chosen at compile
+  runs the loop. The host's set with options (`uefi_host::option_services`, decision
+  0104) serves mDNS (`web::mdns`, with the ready line), HTTP and, by macro, the test
+  services (`web::test_services`) or HTTPS (`web::https`); the file is the app's own part:
+  its routes behind `front`, `/stats`, the counters and the 30 s dump. The NIC is the host's template parameter, chosen at compile
   time (decision 0060): virtio-net, or QEMU's Intel 82574L (`VTR_WEB_APP_NIC_E1000E`) or
   82576 (`VTR_WEB_APP_NIC_IGB`), one driver per image.
 - `cmake/`: the builds, one file per service or board (`common.cmake`: the app's

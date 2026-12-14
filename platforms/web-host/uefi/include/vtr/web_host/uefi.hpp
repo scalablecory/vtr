@@ -1,6 +1,6 @@
 // The UEFI web host's machine and its hook for services: what `web::run<Api>`
-// (<vtr/web/app.hpp>) runs on, and what an image that serves more than a route table runs
-// on directly (examples/web-app/uefi.cpp: mDNS, the test services, TLS). The machine, built
+// (<vtr/web/app.hpp>) runs on, and what the host's option set (uefi_services.hpp; its
+// application examples/web-app/uefi.cpp) and any other service set run on. The machine, built
 // by src/host.cpp and the NIC's start: the root generator seeded from the platform's
 // entropy (RDSEED or RDRAND, RNDR; the image refuses to start without it), the NIC on PCI
 // with its MSI-X wired to the executor's interrupt source, the native stack, the DHCP

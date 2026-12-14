@@ -328,7 +328,7 @@ are the first application that uses phase 12's storage.
           slots rather than using `web_host::https_server`.
         - [ ] `signer_or_panic`'s refusal of a key that is not the leaf's has no test (a
           panic at construction; the spec keeps it as surviving).
-      - [ ] mDNS and the discard, chargen and bulk services as optional host services with
+      - [x] mDNS and the discard, chargen and bulk services as optional host services with
         pay-for-use gates (S to M). What it needs from the host (the HTTPS-on-host
         self-review, 2026-12-14): `run` takes any set of options in any order, each
         recognised by its type (a `web::host_option` concept, so one constrained plain
@@ -337,14 +337,41 @@ are the first application that uses phase 12's storage.
         fail to bind and panic); the test services on the shared connection budget or a
         reserve of their own; an `mdns` option taking the host name, with the host checking
         under `https` that the certificate covers `<name>.local`; a footprint gate per
-        option, shaped like `hello_web_footprint_no_tls`;
+        option, shaped like `hello_web_footprint_no_tls`. Landed (decision 0104, amending
+        0103 item 1): `web::host_option` and `web_host::split_options`, one `run` per host;
+        `web::mdns("vtr")`, `web::test_services{}` and `web::https` each with a part per
+        host (`host_*.hpp`), the UEFI and sim parts on `native_mdns` and
+        `native_test_services` in `common` (the bulk services moved there); the UEFI set
+        `option_services<App, Nic, Options...>` sums each option's `needs` into the stack
+        limits; the test services take a reserve of their own (`2 * bulk_sessions + 2`
+        connections, two listeners); `require_leaf_covers` under `mdns` and `https`.
+        web-app's UEFI images run on the set (`uefi.cpp` keeps its routes, counters, dump
+        and NIC counters); `hello_web_mdns` (hello.cpp plus `web::mdns("vtr")`) with its
+        twin and QEMU test; gates `hello_web_footprint_no_{tls,mdns,test_services}` and
+        `hello_web_mdns_footprint`. `.text` (kvm-x86_64, `footprint.py report`), before
+        and after: web_app_uefi 314,998 / 313,910; web_app_uefi_test 335,318 / 334,854;
+        web_app_uefi_tls 577,839 / 577,745; web_app_uefi_tls_test 588,383 / 588,833;
+        web_app_uefi_e1000e 307,014 / 305,910; web_app_uefi_e1000e_test 326,998 /
+        326,438; hello_web 293,862 / 293,574; hello_web_https 559,078 / 558,934;
+        hello_web_mdns (new) 348,118.
+        - [ ] The Linux host has no mDNS or test-services part (its headers refuse them);
+          `hello_web_mdns` builds for UEFI and the twin only.
+        - [ ] web-app's UEFI handler is still its own `front` around the router (501,
+          the request count, `/stats`), not a plain `web::run` route table.
+        - [ ] web-app's Linux, TAP, GEM and Pi compositions keep app.hpp's own mDNS and
+          bulk services rather than host options.
+        - [ ] `require_leaf_covers`' panic (a leaf that does not cover `<label>.local`) has
+          no test: a panic at start; the covered case and `leaf_covers` are tested.
+        - [ ] The summed limits are proven only on UEFI (a mutation in
+          `examples/web-app/tests/mutations.json`); the sim host's stack is the test's.
       - [ ] HTTP/2 on the host's HTTPS as an opt-in `.h2` field of `web::https` (an empty
         tag by default), after checking `http2::serve_connection` can dispatch to a route
         table; it retires `examples/https`'s copy of the TLS slots (M; its `.text` was
         never measured, its bss about 3.5 MiB at 24 slots);
-      - [ ] `libraries/net/web`'s `fetch.hpp` names four parameters `arena`, which shadows
+      - [x] `libraries/net/web`'s `fetch.hpp` names four parameters `arena`, which shadows
         `bind.hpp`'s `web::arena` under GCC's `-Wshadow` when `bind.hpp` comes first: rename
-        them `into`, with a linux-gcc translation unit including both in that order;
+        them `into`, with a linux-gcc translation unit including both in that order
+        (`web_fetch_test.cpp` includes bind.hpp, then fetch.hpp);
       - [ ] the GEM, Raspberry Pi and kernel boards, later, as add-board work per board.
     - [ ] A ctest for the Linux host: `hello_web_linux` and `hello_web_https_linux` (the
       routes over HTTP and HTTPS in a network namespace, SIGTERM's exit) landed with the

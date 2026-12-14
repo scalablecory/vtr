@@ -1,7 +1,8 @@
 // web::basic_fetcher over the native stack on a simulated segment: a name resolved by the
 // scripted DNS server (vtr/dns/testing/server.hpp) and a scripted upstream that answers,
 // sends what is not HTTP, says nothing, sends too much or hangs up; each way a get ends,
-// the arena holding what it keeps, and a stop that ends it at once.
+// the arena holding what it keeps, and a stop that ends it at once. bind.hpp comes before
+// fetch.hpp so that GCC's -Wshadow sees fetch.hpp's parameters after `web::arena` exists.
 #include <cstring>
 #include <optional>
 #include <string_view>
@@ -11,6 +12,7 @@
 #include <vtr/net/legacy.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/web/bind.hpp>
 #include <vtr/web/fetch.hpp>
 
 using namespace vtr;
