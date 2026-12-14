@@ -29,6 +29,8 @@ std::string_view reason_of(std::uint16_t code) noexcept {
     return "Unprocessable Content\n";
   case 500:
     return "Internal Server Error\n";
+  case 501:
+    return "Not Implemented\n";
   case 503:
     return "Service Unavailable\n";
   default:
@@ -71,6 +73,15 @@ bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::st
     at += methods[i].size();
   }
   return rs.add_field("Allow", {out, size});
+}
+
+bool standard_method(std::string_view method) noexcept {
+  static constexpr std::string_view known[] = {"GET",     "HEAD",    "POST",  "PUT",  "DELETE",
+                                               "CONNECT", "OPTIONS", "TRACE", "PATCH"};
+  for (const std::string_view k : known)
+    if (k == method)
+      return true;
+  return false;
 }
 
 } // namespace vtr::web::detail

@@ -373,3 +373,44 @@ TEST_CASE("web: a coroutine handler fetches from an upstream through the client 
   CHECK_EQ(f.state.runs, 2u);
   CHECK_EQ(f.arenas->lent, f.arenas->returned);
 }
+
+namespace {
+struct boot_clock {
+  std::int64_t unix_time() const noexcept { return 784111777; }
+};
+struct plain_api : web::routes<web::get<"/plain", plain>> {};
+} // namespace
+
+// RFC 9110 6.6.1: a server with a clock sends Date; the router has one only over a clock.
+TEST_CASE("web: a served router over a wall clock state sends Date, and one without sends none") {
+  fixture f;
+  boot_clock clock;
+  web::router<plain_api, boot_clock> dated(clock);
+  web::router<plain_api> undated;
+  std::string with, without;
+  REQUIRE(f.run(exchange(f, dated, "GET /plain HTTP/1.1\r\nHost: a\r\n\r\n", &with)));
+  REQUIRE(f.run(exchange(f, undated, "GET /plain HTTP/1.1\r\nHost: a\r\n\r\n", &without)));
+  CHECK(with.find("\r\nDate: Sun, 06 Nov 1994 08:49:37 GMT\r\n") != std::string::npos);
+  CHECK(without.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK_EQ(without.find("\r\nDate:"), std::string::npos);
+}
+
+// RFC 9110 9.3.7: a successful OPTIONS without content sends Content-Length: 0.
+TEST_CASE("web: a served OPTIONS * is 200 with Allow and Content-Length 0") {
+  fixture f;
+  web::router<plain_api> r;
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r,
+                         "OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n"
+                         "BREW /plain HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
+  const auto second = reply.find("HTTP/1.1 501 Not Implemented\r\n");
+  REQUIRE(second != std::string::npos);
+  const std::string first = reply.substr(0, second);
+  CHECK(first.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(first.find("\r\nAllow: GET, HEAD\r\n") != std::string::npos);
+  CHECK(first.find("\r\nContent-Length: 0\r\n") != std::string::npos);
+  CHECK(first.ends_with("\r\n\r\n"));
+  CHECK_EQ(r.stats().server_options, 1u);
+  CHECK_EQ(r.stats().not_implemented, 1u);
+}

@@ -319,5 +319,16 @@
   "test": "uri_test",
   "filter": "an http target with an empty host is refused",
   "why": "equals_lower compares with case: \"HTTPS\" is not https"
- }
+ },
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "      if (!in(c, detail::unreserved | detail::sub_delim) && c != ':')", "to": "      if (false)", "test": "uri_test", "filter": "checks an IP literal's characters", "why": "an IP literal's '%' (a zone) passes the light split"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (host_end == std::string_view::npos || host_end == 1)", "to": "    if (host_end == std::string_view::npos)", "test": "uri_test", "filter": "checks an IP literal's characters", "why": "an empty IP literal \"[]\" passes the light split"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (!valid_chars(text.substr(0, at), detail::unreserved | detail::sub_delim | detail::colon_at))", "to": "    if (false)", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes any userinfo"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "    if (!valid_chars(text.substr(0, host_end), detail::unreserved | detail::sub_delim))", "to": "    if (false)", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes any reg-name"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "  return text[host_end] == ':' && all_digits(text.substr(host_end + 1));", "to": "  return text[host_end] == ':';", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes a port that is not digits"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "  return text[host_end] == ':' && all_digits(text.substr(host_end + 1));", "to": "  return all_digits(text.substr(host_end + 1));", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes text after an IP literal's ']'"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "  if (!has_host &&", "to": "  if (false &&", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "an http target with an empty host passes the light split (RFC 9110 4.2.1)"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "  if (!valid_scheme(scheme) || !rest.starts_with(\"//\"))", "to": "  if (rest.size() < 2)", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes a target with no authority or a bad scheme"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "  if (!valid_path(out.path))\n    return std::nullopt;\n  if (mark != std::string_view::npos) {", "to": "  if (mark != std::string_view::npos) {", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes any path"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "    out.has_query = true;\n    if (!valid_chars(out.query, query_chars))", "to": "    out.has_query = true;\n    if (false)", "test": "uri_test", "filter": "split_absolute_target refuses what parse_target refuses", "why": "the light split takes any query"},
+ {"file": "libraries/net/uri/src/uri.cpp", "from": "    out.query = rest.substr(mark + 1);", "to": "    out.query = rest.substr(mark);", "test": "uri_test", "filter": "gives the path and query parse_target gives", "why": "the query keeps its '?'"}
 ]

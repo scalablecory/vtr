@@ -1,5 +1,5 @@
 // The router's own responses, in plain functions (src/respond.cpp): a status with its
-// reason phrase, a text body, and a 405's Allow field.
+// reason phrase, a text body, an Allow field, and which methods a standard defines.
 #pragma once
 
 #include <cstdint>
@@ -25,5 +25,10 @@ void write_text(http::response& rs, std::string_view text) noexcept;
 // it, or the response has no room for another field.
 bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::string_view> methods,
                  alloc::arena_ref arena) noexcept;
+
+// Whether RFC 9110 9.3 (GET, HEAD, POST, PUT, DELETE, CONNECT, OPTIONS, TRACE) or RFC 5789
+// (PATCH) defines `method`, compared with case (RFC 9110 9.1): the router answers 501 for
+// any other method no route names.
+[[nodiscard]] bool standard_method(std::string_view method) noexcept;
 
 } // namespace vtr::web::detail

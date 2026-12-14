@@ -13,6 +13,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   rules), each writing into the caller's arena. Every outcome is a value
   (`uri::outcome`). Tested against every example of RFC 3986 5.4 and Go's
   `net/url` resolution table; fuzzed by `uri_fuzz`; benchmarked by `uri_bench`.
+- `split_absolute_target` and `origin_parts`: an absolute-form target's path and query
+  for a server that routes by them, checked as `parse_target` checks it but for an IP
+  literal's groups, and linking none of the full parse (`web`'s router uses it).
+  Tested against `parse_target` in `uri_test` and differentially in `uri_fuzz`.
 - `parse_target` refuses CONNECT with an empty host or port (RFC 9110 9.3.6) and an
   http or https target without a host (RFC 9110 4.2.1, 4.2.2). `request_target::size`
   and `write` recompose every form (authority-form's `ref` would give "//" and the

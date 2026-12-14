@@ -9,14 +9,24 @@
 //   http::serve(..., app, ...);
 //
 // Per request it reads the method (once, to an id), the path and query of the target
-// (origin-form, or absolute-form through uri::parse_target), the fields some predicate
-// reads (one pass; none when no predicate reads one) and the query parameters some
+// (origin-form, or absolute-form through uri::split_absolute_target), the fields some
+// predicate reads (one pass; none when no predicate reads one) and the query parameters some
 // query_is reads (one pass), then walks the table's trie (detail/match.hpp). The route
 // that takes the request is recorded, then its parameters bound and its handler called, or
 // a coroutine handler's task built (detail/invoke.hpp). When none takes it the answer is, in order:
 // the first status a refusing predicate gave (415, 406, or its own), 405 with Allow when the path
 // matched with other methods (HEAD with every GET), else 404. A target that is not a request-target
 // is 400. Each rejection has a short text body.
+//
+// Before routing: a method no route names and no standard defines (RFC 9110 9.3's eight and
+// RFC 5789's PATCH) is 501 (RFC 9110 15.6.2), whatever its target; a route naming one
+// (route<"BREW", ...>) routes it. `OPTIONS *` (RFC 9110 9.3.7, RFC 9112 3.2.4) asks about the
+// server itself: 200 with an Allow field listing every method the table routes (HEAD with
+// GET) and no content (Content-Length: 0); "*" with another method is 400.
+//
+// A state object that is a wall clock (the wall_clock concept: `std::int64_t unix_time()
+// const`) gives the router a unix_time() member, so http and http2 send Date (RFC 9110
+// 6.6.1) on every response; without one the router has no such member and Date is omitted.
 //
 // What it relies on: an origin-form target is split on its first '?' and routed without
 // uri::parse_target, so its caller has refused a target holding a byte outside visible
@@ -34,6 +44,7 @@
 // its route recorded first, so on_failure names it though other requests ran meanwhile.
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <exception>
 #include <span>
@@ -61,10 +72,29 @@ struct router_stats {
   std::uint64_t not_acceptable = 0;     // 406
   std::uint64_t unsupported_media = 0;  // 415
   std::uint64_t bad_request = 0;        // 400: a bad target, capture, query or escape
-  std::uint64_t no_room = 0;  // 500: the arena could not hold a decoded value or the Allow
-  std::uint64_t refused = 0;  // another status a header predicate gave
-  std::uint64_t failures = 0; // handlers that threw (on_failure)
+  std::uint64_t no_room = 0;         // 500: the arena could not hold a decoded value or the Allow
+  std::uint64_t refused = 0;         // another status a header predicate gave
+  std::uint64_t failures = 0;        // handlers that threw (on_failure)
+  std::uint64_t not_implemented = 0; // 501: a method no route names and no standard defines
+  std::uint64_t server_options = 0;  // OPTIONS * answered 200 with Allow
 };
+
+// A state object the router reads the time of day from: seconds since 1970 (UTC). Called on
+// every response, from the server's head formatting, which cannot fail: a throw terminates.
+template <class T>
+concept wall_clock = requires(const T& clock) {
+  { clock.unix_time() } -> std::same_as<std::int64_t>;
+};
+
+namespace detail {
+// The index of the first wall_clock among `S...` (their count when none is).
+template <class... S>
+consteval std::size_t first_clock() noexcept {
+  std::size_t at = 0;
+  (void)((wall_clock<S> ? false : (++at, true)) && ...);
+  return at;
+}
+} // namespace detail
 
 // A route as a log names it: "GET" and "/todos/{id}" (static strings).
 struct route_name {
@@ -111,6 +141,15 @@ public:
   }
 
   [[nodiscard]] const router_stats& stats() const noexcept { return stats_; }
+
+  // The first wall_clock state's time of day; only a router over one has this member, so
+  // the server sends Date only then.
+  [[nodiscard]] std::int64_t unix_time() const noexcept
+    requires(wall_clock<State> || ...)
+  {
+    return std::get<detail::first_clock<State...>()>(states_).unix_time();
+  }
+
   // The route whose handler threw last (empty before any did).
   [[nodiscard]] route_name last_failure() const noexcept {
     route_name out{};
@@ -130,17 +169,21 @@ private:
   void dispatch(const http::request& rq, http::response& rs, Out& out) {
     typename matcher::state s{};
     s.head = &rq.head;
+    s.method = matcher::method_id(rq.method());
+    if (s.method == 0xff && !detail::standard_method(rq.method()))
+      return refuse(rq, rs, 501);
     std::string_view path, query;
     const std::string_view target = rq.target();
     if (!target.empty() && target.front() == '/') {
       const std::size_t mark = target.find('?');
       path = target.substr(0, mark);
       query = mark == std::string_view::npos ? std::string_view{} : target.substr(mark + 1);
+    } else if (target == "*" && rq.method() == "OPTIONS") {
+      return answer_options(rq, rs);
     } else if (!split_other(rq, path, query)) {
       return refuse(rq, rs, 400);
     }
     s.escaped = path.find('%') != std::string_view::npos;
-    s.method = matcher::method_id(rq.method());
     if constexpr (table::fields.size > 0)
       if (rq.head.field_count != 0)
         matcher::read_fields(s, rq.head);
@@ -185,14 +228,15 @@ private:
   // The path and query of a target not in origin-form: absolute-form (RFC 9112 3.2.2) with
   // an authority is routed by its path ("" is "/"); any other form, a URI without an
   // authority ("example.com:80" parses as scheme and path), or a target that does not
-  // parse, false.
+  // parse, false. The host is never used, so its IP literal's groups are not parsed
+  // (uri::split_absolute_target, which an image can hold without uri's full parse).
   static bool split_other(const http::request& rq, std::string_view& out_path,
                           std::string_view& out_query) noexcept {
-    const auto t = uri::parse_target(rq.target(), rq.method());
-    if (!t.has_value() || t->form != uri::target_form::absolute || !t->ref.has_authority)
-      return false; // an http(s) URI has an authority, so its path is empty or starts '/'
-    out_path = t->ref.path.empty() ? std::string_view("/") : t->ref.path;
-    out_query = t->ref.query;
+    const auto t = uri::split_absolute_target(rq.target());
+    if (!t.has_value())
+      return false;
+    out_path = t->path.empty() ? std::string_view("/") : t->path;
+    out_query = t->query;
     return true;
   }
 
@@ -201,22 +245,39 @@ private:
     count(code);
     detail::write_status(rs, code);
   }
+
+  // The table's methods by id, for an Allow field.
+  static constexpr auto allow_names = [] {
+    struct out_t {
+      std::string_view at[table::methods.size];
+    } out{};
+    for (std::size_t i = 0; i < table::methods.size; ++i)
+      out.at[i] = table::methods.at[i];
+    return out;
+  }();
+
   void refuse_method(const http::request& rq, http::response& rs, std::uint32_t allow) noexcept {
-    static constexpr auto methods = [] {
-      struct out_t {
-        std::string_view at[table::methods.size];
-      } out{};
-      for (std::size_t i = 0; i < table::methods.size; ++i)
-        out.at[i] = table::methods.at[i];
-      return out;
-    }();
-    if (!detail::write_allow(rs, allow, methods.at, rq.arena())) {
+    if (!detail::write_allow(rs, allow, allow_names.at, rq.arena())) {
       ++stats_.no_room;
       detail::write_status(rs, 500);
       return;
     }
     ++stats_.method_not_allowed;
     detail::write_status(rs, 405);
+  }
+
+  // OPTIONS * (RFC 9110 9.3.7): 200, Allow with every method the table routes, no content.
+  void answer_options(const http::request& rq, http::response& rs) noexcept {
+    constexpr std::uint32_t every = table::methods.size >= 32
+                                        ? ~std::uint32_t{0}
+                                        : (std::uint32_t{1} << table::methods.size) - 1;
+    if (!detail::write_allow(rs, every, allow_names.at, rq.arena())) {
+      ++stats_.no_room;
+      detail::write_status(rs, 500);
+      return;
+    }
+    ++stats_.server_options;
+    rs.status = 200;
   }
   void count(std::uint16_t code) noexcept {
     switch (code) {
@@ -234,6 +295,9 @@ private:
       break;
     case 500:
       ++stats_.no_room;
+      break;
+    case 501:
+      ++stats_.not_implemented;
       break;
     default:
       ++stats_.refused;

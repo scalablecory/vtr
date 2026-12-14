@@ -7,7 +7,7 @@ Names: target `vtr::web`, include `<vtr/web/...>`, namespace `vtr::web`.
 A typed router over `http`'s plain handler: the route table is a type, matched by code
 generated at compile time from a trie of its patterns, and each route's captures, query
 parameters, state and request are bound to its handler's parameters. Overlapping routes
-are compile errors; refusals (400, 404, 405 with `Allow`, 406, 415) are values. It is
+are compile errors; refusals (400, 404, 405 with `Allow`, 406, 415, 501) are values. It is
 freestanding, allocates only from the request's arena, and does no I/O of its own: `http`
 serves it, and a coroutine handler awaits what the application's state gives it. The
 hosts that run an application file as a Linux process, a UEFI image or a twin
@@ -29,13 +29,17 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   kind.
 - Results: text, `web::status`, the named statuses, and `web::result<T, Errors...>`
   whose declared statuses are the only ones it can hold.
-- HEAD served by GET routes; `Allow` built from the routes the path matched.
+- HEAD served by GET routes; `Allow` built from the routes the path matched; 501 for a
+  method no route names and no standard defines; `OPTIONS *` answered with the table's
+  methods.
+- A wall clock among the state objects (`web::wall_clock`) gives the server its `Date`
+  field; a table without one has no clock code.
 - Fetching from another web server by name, for a coroutine handler: resolve, connect,
   one request on a fresh `http` client, the status, Date field and body in the arena, and
   every way it ends a `fetch_status` value.
 
 API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`),
-`vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`),
+`vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`, `wall_clock`),
 `vtr/web/fetch.hpp` (`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`),
 `vtr/web/bind.hpp`
 (`arena`, `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
@@ -78,8 +82,9 @@ only when `web::binds_state<Table, web::fetcher>`.
 Example: `examples/web_example.cpp` (a REST table with a query parameter, a result
 type, a controller and a lambda, driven with requests as the server would give them).
 
-Standards: RFC 9110 (HTTP semantics: 9.3.2 HEAD, 12.5.1 Accept, 15.5.6 405 and
-10.2.1 Allow); RFC 3986 (path segments and their percent-encoding, through `uri`).
+Standards: RFC 9110 (HTTP semantics: 9.3.2 HEAD, 9.3.7 OPTIONS, 12.5.1 Accept, 15.5.6
+405 and 10.2.1 Allow, 15.6.2 501, 6.6.1 Date); RFC 9112 3.2 (request-target forms); RFC
+3986 (path segments and their percent-encoding, through `uri`).
 
 Untrusted input: request targets, methods and fields from HTTP clients; fuzzed by
 `web_match_fuzz`.
@@ -88,8 +93,8 @@ Footprint gate: `web_footprint`.
 ## Files
 - `include/vtr/web/routes.hpp`: `route` and its method aliases, `group`, `routes`,
   `route_count`.
-- `include/vtr/web/router.hpp`: `router`, `router_stats`, `route_name`, `binds_state`;
-  the request's path from the target, the refusals.
+- `include/vtr/web/router.hpp`: `router`, `router_stats`, `route_name`, `binds_state`,
+  `wall_clock`; the request's path from the target, the refusals, `OPTIONS *`.
 - `include/vtr/web/fetch.hpp`: `basic_fetcher`, a GET by name over a connector and a
   fresh `http::client`.
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
@@ -110,9 +115,10 @@ Footprint gate: `web_footprint`.
   predicates, negotiation.
 - `include/vtr/web/detail/invoke.hpp`: binding a chosen route's parameters, then calling
   its handler and writing its result, or building a coroutine handler's task.
-- `include/vtr/web/detail/respond.hpp`: status bodies, text, `Allow`.
+- `include/vtr/web/detail/respond.hpp`: status bodies, text, `Allow`, the standard
+  methods.
 - `src/negotiate.cpp`: Accept parsing and media-type comparison.
-- `src/respond.cpp`: status reasons, the response writers, `Allow`.
+- `src/respond.cpp`: status reasons, the response writers, `Allow`, the standard methods.
 
 ## Ownership, cancellation, allocation
 
@@ -206,6 +212,12 @@ is no conversion boundary in this component.
 - The router routes an origin-form target as its caller checked it (`router.hpp`): its
   bytes are visible ASCII, which `http` and `http2` check; the rest of RFC 9112's
   grammar is not checked again ('#' in a path is data).
+- An absolute-form target is checked by `uri::split_absolute_target`, which checks an IP
+  literal host's characters but not its groups: "http://[1::2::3]/x" is routed by its
+  path, where `uri::parse_target` would refuse it (400). The router never uses the host,
+  and the image then holds none of `uri`'s full parse (about 6 KB).
+- The wall clock (`router::unix_time`) is called on every response from the server's
+  head formatting, which is `noexcept`: a clock that throws terminates.
 - A literal matches an escaped segment only through escapes of unreserved characters
   ("/%7Eme" takes "/~me"; "/v%3B1" does not take "/v;1": RFC 3986 2.2, 6.2.2.2).
 
@@ -227,7 +239,8 @@ is no conversion boundary in this component.
 - `web_test`: matching, precedence and fall-through, capture syntax and conversion,
   escapes (borrowed, decoded, invalid, no room, reserved ones against a literal), the
   catch-all, dot segments, '/' and control bytes refused, 404, 405 and `Allow`, HEAD,
-  method case, target forms (26 cases).
+  method case, 501 and a routed custom method, `OPTIONS *` and "*" otherwise, target
+  forms, the wall clock (33 cases).
 - `web_bind_test`: each binding, query defaults and refusals (control bytes included),
   `takes_any_bytes`, the arena's rewind, results, response overflow, lambdas,
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,
@@ -243,7 +256,8 @@ is no conversion boundary in this component.
   (9 cases).
 - `web_serve_test`: coroutine handlers through `http`'s connection: the connection's
   frames with a 4 KB and an empty handler on both compilers, a throw's 500, a server stop,
-  a dropped peer, an upstream fetch through the `http` client in the state (5 cases).
+  a dropped peer, an upstream fetch through the `http` client in the state; Date sent
+  only over a wall clock, a served `OPTIONS *` and 501 (7 cases).
 - `web_refused_0` to `web_refused_15`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic.
 - `web_match_fuzz`: the router against a reference matcher on 17 routes; 300 s, 13.1

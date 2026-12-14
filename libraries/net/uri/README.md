@@ -14,14 +14,16 @@ browser parsing) and does no I/O.
   scheme, authority, path, query and fragment, telling absent from empty.
 - The authority's userinfo, host and port, every host kind: IPv4, IPv6 (every
   alternative of the ABNF), IPvFuture and registered names.
-- HTTP's four request-target forms by method (RFC 9112 3.2).
+- HTTP's four request-target forms by method (RFC 9112 3.2), and a light split of an
+  absolute-form target into the path and query an origin server routes by.
 - Percent-decoding that refuses invalid escapes, borrows text with none, and decodes the
   rest in one exactly sized arena allocation; comparison while decoding.
 - A path's segments and a query's form-encoded parameters, split before decoding.
 - Dot-segment removal, strict reference resolution and syntax-based normalization
   (case, percent-encoding, dot segments; http's and https's empty path and default port).
 
-API: `vtr/uri/uri.hpp` (`parse`, `parse_authority`, `parse_target`, `reference`),
+API: `vtr/uri/uri.hpp` (`parse`, `parse_authority`, `parse_target`, `reference`,
+`split_absolute_target`, `origin_parts`),
 `vtr/uri/percent.hpp` (`decode`, `decodes_to`, `escapes`, `path_segments`, `query_params`),
 `vtr/uri/normalize.hpp` (`remove_dot_segments`, `resolve`, `normalize`).
 
@@ -86,6 +88,10 @@ No fixed limit: the sizes are the input's. No coroutines.
 - `parse_target` leaves a port's range and userinfo in an http URI to the caller; for
   authority-form, `ref` recomposes as "//" and the target: recompose with
   `request_target::write`.
+- `split_absolute_target` checks an IP literal host's characters, not its groups
+  ("http://[1::2::3]/" passes): it is for a server that routes by the path and never
+  resolves the host, and it links none of `parse`, `parse_authority` or the IPv6
+  grammar. Anything that uses the host parses the target with `parse_target`.
 - `normalize` decodes `%2E` before removing dot segments (RFC 3986 6.2.2's order), so
   "/a/%2E%2E/b" normalizes to "/b". A router that matches the raw path instead sees the
   segment "%2E%2E".
@@ -103,14 +109,16 @@ No fixed limit: the sizes are the input's. No coroutines.
 
 - `uri_test`: the grammar's classes at their edges and refusals, every host kind and IPv6
   alternative, the request-target forms (CONNECT's and http's empty hosts and ports
-  refused, every form recomposed), decoding (borrowed, exact allocation, invalid escape,
+  refused, every form recomposed), `split_absolute_target` against `parse_target` on what
+  both take and refuse and on an IP literal's groups, decoding (borrowed, exact allocation, invalid escape,
   no room, in place, `escapes::unreserved`), segments and query parameters.
 - `uri_resolve_test`: every example of RFC 3986 5.4.1 (23) and 5.4.2 (19), the 53 other
   entries of Go's `net/url` `resolveReferenceTests` (all pass, no deviation), 5.2.4's
   dot-segment examples, 6.2.2's normalization example and 6.2.3's http rules.
 - `uri_fuzz`: properties over every entry point, `query_params`, `find` and
   `port_number` included (recomposition of a reference and of each target form is the
-  input; an http target has a host; both `decodes_to` modes agree with `decode`; the
+  input; an http target has a host; `split_absolute_target` agrees with `parse_target`
+  and takes more only on an IP literal; both `decodes_to` modes agree with `decode`; the
   parameters rebuild the query; normalize is idempotent and its result parses; a
   resolution parses; no dot segment survives). Seeds reach every target form, 5.2.4's
   rootless rules, malformed IP literals and an out-of-range port.

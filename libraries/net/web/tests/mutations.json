@@ -104,9 +104,9 @@
   "why": "a route refused by a predicate answers 405 when another method's route matched"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/router.hpp",
-  "from": "t->form != uri::target_form::absolute || !t->ref.has_authority)",
-  "to": "t->form != uri::target_form::absolute)",
+  "file": "libraries/net/uri/src/uri.cpp",
+  "from": "  if (!valid_scheme(scheme) || !rest.starts_with(\"//\"))",
+  "to": "  if (!valid_scheme(scheme) || rest.size() < 2)",
   "test": "web_test",
   "filter": "neither origin- nor absolute-form is 400",
   "why": "an authority-form target parsed as a scheme and a rootless path is routed (404)"
@@ -436,5 +436,17 @@
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    if (h.body == http::response_framing::length && h.content_length > cfg_.max_body) {", "to": "    if (false) {", "test": "web_fetch_test", "filter": "a body over max_body", "expect": "survives", "why": "the declared length is refused before reading; the read loop's bound refuses the same body after its first max_body bytes, so no outcome differs"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "      if (piece->size() > cfg_.max_body - size) {", "to": "      if (false) {", "test": "web_fetch_test", "filter": "no length that runs past", "why": "a body without a length overruns the arena's max_body bytes"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    out.date = h.find(\"Date\");", "to": "    out.date = {};", "test": "web_fetch_test", "filter": "a get by name gives", "why": "the Date field is not given"},
- {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    out.body = {body, size};", "to": "    out.body = {body, 0};", "test": "web_fetch_test", "filter": "a get by name gives", "why": "the body is not given"}
+ {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    out.body = {body, size};", "to": "    out.body = {body, 0};", "test": "web_fetch_test", "filter": "a get by name gives", "why": "the body is not given"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    if (s.method == 0xff && !detail::standard_method(rq.method()))", "to": "    if (s.method == 0xff && false)", "test": "web_test", "filter": "is 501, whatever the target", "why": "a method no standard defines is 405 or 404, not 501 (RFC 9110 15.6.2)"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    if (s.method == 0xff && !detail::standard_method(rq.method()))", "to": "    if (!detail::standard_method(rq.method()))", "test": "web_test", "filter": "a method a route names is routed", "why": "a route naming a custom method is answered 501"},
+ {"file": "libraries/net/web/src/respond.cpp", "from": "\"CONNECT\", \"OPTIONS\", \"TRACE\", \"PATCH\"};", "to": "\"CONNECT\", \"OPTIONS\", \"TRACE\", \"TRACE\"};", "test": "web_test", "filter": "every standard method a table does not route", "why": "PATCH (RFC 5789) is answered 501 as if no standard defined it"},
+ {"file": "libraries/net/web/src/respond.cpp", "from": "  case 501:\n    return \"Not Implemented\\n\";", "to": "", "test": "web_test", "filter": "is 501, whatever the target", "why": "a 501's body is the generic \"Server Error\""},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "      ++stats_.not_implemented;", "to": "      (void)0;", "test": "web_test", "filter": "is 501, whatever the target", "why": "a 501 is not counted"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    } else if (target == \"*\" && rq.method() == \"OPTIONS\") {", "to": "    } else if (false) {", "test": "web_test", "filter": "OPTIONS * is 200", "why": "OPTIONS * is 400 (RFC 9110 9.3.7)"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    } else if (target == \"*\" && rq.method() == \"OPTIONS\") {", "to": "    } else if (target == \"*\") {", "test": "web_test", "filter": "* with a method other than OPTIONS is 400", "why": "asterisk-form with another method is answered as OPTIONS (RFC 9112 3.2.4)"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "                                  : (std::uint32_t{1} << table::methods.size) - 1;", "to": "                                  : (std::uint32_t{1} << (table::methods.size - 1)) - 1;", "test": "web_test", "filter": "OPTIONS * is 200", "why": "OPTIONS *'s Allow leaves out the table's last method (HEAD)"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    if (!detail::write_allow(rs, every, allow_names.at, rq.arena())) {", "to": "    if (!detail::write_allow(rs, every, allow_names.at, rq.arena()) && false) {", "test": "web_test", "filter": "an OPTIONS * Allow the arena cannot hold", "why": "an OPTIONS * without room for Allow is 200 without it"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    ++stats_.server_options;", "to": "    (void)0;", "test": "web_test", "filter": "OPTIONS * is 200", "why": "an OPTIONS * is not counted"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    return std::get<detail::first_clock<State...>()>(states_).unix_time();", "to": "    return std::get<sizeof...(State) - 1>(states_).unix_time();", "test": "web_test", "filter": "a router over a wall clock state", "why": "the last state's clock is read, not the first's"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    const auto t = uri::split_absolute_target(rq.target());", "to": "    const auto t = uri::split_absolute_target(\"http://h/\");", "test": "web_test", "filter": "an absolute-form target routes by its path", "why": "an absolute-form target is not routed by its own path"}
 ]

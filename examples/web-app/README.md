@@ -74,10 +74,11 @@ in the file of its "Defined in" column) unless the row says otherwise.
 - `app.hpp`: the application, written once against an environment type's capabilities.
   Its routes are a `web::routes` table (`libraries/net/web`): `/`, and `/stats` in a
   build with the test services. `front`, the handler the server is given, counts every
-  request for the greeting, answers 501 for a method no standard defines, and gives the
-  server the wall clock where the composition has one (then responses carry `Date`); the
-  router answers HEAD from GET, 405 with `Allow: GET, HEAD` for another method on `/` or
-  `/stats`, and 404 for any other path.
+  request for the greeting and hands it to the router. Where the composition has a wall
+  clock it is one of the router's state objects (`env_clock`), so responses carry
+  `Date`. The router answers HEAD from GET, 405 with `Allow: GET, HEAD` for another
+  standard method on `/` or `/stats`, 501 for a method no standard defines, 200 with
+  `Allow: GET, HEAD` for `OPTIONS *`, and 404 for any other path.
 - `linux_sockets.cpp` (`web_app_linux`): io_uring kernel sockets; no DHCP, no native stack.
 - `linux_tap.cpp` (`web_app_tap`): native stack, DHCP client and the app over a TAP device
   driven by io_uring.
@@ -472,7 +473,9 @@ devices, firmware or KVM.
   (no native stack, driver, DHCP or platform code in the sockets build; no io_uring code in
   the image; no streaming HTTP or date code in the image). `m1_footprint_uefi_e1000e` and
   `m1_footprint_uefi_igb`: each Intel image holds its own chip and neither the other nor
-  virtio-net; `m1_footprint_uefi` forbids the Intel driver.
+  virtio-net; `m1_footprint_uefi` forbids the Intel driver and `uri`'s full parse
+  (`parse_authority`, `parse`, `is_ipv6`: the router splits an absolute-form target
+  with `uri::split_absolute_target`).
 
 The simulated twin found two bugs the TAP and QEMU tests had not: a peer advertising a
 tiny MSS made the server send one byte per segment and hold connection slots for minutes

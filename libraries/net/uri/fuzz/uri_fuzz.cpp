@@ -5,6 +5,8 @@
 //     number is its digits' value when there are digits and it is at most 65535;
 //   - parse_target(): agrees with parse() on absolute-form, every form recomposes to the
 //     target, and an http or https target has a host;
+//   - split_absolute_target(): gives parse_target()'s path and query on every absolute-form
+//     target with an authority, and takes more only where the host is an IP literal;
 //   - decode(): agrees with decoded_size(), decode_into() and decodes_to() (all escapes,
 //     and only unreserved ones);
 //   - path_segments: the segments and their '/' rebuild the path;
@@ -52,6 +54,28 @@ bool is_http(std::string_view scheme) {
   return lower == "http" || lower == "https";
 }
 
+// split_absolute_target() against parse_target(): they agree on every absolute-form target
+// with an authority, and the light splitter takes more only where the host is an IP literal
+// (whose groups it does not parse).
+void fuzz_split(std::string_view s) {
+  const auto light = uri::split_absolute_target(s);
+  const auto full = uri::parse_target(s, "GET");
+  const bool full_takes =
+      full && full->form == uri::target_form::absolute && full->ref.has_authority;
+  if (full_takes) {
+    check(light.has_value());
+    check(light->path == full->ref.path && light->query == full->ref.query &&
+          light->has_query == full->ref.has_query);
+  } else if (light) {
+    const std::size_t start = s.find("//") + 2;
+    const std::size_t end = std::min(s.find_first_of("/?", start), s.size());
+    const std::string_view authority = s.substr(start, end - start);
+    check(authority.substr(authority.find('@') + 1).starts_with('['));
+  }
+  if (light)
+    check(light->path.empty() || light->path.starts_with('/'));
+}
+
 void fuzz_parse(std::string_view s) {
   const auto r = uri::parse(s);
   if (r) {
@@ -83,6 +107,7 @@ void fuzz_parse(std::string_view s) {
       check(!t->ref.has_authority && t->ref.path.starts_with('/'));
     }
   }
+  fuzz_split(s);
 }
 
 void fuzz_query(std::string_view s) {

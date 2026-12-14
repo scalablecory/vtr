@@ -9,14 +9,17 @@ on the include path of the targets `vtr_app` makes, and `libraries/` never names
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
-| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); SIGINT and SIGTERM stop it; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2) |
+| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); SIGINT and SIGTERM stop it; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
 | uefi | `uefi/include`, `uefi/src/host.cpp` | kvm-x86_64, qemu-aarch64 | entropy (RDSEED/RDRAND, RNDR), virtio-net on PCI with MSI-X, the native stack, DHCP, port 80, the console's boot timing and ready line; the resolver follows the lease's DNS server. An image with more services than a route table runs them on the same machine (`run_services`, below) |
 | sim | `sim/include` | hosted presets (the `NAME_sim` library) | the native stack of a simulated host a twin test gives through `sim_host::environment`; `run` starts serving and returns |
 
 `common/include/vtr/web_host/application.hpp` is what they share: the state objects kept
 for the server's life, the router over them with `web::fetcher` bound after them only
 when a route takes one (`web::binds_state`), and the server's settings. Each host names
-`web::fetcher` as `web::basic_fetcher` over its own resolver, connector and timers.
+`web::fetcher` as `web::basic_fetcher` over its own resolver, connector and timers. A
+host with a wall clock passes it as the last state object (the Linux host's
+`linux_host::realtime_clock`, a `web::wall_clock`), so responses carry Date; the UEFI
+and simulated hosts have none and send no Date.
 
 ### The UEFI host's service sets
 
@@ -38,7 +41,8 @@ image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/application.hpp`: `application`, `handler_room`,
   `max_connections`, `server_config()`.
 - `linux/include/vtr/web/app.hpp`: the Linux host's `run`, its fetch parts and pools.
-- `linux/src/main.cpp`: `main` (`--port`), the signals, getrandom(2), `/etc/resolv.conf`.
+- `linux/src/main.cpp`: `main` (`--port`), the signals, getrandom(2), the realtime
+  clock, `/etc/resolv.conf`.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, `route_services`,
   `lease_resolver`, `fetcher_for`.
 - `uefi/include/vtr/web_host/uefi.hpp`: the machine, `start`, the console's DHCP host,
@@ -65,7 +69,8 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - The UEFI host brings up virtio-net only: the Intel NICs and the GEM, which the web app
   selects by macro, are not hosts yet.
 - The Linux host reads `/etc/resolv.conf` once at start; a change later is not seen.
-- No `Date` field on the Linux host's responses (the router has no wall clock yet).
+- The Linux host's Date is checked at compile time only (the router has the clock); no
+  ctest runs the Linux host's process yet.
 
 ## Not supported
 
@@ -89,4 +94,5 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
   `run_serve_uefi` test `run_services`, its address and link hooks and the ready line a
   set reports itself.
 - The Linux host: `hello_web` run by hand on this machine (GET /, /items/2, /now through
-  the system's resolver); no ctest yet.
+  the system's resolver); no ctest yet. Its `run` asserts at compile time that the
+  router has the realtime clock (Date).

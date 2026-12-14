@@ -330,6 +330,70 @@ std::optional<request_target> parse_target(std::string_view target,
   return out;
 }
 
+namespace {
+// An authority (3.2) as split_absolute_target checks it: parse_authority's grammar but for
+// an IP literal's inside, whose characters alone are checked. Whether the host is non-empty
+// into `out_has_host`.
+bool light_authority(std::string_view text, bool& out_has_host) noexcept {
+  if (const std::size_t at = text.find('@'); at != std::string_view::npos) {
+    if (!valid_chars(text.substr(0, at), detail::unreserved | detail::sub_delim | detail::colon_at))
+      return false;
+    text.remove_prefix(at + 1);
+  }
+  std::size_t host_end = 0;
+  if (!text.empty() && text.front() == '[') {
+    host_end = text.find(']');
+    if (host_end == std::string_view::npos || host_end == 1)
+      return false;
+    for (const char c : text.substr(1, host_end - 1))
+      if (!in(c, detail::unreserved | detail::sub_delim) && c != ':')
+        return false;
+    ++host_end;
+  } else {
+    host_end = std::min(text.find(':'), text.size());
+    if (!valid_chars(text.substr(0, host_end), detail::unreserved | detail::sub_delim))
+      return false;
+  }
+  out_has_host = host_end != 0;
+  if (host_end == text.size())
+    return true;
+  return text[host_end] == ':' && all_digits(text.substr(host_end + 1));
+}
+} // namespace
+
+std::optional<origin_parts> split_absolute_target(std::string_view target) noexcept {
+  // absolute-URI = scheme ":" hier-part [ "?" query ] (3, 4.3), here with "//" authority.
+  // A fragment needs no check of its own: no character class below admits '#'.
+  const std::size_t colon = target.find_first_of(":/?#");
+  if (colon == std::string_view::npos || target[colon] != ':')
+    return std::nullopt;
+  const std::string_view scheme = target.substr(0, colon);
+  std::string_view rest = target.substr(colon + 1);
+  if (!valid_scheme(scheme) || !rest.starts_with("//"))
+    return std::nullopt;
+  rest.remove_prefix(2);
+  const std::size_t authority_end = std::min(rest.find_first_of("/?"), rest.size());
+  bool has_host = false;
+  if (!light_authority(rest.substr(0, authority_end), has_host))
+    return std::nullopt;
+  // RFC 9110 4.2.1, 4.2.2: an http or https URI's host is not empty.
+  if (!has_host && (detail::equals_lower(scheme, "http") || detail::equals_lower(scheme, "https")))
+    return std::nullopt;
+  rest.remove_prefix(authority_end);
+  origin_parts out;
+  const std::size_t mark = rest.find('?');
+  out.path = rest.substr(0, mark);
+  if (!valid_path(out.path))
+    return std::nullopt;
+  if (mark != std::string_view::npos) {
+    out.query = rest.substr(mark + 1);
+    out.has_query = true;
+    if (!valid_chars(out.query, query_chars))
+      return std::nullopt;
+  }
+  return out;
+}
+
 std::size_t request_target::size() const noexcept {
   return form == target_form::authority  ? ref.authority.size()
          : form == target_form::asterisk ? 1
