@@ -683,6 +683,10 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
   - [ ] From the RP1 SPI and I²C self-review (2026-12-13): `tools/wait.py` honours
         `--timeout` (it returns after 100 s whatever is given) or documents its cap;
         `mutate.py` counts a mutant stopped by a `static_assert` as killed.
+  - [ ] From the RP1 PWM, I²S and ADC self-review (2026-12-14): `check_release` reads
+        untracked, non-ignored files too (or the gate warns first about untracked files);
+        `mutate.py --spec F --match REGEX`; a `ci.sh finish` runner for the report-time
+        checks with one summary line each; `designware_i2s_test.cpp` (774 lines) split.
   - [ ] From the 13j E5 self-review (2026-12-13): tools/unwind/show_frame.py (one
         function's prologue with its decoded exidx or CFI); `map_sizes.py` promoted from
         `research/cxx-exceptions-rtti-noos/` to `tools/footprint/`; `mutate.py --spec F

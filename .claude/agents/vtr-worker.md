@@ -130,7 +130,11 @@ after it) is the `merge-worker` skill.
 - Run `tools/lint/source_lint.py` on a new component's first header, not first at its gate
   (2026-12-13: a first run at the gate found 100 findings and cost a rename pass, a split
   and reruns). While a background gate or `mutate.py` runs, edit only Markdown: an edit
-  under a running build breaks it.
+  under a running build breaks it. Commit before a gate: `check_release` resolves a
+  README's names from `git ls-files` only, so an uncommitted header fails "identifiers".
+- In an item with several parts, tick each part's sub-item and list its gaps as it lands,
+  so a successor can finish from the plan if your session ends (2026-12-14: a worker ran
+  out of session with three parts committed and nothing ticked).
 - Before the first gate, run every test `tools/check.py list <component>` names, not the
   ones whose names look relevant (2026-12-13: a guessed set missed the one RFC trace test
   a change broke).
