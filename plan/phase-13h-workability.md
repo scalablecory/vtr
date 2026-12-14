@@ -745,6 +745,12 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         (Done 2026-12-14: tools/mutate/ with `apply.Tree(root, save)` in place of the
         globals; tests `tools/tests/test_mutate_*.py`, one per module; the spec's 68
         entries all killed.)
+  - [ ] From the 12d host-options self-review (2026-12-14): `check.py list --tests NAME
+        -p PRESET`; `mutate.py` prints the first build error of an INVALID mutant; the
+        vtr-worker file says to run emulated cross-preset build-tests first or alone on a
+        shared machine (aarch64's `m1_uefi_idle` timed out at load 20); `tests.md` gives
+        the `(void)name` advice its own bullet. (The before-and-after `.text` mode is the
+        size-delta tool above.)
   - [ ] From the 12d web router fixes' self-review (2026-12-14): an image-size delta tool
         against a base ref with a filtered symbol diff (one tool with the Intel NICs' and
         the web-app router's size requests); `check.py test` says when a script test forces

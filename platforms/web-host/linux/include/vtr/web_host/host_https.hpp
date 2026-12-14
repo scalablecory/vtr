@@ -1,11 +1,12 @@
-// The Linux host's `web::run<Api>(web::https{...}, state...)` (decision 0103), which
-// <vtr/web/https.hpp> includes: the table on the host's port and on HTTPS (the
-// application's port, or `--https-port N`), one router and one budget
+// The Linux host's server for web::https (decision 0103), which <vtr/web/https.hpp>
+// includes: `web::run<Api>(web::https{...}, state...)` serves the table on the host's port
+// and on HTTPS (the application's port, or `--https-port N`), one router and one budget
 // (web_host::https_server), until a signal. The server's DRBG comes from getrandom(2), its
 // clock is the wall clock; both, and the server with its TLS memory, are static.
 #pragma once
 
 #include <cstdio>
+#include <tuple>
 #include <utility>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/web/app.hpp>
@@ -19,8 +20,9 @@ namespace linux_host {
 // HTTP and HTTPS: the second listener, then both accept loops with the signal watcher.
 class secure_server {
 public:
-  // `secure` (its credentials) must outlive the server.
-  explicit secure_server(const https& secure) noexcept : secure_(&secure) {}
+  // The option (its credentials) must outlive the server.
+  explicit secure_server(std::tuple<const https&> options) noexcept
+      : secure_(&std::get<0>(options)) {}
 
   // Listens on the HTTPS port and builds the TLS server (a panic when getrandom fails or
   // the key is not the leaf's); false when the port cannot be listened on.
@@ -59,14 +61,12 @@ private:
   web_host::https_server<uring::legacy::tcp_listener>* server_ = nullptr;
 };
 
-} // namespace linux_host
+// web::https alone: the secure server.
+template <>
+struct server_for<https> {
+  using type = secure_server;
+};
 
-// Serves `Api` over `state` on the host's port and on HTTPS until a signal (see the header
-// comment).
-template <class Api, class... State>
-int run(const https& secure, State&&... state) {
-  linux_host::secure_server server(secure);
-  return linux_host::run_with<Api>(server, std::forward<State>(state)...);
-}
+} // namespace linux_host
 
 } // namespace vtr::web

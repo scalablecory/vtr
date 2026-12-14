@@ -1,6 +1,6 @@
 // The UEFI web host's machine and its hook for services: what `web::run<Api>`
-// (<vtr/web/app.hpp>) runs on, and what an image that serves more than a route table runs
-// on directly (examples/web-app/uefi.cpp: mDNS, the test services, TLS). The machine, built
+// (<vtr/web/app.hpp>) runs on, and what the host's option set (uefi_services.hpp; its
+// application examples/web-app/uefi.cpp) and any other service set run on. The machine, built
 // by src/host.cpp and the NIC's start: the root generator seeded from the platform's
 // entropy (RDSEED or RDRAND, RNDR; the image refuses to start without it), the NIC on PCI
 // with its MSI-X wired to the executor's interrupt source, the native stack, the DHCP
@@ -284,9 +284,12 @@ int run_services(Args&&... args) {
   return 0;
 }
 
-// Binds a listener or a socket a service set serves; panics when it cannot (the header
-// comment).
+// Binds a listener a service set serves; panics when it cannot (the header comment).
 net::legacy::tcp_listener listen_or_panic(net::stack& st, std::uint16_t port) noexcept;
-net::legacy::udp_socket bind_or_panic(net::stack& st, std::uint16_t port) noexcept;
+
+// The ready line of a service set that reports its own (reports_ready): "ready:
+// <hostname>.local serving HTTP[ and HTTPS] at <ms> ms since power-on", printed once
+// whatever the calls (the mDNS part calls it each time its name is announced).
+void print_ready(const char* hostname, bool https) noexcept;
 
 } // namespace vtr::web::uefi_host

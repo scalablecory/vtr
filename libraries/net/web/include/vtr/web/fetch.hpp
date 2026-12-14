@@ -100,13 +100,13 @@ public:
 
   // GET `target` (origin-form: "/path?query") from `host` (a host name, NUL-terminated,
   // also sent as the Host field, with `port` when it is not 80). The Date field and body
-  // are copied into `arena`, which must outlive their use. `stop` ends the get at any
-  // point: the connection is closed and the get ends canceled.
+  // are copied into `into` (the request's arena), which must outlive their use. `stop`
+  // ends the get at any point: the connection is closed and the get ends canceled.
   // Throws: what the connector throws (none of this tree's; `std::bad_alloc` for a frame).
   vtr::task<fetched> get(const char* host, std::uint16_t port, std::string_view target,
-                         alloc::arena_ref arena, io::cancel_token stop) {
+                         alloc::arena_ref into, io::cancel_token stop) {
     ++stats_.gets;
-    fetched out = co_await exchange(host, port, target, arena, stop);
+    fetched out = co_await exchange(host, port, target, into, stop);
     ++(out.status == fetch_status::ok ? stats_.ok : stats_.failed);
     co_return out;
   }
@@ -139,9 +139,9 @@ private:
     return fetch_status::ok;
   }
 
-  // The Host field: `host`, or `host:port`, in the arena. Empty when it does not fit.
+  // The Host field: `host`, or `host:port`, in `into`. Empty when it does not fit.
   static std::string_view host_field(const char* host, std::uint16_t port,
-                                     alloc::arena_ref arena) noexcept {
+                                     alloc::arena_ref into) noexcept {
     const std::string_view name(host);
     if (port == 80)
       return name;
@@ -149,7 +149,7 @@ private:
     std::size_t n = 0;
     for (unsigned v = port; v != 0; v /= 10)
       digits[n++] = static_cast<char>('0' + v % 10);
-    char* text = static_cast<char*>(arena.allocate(name.size() + 1 + n, 1));
+    char* text = static_cast<char*>(into.allocate(name.size() + 1 + n, 1));
     if (text == nullptr)
       return {};
     std::memcpy(text, name.data(), name.size());
@@ -187,7 +187,7 @@ private:
   };
 
   vtr::task<fetched> exchange(const char* host, std::uint16_t port, std::string_view target,
-                              alloc::arena_ref arena, io::cancel_token stop) {
+                              alloc::arena_ref into, io::cancel_token stop) {
     fetched out;
     if (!cfg_.valid()) {
       out.status = fetch_status::invalid_request;
@@ -206,17 +206,17 @@ private:
       out.status = fetch_status::canceled;
       co_return out;
     }
-    out = co_await request(stream, host, port, target, arena, stop);
+    out = co_await request(stream, host, port, target, into, stop);
     stream.close();
     co_return out;
   }
 
   vtr::task<fetched> request(stream_type& stream, const char* host, std::uint16_t port,
-                             std::string_view target, alloc::arena_ref arena,
+                             std::string_view target, alloc::arena_ref into,
                              io::cancel_token stop) {
     fetched out;
     get_stats counted(stats_.client);
-    const std::string_view host_name = host_field(host, port, arena);
+    const std::string_view host_name = host_field(host, port, into);
     http::client<stream_type, Timers> c(stream, *timers_, *pool_, cfg_.client, counted.mine);
     if (host_name.empty() || !c.begin("GET", target, host_name)) {
       // No arena room for the Host field, or a target or name the client refuses.
@@ -230,7 +230,7 @@ private:
       out.status = failed(stop, counted.mine, !request_buffer);
       co_return out;
     }
-    const auto head = co_await c.receive(arena);
+    const auto head = co_await c.receive(into);
     if (!head) {
       out.status = failed(stop, counted.mine, head.error() == io::error::no_buffer_space);
       co_return out;
@@ -240,7 +240,7 @@ private:
       out.status = fetch_status::too_large;
       co_return out;
     }
-    char* body = static_cast<char*>(arena.allocate(cfg_.max_body, 1));
+    char* body = static_cast<char*>(into.allocate(cfg_.max_body, 1));
     if (body == nullptr) {
       out.status = fetch_status::too_large;
       co_return out;

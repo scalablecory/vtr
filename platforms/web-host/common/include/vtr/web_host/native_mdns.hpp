@@ -1,0 +1,110 @@
+// The mDNS responder a host on the native stack (UEFI, the twin) runs for web::mdns
+// (mdns_option.hpp, decision 0104): its socket on port 5353 joined to 224.0.0.251, its
+// buffers, and the DNS-SD instances for the table's ports. The address comes from the
+// stack, read when the host says it changed (address_changed: the responder never polls),
+// and only on-link sources are answered by unicast (RFC 6762 5.5, 11). Each host wraps it
+// in its option part (<vtr/web_host/host_mdns.hpp>).
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vtr/core/panic.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/mdns/responder.hpp>
+#include <vtr/net/legacy.hpp>
+#include <vtr/net/stack.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/web_host/mdns_option.hpp>
+
+namespace vtr::web_host {
+
+// The ports the responder advertises: HTTP's, and HTTPS's when the table is served on it
+// (0: not).
+struct served_ports {
+  std::uint16_t http = 80;
+  std::uint16_t https = 0;
+};
+
+namespace detail {
+inline io::ipv4_address stack_address(void* stack) noexcept {
+  return static_cast<const net::stack*>(stack)->interface().address;
+}
+inline bool stack_on_link(void* stack, io::ipv4_address a) noexcept {
+  return static_cast<const net::stack*>(stack)->interface().on_link(a);
+}
+} // namespace detail
+
+// The responder over the native stack `st`: `Observer` is told of its state changes (the
+// host's ready line), its coroutine frames come from `Frames`. Built once and never moved
+// (the responder refers to the socket and the service list).
+template <class Frames, class Observer = vtr::mdns::no_observer>
+class native_mdns {
+public:
+  static constexpr std::size_t max_services = 2; // _http._tcp, _https._tcp
+  using socket_type = net::legacy::udp_socket;
+  using responder_type =
+      vtr::mdns::responder<socket_type, exec::executor, Observer, Frames, max_services>;
+
+  // `st`, `ex`, `frames` and `option.name` must outlive this. Binds port 5353 on `st` and
+  // joins the group; panics when it cannot (the host sized the stack for it: a bug).
+  native_mdns(net::stack& st, exec::executor& ex, const web::mdns& option, random::key seed,
+              served_ports ports, Frames& frames, Observer observer = {})
+      : socket_(bind_or_panic(st)), responder_(socket_, ex, pool_, &detail::stack_address, &st,
+                                               config(option, seed), observer, frames) {
+    if (!st.join_group(vtr::mdns::group))
+      vtr::panic("web host: mDNS cannot join 224.0.0.251");
+    std::size_t count = 0;
+    services_[count++] = {option.name, "_http._tcp", ports.http, path_txt};
+    if (ports.https != 0)
+      services_[count++] = {option.name, "_https._tcp", ports.https, path_txt};
+    if (!responder_.set_services(std::span<const vtr::mdns::service>(services_.data(), count)))
+      vtr::panic("web host: the table's DNS-SD records do not fit a pool buffer");
+  }
+  native_mdns(const native_mdns&) = delete;
+  native_mdns& operator=(const native_mdns&) = delete;
+
+  // Probes, announces and answers until `stop`.
+  vtr::task<void> run(io::cancel_token stop) { return responder_.run(stop); }
+  // The host calls these after each lease bound or given up, and after each carrier change.
+  void address_changed() noexcept { responder_.address_changed(); }
+  void link_changed(bool up) noexcept { responder_.link_changed(up); }
+  // Closes the socket, once run has ended: a host whose stack goes before this object (the
+  // twin's) calls it while the stack is there.
+  void close() noexcept { socket_.close(); }
+
+  // The label answered for now (renamed after a conflict), without ".local".
+  [[nodiscard]] const char* hostname() const noexcept { return responder_.hostname(); }
+  [[nodiscard]] const vtr::mdns::responder_stats& stats() const noexcept {
+    return responder_.stats();
+  }
+  [[nodiscard]] const buffer_pool& pool() const noexcept { return pool_; }
+
+private:
+  static socket_type bind_or_panic(net::stack& st) noexcept {
+    auto socket = net::legacy::udp_bind(st, vtr::mdns::port);
+    if (!socket)
+      vtr::panic("web host: mDNS cannot bind UDP port 5353");
+    return std::move(*socket);
+  }
+  static vtr::mdns::config config(const web::mdns& option, random::key seed) noexcept {
+    vtr::mdns::config c{.seed = seed};
+    c.hostname = option.name;
+    c.on_link = &detail::stack_on_link;
+    c.address_poll = time::duration::zero(); // the host calls address_changed
+    return c;
+  }
+
+  // The TXT record of each instance: "path=/" (RFC 6763 6.3), as examples/web-app's.
+  static constexpr std::byte path_txt[] = {std::byte{6},   std::byte{'p'}, std::byte{'a'},
+                                           std::byte{'t'}, std::byte{'h'}, std::byte{'='},
+                                           std::byte{'/'}};
+
+  fixed_buffer_pool<2048, 16> pool_; // queries in, answers out; the largest message fits
+  socket_type socket_;               // port 5353
+  std::array<vtr::mdns::service, max_services> services_{};
+  responder_type responder_; // after the socket, pool and services it refers to
+};
+
+} // namespace vtr::web_host

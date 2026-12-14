@@ -21,6 +21,14 @@ includes hello.cpp unchanged (with its `app_main` renamed) and serves the web-ap
 public TEST credentials (a vtr.local leaf; never deploy them). It builds as
 `hello_web_https` on every host (the Linux process takes `--https-port N`).
 
+### mDNS
+
+`mdns/hello_mdns.cpp` asks for mDNS the same way (decision 0104): it includes
+`<vtr/web/mdns.hpp>` and calls `web::run<api>(store{}, web::mdns("vtr"))`; the host
+answers for vtr.local, advertises `_http._tcp` and prints the ready line once the name is
+announced. It builds as `hello_web_mdns` on the UEFI and simulated hosts (the Linux host
+has no mDNS part).
+
 Under `tools/run.py`'s QEMU serve mode (user networking) the image leases 10.0.2.15 and
 its DNS server is slirp's 10.0.2.3; `/now` there is untried (the tests use the netns lab).
 
@@ -37,12 +45,23 @@ its DNS server is slirp's 10.0.2.3; `/now` there is untried (the tests use the n
   stopped, 504 with dnsmasq stopped; it prints the ready time since power-on (kvm-x86_64:
   about 12 s, most of it OVMF and the DHCP address probe).
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
+- `hello_web_linux` and `hello_web_https_linux` (`tests/hello_linux_test.py`, label
+  netns): the Linux process in an unprivileged network namespace; the routes, each with a
+  Date field, over HTTP and (the second) over HTTPS from the same table; SIGTERM's exit 0.
+  `/now` is not asked: the namespace has no name server.
 - `hello_web_https_twin` (`sim/https_twin_test.cpp`): `hello_web_https` on the simulated
   host; the same routes over HTTP and over HTTPS (the chain verified to the test root for
   vtr.local), the router's and the server's counters shared by both schemes, `/now` over
   HTTPS, a client that asked for another name refused before any request, three seeds of
   link faults (4 cases).
-- `hello_web_footprint_no_tls`: `hello_web` holds no TLS, X.509, cryptographic or DRBG
-  code and no HTTPS server; `hello_web_https_footprint`: `hello_web_https` holds the TLS
-  server, the DRBG and the host's server, and no TLS client.
+- `hello_web_mdns_twin` (`sim/mdns_twin_test.cpp`): `hello_web_mdns` on the simulated
+  host; vtr.local resolved by a legacy unicast query once announced (three probes), then
+  GET /; another name unanswered; three seeds of loss and duplication (3 cases).
+- `hello_web_mdns_qemu`: the image in the namespace lab; the ready line names vtr.local,
+  which resolves to the leased address.
+- `hello_web_footprint_no_tls`, `_no_mdns`, `_no_test_services`: `hello_web` holds no
+  TLS, X.509, cryptographic or DRBG code and no HTTPS server, no mDNS responder, and no
+  discard or chargen; `hello_web_https_footprint`: `hello_web_https` holds the TLS server,
+  the DRBG and the host's server, and no TLS client; `hello_web_mdns_footprint`:
+  `hello_web_mdns` holds the responder and no TLS or test services.
 - Mutations: `tests/mutations.json`.

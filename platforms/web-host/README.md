@@ -21,10 +21,34 @@ host with a wall clock passes it as the last state object (the Linux host's
 `linux_host::realtime_clock`, a `web::wall_clock`), so responses carry Date; the UEFI
 and simulated hosts have none and send no Date.
 
-### HTTPS
+### Host options
 
-An application asks for HTTPS by including `<vtr/web/https.hpp>` and passing a
-`web::https` as `run`'s first argument (decision 0103):
+An application asks the host for more than the table on its HTTP port by passing options
+among its state, in any order (decision 0104): each is a type (`web::host_option`, a
+static `web_host::option_needs needs`), declared with the host's part for it by a header
+the application includes only when it asks, so one that asks for none links none of their
+code. Each host has one `run`; `web_host::split_options` (`options.hpp`) separates the
+options from the state.
+
+| Option | Header | What the host does | Hosts |
+|---|---|---|---|
+| `web::https{.credentials = ...}` | `<vtr/web/https.hpp>` | the table on HTTPS too (below) | all |
+| `web::mdns("vtr")` | `<vtr/web/mdns.hpp>` | answers for vtr.local, DNS-SD `_http._tcp` (`_https._tcp`), probes again after a carrier change, the ready line once announced; with `https` the leaf must cover vtr.local | uefi, sim |
+| `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own | uefi, sim |
+
+```cpp
+return web::run<api>(store{}, web::mdns("vtr"));
+```
+
+The label of `web::mdns` is checked at compile time (`consteval`). On a host with the
+native stack the stack's tables are the host's own plus every option's `needs`, summed at
+compile time, so an option's sockets always bind. Each host defines its parts in
+`<vtr/web_host/host_https.hpp>`, `host_mdns.hpp` and `host_test_services.hpp`; the UEFI and
+sim ones wrap the native-stack parts in `common` (`native_mdns.hpp`,
+`native_test_services.hpp`); the Linux host's mDNS and test-services headers refuse to
+compile, and `vtr_app(... HOSTS sim uefi)` builds such an application on the others only.
+
+### HTTPS
 
 ```cpp
 static const std::span<const std::byte> chain[] = {leaf_der, intermediate_der};
@@ -32,18 +56,19 @@ return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}
 ```
 
 The one route table is then served on the host's HTTP port and on `https::port` (443; the
-Linux host's `--https-port N`), from one router under one connection budget.
+Linux host's `--https-port N`), from one router under one connection budget (decision
+0103).
 `web::tls_credentials` (the chain, DER, leaf first, and the leaf's P-256 scalar) has no
 default; the host builds the signer, refuses a key that is not the leaf's (a panic), and
 instantiates the server's HMAC-DRBG from its entropy: getrandom(2), RDSEED/RDRAND or
 RNDR, the environment's seed in the twin. The server is
 `web_host::https_server` (`common/include/vtr/web_host/https.hpp`): two accept loops, the
 budget (`max_connections` over both ports, `listener_reserve` guaranteed to each), a
-fixed set of TLS slots (no heap), the handshake deadline, HTTP/1.1 only (no ALPN). Each
-host supplies `<vtr/web_host/run_https.hpp>` with its `run` overload, as it supplies
-`<vtr/web/app.hpp>`; an application that does not include `<vtr/web/https.hpp>` has no
-TLS code. A composition that serves more than a route table uses the server itself
-(`examples/web-app`), and on Linux the file credentials of `linux_tls.hpp`.
+fixed set of TLS slots (no heap), the handshake deadline, HTTP/1.1 only (no ALPN). An
+application that does not include `<vtr/web/https.hpp>` has no TLS code. A composition that
+serves more than a route table uses the server through the UEFI host's set (below) or
+itself (`examples/web-app`'s other compositions), and on Linux the file credentials of
+`linux_tls.hpp`.
 
 ### The UEFI host's service sets
 
@@ -60,10 +85,17 @@ finds, wires and initializes it (the contract is `uefi.hpp`'s header comment);
 `vtr_app_uefi`'s `NIC` argument links the matching driver. `S` may also declare `address_changed()` (after each
 lease bound or given up), `link_changed(bool)` (after DHCP is told) and
 `reports_ready = true` (it prints its own ready line). `S` binds its own sockets on
-`machine::stack` (`listen_or_panic`, `bind_or_panic`) and reports from the machine's
-NIC, DHCP client and pools. `web::run<Api>` is one such set (`route_services`: `Api` on
-port 80); `examples/web-app/uefi.cpp` is another (mDNS, HTTP, the test services or HTTPS,
-the counter dump; on virtio-net, the 82574L or the 82576 by macro).
+`machine::stack` (`listen_or_panic`) and reports from the machine's NIC, DHCP client and
+pools. The set with options, `option_services<App, Nic, Options...>`
+(`uefi_services.hpp`), serves an application `App`'s handler on port 80 with each option's
+part beside it (the HTTPS part serves both ports) and sums the stack's limits; `App` is
+built after the parts from the machine and the set, and may name the set's frame source
+(`frames_type`), its server settings and a task of its own. `web::run<Api>` is that set
+over `route_app<Api, State...>` on virtio-net; `examples/web-app/uefi.cpp` is that set over
+its own `App` (its routes behind `front`, `/stats`, the counter dump; on virtio-net, the
+82574L or the 82576 by macro) with `mdns` and `test_services` or `https`, including the
+host's `host_*.hpp` directly (the `<vtr/web/*.hpp>` headers bring `run`, which names
+virtio-net).
 `vtr_app_uefi(NAME SOURCES [NIC virtio|e1000e|igb] DEPS)` (`cmake/vtr-app.cmake`) builds
 an image on this host for a file that calls `run_services` itself.
 
@@ -72,27 +104,42 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/application.hpp`: `application`, `handler_room`,
   `server_config()`.
 - `common/include/vtr/web_host/limits.hpp`: `max_connections`.
-- `common/include/vtr/web/https.hpp`: what an application includes to ask for HTTPS.
+- `common/include/vtr/web/https.hpp`, `mdns.hpp`, `test_services.hpp`: what an application
+  includes to ask for an option (the host's `run` and its part for the option).
+- `common/include/vtr/web_host/options.hpp`: `option_needs`, `web::host_option`,
+  `web::test_services`, `bulk_sessions`, `needs_of`, `has_option`, `split_options`.
+- `common/include/vtr/web_host/mdns_option.hpp`: `web::mdns`.
 - `common/include/vtr/web_host/https.hpp`: `web::https`, `web::tls_credentials`,
-  `https_server`, `connection_budget`, `key_matches_leaf`, `uptime_clock`;
-  `detail/https_server.hpp` holds the server's bodies.
-- `linux/include/vtr/web/app.hpp`: the Linux host's `run`, `run_with`, its fetch parts,
-  pools and `realtime_clock`.
-- `linux/include/vtr/web_host/run_https.hpp`: the Linux host's HTTPS `run`.
+  `https_server`, `connection_budget`, `key_matches_leaf`, `leaf_covers`,
+  `require_leaf_covers`, `uptime_clock`; `detail/https_server.hpp` holds the server's
+  bodies.
+- `common/include/vtr/web_host/native_mdns.hpp`: `native_mdns`, the responder on a native
+  stack, its socket and services.
+- `common/include/vtr/web_host/native_test_services.hpp`: `native_test_services`, discard
+  and chargen on a native stack.
+- `common/include/vtr/web_host/bulk.hpp`: `serve_bulk`, the discard and chargen sessions,
+  `bulk_stats`.
+- `linux/include/vtr/web/app.hpp`: the Linux host's `run`, `run_with`, `server_for`, its
+  fetch parts, pools and `realtime_clock`.
+- `linux/include/vtr/web_host/host_https.hpp`: the Linux host's HTTPS server
+  (`server_for<https>`); `host_mdns.hpp` and `host_test_services.hpp` refuse to compile.
 - `linux/include/vtr/web_host/linux_tls.hpp`: credentials from files (`--tls-chain`,
   `--tls-key`, `--https-port`), checked at startup, and `https_server_for`.
 - `linux/include/vtr/web_host/linux_options.hpp`: `parse_port`.
 - `linux/src/main.cpp`: `main` (`--port`, `--https-port`), the signals, getrandom(2), the
   realtime clock, `/etc/resolv.conf`.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on virtio-net.
-- `uefi/include/vtr/web_host/run_https.hpp`: the UEFI host's HTTPS `run`.
+- `uefi/include/vtr/web_host/uefi_services.hpp`: `option_services`, `part_context`, the
+  primary `option_part`.
+- `uefi/include/vtr/web_host/host_https.hpp`, `host_mdns.hpp` (`ready_line`),
+  `host_test_services.hpp` (`use_segmentation`): the UEFI host's parts.
 - `uefi/include/vtr/web_host/uefi_https.hpp`: `https_server_for` (the image's server, its
-  DRBG and clock) and `https_route_services`.
-- `uefi/include/vtr/web_host/uefi_routes.hpp`: `route_services`, `lease_resolver`,
+  DRBG and clock) and the HTTPS part.
+- `uefi/include/vtr/web_host/uefi_routes.hpp`: `route_app`, `lease_resolver`,
   `fetcher_for`, whatever the NIC.
 - `uefi/include/vtr/web_host/uefi.hpp`: the NIC contract (`nic_wiring`, `started_nic`),
   the machine and `nic_machine`, `start`, the console's DHCP host, the run loop,
-  `run_services` and its hooks, `listen_or_panic`, `bind_or_panic`.
+  `run_services` and its hooks, `listen_or_panic`, `print_ready`.
 - `uefi/include/vtr/web_host/virtio_nic.hpp`: `virtio_nic`.
 - `uefi/include/vtr/web_host/intel_nic.hpp`: `e1000e_nic`, `igb_nic` and their shared
   bring-up.
@@ -100,8 +147,10 @@ an image on this host for a file that calls `run_services` itself.
   parts, the hooks.
 - `uefi/src/virtio_nic.cpp`: virtio-net's bring-up (only the images on that NIC compile
   it).
-- `sim/include/vtr/web/app.hpp`: the simulated host's `run` and `environment`.
-- `sim/include/vtr/web_host/run_https.hpp`: the simulated host's HTTPS `run`.
+- `sim/include/vtr/web/app.hpp`: the simulated host's `run`, `environment`, `bundle` and
+  `part_context`.
+- `sim/include/vtr/web_host/host_https.hpp`, `host_mdns.hpp`, `host_test_services.hpp`:
+  the simulated host's parts.
 
 ## Ownership and lifetime
 
@@ -126,13 +175,14 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 
 ## Not supported
 
-- mDNS, `/stats`, a static address, IPv6: none is wired by a host for a route table
-  (`web::run`). On UEFI a service set may run mDNS and `/stats` itself
-  (`examples/web-app/uefi.cpp`).
+- `/stats`, a static address, IPv6: none is wired by a host for a route table
+  (`web::run`); on UEFI an `App` serves `/stats` itself (`examples/web-app/uefi.cpp`).
+- mDNS and the test services on the Linux host (its headers refuse them).
 - HTTP/2 or ALPN over the host's HTTPS (`examples/https` has them), TLS session tickets,
   and on Linux a route table's credentials from files (the application gives them).
-- A service set that cannot bind its sockets: `listen_or_panic` and `bind_or_panic` panic
-  (the stack is fresh, so it is a sizing bug) rather than return from `app_main`.
+- A service set that cannot bind its sockets: `listen_or_panic` and the mDNS part panic
+  (the stack is fresh and sized from the options, so it is a sizing bug) rather than return
+  from `app_main`.
 - aarch64-kernel, the Raspberry Pi boards and the constrained profiles: `vtr_app` builds
   nothing there.
 
@@ -158,5 +208,10 @@ its transport refer to (the PCI device, the DMA mapper, its memory) for the imag
 - HTTPS (`examples/hello-web`): `hello_web_https_twin` (one table on both schemes, the
   chain verified, a refused name, link faults); `hello_web_footprint_no_tls` forbids TLS
   in `hello_web`, `hello_web_https_footprint` requires the server side in
-  `hello_web_https`; the web-app's TLS tests run the host's server. Mutations:
+  `hello_web_https`; the web-app's TLS tests run the host's server.
+- Options: `hello_web_mdns_twin` (vtr.local by query, another name unanswered, a lossy
+  link) and `hello_web_mdns_qemu` (the ready line, resolved through the namespace);
+  `hello_web_footprint_no_mdns` and `_no_test_services` forbid each option's code in
+  `hello_web`, `hello_web_mdns_footprint` requires the responder; web-app's UEFI tests
+  run the mDNS, test-services and HTTPS parts. Mutations:
   `examples/hello-web/tests/mutations.json`.

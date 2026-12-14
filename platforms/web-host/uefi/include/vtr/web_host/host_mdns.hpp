@@ -1,0 +1,48 @@
+// The UEFI host's part for web::mdns (decision 0104), which <vtr/web/mdns.hpp> includes: the
+// native stack's responder (<vtr/web_host/native_mdns.hpp>) on the machine, keyed from the
+// root generator, told of each lease and carrier change by the host's hooks, advertising
+// the set's HTTP port (and HTTPS port with web::https). It prints the image's ready line
+// when the name is first announced, so the host prints none at the lease.
+#pragma once
+
+#include <vtr/web_host/mdns_option.hpp>
+#include <vtr/web_host/native_mdns.hpp>
+#include <vtr/web_host/uefi.hpp>
+#include <vtr/web_host/uefi_services.hpp>
+
+namespace vtr::web::uefi_host {
+
+// Prints the ready line (print_ready) when the responder starts serving its name.
+struct ready_line {
+  bool https = false; // the set serves HTTPS too
+  void state_changed(vtr::mdns::state now, const char* hostname) const noexcept {
+    if (now == vtr::mdns::state::serving)
+      print_ready(hostname, https);
+  }
+};
+
+// The mDNS part of a service set over `Context` (<vtr/web_host/uefi_services.hpp>).
+template <class Context>
+class option_part<mdns, Context>
+    : public web_host::native_mdns<typename Context::frames_type, ready_line> {
+public:
+  static constexpr bool reports_ready = true; // ready_line, once the name is announced
+
+  explicit option_part(const Context& context)
+      : web_host::native_mdns<typename Context::frames_type, ready_line>(
+            context.running.stack, context.running.ex, context.template option<mdns>(),
+            context.running.new_key(), ports(context), context.frames,
+            ready_line{.https = Context::secure}) {}
+
+private:
+  static web_host::served_ports ports(const Context& context) noexcept {
+    web_host::served_ports served{};
+    if constexpr (Context::secure)
+      served.https = context.template option<https>().port;
+    else
+      (void)context;
+    return served;
+  }
+};
+
+} // namespace vtr::web::uefi_host

@@ -8,6 +8,8 @@
 if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
 endif()
+# The web hosts' shared headers (app.hpp's bulk services and options), for every build here.
+include_directories(${VTR_ROOT}/platforms/web-host/common/include)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/common.cmake)  # deps, symbol lists, twin helpers
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/kernel.cmake)  # the GEM kernel image, m1_sim_gem
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/uefi.cmake)    # the virtio-net UEFI images

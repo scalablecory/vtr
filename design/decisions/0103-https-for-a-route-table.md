@@ -42,10 +42,12 @@ Forces:
   default; the host supplies the rest.
 
 ## Decision
-- **1. The request**: an application asks for HTTPS by passing a `web::https` as `run`'s
-  first argument: `web::run<Api>(web::https{.credentials = ...}, state...)`. The type and
-  `run`'s HTTPS overload are declared by `<vtr/web/https.hpp>`, which an application
-  includes only when it asks; without it no TLS header is reached.
+- **1. The request**: an application asks for HTTPS by passing a `web::https` to `run`:
+  `web::run<Api>(web::https{.credentials = ...}, state...)`. The type and the host's part
+  for it are declared by `<vtr/web/https.hpp>`, which an application includes only when it
+  asks; without it no TLS header is reached. Amended by 0104 (items 1 to 3): `web::https`
+  is one host option among others, passed anywhere among the state, and each host has one
+  `run`, not an HTTPS overload.
 - **2. Credentials**: `web::tls_credentials` holds the certificate chain (DER, leaf
   first, then its intermediates) and the leaf's P-256 private key (a 32-byte big-endian
   scalar). It has no default constructor, and `web::https` no default for it, so a
