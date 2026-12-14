@@ -58,7 +58,11 @@ architectures use the system QEMU on `PATH`.
 `Guest(image, netdev, ...)` starts a guest and collects its output (`wait_for(regex,
 timeout)`, `wait_exit(timeout)`, `kill()`); `qemu_command(...)` and
 `qemu_command_kernel(...)` build the command line; `sd_pattern_image` makes an SD card;
-`SUCCESS` is 33. A new driver builds its QEMU command through these, not by hand;
+`SUCCESS` is 33; `output_file()` is a temporary file for a child's output that the test
+reads (`seek(0)`, `read()`) while the child still writes it: opened `O_APPEND`, since
+the child shares its offset and a write after the test's seek would otherwise land at
+offset 0 (tests: `tools/tests/test_output_file.py`; mutations:
+`tools/tests/output_file_mutations.json`). A new driver builds its QEMU command through these, not by hand;
 `m1_test.py` and `interop_test.py` still write the x86-64 line themselves.
 
 ## `insn_order.py`

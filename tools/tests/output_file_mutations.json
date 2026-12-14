@@ -1,0 +1,3 @@
+[
+ {"file": "tools/test-runner/qemu_run.py", "from": "flags | os.O_APPEND)", "to": "flags)", "cmd": "python3 -m unittest -q -f tools/tests/test_output_file.py", "why": "without O_APPEND a child's write after the reader's seek(0) lands over the start of the file (m1_uefi_e1000e_shipped read \"link p\" under load)"}
+]
