@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `platforms/web-host/`, `examples/web-app/uefi.cpp`, `examples/hello-web/`,
+- Governs: `platforms/web-host/`, `examples/web-app/`, `examples/hello-web/`,
   `cmake/vtr-app.cmake`
 
 ## Context
