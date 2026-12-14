@@ -480,6 +480,8 @@ bool i2c_controller<B, Clock, Lines, Depth, Devices>::on_abort(std::uint32_t sou
     return complete(got_, i2c::error::fault);
   }
   const abort_info a = decode_abort(source);
+  // TX_FLUSH_CNT (12.2.17) counts the commands the abort dropped (unverified: that it counts
+  // those written while the FIFO is held flushed, as Linux i2c-designware reads it).
   const std::uint32_t taken = issued_ > a.flushed ? issued_ - a.flushed : 0;
   const std::uint32_t rxflr = rd(i2c_regs::rxflr);
   if (rxflr <= rx_depth_)
@@ -493,7 +495,8 @@ bool i2c_controller<B, Clock, Lines, Depth, Devices>::on_abort(std::uint32_t sou
   case abort_cause::data_nack:
     e = i2c::error::nack_data;
     break;
-  case abort_cause::arbitration_lost:
+  case abort_cause::arbitration_lost: // also SDA held low at START (unverified: Linux
+                                      // i2c-designware's reading of ARB_LOST)
     e = i2c::error::arbitration_lost;
     break;
   case abort_cause::user: // the driver's ABORT: what was taken finished first

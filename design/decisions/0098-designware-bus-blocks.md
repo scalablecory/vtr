@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-13
 - Phase: 13f
-- Governs: `hal/designware/`, `hal/rp1/include/vtr/rp1/i2c.hpp`, `hal/rp1/include/vtr/rp1/spi.hpp`, `hal/rp2350/include/vtr/rp2350/i2c.hpp`
+- Governs: `hal/designware/`, `hal/rp1/`, `hal/rp2350/`
 
 May be renumbered at merge if another record takes 0098 first.
 

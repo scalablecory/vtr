@@ -181,7 +181,7 @@ TEST_CASE("designware ssi: the divider is the smallest even one at or below the 
   static_assert(designware::ssi_divider(200'000'000, 1'000'000) == 200);
   CHECK_EQ(designware::ssi_divider(200'000'000, 3'000'000), 68u); // 67 is odd: up
   static_assert(designware::ssi_divider(200'000'000, 200'000'000) == 2);
-  static_assert(designware::ssi_divider(200'000'000, 3'052) == 65532);
+  CHECK_EQ(designware::ssi_divider(200'000'000, 3'052), 65532u); // 65531 is odd: up
   static_assert(designware::ssi_divider(65534, 1) == 65534);
   static_assert(designware::ssi_divider(200'000'000, 3'051) == 0); // slower than SCKDV goes
   static_assert(designware::ssi_divider(0, 1) == 0);
@@ -311,9 +311,19 @@ TEST_CASE("designware ssi: FIFOs of different depths: TX room and RX room both b
     auto d = f.ctl.attach({.chip_select = 0, .max_hz = 20'000'000});
     REQUIRE(d.has_value());
     spi::completion c;
+    designware::testing::done_hook hook;
+    start_detached(send(*d, filled(f, 300), message::exchange(300), c), &hook);
+    // A late host: each poll comes after the FIFOs have long gone quiet.
+    for (int i = 0; i < 100 && !hook.done; ++i) {
+      f.ctl.poll();
+      f.m.advance_to(f.m.clock.t + time::microseconds(100));
+    }
+    CHECK(hook.done);
+    CHECK(c.status.has_value());
+    // A prompt host: polled at every word, so the TX FIFO is part full at each feed.
     CHECK(f.run(send(*d, filled(f, 300), message::exchange(300), c)));
     CHECK(c.status.has_value());
-    CHECK_EQ(t.n, 300u);
+    CHECK_EQ(t.n, 600u);
     CHECK(f.m.max_tx_level <= o.tx_depth);
     CHECK(f.m.max_rx_level <= o.rx_depth);
     CHECK_EQ(f.m.violations(), 0u);

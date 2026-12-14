@@ -200,7 +200,9 @@ bool ssi_controller<B, Clock, Cs, Depth>::start_next() noexcept {
               time::nanoseconds(p.config.cs_setup_ns) + time::nanoseconds(p.config.cs_hold_ns) +
               cfg_.slack;
   poll_due_ = now;
-  if (native(cs)) { // every word in with SER clear, then SER selects the line
+  // Every word in with SER clear, then SER selects the line (unverified: Linux spi-dw-core
+  // holds a master's words while SER is clear; 4.10 does not say).
+  if (native(cs)) {
     wr(ser, 0);
     wr(ssienr, 1);
     feed(tx_depth_);

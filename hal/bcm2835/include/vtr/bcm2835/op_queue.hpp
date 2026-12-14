@@ -2,7 +2,8 @@
 // io::op_table of Depth slots and the ids of the operations waiting for the bus, in
 // submission order. Every queued operation holds a slot, so the queue never overflows: a
 // full table is the awaiter's no_buffer_space. Payload has a `bool cancel` that the
-// driver's Ops::cancel sets.
+// driver's Ops::cancel sets. Mirrored, without size() and any_canceled(), in
+// `hal/designware/include/vtr/designware/detail/op_queue.hpp`: change both.
 //
 // Nothing here resumes a coroutine with the driver's state half-updated: complete() is
 // called by the driver after it has finished with the slot, and a coroutine resumed from
