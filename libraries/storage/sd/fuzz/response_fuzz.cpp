@@ -86,7 +86,7 @@ task<void> step(card_type& c, buffer_pool& pool, std::uint64_t lba, int kind, ou
   }
 }
 
-// Each request's failure is one of the kinds card.hpp documents ("Errors"), caught here (a
+// Each request's failure is one of the kinds the README's Errors documents, caught here (a
 // fuzz entry's conversion boundary, decision 0096 item 17); any other escapes the detached
 // task, which panics: a crash.
 task<void> drive(card_type& c, buffer_pool& pool, outcome& o) {

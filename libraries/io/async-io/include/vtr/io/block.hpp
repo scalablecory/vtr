@@ -5,9 +5,12 @@
 #pragma once
 
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/io/completion.hpp>
 #include <vtr/io/error.hpp>
 
 namespace vtr::io {
@@ -67,9 +70,8 @@ inline std::expected<std::uint32_t, error> check_block_read(const block_geometry
 }
 
 // For a write, the block count (the active region over the block size).
-inline std::expected<std::uint32_t, error> check_block_write(const block_geometry& g,
-                                                             std::uint64_t lba,
-                                                             const vtr::lease& l) noexcept {
+inline std::expected<std::uint32_t, error>
+check_block_write(const block_geometry& g, std::uint64_t lba, const vtr::lease& l) noexcept {
   if (g.read_only)
     return std::unexpected(error::read_only);
   if (l.empty() || l.size() == 0 || l.size() % g.block_size)
@@ -118,5 +120,17 @@ struct block_failures {
   static constexpr bool outcome(error) noexcept { return false; }
   [[noreturn]] static void raise(error code) { raise_block_failure(code); }
 };
+
+// A failed request of a block device whose operations are tasks, not slot awaiters
+// (sd::card): `code` as the completion if it is a value (is_outcome), with `buffer` back.
+// Throws: what raise_block_failure throws for any other code, `buffer` released first.
+inline completion<std::size_t> block_failed(error code, vtr::lease buffer) {
+  return raise_failures(completion<std::size_t>{std::unexpected(code), std::move(buffer)},
+                        &is_outcome, &raise_block_failure);
+}
+// The same for a flush: `code` if it is a value. Throws: as above.
+inline outcome<void> block_failed(error code) {
+  return raise_failures(outcome<void>{std::unexpected(code)}, &is_outcome, &raise_block_failure);
+}
 
 } // namespace vtr::io

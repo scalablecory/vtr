@@ -22,21 +22,22 @@ enum class thrown : std::uint8_t {
   out_of_space,
 };
 
-// The kind `f` is.
-inline thrown kind_of(const vtr::failure& f) noexcept {
-  if (dynamic_cast<const vtr::io_failure*>(&f) != nullptr)
+// The kind `caught` is.
+inline thrown kind_of(const vtr::failure& caught) noexcept {
+  const vtr::failure* const seen = &caught;
+  if (dynamic_cast<const vtr::io_failure*>(seen) != nullptr)
     return thrown::io_failure;
-  if (dynamic_cast<const vtr::connection_failure*>(&f) != nullptr)
+  if (dynamic_cast<const vtr::connection_failure*>(seen) != nullptr)
     return thrown::connection_failure;
-  if (dynamic_cast<const vtr::protocol_failure*>(&f) != nullptr)
+  if (dynamic_cast<const vtr::protocol_failure*>(seen) != nullptr)
     return thrown::protocol_failure;
-  if (dynamic_cast<const vtr::malformed_data*>(&f) != nullptr)
+  if (dynamic_cast<const vtr::malformed_data*>(seen) != nullptr)
     return thrown::malformed_data;
-  if (dynamic_cast<const vtr::authentication_failure*>(&f) != nullptr)
+  if (dynamic_cast<const vtr::authentication_failure*>(seen) != nullptr)
     return thrown::authentication_failure;
-  if (dynamic_cast<const vtr::state_conflict*>(&f) != nullptr)
+  if (dynamic_cast<const vtr::state_conflict*>(seen) != nullptr)
     return thrown::state_conflict;
-  if (dynamic_cast<const vtr::invalid_argument*>(&f) != nullptr)
+  if (dynamic_cast<const vtr::invalid_argument*>(seen) != nullptr)
     return thrown::invalid_argument;
   return thrown::out_of_space;
 }

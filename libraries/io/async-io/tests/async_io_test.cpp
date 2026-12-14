@@ -387,10 +387,10 @@ TEST_CASE("async-io: raise_block_failure throws a device's failure as io_failure
     std::string_view kind;
   };
   const row rows[] = {
-      {error::closed, "state_conflict"},       {error::read_only, "state_conflict"},
-      {error::canceled, "state_conflict"},     {error::invalid_argument, "invalid_argument"},
+      {error::closed, "state_conflict"},        {error::read_only, "state_conflict"},
+      {error::canceled, "state_conflict"},      {error::invalid_argument, "invalid_argument"},
       {error::unsupported, "invalid_argument"}, {error::out_of_range, "invalid_argument"},
-      {error::no_space, "out_of_space"},       {error::no_buffer_space, "out_of_space"},
+      {error::no_space, "out_of_space"},        {error::no_buffer_space, "out_of_space"},
   };
   for (const auto& r : rows)
     CHECK_EQ(std::string_view(kind_of_throw(&raise_block, r.code)), r.kind);
@@ -399,13 +399,13 @@ TEST_CASE("async-io: raise_block_failure throws a device's failure as io_failure
 TEST_CASE("async-io: a write to a read-only block device is refused with read_only, before its "
           "range") {
   vtr::fixed_buffer_pool<1024, 1> pool;
-  vtr::lease l = pool.try_acquire();
-  l.append(512);
+  vtr::lease data = pool.try_acquire();
+  data.append(512);
   block_geometry g{.block_size = 512, .block_count = 8, .max_transfer_blocks = 8};
-  CHECK(check_block_write(g, 0, l).has_value());
+  CHECK(check_block_write(g, 0, data).has_value());
   g.read_only = true;
-  CHECK(check_block_write(g, 0, l).error() == error::read_only);
-  CHECK(check_block_write(g, 100, l).error() == error::read_only); // also past the end
+  CHECK(check_block_write(g, 0, data).error() == error::read_only);
+  CHECK(check_block_write(g, 100, data).error() == error::read_only); // also past the end
 }
 
 TEST_CASE("async-io: the value codes of every operation, a datagram socket and an accept") {

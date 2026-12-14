@@ -205,8 +205,8 @@ struct slice_fixture {
   using device_type = block::slice<memory_device<>>;
   static constexpr bool throws_failures = true;
   mem_fixture<>& outer;
-  device_type& s;
-  device_type& device() { return s; }
+  device_type& window;
+  device_type& device() { return window; }
   lease buffer() { return outer.buffer(); }
   std::size_t buffers_free() { return outer.buffers_free(); }
   bool run(task<void> t) { return drive(outer.dev, std::move(t)); }

@@ -30,6 +30,8 @@ Footprint gate: `sd_footprint`
 - `include/vtr/sd/sd.hpp`: commands, response types, status and OCR bits, CSD and CID
   parsing, `request`, the `host_controller` concept, `submit`.
 - `include/vtr/sd/card.hpp`: `card`, `card_info`, `card_stats`, the time limits.
+- `include/vtr/sd/legacy.hpp`: `legacy::card`, the card in the old form (every failure
+  a code) for callers not yet converted.
 - `include/vtr/sd/testing/sim_card.hpp`: `sim_card` (the card's state machine with
   faults) and `sim_host` (a host controller that runs it, one command per poll).
 
@@ -38,10 +40,24 @@ Footprint gate: `sd_footprint`
 A request's lease is the caller's until `read_blocks` or `write_blocks` takes it; the
 host controller holds it while the request runs and gives it back with the completion.
 A read appends exactly the requested bytes to it (a controller that reports another count
-fails the request with `io_failure`); a failed read gives the lease back as it came, the
-blocks that did arrive trimmed off. Cancellation asks the controller to stop the
+fails the request with `io_failure`); a canceled read gives the lease back as it came,
+the blocks that did arrive trimmed off. Cancellation asks the controller to stop the
 request (it completes with `canceled` once the controller let go of the buffer), then
 the card is brought back to the transfer state with CMD13 and CMD12. Nothing allocates.
+
+### Errors
+
+`read_blocks`, `write_blocks` and `flush` are converted (decision 0096;
+`io::block_device`'s comment): each throws from inside its task, after the card is back
+in the transfer state (best effort) and with the lease released: `io_failure` for every
+failure of the card or the controller, the code kept (`io_failure` for CRC, status error
+bits and lost data, `timed_out` for a card that stays busy or a command past
+`command_limit`, `not_connected` for a removed card); `state_conflict` (`closed`) before
+`init()` succeeded or over a shut-down controller; `invalid_argument`
+(`invalid_argument`) for a request the checks refuse. A failure leaves the card usable
+(a lost card is identified again by the next request). Values: the bytes moved,
+`canceled`, and `no_buffer_space` while another request runs. `init()` keeps its
+`io::result<void>` until 13j's E9. `legacy::card` (`legacy.hpp`) gives the old form.
 
 ## Limits and frames
 

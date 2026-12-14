@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- 13j E8 Block devices (decision 0096): `blk_device` throws its failures
+  (`io::block_failures`); a write to an RO device is `state_conflict` (`read_only`), was
+  `unsupported`. `legacy.hpp`'s `legacy::blk_device` keeps the old form. The blk fuzzer
+  catches the documented kinds.
 - DMA ordering through `hal/barrier` (decision 0095): the virtqueue's C++ fences, `dmb
   ish*` on AArch64, become `dma_wmb`/`dma_rmb`/`dma_mb` (outer-shareable); `publish`
   orders what was read of returned entries before reuse; the PCI transport's queue

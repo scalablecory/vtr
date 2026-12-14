@@ -193,13 +193,13 @@ vtr::task<bool> read_refused(F& f, std::uint64_t lba, std::uint32_t count, vtr::
       kind = kind_of(e);
       code = e.code();
     }
-    co_return kind == thrown::invalid_argument && code == error::invalid_argument;
+    co_return kind == thrown::invalid_argument&& code == error::invalid_argument;
   } else {
     const std::byte* s = l.storage();
     const std::uint32_t off = l.offset(), size = l.size();
     auto c = co_await f.device().read_blocks(lba, count, std::move(l));
-    co_return !c.status && c.status.error() == error::invalid_argument &&
-        c.buffer.storage() == s && c.buffer.offset() == off && c.buffer.size() == size;
+    co_return !c.status && c.status.error() == error::invalid_argument && c.buffer.storage() == s &&
+        c.buffer.offset() == off && c.buffer.size() == size;
   }
 }
 template <class F>
@@ -213,21 +213,21 @@ vtr::task<bool> write_refused(F& f, std::uint64_t lba, vtr::lease l) {
       kind = kind_of(e);
       code = e.code();
     }
-    co_return kind == thrown::invalid_argument && code == error::invalid_argument;
+    co_return kind == thrown::invalid_argument&& code == error::invalid_argument;
   } else {
     const std::byte* s = l.storage();
     const std::uint32_t off = l.offset(), size = l.size();
     auto c = co_await f.device().write_blocks(lba, std::move(l));
-    co_return !c.status && c.status.error() == error::invalid_argument &&
-        c.buffer.storage() == s && c.buffer.offset() == off && c.buffer.size() == size;
+    co_return !c.status && c.status.error() == error::invalid_argument && c.buffer.storage() == s &&
+        c.buffer.offset() == off && c.buffer.size() == size;
   }
 }
 
 // The leases buffer() can still hand out, for a converted fixture (0 otherwise: unchecked).
 template <class F>
-std::size_t free_buffers(F& f) {
+std::size_t free_buffers(F& fixture) {
   if constexpr (converted_fixture<F>)
-    return f.buffers_free();
+    return fixture.buffers_free();
   else
     return 0;
 }
@@ -284,41 +284,43 @@ struct caught {
   error code{};
 };
 template <class F>
-vtr::task<caught> read_failure(F& f, std::uint64_t lba) {
+vtr::task<caught> read_failure(F& fixture, std::uint64_t lba) {
   caught out;
   try {
-    (void)co_await f.device().read_blocks(lba, 1, f.buffer());
+    (void)co_await fixture.device().read_blocks(lba, 1, fixture.buffer());
   } catch (const vtr::failure& e) {
     out = {kind_of(e), e.code()};
   }
   co_return out;
 }
 template <class F>
-vtr::task<caught> write_failure(F& f, std::uint64_t lba) {
+vtr::task<caught> write_failure(F& fixture, std::uint64_t lba) {
   caught out;
   try {
-    (void)co_await f.device().write_blocks(lba, pattern(f, lba, 1, 14));
+    (void)co_await fixture.device().write_blocks(lba, pattern(fixture, lba, 1, 14));
   } catch (const vtr::failure& e) {
     out = {kind_of(e), e.code()};
   }
   co_return out;
 }
-inline bool is_io_failure(const caught& c) noexcept { return c.kind == thrown::io_failure; }
+inline bool is_io_failure(const caught& seen) noexcept { return seen.kind == thrown::io_failure; }
 
 // A device that failed (the fixture's fail_device()) throws io_failure from a read and a
 // write, the code the device's (io_failure, timed_out, ...), with every lease back in its
 // pool. Runs for a converted fixture with fail_device(); the device stays failed.
 template <class F>
-vtr::task<void> failed_device_throws(F& f, report& r) {
-  if constexpr (converted_fixture<F> && requires { f.fail_device(); }) {
-    const std::size_t free_before = f.buffers_free();
-    f.fail_device();
-    VTR_CONTRACT(r, is_io_failure(co_await read_failure(f, 3)));
-    VTR_CONTRACT(r, is_io_failure(co_await write_failure(f, 3)));
-    VTR_CONTRACT(r, f.buffers_free() == free_before);
+vtr::task<void> failed_device_throws(F& fixture, report& results) {
+  if constexpr (converted_fixture<F> && requires { fixture.fail_device(); }) {
+    const std::size_t free_before = fixture.buffers_free();
+    fixture.fail_device();
+    const caught read = co_await read_failure(fixture, 3);
+    VTR_CONTRACT(results, is_io_failure(read));
+    const caught written = co_await write_failure(fixture, 3);
+    VTR_CONTRACT(results, is_io_failure(written));
+    VTR_CONTRACT(results, fixture.buffers_free() == free_before);
   } else {
-    (void)f;
-    (void)r;
+    (void)fixture;
+    (void)results;
   }
   co_return;
 }
@@ -422,25 +424,33 @@ vtr::task<void> cancel_in_flight(F& f, report& r) {
 // Runs one case; a vtr::failure that escapes it (a converted device throwing where the case
 // expected a value) fails the case instead of reaching the fixture's detached task.
 template <class F>
-vtr::task<void> guarded(vtr::task<void> (*fn)(F&, report&), F& f, report& r) {
+vtr::task<void> guarded(vtr::task<void> (*fn)(F&, report&), F& fixture, report& results) {
   bool threw = false;
   try {
-    co_await fn(f, r);
+    co_await fn(fixture, results);
   } catch (const vtr::failure&) {
     threw = true;
   }
-  if (threw && r.ok())
-    r.expr = "an operation threw a vtr::failure the case did not expect";
+  if (threw && results.ok())
+    results.expr = "an operation threw a vtr::failure the case did not expect";
 }
 
 } // namespace block_cases
 
 // failed_device_throws is last: it leaves the device failed.
-inline constexpr const char* block_case_names[] = {
-    "geometry",      "write_read",       "multi_block",         "read_appends",
-    "write_offset",  "invalid_requests", "flush",               "fua",
-    "flush_durable", "concurrent",       "cancel_before",       "cancel_in_flight",
-    "failed_device_throws"};
+inline constexpr const char* block_case_names[] = {"geometry",
+                                                   "write_read",
+                                                   "multi_block",
+                                                   "read_appends",
+                                                   "write_offset",
+                                                   "invalid_requests",
+                                                   "flush",
+                                                   "fua",
+                                                   "flush_durable",
+                                                   "concurrent",
+                                                   "cancel_before",
+                                                   "cancel_in_flight",
+                                                   "failed_device_throws"};
 
 template <class F>
 report run_block_case(F& f, std::string_view name) {
@@ -450,12 +460,18 @@ report run_block_case(F& f, std::string_view name) {
     vtr::task<void> (*fn)(F&, report&);
   };
   const entry cases[] = {
-      {"geometry", &geometry<F>},           {"write_read", &write_read<F>},
-      {"multi_block", &multi_block<F>},     {"read_appends", &read_appends<F>},
-      {"write_offset", &write_offset<F>},   {"invalid_requests", &invalid_requests<F>},
-      {"flush", &block_cases::flush<F>},    {"fua", &fua<F>},
-      {"flush_durable", &flush_durable<F>}, {"concurrent", &concurrent<F>},
-      {"cancel_before", &cancel_before<F>}, {"cancel_in_flight", &cancel_in_flight<F>},
+      {"geometry", &geometry<F>},
+      {"write_read", &write_read<F>},
+      {"multi_block", &multi_block<F>},
+      {"read_appends", &read_appends<F>},
+      {"write_offset", &write_offset<F>},
+      {"invalid_requests", &invalid_requests<F>},
+      {"flush", &block_cases::flush<F>},
+      {"fua", &fua<F>},
+      {"flush_durable", &flush_durable<F>},
+      {"concurrent", &concurrent<F>},
+      {"cancel_before", &cancel_before<F>},
+      {"cancel_in_flight", &cancel_in_flight<F>},
       {"failed_device_throws", &failed_device_throws<F>},
   };
   static_assert(std::size(cases) == std::size(block_case_names));

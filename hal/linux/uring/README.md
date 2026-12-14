@@ -117,8 +117,20 @@ errno: `EACCES` for a broadcast without `SO_BROADCAST`, `EPERM` from a firewall)
 unconnected socket without `IP_RECVERR` hears of no ICMP error. `set_ttl` throws
 `state_conflict` (`closed`) on a closed socket and `io_failure` if the kernel refuses.
 
-The TAP device and `block_file` still return every code as a value until their families
-convert. Callers not yet converted (until 13j's E9) use `vtr/uring/legacy.hpp`.
+`block_file` is converted (`io::block_device`'s comment): `open` returns the file and
+throws `invalid_argument` (`invalid_argument`: a bad block size or transfer limit, a
+file under one block, a block size the DIO alignment does not divide; `unsupported`: not
+a regular file or block device, or no `O_DIRECT` there) and what `raise_failure` gives
+the errno of `open`, `fstat` or the size ioctls (a missing or forbidden path:
+`io_failure`); the descriptor is closed before the throw. Read, write and flush throw
+through `io::raise_block_failure`, the lease back in its pool first: `io_failure` for a
+short transfer and every errno but these, its code kept; `invalid_argument` for a
+refused request (and `EINVAL`, `EOPNOTSUPP`); `state_conflict` (`read_only`) for a write
+to a file opened read-only, (`closed`) for `EBADF`. Values: the bytes moved, `canceled`,
+and `no_buffer_space` (no slot or SQE, `ENOMEM`, `EAGAIN`).
+
+The TAP device still returns every code as a value until its family converts. Callers
+not yet converted (until 13j's E9) use `vtr/uring/legacy.hpp`.
 
 ## Allocation
 The op table (1024 slots) is inline in the ring; the TAP device allocates one small shared
@@ -221,9 +233,10 @@ segmentation contracts on the segmenting TAP), `uring_echo_examples`,
 `uring_block_test` (the block contract on a file, buffered and with `O_DIRECT` at 4096
 bytes, a skip where the file system refuses it; writes at the right offset; a file
 shrunk under it giving a short read, and `RLIMIT_FSIZE` half-way through a write giving
-a short write, both `io_failure`; refusals: a file under one block, block sizes that
-are not a power of two or under 512, a character device, a missing file, the partial
-last block, writes when read-only). Mutations: `tests/mutations.json`, each killed but
+a short write, both thrown `io_failure` with the lease back; refusals, each with its
+kind: a file under one block, block sizes that are not a power of two or under 512, a
+transfer limit of 0, a character device, a missing file, the partial last block, writes
+when read-only). Mutations: `tests/mutations.json`, each killed but
 two whose `why` says why they survive (a cancel the kernel cuts short only under load;
 set_ttl's closed check, equivalent because the closed handle's EBADF maps to `closed`).
 

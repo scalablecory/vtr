@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `block_file` throws (decision 0096, 13j E8 Block devices; README, Errors): `open`
+  returns the file and throws `invalid_argument` or `raise_failure`'s kind for the errno;
+  read, write and flush throw through `io::raise_block_failure`. A write to a file opened
+  read-only is `state_conflict` (`read_only`), was `unsupported`.
+
 - The UDP socket throws (decision 0096, 13j E8 Datagrams; README, Errors):
   `udp_socket::bind` and `udp_socket_source::open()` return the socket and throw
   `state_conflict`, `invalid_argument` or `io_failure`; receive and send keep

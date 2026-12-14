@@ -16,7 +16,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   block devices, event sources).
 - `address.hpp`: MAC, IPv4 and IPv6 addresses and endpoints, the `endpoint` concept,
   their text forms.
-- `block.hpp`: the block-device geometry, write option and shared argument checks.
+- `block.hpp`: the block-device geometry, write option and shared argument checks;
+  `raise_block_failure` and `block_failures`, a converted block device's kinds.
 - `cancel.hpp`: `cancel_source`, `cancel_token`, `cancel_registration`.
 - `completion.hpp`: `completion<T>`, an operation's status with its buffer, and
   `raise_failures`, a converted awaiter's last step.
@@ -31,8 +32,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `slot_awaiter.hpp`: the awaiter over an `op_table` slot (ownership, cancellation,
   abandonment), and `raising_policy`, a policy whose failures throw.
 - `legacy.hpp`: `legacy_stream`, `legacy_listener`, `legacy_stream_source`,
-  `legacy_datagram_socket`, `legacy_socket_source` and their helpers: a converted stream
-  or socket in the old form, every failure a value, for callers not yet converted.
+  `legacy_datagram_socket`, `legacy_socket_source`, `legacy_block_device` and their
+  helpers: a converted stream, socket or block device in the old form, every failure a
+  value, for callers not yet converted.
 - `stream_util.hpp`: `write_all`, `send_owned` and `write_all_gather` over any stream.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
 - `testing/report.hpp`: result reporting for the contract suites, `VTR_CONTRACT_THROWS`,
@@ -45,7 +47,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
   for sources of fresh datagram sockets and of TCP connections.
 - `testing/scripted_stream.hpp`: a byte-stream test double driven one operation at a time.
 - `testing/failing.hpp`: I/O objects whose every operation fails at once, to test that a
-  retry loop suspends on failure.
+  retry loop suspends on failure (`failing_block_device` among them).
+- `testing/thrown.hpp`: `thrown` and `kind_of`, a caught failure's kind as a value a test
+  records in its handler and checks after it.
 
 ## Public API
 The headers in `## Files` state each contract; start at `vtr/io/concepts.hpp` (the
@@ -88,7 +92,7 @@ concept, with the class (4.n) behind each choice. In short:
 | `stream_listener::accept` | the stream; `closed` (the listener's end, 4.2); `connection_aborted`, `connection_reset` (R3) | `io_failure` |
 | `datagram_socket` receive, send | info, size; ICMP-derived `connection_refused`, `host_unreachable`, `network_unreachable` (4.3, forgeable) | `invalid_argument` (`message_too_long`); `state_conflict` (`closed`); `io_failure` |
 | `packet_device` receive, `try_transmit` | size; a malformed frame is delivered (4.3) | `io_failure` once the device failed; `invalid_argument` for a frame it cannot carry |
-| `block_device` read, write, flush | bytes | `invalid_argument` (range, size, alignment); `state_conflict` (`read_only`); `io_failure` |
+| `block_device` read, write, flush | bytes | `invalid_argument` (`invalid_argument`: range, size, alignment; `unsupported`); `state_conflict` (`read_only`, `closed`); `io_failure` for every device fault, the code kept (`timed_out`, `not_connected`: `raise_block_failure`) |
 | `timer_service`, clocks, memory providers | success or `canceled`; `now()` is `noexcept`; a provider's empty form (4.4) | nothing |
 | opening (bind, listen, connect, a device's start) | | `state_conflict`, `invalid_argument`, `connection_failure`, `io_failure` |
 
@@ -113,6 +117,17 @@ operation's lease comes back empty (the converted operation released it while th
 and a write after the shutdown reports `closed`. `legacy_open` and `legacy_connect` do the
 same for opening (`legacy_open` of a socket gives its legacy form). A legacy socket's
 `set_ttl`, where `S` has one, returns a refusal's code rather than throwing it.
+
+Block devices are converted (memory, virtio-blk, NVMe, SD, io_uring's `block_file`): a
+device's policy derives from `block_failures`, whose `raise` is `raise_block_failure`, so
+a device's own codes (`timed_out`, `not_connected`, ...) are `io_failure` rather than the
+network kinds `raise_failure` gives them. `check_block_range`, `check_block_read` and
+`check_block_write` return the refusal's code rather than throw: they run inside a
+`noexcept` `await_suspend`, and the awaiter raises it. `legacy_block_device<D>` is the
+block devices' conversion boundary for FAT, exFAT and partitions until 13j's E9: it
+derives from `D` (built in place, `D`'s constructors inherited) and returns a thrown
+failure's code; a borrowed lease comes back as it went in (its storage, offset and size),
+a pooled one empty. `converted()` gives the converted device, for the contract.
 
 ## Cancellation
 A `cancel_token` request makes the operation finish early with `error::canceled`; callbacks
@@ -204,7 +219,11 @@ the table records is what the loop does next.
   writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and
   checks that flushed and FUA writes survive a power cut that loses every unflushed
   write (`flush_durable`) on fixtures that can cut the power (`lose_unflushed()`: the
-  simulated device; elsewhere the case passes without checking).
+  simulated device; elsewhere the case passes without checking). On a converted fixture
+  a refused request must throw `invalid_argument` with the lease back in its pool and
+  the device serving the next one, and a failed device (`fail_device()`) must throw
+  `io_failure` (`failed_device_throws`). `async_io_legacy_test` covers
+  `legacy_block_device` and `failing_block_device`.
 
 ## Benchmarks
 

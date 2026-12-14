@@ -1,8 +1,7 @@
 // The old form of a converted stream, listener, connect, datagram socket, source or block
-// device, for a caller not yet converted to decision 0096 (until 13j's E9): every failure a value again,
-// as before the object threw. Each adapter derives from the converted object, so
-// everything else it offers (endpoints, options, a test double's controls) is reached as
-// before.
+// device, for a caller not yet converted to decision 0096 (until 13j's E9): every failure a value
+// again, as before the object threw. Each adapter derives from the converted object, so everything
+// else it offers (endpoints, options, a test double's controls) is reached as before.
 //
 // A failure the converted operation throws is caught at the adapter's `await_resume` and
 // returned as its code (`vtr::failure::code()`). The operation's lease went back to its pool
@@ -333,15 +332,15 @@ private:
 };
 
 namespace detail {
-// Notes what `l` is (its storage, whether borrowed, its region), then makes the operation
-// with `make`, which takes `l`.
+// Notes what `buffer` is (its storage, whether borrowed, its region), then makes the
+// operation with `make`, which takes `buffer`.
 template <class Make>
-legacy_block_op<std::invoke_result_t<Make&>> make_legacy_block_op(vtr::lease& l, Make make) {
-  const std::uint32_t offset = l.offset(), size = l.size();
-  const vtr::lease::raw lent = l.detach();
-  l = vtr::lease(lent.storage, lent.capacity, lent.release, lent.ctx);
-  if (!l.empty())
-    l.set_region(offset, size);
+legacy_block_op<std::invoke_result_t<Make&>> make_legacy_block_op(vtr::lease& buffer, Make make) {
+  const std::uint32_t offset = buffer.offset(), size = buffer.size();
+  const vtr::lease::raw lent = buffer.detach();
+  buffer = vtr::lease(lent.storage, lent.capacity, lent.release, lent.ctx);
+  if (!buffer.empty())
+    buffer.set_region(offset, size);
   return {std::in_place, lent, offset, size, std::move(make)};
 }
 } // namespace detail

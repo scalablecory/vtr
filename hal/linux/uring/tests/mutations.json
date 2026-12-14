@@ -87,5 +87,7 @@
   "filter": "set_ttl sets the IP TTL",
   "expect": "survives",
   "why": "SURVIVES, an equivalent mutant: without the check, setsockopt on the closed handle's -1 fails with EBADF, which from_errno maps to closed, so set_ttl throws the same state_conflict (closed); the check only spares the syscall"
- }
+ },
+ {"file": "hal/linux/uring/include/vtr/uring/block.hpp", "from": "struct block_read_ops : ops_base, io::block_failures {", "to": "struct block_read_ops : ops_base {", "test": "uring_block_test", "why": "block_file's read and write failures throw (decision 0096), with their kinds"},
+ {"file": "hal/linux/uring/src/block.cpp", "from": "  } else {\n    vtr::raise<vtr::invalid_argument>(io::error::unsupported);", "to": "  } else {\n    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);", "test": "uring_block_test", "filter": "refuses bad options", "why": "a path that is neither a regular file nor a block device is unsupported"}
 ]

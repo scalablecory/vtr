@@ -4,6 +4,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/legacy.hpp>
+#include <vtr/io/testing/block_contract.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/io/testing/scripted_stream.hpp>
 #include <vtr/io/timer.hpp>
@@ -441,40 +442,87 @@ TEST_CASE("async-io: a failing block device throws io_failure with its code, the
 
 TEST_CASE("async-io: a legacy block device returns a thrown failure as its code, a borrowed "
           "lease back as it went in and a pooled one empty") {
-  legacy_failing_block d;
+  legacy_failing_block disk;
   alignas(8) std::byte storage[1024];
   vtr::lease borrowed = vtr::lease::borrow(storage);
   borrowed.set_region(16, 512);
   completion<std::size_t> c{std::unexpected(error::canceled), {}};
-  vtr::start_detached(block_write_into(d, std::move(borrowed), &c));
+  vtr::start_detached(block_write_into(disk, std::move(borrowed), &c));
   CHECK(!c.status && c.status.error() == error::io_failure);
   CHECK(c.buffer.storage() == storage);
   CHECK_EQ(c.buffer.capacity(), 1024u);
   CHECK_EQ(c.buffer.offset(), 16u);
   CHECK_EQ(c.buffer.size(), 512u);
-  CHECK_EQ(d.writes, 1u);
+  CHECK_EQ(disk.writes, 1u);
 
-  d.err = error::read_only; // state_conflict, still a code here
-  vtr::start_detached(block_read_into(d, vtr::lease::borrow(storage), &c));
+  disk.err = error::read_only; // state_conflict, still a code here
+  vtr::start_detached(block_read_into(disk, vtr::lease::borrow(storage), &c));
   CHECK(!c.status && c.status.error() == error::read_only);
   CHECK(c.buffer.storage() == storage);
 
   vtr::fixed_buffer_pool<1024, 1> pool;
-  d.err = error::io_failure;
-  vtr::start_detached(block_read_into(d, pool.try_acquire(), &c));
+  disk.err = error::io_failure;
+  vtr::start_detached(block_read_into(disk, pool.try_acquire(), &c));
   CHECK(!c.status && c.status.error() == error::io_failure);
   CHECK(c.buffer.empty());
   CHECK_EQ(pool.available(), 1u);
 
-  d.err = error::canceled; // a value: the device's own lease, as it came back
-  vtr::start_detached(block_read_into(d, pool.try_acquire(), &c));
+  disk.err = error::canceled; // a value: the device's own lease, as it came back
+  vtr::start_detached(block_read_into(disk, pool.try_acquire(), &c));
   CHECK(!c.status && c.status.error() == error::canceled);
   CHECK(!c.buffer.empty());
   c.buffer.reset();
 
   outcome<void> f;
-  d.err = error::not_connected;
-  vtr::start_detached(block_flush_into(d, &f));
+  disk.err = error::not_connected;
+  vtr::start_detached(block_flush_into(disk, &f));
   CHECK(!f && f.error() == error::not_connected);
-  CHECK_EQ(d.flushes, 1u);
+  CHECK_EQ(disk.flushes, 1u);
+}
+
+namespace {
+// The block suite's own checks, on a converted device that fails every request with
+// `dev.err`; fail_device() sets it to `fault`. Every request completes inline.
+struct failing_block_fixture {
+  using device_type = testing::failing_block_device;
+  static constexpr bool throws_failures = true;
+  testing::failing_block_device dev;
+  vtr::fixed_buffer_pool<1024, 4> pool;
+  error fault = error::io_failure;
+  device_type& device() { return dev; }
+  vtr::lease buffer() { return pool.try_acquire(); }
+  std::size_t buffers_free() { return pool.available(); }
+  void fail_device() { dev.err = fault; }
+  bool run(vtr::task<void> body) {
+    struct hook_t : vtr::detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](vtr::detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+    vtr::start_detached(std::move(body), &hook);
+    return hook.done;
+  }
+};
+} // namespace
+
+TEST_CASE("async-io: the block suite fails a case whose device throws where it expected a "
+          "value, and does not panic") {
+  failing_block_fixture fixture;
+  const auto result = testing::run_block_case(fixture, "write_read");
+  REQUIRE(!result.ok());
+  CHECK_EQ(std::string_view(result.expr),
+           std::string_view("an operation threw a vtr::failure the case did not expect"));
+  CHECK_EQ(fixture.pool.available(), 4u);
+}
+
+TEST_CASE("async-io: the block suite's failed device must throw io_failure, the leases back") {
+  failing_block_fixture thrown_io;
+  CHECK(testing::run_block_case(thrown_io, "failed_device_throws").ok());
+  CHECK_EQ(thrown_io.dev.reads, 1u);
+  CHECK_EQ(thrown_io.dev.writes, 1u);
+  failing_block_fixture thrown_closed; // state_conflict: not what a failed device throws
+  thrown_closed.fault = error::closed;
+  CHECK(!testing::run_block_case(thrown_closed, "failed_device_throws").ok());
+  failing_block_fixture refused; // invalid_argument from the write too
+  refused.fault = error::invalid_argument;
+  CHECK(!testing::run_block_case(refused, "failed_device_throws").ok());
 }

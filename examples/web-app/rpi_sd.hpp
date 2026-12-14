@@ -48,8 +48,8 @@ public:
     }
     present_ = true;
     blocks_ = card_.info().blocks;
-    // A failed read throws (decision 0096; card.hpp's "Errors"): taken here as its code,
-    // reported, and the image goes on. canceled and no_buffer_space stay values.
+    // A failed read throws (decision 0096; libraries/storage/sd's README, Errors): taken here as
+    // its code, reported, and the image goes on. canceled and no_buffer_space stay values.
     vtr::io::completion<std::size_t> r{std::unexpected(vtr::io::error::closed), {}};
     try {
       r = co_await card_.read_blocks(0, boot_blocks, std::move(buf));

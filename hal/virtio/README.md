@@ -43,6 +43,8 @@ Header-only.
   (`io::packet_device`), with `net_config`, `net_stats` and `init_error`.
 - `include/vtr/virtio/blk.hpp`: `blk_device` (`io::block_device`), with `blk_config`,
   `blk_stats` and `blk_init_error`.
+- `include/vtr/virtio/legacy.hpp`: `legacy::blk_device`, the block device in the old
+  form (every failure a code) for callers not yet converted.
 
 ## Ownership and lifetime
 Every lease posted to the device stays owned by the driver until the used ring returns it,
@@ -216,7 +218,7 @@ set of `QueueDepth` triples (`queue_size / 3` at most); the header and status li
 memory the driver takes at init (`memory_needed`). Features accepted: SIZE_MAX (bounds
 the transfer limit; one below the block size fails init with `bad_geometry`, since a
 request's one data segment would break it), SEG_MAX (a request has one data segment; a
-`seg_max` of 0 fails init with `bad_geometry`), RO (writes fail with `unsupported`), BLK_SIZE (the
+`seg_max` of 0 fails init with `bad_geometry`), RO (writes throw `state_conflict` (`read_only`)), BLK_SIZE (the
 logical block size; one not a power of two from 512 to 64 KiB falls back to 512),
 FLUSH (without it the device has no volatile cache: flush completes at once, and FUA is
 a plain write), VERSION_1 and EVENT_IDX. Sectors are always 512
@@ -227,11 +229,26 @@ settles fails init).
 
 The device's answers are untrusted: a used length shorter than the status byte (or, for
 a read, the data plus status) and a status other than OK (IOERR is `io_failure`, UNSUPP
-`unsupported`) fail that request alone, with the lease returned; a used id that is not
+`unsupported`) fail that request alone, the lease back in its pool; a used id that is not
 the head of a triple in flight is counted (`bad_used`) and ignored. NEEDS_RESET
 (`check_device()`) and `shutdown()` reset the device first, then fail every request in
 flight (`io_failure`, `closed`) and resume their waiters. Cancellation is not supported
 by the device: `cancel` only marks the request, which completes normally.
+
+### Errors
+
+`blk_device` is converted (decision 0096; `io::block_device`'s comment): read, write and
+flush throw from the awaiter's `await_resume`, never from `poll()`, `check_device()` or
+`shutdown()` (all `noexcept`), with the lease back in its pool first: `io_failure` for
+IOERR, a bad status byte, a short used length and NEEDS_RESET; `invalid_argument`
+(`unsupported`) for UNSUPP; `invalid_argument` (`invalid_argument`) for a request the
+checks refuse; `state_conflict` (`read_only`) for a write to an RO device and
+(`closed`) after `shutdown()`. A failed request leaves the device serving the next one.
+Values: the bytes moved, `canceled`, and `no_buffer_space` for a full queue or a lease
+the DMA domain cannot map (the caller waits for a completion). `init()` keeps its
+`std::expected<void, blk_init_error>` until 13j's E9. `vtr/virtio/legacy.hpp`'s
+`virtio::legacy::blk_device` is the conversion boundary for FAT and the partition reader
+(the storage demo) until then.
 
 GUEST_TSO is not adopted (decided by Claude under the owner's delegation, 2026-12-11):
 the device would hand the guest coalesced frames of up to 64 KiB, which every receive

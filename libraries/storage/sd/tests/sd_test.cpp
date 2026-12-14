@@ -75,7 +75,7 @@ struct fixture {
   card_t& device() { return card; }
   lease buffer() { return buffers.pool.try_acquire(); }
   std::size_t buffers_free() { return buffers.pool.available(); }
-  void lose_unflushed() {} // nothing is volatile: what completed is on the card
+  void lose_unflushed() {}                     // nothing is volatile: what completed is on the card
   void fail_device() { host.present = false; } // every request: not_connected
 
   bool run(task<void> t, time::duration limit = time::seconds(60)) {

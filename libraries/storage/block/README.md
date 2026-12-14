@@ -19,6 +19,8 @@ does not depend on this library.
 - `vtr/block/slice.hpp`: `block::slice<D>(inner, first, count)`, blocks
   `[first, first + count)` of a device renumbered from 0. A request that leaves the
   window fails as the inner device fails one past its end (`invalid_argument`).
+- `vtr/block/legacy.hpp`: `block::legacy::memory_device`, the device in the old form
+  (every failure a code) for the file systems' tests until 13j's E9.
 
 Example: `examples/block_example.cpp` (a flushed block survives a power cut; an
 unflushed one is whatever the fault chose).
@@ -80,9 +82,11 @@ the test injects).
   completions, a device whose cancel does not abort, and a slice; every fault: power
   cuts over 64 seeds (flushed and FUA writes survive), lost, kept and torn writes in
   every arrangement, reordering, the cut at the n-th write, bit flips, failing ranges,
-  stalls, a full queue, a full log and record table, read-only.
+  stalls, a full queue, a full log and record table, read-only; each failure's kind, and
+  the legacy device returning it as a code.
 - The same contract runs on `uring::block_file` (`uring_block_test`),
-  `virtio::blk_device` (`virtio_blk_test`) and `nvme::device` (`nvme_test`).
+  `virtio::blk_device` (`virtio_blk_test`), `nvme::device` (`nvme_test`) and `sd::card`
+  (`sd_test`, `sdhci_test`).
 - Per-test evidence: `tests/README.md`; mutation specs, each killed by `block_test`:
   `tests/mutations.json`.
 

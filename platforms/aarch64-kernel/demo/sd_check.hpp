@@ -36,7 +36,8 @@ template <class Card>
 task<bool> read_check(Card& c, buffer_pool& pool, print_fn print, std::uint64_t first,
                       std::uint32_t count, std::uint32_t per) {
   for (std::uint32_t done = 0; done < count; done += per) {
-    // A failed read throws (decision 0096; card.hpp's "Errors"): taken here as its code.
+    // A failed read throws (decision 0096; libraries/storage/sd's README, Errors): taken here as
+    // its code.
     io::completion<std::size_t> r{std::unexpected(io::error::closed), {}};
     try {
       r = co_await c.read_blocks(first + done, per, pool.try_acquire());
