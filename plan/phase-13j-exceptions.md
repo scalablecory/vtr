@@ -311,8 +311,20 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             merged (the E4b self-review). Evidence: `tools/check-deps/typeinfo_names.py`
             (every built no-OS tree's `compile_commands.json`; 520 commands in five
             trees), `tools/tests/test_typeinfo_names.py`, 6 of 6 mutations killed.
-      - [ ] the per-core cxxabi state (about 800 B, times `VTR_MAX_CORES`) in a
-            footprint gate once exceptions are on;
+      - [x] the per-core cxxabi state (about 800 B, times `VTR_MAX_CORES`) in a
+            footprint gate once exceptions are on. Evidence:
+            `freestanding_link_probe_cxxabi_state` on the five no-OS presets
+            (`footprint.py check --max-size`: cxxabi's `states` and `cleanups` within 896
+            bytes times the toolchain's `VTR_ALLOC_MAX_CPUS`; measured 768 a core on
+            64-bit, 656 on RV32, 884 on Cortex-M); a mutation of the budget in
+            `libraries/core/cxxabi/tests/mutations.json`, and
+            `tools/tests/footprint_mutations.json` (7 of 7 killed). The states are
+            zero-initialized, so they sit in `.bss` (they were 12 KB of `.data` in the
+            x86-64 images).
+            - [ ] A state's `core` is now set by its core on first use, and no image
+                  throws on a core other than 0, so nothing tests the index on a
+                  secondary core (the cross-core check is tested on the host,
+                  `cxxabi_runtime_test`).
       - [x] nested throws, pool exhaustion and a frame with no table, on all five
             presets. Evidence in `tests/freestanding/unwind_frames.cpp`: nested try
             blocks, a throw inside a handler (two exceptions held at once) and inside a
@@ -336,8 +348,22 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
       - [x] fuzz targets for the CFI and LSDA parsers: `unwind_cfi_fuzz`,
             `cxxabi_lsda_fuzz` and `unwind_ehabi_fuzz` (E3, E4 and E5), each with seeds,
             replayed in ordinary builds.
-      - [ ] `-fno-exceptions` and `-fno-rtti` removed from `vtr_profile`, every footprint gate
-            re-baselined, and the M1 sizes recorded.
+      - [x] `-fno-exceptions` and `-fno-rtti` removed from `vtr_profile`, every footprint gate
+            re-baselined, and the M1 sizes recorded. Evidence: `cmake/vtr.cmake` and the
+            four freestanding toolchain files; every image links `unwind` and `cxxabi`
+            (`cmake/vtr-native.cmake`'s `_vtr_image_deps`; Cortex-M's GNU ld links them in
+            a group); `freestanding_link_probe_qemu` throws and catches `std::bad_alloc`
+            on every no-OS preset; `unwind_frames_noexcept_qemu` (a throw out of a
+            `noexcept` function ends in `std::terminate`). `ci.sh build-test` passes on
+            linux-gcc and the five no-OS presets before and after, the M1 QEMU tests
+            included; linux-clang builds. The footprint gates are symbol checks with no
+            size baseline: every one passes unchanged. The sizes before and after, per
+            image, and where the growth is (the unwinder that one `_Unwind_Resume` pad
+            brings, 22 KB; 5 to 9% on the hosted programs):
+            `research/cxx-exceptions-rtti-noos/e6-image-sizes.md`.
+            - [ ] The M1 images grow 6.5 to 8.6% (`web_app_kernel` 1.4%) with nothing
+                  thrown yet; most of it is the unwinder a cleanup pad's `_Unwind_Resume`
+                  links. E7 and E10 measure again once coroutines propagate.
 - [ ] E7. `task`, `task_scope` and the executors: propagation across `co_await`, the
       detached-task panic, cancellation as a value. Tests, the coroutine-chain
       measurement on the M1 compositions, and benchmarks before and after.

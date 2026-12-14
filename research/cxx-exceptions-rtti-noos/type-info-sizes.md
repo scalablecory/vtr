@@ -29,4 +29,7 @@ type-infos of the thrown and caught types and of their bases (the `vtr` failure
 hierarchy, decision 0096 items 9 to 11), and the runtime's type-info code those reach;
 `build/kvm-x86_64/unwind_frames.elf`, which throws and casts through the RTTI case table,
 holds 132 type-info objects (3,824 bytes), 132 names (2,874 bytes) and 8 type-info class
-vtables (576 bytes). E6 measures the M1 images again.
+vtables (576 bytes). E6 measured the M1 images again with exceptions on (2026-12-14,
+`rtti_sizes.py`): `web_app_uefi` and `web_app_kernel` still hold no type-info object,
+name or class vtable, since nothing in them throws or catches yet; their growth is in
+`e6-image-sizes.md`.
