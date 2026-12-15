@@ -252,6 +252,9 @@ TEST_CASE("hello-web twin: /now is 503 with Retry-After and no Date until the cl
   CHECK(got - t.servers_ms() < 1000 && t.servers_ms() - got < 1000);
   CHECK(now.field("Date").starts_with("Tue, 15 Dec 2026 10:"));
   CHECK(t.request("/").has_field("Date")); // every response carries it now
+  // The environment shows the host's clock to the twin: the one /now read.
+  REQUIRE(t.env.clock != nullptr);
+  CHECK(t.env.clock->now().has_value());
 }
 
 TEST_CASE("hello-web twin: /now stays 503 while the pool's name does not resolve") {

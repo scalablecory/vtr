@@ -357,5 +357,13 @@
   "test": "http2_adapter_test",
   "why": "the default arenas leave the handler no room beyond two header lists",
   "filter": "the default arenas keep the limits' handler_room"
+ },
+ {
+  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
+  "from": "    if (!dated.empty())",
+  "to": "    if (true)",
+  "test": "http2_adapter_test",
+  "why": "an empty Date source sends an empty date field",
+  "filter": "a Date source sends date only while it has a time"
  }
 ]

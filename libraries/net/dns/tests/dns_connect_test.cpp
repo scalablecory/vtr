@@ -148,6 +148,19 @@ TEST_CASE("dns connect: the addresses are tried in turn: a refusal, then the one
   CHECK_EQ(c.attempts, 2u);
 }
 
+TEST_CASE("dns testing server: a served rotating name moves one entry per answer") {
+  lab t;
+  t.script.hosts[0] = {"web.test", addr(4), 0}; // refuses; TTL 0: asked again each time
+  t.script.hosts[1] = {"web.test", addr(3), 0}; // listens
+  t.script.answer_max = 1;
+  t.script.rotate = true;
+  CHECK(t.connect("web.test").status == dns::connect_status::connect_failed);
+  const auto c = t.connect("web.test");
+  CHECK(c.status == dns::connect_status::connected);
+  CHECK(c.peer == io::ipv4_endpoint{addr(3), 80});
+  CHECK_EQ(t.script.turn, 2u);
+}
+
 TEST_CASE("dns connect: an address that never answers is given up at the attempt's bound and "
           "the next is tried") {
   lab t;

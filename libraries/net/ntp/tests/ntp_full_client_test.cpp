@@ -358,35 +358,39 @@ TEST_CASE("full client: a snapshot gives the system's and each source's state an
   CHECK(before.sources[0].state == ntp::source_state::pending);
   (void)f.run_until([] { return false; }, time::seconds(600));
   REQUIRE(c != nullptr);
-  const auto s = c->snapshot();
-  CHECK(s.system.synchronized);
-  CHECK_EQ(s.system.stratum, 2);
-  CHECK_EQ(s.system.leap, 0);
-  CHECK_EQ(s.system.sources, 4u);
-  REQUIRE(s.system.system_peer.has_value());
-  CHECK(s.sources[*s.system.system_peer].state == ntp::source_state::selected);
-  REQUIRE(s.system.since_update.has_value());
-  CHECK(*s.system.since_update >= 0.0);
-  CHECK(*s.system.since_update < 1024.0);
-  CHECK(s.system.offset < 1e-3 && s.system.offset > -1e-3);
-  CHECK(s.system.steps == 1u);
-  CHECK(s.system.root_delay > 0.0);
-  CHECK(s.system.root_dispersion > 0.0);
+  const auto snap = c->snapshot();
+  const auto& sys = snap.system;
+  CHECK(sys.synchronized);
+  CHECK_EQ(sys.stratum, 2);
+  CHECK_EQ(sys.leap, 0);
+  CHECK_EQ(sys.sources, 4u);
+  REQUIRE(sys.system_peer.has_value());
+  CHECK(snap.sources[*sys.system_peer].state == ntp::source_state::selected);
+  REQUIRE(sys.since_update.has_value());
+  CHECK(*sys.since_update >= 0.0);
+  CHECK(*sys.since_update < 1024.0);
+  CHECK(sys.offset < 1e-3 && sys.offset > -1e-3);
+  CHECK(sys.steps == 1u);
+  // The discipline's frequency, estimated: never exactly zero after its updates.
+  CHECK(sys.frequency == c->state().discipline().frequency());
+  CHECK(sys.frequency != 0.0);
+  CHECK(sys.root_delay > 0.0);
+  CHECK(sys.root_dispersion > 0.0);
   for (std::size_t i = 0; i < 4; ++i) {
-    CHECK(s.servers[i] == fixture::server_ep(i));
-    CHECK_EQ(s.sources[i].reach, 0xff);
-    CHECK_EQ(s.sources[i].stratum, 1);
-    CHECK(s.sources[i].has_sample);
-    CHECK(s.sources[i].delay > 0.0);
-    CHECK(s.sources[i].offset < 1e-3 && s.sources[i].offset > -1e-3);
-    CHECK(s.sources[i].sent >= s.sources[i].accepted);
-    CHECK(s.sources[i].accepted >= 5u);
-    const auto st = s.sources[i].state;
-    CHECK((st == ntp::source_state::selected || st == ntp::source_state::combined ||
-           st == ntp::source_state::outlier));
+    const auto& src = snap.sources[i];
+    CHECK(snap.servers[i] == fixture::server_ep(i));
+    CHECK_EQ(src.reach, 0xff);
+    CHECK_EQ(src.stratum, 1);
+    CHECK(src.has_sample);
+    CHECK(src.delay > 0.0);
+    CHECK(src.offset < 1e-3 && src.offset > -1e-3);
+    CHECK(src.sent >= src.accepted);
+    CHECK(src.accepted >= 5u);
+    CHECK((src.state == ntp::source_state::selected || src.state == ntp::source_state::combined ||
+           src.state == ntp::source_state::outlier));
   }
   for (std::size_t i = 4; i < 8; ++i)
-    CHECK(s.sources[i].state == ntp::source_state::unused);
+    CHECK(snap.sources[i].state == ntp::source_state::unused);
   CHECK(std::string_view(ntp::name(ntp::source_state::falseticker)) == "falseticker");
   f.finish();
 }
@@ -448,6 +452,37 @@ TEST_CASE("full client: on_event reports state changes, a DENY kiss and a remove
       CHECK(log.servers[k] == fixture::server_ep(1));
     }
   CHECK(removed);
+  // Removing the system peer leaves none until the next selection.
+  REQUIRE(client->state().has_system_peer());
+  const std::size_t peer = client->state().system_peer();
+  client->remove_server(peer);
+  CHECK(!client->snapshot().system.system_peer.has_value());
+  f.finish();
+}
+
+TEST_CASE("full client: a server added in a removed one's slot is reported from unused, even "
+          "in the same state") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  event_log log{.adjust = {&f}, .events = {}, .client = nullptr, .servers = {}};
+  client_t* client = nullptr;
+  f.ex.spawn(run_events_client(f, 2, &log, &client)); // nobody answers: both stay pending
+  REQUIRE(f.run_until([&] { return log.events.size() >= 2; }, time::seconds(10)));
+  REQUIRE(client != nullptr);
+  REQUIRE(client->state_of(0) == ntp::source_state::pending);
+  const std::size_t heard = log.events.size();
+  client->remove_server(0);
+  const auto slot = client->add_server(fixture::server_ep(5));
+  REQUIRE(slot.has_value());
+  CHECK_EQ(*slot, 0u);
+  (void)f.run_until([&] { return log.events.size() > heard; }, time::seconds(30));
+  bool reported = false;
+  for (std::size_t k = heard; k < log.events.size(); ++k)
+    if (log.events[k].association == 0 && log.servers[k] == fixture::server_ep(5)) {
+      CHECK(log.events[k].from == ntp::source_state::unused);
+      CHECK(log.events[k].to == ntp::source_state::pending);
+      reported = true;
+    }
+  CHECK(reported);
   f.finish();
 }
 
@@ -573,6 +608,19 @@ TEST_CASE("ntp pool: a duplicate address is polled once; a short answer runs wit
   for (std::size_t k = 1; k < name.asked.size(); ++k)
     CHECK(name.asked[k] - name.asked[k - 1] >= name.ttl);
   CHECK(r.client.status().synchronized);
+}
+
+TEST_CASE("ntp pool: an answer longer than servers adds that many and no more") {
+  fixture f({time::microseconds(500), time::microseconds(200), 0.0, 0.0});
+  serve_all(f, 6);
+  scripted_name name{&f.ex, {{0, 1, 2, 3, 4, 5}}};
+  pool_run r(f, name, {}); // pool_config::servers: 4
+  (void)f.run_until([] { return false; }, time::seconds(300));
+  CHECK_EQ(r.client.servers(), 4u);
+  CHECK_EQ(r.stats.added, 4u);
+  CHECK(!r.polls(4));
+  CHECK(!r.polls(5));
+  CHECK_EQ(r.stats.short_answers, 0u);
 }
 
 TEST_CASE("ntp pool: an unreachable server is replaced and not taken again within hold_out") {
