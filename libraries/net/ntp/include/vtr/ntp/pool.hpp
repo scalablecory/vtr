@@ -1,0 +1,256 @@
+// A server name as a pool of independent sources (decision 0108, amendment A1), as
+// chrony's `pool` directive does: the name's addresses (`pool.ntp.org` answers a few
+// random servers per lookup, with a short TTL) each become an association of one
+// full_client (full_client.hpp), so every one takes part in selection on its own (RFC
+// 5905 11.2: intersection, clustering, combining), never one server with fallbacks.
+//
+// `pool::run` keeps up to `pool_config::servers` associations, one per distinct address:
+// - It resolves the name while it has fewer, and adds each address not already polled and
+//   not replaced within `hold_out`. A lookup that fails waits `min_retry`, doubling to
+//   `max_retry`, never retried at once; one that gave too few new addresses is asked again
+//   once its TTL has ended (no sooner than `min_retry`), so a pool with fewer good servers
+//   than `servers` runs with what it has (`pool_stats::short_answers` counts it).
+// - It replaces a source (removes its association; a lookup finds the next) that is
+//   unreachable (no reply for engine_config::unreach_polls polls after its burst), that a
+//   DENY or RSTR kiss ended (RFC 5905 7.4), or that stays unfit or a falseticker for
+//   `unselected_polls` of its polls in a row. A RATE kiss slows only its own source (the
+//   engine's).
+// - It looks every `check` for sources to replace; the client's own poll schedule is
+//   unchanged. Each addition and replacement goes to `on_change`, and the last `Held`
+//   replacements are kept with when and why (`replaced()`), for a status page.
+//
+// `Name`: `resolve_all(std::span<endpoint> out, token)` awaits to an optional of something
+// with `count` (the addresses written to `out`, with the NTP port) and `expires` (an
+// instant: when the answer's TTL ends); nullopt when the lookup failed. `dns::named_pool`
+// is one. Nothing here parses: the name's answer is the resolver's.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include <vtr/coro/task.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/ntp/snapshot.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::ntp {
+
+// How a pool keeps its sources (the header comment); copied into the pool.
+struct pool_config {
+  std::size_t servers = 4;       // sources kept at once (at most the client's N)
+  unsigned unselected_polls = 8; // a source unfit or a falseticker this many polls is replaced
+  time::duration hold_out = time::seconds(3600); // a replaced address is not taken again
+  time::duration check = time::seconds(32);      // how often the sources are looked at
+  time::duration min_retry = time::seconds(64);  // a failed lookup's first wait; doubles
+  time::duration max_retry = time::seconds(1024);
+
+  // Refuses no servers, no unselected polls, and waits that are not positive or out of
+  // order. A pool with an invalid config adds no server.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return servers > 0 && unselected_polls > 0 && check > time::duration::zero() &&
+           min_retry > time::duration::zero() && min_retry <= max_retry;
+  }
+};
+
+// Why a source was replaced.
+enum class replace_reason : std::uint8_t { unreachable, refused, unselected };
+
+// The name of a reason, for a composition's rendering ("unreachable", ...).
+[[nodiscard]] constexpr const char* name(replace_reason why) noexcept {
+  constexpr const char* names[] = {"unreachable", "refused", "unselected"};
+  return names[static_cast<std::size_t>(why)];
+}
+
+// What a pool did: its lookups, and the addresses it added, replaced and passed over.
+struct pool_stats {
+  std::uint64_t lookups = 0, lookup_failures = 0;
+  std::uint64_t added = 0;
+  std::uint64_t replaced_unreachable = 0, replaced_refused = 0, replaced_unselected = 0;
+  std::uint64_t duplicates = 0;    // answered addresses already polled
+  std::uint64_t held_out = 0;      // answered addresses replaced within hold_out
+  std::uint64_t short_answers = 0; // lookups that left the pool under `servers`
+};
+
+// A source replaced: its server, when (the timer clock) and why.
+template <class Endpoint>
+struct replaced_source {
+  Endpoint server{};
+  time::instant when{};
+  replace_reason why = replace_reason::unreachable;
+  bool used = false; // false: an empty entry
+};
+
+// A change the pool made, to `on_change`: a server added (association `association`), or
+// replaced (removed from it, `why`).
+template <class Endpoint>
+struct pool_event {
+  // Which change.
+  enum class kind : std::uint8_t { added, replaced };
+  kind what = kind::added;
+  std::size_t association = 0;
+  Endpoint server{};
+  replace_reason why = replace_reason::unreachable;
+};
+
+// The pool over `client` (a full_client) and `name`, on `timers` (the client's). Each
+// must outlive the pool; `run` is the only writer of the client's associations while it
+// runs. `Held`: replacements remembered (for hold_out and replaced()).
+template <class Client, class Name, io::timer_service Timers, std::size_t Held = 8>
+class pool {
+public:
+  using endpoint = typename Client::endpoint;
+  static constexpr std::size_t slots = Client::slots;
+  using on_change_fn = void (*)(void* ctx, const pool_event<endpoint>&) noexcept;
+
+  pool(Client& client, Name& pool_name, Timers& timers, const pool_config& cfg,
+       pool_stats& stats) noexcept
+      : client_(&client), name_(&pool_name), timers_(&timers), cfg_(cfg), stats_(&stats) {}
+
+  // Keeps the pool until `stop` (the header comment); `on_change` (may be null) hears of
+  // each addition and replacement.
+  vtr::task<void> run(on_change_fn on_change, void* ctx, io::cancel_token stop) {
+    if (!cfg_.valid())
+      co_return;
+    std::array<endpoint, slots> found{};
+    time::instant next_lookup{};
+    time::duration retry = cfg_.min_retry;
+    while (!stop.requested()) {
+      time::instant now = timers_->now();
+      sweep(now, on_change, ctx);
+      if (client_->servers() < wanted() && !(now < next_lookup)) {
+        ++stats_->lookups;
+        const auto answer = co_await name_->resolve_all(std::span<endpoint>(found), stop);
+        if (stop.requested())
+          co_return;
+        now = timers_->now();
+        if (!answer) {
+          ++stats_->lookup_failures;
+          next_lookup = now + retry;
+          retry = retry * 2 > cfg_.max_retry ? cfg_.max_retry : retry * 2;
+        } else {
+          retry = cfg_.min_retry;
+          const std::size_t count = answer->count < slots ? answer->count : slots;
+          take(std::span<const endpoint>(found.data(), count), now, on_change, ctx);
+          // Too few: ask again when this answer ends (a cache gives it back until then).
+          const time::instant again = now + cfg_.min_retry;
+          next_lookup = answer->expires < again ? again : answer->expires;
+          if (client_->servers() < wanted())
+            ++stats_->short_answers;
+        }
+      }
+      time::instant until = now + cfg_.check;
+      if (client_->servers() < wanted() && next_lookup < until)
+        until = next_lookup;
+      co_await io::pause_until(*timers_, until, stop);
+    }
+  }
+
+  // The last replacements, oldest overwritten first (entries with `used` false are empty).
+  [[nodiscard]] const std::array<replaced_source<endpoint>, Held>& replaced() const noexcept {
+    return held_;
+  }
+  // When an association's server was added (the timer clock), for a status page.
+  [[nodiscard]] time::instant added_at(std::size_t association_index) const noexcept {
+    return added_[association_index];
+  }
+  [[nodiscard]] const pool_config& config() const noexcept { return cfg_; }
+
+private:
+  [[nodiscard]] std::size_t wanted() const noexcept {
+    return cfg_.servers < slots ? cfg_.servers : slots;
+  }
+  [[nodiscard]] bool polled(const endpoint& e) const noexcept {
+    for (std::size_t i = 0; i < slots; ++i)
+      if (client_->state().used(i) && client_->server(i) == e)
+        return true;
+    return false;
+  }
+  [[nodiscard]] bool held(const endpoint& e, time::instant now) const noexcept {
+    for (const auto& h : held_)
+      if (h.used && h.server == e && now - h.when < cfg_.hold_out)
+        return true;
+    return false;
+  }
+
+  // Adds the answer's addresses that are new, until the pool is full.
+  void take(std::span<const endpoint> answer, time::instant now, on_change_fn on_change,
+            void* ctx) noexcept {
+    for (const endpoint& e : answer) {
+      if (client_->servers() >= wanted())
+        return;
+      if (polled(e)) {
+        ++stats_->duplicates;
+        continue;
+      }
+      if (held(e, now)) {
+        ++stats_->held_out;
+        continue;
+      }
+      const auto i = client_->add_server(e);
+      if (!i)
+        return;
+      ++stats_->added;
+      added_[*i] = now;
+      good_sent_[*i] = 0;
+      if (on_change != nullptr)
+        on_change(ctx, pool_event<endpoint>{.what = pool_event<endpoint>::kind::added,
+                                            .association = *i,
+                                            .server = e,
+                                            .why = replace_reason::unreachable});
+    }
+  }
+
+  // Replaces each source that is refused, unreachable, or unselected too long.
+  void sweep(time::instant now, on_change_fn on_change, void* ctx) noexcept {
+    for (std::size_t i = 0; i < slots; ++i) {
+      if (!client_->state().used(i))
+        continue;
+      const std::uint64_t sent = client_->state().stats(i).sent;
+      replace_reason why{};
+      switch (client_->state_of(i)) {
+      case source_state::refused:
+        why = replace_reason::refused;
+        ++stats_->replaced_refused;
+        break;
+      case source_state::unreachable:
+        why = replace_reason::unreachable;
+        ++stats_->replaced_unreachable;
+        break;
+      case source_state::unfit:
+      case source_state::falseticker:
+        if (sent - good_sent_[i] < cfg_.unselected_polls)
+          continue;
+        why = replace_reason::unselected;
+        ++stats_->replaced_unselected;
+        break;
+      default: // pending, outlier, combined, selected
+        good_sent_[i] = sent;
+        continue;
+      }
+      const endpoint e = client_->server(i);
+      if (on_change != nullptr)
+        on_change(ctx, pool_event<endpoint>{.what = pool_event<endpoint>::kind::replaced,
+                                            .association = i,
+                                            .server = e,
+                                            .why = why});
+      client_->remove_server(i);
+      held_[next_held_] = {.server = e, .when = now, .why = why, .used = true};
+      next_held_ = (next_held_ + 1) % Held;
+    }
+  }
+
+  Client* client_;
+  Name* name_;
+  Timers* timers_;
+  pool_config cfg_;
+  pool_stats* stats_;
+  std::array<replaced_source<endpoint>, Held> held_{}; // a ring; next_held_ is the oldest
+  std::size_t next_held_ = 0;
+  std::array<time::instant, slots> added_{};     // when each association's server was added
+  std::array<std::uint64_t, slots> good_sent_{}; // its requests when it was last selectable
+};
+
+} // namespace vtr::ntp
