@@ -71,6 +71,9 @@ Components:
   keeps the HAL's route), and `--max-text BYTES` the image's `.text` sections, or
   `--max-text REGEX=BYTES` the code symbols a pattern matches (nm types t, T, w, W), so a
   gate fails when a program grows, not only when it links a forbidden name.
+  `--no-larger REGEX REFERENCE` holds the matching symbols to a reference's size, a name
+  listed twice counted once (`core_raise_footprint`: `vtr::raise` against a copy of its
+  throw, on an object file, on every preset without a number per compiler).
   `footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same]` is the per-symbol
   size delta of two builds of one program: names demangled and template argument lists
   folded (`checker<...>::scan` is `checker<>::scan`, its instantiations summed), the
@@ -82,7 +85,7 @@ Components:
   and compares the two; it exits 2 when a build fails. It builds: the base build is cold,
   a medium-load step, so count it as one of the two build-heavy jobs. Tests
   `tools/tests/test_footprint.py` (`BaseDiff` mocks git, check.py and ninja), mutations
-  `tools/tests/footprint_mutations.json`, 43, all killed. `propagating_saves.py IMAGE
+  `tools/tests/footprint_mutations.json`, 47, all killed. `propagating_saves.py IMAGE
   [SYMBOL...]` disassembles a Cortex-M image's propagating exception entries and fails
   one that writes a callee-saved register it does not push (`cortex_m_propagating_saves`;
   tests `tools/tests/test_propagating_saves.py`, mutations

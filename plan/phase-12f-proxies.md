@@ -37,8 +37,8 @@ written once, on the factory.
 
 ## Items
 
-- [ ] The decision record (proposed, for the owner): the connection factory concept.
-  Settles:
+- [x] The decision record, for the owner: the connection factory concept. Drafted:
+  decision 0106 (the concept proved by a probe on g++-14 and clang++-20). Settles:
   - what a factory is given: a destination (an address and port, or a host name and
     port: a SOCKS5 or CONNECT proxy is handed names it resolves itself, so the
     destination type carries a name without resolving it here), a cancel token and an
@@ -59,12 +59,19 @@ written once, on the factory.
     `dns`; the dependency lists in `tools/check-deps/` updated);
   - pay-for-use: a composition with no proxy carries none of the proxy code, fields or
     configuration (a footprint gate).
+  - [x] The owner's answers (2026-12-14): SOCKS4 and SOCKS4a are supported (item 12);
+    the rest decided by Claude under the owner's delegation as the record wrote it:
+    refused, unreachable and a SYN timeout of an active open are values (item 5; the
+    stacks' connect functions change in the next item), a proxy's own timeout reports
+    `unreachable` with its code, and a run-time proxy choice uses `any_connector`.
 - [ ] The direct factories on the concept: TCP by address (native stack, io_uring and
-  the simulator: the three implementations of decision 0024's rule, with one shared
+  the simulator: the three implementations `plan/rules.md` asks of an I/O abstraction, with one shared
   contract suite for factories), and by name (today's `dns::connector`). The callers
   moved: `web::basic_fetcher`, the hosts in `platforms/web-host/`, the resolver's TCP
   fallback. The contract suite covers: connected, refused, unreachable, the attempt
-  deadline, cancel before and during, a stream that outlives its factory's call.
+  deadline, cancel before and during, a stream that outlives its factory's call. Its first
+  commit adds `dns` to `http`'s forbidden dependencies in `tools/check-deps/rules.json`
+  (decision 0106 item 7), so the concept's home is enforced before any caller moves.
 - [ ] SOCKS5 client as a factory over an inner factory (RFC 1928; username and password
   authentication, RFC 1929; no GSS-API, recorded as out of scope with its reason):
   - CONNECT only at first; BIND and UDP ASSOCIATE as unticked sub-items with a reason or
@@ -77,14 +84,19 @@ written once, on the factory.
     domain-name length, short reads across the reply; the parser of the proxy's replies
     is untrusted input with a `vtr_fuzz` target and seeds;
   - a compliance matrix for RFC 1928 and RFC 1929 (`compliance.py`).
-- [ ] SOCKS4 and SOCKS4a: whether to support them at all (they are not RFCs; curl and
-  most proxies still speak them). Decide and record; implement only if decided.
+- [ ] SOCKS4 and SOCKS4a clients and servers (the owner, 2026-12-14; decision 0106 item
+  12), each a factory over an inner factory like SOCKS5's and sharing its server's
+  relay: SOCKS4 with an IPv4 destination, SOCKS4a with a name sent unresolved, the user
+  ID from configuration, the reply codes 90 to 93 mapped as item 12 says. Their reply
+  and request parsers are untrusted input (fuzz targets and seeds); a matrix cites the
+  SOCKS4 memo and the SOCKS4a extension row by row; the external evidence runs curl
+  `--socks4` and `--socks4a` against the server and the client against a SOCKS4 server.
 - [ ] HTTP CONNECT tunnel client as a factory over an inner factory (RFC 9110 9.3.6,
   the authority-form target of RFC 9112 3.2.3): Proxy-Authorization (Basic, RFC 7617)
   from configuration, a 2xx as the tunnel and any other status as a refusal carrying
   its code, the response head parsed by `http`'s parser (no second parser), bytes after
-  the head kept for the tunnel's first read, Content-Length on a 2xx refused as RFC 9110
-  9.3.6 says. Over a TLS factory it is an HTTPS proxy. A compliance matrix of the
+  the head kept for the tunnel's first read, Content-Length and Transfer-Encoding on a
+  2xx ignored, as RFC 9110 9.3.6 requires of a client. Over a TLS factory it is an HTTPS proxy. A compliance matrix of the
   CONNECT and authority-form rows, and a fuzz target on the head path if it is not
   already covered by `http`'s.
 - [ ] HTTP forward proxy for plain `http://` (absolute-form requests, RFC 9112 3.2.2) in

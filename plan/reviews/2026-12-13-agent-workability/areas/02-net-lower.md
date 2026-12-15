@@ -1,6 +1,6 @@
 # Lower network libraries (tcp, netstack, ip, ethernet, udp, phy): agent-workability notes
 
-Checkout: `/home/cory/.worktrees/vtr/agent-workability` at 730e3108. Paths below are relative to
+Checkout: the `agent-workability` worktree at 730e3108. Paths below are relative to
 it. Nothing was built or run; every claim is from reading and `rg`.
 
 ## Coverage

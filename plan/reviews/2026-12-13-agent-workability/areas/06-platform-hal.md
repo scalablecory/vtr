@@ -1,6 +1,6 @@
 # libraries/platform and hal: agent-workability notes
 
-Checkout: `/home/cory/.worktrees/vtr/agent-workability` at 730e3108. Read-only; nothing built or run.
+Checkout: the `agent-workability` worktree at 730e3108. Read-only; nothing built or run.
 Paths below are relative to the checkout.
 
 ## Coverage

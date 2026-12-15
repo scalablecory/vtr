@@ -5,13 +5,16 @@
   footprint.py check BINARY [--forbid REGEX]... [--require REGEX]... [--no-init-array]
                      [--atomics-only-in REGEX]... [--max-size REGEX=BYTES]...
                      [--alias NAME=TARGET]... [--max-text [REGEX=]BYTES]...
+                     [--no-larger REGEX REFERENCE]...
                                                  symbol checks, atomic instructions only in
                                                  the named functions, the summed size of
-                                                 the symbols a REGEX matches at most BYTES,
-                                                 NAME at TARGET's address (a weak alias
-                                                 nothing replaced), and the image's .text
-                                                 (or the code a REGEX matches) at most
-                                                 BYTES; exits 1 on violation
+                                                 the symbols a REGEX matches at most BYTES
+                                                 or at most REFERENCE's (a copy of their
+                                                 body), NAME at TARGET's address (a weak
+                                                 alias nothing replaced), and the image's
+                                                 .text (or the code a REGEX matches) at
+                                                 most BYTES; exits 1 on violation (BINARY
+                                                 may be an object file)
   footprint.py diff A B                          symbols present in one binary only
   footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same]
                                                  per-symbol size delta of two builds of one
@@ -137,6 +140,27 @@ def size_violations(syms, limits):
     return out
 
 
+def larger_violations(syms, pairs):
+    """Messages for each (REGEX, REFERENCE) pair whose matching symbols take more bytes in
+    all than the symbols REFERENCE matches (code grown past a copy of its body kept as the
+    reference), or where either matches no symbol (a vacuous check). A name listed twice
+    counts once: GCC emits a constrained template's function under two manglings (with and
+    without its constraints), which demangle alike."""
+    out = []
+    for pattern, reference in pairs:
+        rx, ref = re.compile(pattern), re.compile(reference)
+        hits = sorted({(n, s) for n, s in syms if rx.search(n)})
+        refs = sorted({(n, s) for n, s in syms if ref.search(n)})
+        if not hits or not refs:
+            out.append('no symbol matching %r or %r (check is vacuous)' % (pattern, reference))
+            continue
+        total, budget = sum(s for _, s in hits), sum(s for _, s in refs)
+        if total > budget:
+            out.append('symbols matching %r take %d bytes, more than the %d of %r: %s' %
+                       (pattern, total, budget, reference, ', '.join(n for n, _ in hits[:3])))
+    return out
+
+
 def text_size(sections_found):
     """The bytes of code: every `.text` section (`.text`, `.text.*`)."""
     return sum(v for k, v in sections_found.items() if k == '.text' or k.startswith('.text.'))
@@ -184,9 +208,13 @@ def alias_violations(addresses, aliases):
 
 
 def check(binary, forbid, require, no_init_array, atomics_only_in=(), max_size=(), alias=(),
-          max_text=()):
+          max_text=(), no_larger=()):
     syms = symbols(binary)
     bad = 0
+    if no_larger:
+        for message in larger_violations(sized_symbols(binary), no_larger):
+            bad += 1
+            print('footprint: %s: %s' % (binary, message))
     if max_text:
         listing = subprocess.run([NM, '-C', '-S', '--defined-only', binary],
                                  capture_output=True, text=True, check=True).stdout
@@ -442,6 +470,10 @@ def main(argv=None):
     c.add_argument('--max-text', action='append', default=[], metavar='[REGEX=]BYTES',
                    help='the image\'s .text is at most BYTES; with REGEX, the code symbols '
                         'it matches in all')
+    c.add_argument('--no-larger', action='append', default=[], nargs=2,
+                   metavar=('REGEX', 'REFERENCE'),
+                   help='the symbols matching REGEX take no more bytes than those matching '
+                        'REFERENCE')
     d = sub.add_parser('diff')
     d.add_argument('a', help='a binary; with --base, the target to build')
     d.add_argument('b', nargs='?', help='the other binary (not with --base)')
@@ -471,7 +503,8 @@ def main(argv=None):
         return 0
     if args.cmd == 'check':
         return check(args.binary, args.forbid, args.require, args.no_init_array,
-                     args.atomics_only_in, args.max_size, args.alias, args.max_text)
+                     args.atomics_only_in, args.max_size, args.alias, args.max_text,
+                     args.no_larger)
     if (args.base is None) == (args.b is None) or (args.base and not args.symbols):
         ap.error('diff takes A B, or --symbols --base REV TARGET')
     if args.symbols:

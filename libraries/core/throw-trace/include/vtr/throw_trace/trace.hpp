@@ -1,60 +1,66 @@
-// The stack trace of a thrown failure, captured where it was raised (decision 0105).
+// The stack trace of a thrown exception, captured where it was thrown (decision 0105).
 //
-// Linking this component's capture defines `vtr_failure_raised`, the weak observer that
-// `vtr::raise` calls just before it throws (vtr/core/failure.hpp). The capture walks the
-// throwing core's machine stack with `_Unwind_Backtrace` (the toolchain's unwinder when
-// hosted, libraries/core/unwind's in an image) into a record in a fixed ring: no heap, no
-// lock. A catch then finds the record of the failure it holds with `find`. The capture is
-// linked only into a program that calls `find`, so a program that never asks for a trace
-// pays nothing for one but `raise`'s test of a null address.
+// The capture wraps the C++ runtime's throw at link time: a program linked with
+// `vtr::throw-trace-capture` (CMakeLists.txt; `-Wl,--wrap=__cxa_throw` and
+// `--wrap=__cxa_allocate_exception`) sends every `__cxa_throw` through this component's
+// `__wrap___cxa_throw`, which walks the throwing core's machine stack with
+// `_Unwind_Backtrace` (the toolchain's unwinder when hosted, libraries/core/unwind's in an
+// image) into a record in a fixed ring (no heap, no lock), then throws. Every throw is
+// recorded: a `vtr::raise`, an application's own `throw`, and the standard library's (a
+// hosted program that opts in links libstdc++ statically, so its throws are wrapped too).
+// A program that does not opt in has no wrap and none of this code; `vtr::raise` holds
+// nothing for it.
 //
-// What a record holds is return addresses, the first `raise`'s own frame: the frames of
-// the throw site and its callers, as the machine stack held them (a coroutine resumed by
-// an executor shows the resume path, not who awaited it). Turning an address into a name
-// is the host's (web's error page asks its host's symbols).
+// A catch finds the record of the exception it holds with `find`, by the thrown object's
+// address: the newest record of that address, whose object a later allocation of an
+// exception at the same address has not replaced (the allocation wrap forgets the old
+// record). A program that calls `find` without the wrap does not link (the undefined
+// `__real___cxa_allocate_exception`), so a forgotten opt-in is never a silent "no trace".
 //
-// Only failures thrown through `vtr::raise` are captured: an exception thrown by `throw`
-// (a std::exception of the application's own, a library's bad_alloc) has no record, and
-// `find` answers std::nullopt for it.
+// Rethrow: `throw;`, `std::rethrow_exception` and a copy of a `std::exception_ptr` raise
+// the same object again without `__cxa_throw`, so `find` answers the original throw's
+// record (where it was first thrown, not where it was rethrown). An exception caught and a
+// different object thrown in its place has its own record. An exception made by
+// `std::make_exception_ptr` was never thrown: no record, even once rethrown.
+//
+// What a record holds is return addresses, the frame that called `__cxa_throw` first (for
+// a raise, `vtr::raise`'s own): the frames of the throw site and its callers, as the
+// machine stack held them (a coroutine resumed by an executor shows the resume path, not
+// who awaited it). Turning an address into a name is the host's (web's error page asks its
+// host's symbols).
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <optional>
-#include <typeinfo>
-#include <vtr/core/failure.hpp>
 
 namespace vtr::throw_trace {
 
 // The frames a record holds; a deeper stack keeps the innermost ones (record::truncated).
 inline constexpr std::size_t max_frames = 16;
-// The records in the ring: the newest `slots` raises. Decision 0096 item 9's exception
+// The records in the ring: the newest `slots` throws. Decision 0096 item 9's exception
 // pool holds four exceptions per core at once, so four records cover every exception
 // alive on one core.
 inline constexpr std::size_t slots = 4;
 
-// One raise: what was thrown, and the return addresses of the stack that threw it.
+// One throw: the object thrown, and the return addresses of the stack that threw it.
 struct record {
-  const std::type_info* kind = nullptr; // the failure's kind (`raise`'s Kind)
-  errc code{};
-  const error_domain* domain = nullptr; // nullptr without a library's domain
-  std::uint16_t detail = 0;
+  const void* object = nullptr;        // the thrown object, as `__cxa_throw` was given it
   std::uint8_t count = 0;              // frames held, at most max_frames
   bool truncated = false;              // the stack was deeper than max_frames
-  std::uintptr_t frames[max_frames]{}; // return addresses, `raise`'s frame first
+  std::uintptr_t frames[max_frames]{}; // return addresses, the throwing frame first
 };
 
-// The record of `thrown`'s raise: the newest whose kind, code, domain and detail are
-// thrown's. std::nullopt when `thrown` is not a vtr::failure, was not thrown through
-// `raise`, or its record was overwritten by `slots` later raises. Called from a catch on
-// the core that threw.
+// The record of `thrown`'s throw: the newest whose object is thrown's most derived object.
+// std::nullopt when it was never thrown (`std::make_exception_ptr`), or its record was
+// overwritten by `slots` later throws. Called from a catch on the core that threw.
 [[nodiscard]] std::optional<record> find(const std::exception& thrown) noexcept;
 
-// Raises seen since the program started, and the records a later raise overwrote while
+// Throws seen since the program started, and the records a later throw overwrote while
 // `find` copied them (it skipped them). Both wrap at 2^32.
 struct stats {
-  std::uint32_t raised = 0;
+  std::uint32_t thrown = 0;
   std::uint32_t torn = 0;
 };
 [[nodiscard]] stats counters() noexcept;

@@ -1230,6 +1230,27 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
         - a kernels mode in `split_header.py` (refused `constexpr` bodies to a
           `detail/<file>_kernels.hpp` included first), only if more of D7's headers are
           like fmath; fmath itself splits by topic (`.claude/rules/headers.md`).
+  - [ ] From the exception-traces research self-review (2026-12-14):
+        - `probe.py --callgrind`: instructions per iteration of a marked loop, which load
+          does not change;
+        - tools/footprint/symbols.py: an image's symbol-table size (raw and front-coded);
+        - `check.py lint --format-only` reports untracked files it skips, and
+          `decisions.py check` lists the records it read new since main;
+        - `research/FORMAT.md` says how to cite a web source read through a subagent.
+  - [ ] From the 12d throw-capture self-review (2026-12-14):
+        - `check.py build -p PRESET` with no target refuses unless given `--all` (a worker
+          lost 17 minutes to a whole linux-clang tree build when it wanted one test);
+          CLAUDE.md's line already says to name targets;
+        - `mutate.py --check-spec` takes the `A,B,C` list form `--spec` takes;
+        - `probe.py --compile-like TARGET FILE --include-first DIR`: one file recompiled
+          with a target's flags against another header;
+        - `ci.sh build-test --show REGEX`: the named tests' verdicts and times per preset;
+        - the vtr-worker first-build step runs `check_release.py` for the component (its
+          test-naming rule failed a first gate).
+  - [ ] From the 12f decision-0106 self-review (2026-12-14): `tools/probe.py --cxx
+        both` (one call, g++-14 and clang++-20, both results), and a tool that fetches one
+        RFC section and quotes it verbatim (tools/rfc.py RFC SECTION; a second fetch was
+        needed for RFC 9110 9.3.6).
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);

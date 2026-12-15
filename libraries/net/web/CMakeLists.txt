@@ -15,6 +15,9 @@ vtr_test(NAME web_serve_test SOURCES tests/web_serve_test.cpp DEPS web executor 
 # Error handlers through http's boundary: the default page (HTML, text, escaping, the
 # trace) and an application's own handler.
 vtr_test(NAME web_error_test SOURCES tests/web_error_test.cpp DEPS web executor simulation)
+if(TARGET web_error_test)
+  target_link_libraries(web_error_test PRIVATE vtr::throw-trace-capture)
+endif()
 vtr_test(NAME web_fetch_test SOURCES tests/web_fetch_test.cpp
   DEPS web dns netstack executor simulation)
 vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web RUN FOOTPRINT web)
@@ -30,7 +33,7 @@ if(TARGET web_example AND VTR_BUILD_TESTS)
     --forbid "match_accept" --forbid "media_type_of" --forbid "equal_without_case"
     --forbid "read_fields" --forbid "read_query" --forbid "awaited_response"
     --forbid "handler_promise" --forbid "finish_route" --forbid "frame_arena"
-    --forbid "write_error_page" --forbid "failure_response" --forbid "vtr_failure_raised"
+    --forbid "write_error_page" --forbid "failure_response" --forbid "__wrap___cxa_"
     --forbid "throw_trace"
     --forbid "_GLOBAL__sub_I_(web_example|negotiate|respond|error_page)")
   set_tests_properties(web_footprint_unused PROPERTIES LABELS "footprint;build-target:web_example"

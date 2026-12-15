@@ -93,6 +93,10 @@ None: no containers with capacity, no coroutines, no allocation.
   (all 16 bits) and `what()` with and without a domain, `is()` telling two libraries'
   equal values apart, and every code's name. Mutations: `tests/mutations.json`, each
   killed.
+- `core_raise_footprint` (`tests/core_raise_probe.cpp`, an object built with each preset's
+  flags): each form of `raise` is no larger than a copy of its throw, so a program pays
+  nothing in `raise` for a feature it does not use (decision 0105: a throw's trace is
+  captured in the runtime's `__cxa_throw`, only where a program opts in).
 - Every other library's tests exercise the hooks and loads.
 - The freestanding link probe links it with no hosted runtime.
 

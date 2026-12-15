@@ -1,8 +1,9 @@
 # hello-web: the one-screen REST hello world (hello.cpp) on every web host
 # (platforms/web-host): a Linux process on io_uring, a UEFI image, and its simulated twin.
 include(${VTR_ROOT}/cmake/vtr-app.cmake)
-# TRACE_NAMES: hello.cpp passes web::error_page, whose trace names its functions.
-vtr_app(NAME hello_web SOURCES hello.cpp TRACE_NAMES)
+# TRACES: hello.cpp passes web::error_page, which shows the trace of every throw (the
+# capture linked on every host) and names its functions (exported symbols on Linux).
+vtr_app(NAME hello_web SOURCES hello.cpp TRACES)
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults.
@@ -67,12 +68,14 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
   set(hello_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
     --forbid "native_test_services" --forbid "tso_pool")
   # The error page (decision 0105): hello_web passes web::error_page and links the page and
-  # throw-trace's capture (web_footprint_unused holds a table without one to none of them;
-  # hello_web_https and _mdns include hello.cpp, its app_main renamed, so they link it too).
+  # throw-trace's capture, the wraps of the runtime's throw (web_footprint_unused holds a
+  # table without one to none of them). hello_web_https and _mdns include hello.cpp with its
+  # app_main renamed and never called: they link none of it (hello_web_footprint_no_trace).
   if(TARGET hello_web)
     add_test(NAME hello_web_footprint_error_page COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web>
-      --require "write_error_page" --require "vtr_failure_raised" --require "throw_trace::find")
+      --require "write_error_page" --require "__wrap___cxa_throw"
+      --require "__wrap___cxa_allocate_exception" --require "throw_trace::find")
     set_tests_properties(hello_web_footprint_error_page PROPERTIES
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     foreach(option tls mdns test_services)
@@ -97,6 +100,13 @@ if(VTR_BUILD_TESTS AND (TARGET hello_web OR TARGET hello_web_https))
       --require "vtr::tls::server<" --require "web_host::https_server<" --require "hmac_drbg"
       --forbid "vtr::tls::client<")
     set_tests_properties(hello_web_https_footprint PROPERTIES
+      LABELS "footprint;build-target:hello_web_https" TIMEOUT 60)
+    # A program that does not ask for traces has no wrap of the runtime's throw and none of
+    # the capture (decision 0105); vtr::raise's size is core_raise_footprint's.
+    add_test(NAME hello_web_footprint_no_trace COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web_https>
+      --forbid "__wrap___cxa_" --forbid "throw_trace" --forbid "write_error_page")
+    set_tests_properties(hello_web_footprint_no_trace PROPERTIES
       LABELS "footprint;build-target:hello_web_https" TIMEOUT 60)
   endif()
 endif()

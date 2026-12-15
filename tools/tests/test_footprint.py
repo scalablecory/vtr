@@ -1,7 +1,8 @@
 """tools/footprint/footprint.py: the `--max-size REGEX=BYTES` limit of `check` (the
 per-core C++ runtime state gate), `--alias NAME=TARGET` (an image without an interrupt
-hook keeps the HAL's route an alias) and `--max-text [REGEX=]BYTES` (an image's code, or
-the code a pattern matches). Mutations: tools/tests/footprint_mutations.json."""
+hook keeps the HAL's route an alias), `--max-text [REGEX=]BYTES` (an image's code, or
+the code a pattern matches) and `--no-larger REGEX REFERENCE` (vtr::raise against a copy
+of its body: core_raise_footprint). Mutations: tools/tests/footprint_mutations.json."""
 from pathlib import Path
 import sys
 import unittest
@@ -44,6 +45,37 @@ class MaxSize(unittest.TestCase):
         syms = [('a=b', 8)]
         self.assertEqual(footprint.size_violations(syms, ['a=b=8']), [])
         self.assertEqual(len(footprint.size_violations(syms, ['a=b=7'])), 1)
+
+
+RAISE = [('void vtr::raise<vtr::state_conflict>(vtr::errc)', 86),
+         ('void vtr::raise<vtr::io_failure>(vtr::errc)', 86),
+         ('void bare_raise<vtr::state_conflict>(vtr::errc)', 86),
+         ('void bare_raise<vtr::io_failure>(vtr::errc)', 86)]
+
+
+class NoLarger(unittest.TestCase):
+    def test_the_same_size_as_the_reference_passes(self):
+        self.assertEqual(footprint.larger_violations(RAISE, [(r' vtr::raise<', r' bare_raise<')]),
+                         [])
+
+    def test_grown_past_the_reference_fails(self):
+        grown = [(n, s + 1) if 'vtr::raise<vtr::io' in n else (n, s) for n, s in RAISE]
+        found = footprint.larger_violations(grown, [(r' vtr::raise<', r' bare_raise<')])
+        self.assertEqual(len(found), 1)
+        self.assertIn('take 173 bytes, more than the 172', found[0])
+
+    def test_a_name_listed_twice_counts_once(self):
+        # GCC's two manglings of one constrained template function, demangled alike.
+        twice = RAISE + [('void bare_raise<vtr::state_conflict>(vtr::errc)', 86)]
+        grown = [(n, s + 1) if 'vtr::raise<vtr::state' in n else (n, s) for n, s in twice]
+        self.assertEqual(len(footprint.larger_violations(grown, [(r' vtr::raise<', r' bare_raise<')])),
+                         1)
+
+    def test_either_side_matching_nothing_is_vacuous(self):
+        for pair in [(r'nothing', r' bare_raise<'), (r' vtr::raise<', r'nothing')]:
+            found = footprint.larger_violations(RAISE, [pair])
+            self.assertEqual(len(found), 1)
+            self.assertIn('vacuous', found[0])
 
 
 NM_ADDRESSES = """0000000000011fd4 T vtr_a64_exception

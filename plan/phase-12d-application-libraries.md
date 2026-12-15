@@ -309,16 +309,17 @@ are the first application that uses phase 12's storage.
         by the executor, so the machine stack at a throw shows the resume path (the
         executor loop, the I/O completion) and not who `co_await`ed whom. The trace shows
         the logical chain too: each awaiting coroutine up to the handler and the server's
-        connection task, marked as async frames, beside the machine frames. That needs
-        support on top of the unwinder (as folly's async stack frames do): `vtr::task`'s
-        promise (and `web::handler_task`'s, `when_all`'s) records its awaiter's frame and
-        the `co_await` site's return address, so the chain can be walked from the frame
-        that threw; the walk is captured with the machine trace. Settle first, by probe:
-        what the machine trace shows today from a throw inside a resumed coroutine under
-        GCC 14 and Clang 20 (both inline and elide frames: decision 0096's E7 elision);
-        the cost per frame (one pointer and one address: `tools/frames/frames.py` budgets and
-        the footprint gates); and whether it is opt-in with the trace option (preferred,
-        pay-for-use) or always on. The record goes in the same decision;
+        connection task, marked as async frames, beside the machine frames, for every
+        throw and with nothing at throw or call sites (the owner, 2026-12-14). Settled by
+        probe and research (`research/exception-traces.md`, decision 0107, proposed): every
+        vtr promise starts with one async frame header whose link is the continuation it
+        already stores (zero bytes, zero instructions); the first coroutine an exception
+        leaves attaches the chain to the exception's record (no cost on the success
+        path); a build option adds a per-core current frame so throws caught where
+        thrown, panics, `std::terminate` and debuggers see the chain too, with each
+        `co_await`'s line. Clang's elided frames keep their own header, so the chain is
+        the same with and without HALO. The work is phase 13j's T1 to T9; the page's part
+        is (b) and (c) below;
       - detail is opt-in and off by default: capturing traces costs every throw and a
         page with internals must not reach every client in a shipped server. Without the
         opt-in the default handler answers a bare 500 and no trace is captured; a
@@ -351,30 +352,221 @@ are the first application that uses phase 12's storage.
         (trace naming `fail()`), `hello_web_qemu` (the page, addresses, the next request on
         the same and a new connection); gates `web_footprint_unused` (none of it without a
         handler) and `hello_web_footprint_error_page`.
-      - [ ] (b) async frames: the `co_await` chain in the trace (the note above); a throw
-        in a resumed coroutine shows only the resume path today.
-      - [ ] (c) names in an image: `hello_web_qemu`'s trace is addresses (`no_symbols`);
-        an embedded symbol table or the build id and an offline tool, decided and
-        recorded in 0105, then the QEMU check names `fail()`.
-      - [ ] a throw that bypasses `vtr::raise` (an application's own `throw`) has no
-        trace: capture is at `raise` only (decision 0105, the alternatives).
+      - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
+        `basic_error_page` prints the record's async frames after its machine frames,
+        each marked as awaited and named by its `Symbols` (the destroy function's name
+        stripped of its clone suffix), and its causes (13j's T6) under "caused by".
+        Done when `hello_web_twin` and `hello_web_linux` (GCC and Clang) show `fail()`'s
+        coroutine and its awaiters up to the connection task, `hello_web_qemu` the same
+        frames as addresses (names are (c)), and `web_error_test` checks the order and
+        marking from a handler two awaits deep, elided under Clang; a table without the
+        page still links none of it (`web_footprint_unused`). With the full tier on
+        (13j's T3) the page also shows each `co_await`'s line on Linux.
+      - [ ] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
+        a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
+        log's or a panic's addresses from the image's ELF (function and line); hello_web,
+        which shows names itself, links the embedded front-coded function table
+        (`TRACE_NAMES` in its image), whose size is gated. Done when `hello_web_qemu`'s
+        page names `fail()` on kvm-x86_64 and qemu-aarch64, the symbolizer names a
+        `coro_exceptions_qemu` panic's frames in its test, and an image without
+        `TRACE_NAMES` carries no table (a footprint gate).
+      - [x] a throw that bypasses `vtr::raise` (an application's own `throw`) has a trace:
+        the capture is the link-time wrap of `__cxa_throw` (below), so every throw is
+        recorded, the standard library's too (a hosted program that opts in links
+        libstdc++ statically). `find` matches the thrown object's address exactly (the
+        allocation wrap forgets a freed one's record); `throw;`, `rethrow_exception` and
+        `exception_ptr` copies show the original throw, a `make_exception_ptr` none
+        (decision 0105, items 5 and 6). hello-web's `/fail/plain` shows its trace in the
+        twin, `hello_web_linux` (named `fail_plain()`) and `hello_web_qemu`.
       - [ ] the streaming kind keeps the bare 500 (no `failure_response`), and HTTP/2's
         per-stream boundary does not call it yet (13j).
-      - [ ] strict pay-for-use: the hook in `vtr::raise` (a weak symbol's null test and
-        the call) is code in every program, traced or not: +1,062 bytes of text in
-        hello_web_https on linux-gcc, +1,588 in its kvm-x86_64 image (11 instantiations,
-        30 to 40 bytes each; decision 0105, Evidence). No link-time choice removes it;
-        capturing in `__cxa_throw` instead (`--wrap` only in a program that opts in on
-        Linux, one weak test in cxxabi per image; `find` by the thrown object's address)
-        would, and would trace throws that bypass `raise` too (the sub-item above).
-        Decided by Claude (2026-12-14): a broken invariant is a defect, not a trade-off;
-        capture moves to `__cxa_throw`, the hook leaves `raise`, and a footprint check
-        shows `raise`'s instantiations at their size before the hook. It touches cxxabi
-        (the no-OS presets' gates). Next in the priority lane, before (b), which builds
-        on the same capture.
-      - [x] exported symbols only where the page is: `vtr_app(... TRACE_NAMES)`, given by
-        hello_web alone (ENABLE_EXPORTS had made every Linux app's text 940 KB larger in
-        hello_web_https).
+      - [x] strict pay-for-use: the hook left `vtr::raise` (decided by Claude,
+        2026-12-14: a broken invariant is a defect, not a trade-off). The capture is
+        `-Wl,--wrap=__cxa_throw,--wrap=__cxa_allocate_exception` from the INTERFACE
+        target `vtr::throw-trace-capture`, linked only into a program that opts in
+        (`vtr_app(... TRACES)`), on Linux and in images alike (ld.lld and GNU ld both
+        wrap; no LTO): cxxabi is unchanged, no weak test anywhere. `raise` is back at
+        86/88 bytes on GCC and 62/64 on Clang, held there on every preset by
+        `core_raise_footprint` (each instantiation no larger than a copy of its throw;
+        footprint.py's new `--no-larger`); hello_web_https has no wrap
+        (`hello_web_footprint_no_trace`) and is 1,066 bytes smaller on linux-gcc, 1,608
+        in its kvm-x86_64 image (decision 0105, Evidence).
+        - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
+          toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
+          untried (the UEFI images on x86-64 and AArch64 run it in `hello_web_qemu`).
+        - [ ] `throw_trace_bench`'s numbers were taken with the capture at `raise`;
+          remeasure on a quiet machine (`measure` skill), with a throw without the capture
+          beside it.
+      - [x] exported symbols only where the page is: `vtr_app(... TRACES)` (first
+        `TRACE_NAMES`), given by hello_web alone (ENABLE_EXPORTS had made every Linux
+        app's text 940 KB larger in hello_web_https).
+    - [ ] hello-web, the full demo (the owner, 2026-12-14): every HTTP version, time from
+      NTP, and JSON in and out, all in the same one-screen `hello.cpp` (count its lines in
+      the README; one screen still means at most about 60). Each part opts in with an
+      argument to `web::run`, as `web::https` and `web::mdns` do, so `hello_web`'s
+      existing footprint gates still say what each part costs, and an application that
+      asks for none of it pays nothing. One decision record for the three parts comes
+      first: it is a proposal until the owner accepts it. The plan's order stands, and
+      hello-web grows incrementally (the owner, 2026-12-14): each part, and each step
+      within (c), lands in hello.cpp as soon as what it needs is finished, without waiting
+      for the others. In practice (b) and (c)'s h1, TLS and h2 come first; (a) follows
+      13i's `pmr` and `json`; h3 follows phase 11. Parts:
+      - [ ] (a) JSON in and out. It needs 12d's `json` (the reader and writer above),
+        which waits for 13i's `pmr` resource (PLAN.md's order). Then `web`'s JSON
+        binding:
+        - A type says how it maps to JSON without reflection (C++23 has none), in a
+          single declaration beside its members: a constexpr list of names and member
+          pointers. The record compares that with aggregate decomposition plus names,
+          and with a macro, and picks one.
+        - A handler that returns such a type answers 200 with `application/json`,
+          written straight into the response's lease with no intermediate document.
+        - A handler parameter of such a type is read from the request body.
+          `Content-Type` other than JSON is 415. A body that isn't JSON, or doesn't match
+          the type (a missing member, a wrong type, an unknown member when the type
+          refuses them, a number out of range), is 400 with the path of the first bad
+          member. Too large a body is 413. These are values, not exceptions (decision
+          0096: input a peer sends).
+        - Nested types, arrays (`std::span` out, bounded containers in), optional
+          members, strings with escapes and surrogate pairs, and integers and doubles that
+          survive a round trip.
+        - hello.cpp: `GET /items/{id}` returns an `item` object (`{"id":1,"name":"serve"}`),
+          and `POST /items` reads one and answers 201 with it. Its state stays bounded
+          (a fixed number of slots; full is 507). The twin tests the round trip and each
+          400, 413 and 415.
+        - Untrusted input: the binding's fuzz target (`web_json_fuzz`), plus JSONTestSuite
+          through `json` (the external-evidence item below).
+      - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
+        loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
+        the host's resolver, polled on RFC 5905's schedule with the discipline in
+        `libraries/net/ntp`). A handler takes `web::wall_clock&`, which reads the
+        disciplined time, or reports "not synchronized" before the first good sample.
+        - `/now` answers the time with its offset and the time since the last sync (as
+          JSON once (a) lands). Before synchronization it answers 503 with `Retry-After`.
+        - It works on every host: the UEFI images and the twin (`sim_network`, a scripted
+          NTP server with a set offset) on the native stack, and the Linux process on
+          io_uring UDP.
+        - Kiss-o'-Death (RATE, DENY), unreachable servers, a falseticker among several
+          addresses, and a step against a slew are tested in the twin, with fixed seeds
+          and loss.
+        - `hello_web_qemu` runs chronyd in the netns lab as the upstream, and checks
+          `/now` against it.
+        - The upstream-HTTP example it replaces (`web::fetcher`) stays tested in `web`'s
+          own tests and the web-app; hello.cpp no longer uses it.
+      - [ ] (c) Every HTTP version from one route table: HTTP/1.1 cleartext on 80;
+        HTTP/1.1 and HTTP/2 over TLS on 443 (ALPN `http/1.1` and `h2`); HTTP/3 over QUIC
+        on UDP 443 (ALPN `h3`).
+        - A handler is the same function whichever version carries the request: the
+          router's request and response types are version-neutral, and a handler that
+          names a version doesn't compile.
+        - Discovery: responses on 443/TCP carry `Alt-Svc: h3=":443"; ma=...` (RFC 7838).
+          Neither the plain-text upgrade to HTTP/2 nor `Upgrade: h2c` is offered (RFC
+          9113 deprecates it). Cleartext 80 serves HTTP/1.1 only, and announces 443 in
+          `Alt-Svc` too (RFC 7838 section 2.1).
+        - Self-signed certificate: the host makes it at boot. That means a P-256 key from
+          the entropy source and an X.509 v3 certificate signed with it, its subject
+          alternative names the host name (`vtr.local` with mDNS) and the leased
+          addresses. This needs an X.509 DER writer in `x509` (fuzzed through a
+          write-then-parse round trip), which doesn't exist yet. The serial console and
+          `/cert` print the certificate's SHA-256 fingerprint, so a client can pin it.
+          `web::https{}` with no credentials asks for this; given credentials, it uses
+          them. The test credentials stay for the web-app.
+        - Tests:
+          - the twin over every version (with HTTP/3 on the simulated UDP);
+          - `hello_web_qemu`: curl `--http1.1`, `--http2` and `--http3-only` (where the
+            lab's curl has HTTP/3; otherwise aioquic's client, as `quic_interop` uses),
+            each pinning the certificate's fingerprint;
+          - a client that follows `Alt-Svc` from h2 to h3 (curl's `--alt-svc` cache).
+        - Depends on: the HTTP/2 sub-item of the host's HTTPS above (ALPN h2 on
+          `web_host::https_server`); phase 11's HTTP/3 with QPACK, which waits for 11b's
+          verdict (the owner's order, 2026-12-13); phase 11's Alt-Svc item. So h1, TLS
+          and h2 land first, and h3 follows phase 11.
+      - [ ] (d) A color-coded, scrolling event log (the owner, 2026-12-14). It shows on
+        the QEMU display at whatever size the host gives, and on the console on Linux.
+        Typical events: a DHCP lease, DNS queries and answers, NTP syncs and steps, each
+        request (method, path, version, status, duration), TLS handshakes and failures.
+        It needs nothing the other parts wait for, so it can land first. A decision
+        record first, as part of the record above or its own.
+        - [ ] A `log` library (libraries/core/log, standalone, freestanding):
+          - A record holds the time, a level, a category (`dhcp`, `dns`, `ntp`, `http`,
+            `tls`, the application's own) and a message with typed fields. It is
+            formatted by the sink, not at the call site, so a sink that sends structure
+            (JSON, syslog's structured data) gets the fields, not a string.
+          - A `log::sink` concept, so a sink can be:
+            - the console (serial, or stderr on Linux with ANSI colors when it is a
+              terminal, honoring `NO_COLOR`);
+            - the display;
+            - a file (12's `fat`, or a file on Linux);
+            - later, remote ones: 12b's syslog, and an Azure Application Insights or
+              OpenTelemetry (OTLP/HTTP) exporter, which need `json` and the HTTPS client.
+              These are future capabilities of the library, in 12b; hello-web uses none
+              of them (the owner, 2026-12-14). The concept only has to admit them.
+          - Logging never blocks and never fails the caller. A slow sink (a display, the
+            network) drains asynchronously from a bounded per-core ring, counts what it
+            drops and says so in the log. Logging is `noexcept` (decision 0096: a log
+            failure is not the caller's failure).
+          - Pay-for-use: no sink, or a level or category compiled out, costs no code and
+            no formatting at the call sites (a footprint gate). Several sinks at once
+            (a fan-out) is static composition.
+          - The libraries' events go through it, not their own printing: the hosts'
+            DHCP, DNS, NTP, HTTP and TLS hooks in `platforms/web-host`, without adding a
+            dependency on `log` to `dns`, `http` or `tls` (they report through the hooks
+            they have).
+          - Tests: the ring's bounds and drops, every sink against a recording fake, the
+            ordering across cores, and a fuzz target if it parses anything.
+        - [ ] The display sink:
+          - On the UEFI hosts: the Graphics Output Protocol's linear framebuffer, kept
+            after ExitBootServices, in the mode the firmware chose. That is the QEMU
+            window's size: q35's VGA, `xres`/`yres` as given, and `ramfb` or
+            virtio-gpu's GOP on AArch64's `virt`. If no GOP exists, the console sink
+            alone is used, with no error.
+          - A bitmap font made in-tree: generated by a script from a source we own,
+            covering ASCII and the box and arrow characters the log uses. The record
+            names its size and license origin.
+          - A text grid of the framebuffer's columns and rows that scrolls by moving
+            pixel rows (or a ring of row offsets), each row colored by level and
+            category, with a status line (address, uptime, request count, last NTP sync).
+          - A fixed palette that reads in every pixel format GOP offers (RGB, BGR, a
+            bit mask).
+          - Its library home is decided by the record: the framebuffer access is `hal/`,
+            the text grid and font portable.
+        - [ ] hello-web logs through it: the console and display sinks on the images,
+          the colored console on Linux, and a recording sink in the twin. hello.cpp
+          gains at most a line (a sink is the host's choice, an argument to `web::run`
+          or the host's default).
+        - Tests:
+          - unit tests of the grid: scrolling, wrapping, colors and pixel formats,
+            checked against images rendered from expected text;
+          - `hello_web_qemu` at two display sizes (`-device VGA,xres=...,yres=...` and
+            AArch64's `ramfb`): it boots, serves requests, takes a QMP `screendump`, and
+            checks the grid's dimensions and that each event's colored line is there,
+            matched against the same rendering of the serial log's text;
+          - the Linux process's stderr: colored on a terminal, plain otherwise.
+      - [ ] (e) IPv6 and mDNS in hello-web itself (the owner, 2026-12-14).
+        - IPv6: the UEFI hosts run dual-stack. That means SLAAC with DHCPv6 for the DNS
+          server (`dhcp6`), HTTP, HTTPS and HTTP/3 listening on both families, the
+          resolver asking AAAA as well as A, and NTP over either family. The Linux host
+          listens on both families (11b's IPv6 hosted sockets). The web host README's
+          "IPv6: none is wired by a host for a route table" goes away. Tests: the twin on a
+          v6-only and a dual-stack `sim_network`, and `hello_web_qemu` with the netns
+          lab's router advertisements and dnsmasq's DHCPv6, curl `-6` to the leased
+          address.
+        - mDNS: `web::mdns("vtr")` in hello.cpp, answering for `vtr.local` with A and AAAA
+          records and advertising `_http._tcp` and `_https._tcp`. The self-signed
+          certificate names `vtr.local` ((c)).
+      - [ ] (f) One example, everything at once (the owner, 2026-12-14). When (c)'s TLS
+        and (e)'s mDNS are both in hello.cpp, the separate `hello_web_https`
+        (`examples/hello-web/https/`) and `hello_web_mdns` (`examples/hello-web/mdns/`)
+        builds are deleted with their sources, and their tests become cases of
+        `hello_web_twin` and `hello_web_qemu`. Every part above then lands in that one
+        app.
+        - Pay-for-use still needs its evidence once the example selects everything. A
+          minimal route table (no TLS, mDNS, IPv6, NTP, JSON or log) moves to `web`'s
+          tests or `tests/`, not `examples/`. It keeps the footprint gates now on
+          `hello_web` (`hello_web_footprint_no_tls`, `hello_web_footprint_no_trace`,
+          and the rest) and gains one per new part, so each part's absence is still
+          proven. hello_web's own gates change to `--require` for what it selects.
+        - The root README's "What is in the image" table is measured again on the full
+          image, with the minimal one's size beside it.
     - [ ] The web app rewritten on the router and on the UEFI host (absorbing
       `examples/web-app/uefi.cpp`, its Intel NICs, TLS, mDNS and test services). The split
       (the hello-web self-review, 2026-12-14; about 3.7k lines and 87 CMake tests, images

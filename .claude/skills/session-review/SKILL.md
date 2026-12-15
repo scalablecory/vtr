@@ -11,6 +11,15 @@ of causes, each with the change that would remove it. It runs in a session that 
 none of the self-reviews. It proposes; the changes are work items for later sessions
 (and the owner's when they move scope or change how every session works).
 
+The lead already files each self-review's recommendations as it merges them
+(`merge-worker`, section 2, step 7). So this review does what one-at-a-time filing
+cannot do:
+- finds causes that repeat across workers;
+- checks that what was filed took effect: a rule that workers still break, or a filed
+  tool entry ("From the <slug> self-review" in phase 13h) that is still open after
+  several sessions;
+- groups the open tool entries into the next tools batch.
+
 ## 1. The batch
 
 - `plan/self-reviews/README.md`, "Root-cause reviews", names the self-reviews earlier

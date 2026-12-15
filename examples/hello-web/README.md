@@ -10,12 +10,14 @@ exception of its own whose what() holds markup.
 
 hello.cpp passes `web::error_page{}` to `run` (decision 0105), so a failure is answered with
 the standard 500 page: HTML, or plain text when Accept asks for it, with the exception's
-type, code and what() (escaped), and the stack trace of a raise. On the Linux host and in
-the twin the trace names functions (`vtr::raise<vtr::state_conflict>(vtr::errc)`,
-`fail()`; `hello_web` is built with `vtr_app(... TRACE_NAMES)` and the twin with
-ENABLE_EXPORTS, so they export their symbols); in the image it is addresses. It is opt-in:
+type, code and what() (escaped), and the stack trace of its throw: `/fail`'s raise and
+`/fail/plain`'s own `throw` alike. `hello_web` is built with `vtr_app(... TRACES)`, which
+links throw-trace's capture (the wrap of the runtime's throw) into every build of it. On
+the Linux host and in the twin the trace names functions
+(`vtr::raise<vtr::state_conflict>(vtr::errc)`, `fail()`, `fail_plain()`; the Linux
+process and the twin export their symbols); in the image it is addresses. It is opt-in:
 `hello_web_https` and `hello_web_mdns` call their own `run` without it, so their 500s are
-bare, as every application's are by default.
+bare and they link none of the capture, as every application's are by default.
 The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web host
 (`platforms/web-host/README.md`):
 
@@ -53,19 +55,20 @@ its DNS server is slirp's 10.0.2.3; `/now` there is untried (the tests use the n
   server and a silent upstream; four `/now` at once; three seeds of loss, duplication and
   reordering; a stop while `/now` waits; `/fail`'s page with its trace naming the raise and
   `fail()`, then the next request served on that connection and on a new one;
-  `/fail/plain` escaped in HTML and as is in text (12 cases, `router_stats::no_room == 0`
+  `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()` (12 cases, `router_stats::no_room == 0`
   in each).
 - `hello_web_qemu` (`tests/hello_qemu_test.py`, labels netns and qemu): the image in a
   network namespace, dnsmasq leasing the address and answering `example.com` with the
-  host, where a test server answers; the routes, `/fail`'s page (its trace as addresses)
-  then a request on that connection and on a new one, `/now` 200, 502 with the upstream
+  host, where a test server answers; the routes, `/fail`'s and `/fail/plain`'s pages (their
+  traces as addresses), each then a request on that connection and on a new one, `/now` 200, 502 with the upstream
   stopped, 504 with dnsmasq stopped; it prints the ready time since power-on (kvm-x86_64:
   about 12 s, most of it OVMF and the DHCP address probe).
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
 - `hello_web_linux` and `hello_web_https_linux` (`tests/hello_linux_test.py`, label
   netns): the Linux process in an unprivileged network namespace; the routes, each with a
-  Date field, over HTTP and (the second) over HTTPS from the same table; `/fail`'s page
-  with its trace by function name (the second: a bare 500), then `/` again; SIGTERM's exit 0.
+  Date field, over HTTP and (the second) over HTTPS from the same table; `/fail`'s and
+  `/fail/plain`'s pages with their traces by function name (the second: bare 500s), each
+  then `/` again; SIGTERM's exit 0.
   `/now` is not asked: the namespace has no name server.
 - `hello_web_https_twin` (`sim/https_twin_test.cpp`): `hello_web_https` on the simulated
   host; the same routes over HTTP and over HTTPS (the chain verified to the test root for

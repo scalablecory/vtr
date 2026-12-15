@@ -25,23 +25,28 @@ an image) are open in the plan and add their items here.
 
 ## Alternatives
 - **Where the trace is taken.**
-  - Wrap `__cxa_throw` (`--wrap` on Linux, a hook in cxxabi in an image): every throw is
-    traced, the application's own `throw` too. On Linux it needs a link option per
-    program that opts in, and an interposed `__cxa_throw` in a static archive is pulled
-    into every program that throws, whether it asked or not; in an image a hook in the
-    runtime is a pointer every image carries.
-  - At `vtr::raise` through a weak function (chosen): `raise` calls
-    `vtr_failure_raised` only when it is defined. A weak reference pulls no archive
-    member, so only a program that links throw-trace's capture (by calling `find`) has
-    one. The cost to every other program is `raise`'s test of a null address, on a path
-    that already throws. Only failures thrown through `raise` are traced: library code
-    throws through nothing else (decision 0096 item 11); an application's own `throw` has
-    no trace.
+  - At `vtr::raise` through a weak function (first chosen, then replaced): `raise` called
+    `vtr_failure_raised` only when it was defined. A weak reference pulls no archive
+    member, but the test of its address and the call are compiled into every `raise`
+    instantiation of every program, traced or not (Evidence): strict pay-for-use broken.
+    Only failures thrown through `raise` were traced.
+  - An interposed `__cxa_throw` defined in throw-trace's archive: pulled into every
+    program that throws and has the archive on its link line (every web program), whether
+    it asked or not; on Linux its real counterpart needs `dlsym(RTLD_NEXT)`, an OS API.
+  - A weak hook in cxxabi's `__cxa_throw` for images: one test per image, where the wrap
+    below costs nothing.
+  - The linker's `--wrap=__cxa_throw` in a program that opts in (chosen): every throw is
+    traced (a raise, an application's own `throw`, the standard library's), and nothing
+    is compiled into `raise` or the runtime. Both the hosted link (lld) and the image link
+    (ld.lld-20, without LTO) support it; the Cortex-M and RV32 images link with their GCC
+    toolchains, where no image opts in yet (GNU ld has `--wrap` too, untried here).
   - `std::stacktrace`: libstdc++'s needs `-lstdc++exp` and allocates; not in an image.
 - **Where a record lives.** In the exception (no: a `vtr::failure` owns nothing and is at
   most 32 bytes, item 9); in thread-local storage (no threads in an image); in a fixed ring
-  of four records keyed by the failure's kind, code, domain and detail (chosen: no heap, four
-  being the exception pool's slots per core).
+  of four records keyed by the thrown object's address (chosen: no heap, four being the
+  exception pool's slots per core). The key was first the failure's kind, code, domain and
+  detail, which two raises of the same failure share and a plain throw lacks; the address
+  `__cxa_throw` is given is exact.
 - **Names on Linux.** dladdr(3) over the dynamic symbol table, the program linked with
   `-rdynamic` (chosen: a few lines, no file reading, and the trace's frames are exported
   functions); reading `/proc/self/exe`'s `.symtab` (complete, but a symbol table parser
@@ -65,51 +70,68 @@ an image) are open in the plan and add their items here.
 - **3. The default page**: `web::basic_error_page<Symbols>` writes the standard 500 page:
   HTML unless the request's Accept rates text/plain above text/html or refuses text/html
   (then plain text); the request line, the exception's dynamic type (the eight kinds by
-  name), a `vtr::failure`'s code, domain and detail, `what()`, and the trace of its raise,
+  name), a `vtr::failure`'s code, domain and detail, `what()`, and the trace of its throw,
   each frame named by `Symbols` (a `web::symbol_source`). Every text from the exception or
   the request is HTML-escaped. Lines are cut at a fixed length, so the page fits a 4 KB
   response buffer. Each host names `web::error_page`: hosted_symbols on the Linux and the
   simulated hosts, `no_symbols` (addresses) in an image.
 - **4. Opt-in**: an application asks for the page by passing `web::error_page{}` among its
   state; without it the 500 stays bare, what() never reaches a client, and no trace is
-  captured. Gates: `web_footprint_unused` (a table without one links none of the page,
-  `failure_response` or the capture), `hello_web_footprint_error_page` (hello_web links
-  them).
-- **5. The capture**: throw-trace defines core's weak `vtr_failure_raised`; it walks the
-  stack with `_Unwind_Backtrace` into a ring of `slots` (4) records of `max_frames` (16)
-  return addresses, `raise`'s own frame first, claimed by a 32-bit atomic counter and
-  guarded by a sequence (odd while written), so `find` skips a record a later raise is
-  overwriting. `find(e)` takes the newest record whose kind, code, domain and detail are
-  e's.
-- **6. Linux names**: `web_host::hosted_symbols` names a return address with dladdr and
+  captured. Such an application is built with `vtr_app(... TRACES)`, which links the
+  capture (item 5) into each of its builds. Gates: `web_footprint_unused` (a table
+  without one links none of the page, `failure_response` or the capture),
+  `hello_web_footprint_error_page` (hello_web links them), `hello_web_footprint_no_trace`
+  (hello_web_https has no wrap and none of the capture), `core_raise_footprint` (each
+  `vtr::raise` instantiation no larger than a copy of its throw, on every preset).
+- **5. The capture**: in the runtime's throw, by the linker. `vtr::throw-trace-capture`
+  (an INTERFACE target beside `vtr::throw-trace`) adds `-Wl,--wrap=__cxa_throw` and
+  `--wrap=__cxa_allocate_exception` to a program that links it, and in a hosted program
+  `-static-libstdc++`: libstdc++.so's own throws (`vector::at`'s `out_of_range`) call its
+  internal `__cxa_throw`, which a wrap cannot reach, so the opted-in program links the
+  library's members instead. In an image cxxabi is static already: the wrap is the whole
+  change, and cxxabi has no hook. The wrap is a separate target because web links
+  throw-trace (its page calls `find`) into every web program, and a wrap there would pull
+  the capture into all of them. `__wrap___cxa_throw` walks the stack with
+  `_Unwind_Backtrace` into a ring of `slots` (4) records of `max_frames` (16) return
+  addresses, the frame that called `__cxa_throw` first (a raise's own), claimed by a
+  32-bit atomic counter and guarded by a sequence (odd while written), so `find` skips a
+  record a later throw is overwriting; then it calls `__real___cxa_throw`.
+  `__wrap___cxa_allocate_exception` forgets any record of the address it returns (an
+  earlier exception, caught and freed, at the same place). `find(e)` takes the newest
+  record of e's most derived object (`dynamic_cast<const void*>`). `find` reads
+  `__real___cxa_allocate_exception`, so a program that calls it without the wrap fails to
+  link (`throw_trace_needs_capture`) instead of finding no trace.
+- **6. Rethrow**: `throw;`, `std::rethrow_exception` and a copied `std::exception_ptr`
+  raise the same object without `__cxa_throw` (a dependent exception in an image): `find`
+  answers the original throw's record, the place the exception was made and first thrown,
+  not where it was rethrown (the more useful of the two, and the only one with no second
+  capture to pay for). An exception caught and a different object thrown in its place has
+  its own record. One made by `std::make_exception_ptr` was never thrown: its allocation
+  forgot any record at its address, so it has none, even once rethrown.
+- **7. Linux names**: `web_host::hosted_symbols` names a return address with dladdr and
   `__cxa_demangle` (copied into the page's buffer, the demangler's allocation freed). A
   Linux host program that passes the page is linked with exported symbols
-  (`vtr_app(... TRACE_NAMES)`, ENABLE_EXPORTS; a twin that shows names sets it on its
+  (`vtr_app(... TRACES)`, ENABLE_EXPORTS; a twin that shows names sets it on its
   executable); the others export nothing of their own.
 
 ## Consequences
-- hello-web's `/fail` shows the page on Linux, in the twin and on QEMU; hello.cpp stays
-  one screen (43 lines).
+- hello-web's `/fail` and `/fail/plain` show the page with a trace on Linux, in the twin
+  and on QEMU; hello.cpp stays one screen (43 lines).
 - A trace shows the machine stack: from a coroutine resumed by the executor it is the
   resume path, not who awaited whom (part (b) adds the async chain).
 - An image's trace is addresses only until part (c) (an embedded symbol table, or the
   build id and an offline tool).
-- Two raises of the same kind and code between a throw and its catch (a raise caught
-  inside the handler, then the same raised again) make `find` answer the newer, which is
-  the one that escaped. A record older than four raises is gone.
-- Not strict pay-for-use: the hook in `raise` is code in every program, traced or not
-  (Evidence: about 30 to 40 bytes per instantiation, 1 to 1.6 KB in hello_web_https). No
-  link-time choice removes it: the test (or, with a strong no-op default in core that
-  throw-trace replaces, an unconditional call) is compiled into each instantiation before
-  the link; a build-selected macro would give one inline template two bodies across
-  separately built libraries (an ODR violation). What would make it zero: the capture in
-  the throw path instead of in `raise`, recording the thrown object's address in
-  `__cxa_throw` (`-Wl,--wrap=__cxa_throw` linked only into a program that opts in on
-  Linux; one weak test in cxxabi's `__cxa_throw` per image), with `find` matching by
-  address, which also traces throws that bypass `raise`. Open in the plan (12d), for the
-  owner to weigh against the 1 to 1.6 KB.
-- Revisit if applications throw their own types often enough to want a `__cxa_throw`
-  hook, or if a host's handler needs the trace of a failure after the head.
+- A record older than four throws is gone, a caught one included: a handler that throws
+  and catches four times inside before the page is written loses its own trace.
+- Strict pay-for-use: a program that does not opt in has no wrap, none of the capture, and
+  `raise` is its throw alone (Evidence). An opted-in Linux program carries libstdc++'s
+  members statically (hello_web: +225 KB of text); an opted-in image carries the capture
+  alone.
+- The opt-in is a link option, not a header choice: an application that passes the page
+  must also say `TRACES` (or link `vtr::throw-trace-capture`); forgetting it is a link
+  error naming `__real___cxa_allocate_exception`, never a page without traces.
+- Revisit if a host's handler needs the trace of a failure after the head, or if a
+  program that opts in loads shared libraries (their throws are outside the wrap).
 
 ## Evidence
 - 2026-12-14: `throw_trace_test` (8 cases: the frames of a raise through named functions,
@@ -125,5 +147,24 @@ an image) are open in the plan and add their items here.
   bytes on GCC 14, 62 to 91 on Clang 20 (kvm-x86_64); the domain form 88 to 123, 64 to 101.
 - 2026-12-14, exported symbols: with ENABLE_EXPORTS on every Linux app (as first merged)
   hello_web_https's text was 1,443,328 bytes against 502,392 without (its dynamic symbol
-  table); now only hello_web (`TRACE_NAMES`, 916 exported symbols) has it, and
-  hello_web_https exports 4.
+  table); now only hello_web (`TRACE_NAMES`, since renamed `TRACES`, 916 exported symbols)
+  has it, and hello_web_https exports 4.
+- 2026-12-14, the capture moved to `__cxa_throw`: `throw_trace_test` (12 cases: a raise, an
+  application's own throw, `vector::at`'s from the standard library, a catch of a base at
+  another address, truncation, `throw;` and a copied `exception_ptr` rethrown, a caught
+  exception replaced by another, a newer throw caught inside, `make_exception_ptr`,
+  overwriting, the counter) on linux-gcc, linux-clang and linux-asan (`--wrap` with
+  `-static-libstdc++` under ASan and TSan was tried first in a scratch program: every
+  throw wrapped, the sanitizers' own `__cxa_throw` interceptors notwithstanding);
+  `throw_trace_needs_capture`; `web_error_test` (10 cases); `hello_web_twin`,
+  `hello_web_linux` (`fail_plain()` named in `/fail/plain`'s page) and `hello_web_qemu` on
+  kvm-x86_64 (both pages with addresses; 25.8 s).
+- 2026-12-14, sizes, `vtr::raise` per instantiation (`core_raise_footprint`'s object, the
+  presets' flags), with the hook in `raise` and now: `raise<state_conflict>(errc)` 120 to
+  86 bytes on GCC 14 (linux-gcc), 91 to 62 on Clang 20 (kvm-x86_64); the domain form 123
+  to 88 and 101 to 64, each equal to its copy without the hook. `llvm-size` text, the
+  merge base (hook) against now: hello_web_https, which does not trace, linux-gcc 503,942
+  to 502,876 (-1,066; the base also linked throw-trace's ring and `vtr_failure_raised`,
+  now absent), kvm-x86_64 `.elf` 700,479 to 698,871 (-1,608); hello_web, which traces,
+  linux-gcc 521,727 to 747,061 (+225,334: libstdc++ linked statically), kvm-x86_64
+  386,011 to 385,786 (-225).

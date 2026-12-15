@@ -9,6 +9,37 @@ The worker's side is `.claude/agents/vtr-worker.md`: read it once per session, s
 brief only adds to it. Workers cannot see each other; the lead sees all of them, so the
 merge is where siblings meet.
 
+## 0. The loop (the project's development process; the owner, 2026-12-14)
+
+The lead plans, briefs, merges and files; workers build. Each worker's self-review makes
+the next worker's brief, rules and tools a little better, so the process improves
+between workers instead of only at reviews.
+
+- **Slots.** Two build-heavy workers at once (8 cores), each told the machine is shared
+  and given `nice`. Light workers (text, research, decision drafts, Python-only tools,
+  probes without a tree build) run beside them. The lead builds only small things itself
+  (one image, one test), never a tree.
+- **Keep the slots full.** When a worker reports, merge it, then refill its slot in the
+  same turn: the next item in the plan's order, or, when the next item collides with a
+  running worker's files, work in an area no worker touches (13h's D7 header splits are
+  the standing filler). The busy list in every brief names the running workers' areas.
+- **Merge, then self-review, then file.** Section 2 below: the self-review comes after
+  the merge, and its recommendations are filed in the same turn (step 7), so the next
+  brief already carries them.
+- **Tell the running workers.** A merge that lands a tool, rule or fix a running worker
+  will use, or that changes files under it (a ratchet, an index), gets a short
+  SendMessage to that worker in the same turn: what landed, and what to merge or use.
+- **A notification is not a report.** "Waiting on its own background work" means a job
+  is still running; wait. A task that shows finished with no report: check its branch
+  (`git log main..<branch>`, `git -C <worktree> status`) and ask it for the report; never
+  merge on the notification alone.
+- **The owner's words go in the same turn.** An answer or direction goes to memory, and
+  to `plan/rules.md` when it binds every session; a scope change goes to the phase file;
+  an accepted decision's status changes in its record.
+- **Report to the owner in plain terms** after each merge: what landed, measured; what is
+  left; what is running. Every decision that is the owner's is a question, with a
+  recommendation.
+
 ## 1. The brief
 
 Start each worker with the `vtr-worker` agent and worktree isolation; at most two
@@ -38,7 +69,12 @@ and what the repository does not hold:
   A2 workers conflicted at one shared line four times);
 - a reserved decision number for each record the task will write: the next free number
   on main after the ones other running workers hold (2026-12-13: two branches both
-  committed 0092);
+  committed 0092). A drafted record's plan item is ticked citing the number, without its
+  status (`plan/rules.md`), with an unticked sub-item for the owner's acceptance;
+- where the brief prescribes a mechanism (a link option on a target, a hook site), the
+  invariant behind it and whether the lead verified it; an unverified mechanism is a
+  suggestion the worker checks first (2026-12-14: a `--wrap` on throw-trace's own target
+  would have reached every web program);
 - for a brief with several items (a tool batch), the smallest first, each committed when
   done, so a compaction or a stop loses the least;
 - the goal of a check rather than only its tier ("format, and prove the diff is comments
@@ -86,6 +122,20 @@ that each gap is an unticked sub-item.
 6. Only now remove the worktree and the branch (`git worktree remove <path>`, `git branch
    -d <branch>`). A worker whose worktree is gone cannot be resumed: on 2026-12-13 four
    self-reviews were lost that way.
+7. File the self-review's recommendations, in the same turn, one commit ("File the
+   <slug> self-review: ..."). Grep first: a recommendation already filed or done is
+   skipped, and one a second worker repeats moves up (say so in the entry). By kind:
+   - a rule for one kind of file: `.claude/rules/<kind>.md`, with the incident that
+     motivated it in a few words;
+   - how workers work: `.claude/agents/vtr-worker.md`;
+   - how the lead briefs or merges: this skill (section 1 or 2);
+   - a tool or script: phase 13h, an entry "From the <slug> self-review (<date>)" beside
+     the others, each tool one bullet with what it fixes;
+   - a defect or gap in code: the owning phase's item, as an unticked sub-item;
+   - a test that fails only under load: 13h's load-failure list, with both times;
+   - anything that moves scope or changes how every session works: the owner's question,
+     in the report.
+   A recommendation the lead declines is named in the report with the reason.
 
 Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 `plan/history.md` when a phase changes status.

@@ -62,5 +62,19 @@
   "test": "core_failure_test",
   "filter": "failure: every code has a name",
   "why": "every code has a name"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "void raise(errc code) {\n  throw Kind(code, nullptr, 0);",
+  "to": "void raise(errc code) {\n  asm volatile(\"nop\");\n  throw Kind(code, nullptr, 0);",
+  "test": "core_raise_footprint",
+  "why": "code added to raise (an observer's test and call, a nop) is paid by every program"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "void raise(E code) {\n  throw Kind(",
+  "to": "void raise(E code) {\n  asm volatile(\"nop\");\n  throw Kind(",
+  "test": "core_raise_footprint",
+  "why": "code added to raise's library-code form is paid by every program"
  }
 ]

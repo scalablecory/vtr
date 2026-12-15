@@ -16,11 +16,6 @@
 // sends at line rate, exhaustion the caller can wait out and cancellation stay values, so
 // `errc` also names codes that are never thrown (`canceled`, `no_buffer_space`). The rules
 // for using these are in .claude/rules/errors.md.
-//
-// `raise` tells an observer of throws, when the program links one, what it is about to
-// throw: `vtr_failure_raised`, a weak function no library defines. Without it the call is
-// a test of a null address; throw-trace (decision 0105) defines it, and only an
-// application that asks for a failure's stack trace links throw-trace's definition.
 #pragma once
 
 #include <concepts>
@@ -28,19 +23,6 @@
 #include <exception>
 #include <string_view>
 #include <type_traits>
-#include <typeinfo>
-
-namespace vtr {
-enum class errc : std::uint8_t;
-struct error_domain;
-} // namespace vtr
-
-// Called by `vtr::raise` just before it throws (on the throwing core, never from an
-// interrupt handler): the kind's type, its code, its domain (nullptr without one) and the
-// detail. Must not throw. Weak and undefined unless throw-trace is linked (decision 0105).
-extern "C" [[gnu::weak]] void vtr_failure_raised(const std::type_info& kind, vtr::errc code,
-                                                 const vtr::error_domain* domain,
-                                                 std::uint16_t detail) noexcept;
 
 namespace vtr {
 
@@ -259,17 +241,12 @@ concept failure_kind =
 // Throws: `Kind` (`code`).
 template <failure_kind Kind>
 [[noreturn, gnu::cold, gnu::noinline]] void raise(errc code) {
-  if (&vtr_failure_raised != nullptr)
-    vtr_failure_raised(typeid(Kind), code, nullptr, 0);
   throw Kind(code, nullptr, 0);
 }
 // Throws `Kind` with a library's code: its errc (`to_errc`), its domain and the value.
 // Throws: `Kind` (`to_errc(code)`, detail `code`).
 template <failure_kind Kind, library_error E>
 [[noreturn, gnu::cold, gnu::noinline]] void raise(E code) {
-  if (&vtr_failure_raised != nullptr)
-    vtr_failure_raised(typeid(Kind), to_errc(code), &domain_of(code),
-                       static_cast<std::uint16_t>(code));
   throw Kind(to_errc(code), &domain_of(code), static_cast<std::uint16_t>(code));
 }
 

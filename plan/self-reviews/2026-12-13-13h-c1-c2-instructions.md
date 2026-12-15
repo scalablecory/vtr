@@ -44,7 +44,7 @@ turned "untested" into evidence.
 
 - **Path mistake:** I wrote `.claude/README.md` to the main checkout path instead of the
   worktree. The harness refused it (one wasted call). The cause: I typed
-  `/home/cory/src/vtr/.claude/...` by hand, and the worktree's path also contains
+  the main checkout's `.claude/...` path by hand, and the worktree's path also contains
   `.claude/`.
 - **Hook refusal:** writing the mutation runner as a heredoc into `$S/run.py` was refused,
   because the hook cannot resolve the variable to a scratch path. I then used Write.

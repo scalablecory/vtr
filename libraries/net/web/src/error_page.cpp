@@ -1,6 +1,7 @@
 // The default error page (errors.hpp): the standard 500 page, HTML or plain text, with the
-// exception's information and the stack trace of its raise. Linked only by a program that
-// names basic_error_page (its call to throw_trace::find links the capture too).
+// exception's information and the stack trace of its throw. Linked only by a program that
+// names basic_error_page; its call to throw_trace::find needs the program linked with the
+// capture (vtr::throw-trace-capture, decision 0105), or the link fails.
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -123,10 +124,10 @@ bool wants_html(const http::request_head& head) noexcept {
 void write_trace(page& p, const std::exception& thrown, page_symbols symbols) noexcept {
   const auto trace = throw_trace::find(thrown);
   if (!trace) {
-    p.raw("trace: none (not thrown through vtr::raise)\n");
+    p.raw("trace: none (never thrown, or its record overwritten)\n");
     return;
   }
-  p.raw("trace (the raise first):\n");
+  p.raw("trace (the throw first):\n");
   char name[line_room];
   char digits[24];
   for (std::uint8_t i = 0; i < trace->count; ++i) {

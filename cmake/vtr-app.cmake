@@ -1,4 +1,4 @@
-# vtr_app(NAME n SOURCES ... [DEPS ...] [HOSTS ...] [TRACE_NAMES])
+# vtr_app(NAME n SOURCES ... [DEPS ...] [HOSTS ...] [TRACES])
 # An application on a web host (platforms/web-host/README.md): the SOURCES, which include
 # <vtr/web/app.hpp> and define vtr::platform::app_main(), built for the preset in use.
 # - A hosted preset: the Linux process `n` on io_uring (the host's main parses --port),
@@ -9,13 +9,16 @@
 # - Any other platform: nothing (it has no web host).
 # DEPS are the components the SOURCES use beyond web and the host's. HOSTS (default: linux
 # sim uefi) limits the builds to those hosts, for SOURCES that ask for a host option a host
-# does not serve (web::mdns and web::test_services have no Linux part yet). TRACE_NAMES, for
-# SOURCES that pass web::error_page, links the Linux process with its symbols exported
-# (-rdynamic), so the page's trace names the program's own functions (web_host::
-# hosted_symbols, decision 0105); a twin test that shows them sets ENABLE_EXPORTS on its
-# executable. Without it the program exports nothing of its own.
+# does not serve (web::mdns and web::test_services have no Linux part yet). TRACES, for
+# SOURCES that pass web::error_page (decision 0105): every build (the Linux process, `n_sim`
+# and so its twin, the image) links throw-trace's capture (vtr::throw-trace-capture, the
+# wrap of the runtime's throw; without it the page's link fails), and the Linux process is
+# linked with its symbols exported (-rdynamic), so the page's trace names the program's own
+# functions (web_host::hosted_symbols); a twin test that shows them sets ENABLE_EXPORTS on
+# its executable. Without it the program has none of the capture and exports nothing of
+# its own.
 function(vtr_app)
-  cmake_parse_arguments(A "TRACE_NAMES" "NAME" "SOURCES;DEPS;HOSTS" ${ARGN})
+  cmake_parse_arguments(A "TRACES" "NAME" "SOURCES;DEPS;HOSTS" ${ARGN})
   if(NOT A_HOSTS)
     set(A_HOSTS linux sim uefi)
   endif()
@@ -28,8 +31,9 @@ function(vtr_app)
       vtr_example(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/linux/src/main.cpp
         DEPS web http dns uring executor pools random random-linux ${A_DEPS})
       target_include_directories(${A_NAME} PRIVATE ${host}/linux/include ${host}/common/include)
-      if(A_TRACE_NAMES)
+      if(A_TRACES)
         set_target_properties(${A_NAME} PROPERTIES ENABLE_EXPORTS ON)
+        target_link_libraries(${A_NAME} PRIVATE vtr::throw-trace-capture)
       endif()
     endif()
     if(NOT "sim" IN_LIST A_HOSTS)
@@ -45,8 +49,14 @@ function(vtr_app)
     target_link_libraries(${A_NAME}_sim PUBLIC ${deps})
     target_include_directories(${A_NAME}_sim PUBLIC ${host}/sim/include ${host}/common/include)
     _vtr_link_common(${A_NAME}_sim)
+    if(A_TRACES)
+      target_link_libraries(${A_NAME}_sim INTERFACE vtr::throw-trace-capture)
+    endif()
   elseif(VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$" AND "uefi" IN_LIST A_HOSTS)
     vtr_app_uefi(NAME ${A_NAME} SOURCES ${A_SOURCES} DEPS ${A_DEPS})
+    if(A_TRACES AND TARGET ${A_NAME})
+      target_link_libraries(${A_NAME} PRIVATE vtr::throw-trace-capture)
+    endif()
   endif()
 endfunction()
 

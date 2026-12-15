@@ -1,8 +1,8 @@
 // Error handlers (errors.hpp, decision 0105) served by http's connection over simulated
-// streams: the default page as HTML and as plain text, its escaping, the trace of a raise
+// streams: the default page as HTML and as plain text, its escaping, the trace of a throw
 // named by the page's symbols, a failure that is not a vtr::failure or not a
-// std::exception, a coroutine handler's failure, an application's own handler, and a
-// router without one. The run loop and the exchange are mirrored from
+// std::exception, one never thrown (no trace), a coroutine handler's failure, an application's own
+// handler, and a router without one. The run loop and the exchange are mirrored from
 // tests/web_serve_test.cpp: change both.
 #include <algorithm>
 #include <cstdint>
@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vtr/allocators/testing/arenas.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/detached.hpp>
@@ -69,6 +70,10 @@ std::string_view deep_route() {
 [[gnu::noinline]] std::string_view long_route() { throw long_text_error{}; }
 [[gnu::noinline]] std::string_view std_route() { throw peer_text_error{}; }
 [[gnu::noinline]] std::string_view int_route() { throw 7; }
+// An exception never given to __cxa_throw: made, then rethrown (no record to show).
+[[gnu::noinline]] std::string_view made_route() {
+  std::rethrow_exception(std::make_exception_ptr(peer_text_error{}));
+}
 std::string_view plain() { return "plain\n"; }
 
 struct sleeper {
@@ -81,22 +86,30 @@ web::handler_task<std::string_view> coro_route(sleeper& s, web::arena& arena) {
 }
 
 struct api : web::routes<web::get<"/raise", raise_route>, web::get<"/std", std_route>,
-                         web::get<"/int", int_route>, web::get<"/plain", plain>,
-                         web::get<"/coro", coro_route>, web::get<"/long", long_route>,
-                         web::get<"/deep", deep_route>> {};
+                         web::get<"/int", int_route>, web::get<"/made", made_route>,
+                         web::get<"/plain", plain>, web::get<"/coro", coro_route>,
+                         web::get<"/long", long_route>, web::get<"/deep", deep_route>> {};
 struct plain_api : web::routes<web::get<"/raise", raise_route>, web::get<"/plain", plain>> {};
 
-// Names the frames of raise_route and the functions above it: a symbol_source for the page.
+// Names the frames of raise_route and std_route: a symbol_source for the page. The two
+// may lie within 256 bytes of each other, so a frame is the nearest one's below it.
 struct test_symbols {
   static std::string_view function_at(std::uintptr_t pc, std::span<char> out,
                                       std::uintptr_t& out_offset) noexcept {
     (void)out;
-    const auto start = reinterpret_cast<std::uintptr_t>(&raise_route);
-    if (pc > start && pc <= start + 256) {
-      out_offset = pc - start;
-      return "raise_route";
+    std::string_view found;
+    std::uintptr_t nearest = 0;
+    for (const auto& [fn, name] :
+         {std::pair{&raise_route, "raise_route"}, std::pair{&std_route, "std_route"}}) {
+      const auto start = reinterpret_cast<std::uintptr_t>(fn);
+      if (pc > start && pc <= start + 256 && start > nearest) {
+        nearest = start;
+        found = name;
+      }
     }
-    return {};
+    if (!found.empty())
+      out_offset = pc - nearest;
+    return found;
   }
   static std::string_view type_name(const char* mangled, std::span<char> out) noexcept {
     (void)mangled;
@@ -230,7 +243,7 @@ TEST_CASE("web errors: the default page shows a raised failure's kind, code, dom
   CHECK(has(reply, "domain: demo (detail 9)\n"));
   CHECK(has(reply, "what: stuck &lt;&amp;&gt; &quot;here&quot;\n"));
   CHECK(!has(reply, "<&>"));
-  CHECK(has(reply, "trace (the raise first):\n  #0 0x"));
+  CHECK(has(reply, "trace (the throw first):\n  #0 0x"));
   CHECK(has(reply, " raise_route+0x"));
   CHECK(has(reply, "</pre></body></html>\n"));
   CHECK(has(reply, "HTTP/1.1 200 OK\r\n"));
@@ -260,8 +273,8 @@ TEST_CASE("web errors: the default page is plain text when Accept prefers it or 
   }
 }
 
-TEST_CASE("web errors: a std::exception that is not a vtr::failure shows its type and escaped "
-          "what(), and no trace") {
+TEST_CASE("web errors: a std::exception that is not a vtr::failure shows its type, escaped "
+          "what() and the trace of its throw") {
   fixture f;
   page_t page;
   web::router<api, sleeper, page_t> r(f.sleep, page);
@@ -272,7 +285,19 @@ TEST_CASE("web errors: a std::exception that is not a vtr::failure shows its typ
   CHECK(has(reply, "what: &lt;script&gt;alert(1)&lt;/script&gt;\n"));
   CHECK(!has(reply, "<script>"));
   CHECK(!has(reply, "code: "));
-  CHECK(has(reply, "trace: none (not thrown through vtr::raise)\n"));
+  CHECK(has(reply, "trace (the throw first):\n  #0 0x"));
+  CHECK(has(reply, " std_route+0x"));
+}
+
+TEST_CASE("web errors: an exception that was never thrown shows that it has no trace") {
+  fixture f;
+  page_t page;
+  web::router<api, sleeper, page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/made"), &reply)));
+  CHECK(reply.starts_with(status_500));
+  CHECK(has(reply, "exception: peer_text_error\n"));
+  CHECK(has(reply, "trace: none (never thrown, or its record overwritten)\n"));
 }
 
 TEST_CASE("web errors: a line longer than the page's line room is cut, an apostrophe escaped") {
@@ -319,7 +344,7 @@ TEST_CASE("web errors: a coroutine handler's failure is answered by the page too
   CHECK(reply.starts_with(status_500));
   CHECK(has(reply, "exception: vtr::state_conflict\n"));
   CHECK(has(reply, "code: exists\n"));
-  CHECK(has(reply, "trace (the raise first):\n  #0 0x"));
+  CHECK(has(reply, "trace (the throw first):\n  #0 0x"));
 }
 
 TEST_CASE("web errors: an application's own error handler answers every failure") {

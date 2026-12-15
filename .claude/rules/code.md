@@ -21,7 +21,9 @@ and since).
 - An overload set pairing a `T&&...` pack with an overload on a specific type constrains
   the pack to exclude that type, with a test proving which one is chosen: unconstrained,
   the pack binds the argument by rvalue reference and wins (`web::run` and
-  `web::https`, 2026-12-14).
+  `web::https`, 2026-12-14). The same holds for a forwarding converting constructor
+  (`template <class S> any_stream(S&&)`): constrain it to exclude the class itself, or
+  clang-20 reports a concept satisfaction that depends on itself (decision 0106's probe).
 
 - No allocation or hosted static initialization in portable code.
 - Errors follow decision 0096, as `errors.md` in this directory says: a failure throws a

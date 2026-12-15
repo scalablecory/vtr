@@ -459,6 +459,20 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
         - [x] `libraries/net/http2/tests/http2_adapter_test.cpp`'s two loops awaited
               `flush` and `read_some` in their conditions, so under GCC they flushed and
               read after the condition was false. Both now await in the loop body.
+      - [ ] A Clang 20 -O2 miscompile found by the exception-traces research (2026-12-14):
+            with a task runner inlined into `main`, the elided root frame's address is
+            queued but the ramp never runs (no resume or destroy pointer stored), and the
+            first `resume()` jumps through stale stack. Not UB (the frame escapes to a
+            global read while `main`'s frame lives); not at -O1, under GCC 14, or with a
+            noinline runner. Probe: `research/exception-traces/async_trace_probe.cpp`
+            (its noinline runner is the workaround). `exec::run` has the same shape: add a
+            linux-clang test that inlines `exec::run` of a task holding a `try` block,
+            reduce the probe (install cvise under the user directory), and keep the
+            workaround (a noinline runner) wherever a test proves a runner is affected.
+            Filing the reduction as an LLVM bug report is outward-facing and waits for the
+            owner's go-ahead (a bug report, not a feature proposal; "Compilers as they
+            are" in `plan/rules.md`). No vtr runner is known affected: the linux-clang
+            tests pass.
       - [ ] Rerun the elision A/B (`coro_bench`, `http_pipeline_bench`) on a quiet
             machine: the coro README's numbers were taken at load 1.14 to 1.59, the lock
             at `--max-load 1.3`. The binaries are rebuilt from `9ceffe29` (before) and
@@ -508,6 +522,121 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             throw `std::bad_variant_access` (a `std::get` or `std::visit`), a
             standard-library throw item 11 keeps out of library code (E9's security
             sub-item).
+- [ ] Logical stack traces, T1 to T10 (the owner, 2026-12-14: a trace for every throw
+      that shows the `co_await` chain, through coroutines, with nothing at throw or call
+      sites, and an exception model that is the best available). Research:
+      `research/exception-traces.md`; decision 0107, which amends decision 0096 items 5,
+      11 and 16. They build on 12d's error page and decision 0105's capture at
+      `__cxa_throw`, run in the priority lane after 12d's (a), and may run beside E8. T1
+      and T2 come first (12d's (b) needs them). The owner (2026-12-14): no compiler is
+      patched and no feature is proposed to a compiler project; the design works with
+      the compilers as they are. The research's two compiler-side ideas (Swift-style
+      frame records, propagation without a rethrow per frame) are therefore out of
+      scope, and decision 0096 item 5's rethrow per frame stays, its cost measured in
+      E11.
+      - [ ] T1. The async frame header and the boundary chain (0107 items 1 to 3):
+            `coro`'s `async_frame`, the first base of every promise (`task`'s,
+            `when_all`'s children, the detached starters', the executor's spawn wrappers',
+            `web::handler_task`'s), its first member the continuation; `static_assert`s
+            that a promise is at most 16-aligned and that a task's awaiter is an async
+            frame (`sync_test`'s `manual` and `executor_test`'s promise converted); the
+            frame named by its destroy pointer; the stored exception the header's second
+            member, so the out-of-line function every `unhandled_exception` already calls
+            with its address becomes an `extern "C"` function in `coro`'s library (`coro`
+            is header-only today: it gains one source file) that
+            `vtr::throw-trace-capture` wraps, and the wrap reaches the header by the
+            member's offset and attaches the chain (up to `max_frames`) to the
+            exception's record. Done when: `throw_trace_test` shows
+            the chain through three awaits, a `when_all` and a `task_scope` on linux-gcc
+            and linux-clang (elided there: `coro_elide_test`'s frame count is unchanged);
+            `coro_exceptions_qemu` prints it on the five no-OS presets; a footprint
+            check shows `coro`'s await and frame code identical to before for a program
+            without the capture; the mutations killed (`coro`'s and throw-trace's
+            `tests/mutations.json`).
+      - [ ] T2. Records live as long as their exception (0107 item 6): in an image one
+            record per exception slot per core, indexed by the slot `cxxabi` names for a
+            thrown object (a dependent exception names its primary's); on Linux a bounded
+            table whose entry a destructor trampoline, installed by the wrapped
+            `__cxa_throw`, frees, overflowing to a counted "trace dropped". Done when a
+            test holds four exceptions across eight more throws and each finds its own
+            trace, on Linux and on the five no-OS presets, and 0105's "a record older
+            than four throws is gone" is retired (its consequence and the throw-trace
+            README).
+      - [ ] T3. The full tier, `VTR_ASYNC_FRAMES` (0107 items 4 and 5): a build-wide
+            option in `vtr_profile`; a per-core current frame (a global on single-core
+            images, `thread_local` on Linux, `vtr_cpu_index()` on multicore images until
+            T5); enter and leave per frame in the promise's `await_transform` and in
+            `coro`'s own awaiters, the task passed through as
+            `coro_await_elidable_argument`; each frame's `co_await` site from a noinline
+            `await_suspend`; the capture at `__cxa_throw`, the panic handler and the
+            terminate handler walk from the current frame. Done when: tests cover a
+            throw caught where it was thrown, a coroutine resumed inline by another
+            (an event's `set`), a panic's message, and an elided chain; off, a
+            footprint gate shows `coro` and an M1 image byte-identical to a build
+            without the option; on, `coro_bench`, `http_pipeline_bench` and
+            `frames.py`'s budgets are recorded both ways. On in the Linux development
+            presets (linux-gcc, linux-clang, the sanitizer presets), the simulated twins
+            and the no-OS VM image presets (kvm-x86_64, kvm-x86_64-1core, qemu-aarch64,
+            qemu-aarch64-kernel and the boards' images on them): the owner (2026-12-14)
+            wants no-OS VM images to get the full exception experience. The
+            microcontroller presets (qemu-cortex-m, qemu-riscv32) keep it off by default
+            and may opt in per image, their flash and RAM measured both ways. The
+            option stays selectable, so a build that turns it off pays nothing (the
+            footprint gate above). On multicore VM images it needs T5's per-core base
+            register to stay within its measured cost; until T5 it uses
+            `vtr_cpu_index()`. Done also requires: `hello_web_qemu`'s page shows the
+            full chain on kvm-x86_64 and qemu-aarch64, and a trace for an exception
+            caught where it was thrown, printed by a QEMU test.
+      - [ ] T4. Linux capture by interposition (0107 item 7): the capture target links
+            an object defining `__cxa_throw` and `__cxa_allocate_exception` that call
+            the library's through `dlsym(RTLD_NEXT)`, and drops `--wrap` and
+            `-static-libstdc++` on Linux (images keep `--wrap`). Done when a test
+            throws from inside libstdc++.so (`vector::at`) and finds its trace,
+            hello_web's text loses the +225 KB `-static-libstdc++` brought (its
+            footprint gate re-baselined), and decision 0105's item 5 text is superseded
+            in 0107's acceptance.
+      - [ ] T5. A per-core base register for multicore images: one instruction to a
+            per-core variable (`gs` on x86-64, `tpidr_el1` on AArch64, `tp` on RV32),
+            set by each core's start in `hal`, used by T3's current frame and available
+            to `cxxabi`'s and the pool's per-core state. Done when T3's cost on
+            kvm-x86_64 (multicore) is within one instruction per await of
+            kvm-x86_64-1core's, measured.
+      - [ ] T6. Causes (0107 item 8): `std::nested_exception` and
+            `std::throw_with_nested` in `cxxabi` for images; the trace printer (the
+            error page, the panic) walks the nest, each cause with its own machine and
+            async trace under "caused by"; `.claude/rules/errors.md` says who may wrap
+            (an application, a conversion boundary) and that library code does not (a
+            nest holds a pool slot per level). Done when a test wraps twice and prints
+            three traces on linux-gcc, linux-clang and the five no-OS presets.
+      - [ ] T7. Joins keep what they drop (0107 item 11): `when_all`, `exec::when_all`
+            and `task_scope` keep each failure they drop (type name, code, domain, and
+            its trace copied out of its record) as values in a bounded list the first
+            exception's record points to ("also failed"), so the slot pool is not held.
+            Done when a test with three failing children shows the first's trace and
+            two "also failed" entries, and `coro_exceptions_qemu`'s slot counts are
+            unchanged.
+      - [ ] T8. An origin across cores (0107 item 11): a cross-core completion's value
+            carries an origin token (core, record sequence); the requester's raise
+            links it as a cause, printed while the remote record lives and as "gone"
+            after. Done when a multicore kvm-x86_64 test shows a failure on core 1
+            named in the trace of the exception core 0 raised for it.
+      - [ ] T9. Names in images (0107 item 10): a build id in every image; an offline
+            symbolizer in `tools/` (function and line from the image's ELF, from a
+            page, a serial log or a panic); an embedded front-coded function table for
+            an image that opts in (`TRACE_NAMES`), with a footprint gate on its size
+            and on its absence where a build turns it off. 12d's (c) is its first user:
+            hello_web's image embeds the table, so its QEMU error page names functions
+            (the owner, 2026-12-14). Every no-OS VM image (x86-64 and AArch64) embeds it
+            by default, so its panics, error pages and serial traces name functions with
+            no tool (the owner: the full exception experience on VM images); the
+            microcontroller images rely on the build id and the offline symbolizer unless
+            one opts in. Done also requires a panic on kvm-x86_64 and qemu-aarch64 that
+            names its frames, and each VM image's table size in its README.
+      - [ ] T10. Debugger commands (0107 item 9): `vtr-bt` for gdb and lldb, printing
+            the async chain from the current frame (T3) or from a coroutine handle,
+            reading only the header layout of T1. Done when a scripted gdb session
+            prints a parked chain on Linux (GCC and Clang) and through QEMU's gdbstub
+            on one kvm-x86_64 image, and the commands are in `tools/README.md`.
 - [ ] E8. The I/O concepts and contract suites (stream, datagram, packet, block, clock,
       memory provider) redesigned around decision 4. All three implementations of each
       (Linux, no-OS, simulated) pass the new suites.
@@ -978,6 +1107,9 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
 - [ ] E10. Compositions and twins: every board image, the web-app builds and their
       simulated twins pass the outer tier with exceptions on.
 - [ ] E11. The measured result recorded in the research: sizes, benchmarks and fuzz
-      rates for every converted library, and every path flattened under decision 5.
+      rates for every converted library, and every path flattened under decision 5;
+      and the cost of decision 0107's traces in the M1 compositions, with the full tier
+      on and off and with and without the capture (so the model's whole price is in one
+      place, 2026-12-14).
 
 13h's D23 (`noexcept` checks) lands before M5 and is this phase's first boundary.
