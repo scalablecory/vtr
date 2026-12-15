@@ -16,7 +16,10 @@ links throw-trace's capture (the runtime's throw wrapped in the image, interpose
 with libstdc++ kept a shared library, decision 0107 item 7) into every build of it. On
 the Linux host and in the twin the trace names functions
 (`vtr::raise<vtr::state_conflict>(vtr::errc)`, `fail()`, `fail_plain()`; the Linux
-process and the twin export their symbols); in the image it is addresses. It is opt-in:
+process and the twin export their symbols; built by Clang 20 the raise shows mangled,
+since GCC 14's demangler refuses Clang's constrained-parameter mangling; `fail()` and
+`fail_plain()` are noinline so that every compiler keeps their frames); in the image it
+is addresses. It is opt-in:
 `hello_web_https` and `hello_web_mdns` call their own `run` without it, so their 500s are
 bare and they link none of the capture, as every application's are by default.
 The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web host

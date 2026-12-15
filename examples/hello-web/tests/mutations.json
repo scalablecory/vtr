@@ -88,5 +88,18 @@
   "from": "  ::clock_gettime(CLOCK_REALTIME, &now);",
   "to": "  ::clock_gettime(CLOCK_MONOTONIC, &now);",
   "test": "hello_web_https_linux",
-  "why": "HTTPS responses carry the same Date as plain ones: the secure server answers through run_with's router and its realtime clock"}
+  "why": "HTTPS responses carry the same Date as plain ones: the secure server answers through run_with's router and its realtime clock"},
+ {"file": "examples/hello-web/hello.cpp",
+  "from": "[[gnu::noinline]] std::string_view fail() {",
+  "to": "std::string_view fail() {",
+  "test": "hello_web_twin",
+  "filter": "/fail is the error page",
+  "preset": "linux-clang",
+  "why": "Clang inlines fail() into the route's matcher: the page's trace has no frame naming it"},
+ {"file": "examples/hello-web/sim/twin_test.cpp",
+  "from": "  return page.find(\"vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x\") != std::string::npos ||",
+  "to": "  return page.find(\"vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x\") != std::string::npos &&",
+  "test": "hello_web_twin",
+  "filter": "/fail is the error page",
+  "why": "the twin wants both forms of the raise's name; a compiler gives one (the matcher itself: a page with either passes, one without both fails)"}
 ]

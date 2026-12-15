@@ -22,6 +22,15 @@ namespace {
 
 constexpr std::string_view upstream_date = "Mon, 14 Dec 2026 12:00:00 GMT";
 
+// Whether the page names /fail's raise: demangled when built by GCC 14, mangled when built
+// by Clang 20, whose constrained-parameter mangling (`Tk`) the toolchain's demangler (GCC
+// 14's libstdc++) refuses, so the page shows the symbol as it is.
+bool names_raise(const std::string& page) {
+  return page.find("vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x") != std::string::npos ||
+         page.find("_ZN3vtr5raiseITkNS_12failure_kindENS_14state_conflictEEEvNS_4errcE+0x") !=
+             std::string::npos;
+}
+
 // How the upstream answers.
 enum class upstream_mode : std::uint8_t { answer, silent, absent };
 
@@ -197,7 +206,7 @@ TEST_CASE("hello-web twin: /fail is the error page with the failure and its name
   CHECK(text.find("exception: vtr::state_conflict\n") != std::string::npos);
   CHECK(text.find("what: closed\n") != std::string::npos);
   // The raise and the handler that raised, by name (the twin exports its symbols).
-  CHECK(text.find("vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc)+0x") != std::string::npos);
+  CHECK(names_raise(text));
   CHECK(text.find(" fail()+0x") != std::string::npos);
   CHECK(text.ends_with("boot"));                  // the next request, on the same connection
   CHECK_EQ(t.request("/items/2").body, "ship"sv); // and on a new one

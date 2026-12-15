@@ -30,12 +30,12 @@ now(web::fetcher& net, web::arena& arena, vtr::io::cancel_token stop) {
 
 // Failures: a vtr::failure, and an exception of the application's own. Each is a 500; with
 // web::error_page passed to run (opt-in: it shows internals) the 500 is a page with the
-// exception and the stack trace of its raise.
-std::string_view fail() { vtr::raise<vtr::state_conflict>(vtr::errc::closed); }
+// exception and the stack trace of its raise (noinline: the demo's trace names them).
+[[gnu::noinline]] std::string_view fail() { vtr::raise<vtr::state_conflict>(vtr::errc::closed); }
 struct oops : std::exception {
   const char* what() const noexcept override { return "<oops> & \"why\""; }
 };
-std::string_view fail_plain() { throw oops{}; }
+[[gnu::noinline]] std::string_view fail_plain() { throw oops{}; }
 
 using api = web::routes<web::get<"/", hello>, web::get<"/items/{id}", item>, web::get<"/now", now>,
                         web::get<"/fail", fail>, web::get<"/fail/plain", fail_plain>>;

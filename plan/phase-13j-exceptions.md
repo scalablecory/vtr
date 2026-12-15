@@ -330,11 +330,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             in 0107's acceptance. Landed as `hal/linux/throw-trace-linux` (linux-gcc
             hello_web text 747,061 to 522,588 bytes; linux-clang 276,787).
         - [ ] The new component's adversarial review (the `adversarial-review` skill).
-        - [ ] On linux-clang `hello_web_linux` and `hello_web_twin` fail on main and
-              here alike: the page's frames stay mangled (`__cxa_demangle` refuses
-              Clang 20's `Tk` constrained-parameter mangling in
-              `vtr::raise<state_conflict>`) and `fail()` is inlined into the route's
-              matcher, so no frame names it. linux-gcc passes both.
+        - [x] On linux-clang `hello_web_linux` and `hello_web_twin` failed: the page's
+              frames stay mangled (`__cxa_demangle` refuses Clang 20's `Tk`
+              constrained-parameter mangling in `vtr::raise<state_conflict>`) and
+              `fail()` was inlined into the route's matcher. `fail()` and `fail_plain()`
+              are noinline; the tests accept the raise demangled (GCC) or mangled
+              (Clang), and `hosted_symbols` documents the mangled fallback.
       - [ ] T5. A per-core base register for multicore images: one instruction to a
             per-core variable (`gs` on x86-64, `tpidr_el1` on AArch64, `tp` on RV32),
             set by each core's start in `hal`, used by T3's current frame and available
