@@ -188,8 +188,8 @@ milestones, open findings go into the next phase, hardware is last.
 - **The general heap** (phase 13i, 2026-12-13): its design choices are Claude's; it uses
   huge pages where the CPU supports them; it is done before any hardware work.
 - **The transactional store** (phase 12e, 2026-12-13): its design choices are Claude's,
-  toward performance and flexibility; the owner's own decisions are numbered in its
-  phase file; it is done before any hardware work.
+  toward performance and flexibility; the owner's own decisions are numbered in
+  `design/txstore.md`; it is done before any hardware work.
 - **C++ exceptions and RTTI** (the owner, 2026-12-13): vtr is designed around exceptions,
   with RTTI, in every build, used appropriately. This is not an opt-in mode. It is phase
   13j, whose E1 to E8 come before 12d's `web` (`PLAN.md`), done before any hardware

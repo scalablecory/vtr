@@ -21,3 +21,5 @@ The project's own design documents.
 - `templates/library-contract.md`: the sections a library README fills in.
 - `streaming-filters.md` and `parametric-eq-profile.md`: proposals for the audio work
   (decision 0082); each opens with what of it is implemented.
+- `txstore.md`: the transactional store's design (phase 12e), the owner's numbered
+  decisions and Claude's; item 1's decision record settles it.
