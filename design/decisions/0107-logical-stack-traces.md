@@ -1,6 +1,7 @@
 # 0107: Logical stack traces: async frames, a trace for every throw, causes
 
-- Status: proposed
+- Status: accepted (the owner, 2026-12-14: hello_web embeds its table; no compiler
+  patches or proposals; the rest decided by Claude under the owner's delegation)
 - Date: 2026-12-14
 - Phase: 13j
 - Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`, `libraries/core/cxxabi/`,
@@ -138,7 +139,7 @@ per-frame record must survive elision. The research is
   cross-core completion's value carries an origin token (core, record sequence) that the
   requester's raise links as a cause, resolved while the remote record lives.
 
-### Proposed amendment to decision 0096
+### Amendment to decision 0096 (accepted with this record)
 The model stands: table-based C++ exceptions with RTTI everywhere, values for outcomes and
 line-rate input (the research's section 7 compares the alternatives). It gains:
 - item 5 adds: an exception's trace (machine frames, async frames, causes) flows with it
@@ -155,18 +156,19 @@ line-rate input (the research's section 7 compares the alternatives). It gains:
   costs two words in a frame (three with the await site) and, measured on the probe at
   -O2, 5 to 8 instructions per leaf await and 18 to 20 per task await (about 8 more with
   the site), plus 54 to 88 bytes of code per leaf await site and 98 to 148 per task
-  await site. Which
-  presets enable it is the owner's choice (Evidence; the plan proposes the Linux
-  development presets and the twins).
+  await site. It is on in the Linux development presets (linux-gcc, linux-clang, the
+  sanitizer presets) and the simulated twins, off in every image preset and shipped
+  build: the debugging value is where development happens, and an image pays nothing.
 - A vtr task can no longer be awaited from a foreign coroutine type; the two tests that
   define one (`sync_test`'s `manual`, `executor_test`'s) derive their promise from
   `async_frame` or stop awaiting tasks.
-- Revisit when a compiler offers the running coroutine's frame to an unwinder for free
-  (Swift's async frame records are the model): then item 4's stores go, and the walk
-  starts from the unwinder.
-- The rethrow per frame (decision 0096 item 5) stays the dominant cost of a failure
-  through a chain; removing it needs the compiler to tell an await with no enclosing
-  handler from one with, and is a research lead, not a plan item.
+- The design works with the compilers as they are (the owner, 2026-12-14: no compiler is
+  patched and no feature is proposed to a compiler project). Two things only a compiler
+  could give are therefore out of scope: the running coroutine's frame in the machine
+  frame record (Swift's async frames), which would remove item 4's stores; and
+  propagation that skips the rethrow per frame (decision 0096 item 5) when no handler
+  encloses an await. The rethrow per frame stays the dominant cost of a failure through
+  a chain, measured in 13j's E11. Revisit only if a released compiler offers either.
 
 ## Evidence
 - 2026-12-14, `research/exception-traces/async_trace_probe.cpp` (`run.py`), GCC 14 and

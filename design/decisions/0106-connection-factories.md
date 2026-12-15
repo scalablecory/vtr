@@ -1,6 +1,7 @@
 # 0106: Connection factories: one concept for direct, by-name and proxied connects
 
-- Status: proposed
+- Status: accepted (the owner, 2026-12-14: SOCKS4 and SOCKS4a supported; the rest
+  decided by Claude under the owner's delegation, as written)
 - Date: 2026-12-14
 - Phase: 12f
 - Governs: `libraries/io/async-io/`, `libraries/net/dns/`, `libraries/net/http/`,
@@ -235,13 +236,17 @@ libraries/net/proxy, namespace `vtr::proxy`); it does not exist yet.
   the pool's entry. A forward proxy's connections are keyed by the proxy's destination and
   serve any `http://` origin. The pool needs nothing from the concept but item 2's
   connection and this key.
-- **12. SOCKS4 and SOCKS4a** (recommended, for the owner): not supported. They are not
-  RFCs (a NEC memo and an extension), carry no IPv6, authenticate with a user ID and no
-  password, and every server the external evidence names speaks SOCKS5 too (OpenSSH `-D`,
-  dante, Tor); microsocks speaks only SOCKS5. Supporting them would add a client, a
-  server, two parsers with fuzz targets and a matrix with nothing normative to check
-  against. Revisit when a named peer speaks only SOCKS4; item 5's `origin` then gains
-  `socks4`.
+- **12. SOCKS4 and SOCKS4a** (the owner, 2026-12-14: supported, beside SOCKS5). Each is a
+  factory over an inner factory, client and server, as SOCKS5 is. SOCKS4 sends an IPv4
+  address only (a name, or an IPv6 address, given to a SOCKS4 factory is
+  `invalid_argument`, as for an address-only factory); SOCKS4a sends a name unresolved.
+  The user ID is configuration. Item 5's `origin` gains `socks4`; its reply codes map:
+  90 (granted) is the tunnel, 91 (rejected or failed) `proxy_refused`, 92 and 93 (no
+  identd, or identd's user differs) `proxy_auth_failed`, the code kept. They are not
+  RFCs, so their conformance reference is the protocol's published description (the
+  SOCKS4 memo and the SOCKS4a extension), cited row by row in a matrix like an RFC's;
+  their parsers are untrusted input with fuzz targets, and the external evidence adds a
+  SOCKS4 peer (curl `--socks4` and `--socks4a`; dante's SOCKS4 support).
 
 ## Consequences
 - One interface for every way of reaching a peer: the resolver's TCP fallback, the

@@ -518,14 +518,18 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             throw `std::bad_variant_access` (a `std::get` or `std::visit`), a
             standard-library throw item 11 keeps out of library code (E9's security
             sub-item).
-- [ ] Logical stack traces, T1 to T11 (the owner, 2026-12-14: a trace for every throw
+- [ ] Logical stack traces, T1 to T10 (the owner, 2026-12-14: a trace for every throw
       that shows the `co_await` chain, through coroutines, with nothing at throw or call
       sites, and an exception model that is the best available). Research:
-      `research/exception-traces.md`; decision 0107 (proposed), which also proposes an
-      amendment to decision 0096 items 5, 11 and 16. They build on 12d's error page and
-      decision 0105's capture at `__cxa_throw`, run in the priority lane after 12d's (a),
-      and may run beside E8. T1 and T2 come first (12d's (b) needs them); T3 needs the
-      owner's answer on which presets enable it.
+      `research/exception-traces.md`; decision 0107, which amends decision 0096 items 5,
+      11 and 16. They build on 12d's error page and decision 0105's capture at
+      `__cxa_throw`, run in the priority lane after 12d's (a), and may run beside E8. T1
+      and T2 come first (12d's (b) needs them). The owner (2026-12-14): no compiler is
+      patched and no feature is proposed to a compiler project; the design works with
+      the compilers as they are. The research's two compiler-side ideas (Swift-style
+      frame records, propagation without a rethrow per frame) are therefore out of
+      scope, and decision 0096 item 5's rethrow per frame stays, its cost measured in
+      E11.
       - [ ] T1. The async frame header and the boundary chain (0107 items 1 to 3):
             `coro`'s `async_frame`, the first base of every promise (`task`'s,
             `when_all`'s children, the detached starters', the executor's spawn wrappers',
@@ -566,9 +570,11 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             (an event's `set`), a panic's message, and an elided chain; off, a
             footprint gate shows `coro` and an M1 image byte-identical to a build
             without the option; on, `coro_bench`, `http_pipeline_bench` and
-            `frames.py`'s budgets are recorded both ways; the presets that enable it
-            are the owner's choice (proposed: the Linux development presets and the
-            twins, off in shipped images).
+            `frames.py`'s budgets are recorded both ways. On in the Linux development
+            presets (linux-gcc, linux-clang, the sanitizer presets) and in the simulated
+            twins; off in every image preset and in shipped builds (decided by Claude
+            under the owner's delegation, 2026-12-14: the debugging value is where
+            development happens, and an image pays nothing).
       - [ ] T4. Linux capture by interposition (0107 item 7): the capture target links
             an object defining `__cxa_throw` and `__cxa_allocate_exception` that call
             the library's through `dlsym(RTLD_NEXT)`, and drops `--wrap` and
@@ -606,20 +612,14 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             symbolizer in `tools/` (function and line from the image's ELF, from a
             page, a serial log or a panic); an embedded front-coded function table for
             an image that opts in (`TRACE_NAMES`), with a footprint gate on its size
-            and on its absence elsewhere. 12d's (c) is its first user.
+            and on its absence elsewhere. 12d's (c) is its first user: hello_web's image
+            embeds the table, so its QEMU error page names functions (the owner,
+            2026-12-14).
       - [ ] T10. Debugger commands (0107 item 9): `vtr-bt` for gdb and lldb, printing
             the async chain from the current frame (T3) or from a coroutine handle,
             reading only the header layout of T1. Done when a scripted gdb session
             prints a parked chain on Linux (GCC and Clang) and through QEMU's gdbstub
             on one kvm-x86_64 image, and the commands are in `tools/README.md`.
-      - [ ] T11. What needs the compiler (0107, Consequences): (a) a coroutine resume
-            function that records its frame in the machine frame record, as Swift's
-            async frames do, so T3's stores go; (b) a propagation that destroys an
-            awaiting frame instead of resuming it to rethrow when no handler encloses the
-            await, removing decision 0096 item 5's rethrow per frame. Done when each has
-            a measured prototype (a Clang patch built as a dev tool under a decision
-            record) or a filed upstream proposal with the probes as evidence, and 0107
-            records which.
 - [ ] E8. The I/O concepts and contract suites (stream, datagram, packet, block, clock,
       memory provider) redesigned around decision 4. All three implementations of each
       (Linux, no-OS, simulated) pass the new suites.

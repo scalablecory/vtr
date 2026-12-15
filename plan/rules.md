@@ -186,6 +186,9 @@ milestones, open findings go into the next phase, hardware is last.
   Errors`. Every build has exceptions and RTTI (E6), and the kinds and `vtr::raise` are in
   `vtr/core/failure.hpp` (E8): new code throws. Code written before them returns
   failures as values, classified by item 4, until 13j's E9 converts it (item 22).
+- **Compilers as they are** (the owner, 2026-12-14): no compiler is patched and no
+  feature is proposed to a compiler project; designs work with the released toolchains
+  the tree uses. A design that needs a compiler change is out of scope.
 - **The heap on no-OS** (the owner, 2026-12-13): no-OS code may use 13i's heap where a heap
   fits; pools and arenas stay preferred where performance calls for them.
 - **M5, M6 and M7** (the owner, 2026-12-13):
