@@ -774,7 +774,15 @@ line), each part's absence still proven by a footprint gate.
       name it in `tools/README.md`). The root README shows it beside the `fail` and
       `fail_plain` walk-through (the owner, 2026-12-15: "the beautiful error handler
       with stack traces"): the exception's type, its what() escaped, and the stack
-      trace with function names, cropped to the page's content. The console is captured at a small display (the owner, 2026-12-15: today's
+      trace with function names, cropped to the page's content. The console is an animated
+      GIF (the owner, 2026-12-15): frames taken by QMP `screendump` at a steady interval
+      from boot through the traffic (the lease, NTP's step to UTC, HTTP/1.1 and HTTP/2
+      requests scrolling in), a pause on the last frame, looping. No GIF tool is
+      installed, and the log screen's fixed palette needs no color reduction, so the
+      script writes the GIF itself (in Python: the palette as the global color table,
+      each frame only the rectangle that changed, LZW), exact to what QEMU drew; under
+      about 1 MB, with the frame count and interval chosen to fit; a still PNG of the
+      last frame beside it for places that do not animate. The console is captured at a small display (the owner, 2026-12-15: today's
       1280x800 shown at 2x leaves most of the screen empty): pick the resolution and
       font scale so the status line and a screenful of log lines fill the image with
       little empty space (for example 800x480 or 640x400 at scale 1, set through the
