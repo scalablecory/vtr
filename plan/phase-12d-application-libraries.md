@@ -37,6 +37,34 @@ are the first application that uses phase 12's storage.
   - [ ] A double near the ends of the range or subnormal takes 18 to 31 µs to read or
         write (README, "Known hazards"): a faster exact path (Eisel-Lemire before the big
         decimal, Ryu-style shortest digits) if a peer's body of such numbers matters.
+- [ ] `charconv` (the owner, 2026-12-15): number to and from text as one generic,
+      freestanding library, libraries/core/charconv (`vtr::charconv`), so no component
+      writes its own. The hosted `std::to_chars`/`std::from_chars` for floating point are
+      not in an image, which is why `json` carries its own.
+  - [ ] The move, after the JSR fixes land: `json`'s `to_integer`, `to_double`,
+        `format_double` and the big decimal (`detail/decimal.hpp`, `src/to_double.cpp`,
+        `src/format_double.cpp`) with their tests, fuzz target, benchmark cases, mutation
+        entries and the open speed item above, as a pure move in its own commit. `json`
+        keeps only its number grammar (no leading zeros, no `+`, no `inf`, `nan` or hex)
+        and calls `charconv` for the value.
+  - [ ] The API: integers of every width to and from decimal text (range errors as
+        values); text to double, correctly rounded; double to its shortest round-trip
+        text; double to fixed precision (a given number of fraction digits, correctly
+        rounded) for the log and status pages. Each in its own object file, so an
+        integer-only program links no floating-point code (a footprint gate checks it).
+  - [ ] Its README, benchmark against `std::to_chars`/`std::from_chars` (hosted), the
+        `new-library` gates, and an adversarial review in a fresh session.
+  - [ ] The callers moved onto it, one component per commit, each under its own tests
+        and footprint gates, with `footprint.py diff --symbols` on the images that link it:
+    - [ ] `log`'s `write_real` first: it scales by repeated division (inexact, and up to
+          about 300 iterations for a large value); it becomes the shortest or fixed form.
+    - [ ] The hand-written integer conversions (`'0' +`, `- '0'`, `% 10` loops) in
+          `http` (head, parser, prepared fields), `http2`, `mdns`, `web` (`time_page`,
+          the fetcher, `bind`'s `parse_integer`), `x509` (DER time), `fat`, `nmea`,
+          `hatproto`, `stability`, `log`, web-host's event log, and the UEFI and aarch64
+          demos and entries: found with `git grep` for those patterns; each kept only
+          where a protocol's grammar needs it (fixed-width fields), with the reason in a
+          comment.
 - [ ] `web`: the high-level framework (routing, middleware, service lifecycle). Each of
       these is a separate target (GAP-10). The design is `research/web-minimal-api.md`.
       The acceptance example is the owner's (2026-12-13): a one-screen REST hello world
