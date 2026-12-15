@@ -577,11 +577,10 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::answer(
   if (!(has & http::has_server) && !cfg_->server_name.empty())
     f[n++] = {"server", cfg_->server_name};
   char date[29];
-  if constexpr (requires(Handler& h) {
-                  { h.unix_time() } -> std::convertible_to<std::int64_t>;
-                }) {
-    http::format_http_date(h_->unix_time(), date);
-    f[n++] = {"date", std::string_view(date, 29)};
+  if constexpr (http::dated_handler<Handler>) {
+    const std::string_view dated = http::date_field(*h_, date);
+    if (!dated.empty())
+      f[n++] = {"date", dated};
   }
   if (!no_content)
     f[n++] = {"content-length", std::string_view(length, length_size)};

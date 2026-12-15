@@ -27,13 +27,20 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   answers; its frame lives in the request's arena (500 when it does not fit), and the
   response is buffered until it finishes. The router is then `http`'s awaited handler
   kind.
-- Results: text, `web::status`, the named statuses, and `web::result<T, Errors...>`
-  whose declared statuses are the only ones it can hold.
+- Results: text, `web::status`, the named statuses, `web::unavailable(seconds)` (503
+  with Retry-After), and `web::result<T, Errors...>` whose declared outcomes are the only
+  ones it can hold.
 - HEAD served by GET routes; `Allow` built from the routes the path matched; 501 for a
   method no route names and no standard defines; `OPTIONS *` answered with the table's
   methods.
-- A wall clock among the state objects (`web::wall_clock`) gives the server its `Date`
+- A Date source among the state objects (`web::date_source`: seconds as `std::int64_t`,
+  or a `std::optional` empty while the clock is not set) gives the server its `Date`
   field; a table without one has no clock code.
+- `web::wall_clock`, the time of day a handler takes by reference: a clock the host's NTP
+  service (`web::ntp`, platforms/web-host) disciplines over the host's raw clock, empty
+  before the first adjustment and after the holdover, with the service's state as values
+  (`time_status`: ntp's system and per-source snapshots, the pool's replacements) for a
+  status page (decision 0108 items 10 to 12, amendment A2). It is a `date_source`.
 - Error handlers (decision 0105): a state object that is a `web::error_handler` answers a
   handler's failure in place of the bare 500; the default, `basic_error_page`, is the
   standard 500 page (HTML or text by Accept, escaped) with the exception and the stack
@@ -44,7 +51,9 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
   every way it ends a `fetch_status` value.
 
 API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`),
-`vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`, `wall_clock`),
+`vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`, `date_source`),
+`vtr/web/wall_clock.hpp` (`wall_clock`, `wall_time`, `time_status`, `time_source`,
+`replaced_time_source`),
 `vtr/web/fetch.hpp` (`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`),
 `vtr/web/bind.hpp`
 (`arena`, `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
@@ -103,14 +112,19 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9110.md`.
 - `include/vtr/web/routes.hpp`: `route` and its method aliases, `group`, `routes`,
   `route_count`.
 - `include/vtr/web/router.hpp`: `router`, `router_stats`, `route_name`, `binds_state`,
-  `wall_clock`; the request's path from the target, the refusals, `OPTIONS *`.
+  `date_source`; the request's path from the target, the refusals, `OPTIONS *`.
+- `include/vtr/web/wall_clock.hpp`: `wall_clock`, `wall_time`, `time_status` and its
+  source rows.
+- `src/wall_clock.cpp`: `wall_clock`'s bodies (the raw clock's epoch, adjustments,
+  holdover, Unix time).
 - `include/vtr/web/fetch.hpp`: `basic_fetcher`, a GET by name over a connector and a
   fresh `http::client`.
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
   `required_query`.
 - `include/vtr/web/predicates.hpp`: `header`, `content_type`, `accepts`, `host`,
   `query_is`.
-- `include/vtr/web/results.hpp`: `status`, `status_of`, the named statuses, `result`.
+- `include/vtr/web/results.hpp`: `status`, `status_of`, the named statuses,
+  `unavailable`, `result`.
 - `include/vtr/web/negotiate.hpp`: Accept ranges and weights, media types.
 - `include/vtr/web/handler_task.hpp`: `handler_task`, its promise (the frame from the
   request's arena), `awaited_response`.

@@ -251,9 +251,13 @@ void write_result(http::response& rs, const R& r) noexcept {
     write_status(rs, r.code);
   } else if constexpr (is_status_of<R>::value) {
     write_status(rs, R::code);
+  } else if constexpr (std::same_as<R, unavailable_t>) {
+    write_unavailable(rs, r.retry_after_s);
   } else if constexpr (is_result<R>::value) {
     if (r.has_value())
       write_value(rs, *r);
+    else if (const auto u = r.unavailable())
+      write_unavailable(rs, u->retry_after_s);
     else
       write_status(rs, r.code());
   } else {

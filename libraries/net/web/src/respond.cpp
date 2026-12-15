@@ -44,6 +44,18 @@ void write_status(http::response& rs, std::uint16_t code) noexcept {
     (void)rs.write(reason_of(code)); // a reason that does not fit leaves the body empty
 }
 
+void write_unavailable(http::response& rs, std::uint32_t retry_after_s) noexcept {
+  // 2^0 to 2^17 s: constant text, so the field's value outlives the response head.
+  static constexpr std::string_view powers[] = {
+      "1",   "2",    "4",    "8",    "16",   "32",    "64",    "128",   "256",
+      "512", "1024", "2048", "4096", "8192", "16384", "32768", "65536", "131072"};
+  std::size_t at = 0;
+  while (at + 1 < std::size(powers) && (std::uint32_t{1} << at) < retry_after_s)
+    ++at;
+  write_status(rs, 503);
+  (void)rs.add_field("Retry-After", powers[at]); // a response with no room keeps the 503
+}
+
 void write_text(http::response& rs, std::string_view text) noexcept {
   if (!rs.write(text))
     rs.status = 500; // nothing was appended: the body is empty

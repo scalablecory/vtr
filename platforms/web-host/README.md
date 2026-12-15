@@ -18,8 +18,9 @@ for the server's life, the router over them with `web::fetcher` bound after them
 when a route takes one (`web::binds_state`), and the server's settings. Each host names
 `web::fetcher` as `web::basic_fetcher` over its own resolver, connector and timers. A
 host with a wall clock passes it as the last state object (the Linux host's
-`linux_host::realtime_clock`, a `web::wall_clock`), so responses carry Date; the UEFI
-and simulated hosts have none and send no Date.
+`linux_host::realtime_clock`, a `web::date_source`), so responses carry Date; the UEFI
+and simulated hosts have none and send no Date. With `web::ntp` (below) the NTP clock,
+`web::wall_clock`, is the Date source on every host.
 
 Each host also names `web::error_page`, the error page an application opts into by
 passing it among its state (decision 0105): on the Linux and simulated hosts over

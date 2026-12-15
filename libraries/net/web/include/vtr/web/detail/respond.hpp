@@ -17,6 +17,10 @@ namespace vtr::web::detail {
 // Sets `code`; a 4xx or 5xx gets its reason phrase as a text body.
 void write_status(http::response& rs, std::uint16_t code) noexcept;
 
+// 503 with its reason phrase and Retry-After: `retry_after_s` rounded up to a power of two
+// (at least 1, at most 2^17), from a constant table (results.hpp's unavailable_t).
+void write_unavailable(http::response& rs, std::uint32_t retry_after_s) noexcept;
+
 // Writes `text` as the body; a 500 with an empty body when it does not fit.
 void write_text(http::response& rs, std::string_view text) noexcept;
 

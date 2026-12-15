@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A handler's `unix_time()` may return `std::optional<std::int64_t>` (http's
+  `dated_handler`): no `date` field while it is empty (decision 0108 item 10).
+
 - `default_arenas` is built from the `server_config` and adds `limits.handler_room`
   (1024 bytes by default) for the handler (decision 0100 item 6). The tests' arena
   sources are `vtr/allocators/testing/arenas.hpp`'s.

@@ -63,10 +63,10 @@ random::key new_key();
 // file cannot be read).
 std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept;
 
-// The system's realtime clock (clock_gettime(2)), a web::wall_clock: `run` binds it after
+// The system's realtime clock (clock_gettime(2)), a web::date_source: `run` binds it after
 // the application's state objects, so the router has a wall clock and every response
 // carries Date (RFC 9110 6.6.1). A state object of the application's own that is a
-// wall_clock comes first and wins.
+// date_source comes first and wins.
 struct realtime_clock {
   [[nodiscard]] std::int64_t unix_time() const noexcept;
 };

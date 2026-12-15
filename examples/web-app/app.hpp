@@ -166,7 +166,7 @@ struct no_stats_page {
 };
 
 // An env with unix_time() has a wall clock: the router then has one too (env_clock, a state
-// object of web::wall_clock), and responses carry Date.
+// object that is a web::date_source), and responses carry Date.
 template <class Env>
 concept has_wall_clock = requires(const Env& e) {
   { e.unix_time() } -> std::same_as<std::int64_t>;

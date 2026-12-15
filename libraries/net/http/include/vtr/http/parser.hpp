@@ -24,11 +24,14 @@
 // with Content-Length. HTTP/1.1 requests need exactly one Host.
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vtr/allocators/arena.hpp>
 
 namespace vtr::http {
@@ -424,6 +427,31 @@ inline void format_http_date(std::int64_t t, char (&out)[29]) noexcept {
   out[22] = ':';
   two(out + 23, s % 60);
   std::memcpy(out + 25, " GMT", 4);
+}
+
+// A handler that is a Date source (RFC 9110 6.6.1): `unix_time()` gives seconds since 1970
+// as std::int64_t, or as a std::optional<std::int64_t> that is empty while the clock is
+// not set (no Date then: a server without a reliable clock sends none).
+template <class H>
+concept dated_handler = requires(const H& h) {
+  { h.unix_time() } -> std::convertible_to<std::int64_t>;
+} || requires(const H& h) {
+  { h.unix_time() } -> std::convertible_to<std::optional<std::int64_t>>;
+};
+
+// The Date field's value for `handler`'s current time into `out`: its view, or an empty one
+// when it has no time now.
+template <dated_handler H>
+std::string_view date_field(const H& handler, char (&out)[29]) noexcept {
+  const auto t = handler.unix_time();
+  if constexpr (std::is_convertible_v<decltype(t), std::int64_t>) {
+    format_http_date(t, out);
+  } else {
+    if (!t)
+      return {};
+    format_http_date(*t, out);
+  }
+  return {out, sizeof out};
 }
 
 } // namespace vtr::http

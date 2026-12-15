@@ -5,6 +5,7 @@
 //   - text (`std::string_view`, or a string literal): 200, text/plain, the text as the body;
 //   - `web::status` or a status tag (`web::not_found()`): that status, with its reason
 //     phrase as a text body for 4xx and 5xx and no body otherwise;
+//   - `web::unavailable(seconds)`: 503 with Retry-After, and its reason phrase;
 //   - `web::result<T, Errors...>`: a T as above, or one of the statuses `Errors...` declares
 //     (any status when it declares none).
 //
@@ -14,6 +15,7 @@
 
 #include <concepts>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -54,11 +56,27 @@ constexpr not_found_t not_found() noexcept { return {}; }
 constexpr conflict_t conflict() noexcept { return {}; }
 constexpr unprocessable_t unprocessable() noexcept { return {}; }
 
+// 503 Service Unavailable with Retry-After (RFC 9110 15.6.4, 10.2.3): the service will
+// answer after `retry_after_s` seconds (a time not yet synchronized, say). The field's
+// value is the seconds rounded up to a power of two, at most 2^17 (a day and a half), from
+// constant text: a response holds no storage of its own for it.
+struct unavailable_t {
+  static constexpr std::uint16_t code = 503;
+  std::uint32_t retry_after_s = 1;
+};
+constexpr unavailable_t unavailable(std::uint32_t retry_after_s) noexcept {
+  return {retry_after_s};
+}
+
 namespace detail {
 template <class T>
 struct is_status_of : std::false_type {};
 template <std::uint16_t C>
 struct is_status_of<status_of<C>> : std::true_type {};
+// A declared outcome of web::result: a status_of, or unavailable_t.
+template <class T>
+inline constexpr bool is_outcome = is_status_of<T>::value || std::same_as<T, unavailable_t>;
+struct no_retry {};
 } // namespace detail
 
 // A value of T (200) or a status: one of `Errors...` (status_of types) when it declares
@@ -66,8 +84,9 @@ struct is_status_of<status_of<C>> : std::true_type {};
 // none. A discriminant and a T, no heap and no variant; T is default-constructible.
 template <class T, class... Errors>
 class result {
-  static_assert((detail::is_status_of<Errors>::value && ...),
-                "web::result: the declared outcomes are web::status_of types");
+  static_assert((detail::is_outcome<Errors> && ...),
+                "web::result: the declared outcomes are web::status_of types or unavailable_t");
+  static constexpr bool retries = (std::same_as<Errors, unavailable_t> || ...);
 
 public:
   constexpr result(T value) noexcept(std::is_nothrow_move_constructible_v<T>) // NOLINT
@@ -78,6 +97,9 @@ public:
   constexpr result(status outcome) noexcept             // NOLINT(google-explicit-constructor)
     requires(sizeof...(Errors) == 0)
       : code_(outcome.code) {}
+  constexpr result(unavailable_t outcome) noexcept // NOLINT(google-explicit-constructor)
+    requires retries
+      : code_(unavailable_t::code), retry_(outcome.retry_after_s) {}
 
   // Whether it holds a T (status 200).
   [[nodiscard]] constexpr bool has_value() const noexcept { return code_ == 0; }
@@ -86,10 +108,19 @@ public:
   [[nodiscard]] constexpr const T* operator->() const noexcept { return &value_; }
   // The status: 200 with a T.
   [[nodiscard]] constexpr std::uint16_t code() const noexcept { return code_ == 0 ? 200 : code_; }
+  // The unavailable_t it holds, when it declares one and holds it.
+  [[nodiscard]] constexpr std::optional<unavailable_t> unavailable() const noexcept {
+    if constexpr (retries)
+      if (code_ == unavailable_t::code)
+        return unavailable_t{retry_};
+    return std::nullopt;
+  }
 
 private:
   T value_{};
   std::uint16_t code_ = 0; // 0: the T
+  // An unavailable_t's seconds; only a result that declares one has it.
+  [[no_unique_address]] std::conditional_t<retries, std::uint32_t, detail::no_retry> retry_{};
 };
 
 } // namespace vtr::web
