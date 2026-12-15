@@ -174,18 +174,18 @@ file, are 7.6 MB. Grouped by role, the code is:
 
 | Part | Libraries | Code |
 |---|---|---|
-| Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 24.5 KB |
+| Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 28.8 KB |
 | Network driver | virtio-net | 16.5 KB |
 | TCP/IP | Ethernet, ARP, IPv4, IPv6 with SLAAC, UDP, ICMP, ICMPv6, TCP | 137.6 KB |
 | Address and name services | DHCPv4 and DHCPv6 clients, DNS resolver | 59.3 KB |
 | mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 51.7 KB |
 | NTP | the pool, the clock discipline and its filter, the wall clock | 33.2 KB |
-| HTTP | HTTP/1.1 server, URI parsing | 44.0 KB |
+| HTTP | HTTP/1.1 server, URI parsing | 44.1 KB |
 | The web framework | routing, parameter binding, error pages, the host's services | 69.5 KB |
 | Event log and screen | the log, its serial and screen sinks, the text grid and font | 48.9 KB |
-| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 28.3 KB |
+| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 30.7 KB |
 | Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks | 22.3 KB |
-| Other | sorting, formatting, memory copies, compiler support | 17.8 KB |
+| Other | sorting, formatting, memory copies, compiler support | 10.9 KB |
 
 These figures were measured on 2026-12-15 by `tools/readme_image.py`, from the symbol
 table of the kvm-x86_64 build (Clang 20), with every option above selected.
