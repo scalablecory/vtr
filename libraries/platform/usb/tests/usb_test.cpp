@@ -552,10 +552,12 @@ TEST_CASE("usb: ECM refuses a receive lease too small for a frame") {
   REQUIRE(f.ok);
   fixed_buffer_pool<1536, 1> small;
   io::completion<std::size_t> r{};
-  REQUIRE(f.b.run(
-      ecm_fixture::receive_for(f.b.ex, f.e, small.try_acquire(), time::milliseconds(50), r)));
-  CHECK(!r.status && r.status.error() == io::error::invalid_argument);
-  CHECK(!r.buffer.empty());
+  io::testing::caught thrown;
+  REQUIRE(f.b.run(ecm_fixture::receive_for(f.b.ex, f.e, small.try_acquire(), time::milliseconds(50),
+                                           r, thrown)));
+  CHECK(thrown ==
+        io::testing::caught{io::testing::thrown::invalid_argument, io::error::invalid_argument});
+  CHECK_EQ(small.available(), 1u); // the lease went back as the exception left
 }
 
 TEST_CASE("usb: ECM refuses frames when every slot is in flight, and sizes out of range") {
@@ -567,9 +569,11 @@ TEST_CASE("usb: ECM refuses frames when every slot is in flight, and sizes out o
     ++sent;
   CHECK_EQ(sent, 8);
   CHECK_EQ(f.e.stats().tx_full, 1u);
-  CHECK(!f.send(1515, 1));
+  const io::testing::caught refused{io::testing::thrown::invalid_argument,
+                                    io::error::invalid_argument};
+  CHECK(io::testing::caught_from([&] { (void)f.send(1515, 1); }) == refused);
   lease empty = f.b.pool.try_acquire();
-  CHECK(f.e.try_transmit(std::move(empty)).error() == io::error::message_too_long);
+  CHECK(io::testing::caught_from([&] { (void)f.e.try_transmit(std::move(empty)); }) == refused);
   f.b.hc.hang = false;
   f.settle();
   CHECK_EQ(f.e.tx_in_flight(), 0u);
@@ -595,17 +599,33 @@ TEST_CASE("usb: ECM counts failed sends and frees their slots") {
   CHECK_EQ(f.b.pool.available(), f.b.pool.count()); // the lease went back
 }
 
-TEST_CASE("usb: ECM receive fails with the transfer's error, and cancels") {
+TEST_CASE("usb: ECM receive throws io_failure with the transfer's error, and cancels") {
   ecm_fixture f;
   REQUIRE(f.ok);
   f.b.fn.stall_bulk_in = true;
-  auto r = f.receive_now();
-  CHECK(!r.status && r.status.error() == io::error::unsupported);
+  auto r = f.receive_now(); // stalled again after the clear: the device's failure
+  CHECK(f.thrown == io::testing::caught{io::testing::thrown::io_failure, io::error::unsupported});
   CHECK_EQ(f.e.stats().rx_errors, 1u);
   f.b.fn.stall_bulk_in = false;
   r = f.receive_now(); // nothing comes: the deadline cancels it
   CHECK(!r.status && r.status.error() == io::error::canceled);
   CHECK(!r.buffer.empty());
+}
+
+TEST_CASE("usb: ECM refuses receives and sends at once once a transfer found it gone") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.hc.detach();
+  const io::testing::caught lost{io::testing::thrown::io_failure, io::error::not_connected};
+  (void)f.receive_now(); // its transfer fails: not_connected, the function gone
+  CHECK(f.thrown == lost);
+  CHECK(f.e.gone());
+  CHECK_EQ(f.e.stats().rx_errors, 1u);
+  (void)f.receive_now(); // refused before a transfer: nothing more counted
+  CHECK(f.thrown == lost);
+  CHECK_EQ(f.e.stats().rx_errors, 1u);
+  CHECK(io::testing::caught_from([&] { (void)f.send(60, 1); }) == lost);
+  CHECK_EQ(f.b.pool.available(), f.b.pool.count());
 }
 
 // The link script: the notifications queued before it are read, `connected` is queued at

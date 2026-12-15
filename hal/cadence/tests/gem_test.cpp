@@ -36,6 +36,8 @@ struct fixture {
   using bus = sim_gem::space::bus_type;
   using driver = cadence::gem_device<bus, host_dma>;
   using device_type = driver;
+  // The contract's converted cases (decision 0096): failures throw, leases go back.
+  static constexpr bool throws_failures = true;
 
   explicit fixture(sim_gem::options o = sim_gem::options(), cadence::gem_config c = small_config())
       : dev(dma, o) {
@@ -65,6 +67,7 @@ struct fixture {
   sim_gem dev;
   fixed_buffer_pool<2048, rx_count> rx_pool;
   fixed_buffer_pool<2048, 64> pool;
+  fixed_buffer_pool<2048, 1> fault_pool; // fail_device's frame, held by the device until shutdown
   alignas(64) std::byte mem[driver::memory_needed(256, 256)];
   driver drv;
   bool ok = false;
@@ -84,6 +87,17 @@ struct fixture {
     co_return f.size();
   }
   lease buffer() { return pool.try_acquire(); }
+  std::size_t buffers_free() const noexcept { return pool.available(); }
+  // A frame fails with an AXI response error and the transmitter never stops: the next
+  // poll's ring reset times out and fails the device.
+  void fail_device() {
+    dev.opts().tx_go_stuck = true;
+    dev.opts().tx_fail_bits = bits::txstatus_resp_not_ok;
+    lease out = fault_pool.try_acquire();
+    std::memcpy(out.append(60).data(), frame(60, 9).data(), 60);
+    (void)drv.try_transmit(std::move(out));
+    drv.poll();
+  }
   bool run(task<void> t, int polls = 100000) {
     struct hook_t : detached_hook {
       bool done = false;
@@ -107,9 +121,12 @@ struct fixture {
     return f;
   }
   std::vector<std::byte> frame(std::size_t n, std::uint8_t k) { return frame(drv.mac(), n, k); }
+  // A receive that throws is a test failure.
   static task<void> receive_into(driver& d, lease b, io::cancel_token t,
                                  io::completion<std::size_t>& o) {
-    o = co_await d.receive(std::move(b), t);
+    io::testing::caught thrown;
+    co_await io::testing::receive_caught(d, std::move(b), &o, &thrown, t);
+    CHECK(thrown.kind == io::testing::thrown::none);
   }
   // Receives one frame now (polling); one that does not complete within 1000 polls is
   // canceled (and completes with error::canceled).
@@ -300,6 +317,15 @@ TEST_CASE("contract: frames from the device are received unchanged") {
 TEST_CASE("contract: a canceled receive returns its buffer; receiving goes on") {
   CHECK(contract_case("cancel_receive"));
 }
+TEST_CASE("contract: an empty or oversized frame throws invalid_argument, its lease back") {
+  CHECK(contract_case("transmit_refuses"));
+}
+TEST_CASE("contract: an 802.1Q-tagged frame of the MTU is sent whole") {
+  CHECK(contract_case("tagged_frame"));
+}
+TEST_CASE("contract: a transmitter that does not stop fails receive and transmit with io_failure") {
+  CHECK(contract_case("failed_device_throws"));
+}
 
 // --- rings ---------------------------------------------------------------------------------
 
@@ -444,15 +470,17 @@ TEST_CASE("a full transmit ring refuses sends until the device completes them") 
     CHECK(f.dev.sent[k][14] == static_cast<std::byte>(k + 14));
 }
 
-TEST_CASE("frame sizes: 1 to 1514 bytes are sent, 0 and 1515 refused") {
+TEST_CASE("frame sizes: 1 to 1514 bytes are sent, 0 and 1515 untagged throw invalid_argument") {
   fixture f;
   REQUIRE(f.ok);
   CHECK(f.send(1514, 1));
-  auto l = f.pool.try_acquire();
-  CHECK(f.drv.try_transmit(std::move(l)).error() == io::error::message_too_long);
-  auto m = f.pool.try_acquire();
-  m.append(1515);
-  CHECK(f.drv.try_transmit(std::move(m)).error() == io::error::message_too_long);
+  const io::testing::caught refused{io::testing::thrown::invalid_argument,
+                                    io::error::invalid_argument};
+  auto empty = f.pool.try_acquire();
+  CHECK(io::testing::caught_from([&] { (void)f.drv.try_transmit(std::move(empty)); }) == refused);
+  auto big = f.pool.try_acquire();
+  big.append(1515);
+  CHECK(io::testing::caught_from([&] { (void)f.drv.try_transmit(std::move(big)); }) == refused);
   // The refused leases released, and the first frame reclaimed by the next try_transmit.
   CHECK_EQ(f.pool.available(), 64u);
   CHECK_EQ(f.drv.stats().tx_frames, 1u);
@@ -478,12 +506,35 @@ TEST_CASE("transmit error bits in a completed descriptor are counted") {
   CHECK_EQ(f.drv.tx_in_flight(), 0u);
 }
 
-TEST_CASE("sends after shutdown fail with closed") {
+TEST_CASE("sends after shutdown throw state_conflict (closed)") {
   fixture f;
   REQUIRE(f.ok);
   f.drv.shutdown();
-  CHECK(!f.send(64, 1));
+  CHECK(io::testing::caught_from([&] { (void)f.send(64, 1); }) ==
+        io::testing::caught{io::testing::thrown::state_conflict, io::error::closed});
   CHECK_EQ(f.pool.available(), 64u);
+}
+
+TEST_CASE("a transmitter that does not stop after an error fails the device until init") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.fail_device();
+  CHECK(!f.drv.ready());
+  CHECK_EQ(f.drv.stats().tx_resets, 1u);
+  CHECK_EQ(f.drv.stats().tx_stop_timeouts, 1u);
+  const io::testing::caught failed{io::testing::thrown::io_failure, io::error::io_failure};
+  CHECK(io::testing::caught_from([&] { (void)f.send(64, 1); }) == failed);
+  CHECK_EQ(f.pool.available(), 64u);
+  CHECK_EQ(f.fault_pool.available(), 0u); // its ring is not rewritten under a running device
+  f.drv.shutdown();
+  CHECK_EQ(f.fault_pool.available(), 1u);
+  CHECK(io::testing::caught_from([&] { (void)f.send(64, 2); }) == failed);
+  f.dev.opts().tx_go_stuck = false;
+  REQUIRE(f.drv.init(f.dev.bus(), f.dma, f.mem, f.rx_pool, small_config()).has_value());
+  CHECK(f.send(64, 3));
+  f.drv.shutdown(); // init cleared the failure: a stopped device is closed again
+  CHECK(io::testing::caught_from([&] { (void)f.send(64, 4); }) ==
+        io::testing::caught{io::testing::thrown::state_conflict, io::error::closed});
 }
 
 // --- DMA refusals and buffers ---------------------------------------------------------------
@@ -569,19 +620,20 @@ TEST_CASE("shutdown with buffers in flight gives everything back; a waiting rece
     REQUIRE(f.send(64, static_cast<std::uint8_t>(k)));
   REQUIRE(f.dev.deliver(f.frame(64, 1)));
   io::completion<std::size_t> out{std::unexpected(io::error::timed_out), {}};
+  io::testing::caught thrown;
   struct hook_t : detached_hook {
     bool done = false;
   } hook;
   hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
   REQUIRE(f.receive_now(f.pool.try_acquire()).status.has_value());
-  start_detached(fixture::receive_into(f.drv, f.pool.try_acquire(), {}, out), &hook);
+  start_detached(io::testing::receive_caught(f.drv, f.pool.try_acquire(), &out, &thrown), &hook);
   f.drv.shutdown();
   CHECK_EQ(f.dev.reg32(reg::nwctrl::offset) & (bits::nwctrl_re | bits::nwctrl_te), 0u);
   CHECK_EQ(f.dev.imr(), 0x07ffffffu);
   f.drv.poll();
   REQUIRE(hook.done);
-  CHECK(!out.status && out.status.error() == io::error::closed);
-  out.buffer.reset();
+  CHECK(thrown == io::testing::caught{io::testing::thrown::state_conflict, io::error::closed});
+  CHECK_EQ(f.pool.available(), 64u); // the waiting receive's lease went back
   CHECK_EQ(f.rx_pool.available(), rx_count);
   CHECK_EQ(f.dma.live, 0);
 }

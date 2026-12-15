@@ -31,12 +31,12 @@
 // descriptor again (it stopped at the first one posted, or before it).
 //
 // Transmission starts with the network control register's start bit after every frame
-// queued. A start written while the transmitter is still busy is ignored on silicon
-// (UG1085), so poll() writes it again when frames are queued, the oldest is not done and
-// the transmit status says the transmitter is idle. A transmit error (retry limit, an
-// AXI error or response, an underrun) stops the transmitter with its queue pointer back
-// at the ring's base: poll() sees the error in the transmit status, disables transmit,
-// drops the frames still queued (counted), resets the ring and enables it again.
+// queued; one written while the transmitter is busy is ignored on silicon (UG1085), so
+// poll() writes it again when the oldest frame is not done and the transmitter is idle. A
+// transmit error (retry limit, an AXI error or response, an underrun) stops the
+// transmitter with its queue pointer at the ring's base: poll() disables transmit, drops
+// the frames queued (counted), resets the ring and enables it again; one that does not
+// stop fails the device. What throws: README, Errors.
 //
 // A GEM may have priority queues besides queue 0 (design configuration 6). Each one the
 // device has is pointed at a parked descriptor pair (a used receive descriptor with wrap,
@@ -69,10 +69,12 @@
 #include <utility>
 #include <vtr/barrier/dma.hpp>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/cadence/gem_regs.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/packet.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/phy/mdio.hpp>
 #include <vtr/phy/phy.hpp>
@@ -91,88 +93,11 @@ inline constexpr std::uint32_t gem_ring_align = 64;
 // The receive buffer size the device is programmed with (DMA configuration bits 23:16, in
 // 64-byte units), and the capacity a posted lease needs.
 inline constexpr std::uint32_t gem_rx_buffer_bytes = 2048;
-inline constexpr std::uint32_t gem_max_frame = 1514; // without FCS; no jumbo frames, no VLAN tag
-inline constexpr unsigned gem_max_queues = 8;        // queue 0 and priority queues 1 to 7
+inline constexpr unsigned gem_max_queues = 8; // queue 0 and priority queues 1 to 7
 // Bounded register waits (reads). Each is an MMIO exit under QEMU; on silicon an MDIO frame
 // takes about 26 us at 2.5 MHz and a maximal frame about 12 us at 1 Gb/s.
 inline constexpr std::uint32_t gem_mdio_polls = 100'000;
 inline constexpr std::uint32_t gem_tx_stop_polls = 100'000;
-
-namespace gem_reg {
-using regs::access;
-struct nwctrl : regs::reg<0x000, std::uint32_t, access::rw> {};
-struct nwcfg : regs::reg<0x004, std::uint32_t, access::rw> {};
-struct nwstatus : regs::reg<0x008, std::uint32_t, access::ro> {};
-struct dmacfg : regs::reg<0x010, std::uint32_t, access::rw> {};
-struct txstatus : regs::reg<0x014, std::uint32_t, access::w1c> {};
-struct rxqbase : regs::reg<0x018, std::uint32_t, access::rw> {};
-struct txqbase : regs::reg<0x01c, std::uint32_t, access::rw> {};
-struct rxstatus : regs::reg<0x020, std::uint32_t, access::w1c> {};
-struct isr : regs::reg<0x024, std::uint32_t, access::rc> {};
-struct ier : regs::reg<0x028, std::uint32_t, access::wo> {};
-struct idr : regs::reg<0x02c, std::uint32_t, access::wo> {};
-struct imr : regs::reg<0x030, std::uint32_t, access::ro> {};
-struct phymntnc : regs::reg<0x034, std::uint32_t, access::rw> {};
-struct hashlo : regs::reg<0x080, std::uint32_t, access::rw> {};
-struct hashhi : regs::reg<0x084, std::uint32_t, access::rw> {};
-struct spaddr1lo : regs::reg<0x088, std::uint32_t, access::rw> {};
-struct spaddr1hi : regs::reg<0x08c, std::uint32_t, access::rw> {};
-struct modid : regs::reg<0x0fc, std::uint32_t, access::ro> {};
-struct dcfg1 : regs::reg<0x280, std::uint32_t, access::ro> {};
-struct dcfg6 : regs::reg<0x294, std::uint32_t, access::ro> {};
-struct tbqph : regs::reg<0x4c8, std::uint32_t, access::rw> {};
-struct rbqph : regs::reg<0x4d4, std::uint32_t, access::rw> {};
-// Priority queue q (1 to 7): its interrupt status (read to clear), queue pointers and
-// interrupt disable, at 4 * (q - 1) past these.
-inline constexpr std::uint32_t q_isr = 0x400, q_txqbase = 0x440, q_rxqbase = 0x480, q_ier = 0x600,
-                               q_idr = 0x620;
-} // namespace gem_reg
-
-namespace gem_bits {
-inline constexpr std::uint32_t nwctrl_re = 1u << 2, nwctrl_te = 1u << 3, nwctrl_mpe = 1u << 4,
-                               nwctrl_clrstat = 1u << 5, nwctrl_tstart = 1u << 9;
-inline constexpr std::uint32_t nwcfg_speed100 = 1u << 0, nwcfg_fd = 1u << 1,
-                               nwcfg_mcast_hash = 1u << 6, nwcfg_gige = 1u << 10,
-                               nwcfg_fcs_remove = 1u << 17, nwcfg_mdc_shift = 18,
-                               nwcfg_mdc_mask = 7u << 18, nwcfg_dbw_shift = 21,
-                               nwcfg_dbw_mask = 3u << 21;
-inline constexpr std::uint32_t nwstatus_mdio_idle = 1u << 2;
-inline constexpr std::uint32_t dmacfg_addr64 = 1u << 30, dmacfg_rxbuf_shift = 16,
-                               dmacfg_rx_pbuf_full = 3u << 8, dmacfg_tx_pbuf_full = 1u << 10,
-                               dmacfg_burst16 = 0x10;
-// Transmit status: the errors that stop the transmitter with its queue pointer back at
-// the ring's base (retry limit exceeded, a frame corrupted by an AXI error, an underrun,
-// an AXI response not OK); a late collision (half duplex only) is not one of them.
-inline constexpr std::uint32_t txstatus_retry_limit = 1u << 2, txstatus_go = 1u << 3,
-                               txstatus_amba_error = 1u << 4, txstatus_underrun = 1u << 6,
-                               txstatus_resp_not_ok = 1u << 8, txstatus_all = 0x1ff,
-                               txstatus_errors = txstatus_retry_limit | txstatus_amba_error |
-                                                 txstatus_underrun | txstatus_resp_not_ok;
-inline constexpr std::uint32_t rxstatus_bna = 1u << 0, rxstatus_all = 0xf;
-inline constexpr std::uint32_t isr_rx_complete = 1u << 1, isr_rx_used = 1u << 2,
-                               isr_tx_used = 1u << 3, isr_tx_complete = 1u << 7,
-                               isr_rx_overrun = 1u << 10, isr_resp_not_ok = 1u << 11,
-                               isr_all = 0x07ffffff;
-// What init enables with cfg.interrupts: receive, the transmitter stopping (a used
-// descriptor read: the end of what was queued) and frames sent, and the errors counted.
-inline constexpr std::uint32_t isr_enabled = isr_rx_complete | isr_rx_used | isr_tx_used |
-                                             isr_tx_complete | isr_rx_overrun | isr_resp_not_ok;
-inline constexpr std::uint32_t mntnc_c22 = 1u << 30, mntnc_op_addr = 0u << 28,
-                               mntnc_op_write = 1u << 28, mntnc_op_read = 2u << 28,
-                               mntnc_op_read45 = 3u << 28, mntnc_phy_shift = 23,
-                               mntnc_reg_shift = 18, mntnc_must = 2u << 16;
-inline constexpr std::uint32_t modid_shift = 16, modid_mask = 0xfff;
-// Design configuration 1 bit 23 (irq_read_clear): set, the interrupt status clears when
-// read; clear, it clears when its bits are written back.
-inline constexpr std::uint32_t dcfg1_dbw_shift = 25, dcfg1_irq_read_clear = 1u << 23,
-                               dcfg6_addr64 = 1u << 23, dcfg6_queues = 0xfe;
-// Descriptor words.
-inline constexpr std::uint32_t rx_used = 1u << 0, rx_wrap = 1u << 1, rx_len_mask = 0x1fff,
-                               rx_sof = 1u << 14, rx_eof = 1u << 15;
-inline constexpr std::uint32_t tx_used = 1u << 31, tx_wrap = 1u << 30, tx_last = 1u << 15,
-                               tx_len_mask = 0x3fff,
-                               tx_errors = (1u << 29) | (1u << 27) | (1u << 26) | (7u << 20);
-} // namespace gem_bits
 
 // The MDC divider code (network configuration bits 20:18) for a GEM whose pclk runs at
 // `hz`: the smallest divisor that keeps MDC at or below 2.5 MHz (IEEE 802.3 22.2.2.11),
@@ -339,6 +264,7 @@ public:
   std::expected<void, gem_init_error> init(B bus, Dma& dma, std::span<std::byte> mem,
                                            buffer_pool& rx_pool, const gem_config& cfg) noexcept {
     shutdown();
+    failed_ = false;
     if (!valid_ring(cfg.rx_ring) || !valid_ring(cfg.tx_ring) ||
         (cfg.pclk_hz != 0 && gem_mdc_divider(cfg.pclk_hz) < 0))
       return std::unexpected(gem_init_error::bad_config);
@@ -516,8 +442,7 @@ public:
   }
 
   // Disables the receiver and transmitter (waiting, bounded, for a frame being sent),
-  // then releases every buffer and the ring memory; a waiting receive completes with
-  // error::closed at the next poll.
+  // then releases every buffer and the ring memory; a waiting receive throws at the next poll.
   void shutdown() noexcept {
     if (!started_)
       return;
@@ -531,16 +456,14 @@ public:
     return {this, std::move(l), tok};
   }
 
-  // Takes ownership of `l` (one frame, 1 to gem_max_frame bytes) and queues it. Fails with
-  // closed when the device is not running, message_too_long for a size out of range,
-  // no_buffer_space when the ring is full or the domain cannot map the lease; the lease is
-  // released then.
-  io::result<void> try_transmit(vtr::lease l) noexcept {
+  // Takes ownership of `l` (one frame) and queues it; no_buffer_space when the ring is full
+  // or the domain cannot map the lease, released then. Throws: README, Errors.
+  io::outcome<void> try_transmit(vtr::lease l) {
     if (!ready_)
-      return std::unexpected(io::error::closed);
+      io::raise_packet_failure(stop_code());
     reclaim_tx();
-    if (l.size() == 0 || l.size() > gem_max_frame)
-      return std::unexpected(io::error::message_too_long);
+    if (!io::frame_fits(capabilities().mtu, l.bytes()))
+      io::raise_packet_failure(io::error::invalid_argument);
     if (tx_in_flight() + 1 >= txn_) {
       ++stats_.tx_full;
       return std::unexpected(io::error::no_buffer_space);
@@ -583,7 +506,7 @@ public:
         if (!r) // only dropped write-backs: keep waiting
           return true;
       } else if (!w->canceled_) {
-        r = io::completion<std::size_t>{std::unexpected(io::error::closed), std::move(w->l_)};
+        r = io::completion<std::size_t>{std::unexpected(stop_code()), std::move(w->l_)};
       }
       waiter_ = nullptr;
       w->reg_.unregister();
@@ -635,10 +558,11 @@ public:
         static_cast<hook*>(r)->self->canceled_ = true;
       });
     }
-    io::completion<std::size_t> await_resume() noexcept {
+    io::completion<std::size_t> await_resume() { // throws: io::raise_packet_failure's kinds
       if (done_ && !canceled_)
-        return std::move(result_);
-      return {std::unexpected(canceled_ ? io::error::canceled : io::error::closed), std::move(l_)};
+        return io::packet_received(std::move(result_));
+      return io::packet_received(
+          {std::unexpected(canceled_ ? io::error::canceled : d_->stop_code()), std::move(l_)});
     }
 
   private:
@@ -709,13 +633,13 @@ private:
     ready_ = false;
   }
   // Waits, bounded, for the transmitter to finish the frame it is sending once transmit
-  // is disabled; a timeout is counted.
-  void wait_tx_stopped() noexcept {
+  // is disabled; a timeout is counted. Returns whether it stopped.
+  bool wait_tx_stopped() noexcept {
     bool stopped = false;
     for (std::uint32_t i = 0; i < gem_tx_stop_polls && !stopped; ++i)
       stopped = !(r_.template read<gem_reg::txstatus>().raw() & gem_bits::txstatus_go);
-    if (!stopped)
-      ++stats_.tx_stop_timeouts;
+    stats_.tx_stop_timeouts += stopped ? 0 : 1;
+    return stopped;
   }
 
   // Frames are queued and the oldest is not done: the transmitter is still sending, has
@@ -740,11 +664,16 @@ private:
   // After a transmit error: the device's queue pointer is back at the ring's base (or
   // anywhere: it is not trusted). Transmit off (the frame in progress waited for), every
   // queued frame dropped (one the device completed is reclaimed as usual), the ring all
-  // driver-owned again and its base rewritten, the status cleared, transmit on.
+  // driver-owned again and its base rewritten, the status cleared, transmit on. One that
+  // does not stop fails the device: its ring cannot be rewritten under it.
   void reset_tx() noexcept {
     ++stats_.tx_resets;
     r_.template write<gem_reg::nwctrl>(nwctrl_ & ~gem_bits::nwctrl_te);
-    wait_tx_stopped();
+    if (!wait_tx_stopped()) {
+      failed_ = true;
+      ready_ = false;
+      return;
+    }
     (void)reclaim_tx();
     for (; tx_clean_ != tx_tail_; tx_clean_ = next(tx_clean_, txn_)) {
       ++stats_.tx_dropped;
@@ -936,8 +865,13 @@ private:
   std::uint32_t nwctrl_ = 0, nwcfg_ = 0;
   bool started_ = false; // init quiesced the device: shutdown quiesces it again
   bool ready_ = false;
+  bool failed_ = false; // the transmitter did not stop (reset_tx) until the next init
   bool discarding_ = false;
   bool isr_write_clear_ = false; // the interrupt status clears when written back
+  // Not ready: io_failure once failed, else closed (shut down, not started).
+  io::error stop_code() const noexcept {
+    return failed_ ? io::error::io_failure : io::error::closed;
+  }
 };
 
 } // namespace vtr::cadence

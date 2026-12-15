@@ -8,6 +8,7 @@
 #pragma once
 
 #include <vtr/core/failure.hpp>
+#include <vtr/coro/task.hpp>
 
 namespace vtr::io::testing {
 
@@ -17,6 +18,21 @@ struct report {
   int line = 0;
   [[nodiscard]] bool ok() const noexcept { return expr == nullptr; }
 };
+
+// Runs one case; a vtr::failure that escapes it (a converted implementation throwing where
+// the case expected a value) fails the case instead of reaching the fixture's detached
+// task. The block and packet suites run each case through it.
+template <class F>
+vtr::task<void> guarded(vtr::task<void> (*fn)(F&, report&), F& fixture, report& results) {
+  bool threw = false;
+  try {
+    co_await fn(fixture, results);
+  } catch (const vtr::failure&) {
+    threw = true;
+  }
+  if (threw && results.ok())
+    results.expr = "an operation threw a vtr::failure the case did not expect";
+}
 
 // Whether fixture `F`'s implementation throws its failures (decision 0096).
 template <class F>

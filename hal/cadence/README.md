@@ -31,7 +31,9 @@ Footprint gate: `cadence_footprint`; the composition's `m1_footprint_kernel`.
 
 ## Files
 - `include/vtr/cadence/uart.hpp`: the UART and the baud search.
-- `include/vtr/cadence/gem.hpp`: the GEM's registers and bits, `gem_mdio`, `gem_device`.
+- `include/vtr/cadence/gem.hpp`: `gem_mdio`, `gem_device`.
+- `include/vtr/cadence/gem_regs.hpp`: the GEM's registers and bits (`gem_reg`,
+  `gem_bits`).
 - `tests/sim_gem.hpp`: a register model of the GEM as QEMU 11.1.4 behaves (the cached
   receive descriptor and its stop, the address filter, priority queues that must be
   parked, MDIO to the `phy` library's PHY model, PHY loopback) and as silicon may (lost
@@ -49,6 +51,31 @@ and unmaps every mapping. Its rings live in caller memory (`memory_needed(rx, tx
 at a time: a second concurrent `receive` completes at once with `no_buffer_space` and its
 lease. A canceled receive completes with `canceled` and its lease.
 
+### Errors
+
+`gem_device` is converted (decision 0096; `io::packet_device`'s comment,
+`vtr/io/packet.hpp`). A receive throws from its awaiter's `await_resume`, never from
+`poll()`, `acknowledge()`, `set_link()` or `shutdown()` (all `noexcept`), with the
+caller's lease back in its pool first; `try_transmit` throws before taking the frame,
+which goes back to its pool during unwinding.
+
+- `io_failure` (`io_failure`): every receive and send once the device failed: after a
+  transmit error, the transmitter did not stop within `gem_tx_stop_polls` reads, so its
+  ring cannot be reset under it. The frames on that ring stay the device's until
+  `shutdown()`; the failure holds until the next `init()`.
+- `state_conflict` (`closed`): after `shutdown()`, or before `init()`.
+- `invalid_argument` (`invalid_argument`): a frame that is empty or longer than the MTU
+  and header, 4 bytes more with a VLAN tag (`io::frame_fits`).
+
+Values: a received frame's size; `canceled`; `message_too_long` for a frame longer than
+a caller's lease too small to post (dropped, counted in `rx_too_long`: the peer chose its
+length); `no_buffer_space` from a second receive while one waits, and from `try_transmit`
+for a full ring or a lease the DMA domain cannot map. A transmit error the transmitter
+stops for is not a failure: the queued frames are dropped and counted (`tx_dropped`), as
+a link drops frames. `init()` is not converted: it returns
+`std::expected<void, gem_init_error>`. The callers' conversion boundary is netstack's
+`attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
+
 ## Bounded waits
 `put` waits for room in the transmit FIFO at most `uart_max_polls` reads, then drops the
 byte and counts it (`dropped()`); `receive` reads at most `uart_max_polls` characters.
@@ -58,7 +85,8 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
 
 ## Limits and frames
 - Rings of 2 to 256 descriptors; at most n - 1 frames in flight on a transmit ring of n.
-- Frames of 1 to 1514 bytes sent (no FCS, no jumbo frames, no VLAN tag room); received
+- Frames of 1 to 1514 bytes sent, 1518 with an 802.1Q tag the stack wrote (no FCS, no
+  jumbo frames, no VLAN tag insertion); received
   frames up to the 2048-byte buffer, a frame over several buffers dropped.
 - `receive` is an awaiter, not a coroutine: no frame.
 
@@ -107,7 +135,8 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
   arriving after the drain is not stranded).
 - `cadence_gem_test` against `tests/sim_gem.hpp`: init and its every failure, the packet
   contract, ring wrap, the full-ring stop and restart, forged write-backs, transmit
-  errors and lost starts, DMA refusals, shutdown with buffers in flight, the interrupt
+  errors and lost starts, a transmitter that does not stop (the device failed), DMA
+  refusals, shutdown with buffers in flight, the interrupt
   status in both clear modes, `set_link`, the MDIO port and the PHY drivers over it; every
   test checks the model saw no access the hardware refuses and every mapping returned.
 - `cadence_gem_fuzz`: concurrent write-backs, lost starts and failing frames, with a

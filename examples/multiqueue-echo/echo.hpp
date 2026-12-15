@@ -6,10 +6,12 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/io/completion.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 
@@ -97,14 +99,25 @@ vtr::task<void> echo(vtr::exec::executor& ex, Queue& q, Pool& pool, counts& c, O
       (void)co_await ex.sleep_for(vtr::time::milliseconds(1), stop);
       continue;
     }
-    auto r = co_await q.receive(std::move(l), stop);
+    // A device that stopped or failed throws (io::packet_device): the echo ends, as on a code.
+    vtr::io::completion<std::size_t> r{std::unexpected(vtr::io::error::canceled), {}};
+    try {
+      r = co_await q.receive(std::move(l), stop);
+    } catch (const vtr::failure&) {
+    }
     if (!r.status)
       co_return;
     switch (turn_around(r.buffer.bytes().first(*r.status), mac, c)) {
-    case verdict::reply:
-      if (!q.try_transmit(std::move(r.buffer)))
+    case verdict::reply: {
+      bool sent = false;
+      try {
+        sent = q.try_transmit(std::move(r.buffer)).has_value();
+      } catch (const vtr::failure&) { // refused or failed: dropped as a full ring's is
+      }
+      if (!sent)
         ++c.tx_full; // the frame is dropped (the sender retries); its lease returns
       break;
+    }
     case verdict::stop:
       on_stop();
       break;

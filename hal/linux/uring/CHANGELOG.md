@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The TAP devices throw (decision 0096, 13j E8 Packet devices; README, Errors): receive
+  `io_failure` for a failed read (the interface deleted), `state_conflict` (`closed`)
+  after the descriptor's close; `try_transmit` `invalid_argument` for a refused frame
+  (the segmenting TAP's were `message_too_long` and `invalid_argument` values) and
+  `io_failure` once a read or write found the interface gone. The plain TAP now refuses a
+  frame over the MTU itself; both send an 802.1Q-tagged frame of the MTU (`frame_fits`).
+  `detail::closed_not_canceled` is `raising`'s closed mapping, shared with the TAP's read.
+  The packet contract's converted cases run on both TAPs.
 - `block_file` throws (decision 0096, 13j E8 Block devices; README, Errors): `open`
   returns the file and throws `invalid_argument` or `raise_failure`'s kind for the errno;
   read, write and flush throw through `io::raise_block_failure`. A write to a file opened

@@ -1,6 +1,7 @@
 // virtio-net driver against the simulated device: initialization and negotiation, the
 // packet contract, ring wraparound, out-of-order completion, hostile used entries,
 // backpressure and shutdown with buffers in flight.
+#include "net_fixture.hpp"
 #include "sim_device.hpp"
 
 #include <vtr/core/endian.hpp>
@@ -19,66 +20,14 @@
 using namespace vtr;
 using virtio::testing::host_dma;
 using virtio::testing::sim_net_device;
-using driver = virtio::net_device<sim_net_device, host_dma>;
+using driver = virtio::testing::net_driver;
+using fixture = virtio::testing::net_fixture;
+using io::testing::caught;
+using io::testing::caught_from;
+using virtio::testing::rx_count;
+auto& dma_memory = virtio::testing::net_dma_memory;
 
 namespace {
-alignas(64) std::byte dma_memory[driver::memory_needed(256)];
-// The fixture's receive pool: a 256-entry queue posts 256 buffers with MRG_RXBUF.
-constexpr std::size_t rx_count = 288;
-
-struct fixture {
-  using device_type = driver;
-  explicit fixture(sim_net_device::options o = sim_net_device::options(), std::uint16_t qsize = 256,
-                   virtio::net_config c = {})
-      : dev(o) {
-    c.queue_size = qsize;
-    auto r = drv.init(dev, dma, dma_memory, rx_pool, c);
-    ok = r.has_value();
-  }
-  // Every test also checks that the driver kept the device rules the simulated device
-  // monitors (VIRTIO 1.2 2.1-2.7, 3.1, 4.1).
-  ~fixture() {
-    for (const char* v : dev.violations)
-      std::fprintf(stderr, "  driver broke a device rule: %s\n", v);
-    CHECK(dev.violations.empty());
-  }
-  fixture(const fixture&) = delete;
-  fixture& operator=(const fixture&) = delete;
-  sim_net_device dev;
-  host_dma dma;
-  fixed_buffer_pool<2048, rx_count> rx_pool;
-  fixed_buffer_pool<2048, 64> pool;
-  fixed_buffer_pool<4096, 4> large; // the segmentation contract's frames
-  driver drv;
-  bool ok = false;
-
-  driver& device() { return drv; }
-  lease large_buffer() { return large.try_acquire(); }
-  task<void> inject(std::span<const std::byte> f) {
-    dev.deliver(f);
-    co_return;
-  }
-  task<std::size_t> capture(std::span<std::byte> out) {
-    if (dev.sent.empty())
-      co_return 0;
-    auto f = std::move(dev.sent.front());
-    dev.sent.pop_front();
-    std::memcpy(out.data(), f.data(), f.size());
-    co_return f.size();
-  }
-  lease buffer() { return pool.try_acquire(); }
-  bool run(task<void> t) {
-    struct hook_t : detached_hook {
-      bool done = false;
-    } hook;
-    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-    start_detached(std::move(t), &hook);
-    for (int i = 0; i < 100000 && !hook.done; ++i)
-      drv.poll();
-    return hook.done;
-  }
-};
-
 std::array<std::byte, 64> frame(std::uint8_t k) {
   std::array<std::byte, 64> f{};
   for (auto& b : f)
@@ -197,6 +146,15 @@ TEST_CASE("virtio: contract: frames from the device are received unchanged") {
 }
 TEST_CASE("virtio: contract: a canceled receive returns its buffer; receiving goes on") {
   CHECK(contract_case("cancel_receive"));
+}
+TEST_CASE("virtio: contract: an empty or too long frame throws invalid_argument") {
+  CHECK(contract_case("transmit_refuses"));
+}
+TEST_CASE("virtio: contract: an 802.1Q-tagged frame of the MTU goes out whole") {
+  CHECK(contract_case("tagged_frame"));
+}
+TEST_CASE("virtio: contract: after DEVICE_NEEDS_RESET receive and transmit throw io_failure") {
+  CHECK(contract_case("failed_device_throws"));
 }
 
 // The shared segmentation contract (review P9R-3): the device model cuts what the driver
@@ -474,7 +432,8 @@ TEST_CASE("virtio: shutdown resets the device before releasing in-flight buffers
   CHECK_EQ(f->dev.resets, resets + 1);
   CHECK(!f->dev.driver_ok());
   CHECK_EQ(f->rx_pool.available(), rx_count);
-  CHECK(!f->drv.try_transmit(std::move(l)));
+  CHECK(caught_from([&] { (void)f->drv.try_transmit(std::move(l)); }) ==
+        caught{io::testing::thrown::state_conflict, io::error::closed});
   delete f;
 }
 
@@ -607,10 +566,11 @@ TEST_CASE("virtio: a device that needs a reset is stopped and its buffers releas
   REQUIRE(f.ok);
   const std::size_t free_before = f.rx_pool.available(); // the rest are posted to the device
   REQUIRE(free_before < rx_count);
-  io::completion<std::size_t> got{std::unexpected(io::error::io_failure), {}};
-  auto t = receive_into(f.drv, f.pool.try_acquire(), &got);
+  io::completion<std::size_t> got{std::unexpected(io::error::canceled), {}};
+  caught thrown;
+  auto t = io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown);
   t.handle().resume(); // waits: nothing received yet
-  CHECK(!got.status && got.status.error() == io::error::io_failure);
+  CHECK(!got.status && thrown.kind == io::testing::thrown::none);
 
   f.dev.enter_needs_reset();
   CHECK(f.drv.link_changed() == std::optional<bool>(false)); // reported as link down
@@ -620,11 +580,13 @@ TEST_CASE("virtio: a device that needs a reset is stopped and its buffers releas
   CHECK_EQ(f.drv.stats().link_changes, 1u);
   CHECK(f.dev.resets >= 2u);                 // init, then this reset
   CHECK_EQ(f.rx_pool.available(), rx_count); // every posted buffer came back
-  f.drv.poll();                              // the waiting receive completes
-  CHECK(!got.status && got.status.error() == io::error::closed);
-  CHECK(!got.buffer.empty()); // with the caller's lease
-  CHECK(!f.drv.try_transmit(f.pool.try_acquire()).has_value());
+  f.drv.poll(); // the waiting receive throws: the device failed (decision 0096)
+  CHECK(thrown == caught{io::testing::thrown::io_failure, io::error::io_failure});
+  CHECK_EQ(f.pool.available(), 64u); // the caller's lease went back during unwinding
+  CHECK(caught_from([&] { (void)f.drv.try_transmit(f.pool.try_acquire()); }) == thrown);
   CHECK(!f.drv.link_changed().has_value()); // stopped: nothing more to report
+  f.drv.shutdown(); // the composition's own shutdown later: still the failure, not closed
+  CHECK(caught_from([&] { (void)f.drv.try_transmit(f.pool.try_acquire()); }) == thrown);
 }
 
 TEST_CASE("virtio: link state comes from the status field when negotiated") {
@@ -809,12 +771,13 @@ TEST_CASE("virtio: a frame over two or three mergeable buffers is gathered; ever
 }
 
 namespace {
-// The next receive finds only a packet the driver must drop: it completes with io_failure
-// (nothing left to deliver), and every buffer is back with the device.
+// The next receive finds only a packet the driver must drop: it throws io_failure (nothing
+// left to deliver), and every buffer is back with the device.
 void receive_dropped(fixture& f, std::uint64_t bad_used, std::uint64_t rx_short = 0) {
   io::completion<std::size_t> got{};
-  CHECK(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
-  CHECK(!got.status && got.status.error() == io::error::io_failure);
+  caught thrown;
+  CHECK(f.run(io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown)));
+  CHECK(thrown == caught{io::testing::thrown::io_failure, io::error::io_failure});
   CHECK_EQ(f.drv.stats().bad_used, bad_used);
   CHECK_EQ(f.drv.stats().rx_short, rx_short);
   CHECK_EQ(f.drv.stats().rx_frames, 0u);
@@ -865,8 +828,9 @@ TEST_CASE("virtio: a used index skewed past the ring counts a queue's worth at m
   REQUIRE(f.dev.deliver(frame(1)));
   f.dev.skew_used(0, 100);
   io::completion<std::size_t> got{};
-  REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
-  CHECK(!got.status.has_value());
+  caught thrown;
+  REQUIRE(f.run(io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown)));
+  CHECK(thrown.kind == io::testing::thrown::io_failure); // nothing left to deliver
   CHECK_EQ(f.drv.stats().rx_frames, 0u);
   CHECK(f.drv.stats().bad_used >= 1u);
   CHECK_EQ(f.dma.live, 16);
@@ -893,8 +857,9 @@ TEST_CASE("virtio: a used id inside a two-descriptor chain, not its head, is ref
   CHECK_EQ(f.drv.stats().bad_used, 8u);  // the transmit side; the receive side is not read
   CHECK_EQ(f.pool.available(), free_tx); // the frame is still the device's
   io::completion<std::size_t> got{};
-  REQUIRE(f.run(receive_into(f.drv, f.pool.try_acquire(), &got)));
-  CHECK(!got.status.has_value());
+  caught thrown;
+  REQUIRE(f.run(io::testing::receive_caught(f.drv, f.pool.try_acquire(), &got, &thrown)));
+  CHECK(thrown.kind == io::testing::thrown::io_failure); // nothing left to deliver
   CHECK_EQ(f.drv.stats().bad_used, 16u);
   CHECK_EQ(f.drv.stats().rx_frames, 0u);
   CHECK_EQ(f.dma.live, 8 + 1); // the receive buffers and the frame in flight
@@ -1455,12 +1420,6 @@ TEST_CASE("virtio: each pair receives its own frames and transmits on its own qu
   CHECK_EQ(f.dma.live, 0);
 }
 
-namespace {
-task<void> receive_on(driver4::net_queue& q, lease l, io::completion<std::size_t>* out) {
-  *out = co_await q.receive(std::move(l));
-}
-} // namespace
-
 // M3 review M3A-3: core 0 must not release the other cores' buffers into their pools
 // while those cores use their queues; each pair's own poll does, on its own core.
 TEST_CASE("virtio: a device that needs a reset stops every pair, each releasing its own") {
@@ -1470,8 +1429,9 @@ TEST_CASE("virtio: a device that needs a reset stops every pair, each releasing 
     REQUIRE(f.drv.queue(i).start(f.pools[i]).has_value());
   const std::size_t posted_left = f.pools[1].available();
   REQUIRE(posted_left < 48u);
-  io::completion<std::size_t> got{std::unexpected(io::error::io_failure), {}};
-  auto t = receive_on(f.drv.queue(1), f.pools[1].try_acquire(), &got);
+  io::completion<std::size_t> got{std::unexpected(io::error::canceled), {}};
+  caught thrown;
+  auto t = io::testing::receive_caught(f.drv.queue(1), f.pools[1].try_acquire(), &got, &thrown);
   t.handle().resume(); // pair 1's core waits for a frame
   const auto resets = f.dev.resets;
 
@@ -1484,10 +1444,10 @@ TEST_CASE("virtio: a device that needs a reset stops every pair, each releasing 
   CHECK_EQ(f.pools[2].available(), posted_left);
   // Pair 1's core: its next poll releases its buffers and fails the waiting receive.
   f.drv.queue(1).poll();
-  CHECK(!got.status && got.status.error() == io::error::closed);
-  got.buffer.reset();
+  CHECK(thrown == caught{io::testing::thrown::io_failure, io::error::io_failure});
   CHECK_EQ(f.pools[1].available(), 48u);
-  CHECK(!f.drv.queue(2).try_transmit(f.pools[2].try_acquire()).has_value());
+  CHECK(caught_from([&] { (void)f.drv.queue(2).try_transmit(f.pools[2].try_acquire()); }) ==
+        thrown);
   f.drv.queue(2).poll();
   CHECK_EQ(f.pools[2].available(), 48u);
   CHECK(!f.drv.link_changed().has_value()); // stopped: nothing more to report
@@ -1579,7 +1539,8 @@ TEST_CASE("virtio: a refused pair count leaves one pair; an unanswered one fails
   // its rings are never touched.
   auto l = r.pools[1].try_acquire();
   l.append(64);
-  CHECK(r.drv.queue(1).try_transmit(std::move(l)).error() == io::error::closed);
+  CHECK(caught_from([&] { (void)r.drv.queue(1).try_transmit(std::move(l)); }) ==
+        caught{io::testing::thrown::state_conflict, io::error::closed});
   CHECK(r.dev.sent.empty());
   CHECK_EQ(r.pools[1].available(), 48u);
   CHECK(!r.drv.queue(1).poll());
@@ -1597,7 +1558,13 @@ namespace {
 // The shared packet contract on pair 2 of a four-pair device.
 struct pair_fixture {
   using device_type = driver4::net_queue;
+  static constexpr bool throws_failures = true;
   pair_fixture() : m(with_pairs(4)) { ok = m.ok && m.drv.queue(2).start(m.pools[2]).has_value(); }
+  std::size_t buffers_free() const noexcept { return pool.available(); }
+  void fail_device() { // core 0 sees DEVICE_NEEDS_RESET; pair 2's core then fails at its poll
+    m.dev.enter_needs_reset();
+    (void)m.drv.link_changed();
+  }
   // Before the device: receive posts these buffers, so they outlive its shutdown.
   fixed_buffer_pool<2048, 64> pool;
   mq_fixture m;
@@ -1625,7 +1592,7 @@ static_assert(io::packet_device<driver4::net_queue>);
 } // namespace
 
 TEST_CASE("virtio: contract: one pair of several is a packet device") {
-  for (const char* name : {"identity", "transmit", "receive", "cancel_receive"}) {
+  for (const char* name : io::testing::packet_case_names) {
     pair_fixture f;
     REQUIRE(f.ok);
     auto r = io::testing::run_packet_case(f, name);
@@ -1649,7 +1616,7 @@ TEST_CASE("virtio: one pair costs no control queue") {
     std::uint16_t pairs;
     std::uint64_t f;
     io::mac_address m;
-    bool r, l;
+    bool r, failed, l;
   };
   CHECK_EQ(sizeof(one), sizeof(control_free));
   CHECK_EQ(one::memory_needed(256), one::pair_memory(256));
@@ -1749,16 +1716,19 @@ TEST_CASE("virtio: segmentation offload refuses what it cannot ask the device to
   fixed_buffer_pool<65600, 4> big;
   fixture f;
   REQUIRE(f.ok);
+  // The code of the invalid_argument thrown (decision 0096 R10), with the lease released.
   auto refused = [&](const std::vector<std::byte>& fr, std::uint32_t seg) {
-    auto r = f.drv.try_transmit_segmented(copy_into(big, fr), seg);
-    return r.has_value() ? io::error{} : r.error();
+    const caught c =
+        caught_from([&] { (void)f.drv.try_transmit_segmented(copy_into(big, fr), seg); });
+    CHECK_EQ(big.available(), 4u);
+    return c.kind == io::testing::thrown::invalid_argument ? c.code : io::error{};
   };
   CHECK(refused(tcp_frame(false, 3000), 0) == io::error::invalid_argument);
   CHECK(refused(tcp_frame(false, 3000), 70000) == io::error::invalid_argument);
   CHECK(refused(tcp_frame(false, 3000, 0x18, 17), 1000) == io::error::invalid_argument); // UDP
   CHECK(refused(tcp_frame(true, 3000, 0x18, 17), 1000) == io::error::invalid_argument);
   CHECK(refused(tcp_frame(false, 3000, 0x98), 1000) == io::error::invalid_argument); // CWR
-  CHECK(refused(tcp_frame(false, 65535 - 40 + 1), 1000) == io::error::message_too_long);
+  CHECK(refused(tcp_frame(false, 65535 - 40 + 1), 1000) == io::error::invalid_argument);
   auto ipv4_fragment = tcp_frame(false, 3000);
   ipv4_fragment[20] = std::byte{0x20}; // MF
   CHECK(refused(ipv4_fragment, 1000) == io::error::invalid_argument);
@@ -1767,8 +1737,8 @@ TEST_CASE("virtio: segmentation offload refuses what it cannot ask the device to
   CHECK(refused(arp, 1000) == io::error::invalid_argument);
   CHECK(refused(tcp_frame(false, 0), 1000) == io::error::invalid_argument); // no payload
   // An ordinary transmit still takes no frame over 1514 bytes.
-  auto plain = f.drv.try_transmit(copy_into(big, tcp_frame(false, 3000)));
-  CHECK(!plain.has_value());
+  CHECK(caught_from([&] { (void)f.drv.try_transmit(copy_into(big, tcp_frame(false, 3000))); }) ==
+        caught{io::testing::thrown::invalid_argument, io::error::invalid_argument});
   CHECK_EQ(f.dev.gso_frames, 0u);
   CHECK(f.dev.sent.empty());
 }
@@ -1787,8 +1757,9 @@ TEST_CASE("virtio: segmentation offload is negotiated only with checksum offload
                  (virtio::feature::net_host_tso4 | virtio::feature::net_host_tso6),
              0u);
     CHECK_EQ(f.drv.capabilities().tso_max_frame, 0u);
-    auto r = f.drv.try_transmit_segmented(copy_into(big, tcp_frame(false, 3000)), 1000);
-    CHECK(!r.has_value());
+    CHECK(caught_from([&] {
+            (void)f.drv.try_transmit_segmented(copy_into(big, tcp_frame(false, 3000)), 1000);
+          }).kind == io::testing::thrown::invalid_argument);
   }
   virtio::net_config off;
   off.segmentation_offload = false;

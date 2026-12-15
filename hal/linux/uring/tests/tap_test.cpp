@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <linux/if_packet.h>
 #include <net/ethernet.h>
@@ -49,13 +50,17 @@ struct basic_tap_fixture {
     VTR_ASSERT(d.has_value());
     dev = std::move(*d);
     ifindex = static_cast<int>(::if_nametoindex("vtrtap0"));
-    raw = ::socket(AF_PACKET, SOCK_RAW, htons(0x88b5));
+    // Every protocol: a socket of one sees a tagged frame only after the kernel dropped its
+    // tag (a VLAN no interface of its takes), so capture keeps the frames from the device.
+    raw = ::socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
     VTR_ASSERT(raw >= 0);
     ::sockaddr_ll sll{};
     sll.sll_family = AF_PACKET;
-    sll.sll_protocol = htons(0x88b5);
+    sll.sll_protocol = htons(ETH_P_ALL);
     sll.sll_ifindex = ifindex;
     VTR_ASSERT(::bind(raw, reinterpret_cast<::sockaddr*>(&sll), sizeof sll) == 0);
+    int one = 1; // the VLAN tag of a tagged frame, which the kernel takes off
+    VTR_ASSERT(::setsockopt(raw, SOL_PACKET, PACKET_AUXDATA, &one, sizeof one) == 0);
   }
   ~basic_tap_fixture() { ::close(raw); }
 
@@ -75,19 +80,59 @@ struct basic_tap_fixture {
     for (int i = 0; i < 200; ++i) {
       r.poll();
       ::sockaddr_ll from{};
-      ::socklen_t fl = sizeof from;
       ::pollfd p{raw, POLLIN, 0};
       if (::poll(&p, 1, 10) > 0) {
-        ssize_t n =
-            ::recvfrom(raw, out.data(), out.size(), 0, reinterpret_cast<::sockaddr*>(&from), &fl);
-        if (n > 0 && from.sll_pkttype != PACKET_OUTGOING)
-          co_return static_cast<std::size_t>(n);
+        const std::size_t n = receive_retagged(raw, out, from);
+        if (n > 0 && from.sll_pkttype != PACKET_OUTGOING &&
+            std::memcmp(out.data() + 6, dev.mac().bytes.data(), 6) == 0)
+          co_return n;
       }
     }
     co_return 0;
   }
+  // One frame from packet socket `fd` into `out`, with the VLAN tag the kernel took off
+  // before the socket saw it (PACKET_AUXDATA) put back after the addresses; 0 if none.
+  static std::size_t receive_retagged(int fd, std::span<std::byte> out, ::sockaddr_ll& from) {
+    ::iovec iov{out.data(), out.size() - 4};
+    alignas(::cmsghdr) unsigned char control[CMSG_SPACE(sizeof(::tpacket_auxdata))];
+    ::msghdr msg{};
+    msg.msg_name = &from;
+    msg.msg_namelen = sizeof from;
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control;
+    msg.msg_controllen = sizeof control;
+    const ssize_t got = ::recvmsg(fd, &msg, 0);
+    if (got < 12)
+      return 0;
+    auto n = static_cast<std::size_t>(got);
+    for (::cmsghdr* c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
+      if (c->cmsg_level != SOL_PACKET || c->cmsg_type != PACKET_AUXDATA)
+        continue;
+      ::tpacket_auxdata aux;
+      std::memcpy(&aux, CMSG_DATA(c), sizeof aux);
+      if (!(aux.tp_status & TP_STATUS_VLAN_VALID))
+        continue;
+      const unsigned tpid =
+          (aux.tp_status & TP_STATUS_VLAN_TPID_VALID) ? aux.tp_vlan_tpid : 0x8100u;
+      std::memmove(out.data() + 16, out.data() + 12, n - 12);
+      out[12] = std::byte(static_cast<unsigned char>(tpid >> 8));
+      out[13] = std::byte(static_cast<unsigned char>(tpid));
+      out[14] = std::byte(static_cast<unsigned char>(aux.tp_vlan_tci >> 8));
+      out[15] = std::byte(static_cast<unsigned char>(aux.tp_vlan_tci));
+      n += 4;
+    }
+    return n;
+  }
   lease buffer() { return pool.try_acquire(); }
   bool run(task<void> t) { return drive(r, std::move(t)); }
+
+  // The packet contract's converted cases (decision 0096).
+  static constexpr bool throws_failures = true;
+  std::size_t buffers_free() const { return pool.available(); }
+  // The interface deleted under the open descriptor, as an administrator or a namespace
+  // teardown does (restore_tap makes it again for the next case).
+  void fail_device() { VTR_ASSERT(std::system("ip link del vtrtap0") == 0); }
 };
 using tap_fixture = basic_tap_fixture<uring::tap_device>;
 
@@ -238,6 +283,14 @@ struct segmenting_fixture : basic_tap_fixture<uring::segmenting_tap_device> {
 } // namespace
 
 namespace {
+// Makes `vtrtap0` again after fail_device, as tools/netns/run_in_netns.py made it: a
+// persistent TAP, IPv6 off, up.
+void restore_tap() {
+  VTR_ASSERT(std::system("ip tuntap add dev vtrtap0 mode tap") == 0);
+  VTR_ASSERT(std::system("echo 1 > /proc/sys/net/ipv6/conf/vtrtap0/disable_ipv6") == 0);
+  VTR_ASSERT(std::system("ip link set vtrtap0 up multicast on") == 0);
+}
+
 template <class Fixture = tap_fixture>
 bool contract_case(const char* name) {
   Fixture f;
@@ -294,6 +347,16 @@ TEST_CASE("uring: TAP contract: frames from the link are received unchanged") {
 TEST_CASE("uring: TAP contract: a canceled receive returns its buffer; receiving goes on") {
   CHECK(contract_case("cancel_receive"));
 }
+TEST_CASE("uring: TAP contract: a frame over the MTU is refused with invalid_argument") {
+  CHECK(contract_case("transmit_refuses"));
+}
+TEST_CASE("uring: TAP contract: an 802.1Q-tagged frame of the MTU is sent") {
+  CHECK(contract_case("tagged_frame"));
+}
+TEST_CASE("uring: TAP contract: a deleted interface fails receive and transmit") {
+  CHECK(contract_case("failed_device_throws"));
+  restore_tap();
+}
 
 // The segmenting TAP (IFF_VNET_HDR, review P9R-3): the packet contract (the header is
 // added and stripped), then the segmentation contract.
@@ -303,6 +366,12 @@ TEST_CASE("uring: segmenting TAP contract: packets pass unchanged under the vnet
   CHECK(contract_case<F>("transmit"));
   CHECK(contract_case<F>("receive"));
   CHECK(contract_case<F>("cancel_receive"));
+}
+TEST_CASE("uring: segmenting TAP contract: refused frames throw; a deleted interface fails") {
+  using F = segmenting_fixture;
+  CHECK(contract_case<F>("transmit_refuses"));
+  CHECK(contract_case<F>("failed_device_throws"));
+  restore_tap();
 }
 TEST_CASE("uring: segmenting TAP contract: TSO and checksum offload are offered") {
   CHECK(segmentation_case("tso_capabilities"));
@@ -329,26 +398,31 @@ TEST_CASE("uring: segmenting TAP refuses what it cannot describe to the kernel")
   fixed_buffer_pool<2048, 64> pool;
   auto d = uring::segmenting_tap_device::open(r, "vtrtap0", test_mac);
   REQUIRE(d.has_value());
+  const io::testing::caught refused{io::testing::thrown::invalid_argument,
+                                    io::error::invalid_argument};
+  const auto send = [&](lease out, std::uint32_t segment) {
+    return io::testing::caught_from(
+        [&] { (void)d->try_transmit_segmented(std::move(out), segment); });
+  };
   // Not TCP: a frame of the contract's experimental EtherType.
-  CHECK(d->try_transmit_segmented(frame(pool, *d, 600), 500).error() ==
-        io::error::invalid_argument);
-  auto l = pool.try_acquire();
+  CHECK(send(frame(pool, *d, 600), 500) == refused);
+  auto tcp = pool.try_acquire();
   io::testing::segmentation_cases::shape s{.payload = 600, .segment = 500};
-  l.commit(static_cast<std::uint32_t>(
-      io::testing::segmentation_cases::make_tcp_frame(l.spare(), test_mac, s)));
-  CHECK(d->try_transmit_segmented(std::move(l), 0).error() == io::error::invalid_argument);
+  tcp.commit(static_cast<std::uint32_t>(
+      io::testing::segmentation_cases::make_tcp_frame(tcp.spare(), test_mac, s)));
+  CHECK(send(std::move(tcp), 0) == refused);
   // An IPv4 fragment cannot be segmented.
-  l = pool.try_acquire();
-  l.commit(static_cast<std::uint32_t>(
-      io::testing::segmentation_cases::make_tcp_frame(l.spare(), test_mac, s)));
-  l.bytes()[20] = std::byte{0x20}; // more fragments
-  CHECK(d->try_transmit_segmented(std::move(l), 500).error() == io::error::invalid_argument);
+  tcp = pool.try_acquire();
+  tcp.commit(static_cast<std::uint32_t>(
+      io::testing::segmentation_cases::make_tcp_frame(tcp.spare(), test_mac, s)));
+  tcp.bytes()[20] = std::byte{0x20}; // more fragments
+  CHECK(send(std::move(tcp), 500) == refused);
   // CWR, as virtio-net's driver refuses it.
-  l = pool.try_acquire();
+  tcp = pool.try_acquire();
   s.flags = 0x98;
-  l.commit(static_cast<std::uint32_t>(
-      io::testing::segmentation_cases::make_tcp_frame(l.spare(), test_mac, s)));
-  CHECK(d->try_transmit_segmented(std::move(l), 500).error() == io::error::invalid_argument);
+  tcp.commit(static_cast<std::uint32_t>(
+      io::testing::segmentation_cases::make_tcp_frame(tcp.spare(), test_mac, s)));
+  CHECK(send(std::move(tcp), 500) == refused);
   CHECK(settle(r, pool));
   CHECK_EQ(d->stats().tx_frames, 0u);
 }
@@ -451,6 +525,25 @@ TEST_CASE("uring: a transmit the kernel refuses is counted as an error, its buff
   CHECK(settle(r, pool));
   CHECK_EQ(d->stats().tx_errors, 1u);
   CHECK_EQ(d->stats().tx_frames, 2u);
+}
+
+TEST_CASE("uring: a write that finds the interface deleted fails the device") {
+  uring::sized_ring<> r;
+  REQUIRE(r.init().has_value());
+  fixed_buffer_pool<2048, 64> pool;
+  {
+    auto d = uring::tap_device::open(r, "vtrtap0", test_mac);
+    REQUIRE(d.has_value());
+    REQUIRE(std::system("ip link del vtrtap0") == 0);
+    CHECK(d->try_transmit(frame(pool, *d, 60)).has_value()); // queued: the write fails later
+    CHECK(settle(r, pool));
+    CHECK_EQ(d->stats().tx_errors, 1u);
+    const auto failed =
+        io::testing::caught_from([&] { (void)d->try_transmit(frame(pool, *d, 60)); });
+    CHECK(failed == io::testing::caught{io::testing::thrown::io_failure, io::error::io_failure});
+    CHECK_EQ(pool.available(), pool.count());
+  }
+  restore_tap();
 }
 
 TEST_CASE("uring: destroying a TAP device waits for its transmits in flight") {

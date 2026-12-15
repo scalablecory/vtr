@@ -798,7 +798,7 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       constructor: on io_uring a refusal now throws, which there
                       terminates. Done: `legacy_datagram_socket::set_ttl` returns the
                       code, as the old member did.
-            - [ ] Packet devices: virtio-net (`hal/virtio`), e1000e and igb
+            - [x] Packet devices: virtio-net (`hal/virtio`), e1000e and igb
                   (`hal/e1000`), Cadence GEM (`hal/cadence`, `gem_demo`), LAN95xx and the
                   USB ECM device (`hal/lan95xx`, `libraries/platform/usb`, `hal/dwc2`,
                   `hal/xhci`), the TAP devices (`hal/linux/uring/include/vtr/uring/tap.hpp`)
@@ -817,7 +817,27 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                   (`segmentation_contract`'s refusal check too); error detail in the
                   READMEs from the start (the driver headers are near their
                   `header-bodies` limits); don't trust a simulated model's partial-data or
-                  cancel timing without a case that waits for it.
+                  cancel timing without a case that waits for it. Done: `vtr/io/packet.hpp`
+                  (`frame_fits`, `is_packet_outcome`, `raise_packet_failure`,
+                  `packet_failures`, `packet_received`); every listed device's receive and
+                  `try_transmit` throw (no adapter: netstack's `attach_device` and receive
+                  loops are the boundary); the contract's `transmit_refuses`,
+                  `tagged_frame` and `failed_device_throws` run on each (a fault switch per
+                  model: virtio's DEVICE_NEEDS_RESET, e1000's removal, GEM's stuck
+                  transmitter, an unplugged USB function, a deleted TAP interface);
+                  `failing_packet_device` in async-io's own tests.
+                - [ ] Each driver's `init`/`start` still returns `io::result` codes (the
+                      control path): convert with the drivers' E9 item.
+                - [ ] Receive-side 802.1Q sizing: virtio-net's receive buffers and
+                      LAN95xx's receive filter take 1514 bytes, so a tagged frame of the
+                      MTU is dropped on receive; USB ECM refuses tagged frames of the
+                      MTU on send (wMaxSegmentSize 1514, the contract's
+                      `refuses_vlan_tag`).
+                - [ ] e1000 notices a removed device only at `link_changed()` (STATUS
+                      all ones); a pending receive on a removed device waits for it.
+                - [ ] The segmenting TAP's packet contract skips `tagged_frame` (its
+                      capture reads the kernel's virtio_net_hdr socket without the
+                      VLAN auxdata the plain TAP's uses).
             - [ ] The bodies of `hal/nvme`'s `nvme.hpp`, `hal/virtio`'s `blk.hpp` and
                   `libraries/storage/sd`'s `card.hpp` move into `detail/` as a pure move
                   (upkeep), so each header gets back a short summary of its errors (the

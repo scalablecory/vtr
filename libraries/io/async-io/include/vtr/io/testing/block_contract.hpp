@@ -421,20 +421,6 @@ vtr::task<void> cancel_in_flight(F& f, report& r) {
   VTR_CONTRACT(r, co_await read_is(f, 26, 1, 10));
 }
 
-// Runs one case; a vtr::failure that escapes it (a converted device throwing where the case
-// expected a value) fails the case instead of reaching the fixture's detached task.
-template <class F>
-vtr::task<void> guarded(vtr::task<void> (*fn)(F&, report&), F& fixture, report& results) {
-  bool threw = false;
-  try {
-    co_await fn(fixture, results);
-  } catch (const vtr::failure&) {
-    threw = true;
-  }
-  if (threw && results.ok())
-    results.expr = "an operation threw a vtr::failure the case did not expect";
-}
-
 } // namespace block_cases
 
 // failed_device_throws is last: it leaves the device failed.

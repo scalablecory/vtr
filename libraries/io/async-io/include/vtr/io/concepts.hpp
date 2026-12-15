@@ -49,6 +49,7 @@
 #include <vtr/io/block.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
+#include <vtr/io/packet.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::io {
@@ -218,14 +219,16 @@ struct packet_capabilities {
 //  try_transmit(lease): queues one frame (the active region) and takes ownership of the
 //    lease until the device is done with it. error::no_buffer_space when the transmit
 //    queue is full; the frame is dropped and the lease released.
-// Values: a received frame's size; canceled; no_buffer_space from try_transmit (4.4: the
-//   ring drains) and from receive (slots). A frame that is malformed, truncated or fails
-//   its checksum is delivered, not refused: the stack above counts and drops it (4.3).
-// Throws: io_failure from receive and try_transmit once the device has failed (a broken
-//   ring, a device that went away: 4.6), the lease released; invalid_argument from
-//   try_transmit for a frame the device cannot carry (empty, or longer than the MTU and
-//   header) (R10); state_conflict (closed) on a device that was stopped. Starting the
-//   device (the implementation's) throws io_failure or invalid_argument.
+// Values (packet.hpp's is_packet_outcome): a received frame's size; canceled;
+//   no_buffer_space from try_transmit (4.4: the ring drains) and from receive (slots);
+//   message_too_long from receive, a frame longer than the lease, dropped (4.3: the peer
+//   chooses its length). A frame that is malformed, truncated or fails its checksum is
+//   delivered, not refused: the stack above counts and drops it (4.3).
+// Throws (packet.hpp's raise_packet_failure): io_failure from receive and try_transmit
+//   once the device has failed (a broken ring, a device that went away: 4.6), the lease
+//   released; invalid_argument from try_transmit for a frame the device cannot carry
+//   (empty, or longer than the MTU and header, a VLAN tag's 4 bytes allowed: frame_fits)
+//   (R10); state_conflict (closed) on a device that was stopped.
 template <class P>
 concept packet_device = requires(P& p, vtr::lease l, cancel_token t) {
   { p.receive(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;

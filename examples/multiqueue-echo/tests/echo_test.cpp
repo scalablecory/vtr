@@ -40,7 +40,7 @@ struct idle_queue {
   io::testing::ready<io::completion<std::size_t>> receive(lease l, io::cancel_token) {
     return {{std::unexpected(io::error::closed), std::move(l)}};
   }
-  bool try_transmit(lease) { return true; }
+  io::outcome<void> try_transmit(lease) { return {}; }
 };
 
 // Every other timer the core has armed: more than the bounded heap the executor once had.

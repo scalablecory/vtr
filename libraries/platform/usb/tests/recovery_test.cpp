@@ -59,9 +59,6 @@ TEST_CASE("usb: review P13BU-12 sends a function never takes time out and free t
 
 // --- teardown (review P13BU-11) -------------------------------------------------------------
 
-task<void> receive_into(ecm& e, lease l, io::completion<std::size_t>& out) {
-  out = co_await e.receive(std::move(l));
-}
 task<void> detach_later(ecm_fixture& f, io::result<void>& out) {
   co_await f.b.ex.sleep_for(time::milliseconds(5));
   CHECK_EQ(f.e.in_flight(), 4u); // the frame, the next frame and its ZLP, the receive
@@ -69,8 +66,9 @@ task<void> detach_later(ecm_fixture& f, io::result<void>& out) {
 }
 task<void> detach_into(ecm& e, io::result<void>& out) { out = co_await e.detach({}); }
 task<void> receive_and_detach(ecm_fixture& f, io::completion<std::size_t>& rx,
-                              io::result<void>& out) {
-  co_await when_all(receive_into(f.e, f.b.pool.try_acquire(), rx), detach_later(f, out));
+                              io::testing::caught& rx_thrown, io::result<void>& out) {
+  co_await when_all(io::testing::receive_caught(f.e, f.b.pool.try_acquire(), &rx, &rx_thrown),
+                    detach_later(f, out));
 }
 
 TEST_CASE("usb: review P13BU-11 detach cancels what is in flight and returns once it completed") {
@@ -80,26 +78,26 @@ TEST_CASE("usb: review P13BU-11 detach cancels what is in flight and returns onc
   REQUIRE(f.send(100, 1));
   REQUIRE(f.send(128, 2));
   io::completion<std::size_t> rx{std::size_t{0}, {}};
+  io::testing::caught rx_thrown;
   io::result<void> r = std::unexpected(io::error::closed);
-  REQUIRE(f.b.run(receive_and_detach(f, rx, r)));
+  REQUIRE(f.b.run(receive_and_detach(f, rx, rx_thrown, r)));
   CHECK(r.has_value());
   CHECK_EQ(f.e.in_flight(), 0u);
-  CHECK(!rx.status && rx.status.error() == io::error::not_connected);
-  CHECK(!rx.buffer.empty()); // the receive's lease came back with it
-  rx.buffer.reset();
-  CHECK_EQ(f.b.pool.available(), f.b.pool.count());
-  CHECK_EQ(f.e.stats().tx_timeouts, 0u); // torn down, not timed out
+  const io::testing::caught lost{io::testing::thrown::io_failure, io::error::not_connected};
+  CHECK(rx_thrown == lost);
+  CHECK_EQ(f.b.pool.available(), f.b.pool.count()); // the receive's lease went back
+  CHECK_EQ(f.e.stats().tx_timeouts, 0u);            // torn down, not timed out
   CHECK_EQ(f.e.stats().detaches, 1u);
   CHECK(!f.e.ready());
   CHECK(f.e.link_changed() == std::optional<bool>(false));
-  // Detached: sends and receives fail with not_connected (a receive loop backs off and
-  // retries), not closed (it would stop).
-  lease l = f.b.pool.try_acquire();
-  l.append(60);
-  CHECK(f.e.try_transmit(std::move(l)).error() == io::error::not_connected);
+  // Detached: sends and receives throw io_failure (not_connected): a receive loop backs off
+  // and retries, where closed would stop it.
+  lease frame = f.b.pool.try_acquire();
+  frame.append(60);
+  CHECK(io::testing::caught_from([&] { (void)f.e.try_transmit(std::move(frame)); }) == lost);
   f.b.hc.hang = false;
-  auto again = f.receive_now();
-  CHECK(!again.status && again.status.error() == io::error::not_connected);
+  (void)f.receive_now();
+  CHECK(f.thrown == lost);
   // A second detach has nothing left to wait for.
   REQUIRE(f.b.run(detach_into(f.e, r)));
   CHECK(r.has_value());
@@ -137,10 +135,16 @@ struct recovery {
   static task<void> first_up(recovery& x, io::result<void>& out) {
     out = co_await x.sup.attempt({});
   }
+  // A send; one the function cannot take (lost, or not started) is a failure, as a full
+  // ring is (net::attach_device's rule).
   bool send(std::size_t n, std::uint8_t k) {
-    lease l = b.pool.try_acquire();
-    std::memset(l.append(static_cast<std::uint32_t>(n)).data(), k, n);
-    return e.try_transmit(std::move(l)).has_value();
+    lease frame = b.pool.try_acquire();
+    std::memset(frame.append(static_cast<std::uint32_t>(n)).data(), k, n);
+    try {
+      return e.try_transmit(std::move(frame)).has_value();
+    } catch (const vtr::failure&) {
+      return false;
+    }
   }
 };
 
@@ -148,7 +152,12 @@ template <class P>
 task<void> rx_loop(recovery<P>& x) {
   const io::cancel_token stop = x.stop.token();
   while (!stop.requested()) {
-    auto c = co_await x.e.receive(x.b.pool.try_acquire(), stop);
+    // net::receive_loop's rule: a thrown failure is its code.
+    io::completion<std::size_t> c{std::unexpected(io::error::io_failure), {}};
+    io::testing::caught thrown;
+    co_await io::testing::receive_caught(x.e, x.b.pool.try_acquire(), &c, &thrown, stop);
+    if (thrown.kind != io::testing::thrown::none)
+      c.status = std::unexpected(thrown.code);
     if (c.status) {
       ++x.rx_frames;
       continue;

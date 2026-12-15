@@ -492,6 +492,12 @@ TEST_CASE("sim: packet contract: a frame the port cannot carry throws invalid_ar
   print(r);
   CHECK(r.ok());
 }
+TEST_CASE("sim: packet contract: an 802.1Q-tagged frame of the MTU is carried whole") {
+  packet_fixture f;
+  auto r = io::testing::run_packet_case(f, "tagged_frame");
+  print(r);
+  CHECK(r.ok());
+}
 TEST_CASE("sim: packet contract: a failed port's receives and transmits throw io_failure") {
   packet_fixture f;
   auto r = io::testing::run_packet_case(f, "failed_device_throws");

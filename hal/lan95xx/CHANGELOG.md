@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- 13j E8 Packet devices (decision 0096): `device`'s receive and `try_transmit` throw:
+  `io_failure` with the code kept (`not_connected` after a loss, sends too, which were
+  `closed`; `unsupported` for a second STALL), `state_conflict` (`closed`) after `stop()`,
+  `invalid_argument` for a refused frame or lease (was `message_too_long` for a frame).
+  A sent frame fits `io::frame_fits`: an 802.1Q-tagged frame of the MTU is sent. The
+  packet contract's converted cases run (unplugging the adapter fails the device).
 - A deadline on each send, as `cdc::ecm_device`'s: `tx_limit` (default `transmit_limit`,
   2 s) from `try_transmit`, then the transfer is canceled and counted in
   `stats().tx_timeouts`; the slot is freed only at its terminal completion. Each TX slot

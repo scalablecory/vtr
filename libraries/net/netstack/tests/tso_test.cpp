@@ -278,6 +278,7 @@ TEST_CASE("netstack-tso: the reference segmenter keeps CWR on the first piece, F
 namespace {
 struct segmenting_fixture {
   using device_type = net::testing::offload_port;
+  static constexpr bool throws_failures = true; // a refused frame throws (decision 0096)
   segmenting_fixture()
       : w(4), b(w), seg(b), port(seg, {{0x02, 0, 0, 0, 0, 1}}), peer(seg, {{0x02, 0, 0, 0, 0, 2}}),
         dev(port, tso_max) {}

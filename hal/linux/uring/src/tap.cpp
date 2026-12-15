@@ -53,6 +53,15 @@ io::result<opened> open_tap(const char* name, short extra, bool vnet) noexcept {
   ::close(q);
   return opened{fd, static_cast<std::uint16_t>(std::clamp(ifr.ifr_mtu, 576, 1500))};
 }
+
+// Whether a write's result says the interface is gone: EBADFD for a descriptor whose TAP
+// was deleted, or EIO. Another errno (EINVAL for a frame the TAP refuses) is that frame's.
+bool interface_gone(std::int64_t res) noexcept { return res == -EBADFD || res == -EIO; }
+// Whether a read's completion failed the device: every code from_errno gives io_failure
+// (EBADFD, EIO); the rest are the read's own (closed, canceled, a short lease).
+bool read_failed_device(const io::completion<std::size_t>& done) noexcept {
+  return !done.status && done.status.error() == io::error::io_failure;
+}
 } // namespace
 
 io::result<tap_device> tap_device::open(ring& r, const char* name, io::mac_address mac,
@@ -93,44 +102,56 @@ tap_device::~tap_device() {
   delete shared_;
 }
 
-io::result<void> tap_device::try_transmit(vtr::lease l) noexcept {
+io::completion<std::size_t> tap_device::receive_awaiter::await_resume() {
+  auto c = inner_.await_resume();
+  if (read_failed_device(c))
+    state_->failed = true;
+  return io::packet_received(std::move(c));
+}
+
+io::outcome<void> tap_device::try_transmit(vtr::lease frame) {
   ring& r = h_.owner();
+  if (!io::frame_fits(mtu_, frame.bytes()))
+    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
+  if (shared_->failed)
+    vtr::raise<vtr::io_failure>(io::error::io_failure);
   if (shared_->in_flight >= tx_queue_) {
     ++shared_->stats.tx_dropped;
     return std::unexpected(io::error::no_buffer_space);
   }
   auto& table = r.table();
-  auto* s = table.allocate();
-  if (!s) {
+  auto* slot = table.allocate();
+  if (!slot) {
     ++shared_->stats.tx_dropped;
     return std::unexpected(io::error::no_buffer_space);
   }
   ::io_uring_sqe* e = r.sqe();
   if (!e) {
-    table.release(*s);
+    table.release(*slot);
     ++shared_->stats.tx_dropped;
     return std::unexpected(io::error::no_buffer_space);
   }
-  s->buffer = std::move(l);
-  auto b = s->buffer.bytes();
+  slot->buffer = std::move(frame);
+  auto b = slot->buffer.bytes();
   e->opcode = IORING_OP_WRITE;
   e->fd = h_.fd();
   e->addr = reinterpret_cast<std::uint64_t>(b.data());
   e->len = static_cast<std::uint32_t>(b.size());
   e->off = ~std::uint64_t{0};
-  e->user_data = table.id_of(*s).pack();
-  s->payload.on_terminal = [](void* ctx, std::int64_t res) noexcept {
+  e->user_data = table.id_of(*slot).pack();
+  slot->payload.on_terminal = [](void* ctx, std::int64_t res) noexcept {
     auto* sh = static_cast<shared*>(ctx);
     --sh->in_flight;
     if (res < 0)
       ++sh->stats.tx_errors;
+    sh->failed = sh->failed || interface_gone(res);
   };
-  s->payload.ctx = shared_;
+  slot->payload.ctx = shared_;
   ++shared_->in_flight;
   ++shared_->stats.tx_frames;
   // Fire and forget: the slot is abandoned at once, so its terminal completion releases the
   // buffer back to its pool.
-  table.abandon(*s);
+  table.abandon(*slot);
   return {};
 }
 
@@ -219,6 +240,7 @@ struct segmenting_tap_device::state {
   };
   stats_t stats;
   std::uint32_t in_flight = 0;
+  bool failed = false; // a read or write found the interface gone: until destruction
   record* records = nullptr;
   record* free = nullptr;
   explicit state(std::uint32_t n) : records(new record[n]) {
@@ -271,33 +293,36 @@ segmenting_tap_device::~segmenting_tap_device() {
   delete state_;
 }
 
-io::completion<std::size_t> segmenting_tap_device::receive_awaiter::await_resume() noexcept {
+io::completion<std::size_t> segmenting_tap_device::receive_awaiter::await_resume() {
   auto c = inner_.await_resume();
+  if (read_failed_device(c))
+    state_->failed = true;
   if (!c.status)
-    return c;
+    return io::packet_received(std::move(c));
   if (*c.status < vnet_header) { // no header: nothing to hand on
-    ++stats_->rx_short;
-    c.buffer.clear();
-    return {std::unexpected(io::error::io_failure), std::move(c.buffer)};
+    ++state_->stats.rx_short;
+    io::raise_packet_failure(io::error::io_failure); // the lease goes back as `c` unwinds
   }
   c.buffer.trim_front(vnet_header);
   return {*c.status - vnet_header, std::move(c.buffer)};
 }
 
-io::result<void> segmenting_tap_device::send(vtr::lease l, std::uint32_t segment_size) noexcept {
+io::outcome<void> segmenting_tap_device::send(vtr::lease frame, std::uint32_t segment_size) {
   ring& r = h_.owner();
-  const auto f = l.bytes();
-  if (f.empty() || f.size() > (segment_size ? max_segmented_frame : 14u + mtu_))
-    return std::unexpected(io::error::message_too_long);
+  const auto f = frame.bytes();
+  if (segment_size ? f.empty() || f.size() > max_segmented_frame : !io::frame_fits(mtu_, f))
+    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
   std::byte hdr[vnet_header]{};
   bool csum = false;
   if (segment_size != 0) {
     if (!gso_header(hdr, f, segment_size))
-      return std::unexpected(io::error::invalid_argument);
+      vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
   } else {
     csum = mark_checksum(hdr, f);
   }
   state& st = *state_;
+  if (st.failed)
+    vtr::raise<vtr::io_failure>(io::error::io_failure);
   if (!st.free) {
     ++st.stats.tx_dropped;
     return std::unexpected(io::error::no_buffer_space);
@@ -316,7 +341,7 @@ io::result<void> segmenting_tap_device::send(vtr::lease l, std::uint32_t segment
   }
   state::record* rec = std::exchange(st.free, st.free->next_free);
   std::memcpy(rec->hdr, hdr, vnet_header);
-  s->buffer = std::move(l);
+  s->buffer = std::move(frame);
   const auto b = s->buffer.bytes();
   rec->iov[0] = {rec->hdr, vnet_header};
   rec->iov[1] = {b.data(), b.size()};
@@ -334,6 +359,7 @@ io::result<void> segmenting_tap_device::send(vtr::lease l, std::uint32_t segment
     o.free = rc;
     if (res < 0)
       ++o.stats.tx_errors;
+    o.failed = o.failed || interface_gone(res);
   };
   s->payload.ctx = rec;
   ++st.in_flight;

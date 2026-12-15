@@ -213,5 +213,9 @@
   "to": "(void)0;",
   "test": "m1_sim_rpi_3b_lan_usb_loss",
   "why": "the LAN9514 image runs the USB supervisor"
- }
+ },
+ {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "      if (!result_ && result_.error() == io::error::unsupported)\n        vtr::raise<vtr::io_failure>(io::error::unsupported);", "to": "      if (false)\n        vtr::raise<vtr::io_failure>(io::error::unsupported);", "test": "lan95xx_test", "filter": "a halted bulk IN is cleared within the receive", "why": "a halt whose clear stalls is the device's io_failure (unsupported)"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "      io::raise_packet_failure(down() ? io::error::not_connected : io::error::closed);", "to": "      io::raise_packet_failure(io::error::closed);", "test": "lan95xx_test", "filter": "a device gone from the bus stops the driver", "why": "a send after a disconnect throws io_failure (not_connected), not state_conflict"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "    if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "    if (n == 0 || n > capabilities().mtu + 14u)", "test": "lan95xx_test", "filter": "passes the packet contract", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "      if (l.capacity() < total) // no room for the command words\n        io::raise_packet_failure(io::error::invalid_argument);", "to": "      if (l.capacity() < total) // no room for the command words\n        return std::unexpected(io::error::no_buffer_space);", "test": "lan95xx_test", "filter": "no room for its command words", "why": "a frame with no room for its command words throws invalid_argument, not a no_buffer_space value"}
 ]

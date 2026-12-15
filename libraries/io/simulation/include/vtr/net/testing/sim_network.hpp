@@ -36,22 +36,31 @@ public:
   auto receive(vtr::lease l, io::cancel_token token = {}) noexcept {
     return p_->receive(std::move(l), token);
   }
-  io::result<void> try_transmit(vtr::lease l) noexcept {
+  // Throws: what the port's try_transmit throws (decision 0096).
+  io::outcome<void> try_transmit(vtr::lease l) {
     if (csum_ && complete_checksum(l.bytes()))
       ++checksums_completed;
     return p_->try_transmit(std::move(l));
   }
   // The frame is taken whole; a piece the port has no room for is lost on the wire (the
   // device accepted the frame: TCP recovers it), as a NIC's would be.
-  io::result<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) noexcept {
-    if (l.size() > tso_max_)
-      return std::unexpected(io::error::message_too_long);
+  // Throws: invalid_argument for a frame over tso_max_frame or one that is not a TCP
+  // segment to cut (segmentation_detail::find_layout), or a segment size of 0; the port's
+  // failure (io_failure) once a piece met it.
+  io::outcome<void> try_transmit_segmented(vtr::lease l, std::uint32_t segment_size) {
+    segmentation_detail::layout layout;
+    if (l.size() > tso_max_ || segment_size == 0 ||
+        !segmentation_detail::find_layout(l.bytes(), layout))
+      io::raise_packet_failure(io::error::invalid_argument);
     ++frames_segmented;
     if (!partial_checksum_ok(l.bytes())) { // a NIC would send garbage: count it, drop it
       ++bad_frames;
       return {};
     }
     largest_frame = std::max<std::size_t>(largest_frame, l.size());
+    // segment_tcp_frame is noexcept: a piece's thrown failure is kept as its code and
+    // raised once the frame is done (a test double's conversion boundary).
+    std::optional<io::error> failed;
     const bool ok = segment_tcp_frame(l.bytes(), segment_size, scratch_, [&](auto piece) {
       vtr::lease x = pieces_.try_acquire();
       if (x.empty()) {
@@ -62,11 +71,17 @@ public:
                   piece.size());
       ++pieces_sent;
       largest_piece = std::max<std::size_t>(largest_piece, piece.size());
-      if (!p_->try_transmit(std::move(x)))
-        ++pieces_lost;
+      try {
+        if (!p_->try_transmit(std::move(x)))
+          ++pieces_lost;
+      } catch (const vtr::failure& f) {
+        failed = f.code();
+      }
     });
     if (!ok)
       ++bad_frames;
+    if (failed)
+      io::raise_packet_failure(*failed);
     return {};
   }
   [[nodiscard]] io::mac_address mac() const noexcept { return p_->mac(); }

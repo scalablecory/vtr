@@ -63,8 +63,9 @@ Footprint gate: `usb_footprint`
 - `include/vtr/usb/hub.hpp`: the hub class: `parse_hub_descriptor`,
   `parse_port_status`, port requests and `hub_device` (power, port status, port reset,
   port disable, `enumerate_port`).
-- `include/vtr/usb/cdc_ecm.hpp`: CDC and ECM constants, `find_ecm`,
-  `parse_notification`, `ecm_device`.
+- `include/vtr/usb/cdc_descriptors.hpp`: CDC and ECM constants, `find_ecm`,
+  `parse_notification`.
+- `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`.
 - `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
   `parse_report`, `to_ascii`, `keyboard` (its model is in `tests/hid_test.cpp`).
 - `include/vtr/usb/recovery.hpp`: `find_function` (the ECM function of an enumerated
@@ -105,6 +106,35 @@ then rebuilds the pipes (toggles at DATA0). No completion of a torn-down functio
 reach a restarted one: nothing is resubmitted after detach, and start waits for every
 terminal completion.
 
+### Errors
+
+`ecm_device`'s packet operations are converted (decision 0096; `io::packet_device`'s
+comment, `vtr/io/packet.hpp`); its `start()` and `detach()`, the transfers, enumeration,
+hubs and the supervisor keep their `io::result` codes. A receive throws from its awaiter's
+`await_resume` (the completion callbacks stay `noexcept`), with the caller's lease back
+in its pool first; `try_transmit` throws before taking the frame, which goes back to its
+pool during unwinding.
+
+- `io_failure` (`not_connected`): every receive and send once the function is lost: a
+  transfer failed with `not_connected` (`gone()`), or `detach()` tore it down; until the
+  next `start()`. The code is kept, so `net::receive_loop` backs off and retries rather
+  than ending as it does on `closed`.
+- `io_failure` (`unsupported`): a receive whose bulk IN stalled again after its halt was
+  cleared; `io_failure` with the controller's code for a receive whose transfer or halt
+  clear failed otherwise.
+- `state_conflict` (`closed`): before `start()`.
+- `invalid_argument` (`invalid_argument`): a frame that is empty or longer than
+  `max_segment()` (with wMaxSegmentSize clamped to 1514, an 802.1Q-tagged frame of the
+  MTU is refused: the packet contract runs with `refuses_vlan_tag`), and a receive lease
+  short of `receive_room()`.
+
+Values: a received frame's size; `canceled`; `message_too_long` for a frame that never
+ends within `discard_limit` transfers (the function chose its length: line-rate input);
+`no_buffer_space` from `try_transmit` when the slots it needs are taken. A send that
+fails or times out after `try_transmit` returned is counted (`tx_errors`, `tx_timeouts`),
+not reported to the sender. The callers' conversion boundary is netstack's
+`attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
+
 ## Limits and frames
 
 - Control requests time out after `request_limit` (5 s); every request, send and pause
@@ -126,14 +156,14 @@ terminal completion.
   that never ends fails the receive with `message_too_long` after `discard_limit` (64)
   transfers, so a babbling function shows in the counters and the caller's back-off.
 - ECM halts: a STALL on the bulk IN is cleared and the receive tried again, once per
-  receive (`halts`); a stalled send fails (`tx_errors`) and clears the OUT endpoint's
+  receive (`halts`; a second throws `io_failure`); a stalled send fails (`tx_errors`) and clears the OUT endpoint's
   halt, the sends queued behind it failing until the clear is done. The notification
   endpoint is cleared by `run`.
 - ECM sends: `tx_limit` (`transmit_limit`, 2 s) from `try_transmit`. Timed-out sends
   are counted in `tx_timeouts`.
 - Teardown: `detach()` waits up to `detach_limit` (1 s), looking every 1 ms, then fails
-  with `timed_out` (call it again). While detached, sends and receives fail with
-  `not_connected` (so `net::receive_loop` backs off instead of stopping); a restarted
+  with `timed_out` (call it again). While detached, sends and receives throw `io_failure`
+  (`not_connected`; `net::receive_loop` backs off instead of stopping); a restarted
   function with another MAC address or segment size is refused with
   `address_unavailable` (`refused`). `link_changed()` reports an outage shorter than the
   caller's look as a down, then an up.

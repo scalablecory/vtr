@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- 13j E8 Packet devices (decision 0096): `ecm_device`'s receive and `try_transmit` throw:
+  `io_failure` with the code kept (`not_connected` once the function is lost;
+  `unsupported` for a second STALL), `state_conflict` (`closed`) before start,
+  `invalid_argument` for a refused frame (was `message_too_long`) or receive lease. A
+  function a transfer found gone (`gone()`) refuses sends and receives at once, as after
+  `detach()`. The constants, `find_ecm` and `parse_notification` moved to
+  `cdc_descriptors.hpp` (`cdc_ecm.hpp` includes it). The packet contract runs its
+  converted cases (unplugging the function fails the device; `refuses_vlan_tag`).
 - Decision 0093 (arming a timer cannot fail): `timer_failures` is removed from
   `ecm_device`, the supervisor and `hid::keyboard`; their waits are `io::pause_until`
   again (the `backoff_until` of P13B-C1 below is gone); a control request or send no

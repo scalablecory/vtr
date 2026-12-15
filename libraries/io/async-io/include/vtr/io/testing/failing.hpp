@@ -1,7 +1,8 @@
-// I/O objects whose every operation fails at once, for testing that a retry loop suspends
-// on failure instead of spinning (a failure is not a timeout), and that an adapter
-// (legacy.hpp) gives the old form of what they throw. Each counts its calls, so a test can
-// bound the attempts made in a span of virtual time.
+// I/O objects whose every operation fails at once (streams, listeners, datagram sockets,
+// block and packet devices), for testing that a retry loop suspends on failure instead of
+// spinning (a failure is not a timeout), and that an adapter (legacy.hpp) gives the old
+// form of what they throw. Each counts its calls, so a test can bound the attempts made in
+// a span of virtual time.
 #pragma once
 
 #include <coroutine>
@@ -115,5 +116,28 @@ struct failing_block_device {
   }
 };
 static_assert(block_device<failing_block_device>);
+
+// A packet device that is broken: every receive and try_transmit fails with `err`, thrown
+// as a converted device throws it (raise_packet_failure: io_failure by default) unless it
+// is a value (is_packet_outcome for a receive: canceled, no_buffer_space, message_too_long;
+// is_outcome for try_transmit). Counts its calls.
+struct failing_packet_device {
+  error err = error::io_failure;
+  unsigned receives = 0, transmits = 0;
+  ready_raising<completion<std::size_t>, is_packet_outcome, &raise_packet_failure>
+  receive(vtr::lease buffer, cancel_token = {}) {
+    ++receives;
+    return {{std::unexpected(err), std::move(buffer)}};
+  }
+  // Throws: what raise_packet_failure throws for `err`, unless it is no_buffer_space.
+  outcome<void> try_transmit(vtr::lease frame) {
+    ++transmits;
+    frame.reset();
+    return transmit_failed(err);
+  }
+  mac_address mac() const noexcept { return {{0x02, 0, 0, 0, 0, 0x0f}}; }
+  packet_capabilities capabilities() const noexcept { return {}; }
+};
+static_assert(packet_device<failing_packet_device>);
 
 } // namespace vtr::io::testing

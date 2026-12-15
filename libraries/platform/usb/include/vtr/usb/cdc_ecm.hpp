@@ -33,14 +33,12 @@
 // of its own (a receive waits for its data without one either); the receive's token
 // cancels it.
 //
-// Transmit: try_transmit queues the frame as a bulk OUT transfer, followed by a
-// zero-length transfer when its length is a multiple of the packet size, on one of
-// `tx_slots` slots; with none free it fails with no_buffer_space (counted). The slot
-// releases the lease when the controller completes it. Each send has a deadline,
-// `tx_limit` (2 s) from try_transmit (review P13BU-12): a function that NAKs its bulk OUT
-// forever (the controller retries NAKs) does not keep the slots. At the deadline the
-// transfer is canceled; it completes (timed out, counted in tx_timeouts) when the
-// controller let go of the lease, and only then is the slot free.
+// Transmit: try_transmit queues the frame as a bulk OUT transfer (and a zero-length one
+// when its length is a multiple of the packet size) on one of `tx_slots` slots; with none
+// free it is no_buffer_space (counted). A slot releases the lease when the controller
+// completes it. Each send has a deadline, `tx_limit` from try_transmit, so a function that
+// NAKs its bulk OUT forever does not keep the slots: the transfer is canceled, and the
+// slot is free once it completes (timed out, counted in tx_timeouts).
 //
 // Notifications (run()): the interrupt endpoint is read every `notify_period` into a
 // buffer of whole cache lines (`dma_line`), so a non-coherent domain's maintenance of it
@@ -48,16 +46,14 @@
 // 6.3.1), reported through link_changed(). A function without the endpoint is taken as
 // always connected.
 //
-// Loss and recovery (review P13BU-11): a transfer that fails with not_connected marks the
-// function gone(). detach() tears it down: the device stops taking sends and receives
-// (both fail with not_connected from then on, so a receive loop backs off rather than
-// stops), the link goes down, every transfer in flight is canceled, and detach() returns
-// once each has completed (the controller let go of its buffer; the leases are back).
-// start() may then bring up the function again, enumerated anew (recovery.hpp does it):
-// only a function with the MAC address and segment size the device had (what the stack
-// was set up with) is taken (address_unavailable otherwise, the device staying down),
-// and the link comes up. link_changed() reports an outage that went down and up between
-// two calls as a down, then an up.
+// Loss and recovery: a transfer that fails with not_connected marks the function gone().
+// detach() tears it down: sends and receives throw io_failure (not_connected) from then
+// on, so a receive loop backs off rather than stops; the link goes down, every transfer in
+// flight is canceled, and detach() returns once each has completed (the leases back).
+// start() may bring up the function again, enumerated anew (recovery.hpp): only one with
+// the MAC address and segment size the device had is taken (address_unavailable
+// otherwise), and the link comes up. link_changed() reports an outage between two calls
+// as a down, then an up. What throws and what is a value: README, Errors.
 #pragma once
 
 #include <array>
@@ -71,26 +67,15 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/io/packet.hpp>
 #include <vtr/io/timer.hpp>
+#include <vtr/usb/cdc_descriptors.hpp>
 #include <vtr/usb/enumerate.hpp>
 #include <vtr/usb/host.hpp>
 #include <vtr/usb/usb.hpp>
 
 namespace vtr::usb::cdc {
 
-inline constexpr std::uint8_t class_communications = 0x02, subclass_ethernet = 0x06,
-                              class_data = 0x0a;
-inline constexpr std::uint8_t subtype_header = 0x00, subtype_union = 0x06, subtype_ethernet = 0x0f;
-inline constexpr std::uint8_t request_set_ethernet_packet_filter = 0x43;
-// SET_ETHERNET_PACKET_FILTER bits (ECM 6.2.4).
-inline constexpr std::uint16_t filter_promiscuous = 1u << 0, filter_all_multicast = 1u << 1,
-                               filter_directed = 1u << 2, filter_broadcast = 1u << 3,
-                               filter_multicast = 1u << 4;
-inline constexpr std::uint8_t notify_network_connection = 0x00,
-                              notify_connection_speed_change = 0x2a;
-inline constexpr std::uint16_t ethernet_header = 14;
-// The longest frame this driver delivers or sends (no FCS; no VLAN tag).
-inline constexpr std::uint16_t max_frame = 1514;
 // The cache line a DMA buffer the driver owns is aligned to and fills (the Cortex-A53's
 // and A72's 64 bytes): the notification buffer.
 inline constexpr std::size_t dma_line = 64;
@@ -136,117 +121,6 @@ private:
   hook a_, b_;
 };
 } // namespace ecm_detail
-
-// What find_ecm found.
-struct ecm_function {
-  std::uint8_t configuration = 0; // bConfigurationValue
-  std::uint8_t control_interface = 0;
-  std::uint8_t data_interface = 0;
-  std::uint8_t data_alternate = 0;
-  std::uint8_t mac_string = 0;   // iMACAddress
-  std::uint16_t max_segment = 0; // wMaxSegmentSize, at most max_frame
-  endpoint_descriptor bulk_in{}, bulk_out{};
-  std::optional<endpoint_descriptor> notify{}; // interrupt IN on the control interface
-};
-
-// The ECM function of a configuration (read_configuration's bytes), or nothing if it has
-// none, or its descriptors are malformed, or it lacks the Union or Ethernet descriptor or
-// a data alternate setting with both bulk endpoints. wMaxSegmentSize below 64 is refused;
-// above max_frame it is taken as max_frame (this driver's limit).
-constexpr std::optional<ecm_function> find_ecm(std::span<const std::byte> config) noexcept {
-  const auto head = parse_configuration_header(config);
-  if (!head || head->total_length > config.size())
-    return std::nullopt;
-  config = config.first(head->total_length);
-  ecm_function f;
-  f.configuration = head->value;
-  // Pass 1: the communications interface, its functional descriptors and its endpoint.
-  bool in_control = false, have_control = false, have_union = false, have_ether = false;
-  {
-    descriptor_walker w(config);
-    while (const auto v = w.next()) {
-      if (const auto i = parse_interface(*v)) {
-        if (have_control && in_control)
-          break; // the first ECM interface only
-        in_control = i->interface_class == class_communications &&
-                     i->interface_subclass == subclass_ethernet && i->alternate == 0;
-        if (in_control) {
-          have_control = true;
-          f.control_interface = i->number;
-        }
-        continue;
-      }
-      if (!in_control)
-        continue;
-      if (v->type == descriptor::cs_interface && v->bytes.size() >= 3) {
-        const std::uint8_t sub = detail::u8(v->bytes, 2);
-        if (sub == subtype_union && v->bytes.size() >= 5 && !have_union) {
-          if (detail::u8(v->bytes, 3) != f.control_interface)
-            return std::nullopt; // the master is the communications interface (CDC 5.2.3.2)
-          f.data_interface = detail::u8(v->bytes, 4);
-          have_union = true;
-        } else if (sub == subtype_ethernet && v->bytes.size() >= 13 && !have_ether) {
-          f.mac_string = detail::u8(v->bytes, 3);
-          f.max_segment = detail::u16(v->bytes, 8);
-          have_ether = true;
-        }
-      } else if (const auto e = parse_endpoint(*v)) {
-        if (e->type == transfer_type::interrupt && e->dir() == direction::in && !f.notify)
-          f.notify = *e;
-      }
-    }
-    if (w.malformed() || !have_control || !have_union || !have_ether || f.mac_string == 0 ||
-        f.max_segment < 64)
-      return std::nullopt;
-    if (f.max_segment > max_frame)
-      f.max_segment = max_frame;
-  }
-  // Pass 2: the data interface's alternate setting with a bulk IN and a bulk OUT.
-  descriptor_walker w(config);
-  bool in_data = false, have_in = false, have_out = false;
-  std::uint8_t alt = 0;
-  while (const auto v = w.next()) {
-    if (const auto i = parse_interface(*v)) {
-      if (in_data && have_in && have_out)
-        break;
-      in_data = i->number == f.data_interface && i->interface_class == class_data;
-      alt = i->alternate;
-      have_in = have_out = false;
-      continue;
-    }
-    if (!in_data)
-      continue;
-    if (const auto e = parse_endpoint(*v); e && e->type == transfer_type::bulk) {
-      if (e->dir() == direction::in && !have_in) {
-        f.bulk_in = *e;
-        have_in = true;
-      } else if (e->dir() == direction::out && !have_out) {
-        f.bulk_out = *e;
-        have_out = true;
-      }
-    }
-  }
-  if (w.malformed() || !in_data || !have_in || !have_out)
-    return std::nullopt;
-  f.data_alternate = alt;
-  return f;
-}
-
-// A notification on the interrupt endpoint (CDC 6.3): the header, and for
-// NETWORK_CONNECTION the state. Nothing for fewer than 8 bytes, a header that is not a
-// class notification to an interface (bmRequestType 0xA1), or a wLength past the bytes.
-struct notification {
-  std::uint8_t code = 0;
-  std::uint16_t value = 0, index = 0, length = 0;
-};
-constexpr std::optional<notification> parse_notification(std::span<const std::byte> s) noexcept {
-  if (s.size() < 8 || detail::u8(s, 0) != 0xa1)
-    return std::nullopt;
-  notification n{detail::u8(s, 1), detail::u16(s, 2), detail::u16(s, 4), detail::u16(s, 6)};
-  if (n.length > s.size() - 8)
-    return std::nullopt;
-  return n;
-}
 
 struct ecm_stats {
   std::uint64_t rx_frames = 0, tx_frames = 0;
@@ -385,7 +259,8 @@ public:
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   // A transfer of the running function failed with not_connected: the device (or the
-  // port in front of it) went away. Cleared by start().
+  // port in front of it) went away, and sends and receives fail as after detach(). Cleared
+  // by start().
   [[nodiscard]] bool gone() const noexcept { return gone_; }
   // Transfers of this device the controller has not completed yet (sends, receives, the
   // notification read, halt clears).
@@ -487,8 +362,9 @@ public:
         result_ = std::unexpected(io::error::canceled);
         return true;
       }
-      if (!d_->ready_) { // detached after a loss: not_connected, so a receive loop retries
-        result_ = std::unexpected(d_->lost_ ? io::error::not_connected : io::error::closed);
+      if (!d_->ready_ || d_->gone_) { // lost: not_connected, so a receive loop retries
+        result_ =
+            std::unexpected(d_->lost_ || d_->gone_ ? io::error::not_connected : io::error::closed);
         return true;
       }
       if (t_.buffer.empty() || t_.buffer.capacity() < d_->receive_room()) {
@@ -503,8 +379,10 @@ public:
       ++d_->rx_ops_;
       d_->h_->submit(t_);
     }
-    io::completion<std::size_t> await_resume() noexcept {
-      return {std::move(result_), std::move(t_.buffer)};
+    io::completion<std::size_t> await_resume() { // a second STALL: the device's io_failure
+      if (!result_ && result_.error() == io::error::unsupported)
+        vtr::raise<vtr::io_failure>(io::error::unsupported);
+      return io::packet_received({std::move(result_), std::move(t_.buffer)});
     }
 
   private:
@@ -571,11 +449,12 @@ public:
     return {this, std::move(l), t};
   }
 
-  io::result<void> try_transmit(vtr::lease l) noexcept {
-    if (!ready_)
-      return std::unexpected(lost_ ? io::error::not_connected : io::error::closed);
+  // A frame of 1 to max_segment() bytes. Throws: README, Errors.
+  io::outcome<void> try_transmit(vtr::lease l) {
+    if (!ready_ || gone_)
+      io::raise_packet_failure(lost_ || gone_ ? io::error::not_connected : io::error::closed);
     if (l.size() == 0 || l.size() > f_.max_segment)
-      return std::unexpected(io::error::message_too_long);
+      io::raise_packet_failure(io::error::invalid_argument);
     const bool zlp = l.size() % out_.max_packet == 0;
     const std::size_t need = zlp ? 2 : 1;
     if (Slots - busy_slots_ < need) {
