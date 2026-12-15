@@ -25,7 +25,9 @@ to 4). This file is how tests are written here.
 
 - One behaviour per `TEST_CASE`, named for it as a sentence, so a matrix row can cite it
   and a failure says what broke. A count in output is asserted as a whole line or word,
-  never a substring ("1 item(s)" also matches "11 item(s)"). No review ids, phases or dates in names (ratcheted:
+  never a substring ("1 item(s)" also matches "11 item(s)"). A check of a displayed
+  number bounds its value, not only its form: a status line's NTP offset of
+  314,104,570 s passed a form-only regex on two architectures (2026-12-15). No review ids, phases or dates in names (ratcheted:
   the `history` check of `tools/check.py lint`).
 - A scenario records what it saw; a `TEST_CASE` checks the observable fields with
   `CHECK_EQ`, so a failure prints the values.
