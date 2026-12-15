@@ -8,7 +8,10 @@ configuration items use phase 12's `fat` and raw flash.
       outcomes (GAP-18, GAP-19):
   - [ ] Diagnostics out:
     - a pcapng writer fed by the stack's frame path;
-    - remote logging (RFC 5424 syslog over UDP and over TLS);
+    - remote logging (RFC 5424 syslog over UDP and over TLS), a sink of 12d's `log`;
+    - an Azure Application Insights exporter and an OpenTelemetry (OTLP/HTTP) one, both
+      `log` sinks, and both needing `json` and the HTTPS client (the owner, 2026-12-14:
+      the sink concept must allow them);
     - metrics in OpenMetrics text over the HTTP server;
     - a GDB remote serial protocol stub, for the boards in phase 15, where QEMU's
       gdbstub is gone. It is tested on QEMU over a serial port.
