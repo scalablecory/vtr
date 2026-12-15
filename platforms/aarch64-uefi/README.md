@@ -92,6 +92,8 @@ diagnosed and the run failed with status 35), `freestanding_link_probe_qemu`,
 screendump equals `tools/test-runner/screen_text.py`'s rendering pixel for pixel),
 `a64_display_none_qemu` and `a64_display_bltonly_qemu` (no display, no error),
 `a64_display_footprint_absent` (an image without the opt-in links none of the display),
+`a64_rtc_footprint_absent` (nor, without a call, the RTC's reading; `hello_web_qemu` reads
+it),
 `a64_runtime_bench_qemu` (the
 runtime's word loops against bytewise references), and the M1 tests `m1_uefi`,
 `m1_uefi_shipped`, `m1_uefi_idle`, `interop_uefi` (DHCP from dnsmasq and udhcpd, mDNS

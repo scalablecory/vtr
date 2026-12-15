@@ -118,6 +118,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
       --forbid "map_write_combining" --forbid "map_non_cacheable")
     set_tests_properties(a64_display_footprint_absent PROPERTIES
       LABELS "footprint;build-target:a64_boot_smoke")
+    # Nor the RTC's reading (rtc_seconds), which only an image that calls it links.
+    add_test(NAME a64_rtc_footprint_absent COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:a64_boot_smoke>
+      --forbid "rtc_seconds" --forbid "pl031")
+    set_tests_properties(a64_rtc_footprint_absent PROPERTIES
+      LABELS "footprint;build-target:a64_boot_smoke")
   endif()
 endif()
 # Host tests of the machine code are in hal/aarch64, of the tree reader in devicetree.

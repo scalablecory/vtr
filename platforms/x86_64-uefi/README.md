@@ -23,7 +23,7 @@ takes about 11 ms.
   alone (`pci_config_qemu` on q35 with a root port, `pci_config_nomcfg_qemu` on `pc`).
 - `src/entry.cpp`: `efi_main`, the boot order, the memory provider and heap, `finish()`,
   `rtc_seconds()` (GetTime through the runtime services the platform keeps mapped; linked
-  only into an image that calls it).
+  only into an image that calls it: `rtc_footprint_absent`; `hello_web_qemu` reads it).
 - `../uefi-common/src/runtime.cpp` (shared with `aarch64-uefi`): `memcpy` and the other C
   functions, coroutine frame pools, `vtr_panic_handler`, `std::terminate`.
 - `../uefi-common/src/display.cpp` (shared with `aarch64-uefi`): `display()`, the
