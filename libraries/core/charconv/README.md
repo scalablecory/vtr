@@ -134,30 +134,31 @@ boundary.
 ## Benchmarks
 
 2026-12-15, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), linux-clang (clang 20,
-optimized), not pinned, under the measurement lock (1-minute load 0.99 to 2.26), when
-the code was `json`'s; `tools/bench/collect.py --runs 5 json_bench`, fastest median of
-five:
+optimized), not pinned, under the measurement lock, `tools/bench/collect.py --runs 5
+charconv_bench`, fastest median of five. **Measured on a loaded machine** (1-minute load
+1.98 to 6.50, `--max-load 2.0`: other builds ran): the two columns, taken in one run,
+compare; the absolute figures wait for a quiet-machine rerun.
 
-| Benchmark | ns/op |
-|---|---|
-| `to_integer<int64_t>` "1234567" | 6.4 |
-| `to_double` "12.25" (short path) | 26.0 |
-| `to_double` "0.12345678901234567890" (exact path) | 331.3 |
-| `to_double` "2.2250738585072011e-308" (decimal path, smallest normal) * | 3,875 |
-| `to_double` "8e307" (decimal path, near the top) * | 2,177 |
-| `to_double` "1e-323" (decimal path, subnormal) * | 3,707 |
-| glibc `strtod` "0.12345678901234567890", for scale | 170.5 |
-| `format_double` 1234.0 (whole number) | 26.2 |
-| `format_double` 12.25 | 106.2 |
-| `format_double` 0.1 | 505.7 |
-| `format_double` 1.7976931348623157e308 (largest) | 20,751 |
-| `format_double` 4.9406564584124654e-324 (smallest) | 30,279 |
-| libstdc++ `std::to_chars` 0.1, for scale | 81.3 |
+| Input | charconv ns/op | hosted libstdc++ ns/op |
+|---|---|---|
+| `to_integer<int64_t>` "1234567" / `from_chars` | 14.7 | 9.7 |
+| `to_double` "12.25" (short path) / `from_chars` | 26.0 | 18.3 |
+| `to_double` "0.12345678901234567890" (exact path) / `from_chars` | 339.9 | 55.6 |
+| `to_double` "2.2250738585072011e-308" (exact path, smallest normal) | 3,870 | 32.8 |
+| `to_double` "8e307" (exact path, near the top) | 2,164 | 23.2 |
+| `to_double` "1e-323" (exact path, subnormal) | 3,713 | |
+| `format_double` 1234.0 (whole number) | 26.0 | |
+| `format_double` 12.25 | 101.8 | |
+| `format_double` 0.1 / `to_chars` | 488.9 | 81.7 |
+| `format_double` 1.7976931348623157e308 (largest) / `to_chars` | 20,839 | 49.9 |
+| `format_double` 4.9406564584124654e-324 (smallest) | 30,756 | |
+| `format_integer<int64_t>` -1234567 / `to_chars` | 7.5 | 9.9 |
+| `format_fixed` 1234.5678, 3 digits / `to_chars` fixed | 156.7 | 76.5 |
 
-\* Taken later the same day with the 60-digit first attempt, under the lock at a
-1-minute load of 1.92 to 4.58.
+glibc's `strtod` reads "0.12345678901234567890" in 172.2 ns in the same run.
 
 The decimal paths shift a decimal by powers of two: correct for every input, and two to
-six times slower than glibc and libstdc++ on ordinary numbers. Reading tries 60 digits
+six times slower than glibc and libstdc++ on ordinary numbers (libstdc++ uses
+Eisel-Lemire and Ryu, tables this library does not carry). Reading tries 60 digits
 first and needs all 800 only for a text that agrees with a midpoint between two doubles
 to about 54 significant digits.

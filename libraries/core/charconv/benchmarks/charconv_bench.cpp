@@ -152,4 +152,41 @@ BENCHMARK("charconv: format_double 4.9406564584124654e-324 (smallest)", n) {
   }
 }
 
+BENCHMARK("charconv: format_integer<int64_t> -1234567", n) {
+  char out[max_integer_chars<std::int64_t>];
+  volatile std::int64_t v = -1234567;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(format_integer(static_cast<std::int64_t>(v), out));
+    vtr::bench::clobber();
+  }
+}
+
+BENCHMARK("std: to_chars<int64_t> -1234567", n) {
+  char out[32];
+  volatile std::int64_t v = -1234567;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(std::to_chars(out, out + sizeof out, static_cast<std::int64_t>(v)));
+    vtr::bench::clobber();
+  }
+}
+
+BENCHMARK("charconv: format_fixed 1234.5678 with 3 digits", n) {
+  char out[max_fixed_chars(3)];
+  volatile double v = 1234.5678;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(format_fixed(v, 3, out));
+    vtr::bench::clobber();
+  }
+}
+
+BENCHMARK("std: to_chars fixed 1234.5678 with 3 digits", n) {
+  char out[32];
+  volatile double v = 1234.5678;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(
+        std::to_chars(out, out + sizeof out, v, std::chars_format::fixed, 3));
+    vtr::bench::clobber();
+  }
+}
+
 VTR_BENCH_MAIN

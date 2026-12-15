@@ -53,8 +53,10 @@ are the first application that uses phase 12's storage.
         text; double to fixed precision (a given number of fraction digits, correctly
         rounded) for the log and status pages. Each in its own object file, so an
         integer-only program links no floating-point code (a footprint gate checks it).
-  - [ ] Its README, benchmark against `std::to_chars`/`std::from_chars` (hosted), the
+  - [x] Its README, benchmark against `std::to_chars`/`std::from_chars` (hosted), the
         `new-library` gates.
+    - [ ] The benchmark's absolute numbers on a quiet machine: the README's were taken
+          at a 1-minute load of 1.98 to 6.50 (`--max-load 2.0`) and are labelled so.
   - [ ] An adversarial review of `charconv` in a fresh session.
   - [x] Tests the json fixes left (self-review 2026-12-15): one that fails when
         `to_double`'s `half_window` margin is too small (texts whose dropped digits sit
