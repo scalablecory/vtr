@@ -10,8 +10,16 @@ are the first application that uses phase 12's storage.
       benchmarked against zlib-ng and libdeflate. HTTP content coding and WebSocket
       permessage-deflate are separate adapter targets. The area needs a decision record
       (GAP-9).
-- [ ] `json`: a streaming reader and writer that don't allocate (RFC 8259), useful
-      without HTTP, benchmarked (GAP-10).
+- [x] `json`: a streaming reader and writer that don't allocate (RFC 8259), useful
+      without HTTP, benchmarked (GAP-10). `libraries/formats/json`, decision 0109.
+  - [ ] An adversarial review of `json` in a fresh session (the `adversarial-review`
+        skill).
+  - [ ] JSONTestSuite's files run as they are, from a checkout outside the tree, with
+        the results compared with `json_conformance_test`'s cases (the tests here are
+        written from the files' names).
+  - [ ] A double near the ends of the range or subnormal takes 18 to 31 µs to read or
+        write (README, "Known hazards"): a faster exact path (Eisel-Lemire before the big
+        decimal, Ryu-style shortest digits) if a peer's body of such numbers matters.
 - [ ] `web`: the high-level framework (routing, middleware, service lifecycle). Each of
       these is a separate target (GAP-10). The design is `research/web-minimal-api.md`.
       The acceptance example is the owner's (2026-12-13): a one-screen REST hello world

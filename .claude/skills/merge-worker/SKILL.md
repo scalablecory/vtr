@@ -188,6 +188,11 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   a branch merged meanwhile may call them.
 - `tools/ci.sh outer` in the background after the merges of a batch, and `tools/ci.sh
   status outer` before calling a feature done.
+- **Push main** once the checks pass (the owner, 2026-12-15): `git push origin main`,
+  after each worker merge, each self-review merge and the lead's own commits that
+  follow. Only `main`: never a `worktree-agent-*` branch, never a force push. A push
+  refused because `origin` moved means the owner pushed: fetch, merge, check, push. A
+  failing check means fix first, then push.
 
 Then act on the report's lists:
 

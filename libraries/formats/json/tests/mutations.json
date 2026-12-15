@@ -1,0 +1,314 @@
+[
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "if (c == (object ? '}' : ']'))",
+  "to": "if (c == '}' || c == ']')",
+  "test": "json_reader_test",
+  "why": "a close must match its open",
+  "filter": "a close that does not match"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "if (pos_ != end_)",
+  "to": "if (false)",
+  "test": "json_conformance_test",
+  "why": "trailing content after the top-level value",
+  "filter": "n_ structure"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "level.index = level.index == no_index ? 0 : level.index + 1;",
+  "to": "level.index = 0;",
+  "test": "json_reader_test",
+  "why": "array indices in the path",
+  "filter": "path names each value"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "path_[depth_ - 1] = path_element{{}, no_index};",
+  "to": "(void)0;",
+  "test": "json_reader_test",
+  "why": "a bad member name does not leave the previous member in the path",
+  "filter": "after an error the path"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "if (c < 0x20)",
+  "to": "if (false)",
+  "test": "json_conformance_test",
+  "why": "unescaped control characters in strings (RFC 8259 7)",
+  "filter": "n_ object and string"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "if (pos_[i] != word[i])",
+  "to": "if (false)",
+  "test": "json_conformance_test",
+  "why": "literal names spelled exactly (RFC 8259 3)",
+  "filter": "n_ array, literal"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "if (depth_ == max_depth)",
+  "to": "if (depth_ == max_depth + 1)",
+  "test": "json_reader_test",
+  "why": "the depth limit",
+  "filter": "nesting up to max_depth"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "if ((t == token::end_object || t == token::end_array) && depth_ == outer)",
+  "to": "if ((t == token::end_object || t == token::end_array) && (depth_ == outer || true))",
+  "test": "json_reader_test",
+  "why": "skip stops at the matching close, not a nested one",
+  "filter": "skip passes over"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp",
+  "from": "if (!escaped_ || (current_ != token::key && current_ != token::string))",
+  "to": "if (true)",
+  "test": "json_reader_test",
+  "why": "a string with escapes is decoded",
+  "filter": "borrowed, one with escapes decoded"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
+  "from": "low = 0xa0; // no overlong three-byte forms",
+  "to": "low = 0x80;",
+  "test": "json_reader_test",
+  "why": "overlong three-byte UTF-8",
+  "filter": "Table 3-7"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
+  "from": "high = 0x9f; // no surrogates",
+  "to": "high = 0xbf;",
+  "test": "json_reader_test",
+  "why": "UTF-8 encoded surrogates",
+  "filter": "Table 3-7"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
+  "from": "low = 0x90; // no overlong four-byte forms",
+  "to": "low = 0x80;",
+  "test": "json_reader_test",
+  "why": "overlong four-byte UTF-8",
+  "filter": "Table 3-7"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
+  "from": "high = 0x8f; // nothing over U+10FFFF",
+  "to": "high = 0xbf;",
+  "test": "json_reader_test",
+  "why": "code points over U+10FFFF",
+  "filter": "Table 3-7"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/utf8.hpp",
+  "from": "if (p[i] < 0x80 || p[i] > 0xbf)",
+  "to": "if (false)",
+  "test": "json_reader_test",
+  "why": "third and fourth bytes must be continuations",
+  "filter": "Table 3-7"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/string.hpp",
+  "from": "if (*high >= 0xdc00 && *high <= 0xdfff)",
+  "to": "if (false)",
+  "test": "json_conformance_test",
+  "why": "a lone low surrogate escape (RFC 8259 8.2)",
+  "filter": "i_ texts"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/string.hpp",
+  "from": "if (*low < 0xdc00 || *low > 0xdfff)",
+  "to": "if (false)",
+  "test": "json_conformance_test",
+  "why": "a high surrogate followed by anything but a low one",
+  "filter": "i_ texts"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/string.hpp",
+  "from": "if (out.size() - w < n)",
+  "to": "if (out.size() < n)",
+  "test": "json_reader_test",
+  "why": "a decoded escape that does not fit is overflow",
+  "filter": "too small is overflow"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/string.hpp",
+  "from": "return at == decoded.size();",
+  "to": "return true;",
+  "test": "json_reader_test",
+  "why": "a decoded name longer than the raw one is unequal",
+  "filter": "raw_equals compares"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/number.hpp",
+  "from": "    if (at < size && is_digit(text[at]))\n      return {};",
+  "to": "    (void)0;",
+  "test": "json_conformance_test",
+  "why": "no leading zeros (RFC 8259 6)",
+  "filter": "n_ array, literal and number"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/number.hpp",
+  "from": "if (magnitude > (std::numeric_limits<std::uint64_t>::max() - digit) / 10)",
+  "to": "if (false)",
+  "test": "json_number_test",
+  "why": "an integer past 64 bits is out_of_range, not wrapped",
+  "filter": "outside its type is out_of_range"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/number.hpp",
+  "from": "if (magnitude > limit)",
+  "to": "if (magnitude > limit + 1)",
+  "test": "json_number_test",
+  "why": "a negative integer under the type's minimum",
+  "filter": "outside its type is out_of_range"
+ },
+ {
+  "file": "libraries/formats/json/src/to_double.cpp",
+  "from": "if (p.exponent < -22 || p.exponent > 22)",
+  "to": "if (p.exponent < -30 || p.exponent > 30)",
+  "test": "json_number_test",
+  "why": "the short path only where both operands are exact",
+  "filter": "random decimal texts"
+ },
+ {
+  "file": "libraries/formats/json/src/to_double.cpp",
+  "from": "if (p.significant_digits > 19 || p.significand > max_exact)",
+  "to": "if (p.significant_digits > 19 || (p.significand > max_exact && false))",
+  "test": "json_number_test",
+  "why": "the short path only for significands a double holds exactly",
+  "filter": "random decimal texts"
+ },
+ {
+  "file": "libraries/formats/json/src/decimal.cpp",
+  "from": "return n > 0 && digits[n - 1] % 2 == 1;",
+  "to": "return true;",
+  "test": "json_number_test",
+  "why": "a tie rounds to even",
+  "filter": "boundaries read correctly rounded"
+ },
+ {
+  "file": "libraries/formats/json/src/decimal.cpp",
+  "from": "if (truncated)",
+  "to": "if (false)",
+  "test": "json_number_test",
+  "why": "a tie broken by a digit past the 800 kept",
+  "filter": "boundaries read correctly rounded"
+ },
+ {
+  "file": "libraries/formats/json/src/format_double.cpp",
+  "from": "const bool inclusive = mant % 2 == 0;",
+  "to": "const bool inclusive = false;",
+  "test": "json_number_test",
+  "why": "an even significand's rounding interval includes its ends",
+  "filter": "lie on its rounding boundary"
+ },
+ {
+  "file": "libraries/formats/json/src/format_double.cpp",
+  "from": "if (mant > std::uint64_t{1} << mantissa_bits || exp == min_exponent) {",
+  "to": "if (true) {",
+  "test": "json_number_test",
+  "why": "below a power of two the next double is half as far",
+  "filter": "powers of two"
+ },
+ {
+  "file": "libraries/formats/json/src/format_double.cpp",
+  "from": "return sci_length < fixed_length;",
+  "to": "return sci_length <= fixed_length;",
+  "test": "json_number_test",
+  "why": "fixed on a tie, as std::to_chars",
+  "filter": "written shortest, as std::to_chars"
+ },
+ {
+  "file": "libraries/formats/json/src/format_double.cpp",
+  "from": "if (d.dp > d.nd && !scientific(d.nd, d.dp)) {",
+  "to": "if (false) {",
+  "test": "json_number_test",
+  "why": "a whole number written in full has its own digits",
+  "filter": "written shortest, as std::to_chars"
+ },
+ {
+  "file": "libraries/formats/json/src/pointer.cpp",
+  "from": "if (c == '~') {",
+  "to": "if (false) {",
+  "test": "json_reader_test",
+  "why": "~ is ~0 in a pointer (RFC 6901 3)",
+  "filter": "path names each value"
+ },
+ {
+  "file": "libraries/formats/json/src/pointer.cpp",
+  "from": "if (!e.has_value()) { // not from the reader: write the rest as it is",
+  "to": "if (true) {",
+  "test": "json_reader_test",
+  "why": "member names are decoded in a pointer (RFC 6901 4)",
+  "filter": "pointer decodes escaped member names"
+ },
+ {
+  "file": "libraries/formats/json/src/pointer.cpp",
+  "from": "if (a.full)",
+  "to": "if (false)",
+  "test": "json_reader_test",
+  "why": "a pointer that does not fit is overflow",
+  "filter": "pointer decodes escaped member names"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
+  "from": "out[4] = hex[byte >> 4];",
+  "to": "out[4] = '0';",
+  "test": "json_writer_test",
+  "why": "control characters as \\u00XX",
+  "filter": "escaped as RFC 8259 7 requires"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
+  "from": "fail(error::invalid_utf8);",
+  "to": "fail(error::overflow);",
+  "test": "json_writer_test",
+  "why": "ill-formed UTF-8 is refused as such",
+  "filter": "refused as invalid_utf8"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
+  "from": "if (!sink_.write(bytes))",
+  "to": "if (!sink_.write(bytes) && false)",
+  "test": "json_writer_test",
+  "why": "a full sink is overflow",
+  "filter": "a full sink is overflow"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
+  "from": "  if (failed_)\n    return;\n  failed_ = true;",
+  "to": "  failed_ = true;",
+  "test": "json_writer_test",
+  "why": "the first failure is kept",
+  "filter": "a full sink is overflow"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
+  "from": "  if (failed_)\n    return;\n  if (!sink_",
+  "to": "  if (!sink_",
+  "test": "json_writer_test",
+  "why": "nothing is written after a failure",
+  "filter": "a full sink is overflow"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
+  "from": "if ((std::bit_cast<std::uint64_t>(d) & exponent_mask) == exponent_mask) {",
+  "to": "if ((std::bit_cast<std::uint64_t>(d) & exponent_mask) == exponent_mask && false) {",
+  "test": "json_writer_test",
+  "why": "NaN and infinities are refused, not formatted",
+  "filter": "refused as not_finite"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/writer_impl.hpp",
+  "from": "VTR_ASSERT(after_key_); // a member's value needs its name first",
+  "to": "(void)0;",
+  "test": "json_writer_test",
+  "why": "misuse of the structure panics",
+  "filter": "misuse of the structure panics"
+ }
+]
