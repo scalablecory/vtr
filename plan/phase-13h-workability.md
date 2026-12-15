@@ -1300,9 +1300,13 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
               review, which "Closing a phase" now replaces. Its close is the owner's to
               approve; until then `plan.py check` lists it in `WAITING`
               (`tools/plan/report.py`) and prints a note.
-        - [ ] Status rows that say "Not started" over ticked items (12d, 12f, 13g, 13h,
+        - [x] Status rows that say "Not started" over ticked items (12d, 12f, 13g, 13h,
               13j at this commit): the lead's sentences to update; the section marks
-              them, and `plan.py check` notes them without failing.
+              them, and `plan.py check` notes them without failing. 13h, 13g and 13j
+              rewritten at the merge (c3fd4f9c); 12d and 12f were no longer flagged.
+        - [ ] From its self-review: `plan.py check` also notes "Done" and "Started" rows
+              that disagree with the counts; `left --ids` takes the review-id prefixes
+              from `indexes.py`'s report declarations, so only real ids are listed.
   - [ ] Research tooling, from the three research self-reviews of 2026-12-13:
         - tools/research/fetch.py (new): downloads files at a pinned revision and keeps
           a manifest of what was fetched;

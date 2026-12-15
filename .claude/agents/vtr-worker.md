@@ -12,7 +12,8 @@ after it) is the `merge-worker` skill.
 
 - A text-only item (a decision record, research, plan or `.claude/` edits) skips the
   build steps below (source_lint and size_check on headers, the linux-clang configure);
-  "Commits and checks" says what its evidence is instead.
+  "Commits and checks" says what its evidence is instead. A Python-only tool item skips
+  the linux-clang configure too (its tests are `tools/tests/`), but not the lint.
 - You are in a worktree: Read a file (a few lines are enough) before you Edit or Write
   it, and again after a tool or a merge rewrote it.
 - Read `plan/rules.md` ("What implemented means", "Standing quality bar") and the full
