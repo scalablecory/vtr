@@ -133,7 +133,9 @@ public:
   {
     handler_->failure_response(head, thrown, rs);
   }
-  [[nodiscard]] std::int64_t unix_time() const noexcept
+  // The handler's Date source as it gives it: seconds, or an optional of them (an NTP clock
+  // not yet set: no Date).
+  [[nodiscard]] auto unix_time() const noexcept
     requires requires(const Handler& h) { h.unix_time(); }
   {
     return handler_->unix_time();

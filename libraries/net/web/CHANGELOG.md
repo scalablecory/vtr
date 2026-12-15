@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Time from NTP (decision 0108 items 10 and 11): the Date-source concept is renamed
+  `web::date_source` (it was `web::wall_clock`) and may return `std::optional`, no Date
+  being sent while it is empty; `web::wall_clock` is now the class a handler takes for the
+  NTP-disciplined time and the service's status; `web::unavailable(seconds)` answers 503
+  with Retry-After. The library depends on `ntp` and `timebase` (headers only until
+  `wall_clock` is used).
+
 - Error handlers (decision 0105): a state object satisfying `web::error_handler` answers a
   handler's failure through http's `failure_response`; `basic_error_page<Symbols>` is the
   standard 500 page with the exception and the trace of its throw (throw-trace, any

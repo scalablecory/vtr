@@ -549,6 +549,75 @@ TEST_CASE("dns: over a dual-stack socket named_endpoint falls back to an A recor
   CHECK_EQ(t.scripts[0].log[1].type, dns::type_a);
 }
 
+namespace {
+template <class Named, class E>
+task<void> locate_all(Named& n, std::span<E> out, std::optional<dns::located_set>* got,
+                      bool* done) {
+  *got = co_await n.resolve_all(out, {});
+  *done = true;
+}
+} // namespace
+
+TEST_CASE("dns: named_pool gives every address with the service's port, at most the span's "
+          "size; a failed lookup gives none") {
+  lab t;
+  t.scripts[0].answers = {{"pool.example", dns::type_a, 120, v4(web)},
+                          {"pool.example", dns::type_a, 90, v4(web2)}};
+  auto r = t.make();
+  dns::named_pool named(r, "pool.example", 123);
+  CHECK(std::string_view(named.host()) == "pool.example");
+  io::ipv4_endpoint out[3]{};
+  std::optional<dns::located_set> got;
+  bool done = false;
+  const instant before = t.n.w.now();
+  t.n.ex.spawn(locate_all(named, std::span<io::ipv4_endpoint>(out), &got, &done));
+  REQUIRE(t.n.run_until([&] { return done; }, seconds(30)));
+  REQUIRE(got.has_value());
+  CHECK_EQ(got->count, 2u);
+  CHECK(out[0] == (io::ipv4_endpoint{web, 123}));
+  CHECK(out[1] == (io::ipv4_endpoint{web2, 123}));
+  CHECK(got->expires - before <= seconds(90)); // the answer's least TTL
+  CHECK(got->expires - before >= seconds(89));
+  // A span of one takes the first.
+  done = false;
+  t.n.ex.spawn(locate_all(named, std::span<io::ipv4_endpoint>(out, 1), &got, &done));
+  REQUIRE(t.n.run_until([&] { return done; }, seconds(30)));
+  REQUIRE(got.has_value());
+  CHECK_EQ(got->count, 1u);
+
+  t.scripts[0].rcode = 3;
+  dns::named_pool missing(r, "missing.example", 123);
+  done = false;
+  t.n.ex.spawn(locate_all(missing, std::span<io::ipv4_endpoint>(out), &got, &done));
+  REQUIRE(t.n.run_until([&] { return done; }, seconds(30)));
+  CHECK(!got.has_value());
+}
+
+TEST_CASE("dns: over a dual-stack socket named_pool gives the AAAA addresses, then the A "
+          "ones mapped") {
+  lab<8, true> t;
+  const auto v6addr = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x7b);
+  t.scripts[0].answers = {
+      {"pool.example", dns::type_aaaa, 300,
+       std::vector<std::byte>(reinterpret_cast<const std::byte*>(v6addr.bytes.data()),
+                              reinterpret_cast<const std::byte*>(v6addr.bytes.data()) + 16)},
+      {"pool.example", dns::type_a, 60, v4(web)}};
+  auto r = t.make();
+  dns::named_pool named(r, "pool.example", 123);
+  io::ipv6_endpoint out[4]{};
+  std::optional<dns::located_set> got;
+  bool done = false;
+  const instant before = t.n.w.now();
+  t.n.ex.spawn(locate_all(named, std::span<io::ipv6_endpoint>(out), &got, &done));
+  REQUIRE(t.n.run_until([&] { return done; }, seconds(30)));
+  REQUIRE(got.has_value());
+  CHECK_EQ(got->count, 2u);
+  CHECK(out[0] == (io::ipv6_endpoint{v6addr, 123}));
+  CHECK(out[1] == (io::ipv6_endpoint{io::ipv6_address::mapped(web), 123}));
+  // The A answer ends first: 60 s from its query, sent after the AAAA one's answer.
+  CHECK_EQ((got->expires - before).ns / 1'000'000'000, 60);
+}
+
 // --- negative answers --------------------------------------------------------------------------
 
 TEST_CASE("dns: NXDOMAIN with an SOA is cached for the SOA's lesser TTL; without one it is not") {

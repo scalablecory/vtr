@@ -154,6 +154,11 @@ public:
   [[nodiscard]] const part_type<O>& part() const noexcept {
     return std::get<part_type<O>>(parts_);
   }
+  // A part, for the application built after the parts (the NTP part's clock).
+  template <class O>
+  [[nodiscard]] part_type<O>& part() noexcept {
+    return std::get<part_type<O>>(parts_);
+  }
   [[nodiscard]] frames_type& frames() noexcept {
     if constexpr (owns_frames)
       return frames_;

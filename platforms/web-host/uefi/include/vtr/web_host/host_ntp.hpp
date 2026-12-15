@@ -1,0 +1,63 @@
+// The UEFI host's part for web::ntp (decision 0108 items 8 to 12), which <vtr/web/ntp.hpp>
+// includes: the common NTP service (<vtr/web_host/ntp_service.hpp>) on the machine's stack
+// and executor, resolving the pool's name through a resolver of its own that follows the
+// lease's DNS server (lease_resolver), both keyed from the root generator. The pool starts
+// once a lease names a DNS server: until then it would only fail its lookups and back off.
+#pragma once
+
+#include <vtr/dns/resolver.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/web_host/ntp_option.hpp>
+#include <vtr/web_host/ntp_service.hpp>
+#include <vtr/web_host/uefi.hpp>
+#include <vtr/web_host/uefi_routes.hpp>
+#include <vtr/web_host/uefi_services.hpp>
+
+namespace vtr::web::uefi_host {
+
+// The NTP part of a service set over `Context` (<vtr/web_host/uefi_services.hpp>).
+template <class Context>
+class option_part<web::ntp, Context> {
+public:
+  using service_type =
+      web_host::ntp_service<net::legacy::udp_socket_source, exec::executor, resolver_type>;
+  // How often the part looks for the first lease's DNS server before it starts the pool.
+  static constexpr time::duration lease_check = time::milliseconds(250);
+
+  explicit option_part(const Context& context)
+      : running_(&context.running), sockets_(net::udp_socket_source{&context.running.stack}),
+        base_(sockets_, context.running.ex, resolver_pool_,
+              dns::config{.seed = context.running.new_key()}),
+        following_(base_, context.running.host),
+        service_(sockets_, context.running.ex, following_, context.template option<web::ntp>(),
+                 context.running.new_key()) {}
+  option_part(const option_part&) = delete;
+  option_part& operator=(const option_part&) = delete;
+
+  // The client's polls from the start (it has no server until the pool adds one), and the
+  // pool's upkeep once a lease names a DNS server, until `stop`.
+  vtr::task<void> run(io::cancel_token stop) {
+    running_->ex.spawn(service_.poll(stop));
+    while (!stop.requested() && running_->host.dns_server() == io::ipv4_address{})
+      co_await io::pause_until(running_->ex, running_->ex.now() + lease_check, stop);
+    if (!stop.requested())
+      co_await service_.keep(stop);
+  }
+
+  [[nodiscard]] web::wall_clock& clock() noexcept { return service_.clock(); }
+  [[nodiscard]] const service_type& service() const noexcept { return service_; }
+
+private:
+  machine* running_;
+  fixed_buffer_pool<2048, 4> resolver_pool_;
+  net::legacy::udp_socket_source sockets_;
+  base_resolver base_;
+  resolver_type following_;
+  service_type service_; // after the resolver it refers to
+};
+
+} // namespace vtr::web::uefi_host

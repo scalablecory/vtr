@@ -24,6 +24,7 @@ struct answer {
   std::string allow; // the Allow field's value, if any
   bool has_allow = false;
   std::string content_type;
+  std::string retry_after; // the Retry-After field's value, if any
 };
 
 struct fixture {
@@ -61,6 +62,8 @@ struct fixture {
         if (x.name == "Allow") {
           a.allow = std::string(x.value);
           a.has_allow = true;
+        } else if (x.name == "Retry-After") {
+          a.retry_after = std::string(x.value);
         }
       used = arena.mark().position;
     }

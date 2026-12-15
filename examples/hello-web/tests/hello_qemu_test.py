@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """hello-web's UEFI image on QEMU in an unprivileged network namespace (ctest
 hello_web_qemu): dnsmasq on tap0 leases the address and names itself the DNS server, and
-answers example.com with the host's address, where a test HTTP server answers with a fixed
-Date field. In order:
+answers pool.ntp.org with the host's address, where chronyd serves its local clock
+(ntp_peer.py: a real NTP peer for web::ntp). In order:
 
 1. boot: the serial console's ready line, its time since power-on recorded (the boot
    time); GET / is the greeting, GET /items/1 an item, GET /items/9 404; GET /fail and
    /fail/plain are 500 (hello_web: the error page, the trace of the throw as addresses;
    the HTTPS and mDNS images: bare),
    and the image serves the next request on that connection and on a new one;
-2. GET /now: 200 with the upstream's Date, fetched by name through the lease's DNS server;
-3. the upstream stopped: GET /now is 502 (the connection refused);
-4. dnsmasq stopped too: GET /now is 504 (the resolver's server never answers).
+2. GET /now: 503 with Retry-After until the image's NTP clock is set from chronyd, then
+   200 with the time within 2 s of the host's, and a Date field; GET /ntp shows the step
+   and the source;
+3. chronyd and dnsmasq stopped: GET /now is still the time (the clock's holdover).
 
 With --https CA (hello_web_https_qemu: the image that asks for HTTPS), step 1 also GETs /,
-/items/1, /items/9 and /now over HTTPS on 443 (TLS 1.3, the chain verified to the root in
-CA for vtr.local), the same answers from the same table.
+/items/1 and /items/9 over HTTPS on 443 (TLS 1.3, the chain verified to the root in CA for
+vtr.local), the same answers from the same table, and step 2 /now over HTTPS too.
 
 With --mdns NAME (hello_web_mdns_qemu: the image that asks for mDNS), step 1 waits for the
 mDNS ready line instead ("ready: NAME.local serving HTTP at ..."), and finds the address by
@@ -25,7 +26,7 @@ console.
 With --display DEVICE (hello_web_qemu: hello.cpp passes web::event_log), QEMU has that
 display device (q35's `VGA,xres=W,yres=H`, AArch64's `ramfb`), and at the end, with the
 console quiet: the event log's lines are on the console (the lease, each request, the
-DNS answers and failures), and QEMU's screendump (through its monitor) is the text grid
+NTP pool's lookup), and QEMU's screendump (through its monitor) is the text grid
 those coloured console lines draw (tools/test-runner/screen_text.py's console replay),
 pixel for pixel, its status line read back and matched to STATUS_LINE. --save-screen PNG
 (or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed twice beside it.
@@ -34,7 +35,6 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https CA] [--mdns NAM
                           [--display DEVICE] [--save-screen PNG]
 """
 import http.client
-import http.server
 import os
 import re
 import shutil
@@ -43,18 +43,18 @@ import ssl
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
+sys.path.insert(0, HERE)
 import netns  # noqa: E402
+import ntp_peer  # noqa: E402
 import qemu_run  # noqa: E402
 
 HOST_ADDR = '192.168.100.1'
-UPSTREAM_DATE = 'Mon, 14 Dec 2026 12:00:00 GMT'
 READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since power-on')
 MDNS_READY = r'ready: %s\.local serving HTTP at (\d+) ms since power-on'
 # The display's status line: web_host::format_status
@@ -67,31 +67,24 @@ LOG_LINES = [
     r' I http GET / HTTP/1\.1 200 ',
     r' N http GET /items/9 HTTP/1\.1 404 ',
     r' E http GET /fail HTTP/1\.1 threw: 500 ',
-    r' I dns  example\.com → 192\.168\.100\.1$',
-    r' W http GET /now HTTP/1\.1 502 ',
-    r' W dns  example\.com: timed out$',
-    r' W http GET /now HTTP/1\.1 504 ',
+    r' I dns  pool\.ntp\.org → 192\.168\.100\.1$',
+    r' W http GET /now HTTP/1\.1 503 ',
+    r' I http GET /now HTTP/1\.1 200 ',
+    r' I http GET /ntp HTTP/1\.1 200 ',
 ]
 
 
-class Upstream(http.server.BaseHTTPRequestHandler):
-    """The upstream /now asks: an empty 200 with a fixed Date field."""
-
-    def do_GET(self):
-        self.send_response(200)
-        self.send_header('Content-Length', '0')
-        self.end_headers()
-
-    def date_time_string(self, timestamp=None):
-        return UPSTREAM_DATE
-
-    def log_message(self, *args):
-        pass
-
-
-def get(addr, path, tls=None):
+def get(addr, path, tls=None, fields=()):
     """(status, body) of GET path, over HTTPS when `tls` is an ssl context, or (None,
-    error)."""
+    error); with `fields`, (status, body, {field: value or None})."""
+    got = _get(addr, path, tls)
+    if not fields:
+        return got[:2]
+    return got[0], got[1], {f: (got[2].getheader(f) if got[2] else None) for f in fields}
+
+
+def _get(addr, path, tls):
+    """(status, body, response) of GET path, or (None, error, None)."""
     if tls is None:
         c = http.client.HTTPConnection(addr, 80, timeout=20)
     else:
@@ -103,11 +96,40 @@ def get(addr, path, tls=None):
             c.sock = tls.wrap_socket(raw, server_hostname='vtr.local')
         c.request('GET', path, headers={'Host': 'vtr.local'})
         r = c.getresponse()
-        return r.status, r.read().decode('utf-8', 'replace')
+        return r.status, r.read().decode('utf-8', 'replace'), r
     except (OSError, http.client.HTTPException) as e:
-        return None, str(e)
+        return None, str(e), None
     finally:
         c.close()
+
+
+def check_time(addr, tls):
+    """GET /now until the image's NTP clock is set (503 with Retry-After until then), then
+    the time with Date, and /ntp: why it is wrong, or None."""
+    name = 'https' if tls else 'http'
+    deadline = time.monotonic() + 30
+    while True:
+        status, body, fields = get(addr, '/now', tls, ('Retry-After', 'Date'))
+        if status == 200:
+            break
+        retry = fields['Retry-After']
+        if status != 503 or retry is None or int(retry) < 1 or fields['Date'] is not None:
+            return 'GET /now (%s): %r %r, wanted 503 with Retry-After, no Date' % (
+                name, (status, body), fields)
+        if time.monotonic() > deadline:
+            return 'GET /now (%s): still 503 after 30 s' % name
+        time.sleep(0.5)
+    late = ntp_peer.time_problem(body)
+    if late:
+        return late
+    if fields['Date'] is None:
+        return 'GET /now (%s): no Date with the clock set' % name
+    status, page = get(addr, '/ntp', tls)
+    if status != 200 or 'steps 1' not in page or '\n%s:123 ' % HOST_ADDR not in page:
+        return 'GET /ntp (%s): %r' % (name, (status, page))
+    print('hello_qemu: GET /now 200 %s (%s); /ntp shows the step from %s' %
+          (body.strip(), name, HOST_ADDR))
+    return None
 
 
 # What hello_web's error page holds for each failing route: /fail raises a vtr::failure,
@@ -242,14 +264,17 @@ def main():
     display = sys.argv[sys.argv.index('--display') + 1] if '--display' in sys.argv else None
     save = sys.argv[sys.argv.index('--save-screen') + 1] if '--save-screen' in sys.argv else None
     ready_line = re.compile(MDNS_READY % re.escape(mdns)) if mdns else READY
-    netns.reexec_in_netns()
+    if not ntp_peer.available():
+        print('SKIP: chronyd not installed')
+        sys.exit(77)
+    netns.reexec_in_netns(mount=True)
     netns.setup_tap('tap0', HOST_ADDR + '/24')
-    upstream = http.server.HTTPServer((HOST_ADDR, 80), Upstream)
-    threading.Thread(target=upstream.serve_forever, daemon=True).start()
-    # DHCP as the other tests have it, and DNS on the same address: example.com is the
+    ntp_peer.own_run_chrony()
+    peer = ntp_peer.Chronyd(HOST_ADDR, '192.168.100.0/24')
+    # DHCP as the other tests have it, and DNS on the same address: pool.ntp.org is the
     # host, and nothing is forwarded.
     dns = netns.Dnsmasq('tap0', dns_port=53, extra=[
-        '--no-resolv', '--no-hosts', '--address=/example.com/' + HOST_ADDR,
+        '--no-resolv', '--no-hosts', '--address=/pool.ntp.org/' + HOST_ADDR,
         '--dhcp-option=option:dns-server,' + HOST_ADDR, '--log-queries'])
     tmp = tempfile.mkdtemp(prefix='vtr-hello-')
     out = qemu_run.output_file()
@@ -279,7 +304,7 @@ def main():
         print('hello_qemu: ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
               (addr, boot_ms, time.monotonic() - started))
         checks = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'),
-                  ('/items/9', 404, None), ('/now', 200, UPSTREAM_DATE)]
+                  ('/items/9', 404, None)]
         schemes = [None] if tls is None else [None, tls]
         for scheme in schemes:
             name = 'https' if scheme else 'http'
@@ -292,19 +317,19 @@ def main():
         fail_problem = check_fail(addr, tls is None and mdns is None)
         if fail_problem:
             raise RuntimeError(fail_problem)
-        upstream.shutdown()
-        upstream.server_close()
-        got = get(addr, '/now')
-        if got[0] != 502:
-            raise RuntimeError('GET /now with the upstream gone: %r, wanted 502' % (got,))
-        print('hello_qemu: GET /now 502 with the upstream gone')
+        synced = time.monotonic()
+        for scheme in schemes:
+            time_problem = check_time(addr, scheme)
+            if time_problem:
+                raise RuntimeError(time_problem)
+        print('hello_qemu: the clock set %.1f s after the routes' % (time.monotonic() - synced))
+        peer.stop()
         dns.stop()
-        asked = time.monotonic()
         got = get(addr, '/now')
-        if got[0] != 504:
-            raise RuntimeError('GET /now with no DNS server: %r, wanted 504' % (got,))
-        print('hello_qemu: GET /now 504 with no DNS server, after %.1f s' %
-              (time.monotonic() - asked))
+        late = ntp_peer.time_problem(got[1]) if got[0] == 200 else 'GET /now: %r' % (got,)
+        if late:
+            raise RuntimeError('with the NTP server and DNS gone: ' + late)
+        print('hello_qemu: GET /now 200 with the NTP server and DNS gone (holdover)')
         if display:
             screen_problem = check_screen(out, tmp, image, display, save)
             if screen_problem:
@@ -315,6 +340,7 @@ def main():
         guest.kill()
         guest.wait()
         dns.stop()
+        peer.stop()
     if problem:
         sys.stdout.write(output(out)[-4000:])
         sys.stdout.write(dns.read_log()[-2000:])

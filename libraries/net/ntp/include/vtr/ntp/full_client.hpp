@@ -8,13 +8,18 @@
 // io::datagram_socket, io::timer_service and TAI clock, as the SNTP client is.
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
+#include <type_traits>
+#include <utility>
 
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/ntp/client.hpp>
 #include <vtr/ntp/engine.hpp>
+#include <vtr/ntp/snapshot.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/timebase/clock_map.hpp>
@@ -35,7 +40,9 @@ class full_client {
 
 public:
   using endpoint = typename Socket::endpoint_type;
+  static constexpr std::size_t slots = N; // associations at most
   using on_adjust_fn = void (*)(void* ctx, const adjustment&) noexcept;
+  using on_event_fn = void (*)(void* ctx, const association_event&) noexcept;
 
   full_client(Socket& s, Timers& t, Clock& c, const leap_table& leaps, buffer_pool& pool,
               const engine_config& cfg, full_client_stats& stats,
@@ -54,16 +61,86 @@ public:
     ep_[*i] = ep;
     engine_.set_reference_id(*i, reference_id);
     due_[*i] = timers_->now();
+    if (wake_ != nullptr) // run is waiting for the next request due: poll this one now
+      wake_->request_cancel();
     return i;
   }
   // Stops polling a server (a pool member that went away); its slot is free again.
   void remove_server(std::size_t i) noexcept { engine_.remove(i); }
 
+  // The server an association polls (the last one it polled, once removed).
+  [[nodiscard]] const endpoint& server(std::size_t association_index) const noexcept {
+    return ep_[association_index];
+  }
+  // An association's state now (engine::state_of).
+  [[nodiscard]] source_state state_of(std::size_t association_index) const noexcept {
+    return engine_.state_of(association_index, clock_->tai_now());
+  }
+  // The associations in use.
+  [[nodiscard]] std::size_t servers() const noexcept {
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < N; ++i)
+      n += engine_.used(i) ? 1 : 0;
+    return n;
+  }
+  // When the next request is due (the timer clock): the earliest of the associations that
+  // still poll; time::instant::max() when none does.
+  [[nodiscard]] time::instant next_due() const noexcept {
+    time::instant next = time::instant::max();
+    for (std::size_t i = 0; i < N; ++i)
+      if (engine_.used(i) && !engine_.refused(i) && due_[i] < next)
+        next = due_[i];
+    return next;
+  }
+
   // Polls and disciplines until `stop`. Each adjustment goes to `on_adjust` before the
   // next datagram is handled. A failed receive or send (no buffer, a socket error) waits
   // until the next request is due, not spinning.
   vtr::task<full_client_end> run(on_adjust_fn on_adjust, void* ctx, io::cancel_token stop) {
+    return loop<false>(on_adjust, nullptr, ctx, stop);
+  }
+  // run(), and each association event (snapshot.hpp's association_event) to `on_event`
+  // as it happens, with the same `ctx`: a state change found after each request and each
+  // reply (a server added or removed between them is seen at the next: from or to
+  // `unused`), and each kiss-o'-death. While the callback runs, server(i) is the
+  // association's endpoint. Only this form tracks the states (N bytes in its frame).
+  vtr::task<full_client_end> run(on_adjust_fn on_adjust, on_event_fn on_event, void* ctx,
+                                 io::cancel_token stop) {
+    return loop<true>(on_adjust, on_event, ctx, stop);
+  }
+
+  [[nodiscard]] const engine<N, Interleaved>& state() const noexcept { return engine_; }
+  // What a server built on this clock reports (server_status).
+  [[nodiscard]] server_status status() const noexcept { return engine_.status(clock_->tai_now()); }
+  // The system's and every association's state now, with their servers (snapshot.hpp).
+  [[nodiscard]] sync_snapshot<endpoint, N> snapshot() const noexcept {
+    sync_snapshot<endpoint, N> s;
+    const instant now = clock_->tai_now();
+    s.system = engine_.system(now);
+    for (std::size_t i = 0; i < N; ++i) {
+      s.sources[i] = engine_.source(i, now);
+      if (engine_.used(i))
+        s.servers[i] = ep_[i];
+    }
+    return s;
+  }
+
+private:
+  // The per-association states last reported, and their servers (a new server in a slot
+  // is reported from `unused`). In the frame of run's event form only.
+  struct seen_states {
+    std::array<source_state, N> state{};
+    std::array<endpoint, N> server{};
+  };
+  struct no_seen {};
+
+  template <bool Events>
+  vtr::task<full_client_end> loop(on_adjust_fn on_adjust, on_event_fn on_event, void* ctx,
+                                  io::cancel_token stop) {
+    [[maybe_unused]] std::conditional_t<Events, seen_states, no_seen> seen{};
     for (;;) {
+      if constexpr (Events)
+        notify(seen, on_event, ctx);
       if (stop.requested())
         co_return full_client_end::canceled;
       // Send what is due.
@@ -75,6 +152,8 @@ public:
         if (!(now < due_[i])) {
           co_await send(i, stop);
           due_[i] = timers_->now() + to_duration(engine_.interval(i));
+          if constexpr (Events)
+            notify(seen, on_event, ctx);
         }
         if (due_[i] < next)
           next = due_[i];
@@ -82,9 +161,10 @@ public:
       if (next == time::instant::max()) { // nothing to poll: wait for a server or stop
         next = now + time::seconds(1);
       }
-      // Receive until the next one is due.
+      // Receive until the next one is due, or a server is added (add_server wakes it).
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(*timers_, src.source(), next);
+      wake_ = &src.source();
       while (!src.token().requested()) {
         vtr::lease in = pool_->try_acquire();
         if (in.empty()) {
@@ -102,16 +182,42 @@ public:
         }
         const instant t4 = clock_->tai_now();
         ++stats_->received;
-        handle(c.status->source, c.buffer.bytes(), t4, on_adjust, ctx);
+        const auto kiss = handle(c.status->source, c.buffer.bytes(), t4, on_adjust, ctx);
+        if constexpr (Events) {
+          if (kiss)
+            on_event(ctx, association_event{.what = association_event::kind::kiss,
+                                            .association = kiss->first,
+                                            .from = seen.state[kiss->first],
+                                            .to = seen.state[kiss->first],
+                                            .kiss_code = kiss->second});
+          notify(seen, on_event, ctx);
+        }
       }
+      wake_ = nullptr;
     }
   }
 
-  [[nodiscard]] const engine<N, Interleaved>& state() const noexcept { return engine_; }
-  // What a server built on this clock reports (server_status).
-  [[nodiscard]] server_status status() const noexcept { return engine_.status(clock_->tai_now()); }
+  // Reports each association whose state differs from what `seen` holds, and records it.
+  void notify(seen_states& seen, on_event_fn on_event, void* ctx) const noexcept {
+    const instant now = clock_->tai_now();
+    for (std::size_t i = 0; i < N; ++i) {
+      const source_state to = engine_.state_of(i, now);
+      source_state from = seen.state[i];
+      if (to != source_state::unused && !(seen.server[i] == ep_[i]))
+        from = source_state::unused; // another server in the slot
+      if (to == from && seen.server[i] == ep_[i])
+        continue;
+      seen.state[i] = to;
+      seen.server[i] = ep_[i];
+      if (to != from)
+        on_event(ctx, association_event{.what = association_event::kind::state,
+                                        .association = i,
+                                        .from = from,
+                                        .to = to,
+                                        .kiss_code = 0});
+    }
+  }
 
-private:
   static time::duration to_duration(double s) noexcept {
     return time::microseconds(static_cast<std::int64_t>(s * 1e6 + 0.5));
   }
@@ -142,12 +248,16 @@ private:
     }
     ++stats_->sent;
   }
-  void handle(const endpoint& from, std::span<const std::byte> bytes, instant t4,
-              on_adjust_fn on_adjust, void* ctx) noexcept {
+  // Routes a datagram to its association and applies what the engine makes of it. A
+  // kiss-o'-death the engine took: its association and code.
+  std::optional<std::pair<std::size_t, std::uint32_t>> handle(const endpoint& from,
+                                                              std::span<const std::byte> bytes,
+                                                              instant t4, on_adjust_fn on_adjust,
+                                                              void* ctx) noexcept {
     const auto p = decode(bytes);
     if (!p) {
       ++stats_->unknown_source;
-      return;
+      return std::nullopt;
     }
     for (std::size_t i = 0; i < N; ++i)
       if (engine_.used(i) && ep_[i] == from && engine_.outstanding(i, p->origin)) {
@@ -157,9 +267,12 @@ private:
           ++stats_->adjustments;
           on_adjust(ctx, *out.adjust);
         }
-        return;
+        if (out.what == verdict::kiss)
+          return std::pair{i, p->reference_id};
+        return std::nullopt;
       }
     ++stats_->unknown_source; // not a server we asked, or not our request
+    return std::nullopt;
   }
 
   Socket* sock_;
@@ -171,6 +284,7 @@ private:
   engine<N, Interleaved> engine_;
   std::array<endpoint, N> ep_{};
   std::array<time::instant, N> due_{};
+  io::cancel_source* wake_ = nullptr; // run's current receive window, while it waits
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
 };
 

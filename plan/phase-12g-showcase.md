@@ -57,16 +57,40 @@ still proven by a footprint gate.
     `libraries/net/ntp`). A handler takes `web::wall_clock&`, which reads the
     disciplined time, or reports "not synchronized" before the first good sample.
     `web::wall_clock` is a class (decision 0108, items 8 to 12).
-    - [ ] The existing concept named `web::wall_clock` (the Date source) is renamed
+    - [x] The existing concept named `web::wall_clock` (the Date source) is renamed
       `web::date_source`, with its callers: `router.hpp`, the Linux host's
       `realtime_clock`, and the web-app's `front`; a source returning `std::optional`
-      sends no Date while it is empty (0108 item 10).
-    - [ ] A1: a pool name as independent sources, in the `ntp` library (replacement
+      sends no Date while it is empty (0108 item 10). `http`'s `dated_handler` and
+      `date_field`, `http_date_test`; the web-app's own `has_wall_clock` never named it.
+    - [x] A1: a pool name as independent sources, in the `ntp` library (replacement
       of unreachable, DENY/RSTR and falseticker sources; one association per address;
-      the twin's rotating-pool DNS cases).
-    - [ ] A2: an `/ntp` page with the time's quality (offset, jitter, frequency,
+      the twin's rotating-pool DNS cases). `ntp::pool`, `dns::named_pool`, the dns
+      testing server's `answer_max` and `rotate`; `ntp_full_client_test`'s pool cases,
+      `hello_web_twin`'s.
+    - [x] A2: an `/ntp` page with the time's quality (offset, jitter, frequency,
       stratum, root delay/dispersion, per-source reach/offset/delay/selection state),
-      from `ntp`'s statistics as a value type.
+      from `ntp`'s statistics as a value type. `ntp/snapshot.hpp`,
+      `web::time_status_page` (text), `web_time_page_test`.
+    - [x] `web::wall_clock` the class, `web::ntp` on the sim, UEFI and Linux hosts
+      (`ntp_service.hpp`, a `host_ntp.hpp` per host), hello.cpp's `/now` (503 with
+      `Retry-After` before the clock is set) and `/ntp`; `hello_web_qemu` and
+      `hello_web_linux` against chronyd named pool.ntp.org; DENY, RSTR, unreachable,
+      falseticker and step-then-slew cases in the twin with three lossy seeds;
+      `hello_web_footprint_ntp`, `web_footprint_unused` forbids the clock.
+    - [ ] `/now`'s offset and time since the last sync: `/now` gives the time alone
+      (text); the offset and the last update are on `/ntp`. With (a)'s JSON, `/now`
+      returns an object with all three and `/ntp` returns `web::time_status` as JSON.
+    - [ ] A RATE kiss in the twin: `ntp_full_test` covers it in the engine; the twin's
+      servers answer DENY and RSTR only.
+    - [ ] `hello_web_qemu` on qemu-aarch64: run on kvm-x86_64 only.
+    - [ ] The coroutine-handler and HTTPS-fetch paths hello.cpp's old `/now` exercised
+      on every host: `web`'s own tests and the web-app's keep them, no hello-web image
+      does. Two event-log mutations (`request_log.hpp`'s awaited answer) and two of
+      the Linux host's realtime Date (`linux/src/main.cpp`) now survive in
+      `examples/hello-web/tests/mutations.json` (`expect: survives`): a host test
+      needs a program with an awaited route, and a Linux program without `web::ntp`.
+    - [ ] The adversarial review of `ntp::pool`, the snapshot and `ntp_service`
+      (new-library skill), not run.
     - `/now` answers the time with its offset and the time since the last sync (as
       JSON once (a) lands). Before synchronization it answers 503 with `Retry-After`.
     - It works on every host: the UEFI images and the twin (`sim_network`, a scripted
@@ -165,8 +189,12 @@ still proven by a footprint gate.
         through two program-wide hooks (`reports.hpp`), so `dns`, `http` and `tls`
         gained no dependency. `hello_web_twin` (5 log cases), `hello_web_linux`,
         `hello_web_qemu`.
-        - [ ] NTP syncs and steps: wait on `ntp::full_client`'s `on_event` (item below);
-              `host_events` has no NTP function yet, and its `logger()` is the spot.
+        - [ ] NTP syncs and steps: `ntp::full_client`'s `on_event` landed (item below)
+              and `web_host::ntp_service` counts the events and adjustments in
+              `ntp_events`; `host_events` has no NTP function yet (its `logger()` is the
+              spot), and the display's status line prints "ntp not synchronized"
+              always (`format_status` takes no clock). The pool's DNS answers are logged
+              (`reported_resolver` on Linux and in the twin, `lease_resolver` on UEFI).
         - [ ] mDNS events (probe, conflict, announce) are not logged.
         - [ ] The Linux host logs no address (it has no DHCP); the level is chosen at
               compile time only (`event_log_at<level>`).
@@ -244,9 +272,11 @@ still proven by a footprint gate.
         `log` library in libraries/core/log, the grid and font in
         libraries/media/text-grid, and the framebuffer in `hal/uefi`'s gop.hpp (items
         20, 26 and 28).
-    - [ ] `ntp::full_client` gains an `on_event` callback for association events,
+    - [x] `ntp::full_client` gains an `on_event` callback for association events,
       shaped as `on_adjust` (decision 0108, item 24: the one library
-      change the log needs).
+      change the log needs). `run(on_adjust, on_event, ctx, stop)` with
+      `association_event`; the web hosts count them in `ntp_events` (into the log:
+      the event log's open sub-item above).
     - [x] hello-web logs through it: the console and display sinks on the images,
       the colored console on Linux, and a recording sink in the twin. hello.cpp
       gains at most a line (a sink is the host's choice, an argument to `web::run`

@@ -421,4 +421,35 @@ named_endpoint<Resolver>::resolve(io::cancel_token stop) {
     co_return located<endpoint>{{a.v4(0), port_}, a.expires};
 }
 
+template <class Resolver>
+vtr::task<std::optional<located_set>> named_pool<Resolver>::resolve_all(std::span<endpoint> out,
+                                                                        io::cancel_token stop) {
+  constexpr bool v6 = std::is_same_v<endpoint, io::ipv6_endpoint>;
+  located_set got;
+  bool any = false;
+  if constexpr (v6) {
+    const auto six = co_await r_->resolve(host_, type_aaaa, stop);
+    if (six.code == status::ok)
+      for (std::size_t i = 0; i < six.count && got.count < out.size(); ++i) {
+        out[got.count++] = endpoint{six.v6(i), port_};
+        got.expires = six.expires;
+        any = true;
+      }
+  }
+  const auto four = co_await r_->resolve(host_, type_a, stop);
+  if (four.code == status::ok)
+    for (std::size_t i = 0; i < four.count && got.count < out.size(); ++i) {
+      if constexpr (v6)
+        out[got.count++] = endpoint{io::ipv6_address::mapped(four.v4(i)), port_};
+      else
+        out[got.count++] = endpoint{four.v4(i), port_};
+      if (!any || four.expires < got.expires)
+        got.expires = four.expires;
+      any = true;
+    }
+  if (got.count == 0)
+    co_return std::nullopt;
+  co_return got;
+}
+
 } // namespace vtr::dns

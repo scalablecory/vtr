@@ -1,5 +1,6 @@
 // A resolver that reports each answer to the DNS hook (reports.hpp): the Linux and simulated
-// hosts' fetchers resolve through it (the UEFI host's lease_resolver reports itself). With
+// hosts' fetchers and NTP services resolve through it (the UEFI host's lease_resolver
+// reports itself). With
 // no event log the hook is empty and an answer is only passed on.
 #pragma once
 
@@ -15,6 +16,8 @@ namespace vtr::web_host {
 template <class Resolver>
 class reported_resolver {
 public:
+  using endpoint = typename Resolver::endpoint; // for dns::named_endpoint and named_pool
+
   // `resolver` must outlive this.
   explicit reported_resolver(Resolver& resolver) noexcept : resolver_(&resolver) {}
 

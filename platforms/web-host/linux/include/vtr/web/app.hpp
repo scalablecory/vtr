@@ -5,13 +5,15 @@
 // address and the routes; a fetch resolves through the name servers of /etc/resolv.conf
 // (its IPv4 ones, at most three, read once at start: dns::parse_resolv_conf). Every
 // secret and seed comes from getrandom(2); responses, plain and secure, carry Date from the
-// realtime clock. Hosted: the pools are static, the rest lives in run's frame for the
-// process's life. Of the host options (decision 0104, <vtr/web_host/options.hpp>), passed
-// among the state, this host serves web::https (<vtr/web/https.hpp>, decision 0103;
-// `--https-port N` then replaces its port) and web::event_log (<vtr/web/log.hpp>: the
-// host's events on stderr, coloured when it is a terminal and NO_COLOR is unset; each
-// request and DNS answer, and each TLS handshake with web::https); web::mdns and
-// web::test_services are not served here (their headers do not compile on it).
+// realtime clock, or with web::ntp from the NTP clock once it is set. Hosted: the pools are
+// static, the rest lives in run's frame for the process's life. Of the host options
+// (decision 0104, <vtr/web_host/options.hpp>), passed among the state, this host serves
+// web::https (<vtr/web/https.hpp>, decision 0103; `--https-port N` then replaces its
+// port), web::ntp (<vtr/web/ntp.hpp>: the service on kernel UDP sockets, its name resolved
+// through resolv.conf's servers; it sets no system clock) and web::event_log (<vtr/web/log.hpp>:
+// the host's events on stderr, coloured when it is a terminal and NO_COLOR is unset; each request
+// and DNS answer, and each TLS handshake with web::https); web::mdns and web::test_services are not
+// served here (their headers do not compile on it).
 #pragma once
 
 #include <cstdint>
@@ -69,10 +71,10 @@ random::key new_key();
 // file cannot be read).
 std::size_t system_name_servers(std::span<io::ipv4_address> out) noexcept;
 
-// The system's realtime clock (clock_gettime(2)), a web::wall_clock: `run` binds it after
+// The system's realtime clock (clock_gettime(2)), a web::date_source: `run` binds it after
 // the application's state objects, so the router has a wall clock and every response
 // carries Date (RFC 9110 6.6.1). A state object of the application's own that is a
-// wall_clock comes first and wins.
+// date_source comes first and wins.
 struct realtime_clock {
   [[nodiscard]] std::int64_t unix_time() const noexcept;
 };
@@ -140,6 +142,28 @@ struct plain_server {
   }
 };
 
+// No NTP part: the application did not pass web::ntp.
+struct no_ntp_part {
+  template <class Options>
+  no_ntp_part(uring::ring& /*ring*/, exec::executor& /*ex*/, const Options& /*options*/) noexcept {}
+  web_host::no_clock* clock() noexcept { return nullptr; }
+  void start(exec::executor& /*ex*/, io::cancel_token /*stop*/) noexcept {}
+};
+// The NTP part for host clock `Clock` (web_host::clock_for): <vtr/web_host/host_ntp.hpp>
+// gives web::wall_clock's.
+template <class Clock>
+struct ntp_part_for {
+  using type = no_ntp_part;
+};
+
+// The application over `State...` with host clock `Clock`: with web::ntp the NTP clock is
+// the Date source; without it, the realtime clock, bound after the state.
+template <class Api, class Clock, class... State>
+using application_for =
+    std::conditional_t<std::is_same_v<Clock, web_host::no_clock>,
+                       web_host::application<Api, fetcher, Clock, State..., realtime_clock>,
+                       web_host::application<Api, fetcher, Clock, State...>>;
+
 // The event log on stderr, for web::event_log (<vtr/web_host/host_log.hpp>).
 template <class Option>
 class log_part;
@@ -163,19 +187,20 @@ struct log_part_for<void> {
 };
 
 // What every run shares: the ring, the executor, the HTTP listener on settings.port, the
-// fetcher's parts when the table takes one, the event log when `LogOption` is one (void:
-// none; every request then through web_host::logged_handler), and the application over
-// `state` and the realtime clock; then `server` opens what else it serves (false: run
-// returns 1), and serves until a signal. Both servers answer through that one
+// fetcher's parts when the table takes one, the NTP part with web::ntp among `options`,
+// the event log when `LogOption` is one (void: none; every request then through
+// web_host::logged_handler), and the application over `state` and the host clock (`Clock`:
+// the NTP clock, else the realtime one); then `server` opens what else it serves (false:
+// run returns 1), and serves until a signal. Both servers answer through that one
 // application's router. After the stop, what the log holds is written out.
-template <class Api, class LogOption, class Server, class... State>
-int run_with(Server& server, State&&... state) {
-  using application_type =
-      web_host::application<Api, fetcher, std::decay_t<State>..., realtime_clock>;
+template <class Api, class Clock, class LogOption, class Server, class Options, class... State>
+int run_with(Server& server, const Options& options, State&&... state) {
+  using application_type = application_for<Api, Clock, std::decay_t<State>...>;
   static_assert(
       requires(const typename application_type::router_type& r) { r.unix_time(); },
       "the router has the host's wall clock, so responses carry Date");
   using parts_type = std::conditional_t<application_type::fetches, fetch_parts, no_fetch_parts>;
+  using ntp_type = typename ntp_part_for<Clock>::type;
   using log_type = typename log_part_for<LogOption>::type;
   using served_type = web_host::served_handler<typename application_type::router_type,
                                                typename log_type::events_type>;
@@ -199,13 +224,21 @@ int run_with(Server& server, State&&... state) {
   fetcher* fetch = nullptr;
   if constexpr (application_type::fetches)
     fetch = &parts.fetch;
-  application_type app(fetch, std::forward<State>(state)..., realtime_clock{});
+  ntp_type time(ring, ex, options);
+  // Built in place (a prvalue): the application is neither copied nor moved.
+  auto app = [&] {
+    if constexpr (application_type::clocked)
+      return application_type(fetch, time.clock(), std::forward<State>(state)...);
+    else
+      return application_type(fetch, time.clock(), std::forward<State>(state)..., realtime_clock{});
+  }();
   served_type served(app.handler(), log.events());
   std::printf("serving on http://127.0.0.1:%u/\n", unsigned{listener->local_endpoint().port()});
   server.announce();
   std::fflush(stdout);
   io::cancel_source stop;
   log.start(ex, stop.token());
+  time.start(ex, stop.token());
   exec::run(ex, server.serve(ring, ex, *listener, served.get(), stop), ring);
   // The connections end on the stop; the ring must not resume them after the executor.
   stop.request_cancel();
@@ -215,7 +248,8 @@ int run_with(Server& server, State&&... state) {
 }
 
 // The server for the host options: plain_server unless they ask for HTTPS (`Secure`), whose
-// server <vtr/web_host/host_https.hpp> gives. The event log is the run's, not a server's.
+// server <vtr/web_host/host_https.hpp> gives. The event log and NTP are the run's, not a
+// server's.
 template <bool Secure>
 struct server_for;
 // Plain HTTP.
@@ -233,14 +267,16 @@ int run(Args&&... args) {
   return web_host::split_options(
       []<class... Options, class... State>(std::tuple<const Options&...> options,
                                            State&&... state) {
-        static_assert(
-            ((std::is_same_v<Options, https> || web_host::event_log_option<Options>) && ...),
-            "web::run on Linux: of the host options, only web::https and "
-            "web::event_log are served here");
+        static_assert(((std::is_same_v<Options, https> || std::is_same_v<Options, ntp> ||
+                        web_host::event_log_option<Options>) &&
+                       ...),
+                      "web::run on Linux: of the host options, only web::https, web::ntp "
+                      "and web::event_log are served here");
         typename linux_host::server_for<web_host::has_option<https, Options...>>::type server(
             options);
-        return linux_host::run_with<Api, web_host::event_log_of<Options...>>(
-            server, std::forward<State>(state)...);
+        return linux_host::run_with<Api, web_host::clock_for<Options...>,
+                                    web_host::event_log_of<Options...>>(
+            server, options, std::forward<State>(state)...);
       },
       std::forward<Args>(args)...);
 }

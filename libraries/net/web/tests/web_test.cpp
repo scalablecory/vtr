@@ -2,7 +2,10 @@
 // conversion, the catch-all, escapes, methods and Allow, HEAD, targets, and what each
 // rejection answers.
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/router.hpp>
 
@@ -313,15 +316,25 @@ struct boot_clock {
 struct later_clock {
   std::int64_t unix_time() const noexcept { return 1; }
 };
+// A source whose clock may not be set (NTP before its first adjustment).
+struct unset_clock {
+  std::optional<std::int64_t> time;
+  std::optional<std::int64_t> unix_time() const noexcept { return time; }
+};
+struct wrong_clock {
+  int unix_time() const noexcept { return 1; }
+};
 template <class Router>
 concept has_time = requires(const Router& r) { r.unix_time(); };
 } // namespace
 
 // The server sends Date only when its handler has unix_time() (web_serve_test's served
 // case shows the field itself).
-TEST_CASE("web: a router over a wall clock state has its time, and one without has none") {
-  static_assert(web::wall_clock<boot_clock>);
-  static_assert(!web::wall_clock<state>);
+TEST_CASE("web: a router over a date source state has its time, and one without has none") {
+  CHECK(web::date_source<boot_clock>);
+  CHECK(web::date_source<unset_clock>);
+  CHECK(!web::date_source<state>);
+  CHECK(!web::date_source<wrong_clock>);
   static_assert(!has_time<web::router<api, state>>);
   static_assert(!has_time<web::router<api>>);
   static_assert(has_time<web::router<api, state, boot_clock>>);
@@ -332,6 +345,12 @@ TEST_CASE("web: a router over a wall clock state has its time, and one without h
   CHECK_EQ(r.unix_time(), 784111777); // the first clock
   const web::router<api, later_clock> l(later);
   CHECK_EQ(l.unix_time(), 1);
+  // An optional source: the router's time is its, empty until it is set.
+  unset_clock unset;
+  const web::router<api, unset_clock> u(unset);
+  CHECK(!u.unix_time().has_value());
+  unset.time = 5;
+  CHECK(u.unix_time() == std::optional<std::int64_t>(5));
 }
 
 TEST_CASE("web: a target that is neither origin- nor absolute-form is 400") {
@@ -437,4 +456,44 @@ TEST_CASE("web: a literal's reserved character does not match its percent-encodi
   CHECK_EQ(f.send(r, "GET", "/a%3Ab").status, 404);
   CHECK_EQ(f.send(r, "GET", "/%7Eme").status, 200);
   CHECK_EQ(f.send(r, "GET", "/%7e%6De").status, 200);
+}
+
+// RFC 9110 15.6.4 and 10.2.3: a service not ready yet answers 503 with Retry-After.
+namespace {
+std::uint32_t wait_s = 0;
+web::unavailable_t later() { return web::unavailable(wait_s); }
+web::result<std::string_view, web::unavailable_t, web::not_found_t> maybe(std::uint32_t id) {
+  if (id == 0)
+    return web::unavailable(wait_s);
+  if (id == 1)
+    return web::not_found();
+  return "ready"sv;
+}
+using retry_api = web::routes<web::get<"/later", later>, web::get<"/maybe/{id}", maybe>>;
+} // namespace
+
+TEST_CASE("web: unavailable answers 503 with Retry-After rounded up to a power of two") {
+  fixture f;
+  web::router<retry_api> r;
+  const std::pair<std::uint32_t, std::string_view> cases[] = {
+      {0, "1"},   {1, "1"},    {2, "2"},           {3, "4"},
+      {64, "64"}, {65, "128"}, {131072, "131072"}, {4000000000u, "131072"}};
+  for (const auto& [seconds, field] : cases) {
+    wait_s = seconds;
+    const auto a = f.send(r, "GET", "/later");
+    CHECK_EQ(a.status, 503);
+    CHECK_EQ(a.retry_after, std::string(field));
+    CHECK_EQ(a.body, "Service Unavailable\n"sv);
+  }
+  wait_s = 30;
+  const auto u = f.send(r, "GET", "/maybe/0");
+  CHECK_EQ(u.status, 503);
+  CHECK_EQ(u.retry_after, std::string("32"));
+  const auto n = f.send(r, "GET", "/maybe/1");
+  CHECK_EQ(n.status, 404);
+  CHECK(n.retry_after.empty());
+  const auto ok = f.send(r, "GET", "/maybe/2");
+  CHECK_EQ(ok.status, 200);
+  CHECK_EQ(ok.body, "ready"sv);
+  CHECK(ok.retry_after.empty());
 }

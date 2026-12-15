@@ -283,11 +283,75 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/testing/server.hpp",
-  "from": "  for (std::size_t i = 0; hit && i < server_script::max_hosts; ++i) {",
-  "to": "  for (std::size_t i = 0; hit && i < 1; ++i) {",
+  "from": "  for (unsigned k = 0; hit && k < records; ++k) {",
+  "to": "  for (unsigned k = 0; hit && k < 1; ++k) {",
   "test": "dns_connect_test",
   "filter": "tried in turn",
   "why": "the scripted server answers every address its table has for a name"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/testing/server.hpp",
+  "from": "  const unsigned first = sc.rotate && known > 0 ? sc.turn % known : 0;",
+  "to": "  const unsigned first = 0;",
+  "test": "dns_connect_test",
+  "filter": "a rotating pool answers at most answer_max records",
+  "why": "a rotating name answers the same records every time"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/testing/server.hpp",
+  "from": "  const unsigned records = known < sc.answer_max ? known : sc.answer_max;",
+  "to": "  const unsigned records = known;",
+  "test": "dns_connect_test",
+  "filter": "a rotating pool answers at most answer_max records",
+  "why": "an answer holds more than answer_max records"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/testing/server.hpp",
+  "from": "      ++sc.turn;",
+  "to": "      (void)0;",
+  "test": "dns_connect_test",
+  "filter": "a served rotating name moves one entry per answer",
+  "why": "the served rotation never moves"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
+  "from": "    for (std::size_t i = 0; i < four.count && got.count < out.size(); ++i) {",
+  "to": "    for (std::size_t i = 0; i < four.count; ++i) {",
+  "test": "dns_test",
+  "filter": "named_pool gives every address with the service's port, at most the span's",
+  "why": "more addresses than the span holds are written past it"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
+  "from": "        out[got.count++] = endpoint{four.v4(i), port_};",
+  "to": "        out[got.count++] = endpoint{four.v4(i), 0};",
+  "test": "dns_test",
+  "filter": "named_pool gives every address with the service's port",
+  "why": "the addresses lose the service's port"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
+  "from": "  if (got.count == 0)\n    co_return std::nullopt;\n  co_return got;",
+  "to": "  co_return got;",
+  "test": "dns_test",
+  "filter": "named_pool gives every address",
+  "why": "a lookup that found nothing is an empty set, not a failure"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
+  "from": "    if (six.code == status::ok)",
+  "to": "    if (false)",
+  "test": "dns_test",
+  "filter": "over a dual-stack socket named_pool gives the AAAA addresses",
+  "why": "the AAAA addresses are not given"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
+  "from": "        out[got.count++] = endpoint{io::ipv6_address::mapped(four.v4(i)), port_};",
+  "to": "        ;",
+  "test": "dns_test",
+  "filter": "over a dual-stack socket named_pool gives the AAAA addresses, then the A",
+  "why": "the A addresses are not given, mapped, after the AAAA ones"
  },
  {"file": "libraries/net/dns/include/vtr/dns/resolv_conf.hpp",
   "from": "    if (!line.starts_with(keyword) || line.size() == keyword.size() || !blank(line[keyword.size()]))",

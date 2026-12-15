@@ -38,6 +38,7 @@
 #include <vtr/ntp/packet.hpp>
 #include <vtr/ntp/select.hpp>
 #include <vtr/ntp/server.hpp>
+#include <vtr/ntp/snapshot.hpp>
 #include <vtr/random/generator.hpp>
 
 namespace vtr::ntp {
@@ -116,7 +117,13 @@ public:
   // A new association, polled at once (with a burst). nullopt when all N are in use, or
   // when the config is not valid (`engine_config::valid`).
   constexpr std::optional<std::size_t> add() noexcept;
-  constexpr void remove(std::size_t i) noexcept { a_[i] = association{}; }
+  // Ends association i; its slot is free again. When it was the system peer there is none
+  // until the next selection (RFC 5905 11.2: the clock is not updated through it).
+  constexpr void remove(std::size_t i) noexcept {
+    a_[i] = association{};
+    if (have_peer_ && sys_peer_ == i)
+      have_peer_ = false;
+  }
 
   // The request association i sends now, the local clock reading `t1`; a previous one
   // still unanswered is a miss. nullopt: none (the association is unused or refused, or
@@ -177,6 +184,17 @@ public:
   [[nodiscard]] constexpr bool outstanding(std::size_t i, timestamp origin) const noexcept;
   // The root distance of association i at `now` (RFC 5905 A.5.5.2).
   [[nodiscard]] constexpr double root_distance(std::size_t i, instant now) const noexcept;
+
+  // An association's state at `now` (snapshot.hpp): unused, refused, unfit (its last reply
+  // said unsynchronized, or RFC 5905 A.5.5.2's fit fails), unreachable (its reach empty for
+  // unreach_polls polls after the burst), pending (no reply in its reach yet, or no
+  // filter output), else the verdict of the last selection.
+  [[nodiscard]] constexpr source_state state_of(std::size_t association_index,
+                                                instant now) const noexcept;
+  // An association's variables at `now`, and the system's (snapshot.hpp).
+  [[nodiscard]] constexpr source_snapshot source(std::size_t association_index,
+                                                 instant now) const noexcept;
+  [[nodiscard]] constexpr system_snapshot system(instant now) const noexcept;
 
 private:
   struct xleave_state {

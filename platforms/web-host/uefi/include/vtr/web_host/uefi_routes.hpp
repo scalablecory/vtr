@@ -26,6 +26,7 @@ using base_resolver = dns::resolver<net::legacy::udp_socket_source, exec::execut
 template <class Resolver>
 class lease_resolver {
 public:
+  using endpoint = typename Resolver::endpoint;
   // `resolver` and `host` must outlive this.
   lease_resolver(Resolver& resolver, const console_dhcp_host& host) noexcept
       : resolver_(&resolver), host_(&host) {}
@@ -70,16 +71,17 @@ namespace uefi_host {
 fetcher& fetcher_for(machine& running) noexcept;
 
 // `Api` over `State...`: the application `run` gives its service set (option_services,
-// <vtr/web_host/uefi_services.hpp>), with the fetcher when a route takes one.
-template <class Api, class... State>
+// <vtr/web_host/uefi_services.hpp>), with the NTP part's clock when `Clock` is
+// web::wall_clock (web_host::clock_for) and the fetcher when a route takes one.
+template <class Api, class Clock, class... State>
 class route_app {
 public:
-  using application_type = web_host::application<Api, fetcher, State...>;
+  using application_type = web_host::application<Api, fetcher, Clock, State...>;
 
-  // `running` lives as the image.
+  // `running` and `set` live as the image.
   template <class Services, class... Args>
-  route_app(machine& running, const Services& /*set*/, Args&&... state)
-      : app_(fetcher_of(running), std::forward<Args>(state)...) {}
+  route_app(machine& running, Services& set, Args&&... state)
+      : app_(fetcher_of(running), clock_of(set), std::forward<Args>(state)...) {}
 
   [[nodiscard]] typename application_type::router_type& handler() noexcept {
     return app_.handler();
@@ -91,6 +93,15 @@ private:
       return &fetcher_for(running);
     else {
       (void)running;
+      return nullptr;
+    }
+  }
+  template <class Services>
+  static Clock* clock_of(Services& set) noexcept {
+    if constexpr (application_type::clocked)
+      return &set.template part<web::ntp>().clock();
+    else {
+      (void)set;
       return nullptr;
     }
   }

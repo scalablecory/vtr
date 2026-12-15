@@ -6,7 +6,8 @@
 //
 // hello.cpp defines app_main; it is included here with that entry renamed, so this file's
 // app_main is the one the host calls. An application written for HTTPS would just pass the
-// web::https argument in its own app_main.
+// web::https argument in its own app_main; hello.cpp's /now takes the NTP clock, so this
+// passes web::ntp as hello.cpp's does.
 #include <cstdint>
 #include <span>
 #include <vtr/web/https.hpp>
@@ -29,5 +30,6 @@ int vtr::platform::app_main() noexcept {
       std::as_bytes(std::span(credentials::intermediate))};
   const std::span<const std::byte, 32> key =
       std::as_bytes(std::span<const std::uint8_t, 32>(credentials::key));
-  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, store{});
+  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
+                       web::ntp("pool.ntp.org"), store{});
 }

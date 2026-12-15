@@ -1,10 +1,14 @@
 # hello-web
 
-The one-screen REST hello world: `hello.cpp` (46 lines) serves a greeting, items by id
-(404 for an unknown one), `/now`, the Date field of `example.com`'s answer fetched by
-name (504 when DNS or the server does not answer in time, 502 when anything else fails),
-and two routes that fail: `/fail` raises a `vtr::failure`, `/fail/plain` throws an
-exception of its own whose what() holds markup.
+The one-screen REST hello world: `hello.cpp` (41 lines) serves a greeting, items by id
+(404 for an unknown one), `/now`, the time of day from NTP (`web::ntp("pool.ntp.org")`,
+decision 0108: 503 with Retry-After, the seconds to the next poll, until the host's clock
+is set), `/ntp`, the NTP service's state (offset, jitter, frequency, stratum, root delay
+and dispersion, and per source its reach, offset, delay, jitter and selection state, as
+chrony's `tracking` and `sources` show them), and two routes that fail: `/fail` raises a
+`vtr::failure`, `/fail/plain` throws an exception of its own whose what() holds markup.
+Responses carry Date once the clock is set. `/ntp` is text until the json library lands;
+then the page is the `web::time_status` value as JSON.
 
 ### The error page
 
@@ -35,7 +39,7 @@ The same file builds, through `vtr_app` (`cmake/vtr-app.cmake`), on each web hos
 
 hello.cpp also passes `web::event_log{}` (decision 0108 items 23 to 28;
 `platforms/web-host/README.md`, "The event log"): every request with its status and
-time, each DNS answer of `/now`'s lookup, and on the image the lease and the carrier, at
+time, each DNS answer of the NTP pool's lookups, and on the image the lease and the carrier, at
 info and above. On Linux they go to stderr, coloured on a terminal and plain otherwise
 (or with `NO_COLOR`); on the image to the serial console in colour, and when the firmware
 has a display, to the screen too: the same lines in the same colours under a status line
@@ -59,45 +63,54 @@ answers for vtr.local, advertises `_http._tcp` and prints the ready line once th
 announced. It builds as `hello_web_mdns` on the UEFI and simulated hosts (the Linux host
 has no mDNS part).
 
+`hello_https.cpp` and `hello_mdns.cpp` pass `web::ntp("pool.ntp.org")` too: hello.cpp's
+`/now` takes the NTP clock, which only that option binds.
+
 Under `tools/run.py`'s QEMU serve mode (user networking) the image leases 10.0.2.15 and
-its DNS server is slirp's 10.0.2.3; `/now` there is untried (the tests use the netns lab).
+its DNS server is slirp's 10.0.2.3, which forwards to the host's: `/now` there uses the
+real pool.ntp.org, untried by the tests (they use the netns lab and chronyd).
 
 ## Verification
 
 - `hello_web_twin` (`sim/twin_test.cpp`): hello.cpp on the simulated host with a scripted
-  DNS server and upstream: the routes; `/now`'s 200 with the upstream's Date; 502 for
-  NXDOMAIN, a truncated answer, SERVFAIL and a refused connection; 504 for a silent DNS
-  server and a silent upstream; four `/now` at once; three seeds of loss, duplication and
-  reordering; a stop while `/now` waits; `/fail`'s page with its trace naming the raise and
-  `fail()`, then the next request served on that connection and on a new one;
-  `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()`; the
-  event log's lines: each request at its level, a throw as an error, `/now`'s DNS answer
-  and its NXDOMAIN, the hooks cleared when the host ends (17 cases,
+  DNS server answering pool.ntp.org four addresses at a time, rotated, and simulated NTP
+  servers (`sim/ntp_servers.hpp`, ntp's own server): the routes; `/now` 503 with
+  Retry-After and no Date until the first step, then the servers' time within a second and
+  Date on every response; 503 while the name is NXDOMAIN (the lookups backing off); `/ntp`
+  with four distinct sources from a pool of six; DENY and RSTR sources, an unreachable
+  one and a falseticker each replaced from the pool; slews after the step; three seeds of
+  loss, duplication and reordering; a stop ending the service; `/fail`'s page with its
+  trace naming the raise and `fail()`, then the next request served on that connection and
+  on a new one; `/fail/plain` escaped in HTML and as is in text, its trace naming
+  `fail_plain()`; the event log's lines: each request at its level, a throw as an error,
+  the pool's DNS answer and its NXDOMAIN, the hooks cleared when the host ends (17 cases,
   `router_stats::no_room == 0` in each).
 - `hello_web_qemu` (`tests/hello_qemu_test.py`, labels netns and qemu): the image in a
-  network namespace, dnsmasq leasing the address and answering `example.com` with the
-  host, where a test server answers; the routes, `/fail`'s and `/fail/plain`'s pages (their
-  traces as addresses), each then a request on that connection and on a new one, `/now` 200, 502 with the upstream
-  stopped, 504 with dnsmasq stopped; it prints the ready time since power-on (kvm-x86_64:
-  about 12 s, most of it OVMF and the DHCP address probe). On a display (q35's VGA at
-  1280x800, AArch64's ramfb at 800x600) the event log's lines are on the console and the
-  QMP screendump equals, pixel for pixel, the grid those coloured lines draw
-  (`tools/test-runner/screen_text.py --console`), its status line read back from the
-  pixels and matched; `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy
-  zoomed twice.
+  network namespace, dnsmasq leasing the address and answering `pool.ntp.org` with the
+  host, where chronyd serves its clock (`tests/ntp_peer.py`); the routes, `/fail`'s and
+  `/fail/plain`'s pages (their traces as addresses), each then a request on that
+  connection and on a new one; `/now` 503 then the time within 2 s with Date, `/ntp`; with
+  chronyd and dnsmasq stopped, `/now` still the time (holdover); it prints the ready time
+  since power-on (kvm-x86_64: about 12 s, most of it OVMF and the DHCP address probe). On
+  a display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's lines are
+  on the console and the QMP screendump equals, pixel for pixel, the grid those coloured
+  lines draw (`tools/test-runner/screen_text.py --console`), its status line read back
+  from the pixels and matched; `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps it, with
+  a copy zoomed twice.
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
 - `hello_web_linux` and `hello_web_https_linux` (`tests/hello_linux_test.py`, label
-  netns): the Linux process in an unprivileged network namespace; the routes, each with a
-  Date field, over HTTP and (the second) over HTTPS from the same table; `/fail`'s and
-  `/fail/plain`'s pages with their traces by function name (the second: bare 500s), each
-  then `/` again; SIGTERM's exit 0; `hello_web`'s event log on stderr: plain on a pipe,
+  netns): the Linux process in an unprivileged network namespace with its own mounts
+  (resolv.conf naming dnsmasq on 127.0.0.1, chronyd named pool.ntp.org); `/now` 503 then
+  the time within 2 s, `/ntp`; the routes, each with a Date field, over HTTP and (the
+  second) over HTTPS from the same table; `/fail`'s and `/fail/plain`'s pages with their
+  traces by function name (the second: bare 500s), each then `/` again; SIGTERM's exit 0;
+  `hello_web`'s event log on stderr: plain on a pipe (the pool's lookup among the lines),
   coloured on a pty, plain on a pty with `NO_COLOR`.
-  `/now` is not asked: the namespace has no name server.
 - `hello_web_https_twin` (`sim/https_twin_test.cpp`): `hello_web_https` on the simulated
   host; the same routes over HTTP and over HTTPS (the chain verified to the test root for
   vtr.local), the router's and the server's counters shared by both schemes, `/now` over
-  HTTPS, a client that asked for another name refused before any request, three seeds of
-  link faults (4 cases).
+  HTTPS (503, then the NTP time with Date), a client that asked for another name refused
+  before any request, three seeds of link faults (5 cases).
 - `hello_web_mdns_twin` (`sim/mdns_twin_test.cpp`): `hello_web_mdns` on the simulated
   host; vtr.local resolved by a legacy unicast query once announced (three probes), then
   GET /; another name unanswered; three seeds of loss and duplication (3 cases).
@@ -108,6 +121,8 @@ its DNS server is slirp's 10.0.2.3; `/now` there is untried (the tests use the n
   discard or chargen; `hello_web_https_footprint`: `hello_web_https` holds the TLS server,
   the DRBG and the host's server, and no TLS client; `hello_web_mdns_footprint`:
   `hello_web_mdns` holds the responder and no TLS or test services;
+  `hello_web_footprint_ntp`: `hello_web` holds the NTP client, pool, service and clock
+  (`web_footprint_unused` holds a program without `web::ntp` to none of them);
   `hello_web_footprint_event_log`: `hello_web` holds the logger, its console sink and on
   UEFI the display's sink; `hello_web_https_footprint` and `hello_web_mdns_footprint`
   also forbid the log and the text grid.

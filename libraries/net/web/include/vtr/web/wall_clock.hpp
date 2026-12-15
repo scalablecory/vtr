@@ -1,0 +1,137 @@
+// The time of day a handler reads (decision 0108 items 10 and 11, amendment A2):
+// `web::wall_clock`, a clock disciplined by the host's NTP service (`web::ntp`,
+// platforms/web-host), which a handler takes by reference as state. It is one type on
+// every host: it reads the host's raw monotonic clock through one function pointer the
+// host sets, maps it through an `ntp::steered_clock` the service adjusts, and converts the
+// result (TAI) to Unix time through the leap table. Before the service's first adjustment,
+// and again after `holdover` with none, it has no time (`now()` is empty): a handler then
+// answers `web::unavailable`, and the router (this is a date_source) sends no Date. It
+// never sets a system clock.
+//
+// The raw clock starts at the leap table's last change (its newest UTC midnight, as TAI),
+// so the first step brings it to the servers' time (the discipline's initial steps have no
+// panic bound) and the clock always has UTC: NTP's era is resolved about it.
+//
+// `status()` is the service's state as values (amendment A2): ntp's system and per-source
+// snapshots, the pool's replacements and counters; no formatting here. One core: the
+// clock is read and adjusted on the core that runs the service (item 12).
+//
+// The ntp library is named in full (`vtr::ntp::`): in namespace vtr::web, `ntp` is the
+// host option web::ntp once its header is seen.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include <vtr/io/address.hpp>
+#include <vtr/ntp/discipline.hpp>
+#include <vtr/ntp/full_client.hpp>
+#include <vtr/ntp/pool.hpp>
+#include <vtr/ntp/snapshot.hpp>
+#include <vtr/timebase/timescale.hpp>
+
+namespace vtr::web {
+
+// A reading of the disciplined clock.
+struct wall_time {
+  std::int64_t unix_ns = 0; // UTC as POSIX counts it (86,400 s a day), in nanoseconds
+  double offset = 0.0;      // the last adjustment's offset (s): a step, or the combined offset
+  double since_sync = 0.0;  // since that adjustment (s)
+  std::uint8_t stratum = 16, leap = 3; // the service's (RFC 5905 11.2), at that adjustment
+};
+
+// The most sources and remembered replacements a status reports.
+inline constexpr std::size_t max_time_sources = 8;
+inline constexpr std::size_t max_replaced_sources = 8;
+
+// One source of the service: its server (an IPv4 one as a mapped address), ntp's view of
+// it, and how long ago the pool added it.
+struct time_source {
+  io::ipv6_endpoint server{};
+  vtr::ntp::source_snapshot state{};
+  double since_added = 0.0; // s
+};
+
+// A source the pool replaced: its server, how long ago and why.
+struct replaced_time_source {
+  io::ipv6_endpoint server{};
+  double ago = 0.0; // s
+  vtr::ntp::replace_reason why = vtr::ntp::replace_reason::unreachable;
+};
+
+// The service's state at one moment (amendment A2), as values.
+struct time_status {
+  const char* name = nullptr; // the pool's name; nullptr: no service
+  std::size_t wanted = 0;     // web::ntp's .servers
+  vtr::ntp::system_snapshot system{};
+  std::array<time_source, max_time_sources> sources{};
+  std::size_t source_count = 0; // sources[0, source_count) are in use
+  std::array<replaced_time_source, max_replaced_sources> replaced{};
+  std::size_t replaced_count = 0; // newest first
+  vtr::ntp::pool_stats pool{};
+  std::optional<wall_time> now; // the clock's reading as the status was taken
+};
+
+// The disciplined clock (the header comment). Neither copied nor moved: the service and the
+// router refer to it.
+class wall_clock {
+public:
+  // The host's raw monotonic clock in nanoseconds (the executor's timer clock).
+  using raw_fn = std::int64_t (*)(const void* ctx) noexcept;
+  // What the service gives a status page and Retry-After.
+  struct service_hooks {
+    void (*status)(const void* ctx, time_status& out) noexcept = nullptr;
+    std::uint32_t (*next_poll_s)(const void* ctx) noexcept = nullptr;
+  };
+
+  // `raw` read with `raw_ctx`; `leaps` must outlive the clock. `holdover_s`: how long the
+  // time is given after the last adjustment.
+  wall_clock(raw_fn raw, const void* raw_ctx, const timebase::leap_table& leaps,
+             std::uint32_t holdover_s) noexcept;
+  wall_clock(const wall_clock&) = delete;
+  wall_clock& operator=(const wall_clock&) = delete;
+
+  // The time now, or nullopt before the first adjustment and after the holdover.
+  [[nodiscard]] std::optional<wall_time> now() const noexcept;
+  // The date_source the router reads (whole seconds of now()).
+  [[nodiscard]] std::optional<std::int64_t> unix_time() const noexcept;
+  // The service's state (an empty one, `name` nullptr, before the host sets its hooks).
+  [[nodiscard]] time_status status() const noexcept;
+  // Seconds until the service's next request, at least 1: a 503's Retry-After.
+  [[nodiscard]] std::uint32_t next_poll_s() const noexcept;
+
+  // For the host's NTP service only:
+  // The disciplined clock as TAI: what the full client reads (ntp's tai_clock).
+  [[nodiscard]] vtr::ntp::instant tai_now() const noexcept { return steer_.at(raw_tai()); }
+  // Applies a step or slew (held and refused ones change nothing), with the combined offset
+  // it came from and the service's stratum and leap indicator.
+  void adjust(const vtr::ntp::adjustment& change, double offset, std::uint8_t stratum,
+              std::uint8_t leap) noexcept;
+  // The service's hooks, read with `ctx`; both must outlive the clock.
+  void set_service(const service_hooks* hooks, const void* ctx) noexcept {
+    hooks_ = hooks;
+    hooks_ctx_ = ctx;
+  }
+
+private:
+  [[nodiscard]] vtr::ntp::instant raw_tai() const noexcept;
+
+  raw_fn raw_;
+  const void* raw_ctx_;
+  const timebase::leap_table* leaps_;
+  vtr::ntp::instant epoch_; // the raw clock's zero, as TAI
+  std::int64_t holdover_ns_;
+  vtr::ntp::steered_clock steer_;
+  const service_hooks* hooks_ = nullptr;
+  const void* hooks_ctx_ = nullptr;
+  // The last step or slew: when (raw ns), its offset, the stratum and leap then. `synced`:
+  // one has been applied.
+  bool synced_ = false;
+  std::int64_t adjusted_ns_ = 0;
+  double offset_ = 0.0;
+  std::uint8_t stratum_ = 16, leap_ = 3;
+};
+
+} // namespace vtr::web
