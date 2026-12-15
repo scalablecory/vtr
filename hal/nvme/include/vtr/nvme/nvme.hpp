@@ -29,6 +29,15 @@
 // with metadata, a block size outside 512 B to 64 KiB, an LBA format index past the
 // table or a zero size is refused at init.
 //
+// Errors (decision 0096; the README's Errors has each case): read_blocks, write_blocks
+// and flush throw from their awaiter's await_resume, the lease back in its pool first,
+// never from poll(), check_device() or shutdown() (noexcept): io_failure for a failure
+// status or a fatal or vanished controller; invalid_argument with code unsupported
+// (Invalid Command Opcode) or invalid_argument (a request the checks refuse);
+// state_conflict with code read_only (a write-protected namespace) or closed (the
+// controller was stopped). Values: the bytes moved, canceled, and no_buffer_space (a full
+// queue, or a lease the DMA domain cannot map). init() returns its init_error.
+//
 // Cancellation is not forwarded (no Abort): a canceled operation completes when the
 // controller answers. A controller that stops answering is recovered with shutdown(); one
 // that reports a fatal status (CSTS.CFS) or disappears (CSTS all ones) is found by

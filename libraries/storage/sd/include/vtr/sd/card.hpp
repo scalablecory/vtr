@@ -27,8 +27,14 @@
 // one; the running request is not disturbed, an init() refused so included); unsupported
 // for a card that cannot run at 3.3 V or answers like an MMC card. After a data command
 // that failed or was canceled, CMD12 and CMD13 bring the card back to the transfer state
-// (best effort; counted). read_blocks, write_blocks and flush throw every code but
-// canceled and no_buffer_space (io::block_failed; the README's Errors), init() returns it.
+// (best effort; counted).
+//
+// read_blocks, write_blocks and flush throw (decision 0096; the README's Errors has each
+// case), after the card is back in the transfer state and the lease released:
+// io_failure for a failure of the card or the controller, the code kept (io_failure,
+// timed_out, not_connected); state_conflict (closed) before init() succeeded;
+// invalid_argument for a request the checks refuse. Values: the bytes moved, canceled,
+// and no_buffer_space while another request runs. init() returns its code.
 //
 // CMD55's response: only APP_CMD is required (the card took the next command as an
 // application command); ILLEGAL_COMMAND and COM_CRC_ERROR there report the command before
