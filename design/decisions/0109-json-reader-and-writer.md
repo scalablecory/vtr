@@ -1,9 +1,9 @@
-# 0109: JSON: a pull reader, a streaming writer, exact numbers, the encoding area
+# 0109: JSON: a pull reader, a streaming writer, exact numbers, the formats area
 
-- Status: proposed
+- Status: accepted (the owner, 2026-12-15, with the area renamed formats)
 - Date: 2026-12-15
 - Phase: 12d
-- Governs: `libraries/encoding/`, `libraries/encoding/json/`, `libraries/encoding/README.md`,
+- Governs: `libraries/formats/`, `libraries/formats/json/`, `libraries/formats/README.md`,
   `research/protocols/compliance/rfc8259.md`, `research/protocols/compliance/rfc6901.md`
 
 ## Context
@@ -50,8 +50,9 @@ or only the integer grammar.
 
 ## Decision
 
-- **1. Area**: a new area, `libraries/encoding/`, for data encodings that are neither
-  networking nor storage. `json` is its first library.
+- **1. Area**: a new area, `libraries/formats/`, for data formats that are neither
+  networking nor storage (JSON; later CBOR and the like). `json` is its first library.
+  Encodings such as UTF-8 or base64 are not this area.
 - **2. Reader**: `json::basic_reader<reader_options>` pulls one `token` per `next()` from
   one complete text in caller memory, validating as it goes (grammar, UTF-8, escapes,
   surrogate pairs, depth); strings and member names are handed out raw, with

@@ -1,7 +1,9 @@
-# encoding
+# formats
 
-Data encodings that are neither networking nor storage: text and binary formats a
-program reads and writes whatever carries them ([decision 0109](../../design/decisions/0109-json-reader-and-writer.md)).
+Data formats that are neither networking nor storage: text and binary formats a program
+reads and writes whatever carries them, such as JSON (later CBOR and the like)
+([decision 0109](../../design/decisions/0109-json-reader-and-writer.md)). Encodings such as
+UTF-8 or base64 are not this area.
 Every library here is portable and freestanding, allocates nothing (buffers belong to the
 caller) and treats its input as untrusted.
 

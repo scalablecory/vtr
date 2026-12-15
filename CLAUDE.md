@@ -29,7 +29,7 @@ structure the invariants below protect: the core concepts, the layers, the build
 
 ```
 libraries/<area>/<name>/ portable; areas core io net platform time media security storage
-                         encoding
+                         formats
 hal/                     anything naming an OS, device, hypervisor or firmware API
 platforms/               composition roots (boards, images); the only ones that use all
 examples/                applications: examples/web-app/, its simulated twin in sim/
