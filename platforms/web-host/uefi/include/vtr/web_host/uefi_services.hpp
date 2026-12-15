@@ -126,6 +126,8 @@ public:
         app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
         served_(app_.handler(), events()) {
     (void)options; // unused when there is no option
+    if constexpr (secure)
+      std::get<part_type<https>>(parts_).connect(app_);
   }
   option_services(const option_services&) = delete;
   option_services& operator=(const option_services&) = delete;

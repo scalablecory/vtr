@@ -51,6 +51,15 @@ public:
 
   [[nodiscard]] router_type& handler() noexcept { return router_; }
   [[nodiscard]] const web::router_stats& stats() const noexcept { return router_.stats(); }
+  // The state object of type `T` among the application's, or null: what a host fills in
+  // after start (connect_identity, https.hpp).
+  template <class T>
+  [[nodiscard]] T* state() noexcept {
+    if constexpr ((std::is_same_v<T, State> || ...))
+      return &std::get<T>(states_);
+    else
+      return nullptr;
+  }
 
 private:
   template <std::size_t... I>

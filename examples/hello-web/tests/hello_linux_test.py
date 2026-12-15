@@ -5,8 +5,11 @@ hello_web_https_linux), in an unprivileged network namespace so its ports are it
 1. the process prints its serving line(s) on --port 8080 (and --https-port 8443);
 2. GET / is the greeting, GET /items/1 an item, GET /items/9 404, over HTTP, each with a
    Date field (an IMF-fixdate within a minute of now: the host's realtime clock);
-3. with --https CA: the same three, Date included, over HTTPS on 8443 (TLS 1.3, the chain verified to the
-   root in CA for vtr.local), from the same table;
+3. with --https: the certificate the host made (web::https{}, self-signed) is the one whose
+   fingerprint and key pin it printed, and names 127.0.0.1; the same three, Date included,
+   over HTTPS on 8443 (TLS 1.3, verified against that certificate alone), from the same
+   table, and through curl pinning the key over HTTP/1.1 and HTTP/2 (self_signed_check.py);
+   /cert serves the fingerprint and pin;
 4. GET /fail and /fail/plain are 500: hello_web's error page (the exception and the trace
    of its throw by function name), hello_web_https's bare 500 (it does not opt in); then
    GET / is still served;
@@ -21,7 +24,7 @@ With --event-log (hello_web: it passes web::event_log), the event log on stderr 
 
 /now is not asked: the namespace has no name server.
 
-usage: hello_linux_test.py BINARY [--https CA] [--event-log]
+usage: hello_linux_test.py BINARY [--https] [--event-log]
 """
 import datetime
 import email.utils
@@ -30,15 +33,17 @@ import os
 import re
 import signal
 import socket
-import ssl
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
+sys.path.insert(0, HERE)
 import netns  # noqa: E402
+import self_signed_check  # noqa: E402
 
 CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, 'serve'), ('/items/9', 404, None)]
 
@@ -69,9 +74,9 @@ def get(port, path, tls=None):
         c = http.client.HTTPSConnection('127.0.0.1', port, timeout=10, context=tls)
     try:
         if tls is not None:
-            # The certificate is for vtr.local: connect to the address, verify that name.
+            # The self-signed certificate names 127.0.0.1: verified as that address.
             raw = socket.create_connection(('127.0.0.1', port), timeout=10)
-            c.sock = tls.wrap_socket(raw, server_hostname='vtr.local')
+            c.sock = tls.wrap_socket(raw, server_hostname='127.0.0.1')
         c.request('GET', path, headers={'Host': 'vtr.local'})
         r = c.getresponse()
         return r.status, r.read().decode('utf-8', 'replace'), r.getheader('Date')
@@ -193,14 +198,12 @@ def check_terminal_log(args):
 
 def main():
     binary = sys.argv[1]
+    secure = '--https' in sys.argv
     tls = None
-    if '--https' in sys.argv:
-        tls = ssl.create_default_context(cafile=sys.argv[sys.argv.index('--https') + 1])
-        tls.minimum_version = ssl.TLSVersion.TLSv1_3
     netns.reexec_in_netns()
     netns.sh('ip', 'link', 'set', 'lo', 'up')
     args = [binary, '--port', '8080']
-    if tls is not None:
+    if secure:
         args += ['--https-port', '8443']
     event_log = '--event-log' in sys.argv
     proc = subprocess.Popen(args, stdout=subprocess.PIPE,
@@ -208,16 +211,37 @@ def main():
     problem = None
     try:
         wanted = ['serving on http://127.0.0.1:8080/']
-        if tls is not None:
+        if secure:
             wanted.append('serving on https://127.0.0.1:8443/')
         seen = []
-        while any(w not in seen for w in wanted) and len(seen) < 8:
+
+        def missing():
+            return (any(w not in seen for w in wanted) or
+                    (secure and self_signed_check.identity('\n'.join(seen)) is None))
+        while missing() and len(seen) < 8:
             line = proc.stdout.readline()
             if not line:
                 break
             seen.append(line.strip())
-        if any(w not in seen for w in wanted):
-            raise RuntimeError('output %r, wanted the lines %r' % (seen, wanted))
+        if missing():
+            raise RuntimeError('output %r, wanted the lines %r and, with --https, the '
+                               'certificate\'s' % (seen, wanted))
+        if secure:
+            fingerprint, pin = self_signed_check.identity('\n'.join(seen))
+            trusted = self_signed_check.trust('127.0.0.1', 8443, fingerprint,
+                                              tempfile.mkdtemp(prefix='vtr-hello-'))
+            if isinstance(trusted, str):
+                raise RuntimeError(trusted)
+            pem, tls = trusted
+            print('hello_linux: the served certificate is the one printed, %s' % fingerprint)
+            problem = self_signed_check.check_curl(
+                '127.0.0.1', 8443, [(p, s, b) for p, s, b in CHECKS], pem, pin,
+                lambda s: print('hello_linux: ' + s))
+            if problem is None:
+                problem = self_signed_check.check_cert_route(
+                    fingerprint, pin, lambda path: get(8443, path, tls))
+            if problem:
+                raise RuntimeError(problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])
         for port, scheme in ports:
             name = 'https' if scheme else 'http'

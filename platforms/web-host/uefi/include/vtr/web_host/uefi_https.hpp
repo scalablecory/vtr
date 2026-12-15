@@ -4,49 +4,91 @@
 // sees); and the service set's part for web::https, which serves the set's handler on port
 // 80 and on HTTPS (what `web::run<Api>(web::https{...}, state...)` runs, decision 0104). An
 // image that does not ask for HTTPS includes none of this.
+//
+// Without credentials (`web::https{}`) the part makes the host's key and a self-signed
+// certificate at start (web_host::self_signed: the mDNS name with web::mdns, no address yet)
+// and reissues it after each lease bound or given up (address_changed), each time printing
+// the certificate's fingerprint and the key's pin on the console. With web::h2 in the set
+// the server offers HTTP/2 by ALPN (<vtr/web_host/https_h2.hpp>).
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vtr/web_host/https.hpp>
+#include <vtr/web_host/self_signed.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_services.hpp>
 
+namespace vtr::web {
+struct h2; // <vtr/web/h2.hpp>
+} // namespace vtr::web
+
 namespace vtr::web::uefi_host {
 
-// The image's TLS server over `credentials` (which must live as the image), its connections'
-// frames from `Frames`; built at the first call, panicking when the entropy fails or the key
-// is not the leaf's (web_host::https_server). Called once per image.
-template <class Frames = alloc::default_pool>
-web_host::https_server<net::legacy::tcp_listener, Frames>&
-https_server_for(machine& running, const tls_credentials& credentials) noexcept {
-  // The DRBG reseeds from the source, and the server reads the clock: both live as the image.
+// The image's entropy source (the DRBGs reseed from it): one per image.
+inline platform::entropy& image_entropy() noexcept {
   static platform::entropy entropy;
+  return entropy;
+}
+
+// The image's TLS server over `credentials` (which must live as the image), its connections'
+// frames from `Frames`, the versions over TLS `Versions` (web_host::tls_versions); built at
+// the first call, panicking when the entropy fails or the key is not the leaf's
+// (web_host::https_server). Called once per image.
+template <class Frames = alloc::default_pool, class Versions = web_host::h1_only>
+web_host::https_server<net::legacy::tcp_listener, Frames, Versions>&
+https_server_for(machine& running, const tls_credentials& credentials) noexcept {
+  // The server reads the clock: it lives as the image.
   static web_host::uptime_clock<exec::executor> clock{&running.ex}; // since power-on
-  static web_host::https_server<net::legacy::tcp_listener, Frames> server(
-      credentials, random::entropy_ref(entropy), tls::clock_ref(clock));
+  static web_host::https_server<net::legacy::tcp_listener, Frames, Versions> server(
+      credentials, random::entropy_ref(image_entropy()), tls::clock_ref(clock));
   return server;
+}
+
+// The image's self-signed identity, naming `label` (or none); made at the first call.
+inline web_host::self_signed& self_signed_for(const char* label) noexcept {
+  static web_host::self_signed identity(random::entropy_ref(image_entropy()), label);
+  return identity;
+}
+
+// Prints the identity's fingerprint and pin (the header comment), each on a line of its own
+// (the console's print has no precision: the text goes out by write).
+inline void print_identity(const web_host::self_signed& identity) noexcept {
+  const auto fingerprint = identity.fingerprint();
+  const auto pin = identity.pin();
+  platform::write("certificate: self-signed, sha256 fingerprint ");
+  platform::write(fingerprint.data(), fingerprint.size());
+  platform::write("\ncertificate: key pin ");
+  platform::write(pin.data(), pin.size());
+  platform::write("\n");
 }
 
 // The HTTPS part of a service set (<vtr/web_host/uefi_services.hpp>): the listener on
 // `https::port` and the image's TLS server, which serves the set's handler on port 80 and on
-// that port, one router and one budget. With web::mdns in the set, the leaf must cover
-// `<name>.local` (a panic at start otherwise).
+// that port, one router and one budget. With web::mdns in the set, a given leaf must cover
+// `<name>.local` (a panic at start otherwise); a self-signed one names it.
 template <class Context>
 class option_part<https, Context> {
 public:
-  using server_type =
-      web_host::https_server<net::legacy::tcp_listener, typename Context::frames_type>;
+  using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
+  using server_type = web_host::https_server<net::legacy::tcp_listener,
+                                             typename Context::frames_type, versions_type>;
 
   // The option's credentials must live as the image (run's argument does).
   explicit option_part(const Context& context)
       : machine_(&context.running), frames_(&context.frames),
         listener_(listen_or_panic(context.running.stack, context.template option<https>().port)),
-        server_(&https_server_for<typename Context::frames_type>(
-            context.running, context.template option<https>().credentials)) {
-    if constexpr (Context::template has<mdns>)
-      web_host::require_leaf_covers(context.template option<https>().credentials,
-                                    context.template option<mdns>().name);
+        identity_(identity_of(context)),
+        server_(&https_server_for<typename Context::frames_type, versions_type>(
+            context.running, credentials_of(context, identity_))) {
+    if constexpr (Context::template has<mdns>) {
+      if (identity_ == nullptr)
+        web_host::require_leaf_covers(*context.template option<https>().credentials,
+                                      context.template option<mdns>().name);
+    }
+    if (identity_ != nullptr)
+      print_identity(*identity_);
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
@@ -60,13 +102,47 @@ public:
                           handler, cfg, stats, stop, *frames_);
   }
 
+  // The host's hook after a lease is bound or given up: a self-signed certificate is
+  // reissued naming the new address (or none), between tasks on the host's core.
+  void address_changed() noexcept {
+    if (identity_ == nullptr)
+      return;
+    const io::ipv4_address address = machine_->stack.interface().address;
+    identity_->issue(std::span(&address, 1));
+    print_identity(*identity_);
+  }
+
+  // Points the application's web::tls_identity, if it has one, at the identity (the set
+  // calls it once the application is built).
+  template <class App>
+  void connect(App& app) const noexcept {
+    web_host::connect_identity(app, identity_);
+  }
+
   // The TLS server, for its counters (report) and budget.
   [[nodiscard]] const server_type& server() const noexcept { return *server_; }
+  // The self-signed identity, or null when the option gave credentials.
+  [[nodiscard]] const web_host::self_signed* identity() const noexcept { return identity_; }
 
 private:
+  static web_host::self_signed* identity_of(const Context& context) noexcept {
+    if (context.template option<https>().credentials)
+      return nullptr;
+    if constexpr (Context::template has<mdns>)
+      return &self_signed_for(context.template option<mdns>().name);
+    else
+      return &self_signed_for(nullptr);
+  }
+  static tls_credentials credentials_of(const Context& context,
+                                        const web_host::self_signed* identity) noexcept {
+    return identity != nullptr ? identity->credentials()
+                               : *context.template option<https>().credentials;
+  }
+
   machine* machine_;
   typename Context::frames_type* frames_;
   net::legacy::tcp_listener listener_; // https::port
+  web_host::self_signed* identity_;    // the image's self-signed one, or null
   server_type* server_;
 };
 

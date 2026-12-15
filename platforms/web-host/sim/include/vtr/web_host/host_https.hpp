@@ -2,13 +2,17 @@
 // includes: the listener on `https::port` and the TLS server (web_host::https_server), its
 // DRBG from a source seeded by the environment's seed and its clock the executor's time,
 // serving the table on the environment's port and on HTTPS, one router and one budget. With
-// web::mdns in the set, the leaf must cover `<name>.local` (a panic otherwise).
+// web::mdns in the set, a given leaf must cover `<name>.local` (a panic otherwise). Without
+// credentials the part makes a self-signed identity from another source seeded likewise,
+// naming the mDNS name and the stack's address when `run` is called (the environment's
+// `identity`). With web::h2 in the set the server offers HTTP/2 by ALPN.
 #pragma once
 
 #include <optional>
 #include <utility>
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/https.hpp>
+#include <vtr/web_host/self_signed.hpp>
 
 namespace vtr::web {
 
@@ -20,29 +24,41 @@ namespace sim_host {
 template <class Context>
 class option_part<https, Context> {
 public:
-  using server_type = web_host::https_server<net::legacy::tcp_listener>;
+  using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
+  using server_type =
+      web_host::https_server<net::legacy::tcp_listener, alloc::default_pool, versions_type>;
 
   // The option's credentials must outlive the environment.
   explicit option_part(const Context& context)
       : env_(&context.env),
         entropy_(context.env.seed.k0 ^ context.env.seed.k1 ^ 0x68747470735f6472ull),
-        clock_{context.env.ex}, server_(context.template option<https>().credentials,
+        identity_entropy_(context.env.seed.k0 ^ context.env.seed.k1 ^ 0x73656c667369676eull),
+        clock_{context.env.ex}, server_(credentials_of(context, identity_entropy_, identity_),
                                         random::entropy_ref(entropy_), tls::clock_ref(clock_)) {
-    if constexpr (Context::template has<mdns>)
-      web_host::require_leaf_covers(context.template option<https>().credentials,
-                                    context.template option<mdns>().name);
+    if constexpr (Context::template has<mdns>) {
+      if (!identity_)
+        web_host::require_leaf_covers(*context.template option<https>().credentials,
+                                      context.template option<mdns>().name);
+    }
     auto listener =
         net::legacy::tcp_listen(*context.env.stack, context.template option<https>().port);
     if (listener)
       listener_.emplace(std::move(*listener));
     context.env.https = &server_.stats();
     context.env.https_budget = &server_.budget();
+    context.env.identity = identity_ ? &*identity_ : nullptr;
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
 
   // Whether the HTTPS port could be listened on (start returns 1 otherwise).
   [[nodiscard]] bool listening() const noexcept { return listener_.has_value(); }
+
+  // Points the application's web::tls_identity, if it has one, at the identity.
+  template <class App>
+  void connect(App& app) const noexcept {
+    web_host::connect_identity(app, identity_ ? &*identity_ : nullptr);
+  }
 
   // Both accept loops (`plain` on the environment's port), owning the plain listener: both
   // close when the server stops.
@@ -55,9 +71,29 @@ public:
     listener_.reset(); // closed while the stack is there: the environment goes after it
   }
 
+  // The TLS server, for its counters.
+  [[nodiscard]] const server_type& server() const noexcept { return server_; }
+
 private:
+  // The option's credentials, or, without them, a self-signed identity's made into
+  // `identity` from `entropy`.
+  static tls_credentials credentials_of(const Context& context, random::seeded_source& entropy,
+                                        std::optional<web_host::self_signed>& identity) {
+    if (context.template option<https>().credentials)
+      return *context.template option<https>().credentials;
+    const char* label = nullptr;
+    if constexpr (Context::template has<mdns>)
+      label = context.template option<mdns>().name;
+    identity.emplace(random::entropy_ref(entropy), label);
+    const io::ipv4_address address = context.env.stack->interface().address;
+    identity->issue(std::span(&address, 1));
+    return identity->credentials();
+  }
+
   environment* env_;
-  random::seeded_source entropy_; // the DRBG's, reseeds included
+  random::seeded_source entropy_;                   // the DRBG's, reseeds included
+  random::seeded_source identity_entropy_;          // the self-signed key's DRBG's
+  std::optional<web_host::self_signed> identity_{}; // without credentials; before server_
   web_host::uptime_clock<exec::executor> clock_;
   server_type server_;
   std::optional<net::legacy::tcp_listener> listener_; // https::port, from the constructor

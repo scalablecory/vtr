@@ -44,12 +44,23 @@ DISPLAY)`; `hello_web_https` and `hello_web_mdns` link none of the log.
 
 ### HTTPS
 
-`https/hello_https.cpp` asks for HTTPS the way any application does (decision 0103): it
-includes `<vtr/web/https.hpp>` and calls `web::run<api>(web::https{.credentials = ...},
-store{})`, so hello.cpp's one table is served on HTTP and on 443 from one router. It
-includes hello.cpp unchanged (with its `app_main` renamed) and serves the web-app's
-public TEST credentials (a vtr.local leaf; never deploy them). It builds as
-`hello_web_https` on every host (the Linux process takes `--https-port N`).
+`https/hello_https.cpp` asks for HTTPS the way any application does (decisions 0103 and
+0108): it includes `<vtr/web/h2.hpp>` and calls `web::run<https_api>(web::https{},
+web::h2{}, store{}, web::tls_identity{})`, so hello.cpp's one table, with `/cert` added,
+is served on HTTP and on 443 from one router, over HTTP/1.1 and HTTP/2 (ALPN). With no
+credentials the host makes a key from its entropy and a self-signed certificate naming
+its address at start (reissued for each lease on UEFI), and prints its SHA-256
+fingerprint and its key's pin on the console:
+
+```
+certificate: self-signed, sha256 fingerprint 3F:A0:...
+certificate: key pin sha256//q8Ks...=
+```
+
+`/cert` serves both (`sha256 ...` and `pin ...`), and a client pins either:
+`curl --http2 -k --pinnedpubkey 'sha256//...' https://ADDRESS/`. It includes hello.cpp
+unchanged (with its `app_main` renamed). It builds as `hello_web_https` on every host (the
+Linux process takes `--https-port N`).
 
 ### mDNS
 
@@ -88,25 +99,32 @@ its DNS server is slirp's 10.0.2.3; `/now` there is untried (the tests use the n
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
 - `hello_web_linux` and `hello_web_https_linux` (`tests/hello_linux_test.py`, label
   netns): the Linux process in an unprivileged network namespace; the routes, each with a
-  Date field, over HTTP and (the second) over HTTPS from the same table; `/fail`'s and
+  Date field, over HTTP and (the second) over HTTPS from the same table, the second's
+  certificate the printed one, naming 127.0.0.1, and curl pinning its key over HTTP/1.1
+  and HTTP/2 (`tests/self_signed_check.py`), and `/cert`; `/fail`'s and
   `/fail/plain`'s pages with their traces by function name (the second: bare 500s), each
   then `/` again; SIGTERM's exit 0; `hello_web`'s event log on stderr: plain on a pipe,
   coloured on a pty, plain on a pty with `NO_COLOR`.
   `/now` is not asked: the namespace has no name server.
 - `hello_web_https_twin` (`sim/https_twin_test.cpp`): `hello_web_https` on the simulated
-  host; the same routes over HTTP and over HTTPS (the chain verified to the test root for
-  vtr.local), the router's and the server's counters shared by both schemes, `/now` over
-  HTTPS, a client that asked for another name refused before any request, three seeds of
-  link faults (4 cases).
+  host; the same routes over HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key the
+  host made), the router's and the server's counters shared by all, `/now` over both
+  versions (two at once on HTTP/2), the leaf naming the address and `/cert` serving its
+  fingerprint and pin, a wrong pin and a client offering only `h3` refused before any
+  request, three seeds of link faults (7 cases).
+- `hello_web_https_qemu`: `hello_web_https` in the namespace lab; the printed fingerprint
+  is the served certificate's, which verifies for the leased address; the routes through
+  curl pinning the key over HTTP/1.1 and HTTP/2, `/cert`, then over Python's TLS.
 - `hello_web_mdns_twin` (`sim/mdns_twin_test.cpp`): `hello_web_mdns` on the simulated
   host; vtr.local resolved by a legacy unicast query once announced (three probes), then
   GET /; another name unanswered; three seeds of loss and duplication (3 cases).
 - `hello_web_mdns_qemu`: the image in the namespace lab; the ready line names vtr.local,
   which resolves to the leased address.
-- `hello_web_footprint_no_tls`, `_no_mdns`, `_no_test_services`: `hello_web` holds no
-  TLS, X.509, cryptographic or DRBG code and no HTTPS server, no mDNS responder, and no
-  discard or chargen; `hello_web_https_footprint`: `hello_web_https` holds the TLS server,
-  the DRBG and the host's server, and no TLS client; `hello_web_mdns_footprint`:
+- `hello_web_footprint_no_tls`, `_no_h2`, `_no_mdns`, `_no_test_services`: `hello_web`
+  holds no TLS, X.509, cryptographic or DRBG code and no HTTPS server, no HTTP/2, no mDNS
+  responder, and no discard or chargen; `hello_web_https_footprint`: `hello_web_https`
+  holds the TLS server, the DRBG, the host's server, HTTP/2's server and the self-signed
+  issuer, and no TLS client; `hello_web_mdns_footprint`:
   `hello_web_mdns` holds the responder and no TLS or test services;
   `hello_web_footprint_event_log`: `hello_web` holds the logger, its console sink and on
   UEFI the display's sink; `hello_web_https_footprint` and `hello_web_mdns_footprint`
