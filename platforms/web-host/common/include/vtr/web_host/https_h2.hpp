@@ -63,7 +63,6 @@ struct h1_h2 {
     cfg.read_timeout = h1.body_timeout; // streams open and the peer silent
     cfg.write_timeout = h1.write_timeout;
     cfg.accept_backoff = h1.accept_backoff;
-    cfg.always_fields = h1.always_fields;
   }
 
   // Serves one TLS stream whose ALPN is "h2" until it ends or `stop`.

@@ -20,7 +20,7 @@
 //     refused, REFUSED_STREAM).
 // Either is called with the head rebuilt as an http::request_head (pseudo fields as method,
 // target and host) and the whole body. The response it builds goes out as HEADERS
-// (:status, then content-type, server, date, the config's always_fields, content-length,
+// (:status, then content-type, server, date, the handler's always_fields, content-length,
 // the prepared set, the added fields) and DATA under flow control; the responses of every
 // open stream are interleaved by RFC 9218 priority. The handler gets an http2::response,
 // an http::response that also takes a prepared HPACK set (http2::prepare).
@@ -85,23 +85,17 @@ struct server_config {
   // conn_pool buffer; more are refused (REFUSED_STREAM, retryable), so one client cannot
   // take the pool from the others by opening streams it never finishes.
   std::uint32_t max_request_buffers = 4;
-  // Fields on every response, as http::server_config's (decision 0108 item 17): an HTTP/1.1
-  // field set prepared once, its lines added to each HEADERS after Server and Date, error
-  // answers included (the encoder lowercases the names, RFC 9113 8.2.1). Its image must
-  // outlive the server. Empty: none.
-  http::prepared_view always_fields{};
 
   // Refuses a protocol config that is not valid, a timeout or accept backoff that is not
-  // positive (a backoff of 0 would spin on a failing accept), a negative linger, no
-  // request buffers (every request with a body would be refused), and always_fields that
-  // are not a response field set (http::always_fields_ok). serve() returns at once and a
-  // server_connection closes its stream at once (counted in invalid_config) when the
-  // config is not valid.
+  // positive (a backoff of 0 would spin on a failing accept), a negative linger, and no
+  // request buffers (every request with a body would be refused). serve() returns at once
+  // and a server_connection closes its stream at once (counted in invalid_config) when the
+  // config is not valid. A server_connection whose handler's always_fields are not a
+  // response field set (http::handler_fields_ok) closes the same way.
   [[nodiscard]] constexpr bool valid() const noexcept {
     const time::duration zero{};
     return protocol.valid() && idle_timeout > zero && read_timeout > zero && write_timeout > zero &&
-           linger >= zero && accept_backoff > zero && max_request_buffers > 0 &&
-           http::always_fields_ok(always_fields);
+           linger >= zero && accept_backoff > zero && max_request_buffers > 0;
   }
 };
 

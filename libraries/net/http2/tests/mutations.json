@@ -208,8 +208,8 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "accept_backoff > zero && max_request_buffers > 0 &&",
-  "to": "max_request_buffers > 0 &&",
+  "from": "accept_backoff > zero && max_request_buffers > 0;",
+  "to": "max_request_buffers > 0;",
   "test": "http2_adapter_test",
   "why": "an accept backoff of 0 (a spin) is accepted",
   "filter": "valid refuses what the loops"
@@ -328,8 +328,8 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
-  "from": "  if (!cfg_->valid()) {\n    ++stats_->invalid_config;",
-  "to": "  if (false) {\n    ++stats_->invalid_config;",
+  "from": "  if (!cfg_->valid() || !http::handler_fields_ok(*h_)) {\n    ++stats_->invalid_config;",
+  "to": "  if (!http::handler_fields_ok(*h_)) {\n    ++stats_->invalid_config;",
   "test": "http2_adapter_test",
   "why": "a connection is served with an invalid config",
   "filter": "invalid server_config"
@@ -464,19 +464,19 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
-  "from": "  if (!cfg_->always_fields.empty() &&",
-  "to": "  if (false &&",
+  "from": "    if (!set.empty() && !detail::split_lines(set.image, f, count, 56))",
+  "to": "    if (false && !detail::split_lines(set.image, f, count, 56))",
   "test": "http2_awaited_test",
-  "why": "always_fields do not reach the responses",
+  "why": "a handler's always_fields do not reach the responses",
   "filter": "always_fields go on every response"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/server.hpp",
-  "from": "           http::always_fields_ok(always_fields);",
-  "to": "           true;",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "from": "  if (!cfg_->valid() || !http::handler_fields_ok(*h_)) {",
+  "to": "  if (!cfg_->valid()) {",
   "test": "http2_awaited_test",
-  "why": "always_fields holding Server, Content-Type or a status line are accepted",
-  "filter": "always_fields holding a status line"
+  "why": "a connection serves a handler whose always_fields hold Server, Content-Type or a status line",
+  "filter": "is refused, the connection closed at once"
  },
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (!dated.empty())", "to": "    if (true)", "test": "http2_adapter_test", "why": "an empty Date source sends an empty date field", "filter": "a Date source sends date only while it has a time"}
 ]

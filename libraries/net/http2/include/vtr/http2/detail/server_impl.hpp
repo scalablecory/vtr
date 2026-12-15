@@ -89,7 +89,7 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 vtr::task<void>
 server_connection<Stream, Timers, Handler, Storage, Arenas>::run(io::cancel_token stop) {
   ++stats_->connections;
-  if (!cfg_->valid()) {
+  if (!cfg_->valid() || !http::handler_fields_ok(*h_)) {
     ++stats_->invalid_config;
     s_->close();
     co_return;
@@ -603,10 +603,14 @@ void server_connection<Stream, Timers, Handler, Storage, Arenas>::answer(
     if (!dated.empty())
       f[count++] = {"date", dated};
   }
-  // The host's fields (decision 0108 item 17), on error answers too; at most 56 leaves
-  // room for content-length, and the added fields are checked against 64 below.
-  if (!cfg_->always_fields.empty() && !detail::split_lines(cfg_->always_fields.image, f, count, 56))
-    overflow = true;
+  // The host's fields (decision 0108 item 17: http::fielded_handler), on error answers too;
+  // at most 56 leaves room for content-length, and the added fields are checked against 64
+  // below.
+  if constexpr (http::fielded_handler<Handler>) {
+    const http::prepared_view set = h_->always_fields();
+    if (!set.empty() && !detail::split_lines(set.image, f, count, 56))
+      overflow = true;
+  }
   if (!no_content)
     f[count++] = {"content-length", std::string_view(length, length_size)};
   if (rs)

@@ -52,8 +52,9 @@ parser (the footprint gates below).
   a child task per stream, at most SETTINGS_MAX_CONCURRENT_STREAMS at once, stopped when
   its stream is reset, the connection ends or the server stops (decision 0108 item 16).
   A throw from either kind is answered 500, or by the handler's `failure_response`, and
-  the connection goes on (decision 0096 item 19). `server_config::always_fields` adds
-  the host's fields (Alt-Svc) to every response (decision 0108 item 17). The
+  the connection goes on (decision 0096 item 19). A handler's `always_fields()`
+  (`http::fielded_handler`) adds the host's fields (Alt-Svc) to every response (decision
+  0108 item 17). The
   handler's response is an `http2::response`, which also takes an HPACK prepared set.
   Each request's head (method, path, authority, fields) and trailers are copied into an
   arena from the composition's `alloc::arena_source` (as `http`'s server: a
