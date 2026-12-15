@@ -1105,6 +1105,15 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
           entries with the code they name when a body moves to another file;
         - `check.py list --exact NAME`, and `size_check.py --prune --paths P...` so a
           prune leaves other components' entries alone.
+  - [ ] From the 13h driver-splits self-review (2026-12-14), the same tools seen again
+        (two workers asked for them; take them before the remaining 15 headers):
+        - tools/lint/split_header.py: moves a header's out-of-line bodies to
+          `detail/<file>_impl.hpp` without `inline` on templates, then retargets the
+          mutation specs and moves the lint findings (`mutate.py --retarget`,
+          `source_lint.py --move-findings`; one tool with move_entries.py above);
+        - a footprint comparison against a revision (`--base REV`), building the base in
+          its own directory, per symbol (symdiff.py above);
+        - `check.py gate A,B,C`, several components in one call.
   - [ ] From the 13j Packet devices self-review (2026-12-14):
         - `check.py test` passes a case filter through to a test run inside a network
           namespace wrapper (the TAP tests);
