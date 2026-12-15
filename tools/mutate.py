@@ -3,16 +3,20 @@
 
     tools/mutate.py FILE --from OLD --to NEW TEST [FILTER] [-p PRESET]
     tools/mutate.py FILE --from OLD --to NEW --cmd 'COMMAND' [--timeout S]
-    tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,..] [--match RX] [-p P]
-    tools/mutate.py --since REV [--quiet]      what REV's changes may affect, in every spec
+    tools/mutate.py --spec MUTATIONS.json [--since REV] [--only N,A-B,new] [--match RX]
+    tools/mutate.py --since REV [--ignore-added] [--quiet]   what REV's changes may affect,
+                                               in every spec (or the --spec ones)
     tools/mutate.py --spec A.json,B.json,...   several specs (or --spec A --spec B), a
                                                summary line per spec as it finishes and one
                                                for the run (each line `SPEC#N`; --only
-                                               takes one spec)
+                                               takes one spec, but for `--only new`)
     tools/mutate.py ... --list | --estimate    what a run would run, and a rough cost; runs
                                                nothing (--dry-run is --estimate)
+    tools/mutate.py ... --indices              each spec's selected indices on one line
+    tools/mutate.py --spec F --list --at REV   the spec as committed at REV (no worktree)
     tools/mutate.py ... [--no-compile] [--no-baseline] [--at REV] [--quiet]
-    tools/mutate.py --check-spec [SPEC...] [--stats]   (or --spec F --check [--compile])
+    tools/mutate.py --check-spec [SPEC...] [--stats] [--with-patch PATCH]
+                                               (or --spec F --check [--compile])
     tools/mutate.py --check-spec --changed [REV]       the specs a branch touched
     tools/mutate.py FILE --from OLD --to NEW TEST|--cmd C --append-to SPEC --why TEXT
     tools/mutate.py --union SPEC [OTHER...]
@@ -65,7 +69,11 @@ holding an entry whose file changed (uncommitted and untracked files count), as
 `check.py lint` does for its files. `--stats` adds two
 lines: the entries per oracle (`cmd`, or the test's preset), and how many tests and
 filters were checked, and how many not (a preset it cannot read; a filter after a test
-problem, or on a test whose sources hold no TEST_CASE name).
+problem, or on a test whose sources hold no TEST_CASE name). A review's spec may hold
+entries whose filter names a case only the review's patch adds: such an entry carries
+`"needs_patch": true` (the patch beside the spec, `X.patch` for `X-mutations.json`) or a
+patch's path, and its filter may name a TEST_CASE that the patch's added lines hold;
+`--with-patch PATCH` does that for every entry checked.
 
 Selection, for --spec: `--since REV` runs the entries whose verdict may differ from the
 one they had at REV: those not in the spec's copy at REV (all of them when the spec did
@@ -78,10 +86,14 @@ sources (tools/cmake_tests.py) and the non-source files beside them, or for a te
 no executable (a script, a QEMU runner) every file of the directory whose CMake files add
 it, else the tests/ directory of the entry's component. An oracle input whose change
 is only to comments and blank lines (a C, C++ or Python file) does not count; the
-mutated file counts whatever changed. `--since REV` with no --spec
+mutated file counts whatever changed. `--ignore-added` also leaves out a file added since
+REV (a new test source gives an old entry no new verdict to fear; the entries added since
+still run). `--since REV` with no --spec
 selects so from every tracked spec (after a merge: `--since HEAD^1`). `--only N[,N...]` the
 entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N` count: the
-first entry is #0, and a run, `--list` and a `[STALE]` report say so in a line);
+first entry is #0, and a run, `--list` and a `[STALE]` report say so in a line); a word
+may be a range `A-B` (both ends in), or `new`: the entries not in HEAD's copy of the spec
+(the only word that several specs take);
 `--match REGEX` those whose file, why, test, filter, cmd or from REGEX finds. They
 combine. A selection first checks the whole spec as `--check-spec` does: its problems are
 printed, the selected entries still run, and the exit status is 1. `--append-to SPEC` writes a single mutation's entry (with `--why`) at the end of
@@ -99,11 +111,15 @@ values are replaced) and checked as `--check-spec` does.
 harness binary, a library test or a twin; image: a script test or a cross or kvm preset,
 an image build and boot), the distinct oracles and a rough cost (tools/mutate/estimate.py:
 ctest's last time for a test, guessed build times). Neither runs or writes anything, so
-neither waits for the lock: `--since main --estimate` before a long run.
+neither waits for the lock: `--since main --estimate` before a long run. `--indices`
+prints, per spec, only the selected indices on one line (`SPEC: 0-3,7`, `none`), in the
+form `--only` takes.
 
 `--at REV` runs the mutations in a checkout of REV (a worktree kept in build/mutate-at/,
 so its build is reused; `git worktree remove` it when done), to show that a survivor
-predates a change. The spec is read from this checkout; its files resolve in REV's.
+predates a change. The spec is read from this checkout; its files resolve in REV's. With
+`--list`, `--indices` or `--estimate` it instead shows the spec as committed at REV
+(`git show`; no worktree is made): the indices another branch's entries had.
 
 `--cmd` (a spec's "cmd") makes any shell command the oracle, run from the repository
 root: a Python tool's unit tests, for example

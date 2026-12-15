@@ -293,5 +293,84 @@ class TestRegistration(unittest.TestCase):
         self.assertEqual(counts['filter skipped'], 1)
 
 
+PATCH = '''--- a/t.cpp
++++ b/t.cpp
+@@ -1 +1,2 @@
+ TEST_CASE("a frame is " "elided") {}
++TEST_CASE("a review adds this case") {}
+-TEST_CASE("a removed case") {}
+'''
+
+
+class ReviewPatch(unittest.TestCase):
+    """A review spec's filter that names a case only the review's patch adds."""
+
+    def setUp(self):
+        TestRegistration.setUp(self)
+        self.addCleanup(self.dir.cleanup)
+        Path(self.root, 'reviews').mkdir()
+        Path(self.root, 'reviews', 'x.patch').write_text(PATCH)
+
+    def check(self, spec_name='reviews/x-mutations.json', with_patch=None, **kw):
+        e = entry(**kw)
+        e.pop('cmd')
+        return spec.spec_problems(spec_name, [e], self.root, self.tables.get,
+                                  with_patch=with_patch)
+
+    def test_patch_cases_are_the_added_lines_cases(self):
+        self.assertEqual(spec.patch_cases(PATCH), ['a review adds this case'])
+
+    def test_without_the_marker_the_filter_is_stale_and_the_hint_names_it(self):
+        p = self.check(test='t', filter='review adds')
+        self.assertEqual(len(p), 1, p)
+        self.assertIn('"needs_patch": true, or --with-patch', p[0])
+
+    def test_needs_patch_true_reads_the_patch_beside_the_spec(self):
+        self.assertEqual(self.check(test='t', filter='review adds', needs_patch=True), [])
+        p = self.check(test='t', filter='a removed case', needs_patch=True)
+        self.assertEqual(len(p), 1, p)
+        self.assertIn('(nor of its review patch)', p[0])
+
+    def test_needs_patch_names_a_patch_by_path(self):
+        self.assertEqual(self.check('s.json', test='t', filter='review adds',
+                                    needs_patch='reviews/x.patch'), [])
+        p = self.check('s.json', test='t', filter='review adds', needs_patch='nope.patch')
+        self.assertTrue(any('its review patch nope.patch cannot be read' in x for x in p), p)
+
+    def test_needs_patch_true_outside_a_review_spec_is_a_problem(self):
+        p = self.check('s.json', test='t', filter='elided', needs_patch=True)
+        self.assertEqual(len(p), 1, p)
+        self.assertIn('not a review\'s X-mutations.json', p[0])
+        p = self.check(test='t', filter='elided', needs_patch=3)
+        self.assertIn('"needs_patch" is 3: true or a path', p[0])
+
+    def test_with_patch_applies_to_every_entry(self):
+        self.assertEqual(self.check('s.json', 'reviews/x.patch', test='t',
+                                    filter='review adds'), [])
+
+
+class OnlyWords(unittest.TestCase):
+    def test_indices_ranges_and_new(self):
+        self.assertEqual(spec.parse_only('0,2', 5), {0, 2})
+        self.assertEqual(spec.parse_only('1-3, 4', 5), {1, 2, 3, 4})
+        self.assertEqual(spec.parse_only('0,new', 5, {3, 4}), {0, 3, 4})
+        self.assertEqual(spec.parse_only('new', 5, set()), set())
+
+    def test_words_it_refuses(self):
+        for text, why in (('5', 'entries 0 to 4'), ('2-5', 'entries 0 to 4'),
+                          ('3-1', 'low to high'), ('x', "'x' is not N, A-B or new"),
+                          ('1-', "'1-' is not"), ('new', 'no entries to compare with')):
+            with self.assertRaises(ValueError) as e:
+                spec.parse_only(text, 5)
+            self.assertIn(why, str(e.exception))
+
+    def test_ranges_prints_what_only_takes(self):
+        self.assertEqual(spec.ranges([7, 0, 1, 2, 3, 9, 10]), '0-3,7,9-10')
+        self.assertEqual(spec.ranges([4]), '4')
+        self.assertEqual(spec.ranges([]), 'none')
+        self.assertEqual(spec.parse_only(spec.ranges([7, 0, 1, 2, 3, 9, 10]), 11),
+                         {0, 1, 2, 3, 7, 9, 10})
+
+
 if __name__ == '__main__':
     unittest.main()

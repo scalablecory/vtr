@@ -36,6 +36,17 @@ def changed_files(rev, root):
     return changed
 
 
+def added_files(rev, root):
+    """The paths added in the working tree since the merge base of `rev` and HEAD (absent
+    there), untracked files included: `--ignore-added` takes them out of the oracle
+    inputs that reselect an old entry."""
+    base = git_lines(['merge-base', rev, 'HEAD'], root)
+    base = base[0] if base else rev
+    added = set(git_lines(['diff', '--name-only', '--diff-filter=A', base, '--'], root) or [])
+    added |= set(git_lines(['ls-files', '--others', '--exclude-standard'], root) or [])
+    return added
+
+
 C_FAMILY = ('.cpp', '.cc', '.c', '.hpp', '.h', '.ipp', '.inc')
 # A C or C++ comment, or a string or character literal it must not start inside.
 C_TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)

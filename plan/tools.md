@@ -925,47 +925,79 @@ spaces). Ticked items stay as the record.
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
 - [ ] From the charconv review self-review (2026-12-15):
-      - `mutate.py --check-spec` on a review spec: entries whose filter names a case
-        only the review's patch adds (`--with-patch PATCH`, or a `needs_patch` marker);
+      - [x] `mutate.py --check-spec` on a review spec: entries whose filter names a case
+            only the review's patch adds (`--with-patch PATCH`, or a `needs_patch`
+            marker). Done 2026-12-15: both; `"needs_patch": true` reads `X.patch` beside
+            `X-mutations.json`, a string names a patch; the stale-filter line says how
+            (`tools/tests/test_mutate_spec.py`, `tools/tests/test_mutate_since.py`); the
+            charconv review's two CCV-1 entries carry the marker;
       - tools/size/stack_usage.py: per-function stack frames at a preset's flags, to
         back READMEs' stack claims;
       - one shared exact-double reference module for tests and reviews (the second
         review to write one).
 - [ ] From the 12g h2 pool self-review (2026-12-15):
-      - `check.py test --plan`: how many build steps each named test adds (one name
-        added 1,556 steps);
-      - `perf/lock.py status --watch N`: the load and builds while a lock wait runs;
+      - [x] `check.py test --plan`: how many build steps each named test adds (one name
+            added 1,556 steps). Done 2026-12-15: per test and in all, from `ninja -n` on
+            its targets; nothing built or run (`tools/tests/test_check_plan.py`). Not
+            run on a real build tree in this batch (none configured in the worktree);
+      - [x] `perf/lock.py status --watch N`: the load and builds while a lock wait runs.
+            Done 2026-12-15: one line (time, holder, load, build count) every N seconds
+            until the lock is free, 75 at `--timeout` (`tools/tests/test_perf_lock.py`);
       - code: an http2 benchmark case that takes long frames in pieces.
 - [ ] From the charconv self-review (2026-12-15):
-      - `perf/lock.py status` reports a lock whose holder process is dead as free;
-      - `mutate.py --since REV` over several specs, one summary line per spec;
+      - [x] `perf/lock.py status` reports a lock whose holder process is dead as free. Done
+            2026-12-15: held only while a process holds the flock and the note's pid runs
+            (a zombie does not); else `free (stale note: ...)`
+            (`tools/tests/test_perf_lock.py`);
+      - [x] `mutate.py --since REV` over several specs, one summary line per spec. Done
+            2026-12-15: it already printed one per spec (the 12g (e) item's change); now
+            tested with `--since` (`tools/tests/test_mutate_since.py`);
       - a `vtr_compile_fail` helper that takes DEPS, so `*_refused` include lists are
         not written by hand;
       - code: an out-of-line `std::uint64_t` `charconv::format_integer` for writers
         with many call sites (inlined at thirty calls it cost hello_web 5.7 KB).
-- [ ] From the 12g (f) self-review (2026-12-15):
-      - `mutate.py --since`: a mode that skips entries whose oracle only gained new source
-        files (83 selected where 34 mattered), and a way to print only the selected
-        indices;
-      - `footprint.py probe`: shows which symbols a gate's patterns match in an image
-        before the gate is written (two required patterns matched nothing);
-      - `plan.py resolve` (the lead): when PLAN.md is still unmerged but already holds no
-        markers (a `plan.py write` ran first), stage it rather than report "no conflict".
+- [x] From the 12g (f) self-review (2026-12-15):
+      - [x] `mutate.py --since`: a mode that skips entries whose oracle only gained new
+            source files (83 selected where 34 mattered), and a way to print only the
+            selected indices. Done 2026-12-15: `--ignore-added` (a file added since REV's
+            merge base, or untracked, reselects no old entry) and `--indices` (`SPEC:
+            0-3,7`, as `--only` takes it; `tools/tests/test_mutate_since.py`,
+            `tools/tests/test_mutate_cli.py`);
+      - [x] `footprint.py probe`: shows which symbols a gate's patterns match in an image
+            before the gate is written (two required patterns matched nothing). Done
+            2026-12-15: `probe BINARY REGEX... [--top N]`, count, bytes, code bytes and
+            the largest per pattern, exit 1 on one matching nothing
+            (`tools/tests/test_footprint.py`);
+      - [x] `plan.py resolve` (the lead): when PLAN.md is still unmerged but already holds
+            no markers (a `plan.py write` ran first), stage it rather than report "no
+            conflict". Done 2026-12-15: it regenerates the section and stages it, still
+            refusing while a plan file is unmerged (`tools/tests/test_plan_resolve.py`).
 - [ ] From the tools batch 4 self-review (2026-12-15):
-      - one shared helper for mutation-spec `entry_spans` and `rewrite_entry`, used by
-        `tools/lint/move_entries.py` and `tools/mutate/rename.py` (today a copy);
-      - `mutate.py --only` takes ranges and `new` (entries not in HEAD's spec);
-        `--list --at REV`;
-      - `check.py lint --changed` checks changed Python files too;
+      - [x] one shared helper for mutation-spec `entry_spans` and `rewrite_entry`, used
+            by `tools/lint/move_entries.py` and `tools/mutate/rename.py` (today a copy).
+            Done 2026-12-15: `tools/mutate/spec_text.py` (`rewrite_spec` with the fields
+            each tool rewrites; a value found escaped stays escaped;
+            `tools/tests/test_spec_text.py`);
+      - [x] `mutate.py --only` takes ranges and `new` (entries not in HEAD's spec);
+            `--list --at REV`. Done 2026-12-15: `--only 3-7,new` (`new` alone also over
+            several specs); `--list`, `--indices` or `--estimate` with `--at REV` read
+            the spec in REV's worktree (`tools/tests/test_mutate_since.py`);
+      - [x] `check.py lint --changed` checks changed Python files too. Done 2026-12-15:
+            `tools/lint/py_lint.py` (compiles, no unused import, added lines at most 100
+            characters; `tools/tests/test_py_lint.py`, `tools/tests/test_check_plan.py`);
       - `readme_image.py`: code instantiated in the application's own object (about
         9 KB of templates in hello.cpp's object) placed by the symbol's namespace rather
         than left in Other.
-- [ ] From the json review fixes self-review (2026-12-15):
-      - `bench/collect.py` keys results by binary and benchmark, not benchmark alone (a
-        saved base copy beside the new build merged into one table and the base was
-        lost), with an A/B mode printing both columns and the ratio;
-      - `perf/lock.py` or `wait.py`: one call that waits for a queued lock run to finish
-        (today about 25 calls of 100 s).
+- [x] From the json review fixes self-review (2026-12-15):
+      - [x] `bench/collect.py` keys results by binary and benchmark, not benchmark alone
+            (a saved base copy beside the new build merged into one table and the base
+            was lost), with an A/B mode printing both columns and the ratio. Done
+            2026-12-15: arguments are names or paths, runs alternate between binaries,
+            `--ab A B` prints A, B and B/A (`tools/tests/test_bench_collect.py`);
+      - [x] `perf/lock.py` or `wait.py`: one call that waits for a queued lock run to
+            finish (today about 25 calls of 100 s). Done 2026-12-15: `lock.py wait PID
+            [--every N] [--timeout S]`, a status line every N seconds until PID exits
+            (`tools/tests/test_perf_lock.py`); the measure skill names it.
 - [ ] From the 12g host review fixes self-review (2026-12-15):
       - [x] `mutate.py --check-spec` reports an entry whose `from` text now lives in another
             file of the component (a split left entries pointing at the old file). Done

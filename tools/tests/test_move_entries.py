@@ -168,9 +168,16 @@ class MoveEntries(unittest.TestCase):
 
     def test_an_entry_rewritten_on_one_line_when_its_text_is_not_json_dumps(self):
         chunk = '{"file": "a", "from": "\\u0041"}'
-        self.assertEqual(me.rewrite_entry(chunk, {'file': 'a', 'from': 'A'},
-                                          {'file': 'b', 'from': 'B'}),
+        self.assertEqual(me.spec_text.rewrite_entry(chunk, {'file': 'a', 'from': 'A'},
+                                                    {'file': 'b', 'from': 'B'}, me.FIELDS),
                          json.dumps({'file': 'b', 'from': 'B'}))
+
+    def test_rewrite_spec_keeps_the_layout_of_what_did_not_change(self):
+        text = '[\n {"file": "a", "from": "x",\n  "to": "y"},\n {"file": "c", "from": "z"}\n]\n'
+        entries = [{'file': 'b', 'from': 'x', 'to': 'y'}, {'file': 'c', 'from': 'z'}]
+        self.assertEqual(me.rewrite_spec(text, entries, {0: {'file': 'a', 'from': 'x',
+                                                             'to': 'y'}}),
+                         text.replace('"file": "a"', '"file": "b"'))
 
 
 if __name__ == '__main__':

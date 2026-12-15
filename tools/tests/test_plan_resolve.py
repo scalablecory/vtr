@@ -103,6 +103,18 @@ class Resolve(unittest.TestCase):
         self.assertIn('plan files still unmerged, which the section is computed from: '
                       'plan/phase-03-late.md', out)
 
+    def test_an_unmerged_plan_without_markers_is_regenerated_and_staged(self):
+        self.merge_conflict()
+        run(self.root, 'write')  # the markers go, PLAN.md stays unmerged
+        self.assertNotIn('<<<<<<<', Path(self.root, 'PLAN.md').read_text())
+        self.assertEqual(self.git('diff', '--name-only', '--diff-filter=U').stdout.split(),
+                         ['PLAN.md'])
+        code, out = run(self.root, 'resolve')
+        self.assertEqual(code, 0, out)
+        self.assertIn('no markers left in unmerged PLAN.md; regenerated and staged', out)
+        self.assertEqual(run(self.root, 'check')[0], 0)
+        self.assertEqual(self.git('diff', '--name-only', '--diff-filter=U').stdout, '')
+
     def test_no_conflict_changes_nothing(self):
         code, out = run(self.root, 'resolve')
         self.assertEqual(code, 0)

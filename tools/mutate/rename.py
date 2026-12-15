@@ -8,6 +8,7 @@ import os
 import re
 
 from . import spec as specs
+from . import spec_text
 
 FIELDS = ('file', 'cmd')
 
@@ -50,35 +51,6 @@ def renamed_entry(m, old, new):
     return out if out != m else None
 
 
-def entry_spans(text):
-    """[(start, end)] of each object in a spec's top-level list, in order (as
-    tools/lint/move_entries.py reads them; not imported, which would bring source_lint)."""
-    dec, spans = json.JSONDecoder(), []
-    k = text.index('[') + 1
-    while True:
-        while k < len(text) and text[k] in ' \t\r\n,':
-            k += 1
-        if k >= len(text) or text[k] == ']':
-            return spans
-        _, end = dec.raw_decode(text, k)
-        spans.append((k, end))
-        k = end
-
-
-def rewrite_entry(chunk, before, after):
-    """The text of one entry with each changed field's value replaced where it is written
-    as json.dumps writes it; else the entry on one line."""
-    for key in FIELDS:
-        if before.get(key) == after.get(key):
-            continue
-        was = '"%s": %s' % (key, json.dumps(before[key], ensure_ascii=False))
-        if chunk.count(was) != 1:
-            return json.dumps(after, ensure_ascii=False)
-        chunk = chunk.replace(was, '"%s": %s' % (key, json.dumps(after[key],
-                                                                 ensure_ascii=False)))
-    return chunk
-
-
 def rename_spec(text, old, new):
     """(the spec's new text, [(index, before, after)]) for the entries that change."""
     entries = json.loads(text)
@@ -86,11 +58,7 @@ def rename_spec(text, old, new):
         return text, []
     changes = [(i, m, a) for i, m in enumerate(entries)
                for a in [renamed_entry(m, old, new)] if a is not None]
-    spans = entry_spans(text)
-    for i, before, after in reversed(changes):
-        start, end = spans[i]
-        text = text[:start] + rewrite_entry(text[start:end], before, after) + text[end:]
-    return text, changes
+    return spec_text.rewrite_spec(text, changes, FIELDS), changes
 
 
 def main(old, new, write, root, spec_list=None):

@@ -11,7 +11,10 @@ which waits for a quiet machine and refuses rather than measure a busy one.
 
 ## 1. The machine
 
-- `tools/perf/lock.py status`: who holds the lock, the load, and the builds running.
+- `tools/perf/lock.py status`: who holds the lock, the load, and the builds running (a
+  dead holder's note reads as free); `status --watch N` prints a line every N seconds
+  until the lock is free; `wait PID` blocks until a queued measurement you started (run
+  in the background) exits, one line every `--every` seconds, instead of repeated calls.
 - Measure through `tools/perf/lock.py run -- CMD` (or a tool that takes the lock itself:
   `bench/collect.py`, `perf/ab.py`). It waits for the 1-minute load below `--max-load`
   (default 1.0) with no compiler or linker running, and exits 75 after `--wait` seconds
@@ -32,7 +35,11 @@ A hot-path library's `benchmarks/<name>_bench.cpp` (`.claude/rules/tests.md`,
 ```sh
 tools/check.py build -p linux-clang <name>_bench
 tools/bench/collect.py --runs 5 <name>_bench      # under the lock; fastest median per benchmark
+tools/bench/collect.py --ab SAVED/<name>_bench <name>_bench   # a saved base copy against the build
 ```
+
+Rows are keyed by binary and benchmark, so a saved copy (a path) and the build (a name)
+stay apart; `--ab A B` alternates their runs and prints both columns and B/A.
 
 It prints a markdown table with the machine and load, for the README's benchmark
 section. `--filter TEXT` and `--cpu K` pass through to the binary
