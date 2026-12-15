@@ -23,13 +23,15 @@ def own_run_chrony():
 
 
 class Chronyd:
-    """chronyd serving NTP on `addr` port 123 to `allow`, until stop()."""
+    """chronyd serving NTP on `addr` port 123 to `allow`, and with `addr6` on that IPv6
+    address too, to `allow6`, until stop()."""
 
-    def __init__(self, addr, allow):
+    def __init__(self, addr, allow, addr6=None, allow6=None):
+        six = ['bindaddress ' + addr6, 'allow ' + allow6] if addr6 else []
         self.proc = subprocess.Popen(
             [CHRONYD, '-d', '-x', '-u', 'root', 'port 123', 'bindaddress ' + addr,
-             'allow ' + allow, 'local stratum 8', 'cmdport 0',
-             'pidfile /run/chrony/hello.pid'],
+             'allow ' + allow] + six + ['local stratum 8', 'cmdport 0',
+                                        'pidfile /run/chrony/hello.pid'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1.0)  # chronyd selects its local reference before it answers
         if self.proc.poll() is not None:

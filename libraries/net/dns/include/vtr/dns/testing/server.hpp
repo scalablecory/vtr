@@ -1,8 +1,9 @@
 // A scripted recursive DNS server for tests and simulated twins, over any
-// io::datagram_socket bound to port 53: an A query for a name in its table gets the
-// name's addresses (one record per table entry with the name, in table order, or rotated
-// and capped as a round-robin pool's: server_script::rotate), an AAAA query for
-// one gets an answer with no records (no data), any other name NXDOMAIN; or, by its mode, no reply
+// io::datagram_socket bound to port 53: an A or AAAA query for a name in its table gets the
+// name's addresses of that family (one record per table entry with the name and such an
+// address, in table order, or rotated and capped as a round-robin pool's:
+// server_script::rotate), or an answer with no records (no data) when it has none of them,
+// any other name NXDOMAIN; or, by its mode, no reply
 // at all, a truncated reply (TC, no records) or SERVFAIL. It answers from the socket it was asked
 // on, so a resolver that checks the source (RFC 5452 9.1) takes the answer only when the socket is
 // bound where the resolver sends. The resolver's own tests have a fuller server (forgeries, CNAMEs,
@@ -11,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/dns/message.hpp>
@@ -22,11 +24,20 @@
 
 namespace vtr::dns::testing {
 
-// One name the server knows, with its address and TTL (seconds).
+// One name the server knows, with its addresses and TTL (seconds): an A record of
+// `address`, unless only `address6` is set; an AAAA record of `address6` when it is set.
 struct host_record {
   const char* name = nullptr; // a host name, as dns::name::assign takes it; nullptr: unused
   io::ipv4_address address{};
   std::uint32_t ttl = 300;
+  io::ipv6_address address6{}; // unspecified: no AAAA record
+
+  // Whether the entry answers a query of `type` (type_a or type_aaaa).
+  [[nodiscard]] bool has(std::uint16_t type) const noexcept {
+    if (type == type_aaaa)
+      return address6 != io::ipv6_address{};
+    return type == type_a && (address != io::ipv4_address{} || address6 == io::ipv6_address{});
+  }
 };
 
 // What the server answers, and what it saw. A test may change it between queries.
@@ -61,6 +72,13 @@ struct server_script {
       n += names(i, asked) ? 1 : 0;
     return n;
   }
+  // How many entries for `asked` answer a query of `type`.
+  [[nodiscard]] unsigned count(const name& asked, std::uint16_t type) const noexcept {
+    unsigned n = 0;
+    for (std::size_t i = 0; i < max_hosts; ++i)
+      n += names(i, asked) && hosts[i].has(type) ? 1 : 0;
+    return n;
+  }
 };
 
 // Builds the reply to query `id` asking `question`, by `sc`, into `out`: its size, 0 when
@@ -69,14 +87,15 @@ inline std::size_t build_reply(const server_script& sc, std::uint16_t id,
                                const reader::question& question,
                                std::span<std::byte> out) noexcept {
   const auto& q = question;
-  const unsigned known = sc.count(q.qname);
-  const bool hit = known > 0 && q.type == type_a && sc.mode == server_script::reply::answer;
+  const unsigned named = sc.count(q.qname); // any type: NXDOMAIN without one
+  const unsigned known = sc.count(q.qname, q.type);
+  const bool hit = known > 0 && sc.mode == server_script::reply::answer;
   std::uint16_t flags = flag_qr | flag_rd | flag_ra;
   if (sc.mode == server_script::reply::truncated)
     flags |= flag_tc;
   else if (sc.mode == server_script::reply::server_failure)
     flags |= static_cast<std::uint16_t>(rcode::server_failure);
-  else if (known == 0)
+  else if (named == 0)
     flags |= static_cast<std::uint16_t>(rcode::name_error);
   const unsigned records = known < sc.answer_max ? known : sc.answer_max;
   writer w(out);
@@ -87,11 +106,16 @@ inline std::size_t build_reply(const server_script& sc, std::uint16_t id,
   for (unsigned k = 0; hit && k < records; ++k) {
     unsigned want = (first + k) % known;
     for (std::size_t i = 0; i < server_script::max_hosts; ++i) {
-      if (!sc.names(i, q.qname) || want-- != 0)
+      if (!sc.names(i, q.qname) || !sc.hosts[i].has(q.type) || want-- != 0)
         continue;
-      std::byte a[4];
-      store_be32(a, sc.hosts[i].address.value);
-      w.write_record(q.qname, type_a, class_in, sc.hosts[i].ttl, a);
+      if (q.type == type_aaaa) {
+        w.write_record(q.qname, type_aaaa, class_in, sc.hosts[i].ttl,
+                       std::as_bytes(std::span(sc.hosts[i].address6.bytes)));
+      } else {
+        std::byte a[4];
+        store_be32(a, sc.hosts[i].address.value);
+        w.write_record(q.qname, type_a, class_in, sc.hosts[i].ttl, a);
+      }
       break;
     }
   }
@@ -124,7 +148,7 @@ vtr::task<void> serve(Socket& sock, buffer_pool& pool, server_script& sc, io::ca
     if (n == 0)
       continue;
     out.commit(static_cast<std::uint32_t>(n));
-    if (q.type == type_a && sc.mode == server_script::reply::answer && sc.count(q.qname) > 0)
+    if (sc.mode == server_script::reply::answer && sc.count(q.qname, q.type) > 0)
       ++sc.turn;
     const auto to = c.status->source;
     c.buffer = {};

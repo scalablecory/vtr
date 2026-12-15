@@ -125,8 +125,8 @@ private:
     else
       ++self->events_.slews;
     // The clock's offset now (the combined offset, less the step when it stepped: about
-    // zero), not the adjustment's size, which the report carries; the stratum only once the
-    // engine has a system peer again (a step clears the associations: 0).
+    // zero), not the adjustment's size, which the report carries; the stratum only while the
+    // engine has a system peer (0 otherwise).
     if constexpr (reports_anything<Reports>)
       self->reports_.ntp_adjusted(a, engine.system_offset(),
                                   st.synchronized ? st.stratum : std::uint8_t{0});

@@ -268,7 +268,7 @@
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
   "from": "    return io::pause_until(*timers_, until, stop);",
-  "to": "    return io::pause_until(*timers_, timers_->now(), stop);",
+  "to": "    return (void)until, io::pause_until(*timers_, timers_->now(), stop);",
   "test": "dhcp6_test",
   "why": "a socket whose every operation fails is retried on the backoff, not in a spin"
  }

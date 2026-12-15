@@ -202,6 +202,10 @@ PLAIN_LINES = [
     r'^\+\d+\.\d{3} I dns  pool\.ntp\.org → 127\.0\.0\.1$',
     r'^\+\d+\.\d{3} I ntp  127\.0\.0\.1 added from the pool$',
     r'^\+\d+\.\d{3} I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
+    # hello.cpp passes web::mdns and web::ipv6, which this host accepts and does not serve
+    # (platforms/web-host/linux/include/vtr/web/app.hpp's notices: change both).
+    r'^mdns: vtr\.local is not announced: the Linux host has no mDNS part$',
+    r'^ipv6: not served: the Linux host\'s sockets are IPv4 only$',
 ]
 # GET /'s line on a terminal: the letter in the info colour (SGR 37), the category in
 # http's (37), each followed by SGR 0; the message plain.

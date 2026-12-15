@@ -69,27 +69,34 @@ struct reported_states {
 
 // The responder over the native stack `st`: `Observer` is told of its state changes (the
 // host's ready line), and so is `Reports` (reports.hpp: the host's event log, or nothing);
-// its coroutine frames come from `Frames`. Built once and never moved (the responder
-// refers to the socket and the service list, its observer to the reports).
-template <class Frames, class Observer = vtr::mdns::no_observer, class Reports = no_reports>
+// its coroutine frames come from `Frames`. `Dual` (web::ipv6 in the set): the responder is
+// the dual-stack one, on an IPv6 socket joined to ff02::fb and 224.0.0.251, answering AAAA
+// for the interface's usable IPv6 addresses (net::interface_ipv6_addresses) beside A; the
+// host calls address_changed when they change too. Built once and never moved (the
+// responder refers to the socket and the service list, its observer to the reports).
+template <class Frames, class Observer = vtr::mdns::no_observer, class Reports = no_reports,
+          bool Dual = false>
 class native_mdns {
 public:
   static constexpr std::size_t max_services = 2; // _http._tcp, _https._tcp
-  using socket_type = net::legacy::udp_socket;
+  using socket_type = std::conditional_t<Dual, net::legacy::udp6_socket, net::legacy::udp_socket>;
   using observer_type = std::conditional_t<reports_anything<Reports>,
                                            detail::reported_states<Observer, Reports>, Observer>;
   using responder_type =
       vtr::mdns::responder<socket_type, exec::executor, observer_type, Frames, max_services>;
 
   // `st`, `ex`, `frames` and `option.name` must outlive this. Binds port 5353 on `st` and
-  // joins the group; panics when it cannot (the host sized the stack for it: a bug).
+  // joins the group (both groups when `Dual`); panics when it cannot (the host sized the
+  // stack for it: a bug).
   native_mdns(net::stack& st, exec::executor& ex, const web::mdns& option, random::key seed,
               served_ports ports, Frames& frames, Observer observer = {})
       : socket_(bind_or_panic(st)),
-        responder_(socket_, ex, pool_, &detail::stack_address, &st, config(option, seed),
-                   observer_of(observer, option), frames) {
+        responder_(make_responder(st, ex, option, seed, observer, frames)) {
     if (!st.join_group(vtr::mdns::group))
       vtr::panic("web host: mDNS cannot join 224.0.0.251");
+    if constexpr (Dual)
+      if (!st.join_group6(vtr::mdns::group6))
+        vtr::panic("web host: mDNS cannot join ff02::fb");
     std::size_t count = 0;
     services_[count++] = {option.name, "_http._tcp", ports.http, path_txt};
     if (ports.https != 0)
@@ -106,9 +113,16 @@ public:
 
   // Probes, announces and answers until `stop`.
   vtr::task<void> run(io::cancel_token stop) { return responder_.run(stop); }
-  // The host calls these after each lease bound or given up, and after each carrier change.
+  // The host calls these after each lease bound or given up (with `Dual`, after each change
+  // of the usable IPv6 addresses too), and after each carrier change.
   void address_changed() noexcept { responder_.address_changed(); }
   void link_changed(bool up) noexcept { responder_.link_changed(up); }
+  // With `Dual`: the host's IPv6 watch saw the usable addresses change.
+  void ipv6_changed() noexcept
+    requires Dual
+  {
+    responder_.address_changed();
+  }
   // Closes the socket, once run has ended: a host whose stack goes before this object (the
   // twin's) calls it while the stack is there.
   void close() noexcept { socket_.close(); }
@@ -122,10 +136,27 @@ public:
 
 private:
   static socket_type bind_or_panic(net::stack& st) noexcept {
-    auto socket = net::legacy::udp_bind(st, vtr::mdns::port);
+    auto socket = [&] {
+      if constexpr (Dual)
+        return net::legacy::udp6_bind(st, vtr::mdns::port);
+      else
+        return net::legacy::udp_bind(st, vtr::mdns::port);
+    }();
     if (!socket)
       vtr::panic("web host: mDNS cannot bind UDP port 5353");
     return std::move(*socket);
+  }
+  // The responder on the socket, over the stack's addresses (and IPv6 ones when `Dual`).
+  responder_type make_responder(net::stack& st, exec::executor& ex, const web::mdns& option,
+                                random::key seed, Observer observer, Frames& frames) noexcept {
+    if constexpr (Dual)
+      return responder_type(socket_, ex, pool_, &detail::stack_address,
+                            vtr::mdns::ipv6_options{.addresses = &net::interface_ipv6_addresses,
+                                                    .on_link = &net::interface_on_link6},
+                            &st, config(option, seed), observer_of(observer, option), frames);
+    else
+      return responder_type(socket_, ex, pool_, &detail::stack_address, &st, config(option, seed),
+                            observer_of(observer, option), frames);
   }
   observer_type observer_of(Observer observer, const web::mdns& option) const noexcept {
     if constexpr (reports_anything<Reports>)

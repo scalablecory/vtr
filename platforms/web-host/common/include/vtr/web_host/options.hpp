@@ -11,6 +11,7 @@
 //   web::test_services{}            <vtr/web/test_services.hpp>  TCP discard and chargen
 //   web::event_log{}                <vtr/web/log.hpp>            the host's events logged
 //   web::ntp("pool.ntp.org")        <vtr/web/ntp.hpp>            the time from NTP
+//   web::ipv6{}                     <vtr/web/ipv6.hpp>           dual stack: SLAAC, DHCPv6
 //
 // An application includes an option's header only when it passes the option, and each
 // header brings in its host's part for it (<vtr/web_host/host_*.hpp>, one per host), so an
@@ -30,21 +31,24 @@
 namespace vtr::web_host {
 
 // What an option adds to the native stack's tables (net::stack_limits): its own TCP
-// listeners and UDP sockets, and the TCP connection slots its services hold at once, its
-// refusals closing included.
+// listeners and UDP sockets, the TCP connection slots its services hold at once, its
+// refusals closing included, and IPv6 interface addresses (web::ipv6: the stack has IPv6
+// only when some option asks for addresses).
 struct option_needs {
   unsigned connections = 0;
   unsigned listeners = 0;
   unsigned udp_sockets = 0;
+  unsigned ipv6_addresses = 0;
 };
 
-// `base` (a net::stack_limits) with `needs` added to its TCP connections, listeners and
-// UDP sockets: a native-stack host's tables for its options.
+// `base` (a net::stack_limits) with `needs` added to its TCP connections, listeners, UDP
+// sockets and IPv6 addresses: a native-stack host's tables for its options.
 template <class Limits>
 constexpr Limits with_needs(Limits base, option_needs needs) noexcept {
   base.connections += needs.connections;
   base.listeners += needs.listeners;
   base.udp_sockets += needs.udp_sockets;
+  base.ipv6_addresses += needs.ipv6_addresses;
   return base;
 }
 
@@ -111,7 +115,8 @@ template <class... Options>
 inline constexpr option_needs needs_of{
     .connections = (0u + ... + std::remove_cvref_t<Options>::needs.connections),
     .listeners = (0u + ... + std::remove_cvref_t<Options>::needs.listeners),
-    .udp_sockets = (0u + ... + std::remove_cvref_t<Options>::needs.udp_sockets)};
+    .udp_sockets = (0u + ... + std::remove_cvref_t<Options>::needs.udp_sockets),
+    .ipv6_addresses = (0u + ... + std::remove_cvref_t<Options>::needs.ipv6_addresses)};
 
 namespace detail {
 

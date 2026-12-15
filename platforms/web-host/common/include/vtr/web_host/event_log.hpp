@@ -4,7 +4,9 @@
 // one function per event its seams report:
 //
 //   dhcp  address(addr, dns), address_lost()     the UEFI host's lease bound or given up
+//         ipv6_dns(server)                       a DNS server from DHCPv6 (web::ipv6)
 //   net   link(up)                               the UEFI host's carrier changes
+//         ipv6_address(addr, usable)             an IPv6 address usable or gone (web::ipv6)
 //   dns   answered(name, type, answer)           each lookup, from the resolvers
 //   http  request(head, status, took),           each request, through logged_handler
 //         request_failed(head, took)             (request_log.hpp); a throw is an error
@@ -20,8 +22,11 @@
 // their `Reports` (reports.hpp), which the host points at these events.
 //
 // The levels: a request answered 2xx or 3xx is info, 4xx notice, 5xx warning, a throw an
-// error; a lookup that found an address info, any other answer a warning; a handshake info,
-// a failed one a warning; a lease info, losing it or the carrier a warning; a step info, a
+// error; a lookup that found an address info, and one whose name has no records of the type
+// asked (no data: an IPv6-only name's A, an IPv4-only name's AAAA) info, any other answer a
+// warning; a handshake info,
+// a failed one a warning; a lease info, losing it or the carrier a warning; an IPv6 address
+// or DHCPv6 DNS server info, an address gone a warning; a step info, a
 // slew debug, a refused adjustment a warning; a source selected or combined info, one
 // unreachable, refused or a falseticker a warning, other states debug; a kiss a
 // warning; a source added info, replaced notice; the clock seeded from the RTC info, an
@@ -85,21 +90,26 @@ struct ntp_sync {
   time::duration ago{};      // since then
 };
 
-// The status line's text the hosts with a display show (`format_status`): the address
-// (or "no address"), the uptime as H:MM:SS, the requests served, and the NTP state:
+// The status line's text the hosts with a display show (`format_status`): the IPv4
+// address, or without one the global IPv6 address `v6` (web::ipv6; unspecified: none), or
+// "no address"; the uptime as H:MM:SS, the requests served, and the NTP state:
 // "ntp not synchronized", or the stratum (when known), the clock's offset and the seconds
-// since the last adjustment ("ntp stratum 2  offset -1.234 ms  synced 12 s ago"). Mirrored in
+// since the last adjustment ("ntp stratum 2  offset -1.234 ms  synced 12 s ago"). One
+// address, so the line fits a 100-column display. Mirrored in
 // examples/hello-web/tests/hello_qemu_test.py (STATUS_LINE): change both.
 inline std::string_view format_status(std::span<char> out, io::ipv4_address address,
                                       time::duration up, std::uint64_t requests,
-                                      const ntp_sync& ntp) noexcept {
+                                      const ntp_sync& ntp, io::ipv6_address v6 = {}) noexcept {
   log::buffer_out text(out);
   text.write("vtr  ");
-  if (address == io::ipv4_address{}) {
-    text.write("no address");
-  } else {
+  if (address != io::ipv4_address{}) {
     char digits[16];
     text.write(std::string_view(digits, io::format(address, digits)));
+  } else if (v6 != io::ipv6_address{}) {
+    char digits[48]; // io::format's RFC 5952 text is at most 45 characters
+    text.write(std::string_view(digits, io::format(v6, digits)));
+  } else {
+    text.write("no address");
   }
   const std::uint64_t seconds = up.ns > 0 ? static_cast<std::uint64_t>(up.ns) / 1'000'000'000 : 0;
   text.write("  up ");
@@ -158,6 +168,18 @@ public:
     lg_.template info<log::cat::dhcp, "address {addr}, DNS server {dns}">(addr, dns_server);
   }
   void address_lost() noexcept { lg_.template warning<log::cat::dhcp, "address given up">(); }
+  // An IPv6 address of the interface became usable (DAD passed: SLAAC's, DHCPv6's, the
+  // link-local one) or stopped being so (expired, removed, found duplicate).
+  void ipv6_address(const io::ipv6_address& addr, bool usable) noexcept {
+    if (usable)
+      lg_.template info<log::cat::net, "IPv6 address {addr}">(addr);
+    else
+      lg_.template warning<log::cat::net, "IPv6 address {addr} gone">(addr);
+  }
+  // A DNS server DHCPv6 named (RFC 8415 21.1; RFC 3646's option 23).
+  void ipv6_dns(const io::ipv6_address& server) noexcept {
+    lg_.template info<log::cat::dhcp, "DHCPv6 DNS server {dns}">(server);
+  }
   void link(bool up) noexcept {
     if (up)
       lg_.template info<log::cat::net, "link up">();
@@ -171,6 +193,8 @@ public:
       lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v4(0));
     else if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_aaaa)
       lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v6(0));
+    else if (answer.code == dns::status::no_data) // the name has none of this family: no fault
+      lg_.template info<log::cat::dns, "{name}: {answer}">(asked, describe(answer.code));
     else
       lg_.template warning<log::cat::dns, "{name}: {answer}">(asked, describe(answer.code));
   }

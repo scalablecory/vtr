@@ -22,6 +22,7 @@
 #include <vtr/web/app.hpp>
 #include <vtr/web_host/ntp_service.hpp>
 
+#include "ipv6_link.hpp"
 #include "ntp_servers.hpp"
 
 using namespace vtr;
@@ -204,11 +205,11 @@ struct twin {
   fixed_buffer_pool<2048, 4> dns_pool;
   fixed_buffer_pool<4096, 32> client_pool;
   web::sim_host::environment env;
-  net::testing::sim_network sim;
+  hello_twin::twin_network sim; // IPv6 on every host (hello.cpp passes web::ipv6), no router
   std::optional<net::udp_socket> dns_socket;
   dns::testing::server_script script;
   io::cancel_source stop;
-  std::optional<hello_twin::ntp_servers> servers;
+  std::optional<hello_twin::basic_ntp_servers<hello_twin::twin_network>> servers;
   int started = -1;
 };
 
@@ -435,7 +436,9 @@ TEST_CASE("hello-web twin: a handler's throw is logged as an error, and later re
 TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it found") {
   twin t(1, {}, four);
   REQUIRE(t.synchronize());
-  CHECK_EQ(t.logged_line("I dns "), "I dns pool.ntp.org → 10.0.0.10"sv);
+  // With web::ipv6 the pool asks AAAA first: the names have none (no data, an answer), then A.
+  CHECK_EQ(t.logged_line("I dns pool.ntp.org: "), "I dns pool.ntp.org: no records of the type"sv);
+  CHECK_EQ(t.logged_line("I dns pool.ntp.org → "), "I dns pool.ntp.org → 10.0.0.10"sv);
   CHECK_EQ(t.request("/now").code, 200);
   CHECK(!t.logged_line("I http GET /now HTTP/1.1 200 ").empty());
   CHECK(t.logged_line("E http ").empty());
@@ -489,25 +492,26 @@ TEST_CASE("hello-web twin: the status line shows the NTP state, unsynchronized a
   CHECK(before.starts_with("vtr  10.0.0.2  up 0:00:0"));
   CHECK(before.ends_with("  requests 0  ntp not synchronized"));
   // The step: the clock's offset after it, under a millisecond (the step's size, the time
-  // since the epoch, is in its log line only), no stratum yet (the step cleared the
-  // associations).
+  // since the epoch, is in its log line only), and the stratum at once (the step moved the
+  // kept samples with the clock, so the sources are selected in the same instant).
   REQUIRE(t.synchronize());
   const std::string stepped(t.env.status_line(t.env.status_part, out));
-  CHECK(stepped.find("  requests 0  ntp  offset ") != std::string::npos);
+  CHECK(stepped.find("  requests 0  ntp stratum 2  offset ") != std::string::npos);
   CHECK(stepped.ends_with("  synced 0 s ago"));
   const std::string offset = status_offset(stepped);
   CHECK(offset.ends_with(" ns") || offset.ends_with(" us"));
   CHECK(t.logged_line("I ntp clock stepped by ").ends_with(".000 s"));
   // Its age counts on while no other adjustment comes.
   const instant stepped_at = t.sim.ex.now();
+  const std::uint64_t slews_at_step = t.env.ntp->slews;
   REQUIRE(t.sim.run_until([&] { return t.sim.ex.now() - stepped_at >= seconds(2); }, seconds(60)));
   REQUIRE(t.env.ntp->steps == 1u);
-  REQUIRE(t.env.ntp->slews == 0u);
+  REQUIRE(t.env.ntp->slews == slews_at_step);
   const std::string later(t.env.status_line(t.env.status_part, out));
   const std::int64_t age = (t.sim.ex.now() - stepped_at).ns / 1'000'000'000;
   CHECK(later.ends_with("  synced " + std::to_string(age) + " s ago"));
-  // The first slew: the combined offset, below a second, the stratum, the age.
-  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= 1; }, seconds(600)));
+  // The next slew: the combined offset, below a second, the stratum, the age.
+  REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews > slews_at_step; }, seconds(600)));
   CHECK_EQ(t.request("/").code, 200);
   const std::string slewed(t.env.status_line(t.env.status_part, out));
   CHECK(slewed.find("  requests 1  ntp stratum 2  offset ") != std::string::npos);

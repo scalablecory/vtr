@@ -5,8 +5,9 @@
 // (platform::display(), linked by vtr_app's DISPLAY: the image's vtr::platform-display), a
 // text grid over it in cells from platform::memory(), and text_grid::log_sink, painted by
 // its task at most once per text_grid::paint_interval, with the status line
-// (web_host::format_status: the address, the uptime, the requests served, the last NTP
-// adjustment) refreshed every second. Without a display (none, PixelBltOnly, or an image
+// (web_host::format_status: the address, IPv4 or without one, with web::ipv6, the global
+// IPv6 one; the uptime, the requests served, the last NTP adjustment) refreshed every
+// second. Without a display (none, PixelBltOnly, or an image
 // without the display's entry) the console alone is used, with no error; the console says
 // which: `display: WxH, ...` or `display: none (why)`.
 //
@@ -21,12 +22,14 @@
 #include <new>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vtr/log/console.hpp>
 #include <vtr/log/drain.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/text_grid/grid.hpp>
 #include <vtr/text_grid/log_sink.hpp>
 #include <vtr/web_host/event_log.hpp>
+#include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/uefi_services.hpp>
 
 namespace vtr::web::uefi_host {
@@ -74,12 +77,24 @@ public:
   }
   void link_changed(bool up) noexcept { events_.link(up); }
 
+  // With web::ipv6: the IPv6 part's view, whose global address the status line shows when
+  // there is no IPv4 one (the set, once every part is built).
+  void use_ipv6(const web_host::ipv6_view& view) noexcept
+    requires Context::template
+  has<ipv6> {
+    view_ = &view;
+  }
+
   // The paint task's status source (text_grid::status_source).
   void refresh(text_grid::log_sink& sink, time::instant now) noexcept {
     char text[128];
+    io::ipv6_address v6{};
+    if constexpr (Context::template has<ipv6>)
+      if (view_ != nullptr)
+        v6 = view_->global();
     sink.status(web_host::format_status(text, running_->stack.interface().address,
                                         now - time::instant{}, events_.requests(),
-                                        events_.ntp_status(now)));
+                                        events_.ntp_status(now), v6));
   }
 
   [[nodiscard]] events_type& events() noexcept { return events_; }
@@ -116,6 +131,10 @@ private:
   std::optional<text_grid::grid> grid_;     // the display's grid; open_display sets it
   std::optional<text_grid::log_sink> sink_; // its log sink; likewise
   events_type events_;                      // after the sink, which it writes to
+  struct no_view {};
+  // With web::ipv6: the IPv6 part's view, set by use_ipv6.
+  [[no_unique_address]] std::conditional_t<Context::template has<ipv6>, const web_host::ipv6_view*,
+                                           no_view> view_{};
 };
 
 } // namespace vtr::web::uefi_host

@@ -193,8 +193,9 @@ as an option, chosen.
 - **14. Options and listeners**: `web::https{}` serves HTTP/1.1 over TLS on TCP 443;
   `web::h2{}` adds ALPN `h2` there; `web::h3{}` adds QUIC on UDP 443 with ALPN `h3`. Each
   requires `https` (a static assertion in the context, 0104 item 3). Port 80 is
-  HTTP/1.1 only, with no HTTP/2 code. Under `web::ipv6` every listener is one per family
-  (IPv6-only sockets beside IPv4 ones, on Linux too), sharing one connection budget.
+  HTTP/1.1 only, with no HTTP/2 code. Under `web::ipv6` each port has one dual-stack
+  listener that serves both families (IPv4 clients seen as IPv4-mapped addresses;
+  `IPV6_V6ONLY` off on Linux), with one connection budget (amended at implementation).
 - **15. ALPN**: the server's list is `h2, http/1.1` with `h2`, `http/1.1` without; a
   client that offers no ALPN gets HTTP/1.1; one whose offer shares nothing gets
   `no_application_protocol` (RFC 7301 3.2). After the handshake `https_server`
@@ -383,6 +384,9 @@ as an option, chosen.
   `coro` and `async-io` (item 20 said core and time only: the address field types and
   item 22's `task<void>` and `io::cancel_token` live there; never the executor), and the
   record's size (192 bytes) and field count (6) are fixed, not configured.
+- Amended at implementation (the owner, 2026-12-15): item 14's listeners are one
+  dual-stack socket per port, not IPv6-only sockets beside IPv4 ones; the native stack's
+  `tcp6_listen` takes a port from both families.
 
 ## Consequences
 - Dependency order. Can start now: (d) (`log`, `text-grid`, `gop.hpp`), (b) (the service

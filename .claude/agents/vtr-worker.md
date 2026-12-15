@@ -161,7 +161,11 @@ after it) is the `merge-worker` skill.
   added since then and the old ones whose file or oracle (the test's sources, a `cmd`'s
   files) changed, so a refactor that turns an old entry survivor shows. `--since main`
   without `--spec` does that over every spec in the tree (after merging main: what your
-  changes may have broken in other components' specs). A tool that writes
+  changes may have broken in other components' specs). Run it one spec per background
+  job, smallest first, with QEMU-oracle entries last (`--match`): the whole tree at once
+  selected 128 entries and timed out at an hour, losing every result. When you change a
+  library's behaviour, also rerun the composition twins and host tests that observe it
+  (hello_web_twin broke on main after an NTP fix ran only ntp's tests). A tool that writes
   plan files is tested on fixture trees, never by writing the checkout's plan. A commit message that names
   paths or holds backticks goes through `git commit -F FILE`.
 - Pass `--quiet` to a `mutate.py --spec` run whose output you read (only what was not

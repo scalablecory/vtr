@@ -3,12 +3,14 @@
 // each with a clock that is the virtual time from a fixed UTC start, optionally skewed (a
 // falseticker), or a server that answers every request with a kiss-o'-death (DENY, RSTR),
 // or none at all (unreachable). The servers' addresses are the scripted DNS server's
-// "pool.ntp.org" entries, answered four at a time and rotated, as the real pool's are.
+// "pool.ntp.org" entries, answered four at a time and rotated, as the real pool's are; in
+// a dual-stack twin also AAAA records of their IPv6 addresses.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <type_traits>
 #include <vector>
 #include <vtr/core/panic.hpp>
 #include <vtr/dns/testing/server.hpp>
@@ -51,20 +53,32 @@ struct server_clock {
   [[nodiscard]] ntp::server_status status() const noexcept { return st; }
 };
 
-using server_type = ntp::server<net::legacy::udp_socket, exec::executor, server_clock>;
+// The servers' IPv6 prefix in a dual-stack twin (twin_ipv6.cpp): a host with last octet N
+// has `on_prefix(N)`, and the router advertises the prefix (ipv6_link.hpp).
+inline constexpr io::ipv6_address prefix6 =
+    io::ipv6_address::from_groups(0x2001, 0xdb8, 0x76, 0, 0, 0, 0, 0);
+constexpr io::ipv6_address on_prefix(std::uint8_t last_octet) noexcept {
+  return io::ipv6_address::from_groups(0x2001, 0xdb8, 0x76, 0, 0, 0, 0, last_octet);
+}
 
-// The servers of one twin: each on its own simulated host, all named "pool.ntp.org".
-class ntp_servers {
+// The servers of one twin on `Network` (a net::testing::basic_sim_network): each on its own
+// simulated host, all named "pool.ntp.org". `Dual`: the hosts have IPv6 too, each a static
+// address on_prefix(octet) beside its IPv4 one, served from a dual-stack socket and named
+// by an AAAA record as well as an A record (with `v4` false, the AAAA record alone).
+template <class Network = net::testing::sim_network, bool Dual = false>
+class basic_ntp_servers {
 public:
+  using socket_type = std::conditional_t<Dual, net::legacy::udp6_socket, net::legacy::udp_socket>;
+  using server_type = ntp::server<socket_type, exec::executor, server_clock>;
   // A falseticker's skew, far outside the others' intersection.
   static constexpr double falseticker_skew_s = 10.0;
 
   // Adds a host for each of `roles` to `sim` (last octets from `first_octet`), each named
   // "pool.ntp.org" in `script` (rotated, four an answer, `ttl_s` each), and starts their
   // servers until `stop`. `sim` and `script` must outlive this.
-  ntp_servers(net::testing::sim_network& sim, dns::testing::server_script& script,
-              std::uint8_t first_octet, std::initializer_list<ntp_role> roles,
-              io::cancel_token stop, std::uint32_t ttl_s = 60)
+  basic_ntp_servers(Network& sim, dns::testing::server_script& script, std::uint8_t first_octet,
+                    std::initializer_list<ntp_role> roles, io::cancel_token stop,
+                    std::uint32_t ttl_s = 60, bool v4 = true)
       : sim_(&sim), stop_(stop) {
     VTR_ASSERT(roles.size() <= dns::testing::server_script::max_hosts);
     const ntp::instant base =
@@ -74,9 +88,15 @@ public:
       ++entry;
     std::uint8_t octet = first_octet;
     for (const ntp_role role : roles) {
-      auto& host = sim.add_host(octet);
+      auto& host = sim.add_host(octet, v4);
       VTR_ASSERT(entry < script.hosts.size());
-      script.hosts[entry++] = {"pool.ntp.org", net::testing::addr(octet), ttl_s};
+      script.hosts[entry] = {"pool.ntp.org", v4 ? net::testing::addr(octet) : io::ipv4_address{},
+                             ttl_s};
+      if constexpr (Dual) {
+        VTR_ASSERT(host.net.add_ipv6_address(on_prefix(octet)));
+        script.hosts[entry].address6 = on_prefix(octet);
+      }
+      ++entry;
       auto& clock =
           *clocks_.emplace_back(std::make_unique<server_clock>(server_clock{&sim.ex, base}));
       if (role == ntp_role::falseticker)
@@ -91,8 +111,8 @@ public:
     script.answer_max = 4;
     script.rotate = true;
   }
-  ntp_servers(const ntp_servers&) = delete;
-  ntp_servers& operator=(const ntp_servers&) = delete;
+  basic_ntp_servers(const basic_ntp_servers&) = delete;
+  basic_ntp_servers& operator=(const basic_ntp_servers&) = delete;
 
   // Requests server `index` answered (in roles order).
   [[nodiscard]] std::uint64_t answered(std::size_t index) const noexcept {
@@ -102,15 +122,22 @@ public:
   [[nodiscard]] std::uint64_t kisses() const noexcept { return kisses_; }
 
 private:
+  // The server's socket on port 123, dual-stack with `Dual`.
+  static io::result<socket_type> bind(net::stack& stack) {
+    if constexpr (Dual)
+      return net::legacy::udp6_bind(stack, ntp::port);
+    else
+      return net::legacy::udp_bind(stack, ntp::port);
+  }
   vtr::task<void> serve(net::stack& stack, server_clock& clock, ntp::server_stats& stats) {
-    auto socket = net::legacy::udp_bind(stack, ntp::port);
+    auto socket = bind(stack);
     VTR_ASSERT(socket.has_value());
     server_type server(*socket, sim_->ex, clock, leaps_, pool_, cfg_, stats);
     co_await server.run(stop_);
   }
   // Answers every request with the kiss `code` (RFC 5905 7.4).
   vtr::task<void> kiss(net::stack& stack, std::uint32_t code) {
-    auto socket = net::legacy::udp_bind(stack, ntp::port);
+    auto socket = bind(stack);
     VTR_ASSERT(socket.has_value());
     while (!stop_.requested()) {
       auto got = co_await socket->receive_from(pool_.try_acquire(), stop_);
@@ -136,7 +163,7 @@ private:
     }
   }
 
-  net::testing::sim_network* sim_;
+  Network* sim_;
   io::cancel_token stop_;
   timebase::leap_table leaps_ = timebase::leap_table::builtin();
   fixed_buffer_pool<128, 32> pool_;
@@ -145,5 +172,6 @@ private:
   std::vector<std::unique_ptr<ntp::server_stats>> stats_;
   std::uint64_t kisses_ = 0;
 };
+using ntp_servers = basic_ntp_servers<>;
 
 } // namespace hello_twin

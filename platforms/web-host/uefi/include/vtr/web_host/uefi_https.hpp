@@ -7,15 +7,18 @@
 //
 // Without credentials (`web::https{}`) the part makes the host's key and a self-signed
 // certificate at start (web_host::self_signed: the mDNS name with web::mdns, no address yet)
-// and reissues it after each lease bound or given up (address_changed), each time printing
+// and reissues it after each lease bound or given up (address_changed; with web::ipv6 after
+// each change of the usable IPv6 addresses too, which it names), each time printing
 // the certificate's fingerprint and the key's pin on the console. With web::h2 in the set
 // the server offers HTTP/2 by ALPN (<vtr/web_host/https_h2.hpp>).
 #pragma once
 
 #include <cstdint>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vtr/web_host/https.hpp>
+#include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/self_signed.hpp>
 #include <vtr/web_host/uefi.hpp>
 #include <vtr/web_host/uefi_services.hpp>
@@ -34,15 +37,16 @@ inline platform::entropy& image_entropy() noexcept {
 
 // The image's TLS server over `credentials` (which must live as the image), its connections'
 // frames from `Frames`, its handshakes reported to `Reports`, the versions over TLS
-// `Versions` (web_host::tls_versions); built at the first call, panicking when the entropy
-// fails or the key is not the leaf's (web_host::https_server). Called once per image.
+// `Versions` (web_host::tls_versions), its listeners `Listener` (dual-stack with
+// web::ipv6); built at the first call, panicking when the entropy fails or the key is not
+// the leaf's (web_host::https_server). Called once per image.
 template <class Frames = alloc::default_pool, class Reports = web_host::no_reports,
-          class Versions = web_host::h1_only>
-web_host::https_server<net::legacy::tcp_listener, Frames, Reports, Versions>&
+          class Versions = web_host::h1_only, class Listener = net::legacy::tcp_listener>
+web_host::https_server<Listener, Frames, Reports, Versions>&
 https_server_for(machine& running, const tls_credentials& credentials) noexcept {
   // The server reads the clock: it lives as the image.
   static web_host::uptime_clock<exec::executor> clock{&running.ex}; // since power-on
-  static web_host::https_server<net::legacy::tcp_listener, Frames, Reports, Versions> server(
+  static web_host::https_server<Listener, Frames, Reports, Versions> server(
       credentials, random::entropy_ref(image_entropy()), tls::clock_ref(clock));
   return server;
 }
@@ -73,18 +77,19 @@ template <class Context>
 class option_part<https, Context> {
 public:
   using reports_type = reports_of<Context>;
+  using listener_type = typename Context::listener_type; // both families with web::ipv6
   using versions_type = typename web_host::tls_versions<Context::template has<web::h2>>::type;
-  using server_type =
-      web_host::https_server<net::legacy::tcp_listener, typename Context::frames_type, reports_type,
-                             versions_type>;
+  using server_type = web_host::https_server<listener_type, typename Context::frames_type,
+                                             reports_type, versions_type>;
 
   // The option's credentials must live as the image (run's argument does).
   explicit option_part(const Context& context)
       : machine_(&context.running), frames_(&context.frames),
-        listener_(listen_or_panic(context.running.stack, context.template option<https>().port)),
+        listener_(Context::listen(context.running.stack, context.template option<https>().port)),
         identity_(identity_of(context)),
-        server_(&https_server_for<typename Context::frames_type, reports_type, versions_type>(
-            context.running, credentials_of(context, identity_))) {
+        server_(
+            &https_server_for<typename Context::frames_type, reports_type, versions_type,
+                              listener_type>(context.running, credentials_of(context, identity_))) {
     if constexpr (Context::template has<mdns>) {
       if (identity_ == nullptr)
         web_host::require_leaf_covers(*context.template option<https>().credentials,
@@ -105,21 +110,40 @@ public:
 
   // Both accept loops (`plain` on port 80), until `stop`.
   template <class Handler>
-  vtr::task<void> serve(net::legacy::tcp_listener& plain, Handler& handler,
-                        const http::server_config& cfg, http::server_stats& stats,
-                        io::cancel_token stop) {
+  vtr::task<void> serve(listener_type& plain, Handler& handler, const http::server_config& cfg,
+                        http::server_stats& stats, io::cancel_token stop) {
     return server_->serve(plain, listener_, machine_->ex, machine_->ex, conn_pool(), resp_pool(),
                           handler, cfg, stats, stop, *frames_);
   }
 
-  // The host's hook after a lease is bound or given up: a self-signed certificate is
-  // reissued naming the new address (or none), between tasks on the host's core.
+  // The host's hook after a lease is bound or given up (and with web::ipv6 after each
+  // change of the usable IPv6 addresses): a self-signed certificate is reissued naming the
+  // addresses now (or none), between tasks on the host's core.
   void address_changed() noexcept {
     if (identity_ == nullptr)
       return;
     const io::ipv4_address address = machine_->stack.interface().address;
+    if constexpr (Context::template has<ipv6>) {
+      if (view_ != nullptr) {
+        identity_->issue(std::span(&address, 1), view_->usable());
+        print_identity(*identity_);
+        return;
+      }
+    }
     identity_->issue(std::span(&address, 1));
     print_identity(*identity_);
+  }
+  // With web::ipv6: where the usable IPv6 addresses are (the set, once every part is
+  // built), and the hook after they change.
+  void use_ipv6(const web_host::ipv6_view& view) noexcept
+    requires Context::template
+  has<ipv6> {
+    view_ = &view;
+  }
+  void ipv6_changed() noexcept
+    requires Context::template
+  has<ipv6> {
+    address_changed();
   }
 
   // Points the application's web::tls_identity, if it has one, at the identity (the set
@@ -151,9 +175,13 @@ private:
 
   machine* machine_;
   typename Context::frames_type* frames_;
-  net::legacy::tcp_listener listener_; // https::port
-  web_host::self_signed* identity_;    // the image's self-signed one, or null
+  listener_type listener_;          // https::port
+  web_host::self_signed* identity_; // the image's self-signed one, or null
   server_type* server_;
+  struct no_view {};
+  // With web::ipv6: the IPv6 part's view, set by use_ipv6.
+  [[no_unique_address]] std::conditional_t<Context::template has<ipv6>, const web_host::ipv6_view*,
+                                           no_view> view_{};
 };
 
 } // namespace vtr::web::uefi_host
