@@ -1,6 +1,7 @@
 """tools/footprint/footprint.py: the `--max-size REGEX=BYTES` limit of `check` (the
-per-core C++ runtime state gate) and `--alias NAME=TARGET` (an image without an interrupt
-hook keeps the HAL's route an alias). Mutations: tools/tests/footprint_mutations.json."""
+per-core C++ runtime state gate), `--alias NAME=TARGET` (an image without an interrupt
+hook keeps the HAL's route an alias) and `--max-text [REGEX=]BYTES` (an image's code, or
+the code a pattern matches). Mutations: tools/tests/footprint_mutations.json."""
 from pathlib import Path
 import sys
 import unittest
@@ -77,6 +78,135 @@ class Alias(unittest.TestCase):
             out = footprint.alias_violations(found, [alias])
             self.assertEqual(len(out), 1)
             self.assertIn('vacuous', out[0])
+
+
+NM_CODE = """0000000000001000 0000000000000040 T vtr::raise_hook(int)
+0000000000001040 0000000000000020 t vtr::(anonymous namespace)::capture()
+0000000000001060 0000000000000010 W vtr::task<void>::resume()
+0000000000002000 0000000000000100 D vtr::table
+0000000000003000 0000000000000200 B vtr::buffer
+"""
+
+
+class MaxText(unittest.TestCase):
+    def code(self):
+        return footprint.parse_sized(NM_CODE, footprint.CODE_TYPES)
+
+    def test_only_code_symbols_count(self):
+        self.assertEqual(self.code(), [
+            ('vtr::raise_hook(int)', 0x40),
+            ('vtr::(anonymous namespace)::capture()', 0x20),
+            ('vtr::task<void>::resume()', 0x10)])
+
+    def test_text_sections_are_summed(self):
+        found = {'.text': 100, '.text.startup': 20, '.textual': 7, '.rodata': 50}
+        self.assertEqual(footprint.text_size(found), 120)
+
+    def test_the_image_limit_is_inclusive(self):
+        self.assertEqual(footprint.text_violations(120, [], ['120']), [])
+        out = footprint.text_violations(121, [], ['120'])
+        self.assertEqual(out, ['.text is 121 bytes, over the 120-byte limit (+1)'])
+
+    def test_a_symbol_limit_sums_the_code_it_matches(self):
+        self.assertEqual(footprint.text_violations(0, self.code(), [r'^vtr::=112']), [])
+        out = footprint.text_violations(0, self.code(), [r'^vtr::=111'])
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0].startswith("code: symbols matching '^vtr::' take 112 bytes, "
+                                          'over the 111-byte limit'), out[0])
+
+    def test_data_does_not_count_against_a_code_limit(self):
+        out = footprint.text_violations(0, self.code(), ['vtr::table=0'])
+        self.assertEqual(out, ["code: no symbol matching 'vtr::table' (check is vacuous)"])
+
+    def test_without_types_every_sized_symbol_is_read(self):
+        self.assertEqual(len(footprint.parse_sized(NM_CODE)), 5)
+
+    def test_a_check_fails_on_an_objects_text(self):
+        """End to end on a compiled object: llvm-size and llvm-nm read it as they read an
+        image."""
+        import io
+        import subprocess
+        import tempfile
+        from contextlib import redirect_stdout
+        with tempfile.TemporaryDirectory() as tmp:
+            src, obj = Path(tmp, 'a.cpp'), Path(tmp, 'a.o')
+            # grow_table is data a code limit on `grow` must not count.
+            src.write_text('int grow_table[64] = {1};\n'
+                           'int grow(int x) { return grow_table[x] * 3 + 1; }\n')
+            subprocess.run(['/usr/bin/g++-14', '-O1', '-c', '-ffunction-sections', str(src),
+                            '-o', str(obj)], check=True)
+            size = footprint.text_size(footprint.sections(str(obj)))
+            self.assertGreater(size, 0)
+            for limit, want in ((str(size), 0), (str(size - 1), 1), ('grow=%d' % size, 0),
+                                ('grow=0', 1)):
+                with redirect_stdout(io.StringIO()) as out:
+                    got = footprint.check(str(obj), [], [], False, max_text=[limit])
+                self.assertEqual(got, want, (limit, out.getvalue()))
+
+
+class SymbolDiff(unittest.TestCase):
+    def test_fold_empties_outer_template_arguments(self):
+        self.assertEqual(footprint.fold('vtr::fat::checker<vtr::fat::volume<a<b>>, c>::run(int)'),
+                         'vtr::fat::checker<>::run(int)')
+        self.assertEqual(footprint.fold('f<int>(std::span<char const, 18446744073709551615ul>)'),
+                         'f<>(std::span<>)')
+
+    def test_fold_keeps_comparison_and_shift_operators(self):
+        for name in ('bool operator<(a const&, b const&)', 'x::operator<<(int)',
+                     'operator<=>(p, q)', 'operator>>=(int)', 'it::operator->()'):
+            self.assertEqual(footprint.fold(name), name)
+        self.assertEqual(footprint.fold('bool operator< <int>(v<int>)'),
+                         'bool operator< <>(v<>)')
+
+    def test_instantiations_add_up_and_ignore_drops(self):
+        syms = [('f<int>()', 10), ('f<long>()', 12), ('g()', 5), ('vtr::raise(int)', 40)]
+        self.assertEqual(footprint.folded_sizes(syms, ignore='raise'),
+                         {'f<>()': [22, 2], 'g()': [5, 1]})
+
+    def test_the_delta_lists_changes_largest_first(self):
+        before = {'f<>()': [22, 2], 'g()': [5, 1], 'same()': [7, 1], 'gone()': [3, 1]}
+        after = {'f<>()': [22, 3], 'g()': [55, 1], 'same()': [7, 1], 'new()': [-1 + 9, 1]}
+        self.assertEqual(footprint.size_delta(before, after), [
+            (50, 5, 55, 'g()', 1, 1), (8, 0, 8, 'new()', 0, 1), (-3, 3, 0, 'gone()', 1, 0),
+            (0, 22, 22, 'f<>()', 2, 3)])
+
+    def build(self, tmp, name, source):
+        import subprocess
+        src, obj = Path(tmp, name + '.cpp'), Path(tmp, name + '.o')
+        src.write_text(source)
+        subprocess.run(['/usr/bin/g++-14', '-O0', '-c', str(src), '-o', str(obj)], check=True)
+        return str(obj)
+
+    def run_main(self, *argv):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+        with patch.object(sys, 'argv', ['footprint.py'] + list(argv)), \
+                redirect_stdout(io.StringIO()) as out:
+            code = footprint.main()
+        return code, out.getvalue()
+
+    def test_two_builds_end_to_end(self):
+        import tempfile
+        base = 'template <class T> T twice(T x) { return x + x; }\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self.build(tmp, 'a', base + 'int use() { return twice<int>(1); }\n')
+            same = self.build(tmp, 's', base + 'int use() { return twice<int>(1); }\n')
+            b = self.build(tmp, 'b', base + 'long use() { return twice<int>(1) + '
+                           'twice<long>(2) + twice<long>(3) * 7; }\n')
+            code, out = self.run_main('diff', a, same, '--symbols', '--same')
+            self.assertEqual(code, 0, out)
+            self.assertIn('; 0 names differ', out)
+            code, out = self.run_main('diff', a, b, '--symbols', '--same', '--top', '1')
+            self.assertEqual(code, 1, out)
+            lines = out.splitlines()
+            self.assertIn('; 2 names differ', lines[0])
+            self.assertEqual(len(lines), 3, out)
+            self.assertRegex(lines[1], r'^ +\+\d+ +\d+ -> \d+ +use\(\)$')
+            self.assertEqual(lines[2], '(1 more; --top N)')
+            code, out = self.run_main('diff', a, b, '--symbols')
+            self.assertEqual(code, 0, out)
+            self.assertIn('long twice<>(long) (x0 -> x1)', out)
 
 
 if __name__ == '__main__':

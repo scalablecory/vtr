@@ -154,7 +154,8 @@ after it) is the `merge-worker` skill.
 - In an item with several parts, tick each part's sub-item and list its gaps as it lands,
   so a successor can finish from the plan if your session ends (2026-12-14: a worker ran
   out of session with three parts committed and nothing ticked).
-- Before the first gate, run every test `tools/check.py list <component>` names, not the
+- Before the first gate, run every test `tools/check.py list --exact <component>` names
+  (`--exact` leaves out names that only contain it: `sd` matched gpsdo's), not the
   ones whose names look relevant (2026-12-13: a guessed set missed the one RFC trace test
   a change broke).
 - Never filter a check's output to its last lines: a tier's failures may be at the top.
