@@ -4,7 +4,7 @@
 - Date: 2026-12-14
 - Phase: 12d
 - Governs: `platforms/web-host/`, `examples/web-app/`, `examples/hello-web/`,
-  `cmake/vtr-app.cmake`
+  `cmake/vtr-app.cmake`, `tests/hello-minimal/`
 
 ## Context
 Decision 0103 let an application ask for HTTPS with a `web::https` argument, as `run`'s
