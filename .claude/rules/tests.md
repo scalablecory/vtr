@@ -103,6 +103,11 @@ it INVALID rather than killed. To disable a condition, write `&& false` (or `& 0
 mask) rather than deleting what it reads, which trips unused-variable and
 tautological-compare warnings.
 
+The Edit and Write tools decode a valid `\uXXXX` you type into the character it names,
+even inside a C++ raw string, so a test meant to feed an escape feeds raw UTF-8 and still
+passes (json, 2026-12-15: eleven cases). Write such a backslash as `\x5c` (`"\x5cu00e9"`
+in a non-raw string), and check a test's input bytes when it is about escapes.
+
 A tool's own tests run the tool on a fixture tree, never on the checkout: a mutant of
 the tool can widen what the inner run writes, and a timeout's SIGKILL skips its restore
 (a leaked mutant of `tools/mutate/spec.py`, 2026-12-15).

@@ -39,7 +39,10 @@ in `<path>`: change both" comment on each copied block.
   `tools/check-deps/check_deps.py`): `hal/<backend>/<name>/` (`hal/linux/uring`) or `hal/<name>/`
   (`hal/virtio`), kind `hosted`, `driver` or `machine`; check-deps enforces both. Each has
   `CMakeLists.txt`, `README.md`, `include/vtr/<name>/`, `src/` (if compiled), `tests/`,
-  `fuzz/`, `benchmarks/`. At depth three the CMakeLists includes
+  `fuzz/`, `benchmarks/`. A private header shared by `src/` files goes in
+  `include/vtr/<name>/detail/` (check-deps refuses a quoted include of one in `src/`);
+  run `ci.sh deps` after the first commit, not at the end. Smoke-run each fuzz target
+  for 10 s before a long run: a harness bug otherwise costs the whole run. At depth three the CMakeLists includes
   `${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake` and the CHANGELOG links start
   `../../../` (one level less in `hal/<name>/`).
 - `CMakeLists.txt` follows `libraries/net/http/CMakeLists.txt`:

@@ -883,3 +883,9 @@ spaces). Ticked items stay as the record.
       - code: an address-change hook in the IPv6 stack, so `native_ipv6` stops polling
         every second; one resolver path per image; the QEMU test's line checks
         order-independent where order is not the claim.
+- [ ] From the 12d json self-review (2026-12-15):
+      - a fuzz-run helper: a 10 s smoke run, then the long run, with executions and
+        new-coverage counts printed;
+      - `footprint.py report --component NAME`: a component's text by object and symbol;
+      - code: an integer-only json footprint consumer with a symbol check that no decimal
+        code links (the claim is unmeasured).
